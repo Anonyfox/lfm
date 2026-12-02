@@ -42,6 +42,9 @@ func FuzzPreviewURL(f *testing.F) {
 	f.Fuzz(func(t *testing.T, served, canonical, raw string) {
 		d := &Document{Options: Options{ServedURL: served, URL: canonical}}
 		d.previewURL(raw)
+		if p, err := NewPreviewOrigin(served, canonical); err == nil {
+			p.Map(raw)
+		}
 	})
 }
 
@@ -82,6 +85,39 @@ func TestPreviewWithoutPublicCanonical(t *testing.T) {
 		broken, _ := Parse([]byte(strings.ReplaceAll(string(raw), "/ok", "/%zz")), d.Options)
 		if len(linksSyntaxRule(broken)) == 0 {
 			t.Fatal("malformed percent escape was suppressed")
+		}
+	}
+}
+
+func TestExplicitPreviewOriginBoundaries(t *testing.T) {
+	for _, host := range []string{"localhost", "127.2.3.4", "[::1]"} {
+		p, err := NewPreviewOrigin("http://"+host+"/path/", "http://example.org:8080/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range []string{"http://" + host + ":80/a%2Fb?x=1#c", "//" + host + "/a%2Fb?x=1#c"} {
+			if got := p.Map(raw); got != "http://example.org:8080/a%2Fb?x=1#c" {
+				t.Fatal(raw, got)
+			}
+		}
+		for _, raw := range []string{"https://" + host + "/a", "http://" + host + ":81/a", "https://other.example/a", "/a"} {
+			if got := p.Map(raw); got != raw {
+				t.Fatal(raw, got)
+			}
+		}
+	}
+	p, _ := NewPreviewOrigin("http://localhost:8000", "https://example.org")
+	for _, tc := range []struct {
+		port string
+		want bool
+	}{{"8000", false}, {"8001", true}} {
+		d, _ := Parse([]byte(`<a href="http://localhost:`+tc.port+`/page">Page</a>`), Options{PreviewOrigin: p, URL: p.Origin()})
+		found := false
+		for _, issue := range linksSyntaxRule(d) {
+			found = found || strings.Contains(issue.Message, "loopback")
+		}
+		if found != tc.want {
+			t.Fatal(tc, found)
 		}
 	}
 }

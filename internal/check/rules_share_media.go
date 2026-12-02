@@ -108,7 +108,7 @@ func sharingCardRule(d *Document) []Diagnostic {
 	}
 	if nodes := platformMeta(d, "twitter:image"); len(nodes) > 0 {
 		_, a := d.linkFacts()
-		if a.Key(Attr(nodes[0], "content")) != a.Key(value) {
+		if a.Key(d.Options.PreviewOrigin.Map(Attr(nodes[0], "content"))) != a.Key(d.Options.PreviewOrigin.Map(value)) {
 			issues = append(issues, d.At(nodes[0], Warning, "twitter:image differs from the primary og:image.", "Point both preview fields at the same image URL."))
 		}
 	}

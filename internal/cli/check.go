@@ -33,6 +33,7 @@ type checkRelease struct {
 }
 
 type checkResult struct {
+	Origin  string `json:"origin,omitempty"`
 	Target  string `json:"target"`
 	Project string `json:"project,omitempty"`
 	pageread.Result
@@ -62,7 +63,7 @@ func pageRules(browser bool) ([]check.Rule, []skippedRule) {
 }
 
 var checkCommand = command{
-	name: "check", args: "[<url | folder | file.html | file.txt | file.md>] [--lang <tag>] [--project <dir>] [--release] [--json]",
+	name: "check", args: "[<url | folder | file.html | file.txt | file.md>] [--origin <https://host>] [--lang <tag>] [--project <dir>] [--release] [--json]",
 	summary: "Check a built page, plain text or Markdown",
 	details: `Checks any built page with the same rules compile runs on its own output,
 from any framework or host: HTML, links, SEO, sharing, accessibility, forms,
@@ -82,7 +83,7 @@ loopback sockets. For URLs the browser visits the real page and runs its JavaScr
 --json prints the same findings as the human report.
 Exit status: 0 with no errors (warnings allowed); 1 for findings with errors or
 an unreadable page; 2 for a mistake in the command line.`,
-	flags: []flagSpec{{name: "lang", value: true, usage: "override the copy language (BCP-47 tag)"}, {name: "project", value: true, usage: "pair the built page with an lfm project"}, {name: "release", usage: "also run runtime, layout and Lighthouse checks"}, {name: "json", usage: "print the result as JSON instead of the report"}},
+	flags: []flagSpec{{name: "origin", value: true, usage: "judge URLs on the served loopback origin as this HTTP(S) origin"}, {name: "lang", value: true, usage: "override the copy language (BCP-47 tag)"}, {name: "project", value: true, usage: "pair the built page with an lfm project"}, {name: "release", usage: "also run runtime, layout and Lighthouse checks"}, {name: "json", usage: "print the result as JSON instead of the report"}},
 	run:   runCheck,
 }
 
@@ -110,6 +111,14 @@ func runCheck(ctx context.Context, env Env, p parsed) (resultErr error) {
 		}
 		if noTarget {
 			p.args = []string{filepath.Join(projectDir, "output")}
+		}
+	}
+	var preview *check.PreviewOrigin
+	if p.has("origin") {
+		var err error
+		preview, err = check.NewPreviewOrigin(p.args[0], p.flags["origin"])
+		if err != nil {
+			return usageError("%s", err)
 		}
 	}
 	textTarget := !strings.Contains(p.args[0], "://") && (strings.EqualFold(filepath.Ext(p.args[0]), ".txt") || strings.EqualFold(filepath.Ext(p.args[0]), ".md"))
@@ -143,13 +152,26 @@ func runCheck(ctx context.Context, env Env, p parsed) (resultErr error) {
 			return usageError("%s", err)
 		}
 	}
+	if preview != nil && input.URL != "" {
+		final, mapErr := check.NewPreviewOrigin(input.URL, preview.Origin())
+		if mapErr != nil {
+			return usageError("%s", mapErr)
+		}
+		preview = final
+	}
 	readErr := err
 	browser := p.has("release")
 	rules, skipped := pageRules(browser)
 	doc := input.Document
 	input.Options.Language = p.flags["lang"]
 	if doc != nil {
-		doc.Options.Language = p.flags["lang"]
+		if preview != nil {
+			input.Canonical = preview.Map(input.Canonical)
+			input.Identity = preview.Map(input.Identity)
+			input.Options.URL = input.Identity
+			input.Options.PreviewOrigin = preview
+		}
+		doc.Options = input.Options
 	}
 	if textTarget {
 		rules = nil
@@ -246,7 +268,10 @@ func runCheck(ctx context.Context, env Env, p parsed) (resultErr error) {
 		r.Next.Phase = "review"
 		r.Next.Do = "review the warnings above and check again."
 	}
-	if doc != nil && doc.LoopbackPreview() {
+	if preview != nil {
+		r.Origin = preview.Origin()
+		r.Next.Notes = append(r.Next.Notes, preview.Note())
+	} else if doc != nil && doc.LoopbackPreview() {
 		r.Next.Notes = append(r.Next.Notes, "Loopback URL requirements are judged on the live URL: the declared public canonical origin is used where available; otherwise public-host and mixed-content findings for loopback URLs are deferred.")
 	}
 	if !browser && !textTarget {

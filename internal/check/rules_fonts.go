@@ -75,7 +75,7 @@ func analyzeFonts(d *Document) []Diagnostic {
 		if err != nil {
 			return raw
 		}
-		return base.ResolveReference(u).String()
+		return d.Options.PreviewOrigin.Map(base.ResolveReference(u).String())
 	}
 	faceRefs := map[string][]fontcheck.Face{}
 	unknownCSS := false

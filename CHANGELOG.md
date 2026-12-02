@@ -1,5 +1,9 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
+## Unreleased
+
+- `lfm check --origin https://example.org` judges loopback preview URLs on the supplied origin while fetching from the dev server.
+
 ## 0.2.9 (2026-11-24)
 
 - Page checks flag duplicate JSON-LD identities, copied organization descriptions, date errors and inconsistent WebPage metadata when those entities are present. Folder checks compare Organization and WebSite identities across pages.

@@ -60,6 +60,7 @@ compile again, and repeat until it says deploy:
 `lfm compile --json` gives the same result as one JSON object, with `next.phase` and `next.skill`.
 
 `lfm check <url> --json` checks any existing page, from any framework, with the same page rules.
+For a loopback dev server, add `--origin https://example.org` to judge its URLs on the intended origin.
 Add `--project <dir>` for project-only rules; omit the target to check output/ and detect stale files.
 Folder checks include recursive project copy bans and site copy: ten triplet endings per HTML page
 in the aggregate budget; mark intentional shared copy with `data-lfm-shared` (header/footer/nav excluded).

@@ -1049,3 +1049,79 @@ func TestFolderGraphAndSitemap(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckOriginFlag(t *testing.T) {
+	for _, target := range []string{"https://example.org", "output", "file.md", "http://localhost.example.org", "http://128.0.0.1"} {
+		if code, _, errs := run(t, "check", target, "--origin", "https://example.org"); code != 2 || !strings.Contains(errs, "loopback") {
+			t.Fatal(target, code, errs)
+		}
+	}
+	for _, origin := range []string{"", "example.org", "ftp://example.org", "https:///", "https://x/path", "https://x/%2f", "https://x?", "https://x#", "https://x:65536", "https://u@x"} {
+		if code, _, errs := run(t, "check", "http://localhost", "--origin="+origin); code != 2 || !strings.Contains(errs, "--origin") {
+			t.Fatal(origin, code, errs)
+		}
+	}
+	for _, args := range [][]string{{"--origin", "https://example.org"}, {"--origin=https://example.org"}} {
+		p, err := parse("check", args, checkCommand.flags)
+		if err != nil || p.flags["origin"] != "https://example.org" {
+			t.Fatal(p, err)
+		}
+	}
+}
+
+func TestCheckOriginPreview(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/poster.svg" {
+			w.Header().Set("Content-Type", "image/svg+xml")
+			fmt.Fprint(w, `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>`)
+			return
+		}
+		if r.URL.Path == "/main.css" {
+			w.Header().Set("Content-Type", "text/css")
+			fmt.Fprint(w, "body{color:navy}")
+			return
+		}
+		base := "http://" + r.Host
+		fmt.Fprintf(w, `<!doctype html><html lang=en><head><link rel=canonical href="%[1]s/path/"><meta property="og:url" content="%[1]s/path/"><meta property="og:image" content="%[1]s/poster.svg"><link rel=stylesheet href="%[1]s/main.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","@id":"%[1]s/path/#page"}</script></head><body>`, base)
+		for i := range 23 {
+			fmt.Fprintf(w, `<a href="%s/page/%d">Page %d</a>`, base, i, i)
+		}
+		fmt.Fprintf(w, `<a href="//%s/path/">Home</a><a href="https://invalid.example:invalid/">Broken</a></body></html>`, r.Host)
+	}))
+	defer s.Close()
+	for _, mapped := range []bool{false, true} {
+		args := []string{"check", s.URL + "/path/", "--json"}
+		if mapped {
+			args = append(args, "--origin", "https://example.org/")
+		}
+		code, out, errs := run(t, args...)
+		var report checkResult
+		if code > 1 || json.Unmarshal([]byte(out), &report) != nil {
+			t.Fatal(code, out, errs)
+		}
+		loopback, broken := 0, false
+		for _, issue := range report.Validation.Diagnostics {
+			if issue.Rule == "links.syntax" {
+				if strings.Contains(issue.Message, "loopback") {
+					loopback++
+				}
+				if strings.Contains(issue.Message, "Browser URL parser rejects") {
+					broken = true
+				}
+			}
+			if mapped && (strings.Contains(issue.Message, "Canonical URL must") || strings.Contains(issue.Message, "og:url must") || strings.Contains(issue.Message, "og:image must") || strings.Contains(issue.Message, "differs from the canonical URL") || strings.Contains(issue.Message, "differs from page canonical")) {
+				t.Fatal(issue)
+			}
+		}
+		if !broken || (loopback == 0) != mapped {
+			t.Fatalf("mapped=%v loopback=%d broken=%v: %+v", mapped, loopback, broken, report.Validation.Diagnostics)
+		}
+		if mapped && (report.Identity != "https://example.org/path/" || report.Canonical != report.Identity || report.Origin != "https://example.org" || len(report.Files) != 3 || report.Files[2].Name != s.URL+"/poster.svg" || report.Files[2].Status != 200 || report.Files[1].Name != s.URL+"/main.css" || report.Files[1].Status != 200 || strings.Count(out, "judged as") != 1) {
+			t.Fatal(out)
+		}
+	}
+	code, out, errs := run(t, "check", s.URL+"/path/", "--origin=https://example.org")
+	if code > 1 || strings.Count(out, "judged as") != 1 || !strings.Contains(out, s.URL) {
+		t.Fatal(code, out, errs)
+	}
+}

@@ -247,7 +247,7 @@ These ship on pages that looked finished in chosen screenshots; check each in th
 - A warning you cannot fix without breaking the concept means the concept needs a change; edit
   [[.ConceptFile]] first, then the page.
 
-After deployment, `lfm check <url> --json` checks the published page with the same page rules.
+After deployment, run `lfm check <url> --json`. For a dev server that generates loopback URLs, add `--origin https://example.org` to check them on the intended origin.
 Pair a built target with `lfm check <url> --project <dir> --json` to include project-only rules.
 Use `lfm check --project <dir> --json` to check output/ against current source without publishing.
 Release checks require Chrome, Lighthouse and loopback sockets. Lighthouse serializes across processes sharing the user cache: `waiting for Lighthouse lock (held by pid N)` (10m wait cap).

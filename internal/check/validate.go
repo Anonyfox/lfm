@@ -37,6 +37,7 @@ type Options struct {
 	CopyRequires    []slop.Require
 	CopyBans        []slop.Ban
 	CopyAllow       []slop.Allow
+	PreviewOrigin   *PreviewOrigin
 	ServedURL       string // Final fetched URL; enables loopback preview URL judgments.
 	File            string
 	RobotsHeader    []string

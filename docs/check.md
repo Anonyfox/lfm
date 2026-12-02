@@ -1,6 +1,6 @@
 # Checking a built page
 
-`lfm check [<url | folder | file.html>] [--project <dir>] [--release] [--json]`
+`lfm check [<url | folder | file.html>] [--origin <https://host>] [--project <dir>] [--release] [--json]`
 checks the initial HTML of any built page with compile's page rules: HTML, links,
 SEO, sharing, accessibility, forms, performance, design and copy. It reads without
 changing files or executing scripts. A client-rendered shell is checked as the
@@ -20,6 +20,8 @@ the same facts and validation settings as compile. The JSON report includes the
 absolute project path. Declared concept faces exempt intentional monospace labels
 and can change the `design.defaults` count; without project context those findings
 explain how `--project` supplies the declarations and validation settings.
+
+Use `lfm check http://localhost:8080/path/ --origin https://example.org` when a dev server builds URLs from the request host. Checks judge references on the served scheme, host and port using the supplied HTTP(S) origin and preserve their path, query and fragment. Fetches still use the original URLs. The report records the mapping and JSON includes `origin`. The target must be on localhost, 127.0.0.0/8 or ::1. Supply only an origin, without credentials, query or fragment.
 
 Without `--project`, the five page rules needing project facts are listed in
 `skipped`: links.declared, jsonld.block, commerce.discovery,
@@ -49,7 +51,7 @@ The report's `url` is the final fetched URL, or the local target argument. `cano
 is the first HTTP(S) canonical resolved against the page URL; `identity` uses that
 canonical, otherwise the final URL, or an empty string for local pages without one.
 Rules compare metadata against identity, so a localhost preview can declare its
-production URL. For pages served from localhost, 127.0.0.0/8 or ::1, URLs on the
+production URL. Without `--origin`, for pages served from localhost, 127.0.0.0/8 or ::1, URLs on the
 served origin are judged against the declared public canonical origin. Without a
 public canonical, public-host and mixed-content findings for loopback URLs are
 deferred to the live URL. The report includes one note explaining this policy;

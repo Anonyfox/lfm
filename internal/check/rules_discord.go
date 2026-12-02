@@ -43,7 +43,7 @@ func discordRule(d *Document) []Diagnostic {
 			}
 			_, analyzer := d.linkFacts()
 			base, baseErr := analyzer.Resolve(d.Options.URL)
-			u, err := analyzer.Resolve(value)
+			u, err := analyzer.Resolve(d.Options.PreviewOrigin.Map(value))
 			if d.Options.URL != "" && baseErr == nil && err == nil && !relatedHosts(base.Hostname(), u.Hostname()) {
 				issues = append(issues, d.At(n, Error, "Discord component JSON is on an unrelated host.", "Use the page's exact host, a parent domain or its subdomain; a sibling or suffix-lookalike domain does not qualify."))
 			}
@@ -107,6 +107,7 @@ func (v *discordValidator) add(path, problem string) {
 }
 
 func (v *discordValidator) destination(value, path string, limit int, navigation bool) {
+	value = v.d.Options.PreviewOrigin.Map(value)
 	if registry := v.d.Options.Registry; registry != nil && len(registry.Match(value)) == 0 && value != htmltext.UnescapeString(value) && len(registry.Match(htmltext.UnescapeString(value))) > 0 {
 		v.issues = append(v.issues, v.d.At(v.node, Error, "Discord "+path+" contains HTML entity escaping inside raw JSON.", "Use type=application/json for templated inline Discord JSON; Go's HTML template engine treats the vendor MIME as HTML context. Store raw & in config. Raw script JSON does not decode &amp; into &."))
 	}

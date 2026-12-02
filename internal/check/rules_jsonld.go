@@ -53,6 +53,9 @@ func (d *Document) jsonldFacts() []Diagnostic {
 	nodes := ldScripts(d)
 	for i, node := range nodes {
 		expanded, findings := jsonldcheck.Expand([]byte(Text(node)), d.Options.URL)
+		if p := d.Options.PreviewOrigin; p != nil {
+			mapGraphURLs(p, expanded)
+		}
 		d.jsonldExpanded = append(d.jsonldExpanded, ldBlock{node, expanded})
 		for _, finding := range findings {
 			level := Error
@@ -70,6 +73,24 @@ func (d *Document) jsonldFacts() []Diagnostic {
 		}
 	}
 	return d.jsonldFindings
+}
+
+// Schema.org URL properties can expand as node references or literal strings.
+func mapGraphURLs(p *PreviewOrigin, value any) {
+	switch v := value.(type) {
+	case []any:
+		for _, item := range v {
+			mapGraphURLs(p, item)
+		}
+	case map[string]any:
+		for k, item := range v {
+			if id, ok := item.(string); ok && (k == "@id" || k == "@value") {
+				v[k] = p.Map(id)
+			} else {
+				mapGraphURLs(p, item)
+			}
+		}
+	}
 }
 
 func jsonldRule(id string) func(*Document) []Diagnostic {

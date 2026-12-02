@@ -17,6 +17,11 @@ func (d *Document) linkFacts() ([]urlcheck.Reference, *urlcheck.Analyzer) {
 		d.linkAnalyzer = d.Options.Registry.Analyzer
 	}
 	d.linkRefs = urlcheck.AllReferences(d.Raw)
+	if p := d.Options.PreviewOrigin; p != nil {
+		for i := range d.linkRefs {
+			d.linkRefs[i].Value = p.Map(d.linkRefs[i].Value)
+		}
+	}
 	return d.linkRefs, d.linkAnalyzer
 }
 func (d *Document) linkAt(ref urlcheck.Reference, severity Severity, message, hint string) Diagnostic {
@@ -120,7 +125,7 @@ func linksBehaviorRule(d *Document) []Diagnostic {
 		// links need the configured document identity; inert template links do not.
 		value := Attr(node, "href")
 		if (node.Data == "a" || node.Data == "area") && d.Options.URL != "" && HasAttr(node, "href") && !strings.HasPrefix(value, "#") {
-			u, err := analyzer.Resolve(value)
+			u, err := analyzer.Resolve(d.Options.PreviewOrigin.Map(value))
 			base, baseErr := analyzer.Resolve(d.Options.URL)
 			if err == nil && baseErr == nil && u.Href(true) == base.Href(true) && u.Fragment() != "" {
 				id, err := fragmentID(u.Fragment())
@@ -135,7 +140,7 @@ func linksBehaviorRule(d *Document) []Diagnostic {
 			issues = append(issues, issue)
 		}
 		if d.Options.URL != "" && HasAttr(node, "download") && HasAttr(node, "href") {
-			destination, err := analyzer.Resolve(Attr(node, "href"))
+			destination, err := analyzer.Resolve(d.Options.PreviewOrigin.Map(Attr(node, "href")))
 			base, baseErr := analyzer.Resolve(d.Options.URL)
 			if err == nil && baseErr == nil && (destination.Scheme() == "http" || destination.Scheme() == "https") && (destination.Scheme() != base.Scheme() || destination.Host() != base.Host()) {
 				issues = append(issues, d.At(node, Warning, "download points to another origin; the browser can ignore the attribute.", "Use a same-origin emitted file or make the remote server return an appropriate download response."))

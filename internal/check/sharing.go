@@ -34,6 +34,7 @@ func metaValue(d *Document, key string) string {
 // Navigation may deliberately contain an anchor; externally fetched media may not.
 // URL syntax/publicness is established locally, never DNS or host acceptance.
 func sharingURL(d *Document, n *html.Node, value, label string, https, navigation bool) []Diagnostic {
+	value = d.Options.PreviewOrigin.Map(value)
 	checked := value
 	if navigation {
 		checked, _, _ = strings.Cut(value, "#")
@@ -52,7 +53,7 @@ func sharingURL(d *Document, n *html.Node, value, label string, https, navigatio
 // remote requests. Queries can version a static sidecar; fragments do not change it.
 func sharingAsset(d *Document, value string) ([]byte, string, bool) {
 	_, analyzer := d.linkFacts()
-	u, err := analyzer.Resolve(value)
+	u, err := analyzer.Resolve(d.Options.PreviewOrigin.Map(value))
 	base, baseErr := analyzer.Resolve(".")
 	if err != nil || baseErr != nil || u.Scheme() != base.Scheme() || u.Host() != base.Host() {
 		return nil, "", false

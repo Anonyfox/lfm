@@ -78,7 +78,7 @@ func sitemapCanonical(d *Document) *url.URL {
 		if n.Namespace != "" || !inHead(n) || !containsWord(Attr(n, "rel"), "canonical") {
 			continue
 		}
-		href := strings.TrimSpace(Attr(n, "href"))
+		href := d.Options.PreviewOrigin.Map(strings.TrimSpace(Attr(n, "href")))
 		if ref, err := url.Parse(href); err == nil && href != "" {
 			if base != nil {
 				ref = base.ResolveReference(ref)
@@ -246,7 +246,7 @@ func pageDates(d *Document, sitemapDate *string) []Diagnostic {
 func headCanonical(d *Document) (*html.Node, *url.URL) {
 	for _, n := range d.activeNodes("link[rel]") {
 		if n.Namespace == "" && inHead(n) && containsWord(Attr(n, "rel"), "canonical") {
-			u, err := url.Parse(strings.TrimSpace(Attr(n, "href")))
+			u, err := url.Parse(d.Options.PreviewOrigin.Map(strings.TrimSpace(Attr(n, "href"))))
 			if err == nil && u.Host != "" && u.IsAbs() {
 				return n, u
 			}

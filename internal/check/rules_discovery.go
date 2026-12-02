@@ -193,7 +193,7 @@ func fragmentDiscoveryRule(d *Document) []Diagnostic {
 	seen := map[*html.Node]bool{}
 	for _, n := range d.activeNodes("a[href], area[href]") {
 		value := Attr(n, "href")
-		resolved, err := analyzer.Resolve(value)
+		resolved, err := analyzer.Resolve(d.Options.PreviewOrigin.Map(value))
 		if err != nil || resolved.Fragment() == "" {
 			continue
 		}

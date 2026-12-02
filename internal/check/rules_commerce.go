@@ -43,6 +43,7 @@ func (d *Document) commerceFacts() []Diagnostic {
 		seen[raw] = true
 	}
 	inspect := func(node *html.Node, raw string) {
+		raw = d.Options.PreviewOrigin.Map(raw)
 		identity := commercecheck.Identity(raw)
 		u, _ := url.Parse(raw)
 		knownHost := u != nil && commercecheck.StripeHost(u.Hostname())
@@ -250,7 +251,7 @@ func legalRule(d *Document) []Diagnostic {
 	links := d.activeNodes("a[href]")
 	sells := len(d.Options.Commerce.Offers) > 0
 	for _, n := range links {
-		if u, err := url.Parse(Attr(n, "href")); err == nil && (u.Hostname() == "buy.stripe.com" || u.Hostname() == "checkout.stripe.com") {
+		if u, err := url.Parse(d.Options.PreviewOrigin.Map(Attr(n, "href"))); err == nil && (u.Hostname() == "buy.stripe.com" || u.Hostname() == "checkout.stripe.com") {
 			sells = true
 		}
 	}
