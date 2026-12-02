@@ -1,6 +1,6 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
-## Unreleased
+## 0.2.10 (2026-12-02)
 
 - `lfm check --origin https://example.org` judges loopback preview URLs on the supplied origin while fetching from the dev server.
 
