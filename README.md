@@ -14,6 +14,8 @@ build a page for one offer. Its own site, [lfm.cash](https://lfm.cash), compiles
 curl -fsSL https://lfm.cash/install.sh | sh
 ```
 
+[Get release notes by email](https://news.lfm.cash/?source=readme) (double opt-in): click the confirmation link we email you to subscribe, and unsubscribe with one click in every email.
+
 ![lfm check flags a generated page (violet gradient, cream background, stock phrases), then passes lfm.cash with 0 errors and 0 warnings](docs/media/demo.gif)
 
 Your agent writes an HTML template with its config and assets; lfm compiles them into a standalone
