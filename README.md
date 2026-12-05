@@ -118,9 +118,9 @@ update replaces untouched copies and keeps copies the project changed (`--force`
 command to update each folder with older copies.
 
 `lfm compile --json` prints the result as one object with `errors`, `warnings`, the findings under
-`validation`, `next` (`phase`, `do`, `skill`) and the installed `skills`. Exit status is 0 when
-`output/` was written, 1 when errors kept it unchanged or there is no project, and 2 for a mistake in the
-command line.
+`validation`, `next` (`phase`, `do`, `skill`) and the installed `skills`. Compile exits 0 after writing `output/`. With
+`--strict-warnings`, it still writes the output and exits 1 if warnings remain. Errors or a missing
+project exit 1. Command-line mistakes exit 2.
 
 Every compiled page includes a black footer with a boxed “crafted with lfm” link and the fixed Anonyfox credit. Configure branding, link groups and badges with [`footer`](docs/config.md), or set `"footer": false` for a client storefront.
 

@@ -132,6 +132,18 @@ func renderResult(w io.Writer, s term.Style, r compile.Result, err error) {
 	}
 }
 
+var strictWarningsFlag = flagSpec{name: "strict-warnings", usage: "exit 1 when the report contains warnings"}
+
+const strictWarningsNext = "fix the warnings above; --strict-warnings treats warnings as failures."
+
+func strictWarningsFailed(enabled bool, errors, warnings int) bool {
+	return enabled && errors == 0 && warnings > 0
+}
+
+func renderStrictWarnings(w io.Writer, warnings int) {
+	fmt.Fprintf(w, "strict: %d warning(s) fail this run (--strict-warnings)\n", warnings)
+}
+
 func findings(r compile.Result) string {
 	var parts []string
 	if n := r.Errors(); n > 0 {

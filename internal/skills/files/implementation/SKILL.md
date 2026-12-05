@@ -179,8 +179,8 @@ they are an `Open:` line for the owner, not URL parameters. No secret keys in th
 
 ## Round 4: review and fix
 
-Run `lfm compile --release --validate`. In headless Chrome it records runtime errors and scrolls the page by half a
-screen at [[.Screens]].
+Use `lfm compile --release --validate --strict-warnings` as the CI release gate.
+In headless Chrome it records runtime errors and scrolls the page by half a screen at [[.Screens]].
 It reports a first screen without heading or control, empty stretches, sideways scrolling, covered, tiny
 or low-contrast text, split values, motion that ignores reduced motion and text missing without
 JavaScript. It saves frames in the user cache; the `frames` line names the folder and, from run two, the

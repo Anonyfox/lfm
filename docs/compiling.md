@@ -15,7 +15,10 @@ of them report through the same findings, so a single run lists everything that 
 | audit | `--validate`: runtime probe, layout audit and Lighthouse. `--release`: reuse the exact artifact’s cached findings, or skip silently. |
 | publish | Replace `output/` with one rename. |
 
-Nothing is written before verify passes. A failed compile keeps the previous `output/` and exits with code 1.
+Nothing is written before verify passes. Errors keep the previous `output/` and exit 1.
+With `--strict-warnings`, a warning-only compile writes the same files and then exits 1.
+This uses the reported warning total, including release and Lighthouse findings. JSON includes
+`"strictWarnings": true` when the flag is set.
 Findings carry a rule ID, the location, what is wrong and how to fix it; `lfm rules <id>` explains a rule.
 
 The report ends with the next step and the skill for it, in this order: fix errors; collect research when

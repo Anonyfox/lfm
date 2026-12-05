@@ -58,7 +58,7 @@ deliverables/; its skill, such as 'lfm skills deck', shows how.`,
 
 var compileCommand = command{
 	name:    "compile",
-	args:    "[directory] [--release] [--validate] [--browser-jobs N] [--json]",
+	args:    "[directory] [--release] [--validate] [--browser-jobs N] [--strict-warnings] [--json]",
 	summary: "Check the project and build output/",
 	details: `
 Runs every check and replaces output/ only when no errors remain; warnings
@@ -85,11 +85,12 @@ implementation, or a deliverable's), the findings to resolve, the release
 review, or deploy; it names the skill that covers it. Compile never writes skills;
 after an upgrade, run the printed lfm skills install command to update them.
 --json prints the same result, findings and next step as one JSON object.
-Exit status: 0 when output/ was written; 1 when errors kept it unchanged or
-there is no project to compile; 2 for a mistake in the command line.`,
+Exit status: 0 on success; 1 for errors or a missing project; 2 for a mistake
+in the command line. With --strict-warnings, warnings exit 1 after writing output/.`,
 	flags: []flagSpec{
 		{name: "release", usage: "build critical CSS and prints; cached outputs need no Chrome, never Lighthouse"},
 		{name: "validate", usage: "add Lighthouse, browser audits and layout checks for proof/QA; implies --release"},
+		strictWarningsFlag,
 		{name: "browser-jobs", value: true, usage: "maximum concurrent browser jobs (default 2; LFM_BROWSER_JOBS)"},
 		{name: "json", usage: "print the result as JSON instead of the report"},
 	},
@@ -119,7 +120,7 @@ there is no project to compile; 2 for a mistake in the command line.`,
 		if result.Root == "" || errors.Is(err, context.Canceled) {
 			// Nothing was compiled: no project there, or Ctrl-C.
 			if p.has("json") && err != nil && !errors.Is(err, context.Canceled) {
-				if jerr := printJSONError(env.Stdout, err); jerr != nil {
+				if jerr := printJSONError(env.Stdout, err, p.has("strict-warnings")); jerr != nil {
 					return jerr
 				}
 				fmt.Fprintf(env.Stderr, "lfm: %v\n", err)
@@ -130,6 +131,11 @@ there is no project to compile; 2 for a mistake in the command line.`,
 		data := skills.NewData(env.Build.Version)
 		installed := skills.Find(result.Root, data)
 		next := nextStep(result, err, installed)
+		strict := p.has("strict-warnings")
+		strictFailed := err == nil && strictWarningsFailed(strict, result.Errors(), result.Warnings())
+		if strictFailed {
+			next.Phase, next.Do, next.Skill = "review", strictWarningsNext, ""
+		}
 		// JSON always carries the notice; human compile prints it once per
 		// version and folder. Stamp either way so a later human run stays quiet.
 		shown := outdatedNotes(result.Root, installed, func(folder string) bool {
@@ -140,14 +146,17 @@ there is no project to compile; 2 for a mistake in the command line.`,
 		}
 		next.Notes = append(shown, next.Notes...)
 		if p.has("json") {
-			if jerr := printJSON(env.Stdout, result, next, installed); jerr != nil {
+			if jerr := printJSON(env.Stdout, result, next, installed, strict); jerr != nil {
 				return jerr
 			}
 		} else {
 			renderResult(env.Stdout, s, result, err)
+			if strictFailed {
+				renderStrictWarnings(env.Stdout, result.Warnings())
+			}
 			renderNext(env.Stdout, s, next)
 		}
-		if err != nil {
+		if err != nil || strictFailed {
 			return errReported
 		}
 		return nil

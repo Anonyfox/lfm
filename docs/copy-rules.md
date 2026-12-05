@@ -2,7 +2,7 @@
 
 `lfm compile`, `lfm check URL`, and `lfm check folder/index.html` use the same
 embedded engine as `lfm check listing.txt` and `lfm check post.md`.
-Warnings do not change exit status; errors exit 1. `--json` uses the same
+Errors exit 1. Warnings also exit 1 with `--strict-warnings`. `--json` uses the same
 `validation.diagnostics`, `errors`, `warnings` and `next` fields for every target.
 Text targets run only copy rules, not page or browser checks; `--release --validate` requires HTML.
 

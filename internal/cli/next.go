@@ -261,11 +261,12 @@ func renderNext(w io.Writer, s term.Style, n next) {
 
 // printJSONError reports a compile that could not start, such as a folder
 // that is no project, in the same shape agents parse for results.
-func printJSONError(w io.Writer, err error) error {
+func printJSONError(w io.Writer, err error, strict bool) error {
 	out := struct {
-		Error string `json:"error"`
-		Next  next   `json:"next"`
-	}{Error: err.Error(), Next: next{Phase: "fix", Do: err.Error()}}
+		StrictWarnings bool   `json:"strictWarnings,omitempty"`
+		Error          string `json:"error"`
+		Next           next   `json:"next"`
+	}{StrictWarnings: strict, Error: err.Error(), Next: next{Phase: "fix", Do: err.Error()}}
 	if errors.Is(err, project.ErrNoProject) {
 		out.Next = next{Phase: "init", Do: "create the project with 'lfm init <folder>', then run 'lfm skills install' in it."}
 	}
@@ -275,15 +276,16 @@ func printJSONError(w io.Writer, err error) error {
 }
 
 // printJSON writes the compile result, the next step and the installed skills.
-func printJSON(w io.Writer, r compile.Result, n next, installed []skills.Copy) error {
+func printJSON(w io.Writer, r compile.Result, n next, installed []skills.Copy, strict bool) error {
 	out := struct {
 		compile.Result
-		Errors     int           `json:"errors"`
-		Warnings   int           `json:"warnings"`
-		DurationMS int64         `json:"durationMs"`
-		Next       next          `json:"next"`
-		Skills     []skills.Copy `json:"skills"`
-	}{r, r.Errors(), r.Warnings(), r.Duration.Milliseconds(), n, installed}
+		StrictWarnings bool          `json:"strictWarnings,omitempty"`
+		Errors         int           `json:"errors"`
+		Warnings       int           `json:"warnings"`
+		DurationMS     int64         `json:"durationMs"`
+		Next           next          `json:"next"`
+		Skills         []skills.Copy `json:"skills"`
+	}{r, strict, r.Errors(), r.Warnings(), r.Duration.Milliseconds(), n, installed}
 	if out.Skills == nil {
 		out.Skills = []skills.Copy{}
 	}

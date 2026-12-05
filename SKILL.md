@@ -57,6 +57,8 @@ compile again, and repeat until it says deploy:
 4. **fix** and **review**: 0 errors, 0 warnings, then `lfm compile --release --validate` and every saved frame.
 5. **deploy**: upload `output/` as is. lfm does not host pages; ask the user where it goes.
 
+Use `lfm check output/ --strict-warnings` as a release gate for the built page.
+
 `lfm compile --json` gives the same result as one JSON object, with `next.phase` and `next.skill`.
 
 `lfm check <url> --json` checks any existing page, from any framework, with the same page rules.

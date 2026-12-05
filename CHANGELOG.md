@@ -1,5 +1,9 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
+## Unreleased
+
+- `lfm check` and `lfm compile` accept `--strict-warnings` to exit 1 on warnings. Compile still writes `output/` when only warnings remain.
+
 ## 0.2.10 (2026-12-02)
 
 - `lfm check --origin https://example.org` judges loopback preview URLs on the supplied origin while fetching from the dev server.

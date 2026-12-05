@@ -1,6 +1,6 @@
 # Checking a built page
 
-`lfm check [<url | folder | file.html>] [--origin <https://host>] [--project <dir>] [--release] [--json]`
+`lfm check [<url | folder | file.html>] [--origin <https://host>] [--project <dir>] [--release] [--strict-warnings] [--json]`
 checks the initial HTML of any built page with compile's page rules: HTML, links,
 SEO, sharing, accessibility, forms, performance, design and copy. It reads without
 changing files or executing scripts. A client-rendered shell is checked as the
@@ -93,7 +93,8 @@ accepts only GET requests to supplied files. Lighthouse host checks remain in
 The page is first in files; other files are sorted by name. Remote names are absolute
 URLs; local names are folder-relative slash paths, and a file on another origin
 keeps its absolute URL. Local status is zero. Exit codes:
-0 means no errors (warnings allowed), 1 means errors or an unreadable page, 2 means a
+0 means the check passed. Errors, an unreadable page, or warnings with `--strict-warnings`
+exit 1. With the flag, JSON includes `"strictWarnings": true`. Exit 2 means a
 usage error. An unreadable page with `--json` produces the same report object, with one
 `build.failed` error diagnostic and a fix next step. The top-level `status` and
 page file retain the HTTP status when a response was received (including 404/500);

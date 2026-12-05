@@ -37,13 +37,14 @@ type checkResult struct {
 	Target  string `json:"target"`
 	Project string `json:"project,omitempty"`
 	pageread.Result
-	Validation check.Report  `json:"validation"`
-	Release    *checkRelease `json:"release,omitempty"`
-	Skipped    []skippedRule `json:"skipped"`
-	Errors     int           `json:"errors"`
-	Warnings   int           `json:"warnings"`
-	DurationMS int64         `json:"durationMs"`
-	Next       next          `json:"next"`
+	Validation     check.Report  `json:"validation"`
+	Release        *checkRelease `json:"release,omitempty"`
+	Skipped        []skippedRule `json:"skipped"`
+	Errors         int           `json:"errors"`
+	Warnings       int           `json:"warnings"`
+	StrictWarnings bool          `json:"strictWarnings,omitempty"`
+	DurationMS     int64         `json:"durationMs"`
+	Next           next          `json:"next"`
 }
 
 func pageRules(browser bool) ([]check.Rule, []skippedRule) {
@@ -63,7 +64,7 @@ func pageRules(browser bool) ([]check.Rule, []skippedRule) {
 }
 
 var checkCommand = command{
-	name: "check", args: "[<url | folder | file.html | file.txt | file.md>] [--origin <https://host>] [--lang <tag>] [--project <dir>] [--release] [--json]",
+	name: "check", args: "[<url | folder | file.html | file.txt | file.md>] [--origin <https://host>] [--lang <tag>] [--project <dir>] [--release] [--strict-warnings] [--json]",
 	summary: "Check a built page, plain text or Markdown",
 	details: `Checks any built page with the same rules compile runs on its own output,
 from any framework or host: HTML, links, SEO, sharing, accessibility, forms,
@@ -81,16 +82,16 @@ Static checks execute nothing. --release adds runtime errors, the frame-by-frame
 layout walk and Lighthouse. Release needs installed Chrome and Lighthouse plus
 loopback sockets. For URLs the browser visits the real page and runs its JavaScript, including analytics. Files use a sealed artifact server.
 --json prints the same findings as the human report.
-Exit status: 0 with no errors (warnings allowed); 1 for findings with errors or
-an unreadable page; 2 for a mistake in the command line.`,
-	flags: []flagSpec{{name: "origin", value: true, usage: "judge URLs on the served loopback origin as this HTTP(S) origin"}, {name: "lang", value: true, usage: "override the copy language (BCP-47 tag)"}, {name: "project", value: true, usage: "pair the built page with an lfm project"}, {name: "release", usage: "also run runtime, layout and Lighthouse checks"}, {name: "json", usage: "print the result as JSON instead of the report"}},
+Exit status: 0 with no errors; 1 for errors, an unreadable page, or warnings with
+--strict-warnings; 2 for a mistake in the command line.`,
+	flags: []flagSpec{{name: "origin", value: true, usage: "judge URLs on the served loopback origin as this HTTP(S) origin"}, {name: "lang", value: true, usage: "override the copy language (BCP-47 tag)"}, {name: "project", value: true, usage: "pair the built page with an lfm project"}, {name: "release", usage: "also run runtime, layout and Lighthouse checks"}, strictWarningsFlag, {name: "json", usage: "print the result as JSON instead of the report"}},
 	run:   runCheck,
 }
 
 func runCheck(ctx context.Context, env Env, p parsed) (resultErr error) {
 	defer func() {
 		if resultErr != nil && !errors.Is(resultErr, errReported) && !errors.Is(resultErr, errUsage) && p.has("json") {
-			if err := printJSONError(env.Stdout, resultErr); err != nil {
+			if err := printJSONError(env.Stdout, resultErr, p.has("strict-warnings")); err != nil {
 				resultErr = err
 			} else {
 				resultErr = errReported
@@ -205,7 +206,7 @@ func runCheck(ctx context.Context, env Env, p parsed) (resultErr error) {
 	if textTarget {
 		skipped = []skippedRule{{"page.*", "text targets run copy rules only"}}
 	}
-	r := checkResult{Target: p.args[0], Project: projectDir, Result: input, Validation: check.Report{Stage: "html", Diagnostics: []check.Diagnostic{}}, Skipped: skipped}
+	r := checkResult{StrictWarnings: p.has("strict-warnings"), Target: p.args[0], Project: projectDir, Result: input, Validation: check.Report{Stage: "html", Diagnostics: []check.Diagnostic{}}, Skipped: skipped}
 	if readErr == nil {
 		if textTarget {
 			r.Validation = check.CopyText(input.Page, strings.EqualFold(filepath.Ext(p.args[0]), ".md"), input.Options)
@@ -268,6 +269,10 @@ func runCheck(ctx context.Context, env Env, p parsed) (resultErr error) {
 		r.Next.Phase = "review"
 		r.Next.Do = "review the warnings above and check again."
 	}
+	strictFailed := strictWarningsFailed(r.StrictWarnings, r.Errors, r.Warnings)
+	if strictFailed {
+		r.Next.Do = strictWarningsNext
+	}
 	if preview != nil {
 		r.Origin = preview.Origin()
 		r.Next.Notes = append(r.Next.Notes, preview.Note())
@@ -308,9 +313,12 @@ func runCheck(ctx context.Context, env Env, p parsed) (resultErr error) {
 		if r.Release != nil {
 			renderRelease(env.Stdout, s, &release.Result{Audit: r.Release.Audit})
 		}
+		if strictFailed {
+			renderStrictWarnings(env.Stdout, r.Warnings)
+		}
 		renderNext(env.Stdout, s, r.Next)
 	}
-	if r.Errors > 0 {
+	if r.Errors > 0 || strictFailed {
 		return errReported
 	}
 	return nil
