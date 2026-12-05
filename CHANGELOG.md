@@ -1,6 +1,6 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
-## Unreleased
+## 0.2.11 (2026-12-05)
 
 - `lfm check` and `lfm compile` accept `--strict-warnings` to exit 1 on warnings. Compile still writes `output/` when only warnings remain.
 
