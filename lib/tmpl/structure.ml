@@ -235,7 +235,22 @@ let finish_attr t ~valued =
     t.parts <- [];
     Lit.reset t.css)
 
-let foreign b = b.in_foreign || List.exists (fun f -> f.name = "svg" || f.name = "math") b.open_
+(* Whether the current element is SVG or MathML. Browsers parse HTML again inside an integration
+   point (foreignObject, desc and title in SVG; the text elements and annotation-xml in MathML), so
+   the innermost of those, or of svg and math, decides. *)
+let foreign b =
+  let rec go = function
+    | [] -> b.in_foreign
+    | f :: rest -> (
+        match f.name with
+        | "foreignObject" | "desc" | "title" | "mi" | "mo" | "mn" | "ms" | "mtext"
+        | "annotation-xml"
+          when go rest ->
+            false
+        | "svg" | "math" -> true
+        | _ -> go rest)
+  in
+  go b.open_
 
 (* Every attribute a tag may end up with, through every branch. *)
 let rec all_attrs attrs =
@@ -491,9 +506,20 @@ let rec feed b c =
                  "Remove it; comments are <!-- … -->." ))
   | In_comment buf ->
       Buffer.add_char buf c;
-      if c = '>' && ends_with buf "-->" then (
-        emit b (Comment (Buffer.sub buf 0 (Buffer.length buf - 3)));
-        b.mode <- Data)
+      (* Where browsers end a comment: "-->" and "--!>", and the abrupt "<!-->" and "<!--->". *)
+      if c = '>' then
+        let n = Buffer.length buf in
+        let ending =
+          if n = 1 || (n = 2 && Buffer.nth buf 0 = '-') then Some n
+          else if ends_with buf "-->" then Some 3
+          else if ends_with buf "--!>" then Some 4
+          else None
+        in
+        Option.iter
+          (fun k ->
+            emit b (Comment (Buffer.sub buf 0 (n - k)));
+            b.mode <- Data)
+          ending
   | End_tag (buf, l) ->
       if c = '>' then (
         close_element b (String.trim (Buffer.contents buf)) l;
@@ -1135,3 +1161,15 @@ let%test "raw text ends where a browser ends it; <!-- in a script is refused" =
 let%test "| tojson in a script or a JS file is refused, before rendering" =
   (not (ok "<script>const c = {{ page.cfg | tojson }};</script>"))
   && Result.is_error (raw_st ~js:true "const c = {{ page.cfg | tojson }};")
+
+let%test "HTML again inside foreignObject; comments end where browsers end them" =
+  (not (ok "<svg><foreignObject><div/>text</foreignObject></svg>"))
+  && ok "<svg><foreignObject><div>text</div></foreignObject><path/></svg>"
+  &&
+  match st "<!--><p>{{ page.x }}</p><!---><!-- a --!><b></b>" with
+  | Ok
+      [
+        Comment ""; Element { name = "p"; _ }; Comment ""; Comment " a "; Element { name = "b"; _ };
+      ] ->
+      true
+  | _ -> false
