@@ -27,6 +27,11 @@
   (flags
    (:standard -O2))
   (names lfm_native_stubs))
+ (libraries lfm_base threads.posix unix fennec_hunt_prop)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx))
  (foreign_archives lfm_rs lfm_go)
  (c_library_flags
   (:include link_flags.sexp)))

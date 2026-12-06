@@ -3,8 +3,11 @@ open Lfm_base
 type plan = { files : (string * string) list; kind : [ `Standalone | `Site_page | `Site ] }
 
 let title_of name =
-  if not (String.exists (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true | _ -> false) name) then "New page"
-  else String.capitalize_ascii (String.concat " " (String.split_on_char '-' (Lfm_site.Discover.slugify name)))
+  if not (String.exists (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true | _ -> false) name)
+  then "New page"
+  else
+    String.capitalize_ascii
+      (String.concat " " (String.split_on_char '-' (Lfm_site.Discover.slugify name)))
 
 let page_html =
   {|<!doctype html>
