@@ -13,6 +13,7 @@ path = "src/lib.rs"
 
 [dependencies]
 fast_image_resize = "6"
+gif = "0.14"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 lightningcss = { version = "1.0.0-alpha.72", features = ["bundler"] }
 moxcms = "0.9"

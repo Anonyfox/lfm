@@ -14,7 +14,7 @@ use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer
 use image::{DynamicImage, ImageDecoder, ImageReader};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::io::{BufReader, Read};
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -60,12 +60,22 @@ fn svg_tree(bytes: &[u8], fonts: Option<&Fonts>) -> Result<resvg::usvg::Tree, St
     resvg::usvg::Tree::from_data(bytes, &opt).map_err(|e| e.to_string())
 }
 
-fn format_of(f: image::ImageFormat) -> Option<Format> {
+/// The raster formats lfm decodes; SVG is told apart before.
+#[derive(Clone, Copy)]
+enum Raster { Jpeg, Png, Webp, Gif }
+
+impl From<Raster> for Format {
+    fn from(r: Raster) -> Format {
+        match r { Raster::Jpeg => Format::Jpeg, Raster::Png => Format::Png, Raster::Webp => Format::Webp, Raster::Gif => Format::Gif }
+    }
+}
+
+fn raster_of(f: image::ImageFormat) -> Option<Raster> {
     match f {
-        image::ImageFormat::Jpeg => Some(Format::Jpeg),
-        image::ImageFormat::Png => Some(Format::Png),
-        image::ImageFormat::WebP => Some(Format::Webp),
-        image::ImageFormat::Gif => Some(Format::Gif),
+        image::ImageFormat::Jpeg => Some(Raster::Jpeg),
+        image::ImageFormat::Png => Some(Raster::Png),
+        image::ImageFormat::WebP => Some(Raster::Webp),
+        image::ImageFormat::Gif => Some(Raster::Gif),
         _ => None,
     }
 }
@@ -73,44 +83,53 @@ fn format_of(f: image::ImageFormat) -> Option<Format> {
 fn failed(e: impl ToString) -> Probed { Probed { error: Some(e.to_string()), ..Default::default() } }
 
 fn probe_one(path: &str) -> Probed {
-    // Headers only: a raster is read as far as its decoder needs, never whole.
-    let open = || std::fs::File::open(path).map(BufReader::new);
-    let mut head = Vec::with_capacity(1024);
-    match open() {
-        Ok(f) => { let _ = f.take(1024).read_to_end(&mut head); }
+    // One open per file: the head is read through the buffer without consuming it, so the format's
+    // own decoder reads the same reader from the start, as far as its header and no further.
+    let mut reader = match std::fs::File::open(path) {
+        Ok(f) => BufReader::new(f),
         Err(e) => return failed(e),
-    }
+    };
+    let head = match reader.fill_buf() {
+        Ok(h) => h.to_vec(),
+        Err(e) => return failed(e),
+    };
     if is_svg(&head) {
-        return match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| svg_tree(&b, None)) {
+        let mut bytes = Vec::new();
+        return match reader.read_to_end(&mut bytes).map_err(|e| e.to_string()).and_then(|_| svg_tree(&bytes, None)) {
             Ok(t) => Probed { format: Some(Format::Svg), width: t.size().width().round() as u32, height: t.size().height().round() as u32, alpha: true, ..Default::default() },
             Err(e) => failed(e),
         };
     }
-    let r = match open().map_err(|e| e.to_string()).and_then(|f| ImageReader::new(f).with_guessed_format().map_err(|e| e.to_string())) {
-        Ok(r) => r,
-        Err(e) => return failed(e),
-    };
-    let Some(fmt) = r.format() else { return failed("not an image lfm can read (JPEG, PNG, WebP, GIF or SVG)") };
-    let Some(format) = format_of(fmt) else { return failed(format!("{fmt:?} is not a format lfm reads; use JPEG, PNG, WebP, GIF or SVG")) };
-    let animated = match format {
-        Format::Webp => open().ok().and_then(|f| image::codecs::webp::WebPDecoder::new(f).ok()).is_some_and(|d| d.has_animation()),
-        Format::Png => open().ok().and_then(|f| image::codecs::png::PngDecoder::new(f).ok()).and_then(|d| d.is_apng().ok()).unwrap_or(false),
-        Format::Gif => {
-            use image::AnimationDecoder;
-            open().ok().and_then(|f| image::codecs::gif::GifDecoder::new(f).ok()).is_some_and(|d| d.into_frames().take(2).count() > 1)
-        }
-        _ => false,
-    };
-    match r.into_decoder() {
-        Ok(mut d) => {
-            let (w, h) = d.dimensions();
-            use image::metadata::Orientation::*;
-            let swap = matches!(d.orientation().unwrap_or(NoTransforms), Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH);
-            let (width, height) = if swap { (h, w) } else { (w, h) };
-            Probed { format: Some(format), width, height, alpha: d.color_type().has_alpha(), animated, error: None }
-        }
-        Err(e) => failed(e),
+    let Ok(fmt) = image::guess_format(&head) else { return failed("not an image lfm can read (JPEG, PNG, WebP, GIF or SVG)") };
+    let Some(raster) = raster_of(fmt) else { return failed(format!("{fmt:?} is not a format lfm reads; use JPEG, PNG, WebP, GIF or SVG")) };
+    let format = Format::from(raster);
+    use image::metadata::Orientation::*;
+    // Dimensions as displayed: a quarter turn swaps them.
+    fn shown(mut d: impl ImageDecoder, format: Format, animated: bool) -> Probed {
+        let (w, h) = d.dimensions();
+        let swap = matches!(d.orientation().unwrap_or(NoTransforms), Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH);
+        let (width, height) = if swap { (h, w) } else { (w, h) };
+        Probed { format: Some(format), width, height, alpha: d.color_type().has_alpha(), animated, error: None }
     }
+    let r = match raster {
+        Raster::Jpeg => image::codecs::jpeg::JpegDecoder::new(reader).map(|d| shown(d, format, false)),
+        Raster::Png => image::codecs::png::PngDecoder::new(reader).and_then(|d| { let a = d.is_apng()?; Ok(shown(d, format, a)) }),
+        Raster::Webp => image::codecs::webp::WebPDecoder::new(reader).map(|d| { let a = d.has_animation(); shown(d, format, a) }),
+        Raster::Gif => {
+            // Frames are counted from their headers; no pixel is decompressed.
+            let mut opts = gif::DecodeOptions::new();
+            opts.skip_frame_decoding(true);
+            return match opts.read_info(reader) {
+                Ok(mut d) => {
+                    let (width, height) = (d.width() as u32, d.height() as u32);
+                    let frames = (0..2).take_while(|_| matches!(d.next_frame_info(), Ok(Some(_)))).count();
+                    Probed { format: Some(format), width, height, alpha: true, animated: frames > 1, error: None }
+                }
+                Err(e) => failed(e),
+            };
+        }
+    };
+    r.unwrap_or_else(failed)
 }
 
 pub fn probe(frame: &Frame) -> Result<Vec<u8>, String> {
