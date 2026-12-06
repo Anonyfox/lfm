@@ -7,18 +7,51 @@ type t =
   | `List of t list
   | `Assoc of (string * t) list ]
 
+(* The shortest decimal that reads back as the same float: 0.1, not 0.10000000000000001. *)
+let shortest_float f =
+  let rec go p =
+    let s = Printf.sprintf "%.*g" p f in
+    if p >= 17 || float_of_string s = f then s else go (p + 1)
+  in
+  go 1
+
+(* JSON text is UTF-8: a byte sequence that is not (a folder name in another encoding) becomes
+   U+FFFD, so every reader of the output can parse it. *)
 let escape b s =
   Buffer.add_char b '"';
-  String.iter
-    (function
-      | '"' -> Buffer.add_string b "\\\""
-      | '\\' -> Buffer.add_string b "\\\\"
-      | '\n' -> Buffer.add_string b "\\n"
-      | '\r' -> Buffer.add_string b "\\r"
-      | '\t' -> Buffer.add_string b "\\t"
-      | c when Char.code c < 0x20 -> Printf.bprintf b "\\u%04x" (Char.code c)
-      | c -> Buffer.add_char b c)
-    s;
+  let n = String.length s in
+  let rec go i =
+    if i < n then
+      match s.[i] with
+      | '"' ->
+          Buffer.add_string b "\\\"";
+          go (i + 1)
+      | '\\' ->
+          Buffer.add_string b "\\\\";
+          go (i + 1)
+      | '\n' ->
+          Buffer.add_string b "\\n";
+          go (i + 1)
+      | '\r' ->
+          Buffer.add_string b "\\r";
+          go (i + 1)
+      | '\t' ->
+          Buffer.add_string b "\\t";
+          go (i + 1)
+      | c when Char.code c < 0x20 ->
+          Printf.bprintf b "\\u%04x" (Char.code c);
+          go (i + 1)
+      | c when Char.code c < 0x80 ->
+          Buffer.add_char b c;
+          go (i + 1)
+      | _ ->
+          let d = String.get_utf_8_uchar s i in
+          let len = Uchar.utf_decode_length d in
+          if Uchar.utf_decode_is_valid d then Buffer.add_substring b s i len
+          else Buffer.add_string b "\xEF\xBF\xBD";
+          go (i + len)
+  in
+  go 0;
   Buffer.add_char b '"'
 
 let rec to_buffer b : t -> unit = function
@@ -28,7 +61,7 @@ let rec to_buffer b : t -> unit = function
   (* JSON has no NaN or infinity. *)
   | `Float f when not (Float.is_finite f) -> Buffer.add_string b "null"
   | `Float f when Float.is_integer f && Float.abs f < 1e15 -> Printf.bprintf b "%.0f" f
-  | `Float f -> Printf.bprintf b "%.17g" f
+  | `Float f -> Buffer.add_string b (shortest_float f)
   | `String s -> escape b s
   | `List l ->
       Buffer.add_char b '[';
@@ -229,8 +262,15 @@ let%test "reads what it writes, escapes and surrogates included" =
   && Result.is_error (of_string "[1] 2")
   && to_string (`Float Float.nan) = "null"
 
-let%prop "round-trips any string [budget 100ms: 100 random strings]" =
- fun (s : string) -> of_string (to_string (`String s)) = Ok (`String s)
+let%prop "any string writes as valid JSON; valid UTF-8 round-trips [budget 100ms: 100 strings]" =
+ fun (s : string) ->
+  match of_string (to_string (`String s)) with
+  | Ok (`String t) -> if String.is_valid_utf_8 s then t = s else String.is_valid_utf_8 t
+  | _ -> false
+
+let%test "floats are written shortest; invalid UTF-8 becomes U+FFFD" =
+  to_string (`List [ `Float 0.1; `Float 1e-7; `Float (-2.5) ]) = "[0.1,1e-07,-2.5]"
+  && to_string (`String "a\xffb") = "\"a\xef\xbf\xbdb\""
 
 let%test "escapes control characters and quotes" =
   to_string (`Assoc [ ("a", `String "x\"\n\001") ]) = {|{"a":"x\"\n\u0001"}|}

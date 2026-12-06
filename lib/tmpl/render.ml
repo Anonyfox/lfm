@@ -139,12 +139,12 @@ let rec eval env sc (e : expr) : V.t =
             match Fuzzy.closest f keys with
             | Some k ->
                 Printf.sprintf
-                  "Did you mean %s? Otherwise add %S to the config, or guard it with is defined."
+                  "Did you mean %s? Otherwise add %s to the config, or guard it with is defined."
                   (path_text a ^ "." ^ k)
-                  f
+                  (Lfm_base.Text.quote f)
             | None ->
-                Printf.sprintf "Add %S to the config, or guard it with {%% if %s is defined %%}." f
-                  (path_text e)
+                Printf.sprintf "Add %s to the config, or guard it with {%% if %s is defined %%}."
+                  (Lfm_base.Text.quote f) (path_text e)
           in
           fail Tmpl_rules.bindings e.loc (Printf.sprintf "%s is not set." (path_text e)) fix)
   | Index (a, i) -> (
@@ -162,7 +162,7 @@ let rec eval env sc (e : expr) : V.t =
           | None ->
               fail Tmpl_rules.bindings e.loc
                 (Printf.sprintf "%s is not set." (path_text e))
-                (Printf.sprintf "Add %S to the config." k))
+                (Printf.sprintf "Add %s to the config." (Lfm_base.Text.quote k)))
       | b, k ->
           fail Tmpl_rules.render e.loc
             (Printf.sprintf "Cannot index %s with %s." (V.kind b) (V.kind k))
@@ -478,7 +478,7 @@ and css_check loc s =
     || Lfm_base.Text.contains s "/*" || Lfm_base.Text.contains s "*/"
   then
     fail Tmpl_rules.render loc
-      (Printf.sprintf "The value %S could break out of its CSS declaration." s)
+      (Printf.sprintf "The value %s could break out of its CSS declaration." (Lfm_base.Text.quote s))
       "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
        property's simple value."
   else s
@@ -500,7 +500,8 @@ and url_check loc attr v =
           let scheme = String.lowercase_ascii (String.sub u 0 i) in
           if not (List.mem scheme [ "http"; "https"; "mailto"; "tel" ]) then
             fail Tmpl_rules.render loc
-              (Printf.sprintf "%s=%S uses the scheme %s:, which a page link must not." attr v scheme)
+              (Printf.sprintf "%s=%s uses the scheme %s:, which a page link must not." attr
+                 (Lfm_base.Text.quote v) scheme)
               "Use a relative path, #fragment, http(s), mailto or tel."
       | _ -> ())
     candidates

@@ -297,8 +297,8 @@ let parse ~file src =
         (List.rev_map
            (fun (k, first) ->
              Rule.report Base_rules.config_duplicate_key ~at:(location ~file k.key_span)
-               (Printf.sprintf "%S is set twice in one object (first at line %d)." k.name
-                  first.key_span.start.line)
+               (Printf.sprintf "%s is set twice in one object (first at line %d)."
+                  (Text.quote k.name) first.key_span.start.line)
                ~fix:"Keep one of them.")
            !dups)
 

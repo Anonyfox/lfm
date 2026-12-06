@@ -280,54 +280,59 @@ let rec expr c (e : expr) : shape =
   | Caller -> Markup
 
 and access c e base f =
+  (* The path of what holds the field, from the expression itself; a value with no path (a filter's
+     result, a literal) is named neutrally. *)
+  let parent = match e.e with Attr (a, _) | Index (a, _) -> path_text a | _ -> None in
+  let holder = Option.value ~default:"the value" parent in
+  let q = Lfm_base.Text.quote f in
   match base with
   | Map m -> (
       match List.assoc_opt f m with
       | Some s -> s
       | None ->
           (if not (guarded c e) then
-             let p = Option.value ~default:"the value" (path_text e) in
-             let parent = String.sub p 0 (max 0 (String.length p - String.length f - 1)) in
              let keys = List.map fst m in
-             let fix =
-               match Fuzzy.closest f keys with
-               | Some k ->
-                   Printf.sprintf
-                     "Did you mean %s.%s? Otherwise add %S to the config, or guard it with {%% if \
-                      %s is defined %%}."
-                     parent k f p
-               | None when keys = [] ->
-                   Printf.sprintf
-                     "%s has no fields; add %S to the config, or guard it with {%% if %s is \
-                      defined %%}."
-                     parent f p
-               | None ->
-                   Printf.sprintf
-                     "%s has %s. Add %S to the config, or guard it with {%% if %s is defined %%}."
-                     parent
-                     (String.concat ", " (List.filteri (fun i _ -> i < 8) keys))
-                     f p
+             let guard =
+               match path_text e with
+               | Some p -> Printf.sprintf ", or guard it with {%% if %s is defined %%}" p
+               | None -> ""
              in
-             report c Tmpl_rules.bindings e.loc (p ^ " is not set.") fix);
+             let fix =
+               match (Fuzzy.closest f keys, parent) with
+               | Some k, Some p ->
+                   Printf.sprintf "Did you mean %s.%s? Otherwise add %s to the config%s." p k q
+                     guard
+               | Some k, None ->
+                   Printf.sprintf "Did you mean the field %s? Otherwise add %s%s." k q guard
+               | None, _ when keys = [] ->
+                   Printf.sprintf "%s has no fields; add %s to the config%s." holder q guard
+               | None, _ ->
+                   Printf.sprintf "%s has %s. Add %s to the config%s." holder
+                     (String.concat ", " (List.filteri (fun i _ -> i < 8) keys))
+                     q guard
+             in
+             let what =
+               match path_text e with
+               | Some p -> p ^ " is not set."
+               | None -> Printf.sprintf "The value has no field %s." f
+             in
+             report c Tmpl_rules.bindings e.loc what fix);
           Unknown)
   | Unknown -> Unknown
   | None_ ->
       (* null in the config: rendering would fail on the field, unless an if keeps it out. *)
-      (if not (guarded c e) then
-         let p = Option.value ~default:"the value" (path_text e) in
-         let parent = String.sub p 0 (max 0 (String.length p - String.length f - 1)) in
-         report c Tmpl_rules.bindings e.loc
-           (Printf.sprintf "%s is null, so it has no field %s." parent f)
-           (Printf.sprintf "Guard it with {%% if %s %%}, or give it a value in the config." parent));
+      if not (guarded c e) then
+        report c Tmpl_rules.bindings e.loc
+          (Printf.sprintf "%s is null, so it has no field %s." holder f)
+          (match parent with
+          | Some p ->
+              Printf.sprintf "Guard it with {%% if %s %%}, or give it a value in the config." p
+          | None -> "Give it a value in the config.");
       Unknown
   | s ->
       report c Tmpl_rules.render e.loc
-        (Printf.sprintf "%s is %s, which has no field %s."
-           (Option.value ~default:"The value"
-              (Option.map
-                 (fun p -> String.sub p 0 (String.length p - String.length f - 1))
-                 (path_text e)))
-           (kind s) f)
+        (Printf.sprintf "%s is %s, which has no field %s." (String.capitalize_ascii holder) (kind s)
+           f)
         "Read fields of maps only.";
       Unknown
 
@@ -880,3 +885,8 @@ let%test "a negated condition guards the else branch; a null's field needs a gua
   && chk' empty "{% if page.cta %}{{ page.cta.label }}{% endif %}" = []
   && chk' none "{{ page.cta.label }}" = [ "page.cta is null, so it has no field label." ]
   && chk' none "{% if page.cta %}{{ page.cta.label }}{% endif %}" = []
+
+let%test "a field read from a value with no path names it neutrally" =
+  match msgs "{{ (page.posts | first).titel }}" with
+  | [ m ] -> m = "The value has no field titel."
+  | _ -> false

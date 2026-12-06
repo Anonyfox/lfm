@@ -84,9 +84,10 @@ let rec check path kind (c : Config.t) =
   | One_of opts, String s ->
       [
         at c Base_rules.config_invalid
-          (Printf.sprintf "%s is %S, which is not one of %s." path s (String.concat ", " opts))
+          (Printf.sprintf "%s is %s, which is not one of %s." path (Text.quote s)
+             (String.concat ", " opts))
           (match Fuzzy.closest s opts with
-          | Some o -> Printf.sprintf "Did you mean %S?" o
+          | Some o -> Printf.sprintf "Did you mean %s?" (Text.quote o)
           | None -> "Use one of: " ^ String.concat ", " opts ^ ".");
       ]
   | One_of opts, _ -> bad ("one of " ^ String.concat ", " opts) "Write the value as a string."

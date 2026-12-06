@@ -245,7 +245,8 @@ let lex_expr (base : loc) s =
                   raise
                     (Problem
                        ( loc_at i,
-                         Printf.sprintf "%S is not part of a template expression." op,
+                         Printf.sprintf "%s is not part of a template expression."
+                           (Lfm_base.Text.quote op),
                          "Remove it." ))));
           go (i + len)
   in
@@ -473,7 +474,9 @@ and primary p =
           | _ -> fail p "Map keys are strings." "Quote the key: {\"src\": x}."
         in
         if List.mem_assoc k !items then
-          fail p (Printf.sprintf "The key %S is given twice." k) "Give each key once.";
+          fail p
+            (Printf.sprintf "The key %s is given twice." (Lfm_base.Text.quote k))
+            "Give each key once.";
         expect p Op.Colon;
         items := (k, expr p) :: !items
       in
@@ -774,7 +777,7 @@ let parse ~file src =
                         raise
                           (Problem
                              ( loc,
-                               Printf.sprintf "Unknown statement %S." kw,
+                               Printf.sprintf "Unknown statement %s." (Lfm_base.Text.quote kw),
                                "Use if, for, set or call." ))))
         in
         loop ()
@@ -860,7 +863,7 @@ let parse ~file src =
               raise
                 (Problem
                    ( loc,
-                     Printf.sprintf "%S is not a name to set." name,
+                     Printf.sprintf "%s is not a name to set." (Lfm_base.Text.quote name),
                      "Use a snake_case name: {% set total_price = … %}." ));
             Set
               {

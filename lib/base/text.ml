@@ -18,6 +18,22 @@ let find ?(from = 0) s sub =
 
 let contains s sub = find s sub <> None
 
+(* For messages: OCaml's %S escapes every non-ASCII byte (größe would print as gr\195\182…). *)
+let quote s =
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | '"' -> Buffer.add_string b "\\\""
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\t' -> Buffer.add_string b "\\t"
+      | c when Char.code c < 0x20 || c = '\x7f' -> Printf.bprintf b "\\x%02x" (Char.code c)
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b '"';
+  Buffer.contents b
+
 (* HTML's ASCII whitespace: space, tab, LF, FF, CR. *)
 let is_space = function ' ' | '\t' | '\n' | '\012' | '\r' -> true | _ -> false
 
@@ -65,6 +81,7 @@ let%test "find" =
   && find "" "a" = None
   && contains "x<text y" "<text"
   && find ~from:(-5) "abc" "b" = Some 1
+  && quote "gr\xc3\xb6\xc3\x9fe \"x\"\n" = "\"gr\xc3\xb6\xc3\x9fe \\\"x\\\"\\n\""
   && starts_with_ci ~prefix:"doctype" "DOCTYPE html"
   && starts_with_ci ~prefix:"on" "onclick"
   && (not (starts_with_ci ~prefix:"doctype" "doc"))

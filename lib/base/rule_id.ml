@@ -9,7 +9,9 @@ let valid_segment s =
 let of_string s =
   match String.split_on_char '.' s with
   | _ :: _ :: _ as segments when List.for_all valid_segment segments -> Ok s
-  | _ -> Error (Printf.sprintf "%S is not a rule ID: use lowercase segments joined by dots" s)
+  | _ ->
+      Error
+        (Printf.sprintf "%s is not a rule ID: use lowercase segments joined by dots" (Text.quote s))
 
 let v s = match of_string s with Ok id -> id | Error why -> invalid_arg why
 let to_string id = id

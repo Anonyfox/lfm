@@ -224,8 +224,13 @@ let unescape s =
           Buffer.add_char b s.[i];
           go (i + 1))
         else
-          match String.index_from_opt s i ';' with
-          | Some j when j - i <= 12 -> (
+          (* A reference is short: its ";" is looked for in the next 13 bytes only, so text full of
+             bare "&" stays linear. *)
+          let rec semi k =
+            if k >= n || k > i + 13 then None else if s.[k] = ';' then Some k else semi (k + 1)
+          in
+          match semi (i + 1) with
+          | Some j -> (
               let e = String.sub s (i + 1) (j - i - 1) in
               match match numeric e with Some c -> Some c | None -> Hashtbl.find_opt named e with
               | Some c ->
@@ -402,3 +407,7 @@ let%test "references: named ones authors type, strict numbers, U+FFFD for imposs
   && unescape "&nosuch;" = "&nosuch;"
   && Attr.tokens [ ("rel", Some "icon\napple-touch-icon\r\x0c x") ] "rel"
      = [ "icon"; "apple-touch-icon"; "x" ]
+
+let%test "text full of bare ampersands unescapes in linear time [budget 50ms: 1 MB]" =
+  let s = String.make 1_000_000 '&' ^ ";" in
+  String.length (unescape s) = 1_000_001

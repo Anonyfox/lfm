@@ -7,6 +7,10 @@ val find : ?from:int -> string -> string -> int option
 val contains : string -> string -> bool
 (** [contains s sub]; the empty string is in every string. *)
 
+val quote : string -> string
+(** A string in double quotes for a message: quotes, backslashes and control characters escaped,
+    every other character (non-ASCII included) as it is. *)
+
 val is_space : char -> bool
 (** ASCII whitespace as HTML and templates read it: space, tab, LF, FF, CR. *)
 

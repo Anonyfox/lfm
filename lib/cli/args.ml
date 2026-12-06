@@ -84,7 +84,7 @@ let parse_command (c : Spec.command) args =
             let names = List.map fst acts in
             ( Error
                 (err
-                   (Printf.sprintf "lfm %s has no action %S." c.name a)
+                   (Printf.sprintf "lfm %s has no action %s." c.name (Text.quote a))
                    (match Fuzzy.closest a names with
                    | Some n -> Printf.sprintf "Did you mean %s?" n
                    | None -> "Use one of: " ^ String.concat ", " names ^ ".")),
@@ -150,13 +150,13 @@ let parse args =
           match List.assoc_opt name Spec.retired with
           | Some instead ->
               usage_error ~json
-                (Printf.sprintf "lfm has no command %S." name)
+                (Printf.sprintf "lfm has no command %s." (Text.quote name))
                 (if String.starts_with ~prefix:"lfm " instead then "Run " ^ instead ^ "."
                  else Printf.sprintf "Run lfm %s." instead)
           | None ->
               let names = List.map (fun (c : Spec.command) -> c.name) Spec.commands in
               usage_error ~json
-                (Printf.sprintf "lfm has no command %S." name)
+                (Printf.sprintf "lfm has no command %s." (Text.quote name))
                 (match Fuzzy.closest name names with
                 | Some n -> Printf.sprintf "Did you mean lfm %s? Run lfm for the guide." n
                 | None -> "Run lfm for the guide and every command.")))

@@ -118,7 +118,7 @@ let classify fs ~url ~dir ~at_root e =
     else
       Violation
         (finding Site_rules.structure p
-           (Printf.sprintf "%S sits in a %s folder, which holds only pages." e.name
+           (Printf.sprintf "%s sits in a %s folder, which holds only pages." (Text.quote e.name)
               (if at_root then "site's root" else "group"))
            "Move it into the page that uses it, or into _shared/ if several pages do.")
   else if String.starts_with ~prefix:"_" e.name then underscore fs ~at_root p e.name

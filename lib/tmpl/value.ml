@@ -41,12 +41,7 @@ let kind = function
 (* Python's repr: the shortest text that reads back as the same float, with ".0" on integral values. *)
 let float_text f =
   if Float.is_integer f && Float.abs f < 1e16 then Printf.sprintf "%.1f" f
-  else
-    let rec go p =
-      let s = Printf.sprintf "%.*g" p f in
-      if p >= 17 || float_of_string s = f then s else go (p + 1)
-    in
-    go 1
+  else Lfm_base.Json.shortest_float f
 
 let%test "floats print as Jinja prints them" =
   float_text 8. = "8.0"
