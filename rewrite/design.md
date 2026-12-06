@@ -1,9 +1,8 @@
 # lfm in OCaml: the design
 
-The single source of truth for the rewrite. Status: **designing**, no code yet. Every section is
-**Decided** except the engine choices in 6.5 and 6.6 (Blitz, quickjs-ng, lexbor, the paginator, the
-Office layers), which wait for the spike; the subsections marked Decided inside them, and sections 13
-and 14 apart from their measuring engines, stand. A feature sweep on 2026-12-06 checked every capability of Go lfm 0.2.11 against this
+The single source of truth for the rewrite. Status: **design complete** (2026-12-06); the spike
+confirmed the engines of 6.5 and 6.6, and the skeleton (section 15, step 1) is next. Every section is
+**Decided**. A feature sweep on 2026-12-06 checked every capability of Go lfm 0.2.11 against this
 design; its resolutions are part of the sections below.
 
 How decisions are recorded: a proposal is marked **Proposed**; once the owner agrees it becomes
@@ -976,7 +975,7 @@ not ours.
 
 - **What it reads**: tags, attributes and the raw-text elements `script` and `style`, enough to know each
   expression's context. It does not build the HTML5 tree; the output checks run on the typed tree
-  the renderer emits (6.1), and lexbor serves foreign pages and the test oracle.
+  the renderer emits (6.1), and html5ever serves foreign pages and the test oracle.
 - **A block (`if`, `for`, `call`) holds whole elements or whole attributes**, as Shopify's
   liquid-html-parser requires.
   - `{% if x %}<div>{% endif %}…</div>` is an error.
@@ -1062,7 +1061,7 @@ are an error (`jsonld.block`).
   so there is exactly one source. `jsonld.empty` keeps its meaning; a missing path is a
   `template.bindings` finding (5.2).
 
-## 6. Build model — Decided (2026-12-06), except the engines of 6.5 and 6.6
+## 6. Build model — Decided (2026-12-06)
 
 Performance here is easy to lose and hard to win back. The implementation is not to be rushed: every
 stage is measured against the budgets before the next one is built on it.
@@ -1108,7 +1107,7 @@ discover → load → analyse → render → bundle → assemble → check → p
 - The assemble repairs and all checks work on that tree, and it is serialised once.
 - A fuzzed property test (parse ∘ serialise = identity) proves the shipped bytes are the bytes checked,
   so there is no reparse.
-- The full HTML5 parser (lexbor, 6.5) serves `lfm check` on foreign pages and is the test oracle.
+- The full HTML5 parser (html5ever, 6.5) serves `lfm check` on foreign pages and is the test oracle.
 
 **The rule library**, designed against what the Go version taught us. There, rules are not fused, 49 call
 sites compile a selector and walk the whole tree each time, assemble walks the tree about 12 times, there
@@ -1307,7 +1306,7 @@ get a cache designed for it.
 - **Budgets are enforced** by a benchmark test in CI against a migrated production site, not through the
   report.
 
-### 6.5 Quality checks beyond static analysis — Proposed, gated by a spike (2026-12-06)
+### 6.5 Quality checks beyond static analysis — Decided after the spike (2026-12-06)
 
 Go lfm drives Chrome and Lighthouse for checks that caught real production problems. The demands stay;
 the browser does not. Research on 2026-12-06 covered the Go inventory, embeddable engines, parsers and
@@ -1421,16 +1420,17 @@ Everything that needs scripts runs inside lfm. No browser is involved and no fla
 #### Parsing
 
 - **Pages we build** are checked on our own tree (6.1), with no reparse.
-- **lexbor** (C, Apache-2.0, v3.0, active), linked as one amalgamated C file, serves:
+- **html5ever** (Rust, already linked through Blitz) serves:
   - `lfm check` on foreign pages;
   - the oracle for the tree round trip.
 
-  It passes 100 % of the html5lib tree-construction tests and reports spec parse errors with byte offsets
-  ("the browser would repair this"). It also brings a Selectors Level 4 engine, encoding detection and
-  the WHATWG URL parser, replacing Go's `net/url`.
-- **lexbor's output is converted into the same OCaml tree**, with positions in a side table, so one rule
-  library runs on both.
-- **Fallback**: html5ever, which Blitz links anyway, with only line positions.
+  Spec parse errors come with line numbers through the tree sink ("the browser would repair this").
+  Selectors come from Stylo's `selectors` and URLs from the `url` crate (WHATWG), replacing Go's
+  `net/url`; all three are in the binary already. lexbor was measured 2.8× faster (0.03–0.16 ms a page)
+  and rejected: the difference is noise next to layout, and it would be a fourth parser (spike results
+  above; decided 2026-12-06).
+- **html5ever's output is converted into the same OCaml tree**, with positions in a side table, so one
+  rule library runs on both.
 
 #### Rejected
 
@@ -1448,7 +1448,7 @@ Measure on lfm.cash and three anonyfox.com pages:
 - **Blitz**: layout at three viewports, frames, and the linked size;
 - **quickjs-ng with a minimal DOM bound to Blitz**: script execution with the virtual clock, on the
   corpus pages' real scripts;
-- **lexbor against html5ever**: speed and positions on real pages.
+- **lexbor against html5ever**: speed and positions on real pages (done: html5ever).
 
 Nobody has published Blitz's per-page time or statically linked size, and lexbor's speed claims date
 from 2016.
@@ -1463,7 +1463,8 @@ Tier 3 (QuickJS and the DOM bound to Blitz) is measured the same way: the cost o
 pages' scripts with the virtual clock.
 
 If something does not fit, the implementation is engineered until it does. No check is dropped,
-weakened or moved behind a flag. Only after the spike does this section become Decided.
+weakened or moved behind a flag. The spike ran on 2026-12-06 (results below), and the owner decided
+this section on that basis.
 
 #### Spike results
 
@@ -1513,7 +1514,7 @@ Further results:
   identical. Both are noise next to 5–22 ms of layout. Blitz already links html5ever, Stylo's `selectors`
   and the `url` crate, so foreign pages parse with html5ever (line numbers through the tree sink), selectors
   come from `selectors`, URLs from `url`; lexbor is not linked. This changes the parsing plan below
-  (Proposed until the owner agrees).
+  (decided 2026-12-06).
 - **quickjs-ng with a DOM bound to Blitz: runs the real scripts, fits.** `spike/js-probe`:
   quickjs-ng 0.18 (through rquickjs), a thin JS DOM whose state lives in the Blitz document (about 20
   native calls: selectors, attributes, text, tree edits, inline style, geometry, computed style), and a
@@ -1542,7 +1543,7 @@ Further results:
   viewport change (about 4 ms on the heaviest page). A restyle limited to what the media and viewport
   change affects is the target.
 
-### 6.6 Deliverables — Proposed, gated by the spike (2026-12-06)
+### 6.6 Deliverables — Decided after the spike (2026-12-06)
 
 Every deliverable Go lfm makes survives (C1), builds in every build, and is verified in every
 build. Go lfm verified most of them only behind `--release` and `--validate` (a cold release took 23.6 s)
@@ -2026,7 +2027,7 @@ lfm_base → lfm_tty, lfm_native → lfm_html, lfm_tmpl, lfm_lang → lfm_site �
 | `lfm_base` | Source positions, `Diagnostic.t`, rule IDs, severities, catalogue types, our JSON parser with positions, UTF-8 helpers |
 | `lfm_tty` | Terminal capabilities, colour, width, hyperlinks (fennec `tty.ml`) |
 | `lfm_native` | The only library that calls C: typed modules over the stubs, one per engine (`Esbuild`, `Css`, `Image`, `Layout`, `Script`, `Html5`, `Pdf`, `Ooxml_check`, `Text`, `Fetch`, `Watch`, `Hash`, `Deflate`, `Regex`) and our own small hot-path stubs |
-| `lfm_html` | Our tree for pages we build (from our serializer); the tree for foreign pages (from lexbor) |
+| `lfm_html` | Our tree for pages we build (from our serializer); the tree for foreign pages (from html5ever) |
 | `lfm_tmpl` | The Jinja subset: lexer, parser, syntax tree, input inference, formatter, renderer |
 | `lfm_lang` | The 8 language packs, language detection, the copy engine, the AI-text estimate |
 | `lfm_site` | Discovery's classification over a listing passed in, the config schema as data, inheritance with origins, the page graph, URLs |
@@ -2097,7 +2098,7 @@ unavailable.
 | --- | --- |
 | Go c-archive | esbuild; `net/http` for `lfm check <url>` (TLS, HTTP/2, proxies, with the Go runtime already linked) |
 | Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu); Krilla, lopdf, hayro; hypher, harfrust, ICU4X (segmenter, normaliser, case mapping); Formualizer, rdocx; `regex-automata` (Go-compatible syntax, one automaton per language pack); BLAKE3; zlib-rs; `notify`; `subsetter`; the oxc parser (candidate, 6.5) |
-| C, built with the archives | lexbor, quickjs-ng, libxml2 |
+| C, built with the archives | quickjs-ng, libxml2 |
 
 **Selection: the best result first, the licence second.** A library is chosen because it is genuinely
 the best at its job; licences are reviewed later and only acted on if one turns out to be a real
@@ -2449,22 +2450,22 @@ each host several libraries; C libraries build alongside them (section 10).
 
 ### Tool by tool
 
-| Today | Used for | Proposed replacement | Evidence |
+| Today | Used for | Replacement | Evidence |
 | --- | --- | --- | --- |
 | esbuild (Go, in process) | JS/CSS bundling and minification | Same esbuild, as a Go c-archive (fennec) | fennec: cold context 0.4 s, warm rebuild in single-digit ms |
 | — | CSS parsing, minifying, lowering, bundling; the facts behind palette and contrast checks | Lightning CSS staticlib, with full error detail, plus its AST or a token stream for our checks | fennec |
-| Chrome: critical CSS (`release/browser.go`, `critical.js`) | First-screen CSS split | **Proposed (section 6.5)**: Blitz layout at three viewports, Stylo's matched rules, verified by Blitz renders; deterministic because nothing is asynchronous. Only when CSS ships as a file and is large | Kit page FCP 1.7 → 1.2 s in Chrome; seven determinism fixes, all from async loading |
-| Chrome: runtime probe and frame-by-frame layout audit (`release/runtime.go`, `layout.go`) | Overflow, covered text, empty stretches, small text, contrast, split values, missing glyphs, first screen, reduced motion, no-JS, frames for agents | **Proposed (section 6.5)**: static checks; Blitz for geometry, pixels and frames; quickjs-ng with a DOM bound to Blitz and a virtual clock for everything script-driven. All in every build | Gate: spike |
-| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Proposed (section 6.6)**: Blitz layout plus our own paginator (footnotes, hypher hyphenation, `target-counter`, gutter); **Krilla** writes every PDF (tagged, PDF/UA-1, PDF/A, CMYK, bleed); **lopdf** adds the PDF/X-4 output intent; **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
-| Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Proposed (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
-| Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Proposed (section 6.5)**: Lighthouse's Lantern (bundled, Apache-2.0) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
-| LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Proposed (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |
-| Microsoft Word, Excel and PowerPoint on macOS (`office/`) | Repair prompts, recalculation | **Proposed (section 6.6)**: the semantic checker ports the Open XML SDK constraints and every known repair trigger; **rdocx** reads our docx as an outside parser. Real Office runs only in lfm's nightly macOS canary, whose findings become checker rules | Repair detection exists today only in tests and behind env flags |
-| epubcheck (Java) | EPUB validity | **Proposed (section 6.6)**: our own validator, keyed to EPUBCheck's message IDs, covering everything our writer can get wrong; epubveri as checklist and linking candidate (AGPL; quality first, section 10). EPUBCheck runs in lfm's nightly canary | Needed in CI today; stores refuse files with EPUBCheck errors |
+| Chrome: critical CSS (`release/browser.go`, `critical.js`) | First-screen CSS split | **Decided (section 6.5)**: Blitz layout at three viewports, Stylo's matched rules, verified by Blitz renders; deterministic because nothing is asynchronous. Only when CSS ships as a file and is large | Kit page FCP 1.7 → 1.2 s in Chrome; seven determinism fixes, all from async loading |
+| Chrome: runtime probe and frame-by-frame layout audit (`release/runtime.go`, `layout.go`) | Overflow, covered text, empty stretches, small text, contrast, split values, missing glyphs, first screen, reduced motion, no-JS, frames for agents | **Decided (section 6.5)**: static checks; Blitz for geometry, pixels and frames; quickjs-ng with a DOM bound to Blitz and a virtual clock for everything script-driven. All in every build | Gate: spike |
+| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (footnotes, hypher hyphenation, `target-counter`, gutter); **Krilla** writes every PDF (tagged, PDF/UA-1, PDF/A, CMYK, bleed); **lopdf** adds the PDF/X-4 output intent; **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
+| Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Decided (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
+| Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, Apache-2.0) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
+| LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Decided (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |
+| Microsoft Word, Excel and PowerPoint on macOS (`office/`) | Repair prompts, recalculation | **Decided (section 6.6)**: the semantic checker ports the Open XML SDK constraints and every known repair trigger; **rdocx** reads our docx as an outside parser. Real Office runs only in lfm's nightly macOS canary, whose findings become checker rules | Repair detection exists today only in tests and behind env flags |
+| epubcheck (Java) | EPUB validity | **Decided (section 6.6)**: our own validator, keyed to EPUBCheck's message IDs, covering everything our writer can get wrong; epubveri as checklist and linking candidate (AGPL; quality first, section 10). EPUBCheck runs in lfm's nightly canary | Needed in CI today; stores refuse files with EPUBCheck errors |
 | Chrome for `lfm check <url>` runtime parts | Same as audit | The same in-process tiers as the build (section 6.5): Blitz, quickjs-ng with a DOM bound to Blitz, Lantern | |
 | Image decode, resize, encode | Responsive images, social images, favicons (Go lfm does none of the pixel work today) | **Decided (section 6.2)**: `image`, moxcms, fast_image_resize, libwebp (WebP only), mozjpeg (social), oxipng (icons), resvg (SVG) in the Rust staticlib; about 4 MB | Benchmarked on an M5, 2026-12-06: WebP q75 m4 (measured at q75; the default is q78) 163 ms per 3.84 MP; mozjpeg 119 ms; resize 7 ms vs 36 ms |
 | Font inspection and subsetting (`fontcheck`, `typeface`) | Font checks, embedding in Office and PDF | Port the inspection to OCaml (bounded binary reads); subsetting with Rust `subsetter` in the same staticlib | |
-| HTML5 parsing (Go `x/net/html`) | Every page check; "parses without browser repairs" | **Proposed (section 6.5)**: our own tree for built pages; **lexbor** (C, Apache-2.0, amalgamation) for foreign pages and as test oracle, also giving selectors, encoding detection and the WHATWG URL parser. Fallback: html5ever | lexbor: 100 % of html5lib tree-construction tests, parse errors with byte offsets; gate: spike |
+| HTML5 parsing (Go `x/net/html`) | Every page check; "parses without browser repairs" | **Decided (section 6.5)**: our own tree for built pages; **html5ever** (through Blitz) for foreign pages and as test oracle; selectors from `selectors`, URLs from `url` | Spike: lexbor 0.03–0.16 ms, html5ever 0.09–0.44 ms a page, identical trees |
 | JSON-LD expansion (`json-gold` + bundled Schema.org context) | JSON-LD checks | OCaml: expansion of the subset we check, against the bundled context | |
 | PDF reading (`pdfx`: pages, outline, scale) | Print checks | Checks run on the paginator's layout before it becomes a PDF; **hayro** renders the shipped bytes to confirm the file shows the same | |
 | ZIP writing (`zipx`) | EPUB, Office, downloads | OCaml writer over zlib-rs (`Deflate` in `lfm_native`), byte-exact as today | |
@@ -2472,7 +2473,7 @@ each host several libraries; C libraries build alongside them (section 10).
 ### New engines (section 6.5)
 
 - **Blitz** (Rust staticlib): headless layout and CPU raster for critical CSS, layout checks and frames.
-- **lexbor** (C): HTML5 parsing, selectors, encoding detection, URL parsing.
+- **html5ever**, `selectors`, `url` (Rust, through Blitz): HTML5 parsing of foreign pages, selectors, URLs.
 - **oxc parser** (Rust, candidate): a JS syntax tree for CPU and animation rules.
 - **quickjs-ng** (C): page scripts against a DOM bound to Blitz, with a virtual clock; Lantern for metrics.
 
@@ -2491,11 +2492,12 @@ each host several libraries; C libraries build alongside them (section 10).
 ## Open questions for the owner
 
 1. ~~The command name~~: `compile` stays (section 7, Decided 2026-12-06).
-2. The three-tier quality checks (6.5): confirm after the Blitz and lexbor spike.
-3. Deliverables (6.6): confirm after the extended spike. Office verification is proposed as four in-process
-   layers plus a nightly canary with real Office.
+2. ~~The three-tier quality checks (6.5)~~: Decided after the spike (2026-12-06), html5ever instead of lexbor.
+3. ~~Deliverables (6.6)~~: Decided after the spike (2026-12-06); libxml2 and the fit layer are measured
+   when they are built.
 4. ~~Test runner~~: fennec-hunt's inline tests, vendored (section 10, Decided 2026-12-06).
 5. ~~Deliverables authored in Markdown or HTML?~~ Decided (2026-12-06): books, decks and documents stay
    in Markdown (6.6).
 6. ~~Platforms~~: Linux and macOS, x64 and arm64, static (section 10, Decided 2026-12-06).
-7. Sizes and throughput of every engine: measured in the spike (Engines).
+7. ~~Sizes and throughput~~: measured in the spike (6.5 and 6.6 results); new engines are measured as they
+   are added.
