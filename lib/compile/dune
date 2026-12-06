@@ -1,3 +1,7 @@
 (library
  (name lfm_compile)
- (libraries lfm_base lfm_site lfm_tmpl unix))
+ (libraries lfm_base lfm_site lfm_tmpl unix fennec_hunt_prop)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

@@ -105,21 +105,66 @@ let compile (project : Discover.project) =
                   }
                 in
                 match Lfm_tmpl.Render.render env ~file nodes with
-                | Ok html ->
-                    Ok
-                      {
-                        path = Model.output_file ~slash p.path;
-                        bytes = Lfm_tmpl.Html.to_string html;
-                      }
+                | Ok html -> Ok html
                 | Error d -> Error [ d ])))
   in
-  let results =
+  let in_scope (p : Discover.page) = List.mem p.path scope in
+  (* Every page renders: links and fragments need the whole site. Only the scope reports and ships. *)
+  let rendered =
     if root_errs <> [] || model.findings <> [] then []
-    else
-      List.filter_map
-        (fun ((p : Discover.page), v) ->
-          if List.mem p.path scope then Some (render_page (p, v)) else None)
-        model.pages
+    else List.map (fun ((p : Discover.page), v) -> (p, render_page (p, v))) model.pages
+  in
+  let canonical (p : Discover.page) = Model.canonical ~slash p.path in
+  let link_pages =
+    List.filter_map
+      (fun ((p : Discover.page), r) ->
+        match r with
+        | Ok html ->
+            Some { Links.path = canonical p; file = Filename.concat p.dir "page.html"; html }
+        | Error _ -> None)
+      rendered
+  in
+  (* Every string in the site's config: an external link must be one of them (section 4). *)
+  let declared =
+    let acc = ref [] in
+    let rec walk (c : Config.t) =
+      match c.value with
+      | String s -> acc := s :: !acc
+      | Array l -> List.iter walk l
+      | Object l -> List.iter (fun (_, (m : Config.member)) -> walk m.v) l
+      | _ -> ()
+    in
+    Option.iter walk root_cfg;
+    List.iter (fun (l : Model.page_in) -> walk l.config) loaded;
+    !acc
+  in
+  let scope_files =
+    List.filter_map
+      (fun (p : Discover.page) ->
+        if in_scope p then Some (Filename.concat p.dir "page.html") else None)
+      pages
+  in
+  let base =
+    Model.base_url
+      (match root_cfg with
+      | Some _ -> root_cfg
+      | None -> Option.map (fun (l : Model.page_in) -> l.config) (List.nth_opt loaded 0))
+  in
+  let link_findings =
+    Links.check ~base ~slash ~declared link_pages
+    |> List.filter (fun (d : Diagnostic.t) ->
+        (* Orphans are a whole-site question; a targeted run reports only its own pages' links. *)
+        match d.location with
+        | Some l ->
+            List.mem l.file scope_files
+            && (List.length scope = List.length pages || Rule_id.to_string d.rule <> "links.orphan")
+        | None -> true)
+  in
+  let generated =
+    (match Links.sitemap ~base link_pages with
+      | Some s -> [ { path = "sitemap.xml"; bytes = s } ]
+      | None -> [])
+    @ match Links.robots ~base with Some s -> [ { path = "robots.txt"; bytes = s } ] | None -> []
   in
   let empty =
     match project with
@@ -132,11 +177,22 @@ let compile (project : Discover.project) =
   in
   let findings =
     empty @ root_errs @ comp_errs @ cfg_errs @ model.findings
-    @ List.concat_map (function Error ds -> ds | Ok _ -> []) results
+    @ List.concat_map
+        (fun ((p : Discover.page), r) -> match r with Error ds when in_scope p -> ds | _ -> [])
+        rendered
+    @ link_findings
   in
   {
     pages = List.length scope;
-    outputs = List.filter_map Result.to_option results;
+    outputs =
+      List.filter_map
+        (fun ((p : Discover.page), r) ->
+          match r with
+          | Ok html when in_scope p ->
+              Some { path = Model.output_file ~slash p.path; bytes = Lfm_tmpl.Html.to_string html }
+          | _ -> None)
+        rendered
+      @ generated;
     findings;
     partial = List.length scope < List.length pages;
   }

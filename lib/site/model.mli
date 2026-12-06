@@ -20,5 +20,8 @@ val canonical : slash:bool -> string -> string
 val slash : Config.t option -> Config.t -> bool
 (** The site's URL style: [trailingSlash] of the root (or the standalone page), default [true]. *)
 
+val base_url : Config.t option -> string
+(** The site's base URL without a trailing slash; [""] when the config has none. *)
+
 val output_file : slash:bool -> string -> string
 (** Where a page's HTML goes in the output: [pricing/index.html] or [pricing.html]. *)

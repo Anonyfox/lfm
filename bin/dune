@@ -2,4 +2,4 @@
  (name main)
  (public_name lfm)
  (package lfm)
- (libraries lfm_cli))
+ (libraries lfm_cli unix))
