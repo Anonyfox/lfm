@@ -88,57 +88,59 @@ let quirks_of = function
   | "quirks" -> Quirks
   | q -> malformed ("unknown quirks mode " ^ q)
 
-(* The engine call reads nothing into OCaml trees: each answer's stream is copied out, and the trees
-   are read afterwards on [par], one document per task. *)
+(* The engine call: every document in one request, each answer's stream copied out with its header
+   fields; no tree is read yet. *)
+let answers docs =
+  let size = List.fold_left (fun n (_, d) -> n + String.length d.bytes) 0 docs in
+  let w = Frame.writer ~size () in
+  let request =
+    Frame.encode w
+      (`Assoc
+         [
+           ( "docs",
+             `List
+               (List.map
+                  (fun (_, d) ->
+                    `Assoc
+                      [
+                        ("code_blob", Frame.blob w d.bytes);
+                        ("charset", match d.charset with Some c -> `String c | None -> `Null);
+                      ])
+                  docs) );
+         ])
+  in
+  call "the HTML parser" html5_parse request (fun v blob ->
+      paired "docs" docs (list "docs" v)
+      |> List.map (fun ((k, _), x) ->
+          ( k,
+            match opt_str "error" x with
+            | Some e -> Error e
+            | None ->
+                Ok
+                  ( blob x "tree_blob",
+                    int "elements" x,
+                    {
+                      nodes = [];
+                      lines = [||];
+                      encoding = str "encoding" x;
+                      malformed = bool "malformed" x;
+                      quirks = quirks_of (str "quirks" x);
+                      errors = List.map (fun e -> (int "line" e, str "message" e)) (list "errors" x);
+                      error_count = int "error_count" x;
+                    } ) )))
+
+(* Each answer's tree, read on [par]. *)
+let trees par =
+  Lfm_par.map par (fun (k, r) ->
+      ( k,
+        Result.bind r (fun (tree, elements, doc) ->
+            match read_tree tree ~elements with
+            | nodes, lines -> Ok { doc with nodes; lines }
+            | exception Malformed what ->
+                Error ("the HTML parser answered a malformed tree: " ^ what)) ))
+
 let parse ?(par = Lfm_par.sequential) (docs : ('k * input) list) =
-  if docs = [] then Ok []
-  else
-    let size = List.fold_left (fun n (_, d) -> n + String.length d.bytes) 0 docs in
-    let w = Frame.writer ~size () in
-    let request =
-      Frame.encode w
-        (`Assoc
-           [
-             ( "docs",
-               `List
-                 (List.map
-                    (fun (_, d) ->
-                      `Assoc
-                        [
-                          ("code_blob", Frame.blob w d.bytes);
-                          ("charset", match d.charset with Some c -> `String c | None -> `Null);
-                        ])
-                    docs) );
-           ])
-    in
-    call "the HTML parser" html5_parse request (fun v blob ->
-        paired "docs" docs (list "docs" v)
-        |> List.map (fun ((k, _), x) ->
-            ( k,
-              match opt_str "error" x with
-              | Some e -> Error e
-              | None ->
-                  Ok
-                    ( blob x "tree_blob",
-                      int "elements" x,
-                      {
-                        nodes = [];
-                        lines = [||];
-                        encoding = str "encoding" x;
-                        malformed = bool "malformed" x;
-                        quirks = quirks_of (str "quirks" x);
-                        errors =
-                          List.map (fun e -> (int "line" e, str "message" e)) (list "errors" x);
-                        error_count = int "error_count" x;
-                      } ) )))
-    |> Result.map
-         (Lfm_par.map par (fun (k, r) ->
-              ( k,
-                Result.bind r (fun (tree, elements, doc) ->
-                    match read_tree tree ~elements with
-                    | nodes, lines -> Ok { doc with nodes; lines }
-                    | exception Malformed what ->
-                        Error ("the HTML parser answered a malformed tree: " ^ what)) )))
+  if docs = [] then Ok [] else Result.map (trees par) (answers docs)
 
 (* ── Tests: through the real archive ── *)
 

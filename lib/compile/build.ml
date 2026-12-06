@@ -279,17 +279,29 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     | _ -> []
   in
   (* ── What would ship ── *)
-  let outputs =
+  let shipped =
     Prof.stage "serialise" (fun () ->
         List.filter_map
           (fun ((p : Discover.page), r) ->
             match r with Ok html when in_scope p -> Some (p, html) | _ -> None)
           rendered
         |> Lfm_par.map par (fun ((p : Discover.page), html) ->
-            {
-              Output.path = Model.output_file ~slash p.path;
-              body = Bytes (Lfm_html.Html.to_string html);
-            }))
+            (p, html, Lfm_html.Html.to_string html)))
+  in
+  (* ── The oracle: the shipped bytes as a browser parses them ── *)
+  let repairs =
+    Prof.stage "oracle" (fun () ->
+        Oracle.check ~par
+          (List.map
+             (fun ((p : Discover.page), tree, bytes) ->
+               { Oracle.file = Filename.concat p.dir "page.html"; tree; bytes })
+             shipped))
+  in
+  let outputs =
+    List.map
+      (fun ((p : Discover.page), _, bytes) ->
+        { Output.path = Model.output_file ~slash p.path; body = Bytes bytes })
+      shipped
     @ generated @ assets.files
   in
   let outputs, public_findings =
@@ -314,6 +326,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               match r with Error ds when in_scope p -> ds | _ -> [])
             rendered;
           link_findings;
+          repairs;
           assets.findings;
           public_findings;
         ];

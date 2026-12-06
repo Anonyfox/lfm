@@ -27,6 +27,9 @@ val at : string -> int -> string -> bool
 val at_ci : string -> int -> string -> bool
 (** {!at}, ignoring ASCII case. *)
 
+val equal_ci : string -> string -> bool
+(** [String.equal], ignoring ASCII case; allocates nothing. *)
+
 val starts_with_ci : prefix:string -> string -> bool
 (** [String.starts_with], ignoring ASCII case. *)
 

@@ -85,15 +85,15 @@ let at s pos sub =
   let rec eq k = k = m || (s.[pos + k] = sub.[k] && eq (k + 1)) in
   eq 0
 
-let at_ci s pos sub =
-  let m = String.length sub in
-  pos >= 0
-  && pos + m <= String.length s
-  &&
-  let rec eq k =
-    k = m || (Char.lowercase_ascii s.[pos + k] = Char.lowercase_ascii sub.[k] && eq (k + 1))
-  in
-  eq 0
+(* [sub] from [k] on equals [s] from [pos + k] on, ASCII case aside; the caller checks bounds. *)
+let rec same_ci s pos sub k =
+  k = String.length sub
+  || Char.lowercase_ascii (String.unsafe_get s (pos + k))
+     = Char.lowercase_ascii (String.unsafe_get sub k)
+     && same_ci s pos sub (k + 1)
+
+let at_ci s pos sub = pos >= 0 && pos + String.length sub <= String.length s && same_ci s pos sub 0
+let equal_ci a b = String.length a = String.length b && same_ci a 0 b 0
 
 let starts_with_ci ~prefix s =
   let m = String.length prefix in
@@ -126,6 +126,10 @@ let%test "find" =
   && drop_prefix ~prefix:"--" "--json" = Some "json"
   && at_ci "a URL(x)" 2 "url("
   && (not (at_ci "ur" 0 "url("))
+  && (not (at_ci "a" (-1) "a"))
+  && equal_ci "foreignObject" "FOREIGNOBJECT"
+  && (not (equal_ci "svg" "svgs"))
+  && equal_ci "" ""
   && drop_prefix ~prefix:"--" "-j" = None
 
 (* Over "a" and "b" only, so matches, near misses and overlaps are common: every fallback of the

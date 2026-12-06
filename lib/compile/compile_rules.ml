@@ -15,6 +15,11 @@ let leftover =
 
 let failed = Rule.define "build.failed" "The output could not be written, or the site is busy."
 
+(* The oracle *)
+let html_syntax =
+  Rule.define "html.syntax"
+    "The page has markup the browser repairs, so visitors get another page than the one checked."
+
 let engine =
   Rule.define "build.engine" "A linked engine failed: an internal error, not a problem in the site."
 

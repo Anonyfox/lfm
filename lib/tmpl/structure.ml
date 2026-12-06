@@ -215,16 +215,22 @@ let html_annotation attrs =
     attrs
 
 let foreign b =
+  let is = Lfm_base.Text.equal_ci in
+  (* Names as the parser reads them, case aside: it corrects SVG's case, so foreignobject is
+     foreignObject. An integration point holds HTML when it is in foreign content, and outside
+     foreign content everything is HTML anyway; annotation-xml only when its encoding says so. Each
+     frame is looked at once. *)
   let rec go = function
     | [] -> b.in_foreign
-    | f :: rest -> (
-        match f.name with
-        | ("foreignObject" | "desc" | "title" | "mi" | "mo" | "mn" | "ms" | "mtext") when go rest ->
-            false
-        (* annotation-xml holds HTML only when its encoding says so. *)
-        | "annotation-xml" when go rest && html_annotation f.fattrs -> false
-        | "svg" | "math" -> true
-        | _ -> go rest)
+    | f :: rest ->
+        let n = f.name in
+        if is n "svg" || is n "math" then true
+        else if
+          is n "foreignObject" || is n "desc" || is n "title" || is n "mi" || is n "mo" || is n "mn"
+          || is n "ms" || is n "mtext"
+        then false
+        else if is n "annotation-xml" then go rest && not (html_annotation f.fattrs)
+        else go rest
   in
   go b.open_
 
@@ -1130,7 +1136,9 @@ let%test "no expression inside a raw element's end tag or where one could begin"
   && ok "<style>a{width:{{ page.w }}}</style>"
 
 let%test "an HTML tag that ends SVG in browsers is refused inside it; annotation-xml needs HTML" =
-  (not (ok "<svg><text>A <b>B</b></text></svg>"))
+  ok "<svg><foreignobject><p>x</p></foreignobject></svg>"
+  && ok "<svg><FOREIGNOBJECT><p>x</p></FOREIGNOBJECT></svg>"
+  && (not (ok "<svg><text>A <b>B</b></text></svg>"))
   && (not (ok "<svg><p></p></svg>"))
   && ok "<svg><foreignObject><p>x</p></foreignObject></svg>"
   && ok {|<svg><font fill="red"></font></svg>|}
@@ -1186,3 +1194,11 @@ let%test "HTML again inside foreignObject; comments end where browsers end them"
       ] ->
       true
   | _ -> false
+
+let%test "deep nesting of integration-point names stays linear [budget 50ms: 60 levels, twice]" =
+  let nest name n =
+    String.concat "" (List.init n (fun _ -> "<" ^ name ^ ">"))
+    ^ "x"
+    ^ String.concat "" (List.init n (fun _ -> "</" ^ name ^ ">"))
+  in
+  ok (nest "mi" 60) && ok ("<svg>" ^ nest "desc" 60 ^ "</svg>")

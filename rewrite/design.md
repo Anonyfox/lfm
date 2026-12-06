@@ -2763,6 +2763,29 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        nor compile times (old and new binaries measured back to back).
      - The Rust side scales about 4.3× on 10 cores: memory and the allocator. A faster allocator is
        the candidate when `lfm check` on large sites asks for it.
+   - **The oracle (6.1), on every compiled page.**
+     - Every page's shipped bytes are parsed by `Html5` in one call, as UTF-8 (lfm says so, so
+       nothing is sniffed).
+     - `Lfm_html.Repair` compares the result with the tree every rule saw, as structure: elements by
+       name (case aside) and attribute names, and runs of text by place. Spaces between elements,
+       comments and doctypes do not count. Elements with an optional start tag (html, head, body,
+       tbody, colgroup) stand for their children. Raw-text bodies (noscript, iframe and others,
+       with scripting on) are not compared.
+     - The first difference becomes `html.syntax`, at the page's template, with a message for each
+       repair a browser makes: a block in `<p>`, body content in `<head>`, nested links or forms,
+       stray table content, repeated tags.
+     - The compare walks both trees through reusable per-depth cursors and allocates nothing as it
+       steps. A first version built a list per level and spent 3.5 ms on the 150-page site; this
+       one spends 0.46 ms. Walking both trees bare takes 0.2 ms.
+     - The whole stage takes about 6.9 ms of that site's compile. html5ever takes about 5 ms of it,
+       reading the trees about 1 ms.
+     - Writing it found two bugs in `Structure`'s test for foreign content.
+       - `foreignObject` was matched only as written, so `<foreignobject>` (which the parser reads
+         the same) left its HTML children treated as SVG. Names are now compared case aside with
+         `Text.equal_ci`, which allocates nothing.
+       - An integration-point name (`title`, `desc`, `mi` and others) evaluated the rest of the open
+         elements twice. Deep nesting of such names took exponential time. Now each open element is
+         looked at once.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.
