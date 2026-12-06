@@ -750,6 +750,8 @@ know from Jekyll, Eleventy and Hugo, and it matches the structure: `lfm-root.jso
 #### `site`
 
 - The root's config plus `site.pages`: every page in path order, each with the same shape as `page`.
+  `site.url` is the base URL as lfm reads it, without a trailing slash; a page's own address is its
+  `url` (`page.url`, `n.url`), never `site.url ~ n.path`, which repeats a base path.
 - Index, category and "related" lists are filters over it:
   `site.pages | selectattr("category", "eq", "essays")`.
 - A standalone page is a site of one, so `site` always exists with the same meaning.
@@ -2657,6 +2659,41 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        every exit.
      - *Tests*: a warm compile probes and hashes nothing (the media test fails if the index stops
        answering); the warm benchmark has its own 250 ms budget. 279 tests.
+   - **Review round 4: 50 findings, all fixed.** Two fresh reviews.
+     - *Security*:
+       - No expression where a raw element's end tag could begin (`</sty{{ … }}`), which also
+         crashed the parser.
+       - The JS tracker knows postfix `++`/`--`, property names that look like keywords (`x.in`) and
+         the `-->` line comment of classic scripts.
+       - SVG and MathML `<script>`/`<style>` are ordinary elements, as browsers parse them, and take
+         no expression.
+       - A CSS value goes only into a declaration's value, never where it could add rules or an
+         `@import`.
+       - Terminal control characters in findings are made visible.
+     - *Data safety*: bind mounts on the same device are found in `/proc/self/mountinfo` and
+       published inside; a dangling output link gets its folder; symlinked public folders leading out
+       are reported once, never walked.
+     - *Supply chain and CI*:
+       - `cargo --locked` and `go -mod=readonly`.
+       - Archives are fetched with a token and built without one.
+       - Release builds can only read; one job attests and publishes.
+       - Third-party actions are pinned by SHA.
+       - Published keys are not rebuilt.
+       - The budgets measure the release binary.
+       - Rust and Go unit tests run in their own job.
+     - *Engines*: the answer block is allocated before the engine runs; Go answers are freed without
+       entering Go; problems decode strictly; a header over 100 MP gets lfm's message; the JPEG probe
+       skips segments unread; fonts and SVG images are keyed through the index.
+     - *Correctness*:
+       - `checkout` takes any https URL.
+       - `site.url` is the normalised base.
+       - `for` and `set` names are snake_case.
+       - `upper` gives SS for ß.
+       - Integer `%` cannot overflow, and numbers beyond the float range are refused.
+       - Fragments match percent-decoded.
+       - `--json` after `--` is a positional.
+     - *Speed*: search and `replace` are linear (KMP); fuzzy matching skips words too far apart in
+       length. 300 tests, 6 Rust, 2 Go.
 
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.

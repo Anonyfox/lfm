@@ -1,20 +1,54 @@
+(* Knuth–Morris–Pratt: how far a partial match of [sub] falls back on a mismatch, so a search never
+   steps back in [s] and takes O(|s| + |sub|) whatever the text ("aaa…ab" in "aaa…a" included). *)
+let fallback sub =
+  let m = String.length sub in
+  let f = Array.make m 0 in
+  let k = ref 0 in
+  for i = 1 to m - 1 do
+    while !k > 0 && sub.[i] <> sub.[!k] do
+      k := f.(!k - 1)
+    done;
+    if sub.[i] = sub.[!k] then incr k;
+    f.(i) <- !k
+  done;
+  f
+
+(* Every non-overlapping match of a non-empty [sub] from [from] on, left to right: [on j] for each
+   start [j]; stops when [on] answers false. *)
+let scan ~from s sub on =
+  let n = String.length s and m = String.length sub in
+  let f = fallback sub in
+  let rec go i k =
+    if i < n then
+      let rec back k = if k > 0 && s.[i] <> sub.[k] then back f.(k - 1) else k in
+      let k = back k in
+      let k = if s.[i] = sub.[k] then k + 1 else k in
+      if k = m then (if on (i - m + 1) then go (i + 1) 0) else go (i + 1) k
+  in
+  go from 0
+
 let find ?(from = 0) s sub =
   let from = max 0 from in
-  let n = String.length s and m = String.length sub in
-  if m = 0 then Some (min from n)
+  let n = String.length s in
+  if sub = "" then Some (min from n)
   else
-    let c = sub.[0] in
-    let rec go i =
-      if i + m > n then None
-      else
-        match String.index_from_opt s i c with
-        | None -> None
-        | Some j when j + m > n -> None
-        | Some j ->
-            let rec eq k = k = m || (s.[j + k] = sub.[k] && eq (k + 1)) in
-            if eq 1 then Some j else go (j + 1)
-    in
-    go from
+    let found = ref None in
+    scan ~from s sub (fun j ->
+        found := Some j;
+        false);
+    !found
+
+let replace_all s ~sub ~by =
+  if sub = "" then invalid_arg "Text.replace_all: empty pattern";
+  let b = Buffer.create (String.length s) in
+  let last = ref 0 in
+  scan ~from:0 s sub (fun j ->
+      Buffer.add_substring b s !last (j - !last);
+      Buffer.add_string b by;
+      last := j + String.length sub;
+      true);
+  Buffer.add_substring b s !last (String.length s - !last);
+  Buffer.contents b
 
 let contains s sub = find s sub <> None
 
@@ -104,3 +138,14 @@ let%prop "agrees with a naive search [budget 100ms: 100 random pairs]" =
     go 0
   in
   find s sub = naive
+
+let%test "search and replace stay linear on repetitive text, and match as before" =
+  let a = String.make 200_000 'a' in
+  find (a ^ "b") (String.make 1000 'a' ^ "b") = Some (200_000 - 1000)
+  && find a (String.make 1000 'a' ^ "b") = None
+  && find ~from:3 "abcabc" "abc" = Some 3
+  && find "abc" "" = Some 0
+  && replace_all "aaaa" ~sub:"aa" ~by:"b" = "bb"
+  && replace_all "abcab" ~sub:"ab" ~by:"" = "c"
+  && replace_all "xyz" ~sub:"q" ~by:"r" = "xyz"
+  && String.length (replace_all a ~sub:(String.make 999 'a' ^ "b") ~by:"") = 200_000

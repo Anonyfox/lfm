@@ -63,18 +63,40 @@ type component = Component.t = {
 let implicit = [ "page"; "site"; "loop"; "caller" ]
 let reserved = implicit @ Parser.keywords @ Parser.banned_functions
 
-let component_name n =
-  let ident =
-    n <> ""
-    && (match n.[0] with 'a' .. 'z' -> true | _ -> false)
-    && String.for_all (function 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) n
+let ident n =
+  n <> ""
+  && (match n.[0] with 'a' .. 'z' -> true | _ -> false)
+  && String.for_all (function 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) n
+
+let taken n = List.mem n reserved || List.mem n Parser.filters
+
+(* The nearest valid name: lowercase, separators as "_", other characters dropped, starting with a
+   letter, clear of the names templates use. 2col becomes col; a name with no letters, component. *)
+let suggest n =
+  let b = Buffer.create (String.length n) in
+  String.iter
+    (fun c ->
+      match Char.lowercase_ascii c with
+      | ('a' .. 'z' | '0' .. '9' | '_') as c -> Buffer.add_char b c
+      | '-' | ' ' | '.' -> Buffer.add_char b '_'
+      | _ -> ())
+    n;
+  let s = Buffer.contents b in
+  let rec from i =
+    if i < String.length s && not (s.[i] >= 'a' && s.[i] <= 'z') then from (i + 1) else i
   in
-  if not ident then
-    let snake = String.map (function '-' | ' ' | '.' -> '_' | c -> Char.lowercase_ascii c) n in
+  let i = from 0 in
+  let s = String.sub s i (String.length s - i) in
+  let s = if s = "" then "component" else s in
+  if taken s then s ^ "_part" else s
+
+let component_name n =
+  if not (ident n) then
+    let snake = suggest n in
     Error
       ( Printf.sprintf "_shared/%s/ is not a component name: names are lowercase identifiers." n,
         Printf.sprintf "Rename it to _shared/%s/ (and its files to %s.*)." snake snake )
-  else if List.mem n reserved || List.mem n Parser.filters then
+  else if taken n then
     Error
       ( Printf.sprintf "_shared/%s/ clashes with the name %s that templates already use." n n,
         "Choose another name." )
@@ -809,7 +831,12 @@ let%test "a component reading page is an error with the input fix" =
   | _ -> false
 
 let%test "component names" =
-  component_name "site_footer" = Ok ()
+  suggest "2col" = "col"
+  && suggest "Site-Footer" = "site_footer"
+  && suggest "123" = "component"
+  && suggest "Page" = "page_part"
+  && Result.is_ok (component_name (suggest "-x.y"))
+  && component_name "site_footer" = Ok ()
   && Result.is_error (component_name "site-footer")
   && Result.is_error (component_name "page")
   && Result.is_error (component_name "join")

@@ -142,7 +142,15 @@ let build ~root pages =
   let values = List.map (fun ((p : page_in), n) -> (p.page, full n)) nodes in
   let site_fields =
     match Option.map value settings with
-    | Some (V.Map m) -> List.filter (fun (k, _) -> k <> "pages") m
+    | Some (V.Map m) ->
+        (* site.url is the base URL as lfm reads it, without a trailing slash, like page.url; a
+           page's own address is its url (n.url in site.pages). *)
+        List.filter_map
+          (fun (k, v) ->
+            if k = "pages" then None
+            else if k = "url" && base <> "" then Some (k, V.Str base)
+            else Some (k, v))
+          m
     | _ -> []
   in
   let site = V.Map (site_fields @ [ ("pages", V.List (List.map snd values)) ]) in
@@ -282,3 +290,11 @@ let%test "under a base path, page.path is where the page is served and page.url 
   && str (at "/a") "url" = "https://x.dev/docs/a/"
   && served ~base_url:"" ~slash:false "/a" = "/a"
   && served ~base_url:"https://x.dev/docs" ~slash:false "/" = "/docs/"
+
+let%test "site.url is the base URL without its trailing slash" =
+  let root = cfg "lfm-root.json" {|{"url":"https://x.dev/docs/"}|} in
+  let m =
+    build ~root:(Some root)
+      [ { page = pg "/a" "s/a"; config = Config.merge ~root ~page:(cfg "s/a/lfm.json" "{}") } ]
+  in
+  str m.site "url" = "https://x.dev/docs"

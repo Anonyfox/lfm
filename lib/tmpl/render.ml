@@ -46,8 +46,11 @@ let rec lookup sc x =
 (* The arithmetic operators, apart from the other binops, so every match on them is total. *)
 type arith = Plus | Minus | Times | Modulo
 
-(* Python's modulo takes the sign of the divisor: -7 % 3 is 2, as in Jinja. *)
-let floor_mod x y = ((x mod y) + y) mod y
+(* Python's modulo takes the sign of the divisor: -7 % 3 is 2, as in Jinja. Corrected only when the
+   signs differ, so no sum can overflow (y = min_int included). *)
+let floor_mod x y =
+  let r = x mod y in
+  if r <> 0 && r < 0 <> (y < 0) then r + y else r
 
 let floor_rem x y =
   let r = Float.rem x y in
@@ -303,20 +306,7 @@ and filter loc name v args kwargs =
         in
         go 0;
         V.Str (Buffer.contents b))
-      else
-        let b = Buffer.create (String.length s) in
-        let lo = String.length o in
-        let rec go i =
-          if i > String.length s - lo then Buffer.add_substring b s i (String.length s - i)
-          else if Lfm_base.Text.at s i o then (
-            Buffer.add_string b n;
-            go (i + lo))
-          else (
-            Buffer.add_char b s.[i];
-            go (i + 1))
-        in
-        go 0;
-        V.Str (Buffer.contents b)
+      else V.Str (Lfm_base.Text.replace_all s ~sub:o ~by:n)
   | (Lower | Upper | Trim | Replace), _ -> bad "a string"
   | Length, V.List l -> V.Int (List.length l)
   | Length, V.Map m -> V.Int (List.length m)
@@ -504,8 +494,8 @@ and css_check loc s =
   if
     String.exists
       (function
-        (* & too: in <svg><style> and SVG files a character reference is decoded first; and the
-           form feed, which CSS reads as a line break. *)
+        (* & too, kept out though values never reach an SVG style (where a character reference
+           would be decoded first); and the form feed, which CSS reads as a line break. *)
         | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' | '&' | '\012' -> true
         | _ -> false)
       s
@@ -562,7 +552,7 @@ and json_literal loc v =
     else if s.[!i] = '\'' then Buffer.add_string b "\\u0027"
     else if s.[!i] = '`' then Buffer.add_string b "\\u0060"
     else if s.[!i] = '$' then Buffer.add_string b "\\u0024"
-      (* In <svg><script> and in SVG files, character references are decoded before JS runs. *)
+      (* Kept inert though values never reach an SVG script, where references are decoded. *)
     else if s.[!i] = '&' then Buffer.add_string b "\\u0026"
     else if
       !i + 2 < n
@@ -951,6 +941,10 @@ let%test "modulo follows Jinja (Python): the result takes the divisor's sign" =
   floor_mod (-7) 3 = 2
   && floor_mod 7 (-3) = -2
   && floor_mod 7 3 = 1
+  && floor_mod (-1) min_int = -1
+  && floor_mod 1 min_int = min_int + 1
+  && floor_mod max_int max_int = 0
+  && floor_mod (-6) 3 = 0
   && floor_rem (-7.5) 2. = 0.5
   && floor_rem 7.5 (-2.) = -0.5
   && floor_rem 4. 2. = 0.
@@ -1016,18 +1010,6 @@ let%test "a single-quoted value keeps its double quotes inside its value" =
   | Ok out -> out = {|<div data-cfg="{&#34;name&#34;: &#34;a onfocus=alert(1) b&#34;}"></div>|}
   | Error _ -> false
 
-let%test "values in SVG scripts and styles cannot smuggle a character reference" =
-  let env =
-    make_env
-      ~globals:[ ("page", V.Map [ ("x", V.Str "&quot;;alert(1);//"); ("c", V.Str "red&#125;") ]) ]
-      ~site:(V.Map []) ()
-  in
-  let r s = Result.map Html.to_string (render env ~file:"p.html" (tpl s)) in
-  (match r "<svg><script>const n = {{ page.x }};</script></svg>" with
-    | Ok out -> not (Lfm_base.Text.contains out "&quot;")
-    | Error _ -> false)
-  && Result.is_error (r "<svg><style>a{fill:{{ page.c }}}</style></svg>")
-
 let%test "modulo by a float zero is a finding; big integers order exactly; trim takes any space" =
   let env = make_env ~globals:[ ("page", V.Map []) ] ~site:(V.Map []) () in
   let r s = Result.map Html.to_string (render env ~file:"p.html" (tpl s)) in
@@ -1087,7 +1069,7 @@ let%fixture contexts : (string * (Structure.node list -> bool)) list =
         let lit =
           String.sub b (String.length pre) (String.length b - String.length pre - String.length post)
         in
-        let t = Lit.create ~js:true in
+        let t = Lit.create ~js:true () in
         Lit.feed t lit;
         Lit.where t = In_code
     | _ -> false
@@ -1112,6 +1094,22 @@ let%fixture contexts : (string * (Structure.node list -> bool)) list =
       | _ -> false );
     ({|<p style="color:{{ page.v }}">x</p>|}, only_attr "style" one_text);
   ]
+
+(* The property below accepts a refusal; this keeps it honest: an ordinary value renders in every
+   context, in its shape. *)
+let%test "an ordinary value renders in every context the property checks" =
+  let env = make_env ~globals:[ ("page", V.Map [ ("v", V.Str "x1") ]) ] ~site:(V.Map []) () in
+  List.for_all
+    (fun (src, shape) ->
+      match render env ~file:"p.html" (tpl src) with
+      | Error _ -> false
+      | Ok html -> (
+          match
+            Result.bind (Parser.parse ~file:"out.html" (Html.to_string html)) Structure.build
+          with
+          | Ok nodes -> shape nodes
+          | Error _ -> false))
+    contexts
 
 let%prop
     "no value leaves its context, in any context [budget 1500ms: 400 hostile values × 8 contexts]" =

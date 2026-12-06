@@ -37,8 +37,6 @@ let rec of_source ~source ~file (s : J.t) =
   in
   { value; origin = o s.span }
 
-(* A page's null removes a key; where nothing is merged under it, there is nothing to remove, and the
-   null goes too, at any depth. *)
 (* A config file's text: one JSON object, the site's root config when the file is lfm-root.json. *)
 let parse ~file text =
   let source = if Filename.basename file = "lfm-root.json" then Root else Page in
@@ -53,6 +51,8 @@ let parse ~file text =
             ~fix:"Wrap the settings in { … }; an empty config is {}.";
         ]
 
+(* A page's null removes a key; where nothing is merged under it, there is nothing to remove, and the
+   null goes too, at any depth. *)
 let rec strip_nulls t =
   match t.value with
   | Object l ->

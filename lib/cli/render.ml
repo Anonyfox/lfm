@@ -3,12 +3,19 @@ module T = Lfm_tty.Tty
 
 let indent = "       "
 
+(* Text from outside lfm (folder names, template text, config keys) as it may reach a terminal:
+   control characters other than the line break become "?", so none can move the cursor, recolour
+   or retitle the terminal. *)
+let printable s =
+  if not (String.exists (fun c -> (c < ' ' && c <> '\n') || c = '\127') s) then s
+  else String.map (fun c -> if (c < ' ' && c <> '\n') || c = '\127' then '?' else c) s
+
 (* Paths under the working folder print relative to it: shorter for people, fewer tokens for agents. *)
 let cwd = lazy (Sys.getcwd ())
 
 let relative f =
   let f = Fs.relative ~base:(Lazy.force cwd) f in
-  match Text.drop_prefix ~prefix:"./" f with Some r when r <> "" -> r | _ -> f
+  printable (match Text.drop_prefix ~prefix:"./" f with Some r when r <> "" -> r | _ -> f)
 
 (* A file:// URL for a path: every byte outside the unreserved set and "/" percent-encoded, so spaces,
    # and non-ASCII names link correctly. *)
@@ -70,11 +77,11 @@ let finding caps { first = d; count = n } =
   Printf.sprintf "%s  %s%s\n%s%s\n%s%s  %s\n" sev
     (T.styled caps T.Bold (Rule_id.to_string d.rule))
     (if where = "" then "" else "  " ^ where)
-    indent d.message indent (T.styled caps T.Dim "fix") d.fix
+    indent (printable d.message) indent (T.styled caps T.Dim "fix") (printable d.fix)
 
 let report ?body caps (r : Report.t) =
   let b = Buffer.create 512 in
-  Option.iter (fun h -> Buffer.add_string b (h ^ "\n\n")) r.headline;
+  Option.iter (fun h -> Buffer.add_string b (printable h ^ "\n\n")) r.headline;
   Option.iter
     (fun f ->
       Buffer.add_string b (f caps);
@@ -85,7 +92,7 @@ let report ?body caps (r : Report.t) =
     List.partition (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
   in
   List.iter (fun g -> Buffer.add_string b (finding caps g ^ "\n")) (groups errs @ groups warns);
-  Buffer.add_string b (T.styled caps T.Bold "next" ^ "  " ^ r.next ^ "\n");
+  Buffer.add_string b (T.styled caps T.Bold "next" ^ "  " ^ printable r.next ^ "\n");
   Buffer.contents b
 
 let help caps (c : Spec.command) =
@@ -142,3 +149,14 @@ let%test "repeated findings collapse into one entry" =
 
 let%test "file links are percent-encoded" =
   file_url "/a b/#c/\xc3\xa4.html" = "file:///a%20b/%23c/%C3%A4.html"
+
+let%test "control characters from outside never reach the terminal" =
+  printable "a\027[31mb\nc\007\127" = "a?[31mb\nc??"
+  && printable "plain" == "plain"
+  &&
+  let r =
+    Report.make "x"
+      ~findings:[ Rule.report Cli_rules.usage "bad \027]0;title\007 name" ~fix:"fix \027[2J" ]
+      ~next:"n"
+  in
+  not (String.contains (report T.plain r) '\027')

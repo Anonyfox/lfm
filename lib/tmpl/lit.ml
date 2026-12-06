@@ -7,7 +7,7 @@
    bracket, a comma, a colon, a semicolon, the start, or one of the keywords that take an expression
    (return, typeof, …); division after a value (a name, a number, a closing bracket, a string). *)
 
-type where = In_code | In_string | In_template | In_regex | In_comment
+type where = In_code | In_rule | In_string | In_template | In_regex | In_comment
 
 type mode =
   | Code
@@ -36,9 +36,18 @@ type t = {
   mutable parens : bool list;
       (** for each open "(": whether it is a condition (after if, while, for, with), after whose ")"
           an expression starts, so a "/" there is a regex *)
+  mutable prev : char;  (** the character before this one in code, spaces included *)
+  mutable prev2 : char;  (** and the one before that *)
+  mutable property : bool;  (** the identifier being read follows a ".": a name, never a keyword *)
+  mutable bol : bool;  (** only whitespace since the line began *)
+  mutable dashes_at_bol : bool;  (** the last "--" began a line: "-->" there is a comment *)
+  outer : int;  (** CSS: the block depth at the start, 1 for a style attribute's declarations *)
+  mutable depth : int;  (** CSS: the blocks open *)
+  mutable in_value : bool;  (** CSS: after a declaration's ":", before its ";" or the block's end *)
 }
 
-let create ~js =
+let create ?(declarations = false) ~js () =
+  let outer = if declarations then 1 else 0 in
   {
     js;
     mode = Code;
@@ -47,6 +56,14 @@ let create ~js =
     word = Buffer.create 16;
     braces = [];
     parens = [];
+    prev = '\000';
+    prev2 = '\000';
+    property = false;
+    bol = true;
+    dashes_at_bol = false;
+    outer;
+    depth = outer;
+    in_value = false;
   }
 
 let reset t =
@@ -55,7 +72,14 @@ let reset t =
   t.last_word <- "";
   Buffer.clear t.word;
   t.braces <- [];
-  t.parens <- []
+  t.parens <- [];
+  t.prev <- '\000';
+  t.prev2 <- '\000';
+  t.property <- false;
+  t.bol <- true;
+  t.dashes_at_bol <- false;
+  t.depth <- t.outer;
+  t.in_value <- false
 
 let ident c = match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '$' -> true | _ -> false
 let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
@@ -80,19 +104,51 @@ let value_ended t =
   t.last <- 'a';
   t.last_word <- ""
 
+(* A property name (x.in, a?.return) is a name, whatever word it is: a "/" after it divides. *)
 let end_word t =
   if Buffer.length t.word > 0 then (
-    t.last_word <- Buffer.contents t.word;
+    t.last_word <- (if t.property then "" else Buffer.contents t.word);
     Buffer.clear t.word)
 
+(* The two characters before [c] in code and where the line stands, for "++", "--" and "-->". *)
+let note t c =
+  if c = '-' && t.prev <> '-' then t.dashes_at_bol <- t.bol;
+  if c = '\n' then t.bol <- true else if not (space c) then t.bol <- false;
+  t.prev2 <- t.prev;
+  t.prev <- c
+
+(* CSS: where a declaration's value starts and ends, the only place a printed value may go. A
+   selector's ":" (a:hover) is outside any block; one inside a block starts a value. *)
+let css_structure t c =
+  match c with
+  | '{' ->
+      t.depth <- t.depth + 1;
+      t.in_value <- false
+  | '}' ->
+      t.depth <- max 0 (t.depth - 1);
+      t.in_value <- false
+  | ';' -> t.in_value <- false
+  | ':' when t.depth > 0 -> t.in_value <- true
+  | _ -> ()
+
 let rec code t c =
+  let p1 = t.prev and p2 = t.prev2 in
+  note t c;
+  if not t.js then css_structure t c;
   if ident c then (
-    if Buffer.length t.word = 0 then t.last_word <- "";
+    if Buffer.length t.word = 0 then (
+      t.last_word <- "";
+      t.property <- t.last = '.');
     Buffer.add_char t.word c;
     t.last <- c)
   else (
     end_word t;
     match c with
+    (* A postfix ++ or -- ends a value (a++ / 2 divides); a prefix one is followed by a name. *)
+    | ('+' | '-') when t.js && p1 = c && p2 <> c -> value_ended t
+    (* "-->" with only whitespace before it on its line is a comment to the line's end in a classic
+       script (ECMAScript Annex B), as browsers read it. *)
+    | '>' when t.js && p1 = '-' && p2 = '-' && t.dashes_at_bol -> t.mode <- Line_comment
     | '\\' ->
         (* An escape in code (CSS's \', JS's \u0041 in a name): the next character is not syntax. *)
         t.mode <- Code_escape
@@ -132,6 +188,11 @@ let rec code t c =
         t.last_word <- "")
 
 and step t c =
+  (* Outside code, only line starts matter to "-->"; the characters before it are code's own. *)
+  if t.mode <> Code && t.mode <> Slash then (
+    if c = '\n' then t.bol <- true;
+    t.prev <- '\000';
+    t.prev2 <- '\000');
   match t.mode with
   | Code -> code t c
   | Code_escape ->
@@ -194,9 +255,10 @@ let feed t s = String.iter (step t) s
 
 (* Where a value printed now would land. A pending "/" lands in a regex where one could start. *)
 let where t =
+  let code = if t.js || t.in_value then In_code else In_rule in
   match t.mode with
-  | Code | Code_escape -> In_code
-  | Slash -> if t.js && regex_here t then In_regex else In_code
+  | Code | Code_escape -> code
+  | Slash -> if t.js && regex_here t then In_regex else code
   | Quote _ | Quote_escape _ -> In_string
   | Template | Template_escape | Template_dollar -> In_template
   | Regex | Regex_escape | Regex_class | Regex_class_escape -> In_regex
@@ -204,7 +266,7 @@ let where t =
 
 let%test "JS: strings, templates with ${…}, regexes and comments, told apart" =
   let at s =
-    let t = create ~js:true in
+    let t = create ~js:true () in
     feed t s;
     where t
   in
@@ -227,10 +289,22 @@ let%test "JS: strings, templates with ${…}, regexes and comments, told apart" 
   && at "x = 1 /" = In_code
   && at "if (a) /'/.test(s); x = " = In_code
   && at "f(a) / 2; x = " = In_code
+  (* a postfix ++ or -- ends a value: what follows divides *)
+  && at "y = n++ / 2; s = \"/\"; t = " = In_code
+  && at "y = n-- / 2; s = \"/\"; t = " = In_code
+  && at "y = ++n; z = /" = In_regex
+  (* a property is a name, whatever word it is *)
+  && at "y = x.in / 2; s = \"/\"; t = " = In_code
+  && at "y = a?.return / 2; s = \"/\"; t = " = In_code
+  && at "y = x in /" = In_regex
+  (* "-->" at a line's start is a comment to its end; elsewhere a-- > b *)
+  && at "x = 1;\n  --> /* not a comment opener\ns = \"*/\"; t = \"" = In_string
+  && at "x = 1;\n--> '\nt = " = In_code
+  && at "if (a-->b) t = " = In_code
 
 let%test "CSS: strings and comments only; a slash is a slash" =
   let at s =
-    let t = create ~js:false in
+    let t = create ~js:false () in
     feed t s;
     where t
   in
@@ -240,3 +314,15 @@ let%test "CSS: strings and comments only; a slash is a slash" =
   && at "a { grid-area: 1 / " = In_code
   && at "a { b: url(//x) } c { d: " = In_code
   && at ".a\\'b{} .c{content:'" = In_string
+  (* values go only into a declaration's value *)
+  && at "" = In_rule
+  && at "a:hover { " = In_rule
+  && at "a { b: 1; " = In_rule
+  && at "a { b: 1 } " = In_rule
+  && at "@media (min-width: 1px) { a { b: " = In_code
+  &&
+  let t = create ~declarations:true ~js:false () in
+  feed t "color: red; ";
+  let between = where t in
+  feed t "background: ";
+  between = In_rule && where t = In_code

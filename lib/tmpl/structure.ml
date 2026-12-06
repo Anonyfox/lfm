@@ -94,6 +94,12 @@ let refuse_in_literal ~js (e : A.expr) (where : Lit.where) =
   | _ -> ());
   match where with
   | In_code -> ()
+  | In_rule ->
+      raise
+        (A.Problem
+           ( e.loc,
+             "An expression outside a CSS declaration's value, where it could add rules or imports.",
+             "Print values after a property only: color: {{ … }}; or --x: {{ … }};" ))
   | In_comment ->
       raise
         (A.Problem
@@ -184,7 +190,7 @@ let fresh_tag loc =
     aloc = loc;
     parts = [];
     abuf = Buffer.create 16;
-    css = Lit.create ~js:false;
+    css = Lit.create ~declarations:true ~js:false ();
     slash = false;
   }
 
@@ -357,7 +363,9 @@ let open_element b t =
          ( t.tloc,
            Printf.sprintf "<%s/> is not a closed element in HTML." name,
            Printf.sprintf "Write <%s></%s>." name name ));
-  if Html.raw_text lname then
+  (* Raw text is HTML's: inside SVG or MathML a script or style is an ordinary element, its text
+     parsed as markup (references decoded, "<" opening a tag), as browsers parse it. *)
+  if Html.raw_text lname && not (foreign b) then
     b.mode <-
       In_raw
         {
@@ -366,7 +374,7 @@ let open_element b t =
           rloc = t.tloc;
           buf = Buffer.create 256;
           rparts = [];
-          lit = Lit.create ~js:(lname = "script");
+          lit = Lit.create ~js:(lname = "script") ();
           closing = None;
         }
   else if Html.void lname || t.slash then (
@@ -443,8 +451,24 @@ let is_named buf name =
   in
   eq 0
 
-(* The raw text ends with "</name" and optional spaces before the '>' just added (any case): the
-   index where that close starts, if so. *)
+(* Whether the raw text ends with the start of "</name" or, in a script, of "<!--" (any case, at
+   least its "<"): text printed next could complete it. *)
+let ends_in_tag_start buf name =
+  let n = Buffer.length buf in
+  let ends_ci s k =
+    n >= k
+    &&
+    let rec eq i =
+      i = k || (Char.lowercase_ascii (Buffer.nth buf (n - k + i)) = s.[i] && eq (i + 1))
+    in
+    eq 0
+  in
+  let starts s =
+    let rec any k = k >= 1 && (ends_ci s k || any (k - 1)) in
+    any (String.length s)
+  in
+  starts ("</" ^ name) || (name = "script" && starts "<!--")
+
 (* Whether the raw text, before its last character, ends with "</name" (any case): that last
    character then decides, as browsers decide, that an end tag began. Answers where the text ends. *)
 let raw_close buf name =
@@ -657,6 +681,18 @@ let evaluated_by_scripts an =
 let hole b (e : A.expr) =
   match b.mode with
   | Data ->
+      (* An SVG or MathML script or style runs its text after the parser decoded it: an escaped
+         value would be code again, so none goes there. *)
+      if
+        foreign b
+        && List.exists (fun f -> lower f.name = "script" || lower f.name = "style") b.open_
+      then
+        raise
+          (A.Problem
+             ( e.loc,
+               "An expression inside an SVG or MathML script or style, whose text the browser \
+                decodes before running it.",
+               "Move the script or style out of the <svg>, into the page's own HTML." ));
       flush_text b;
       emit b (Print e)
   | In_tag t -> (
@@ -686,13 +722,23 @@ let hole b (e : A.expr) =
                  ( e.loc,
                    "A component's HTML cannot go into an attribute.",
                    "Pass the value itself, not a component call." ));
-          if an = "style" && Lit.where t.css <> In_code then
-            raise
-              (A.Problem
-                 ( e.loc,
-                   "An expression inside a CSS string in style=\"…\".",
-                   "Set a custom property instead: style=\"--image: {{ … }}\" and read \
-                    var(--image) in CSS." ));
+          (if an = "style" then
+             match Lit.where t.css with
+             | In_code -> ()
+             | In_rule ->
+                 raise
+                   (A.Problem
+                      ( e.loc,
+                        "An expression in style=\"…\" outside a declaration's value, where it \
+                         could add declarations.",
+                        "Print it after a property: style=\"--x: {{ … }}\"." ))
+             | _ ->
+                 raise
+                   (A.Problem
+                      ( e.loc,
+                        "An expression inside a CSS string in style=\"…\".",
+                        "Set a custom property instead: style=\"--image: {{ … }}\" and read \
+                         var(--image) in CSS." )));
           flush_lit t;
           t.parts <- Hole e :: t.parts
       | Unquoted | Before_value ->
@@ -723,6 +769,15 @@ let hole b (e : A.expr) =
   | In_decl _ | End_tag _ ->
       raise (A.Problem (e.loc, "An expression inside a tag's name.", "Names are fixed."))
   | In_raw r ->
+      (* Inside the end tag, or right after a start of one ("<", "</sty", "<!-" in a script): the
+         value would be read as part of the tag, and could end the element where lfm does not. *)
+      if r.closing <> None || ends_in_tag_start r.buf r.rname then
+        raise
+          (A.Problem
+             ( e.loc,
+               "An expression where the " ^ r.rname ^ " element's end tag could begin.",
+               "Move the expression away from the \"<\" before it, or write that text another way."
+             ));
       refuse_in_literal ~js:(r.rname = "script") e (Lit.where r.lit);
       if expr_is_markup e then
         raise
@@ -922,7 +977,7 @@ let build (t : A.template) =
 (* ── JS and CSS files as templates (5.5) ── *)
 
 let build_raw ~js (t : A.template) =
-  let parts = ref [] and st = Lit.create ~js in
+  let parts = ref [] and st = Lit.create ~js () in
   let lang = if js then "JS" else "CSS" in
   match
     List.iter
@@ -1154,6 +1209,43 @@ let%test "raw text ends where a browser ends it; <!-- in a script is refused" =
     | Ok [ Raw_element { body = [ Lit "a{}" ]; _ } ] -> true
     | _ -> false)
   && not (ok "<script>s = '<!--<script>';</script>")
+
+let%test "no expression inside a raw element's end tag or where one could begin" =
+  List.for_all
+    (fun t -> match st t with Error _ -> true | Ok _ -> false)
+    [
+      "<style>a{}</style {{ page.x }}>";
+      "<script>x</script/{{ page.x }}>";
+      "<style>a{}</sty{{ page.v }}></style>";
+      "<style>a{}<{{ page.v }}</style>";
+      "<script>a = 1;<!-{{ page.v }}</script>";
+    ]
+  && ok "<script>if (i < {{ page.n }}) {}</script>"
+  && ok "<style>a{width:{{ page.w }}}</style>"
+
+let%test "inside <svg>, script and style are ordinary elements, and take no expression" =
+  ok {|<svg><script href="a.js"/><style>.a{fill:red}</style><path/></svg><p>after</p>|}
+  && (match st {|<svg><script href="a.js"/></svg>|} with
+    | Ok
+        [
+          Element
+            { name = "svg"; children = [ Element { name = "script"; self_closing = true; _ } ]; _ };
+        ] ->
+        true
+    | _ -> false)
+  && (not (ok {|<svg><script>s = &quot;{{ page.v }}&quot;;</script></svg>|}))
+  && (not (ok {|<svg><style>.a{fill:{{ page.c }}}</style></svg>|}))
+  && ok {|<svg><foreignObject><p>{{ page.v }}</p></foreignObject></svg>|}
+
+let%test "a CSS value goes only into a declaration's value, never where it could add rules" =
+  (not (ok "<style>{{ site.extra }}</style>"))
+  && (not (ok "<style>a{color:red} {{ site.extra }}</style>"))
+  && (not (ok {|<div style="{{ page.s }}"></div>|}))
+  && (not (ok {|<div style="color: red; {{ page.s }}"></div>|}))
+  && ok {|<div style="color: {{ page.c }}; --x: {{ page.x }}"></div>|}
+  && ok "<style>:root{--brand: {{ site.brand }}}</style>"
+  && Result.is_error (raw_st ~js:false "@media {{ page.m }} {}")
+  && Result.is_ok (raw_st ~js:false "a { width: {{ page.w }}px }")
 
 let%test "| tojson in a script or a JS file is refused, before rendering" =
   (not (ok "<script>const c = {{ page.cfg | tojson }};</script>"))

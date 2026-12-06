@@ -4,7 +4,12 @@
     - a block ([if], [for], [call]) holds whole elements, or whole attributes inside a start tag;
     - every non-void element is closed explicitly and nested properly;
     - no expression in a tag or attribute name, an unquoted attribute value, a comment, an [on*]
-      handler, or inside a JS or CSS string literal. *)
+      handler, an attribute a framework evaluates (Alpine, Vue, htmx, Angular, Knockout,
+      hyperscript), [srcdoc], a refresh [<meta>]'s content, an SVG animation of [href], or an SVG or
+      MathML script or style;
+    - in a script or style: none inside a string, template literal, regular expression or comment,
+      none in CSS outside a declaration's value, and none where the element's end tag could begin.
+*)
 
 type part =
   | Lit of string
@@ -54,10 +59,6 @@ val url_attr : string -> bool
 val build_raw : js:bool -> Ast.template -> (part list, Lfm_base.Diagnostic.t) result
 (** A [.js] or [.css] file as a template: literal text and values. A value inside a string or
     comment is an error, and blocks belong to HTML. *)
-
-val exists_expr : (Ast.expr -> bool) -> node list -> bool
-(** Whether the predicate holds for any expression in the nodes, attributes and raw bodies included.
-*)
 
 val iter : ?node:(node -> unit) -> expr:(Ast.expr -> unit) -> node list -> unit
 (** [node] on every node and [expr] on every expression in it (attributes and raw bodies included),

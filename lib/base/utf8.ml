@@ -134,7 +134,11 @@ let map_case f s =
     Buffer.contents b
 
 let lowercase = map_case lower_cp
-let uppercase = map_case upper_cp
+
+(* As Python's str.upper, which Jinja's upper is: ß has no capital of one letter and becomes SS. *)
+let uppercase s =
+  let u = map_case upper_cp s in
+  if Text.contains u "\xc3\x9f" then Text.replace_all u ~sub:"\xc3\x9f" ~by:"SS" else u
 
 let%test "code points, not bytes" =
   length "éa" = 2
@@ -142,7 +146,7 @@ let%test "code points, not bytes" =
   && sub "Straße" 0 5 = "Straß"
   && sub "日本語" 1 10 = "本語"
   && lowercase "ÄÖÜ ÉÈ Ğİ ΑΩ ДЁ" = "äöü éè ği αω дё"
-  && uppercase "straße ăę ωσς жё" = "STRAßE ĂĘ ΩΣΣ ЖЁ"
+  && uppercase "straße ăę ωσς жё" = "STRASSE ĂĘ ΩΣΣ ЖЁ"
   && lowercase "ABC" = "abc"
   && reverse "a\xffb" = "b\xffa"
 

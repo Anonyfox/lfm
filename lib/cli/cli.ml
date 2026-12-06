@@ -80,17 +80,22 @@ let config_cmd ~json (p : Args.parsed) =
           | Error ds -> fail ds "fix the config above, then run lfm config again"
           | Ok cfg -> (
               (* One resolution for both outputs: the key's value, and its leaves under the key. *)
-              let leaves =
+              let shown =
                 match key with
-                | None -> Ok (Lfm_site.Config.flatten cfg)
+                | None -> Ok cfg
                 | Some k -> (
-                    match Lfm_site.Config.find cfg k with
-                    | None -> Error k
-                    | Some v ->
-                        Ok
-                          (List.map
-                             (fun (path, x) -> ((if path = "" then k else k ^ "." ^ path), x))
-                             (Lfm_site.Config.flatten v)))
+                    match Lfm_site.Config.find cfg k with None -> Error k | Some v -> Ok v)
+              in
+              let leaves =
+                Result.map
+                  (fun v ->
+                    match key with
+                    | None -> Lfm_site.Config.flatten v
+                    | Some k ->
+                        List.map
+                          (fun (path, x) -> ((if path = "" then k else k ^ "." ^ path), x))
+                          (Lfm_site.Config.flatten v))
+                  shown
               in
               match leaves with
               | Error k ->
@@ -114,9 +119,9 @@ let config_cmd ~json (p : Args.parsed) =
                     String.concat ""
                       (List.map
                          (fun (k, (v : Lfm_site.Config.t)) ->
-                           Printf.sprintf "  %-*s  %s  %s\n" w k
+                           Printf.sprintf "  %-*s  %s  %s\n" w (Render.printable k)
                              (Json.to_string (Lfm_site.Config.to_json v))
-                             (T.styled caps T.Dim (where v.origin)))
+                             (T.styled caps T.Dim (Render.printable (where v.origin))))
                          leaves)
                   in
                   (* With a key: its documentation, and only its part of the config, in both forms. *)
@@ -129,9 +134,7 @@ let config_cmd ~json (p : Args.parsed) =
                           (fun (d : Lfm_site.Schema.key) -> d.name = top)
                           Lfm_site.Schema.keys)
                   in
-                  let shown =
-                    match key with None -> Some cfg | Some k -> Lfm_site.Config.find cfg k
-                  in
+                  let shown = Result.to_option shown in
                   let body caps =
                     Option.fold ~none:""
                       ~some:(fun (d : Lfm_site.Schema.key) -> "  " ^ d.doc ^ "\n\n")
@@ -156,9 +159,9 @@ let config_cmd ~json (p : Args.parsed) =
                              doc)
                        ~next:"change a value in the file named beside it, then run lfm compile"))))
 
-(* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
 let plural n word = Printf.sprintf "%d %s%s" n word (if n = 1 then "" else "s")
 
+(* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
 let compile_cmd ~json (p : Args.parsed) =
   (* Per-page work spreads over every core (section 10); the result is the same either way. *)
   Lfm_par.run @@ fun par ->
@@ -170,7 +173,8 @@ let compile_cmd ~json (p : Args.parsed) =
     Lfm_compile.Compile.targets ~par
       ~on_wait:(fun () ->
         waited := true;
-        if not json then prerr_endline "waiting for another compile of this site…")
+        if not json then
+          quietly (fun () -> prerr_endline "waiting for another compile of this site…"))
       targets
   in
   let r =
@@ -315,9 +319,10 @@ let main argv =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   (* A bug's report carries where it happened. *)
   Printexc.record_backtrace true;
+  (* Every write goes through [quietly], so a reader that went away never ends a command early: an
+     exception here, a broken pipe included, is a bug. *)
   match dispatch argv with
   | code -> code
-  | exception e when broken_pipe e -> 0
   | exception e ->
       let command =
         match List.find_opt (fun a -> not (String.starts_with ~prefix:"-" a)) argv with

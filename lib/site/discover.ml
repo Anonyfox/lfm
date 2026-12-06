@@ -109,6 +109,8 @@ let slug_folder fs ~url p name =
       (* A page under it at any depth (research/x/, a/b/c/) would never compile: each is reported.
          Folders are walked once each, symlink cycles included; node_modules is not a page's. *)
       let seen = Hashtbl.create 8 in
+      (* The page itself counts as walked: a link back to it (self -> .) is no page inside it. *)
+      Option.iter (fun i -> Hashtbl.replace seen i ()) (fs.id p);
       let rec nested acc d entries =
         List.fold_left
           (fun acc c ->
@@ -213,6 +215,12 @@ let discover fs start =
   let start = Fs.absolute ~cwd:(fs.cwd ()) start in
   let sort = List.sort (fun a b -> compare a.path b.path) in
   match fs.list start with
+  | None when fs.file start ->
+      Error
+        [
+          finding Site_rules.structure start "This is a file, not a folder."
+            (Printf.sprintf "Name the folder it is in: %s." (Filename.dirname start));
+        ]
   | None ->
       Error
         [
@@ -383,3 +391,15 @@ let%test "a page nested at any depth inside a page is reported" =
   | _ -> false
 
 let%test "join never doubles a slash" = join "/" "x" = "/x" && join "/a" "x" = "/a/x"
+
+let%test "a link from a page back to itself is no page inside it" =
+  let base = mem [ "lfm-root.json"; "a/lfm.json"; "a/self/x" ] in
+  (* a/self is a symlink to a/: the same folder, listed again under another name. *)
+  let alias d = if d = "/s/a/self" then "/s/a" else d in
+  let fs = { base with list = (fun d -> base.list (alias d)); id = (fun d -> Some (alias d)) } in
+  Result.is_ok (discover fs "s")
+
+let%test "a file given as the folder to start from is named as a file" =
+  match discover (mem [ "lfm-root.json"; "a/lfm.json" ]) "s/a/lfm.json" with
+  | Error [ d ] -> d.message = "This is a file, not a folder."
+  | _ -> false

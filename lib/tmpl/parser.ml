@@ -11,6 +11,12 @@ let banned_functions = [ "range"; "dict"; "lipsum"; "namespace"; "cycler"; "join
    every template has (page, site, loop). *)
 let bindable x = not (List.mem x keywords || List.mem x [ "page"; "site"; "loop" ])
 
+(* The one shape of every name a template binds, with set or for: snake_case. *)
+let snake_case x =
+  x <> ""
+  && (match x.[0] with 'a' .. 'z' | '_' -> true | _ -> false)
+  && String.for_all (function 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) x
+
 let refuse_name loc x =
   raise
     (Problem
@@ -857,6 +863,12 @@ let parse ~file src =
           match peek p with
           | Name x when x <> "in" ->
               if not (bindable x) then refuse_name (ploc p) x;
+              if not (snake_case x) then
+                raise
+                  (Problem
+                     ( ploc p,
+                       Printf.sprintf "%s is not a name to bind." (Lfm_base.Text.quote x),
+                       "Use a snake_case name: {% for item in … %}." ));
               if List.mem x acc then
                 raise (Problem (ploc p, Printf.sprintf "%s is bound twice." x, "Use two names."));
               bump p;
@@ -900,14 +912,7 @@ let parse ~file src =
         | Some i ->
             let name = String.trim (String.sub rest 0 i) in
             if name <> "" && not (bindable name) then refuse_name loc name;
-            if
-              name = ""
-              || (match name.[0] with 'a' .. 'z' | '_' -> false | _ -> true)
-              || not
-                   (String.for_all
-                      (function 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false)
-                      name)
-            then
+            if not (snake_case name) then
               raise
                 (Problem
                    ( loc,
@@ -1119,3 +1124,11 @@ let%test "comparisons do not chain; minus binds before filters; deep not and min
     | _ -> false)
   && err ("{{ " ^ String.concat "" (List.init 10_000 (fun _ -> "not ")) ^ "x }}") <> None
   && err ("{{ " ^ String.make 10_000 '-' ^ "1 }}") <> None
+
+let%test "for and set bind names of one shape: snake_case" =
+  (match err "{% for Item in page.xs %}{% endfor %}" with
+    | Some d -> d.message = "\"Item\" is not a name to bind."
+    | None -> false)
+  && err "{% for k, V in page.m | items %}{% endfor %}" <> None
+  && ok "{% for item_2, _v in page.m | items %}{% endfor %}" <> None
+  && err "{% set Total = 1 %}" <> None

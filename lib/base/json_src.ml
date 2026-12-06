@@ -191,8 +191,14 @@ let number st =
       digits ()
   | _ -> ());
   let raw = String.sub st.src start (st.i - start) in
-  if !is_float then Float (float_of_string raw)
-  else match int_of_string_opt raw with Some n -> Int n | None -> Float (float_of_string raw)
+  let float () =
+    let f = float_of_string raw in
+    (* 1e400 is no number lfm can print or compare: refused, never infinity. *)
+    if Float.is_finite f then Float f
+    else fail st "This number is too large." "Write a number between -1e308 and 1e308."
+  in
+  if !is_float then float ()
+  else match int_of_string_opt raw with Some n -> Int n | None -> float ()
 
 let rec value st dups =
   skip_ws st;
@@ -384,3 +390,10 @@ let%prop "round-trips what the writer writes [budget 200ms: 100 random documents
 let%test "deep nesting is a finding, not a stack overflow" =
   Result.is_error (parse ~file:"x.json" (String.make 1_000_000 '['))
   && Result.is_ok (parse ~file:"x.json" (String.make 100 '[' ^ String.make 100 ']'))
+
+let%test "a number beyond the float range is an error, never infinity" =
+  (match err "{\"n\": 1e400}" with
+    | Some d -> d.message = "This number is too large."
+    | None -> false)
+  && (match err "[-1e999]" with Some _ -> true | None -> false)
+  && ok "[1e308, 123456789012345678901234567890]" <> None

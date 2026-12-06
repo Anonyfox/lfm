@@ -1,6 +1,10 @@
 (** Turns reports, help and the guide into text. The human form groups repeated findings so a large
     site stays readable and cheap in tokens; [--json] carries every finding (section 7, Output). *)
 
+val printable : string -> string
+(** Control characters other than the line break replaced by "?": text from outside lfm, safe for a
+    terminal. *)
+
 val relative : string -> string
 (** A path relative to the working folder when it lies inside it. *)
 

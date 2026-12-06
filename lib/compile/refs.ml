@@ -2,7 +2,6 @@
    leads. A relative path resolves from the folder of the file it is written in; the renderer marks
    component output with [Html.Origin], and [walk] carries the folder down the tree. *)
 module H = Lfm_tmpl.Html
-module Url = Lfm_site.Url
 
 (* How a referenced file ships. *)
 type kind =
@@ -272,8 +271,8 @@ let%test "only project paths are local" =
 let%test "queries leave, fragments stay; percent escapes name the bytes" =
   split "a.svg?v=2#icon" = ("a.svg", "#icon")
   && split "b.jpg" = ("b.jpg", "")
-  && Url.unpercent "my%20photo.jpg" = "my photo.jpg"
-  && Url.unpercent "100%.png" = "100%.png"
+  && Lfm_site.Url.unpercent "my%20photo.jpg" = "my photo.jpg"
+  && Lfm_site.Url.unpercent "100%.png" = "100%.png"
 
 let%test "style url()s, quoted or not" =
   List.map (fun (_, _, u) -> u) (style_urls "background:url( 'a.jpg' ) ,URL(b.png);x:url(\"c d\")")
@@ -343,6 +342,6 @@ let%prop
               ])))
     (fun s ->
       ignore (style_urls s);
-      ignore (Url.unpercent s);
+      ignore (Lfm_site.Url.unpercent s);
       let c = candidates s in
       candidates (join_candidates c) = c)

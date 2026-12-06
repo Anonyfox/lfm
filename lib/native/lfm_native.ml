@@ -85,7 +85,7 @@ module Frame = struct
      copied out once. *)
   type src = { length : int; sub : int -> int -> string }
 
-  let of_string s = { length = String.length s; sub = String.sub s }
+  let%fixture of_string s = { length = String.length s; sub = String.sub s }
   let of_answer a = { length = answer_length a; sub = answer_sub a }
 
   (* The header, and a reader of the blobs it names. *)

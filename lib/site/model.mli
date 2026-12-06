@@ -18,9 +18,6 @@ type t = {
 val build : root:Config.t option -> page_in list -> t
 (** [root] is the site's [lfm-root.json] ([None] for a standalone page, which is a site of one). *)
 
-val canonical : slash:bool -> string -> string
-(** ["/pricing"] in the site's URL style: ["/pricing/"] or ["/pricing"]; ["/"] stays. *)
-
 val served : base_url:string -> slash:bool -> string -> string
 (** Where a page is served, which is its [page.path]: the base URL's path, then the page path in the
     URL style. ["/pricing"] under [https://x.dev/docs] is ["/docs/pricing/"]; the home page is

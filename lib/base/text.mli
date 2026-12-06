@@ -2,7 +2,11 @@
 
 val find : ?from:int -> string -> string -> int option
 (** [find s sub]: the index of the first [sub] in [s] at or after [from] (default 0; a negative
-    [from] counts as 0). *)
+    [from] counts as 0). Linear in both strings, whatever their content. *)
+
+val replace_all : string -> sub:string -> by:string -> string
+(** Every non-overlapping [sub], left to right, replaced; linear in both strings. [sub] is not
+    empty. *)
 
 val contains : string -> string -> bool
 (** [contains s sub]; the empty string is in every string. *)

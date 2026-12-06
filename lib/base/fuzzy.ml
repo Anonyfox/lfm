@@ -9,8 +9,7 @@ let code_points s =
   in
   go 0 []
 
-let distance a b =
-  let a = code_points a and b = code_points b in
+let table a b =
   let la = Array.length a and lb = Array.length b in
   let prev = Array.init (lb + 1) Fun.id and cur = Array.make (lb + 1) 0 in
   for i = 1 to la do
@@ -23,10 +22,15 @@ let distance a b =
   done;
   prev.(lb)
 
+let%fixture distance a b = table (code_points a) (code_points b)
+
+(* Words whose lengths differ by more than [max] are farther apart than that: no table is filled. *)
 let closest ?(max = 2) word candidates =
+  let w = code_points word in
   List.fold_left
     (fun best c ->
-      let d = distance word c in
+      let c' = code_points c in
+      let d = if abs (Array.length w - Array.length c') > max then max + 1 else table w c' in
       match best with
       | Some (_, bd) when bd <= d -> best
       | _ when d <= max -> Some (c, d)

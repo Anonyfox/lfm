@@ -75,6 +75,14 @@ let pieces =
     "</script>";
     "<style>";
     "</style>";
+    "</style ";
+    "</script/";
+    "</sty";
+    "<";
+    ">";
+    "++";
+    "--";
+    ".in";
     "<p>";
     "</p>";
     "<svg>";

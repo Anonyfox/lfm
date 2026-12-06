@@ -14,7 +14,6 @@ type t =
 val shortest_float : float -> string
 (** The shortest decimal that reads back as the same float: [0.1], not [0.10000000000000001]. *)
 
-val to_buffer : Buffer.t -> t -> unit
 val to_string : t -> string
 
 val of_string : string -> (t, string) result

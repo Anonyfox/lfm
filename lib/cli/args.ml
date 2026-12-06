@@ -20,9 +20,11 @@ let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in
   Usage_error { command; json; finding = Rule.report Cli_rules.usage message ~fix }
 
-(* Whether the caller asked for JSON, even on a command line too broken to parse. *)
-let wants_json args =
-  List.exists (fun a -> a = "--json" || String.starts_with ~prefix:"--json=" a) args
+(* Whether the caller asked for JSON, even on a command line too broken to parse. After "--" every
+   word is a positional, --json included. *)
+let rec wants_json = function
+  | [] | "--" :: _ -> false
+  | a :: rest -> a = "--json" || String.starts_with ~prefix:"--json=" a || wants_json rest
 
 let parse_command (c : Spec.command) args =
   let json = wants_json args in
@@ -226,3 +228,12 @@ let%test "--help with --json is JSON; -h after -- is an argument" =
   match parse [ "config"; "--"; "-h" ] with
   | Run { positionals = [ "-h" ]; _ } -> true
   | _ -> false
+
+let%test "--json after -- is a positional, never a request for JSON" =
+  wants_json [ "compile"; "--json" ]
+  && wants_json [ "--json=true" ]
+  && (not (wants_json [ "config"; "a"; "--"; "--json" ]))
+  &&
+  match parse [ "config"; "a"; "b"; "c"; "--"; "--json" ] with
+  | Usage_error { json; _ } -> not json
+  | _ -> true

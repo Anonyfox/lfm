@@ -6,7 +6,8 @@ type kind =
   | String_k
   | Bool_k
   | One_of of string list
-  | Url_k  (** An absolute https URL. *)
+  | Base_url  (** The site's base URL: https, a host, a path at most; no query or fragment. *)
+  | Https_url  (** Any absolute https URL, a query and fragment allowed (a checkout link). *)
   | Count  (** A whole number, zero or more. *)
   | Level_map  (** A map of rule ID to off, warn or error. *)
   | Object_k of (string * kind) list  (** Known fields; others are an error. *)
@@ -19,7 +20,7 @@ let offer =
     [
       ("sku", String_k);
       ("name", String_k);
-      ("checkout", Url_k);
+      ("checkout", Https_url);
       ("price", Object_k [ ("amountMinor", Count); ("currency", String_k) ]);
       ("stripe", Any);
     ]
@@ -28,7 +29,9 @@ let spec =
   [
     ("title", String_k, "The page title: browser tab, search results, share previews.");
     ("description", String_k, "One sentence for search results and share previews.");
-    ("url", Url_k, "The site's base URL (https, absolute); a page's URL is the base plus its path.");
+    ( "url",
+      Base_url,
+      "The site's base URL (https, absolute); a page's URL is the base plus its path." );
     ("language", String_k, "The page's language as a BCP 47 tag, such as en or de-AT.");
     ( "trailingSlash",
       Bool_k,
@@ -97,19 +100,20 @@ let rec check path kind (c : Config.t) =
           | None -> "Use one of: " ^ String.concat ", " opts ^ ".");
       ]
   | One_of opts, _ -> bad ("one of " ^ String.concat ", " opts) "Write the value as a string."
-  | Url_k, String s when String.exists Text.is_space s ->
+  | (Base_url | Https_url), String s when String.exists Text.is_space s ->
       bad "a URL without spaces" "Remove the spaces and line breaks."
-  | Url_k, String s when String.contains s '?' || String.contains s '#' ->
+  | Base_url, String s when String.contains s '?' || String.contains s '#' ->
       (* Page URLs are the base plus a path: a query or fragment would sit in the middle of each. *)
       bad "a base URL without ? or #"
         "Keep only the scheme, host and path: https://example.com/docs."
-  | Url_k, String s ->
+  | (Base_url | Https_url), String s ->
       (* A host after the scheme: https:/// has none. *)
       if String.starts_with ~prefix:"https://" s && String.length s > 8 && s.[8] <> '/' then []
       else if String.starts_with ~prefix:"http://" s then
         bad "an https URL" ("Write " ^ "https://" ^ String.sub s 7 (String.length s - 7) ^ ".")
       else bad "an absolute https URL" "Write it like https://example.com/."
-  | Url_k, _ -> bad "an absolute https URL" "Write it like \"https://example.com/\"."
+  | (Base_url | Https_url), _ ->
+      bad "an absolute https URL" "Write it like \"https://example.com/\"."
   | Count, Int n when n >= 0 -> []
   | Count, Int _ -> bad "zero or more" "Use a non-negative number."
   | Count, _ -> bad "a whole number" "Write a whole number without quotes."
@@ -380,6 +384,14 @@ let%test "rule levels name real rules; a base URL is scheme, host and path" =
      = [ "url must be a base URL without ? or #." ]
   && msgs ("{" ^ base ^ {|,"url":"https://x.dev/\tdocs"}|})
      = [ "url must be a URL without spaces." ]
+  (* a checkout link is any https URL: a query is how payment links carry a promotion code *)
+  && msgs
+       ("{" ^ base
+      ^ {|,"offers":{"a":{"sku":"a","checkout":"https://buy.stripe.com/x?prefilled_promo_code=Y#z"}}}|}
+       )
+     = []
+  && msgs ("{" ^ base ^ {|,"offers":{"a":{"sku":"a","checkout":"http://buy.example/x"}}}|})
+     = [ "offers.a.checkout must be an https URL." ]
 
 let%test "an invalid level is one finding; a base URL needs a host" =
   let root = cfg "lfm-root.json" {|{"rules":{"config.unused":"error"}}|} in
