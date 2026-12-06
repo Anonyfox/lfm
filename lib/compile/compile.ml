@@ -64,10 +64,20 @@ let one ~par ~on_wait project =
       match
         Prof.stage "publish" (fun () -> Publish.publish ~par ~keep_rest:r.partial ~dir r.outputs)
       with
-      | Ok () ->
+      | Ok warnings ->
           (* After a full build, the cache keeps only what this site uses (6.3). *)
           if not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
-          { summary with published = [ dir ] }
+          {
+            summary with
+            published = [ dir ];
+            findings =
+              summary.findings
+              @ List.map
+                  (fun w ->
+                    Rule.report Compile_rules.leftover w
+                      ~fix:"Remove it by hand; the next compile also tries again.")
+                  warnings;
+          }
       | Error e ->
           {
             summary with

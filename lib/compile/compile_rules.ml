@@ -9,6 +9,10 @@ let component_missing = Rule.define "component.missing" "A component folder has 
 let component_name = Rule.define "component.name" "A component's folder name cannot be called."
 let site_empty = Rule.define "site.empty" "A site has no pages."
 let init = Rule.define "lfm.init" "lfm init cannot create the page or site."
+
+let leftover =
+  Rule.define "build.leftover" ~severity:warn "The previous output could not be removed completely."
+
 let failed = Rule.define "build.failed" "The output could not be written, or the site is busy."
 
 let engine =
