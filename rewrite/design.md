@@ -2942,6 +2942,13 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **`Text.scan` without allocation.** The Knuth–Morris–Pratt search allocated a closure per
      byte. It now skips to the pattern's first byte between partial matches. Every `Text.find`,
      `contains` and `replace_all` gained, and the secret scan of 150 pages takes 1 ms.
+   - **One root cause, one finding.** A check may declare which findings it explains.
+     - The engine folds the explained warnings into its finding's fix ("Missing in the initial
+       HTML: …").
+     - Errors are never folded away, so a rule's severity is never raised or lowered behind the
+       catalogue's back. Go raised the shell finding to an error instead.
+     - `html.client-shell` explains the seo family's "missing" findings. Those messages are
+       constants in `Seo_rules`, used both to report them and to match them.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

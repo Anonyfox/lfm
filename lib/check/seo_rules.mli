@@ -11,3 +11,7 @@ val social : Lfm_base.Rule.t
 val social_url : Lfm_base.Rule.t
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list
+
+val absent : Lfm_base.Diagnostic.t -> bool
+(** A finding that says the page lacks content (no title, no main, no text…): what a client-rendered
+    shell explains. *)

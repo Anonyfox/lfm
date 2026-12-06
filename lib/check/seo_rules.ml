@@ -76,6 +76,19 @@ let social_url =
        a fragment. Platforms fetch these from their own servers, so the preview breaks. Use the \
        page's public URL and a deployed image file."
 
+(* What a page lacks, as these rules say it: a client-rendered shell explains them all. *)
+let no_title = "The page has no <title>."
+let no_description = "The page has no meta description."
+let no_canonical = "The page has no canonical URL."
+let no_h1 = "The page has no visible <h1>."
+let no_main = "The page has no visible <main>."
+let no_text = "The main content has no text readable without scripts."
+let no_preview = "The share preview lacks "
+
+let absent (d : Diagnostic.t) =
+  List.mem d.message [ no_title; no_description; no_canonical; no_h1; no_main; no_text ]
+  || String.starts_with ~prefix:no_preview d.message
+
 let rules = [ metadata; listing; indexability; snippets; headings; content; social; social_url ]
 let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
 let blank s = String.for_all space s
@@ -122,9 +135,7 @@ let head_check =
       in
       let finish () =
         (match List.rev !titles with
-        | [] ->
-            Ctx.report c listing "The page has no <title>."
-              ~fix:"Render the page's title in <title>, in <head>."
+        | [] -> Ctx.report c listing no_title ~fix:"Render the page's title in <title>, in <head>."
         | first :: rest as all ->
             if blank (Dom.text d first) then
               Ctx.report c listing ~el:first "The page's <title> is empty."
@@ -142,7 +153,7 @@ let head_check =
               all);
         (match List.rev !descriptions with
         | [] ->
-            Ctx.report c listing "The page has no meta description."
+            Ctx.report c listing no_description
               ~fix:
                 "Render <meta name=\"description\" content=\"{{ page.description }}\"> in <head>."
         | first :: rest as all ->
@@ -162,7 +173,7 @@ let head_check =
               all);
         match List.rev !canonicals with
         | [] ->
-            Ctx.report c metadata "The page has no canonical URL."
+            Ctx.report c metadata no_canonical
               ~fix:"Render <link rel=\"canonical\" href=\"{{ page.url }}\"> once, in <head>."
         | first :: rest as all -> (
             List.iter
@@ -333,7 +344,7 @@ let headings_check =
       in
       let finish () =
         if not !main then
-          Ctx.report c headings "The page has no visible <h1>."
+          Ctx.report c headings no_h1
             ~fix:
               "Give the page a main heading in its HTML; hidden ones and those in templates do not \
                count."
@@ -408,9 +419,7 @@ let content_check =
       let finish () =
         let mains = List.rev !mains in
         (match mains with
-        | [] ->
-            Ctx.report c content "The page has no visible <main>."
-              ~fix:"Wrap the primary content in <main>."
+        | [] -> Ctx.report c content no_main ~fix:"Wrap the primary content in <main>."
         | _ :: second :: _ ->
             Ctx.report c content ~el:second "The page has more than one visible <main>."
               ~fix:"Keep one; hide inactive alternate views, or use sections."
@@ -420,7 +429,7 @@ let content_check =
           List.exists (fun i -> initial_text ~snippets:false (Dom.children d i)) roots
         in
         if not readable then
-          Ctx.report c content "The main content has no text readable without scripts."
+          Ctx.report c content no_text
             ~fix:
               "Render the primary content as HTML text; scripts, images, canvas and closed views \
                alone do not count."
@@ -509,7 +518,7 @@ let social_check =
         in
         if missing <> [] then
           Ctx.report c social
-            (Printf.sprintf "The share preview lacks %s." (String.concat ", " missing))
+            (no_preview ^ String.concat ", " missing ^ ".")
             ~fix:
               "Render the Open Graph fields in <head> from the page's config: its canonical URL \
                and a public image.";

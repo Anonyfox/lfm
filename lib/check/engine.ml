@@ -30,6 +30,53 @@ let plan checks =
               | _ -> false));
   }
 
+(* One root cause, one finding: a finding of a check that explains others takes the warnings it
+   explains into its fix, as what they say is missing. Errors are never folded away. *)
+let fold e findings =
+  let explainers =
+    Array.to_list e.checks
+    |> List.filter_map (fun (c : Check.t) ->
+        Option.map (fun ex -> (List.map Rule.id c.rules, ex)) c.explains)
+  in
+  if explainers = [] then findings
+  else
+    let causes =
+      List.filter_map
+        (fun (d : Diagnostic.t) ->
+          List.find_map
+            (fun (ids, ex) -> if List.mem d.rule ids then Some (d, ex) else None)
+            explainers)
+        findings
+    in
+    if causes = [] then findings
+    else
+      let explained (d : Diagnostic.t) =
+        d.severity = Severity.Warning
+        && List.exists (fun ((c : Diagnostic.t), ex) -> c != d && ex d) causes
+      in
+      List.filter_map
+        (fun (d : Diagnostic.t) ->
+          if explained d then None
+          else
+            match List.find_opt (fun (c, _) -> c == d) causes with
+            | Some (_, ex) -> (
+                match
+                  List.filter
+                    (fun f -> f != d && f.Diagnostic.severity = Severity.Warning && ex f)
+                    findings
+                with
+                | [] -> Some d
+                | mine ->
+                    Some
+                      {
+                        d with
+                        fix =
+                          d.fix ^ " Missing in the initial HTML: "
+                          ^ String.concat " " (List.map (fun (f : Diagnostic.t) -> f.message) mine);
+                      })
+            | None -> Some d)
+        findings
+
 let run e (page : Page.t) =
   let ctx = Ctx.make page in
   let dom = Ctx.dom ctx in
@@ -69,7 +116,7 @@ let run e (page : Page.t) =
       | Some (v : Check.visitor) when not failed.(i) -> ( try v.finish () with ex -> fail i ex)
       | _ -> ())
     visitors;
-  Ctx.findings ctx
+  fold e (Ctx.findings ctx)
 
 let run_all ?(par = Lfm_par.sequential) e pages = List.concat (Lfm_par.map par (run e) pages)
 
