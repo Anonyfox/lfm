@@ -1,0 +1,332 @@
+open Lfm_base
+
+type key = { name : string; doc : string }
+
+type kind =
+  | String_k
+  | Bool_k
+  | One_of of string list
+  | Url_k  (** An absolute https URL. *)
+  | Int_map  (** A map of non-negative integers. *)
+  | Level_map  (** A map of rule ID to off, warn or error. *)
+  | Object_k of (string * kind) list  (** Known fields; others are an error. *)
+  | Map_of of kind
+  | List_of of kind
+  | Any
+
+let offer =
+  Object_k
+    [
+      ("sku", String_k);
+      ("name", String_k);
+      ("checkout", Url_k);
+      ("price", Object_k [ ("amountMinor", Int_map); ("currency", String_k) ]);
+      ("stripe", Any);
+    ]
+
+let spec =
+  [
+    ("title", String_k, "The page title: browser tab, search results, share previews.");
+    ("description", String_k, "One sentence for search results and share previews.");
+    ("url", Url_k, "The site's base URL (https, absolute); a page's URL is the base plus its path.");
+    ("language", String_k, "The page's language as a BCP 47 tag, such as en or de-AT.");
+    ( "trailingSlash",
+      Bool_k,
+      "The site's URL style: true for /pricing/ (default), false for /pricing." );
+    ( "assets",
+      One_of [ "dynamic"; "compact"; "efficient" ],
+      "Bundling: dynamic (default), compact (one file per page) or efficient (no inlining)." );
+    ( "intensity",
+      One_of [ "restrained"; "balanced"; "immersive" ],
+      "How rich every section must be (section 14); pages only raise it." );
+    ( "offers",
+      Map_of offer,
+      "Named offers: sku, name, checkout URL, price {amountMinor, currency}, Stripe snapshot." );
+    ("social", Object_k [ ("x", String_k) ], "Social accounts, such as the X handle.");
+    ( "socialImage",
+      Object_k [ ("src", String_k); ("alt", String_k) ],
+      "The share image: a 1200×630 image or an SVG template, and its description." );
+    ( "seller",
+      Object_k [ ("name", String_k); ("imprint", String_k) ],
+      "Who sells: printed in deliverables and download pages." );
+    ("jsonld", Any, "Structured data emitted into <head>; its strings are templates (5.7).");
+    ( "budgets",
+      Int_map,
+      "Size limits in KiB and counts (imageKiB, cssKiB, jsKiB, …); pages only lower them." );
+    ("rules", Level_map, "Rule levels by ID: off, warn or error; pages only raise them.");
+    ("copyBans", List_of Any, "Banned phrases or patterns, each with a severity.");
+    ("copyRequires", List_of Any, "Required phrases or snippets with counts.");
+    ("copyAllow", List_of Any, "Justified exceptions to copy rules, each with a reason.");
+    ( "deliverables",
+      Any,
+      "What the page sells besides itself: book, printable, spreadsheet, document, deck, bundle." );
+  ]
+
+let keys = List.map (fun (name, _, doc) -> { name; doc }) spec
+let required = [ "title"; "description"; "language" ]
+
+let at (c : Config.t) rule message fix : Diagnostic.t =
+  {
+    rule = Rule_id.v rule;
+    severity = Severity.Error;
+    location =
+      Some
+        {
+          file = c.origin.file;
+          line = c.origin.span.start.line;
+          column = c.origin.span.start.column;
+        };
+    message;
+    fix;
+  }
+
+let rec check path kind (c : Config.t) =
+  let bad what fix = [ at c "config.invalid" (Printf.sprintf "%s must be %s." path what) fix ] in
+  match (kind, c.value) with
+  | Any, _ -> []
+  | String_k, String s when String.trim s = "" ->
+      bad "a non-empty string" ("Give " ^ path ^ " a value, or remove the key.")
+  | String_k, String _ -> []
+  | String_k, _ -> bad "a string" "Quote the value."
+  | Bool_k, Bool _ -> []
+  | Bool_k, _ -> bad "true or false" "Write true or false, without quotes."
+  | One_of opts, String s when List.mem s opts -> []
+  | One_of opts, String s ->
+      [
+        at c "config.invalid"
+          (Printf.sprintf "%s is %S, which is not one of %s." path s (String.concat ", " opts))
+          (match Fuzzy.closest s opts with
+          | Some o -> Printf.sprintf "Did you mean %S?" o
+          | None -> "Use one of: " ^ String.concat ", " opts ^ ".");
+      ]
+  | One_of opts, _ -> bad ("one of " ^ String.concat ", " opts) "Write the value as a string."
+  | Url_k, String s ->
+      if
+        String.length s >= 8
+        && String.sub s 0 8 = "https://"
+        && String.length s > 8
+        && not (String.contains s ' ')
+      then []
+      else if String.length s >= 7 && String.sub s 0 7 = "http://" then
+        bad "an https URL" ("Write " ^ "https://" ^ String.sub s 7 (String.length s - 7) ^ ".")
+      else bad "an absolute https URL" "Write it like https://example.com/."
+  | Url_k, _ -> bad "an absolute https URL" "Write it like \"https://example.com/\"."
+  | Int_map, Int n when n >= 0 -> []
+  | Int_map, Int _ -> bad "zero or more" "Use a non-negative number."
+  | Int_map, Object l ->
+      List.concat_map (fun (k, (m : Config.member)) -> check (path ^ "." ^ k) Int_map m.v) l
+  | Int_map, _ -> bad "a number" "Write a whole number without quotes."
+  | Level_map, Object l ->
+      List.concat_map
+        (fun (k, (m : Config.member)) ->
+          (match Rule_id.of_string k with
+            | Ok _ -> []
+            | Error why ->
+                [
+                  at m.v "config.invalid"
+                    (path ^ ": " ^ why)
+                    "Use a rule ID such as design.eyebrows; lfm rules lists them.";
+                ])
+          @ check (path ^ "." ^ k) (One_of [ "off"; "warn"; "error" ]) m.v)
+        l
+  | Level_map, _ -> bad "a map of rule ID to off, warn or error" "Write {\"design.mono\": \"off\"}."
+  | Object_k fields, Object l ->
+      List.concat_map
+        (fun (k, (m : Config.member)) ->
+          match List.assoc_opt k fields with
+          | Some kd -> check (path ^ "." ^ k) kd m.v
+          | None ->
+              [
+                {
+                  (at m.v "config.invalid"
+                     (Printf.sprintf "%s has no field %s." path k)
+                     (match Fuzzy.closest k (List.map fst fields) with
+                     | Some f -> Printf.sprintf "Did you mean %s?" f
+                     | None -> "Its fields are " ^ String.concat ", " (List.map fst fields) ^ "."))
+                  with
+                  location =
+                    Some
+                      {
+                        file = m.key_origin.file;
+                        line = m.key_origin.span.start.line;
+                        column = m.key_origin.span.start.column;
+                      };
+                };
+              ])
+        l
+  | Object_k _, _ -> bad "an object" "Write it as { … }."
+  | Map_of kd, Object l ->
+      List.concat_map (fun (k, (m : Config.member)) -> check (path ^ "." ^ k) kd m.v) l
+  | Map_of _, _ -> bad "an object of named entries" "Write it as {\"name\": { … }}."
+  | List_of kd, Array l -> List.concat_map (check (path ^ "[]") kd) l
+  | List_of _, _ -> bad "a list" "Write it as [ … ]."
+
+let validate ~site (c : Config.t) =
+  match c.value with
+  | Object l ->
+      let present k = List.mem_assoc k l in
+      List.concat_map
+        (fun (k, (m : Config.member)) ->
+          match List.find_opt (fun (n, _, _) -> n = k) spec with
+          | Some (_, kd, _) -> check k kd m.v
+          | None -> [])
+        l
+      @ List.filter_map
+          (fun k ->
+            if present k then None
+            else
+              Some
+                (at c "config.invalid"
+                   (Printf.sprintf "The config has no %s." k)
+                   (Printf.sprintf "Add \"%s\" to lfm.json%s." k
+                      (if site then " or lfm-root.json" else ""))))
+          (required @ if site then [] else [ "url" ])
+  | _ -> []
+
+let tighten ~root ~page =
+  let num (c : Config.t) = match c.value with Int i -> Some i | _ -> None in
+  let str (c : Config.t) = match c.value with String s -> Some s | _ -> None in
+  let rank opts v =
+    let rec f i = function [] -> -1 | x :: r -> if x = v then i else f (i + 1) r in
+    f 0 opts
+  in
+  let from_page (c : Config.t) = Filename.basename c.origin.file = "lfm.json" in
+  let budgets =
+    match (Config.get root [ "budgets" ], Config.get page [ "budgets" ]) with
+    | Some { value = Object rs; _ }, Some { value = Object ps; _ } ->
+        List.filter_map
+          (fun (k, (pm : Config.member)) ->
+            match
+              (Option.bind (List.assoc_opt k rs) (fun (m : Config.member) -> num m.v), num pm.v)
+            with
+            | Some r, Some p when p > r && from_page pm.v ->
+                Some
+                  (at pm.v "config.loosened"
+                     (Printf.sprintf
+                        "budgets.%s is %d here, above the site's %d; pages only lower budgets." k p
+                        r)
+                     (Printf.sprintf "Use at most %d, or raise it for every page in lfm-root.json."
+                        r))
+            | _ -> None)
+          ps
+    | _ -> []
+  in
+  let levels =
+    let order = [ "off"; "warn"; "error" ] in
+    match (Config.get root [ "rules" ], Config.get page [ "rules" ]) with
+    | Some { value = Object rs; _ }, Some { value = Object ps; _ } ->
+        List.filter_map
+          (fun (k, (pm : Config.member)) ->
+            match
+              (Option.bind (List.assoc_opt k rs) (fun (m : Config.member) -> str m.v), str pm.v)
+            with
+            | Some r, Some p when rank order p < rank order r && from_page pm.v ->
+                Some
+                  (at pm.v "config.loosened"
+                     (Printf.sprintf
+                        "rules.%s is %s here, below the site's %s; pages only raise rule levels." k
+                        p r)
+                     "Keep the site's level, justify the one finding instead, or change the level \
+                      for every page in lfm-root.json.")
+            | _ -> None)
+          ps
+    | _ -> []
+  in
+  let intensity =
+    let order = [ "restrained"; "balanced"; "immersive" ] in
+    match (Option.bind (Config.get root [ "intensity" ]) str, Config.get page [ "intensity" ]) with
+    | Some r, Some pc when from_page pc -> (
+        match str pc with
+        | Some p when rank order p < rank order r ->
+            [
+              at pc "config.loosened"
+                (Printf.sprintf "intensity is %s here, below the site's %s; pages only raise it." p
+                   r)
+                (Printf.sprintf "Use %s or higher." r);
+            ]
+        | _ -> [])
+    | _ -> []
+  in
+  budgets @ levels @ intensity
+
+let unused ~read (c : Config.t) =
+  match c.value with
+  | Object l ->
+      List.filter_map
+        (fun (k, (m : Config.member)) ->
+          if List.exists (fun (n, _, _) -> n = k) spec || read k then None
+          else
+            Some
+              ({
+                 rule = Rule_id.v "config.unused";
+                 severity = Severity.Warning;
+                 location =
+                   Some
+                     {
+                       file = m.key_origin.file;
+                       line = m.key_origin.span.start.line;
+                       column = m.key_origin.span.start.column;
+                     };
+                 message =
+                   Printf.sprintf "%s is never read: no template uses it and lfm has no such key." k;
+                 fix =
+                   (match Fuzzy.closest k (List.map (fun (n, _, _) -> n) spec) with
+                   | Some n ->
+                       Printf.sprintf "Did you mean %s? Otherwise remove it, or read it as page.%s."
+                         n k
+                   | None -> Printf.sprintf "Remove it, or read it in a template as page.%s." k);
+               }
+                : Diagnostic.t))
+        l
+  | _ -> []
+
+(* ── Tests ── *)
+
+let cfg file s =
+  match Json_src.parse ~file s with Ok v -> Config.of_source ~file v | Error _ -> failwith s
+
+let fixes ds = List.map (fun (d : Diagnostic.t) -> d.fix) ds
+
+let%test "types are checked at the value, required keys reported" =
+  fixes
+    (validate ~site:false
+       (cfg "lfm.json"
+          {|{"title":"T","description":"","url":"http://x.dev/","trailingSlash":"yes","assets":"compakt","budgets":{"cssKiB":"20"},"rules":{"design.mono":"of"},"offers":{"a":{"sku":"a","prize":1}}}|}))
+  = [
+      "Give description a value, or remove the key.";
+      "Write https://x.dev/.";
+      "Write true or false, without quotes.";
+      "Did you mean \"compact\"?";
+      "Write a whole number without quotes.";
+      "Did you mean \"off\"?";
+      "Did you mean price?";
+      "Add \"language\" to lfm.json.";
+    ]
+
+let%test "limits only tighten" =
+  let root =
+    cfg "lfm-root.json"
+      {|{"budgets":{"cssKiB":20,"jsKiB":50},"rules":{"design.mono":"warn"},"intensity":"balanced"}|}
+  in
+  let page =
+    Config.merge ~root
+      ~page:
+        (cfg "a/lfm.json"
+           {|{"budgets":{"cssKiB":30,"jsKiB":10},"rules":{"design.mono":"off"},"intensity":"restrained"}|})
+  in
+  List.map (fun (d : Diagnostic.t) -> d.message) (tighten ~root ~page)
+  = [
+      "budgets.cssKiB is 30 here, above the site's 20; pages only lower budgets.";
+      "rules.design.mono is off here, below the site's warn; pages only raise rule levels.";
+      "intensity is restrained here, below the site's balanced; pages only raise it.";
+    ]
+
+let%test "unused keys get the nearest lfm key" =
+  fixes
+    (unused
+       ~read:(fun k -> k = "hero")
+       (cfg "lfm.json" {|{"title":"T","hero":{},"descripton":"x","notes":"y"}|}))
+  = [
+      "Did you mean description? Otherwise remove it, or read it as page.descripton.";
+      "Remove it, or read it in a template as page.notes.";
+    ]

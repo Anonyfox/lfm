@@ -7,7 +7,9 @@ let indent = "       "
 let relative f =
   let cwd = Sys.getcwd () ^ "/" in
   let n = String.length cwd in
-  if String.length f > n && String.sub f 0 n = cwd then String.sub f n (String.length f - n) else f
+  if String.length f > n && String.sub f 0 n = cwd then String.sub f n (String.length f - n)
+  else if String.length f > 2 && String.sub f 0 2 = "./" then String.sub f 2 (String.length f - 2)
+  else f
 
 let loc_text caps (l : Diagnostic.location) =
   let txt = Printf.sprintf "%s:%d" (relative l.file) l.line in

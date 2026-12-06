@@ -721,3 +721,100 @@ let%test "component names" =
 
 let%test "an unknown name in a page" =
   fixes "{{ title }}" = [ "Use page or site, a loop variable, or a name set with {% set %}." ]
+
+(* ── Fields read anywhere: what makes a config key used ── *)
+
+let fields ns =
+  let acc = Hashtbl.create 64 in
+  let add k = Hashtbl.replace acc k () in
+  let rec ex (e : expr) =
+    match e.e with
+    | Attr (a, f) ->
+        add f;
+        ex a
+    | Index (a, b) ->
+        (match b.e with Ast.Str k -> add k | _ -> ());
+        ex a;
+        ex b
+    | Not a | Neg a -> ex a
+    | Binop (_, a, b) ->
+        ex a;
+        ex b
+    | Slice (a, x, y) ->
+        ex a;
+        Option.iter ex x;
+        Option.iter ex y
+    | Ast.List l -> List.iter ex l
+    | Ast.Map l -> List.iter (fun (_, x) -> ex x) l
+    | Cond { cond; then_; else_ } ->
+        ex cond;
+        ex then_;
+        ex else_
+    | Filter { arg; args; kwargs; name } ->
+        ex arg;
+        (match (name, args) with
+        | ("selectattr" | "rejectattr"), { e = Ast.Str k; _ } :: _ -> add k
+        | _ -> ());
+        List.iter
+          (fun (k, x) ->
+            (match (k, x.e) with "attribute", Ast.Str a -> add a | _ -> ());
+            ex x)
+          kwargs;
+        List.iter ex args
+    | Test { arg; args; _ } ->
+        ex arg;
+        List.iter ex args
+    | Call { kwargs; _ } -> List.iter (fun (_, x) -> ex x) kwargs
+    | Var _ | Caller | Ast.Str _ | Ast.Int _ | Ast.Float _ | Ast.Bool _ | Ast.None_ -> ()
+  in
+  let rec at l =
+    List.iter
+      (function
+        | S.Attr { value = Some p; _ } -> List.iter (function S.Hole e -> ex e | _ -> ()) p
+        | S.Attr { value = None; _ } -> ()
+        | S.Attr_if { branches; else_; _ } ->
+            List.iter
+              (fun (c, a) ->
+                ex c;
+                at a)
+              branches;
+            Option.iter at else_)
+      l
+  in
+  let rec go l =
+    List.iter
+      (function
+        | S.Text _ | S.Comment _ | S.Doctype _ -> ()
+        | S.Print e -> ex e
+        | S.Element { attrs; children; _ } ->
+            at attrs;
+            go children
+        | S.Raw_element { attrs; body; _ } ->
+            at attrs;
+            List.iter (function S.Hole e -> ex e | _ -> ()) body
+        | S.If { branches; else_; _ } ->
+            List.iter
+              (fun (c, b) ->
+                ex c;
+                go b)
+              branches;
+            Option.iter go else_
+        | S.For { iter; body; empty; _ } ->
+            ex iter;
+            go body;
+            Option.iter go empty
+        | S.Set { value; _ } -> ex value
+        | S.Call_block { kwargs; body; _ } ->
+            List.iter (fun (_, x) -> ex x) kwargs;
+            go body)
+      l
+  in
+  go ns;
+  Hashtbl.fold (fun k () a -> k :: a) acc [] |> List.sort compare
+
+let%test "fields read anywhere" =
+  fields
+    (st
+       "{{ page.hero.title }}{% for p in site.pages | selectattr('draft') | sort(attribute='date') \
+        %}{{ p['slug'] }}{% endfor %}")
+  = [ "date"; "draft"; "hero"; "pages"; "slug"; "title" ]

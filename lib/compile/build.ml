@@ -70,6 +70,11 @@ let compile (project : Discover.project) =
   let slash = match loaded with p :: _ -> Model.slash root_cfg p.config | [] -> true in
   (* The site's shape is the same for every page: computed once. *)
   let site_shape = Lfm_tmpl.Check.shape_of model.site in
+  let read_fields = Hashtbl.create 128 in
+  List.iter
+    (fun (c : Lfm_tmpl.Check.component) ->
+      List.iter (fun f -> Hashtbl.replace read_fields f ()) (Lfm_tmpl.Check.fields c.nodes))
+    comps;
   let render_page ((p : Discover.page), page_v) =
     let file = Filename.concat p.dir "page.html" in
     match read file with
@@ -88,6 +93,7 @@ let compile (project : Discover.project) =
         match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
         | Error d -> Error [ d ]
         | Ok nodes -> (
+            List.iter (fun f -> Hashtbl.replace read_fields f ()) (Lfm_tmpl.Check.fields nodes);
             match
               Lfm_tmpl.Check.page ~file ~page:page_v ~site:site_shape ~components:comps nodes
             with
@@ -175,8 +181,29 @@ let compile (project : Discover.project) =
         ]
     | _ -> []
   in
+  (* The schema: types and required keys per effective config, limits that only tighten, and keys
+     nothing reads. A value shared through lfm-root.json is reported once. *)
+  let schema =
+    let seen = Hashtbl.create 64 in
+    let once (d : Diagnostic.t) =
+      if Hashtbl.mem seen d then false
+      else (
+        Hashtbl.add seen d ();
+        true)
+    in
+    let site = root <> None in
+    List.concat_map
+      (fun (l : Model.page_in) ->
+        if not (in_scope l.page) then []
+        else
+          Schema.validate ~site l.config
+          @ (match root_cfg with Some r -> Schema.tighten ~root:r ~page:l.config | None -> [])
+          @ Schema.unused ~read:(Hashtbl.mem read_fields) l.config)
+      loaded
+    |> List.filter once
+  in
   let findings =
-    empty @ root_errs @ comp_errs @ cfg_errs @ model.findings
+    empty @ root_errs @ comp_errs @ cfg_errs @ model.findings @ schema
     @ List.concat_map
         (fun ((p : Discover.page), r) -> match r with Error ds when in_scope p -> ds | _ -> [])
         rendered

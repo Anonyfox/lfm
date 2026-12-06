@@ -718,6 +718,15 @@ know from Jekyll, Eleventy and Hugo, and it matches the structure: `lfm-root.jso
   `social`, …). The complete table of lfm's keys is written with the schema (section 15, step 2).
   - Using one means lfm's meaning.
   - A new lfm key is rare and ships as a breaking change with a migration note.
+- **lfm's keys** (Decided 2026-12-06, written with the schema in `lib/site/schema.ml`, which is the
+  reference): `title`, `description`, `language` (required); `url` (the base URL, https; required for a
+  standalone page, root-only in a site); `trailingSlash` and `assets` (root-only); `intensity` (raise
+  only); `offers` (named offers: `sku`, `name`, `checkout`, `price {amountMinor, currency}`, `stripe`);
+  `social {x}`; `socialImage {src, alt}`; `seller {name, imprint}`; `jsonld`; `budgets` (lower only);
+  `rules` (rule ID to `off`/`warn`/`error`, raise only); `copyBans`, `copyRequires`, `copyAllow`;
+  `deliverables`. The Go keys under `build.validation.*` move to the top level (`budgets`, `rules`,
+  `copy*`); `data`, `urls`, `links`, `footer` and `build.assets`/`build.browserData` are gone (sections
+  2, 4, 5.2, 15).
 - **Unused keys are reported.** A key that neither lfm nor any template reads is a warning with the
   nearest real name as the fix ("`descripton` is never read; did you mean `description`?"). This replaces
   an unknown-key check, and it also finds stale content nobody renders.
