@@ -709,3 +709,20 @@ let%test "encode: a font that cannot be read is the job's error [budget 300ms: e
   with
   | Ok [ (_, Error e) ] -> Text.contains e "missing.woff2"
   | _ -> false
+
+let%test "encoded files are read-only, so a hard-linked output cannot change the cache" =
+  Fs.with_temp_dir "lfm-ro" @@ fun tmp ->
+  let out = Filename.concat tmp "a.png" in
+  match
+    Image.encode
+      [
+        {
+          src = fixture "logo.svg";
+          fonts = [];
+          images = None;
+          outs = [ ((), Image.out ~kind:Png ~width:16 out) ];
+        };
+      ]
+  with
+  | Ok [ (_, Ok { outs = [ (_, Ok ()) ] }) ] -> (Unix.stat out).st_perm land 0o222 = 0
+  | _ -> false

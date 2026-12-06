@@ -566,12 +566,20 @@ fn encode_out(src: &Source, out: &Out) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Written beside the target and renamed, so a cache entry is whole or absent.
+/// Written beside the target and renamed, so a cache entry is whole or absent. Read-only: the
+/// output hard-links cache entries, and an in-place edit of an output file (an optimiser in a deploy
+/// step) must fail rather than change the cached bytes every later compile trusts; a tool that writes
+/// a new file and renames it breaks the link and leaves the cache as it was.
 fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), String> {
     let p = Path::new(path);
     if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
     let tmp = format!("{path}.{}.{:?}.tmp", std::process::id(), std::thread::current().id());
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    let written = std::fs::write(&tmp, bytes).and_then(|_| {
+        let mut perms = std::fs::metadata(&tmp)?.permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&tmp, perms)
+    });
+    if let Err(e) = written { let _ = std::fs::remove_file(&tmp); return Err(e.to_string()); }
     std::fs::rename(&tmp, p).map_err(|e| { let _ = std::fs::remove_file(&tmp); e.to_string() })
 }
 
