@@ -286,7 +286,15 @@ module Image = struct
   let out ?(height = 0) ?(fit = Scale) ?(quality = 78.) ?background ~kind ~width path =
     { path; kind; width; height; fit; quality; background }
 
-  type 'o job = { src : string; outs : ('o * out) list; fonts : string list }
+  type images = { base : string; root : string }
+
+  type 'o job = {
+    src : string;
+    outs : ('o * out) list;
+    fonts : string list;
+    images : images option;
+  }
+
   type written = { width : int; height : int; bytes : int }
 
   type 'o decoded = {
@@ -325,11 +333,19 @@ module Image = struct
                    (List.map
                       (fun (j : _ job) ->
                         `Assoc
-                          [
-                            ("src", `String j.src);
-                            ("outs", `List (List.map (fun (_, o) -> enc_out o) j.outs));
-                            ("fonts", `List (List.map (fun f -> `String f) j.fonts));
-                          ])
+                          ([
+                             ("src", `String j.src);
+                             ("outs", `List (List.map (fun (_, o) -> enc_out o) j.outs));
+                             ("fonts", `List (List.map (fun f -> `String f) j.fonts));
+                           ]
+                          @
+                          match j.images with
+                          | Some i ->
+                              [
+                                ( "images",
+                                  `Assoc [ ("base", `String i.base); ("root", `String i.root) ] );
+                              ]
+                          | None -> []))
                       jobs) );
              ])
       in
@@ -488,6 +504,7 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
            {
              src = fixture "oriented.jpg";
              fonts = [];
+             images = None;
              outs =
                List.map
                  (fun x -> ((), x))
@@ -500,6 +517,7 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
            {
              src = fixture "logo.svg";
              fonts = [];
+             images = None;
              outs =
                List.map
                  (fun x -> ((), x))
@@ -513,6 +531,7 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
            {
              src = fixture "broken.jpg";
              fonts = [];
+             images = None;
              outs = [ ((), Image.out ~kind:Webp ~width:10 (o "x")) ];
            };
          ])
@@ -550,3 +569,43 @@ let%test "a malformed answer is an error, never an empty default" =
   && Result.is_error (call "test" (fun _ -> "short") "" (fun _ _ -> ()))
   && Result.is_error
        (call "test" (fun _ -> "\255\255\255\255\255\255\255\127{}") "" (fun _ _ -> ()))
+
+let%test "an SVG's image files are read beside it and only inside the site [budget 400ms: encoders]"
+    =
+  Fs.with_temp_dir "lfm-svg-href" @@ fun tmp ->
+  let site = Filename.concat tmp "site" in
+  let card = Filename.concat site "card" in
+  Fs.mkdir_p card;
+  let png = Option.get (Fs.read (fixture "alpha.png")) in
+  Fs.write_atomic (Filename.concat card "photo.png") png;
+  Fs.write_atomic (Filename.concat tmp "secret.png") png;
+  let svg href =
+    Printf.sprintf
+      {|<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><image href="%s" width="40" height="20"/></svg>|}
+      href
+  in
+  (* The rendered SVG lives elsewhere (the cache); its hrefs still resolve beside the template. *)
+  let encode href =
+    let src = Filename.concat tmp "rendered.svg" in
+    Fs.write_atomic src (svg href);
+    match
+      Image.encode
+        [
+          {
+            src;
+            fonts = [];
+            images = Some { base = card; root = site };
+            outs = [ ((), Image.out ~kind:Png ~width:40 (Filename.concat tmp "out.png")) ];
+          };
+        ]
+    with
+    | Ok [ (_, Ok _) ] -> Ok ()
+    | Ok [ (_, Error e) ] -> Error e
+    | Ok _ -> Error "shape"
+    | Error e -> Error e
+  in
+  encode "photo.png" = Ok ()
+  && Result.is_error (encode "../../secret.png")
+  && Result.is_error (encode (Filename.concat tmp "secret.png"))
+  && Result.is_error (encode "https://example.com/x.png")
+  && Result.is_error (encode "missing.png")

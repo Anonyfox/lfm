@@ -105,8 +105,18 @@ module Image : sig
     out
   (** A variant written to the path, WebP q78 by default. *)
 
-  type 'o job = { src : string; outs : ('o * out) list; fonts : string list }
-  (** Each output under the caller's tag. [fonts]: font files for the text of an SVG source. *)
+  type images = { base : string; root : string }
+  (** Where an SVG source's [<image href>] files are read: relative to [base], never outside
+      [root]. *)
+
+  type 'o job = {
+    src : string;
+    outs : ('o * out) list;
+    fonts : string list;
+    images : images option;
+  }
+  (** Each output under the caller's tag. [fonts]: font files for the text of an SVG source;
+      [images]: where its image files may be read ([None]: none; [data:] URLs always work). *)
 
   type written = { width : int; height : int; bytes : int }
 

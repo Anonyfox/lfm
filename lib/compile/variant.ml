@@ -13,6 +13,7 @@ let recipe = "img1"
 
 type t = {
   src : string;
+  display : string;
   op : op;
   cache_file : string;
   name : string;
@@ -22,9 +23,35 @@ type t = {
   mutable failed : string option;
 }
 
-type registry = { cache : string; table : (string, t) Hashtbl.t }
+type registry = { cache : string; root : string; table : (string, t) Hashtbl.t }
 
-let registry cache = { cache; table = Hashtbl.create 64 }
+let registry ~root cache = { cache; root; table = Hashtbl.create 64 }
+
+(* The files an SVG's <image href="…"> attributes name, relative to the SVG's own folder: their bytes
+   are inputs of every encode of it, so they join its cache key. data: URLs and anything with a
+   scheme are not files. *)
+let svg_images ~display src =
+  if not (Ext.svg display) then []
+  else
+    let s = Option.value ~default:"" (Fs.read src) in
+    let n = String.length s in
+    let rec go i acc =
+      match Text.find ~from:i s "href=" with
+      | Some j when j + 5 < n && (s.[j + 5] = '"' || s.[j + 5] = '\'') -> (
+          let q = s.[j + 5] in
+          match String.index_from_opt s (j + 6) q with
+          | Some k ->
+              let v = String.sub s (j + 6) (k - j - 6) in
+              let acc =
+                if v = "" || String.contains v ':' || v.[0] = '#' then acc
+                else Filename.concat (Filename.dirname display) v :: acc
+              in
+              go (k + 1) acc
+          | None -> acc)
+      | Some j -> go (j + 5) acc
+      | None -> acc
+    in
+    List.rev (go 0 [])
 
 let spec = function
   | Webp w -> (Printf.sprintf "webp:%d:q%g" w webp_quality, "webp")
@@ -34,8 +61,18 @@ let spec = function
 
 let get r ~digest ~display ?(fonts = []) src op =
   let op_s, ext = spec op in
-  let font_key = String.concat "," (List.map (fun f -> Digest.to_hex (Digest.file f)) fonts) in
-  let key = Digest.to_hex (Digest.string (String.concat "|" [ digest; op_s; recipe; font_key ])) in
+  let file_key files =
+    String.concat ","
+      (List.map
+         (fun f -> match Digest.file f with d -> Digest.to_hex d | exception Sys_error _ -> "-")
+         files)
+  in
+  let key =
+    Digest.to_hex
+      (Digest.string
+         (String.concat "|"
+            [ digest; op_s; recipe; file_key fonts; file_key (svg_images ~display src) ]))
+  in
   match Hashtbl.find_opt r.table key with
   | Some v -> v
   | None ->
@@ -52,6 +89,7 @@ let get r ~digest ~display ?(fonts = []) src op =
       let v =
         {
           src;
+          display;
           op;
           cache_file = Filename.concat r.cache (key ^ "." ^ ext);
           name;
@@ -101,6 +139,11 @@ let encode r =
         {
           I.src;
           fonts = (match vs with v :: _ -> v.fonts | [] -> []);
+          images =
+            (match vs with
+            | v :: _ when Ext.svg v.display ->
+                Some { I.base = Filename.dirname v.display; root = r.root }
+            | _ -> None);
           outs = List.map (fun v -> (v, out v)) vs;
         })
       groups

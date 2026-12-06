@@ -54,10 +54,48 @@ fn is_svg(head: &[u8]) -> bool {
     t.starts_with("<svg") || ((t.starts_with("<?xml") || t.starts_with("<!--") || t.starts_with("<!DOCTYPE svg")) && s.contains("<svg"))
 }
 
-fn svg_tree(bytes: &[u8], fonts: Option<&Fonts>) -> Result<resvg::usvg::Tree, String> {
+/// Where an SVG's `<image href>` files may be read: relative to `base`, never outside `root`.
+#[derive(Deserialize, Clone)]
+pub struct ImageFiles { base: String, root: String }
+
+/// An SVG's `<image href="file">`: read relative to its own folder and only inside the site, or (with
+/// no `files`) not at all. `data:` URLs always work. A refused or unreadable href is an error, never
+/// an image silently left out, and nothing depends on the process's working folder.
+fn svg_tree(bytes: &[u8], fonts: Option<&Fonts>, files: Option<&ImageFiles>) -> Result<resvg::usvg::Tree, String> {
+    use resvg::usvg::{ImageHrefResolver, ImageKind};
     let mut opt = resvg::usvg::Options::default();
     if let Some(db) = fonts { opt.fontdb = db.clone(); }
-    resvg::usvg::Tree::from_data(bytes, &opt).map_err(|e| e.to_string())
+    let problems: Arc<Mutex<Vec<String>>> = Arc::default();
+    let files = files.cloned();
+    let seen = problems.clone();
+    opt.image_href_resolver = ImageHrefResolver {
+        resolve_data: ImageHrefResolver::default_data_resolver(),
+        resolve_string: Box::new(move |href: &str, _opts| {
+            let Some(f) = files.as_ref() else { return None };
+            let refuse = |why: String| { lock(&seen).push(why); None };
+            let rel = std::path::Path::new(href);
+            if href.contains(':') || rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return refuse(format!("the SVG's image {href:?} is not a file beside it; use a path inside its folder or a data: URL"));
+            }
+            let path = std::path::Path::new(&f.base).join(rel);
+            let inside = match (path.canonicalize(), std::path::Path::new(&f.root).canonicalize()) {
+                (Ok(p), Ok(r)) => p.starts_with(r),
+                _ => false,
+            };
+            if !inside { return refuse(format!("the SVG's image {href:?} cannot be read inside the site")); }
+            let data = match std::fs::read(&path) { Ok(d) => Arc::new(d), Err(e) => return refuse(format!("the SVG's image {href:?}: {e}")) };
+            match image::guess_format(&data) {
+                Ok(image::ImageFormat::Jpeg) => Some(ImageKind::JPEG(data)),
+                Ok(image::ImageFormat::Png) => Some(ImageKind::PNG(data)),
+                Ok(image::ImageFormat::Gif) => Some(ImageKind::GIF(data)),
+                Ok(image::ImageFormat::WebP) => Some(ImageKind::WEBP(data)),
+                _ => refuse(format!("the SVG's image {href:?} is not a JPEG, PNG, GIF or WebP")),
+            }
+        }),
+    };
+    let tree = resvg::usvg::Tree::from_data(bytes, &opt).map_err(|e| e.to_string())?;
+    let problems = lock(&problems);
+    if problems.is_empty() { Ok(tree) } else { Err(problems.join("; ")) }
 }
 
 /// The raster formats lfm decodes; SVG is told apart before.
@@ -95,7 +133,8 @@ fn probe_one(path: &str) -> Probed {
     };
     if is_svg(&head) {
         let mut bytes = Vec::new();
-        return match reader.read_to_end(&mut bytes).map_err(|e| e.to_string()).and_then(|_| svg_tree(&bytes, None)) {
+        // The size needs no image file: the probe reads none.
+        return match reader.read_to_end(&mut bytes).map_err(|e| e.to_string()).and_then(|_| svg_tree(&bytes, None, None)) {
             Ok(t) => Probed { format: Some(Format::Svg), width: t.size().width().round() as u32, height: t.size().height().round() as u32, alpha: true, ..Default::default() },
             Err(e) => failed(e),
         };
@@ -184,6 +223,9 @@ pub struct Job {
     /// Font files for SVG text (share cards).
     #[serde(default)]
     fonts: Vec<String>,
+    /// For an SVG source: where its image files may be read.
+    #[serde(default)]
+    images: Option<ImageFiles>,
 }
 
 #[derive(Deserialize)]
@@ -250,8 +292,8 @@ impl FontCache {
     }
 }
 
-fn decode(bytes: &[u8], fonts: Option<Fonts>) -> Result<Source, String> {
-    if is_svg(bytes) { return svg_tree(bytes, fonts.as_ref()).map(Source::Svg); }
+fn decode(bytes: &[u8], fonts: Option<Fonts>, images: Option<&ImageFiles>) -> Result<Source, String> {
+    if is_svg(bytes) { return svg_tree(bytes, fonts.as_ref(), images).map(Source::Svg); }
     let r = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let mut d = r.into_decoder().map_err(|e| e.to_string())?;
     let (w, h) = d.dimensions();
@@ -446,7 +488,7 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
         match task {
             Task::Decode(j) => {
                 let job = &req.jobs[j];
-                let decoded = std::fs::read(&job.src).map_err(|e| e.to_string()).and_then(|b| decode(&b, fonts.get(&job.fonts)));
+                let decoded = std::fs::read(&job.src).map_err(|e| e.to_string()).and_then(|b| decode(&b, fonts.get(&job.fonts), job.images.as_ref()));
                 match decoded {
                     Ok(src) => {
                         let mut r = lock(&results[j]);

@@ -338,7 +338,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         d
   in
   (* ── 3. Plan ── *)
-  let variants = Variant.registry cache in
+  let variants = Variant.registry ~root cache in
   let variant ?fonts (s : source) op =
     Variant.get variants ~digest:(digest s) ~display:s.display ?fonts s.abs op
   in
@@ -792,7 +792,15 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
           height='%d' fill='#2a6'/></svg>"
          w h w h);
     match
-      I.encode [ { I.src = s; fonts = []; outs = [ ((), I.out ~kind:I.Png ~width:w (p file)) ] } ]
+      I.encode
+        [
+          {
+            I.src = s;
+            fonts = [];
+            images = None;
+            outs = [ ((), I.out ~kind:I.Png ~width:w (p file)) ];
+          };
+        ]
     with
     | Ok [ (_, Ok _) ] -> ()
     | _ -> failwith "fixture"

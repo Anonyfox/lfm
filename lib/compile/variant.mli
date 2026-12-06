@@ -9,6 +9,7 @@ type op =
 
 type t = private {
   src : string;  (** The source as encoded: a rendered SVG lives in the cache. *)
+  display : string;  (** The path the author wrote: an SVG's image files are beside it. *)
   op : op;
   cache_file : string;
   name : string;  (** Inside [_assets/]. *)
@@ -21,8 +22,8 @@ type t = private {
 type registry
 (** The variants of one compile, each once however often it is asked for. *)
 
-val registry : string -> registry
-(** Variants cached in this folder. *)
+val registry : root:string -> string -> registry
+(** Variants cached in this folder; an SVG source reads image files only inside [root]. *)
 
 val get : registry -> digest:string -> display:string -> ?fonts:string list -> string -> op -> t
 (** [get r ~digest ~display src op]: the variant of [src] (whose bytes hash to [digest]); its file
