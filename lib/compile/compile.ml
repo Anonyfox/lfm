@@ -146,3 +146,15 @@ let%test "a compile publishes a clean site [budget 400ms: a whole compile]" =
   && (not (List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings))
   && List.length s.published = 1
   && Sys.file_exists (Filename.concat (List.hd s.published) "a/index.html")
+
+let%test "a symlink into lfm's output is refused like a path into it [budget 400ms: a compile]" =
+  site_with [ "a" ] @@ fun root ->
+  Fs.write_atomic (Filename.concat root "_output/_assets/x.png") "x";
+  Unix.symlink (Filename.concat root "_output") (Filename.concat root "a/out");
+  Fs.write_atomic
+    (Filename.concat root "a/page.html")
+    {|<!doctype html><html lang="en"><head><title>T</title></head><body><img src="out/_assets/x.png" alt="x"></body></html>|};
+  let s = targets [ Filename.concat root "a" ] in
+  List.exists
+    (fun (d : Diagnostic.t) -> Text.contains d.message "into lfm's own output or cache")
+    s.findings

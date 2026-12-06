@@ -1,6 +1,7 @@
-# Release binaries of the OCaml rewrite, run by hand: each platform's archive is built and verified by
-# release/build.sh (static musl on Linux, run on a plain Debian; macOS linking only the system), then
-# uploaded with its .sha256 to the draft release <tag> by release/publish.sh.
+# Release binaries of the OCaml rewrite, run by hand. Each platform's archive is built and verified
+# by release/build.sh (Linux: fully static, glibc, run on a plain Debian and Alpine; macOS: linking
+# only the system, for macOS 13 and later), then uploaded with its .sha256 to the draft release
+# <tag> by release/publish.sh.
 name: rewrite-release
 
 on:
@@ -24,19 +25,30 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: release/build.sh linux-${{ matrix.arch }}
-      - run: release/publish.sh binaries "${{ inputs.tag }}"
+        with:
+          persist-credentials: false
+      - run: release/build.sh "linux-$ARCH"
         env:
+          ARCH: ${{ matrix.arch }}
+      # The tag reaches the shell as data, never as script text.
+      - run: release/publish.sh binaries "$TAG"
+        env:
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
 
   macos:
     strategy:
       matrix:
-        runner: [macos-15, macos-13]  # arm64, and x64 on Intel
+        runner: [macos-15, macos-15-intel] # arm64, and x64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    # The OCaml switch, the archives and the binary all target macOS 13 (release/build.sh checks).
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           rust-src-dir: native/rust
@@ -45,12 +57,15 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
+      # A switch of its own, built for macOS 13: a cached one built without the target would not do.
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: 5.4.1
           opam-pin: false
+          cache-prefix: macos13
       - run: opam install . --deps-only --yes
       - run: release/build.sh darwin
-      - run: release/publish.sh binaries "${{ inputs.tag }}"
+      - run: release/publish.sh binaries "$TAG"
         env:
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}

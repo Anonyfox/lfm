@@ -24,7 +24,13 @@ key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-
         echo "$os-$arch"
         # In their own folders, where the pins (rust-toolchain.toml, go.mod) choose the version.
         (cd "$here/rust" && rustc -V 2>/dev/null) || true
-        (cd "$here/go" && go version 2>/dev/null) || true) | "${sha[@]}" | cut -c1-16)"
+        (cd "$here/go" && go version 2>/dev/null) || true
+        # The C parts of the archives (libwebp, mozjpeg and so on) are built by the system compiler
+        # against its libc or SDK: an archive from another distribution may need symbols this one
+        # lacks. (No quote characters in these comments: bash 3.2 misreads them in a substitution.)
+        cc --version 2>/dev/null | head -n 1 || true
+        if [ "$os" = darwin ]; then xcrun --show-sdk-version 2>/dev/null || true
+        else ldd --version 2>&1 | head -n 1 || true; fi) | "${sha[@]}" | cut -c1-16)"
 if [ "${1:-}" = --key ]; then echo "$key"; exit 0; fi
 dir="$here/_prebuilt/$key-$os-$arch"
 if [ ! -f "$dir/.complete" ]; then
@@ -58,7 +64,15 @@ if [ ! -f "$dir/.complete" ]; then
   # Publishing holds a lock (mkdir is atomic): under it, a folder without .complete is a crashed
   # run's leftover that nobody reads, and a complete one published meanwhile is kept as it is.
   lock="$dir.lock"
-  until mkdir "$lock" 2>/dev/null; do sleep 0.2; done
+  # Another build publishing holds it briefly. One that was killed mid-publish left it behind: a
+  # lock older than 15 minutes is taken over, and nobody waits longer than 30.
+  waited=0
+  until mkdir "$lock" 2>/dev/null; do
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null || true; continue; fi
+    [ "$waited" -eq 25 ] && echo "lfm native: waiting for $lock (another build publishing)" >&2
+    [ "$waited" -ge 9000 ] && { echo "lfm native: $lock is held too long; remove it if no build runs" >&2; exit 1; }
+    sleep 0.2; waited=$((waited + 1))
+  done
   trap 'rm -rf "$tmp"; rmdir "$lock" 2>/dev/null || true' EXIT
   if [ ! -f "$dir/.complete" ]; then rm -rf "$dir"; mv "$tmp" "$dir"; fi
   rmdir "$lock"

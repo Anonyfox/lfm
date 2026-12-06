@@ -35,14 +35,26 @@ pack() { # <binary> <name>
 
 darwin() {
   [ "$(uname -s)" = Darwin ] || die "darwin builds on a Mac"
-  # A build folder of its own: the development build in _build stays as it is.
-  (cd "$root" && opam exec -- dune build --profile release --build-dir _build-release bin/main.exe)
+  # A build folder of its own: the development build in _build stays as it is. Everything compiled
+  # now targets macOS 13; a linked object built for a newer macOS (an OCaml switch built without
+  # MACOSX_DEPLOYMENT_TARGET=13.0) would call what macOS 13 lacks, so it fails the release.
+  local log
+  log="$(cd "$root" && MACOSX_DEPLOYMENT_TARGET=13.0 opam exec -- dune build --profile release \
+           --build-dir _build-release bin/main.exe 2>&1)" || { say "$log"; die "the macOS build failed"; }
+  if printf '%s' "$log" | grep 'was built for newer' >/dev/null; then
+    say "$log"
+    die "objects above were built for a newer macOS than 13.0: build the OCaml switch with MACOSX_DEPLOYMENT_TARGET=13.0"
+  fi
   local bin="$root/_build-release/default/bin/main.exe"
   # Only libSystem and system frameworks, which every Mac has.
   local extra
   extra="$(otool -L "$bin" | tail -n +2 | awk '{print $1}' \
            | grep -v -e '^/usr/lib/libSystem' -e '^/System/Library/Frameworks/' -e '^/usr/lib/libresolv' || true)"
   [ -z "$extra" ] || die "the macOS binary links more than the system: $extra"
+  # It must start on macOS 13, whatever this machine runs.
+  local minos
+  minos="$(otool -l "$bin" | awk '/LC_BUILD_VERSION/ {b=1} b && $1 == "minos" {print $2; exit}')"
+  [ "$minos" = 13.0 ] || die "the macOS binary needs macOS $minos, not 13.0"
   local version; version="$("$bin" version --json | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
   pack "$bin" "lfm-$version-darwin-$host_arch"
 }

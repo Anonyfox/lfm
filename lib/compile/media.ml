@@ -99,6 +99,16 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
   (* ── 1. Resolve: a relative reference to the file it names, or why it cannot ship ── *)
   (* A value from config resolves from that config file's folder (5.4): when the reference is not
      there from where it is printed, the folders of the config files that hold its text are tried. *)
+  (* lfm's own folders: the output, the two beside it while publishing, and the cache; each by its
+     path and, so that no symlink leads around the check, by its real path. *)
+  let generated =
+    let dirs = [ outdir; outdir ^ ".next"; outdir ^ ".old"; Filename.concat root ".lfm" ] in
+    let dirs =
+      dirs
+      @ List.filter_map (fun d -> try Some (Unix.realpath d) with Unix.Unix_error _ -> None) dirs
+    in
+    fun p -> List.exists (fun d -> Fs.is_under ~dir:d p) dirs
+  in
   let locate ~report ~also ~file ~dir u =
     let path, frag = Refs.split u in
     let at d = Fs.absolute (Filename.concat d (Refs.unpercent path)) in
@@ -116,7 +126,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         (Printf.sprintf "%s leads outside the site, to %s." u abs)
         "Move the file into the site (a page's folder, or _shared/ when several pages use it) and \
          reference it from there."
-    else if Fs.is_under ~dir:outdir abs || Fs.is_under ~dir:(Filename.concat root ".lfm") abs then
+    else if generated abs then
       bad Compile_rules.outside
         (Printf.sprintf "%s points into lfm's own output or cache." u)
         "Reference the source file, not a compiled one."
@@ -136,6 +146,10 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
               bad Compile_rules.outside
                 (Printf.sprintf "%s is a symlink to %s, outside the site." u real)
                 "Copy the file into the site instead of linking to it."
+          | real when generated real ->
+              bad Compile_rules.outside
+                (Printf.sprintf "%s is a symlink into lfm's own output or cache." u)
+                "Reference the source file, not a compiled one."
           | _ | (exception Unix.Unix_error _) -> Ok (abs, frag))
   in
   (* An SVG with template syntax is rendered (5.5) into the cache, once per owner, and from then on

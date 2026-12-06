@@ -9,7 +9,11 @@ set -euo pipefail
 os="$(uname -s)"
 case "${1:-}" in
   exe)
-    if [ "$os" = Linux ] && [ "${2:-}" = release ]; then
+    # macOS releases run on macOS 13 and later, like the archives (ensure.sh), not only on the build
+    # machine's version. The OCaml runtime must be built for it too: release/build.sh checks.
+    if [ "$os" = Darwin ] && [ "${2:-}" = release ]; then
+      echo '(-ccopt -mmacosx-version-min=13.0)'
+    elif [ "$os" = Linux ] && [ "${2:-}" = release ]; then
       echo '(-ccopt -static)'
     else
       echo '()'

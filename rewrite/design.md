@@ -2163,7 +2163,8 @@ The archives build once per version set and are never rebuilt during normal work
 - **Fetched before built**: a fresh clone or CI runner downloads the archives for its key from a
   release asset (`native-<key>`), unpacked only when its `.sha256` asset matches; only a new key
   builds them. The CI job on Linux publishes a new key's asset once (`release/publish.sh native`).
-- **The opam switch** is cached in CI on the hash of the lock file.
+- **The opam switch** is cached by setup-ocaml in CI. Release images pin their base by digest, and
+  with it the opam-repository snapshot the dependencies come from.
 - **Targets**: CI per push restores switch and archives, then `dune build` and `dune test`: within
   C2 (≤ 3 min), aiming at about 1 min.
 

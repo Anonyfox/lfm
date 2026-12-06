@@ -1,6 +1,6 @@
 # The OCaml rewrite: one Linux job per push, within C2 (≤ 3 min, aiming at about 1 min).
-# Native archives build once per version key and are restored from cache (the archives only, never
-# cargo's build folder); the opam switch is cached on the hash of the opam file.
+# Native archives build once per version key: fetched from their release asset or restored from cache
+# (the archives only, never cargo's build folder); setup-ocaml caches the opam switch.
 name: rewrite
 
 on:
@@ -9,14 +9,19 @@ on:
     paths-ignore: ["internal/**", "cmd/**", "testdata/**", "docs/**"]
 
 permissions:
-  contents: write  # publishing new native archive keys (the last step)
+  contents: read
 
 jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Read access lets native/ensure.sh fetch a published key's archives instead of building them.
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # The toolchains the archive key names: pinned in native/rust/rust-toolchain.toml and
       # native/go/go.mod.
       - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -56,9 +61,34 @@ jobs:
         run: opam exec -- dune build --profile release bin/main.exe
       - name: Budgets
         run: opam exec -- dune build @bench
-      # A new key's archives become a release asset, so fresh clones and runners fetch instead of
-      # building them (rewrite/design.md, section 10). Published once per key.
-      - name: Publish native archives (new keys only)
-        run: release/publish.sh native
+
+  # A new key's archives become a release asset, so fresh clones and runners fetch instead of
+  # building them (rewrite/design.md, section 10). Published once per key, by a job of its own: the
+  # tests never run with write access.
+  publish-native:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          rust-src-dir: native/rust
+          cache: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go/go.mod
+          cache: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            native/_prebuilt/*-linux-*
+            !native/_prebuilt/cargo-target-*
+          key: native-${{ runner.os }}-${{ hashFiles('native/ensure.sh', 'native/rust/Cargo.toml', 'native/rust/Cargo.lock', 'native/rust/rust-toolchain.toml', 'native/rust/src/**', 'native/go/**') }}
+      - run: release/publish.sh native
         env:
           GH_TOKEN: ${{ github.token }}

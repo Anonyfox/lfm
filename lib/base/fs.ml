@@ -1,10 +1,13 @@
 let read f = try Some (In_channel.with_open_bin f In_channel.input_all) with Sys_error _ -> None
 
+(* A component that exists as a file is an error here, where it is, not a confusing one later. *)
 let rec mkdir_p d =
-  if d <> "" && d <> "." && d <> "/" && not (Sys.file_exists d) then (
+  if d <> "" && d <> "." && d <> "/" && Sys.file_exists d && not (Sys.is_directory d) then
+    raise (Sys_error (d ^ ": exists and is not a folder"))
+  else if d <> "" && d <> "." && d <> "/" && not (Sys.file_exists d) then (
     mkdir_p (Filename.dirname d);
     (* Another domain or process may have made it meanwhile. *)
-    try Sys.mkdir d 0o755 with Sys_error _ when Sys.file_exists d -> ())
+    try Sys.mkdir d 0o755 with Sys_error _ when Sys.file_exists d && Sys.is_directory d -> ())
 
 (* Unique per process and domain, so parallel writers of the same target never share a temp file. *)
 let tmp_name target = Printf.sprintf "%s.%d.%d.tmp" target (Unix.getpid ()) (Domain.self () :> int)
@@ -136,3 +139,10 @@ let%test "exchange swaps two folders in one step" =
   match exchange a b with
   | Ok () -> read (Filename.concat a "f") = Some "B" && read (Filename.concat b "f") = Some "A"
   | Error _ -> false
+
+let%test "mkdir_p refuses a file in the way" =
+  Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->
+  write_atomic (Filename.concat d "f") "x";
+  match mkdir_p (Filename.concat d "f/g") with
+  | () -> false
+  | exception Sys_error m -> Text.contains m "not a folder"
