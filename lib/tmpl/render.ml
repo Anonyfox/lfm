@@ -53,15 +53,30 @@ let floor_rem x y =
   let r = Float.rem x y in
   if r <> 0. && r < 0. <> (y < 0.) then r +. y else r
 
+(* Integers do not wrap around silently: a result past the native range is a finding. *)
+let overflow loc =
+  fail Tmpl_rules.render loc "The integer is too large to compute with."
+    "Use smaller numbers, or store the result in config."
+
+let checked_add loc x y =
+  let r = x + y in
+  if x >= 0 = (y >= 0) && r >= 0 <> (x >= 0) then overflow loc else r
+
+let checked_mul loc x y =
+  if x = 0 || y = 0 then 0
+  else
+    let r = x * y in
+    if r / y <> x || (x = -1 && y = min_int) || (y = -1 && x = min_int) then overflow loc else r
+
 let num_op loc op a b =
   match (a, b) with
   | V.Int _, V.Int 0 when op = Modulo ->
       fail Tmpl_rules.render loc "Modulo by zero." "Check the divisor."
   | V.Int x, V.Int y -> (
       match op with
-      | Plus -> V.Int (x + y)
-      | Minus -> V.Int (x - y)
-      | Times -> V.Int (x * y)
+      | Plus -> V.Int (checked_add loc x y)
+      | Minus -> if y = min_int then overflow loc else V.Int (checked_add loc x (-y))
+      | Times -> V.Int (checked_mul loc x y)
       | Modulo -> V.Int (floor_mod x y))
   | (V.Int _ | V.Float _), (V.Int _ | V.Float _) ->
       let f = function V.Int i -> float_of_int i | V.Float f -> f | _ -> 0. in
@@ -198,7 +213,7 @@ let rec eval env sc (e : expr) : V.t =
   | Not a -> V.Bool (not (V.truthy (ev a)))
   | Neg a -> (
       match ev a with
-      | V.Int i -> V.Int (-i)
+      | V.Int i -> if i = min_int then overflow e.loc else V.Int (-i)
       | V.Float f -> V.Float (-.f)
       | v -> fail Tmpl_rules.render e.loc ("Cannot negate " ^ V.kind v ^ ".") "Use a number.")
   | Binop (And, a, b) -> V.Bool (V.truthy (ev a) && V.truthy (ev b))
@@ -272,7 +287,20 @@ and filter loc name v args kwargs =
   | Trim, V.Str s -> V.Str (String.trim s)
   | Replace, V.Str s ->
       let o = str_arg 0 and n = str_arg 1 in
-      if o = "" then V.Str s
+      if o = "" then (
+        (* As Python: the replacement around and between every character. *)
+        let b = Buffer.create (String.length s * (String.length n + 1)) in
+        Buffer.add_string b n;
+        let len = String.length s in
+        let rec go i =
+          if i < len then (
+            let l = Uchar.utf_decode_length (String.get_utf_8_uchar s i) in
+            Buffer.add_substring b s i l;
+            Buffer.add_string b n;
+            go (i + l))
+        in
+        go 0;
+        V.Str (Buffer.contents b))
       else
         let b = Buffer.create (String.length s) in
         let lo = String.length o in
@@ -938,3 +966,12 @@ let%test "a CSS value cannot open or close a comment" =
   with
   | Ok parts -> Result.is_error (raw env ~file:"x.css" ~js:false parts)
   | Error _ -> false
+
+let%test "replace with an empty pattern and integer overflow behave as Jinja would, or are findings"
+    =
+  let env = make_env ~globals:[ ("page", V.Map [ ("big", V.Int max_int) ]) ] ~site:(V.Map []) () in
+  let r s = Result.map Html.to_string (render env ~file:"p.html" (tpl s)) in
+  r {|{{ "ab" | replace("", "-") }}|} = Ok "-a-b-"
+  && Result.is_error (r "{{ page.big + 1 }}")
+  && Result.is_error (r "{{ page.big * 2 }}")
+  && r "{{ page.big - 1 }}" = Ok (string_of_int (max_int - 1))

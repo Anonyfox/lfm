@@ -40,11 +40,18 @@ let rec of_source ~source ~file (s : J.t) =
 let rec merge ~root ~page =
   match (root.value, page.value) with
   | Object rs, Object ps ->
+      (* Each side indexed by key, so a large map merges in linear time. *)
+      let index l =
+        let t = Hashtbl.create (List.length l) in
+        List.iter (fun (k, m) -> if not (Hashtbl.mem t k) then Hashtbl.replace t k m) l;
+        t
+      in
+      let in_page = index ps and in_root = index rs in
       (* Root keys in root order: merged with the page's value, replaced, or removed by its null. *)
       let from_root =
         List.filter_map
           (fun (k, rm) ->
-            match List.assoc_opt k ps with
+            match Hashtbl.find_opt in_page k with
             | None -> Some (k, rm)
             | Some { v = { value = Null; _ }; _ } -> None
             | Some pm -> Some (k, { pm with v = merge ~root:rm.v ~page:pm.v }))
@@ -52,7 +59,7 @@ let rec merge ~root ~page =
       in
       (* Then keys new in the page, in page order; a null for a key the root lacks removes nothing. *)
       let fresh =
-        List.filter (fun (k, pm) -> (not (List.mem_assoc k rs)) && pm.v.value <> Null) ps
+        List.filter (fun (k, pm) -> (not (Hashtbl.mem in_root k)) && pm.v.value <> Null) ps
       in
       { value = Object (from_root @ fresh); origin = page.origin }
   | _ -> page
