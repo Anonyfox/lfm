@@ -363,7 +363,8 @@ let%test
     | Error _ -> ([], [])
   in
   let one = run Lfm_par.sequential in
-  let all = Lfm_par.run run in
+  (* A real pool, whatever the machine's core count. *)
+  let all = Lfm_par.run ~domains:4 run in
   fst one <> [] && snd one <> [] && one = all
 
 let%test "a broken lfm-root.json is reported once, not once per page" =

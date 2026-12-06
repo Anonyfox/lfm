@@ -26,27 +26,24 @@ let add a b =
 (* Two targets in one site would compile it twice: each site, or standalone page, runs once, with the
    union of the targets' scopes. Order follows the first mention. *)
 let projects targets =
-  (* A target in a site already listed widens that entry's scope; any other is a new entry. *)
+  (* A target in a site already listed widens that entry's scope; the same standalone page again
+     adds nothing; any other is a new entry. Built newest first, returned in mention order. *)
   let add acc target =
     match Prof.stage "discover" (fun () -> Discover.discover Project.fs target) with
     | Ok (Site more)
       when List.exists (function Ok (Discover.Site s) -> s.root = more.root | _ -> false) acc ->
         List.map
           (function
-            | Ok (Discover.Site { root; pages; scope; components }) when root = more.root ->
-                Ok
-                  (Discover.Site
-                     {
-                       root;
-                       pages;
-                       components;
-                       scope = List.sort_uniq compare (scope @ more.scope);
-                     })
+            | Ok (Discover.Site ({ root; scope; _ } as s)) when root = more.root ->
+                Ok (Discover.Site { s with scope = List.sort_uniq compare (scope @ more.scope) })
             | other -> other)
           acc
-    | r -> acc @ [ r ]
+    | Ok (Standalone p)
+      when List.exists (function Ok (Discover.Standalone q) -> q.dir = p.dir | _ -> false) acc ->
+        acc
+    | r -> r :: acc
   in
-  List.fold_left add [] targets
+  List.rev (List.fold_left add [] targets)
 
 let one ~par ~on_wait project =
   let root = match project with Discover.Site { root; _ } -> root | Standalone p -> p.dir in
@@ -105,3 +102,37 @@ let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) targets =
         | Ok project -> one ~par ~on_wait project
         | Error ds -> { no_work with findings = ds }))
     no_work (projects targets)
+
+let%fixture site_with pages f =
+  Fs.with_temp_dir "lfm-compile" @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  w "lfm-root.json" {|{"url":"https://c.test","language":"en","description":"A test site."}|};
+  List.iter
+    (fun d ->
+      w (d ^ "/lfm.json") (Printf.sprintf {|{"title":"%s"}|} d);
+      w (d ^ "/page.html")
+        {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title></head><body><p>x</p></body></html>|})
+    pages;
+  f root
+
+let%test "targets in one site merge into one run; a page named twice runs once" =
+  site_with [ "a"; "b"; "c" ] @@ fun root ->
+  let scopes =
+    List.map
+      (function Ok (Discover.Site { scope; _ }) -> scope | _ -> [])
+      (projects [ Filename.concat root "a"; Filename.concat root "b"; Filename.concat root "a" ])
+  in
+  scopes = [ [ "/a"; "/b" ] ]
+
+let%test "the same standalone page named twice runs once" =
+  Fs.with_temp_dir "lfm-compile" @@ fun d ->
+  Fs.write_atomic (Filename.concat d "lfm.json") "{}";
+  List.length (projects [ d; d ^ "/"; d ]) = 1
+
+let%test "a compile publishes a clean site [budget 400ms: a whole compile]" =
+  site_with [ "a"; "b" ] @@ fun root ->
+  let s = targets [ root ] in
+  s.pages = 2
+  && (not (List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings))
+  && List.length s.published = 1
+  && Sys.file_exists (Filename.concat (List.hd s.published) "a/index.html")

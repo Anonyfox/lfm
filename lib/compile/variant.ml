@@ -194,3 +194,28 @@ let mime v =
 
 let data_url v =
   "data:" ^ mime v ^ ";base64," ^ Base64.encode (Option.value ~default:"" (Fs.read v.cache_file))
+
+let%test "a variant is made once per input set, named after the author's file" =
+  Fs.with_temp_dir "lfm-variant" @@ fun d ->
+  let r = registry ~root:d (Filename.concat d ".lfm/img") in
+  let a = get r ~digest:"abc" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 480) in
+  let b = get r ~digest:"abc" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 480) in
+  let c = get r ~digest:"abc" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 960) in
+  let e = get r ~digest:"other" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 480) in
+  a == b && a != c && a.cache_file <> e.cache_file
+  && String.starts_with ~prefix:"hero-480-" a.name
+  && Filename.check_suffix a.name ".webp"
+  && List.length (all r) = 3
+
+let%test "an SVG's image files are inputs of its cache key" =
+  Fs.with_temp_dir "lfm-variant" @@ fun d ->
+  let svg = Filename.concat d "card.svg" and img = Filename.concat d "photo.png" in
+  Fs.write_atomic svg
+    {|<svg xmlns="http://www.w3.org/2000/svg"><image href="photo.png"/><image href="data:x"/><a href="#t"/></svg>|};
+  Fs.write_atomic img "one";
+  let key () =
+    (get (registry ~root:d (Filename.concat d "c")) ~digest:"s" ~display:svg svg Social).cache_file
+  in
+  let before = key () in
+  Fs.write_atomic img "two";
+  svg_images ~display:svg svg = [ img ] && key () <> before

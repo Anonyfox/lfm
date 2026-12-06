@@ -4,7 +4,7 @@ type t =
 
 let sequential = Sequential
 
-let run f =
+let run ?domains f =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
   (* The main domain works too: it takes the first chunk of every map. *)
@@ -12,9 +12,12 @@ let run f =
      scheduling; by default every core works. *)
   let cores = Domain.recommended_domain_count () in
   let wanted =
-    match Option.bind (Sys.getenv_opt "LFM_DOMAINS") int_of_string_opt with
-    | Some n when n >= 1 -> min n cores
-    | _ -> cores
+    match domains with
+    | Some n -> max 1 n
+    | None -> (
+        match Option.bind (Sys.getenv_opt "LFM_DOMAINS") int_of_string_opt with
+        | Some n when n >= 1 -> min n cores
+        | _ -> cores)
   in
   let workers = max 0 (wanted - 1) in
   (* Rendering allocates many short-lived nodes, and every minor collection pauses all domains: a
@@ -49,29 +52,44 @@ let map t f l =
            only as many chunks as the size needs. *)
         let chunks = (n + size - 1) / size in
         (* Each chunk returns its own results, in order: nothing is shared, nothing is unfilled. *)
+        (* A failure keeps the backtrace of the domain it happened on. *)
         let work c () =
           let lo = c * size in
-          Array.init (min n (lo + size) - lo) (fun k -> f a.(lo + k))
+          match Array.init (min n (lo + size) - lo) (fun k -> f a.(lo + k)) with
+          | part -> Ok part
+          | exception e -> Error (e, Printexc.get_raw_backtrace ())
         in
         let pool = Lazy.force pool in
         let promises =
           List.init (chunks - 1) (fun c ->
               Eio.Executor_pool.submit_fork ~sw pool ~weight:1.0 (work (c + 1)))
         in
-        let first = try Ok (work 0 ()) with e -> Error e in
+        let first = work 0 () in
         (* Every chunk finishes before the first failure is raised: none outlives the map. *)
-        let results = first :: List.map Eio.Promise.await promises in
-        List.concat_map (function Ok part -> Array.to_list part | Error e -> raise e) results
+        let results =
+          first
+          :: List.map
+               (fun p ->
+                 match Eio.Promise.await p with
+                 | Ok r -> r
+                 | Error e -> Error (e, Printexc.get_callstack 0))
+               promises
+        in
+        List.concat_map
+          (function
+            | Ok part -> Array.to_list part | Error (e, bt) -> Printexc.raise_with_backtrace e bt)
+          results
 
 let iter t f l = ignore (map t f l)
 
 let%test "map keeps order and matches List.map, sequential or pooled [budget 300ms: pool start]" =
   let l = List.init 1000 (fun i -> i) in
   let f i = i * i mod 97 in
-  map sequential f l = List.map f l && run (fun p -> map p f l = List.map f l && map p f [] = [])
+  map sequential f l = List.map f l
+  && run ~domains:4 (fun p -> map p f l = List.map f l && map p f [] = [])
 
 let%test "every length splits into whole chunks [budget 300ms: pool start]" =
-  run (fun p ->
+  run ~domains:3 (fun p ->
       List.for_all
         (fun n ->
           let l = List.init n Fun.id in
@@ -79,7 +97,7 @@ let%test "every length splits into whole chunks [budget 300ms: pool start]" =
         (List.init 120 Fun.id))
 
 let%test "an exception in one element is raised [budget 300ms: pool start]" =
-  run (fun p ->
+  run ~domains:4 (fun p ->
       match map p (fun i -> if i = 500 then failwith "boom" else i) (List.init 1000 Fun.id) with
       | _ -> false
       | exception Failure m -> m = "boom")

@@ -70,3 +70,25 @@ let config project page =
       Ok (match root with Some r -> Config.merge ~root:r ~page:l.own | None -> l.own)
   | Error a, Error b -> Error (a @ b)
   | Error a, Ok _ | Ok _, Error a -> Error a
+
+let%test "a page's config is its own and, in a site, merged over the root's" =
+  Lfm_base.Fs.with_temp_dir "lfm-project" @@ fun d ->
+  let w rel s = Lfm_base.Fs.write_atomic (Filename.concat d rel) s in
+  w "lfm-root.json" {|{"brand":"B","title":"root"}|};
+  w "a/lfm.json" {|{"title":"A"}|};
+  w "b/lfm.json" "[1]";
+  let page dir = { Discover.path = "/" ^ dir; dir = Filename.concat d dir } in
+  match root_config (Discover.Site { root = d; pages = []; scope = []; components = [] }) with
+  | Ok (Some root) -> (
+      match
+        (page_config ~root:(Some root) (page "a"), page_config ~root:(Some root) (page "b"))
+      with
+      | Ok l, Error _ ->
+          Config.get l.effective [ "brand" ] <> None
+          && Config.get l.own [ "brand" ] = None
+          && (match Config.get l.effective [ "title" ] with
+            | Some { value = String "A"; _ } -> true
+            | _ -> false)
+          && Result.is_error (page_config ~root:None (page "missing"))
+      | _ -> false)
+  | _ -> false

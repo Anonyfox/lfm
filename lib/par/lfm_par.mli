@@ -7,8 +7,10 @@ type t
 val sequential : t
 (** Everything on the calling domain: for tests and tiny inputs. *)
 
-val run : (t -> 'a) -> 'a
-(** Run [f] with a pool of one worker per core beside the main domain, inside [Eio_main.run]. *)
+val run : ?domains:int -> (t -> 'a) -> 'a
+(** Run [f] with a pool of one worker per core beside the main domain, inside [Eio_main.run].
+    [domains] (main included) overrides the core count, even above it: tests use it to run a real
+    pool on any machine. [LFM_DOMAINS] caps it otherwise. *)
 
 val map : t -> ('a -> 'b) -> 'a list -> 'b list
 (** [List.map], in parallel. Short lists, and maps called from inside a worker, stay on the calling
