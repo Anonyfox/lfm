@@ -1,0 +1,21 @@
+(** What templates compute with. [Markup] is trusted HTML that lfm produced (a component's output, a
+    call block's body); it is the only value printed unescaped. Config text is never [Markup]. *)
+
+type t =
+  | Str of string
+  | Int of int
+  | Float of float
+  | Bool of bool
+  | None_
+  | List of t list
+  | Map of (string * t) list  (** In source order. *)
+  | Markup of string
+
+val truthy : t -> bool
+(** Jinja's truthiness: empty strings, lists and maps, zero, [false] and [none] are false. *)
+
+val kind : t -> string
+(** ["a string"], ["a list"], … for messages. *)
+
+val float_text : float -> string
+(** As Jinja prints a float: [8.0], [0.5], [1e+20]. *)

@@ -1,0 +1,16 @@
+(** Renders a template to HTML. Printing escapes for HTML; only [Markup] (component output, a call
+    block's body) prints as it is. A problem at render time is a finding at its location: a missing
+    value is [template.bindings], a value that cannot print is [template.value], a wrong type for an
+    operation or filter is [template.render]. The static checker (section 5.2) moves these before
+    rendering; the renderer stays total either way. *)
+
+type component = { template : Ast.template; uses_caller : bool }
+
+type env = {
+  globals : (string * Value.t) list;  (** [page] and [site] for a page; [site] for a component. *)
+  components : (string * component) list;
+  site : Value.t;
+}
+
+val render : env -> Ast.template -> (string, Lfm_base.Diagnostic.t) result
+val escape_html : string -> string
