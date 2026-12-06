@@ -19,12 +19,20 @@ let length s =
   in
   go 0 0
 
-(* Code points [lo, hi), clamped. *)
+(* Code points [lo, hi), clamped. Walks only as far as [hi]: s[:3] of a long text reads three. *)
 let sub s lo hi =
-  let st = starts s in
-  let count = Array.length st - 1 in
-  let lo = max 0 (min lo count) and hi = max 0 (min hi count) in
-  if hi <= lo then "" else String.sub s st.(lo) (st.(hi) - st.(lo))
+  let n = String.length s in
+  let lo = max 0 lo in
+  if hi <= lo then ""
+  else
+    (* The byte offset of code point [k], or the end of the text before it. *)
+    let rec skip i k =
+      if k = 0 || i >= n then i
+      else skip (i + Uchar.utf_decode_length (String.get_utf_8_uchar s i)) (k - 1)
+    in
+    let a = skip 0 lo in
+    let b = skip a (hi - lo) in
+    String.sub s a (b - a)
 
 let reverse s =
   let st = starts s in
@@ -34,7 +42,8 @@ let reverse s =
   done;
   Buffer.contents b
 
-(* Simple case mapping for Latin (Basic, Latin-1, Extended-A), Greek and Cyrillic. *)
+(* Simple case mapping for Latin (Basic, Latin-1, Extended-A), Greek (accented letters included) and
+   Cyrillic. *)
 let lower_cp c =
   if c >= 0x41 && c <= 0x5A then c + 0x20
   else if c >= 0xC0 && c <= 0xDE && c <> 0xD7 then c + 0x20
@@ -44,7 +53,11 @@ let lower_cp c =
   else if c >= 0x139 && c <= 0x148 && c land 1 = 1 then c + 1
   else if c >= 0x14A && c <= 0x177 && c land 1 = 0 then c + 1
   else if c >= 0x179 && c <= 0x17E && c land 1 = 1 then c + 1
-  else if c >= 0x391 && c <= 0x3A9 && c <> 0x3A2 then c + 0x20
+  else if c >= 0x391 && c <= 0x3AB && c <> 0x3A2 then c + 0x20
+  else if c = 0x386 then 0x3AC
+  else if c >= 0x388 && c <= 0x38A then c + 0x25
+  else if c = 0x38C then 0x3CC
+  else if c = 0x38E || c = 0x38F then c + 0x3F
   else if c >= 0x410 && c <= 0x42F then c + 0x20
   else if c >= 0x400 && c <= 0x40F then c + 0x50
   else c
@@ -58,7 +71,11 @@ let upper_cp c =
   else if c >= 0x13A && c <= 0x148 && c land 1 = 0 then c - 1
   else if c >= 0x14B && c <= 0x177 && c land 1 = 1 then c - 1
   else if c >= 0x17A && c <= 0x17E && c land 1 = 0 then c - 1
-  else if c >= 0x3B1 && c <= 0x3C9 && c <> 0x3C2 then c - 0x20
+  else if c >= 0x3B1 && c <= 0x3CB && c <> 0x3C2 then c - 0x20
+  else if c = 0x3AC then 0x386
+  else if c >= 0x3AD && c <= 0x3AF then c - 0x25
+  else if c = 0x3CC then 0x38C
+  else if c = 0x3CD || c = 0x3CE then c - 0x3F
   else if c = 0x3C2 then 0x3A3
   else if c >= 0x430 && c <= 0x44F then c - 0x20
   else if c >= 0x450 && c <= 0x45F then c - 0x50
@@ -95,3 +112,14 @@ let%test "code points, not bytes" =
   && uppercase "straße ăę ωσς жё" = "STRAßE ĂĘ ΩΣΣ ЖЁ"
   && lowercase "ABC" = "abc"
   && reverse "a\xffb" = "b\xffa"
+
+let%test "slices walk only as far as they need, and clamp" =
+  sub "h\xc3\xa9llo" 0 2 = "h\xc3\xa9"
+  && sub "h\xc3\xa9llo" 1 100 = "\xc3\xa9llo"
+  && sub "abc" (-3) 1 = "a"
+  && sub "abc" 2 1 = ""
+  && sub "" 0 5 = ""
+
+let%test "Greek with accents maps both ways" =
+  uppercase "\xce\xac\xce\xbb\xcf\x86\xce\xb1" = "\xce\x86\xce\x9b\xce\xa6\xce\x91"
+  && lowercase "\xce\x8f\xce\x8c" = "\xcf\x8e\xcf\x8c"

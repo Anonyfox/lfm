@@ -553,7 +553,7 @@ and nodes c (ns : S.node list) =
                 in
                 c := { cur with vars = everywhere @ cur.vars }
             | [] -> ())
-      | S.For { targets; iter; body; empty; loc } ->
+      | S.For { targets; iter; body; empty; loc; _ } ->
           let s = expr cur iter in
           let bind =
             match (targets, s) with

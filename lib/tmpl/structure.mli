@@ -35,6 +35,7 @@ type node =
       iter : Ast.expr;
       body : node list;
       empty : node list option;
+      uses_loop : bool;  (** The body reads [loop]: only then is it built per item. *)
       loc : Ast.loc;
     }
   | Set of { name : string; value : Ast.expr; loc : Ast.loc }

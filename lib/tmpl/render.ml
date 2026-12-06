@@ -28,10 +28,6 @@ let finding_of default (f : failure) =
 
 (* Components nest; a cycle is refused by the checker, and this depth is the renderer's own backstop. *)
 let max_depth = 64
-
-(* Whether a loop body reads [loop] at all: only then is it built for each iteration. Conservative
-   (a nested loop's own [loop] counts too). *)
-let mentions_loop = Structure.exists_expr (fun e -> e.e = Var "loop")
 let fail rule loc what fix = raise (Fail { rule; file = None; loc; what; fix })
 
 (* Python's indexing: a negative index counts from the end; out of range either way is [None]. *)
@@ -610,7 +606,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
           | Some (_, body) -> out := nodes_into env sc !out body
           | None -> Option.iter (fun b -> out := nodes_into env sc !out b) else_)
-      | Structure.For { targets; iter; body; empty; loc } ->
+      | Structure.For { targets; iter; body; empty; uses_loop; loc } ->
           let items =
             match eval env sc iter with
             | V.List l -> l
@@ -625,7 +621,6 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
           let n = List.length items in
           if n = 0 then Option.iter (fun b -> out := nodes_into env sc !out b) empty
           else
-            let with_loop = mentions_loop body in
             List.iteri
               (fun i item ->
                 let inner = { vars = Hashtbl.create 1; parent = Some sc } in
@@ -636,7 +631,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
                     Hashtbl.replace inner.vars v c
                 | _ ->
                     fail Tmpl_rules.render loc "Two loop names need pairs." "Loop over m | items.");
-                if with_loop then
+                if uses_loop then
                   Hashtbl.replace inner.vars "loop"
                     (V.Map
                        [

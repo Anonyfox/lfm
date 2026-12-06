@@ -25,6 +25,7 @@ type node =
       iter : A.expr;
       body : node list;
       empty : node list option;
+      uses_loop : bool;  (** The body reads [loop]: only then is it built per item. *)
       loc : A.loc;
     }
   | Set of { name : string; value : A.expr; loc : A.loc }
@@ -684,13 +685,16 @@ let rec run b (nodes : A.node list) =
           match b.mode with
           | Data ->
               flush_text b;
+              let body = sub_nodes loc body in
               emit b
                 (For
                    {
                      targets;
                      iter;
-                     body = sub_nodes loc body;
+                     body;
                      empty = Option.map (sub_nodes loc) empty;
+                     (* Conservative: a nested loop's own loop counts too. *)
+                     uses_loop = exists_expr (fun e -> e.e = A.Var "loop") body;
                      loc;
                    })
           | In_tag _ ->
