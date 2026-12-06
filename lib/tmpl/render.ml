@@ -766,3 +766,24 @@ let%test "component output never lands in an attribute (refused before rendering
   match tpl {|<a title="{{ 'x' if page.n else pill(label='y') }}"></a>|} with
   | _ -> false
   | exception Failure m -> m = "A component's HTML cannot go into an attribute."
+
+let raw env ~file ~js (parts : Structure.part list) =
+  let sc = { vars = Hashtbl.create 4; parent = None } in
+  match
+    String.concat ""
+      (List.map
+         (function
+           | Structure.Lit s -> s
+           | Structure.Hole e when js -> json_literal e.loc (eval env sc e)
+           | Structure.Hole e -> css_check e.loc (scalar e.loc ~where:"a CSS file" (eval env sc e)))
+         parts)
+  with
+  | s -> Ok s
+  | exception Fail (rule, l, what, fix) ->
+      Error { Diagnostic.rule = Rule_id.v rule; severity = Severity.Error; location = Some { file; line = l.line; column = l.column }; message = what; fix }
+
+let%test "JS files get JSON literals, CSS files plain values" =
+  let env = { globals = [ ("page", V.Map [ ("brand", V.Str "A</script>"); ("c", V.Str "red") ]) ]; components = []; site = V.Map [] } in
+  let parts s js = match Result.bind (Parser.parse ~file:"f" s) (Structure.build_raw ~js) with Ok p -> p | Error d -> failwith d.message in
+  raw env ~file:"page.js" ~js:true (parts "const b = {{ page.brand }};" true) = Ok "const b = \"A\\u003c/script>\";"
+  && raw env ~file:"page.css" ~js:false (parts "a{color:{{ page.c }}}" false) = Ok "a{color:red}"

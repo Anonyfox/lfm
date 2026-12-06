@@ -49,3 +49,7 @@ val build : Ast.template -> (node list, Lfm_base.Diagnostic.t) result
 
 val url_attr : string -> bool
 (** Attributes whose value is a URL: [href], [src], [action], [srcset], … *)
+
+val build_raw : js:bool -> Ast.template -> (part list, Lfm_base.Diagnostic.t) result
+(** A [.js] or [.css] file as a template: literal text and values. A value inside a string or comment is
+    an error, and blocks belong to HTML. *)

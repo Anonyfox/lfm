@@ -14,3 +14,6 @@ type env = {
 
 val render :
   env -> file:string -> Structure.node list -> (Html.node list, Lfm_base.Diagnostic.t) result
+
+val raw : env -> file:string -> js:bool -> Structure.part list -> (string, Lfm_base.Diagnostic.t) result
+(** A [.js] or [.css] template: values printed as JSON literals in JS, as checked plain values in CSS. *)

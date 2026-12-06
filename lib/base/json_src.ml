@@ -366,12 +366,12 @@ let%test "rejects what strict JSON rejects" =
     (fun s -> err s <> None)
     [ ""; "{"; "[1,]"; "01"; "1."; "'a'"; "{a:1}"; "\"\x01\""; "[1] 2"; "\"\\ud800\""; "nul" ]
 
-let%prop "never raises on any input" =
+let%prop "never raises on any input [budget 200ms: 100 random inputs]" =
  fun (s : string) ->
   ignore (parse ~file:"f" s);
   true
 
-let%prop "round-trips what the writer writes" =
+let%prop "round-trips what the writer writes [budget 200ms: 100 random documents]" =
  fun (l : int list) ->
   let j : Json.t =
     `Assoc [ ("xs", `List (List.map (fun i -> `Int i) l)); ("s", `String "a\"b\n") ]

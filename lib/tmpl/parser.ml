@@ -855,7 +855,7 @@ let%test "errors carry the location of the offending token" =
   | Some { location = Some { line = 2; column = 19; _ }; _ } -> true
   | _ -> false
 
-let%prop "never raises on any input" =
+let%prop "never raises on any input [budget 200ms: 100 random inputs]" =
  fun (s : string) ->
   ignore (parse ~file:"f" s);
   true

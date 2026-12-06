@@ -818,3 +818,28 @@ let%test "fields read anywhere" =
        "{{ page.hero.title }}{% for p in site.pages | selectattr('draft') | sort(attribute='date') \
         %}{{ p['slug'] }}{% endfor %}")
   = [ "date"; "draft"; "hero"; "pages"; "slug"; "title" ]
+
+(* ── JS and CSS files ── *)
+
+let raw ~file ~vars ~components ~css (parts : S.part list) =
+  let c = { file; found = ref []; comps = components; guards = []; vars; via = ""; reads = Hashtbl.create 4 } in
+  List.iter
+    (function
+      | S.Hole e ->
+          let s = expr c e in
+          if css then scalar c e s
+      | S.Lit _ -> ())
+    parts;
+  let component = not (List.mem_assoc "page" vars) in
+  List.rev_map
+    (fun (d : Diagnostic.t) ->
+      if component && String.ends_with ~suffix:"is not defined here." d.message then
+        { d with fix = "A component's CSS and JS see only site. Pass per-call values through its HTML, such as style=\"--accent: {{ accent }}\", and read var(--accent)." }
+      else d)
+    !(c.found)
+
+let%test "a component's CSS sees only site; an input there gets the custom-property fix" =
+  let parts = match Result.bind (Parser.parse ~file:"card.css" ".card{color:{{ accent }}}") (Structure.build_raw ~js:false) with Ok p -> p | Error _ -> [] in
+  match raw ~file:"card.css" ~vars:[ ("site", Map []) ] ~components:[] ~css:true parts with
+  | [ d ] -> d.message = "accent is not defined here."
+  | _ -> false
