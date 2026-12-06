@@ -37,6 +37,7 @@ type source = {
   mutable pages : string list;
   mutable info : (I.info, string) Stdlib.result option;
   mutable digest : string option;
+  stamp : Index.stamp option;  (** Taken when the source is first seen, before any read of it. *)
 }
 
 (* How one reference ships. *)
@@ -82,6 +83,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
             pages = [];
             info = None;
             digest = None;
+            stamp = Index.stamp abs;
           }
         in
         Hashtbl.replace sources abs s;
@@ -179,7 +181,14 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                     let path = write_cached (Digest.to_hex (Digest.string svg) ^ ".svg") svg in
                     ignore
                       (Hashtbl.replace sources path
-                         { abs = path; display = abs; pages = []; info = None; digest = None });
+                         {
+                           abs = path;
+                           display = abs;
+                           pages = [];
+                           info = None;
+                           digest = None;
+                           stamp = Index.stamp path;
+                         });
                     Ok path)
             | _ -> Ok abs
           in
@@ -745,8 +754,10 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     (Hashtbl.fold
        (fun abs (s : source) acc ->
          let probed = match s.info with Some (Ok i) -> Some i | _ -> None in
-         if probed = None && s.digest = None then acc
-         else (abs, { Index.digest = s.digest; probed }) :: acc)
+         match s.stamp with
+         | Some stamp when probed <> None || s.digest <> None ->
+             (abs, { Index.stamp; digest = s.digest; probed }) :: acc
+         | _ -> acc)
        sources []);
   {
     pages;

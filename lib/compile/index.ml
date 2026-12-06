@@ -4,13 +4,20 @@
 open Lfm_base
 module I = Lfm_native.Image
 
-type entry = { digest : string option; probed : I.info option }
+type stamp = { size : int; mtime : float; ino : int }
+type entry = { stamp : stamp; digest : string option; probed : I.info option }
 type t = { file : string; old : string; known : (string, string * entry) Hashtbl.t }
 
 let stamp abs =
   match Unix.stat abs with
-  | st -> Some (Printf.sprintf "%d:%.6f:%d" st.st_size st.st_mtime st.st_ino)
+  | st -> Some { size = st.st_size; mtime = st.st_mtime; ino = st.st_ino }
   | exception Unix.Unix_error _ -> None
+
+let stamp_text s = Printf.sprintf "%d:%h:%d" s.size s.mtime s.ino (* hex: exact round trip *)
+
+(* A file changed within this many seconds of the save may change again within its mtime's
+   granularity without its stamp showing it (git's "racily clean" files): it is not remembered. *)
+let racy = 2.
 
 let format_name : I.format -> string = function
   | Jpeg -> "jpeg"
@@ -33,31 +40,48 @@ let load file =
   List.iter
     (fun line ->
       match String.split_on_char '\t' line with
-      | [ abs; stamp; digest; format; w; h; alpha; animated ] ->
+      | [ abs; stamp_s; digest; format; w; h; alpha; animated ] ->
           let probed =
             match (format_of format, int_of_string_opt w, int_of_string_opt h) with
             | Some format, Some width, Some height ->
                 Some { I.format; width; height; alpha = alpha = "1"; animated = animated = "1" }
             | _ -> None
           in
-          Hashtbl.replace known abs
-            (stamp, { digest = (if digest = "-" then None else Some digest); probed })
+          (* The stamp is compared as text; the entry's own is only for saving it again. *)
+          Option.iter
+            (fun s ->
+              Hashtbl.replace known abs
+                ( stamp_s,
+                  { stamp = s; digest = (if digest = "-" then None else Some digest); probed } ))
+            (match String.split_on_char ':' stamp_s with
+            | [ size; mtime; ino ] -> (
+                match
+                  (int_of_string_opt size, float_of_string_opt mtime, int_of_string_opt ino)
+                with
+                | Some size, Some mtime, Some ino -> Some { size; mtime; ino }
+                | _ -> None)
+            | _ -> None)
       | _ -> ())
     (String.split_on_char '\n' old);
   { file; old; known }
 
 let find t abs =
   match Hashtbl.find_opt t.known abs with
-  | Some (s, e) when stamp abs = Some s -> Some e
+  | Some (s, e) when Option.map stamp_text (stamp abs) = Some s -> Some e
   | _ -> None
 
-let save t entries =
+let save ?(now = Unix.gettimeofday ()) t entries =
   let b = Buffer.create 4096 in
   List.iter
     (fun (abs, e) ->
-      (* A path with a tab or a newline is simply not remembered. *)
-      match stamp abs with
-      | Some s when not (String.contains abs '\t' || String.contains abs '\n') ->
+      (* Each entry keeps the stamp taken before its digest and probe were computed, so a file edited
+         meanwhile is computed again next time. A path with a tab or a newline, or a file changed
+         just now, is simply not remembered. *)
+      match e.stamp with
+      | s
+        when e.stamp.mtime < now -. racy
+             && not (String.contains abs '\t' || String.contains abs '\n') ->
+          let s = stamp_text s in
           let fields =
             match e.probed with
             | Some (i : I.info) ->
@@ -85,12 +109,22 @@ let%test "entries survive a save and load while the file is unchanged" =
   Fs.write_atomic img "x";
   let e =
     {
+      stamp = Option.get (stamp img);
       digest = Some "abc";
       probed = Some { I.format = Png; width = 4; height = 2; alpha = true; animated = false };
     }
   in
-  save (load file) [ (img, e) ];
+  save ~now:(e.stamp.mtime +. 10.) (load file) [ (img, e) ];
   let found = find (load file) img = Some e in
   Unix.sleepf 0.01;
   Fs.write_atomic img "yy";
   found && find (load file) img = None
+
+let%test "a file changed just before the save is not remembered" =
+  Fs.with_temp_dir "lfm-index" @@ fun d ->
+  let img = Filename.concat d "a.png" and file = Filename.concat d "index" in
+  Fs.write_atomic img "x";
+  let s = Option.get (stamp img) in
+  save ~now:(s.mtime +. 0.5) (load file)
+    [ (img, { stamp = s; digest = Some "abc"; probed = None }) ];
+  find (load file) img = None
