@@ -3,11 +3,11 @@ let counter = Atomic.make 0
 let rec remove p =
   match Unix.lstat p with
   | { st_kind = S_DIR; _ } ->
+      (* A test may leave a folder read-only: its entries can only go once it is writable. *)
+      (try Unix.chmod p 0o755 with Unix.Unix_error _ -> ());
       Array.iter (fun n -> remove (Filename.concat p n)) (Sys.readdir p);
       Unix.rmdir p
-  | _ ->
-      (* An encoded file is written read-only; its folder may be read-only too after a test. *)
-      Unix.unlink p
+  | _ -> Unix.unlink p
   | exception Unix.Unix_error (ENOENT, _, _) -> ()
 
 let with_temp_dir prefix f =

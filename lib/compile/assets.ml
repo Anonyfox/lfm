@@ -102,7 +102,7 @@ let template ~note ~file ~js ~vars ~globals ~site src =
   | Error d -> Error [ d ]
   | Ok parts -> (
       List.iter note (Lfm_tmpl.Check.fields_raw parts);
-      match Lfm_tmpl.Check.raw ~file ~vars ~components:[] ~css:(not js) parts with
+      match Lfm_tmpl.Check.raw ~file ~vars ~js parts with
       | _ :: _ as ds -> Error ds
       | [] -> (
           let env = Lfm_tmpl.Render.make_env ~globals ~site () in

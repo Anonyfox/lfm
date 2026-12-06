@@ -1034,3 +1034,99 @@ let%test "modulo by a float zero is a finding; big integers order exactly; trim 
   Result.is_error (r "{{ 5 % 0.0 }}")
   && r "{% if 9007199254740993 > 9007199254740992 %}more{% endif %}" = Ok "more"
   && r "{{ \"\\u00a0 x\\u3000\" | trim }}" = Ok "x"
+
+(* ── Escaping, attacked (5.5): hostile values in every context, the output read back ── *)
+
+let%fixture hostile_pieces =
+  [
+    "\"";
+    "'";
+    "<";
+    ">";
+    "&";
+    "</script>";
+    "</style>";
+    "</p>";
+    "<!--";
+    "-->";
+    "--!>";
+    "/";
+    "*/";
+    "/*";
+    "`";
+    "${";
+    "}";
+    ";";
+    "\\";
+    "\n";
+    "\x0c";
+    "javascript:";
+    "JAVASCRIPT:";
+    " onerror=";
+    " ";
+    "=";
+    "&quot;";
+    "&#34;";
+    "\xe2\x80\xa8";
+    "<svg>";
+    "x";
+  ]
+
+(* Each context: a template with one hole, and what its output must still be when read back. *)
+let%fixture contexts : (string * (Structure.node list -> bool)) list =
+  let one_text = function [ Structure.Text _ ] | [] -> true | _ -> false in
+  let only_attr name ok_kids = function
+    | [ Structure.Element { attrs = [ Structure.Attr { name = n; _ } ]; children; _ } ] ->
+        n = name && ok_kids children
+    | _ -> false
+  in
+  let script_with pre post = function
+    | [ Structure.Raw_element { name = "script"; body = [ Structure.Lit b ]; _ } ] ->
+        String.starts_with ~prefix:pre b && String.ends_with ~suffix:post b
+        &&
+        let lit =
+          String.sub b (String.length pre) (String.length b - String.length pre - String.length post)
+        in
+        let t = Lit.create ~js:true in
+        Lit.feed t lit;
+        Lit.where t = In_code
+    | _ -> false
+  in
+  [
+    ( "<p>{{ page.v }}</p>",
+      function
+      | [ Structure.Element { name = "p"; children; attrs = []; _ } ] -> one_text children
+      | _ -> false );
+    ({|<a title="{{ page.v }}">x</a>|}, only_attr "title" one_text);
+    ({|<a title='{{ page.v }}'>x</a>|}, only_attr "title" one_text);
+    ({|<a href="/p?q={{ page.v }}">x</a>|}, only_attr "href" one_text);
+    ({|<img srcset="a.png 1x, {{ page.v }} 2x">|}, only_attr "srcset" one_text);
+    ( "<script>const a = {{ page.v }}; const b = 1;</script>",
+      script_with "const a = " "; const b = 1;" );
+    ( "<style>a{color:{{ page.v }}}</style>",
+      function
+      | [ Structure.Raw_element { name = "style"; body = [ Structure.Lit b ]; _ } ] ->
+          String.length b > 0
+          && b.[String.length b - 1] = '}'
+          && List.length (String.split_on_char '{' b) = 2
+      | _ -> false );
+    ({|<p style="color:{{ page.v }}">x</p>|}, only_attr "style" one_text);
+  ]
+
+let%prop
+    "no value leaves its context, in any context [budget 1500ms: 400 hostile values × 8 contexts]" =
+  Fennec_hunt_prop.forall ~count:400
+    Fennec_hunt_prop.Gen.(
+      map (String.concat "") (list_size (int_range 1 6) (oneof_list hostile_pieces)))
+    (fun v ->
+      let env = make_env ~globals:[ ("page", V.Map [ ("v", V.Str v) ]) ] ~site:(V.Map []) () in
+      List.for_all
+        (fun (src, shape) ->
+          match render env ~file:"p.html" (tpl src) with
+          | Error _ -> true (* refused: nothing shipped *)
+          | Ok html -> (
+              let out = Html.to_string html in
+              match Result.bind (Parser.parse ~file:"out.html" out) Structure.build with
+              | Ok nodes -> shape nodes
+              | Error _ -> false))
+        contexts)

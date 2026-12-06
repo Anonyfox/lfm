@@ -685,12 +685,12 @@ let fields ns =
 
 (* ── JS and CSS files ── *)
 
-let raw ~file ~vars ~components ~css (parts : S.part list) =
+let raw ~file ~vars ~js (parts : S.part list) =
   let c =
     {
       file;
       found = new_found ();
-      comps = components;
+      comps = [];
       guards = [];
       vars;
       via = "";
@@ -707,7 +707,7 @@ let raw ~file ~vars ~components ~css (parts : S.part list) =
     (function
       | S.Hole e ->
           let s = expr c e in
-          if css then scalar c e s
+          if not js then scalar c e s
       | S.Lit _ -> ())
     parts;
   List.rev !(c.found.list)
@@ -834,7 +834,7 @@ let%test "a component's CSS sees only site; an input there gets the custom-prope
     | Ok p -> p
     | Error _ -> []
   in
-  match raw ~file:"card.css" ~vars:[ ("site", Map []) ] ~components:[] ~css:true parts with
+  match raw ~file:"card.css" ~vars:[ ("site", Map []) ] ~js:false parts with
   | [ d ] ->
       d.message = "accent is not defined here." && Lfm_base.Text.contains d.fix "var(--accent)"
   | _ -> false

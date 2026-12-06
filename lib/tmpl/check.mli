@@ -43,9 +43,8 @@ val fields_raw : Structure.part list -> string list
 val raw :
   file:string ->
   vars:(string * shape) list ->
-  components:component list ->
-  css:bool ->
+  js:bool ->
   Structure.part list ->
   Lfm_base.Diagnostic.t list
-(** Checks a [.js] or [.css] template: [vars] are [page] and [site] for a page, [site] for a
-    component. *)
+(** Checks a [.js] (with [js]) or [.css] template: [vars] are [page] and [site] for a page, [site]
+    for a component. Such files call no components. *)

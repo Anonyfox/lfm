@@ -19,7 +19,21 @@ let known_underscore = [ "_shared"; "_output"; "_distribution"; "_public"; "_res
 
 (* Files a root or group folder may hold besides pages: lfm's own and the site's agent files. *)
 let root_files =
-  [ "lfm-root.json"; "AGENTS.md"; "CLAUDE.md"; "package.json"; "package-lock.json"; "concept.md" ]
+  [
+    "lfm-root.json";
+    "AGENTS.md";
+    "CLAUDE.md";
+    "concept.md";
+    (* A site's scripts may use any package manager: its manifest and lock file stay at the root. *)
+    "package.json";
+    "package-lock.json";
+    "npm-shrinkwrap.json";
+    "pnpm-lock.yaml";
+    "pnpm-workspace.yaml";
+    "yarn.lock";
+    "bun.lock";
+    "bun.lockb";
+  ]
 
 let is_slug s =
   s <> ""

@@ -256,11 +256,13 @@ let foreign b =
 let rec all_attrs attrs =
   List.concat_map
     (function
-      | Attr _ as a -> [ a ]
+      | Attr { name; value; _ } -> [ (lower name, value) ]
       | Attr_if { branches; else_; _ } ->
           List.concat_map (fun (_, l) -> all_attrs l) branches
           @ Option.fold ~none:[] ~some:all_attrs else_)
     attrs
+
+let holes = List.filter_map (function Hole (e : A.expr) -> Some e | Lit _ -> None)
 
 (* SVG animation can set href to its values: <animate attributeName="href" values="…"> is a link that
    no URL check sees, so no expression may supply those values, or the attribute it animates. *)
@@ -270,15 +272,13 @@ let animation_check lname attrs =
     let hole_in names =
       List.find_map
         (function
-          | Attr { name; value = Some parts; _ } when List.mem (lower name) names ->
-              List.find_map (function Hole (e : A.expr) -> Some e | Lit _ -> None) parts
-          | _ -> None)
+          | name, Some parts when List.mem name names -> List.nth_opt (holes parts) 0 | _ -> None)
         all
     in
     let animates_href =
       List.exists
         (function
-          | Attr { name; value = Some parts; _ } when lower name = "attributename" ->
+          | "attributename", Some parts ->
               List.exists
                 (function
                   | Lit s -> List.mem (lower (String.trim s)) [ "href"; "xlink:href" ]
@@ -310,26 +310,22 @@ let animation_check lname attrs =
 let refresh_check lname attrs =
   if lname = "meta" then
     let all = all_attrs attrs in
-    let named n = function Attr { name; _ } -> lower name = n | Attr_if _ -> false in
-    if List.exists (named "http-equiv") all then
+    if List.mem_assoc "http-equiv" all then
       List.iter
         (function
-          | Attr { name; value = Some parts; _ } when lower name = "content" ->
-              List.iter
-                (function
-                  | Hole (e : A.expr) ->
-                      raise
-                        (A.Problem
-                           ( e.loc,
-                             "An expression in the content of <meta http-equiv> can redirect the \
-                              page past every URL check.",
-                             "Write the value literally, or link with <a href> instead." ))
-                  | Lit _ -> ())
-                parts
+          | "content", Some parts -> (
+              match holes parts with
+              | e :: _ ->
+                  raise
+                    (A.Problem
+                       ( e.loc,
+                         "An expression in the content of <meta http-equiv> can redirect the page \
+                          past every URL check.",
+                         "Write the value literally, or link with <a href> instead." ))
+              | [] -> ())
           | _ -> ())
         all
 
-(* A start tag is complete. *)
 (* HTML names are case-insensitive: stored lowercase, so every later reader compares plainly. SVG
    and MathML keep theirs (viewBox, linearGradient). *)
 let rec lower_attrs attrs =
@@ -345,6 +341,7 @@ let rec lower_attrs attrs =
             })
     attrs
 
+(* A start tag is complete. *)
 let open_element b t =
   let written = Buffer.contents t.tname in
   let lname = lower written in

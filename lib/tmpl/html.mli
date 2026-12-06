@@ -29,8 +29,9 @@ val escape_text : string -> string
     become character references. *)
 
 val unescape : string -> string
-(** The plain text of escaped text or an attribute value: the five named entities and numeric
-    references. *)
+(** The plain text of escaped text or an attribute value: numeric references, and the named ones
+    authors type (HTML 4's Latin-1 letters and symbols, punctuation, arrows); any other name stays
+    as written. *)
 
 val text : node list -> string
 (** The plain text of a tree's text nodes. *)
