@@ -2427,6 +2427,14 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
 2. **Templates and the site.** Jinja subset, site, inheritance, links, components, build and publish.
    First target: one production site (anonyfox.com or horizon) ported by hand as the reference and built in
    under a second.
+   **Progress (2026-12-06):** done and tested: positioned JSON; discovery with every rule violation;
+   inheritance with origins; the schema (lfm's keys, root-only keys, tighten-only, unused keys); the
+   Jinja subset's parser; the HTML-aware structure pass and contextual escaping; the static checker
+   (every branch, shapes, component inputs, calls both ways); the tree renderer; the page model
+   (paths, parent, children, ancestors, site); links against the page graph, sitemap and robots;
+   targeted compiles; the site lock; atomic publish; `lfm config`, `lfm compile`, `lfm init`. A
+   150-page site compiles in about 90 ms on one thread. Still open in this step: assets through
+   esbuild and Lightning CSS with the bundling modes, and pages in parallel on Eio.
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
