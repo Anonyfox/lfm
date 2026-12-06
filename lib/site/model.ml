@@ -2,7 +2,15 @@ open Lfm_base
 module V = Lfm_tmpl.Value
 
 type page_in = { page : Discover.page; config : Config.t }
-type t = { pages : (Discover.page * V.t) list; site : V.t; findings : Diagnostic.t list }
+
+type t = {
+  pages : (Discover.page * V.t) list;
+  site : V.t;
+  findings : Diagnostic.t list;
+  settings : Config.t option;
+  slash : bool;
+  base_url : string;
+}
 
 let rec value (c : Config.t) : V.t =
   match c.value with
@@ -14,11 +22,11 @@ let rec value (c : Config.t) : V.t =
   | Array l -> V.List (List.map value l)
   | Object l -> V.Map (List.map (fun (k, (m : Config.member)) -> (k, value m.v)) l)
 
-let slash root page =
-  let from c =
-    match Config.get c [ "trailingSlash" ] with Some { value = Bool b; _ } -> Some b | _ -> None
-  in
-  match Option.bind root from with Some b -> b | None -> Option.value ~default:true (from page)
+(* The site's URL style; only the site-wide config sets it, so a page cannot disagree. *)
+let slash settings =
+  match Option.bind settings (fun c -> Config.get c [ "trailingSlash" ]) with
+  | Some { value = Bool b; _ } -> b
+  | _ -> true
 
 let canonical ~slash p = if p = "/" || not slash then p else p ^ "/"
 
@@ -30,10 +38,9 @@ let output_file ~slash p =
 
 let base_url (c : Config.t option) =
   match Option.bind c (fun c -> Config.get c [ "url" ]) with
-  | Some { value = String u; _ } ->
-      if String.length u > 0 && u.[String.length u - 1] = '/' then
-        String.sub u 0 (String.length u - 1)
-      else u
+  | Some { value = String u; _ } when String.ends_with ~suffix:"/" u ->
+      String.sub u 0 (String.length u - 1)
+  | Some { value = String u; _ } -> u
   | _ -> ""
 
 let reserved = [ "path"; "parent"; "children"; "ancestors" ]
@@ -73,13 +80,20 @@ let key_rules ~in_site (pages : page_in list) (root : Config.t option) =
   in
   Option.fold ~none:[] ~some:check root @ List.concat_map (fun p -> check p.config) pages
 
+(* A page in the URL tree. *)
+type node = {
+  own : (string * V.t) list;  (** its config fields plus path and url *)
+  mutable parent : node option;
+  mutable kids : node list;  (** in path order *)
+}
+
 let build ~root pages =
   let pages = List.sort (fun a b -> compare a.page.path b.page.path) pages in
-  let site_cfg =
-    match (root, pages) with Some r, _ -> Some r | None, [ p ] -> Some p.config | None, _ -> None
+  (* Site-wide settings: lfm-root.json's, or a standalone page's own. *)
+  let settings =
+    match (root, pages) with Some _, _ -> root | None, p :: _ -> Some p.config | None, [] -> None
   in
-  let sl = match pages with p :: _ -> slash root p.config | [] -> true in
-  let base = base_url site_cfg in
+  let sl = slash settings and base = base_url settings in
   (* A page's own fields: its config without the base url, plus path and url. *)
   let own (p : page_in) =
     let path = canonical ~slash:sl p.page.path in
@@ -90,53 +104,52 @@ let build ~root pages =
     in
     fields @ [ ("path", V.Str path); ("url", V.Str (base ^ path)) ]
   in
-  let owns = Hashtbl.create (List.length pages) in
-  List.iter (fun p -> Hashtbl.replace owns p.page.path (own p)) pages;
-  let summary path = V.Map (Hashtbl.find owns path) in
+  let nodes = List.map (fun p -> (p, { own = own p; parent = None; kids = [] })) pages in
+  let by_path = Hashtbl.create (List.length pages) in
+  List.iter (fun ((p : page_in), n) -> Hashtbl.replace by_path p.page.path n) nodes;
   (* Parent: the nearest page above in the URL tree, found by walking up the path's segments
      (groups without an index page are skipped). O(depth), not O(pages). *)
   let up path =
     match String.rindex_opt path '/' with Some 0 | None -> "/" | Some i -> String.sub path 0 i
   in
-  let parent_of path =
-    if path = "/" then None
-    else
-      let rec go p = if Hashtbl.mem owns p then Some p else if p = "/" then None else go (up p) in
-      go (up path)
+  let rec nearest p =
+    match Hashtbl.find_opt by_path p with
+    | Some n -> Some n
+    | None -> if p = "/" then None else nearest (up p)
   in
-  let parents = Hashtbl.create (List.length pages) in
-  List.iter (fun p -> Hashtbl.replace parents p.page.path (parent_of p.page.path)) pages;
-  let children = Hashtbl.create 16 in
+  (* In reverse path order, so prepending leaves every [kids] in path order. *)
   List.iter
-    (fun p ->
-      match Hashtbl.find parents p.page.path with
-      | Some q ->
-          Hashtbl.replace children q
-            (p.page.path :: (try Hashtbl.find children q with Not_found -> []))
-      | None -> ())
-    (List.rev pages);
-  let rec ancestors path =
-    match Hashtbl.find parents path with None -> [] | Some p -> ancestors p @ [ p ]
-  in
-  let full (p : page_in) =
-    let path = p.page.path in
+    (fun ((p : page_in), n) ->
+      if p.page.path <> "/" then (
+        n.parent <- nearest (up p.page.path);
+        Option.iter (fun q -> q.kids <- n :: q.kids) n.parent))
+    (List.rev nodes);
+  let summary n = V.Map n.own in
+  let rec ancestors acc n = match n.parent with None -> acc | Some q -> ancestors (q :: acc) q in
+  let full n =
     V.Map
-      (Hashtbl.find owns path
+      (n.own
       @ [
-          ("parent", match Hashtbl.find parents path with Some q -> summary q | None -> V.None_);
-          ( "children",
-            V.List (List.map summary (try Hashtbl.find children path with Not_found -> [])) );
-          ("ancestors", V.List (List.map summary (ancestors path)));
+          ("parent", Option.fold ~none:V.None_ ~some:summary n.parent);
+          ("children", V.List (List.map summary n.kids));
+          ("ancestors", V.List (List.map summary (ancestors [] n)));
         ])
   in
-  let values = List.map (fun p -> (p.page, full p)) pages in
+  let values = List.map (fun ((p : page_in), n) -> (p.page, full n)) nodes in
   let site_fields =
-    match Option.map value site_cfg with
+    match Option.map value settings with
     | Some (V.Map m) -> List.filter (fun (k, _) -> k <> "pages") m
     | _ -> []
   in
   let site = V.Map (site_fields @ [ ("pages", V.List (List.map snd values)) ]) in
-  { pages = values; site; findings = key_rules ~in_site:(root <> None) pages root }
+  {
+    pages = values;
+    site;
+    findings = key_rules ~in_site:(root <> None) pages root;
+    settings;
+    slash = sl;
+    base_url = base;
+  }
 
 (* ── Tests ── *)
 
@@ -174,7 +187,10 @@ let site_pages =
   ]
 
 let m = build ~root:(Some root) site_pages
-let page path = List.assoc path (List.map (fun ((p : Discover.page), v) -> (p.path, v)) m.pages)
+
+let page path =
+  Option.value ~default:V.None_
+    (List.find_map (fun ((p : Discover.page), v) -> if p.path = path then Some v else None) m.pages)
 
 let%test "paths in the slash form, urls from the base" =
   str (page "/blog/a") "path" = "/blog/a/"
@@ -201,7 +217,8 @@ let%test "a standalone page is a site of one" =
     { page = pg "/" "p"; config = cfg "p/lfm.json" {|{"title":"T","url":"https://t.dev/"}|} }
   in
   let m = build ~root:None [ p ] in
-  str m.site "title" = "T" && str (snd (List.hd m.pages)) "url" = "https://t.dev/"
+  str m.site "title" = "T"
+  && match m.pages with [ (_, v) ] -> str v "url" = "https://t.dev/" | _ -> false
 
 let%test "trailingSlash false: paths and files without the slash" =
   let root = cfg "lfm-root.json" {|{"url":"https://x.dev","trailingSlash":false}|} in
@@ -209,7 +226,8 @@ let%test "trailingSlash false: paths and files without the slash" =
     build ~root:(Some root)
       [ { page = pg "/a" "s/a"; config = Config.merge ~root ~page:(cfg "s/a/lfm.json" "{}") } ]
   in
-  str (snd (List.hd m.pages)) "url" = "https://x.dev/a"
+  (match m.pages with [ (_, v) ] -> str v "url" = "https://x.dev/a" | _ -> false)
+  && (not m.slash)
   && output_file ~slash:false "/a" = "a.html"
   && output_file ~slash:true "/a" = "a/index.html"
 

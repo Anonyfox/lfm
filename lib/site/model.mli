@@ -9,6 +9,10 @@ type t = {
   site : Lfm_tmpl.Value.t;
   findings : Lfm_base.Diagnostic.t list;
       (** Config keys at the wrong level or with reserved names. *)
+  settings : Config.t option;
+      (** The site-wide config: [lfm-root.json], or a standalone page's own. *)
+  slash : bool;  (** The URL style: its [trailingSlash], default [true]. *)
+  base_url : string;  (** Its [url] without a trailing slash; [""] when it has none. *)
 }
 
 val build : root:Config.t option -> page_in list -> t
@@ -16,12 +20,6 @@ val build : root:Config.t option -> page_in list -> t
 
 val canonical : slash:bool -> string -> string
 (** ["/pricing"] in the site's URL style: ["/pricing/"] or ["/pricing"]; ["/"] stays. *)
-
-val slash : Config.t option -> Config.t -> bool
-(** The site's URL style: [trailingSlash] of the root (or the standalone page), default [true]. *)
-
-val base_url : Config.t option -> string
-(** The site's base URL without a trailing slash; [""] when the config has none. *)
 
 val output_file : slash:bool -> string -> string
 (** Where a page's HTML goes in the output: [pricing/index.html] or [pricing.html]. *)

@@ -170,14 +170,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       configs
   in
   let model = Prof.stage "model" (fun () -> Model.build ~root:root_cfg loaded) in
-  (* Site-wide settings: lfm-root.json's, or a standalone page's own. *)
-  let site_cfg =
-    match root_cfg with
-    | Some _ -> root_cfg
-    | None -> Option.map (fun (l : Model.page_in) -> l.config) (List.nth_opt loaded 0)
-  in
-  let slash = match loaded with p :: _ -> Model.slash root_cfg p.config | [] -> true in
-  let base_url = Model.base_url site_cfg in
+  let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
   let site_shape = Lfm_tmpl.Check.shape_of model.site in
   let config_dirs, declared = config_strings loaded in
   (* ── Render: every page, in parallel; only the scope reports and ships ── *)

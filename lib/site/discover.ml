@@ -51,107 +51,108 @@ let base path =
   | Some i -> String.sub path (i + 1) (String.length path - i - 1)
   | None -> path
 
+(* What one entry of a root or group folder is. *)
+type kind =
+  | Skip  (** hidden, an agent file at the root, a known `_` folder, node_modules *)
+  | Shared of string list  (** _shared/: the component names in it *)
+  | Page of page * Diagnostic.t list  (** with the pages wrongly nested inside it *)
+  | Group of { url : string; dir : string }
+  | Violation of Diagnostic.t
+
+let subdirs entries = List.filter (fun c -> c.is_dir && not (hidden c.name)) entries
+
+let underscore fs ~at_root p name =
+  if not at_root then
+    Violation
+      (finding Site_rules.structure p
+         (Printf.sprintf "%s/ belongs at the site's root, not in a group." name)
+         "Move it to the root.")
+  else if name = "_shared" then
+    Shared (List.map (fun c -> c.name) (subdirs (Option.value (fs.list p) ~default:[])))
+  else if List.mem name known_underscore then Skip
+  else
+    let known = String.concat ", " known_underscore in
+    Violation
+      (finding Site_rules.structure p
+         (Printf.sprintf "%s/ is not a folder lfm knows." name)
+         (match Fuzzy.closest ~max:2 name known_underscore with
+         | Some b -> Printf.sprintf "Did you mean %s/? lfm's folders are %s." b known
+         | None -> Printf.sprintf "lfm's folders are %s; page and group folders are slugs." known))
+
+(* A slug folder: a page when it holds lfm.json, a group otherwise. *)
+let slug_folder fs ~url p name =
+  let seg = if name = "index" then url else join url name in
+  match fs.list p with
+  | Some sub when has sub "lfm.json" ->
+      let path = if seg = "" then "/" else "/" ^ seg in
+      let nested =
+        List.filter_map
+          (fun c ->
+            match fs.list (join p c.name) with
+            | Some cs when has cs "lfm.json" ->
+                Some
+                  (finding Site_rules.structure (join p c.name)
+                     (Printf.sprintf "%s/ is a page inside the page %s; pages never contain pages."
+                        c.name path)
+                     (Printf.sprintf "Move it beside %s/, or into a group folder." name))
+            | _ -> None)
+          (subdirs sub)
+      in
+      Page ({ path; dir = p }, nested)
+  | _ when name = "index" ->
+      Violation
+        (finding Site_rules.structure p "index/ has no lfm.json; it can only be a page."
+           "Add its lfm.json, or remove the folder.")
+  | _ -> Group { url = seg; dir = p }
+
+let classify fs ~url ~dir ~at_root e =
+  let p = join dir e.name in
+  if hidden e.name then Skip
+  else if not e.is_dir then
+    if at_root && List.mem e.name root_files then Skip
+    else
+      Violation
+        (finding Site_rules.structure p
+           (Printf.sprintf "%S sits in a %s folder, which holds only pages." e.name
+              (if at_root then "site's root" else "group"))
+           "Move it into the page that uses it, or into _shared/ if several pages do.")
+  else if String.starts_with ~prefix:"_" e.name then underscore fs ~at_root p e.name
+  else if e.name = "node_modules" && at_root then Skip
+  else if not (is_slug e.name) then
+    Violation
+      (finding Site_rules.structure p
+         (Printf.sprintf "%s/ is not a slug, so it cannot be a URL." e.name)
+         (Printf.sprintf "Rename it to %s/: lowercase letters, digits and single dashes."
+            (slugify e.name)))
+  else slug_folder fs ~url p e.name
+
+type acc = { pages : page list; comps : string list; errs : Diagnostic.t list }
+
 (* Walk a root or group folder: pages, groups, lfm's own `_` folders, and every violation. *)
-let rec walk ~seen fs ~url ~dir ~at_root (pages, comps, errs) =
+let rec walk ~seen fs ~url ~dir ~at_root acc =
   let ident = fs.id dir in
   if match ident with Some i -> Hashtbl.mem seen i | None -> false then
-    ( pages,
-      comps,
-      finding Site_rules.structure dir
-        "This folder links back to a folder already in the site (a symlink cycle)."
-        "Remove the symlink, or point it outside the site's folders."
-      :: errs )
+    {
+      acc with
+      errs =
+        finding Site_rules.structure dir
+          "This folder links back to a folder already in the site (a symlink cycle)."
+          "Remove the symlink, or point it outside the site's folders."
+        :: acc.errs;
+    }
   else (
     Option.iter (fun i -> Hashtbl.replace seen i ()) ident;
-    match fs.list dir with
-    | None -> (pages, comps, errs)
-    | Some entries ->
-        List.fold_left
-          (fun (pages, comps, errs) e ->
-            let p = join dir e.name in
-            if hidden e.name then (pages, comps, errs)
-            else if not e.is_dir then
-              if at_root && List.mem e.name root_files then (pages, comps, errs)
-              else
-                ( pages,
-                  comps,
-                  finding Site_rules.structure p
-                    (Printf.sprintf "%S sits in a %s folder, which holds only pages." e.name
-                       (if at_root then "site's root" else "group"))
-                    "Move it into the page that uses it, or into _shared/ if several pages do."
-                  :: errs )
-            else if String.starts_with ~prefix:"_" e.name then
-              if not at_root then
-                ( pages,
-                  comps,
-                  finding Site_rules.structure p
-                    (Printf.sprintf "%s/ belongs at the site's root, not in a group." e.name)
-                    "Move it to the root."
-                  :: errs )
-              else if e.name = "_shared" then
-                let names =
-                  match fs.list p with
-                  | Some l ->
-                      List.filter_map
-                        (fun c -> if c.is_dir && not (hidden c.name) then Some c.name else None)
-                        l
-                  | None -> []
-                in
-                (pages, comps @ names, errs)
-              else if List.mem e.name known_underscore then (pages, comps, errs)
-              else
-                let best = Fuzzy.closest ~max:2 e.name known_underscore in
-                ( pages,
-                  comps,
-                  finding Site_rules.structure p
-                    (Printf.sprintf "%s/ is not a folder lfm knows." e.name)
-                    (match best with
-                    | Some b ->
-                        Printf.sprintf "Did you mean %s/? lfm's folders are %s." b
-                          (String.concat ", " known_underscore)
-                    | None ->
-                        Printf.sprintf "lfm's folders are %s; page and group folders are slugs."
-                          (String.concat ", " known_underscore))
-                  :: errs )
-            else if e.name = "node_modules" && at_root then (pages, comps, errs)
-            else if not (is_slug e.name) then
-              ( pages,
-                comps,
-                finding Site_rules.structure p
-                  (Printf.sprintf "%s/ is not a slug, so it cannot be a URL." e.name)
-                  (Printf.sprintf "Rename it to %s/: lowercase letters, digits and single dashes."
-                     (slugify e.name))
-                :: errs )
-            else
-              let seg = if e.name = "index" then url else join url e.name in
-              match fs.list p with
-              | Some sub when has sub "lfm.json" ->
-                  let path = if seg = "" then "/" else "/" ^ seg in
-                  let errs =
-                    List.fold_left
-                      (fun errs c ->
-                        if c.is_dir && not (hidden c.name) then
-                          match fs.list (join p c.name) with
-                          | Some cs when has cs "lfm.json" ->
-                              finding Site_rules.structure (join p c.name)
-                                (Printf.sprintf
-                                   "%s/ is a page inside the page %s; pages never contain pages."
-                                   c.name path)
-                                (Printf.sprintf "Move it beside %s/, or into a group folder." e.name)
-                              :: errs
-                          | _ -> errs
-                        else errs)
-                      errs sub
-                  in
-                  ({ path; dir = p } :: pages, comps, errs)
-              | _ when e.name = "index" ->
-                  ( pages,
-                    comps,
-                    finding Site_rules.structure p "index/ has no lfm.json; it can only be a page."
-                      "Add its lfm.json, or remove the folder."
-                    :: errs )
-              | _ -> walk ~seen fs ~url:seg ~dir:p ~at_root:false (pages, comps, errs))
-          (pages, comps, errs) entries)
+    List.fold_left
+      (fun acc e ->
+        match classify fs ~url ~dir ~at_root e with
+        | Skip -> acc
+        | Shared names -> { acc with comps = List.rev_append names acc.comps }
+        | Page (page, nested) ->
+            { acc with pages = page :: acc.pages; errs = List.rev_append nested acc.errs }
+        | Group g -> walk ~seen fs ~url:g.url ~dir:g.dir ~at_root:false acc
+        | Violation d -> { acc with errs = d :: acc.errs })
+      acc
+      (Option.value (fs.list dir) ~default:[]))
 
 (* From the starting folder upwards: the root is the first folder with lfm-root.json, reached through
    group folders only. *)
@@ -201,8 +202,9 @@ let discover fs start =
             ]
       | Some (root, steps) ->
           let rel = String.concat "/" steps in
-          let pages, comps, errs =
-            walk ~seen:(Hashtbl.create 16) fs ~url:"" ~dir:root ~at_root:true ([], [], [])
+          let { pages; comps; errs } =
+            walk ~seen:(Hashtbl.create 16) fs ~url:"" ~dir:root ~at_root:true
+              { pages = []; comps = []; errs = [] }
           in
           let within p =
             let base = join root rel in
@@ -225,7 +227,7 @@ let discover fs start =
 let mem paths =
   let dirs = Hashtbl.create 32 in
   let add_entry d e =
-    let l = try Hashtbl.find dirs d with Not_found -> [] in
+    let l = Option.value (Hashtbl.find_opt dirs d) ~default:[] in
     if not (List.mem e l) then Hashtbl.replace dirs d (l @ [ e ])
   in
   List.iter
@@ -240,7 +242,7 @@ let mem paths =
             if not (Hashtbl.mem dirs (join dir d)) then Hashtbl.replace dirs (join dir d) [];
             go (join dir d) rest
       in
-      Hashtbl.replace dirs "s" (try Hashtbl.find dirs "s" with Not_found -> []);
+      if not (Hashtbl.mem dirs "s") then Hashtbl.replace dirs "s" [];
       go "s" parts)
     paths;
   { list = (fun d -> Hashtbl.find_opt dirs d); id = (fun d -> Some d) }
