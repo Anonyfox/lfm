@@ -8,11 +8,12 @@ external image_probe : string -> string = "lfm_native_image_probe"
 external image_encode : string -> string = "lfm_native_image_encode"
 
 let engines () =
+  let go = go_version () in
   ("native", rs_version ())
   ::
-  (match String.split_on_char '\n' (go_version ()) with
+  (match String.split_on_char '\n' go with
   | [ go; esbuild ] -> [ ("go", go); ("esbuild", esbuild) ]
-  | _ -> [ ("go", go_version ()) ])
+  | _ -> [ ("go", go) ])
 
 type problem = { message : string; file : string; line : int; column : int }
 
@@ -243,13 +244,23 @@ module Image = struct
   type format = Jpeg | Png | Webp | Gif | Svg
   type info = { format : format; width : int; height : int; animated : bool; cmyk : bool }
 
-  let format_of = function
-    | "jpeg" -> Jpeg
-    | "png" -> Png
-    | "webp" -> Webp
-    | "gif" -> Gif
-    | "svg" -> Svg
-    | f -> malformed ("unknown format " ^ f)
+  let format_name = function
+    | Jpeg -> "jpeg"
+    | Png -> "png"
+    | Webp -> "webp"
+    | Gif -> "gif"
+    | Svg -> "svg"
+
+  let format_of_name = function
+    | "jpeg" -> Some Jpeg
+    | "png" -> Some Png
+    | "webp" -> Some Webp
+    | "gif" -> Some Gif
+    | "svg" -> Some Svg
+    | _ -> None
+
+  let format_of f =
+    match format_of_name f with Some x -> x | None -> malformed ("unknown format " ^ f)
 
   let probe files =
     if files = [] then Ok []

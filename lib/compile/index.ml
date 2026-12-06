@@ -18,21 +18,8 @@ let stamp_text s = Printf.sprintf "%d:%h:%d" s.size s.mtime s.ino (* hex: exact 
 (* A file changed within this many seconds of the save may change again within its mtime's
    granularity without its stamp showing it (git's "racily clean" files): it is not remembered. *)
 let racy = 2.
-
-let format_name : I.format -> string = function
-  | Jpeg -> "jpeg"
-  | Png -> "png"
-  | Webp -> "webp"
-  | Gif -> "gif"
-  | Svg -> "svg"
-
-let format_of : string -> I.format option = function
-  | "jpeg" -> Some I.Jpeg
-  | "png" -> Some I.Png
-  | "webp" -> Some I.Webp
-  | "gif" -> Some I.Gif
-  | "svg" -> Some I.Svg
-  | _ -> None
+let format_name = I.format_name
+let format_of = I.format_of_name
 
 let load file =
   let old = Option.value ~default:"" (Fs.read file) in

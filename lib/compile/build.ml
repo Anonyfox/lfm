@@ -114,10 +114,6 @@ let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
   (!fields, result)
 
 (* The URL path a site is served under, ending in "/": "https://x.dev/docs" → "/docs/". *)
-let base_path url =
-  match String.index_from_opt url (min (String.length url) 8) '/' with
-  | Some i -> String.sub url i (String.length url - i) ^ "/"
-  | None -> "/"
 
 (* public/ in each page and _public/ at a site's root, with the folder each ships to. *)
 let public_folders : Discover.project -> (string * string) list = function
@@ -198,7 +194,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   let assets =
     Prof.stage "assets" (fun () ->
         Assets.assemble ~par ~mode:(Bundling.of_config site_cfg) ~root ~outdir:(output_dir project)
-          ~base_path:(base_path base_url) ~site_url:base_url ~site:model.site ~site_shape ~read:note
+          ~base_path:(Url.base_path base_url) ~site_url:base_url ~site:model.site ~site_shape
+          ~read:note
           (List.filter_map
              (fun ((p : Discover.page), v, _, r) ->
                match r with

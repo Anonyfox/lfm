@@ -24,7 +24,6 @@ type result = {
 
 let max_width = 2400
 let steps = [ 480; 640; 768; 960; 1200; 1440; 1920; 2400 ]
-let is_under ~dir p = p = dir || String.starts_with ~prefix:(dir ^ "/") p
 
 (* Template syntax in a file: only then is an SVG rendered (5.5); any other SVG ships as it is. *)
 let templated s = Text.contains s "{{" || Text.contains s "{%" || Text.contains s "{#"
@@ -92,13 +91,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
   let asset_url name = base_path ^ "_assets/" ^ name in
   (* Platforms fetch a share image from its absolute URL; without the site's url it stays a path and
      the sharing checks report it. *)
-  let absolute_url u =
-    if site_url = "" then u
-    else
-      match String.index_from_opt site_url (min (String.length site_url) 8) '/' with
-      | Some i -> String.sub site_url 0 i ^ u
-      | None -> site_url ^ u
-  in
+  let absolute_url = Url.absolute site_url in
   let dir_of (p : page) o = if o = "" then p.dir else comp_dir o in
   let origin_file (p : page) o =
     if o = "" then Filename.concat p.dir "page.html" else Filename.concat (comp_dir o) (o ^ ".html")
@@ -118,12 +111,12 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
       report (Rule.at rule file msg ~fix);
       Error ()
     in
-    if not (is_under ~dir:root abs) then
+    if not (Fs.is_under ~dir:root abs) then
       bad Compile_rules.outside
         (Printf.sprintf "%s leads outside the site, to %s." u abs)
         "Move the file into the site (a page's folder, or _shared/ when several pages use it) and \
          reference it from there."
-    else if is_under ~dir:outdir abs || is_under ~dir:(Filename.concat root ".lfm") abs then
+    else if Fs.is_under ~dir:outdir abs || Fs.is_under ~dir:(Filename.concat root ".lfm") abs then
       bad Compile_rules.outside
         (Printf.sprintf "%s points into lfm's own output or cache." u)
         "Reference the source file, not a compiled one."
@@ -139,7 +132,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
             "Name the file inside it."
       | _ -> (
           match Unix.realpath abs with
-          | real when not (is_under ~dir:real_root real) ->
+          | real when not (Fs.is_under ~dir:real_root real) ->
               bad Compile_rules.outside
                 (Printf.sprintf "%s is a symlink to %s, outside the site." u real)
                 "Copy the file into the site instead of linking to it."
@@ -163,7 +156,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         | Some (p : page) -> Some p.path
         | None ->
             List.find_map
-              (fun (p : page) -> if is_under ~dir:p.dir abs then Some p.path else None)
+              (fun (p : page) -> if Fs.is_under ~dir:p.dir abs then Some p.path else None)
               pages
       in
       locked @@ fun () ->

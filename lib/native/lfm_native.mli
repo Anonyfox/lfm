@@ -72,6 +72,11 @@ end
 module Image : sig
   type format = Jpeg | Png | Webp | Gif | Svg
 
+  val format_name : format -> string
+  (** ["jpeg"], ["png"], …: the names the probe answers with. *)
+
+  val format_of_name : string -> format option
+
   type info = { format : format; width : int; height : int; animated : bool; cmyk : bool }
   (** [width] and [height] as displayed: after EXIF orientation. [cmyk]: a CMYK JPEG, whose colours
       are converted to RGB approximately. *)

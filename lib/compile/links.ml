@@ -241,9 +241,9 @@ let sitemap ~base pages =
 
 let robots ~base =
   (* Only a site at its host's root owns robots.txt (sweep D). *)
-  match String.index_from_opt base (min (String.length base) 8) '/' with
-  | None when base <> "" -> Some ("User-agent: *\nAllow: /\n\nSitemap: " ^ base ^ "/sitemap.xml\n")
-  | _ -> None
+  if Url.at_host_root base then
+    Some ("User-agent: *\nAllow: /\n\nSitemap: " ^ base ^ "/sitemap.xml\n")
+  else None
 
 (* ── Tests ── *)
 
