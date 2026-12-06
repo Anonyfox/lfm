@@ -38,9 +38,12 @@ let output_file ~slash p =
 
 let base_url (c : Config.t option) =
   match Option.bind c (fun c -> Config.get c [ "url" ]) with
-  | Some { value = String u; _ } when String.ends_with ~suffix:"/" u ->
-      String.sub u 0 (String.length u - 1)
-  | Some { value = String u; _ } -> u
+  | Some { value = String u; _ } ->
+      (* Every trailing slash: https://x.dev// is https://x.dev. *)
+      let rec strip u =
+        if String.ends_with ~suffix:"/" u then strip (String.sub u 0 (String.length u - 1)) else u
+      in
+      strip u
   | _ -> ""
 
 let key_finding (m : Config.member) message fix =
@@ -260,3 +263,6 @@ let%test "a pages key in the site-wide config is an error at the key" =
   in
   List.map (fun (d : Diagnostic.t) -> d.message) m.findings
   = [ "pages is derived by lfm: site.pages lists every page." ]
+
+let%test "every trailing slash leaves the base URL" =
+  base_url (Some (cfg "lfm-root.json" {|{"url":"https://x.dev//"}|})) = "https://x.dev"

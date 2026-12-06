@@ -37,6 +37,22 @@ let rec of_source ~source ~file (s : J.t) =
   in
   { value; origin = o s.span }
 
+(* A page's null removes a key; where nothing is merged under it, there is nothing to remove, and the
+   null goes too, at any depth. *)
+let rec strip_nulls t =
+  match t.value with
+  | Object l ->
+      {
+        t with
+        value =
+          Object
+            (List.filter_map
+               (fun (k, m) ->
+                 if m.v.value = Null then None else Some (k, { m with v = strip_nulls m.v }))
+               l);
+      }
+  | _ -> t
+
 let rec merge ~root ~page =
   match (root.value, page.value) with
   | Object rs, Object ps ->
@@ -59,10 +75,14 @@ let rec merge ~root ~page =
       in
       (* Then keys new in the page, in page order; a null for a key the root lacks removes nothing. *)
       let fresh =
-        List.filter (fun (k, pm) -> (not (Hashtbl.mem in_root k)) && pm.v.value <> Null) ps
+        List.filter_map
+          (fun (k, pm) ->
+            if Hashtbl.mem in_root k || pm.v.value = Null then None
+            else Some (k, { pm with v = strip_nulls pm.v }))
+          ps
       in
       { value = Object (from_root @ fresh); origin = page.origin }
-  | _ -> page
+  | _ -> strip_nulls page
 
 let rec get t = function
   | [] -> Some t
@@ -155,3 +175,8 @@ let%test "dotted keys resolve against the keys that exist, dots in keys included
   && (match find c "a.b.c" with Some { value = Int 1; _ } -> true | _ -> false)
   && find c "a.x" = None
   && find c "rules.design" = None
+
+let%test "a page's nulls go at any depth, merged or not" =
+  let root = cfg "lfm-root.json" {|{"a":1}|} in
+  let page = cfg "lfm.json" {|{"a":{"b":null,"c":2},"hero":{"alt":null,"src":"x"}}|} in
+  show (merge ~root ~page) = {|{"a":{"c":2},"hero":{"src":"x"}}|}

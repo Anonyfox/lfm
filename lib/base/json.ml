@@ -112,11 +112,18 @@ let of_string src =
       v)
     else bad "unknown literal"
   in
+  (* Exactly four hex digits: int_of_string would also take "_". *)
   let hex () =
     if !i + 4 > n then bad "short \\u escape";
-    let v = int_of_string_opt ("0x" ^ String.sub src !i 4) in
+    let digits = String.sub src !i 4 in
+    if
+      not
+        (String.for_all
+           (function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false)
+           digits)
+    then bad "bad \\u escape";
     i := !i + 4;
-    match v with Some v -> v | None -> bad "bad \\u escape"
+    int_of_string ("0x" ^ digits)
   in
   let string () =
     expect '"';
@@ -143,6 +150,8 @@ let of_string src =
             | 'f' -> Buffer.add_char b '\012'
             | 'u' ->
                 let u = hex () in
+                (* A high surrogate pairs only with a low one; another escape after it is its own
+                   character, read on the next turn. *)
                 let u =
                   if
                     u >= 0xD800 && u <= 0xDBFF
@@ -150,9 +159,14 @@ let of_string src =
                     && src.[!i] = '\\'
                     && src.[!i + 1] = 'u'
                   then (
+                    let save = !i in
                     i := !i + 2;
                     let lo = hex () in
-                    0x10000 + ((u - 0xD800) lsl 10) + (lo - 0xDC00))
+                    if lo >= 0xDC00 && lo <= 0xDFFF then
+                      0x10000 + ((u - 0xD800) lsl 10) + (lo - 0xDC00)
+                    else (
+                      i := save;
+                      u))
                   else u
                 in
                 Buffer.add_utf_8_uchar b (if Uchar.is_valid u then Uchar.of_int u else Uchar.rep)
@@ -284,3 +298,7 @@ let%test "numbers follow JSON's grammar exactly" =
   && List.for_all
        (fun s -> Result.is_error (of_string s))
        [ "+1"; "01"; "1."; ".5"; "1e"; "0x1F"; "1_000"; "-" ]
+
+let%test "\\u escapes: four hex digits; an unpaired surrogate keeps the next character" =
+  Result.is_error (of_string {|"\u00_1"|})
+  && of_string {|"\ud83d\u0041"|} = Ok (`String "\xef\xbf\xbdA")

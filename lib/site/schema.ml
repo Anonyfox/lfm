@@ -104,7 +104,8 @@ let rec check path kind (c : Config.t) =
       bad "a base URL without ? or #"
         "Keep only the scheme, host and path: https://example.com/docs."
   | Url_k, String s ->
-      if String.starts_with ~prefix:"https://" s && String.length s > 8 then []
+      (* A host after the scheme: https:/// has none. *)
+      if String.starts_with ~prefix:"https://" s && String.length s > 8 && s.[8] <> '/' then []
       else if String.starts_with ~prefix:"http://" s then
         bad "an https URL" ("Write " ^ "https://" ^ String.sub s 7 (String.length s - 7) ^ ".")
       else bad "an absolute https URL" "Write it like https://example.com/."
@@ -242,7 +243,8 @@ let tighten ~root ~own ~page =
             match
               (Option.bind (List.assoc_opt k rs) (fun (m : Config.member) -> str m.v), str pm.v)
             with
-            | Some r, Some p when rank order p < rank order r && from_page pm.v ->
+            | Some r, Some p when rank order p >= 0 && rank order p < rank order r && from_page pm.v
+              ->
                 Some
                   (at pm.v Site_rules.config_loosened
                      (Printf.sprintf
@@ -259,7 +261,7 @@ let tighten ~root ~own ~page =
     match (Option.bind (Config.get root [ "intensity" ]) str, Config.get page [ "intensity" ]) with
     | Some r, Some pc when from_page pc -> (
         match str pc with
-        | Some p when rank order p < rank order r ->
+        | Some p when rank order p >= 0 && rank order p < rank order r ->
             [
               at pc Site_rules.config_loosened
                 (Printf.sprintf "intensity is %s here, below the site's %s; pages only raise it." p
@@ -385,3 +387,11 @@ let%test "rule levels name real rules; a base URL is scheme, host and path" =
      = [ "url must be a base URL without ? or #." ]
   && msgs ("{" ^ base ^ {|,"url":"https://x.dev/\tdocs"}|})
      = [ "url must be a URL without spaces." ]
+
+let%test "an invalid level is one finding; a base URL needs a host" =
+  let root = cfg "lfm-root.json" {|{"rules":{"config.unused":"error"}}|} in
+  let own = cfg "a/lfm.json" {|{"rules":{"config.unused":"warning"}}|} in
+  tighten ~root ~own ~page:(Config.merge ~root ~page:own) = []
+  && validate ~site:true
+       (cfg "lfm.json" {|{"title":"t","description":"d","language":"en","url":"https:///docs"}|})
+     <> []
