@@ -161,12 +161,51 @@ let lex_expr (base : loc) s =
                 (Problem
                    (loc_at i, "The string is not closed.", Printf.sprintf "Close it with %c." q))
             else if s.[j] = q then j + 1
-            else if s.[j] = '\\' && j + 1 < n then (
-              (match s.[j + 1] with
-              | 'n' -> Buffer.add_char b '\n'
-              | 't' -> Buffer.add_char b '\t'
-              | c -> Buffer.add_char b c);
-              str (j + 2))
+            else if s.[j] = '\\' && j + 1 < n then
+              (* Python's escapes, as Jinja reads them; anything else is a mistake, not a letter. *)
+              let hex len =
+                if j + 2 + len > n then None
+                else
+                  let digits = String.sub s (j + 2) len in
+                  if
+                    String.for_all
+                      (function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false)
+                      digits
+                  then Some (int_of_string ("0x" ^ digits), j + 2 + len)
+                  else None
+              in
+              let code_point = function
+                | Some (v, next) when Uchar.is_valid v ->
+                    Buffer.add_utf_8_uchar b (Uchar.of_int v);
+                    next
+                | _ ->
+                    raise
+                      (Problem
+                         ( loc_at j,
+                           "This escape does not name a character.",
+                           "Write \\xHH, \\uHHHH or \\UHHHHHHHH with hex digits, or the character \
+                            itself." ))
+              in
+              let one c =
+                Buffer.add_char b c;
+                j + 2
+              in
+              str
+                (match s.[j + 1] with
+                | 'n' -> one '\n'
+                | 't' -> one '\t'
+                | 'r' -> one '\r'
+                | ('\\' | '"' | '\'') as c -> one c
+                | 'x' -> code_point (hex 2)
+                | 'u' -> code_point (hex 4)
+                | 'U' -> code_point (hex 8)
+                | c ->
+                    raise
+                      (Problem
+                         ( loc_at j,
+                           Printf.sprintf "\\%c is not an escape templates know." c,
+                           "Use \\n, \\t, \\r, \\\\, \\\", \\', \\xHH, \\uHHHH or \\UHHHHHHHH; \
+                            write a backslash as \\\\." )))
             else (
               Buffer.add_char b s.[j];
               str (j + 1))
@@ -174,6 +213,20 @@ let lex_expr (base : loc) s =
           let j = str (i + 1) in
           toks := (Str_t (Buffer.contents b), loc_at i) :: !toks;
           go j
+      | c when Char.code c >= 0x80 ->
+          (* Name the character, not its first byte: typographic quotes from a chat window are the
+             usual case. *)
+          let d = String.get_utf_8_uchar s i in
+          let u = Uchar.to_int (Uchar.utf_decode_uchar d) in
+          let shown = String.sub s i (Uchar.utf_decode_length d) in
+          raise
+            (Problem
+               ( loc_at i,
+                 Printf.sprintf "%s (U+%04X) is not part of a template expression." shown u,
+                 match u with
+                 | 0x201C | 0x201D | 0x201E | 0x2018 | 0x2019 | 0x201A | 0xAB | 0xBB ->
+                     "Use straight quotes, \" or ', around strings."
+                 | _ -> "Names are ASCII letters, digits and _; put other text in a string." ))
       | _ ->
           let two = if i + 1 < n then String.sub s i 2 else "" in
           let op, len =
@@ -182,7 +235,7 @@ let lex_expr (base : loc) s =
             | _ -> (String.make 1 s.[i], 1)
           in
           (match Op.of_string op with
-          | Some _ -> ()
+          | Some o -> toks := (Op o, loc_at i) :: !toks
           | None -> (
               match op with
               | "/" | "//" ->
@@ -203,7 +256,6 @@ let lex_expr (base : loc) s =
                        ( loc_at i,
                          Printf.sprintf "%S is not part of a template expression." op,
                          "Remove it." ))));
-          (match Op.of_string op with Some o -> toks := (Op o, loc_at i) :: !toks | None -> ());
           go (i + len)
   in
   go 0;
@@ -967,3 +1019,22 @@ let%test "else and the end tags take nothing after them; set names start with a 
   && refused "{% if a %}x{% endif a %}"
   && refused "{% set 1x = 2 %}"
   && ok "{% if a %}x{% elif b %}y{% else %}z{% endif %}{% set _x = 1 %}" <> None
+
+let%test "string escapes: Python's set, anything else refused" =
+  let str src = match ok src with Some [ Ast.Print { e = Ast.Str v; _ } ] -> Some v | _ -> None in
+  str {|{{ "a\rb" }}|} = Some "a\rb"
+  && str {|{{ "caf\u00e9" }}|} = Some "caf\xc3\xa9"
+  && str {|{{ "\x41\U0001F600" }}|} = Some "A\xf0\x9f\x98\x80"
+  && str {|{{ 'it\'s' }}|} = Some "it's"
+  && err {|{{ "\q" }}|} <> None
+  && err {|{{ "\ud800" }}|} <> None
+  && err {|{{ "\x_1" }}|} <> None
+
+let%test "a non-ASCII character is named, and typographic quotes get their fix" =
+  (match err "{{ \xe2\x80\x9cx\xe2\x80\x9d }}" with
+    | Some d -> d.fix = "Use straight quotes, \" or ', around strings."
+    | None -> false)
+  &&
+  match err "{{ caf\xc3\xa9 }}" with
+  | Some d -> d.message = "\xc3\xa9 (U+00E9) is not part of a template expression."
+  | None -> false

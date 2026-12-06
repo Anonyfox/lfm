@@ -40,6 +40,27 @@ let ltrim s =
   done;
   String.sub s !i (String.length s - !i)
 
+(* Where an expression tag's closer is: past string literals and nested braces, so "}}" inside
+   {{ "a}}b" }} or {{ {"a": {"b": 1}} }} does not end the tag. One pass, O(length). *)
+let find_close src from close =
+  let n = String.length src in
+  let rec go i depth quote =
+    if i + 1 >= n then None
+    else
+      let c = src.[i] in
+      match quote with
+      | Some q ->
+          if c = '\\' then go (i + 2) depth quote
+          else go (i + 1) depth (if c = q then None else quote)
+      | None ->
+          if depth = 0 && c = close.[0] && src.[i + 1] = close.[1] then Some i
+          else if c = '"' || c = '\'' then go (i + 1) depth (Some c)
+          else if c = '{' then go (i + 1) (depth + 1) None
+          else if c = '}' then go (i + 1) (max 0 (depth - 1)) None
+          else go (i + 1) depth None
+  in
+  go from 0 None
+
 let tokens src =
   let loc = locator src in
   let n = String.length src in
@@ -74,7 +95,17 @@ let tokens src =
         let inner = j + 2 in
         let trim_before = inner < n && src.[inner] = '-' in
         let inner = if trim_before then inner + 1 else inner in
-        match Lfm_base.Text.find ~from:inner src close with
+        match
+          if opener = '#' then Lfm_base.Text.find ~from:inner src close
+          else find_close src inner close
+        with
+        | None when Lfm_base.Text.find ~from:inner src close <> None ->
+            raise
+              (Ast.Problem
+                 ( loc j,
+                   "A string or a { … } in the tag opened here is never closed, so its " ^ close
+                   ^ " is not found.",
+                   "Close every quote and brace inside the tag." ))
         | None ->
             raise
               (Ast.Problem
@@ -91,7 +122,7 @@ let tokens src =
               trim_next := trim_after;
               go after)
             else if opener = '%' && String.trim body = "raw" then (
-              (* Everything up to {% endraw %} is text. *)
+              (* Everything up to {% endraw %} is text; its trim markers apply as on any tag. *)
               let rec find_end p =
                 match Lfm_base.Text.find ~from:p src "{%" with
                 | None ->
@@ -99,25 +130,22 @@ let tokens src =
                 | Some q -> (
                     match Lfm_base.Text.find ~from:q src "%}" with
                     | Some r ->
-                        let b = String.sub src (q + 2) (r - q - 2) in
-                        let b' =
-                          String.trim
-                            (if String.length b > 0 && b.[0] = '-' then
-                               String.sub b 1 (String.length b - 1)
-                             else b)
-                        in
-                        let b' =
-                          if String.length b' > 0 && b'.[String.length b' - 1] = '-' then
-                            String.trim (String.sub b' 0 (String.length b' - 1))
-                          else b'
-                        in
-                        if b' = "endraw" then (q, r + 2) else find_end (q + 2)
+                        let lo = q + 2 and hi = r in
+                        let trim_l = lo < hi && src.[lo] = '-' in
+                        let trim_r = hi > lo && src.[hi - 1] = '-' in
+                        let lo = if trim_l then lo + 1 else lo in
+                        let hi = if trim_r && hi > lo then hi - 1 else hi in
+                        if String.trim (String.sub src lo (hi - lo)) = "endraw" then
+                          (q, r + 2, trim_l, trim_r)
+                        else find_end (q + 2)
                     | None ->
                         raise (Ast.Problem (loc q, "A tag is never closed.", "Close it with %}.")))
               in
-              let q, resume = find_end after in
+              let q, resume, trim_l, trim_r = find_end after in
               trim_next := trim_after;
-              push_text (String.sub src after (q - after)) after;
+              let text = String.sub src after (q - after) in
+              push_text (if trim_l then rtrim text else text) after;
+              trim_next := trim_r;
               go resume)
             else
               (* In offset order: record fields are evaluated right to left. *)
@@ -160,4 +188,21 @@ let%test "locations count lines and characters" =
 let%test "an unclosed tag is an error" =
   match tokens "a {{ x" with
   | exception Ast.Problem ({ line = 1; column = 3 }, _, _) -> true
+  | _ -> false
+
+let%test "a closer inside a string or a nested map does not end the tag" =
+  (match tokens {|{{ "a}}b" }}c|} with
+    | [ Tag { body = {| "a}}b" |}; _ }; Text ("c", _) ] -> true
+    | _ -> false)
+  && (match tokens {|{{ {"a": {"b": 1}} }}|} with
+    | [ Tag { body = {| {"a": {"b": 1}} |}; _ } ] -> true
+    | _ -> false)
+  &&
+  match tokens {|{% set x = "%}" %}y|} with
+  | [ Tag { body = {| set x = "%}" |}; _ }; Text ("y", _) ] -> true
+  | _ -> false
+
+let%test "trim markers on endraw apply" =
+  match tokens "{% raw %}x  {%- endraw -%}  y" with
+  | [ Text ("x", _); Text ("y", _) ] -> true
   | _ -> false
