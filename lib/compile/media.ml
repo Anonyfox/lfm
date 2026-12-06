@@ -407,17 +407,9 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         Broken
   in
   (* ── 3. Plan ── *)
-  (* Fonts and an SVG's image files join its cache key by their digests, which the index answers
-     for unchanged files: a warm compile reads none of them. *)
-  let file_digests = Hashtbl.create 8 in
-  let file_digest f =
-    match Hashtbl.find_opt file_digests f with
-    | Some d -> d
-    | None ->
-        let d = match digest (source f) with d -> d | exception Sys_error _ -> "-" in
-        Hashtbl.replace file_digests f d;
-        d
-  in
+  (* Fonts and an SVG's image files join its cache key by their digests: sources like any other,
+     each hashed once, and answered by the index when unchanged, so a warm compile reads none. *)
+  let file_digest f = match digest (source f) with d -> d | exception Sys_error _ -> "-" in
   let variants = Variant.registry ~root ~file_digest cache in
   let variant ?fonts (s : source) op =
     Variant.get variants ~digest:(digest s) ~display:s.display ?fonts s.abs op

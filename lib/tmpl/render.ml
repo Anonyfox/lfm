@@ -556,12 +556,10 @@ and url_check loc attr v =
       (* What decides the scheme is read after the browser decodes character references:
          "&#106;avascript:" and "javascript&colon;" are javascript:. A reference there is refused;
          past the first / ? or # it is part of a path or query, which no scheme reads. *)
-      let head =
-        match (String.index_from_opt u 0 '/', String.index_opt u '?', String.index_opt u '#') with
-        | a, b, c ->
-            let cut = List.fold_left min (String.length u) (List.filter_map Fun.id [ a; b; c ]) in
-            String.sub u 0 cut
+      let rec cut i =
+        if i = String.length u || u.[i] = '/' || u.[i] = '?' || u.[i] = '#' then i else cut (i + 1)
       in
+      let head = String.sub u 0 (cut 0) in
       if String.contains head '&' then
         fail Tmpl_rules.render loc
           (Printf.sprintf "%s=%s holds a character reference where its scheme is read." attr
@@ -609,7 +607,7 @@ and attrs env sc (al : Structure.attr list) =
                        Html.escape_text v)
                  parts)
           in
-          if dynamic && Structure.url_attr lname then url_check loc name plain;
+          if dynamic && Placement.url_attr lname then url_check loc name plain;
           [ (name, Some plain) ]
       | Structure.Attr_if { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with

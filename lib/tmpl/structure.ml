@@ -76,60 +76,7 @@ let rec iter ?(node = ignore) ~expr nodes =
       List.iter (iter ~node ~expr) (node_kids n))
     nodes
 
-let url_attr = function
-  | "href" | "src" | "action" | "formaction" | "poster" | "srcset" | "cite" | "data" | "ping"
-  | "xlink:href" ->
-      true
-  | _ -> false
-
 let lower = String.lowercase_ascii
-
-(* An expression may not sit inside a JS or CSS string or comment: refused with the right fix. *)
-let refuse_in_literal ~(lang : Lit.lang) (e : A.expr) (where : Lit.where) =
-  let js = lang = Lit.Js in
-  let lang = if js then "JS" else "CSS" in
-  (* A script value is printed as a JS literal already: | tojson would make a string of the JSON. *)
-  (match e.e with
-  | A.Filter { name = Tojson; _ } when js ->
-      raise (A.Problem (e.loc, "Values in a script are JSON literals already.", "Drop | tojson."))
-  | _ -> ());
-  match where with
-  | In_code -> ()
-  | In_unsure ->
-      raise
-        (A.Problem
-           ( e.loc,
-             "An expression on a line where a \"/\" may start a regular expression or divide, so \
-              where the value lands cannot be known.",
-             "Put the value on a line of its own: const v = {{ … }};" ))
-  | In_rule ->
-      raise
-        (A.Problem
-           ( e.loc,
-             "An expression outside a CSS declaration's value, where it could add rules or imports.",
-             "Print values after a property only: color: {{ … }}; or --x: {{ … }};" ))
-  | In_comment ->
-      raise
-        (A.Problem
-           (e.loc, "An expression inside a " ^ lang ^ " comment.", "Move it out of the comment."))
-  | (In_string | In_template) when js ->
-      raise
-        (A.Problem
-           ( e.loc,
-             "An expression inside a JS string literal.",
-             "Drop the quotes: the value is printed as a JS literal already." ))
-  | In_regex ->
-      raise
-        (A.Problem
-           ( e.loc,
-             "An expression inside a JS regular expression.",
-             "Build the pattern in JS from the value: new RegExp(value)." ))
-  | In_string | In_template ->
-      raise
-        (A.Problem
-           ( e.loc,
-             "An expression inside a CSS string.",
-             "Use a custom property: --x: {{ … }}; and var(--x)." ))
 
 (* A start tag under construction. *)
 type phase =
@@ -285,57 +232,11 @@ let foreign b =
    list): the browser closes the <svg> and reads on as HTML, so the tree lfm sees would not be the
    page's. Refused there. *)
 let breakout name attrs =
-  List.mem name
-    [
-      "b";
-      "big";
-      "blockquote";
-      "body";
-      "br";
-      "center";
-      "code";
-      "dd";
-      "div";
-      "dl";
-      "dt";
-      "em";
-      "embed";
-      "h1";
-      "h2";
-      "h3";
-      "h4";
-      "h5";
-      "h6";
-      "head";
-      "hr";
-      "i";
-      "img";
-      "li";
-      "listing";
-      "menu";
-      "meta";
-      "nobr";
-      "ol";
-      "p";
-      "pre";
-      "ruby";
-      "s";
-      "small";
-      "span";
-      "strong";
-      "strike";
-      "sub";
-      "sup";
-      "table";
-      "tt";
-      "u";
-      "ul";
-      "var";
-    ]
+  List.mem name Placement.breakout_tags
   || name = "font"
      && List.exists
           (function
-            | Attr { name; _ } -> List.mem (lower name) [ "color"; "face"; "size" ]
+            | Attr { name; _ } -> List.mem (lower name) Placement.font_breakout_attrs
             | Attr_if _ -> true)
           attrs
 
@@ -344,14 +245,6 @@ let breakout name attrs =
 let foreign_code b =
   foreign b
   && (b.in_foreign_code || List.exists (fun f -> Html.raw_text (lower f.name) <> None) b.open_)
-
-let foreign_code_err loc =
-  raise
-    (A.Problem
-       ( loc,
-         "An expression or component inside an SVG or MathML script or style, whose text the \
-          browser decodes before running it.",
-         "Move the script or style out of the <svg>, into the page's own HTML." ))
 
 (* Every attribute a tag may end up with, through every branch. *)
 let rec all_attrs attrs =
@@ -368,7 +261,7 @@ let holes = List.filter_map (function Hole (e : A.expr) -> Some e | Lit _ -> Non
 (* SVG animation can set href to its values: <animate attributeName="href" values="…"> is a link that
    no URL check sees, so no expression may supply those values, or the attribute it animates. *)
 let animation_check lname attrs =
-  if List.mem lname [ "animate"; "set"; "animatemotion"; "animatetransform" ] then
+  if List.mem lname Placement.animation then
     let all = all_attrs attrs in
     let hole_in names =
       List.find_map
@@ -389,20 +282,10 @@ let animation_check lname attrs =
         all
     in
     match hole_in [ "attributename" ] with
-    | Some e ->
-        raise
-          (A.Problem
-             ( e.loc,
-               "An expression chooses what this animation sets.",
-               "Write attributeName literally." ))
+    | Some e -> Placement.refuse e.loc Animation_target
     | None when animates_href -> (
         match hole_in [ "values"; "to"; "from"; "by" ] with
-        | Some e ->
-            raise
-              (A.Problem
-                 ( e.loc,
-                   "An expression supplies the link an animation sets, past every URL check.",
-                   "Write the values literally, or animate something other than href." ))
+        | Some e -> Placement.refuse e.loc Animation_link
         | None -> ())
     | None -> ()
 
@@ -415,15 +298,7 @@ let refresh_check lname attrs =
       List.iter
         (function
           | "content", Some parts -> (
-              match holes parts with
-              | e :: _ ->
-                  raise
-                    (A.Problem
-                       ( e.loc,
-                         "An expression in the content of <meta http-equiv> can redirect the page \
-                          past every URL check.",
-                         "Write the value literally, or link with <a href> instead." ))
-              | [] -> ())
+              match holes parts with e :: _ -> Placement.refuse e.loc Refresh | [] -> ())
           | _ -> ())
         all
 
@@ -776,119 +651,40 @@ let rec expr_is_markup (e : A.expr) =
   | A.Cond { then_; else_; _ } -> expr_is_markup then_ || expr_is_markup else_
   | _ -> false
 
-(* Attributes that a page's libraries evaluate as code (Alpine, Vue, htmx, AngularJS, Knockout,
-   hyperscript): a value there is a script, which no escaping makes safe. *)
-let evaluated_by_scripts an =
-  List.exists
-    (fun prefix -> String.starts_with ~prefix an)
-    [ "@"; ":"; "x-"; "v-"; "hx-"; "data-hx-"; "ng-"; "data-ng-" ]
-  || List.mem an [ "_"; "data-bind"; "data-script" ]
-
 let hole b (e : A.expr) =
+  let refuse = Placement.refuse e.loc in
   match b.mode with
   | Data ->
-      if foreign_code b then foreign_code_err e.loc;
+      if foreign_code b then refuse Foreign_code;
       flush_text b;
       emit b (Print e)
   | In_tag t -> (
       match t.phase with
       | Value _ ->
           let an = lower (Buffer.contents t.aname) in
-          if (String.length an > 2 && String.starts_with ~prefix:"on" an) || evaluated_by_scripts an
-          then
-            raise
-              (A.Problem
-                 ( e.loc,
-                   Printf.sprintf
-                     "An expression in %s, which scripts evaluate as code, cannot be escaped \
-                      safely."
-                     an,
-                   "Move the handler into the page's JS and read the value there." ));
-          if an = "srcdoc" then
-            raise
-              (A.Problem
-                 ( e.loc,
-                   "An expression in srcdoc becomes HTML inside the frame, where escaping does not \
-                    protect it.",
-                   "Make the frame's content a page of its own and point src at it." ));
-          if expr_is_markup e then
-            raise
-              (A.Problem
-                 ( e.loc,
-                   "A component's HTML cannot go into an attribute.",
-                   "Pass the value itself, not a component call." ));
-          (if an = "style" then
-             if t.css_ref then
-               raise
-                 (A.Problem
-                    ( e.loc,
-                      "An expression in style=\"…\" after a character reference, which the browser \
-                       decodes before CSS reads it (&#59; is a \";\").",
-                      "Write the characters themselves in style=\"…\", not references." ))
-             else
-               match Lit.where t.css with
-               | In_code -> ()
-               | In_rule ->
-                   raise
-                     (A.Problem
-                        ( e.loc,
-                          "An expression in style=\"…\" outside a declaration's value, where it \
-                           could add declarations.",
-                          "Print it after a property: style=\"--x: {{ … }}\"." ))
-               | _ ->
-                   raise
-                     (A.Problem
-                        ( e.loc,
-                          "An expression inside a CSS string in style=\"…\".",
-                          "Set a custom property instead: style=\"--image: {{ … }}\" and read \
-                           var(--image) in CSS." )));
+          if Placement.code_attribute an then refuse (Code_attribute an);
+          if an = "srcdoc" then refuse Srcdoc;
+          if expr_is_markup e then refuse Markup_in_attribute;
+          if an = "style" then (
+            if t.css_ref then refuse Style_reference;
+            match Lit.where t.css with
+            | In_code -> ()
+            | In_rule -> refuse Style_outside_value
+            | _ -> refuse Style_string);
           flush_lit t;
           if an = "style" then Lit.value t.css;
           t.parts <- Hole e :: t.parts
-      | Unquoted | Before_value ->
-          raise
-            (A.Problem
-               ( e.loc,
-                 "An expression in an unquoted attribute value.",
-                 "Quote the value: name=\"{{ … }}\"." ))
-      | Tag_name | Attr_name ->
-          raise
-            (A.Problem
-               ( e.loc,
-                 "An expression in a tag or attribute name.",
-                 "Names are fixed; choose between whole attributes with {% if %}." ))
-      | Before_attr | After_attr_name ->
-          raise
-            (A.Problem
-               ( e.loc,
-                 "An expression where an attribute belongs.",
-                 "Write the attribute with its name: name=\"{{ … }}\", or choose whole attributes \
-                  with {% if %}." )))
-  | In_comment _ ->
-      raise
-        (A.Problem
-           ( e.loc,
-             "An expression inside an HTML comment.",
-             "Remove it; comments are not rendered for readers." ))
-  | In_decl _ | End_tag _ ->
-      raise (A.Problem (e.loc, "An expression inside a tag's name.", "Names are fixed."))
+      | Unquoted | Before_value -> refuse Unquoted_value
+      | Tag_name | Attr_name -> refuse In_name
+      | Before_attr | After_attr_name -> refuse Where_attribute)
+  | In_comment _ -> refuse Html_comment
+  | In_decl _ | End_tag _ -> refuse Tag_name
   | In_raw r ->
       (* Inside the end tag, or right after a start of one ("<", "</sty", "<!-" in a script): the
          value would be read as part of the tag, and could end the element where lfm does not. *)
-      if r.closing <> None || ends_in_tag_start r.buf r.rlang then
-        raise
-          (A.Problem
-             ( e.loc,
-               "An expression where the " ^ Lit.tag r.rlang ^ " element's end tag could begin.",
-               "Move the expression away from the \"<\" before it, or write that text another way."
-             ));
-      refuse_in_literal ~lang:r.rlang e (Lit.where r.lit);
-      if expr_is_markup e then
-        raise
-          (A.Problem
-             ( e.loc,
-               "A component's HTML cannot go into a " ^ Lit.tag r.rlang ^ " element.",
-               "Call components in HTML." ));
+      if r.closing <> None || ends_in_tag_start r.buf r.rlang then refuse (End_tag_start r.rlang);
+      Placement.literal ~lang:r.rlang e (Lit.where r.lit);
+      if expr_is_markup e then refuse (Markup_in_raw r.rlang);
       let s = Buffer.contents r.buf in
       if s <> "" then r.rparts <- Lit s :: r.rparts;
       Buffer.clear r.buf;
@@ -968,7 +764,7 @@ let rec run b (nodes : A.node list) =
       | A.Call_block { name; kwargs; body; loc } -> (
           match b.mode with
           | Data ->
-              if foreign_code b then foreign_code_err loc;
+              if foreign_code b then Placement.refuse loc Foreign_code;
               flush_text b;
               emit b (Call_block { name; kwargs; body = sub_nodes b loc body; loc })
           | _ -> block_err loc))
@@ -1096,7 +892,7 @@ let build_raw ~lang (t : A.template) =
             Lit.feed st s;
             parts := Lit s :: !parts
         | A.Print e ->
-            refuse_in_literal ~lang e (Lit.where st);
+            Placement.literal ~lang e (Lit.where st);
             if expr_is_markup e then
               raise
                 (A.Problem

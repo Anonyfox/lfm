@@ -2694,6 +2694,39 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - `--json` after `--` is a positional.
      - *Speed*: search and `replace` are linear (KMP); fuzzy matching skips words too far apart in
        length. 300 tests, 6 Rust, 2 Go.
+   - **Review round 5 (the last): 40 findings, all fixed.** Two fresh reviews.
+     - *Security*:
+       - Blocks inside an SVG script or style no longer get past the refusal.
+       - The JS tracker reads on past a printed value. A "/" it cannot decide (after `}`, `of`,
+         `yield`, `await`, `let`) refuses values on its line.
+       - A character reference where a URL's scheme is read is refused, and so is a value in
+         `style=""` after one.
+       - CSS values cannot form a comment at their edges.
+       - HTML tags that break out of SVG are refused there.
+       - C1 control characters never reach the terminal.
+     - *CI*:
+       - One architecture name and `ensure.sh --asset`, so published keys are seen.
+       - `build.rs` lets plain cargo build.
+       - Attestations are trusted from the publishing workflow only.
+       - The Docker image reads the toolchain pins from their files.
+     - *Robustness*:
+       - Inside a mount point, a swap that fails midway is rolled back.
+       - Lock failures are typed, with an in-process guard per site.
+       - A vanished file ships as a file, never an empty data URL.
+       - Base URL hosts and paths are validated.
+     - *Types*:
+       - `Lit.lang = Js | Css` replaces `~js:bool` and element names.
+       - Flags are looked up by their spec value.
+       - `Schema.Key` spells lfm's own keys once.
+       - One inert JSON escaper serves both `tojson` and scripts.
+     - *Tests*: value fixtures must be written out (a ppx rule), so no binary computes test data at
+       start-up. KMP and `replace_all` properties use a two-letter alphabet. The attack property has
+       11 contexts. 306 tests, 9 Rust, 2 Go.
+   - **Consolidation after the reviews.** `Placement` holds the whole escaping policy: every place
+     a value is refused is one typed reason with one wording, and Structure only decides which one
+     applies. Redundant memo tables and clumsy helpers left by fixes were folded away. Known debt:
+     `Media.run` is one 800-line function of five stages sharing closures; it splits into resolve,
+     plan and place modules over a state record before deliverables add to it.
 
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.
