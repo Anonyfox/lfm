@@ -20,8 +20,12 @@ let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in
   Usage_error { command; json; finding = Rule.report Cli_rules.usage message ~fix }
 
+(* Whether the caller asked for JSON, even on a command line too broken to parse. *)
+let wants_json args =
+  List.exists (fun a -> a = "--json" || String.starts_with ~prefix:"--json=" a) args
+
 let parse_command (c : Spec.command) args =
-  let json = List.mem "--json" args in
+  let json = wants_json args in
   let err msg fix = usage_error ~command:c ~json msg fix in
   let rec go flags pos = function
     | [] -> Ok (List.rev flags, List.rev pos)
@@ -43,6 +47,11 @@ let parse_command (c : Spec.command) args =
                  (match Fuzzy.closest name names with
                  | Some n -> Printf.sprintf "Did you mean --%s?" n
                  | None -> "Remove it."))
+        | Some _ when List.mem_assoc name flags ->
+            Error
+              (err
+                 (Printf.sprintf "--%s is given twice." name)
+                 (Printf.sprintf "Give --%s once." name))
         | Some { value = None; _ } when inline <> None ->
             Error
               (err
@@ -113,12 +122,27 @@ let parse_command (c : Spec.command) args =
               "Remove the extra ones."
           else Run { command = c; action; positionals = pos; flags })
 
-let parse = function
-  | [] -> Guide
+let parse args =
+  (* Flags before the command (lfm --json compile) belong to it. *)
+  let rec split_leading acc = function
+    | a :: rest
+      when String.starts_with ~prefix:"-" a
+           && not (List.mem a [ "--help"; "-h"; "--version"; "-V" ]) ->
+        split_leading (a :: acc) rest
+    | rest -> (List.rev acc, rest)
+  in
+  let leading, rest = split_leading [] args in
+  match rest with
+  | [] when leading = [] -> Guide
+  | [] ->
+      usage_error ~json:(wants_json leading)
+        (Printf.sprintf "%s needs a command." (String.concat " " leading))
+        "Run lfm for the guide and every command."
   | ("--help" | "-h") :: _ -> Guide
-  | ("--version" | "-V") :: rest -> parse_command Spec.version rest
-  | name :: rest -> (
-      let json = List.mem "--json" rest in
+  | ("--version" | "-V") :: more -> parse_command Spec.version (leading @ more)
+  | name :: more -> (
+      let rest = leading @ more in
+      let json = wants_json rest in
       match Spec.find name with
       | Some c when List.mem "--help" rest || List.mem "-h" rest -> Help c
       | Some c -> parse_command c rest
@@ -167,4 +191,19 @@ let%test "a missing argument is a usage error" =
 let%test "agent needs a known action" =
   match (parse [ "agent" ], parse [ "agent"; "atach" ], parse [ "agent"; "attach" ]) with
   | Usage_error _, Usage_error _, Run { action = Some "attach"; _ } -> true
+  | _ -> false
+
+let%test
+    "flags before the command belong to it; --json=… asks for JSON; a flag given twice is an error"
+    =
+  (match parse [ "--json"; "compile"; "blog" ] with
+    | Run p -> p.command.name = "compile" && has p "json" && p.positionals = [ "blog" ]
+    | _ -> false)
+  && (match parse [ "--json" ] with Usage_error { json = true; _ } -> true | _ -> false)
+  && (match parse [ "compile"; "--json=yes" ] with
+    | Usage_error { json = true; _ } -> true
+    | _ -> false)
+  &&
+  match parse [ "check"; "x"; "--origin"; "a"; "--origin"; "b" ] with
+  | Usage_error { finding; _ } -> finding.message = "--origin is given twice."
   | _ -> false

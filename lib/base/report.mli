@@ -7,7 +7,8 @@ type t = {
   findings : Diagnostic.t list;
   data : (string * Json.t) list;
       (** What the command answers besides findings ([lfm config]'s values, [lfm version]'s
-          engines); [--json] carries it as fields, the terminal as the command prints it. *)
+          engines); [--json] carries it as fields, the terminal as the command prints it. Its keys
+          never repeat the report's own fields ({!make} refuses that). *)
   next : string;  (** The next step, always present. *)
 }
 

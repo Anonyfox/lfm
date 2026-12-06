@@ -80,7 +80,11 @@ let commands =
       ~positionals:[ pos "rule" "a rule ID or family, such as design.eyebrows or design" ]
       ~doc:"Levels are set in lfm.json; limits only tighten in a site.";
     cmd "skills" ~summary:"Print or install the process guides for agents"
-      ~positionals:[ pos "topic" "a skill to print, or install [dir]" ]
+      ~positionals:
+        [
+          pos "topic" "a skill to print, or install";
+          pos "dir" "with install: the folder to install into (default: here)";
+        ]
       ~flags:
         [
           { long = "agents"; value = None; doc = "install into .agents/skills" };

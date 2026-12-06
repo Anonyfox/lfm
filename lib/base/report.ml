@@ -6,7 +6,13 @@ type t = {
   next : string;
 }
 
+(* The fields every report has; a command's data sits beside them and may not shadow one. *)
+let own_fields = [ "command"; "headline"; "errors"; "warnings"; "findings"; "next" ]
+
 let make ?headline ?(findings = []) ?(data = []) ~next command =
+  (match List.find_opt (fun (k, _) -> List.mem k own_fields) data with
+  | Some (k, _) -> invalid_arg ("Report.make: data field " ^ k ^ " shadows the report's own")
+  | None -> ());
   { command; headline; findings; data; next }
 
 let count sev r = List.length (List.filter (fun (d : Diagnostic.t) -> d.severity = sev) r.findings)
@@ -39,3 +45,8 @@ let%test "data sits between the findings and the next step" =
       List.map fst l
       = [ "command"; "headline"; "errors"; "warnings"; "findings"; "version"; "next" ]
   | _ -> false
+
+let%test "data cannot shadow the report's own fields" =
+  match make "x" ~data:[ ("next", `Null) ] ~next:"n" with
+  | _ -> false
+  | exception Invalid_argument _ -> true

@@ -7,7 +7,7 @@ type kind =
   | Bool_k
   | One_of of string list
   | Url_k  (** An absolute https URL. *)
-  | Int_map  (** A map of non-negative integers. *)
+  | Count  (** A whole number, zero or more. *)
   | Level_map  (** A map of rule ID to off, warn or error. *)
   | Object_k of (string * kind) list  (** Known fields; others are an error. *)
   | Map_of of kind
@@ -20,7 +20,7 @@ let offer =
       ("sku", String_k);
       ("name", String_k);
       ("checkout", Url_k);
-      ("price", Object_k [ ("amountMinor", Int_map); ("currency", String_k) ]);
+      ("price", Object_k [ ("amountMinor", Count); ("currency", String_k) ]);
       ("stripe", Any);
     ]
 
@@ -51,7 +51,7 @@ let spec =
       "Who sells: printed in deliverables and download pages." );
     ("jsonld", Any, "Structured data emitted into <head>; its strings are templates (5.7).");
     ( "budgets",
-      Int_map,
+      Map_of Count,
       "Size limits in KiB and counts (imageKiB, cssKiB, jsKiB, …); pages only lower them." );
     ("rules", Level_map, "Rule levels by ID: off, warn or error; pages only raise them.");
     ("copyBans", List_of Any, "Banned phrases or patterns, each with a severity.");
@@ -100,11 +100,9 @@ let rec check path kind (c : Config.t) =
         bad "an https URL" ("Write " ^ "https://" ^ String.sub s 7 (String.length s - 7) ^ ".")
       else bad "an absolute https URL" "Write it like https://example.com/."
   | Url_k, _ -> bad "an absolute https URL" "Write it like \"https://example.com/\"."
-  | Int_map, Int n when n >= 0 -> []
-  | Int_map, Int _ -> bad "zero or more" "Use a non-negative number."
-  | Int_map, Object l ->
-      List.concat_map (fun (k, (m : Config.member)) -> check (path ^ "." ^ k) Int_map m.v) l
-  | Int_map, _ -> bad "a number" "Write a whole number without quotes."
+  | Count, Int n when n >= 0 -> []
+  | Count, Int _ -> bad "zero or more" "Use a non-negative number."
+  | Count, _ -> bad "a whole number" "Write a whole number without quotes."
   | Level_map, Object l ->
       List.concat_map
         (fun (k, (m : Config.member)) ->
@@ -345,3 +343,12 @@ let%test "unused keys get the nearest lfm key" =
       "Did you mean description? Otherwise remove it, or read it as page.descripton.";
       "Remove it, or read it in a template as page.notes.";
     ]
+
+let%test "budgets are one level of counts" =
+  let msgs src =
+    List.map (fun (d : Diagnostic.t) -> d.message) (validate ~site:true (cfg "lfm.json" src))
+  in
+  let base = {|"title":"t","description":"d","language":"en"|} in
+  msgs ("{" ^ base ^ {|,"budgets":{"cssKiB":20}}|}) = []
+  && msgs ("{" ^ base ^ {|,"budgets":20}|}) = [ "budgets must be an object of named entries." ]
+  && msgs ("{" ^ base ^ {|,"budgets":{"a":{"b":1}}}|}) = [ "budgets.a must be a whole number." ]

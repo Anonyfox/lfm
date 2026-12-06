@@ -113,19 +113,43 @@ let config_cmd ~json (p : Args.parsed) =
                              (T.styled caps T.Dim (where v.origin)))
                          leaves)
                   in
+                  (* With a key: its documentation, and only its part of the config, in both forms. *)
+                  let doc =
+                    Option.bind key (fun k ->
+                        let top =
+                          match String.index_opt k '.' with Some i -> String.sub k 0 i | None -> k
+                        in
+                        List.find_opt
+                          (fun (d : Lfm_site.Schema.key) -> d.name = top)
+                          Lfm_site.Schema.keys)
+                  in
+                  let shown =
+                    match key with
+                    | None -> Some cfg
+                    | Some k -> Lfm_site.Config.get cfg (String.split_on_char '.' k)
+                  in
+                  let body caps =
+                    Option.fold ~none:""
+                      ~some:(fun (d : Lfm_site.Schema.key) -> "  " ^ d.doc ^ "\n\n")
+                      doc
+                    ^ body caps
+                  in
                   print_report ~body ~json ~strict:false
                     (Report.make "config" ~headline:("config of " ^ pg.path)
                        ~data:
-                         [
-                           ("page", `String pg.path);
-                           ("config", Lfm_site.Config.to_json cfg);
-                           ( "origins",
-                             `Assoc
-                               (List.map
-                                  (fun (k, (v : Lfm_site.Config.t)) ->
-                                    (k, `String (where v.origin)))
-                                  leaves) );
-                         ]
+                         ([
+                            ("page", `String pg.path);
+                            ("config", Option.fold ~none:`Null ~some:Lfm_site.Config.to_json shown);
+                            ( "origins",
+                              `Assoc
+                                (List.map
+                                   (fun (k, (v : Lfm_site.Config.t)) ->
+                                     (k, `String (where v.origin)))
+                                   leaves) );
+                          ]
+                         @ Option.fold ~none:[]
+                             ~some:(fun (d : Lfm_site.Schema.key) -> [ ("doc", `String d.doc) ])
+                             doc)
                        ~next:"change a value in the file named beside it, then run lfm compile"))))
 
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
@@ -155,6 +179,8 @@ let compile_cmd ~json (p : Args.parsed) =
   let next =
     if e > 0 then "fix the first error above and compile again"
     else if w > 0 then "resolve the warnings; a page is done at 0 errors and 0 warnings"
+    else if s.published = [] then
+      "nothing was published: create a page with lfm init <folder>, then compile again"
     else "deploy " ^ String.concat ", " (List.map Render.relative s.published)
   in
   print_report ~json ~strict:(Args.has p "strict-warnings")
