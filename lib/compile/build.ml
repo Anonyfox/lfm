@@ -159,16 +159,30 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* ── Config and the page model: every page's, in scope or not (site.pages and links need all) ── *)
   let configs =
     Prof.stage "configs" @@ fun () ->
-    Lfm_par.map par (fun p -> (p, Project.config ?root:root_cfg project p)) pages
+    Lfm_par.map par
+      (fun p ->
+        match (root_errs, Project.page_config ~root:root_cfg p) with
+        | [], r -> (p, r)
+        (* Without its root no page has an effective config: each reports only its own file's
+           errors, and the root's are reported once. *)
+        | _, Ok _ -> (p, Error [])
+        | _, (Error _ as e) -> (p, e))
+      pages
   in
   let cfg_errs =
     List.concat_map (fun (_, r) -> match r with Error ds -> ds | Ok _ -> []) configs
   in
   let loaded =
     List.filter_map
-      (fun (page, r) -> Result.to_option (Result.map (fun config -> { Model.page; config }) r))
+      (fun ((page : Discover.page), r) ->
+        Result.to_option
+          (Result.map (fun (l : Project.loaded) -> ({ Model.page; config = l.effective }, l.own)) r))
       configs
   in
+  (* What each page's lfm.json says itself, by path: limits are judged on it. *)
+  let own = Hashtbl.create 64 in
+  List.iter (fun ((l : Model.page_in), o) -> Hashtbl.replace own l.page.path o) loaded;
+  let loaded = List.map fst loaded in
   let model = Prof.stage "model" (fun () -> Model.build ~root:root_cfg loaded) in
   let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
   let site_shape = Lfm_tmpl.Check.shape_of model.site in
@@ -259,7 +273,9 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             if not (in_scope l.page) then []
             else
               Schema.validate ~site:(root <> None) l.config
-              @ (match root_cfg with Some r -> Schema.tighten ~root:r ~page:l.config | None -> [])
+              @ (match (root_cfg, Hashtbl.find_opt own l.page.path) with
+                | Some r, Some o -> Schema.tighten ~root:r ~own:o ~page:l.config
+                | _ -> [])
               @ Schema.unused ~read:(Hashtbl.mem read_fields) l.config)
           loaded
         (* A value shared through lfm-root.json is reported once. *)
@@ -362,3 +378,26 @@ let%test
   let one = run Lfm_par.sequential in
   let all = Lfm_par.run run in
   fst one <> [] && snd one <> [] && one = all
+
+let%test "a broken lfm-root.json is reported once, not once per page" =
+  Fs.with_temp_dir "lfm-root-err" @@ fun root ->
+  let write rel s = Fs.write_atomic (Filename.concat root rel) s in
+  write "lfm-root.json" {|{"url": }|};
+  List.iter
+    (fun d ->
+      write (d ^ "/lfm.json") {|{"title":"T"}|};
+      write (d ^ "/page.html") "<!doctype html><html><head><title>t</title></head></html>")
+    [ "a"; "b"; "c" ];
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let r = compile p in
+      List.length
+        (List.filter
+           (fun (d : Lfm_base.Diagnostic.t) ->
+             match d.location with
+             | Some l -> Filename.basename l.file = "lfm-root.json"
+             | None -> false)
+           r.findings)
+      = 1
+      && r.outputs = []
+  | Error _ -> false

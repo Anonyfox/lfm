@@ -114,7 +114,8 @@ let guide caps =
     Spec.commands;
   Buffer.add_string b
     "\n\
-     Every command takes --json and --help. Exit codes: 0 clean, 1 errors, 2 a command-line mistake.\n";
+     Every command takes --json and --help. Exit codes: 0 clean, 1 errors, 2 a command-line \
+     mistake, 3 lfm itself failed.\n";
   Buffer.contents b
 
 let%test "repeated findings collapse into one entry" =

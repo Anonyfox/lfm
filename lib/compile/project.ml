@@ -53,20 +53,20 @@ let root_config : Discover.project -> (Config.t option, Lfm_base.Diagnostic.t li
   | Site { root; _ } ->
       Result.map Option.some (load ~source:Config.Root (Filename.concat root "lfm-root.json"))
 
-let rec config ?root (project : Discover.project) (page : Discover.page) =
-  match (root, project) with
-  | Some r, Discover.Site _ ->
-      Result.map
-        (fun p -> Config.merge ~root:r ~page:p)
-        (load ~source:Config.Page (Filename.concat page.dir "lfm.json"))
-  | _ -> config_uncached project page
+type loaded = { own : Config.t; effective : Config.t }
 
-and config_uncached (project : Discover.project) (page : Discover.page) =
-  let page_cfg = load ~source:Config.Page (Filename.concat page.dir "lfm.json") in
-  match project with
-  | Standalone _ -> page_cfg
-  | Site { root; _ } -> (
-      match (load ~source:Config.Root (Filename.concat root "lfm-root.json"), page_cfg) with
-      | Ok r, Ok p -> Ok (Config.merge ~root:r ~page:p)
-      | Error a, Error b -> Error (a @ b)
-      | Error a, _ | _, Error a -> Error a)
+let page_config ~root (page : Discover.page) =
+  Result.map
+    (fun own ->
+      {
+        own;
+        effective = (match root with Some r -> Config.merge ~root:r ~page:own | None -> own);
+      })
+    (load ~source:Config.Page (Filename.concat page.dir "lfm.json"))
+
+let config project page =
+  match (root_config project, page_config ~root:None page) with
+  | Ok root, Ok l ->
+      Ok (match root with Some r -> Config.merge ~root:r ~page:l.own | None -> l.own)
+  | Error a, Error b -> Error (a @ b)
+  | Error a, Ok _ | Ok _, Error a -> Error a

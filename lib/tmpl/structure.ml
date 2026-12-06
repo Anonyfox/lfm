@@ -217,11 +217,46 @@ let finish_attr t ~valued =
 
 let foreign b = List.exists (fun f -> f.name = "svg" || f.name = "math") b.open_
 
+(* Every attribute a tag may end up with, through every branch. *)
+let rec all_attrs attrs =
+  List.concat_map
+    (function
+      | Attr _ as a -> [ a ]
+      | Attr_if { branches; else_; _ } ->
+          List.concat_map (fun (_, l) -> all_attrs l) branches
+          @ Option.fold ~none:[] ~some:all_attrs else_)
+    attrs
+
+(* <meta http-equiv="refresh" content="0;url=…"> navigates like a link, but no URL check sees it: an
+   expression there could send the page anywhere. *)
+let refresh_check lname attrs =
+  if lname = "meta" then
+    let all = all_attrs attrs in
+    let named n = function Attr { name; _ } -> lower name = n | Attr_if _ -> false in
+    if List.exists (named "http-equiv") all then
+      List.iter
+        (function
+          | Attr { name; value = Some parts; _ } when lower name = "content" ->
+              List.iter
+                (function
+                  | Hole (e : A.expr) ->
+                      raise
+                        (A.Problem
+                           ( e.loc,
+                             "An expression in the content of <meta http-equiv> can redirect the \
+                              page past every URL check.",
+                             "Write the value literally, or link with <a href> instead." ))
+                  | Lit _ -> ())
+                parts
+          | _ -> ())
+        all
+
 (* A start tag is complete. *)
 let open_element b t =
   let name = Buffer.contents t.tname in
   let lname = lower name in
   let attrs = List.rev t.attrs in
+  refresh_check lname attrs;
   if t.slash && (not (Html.void lname)) && (not (foreign b)) && lname <> "svg" && lname <> "math"
   then
     raise
@@ -510,6 +545,13 @@ let hole b (e : A.expr) =
                  ( e.loc,
                    Printf.sprintf "An expression in the %s handler cannot be escaped safely." an,
                    "Move the handler into the page's JS and read the value there." ));
+          if an = "srcdoc" then
+            raise
+              (A.Problem
+                 ( e.loc,
+                   "An expression in srcdoc becomes HTML inside the frame, where escaping does not \
+                    protect it.",
+                   "Make the frame's content a page of its own and point src at it." ));
           if expr_is_markup e then
             raise
               (A.Problem
@@ -865,3 +907,10 @@ let%test "an attribute set in an if branch and again after it is set twice" =
   match Parser.parse ~file:"t.html" "<p {% if page.a %}class=\"a\"{% endif %} class=\"b\"></p>" with
   | Ok t -> Result.is_error (build t)
   | Error _ -> false
+
+let%test "no expression in srcdoc or a meta refresh" =
+  let refused s = not (ok s) in
+  refused {|<iframe srcdoc="{{ page.x }}"></iframe>|}
+  && refused {|<meta http-equiv="refresh" content="0;url={{ page.x }}">|}
+  && refused {|<meta content="{{ page.x }}" http-equiv="refresh">|}
+  && not (refused {|<meta name="description" content="{{ page.x }}">|})

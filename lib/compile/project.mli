@@ -8,9 +8,20 @@ val root_config :
   Lfm_site.Discover.project -> (Lfm_site.Config.t option, Lfm_base.Diagnostic.t list) result
 (** The site's [lfm-root.json]; [None] for a standalone page. *)
 
+type loaded = {
+  own : Lfm_site.Config.t;
+      (** The page's [lfm.json] alone, as written: what the page itself says. *)
+  effective : Lfm_site.Config.t;  (** Merged over the site's [lfm-root.json] (section 2). *)
+}
+
+val page_config :
+  root:Lfm_site.Config.t option ->
+  Lfm_site.Discover.page ->
+  (loaded, Lfm_base.Diagnostic.t list) result
+(** A page's config, given the site's root config already loaded ([None] for a standalone page). *)
+
 val config :
-  ?root:Lfm_site.Config.t ->
   Lfm_site.Discover.project ->
   Lfm_site.Discover.page ->
   (Lfm_site.Config.t, Lfm_base.Diagnostic.t list) result
-(** The page's [lfm.json] merged over the site's [lfm-root.json] (section 2). *)
+(** One page's effective config, its root loaded too: for a single page, as [lfm config] asks. *)

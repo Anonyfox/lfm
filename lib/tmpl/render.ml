@@ -34,6 +34,11 @@ let max_depth = 64
 let mentions_loop = Structure.exists_expr (fun e -> e.e = Var "loop")
 let fail rule loc what fix = raise (Fail { rule; file = None; loc; what; fix })
 
+(* Python's indexing: a negative index counts from the end; out of range either way is [None]. *)
+let nth l n =
+  let n = if n < 0 then List.length l + n else n in
+  if n < 0 then None else List.nth_opt l n
+
 (* The dotted text of an access path, for messages: page.hero.src *)
 let rec path_text e =
   match e.e with
@@ -149,8 +154,7 @@ let rec eval env sc (e : expr) : V.t =
   | Index (a, i) -> (
       match (ev a, ev i) with
       | V.List l, V.Int n -> (
-          let n = if n < 0 then List.length l + n else n in
-          match List.nth_opt l n with
+          match nth l n with
           | Some v -> v
           | None ->
               fail Tmpl_rules.bindings e.loc
@@ -425,7 +429,7 @@ and present env sc (e : expr) =
   | Index (a, i) ->
       Option.bind (present env sc a) (fun b ->
           match (b, eval env sc i) with
-          | V.List l, V.Int n -> List.nth_opt l (if n < 0 then List.length l + n else n)
+          | V.List l, V.Int n -> nth l n
           | (V.Map _ as m), V.Str k -> attr_of e.loc m k
           | _ -> None)
   | _ -> Some (eval env sc e)
@@ -871,3 +875,10 @@ let%test "string filters and slices count letters, not bytes" =
     "{{ page.w | length }} {{ page.w | reverse }} {{ page.w[:2] }} {{ page.w | upper }} {{ page.w \
      | lower }}"
   = Ok "6 rialcÉ Éc ÉCLAIR éclair"
+
+let%test "indexes count from either end; out of range is None, never an exception" =
+  nth [ 1; 2; 3 ] (-1) = Some 3
+  && nth [ 1; 2; 3 ] (-3) = Some 1
+  && nth [ 1; 2; 3 ] (-10) = None
+  && nth [ 1; 2; 3 ] 3 = None
+  && nth [] 0 = None

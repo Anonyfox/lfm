@@ -163,7 +163,31 @@ let validate ~site (c : Config.t) =
           (required @ if site then [] else [ "url" ])
   | _ -> []
 
-let tighten ~root ~page =
+(* A page's null removes an inherited key (Config.merge), so a limit the root sets would vanish: in
+   the page's own file, a null for a limited key is loosening it. *)
+let removed ~root ~own =
+  let null (c : Config.t) = c.value = Null in
+  let report (c : Config.t) path =
+    at c Site_rules.config_loosened
+      (Printf.sprintf "%s is null here, which removes the site's limit; pages only tighten it." path)
+      (Printf.sprintf "Remove %s from this lfm.json, or change it for every page in lfm-root.json."
+         path)
+  in
+  List.concat_map
+    (fun key ->
+      match (Config.get root [ key ], Config.get own [ key ]) with
+      | Some _, Some o when null o -> [ report o key ]
+      | Some { value = Object rs; _ }, Some { value = Object os; _ } ->
+          List.filter_map
+            (fun (k, (m : Config.member)) ->
+              if null m.v && List.mem_assoc k rs then Some (report m.v (key ^ "." ^ k)) else None)
+            os
+      | _ -> [])
+    [ "budgets"; "rules"; "intensity" ]
+
+let tighten ~root ~own ~page =
+  removed ~root ~own
+  @
   let num (c : Config.t) = match c.value with Int i -> Some i | _ -> None in
   let str (c : Config.t) = match c.value with String s -> Some s | _ -> None in
   let rank opts v =
@@ -281,18 +305,36 @@ let%test "limits only tighten" =
     cfg "lfm-root.json"
       {|{"budgets":{"cssKiB":20,"jsKiB":50},"rules":{"design.mono":"warn"},"intensity":"balanced"}|}
   in
-  let page =
-    Config.merge ~root
-      ~page:
-        (cfg "a/lfm.json"
-           {|{"budgets":{"cssKiB":30,"jsKiB":10},"rules":{"design.mono":"off"},"intensity":"restrained"}|})
+  let own =
+    cfg "a/lfm.json"
+      {|{"budgets":{"cssKiB":30,"jsKiB":10},"rules":{"design.mono":"off"},"intensity":"restrained"}|}
   in
-  List.map (fun (d : Diagnostic.t) -> d.message) (tighten ~root ~page)
+  List.map
+    (fun (d : Diagnostic.t) -> d.message)
+    (tighten ~root ~own ~page:(Config.merge ~root ~page:own))
   = [
       "budgets.cssKiB is 30 here, above the site's 20; pages only lower budgets.";
       "rules.design.mono is off here, below the site's warn; pages only raise rule levels.";
       "intensity is restrained here, below the site's balanced; pages only raise it.";
     ]
+
+let%test "a null cannot remove a limit" =
+  let root =
+    cfg "lfm-root.json"
+      {|{"budgets":{"cssKiB":20},"rules":{"design.mono":"warn"},"intensity":"balanced"}|}
+  in
+  let msgs own =
+    List.map
+      (fun (d : Diagnostic.t) -> d.message)
+      (tighten ~root ~own ~page:(Config.merge ~root ~page:own))
+  in
+  msgs (cfg "a/lfm.json" {|{"budgets":{"cssKiB":null},"rules":null,"intensity":null}|})
+  = [
+      "budgets.cssKiB is null here, which removes the site's limit; pages only tighten it.";
+      "rules is null here, which removes the site's limit; pages only tighten it.";
+      "intensity is null here, which removes the site's limit; pages only tighten it.";
+    ]
+  && msgs (cfg "a/lfm.json" {|{"budgets":{"jsKiB":null}}|}) = []
 
 let%test "unused keys get the nearest lfm key" =
   fixes

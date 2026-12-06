@@ -3,6 +3,7 @@ open Lfm_base
 
 let usage = Rule.define "lfm.usage" "The command line cannot be understood."
 let not_implemented = Rule.define "lfm.not-implemented" "A command the rewrite does not have yet."
+let internal = Rule.define "lfm.internal" "lfm itself failed: a bug, reported instead of a crash."
 let unknown_key = Rule.define "config.unknown-key" "lfm config was asked for a key the page lacks."
 
 (* Linking the libraries defines their rules. *)

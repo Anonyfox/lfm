@@ -18,6 +18,13 @@ let not_yet (p : Args.parsed) =
       ]
     ~next:"track the rewrite in rewrite/design.md"
 
+(* A reader that goes away (lfm compile | head) is not an error: the output it no longer wants is
+   dropped. SIGPIPE is ignored, so a write fails with EPIPE instead of killing the process. *)
+let broken_pipe = function
+  | Sys_error m -> String.ends_with ~suffix:"Broken pipe" m
+  | Unix.Unix_error (Unix.EPIPE, _, _) -> true
+  | _ -> false
+
 (* Every command answers with one report: JSON on stdout, or text for people on [stream]. *)
 let emit ?body ?(stream = `Stdout) ~json (r : Report.t) =
   if json then print_endline (Json.to_string (Report.to_json r))
@@ -26,8 +33,9 @@ let emit ?body ?(stream = `Stdout) ~json (r : Report.t) =
     | `Stdout -> print_string (Render.report ?body (T.detect Unix.stdout) r)
     | `Stderr -> prerr_string (Render.report ?body (T.detect Unix.stderr) r)
 
+(* The exit code stands even when the reader stopped reading (lfm compile | head). *)
 let print_report ?body ~json ~strict r =
-  emit ?body ~json r;
+  (try emit ?body ~json r with e when broken_pipe e -> ());
   Report.exit_code ~strict_warnings:strict r
 
 let failed command findings next = Report.make command ~findings ~next
@@ -219,7 +227,7 @@ let%test "every handler belongs to a command the command line knows" =
     (fun (name, _) -> List.exists (fun (c : Spec.command) -> c.name = name) Spec.commands)
     handlers
 
-let main argv =
+let dispatch argv =
   match Args.parse argv with
   | Guide ->
       print_string (Render.guide (T.detect Unix.stdout));
@@ -234,3 +242,34 @@ let main argv =
            (Option.fold ~none:"lfm" ~some:(fun (c : Spec.command) -> c.name) command)
            ~findings:[ finding ] ~next:"fix the command line and run it again");
       2
+
+(* Anything unexpected is a finding with exit code 3, in the command's own format, never an OCaml
+   "Fatal error" that would read as a command-line mistake. *)
+let internal e backtrace =
+  Report.make "lfm"
+    ~findings:
+      [
+        Rule.report Cli_rules.internal
+          ("lfm failed: " ^ Printexc.to_string e
+          ^ if backtrace = "" then "" else "\n" ^ String.trim backtrace)
+          ~fix:"This is a bug in lfm. Report it with the command you ran and this message.";
+      ]
+    ~next:"report the bug; meanwhile, Go lfm 0.2.11 handles this command"
+
+let main argv =
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  match dispatch argv with
+  | code -> code
+  | exception e when broken_pipe e -> 0
+  | exception e ->
+      let r = internal e (Printexc.get_backtrace ()) in
+      (try emit ~stream:`Stderr ~json:(List.mem "--json" argv) r with _ -> ());
+      3
+
+let%test "a vanished reader is quiet; anything else unexpected is an lfm.internal finding" =
+  broken_pipe (Sys_error "Broken pipe")
+  && (not (broken_pipe Not_found))
+  &&
+  match (internal Not_found "").findings with
+  | [ d ] -> Rule_id.to_string d.rule = "lfm.internal" && d.message = "lfm failed: Not_found"
+  | _ -> false

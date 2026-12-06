@@ -1,10 +1,7 @@
-(* A reader that goes away (lfm compile | head) ends lfm quietly, as with any Unix tool: the output it
-   no longer wants is dropped, and the exit code stands. *)
+(* The process: arguments in, exit code out. Output is flushed before exiting; a reader that went
+   away by then (lfm compile | head) changes nothing. *)
 let () =
-  let code =
-    try Lfm_cli.Cli.main (List.tl (Array.to_list Sys.argv))
-    with Sys_error m when String.ends_with ~suffix:"Broken pipe" m -> 0
-  in
+  let code = Lfm_cli.Cli.main (match Array.to_list Sys.argv with _ :: args -> args | [] -> []) in
   match
     flush stdout;
     flush stderr
