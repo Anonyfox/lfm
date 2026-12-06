@@ -14,7 +14,7 @@ type kind =
 
 let lower = String.lowercase_ascii
 let has_token v tok = List.mem tok (String.split_on_char ' ' (lower v) |> List.filter (( <> ) ""))
-let attr attrs k = Option.join (List.assoc_opt k attrs)
+let attr = H.Attr.get
 
 (* The attributes of one element that name files, with how each ships. Plain [<a href>] is in the list
    only for an existing file: a missing one is a link, the link checker's business. *)

@@ -71,7 +71,7 @@ let config_strings (loaded : Model.page_in list) =
     | Some strings -> Option.value ~default:[] (Hashtbl.find_opt strings s)
     | None -> []
   in
-  (dirs, Hashtbl.fold (fun s () acc -> s :: acc) declared [])
+  (dirs, Hashtbl.mem declared)
 
 (* ── Rendering one page: the fields it reads, the components it used, its tree or findings ── *)
 

@@ -9,40 +9,13 @@ let rec iter_el f = function
       List.iter (iter_el f) children
   | _ -> ()
 
-let attr attrs k = List.assoc_opt k attrs |> Option.join
-
-(* Attribute values in the tree are HTML-escaped; links compare the plain text. *)
-let unescape s =
-  let b = Buffer.create (String.length s) in
-  let n = String.length s in
-  let rec go i =
-    if i >= n then ()
-    else if s.[i] = '&' then (
-      match String.index_from_opt s i ';' with
-      | Some j when j - i <= 6 ->
-          (match String.sub s i (j - i + 1) with
-          | "&amp;" -> Buffer.add_char b '&'
-          | "&lt;" -> Buffer.add_char b '<'
-          | "&gt;" -> Buffer.add_char b '>'
-          | "&#34;" | "&quot;" -> Buffer.add_char b '"'
-          | "&#39;" | "&apos;" -> Buffer.add_char b '\''
-          | other -> Buffer.add_string b other);
-          go (j + 1)
-      | _ ->
-          Buffer.add_char b '&';
-          go (i + 1))
-    else (
-      Buffer.add_char b s.[i];
-      go (i + 1))
-  in
-  go 0;
-  Buffer.contents b
+let attr = H.Attr.get
 
 let ids html =
   let t = Hashtbl.create 16 in
   List.iter
     (iter_el (fun _ attrs ->
-         match attr attrs "id" with Some v -> Hashtbl.replace t (unescape v) () | None -> ()))
+         match attr attrs "id" with Some v -> Hashtbl.replace t v () | None -> ()))
     html;
   t
 
@@ -51,7 +24,7 @@ let hrefs html =
   List.iter
     (iter_el (fun name attrs ->
          if name = "a" || name = "area" then
-           match attr attrs "href" with Some v -> acc := unescape v :: !acc | None -> ()))
+           match attr attrs "href" with Some v -> acc := v :: !acc | None -> ()))
     html;
   List.rev !acc
 
@@ -108,8 +81,6 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
     pages
     (Lfm_par.map par (fun p -> ids p.html) pages);
   let ids_of p = Hashtbl.find id_tables p.path in
-  let declared_t = Hashtbl.create 64 in
-  List.iter (fun s -> Hashtbl.replace declared_t s ()) declared;
   let other_form u =
     if u = "/" then u
     else if String.length u > 1 && u.[String.length u - 1] = '/' then
@@ -152,7 +123,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
             in
             match scheme href with
             | Some ("http" | "https") ->
-                if not (Hashtbl.mem declared_t href) then
+                if not (declared href) then
                   add
                     (err Compile_rules.links_declared p.file
                        (Printf.sprintf "The external link %s is not in the config." href)
@@ -300,7 +271,7 @@ let site =
 let msgs =
   List.map
     (fun (d : Diagnostic.t) -> (Rule_id.to_string d.rule, d.fix))
-    (check ~slash:true ~declared:[ "https://github.com/x" ] site)
+    (check ~slash:true ~declared:(fun s -> List.mem s [ "https://github.com/x" ]) site)
 
 let%test "every kind of broken link, each with its fix" =
   msgs
@@ -316,14 +287,16 @@ let%test "every kind of broken link, each with its fix" =
     ]
 
 let%test "links to the site's own origin are internal" =
-  check ~base:"https://x.dev" ~slash:true ~declared:[]
+  check ~base:"https://x.dev" ~slash:true
+    ~declared:(fun s -> List.mem s [])
     [ pg "/" [ a "https://x.dev/p/"; a "https://x.dev/q/" ]; pg "/p/" [ a "https://x.dev" ] ]
   |> List.map (fun (d : Diagnostic.t) -> d.message)
   = [ "/q/ is not a page of this site." ]
 
 let%test "orphans are warned, the home page is exempt" =
   let ds =
-    check ~slash:true ~declared:[]
+    check ~slash:true
+      ~declared:(fun s -> List.mem s [])
       [ pg "/" []; pg "/lonely/" [ a "/lonely/#top"; el "p" [ ("id", "top") ] [] ] ]
   in
   List.map (fun (d : Diagnostic.t) -> d.message) ds = [ "No page links to /lonely/." ]

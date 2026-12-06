@@ -19,9 +19,6 @@ val identicon : string -> string
 val manifest : name:string -> icons:(string * int * bool) list -> string
 (** The web manifest; icons as (URL, size, maskable). *)
 
-val declared : Lfm_tmpl.Html.node list -> string -> bool
-(** Whether the tree has a [<link>] with this rel token. *)
-
 val links :
   has:(string -> bool) ->
   authored_svg:bool ->
@@ -31,6 +28,3 @@ val links :
   manifest:string ->
   Lfm_tmpl.Html.node list
 (** The icon links a page is missing; authored ones are never doubled. *)
-
-val title : Lfm_tmpl.Html.node list -> string option
-(** The text of the page's [<title>]. *)

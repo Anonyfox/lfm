@@ -63,35 +63,7 @@ let manifest ~name ~icons =
                 icons) );
        ])
 
-let link attrs =
-  H.Element
-    {
-      name = "link";
-      attrs = List.map (fun (k, v) -> (k, Some (H.escape_text v))) attrs;
-      children = [];
-      self_closing = false;
-    }
-
-(* What a page's head already declares, by rel token. *)
-let declared html =
-  let found = Hashtbl.create 4 in
-  let rec go = function
-    | [] -> ()
-    | H.Element { name = "link"; attrs; _ } :: rest ->
-        (match Refs.attr attrs "rel" with
-        | Some r ->
-            List.iter
-              (fun t -> if t <> "" then Hashtbl.replace found (String.lowercase_ascii t) ())
-              (String.split_on_char ' ' r)
-        | None -> ());
-        go rest
-    | H.Element { children; _ } :: rest ->
-        go children;
-        go rest
-    | _ :: rest -> go rest
-  in
-  go html;
-  fun rel -> Hashtbl.mem found rel
+let link attrs = H.element "link" attrs
 
 (* The links a page is missing, given the URLs of its icon set. An authored link of a kind is kept and
    never doubled; an authored SVG icon gets the ICO beside it for browsers that do not take SVG.
@@ -107,20 +79,6 @@ let links ~has ~authored_svg ~ico ~svg ~apple ~manifest =
      else [ link [ ("rel", "apple-touch-icon"); ("href", apple) ] ])
   @ if has "manifest" then [] else [ link [ ("rel", "manifest"); ("href", manifest) ] ]
 
-(* The page's <title> text, for the manifest's name. *)
-let title html =
-  let rec go = function
-    | [] -> None
-    | H.Element { name = "title"; children; _ } :: _ ->
-        Some
-          (String.concat ""
-             (List.filter_map (function H.Text t -> Some (Links.unescape t) | _ -> None) children))
-    | H.Element { children; _ } :: rest -> (
-        match go children with Some t -> Some t | None -> go rest)
-    | _ :: rest -> go rest
-  in
-  go html
-
 let%test "the identicon is stable per seed and differs between seeds" =
   identicon "https://a.example" = identicon "https://a.example"
   && identicon "https://a.example" <> identicon "https://b.example"
@@ -135,7 +93,7 @@ let%test "authored links are kept and never doubled" =
   in
   let l ~authored_svg =
     H.to_string
-      (links ~has:(declared html) ~authored_svg ~ico:"/favicon.ico" ~svg:(Some "/i.svg")
+      (links ~has:(Head.links html) ~authored_svg ~ico:"/favicon.ico" ~svg:(Some "/i.svg")
          ~apple:"/a.png" ~manifest:"/m")
   in
   l ~authored_svg:false = "<link rel=\"apple-touch-icon\" href=\"/a.png\">"
