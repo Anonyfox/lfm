@@ -111,9 +111,9 @@ type item = { shared : bool; code : string; kind : kind }
 
 let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_path ~site_url
     ~site ~site_shape ~read:note (pages : page_in list) =
-  let root = Option.map Refs.absolute root and outdir = Refs.absolute outdir in
+  let root = Option.map (fun r -> Fs.absolute r) root and outdir = Fs.absolute outdir in
   let pages =
-    List.map (fun p -> { p with page = { p.page with dir = Refs.absolute p.page.dir } }) pages
+    List.map (fun p -> { p with page = { p.page with dir = Fs.absolute p.page.dir } }) pages
   in
   let findings = ref [] in
   let add ds = findings := List.rev_append ds !findings in

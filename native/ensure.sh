@@ -5,13 +5,14 @@
 # toolchain pins and sources, this script, and the compilers' own versions. Archives live in
 # native/_prebuilt/<key>-<os>-<arch>/, outside _build, so `dune clean` never drops them; the three most
 # recent keys stay, so switching branches does not rebuild. A missing key is fetched from the release
-# asset `native-<key>-<os>-<arch>.tar.gz` when one exists, and built otherwise. Called by dune with the
-# target paths to copy into; prints nothing on the fast path.
+# asset `native-<key>-<os>-<arch>.tar.gz` when one exists and its `.sha256` asset matches, and built
+# otherwise. Called by dune with the target paths to copy into; prints nothing on the fast path.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-# dune runs a copy of this script inside _build (sandboxed or not); the archives belong to the source
-# tree, where this script lives at native/ensure.sh.
-case "$here" in */_build/*) here="${here%%/_build/*}/native" ;; esac
+# dune runs a copy of this script inside its build folder (_build, or _build-release for release
+# archives; sandboxed or not); the archives belong to the source tree, where this script lives at
+# native/ensure.sh.
+case "$here" in */_build/* | */_build-*/*) here="${here%%/_build*}/native" ;; esac
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"; [ "$arch" = aarch64 ] && arch=arm64
 # Consumer binaries run on macOS 13 and later; the archives' C parts (libwebp, mozjpeg, ...) are built
 # for it, not for the build machine's version.
@@ -28,15 +29,24 @@ if [ ! -f "$dir/.complete" ]; then
   trap 'rm -rf "$tmp"' EXIT
   asset="native-$key-$os-$arch.tar.gz"
   fetched=false
-  if command -v gh >/dev/null 2>&1 && gh release download "native-$key" --pattern "$asset" --dir "$tmp" --clobber >/dev/null 2>&1; then
-    if tar -xzf "$tmp/$asset" -C "$tmp" && [ -f "$tmp/liblfm_rs.a" ] && [ -f "$tmp/liblfm_go.a" ]; then fetched=true; fi
-    rm -f "$tmp/$asset"
+  if command -v gh >/dev/null 2>&1 \
+     && gh release download "native-$key" --pattern "$asset" --pattern "$asset.sha256" --dir "$tmp" --clobber >/dev/null 2>&1; then
+    # Only an archive whose checksum matches its .sha256 asset is unpacked.
+    if [ -f "$tmp/$asset.sha256" ] \
+       && [ "$(cd "$tmp" && "${sha[@]}" "$asset" | cut -d' ' -f1)" = "$(cut -d' ' -f1 < "$tmp/$asset.sha256")" ] \
+       && tar -xzf "$tmp/$asset" -C "$tmp" && [ -f "$tmp/liblfm_rs.a" ] && [ -f "$tmp/liblfm_go.a" ]; then
+      fetched=true
+    fi
+    rm -f "$tmp/$asset" "$tmp/$asset.sha256"
   fi
   if [ "$fetched" = false ]; then
     echo "lfm native: building archives for key $key ($os-$arch), once" >&2
-    (cd "$here/rust" && CARGO_TARGET_DIR="$here/_prebuilt/cargo-target" cargo build --release --quiet)
-    cp "$here/_prebuilt/cargo-target/release/liblfm_native.a" "$tmp/liblfm_rs.a"
-    (cd "$here/go" && CGO_ENABLED=1 go build -buildmode=c-archive -trimpath -ldflags="-s -w" -o "$tmp/liblfm_go.a" .)
+    # Cargo's build folder per platform: a Linux build in a container never clobbers the macOS one.
+    target="$here/_prebuilt/cargo-target-$os-$arch"
+    (cd "$here/rust" && CARGO_TARGET_DIR="$target" cargo build --release --quiet)
+    cp "$target/release/liblfm_native.a" "$tmp/liblfm_rs.a"
+    # netgo and osusergo: Go's own resolver and user lookup, so a static binary needs no libc NSS.
+    (cd "$here/go" && CGO_ENABLED=1 go build -buildmode=c-archive -trimpath -tags netgo,osusergo -ldflags="-s -w" -o "$tmp/liblfm_go.a" .)
     rm -f "$tmp/liblfm_go.h"
   fi
   touch "$tmp/.complete"
@@ -44,7 +54,8 @@ if [ ! -f "$dir/.complete" ]; then
   if [ ! -f "$dir/.complete" ]; then rm -rf "$dir"; mv "$tmp" "$dir"; fi
   trap - EXIT
   rm -rf "$tmp"
-  # Keep the three most recent keys of this platform.
-  ls -1dt "$here"/_prebuilt/*-"$os-$arch" 2>/dev/null | tail -n +4 | while read -r old; do rm -rf "$old"; done
+  # Keep the three most recent keys of this platform (cargo's folder is not a key).
+  ls -1dt "$here"/_prebuilt/*-"$os-$arch" 2>/dev/null | grep -v '/cargo-target-' | tail -n +4 \
+    | while read -r old; do rm -rf "$old"; done
 fi
 for t in "$@"; do cp "$dir/$(basename "$t")" "$t"; done

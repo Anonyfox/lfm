@@ -21,8 +21,6 @@
  (depends
   (ocaml
    (>= 5.4))
-  (dune
-   (>= 3.16))
   (eio
    (>= 1.3))
   (eio_main

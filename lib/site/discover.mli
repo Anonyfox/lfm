@@ -4,10 +4,10 @@
 
 type entry = { name : string; is_dir : bool }
 
-type fs = { list : string -> entry list option; id : string -> string option }
+type fs = { list : string -> entry list option; id : string -> string option; cwd : unit -> string }
 (** [list path] is the entries of a directory ([None] if it is not one); [id path] its identity on
-    the disk (device and inode), so a symlink cycle is walked once. Paths are absolute or relative,
-    joined with ["/"]; the classifier never touches the disk itself. *)
+    the disk (device and inode), so a symlink cycle is walked once; [cwd ()] the folder relative
+    starting folders are resolved against. The classifier never touches the disk itself. *)
 
 type page = {
   path : string;
@@ -24,7 +24,9 @@ type project =
 
 val discover : fs -> string -> (project, Lfm_base.Diagnostic.t list) result
 (** Classify from a starting folder: a root, a group or a page handles exactly what lies there
-    (section 1, Running anywhere). Every rule violation found is reported, not only the first. *)
+    (section 1, Running anywhere). Every rule violation found is reported, not only the first. The
+    starting folder may be relative or end in a slash ([.], [blog/], [..]); every path in the answer
+    is absolute and normalised. *)
 
 val is_slug : string -> bool
 (** [[a-z0-9]+(-[a-z0-9]+)*]. *)

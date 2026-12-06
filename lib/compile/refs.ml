@@ -44,20 +44,6 @@ let file_attrs name attrs =
   | "a" | "area" -> [ ("href", File) ]
   | _ -> []
 
-(* An absolute, normalised path: the strings lfm resolves and the strings engines report agree. *)
-let absolute p =
-  let p = if Filename.is_relative p then Filename.concat (Sys.getcwd ()) p else p in
-  let parts =
-    List.fold_left
-      (fun acc seg ->
-        match seg with
-        | "" | "." -> acc
-        | ".." -> ( match acc with _ :: r -> r | [] -> [])
-        | s -> s :: acc)
-      [] (String.split_on_char '/' p)
-  in
-  "/" ^ String.concat "/" (List.rev parts)
-
 (* Append nodes at the end of the first element with this name. *)
 let rec append_to name extra = function
   | [] -> ([], false)

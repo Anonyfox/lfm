@@ -1,7 +1,7 @@
 open Lfm_base
 
 type entry = { name : string; is_dir : bool }
-type fs = { list : string -> entry list option; id : string -> string option }
+type fs = { list : string -> entry list option; id : string -> string option; cwd : unit -> string }
 type page = { path : string; dir : string }
 
 type project =
@@ -40,11 +40,9 @@ let has entries name = List.exists (fun e -> e.name = name && not e.is_dir) entr
 let hidden n = String.length n > 0 && n.[0] = '.'
 let finding rule file message fix = Rule.at rule file message ~fix
 
+(* Of an absolute, normalised path; the parent of "/" is "/". *)
 let parent path =
-  match String.rindex_opt path '/' with
-  | Some 0 -> "/"
-  | Some i -> String.sub path 0 i
-  | None -> "."
+  match String.rindex_opt path '/' with Some 0 | None -> "/" | Some i -> String.sub path 0 i
 
 let base path =
   match String.rindex_opt path '/' with
@@ -164,7 +162,7 @@ let find_root fs start =
     | Some es when has es "lfm-root.json" -> Some (dir, steps)
     | _ ->
         let p = parent dir in
-        if p = dir || (p = "." && dir = ".") then None
+        if p = dir then None
         else
           (* Only a group (a slug folder without lfm.json) or the starting page may be passed through. *)
           let passable =
@@ -177,6 +175,7 @@ let find_root fs start =
   up start []
 
 let discover fs start =
+  let start = Fs.absolute ~cwd:(fs.cwd ()) start in
   let sort = List.sort (fun a b -> compare a.path b.path) in
   match fs.list start with
   | None ->
@@ -242,10 +241,10 @@ let mem paths =
             if not (Hashtbl.mem dirs (join dir d)) then Hashtbl.replace dirs (join dir d) [];
             go (join dir d) rest
       in
-      if not (Hashtbl.mem dirs "s") then Hashtbl.replace dirs "s" [];
-      go "s" parts)
+      if not (Hashtbl.mem dirs "/s") then Hashtbl.replace dirs "/s" [];
+      go "/s" parts)
     paths;
-  { list = (fun d -> Hashtbl.find_opt dirs d); id = (fun d -> Some d) }
+  { list = (fun d -> Hashtbl.find_opt dirs d); id = (fun d -> Some d); cwd = (fun () -> "/") }
 
 let site =
   mem
@@ -269,8 +268,19 @@ let%test "a root finds every page with its URL path" =
 let%test "a group handles the pages under it" =
   match discover site "s/blog" with
   | Ok (Site { scope; root; pages; _ }) ->
-      root = "s" && scope = [ "/blog"; "/blog/beating-the-average" ] && List.length pages = 4
+      root = "/s" && scope = [ "/blog"; "/blog/beating-the-average" ] && List.length pages = 4
   | _ -> false
+
+let%test "relative starting folders resolve: ., a trailing slash, .." =
+  let at cwd start =
+    match discover { site with cwd = (fun () -> cwd) } start with
+    | Ok (Site { root; scope; _ }) -> Some (root, scope)
+    | _ -> None
+  in
+  at "/s/blog" "." = Some ("/s", [ "/blog"; "/blog/beating-the-average" ])
+  && at "/s" "blog/" = Some ("/s", [ "/blog"; "/blog/beating-the-average" ])
+  && at "/s/blog/beating-the-average" ".." = Some ("/s", [ "/blog"; "/blog/beating-the-average" ])
+  && at "/s/pricing" "." = Some ("/s", [ "/pricing" ])
 
 let%test "a page inside a site handles itself, with the site" =
   match discover site "s/blog/beating-the-average" with

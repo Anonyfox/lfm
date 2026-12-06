@@ -1,0 +1,53 @@
+# Release binaries of the OCaml rewrite, run by hand: each platform's archive is built and verified by
+# release/build.sh (static musl on Linux, run on a plain Debian; macOS linking only the system), then
+# uploaded with its .sha256 to the draft release <tag> by release/publish.sh.
+name: rewrite-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.3.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: release/build.sh linux-${{ matrix.arch }}
+      - run: release/publish.sh binaries "${{ inputs.tag }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          rust-src-dir: native/rust
+          cache: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go/go.mod
+          cache: false
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.4.1
+          opam-pin: false
+      - run: opam install . --deps-only --yes
+      - run: release/build.sh darwin
+      - run: release/publish.sh binaries "${{ inputs.tag }}"
+        env:
+          GH_TOKEN: ${{ github.token }}

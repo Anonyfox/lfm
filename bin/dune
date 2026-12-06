@@ -1,5 +1,14 @@
+(rule
+ (target link_flags.sexp)
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (run bash %{dep:../native/emit_flags.sh} exe %{profile}))))
+
 (executable
  (name main)
  (public_name lfm)
  (package lfm)
+ (link_flags
+  (:include link_flags.sexp))
  (libraries lfm_cli unix))

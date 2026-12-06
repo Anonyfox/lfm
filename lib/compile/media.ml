@@ -55,7 +55,7 @@ type reference =
 
 let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_path ~site_url
     ~comp_dir ~render_svg (pages : page list) css_urls =
-  let root = Refs.absolute root and outdir = Refs.absolute outdir in
+  let root = Fs.absolute root and outdir = Fs.absolute outdir in
   let cache = Filename.concat root ".lfm/img" in
   let index = Index.load (Filename.concat root ".lfm/index") in
   let real_root = try Unix.realpath root with Unix.Unix_error _ -> root in
@@ -106,7 +106,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
      there from where it is printed, the folders of the config files that hold its text are tried. *)
   let locate ~report ~also ~file ~dir u =
     let path, frag = Refs.split u in
-    let at d = Refs.absolute (Filename.concat d (Refs.unpercent path)) in
+    let at d = Fs.absolute (Filename.concat d (Refs.unpercent path)) in
     let abs =
       match List.find_opt (fun d -> Sys.file_exists (at d)) (dir :: also) with
       | Some d -> at d

@@ -12,8 +12,10 @@ let tmp_name target = Printf.sprintf "%s.%d.%d.tmp" target (Unix.getpid ()) (Dom
 let write_atomic f s =
   mkdir_p (Filename.dirname f);
   let tmp = tmp_name f in
-  Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
-  try Sys.rename tmp f
+  (* A failed write (a full disk) or rename leaves no temporary file behind. *)
+  try
+    Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
+    Sys.rename tmp f
   with e ->
     (try Sys.remove tmp with Sys_error _ -> ());
     raise e
@@ -30,26 +32,56 @@ let files_under ?(follow = false) dir =
   (* Folders already walked, by device and inode: a symlink cycle is walked once. *)
   let walked = Hashtbl.create 16 in
   let stat = if follow then Unix.stat else Unix.lstat in
-  let rec go rel acc =
-    let p = if rel = "" then dir else Filename.concat dir rel in
-    match stat p with
-    | { st_dev; st_ino; _ } when Hashtbl.mem walked (st_dev, st_ino) -> acc
-    | { st_dev; st_ino; _ } -> (
-        Hashtbl.replace walked (st_dev, st_ino) ();
-        match Sys.readdir p with
-        | names ->
-            Array.fold_left
-              (fun acc n ->
-                let r = if rel = "" then n else Filename.concat rel n in
-                match stat (Filename.concat dir r) with
-                | { st_kind = S_DIR; _ } -> go r acc
-                | _ -> r :: acc
-                | exception Unix.Unix_error _ -> acc)
-              acc names
-        | exception Sys_error _ -> acc)
-    | exception Unix.Unix_error _ -> acc
+  let rec folder rel (st : Unix.stats) acc =
+    if Hashtbl.mem walked (st.st_dev, st.st_ino) then acc
+    else (
+      Hashtbl.replace walked (st.st_dev, st.st_ino) ();
+      match Sys.readdir (if rel = "" then dir else Filename.concat dir rel) with
+      | names ->
+          Array.fold_left
+            (fun acc n ->
+              let r = if rel = "" then n else Filename.concat rel n in
+              match stat (Filename.concat dir r) with
+              | { st_kind = S_DIR; _ } as st -> folder r st acc
+              (* Files only: a FIFO or socket would block or fail the reader. Without [follow], a
+                 symlink is an entry of its own. *)
+              | { st_kind = S_REG | S_LNK; _ } -> r :: acc
+              | _ -> acc
+              | exception Unix.Unix_error _ -> acc)
+            acc names
+      | exception Sys_error _ -> acc)
   in
-  List.sort compare (go "" [])
+  match stat dir with
+  | { st_kind = S_DIR; _ } as st -> List.sort compare (folder "" st [])
+  | _ | (exception Unix.Unix_error _) -> []
+
+(* Lexically: "." and empty segments dropped, ".." taking the segment before it (never above "/"). *)
+let normalize p =
+  let parts =
+    List.fold_left
+      (fun acc seg ->
+        match (seg, acc) with
+        | ("" | "."), _ -> acc
+        | "..", _ :: r -> r
+        | "..", [] -> []
+        | s, _ -> s :: acc)
+      [] (String.split_on_char '/' p)
+  in
+  "/" ^ String.concat "/" (List.rev parts)
+
+let absolute ?cwd p =
+  normalize
+    (if Filename.is_relative p then
+       Filename.concat (match cwd with Some c -> c | None -> Sys.getcwd ()) p
+     else p)
+
+let%test "absolute" =
+  absolute ~cwd:"/a/b" "." = "/a/b"
+  && absolute ~cwd:"/a/b" "c/" = "/a/b/c"
+  && absolute ~cwd:"/a/b" ".." = "/a"
+  && absolute ~cwd:"/a" "../../x" = "/x"
+  && absolute "/p//q/./r/" = "/p/q/r"
+  && absolute ~cwd:"/" "." = "/"
 
 let is_under ~dir p = p = dir || String.starts_with ~prefix:(dir ^ "/") p
 
@@ -83,3 +115,10 @@ let%test "write, list, remove" =
       &&
       (rm_rf (Filename.concat d "a");
        files_under d = []))
+
+let%test "files_under lists files, never FIFOs, and walks a symlink cycle once" =
+  with_temp_dir "lfm-fs" @@ fun d ->
+  write_atomic (Filename.concat d "a/b.txt") "x";
+  Unix.mkfifo (Filename.concat d "pipe") 0o600;
+  Unix.symlink ".." (Filename.concat d "a/up");
+  files_under d = [ "a/b.txt"; "a/up" ] && files_under ~follow:true d = [ "a/b.txt" ]

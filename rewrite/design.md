@@ -2557,6 +2557,27 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - **Smaller modules.** Media splits into `Head`, `Ext`, `Index`, `Variant` and `Bundling`.
      - **Orchestration.** `lfm compile` runs from `Lfm_compile.Compile` with a typed summary.
    - **Effect.** The 150-page benchmark went from 106 to 78 ms. All 152 tests run in about 1.5 s.
+   - **Every remaining item, then.** No partial function is left where a value can be missing.
+     - The template builder keeps its root apart from the open elements, the Site model links pages
+       to their parents directly, and render groups cannot be empty.
+     - The parallel map's chunks return their own results. This also fixed empty trailing chunks,
+       which failed on 50 pages with 3 domains.
+     - Folder discovery classifies each entry as page, group, shared, skipped or violation, then
+       folds.
+     - Site settings (URL style, base URL) live on the model, decided in one place.
+     - Every command answers with one `Report`; `lfm config` and `lfm version` carry their values
+       as `data`.
+   - **Releases.**
+     - `release/build.sh` makes `dist/lfm-<version>-<os>-<arch>.tar.gz` with a `.sha256` beside it.
+     - Linux builds on Alpine (musl) in Docker and must be fully static. Each binary then creates
+       and compiles a page on a plain Debian.
+     - macOS may link only libSystem and system frameworks.
+     - `release/publish.sh` uploads binaries and native archives. `ensure.sh` unpacks a fetched
+       archive only when its `.sha256` matches.
+     - Go builds with `netgo,osusergo`, so no libc NSS is needed.
+     - The `rewrite-release` workflow runs all of this by hand.
+     - The CI budgets re-measure a budget that is over, up to three times, and print the machine's
+       process-spawn floor beside them.
 
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.

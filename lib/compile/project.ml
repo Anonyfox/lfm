@@ -20,6 +20,7 @@ let fs : Discover.fs =
         match Unix.stat path with
         | st -> Some (Printf.sprintf "%d:%d" st.st_dev st.st_ino)
         | exception Unix.Unix_error _ -> None);
+    cwd = Sys.getcwd;
   }
 
 let read file =

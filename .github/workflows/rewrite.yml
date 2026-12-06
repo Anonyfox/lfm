@@ -29,7 +29,7 @@ jobs:
         with:
           path: |
             native/_prebuilt/*-linux-*
-            !native/_prebuilt/cargo-target
+            !native/_prebuilt/cargo-target-*
           key: native-${{ runner.os }}-${{ hashFiles('native/ensure.sh', 'native/rust/Cargo.toml', 'native/rust/Cargo.lock', 'native/rust/rust-toolchain.toml', 'native/rust/src/**', 'native/go/**') }}
       - uses: ocaml/setup-ocaml@v3
         with:

@@ -12,5 +12,6 @@ internal/ooxml/validator/obj/
 
 # OCaml rewrite
 _build/
+_build-*/
 *.install
 spike/html-parse/lexbor_bench

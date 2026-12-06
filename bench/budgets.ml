@@ -63,21 +63,39 @@ let budgets =
     ("compile a 150-page site", [ "compile"; site150 ], 1000.);
   ]
 
+(* One measurement: warm-up runs, then the median of many. *)
+let measure exe args =
+  for _ = 1 to 10 do
+    ignore (time_run exe args)
+  done;
+  let runs = if List.mem "compile" args then 21 else 101 in
+  median (List.init runs (fun _ -> time_run exe args))
+
+(* A shared CI machine can be slow for seconds at a time, which a median does not hide. A budget over
+   its limit is measured again, up to three times in all: noise passes on a later attempt, a real
+   regression is over every time. *)
+let attempts = 3
+
 let () =
   let exe = Sys.argv.(1) in
+  (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
+     in the log next to the numbers it inflates. *)
+  let floor = measure "/usr/bin/true" [] in
+  Printf.printf "  process spawn on this machine: median %.2f ms\n" floor;
   let failed = ref 0 in
   List.iter
     (fun (name, args, limit) ->
-      for _ = 1 to 10 do
-        ignore (time_run exe args)
-      done;
-      let runs = if List.mem "compile" args then 21 else 101 in
-      let m = median (List.init runs (fun _ -> time_run exe args)) in
+      let rec go k =
+        let m = measure exe args in
+        if m <= limit || k = attempts then (m, k) else go (k + 1)
+      in
+      let m, k = go 1 in
       let ok = m <= limit in
       if not ok then incr failed;
-      Printf.printf "  %s  %-28s median %5.2f ms  budget %4.0f ms\n"
+      Printf.printf "  %s  %-28s median %5.2f ms  budget %4.0f ms%s\n"
         (if ok then "ok  " else "OVER")
-        name m limit)
+        name m limit
+        (if k > 1 then Printf.sprintf "  (attempt %d of %d)" k attempts else ""))
     budgets;
   (* LFM_BENCH_KEEP=1 keeps the site for profiling (bench/compile_loop.exe <dir> <n>). *)
   if Sys.getenv_opt "LFM_BENCH_KEEP" = Some "1" then Printf.printf "  site kept at %s\n" site150
