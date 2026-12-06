@@ -502,7 +502,10 @@ and css_check loc s =
   if
     String.exists
       (function
-        | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' -> true | _ -> false)
+        (* & too: in <svg><style> and SVG files a character reference is decoded first; and the
+           form feed, which CSS reads as a line break. *)
+        | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' | '&' | '\012' -> true
+        | _ -> false)
       s
     || Lfm_base.Text.contains s "/*" || Lfm_base.Text.contains s "*/"
   then
@@ -557,6 +560,8 @@ and json_literal loc v =
     else if s.[!i] = '\'' then Buffer.add_string b "\\u0027"
     else if s.[!i] = '`' then Buffer.add_string b "\\u0060"
     else if s.[!i] = '$' then Buffer.add_string b "\\u0024"
+      (* In <svg><script> and in SVG files, character references are decoded before JS runs. *)
+    else if s.[!i] = '&' then Buffer.add_string b "\\u0026"
     else if
       !i + 2 < n
       && s.[!i] = '\xe2'
@@ -581,7 +586,12 @@ and attrs env sc (al : Structure.attr list) =
             String.concat ""
               (List.map
                  (function
-                   | Structure.Lit s -> s
+                   (* The value is written between double quotes: a '"' the author wrote in a
+                      single-quoted or unquoted value would end it, so it becomes &#34;. *)
+                   | Structure.Lit s ->
+                       if String.contains s '"' then
+                         String.concat "&#34;" (String.split_on_char '"' s)
+                       else s
                    | Structure.Hole e ->
                        let v = scalar e.loc ~where:("the " ^ name ^ " attribute") (eval env sc e) in
                        let v = if lname = "style" then css_check e.loc v else v in
@@ -998,3 +1008,28 @@ let%prop
       match Result.bind (Parser.parse ~file:"p.html" s) Structure.build with
       | Ok nodes -> ( match render env ~file:"p.html" nodes with Ok _ | Error _ -> true)
       | Error _ -> true)
+
+let%test "a single-quoted value keeps its double quotes inside its value" =
+  let env =
+    make_env
+      ~globals:[ ("page", V.Map [ ("x", V.Str "a onfocus=alert(1) b") ]) ]
+      ~site:(V.Map []) ()
+  in
+  match
+    Result.map Html.to_string
+      (render env ~file:"p.html" (tpl {|<div data-cfg='{"name": "{{ page.x }}"}'></div>|}))
+  with
+  | Ok out -> out = {|<div data-cfg="{&#34;name&#34;: &#34;a onfocus=alert(1) b&#34;}"></div>|}
+  | Error _ -> false
+
+let%test "values in SVG scripts and styles cannot smuggle a character reference" =
+  let env =
+    make_env
+      ~globals:[ ("page", V.Map [ ("x", V.Str "&quot;;alert(1);//"); ("c", V.Str "red&#125;") ]) ]
+      ~site:(V.Map []) ()
+  in
+  let r s = Result.map Html.to_string (render env ~file:"p.html" (tpl s)) in
+  (match r "<svg><script>const n = {{ page.x }};</script></svg>" with
+    | Ok out -> not (Lfm_base.Text.contains out "&quot;")
+    | Error _ -> false)
+  && Result.is_error (r "<svg><style>a{fill:{{ page.c }}}</style></svg>")

@@ -151,6 +151,7 @@ type mode =
       buf : Buffer.t;
       mutable rparts : part list;
       lit : Lit.t;
+      mutable closing : int option;  (** the end tag began: the raw text ends here; to its '>' *)
     }
 
 (* [root] collects the top-level nodes; [open_] holds the open elements, innermost first. *)
@@ -349,6 +350,7 @@ let open_element b t =
           buf = Buffer.create 256;
           rparts = [];
           lit = Lit.create ~js:(lname = "script");
+          closing = None;
         }
   else if Html.void lname || t.slash then (
     emit b
@@ -426,13 +428,12 @@ let is_named buf name =
 
 (* The raw text ends with "</name" and optional spaces before the '>' just added (any case): the
    index where that close starts, if so. *)
+(* Whether the raw text, before its last character, ends with "</name" (any case): that last
+   character then decides, as browsers decide, that an end tag began. Answers where the text ends. *)
 let raw_close buf name =
   let close = "</" ^ name and n = Buffer.length buf in
   let m = String.length close in
-  let rec back i =
-    if i > 0 && Lfm_base.Text.is_space (Buffer.nth buf (i - 1)) then back (i - 1) else i
-  in
-  let e = back (n - 1) in
+  let e = n - 1 in
   if
     e >= m
     &&
@@ -494,19 +495,32 @@ let rec feed b c =
         b.mode <- Data)
       else Buffer.add_char buf c
   | In_raw r -> (
-      Buffer.add_char r.buf c;
-      Lit.step r.lit c;
-      (* Does the literal end with </script or </style (any case, optional spaces)? *)
-      if c = '>' then
-        match raw_close r.buf r.rname with
-        | None -> ()
-        | Some at ->
-            let lit = Buffer.sub r.buf 0 at in
-            if lit <> "" then r.rparts <- Lit lit :: r.rparts;
-            emit b
-              (Raw_element
-                 { name = r.rname; attrs = r.rattrs; body = List.rev r.rparts; loc = r.rloc });
-            b.mode <- Data)
+      let finish at =
+        let lit = Buffer.sub r.buf 0 at in
+        if lit <> "" then r.rparts <- Lit lit :: r.rparts;
+        emit b
+          (Raw_element { name = r.rname; attrs = r.rattrs; body = List.rev r.rparts; loc = r.rloc });
+        b.mode <- Data
+      in
+      match r.closing with
+      (* The rest of the end tag, up to its '>', is not text. *)
+      | Some at -> if c = '>' then finish at
+      | None -> (
+          Buffer.add_char r.buf c;
+          Lit.step r.lit c;
+          (* "<!--" in a script puts the HTML parser in a state where the end tag lfm sees may not
+             end the element for the browser. *)
+          if r.rname = "script" && c = '-' && ends_with r.buf "<!--" then
+            raise
+              (A.Problem
+                 ( here b,
+                   "\"<!--\" inside a script changes where the browser ends it.",
+                   "Write \"<\\!--\" in the string, or split it: \"<!\" + \"--\"." ));
+          (* A browser ends raw text at "</script" (or style) followed by whitespace, "/" or ">". *)
+          if Lfm_base.Text.is_space c || c = '/' || c = '>' then
+            match raw_close r.buf r.rname with
+            | Some at -> if c = '>' then finish at else r.closing <- Some at
+            | None -> ()))
   | In_tag t -> (
       match t.phase with
       | Tag_name ->
@@ -604,6 +618,14 @@ let rec expr_is_markup (e : A.expr) =
   | A.Cond { then_; else_; _ } -> expr_is_markup then_ || expr_is_markup else_
   | _ -> false
 
+(* Attributes that a page's libraries evaluate as code (Alpine, Vue, htmx, AngularJS, Knockout,
+   hyperscript): a value there is a script, which no escaping makes safe. *)
+let evaluated_by_scripts an =
+  List.exists
+    (fun prefix -> String.starts_with ~prefix an)
+    [ "@"; ":"; "x-"; "v-"; "hx-"; "data-hx-"; "ng-"; "data-ng-" ]
+  || List.mem an [ "_"; "data-bind"; "data-script" ]
+
 let hole b (e : A.expr) =
   match b.mode with
   | Data ->
@@ -613,11 +635,7 @@ let hole b (e : A.expr) =
       match t.phase with
       | Value _ ->
           let an = lower (Buffer.contents t.aname) in
-          if
-            (String.length an > 2 && String.starts_with ~prefix:"on" an)
-            || List.exists
-                 (fun prefix -> String.starts_with ~prefix an)
-                 [ "@"; ":"; "x-"; "v-"; "hx-on" ]
+          if (String.length an > 2 && String.starts_with ~prefix:"on" an) || evaluated_by_scripts an
           then
             raise
               (A.Problem
@@ -1083,3 +1101,28 @@ let%prop "never raises on template-like input [budget 300ms: 500 generated templ
       ignore (raw_st ~js:true s);
       ignore (raw_st ~js:false s);
       true)
+
+let%test "no expression in attributes any common library evaluates" =
+  List.for_all
+    (fun a -> not (ok (Printf.sprintf {|<div %s="{{ page.x }}"></div>|} a)))
+    [
+      "hx-vars";
+      "hx-vals";
+      "data-hx-on--click";
+      "ng-click";
+      "data-ng-init";
+      "data-bind";
+      "_";
+      "data-script";
+    ]
+  && ok {|<div data-name="{{ page.x }}"></div>|}
+
+let%test "raw text ends where a browser ends it; <!-- in a script is refused" =
+  (match st "<script>go()</script/><p>x</p>" with
+    | Ok [ Raw_element { name = "script"; body = [ Lit "go()" ]; _ }; Element { name = "p"; _ } ] ->
+        true
+    | _ -> false)
+  && (match st "<style>a{}</STYLE x>" with
+    | Ok [ Raw_element { body = [ Lit "a{}" ]; _ } ] -> true
+    | _ -> false)
+  && not (ok "<script>s = '<!--<script>';</script>")

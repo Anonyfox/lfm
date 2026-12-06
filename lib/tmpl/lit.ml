@@ -11,6 +11,7 @@ type where = In_code | In_string | In_template | In_regex | In_comment
 
 type mode =
   | Code
+  | Code_escape  (** after a backslash in code: the next character is part of a name *)
   | Slash  (** a "/" in code, waiting for the next character to tell comment, regex or division *)
   | Quote of char
   | Quote_escape of char
@@ -32,17 +33,29 @@ type t = {
   mutable last_word : string;  (** the identifier that [last] ends, or "" *)
   word : Buffer.t;  (** the identifier being read *)
   mutable braces : int list;  (** for each open "${" in a template: the braces opened since *)
+  mutable parens : bool list;
+      (** for each open "(": whether it is a condition (after if, while, for, with), after whose ")"
+          an expression starts, so a "/" there is a regex *)
 }
 
 let create ~js =
-  { js; mode = Code; last = '\000'; last_word = ""; word = Buffer.create 16; braces = [] }
+  {
+    js;
+    mode = Code;
+    last = '\000';
+    last_word = "";
+    word = Buffer.create 16;
+    braces = [];
+    parens = [];
+  }
 
 let reset t =
   t.mode <- Code;
   t.last <- '\000';
   t.last_word <- "";
   Buffer.clear t.word;
-  t.braces <- []
+  t.braces <- [];
+  t.parens <- []
 
 let ident c = match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '$' -> true | _ -> false
 let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
@@ -80,6 +93,23 @@ let rec code t c =
   else (
     end_word t;
     match c with
+    | '\\' ->
+        (* An escape in code (CSS's \', JS's \u0041 in a name): the next character is not syntax. *)
+        t.mode <- Code_escape
+    | '(' ->
+        t.parens <- List.mem t.last_word [ "if"; "while"; "for"; "with" ] :: t.parens;
+        t.last <- c;
+        t.last_word <- ""
+    | ')' -> (
+        match t.parens with
+        | condition :: rest ->
+            t.parens <- rest;
+            (* After a condition's ")" a statement starts: a "/" there opens a regex. *)
+            t.last <- (if condition then ';' else ')');
+            t.last_word <- ""
+        | [] ->
+            t.last <- c;
+            t.last_word <- "")
     | '"' | '\'' -> t.mode <- Quote c
     | '`' when t.js -> t.mode <- Template
     | '/' -> t.mode <- Slash
@@ -104,6 +134,9 @@ let rec code t c =
 and step t c =
   match t.mode with
   | Code -> code t c
+  | Code_escape ->
+      t.mode <- Code;
+      t.last <- 'a'
   | Slash ->
       if t.js && c = '/' then t.mode <- Line_comment
       else if c = '*' then t.mode <- Block_comment
@@ -162,7 +195,7 @@ let feed t s = String.iter (step t) s
 (* Where a value printed now would land. A pending "/" lands in a regex where one could start. *)
 let where t =
   match t.mode with
-  | Code -> In_code
+  | Code | Code_escape -> In_code
   | Slash -> if t.js && regex_here t then In_regex else In_code
   | Quote _ | Quote_escape _ -> In_string
   | Template | Template_escape | Template_dollar -> In_template
@@ -192,6 +225,8 @@ let%test "JS: strings, templates with ${…}, regexes and comments, told apart" 
   && at "// '" = In_comment
   && at "/* ' */ x = " = In_code
   && at "x = 1 /" = In_code
+  && at "if (a) /'/.test(s); x = " = In_code
+  && at "f(a) / 2; x = " = In_code
 
 let%test "CSS: strings and comments only; a slash is a slash" =
   let at s =
@@ -204,3 +239,4 @@ let%test "CSS: strings and comments only; a slash is a slash" =
   && at "a { /* x" = In_comment
   && at "a { grid-area: 1 / " = In_code
   && at "a { b: url(//x) } c { d: " = In_code
+  && at ".a\\'b{} .c{content:'" = In_string
