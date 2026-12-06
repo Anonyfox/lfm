@@ -14,18 +14,29 @@ let fallback sub =
   f
 
 (* Every non-overlapping match of a non-empty [sub] from [from] on, left to right: [on j] for each
-   start [j]; stops when [on] answers false. *)
+   start [j]; stops when [on] answers false. Between partial matches it skips straight to the next
+   occurrence of [sub]'s first byte, so ordinary text costs a byte comparison per byte; nothing is
+   allocated per byte. *)
 let scan ~from s sub on =
   let n = String.length s and m = String.length sub in
   let f = fallback sub in
-  let rec go i k =
-    if i < n then
-      let rec back k = if k > 0 && s.[i] <> sub.[k] then back f.(k - 1) else k in
-      let k = back k in
-      let k = if s.[i] = sub.[k] then k + 1 else k in
-      if k = m then (if on (i - m + 1) then go (i + 1) 0) else go (i + 1) k
-  in
-  go from 0
+  let first = String.unsafe_get sub 0 in
+  let i = ref (max 0 from) and k = ref 0 and go = ref true in
+  while !go && !i < n do
+    if !k = 0 then
+      while !i < n && String.unsafe_get s !i <> first do
+        incr i
+      done;
+    if !i < n then begin
+      let c = String.unsafe_get s !i in
+      while !k > 0 && c <> String.unsafe_get sub !k do
+        k := Array.unsafe_get f (!k - 1)
+      done;
+      if c = String.unsafe_get sub !k then incr k;
+      if !k = m then if on (!i - m + 1) then k := 0 else go := false;
+      incr i
+    end
+  done
 
 let find ?(from = 0) s sub =
   let from = max 0 from in

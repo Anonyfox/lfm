@@ -2924,6 +2924,24 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
 
      Link names remain the largest cost, about 160 ns per link on the bench's 23,000 links. The
      check stage takes about 6 ms for 150 pages, with 33 rules.
+   - **links.behavior**: crawlable links, HTTPS resources on HTTPS pages, same-origin downloads.
+     The page's URL is parsed once per page. Same-page fragments stay with the site-wide
+     `links.fragments`.
+   - **seo.social** (warnings) and **seo.social-url** (errors: share URLs and images are public
+     absolute URLs), split from Go's mixed rule.
+   - **`lfm init` scaffolds the share card.**
+     - The page writes the Open Graph tags.
+     - `socialImage` names a shapes-only `share.svg` that needs no font (`_shared/share.svg` in a
+       site's root config).
+     - A new page still compiles clean.
+     - Config files indent nested objects.
+   - **commerce.legal and commerce.secrets.**
+     - Pages carry their offers from config (inherited, as section 2 decides).
+     - `commerce.secrets` scans every config value (at its exact key) and every text file that
+       ships, in parallel. A page's own HTML points at its template. The value is never printed.
+   - **`Text.scan` without allocation.** The Knuth–Morris–Pratt search allocated a closure per
+     byte. It now skips to the pattern's first byte between partial matches. Every `Text.find`,
+     `contains` and `replace_all` gained, and the secret scan of 150 pages takes 1 ms.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

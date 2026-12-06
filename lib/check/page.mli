@@ -6,6 +6,15 @@ type level =
   | On of Lfm_base.Severity.t
       (** A rule's level on this page, from config ([rules] in lfm.json): off, or at a severity. *)
 
+type offer = {
+  key : string;  (** Its name under [offers]. *)
+  sku : string;
+  name : string;
+  checkout : string option;  (** The checkout URL. *)
+  price : (int * string) option;  (** Amount in minor units, and currency. *)
+}
+(** An offer the page sells, from [offers] in its config (inherited from the root). *)
+
 type t = {
   file : string;
       (** The page's template, or the file [lfm check] reads: where a finding goes when its element
@@ -17,6 +26,7 @@ type t = {
   url : string option;  (** The page's own URL, as configured: what its canonical must say. *)
   robots_header : string list;  (** The [X-Robots-Tag] headers it was served with. *)
   budget : string -> int option;  (** The page's [budgets] from config, by name ([cssKiB]). *)
+  offers : offer list;
   level : Lfm_base.Rule_id.t -> level option;  (** A rule's configured level; [None]: its default. *)
 }
 
@@ -26,6 +36,7 @@ val v :
   ?url:string ->
   ?robots_header:string list ->
   ?budget:(string -> int option) ->
+  ?offers:offer list ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->

@@ -320,6 +320,35 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             Hashtbl.replace budgets (Filename.concat l.page.dir "page.html") (Hashtbl.find_opt t)
         | _ -> ())
       loaded;
+    (* Each page's offers, as its config declares them (inherited from the root). *)
+    let offers = Hashtbl.create 64 in
+    List.iter
+      (fun (l : Model.page_in) ->
+        match Config.get l.config [ "offers" ] with
+        | Some { value = Object members; _ } ->
+            let str (o : Config.t) k =
+              match Config.get o [ k ] with Some { value = String s; _ } -> Some s | _ -> None
+            in
+            Hashtbl.replace offers
+              (Filename.concat l.page.dir "page.html")
+              (List.map
+                 (fun (key, (m : Config.member)) ->
+                   {
+                     Lfm_check.Page.key;
+                     sku = Option.value ~default:key (str m.v "sku");
+                     name = Option.value ~default:"" (str m.v "name");
+                     checkout = str m.v "checkout";
+                     price =
+                       (match
+                          ( Config.get m.v [ "price"; "amountMinor" ],
+                            Config.get m.v [ "price"; "currency" ] )
+                        with
+                       | Some { value = Int a; _ }, Some { value = String cur; _ } -> Some (a, cur)
+                       | _ -> None);
+                   })
+                 members)
+        | _ -> ())
+      loaded;
     (* Each page's own URL, when the site has one: what its canonical must say. *)
     let urls = Hashtbl.create 64 in
     List.iter
@@ -340,6 +369,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                  ?level:(Hashtbl.find_opt levels r.page.file)
                  ?url:(Hashtbl.find_opt urls r.page.file)
                  ?budget:(Hashtbl.find_opt budgets r.page.file)
+                 ?offers:(Hashtbl.find_opt offers r.page.file)
                  ~file:r.page.file ~bytes:r.page.bytes r.browser)
              reads))
   in
@@ -354,6 +384,63 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     Public.collect
       ~root:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
       ~folders:(public_folders project) outputs
+  in
+  (* ── commerce.secrets: in every config value and every text file that ships ── *)
+  let secrets =
+    Prof.stage "secrets" @@ fun () ->
+    let found = Hashtbl.create 4 in
+    let report (at : Diagnostic.location) =
+      if not (Hashtbl.mem found at) then begin
+        Hashtbl.replace found at ();
+        Some
+          (Rule.report Lfm_check.Commerce_rules.secrets ~at Lfm_check.Commerce_rules.secret_message
+             ~fix:Lfm_check.Commerce_rules.secret_fix)
+      end
+      else None
+    in
+    let in_config =
+      List.concat_map
+        (fun (l : Model.page_in) ->
+          List.filter_map
+            (fun (_, (v : Config.t)) ->
+              match v.value with
+              | String s when Lfm_check.Commerce_rules.secret_at s <> None ->
+                  report (Config.location v.origin)
+              | _ -> None)
+            (Config.flatten l.config))
+        loaded
+    in
+    let text =
+      [ ".html"; ".js"; ".mjs"; ".cjs"; ".css"; ".json"; ".svg"; ".txt"; ".xml"; ".webmanifest" ]
+    in
+    let page_files = Hashtbl.create 64 in
+    List.iter
+      (fun ((p : Discover.page), _, _) ->
+        Hashtbl.replace page_files (Model.output_file ~slash p.path)
+          (Filename.concat p.dir "page.html"))
+      shipped;
+    (* Files are scanned on [par]; findings are made in order, each place once. *)
+    let places =
+      Lfm_par.map par
+        (fun (o : Output.t) ->
+          if not (List.mem (String.lowercase_ascii (Filename.extension o.path)) text) then None
+          else
+            let content = match o.body with Bytes b -> Some b | Copy f | Link f -> Fs.read f in
+            match
+              Option.bind content (fun b ->
+                  Option.map (fun at -> (b, at)) (Lfm_check.Commerce_rules.secret_at b))
+            with
+            | None -> None
+            | Some (b, at) -> (
+                match Hashtbl.find_opt page_files o.path with
+                | Some template -> Some (Diagnostic.file template)
+                | None ->
+                    let line = ref 1 in
+                    String.iteri (fun k ch -> if k < at && ch = '\n' then incr line) b;
+                    Some (Diagnostic.file ~line:!line o.path)))
+        outputs
+    in
+    in_config @ List.filter_map (fun p -> Option.bind p report) places
   in
   {
     pages = List.length scope;
@@ -374,6 +461,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           link_findings;
           repairs;
           checked;
+          secrets;
           assets.findings;
           public_findings;
         ];
@@ -639,3 +727,42 @@ let%test
           "html.ids index/page.html:3 error";
         ]
   | Error _ -> false
+
+let%test
+    "a secret key is found in config, pages and shipped scripts, located and never printed [budget \
+     400ms: one compile with esbuild]" =
+  let key = "sk_live_" ^ String.make 24 'Q' in
+  match
+    compile_page
+      ~files:
+        [
+          ( "lfm.json",
+            Printf.sprintf
+              {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","assets":"efficient","stripe":"%s"}|}
+              key );
+          ("page.js", Printf.sprintf "\n\nconsole.log(%S);" key);
+          ( "page.html",
+            Printf.sprintf
+              {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>%s {{ page.stripe }}</p></body></html>|}
+              key );
+        ]
+  with
+  | Some r ->
+      let secrets =
+        List.filter
+          (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "commerce.secrets")
+          r.findings
+      in
+      let where (d : Diagnostic.t) =
+        let line = function
+          | Some ({ line; _ } : Diagnostic.position) -> ":" ^ string_of_int line
+          | None -> ""
+        in
+        match d.location with Some { file; at } -> Filename.extension file ^ line at | None -> "-"
+      in
+      List.sort compare (List.map where secrets) = [ ".html"; ".js:1"; ".json:1" ]
+      && not
+           (List.exists
+              (fun (d : Diagnostic.t) -> Text.contains (d.message ^ d.fix) key)
+              r.findings)
+  | None -> false

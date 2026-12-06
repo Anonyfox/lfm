@@ -1,5 +1,13 @@
 type level = Off | On of Lfm_base.Severity.t
 
+type offer = {
+  key : string;
+  sku : string;
+  name : string;
+  checkout : string option;
+  price : (int * string) option;
+}
+
 type t = {
   file : string;
   nodes : Lfm_html.Html.node list;
@@ -8,9 +16,10 @@ type t = {
   url : string option;
   robots_header : string list;
   budget : string -> int option;
+  offers : offer list;
   level : Lfm_base.Rule_id.t -> level option;
 }
 
-let v ?at ?(level = fun _ -> None) ?url ?(robots_header = []) ?(budget = fun _ -> None) ~file ~bytes
-    nodes =
-  { file; nodes; at; bytes; url; robots_header; budget; level }
+let v ?at ?(level = fun _ -> None) ?url ?(robots_header = []) ?(budget = fun _ -> None)
+    ?(offers = []) ~file ~bytes nodes =
+  { file; nodes; at; bytes; url; robots_header; budget; offers; level }
