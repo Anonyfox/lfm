@@ -721,3 +721,87 @@ let%test "encoded files are read-only, so a hard-linked output cannot change the
   with
   | Ok [ (_, Ok [ (_, Ok ()) ]) ] -> (Unix.stat out).st_perm land 0o222 = 0
   | _ -> false
+
+let%test "a colour profile is applied: the same pixels in P3 and untagged encode differently" =
+  Lfm_testkit.with_temp_dir "lfm-icc" @@ fun tmp ->
+  let enc src name =
+    let out = Filename.concat tmp name in
+    match
+      Image.encode
+        [ { src; fonts = []; images = None; outs = [ ((), Image.out ~kind:Png ~width:64 out) ] } ]
+    with
+    | Ok [ (_, Ok [ (_, Ok ()) ]) ] -> Fs.read out
+    | _ -> None
+  in
+  match (enc (fixture "p3.png") "a.png", enc (fixture "p3-plain.png") "b.png") with
+  | Some a, Some b -> a <> b
+  | _ -> false
+
+(* A JPEG's markers, without any image data: SOI, an APP1 Exif block with this orientation, SOF0
+   with this size. The probe reads no further. *)
+let%fixture jpeg_markers ~orientation ~w ~h =
+  let b = Buffer.create 64 in
+  let u16 n =
+    Buffer.add_char b (Char.chr (n lsr 8));
+    Buffer.add_char b (Char.chr (n land 0xff))
+  in
+  Buffer.add_string b "\xff\xd8";
+  (* APP1: "Exif\0\0", a big-endian TIFF header, IFD0 at 8 with one entry: 0x0112 = orientation. *)
+  let tiff = Buffer.create 32 in
+  Buffer.add_string tiff "MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01";
+  Buffer.add_char tiff '\x00';
+  Buffer.add_char tiff (Char.chr orientation);
+  Buffer.add_string tiff "\x00\x00\x00\x00\x00\x00";
+  Buffer.add_string b "\xff\xe1";
+  u16 (2 + 6 + Buffer.length tiff);
+  Buffer.add_string b "Exif\x00\x00";
+  Buffer.add_buffer b tiff;
+  Buffer.add_string b "\xff\xc0";
+  u16 11;
+  Buffer.add_char b '\x08';
+  u16 h;
+  u16 w;
+  Buffer.add_string b "\x01\x01\x11\x00";
+  Buffer.contents b
+
+let%test "the JPEG probe reads markers only: size, quarter turns from EXIF, truncation" =
+  Lfm_testkit.with_temp_dir "lfm-jpeg" @@ fun tmp ->
+  let file name s =
+    let p = Filename.concat tmp name in
+    Fs.write_atomic p s;
+    p
+  in
+  let turned = file "a.jpg" (jpeg_markers ~orientation:6 ~w:40 ~h:30) in
+  let upright = file "b.jpg" (jpeg_markers ~orientation:1 ~w:40 ~h:30) in
+  let cut = file "c.jpg" (String.sub (jpeg_markers ~orientation:1 ~w:40 ~h:30) 0 20) in
+  match Image.probe [ (1, turned); (2, upright); (3, cut) ] with
+  | Ok [ (_, Ok a); (_, Ok b); (_, Error _) ] ->
+      (a.width, a.height) = (30, 40) && (b.width, b.height) = (40, 30)
+  | _ -> false
+
+let%test "every engine answers a malformed request with an error frame, never a crash" =
+  let engines = [ css_bundle; js_bundle; image_probe; image_encode ] in
+  let answer engine req = Frame.decode (engine req) in
+  let is_error = function Ok (v, _) -> opt_str "error" v <> None | Error _ -> false in
+  List.for_all
+    (fun req -> List.for_all (fun e -> is_error (answer e req)) engines)
+    [ ""; "abc"; "\xff\xff\xff\xff\xff\xff\xff\x7f{}"; "\x02\x00\x00\x00\x00\x00\x00\x00[]" ]
+  (* {} is a request with nothing in it: some engines answer it empty, all with a readable frame. *)
+  && List.for_all (fun e -> Result.is_ok (answer e "\x02\x00\x00\x00\x00\x00\x00\x00{}")) engines
+
+let%prop "the probe answers random bytes with an error, never a crash [budget 300ms: 200 files]" =
+  Fennec_hunt_prop.forall ~count:200
+    Fennec_hunt_prop.Gen.(
+      oneof
+        [
+          string;
+          map (fun s -> "\xff\xd8" ^ s) string;
+          map (fun s -> "\x89PNG\r\n\x1a\n" ^ s) string;
+          map (fun s -> "GIF89a" ^ s) string;
+          map (fun s -> "<svg" ^ s) string;
+        ])
+    (fun bytes ->
+      Lfm_testkit.with_temp_dir "lfm-probe-prop" @@ fun tmp ->
+      let p = Filename.concat tmp "x" in
+      Fs.write_atomic p bytes;
+      match Image.probe [ ((), p) ] with Ok [ _ ] -> true | Ok _ | Error _ -> false)

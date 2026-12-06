@@ -343,3 +343,35 @@ let%test "srcset candidates as the HTML spec splits them" =
   && candidates "a.jpg, b.jpg 2x" = [ ("a.jpg", ""); ("b.jpg", "2x") ]
   && candidates "\n a.jpg\n480w,\n b.jpg 960w \n" = [ ("a.jpg", "480w"); ("b.jpg", "960w") ]
   && candidates "" = []
+
+let%prop
+    "reference parsers never raise; srcset candidates survive a round trip [budget 200ms: 500 \
+     strings]" =
+  Fennec_hunt_prop.forall ~count:500
+    Fennec_hunt_prop.Gen.(
+      map (String.concat "")
+        (list_size (int_range 0 20)
+           (oneof_list
+              [
+                "a.jpg";
+                " ";
+                ",";
+                "1x";
+                "480w";
+                "\t";
+                "\n";
+                "data:x,y";
+                "%";
+                "%2";
+                "%20";
+                "url(";
+                ")";
+                "'";
+                "\"";
+                "(";
+              ])))
+    (fun s ->
+      ignore (style_urls s);
+      ignore (unpercent s);
+      let c = candidates s in
+      candidates (join_candidates c) = c)

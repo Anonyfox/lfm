@@ -109,9 +109,11 @@ let publish ?(par = Lfm_par.sequential) ?(keep_rest = false) ~dir (outputs : Bui
       (fun (o : Build.output) -> ensure (Filename.dirname (Filename.concat next o.path)))
       outputs;
     (* Every file into the new folder, in parallel; the live output is not touched until the swap.
-       An asset the live output already has, at the size this run expects, is linked from there (its
-       name is its content); large unchanged files likewise (C3). A full run links only the assets it
-       references, so the rest drop out with the old output. *)
+       A large file the live output already has is linked from there, not written again (C3): an
+       asset at the size this run expects (its name is its content), any other with the same bytes.
+       Small files are cheaper to write than to link (measured: a 150-page site's writes take 15 ms
+       written, 45 ms linked). A full run brings only what it references, so the rest drops out with
+       the old output. *)
     Prof.stage "  writes" (fun () ->
         Lfm_par.iter par
           (fun (o : Build.output) ->
@@ -121,7 +123,11 @@ let publish ?(par = Lfm_par.sequential) ?(keep_rest = false) ~dir (outputs : Bui
               | Bytes b -> Some (String.length b)
               | Link src | Copy src -> size src
             in
-            if in_assets o.path && expected <> None && size prev = expected then link_or_copy prev f
+            if
+              in_assets o.path
+              && (match expected with Some n -> n >= 65536 | None -> false)
+              && size prev = expected
+            then link_or_copy prev f
             else
               match o.body with
               | Bytes b ->
