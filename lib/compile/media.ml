@@ -401,18 +401,17 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                      ~fix:
                        "Add sizes=\"…\" with its displayed width (for example sizes=\"(min-width: \
                         960px) 50vw, 100vw\"), or width=\"…\" for a fixed size.");
+              (* The steps below the source's width, then the source's width itself (at most 2400):
+                 never empty. The fallback src is the candidate nearest 960 px. *)
               let top = min sw max_width in
-              let vs =
-                List.map
-                  (fun w -> (variant s (Webp w), Printf.sprintf "%dw" w))
-                  (List.filter (fun w -> w < top) steps @ [ top ])
-              in
-              let near v = abs (v.Variant.width - 960) in
+              let at w = (variant s (Webp w), Printf.sprintf "%dw" w) in
+              let largest = at top in
+              let vs = List.map at (List.filter (fun w -> w < top) steps) @ [ largest ] in
+              let near (v : Variant.t) = abs (v.width - 960) in
               let fallback =
                 List.fold_left
                   (fun best (v, _) -> if near v < near best then v else best)
-                  (fst (List.hd vs))
-                  vs
+                  (fst largest) vs
               in
               if List.length vs = 1 then Single fallback else Variants (vs, fallback))
   in
@@ -493,7 +492,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                             "The icon is %d×%d; the 512 px app icon made from it will be blurry."
                             i.width i.height)
                          ~fix:"Use an SVG icon, or a PNG of at least 512×512.");
-                  Some (List.map (fun z -> (z, variant s (Icon z))) Icons.set)
+                  Some (Icons.map (fun z -> variant s (Icon z)) Icons.sizes)
               | _ -> None
           in
           Hashtbl.replace icon_sets abs set
@@ -589,15 +588,10 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                (fun (p : page) -> if icon_of p = Some src then Head.title p.html else None)
                home_first)
         in
-        let icon z maskable = (ship (List.assoc z set), Icons.px z, maskable) in
+        let icon (v : Variant.t) maskable = (ship v, v.width, maskable) in
         let body =
           Icons.manifest ~name
-            ~icons:
-              [
-                icon (Icons.Png 192) false;
-                icon (Icons.Png 512) false;
-                icon (Icons.Maskable 512) true;
-              ]
+            ~icons:[ icon set.Icons.png192 false; icon set.png512 false; icon set.maskable true ]
         in
         let file =
           Printf.sprintf "manifest-%s.webmanifest"
@@ -610,10 +604,9 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
   in
   (* /favicon.ico at the output's root, where crawlers look: the site's icon. *)
   (match Option.bind site_icon (fun a -> Option.join (Hashtbl.find_opt icon_sets a)) with
-  | Some set -> (
-      match List.assoc_opt (Icons.Ico 32) set with
-      | Some v when Variant.ok v -> Hashtbl.replace files "favicon.ico" (Output.Link v.cache_file)
-      | _ -> ())
+  | Some set ->
+      if Variant.ok set.Icons.ico then
+        Hashtbl.replace files "favicon.ico" (Output.Link set.ico.cache_file)
   | None -> ());
   let rewrite (p : page) =
     let og_size = ref None in
@@ -713,15 +706,14 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
       match icon_of p with
       | Some src -> (
           match Hashtbl.find_opt icon_sets src with
-          | Some (Some set) when List.for_all (fun (_, v) -> Variant.ok v) set ->
-              let url z = as_file (List.assoc z set) in
+          | Some (Some set) when List.for_all Variant.ok (Icons.to_list set) ->
+              let url = as_file in
               let own = Hashtbl.mem page_icon p.path and s = source src in
               let svg = Ext.svg s.display in
               let links =
-                Icons.links ~has:(Head.links html) ~authored_svg:(own && svg)
-                  ~ico:(url (Icons.Ico 32))
+                Icons.links ~has:(Head.links html) ~authored_svg:(own && svg) ~ico:(url set.ico)
                   ~svg:(if (not own) && svg then Some (copy s) else None)
-                  ~apple:(url (Icons.Apple 180)) ~manifest:(manifest_for src set)
+                  ~apple:(url set.apple) ~manifest:(manifest_for src set)
               in
               if links = [] then html else fst (Refs.append_to "head" links html)
           | _ -> html)

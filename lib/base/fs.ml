@@ -26,23 +26,32 @@ let rec rm_rf p =
   | _ -> Unix.unlink p
   | exception Unix.Unix_error (ENOENT, _, _) -> ()
 
-let files_under dir =
+let files_under ?(follow = false) dir =
+  (* Folders already walked, by device and inode: a symlink cycle is walked once. *)
+  let walked = Hashtbl.create 16 in
+  let stat = if follow then Unix.stat else Unix.lstat in
   let rec go rel acc =
     let p = if rel = "" then dir else Filename.concat dir rel in
-    match Sys.readdir p with
-    | names ->
-        Array.fold_left
-          (fun acc n ->
-            let r = if rel = "" then n else Filename.concat rel n in
-            match Unix.lstat (Filename.concat dir r) with
-            | { st_kind = S_DIR; _ } -> go r acc
-            | _ -> r :: acc
-            | exception Unix.Unix_error _ -> acc)
-          acc names
-    | exception Sys_error _ -> acc
+    match stat p with
+    | { st_dev; st_ino; _ } when Hashtbl.mem walked (st_dev, st_ino) -> acc
+    | { st_dev; st_ino; _ } -> (
+        Hashtbl.replace walked (st_dev, st_ino) ();
+        match Sys.readdir p with
+        | names ->
+            Array.fold_left
+              (fun acc n ->
+                let r = if rel = "" then n else Filename.concat rel n in
+                match stat (Filename.concat dir r) with
+                | { st_kind = S_DIR; _ } -> go r acc
+                | _ -> r :: acc
+                | exception Unix.Unix_error _ -> acc)
+              acc names
+        | exception Sys_error _ -> acc)
+    | exception Unix.Unix_error _ -> acc
   in
   List.sort compare (go "" [])
 
+let is_under ~dir p = p = dir || String.starts_with ~prefix:(dir ^ "/") p
 let counter = Atomic.make 0
 
 let with_temp_dir prefix f =

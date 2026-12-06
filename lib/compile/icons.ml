@@ -6,7 +6,22 @@ module H = Lfm_tmpl.Html
    black); the maskable icon keeps its content inside the safe zone on an opaque square. *)
 type size = Ico of int | Png of int | Apple of int | Maskable of int
 
-let set = [ Ico 32; Apple 180; Png 192; Png 512; Maskable 512 ]
+(* What one icon source yields, one field per file: nothing is looked up by size. *)
+type 'a set = { ico : 'a; apple : 'a; png192 : 'a; png512 : 'a; maskable : 'a }
+
+let sizes =
+  { ico = Ico 32; apple = Apple 180; png192 = Png 192; png512 = Png 512; maskable = Maskable 512 }
+
+let map f s =
+  {
+    ico = f s.ico;
+    apple = f s.apple;
+    png192 = f s.png192;
+    png512 = f s.png512;
+    maskable = f s.maskable;
+  }
+
+let to_list s = [ s.ico; s.apple; s.png192; s.png512; s.maskable ]
 let px = function Ico n | Png n | Apple n | Maskable n -> n
 
 let label = function

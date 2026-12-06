@@ -26,25 +26,27 @@ let add a b =
 (* Two targets in one site would compile it twice: each site, or standalone page, runs once, with the
    union of the targets' scopes. Order follows the first mention. *)
 let projects targets =
-  let found = Hashtbl.create 4 in
-  let keys =
-    List.mapi
-      (fun i target ->
-        let r = Prof.stage "discover" (fun () -> Discover.discover Project.fs target) in
-        let key = match r with Ok (Site { root; _ }) -> `Site root | _ -> `Target i in
-        (match (Hashtbl.find_opt found key, r) with
-        | Some (Ok (Discover.Site { root; pages; scope; components })), Ok (Site more) ->
-            Hashtbl.replace found key
-              (Ok
-                 (Discover.Site
-                    { root; pages; components; scope = List.sort_uniq compare (scope @ more.scope) }))
-        | _ -> Hashtbl.replace found key r);
-        key)
-      targets
+  (* A target in a site already listed widens that entry's scope; any other is a new entry. *)
+  let add acc target =
+    match Prof.stage "discover" (fun () -> Discover.discover Project.fs target) with
+    | Ok (Site more)
+      when List.exists (function Ok (Discover.Site s) -> s.root = more.root | _ -> false) acc ->
+        List.map
+          (function
+            | Ok (Discover.Site { root; pages; scope; components }) when root = more.root ->
+                Ok
+                  (Discover.Site
+                     {
+                       root;
+                       pages;
+                       components;
+                       scope = List.sort_uniq compare (scope @ more.scope);
+                     })
+            | other -> other)
+          acc
+    | r -> acc @ [ r ]
   in
-  (* Each project once, in the order of its first target. *)
-  List.fold_left (fun seen k -> if List.mem k seen then seen else k :: seen) [] keys
-  |> List.rev_map (Hashtbl.find found)
+  List.fold_left add [] targets
 
 let one ~par ~on_wait project =
   let root = match project with Discover.Site { root; _ } -> root | Standalone p -> p.dir in

@@ -187,7 +187,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
                 :: !found;
               None
         in
-        (p.page.path, css, js, List.rev !fields, List.rev !found))
+        (p, css, js, List.rev !fields, List.rev !found))
       pages
   in
   List.iter
@@ -195,12 +195,12 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
       List.iter note fields;
       add found)
     per_page;
-  (* ── CSS: one Lightning CSS call; each answer belongs to its sheet by position ── *)
+  (* ── CSS: one Lightning CSS call; each answer comes back under its sheet's owner ── *)
   let sheets =
     List.map (fun (n, file, code) -> (Component n, { N.Css.path = file; code })) comp_css
     @ List.filter_map
-        (fun (path, css, _, _, _) ->
-          Option.map (fun (file, code) -> (Page path, { N.Css.path = file; code })) css)
+        (fun (p, css, _, _, _) ->
+          Option.map (fun (file, code) -> (Page p.page.path, { N.Css.path = file; code })) css)
         per_page
   in
   let css =
@@ -296,8 +296,8 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
   (* ── JS: one esbuild call ── *)
   let entries =
     List.filter_map
-      (fun (path, _, own, _, _) ->
-        let p = List.find (fun p -> p.page.path = path) pages in
+      (fun (p, _, own, _, _) ->
+        let path = p.page.path in
         let comps = List.filter (fun (n, _, _) -> List.mem n p.used) comp_js in
         if comps = [] && own = None then None
         else
@@ -380,7 +380,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
                 Option.map
                   (fun code ->
                     {
-                      shared = Hashtbl.find comp_users n > 1;
+                      shared = Option.value ~default:0 (Hashtbl.find_opt comp_users n) > 1;
                       code;
                       kind = Style (n ^ "-" ^ hash code ^ ".css");
                     })
@@ -412,14 +412,17 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         in
         (* While the document is above its target, the largest inlined items move out. *)
         let rec settle size inlined =
-          if mode = Dynamic && size > Bundling.document_target && inlined <> [] then
-            let largest =
-              List.fold_left
-                (fun m x -> if String.length x.code > String.length m.code then x else m)
-                (List.hd inlined) inlined
-            in
-            settle (size - String.length largest.code) (List.filter (fun x -> x != largest) inlined)
-          else inlined
+          match inlined with
+          | first :: _ when mode = Dynamic && size > Bundling.document_target ->
+              let largest =
+                List.fold_left
+                  (fun m x -> if String.length x.code > String.length m.code then x else m)
+                  first inlined
+              in
+              settle
+                (size - String.length largest.code)
+                (List.filter (fun x -> x != largest) inlined)
+          | _ -> inlined
         in
         let candidates =
           List.filter

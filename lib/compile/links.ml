@@ -72,15 +72,13 @@ let resolve ~from rel =
 let finding rule file message fix = Rule.at rule file message ~fix
 
 let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
+  (* Every page with its ids, computed once in parallel; read-only while the pages are checked. *)
   let by_path = Hashtbl.create (List.length pages) in
-  List.iter (fun p -> Hashtbl.replace by_path p.path p) pages;
-  (* Every page's ids, computed once in parallel; read-only while the pages are checked. *)
-  let id_tables = Hashtbl.create (List.length pages) in
-  List.iter2
-    (fun p t -> Hashtbl.replace id_tables p.path t)
-    pages
-    (Lfm_par.map par (fun p -> ids p.html) pages);
-  let ids_of p = Hashtbl.find id_tables p.path in
+  List.iter
+    (fun ((p, _) as entry) -> Hashtbl.replace by_path p.path entry)
+    (Lfm_par.map par (fun p -> (p, ids p.html)) pages);
+  (* Built before the parallel checks: a lazy value must not be forced from several domains. *)
+  let all_paths = Hashtbl.fold (fun k _ acc -> k :: acc) by_path [] in
   let other_form u =
     if u = "/" then u
     else if String.length u > 1 && u.[String.length u - 1] = '/' then
@@ -97,9 +95,9 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
         List.iter
           (fun href ->
             let err = finding in
-            let target_fragment target frag =
+            let target_fragment (target, target_ids) frag =
               match frag with
-              | Some f when f <> "" && not (Hashtbl.mem (ids_of target) f) ->
+              | Some f when f <> "" && not (Hashtbl.mem target_ids f) ->
                   add
                     (err Compile_rules.links_fragments p.file
                        (Printf.sprintf "%s links to #%s, but %s has no element with id=\"%s\"."
@@ -115,7 +113,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
               if
                 b > 0
                 && String.length href > b
-                && String.sub href 0 b = base
+                && String.starts_with ~prefix:base href
                 && (href.[b] = '/' || href.[b] = '#')
               then String.sub href b (String.length href - b)
               else if b > 0 && href = base then "/"
@@ -130,7 +128,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                        "Put the URL in lfm.json (or lfm-root.json) and print it from there: an \
                         invented URL cannot ship.")
             | Some _ -> ()
-            | None when String.length href >= 2 && String.sub href 0 2 = "//" ->
+            | None when String.starts_with ~prefix:"//" href ->
                 add
                   (err Compile_rules.links_syntax p.file
                      (Printf.sprintf "%s is protocol-relative." href)
@@ -140,14 +138,17 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                   (err Compile_rules.links_syntax p.file "An empty href."
                      "Give the link its target.")
             | None when href.[0] = '#' ->
-                target_fragment p (Some (String.sub href 1 (String.length href - 1)))
+                Option.iter
+                  (fun self ->
+                    target_fragment self (Some (String.sub href 1 (String.length href - 1))))
+                  (Hashtbl.find_opt by_path p.path)
             | None when href.[0] = '/' -> (
                 let path, frag = split_fragment href in
                 match Hashtbl.find_opt by_path path with
-                | Some target ->
+                | Some ((target, _) as t) ->
                     (* A page's links to itself do not keep it from being an orphan. *)
                     if target.path <> p.path then mark target.path;
-                    target_fragment target frag
+                    target_fragment t frag
                 | None ->
                     if Hashtbl.mem by_path (other_form path) then
                       add
@@ -157,7 +158,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                               (match frag with Some f -> "#" ^ f | None -> "")
                               slash))
                     else if not (String.contains (Filename.basename path) '.') then
-                      let paths = Hashtbl.fold (fun k _ acc -> k :: acc) by_path [] in
+                      let paths = all_paths in
                       add
                         (err Compile_rules.links_unknown p.file
                            (Printf.sprintf "%s is not a page of this site." path)
@@ -171,7 +172,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                 match
                   (Hashtbl.find_opt by_path target, Hashtbl.find_opt by_path (other_form target))
                 with
-                | Some t, _ | None, Some t ->
+                | Some (t, _), _ | None, Some (t, _) ->
                     add
                       (err Compile_rules.links_relative p.file
                          (Printf.sprintf "%s is a relative link to the page %s." href t.path)

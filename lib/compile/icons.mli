@@ -7,9 +7,14 @@ type size =
   | Apple of int  (** The apple-touch icon, on an opaque background. *)
   | Maskable of int  (** The maskable manifest icon: padded into the safe zone, opaque. *)
 
-val set : size list
+type 'a set = { ico : 'a; apple : 'a; png192 : 'a; png512 : 'a; maskable : 'a }
+(** What one icon source yields, one field per file. *)
+
+val sizes : size set
 (** ICO 32, apple-touch 180, manifest 192 and 512, maskable 512. *)
 
+val map : ('a -> 'b) -> 'a set -> 'b set
+val to_list : 'a set -> 'a list
 val px : size -> int
 val label : size -> string
 

@@ -13,8 +13,12 @@ val mkdir_p : string -> unit
 val rm_rf : string -> unit
 (** The file or folder and everything in it; nothing when it does not exist. *)
 
-val files_under : string -> string list
-(** Every file under a folder, as paths relative to it, sorted. *)
+val files_under : ?follow:bool -> string -> string list
+(** Every file under a folder, as paths relative to it, sorted. With [follow], symlinked folders are
+    walked too, each folder once. *)
+
+val is_under : dir:string -> string -> bool
+(** The path is the folder itself or inside it (both absolute and normalised). *)
 
 val with_temp_dir : string -> (string -> 'a) -> 'a
 (** A fresh folder in the system's temporary folder, removed afterwards: for tests. *)
