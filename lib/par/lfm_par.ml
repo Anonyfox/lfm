@@ -45,12 +45,13 @@ let map t f l =
         (* About four chunks per domain balances uneven pages without paying per element. *)
         let chunks = min ((workers + 1) * 4) ((n + min_chunk - 1) / min_chunk) in
         let size = (n + chunks - 1) / chunks in
-        let out = Array.make n None in
+        (* Rounding the size up can leave the last chunks empty (50 elements in 12 chunks of 5):
+           only as many chunks as the size needs. *)
+        let chunks = (n + size - 1) / size in
+        (* Each chunk returns its own results, in order: nothing is shared, nothing is unfilled. *)
         let work c () =
-          let lo = c * size and hi = min n ((c + 1) * size) in
-          for i = lo to hi - 1 do
-            out.(i) <- Some (f a.(i))
-          done
+          let lo = c * size in
+          Array.init (min n (lo + size) - lo) (fun k -> f a.(lo + k))
         in
         let pool = Lazy.force pool in
         let promises =
@@ -58,11 +59,9 @@ let map t f l =
               Eio.Executor_pool.submit_fork ~sw pool ~weight:1.0 (work (c + 1)))
         in
         let first = try Ok (work 0 ()) with e -> Error e in
+        (* Every chunk finishes before the first failure is raised: none outlives the map. *)
         let results = first :: List.map Eio.Promise.await promises in
-        (match List.find_map (function Error e -> Some e | Ok () -> None) results with
-        | Some e -> raise e
-        | None -> ());
-        Array.to_list (Array.map Option.get out)
+        List.concat_map (function Ok part -> Array.to_list part | Error e -> raise e) results
 
 let iter t f l = ignore (map t f l)
 
@@ -70,6 +69,14 @@ let%test "map keeps order and matches List.map, sequential or pooled [budget 300
   let l = List.init 1000 (fun i -> i) in
   let f i = i * i mod 97 in
   map sequential f l = List.map f l && run (fun p -> map p f l = List.map f l && map p f [] = [])
+
+let%test "every length splits into whole chunks [budget 300ms: pool start]" =
+  run (fun p ->
+      List.for_all
+        (fun n ->
+          let l = List.init n Fun.id in
+          map p succ l = List.map succ l)
+        (List.init 120 Fun.id))
 
 let%test "an exception in one element is raised [budget 300ms: pool start]" =
   run (fun p ->
