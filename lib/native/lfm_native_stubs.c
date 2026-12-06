@@ -1,6 +1,8 @@
-/* The only C between OCaml and lfm's native archives. A request is copied out of the OCaml heap, the
-   runtime lock is released while the engine works (other domains keep running), and the answer is
-   copied back and returned to the allocator of the side that made it. */
+/* The only C between OCaml and lfm's native archives. A request is copied out of the OCaml heap with
+   its length (the GC may move the OCaml string once the runtime lock is released), the engine works
+   while other domains keep running, and the answer, also passed with its length, is copied into an
+   OCaml string and returned to the allocator of the side that made it. No NUL terminators, no
+   strlen: any byte may cross. */
 #include <caml/alloc.h>
 #include <caml/fail.h>
 #include <caml/memory.h>
@@ -9,14 +11,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef unsigned char byte;
+
 extern const char *lfm_rs_version(void);
 extern char *lfm_go_version(void);
-extern void lfm_go_free(char *);
-extern void lfm_rs_free(char *);
-extern char *lfm_css_bundle(const char *);
-extern char *lfm_image_probe(const char *);
-extern char *lfm_image_encode(const char *);
-extern char *lfm_js_bundle(char *);
+extern void lfm_go_free(byte *);
+extern void lfm_rs_free(byte *, size_t);
+extern byte *lfm_css_bundle(const byte *, size_t, size_t *);
+extern byte *lfm_image_probe(const byte *, size_t, size_t *);
+extern byte *lfm_image_encode(const byte *, size_t, size_t *);
+extern byte *lfm_js_bundle(byte *, size_t, size_t *);
 
 value lfm_native_rs_version(value unit) {
   CAMLparam1(unit);
@@ -28,30 +32,29 @@ value lfm_native_go_version(value unit) {
   CAMLlocal1(s);
   char *v = lfm_go_version();
   s = caml_copy_string(v);
-  lfm_go_free(v);
+  lfm_go_free((byte *)v);
   CAMLreturn(s);
 }
 
-typedef char *(*engine_fn)(char *);
-typedef void (*free_fn)(char *);
+typedef byte *(*engine_fn)(byte *, size_t, size_t *);
+typedef void (*release_fn)(byte *, size_t);
 
-/* One engine call. The request must be copied: once the runtime lock is released, the GC may move
-   or free the OCaml string. The engine never sees OCaml memory. */
-static value call(value req, engine_fn engine, free_fn release, const char *what) {
+static void go_release(byte *p, size_t n) { (void)n; lfm_go_free(p); }
+
+static value call(value req, engine_fn engine, release_fn release, const char *what) {
   CAMLparam1(req);
   CAMLlocal1(out);
-  size_t n = caml_string_length(req);
-  char *c = malloc(n + 1);
+  size_t n = caml_string_length(req), m = 0;
+  byte *c = malloc(n == 0 ? 1 : n);
   if (c == NULL) caml_raise_out_of_memory();
-  memcpy(c, String_val(req), n);
-  c[n] = '\0';
+  memcpy(c, Bytes_val(req), n);
   caml_release_runtime_system();
-  char *r = engine(c);
+  byte *r = engine(c, n, &m);
   caml_acquire_runtime_system();
   free(c);
   if (r == NULL) caml_failwith(what);
-  out = caml_copy_string(r);
-  release(r);
+  out = caml_alloc_initialized_string(m, (const char *)r);
+  release(r, m);
   CAMLreturn(out);
 }
 
@@ -68,5 +71,5 @@ value lfm_native_image_encode(value req) {
 }
 
 value lfm_native_js_bundle(value req) {
-  return call(req, lfm_js_bundle, lfm_go_free, "esbuild returned nothing");
+  return call(req, lfm_js_bundle, go_release, "esbuild returned nothing");
 }

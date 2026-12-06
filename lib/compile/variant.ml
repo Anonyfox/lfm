@@ -98,7 +98,11 @@ let encode r =
   let jobs =
     List.map
       (fun (src, vs) ->
-        { I.src; fonts = (match vs with v :: _ -> v.fonts | [] -> []); outs = List.map out vs })
+        {
+          I.src;
+          fonts = (match vs with v :: _ -> v.fonts | [] -> []);
+          outs = List.map (fun v -> (v, out v)) vs;
+        })
       groups
   in
   let started = Unix.gettimeofday () in
@@ -107,15 +111,15 @@ let encode r =
   match answer with
   | Error e -> Error e
   | Ok results ->
-      List.iter2
-        (fun (_, vs) result ->
+      List.iter
+        (fun ((job : t I.job), result) ->
           match result with
-          | Error e -> List.iter (fun v -> v.failed <- Some e) vs
-          | Ok (d : I.decoded) ->
-              List.iter2
-                (fun v w -> match w with Error e -> v.failed <- Some e | Ok _ -> ())
-                vs d.outs)
-        groups results;
+          | Error e -> List.iter (fun (v, _) -> v.failed <- Some e) job.outs
+          | Ok (d : t I.decoded) ->
+              List.iter
+                (fun (v, w) -> match w with Error e -> v.failed <- Some e | Ok _ -> ())
+                d.outs)
+        results;
       List.iter
         (fun v ->
           if v.failed = None then

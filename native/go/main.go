@@ -1,6 +1,7 @@
 // Package main is lfm's Go c-archive: esbuild (and later net/http) behind a C ABI (design section 10).
-// Only one Go c-archive may live in a process, so every Go engine joins this one. Requests and responses
-// cross as JSON; a response is owned by this side until lfm_go_free gives it back.
+// Only one Go c-archive may live in a process, so every Go engine joins this one. Requests and answers
+// are framed messages passed with their length (see frame.go); an answer is malloc'd here and owned by
+// this side until lfm_go_free gives it back.
 package main
 
 /*
@@ -38,13 +39,14 @@ func esbuildVersion() string {
 }
 
 //export lfm_go_free
-func lfm_go_free(p *C.char) { C.free(unsafe.Pointer(p)) }
+func lfm_go_free(p *C.uchar) { C.free(unsafe.Pointer(p)) }
 
 type entry struct {
-	ID     string `json:"id"`
-	Path   string `json:"path"`   // the entry's real path: imports resolve from its folder
-	Code   string `json:"code"`   // its rendered contents, served from memory
-	Loader string `json:"loader"` // js | ts | tsx | jsx
+	ID       string `json:"id"`
+	Path     string `json:"path"`      // the entry's real path: imports resolve from its folder
+	CodeBlob blob   `json:"code_blob"` // its rendered contents, served from memory
+	Loader   string `json:"loader"`    // js | ts | tsx | jsx
+	code     string
 }
 
 type request struct {
@@ -63,8 +65,9 @@ type message struct {
 }
 
 type output struct {
-	Path string `json:"path"` // relative to outdir
-	Code string `json:"code"`
+	Path     string `json:"path"` // relative to outdir
+	CodeBlob blob   `json:"code_blob"`
+	code     []byte
 }
 
 type response struct {
@@ -111,18 +114,31 @@ func loader(s string) api.Loader {
 // Bundle every page's JS in one build: shared code becomes chunks emitted once (code splitting).
 //
 //export lfm_js_bundle
-func lfm_js_bundle(req *C.char) (answer *C.char) {
+func lfm_js_bundle(req *C.uchar, length C.size_t, outLen *C.size_t) (answer *C.uchar) {
 	// A panic never crosses into OCaml: it becomes the answer's error.
 	defer func() {
 		if p := recover(); p != nil {
-			answer = reply(response{Error: fmt.Sprintf("panic: %v", p)})
+			answer = reply(response{Error: fmt.Sprintf("panic: %v", p)}, outLen)
 		}
 	}()
-	var r request
-	if err := json.Unmarshal([]byte(C.GoString(req)), &r); err != nil {
-		return reply(response{Error: "bad request: " + err.Error()})
+	f, err := parseFrame(C.GoBytes(unsafe.Pointer(req), C.int(length)))
+	if err != nil {
+		return reply(response{Error: err.Error()}, outLen)
 	}
-	return reply(bundle(r))
+	var r request
+	if err := f.header(&r); err != nil {
+		return reply(response{Error: "bad request: " + err.Error()}, outLen)
+	}
+	for _, list := range [][]entry{r.Entries, r.Modules} {
+		for i := range list {
+			b, err := f.blob(list[i].CodeBlob)
+			if err != nil {
+				return reply(response{Error: err.Error()}, outLen)
+			}
+			list[i].code = string(b)
+		}
+	}
+	return reply(bundle(r), outLen)
 }
 
 func bundle(r request) response {
@@ -162,7 +178,7 @@ func bundle(r request) response {
 				if !ok {
 					return api.OnLoadResult{}, nil
 				}
-				return api.OnLoadResult{Contents: &e.Code, Loader: loader(e.Loader), ResolveDir: filepath.Dir(a.Path)}, nil
+				return api.OnLoadResult{Contents: &e.code, Loader: loader(e.Loader), ResolveDir: filepath.Dir(a.Path)}, nil
 			})
 		},
 	}
@@ -192,7 +208,7 @@ func bundle(r request) response {
 	}
 	for _, f := range res.OutputFiles {
 		rel, _ := filepath.Rel(filepath.Clean(r.Outdir), f.Path)
-		resp.Outputs = append(resp.Outputs, output{Path: rel, Code: string(f.Contents)})
+		resp.Outputs = append(resp.Outputs, output{Path: rel, code: f.Contents})
 	}
 	var meta struct {
 		Outputs map[string]struct {
@@ -236,12 +252,18 @@ func bundle(r request) response {
 	return resp
 }
 
-func reply(r response) *C.char {
-	b, err := json.Marshal(r)
-	if err != nil {
-		return C.CString(`{"error":"cannot encode the response"}`)
+// The answer as one malloc'd buffer: code in the blob area, everything else in the header.
+func reply(r response, outLen *C.size_t) *C.uchar {
+	w := writer{}
+	for i := range r.Outputs {
+		r.Outputs[i].CodeBlob = w.add(r.Outputs[i].code)
 	}
-	return C.CString(string(b))
+	b, err := w.finish(r)
+	if err != nil {
+		b, _ = writer{}.finish(response{Error: "cannot encode the answer: " + err.Error()})
+	}
+	*outLen = C.size_t(len(b))
+	return (*C.uchar)(C.CBytes(b))
 }
 
 func main() {}

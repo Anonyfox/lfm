@@ -204,8 +204,8 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         per_page
   in
   let css =
-    match Prof.stage "  css" (fun () -> N.Css.bundle ~minify:true (List.map snd sheets)) with
-    | Ok rs -> List.combine (List.map fst sheets) rs
+    match Prof.stage "  css" (fun () -> N.Css.bundle ~minify:true sheets) with
+    | Ok rs -> rs
     | Error e ->
         add
           [

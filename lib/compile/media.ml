@@ -313,19 +313,18 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
           | Some { probed = Some i; _ } ->
               s.info <- Some (Ok i);
               acc
-          | _ -> abs :: acc)
+          | _ -> (s, abs) :: acc)
       sources []
-    |> List.sort compare
+    |> List.sort (fun (_, a) (_, b) -> compare a b)
   in
   Prof.stage "    probe" (fun () ->
       match I.probe to_probe with
-      | Ok infos ->
-          List.iter2 (fun abs i -> (Hashtbl.find sources abs).info <- Some i) to_probe infos
+      | Ok infos -> List.iter (fun ((s : source), i) -> s.info <- Some i) infos
       | Error e ->
           report
             (Rule.report Compile_rules.engine e
                ~fix:"Report this to lfm with the image that caused it.");
-          List.iter (fun abs -> (Hashtbl.find sources abs).info <- Some (Error e)) to_probe);
+          List.iter (fun ((s : source), _) -> s.info <- Some (Error e)) to_probe);
   let digest (s : source) =
     match s.digest with
     | Some d -> d
@@ -801,9 +800,9 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
           height='%d' fill='#2a6'/></svg>"
          w h w h);
     match
-      I.encode [ { I.src = s; fonts = []; outs = [ I.out ~kind:I.Png ~width:w (p file) ] } ]
+      I.encode [ { I.src = s; fonts = []; outs = [ ((), I.out ~kind:I.Png ~width:w (p file)) ] } ]
     with
-    | Ok [ Ok _ ] -> ()
+    | Ok [ (_, Ok _) ] -> ()
     | _ -> failwith "fixture"
   in
   svg "page/hero.png" 1000 500;

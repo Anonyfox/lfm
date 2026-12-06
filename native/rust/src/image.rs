@@ -8,7 +8,7 @@
 //! Encoding runs on one worker per core over a single queue. Encodes of a decoded source go before
 //! the next decode, so at most about one decoded source per worker is alive at a time, and a single
 //! large image still spreads its widths over every core.
-use crate::util::{cores, lock, panic_message, par_map};
+use crate::util::{answer, cores, lock, panic_message, par_map, Frame};
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::{DynamicImage, ImageDecoder, ImageReader};
@@ -113,10 +113,10 @@ fn probe_one(path: &str) -> Probed {
     }
 }
 
-pub fn probe(input: &str) -> Result<String, String> {
-    let req: ProbeRequest = serde_json::from_str(input).map_err(|e| format!("bad request: {e}"))?;
+pub fn probe(frame: &Frame) -> Result<Vec<u8>, String> {
+    let req: ProbeRequest = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     let images = par_map(&req.files, |f| probe_one(f), |_, m| failed(format!("the probe failed: {m}")));
-    serde_json::to_string(&ProbeResponse { images }).map_err(|e| e.to_string())
+    answer(&ProbeResponse { images })
 }
 
 // ── Encode ──
@@ -413,8 +413,8 @@ enum Task { Decode(usize), Encode(usize, usize, Arc<Source>) }
 
 struct Queue { tasks: VecDeque<Task>, done: usize }
 
-pub fn encode(input: &str) -> Result<String, String> {
-    let req: EncodeRequest = serde_json::from_str(input).map_err(|e| format!("bad request: {e}"))?;
+pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
+    let req: EncodeRequest = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     let results: Vec<Mutex<JobResult>> = req.jobs.iter()
         .map(|j| Mutex::new(JobResult { outs: j.outs.iter().map(|_| Written::default()).collect(), ..Default::default() }))
         .collect();
@@ -486,5 +486,5 @@ pub fn encode(input: &str) -> Result<String, String> {
         }
     });
     let jobs = results.into_iter().map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner())).collect();
-    serde_json::to_string(&EncodeResponse { jobs }).map_err(|e| e.to_string())
+    answer(&EncodeResponse { jobs })
 }

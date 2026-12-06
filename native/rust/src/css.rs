@@ -7,13 +7,14 @@ use lightningcss::stylesheet::{MinifyOptions, ParserOptions, PrinterOptions};
 use lightningcss::targets::{Browsers, Targets};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use crate::util::{lock, par_map};
+use crate::util::{lock, par_map, Blob, Frame, Writer};
 use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Deserialize)]
+pub struct SheetIn { id: String, path: String, code_blob: Blob }
 pub struct Sheet { id: String, path: String, code: String }
 #[derive(Deserialize)]
-pub struct Request { sheets: Vec<Sheet>, minify: bool }
+pub struct Request { sheets: Vec<SheetIn>, minify: bool }
 
 #[derive(Serialize)]
 pub struct Problem { message: String, file: String, line: u32, column: u32 }
@@ -22,7 +23,7 @@ pub struct Problem { message: String, file: String, line: u32, column: u32 }
 #[derive(Serialize)]
 pub struct Url { placeholder: String, url: String, file: String, line: u32, column: u32 }
 #[derive(Serialize)]
-pub struct Out { id: String, code: String, errors: Vec<Problem>, warnings: Vec<Problem>, imports: Vec<String>, urls: Vec<Url> }
+pub struct Out { id: String, #[serde(skip)] code: String, code_blob: Blob, errors: Vec<Problem>, warnings: Vec<Problem>, imports: Vec<String>, urls: Vec<Url> }
 #[derive(Serialize)]
 pub struct Response { sheets: Vec<Out> }
 
@@ -75,7 +76,7 @@ fn one(s: &Sheet, minify: bool) -> Out {
     let warns = Arc::new(RwLock::new(Vec::new()));
     let opts = ParserOptions { filename: s.path.clone(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };
     let mut bundler = Bundler::new(&provider, None, opts);
-    let mut out = Out { id: s.id.clone(), code: String::new(), errors: vec![], warnings: vec![], imports: vec![], urls: vec![] };
+    let mut out = Out { id: s.id.clone(), code: String::new(), code_blob: [0, 0], errors: vec![], warnings: vec![], imports: vec![], urls: vec![] };
     match bundler.bundle(&entry) {
         Err(e) => out.errors.push(problem(&e, &s.path)),
         Ok(mut sheet) => {
@@ -104,14 +105,20 @@ fn one(s: &Sheet, minify: bool) -> Out {
     out
 }
 
-pub fn bundle(json: &str) -> Result<String, String> {
-    let req: Request = serde_json::from_str(json).map_err(|e| format!("bad request: {e}"))?;
+pub fn bundle(frame: &Frame) -> Result<Vec<u8>, String> {
+    let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     let minify = req.minify;
+    let sheets = req.sheets.into_iter()
+        .map(|s| Ok(Sheet { code: frame.text(s.code_blob)?, id: s.id, path: s.path }))
+        .collect::<Result<Vec<_>, String>>()?;
     // Sheets are independent: as many at once as the machine has cores, answers in request order.
-    let sheets = par_map(&req.sheets, |s| one(s, minify), |s, m| Out {
-        id: s.id.clone(), code: String::new(),
+    let mut sheets = par_map(&sheets, |s| one(s, minify), |s, m| Out {
+        id: s.id.clone(), code: String::new(), code_blob: [0, 0],
         errors: vec![Problem { message: format!("Lightning CSS failed on this sheet: {m}"), file: s.path.clone(), line: 1, column: 1 }],
         warnings: vec![], imports: vec![], urls: vec![],
     });
-    serde_json::to_string(&Response { sheets }).map_err(|e| e.to_string())
+    // Code goes into the blob area as it is.
+    let mut w = Writer::default();
+    for o in &mut sheets { o.code_blob = w.add(o.code.as_bytes()); }
+    w.finish(&Response { sheets })
 }

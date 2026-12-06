@@ -30,9 +30,9 @@ module Css : sig
       asked for, read or not, for the dependency graph. [urls]: every [url()], to be replaced by its
       final address. *)
 
-  val bundle : minify:bool -> sheet list -> (result list, string) Stdlib.result
-  (** Lightning CSS: [@import]s inlined, lowered for modern browsers, minified. One result per
-      sheet, in order. *)
+  val bundle : minify:bool -> ('k * sheet) list -> (('k * result) list, string) Stdlib.result
+  (** Lightning CSS: [@import]s inlined, lowered for modern browsers, minified. Each sheet comes
+      back with its own key, in order. *)
 end
 
 module Js : sig
@@ -71,8 +71,9 @@ module Image : sig
   type info = { format : format; width : int; height : int; alpha : bool; animated : bool }
   (** [width] and [height] as displayed: after EXIF orientation. *)
 
-  val probe : string list -> ((info, string) Stdlib.result list, string) Stdlib.result
-  (** Formats and sizes from the headers only, one answer per file in order, in parallel. *)
+  val probe : ('k * string) list -> (('k * (info, string) Stdlib.result) list, string) Stdlib.result
+  (** Formats and sizes from the headers only: each file, under the caller's tag, with its answer;
+      in parallel. *)
 
   type kind = Webp | Jpeg | Png | Ico
 
@@ -102,15 +103,20 @@ module Image : sig
     out
   (** A variant written to the path, WebP q78 by default. *)
 
-  type job = { src : string; outs : out list; fonts : string list }
-  (** [fonts]: font files for the text of an SVG source. *)
+  type 'o job = { src : string; outs : ('o * out) list; fonts : string list }
+  (** Each output under the caller's tag. [fonts]: font files for the text of an SVG source. *)
 
   type written = { width : int; height : int; bytes : int }
 
-  type decoded = { width : int; height : int; outs : (written, string) Stdlib.result list }
-  (** The source as decoded and oriented, and each variant in order. *)
+  type 'o decoded = {
+    width : int;
+    height : int;
+    outs : ('o * (written, string) Stdlib.result) list;
+  }
+  (** The source as decoded and oriented, and each output's tag with its answer. *)
 
-  val encode : job list -> ((decoded, string) Stdlib.result list, string) Stdlib.result
+  val encode :
+    'o job list -> (('o job * ('o decoded, string) Stdlib.result) list, string) Stdlib.result
   (** Each source decoded once (orientation applied, colour converted to sRGB, metadata dropped),
       every variant written atomically, all jobs in parallel. One answer per job, in order. *)
 end

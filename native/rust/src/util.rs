@@ -16,21 +16,77 @@ pub fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
 }
 
 /// `f` over `items` on at most one thread per core, results in input order. A panicking element
-/// becomes `on_panic(item, message)`; the others are unaffected.
+/// becomes `on_panic(item, message)`; the others are unaffected. Each worker returns the results it
+/// made with their indices, so every slot is filled by construction.
 pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync, on_panic: impl Fn(&T, String) -> R + Sync) -> Vec<R> {
     let n = items.len();
-    let out: Vec<Mutex<Option<R>>> = (0..n).map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
-    std::thread::scope(|s| {
-        for _ in 0..cores().min(n) {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                if i >= n { break; }
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&items[i])))
-                    .unwrap_or_else(|p| on_panic(&items[i], panic_message(&*p)));
-                *lock(&out[i]) = Some(r);
-            });
+    let work = || {
+        let mut mine = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= n { break mine; }
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&items[i])))
+                .unwrap_or_else(|p| on_panic(&items[i], panic_message(&*p)));
+            mine.push((i, r));
         }
+    };
+    let mut all: Vec<(usize, R)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..cores().min(n)).map(|_| s.spawn(work)).collect();
+        // A worker cannot panic: every element's panic is caught above.
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
-    out.into_iter().map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner()).expect("every slot is filled")).collect()
+    all.sort_unstable_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, r)| r).collect()
 }
+
+// ── Framed messages ──
+//
+// Every request and answer crossing the C ABI is one byte buffer, passed with its length (no NUL
+// terminator, no strlen, so any byte may appear): an 8-byte little-endian header length, a JSON
+// header, then a blob area. Large payloads (CSS and JS code) live in the blob area as raw bytes, never
+// escaped into JSON; the header names them as `[offset, length]` in fields ending in `_blob`.
+
+/// `[offset, length]` of a blob in the blob area.
+pub type Blob = [u64; 2];
+
+pub struct Frame<'a> { pub header: &'a [u8], blobs: &'a [u8] }
+
+impl<'a> Frame<'a> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, String> {
+        if bytes.len() < 8 { return Err("the request is shorter than its frame header".into()); }
+        let n = u64::from_le_bytes(bytes[..8].try_into().map_err(|_| "frame header")?);
+        let end = usize::try_from(n).ok().and_then(|n| n.checked_add(8)).filter(|&e| e <= bytes.len())
+            .ok_or("the request's header runs past its end")?;
+        Ok(Frame { header: &bytes[8..end], blobs: &bytes[end..] })
+    }
+    pub fn blob(&self, [off, len]: Blob) -> Result<&'a [u8], String> {
+        let (off, len) = (off as usize, len as usize);
+        self.blobs.get(off..off.checked_add(len).ok_or("blob range")?).ok_or_else(|| "a blob runs past the request's end".to_string())
+    }
+    pub fn text(&self, b: Blob) -> Result<String, String> {
+        String::from_utf8(self.blob(b)?.to_vec()).map_err(|_| "a blob is not valid UTF-8".to_string())
+    }
+}
+
+#[derive(Default)]
+pub struct Writer { blobs: Vec<u8> }
+
+impl Writer {
+    pub fn add(&mut self, bytes: &[u8]) -> Blob {
+        let off = self.blobs.len() as u64;
+        self.blobs.extend_from_slice(bytes);
+        [off, bytes.len() as u64]
+    }
+    pub fn finish(self, header: &impl serde::Serialize) -> Result<Vec<u8>, String> {
+        let h = serde_json::to_vec(header).map_err(|e| e.to_string())?;
+        let mut out = Vec::with_capacity(8 + h.len() + self.blobs.len());
+        out.extend_from_slice(&(h.len() as u64).to_le_bytes());
+        out.extend_from_slice(&h);
+        out.extend_from_slice(&self.blobs);
+        Ok(out)
+    }
+}
+
+/// A framed answer with a header only.
+pub fn answer(header: &impl serde::Serialize) -> Result<Vec<u8>, String> { Writer::default().finish(header) }

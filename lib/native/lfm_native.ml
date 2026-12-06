@@ -49,15 +49,56 @@ let problems k v =
       })
     (list k v)
 
-(* One engine call: the answer decoded by [decode], or why there is none. *)
+(* ── Framed messages (native/rust/src/util.rs): an 8-byte little-endian header length, a JSON
+   header, then a blob area. Code travels as raw bytes in the blob area, named in the header as
+   [offset, length] in fields ending in _blob; it is never escaped into JSON. ── *)
+
+module Frame = struct
+  let writer () : Buffer.t = Buffer.create 4096
+
+  let blob w s : Json.t =
+    let off = Buffer.length w in
+    Buffer.add_string w s;
+    `List [ `Int off; `Int (String.length s) ]
+
+  let encode w (header : Json.t) =
+    let h = Json.to_string header in
+    let b = Buffer.create (8 + String.length h + Buffer.length w) in
+    let len = Bytes.create 8 in
+    Bytes.set_int64_le len 0 (Int64.of_int (String.length h));
+    Buffer.add_bytes b len;
+    Buffer.add_string b h;
+    Buffer.add_buffer b w;
+    Buffer.contents b
+
+  (* The header, and a reader of the blobs it names. *)
+  let decode s =
+    let n = String.length s in
+    if n < 8 then Error "the answer is shorter than its frame header"
+    else
+      let h = Int64.to_int (String.get_int64_le s 0) in
+      if h < 0 || h > n - 8 then Error "the answer's header runs past its end"
+      else
+        let blobs = 8 + h in
+        let blob v k =
+          match req k v with
+          | `List [ `Int off; `Int len ] when off >= 0 && len >= 0 && blobs + off + len <= n ->
+              String.sub s (blobs + off) len
+          | _ -> malformed (k ^ " is not a blob in the answer")
+        in
+        Result.map (fun header -> (header, blob)) (Json.of_string (String.sub s 8 h))
+end
+
+(* One engine call: the answer decoded by [decode] (given the header and its blob reader), or why
+   there is none. *)
 let call engine f request decode =
-  match Json.of_string (f request) with
-  | Error e -> Error (Printf.sprintf "%s answered with unreadable JSON (%s)" engine e)
-  | Ok v -> (
+  match Frame.decode (f request) with
+  | Error e -> Error (Printf.sprintf "%s answered with an unreadable frame (%s)" engine e)
+  | Ok (v, blob) -> (
       match opt_str "error" v with
       | Some e -> Error (Printf.sprintf "%s failed: %s" engine e)
       | None -> (
-          try Ok (decode v)
+          try Ok (decode v blob)
           with Malformed what -> Error (Printf.sprintf "%s answered malformed: %s" engine what)))
 
 (* Pair answers with requests by position; a count that differs is a malformed answer. *)
@@ -79,47 +120,49 @@ module Css = struct
     urls : url list;
   }
 
-  let bundle ~minify (sheets : sheet list) =
+  let bundle ~minify (sheets : ('k * sheet) list) =
     if sheets = [] then Ok []
     else
+      let w = Frame.writer () in
       let request =
-        Json.to_string
+        Frame.encode w
           (`Assoc
              [
                ("minify", `Bool minify);
                ( "sheets",
                  `List
                    (List.mapi
-                      (fun i (s : sheet) ->
+                      (fun i (_, (s : sheet)) ->
                         `Assoc
                           [
                             ("id", `String (string_of_int i));
                             ("path", `String s.path);
-                            ("code", `String s.code);
+                            ("code_blob", Frame.blob w s.code);
                           ])
                       sheets) );
              ])
       in
-      call "Lightning CSS" css_bundle request (fun v ->
+      call "Lightning CSS" css_bundle request (fun v blob ->
           paired "sheets" sheets (list "sheets" v)
-          |> List.map (fun (_, x) ->
-              {
-                code = str "code" x;
-                errors = problems "errors" x;
-                warnings = problems "warnings" x;
-                imports = strings "imports" x;
-                urls =
-                  List.map
-                    (fun u ->
-                      {
-                        placeholder = str "placeholder" u;
-                        url = str "url" u;
-                        file = str "file" u;
-                        line = int "line" u;
-                        column = int "column" u;
-                      })
-                    (list "urls" x);
-              }))
+          |> List.map (fun ((key, _), x) ->
+              ( key,
+                {
+                  code = blob x "code_blob";
+                  errors = problems "errors" x;
+                  warnings = problems "warnings" x;
+                  imports = strings "imports" x;
+                  urls =
+                    List.map
+                      (fun u ->
+                        {
+                          placeholder = str "placeholder" u;
+                          url = str "url" u;
+                          file = str "file" u;
+                          line = int "line" u;
+                          column = int "column" u;
+                        })
+                      (list "urls" x);
+                } )))
 end
 
 module Js = struct
@@ -137,12 +180,12 @@ module Js = struct
 
   let loader_name = function Js -> "js" | Ts -> "ts" | Tsx -> "tsx" | Jsx -> "jsx"
 
-  let enc (e : entry) =
+  let enc w (e : entry) =
     `Assoc
       [
         ("id", `String e.id);
         ("path", `String e.path);
-        ("code", `String e.code);
+        ("code_blob", Frame.blob w e.code);
         ("loader", `String (loader_name e.loader));
       ]
 
@@ -151,18 +194,19 @@ module Js = struct
   let bundle ~minify ~splitting ~outdir ?(modules = []) (entries : entry list) =
     if entries = [] then Ok empty
     else
+      let w = Frame.writer () in
       let request =
-        Json.to_string
+        Frame.encode w
           (`Assoc
              [
                ("minify", `Bool minify);
                ("splitting", `Bool splitting);
                ("outdir", `String outdir);
-               ("entries", `List (List.map enc entries));
-               ("modules", `List (List.map enc modules));
+               ("entries", `List (List.map (enc w) entries));
+               ("modules", `List (List.map (enc w) modules));
              ])
       in
-      call "esbuild" js_bundle request (fun v ->
+      call "esbuild" js_bundle request (fun v blob ->
           let obj k =
             match opt k v with Some (`Assoc l) -> l | Some `Null | None -> [] | _ -> malformed k
           in
@@ -173,7 +217,9 @@ module Js = struct
           in
           {
             outputs =
-              List.map (fun x -> { path = str "path" x; code = str "code" x }) (list "outputs" v);
+              List.map
+                (fun x -> { path = str "path" x; code = blob x "code_blob" })
+                (list "outputs" v);
             entries =
               List.map
                 (fun (k, x) -> match x with `String s -> (k, s) | _ -> malformed "entries")
@@ -200,22 +246,24 @@ module Image = struct
     if files = [] then Ok []
     else
       let request =
-        Json.to_string (`Assoc [ ("files", `List (List.map (fun f -> `String f) files)) ])
+        Frame.encode (Frame.writer ())
+          (`Assoc [ ("files", `List (List.map (fun (_, f) -> `String f) files)) ])
       in
-      call "the image probe" image_probe request (fun v ->
+      call "the image probe" image_probe request (fun v _ ->
           paired "images" files (list "images" v)
-          |> List.map (fun (_, x) ->
-              match opt_str "error" x with
-              | Some e -> Error (String.trim e)
-              | None ->
-                  Ok
-                    {
-                      format = format_of (str "format" x);
-                      width = int "width" x;
-                      height = int "height" x;
-                      alpha = bool "alpha" x;
-                      animated = bool "animated" x;
-                    }))
+          |> List.map (fun ((tag, _), x) ->
+              ( tag,
+                match opt_str "error" x with
+                | Some e -> Error (String.trim e)
+                | None ->
+                    Ok
+                      {
+                        format = format_of (str "format" x);
+                        width = int "width" x;
+                        height = int "height" x;
+                        alpha = bool "alpha" x;
+                        animated = bool "animated" x;
+                      } )))
 
   type kind = Webp | Jpeg | Png | Ico
   type fit = Scale | Cover | Pad of float
@@ -233,9 +281,14 @@ module Image = struct
   let out ?(height = 0) ?(fit = Scale) ?(quality = 78.) ?background ~kind ~width path =
     { path; kind; width; height; fit; quality; background }
 
-  type job = { src : string; outs : out list; fonts : string list }
+  type 'o job = { src : string; outs : ('o * out) list; fonts : string list }
   type written = { width : int; height : int; bytes : int }
-  type decoded = { width : int; height : int; outs : (written, string) Stdlib.result list }
+
+  type 'o decoded = {
+    width : int;
+    height : int;
+    outs : ('o * (written, string) Stdlib.result) list;
+  }
 
   let enc_out (o : out) =
     `Assoc
@@ -259,45 +312,47 @@ module Image = struct
     if jobs = [] then Ok []
     else
       let request =
-        Json.to_string
+        Frame.encode (Frame.writer ())
           (`Assoc
              [
                ( "jobs",
                  `List
                    (List.map
-                      (fun (j : job) ->
+                      (fun (j : _ job) ->
                         `Assoc
                           [
                             ("src", `String j.src);
-                            ("outs", `List (List.map enc_out j.outs));
+                            ("outs", `List (List.map (fun (_, o) -> enc_out o) j.outs));
                             ("fonts", `List (List.map (fun f -> `String f) j.fonts));
                           ])
                       jobs) );
              ])
       in
-      call "the image encoder" image_encode request (fun v ->
+      call "the image encoder" image_encode request (fun v _ ->
           paired "images" jobs (list "jobs" v)
-          |> List.map (fun ((j : job), x) ->
-              match opt_str "error" x with
-              | Some e -> Error (String.trim e)
-              | None ->
-                  Ok
-                    {
-                      width = int "width" x;
-                      height = int "height" x;
-                      outs =
-                        paired "variants" j.outs (list "outs" x)
-                        |> List.map (fun (_, w) ->
-                            match opt_str "error" w with
-                            | Some e -> Error (String.trim e)
-                            | None ->
-                                Ok
-                                  {
-                                    width = int "width" w;
-                                    height = int "height" w;
-                                    bytes = int "bytes" w;
-                                  });
-                    }))
+          |> List.map (fun ((j : _ job), x) ->
+              ( j,
+                match opt_str "error" x with
+                | Some e -> Error (String.trim e)
+                | None ->
+                    Ok
+                      {
+                        width = int "width" x;
+                        height = int "height" x;
+                        outs =
+                          paired "variants" j.outs (list "outs" x)
+                          |> List.map (fun ((tag, _), w) ->
+                              ( tag,
+                                match opt_str "error" w with
+                                | Some e -> Error (String.trim e)
+                                | None ->
+                                    Ok
+                                      {
+                                        width = int "width" w;
+                                        height = int "height" w;
+                                        bytes = int "bytes" w;
+                                      } ));
+                      } )))
 end
 
 (* ── Tests: the engines through the real archives ── *)
@@ -313,13 +368,14 @@ let%test
     ok
       (Css.bundle ~minify:true
          [
-           {
-             path = Filename.concat tmp "page.css";
-             code = "@import \"./base.css\";\n.a { color: red; & .b { color: blue } }";
-           };
+           ( (),
+             {
+               Css.path = Filename.concat tmp "page.css";
+               code = "@import \"./base.css\";\n.a { color: red; & .b { color: blue } }";
+             } );
          ])
   with
-  | [ r ] ->
+  | [ ((), r) ] ->
       r.errors = []
       && r.code = "body{margin:0}.a{color:red}.a .b{color:#00f}"
       && r.imports = [ Filename.concat tmp "./base.css" ]
@@ -332,13 +388,14 @@ let%test "css: every url() is a placeholder, attributed to the file that wrote i
     ok
       (Css.bundle ~minify:true
          [
-           {
-             path = Filename.concat tmp "page.css";
-             code = "@import \"./fonts.css\";\n.h { background: url('img/x.png') }";
-           };
+           ( (),
+             {
+               Css.path = Filename.concat tmp "page.css";
+               code = "@import \"./fonts.css\";\n.h { background: url('img/x.png') }";
+             } );
          ])
   with
-  | [ r ] -> (
+  | [ ((), r) ] -> (
       match
         List.sort compare (List.map (fun (u : Css.url) -> (u.url, Filename.basename u.file)) r.urls)
       with
@@ -352,11 +409,11 @@ let%test "css: a problem has the author's line and column; a root-absolute impor
     ok
       (Css.bundle ~minify:true
          [
-           { path = "/x/page.css"; code = ".a { color: red }\n.b[ { color: blue }\n" };
-           { path = "/x/other.css"; code = "@import \"/etc/x.css\";" };
+           (1, { Css.path = "/x/page.css"; code = ".a { color: red }\n.b[ { color: blue }\n" });
+           (2, { Css.path = "/x/other.css"; code = "@import \"/etc/x.css\";\u{0000}" });
          ])
   with
-  | [ r; root ] -> (
+  | [ (1, r); (2, root) ] -> (
       (match r.errors @ r.warnings with
         | p :: _ -> p.file = "/x/page.css" && p.line >= 2
         | [] -> false)
@@ -396,7 +453,8 @@ let%test "image probe: orientation, profile, alpha, animation, SVG and errors, i
   match
     ok
       (Image.probe
-         (List.map fixture
+         (List.map
+            (fun f -> (f, fixture f))
             [
               "oriented.jpg";
               "p3.png";
@@ -407,7 +465,7 @@ let%test "image probe: orientation, profile, alpha, animation, SVG and errors, i
               "nope.png";
             ]))
   with
-  | [ Ok o; Ok p; Ok a; Ok g; Ok s; Error _; Error _ ] ->
+  | [ (_, Ok o); (_, Ok p); (_, Ok a); (_, Ok g); (_, Ok s); (_, Error _); (_, Error _) ] ->
       (o.format, o.width, o.height) = (Jpeg, 30, 60)
       && (p.format, p.width, p.height, p.alpha) = (Png, 64, 48, false)
       && a.alpha && g.animated && (not o.animated)
@@ -426,35 +484,41 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
              src = fixture "oriented.jpg";
              fonts = [];
              outs =
-               [
-                 Image.out ~kind:Webp ~width:20 (o "a-20.webp");
-                 Image.out ~kind:Webp ~width:400 (o "a-big.webp");
-                 Image.out ~kind:Jpeg ~width:40 ~height:20 ~fit:Cover (o "a.jpg");
-               ];
+               List.map
+                 (fun x -> ((), x))
+                 [
+                   Image.out ~kind:Webp ~width:20 (o "a-20.webp");
+                   Image.out ~kind:Webp ~width:400 (o "a-big.webp");
+                   Image.out ~kind:Jpeg ~width:40 ~height:20 ~fit:Cover (o "a.jpg");
+                 ];
            };
            {
              src = fixture "logo.svg";
              fonts = [];
              outs =
-               [
-                 Image.out ~kind:Png ~width:180 (o "touch.png");
-                 Image.out ~kind:Ico ~width:32 (o "favicon.ico");
-                 Image.out ~kind:Png ~width:512 ~fit:(Pad 0.8) ~background:(255, 255, 255, 255)
-                   (o "maskable.png");
-               ];
+               List.map
+                 (fun x -> ((), x))
+                 [
+                   Image.out ~kind:Png ~width:180 (o "touch.png");
+                   Image.out ~kind:Ico ~width:32 (o "favicon.ico");
+                   Image.out ~kind:Png ~width:512 ~fit:(Pad 0.8) ~background:(255, 255, 255, 255)
+                     (o "maskable.png");
+                 ];
            };
            {
              src = fixture "broken.jpg";
              fonts = [];
-             outs = [ Image.out ~kind:Webp ~width:10 (o "x") ];
+             outs = [ ((), Image.out ~kind:Webp ~width:10 (o "x")) ];
            };
          ])
   in
   let dims l =
-    List.map (function Ok (w : Image.written) -> Some (w.width, w.height) | Error _ -> None) l
+    List.map
+      (function _, Ok (w : Image.written) -> Some (w.width, w.height) | _, Error _ -> None)
+      l
   in
   match r with
-  | [ Ok a; Ok s; Error _ ] ->
+  | [ (_, Ok a); (_, Ok s); (_, Error _) ] ->
       (a.width, a.height) = (30, 60)
       && dims a.outs = [ Some (20, 40); Some (30, 60); Some (40, 20) ]
       && dims s.outs = [ Some (180, 180); Some (32, 32); Some (512, 512) ]
@@ -470,11 +534,14 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
   | _ -> false
 
 let%test "a malformed answer is an error, never an empty default" =
+  let framed j = Frame.encode (Frame.writer ()) j in
   Result.is_error
     (call "test"
-       (fun _ -> "{\"sheets\":[{}]}")
+       (fun _ -> framed (`Assoc [ ("sheets", `List [ `Assoc [] ]) ]))
        ""
-       (fun v -> List.map (str "code") (list "sheets" v)))
-  && call "test" (fun _ -> "{\"error\":\"panic: boom\"}") "" (fun _ -> ())
+       (fun v b -> List.map (fun x -> b x "code_blob") (list "sheets" v)))
+  && call "test" (fun _ -> framed (`Assoc [ ("error", `String "panic: boom") ])) "" (fun _ _ -> ())
      = Error "test failed: panic: boom"
-  && Result.is_error (call "test" (fun _ -> "not json") "" (fun _ -> ()))
+  && Result.is_error (call "test" (fun _ -> "short") "" (fun _ _ -> ()))
+  && Result.is_error
+       (call "test" (fun _ -> "\255\255\255\255\255\255\255\127{}") "" (fun _ _ -> ()))

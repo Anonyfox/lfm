@@ -1,6 +1,7 @@
-//! lfm's Rust engines behind a C ABI. Requests and responses cross as NUL-terminated UTF-8 JSON; a
-//! response is owned by this side until `lfm_rs_free` gives it back.
-use std::ffi::{c_char, CStr, CString};
+//! lfm's Rust engines behind a C ABI. Every call takes a request buffer with its length and returns an
+//! answer buffer, writing its length to `out_len`; both are framed messages (see `util.rs`). An answer
+//! is owned by this side until `lfm_rs_free` gives it back with the same length.
+use std::ffi::c_char;
 
 mod css;
 mod image;
@@ -12,34 +13,41 @@ pub extern "C" fn lfm_rs_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
 }
 
-/// Run one engine call. Its answer is the engine's JSON, or `{"error": "…"}` when the request was
+/// Run one engine call. The answer is the engine's, or a header `{"error": "…"}` when the request was
 /// bad, the engine failed, or it panicked: a panic never crosses into OCaml and never goes unreported.
-fn call(input: *const c_char, f: fn(&str) -> Result<String, String>) -> *mut c_char {
+fn call(req: *const u8, len: usize, out_len: *mut usize, f: fn(&util::Frame) -> Result<Vec<u8>, String>) -> *mut u8 {
     static QUIET: std::sync::Once = std::sync::Once::new();
     // Panics are answers, not noise on lfm's stderr.
     QUIET.call_once(|| std::panic::set_hook(Box::new(|_| {})));
-    let out = match unsafe { CStr::from_ptr(input) }.to_str() {
-        Err(_) => Err("the request is not valid UTF-8".to_string()),
-        Ok(s) => std::panic::catch_unwind(|| f(s)).unwrap_or_else(|p| Err(format!("panic: {}", util::panic_message(&*p)))),
-    };
-    let json = out.unwrap_or_else(|e| serde_json::json!({ "error": e }).to_string());
-    CString::new(json).map(|c| c.into_raw()).unwrap_or(std::ptr::null_mut())
+    // SAFETY: the caller passes a buffer of exactly `len` bytes that outlives this call.
+    let bytes = if req.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(req, len) } };
+    let out = util::Frame::parse(bytes)
+        .and_then(|frame| std::panic::catch_unwind(|| f(&frame)).unwrap_or_else(|p| Err(format!("panic: {}", util::panic_message(&*p)))))
+        .or_else(|e| util::answer(&serde_json::json!({ "error": e })))
+        .unwrap_or_default();
+    let boxed = out.into_boxed_slice();
+    // SAFETY: `out_len` points at a size_t the caller owns.
+    unsafe { *out_len = boxed.len() };
+    Box::into_raw(boxed).cast()
 }
 
-/// Bundle and minify every stylesheet of a compile (see `css.rs` for the JSON shapes).
+/// Bundle and minify every stylesheet of a compile (see `css.rs`).
 #[unsafe(no_mangle)]
-pub extern "C" fn lfm_css_bundle(request: *const c_char) -> *mut c_char { call(request, css::bundle) }
+pub extern "C" fn lfm_css_bundle(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, css::bundle) }
 
 /// Read every image's format and displayed size from its header (see `image.rs`).
 #[unsafe(no_mangle)]
-pub extern "C" fn lfm_image_probe(request: *const c_char) -> *mut c_char { call(request, image::probe) }
+pub extern "C" fn lfm_image_probe(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, image::probe) }
 
 /// Decode each source once and write every requested variant (see `image.rs`).
 #[unsafe(no_mangle)]
-pub extern "C" fn lfm_image_encode(request: *const c_char) -> *mut c_char { call(request, image::encode) }
+pub extern "C" fn lfm_image_encode(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, image::encode) }
 
-/// Returns a response string to Rust's allocator.
+/// Return an answer to Rust's allocator, with the length it was returned with.
 #[unsafe(no_mangle)]
-pub extern "C" fn lfm_rs_free(p: *mut c_char) {
-    if !p.is_null() { drop(unsafe { CString::from_raw(p) }); }
+pub extern "C" fn lfm_rs_free(p: *mut u8, len: usize) {
+    if !p.is_null() {
+        // SAFETY: `p` and `len` are exactly what `call` returned from `Box<[u8]>::into_raw`.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, len)) });
+    }
 }
