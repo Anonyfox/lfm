@@ -40,15 +40,15 @@ and common a b =
   | _ -> Unknown
 
 let kind = function
-  | Str -> "a string"
-  | Int -> "an integer"
-  | Float -> "a number"
-  | Bool -> "a boolean"
-  | None_ -> "none"
-  | Markup -> "component HTML"
+  | Str -> V.describe `Str
+  | Int -> V.describe `Int
+  | Float -> V.describe `Float
+  | Bool -> V.describe `Bool
+  | None_ -> V.describe `None
+  | Markup -> V.describe `Markup
+  | List _ -> V.describe `List
+  | Map _ -> V.describe `Map
   | Unknown -> "a value"
-  | List _ -> "a list"
-  | Map _ -> "a map"
   | Items _ -> "a list of pairs"
 
 type component = {
@@ -59,7 +59,9 @@ type component = {
   uses_caller : bool;
 }
 
-let reserved = [ "page"; "site"; "loop"; "caller"; "none"; "true"; "false" ]
+(* Names a template has without binding them, and the names no component may take. *)
+let implicit = [ "page"; "site"; "loop"; "caller" ]
+let reserved = implicit @ [ "none"; "true"; "false" ]
 
 let component_name n =
   let ident =
@@ -112,12 +114,7 @@ let rec path_text e =
 
 let guarded c e =
   match path_text e with
-  | Some p ->
-      List.exists
-        (fun g ->
-          g = p
-          || (String.length p > String.length g && String.sub p 0 (String.length g + 1) = g ^ "."))
-        c.guards
+  | Some p -> List.exists (fun g -> g = p || String.starts_with ~prefix:(g ^ ".") p) c.guards
   | None -> false
 
 (* Paths an if condition proves present in its then-branch. *)
@@ -623,10 +620,7 @@ let infer ~name ~file ns =
     !page_at;
   let inputs =
     List.sort_uniq compare
-      (List.filter
-         (fun x ->
-           (not (List.mem x !binds)) && not (List.mem x [ "site"; "loop"; "caller"; "page" ]))
-         !reads)
+      (List.filter (fun x -> (not (List.mem x !binds)) && not (List.mem x implicit)) !reads)
   in
   if !found <> [] then Error !found
   else Ok { name; file; nodes = ns; inputs; uses_caller = !caller }

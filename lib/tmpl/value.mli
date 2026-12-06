@@ -14,6 +14,9 @@ type t =
 val truthy : t -> bool
 (** Jinja's truthiness: empty strings, lists and maps, zero, [false] and [none] are false. *)
 
+val describe : [ `Str | `Int | `Float | `Bool | `None | `List | `Map | `Markup ] -> string
+(** How messages name a kind of value; the checker's shapes use the same words. *)
+
 val kind : t -> string
 (** ["a string"], ["a list"], … for messages. *)
 

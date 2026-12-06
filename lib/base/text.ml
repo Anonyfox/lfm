@@ -17,6 +17,23 @@ let find ?(from = 0) s sub =
 
 let contains s sub = find s sub <> None
 
+let at s pos sub =
+  let m = String.length sub in
+  pos >= 0
+  && pos + m <= String.length s
+  &&
+  let rec eq k = k = m || (s.[pos + k] = sub.[k] && eq (k + 1)) in
+  eq 0
+
+let starts_with_ci ~prefix s =
+  let m = String.length prefix in
+  String.length s >= m
+  &&
+  let rec eq k =
+    k = m || (Char.lowercase_ascii s.[k] = Char.lowercase_ascii prefix.[k] && eq (k + 1))
+  in
+  eq 0
+
 (* A UTF-8 byte order mark is not content. *)
 let strip_bom s =
   if String.starts_with ~prefix:"\xEF\xBB\xBF" s then String.sub s 3 (String.length s - 3) else s
@@ -27,6 +44,13 @@ let%test "find" =
   && find "abc" "" = Some 0
   && find "" "a" = None
   && contains "x<text y" "<text"
+  && starts_with_ci ~prefix:"doctype" "DOCTYPE html"
+  && starts_with_ci ~prefix:"on" "onclick"
+  && (not (starts_with_ci ~prefix:"doctype" "doc"))
+  && starts_with_ci ~prefix:"" "" && at "abcd" 1 "bc"
+  && (not (at "abcd" 3 "de"))
+  && (not (at "ab" (-1) "a"))
+  && at "ab" 2 ""
 
 let%prop "agrees with a naive search [budget 100ms: 100 random pairs]" =
  fun (s : string) (sub : string) ->

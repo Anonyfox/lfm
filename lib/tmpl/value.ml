@@ -18,15 +18,25 @@ let truthy = function
   | List l -> l <> []
   | Map m -> m <> []
 
+let describe = function
+  | `Str -> "a string"
+  | `Int -> "an integer"
+  | `Float -> "a number"
+  | `Bool -> "a boolean"
+  | `None -> "none"
+  | `List -> "a list"
+  | `Map -> "a map"
+  | `Markup -> "component HTML"
+
 let kind = function
-  | Str _ -> "a string"
-  | Int _ -> "an integer"
-  | Float _ -> "a number"
-  | Bool _ -> "a boolean"
-  | None_ -> "none"
-  | List _ -> "a list"
-  | Map _ -> "a map"
-  | Markup _ -> "markup"
+  | Str _ -> describe `Str
+  | Int _ -> describe `Int
+  | Float _ -> describe `Float
+  | Bool _ -> describe `Bool
+  | None_ -> describe `None
+  | List _ -> describe `List
+  | Map _ -> describe `Map
+  | Markup _ -> describe `Markup
 
 (* Python's repr: the shortest text that reads back as the same float, with ".0" on integral values. *)
 let float_text f =
@@ -52,10 +62,16 @@ let rec to_json : t -> Lfm_base.Json.t option = function
   | Bool b -> Some (`Bool b)
   | None_ -> Some `Null
   | List l ->
-      let items = List.map to_json l in
-      if List.mem None items then None else Some (`List (List.map Option.get items))
+      Option.map
+        (fun l -> `List l)
+        (List.fold_right
+           (fun x acc -> Option.bind acc (fun l -> Option.map (fun j -> j :: l) (to_json x)))
+           l (Some []))
   | Map m ->
-      let items = List.map (fun (k, x) -> (k, to_json x)) m in
-      if List.exists (fun (_, x) -> x = None) items then None
-      else Some (`Assoc (List.map (fun (k, x) -> (k, Option.get x)) items))
+      Option.map
+        (fun l -> `Assoc l)
+        (List.fold_right
+           (fun (k, x) acc ->
+             Option.bind acc (fun l -> Option.map (fun j -> (k, j) :: l) (to_json x)))
+           m (Some []))
   | Markup _ -> None

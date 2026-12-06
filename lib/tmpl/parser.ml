@@ -1,7 +1,5 @@
 open Ast
 
-exception Err of loc * string * string
-
 let filters = List.map fst Ast.filters
 
 let method_fix = function
@@ -29,15 +27,86 @@ let locator (base : loc) s =
     done;
     { line = !line; column = !col }
 
+(* The operators and punctuation of an expression: a closed set, so a mistyped one is a compile
+   error, not a token that never matches. *)
+module Op = struct
+  type t =
+    | Eq
+    | Ne
+    | Le
+    | Ge
+    | Lt
+    | Gt
+    | Lparen
+    | Rparen
+    | Lbracket
+    | Rbracket
+    | Lbrace
+    | Rbrace
+    | Comma
+    | Colon
+    | Dot
+    | Pipe
+    | Tilde
+    | Plus
+    | Minus
+    | Star
+    | Percent
+    | Assign
+
+  let to_string = function
+    | Eq -> "=="
+    | Ne -> "!="
+    | Le -> "<="
+    | Ge -> ">="
+    | Lt -> "<"
+    | Gt -> ">"
+    | Lparen -> "("
+    | Rparen -> ")"
+    | Lbracket -> "["
+    | Rbracket -> "]"
+    | Lbrace -> "{"
+    | Rbrace -> "}"
+    | Comma -> ","
+    | Colon -> ":"
+    | Dot -> "."
+    | Pipe -> "|"
+    | Tilde -> "~"
+    | Plus -> "+"
+    | Minus -> "-"
+    | Star -> "*"
+    | Percent -> "%"
+    | Assign -> "="
+
+  let of_string = function
+    | "==" -> Some Eq
+    | "!=" -> Some Ne
+    | "<=" -> Some Le
+    | ">=" -> Some Ge
+    | "<" -> Some Lt
+    | ">" -> Some Gt
+    | "(" -> Some Lparen
+    | ")" -> Some Rparen
+    | "[" -> Some Lbracket
+    | "]" -> Some Rbracket
+    | "{" -> Some Lbrace
+    | "}" -> Some Rbrace
+    | "," -> Some Comma
+    | ":" -> Some Colon
+    | "." -> Some Dot
+    | "|" -> Some Pipe
+    | "~" -> Some Tilde
+    | "+" -> Some Plus
+    | "-" -> Some Minus
+    | "*" -> Some Star
+    | "%" -> Some Percent
+    | "=" -> Some Assign
+    | _ -> None
+end
+
 (* ── Expression tokens ── *)
 
-type tok =
-  | Name of string
-  | Str_t of string
-  | Int_t of int
-  | Float_t of float
-  | Op of string (* punctuation and operators *)
-  | Eof
+type tok = Name of string | Str_t of string | Int_t of int | Float_t of float | Op of Op.t | Eof
 
 let lex_expr (base : loc) s =
   let n = String.length s in
@@ -79,7 +148,8 @@ let lex_expr (base : loc) s =
                  match int_of_string_opt raw with
                  | Some v -> Int_t v
                  | None ->
-                     raise (Err (loc_at i, "This integer is too large.", "Use a smaller number."))),
+                     raise
+                       (Problem (loc_at i, "This integer is too large.", "Use a smaller number."))),
               loc_at i )
             :: !toks;
           go !j
@@ -88,7 +158,8 @@ let lex_expr (base : loc) s =
           let rec str j =
             if j >= n then
               raise
-                (Err (loc_at i, "The string is not closed.", Printf.sprintf "Close it with %c." q))
+                (Problem
+                   (loc_at i, "The string is not closed.", Printf.sprintf "Close it with %c." q))
             else if s.[j] = q then j + 1
             else if s.[j] = '\\' && j + 1 < n then (
               (match s.[j + 1] with
@@ -110,26 +181,29 @@ let lex_expr (base : loc) s =
             | "==" | "!=" | "<=" | ">=" | "//" | "**" -> (two, 2)
             | _ -> (String.make 1 s.[i], 1)
           in
-          (match op with
-          | "/" | "//" ->
-              raise
-                (Err
-                   ( loc_at i,
-                     "Division is not in the subset.",
-                     "Pages do not divide; put the computed value in config." ))
-          | "**" ->
-              raise
-                (Err (loc_at i, "Powers are not in the subset.", "Put the computed value in config."))
-          | "==" | "!=" | "<=" | ">=" | "<" | ">" | "(" | ")" | "[" | "]" | "{" | "}" | "," | ":"
-          | "." | "|" | "~" | "+" | "-" | "*" | "%" | "=" ->
-              ()
-          | _ ->
-              raise
-                (Err
-                   ( loc_at i,
-                     Printf.sprintf "%S is not part of a template expression." op,
-                     "Remove it." )));
-          toks := (Op op, loc_at i) :: !toks;
+          (match Op.of_string op with
+          | Some _ -> ()
+          | None -> (
+              match op with
+              | "/" | "//" ->
+                  raise
+                    (Problem
+                       ( loc_at i,
+                         "Division is not in the subset.",
+                         "Pages do not divide; put the computed value in config." ))
+              | "**" ->
+                  raise
+                    (Problem
+                       ( loc_at i,
+                         "Powers are not in the subset.",
+                         "Put the computed value in config." ))
+              | _ ->
+                  raise
+                    (Problem
+                       ( loc_at i,
+                         Printf.sprintf "%S is not part of a template expression." op,
+                         "Remove it." ))));
+          (match Op.of_string op with Some o -> toks := (Op o, loc_at i) :: !toks | None -> ());
           go (i + len)
   in
   go 0;
@@ -141,8 +215,11 @@ type p = { toks : (tok * loc) array; mutable k : int }
 
 let peek p = fst p.toks.(p.k)
 let ploc p = snd p.toks.(p.k)
+
+(* The token after the next; the end past the last. *)
+let peek2 p = if p.k + 1 < Array.length p.toks then fst p.toks.(p.k + 1) else Eof
 let bump p = if p.k < Array.length p.toks - 1 then p.k <- p.k + 1
-let fail p what fix = raise (Err (ploc p, what, fix))
+let fail p what fix = raise (Problem (ploc p, what, fix))
 
 let eat p o =
   if peek p = Op o then (
@@ -151,7 +228,10 @@ let eat p o =
   else false
 
 let expect p o =
-  if not (eat p o) then fail p (Printf.sprintf "Expected %s here." o) (Printf.sprintf "Add %s." o)
+  if not (eat p o) then
+    fail p
+      (Printf.sprintf "Expected %s here." (Op.to_string o))
+      (Printf.sprintf "Add %s." (Op.to_string o))
 
 let is_kw p w = peek p = Name w
 
@@ -207,15 +287,14 @@ and compare_ p =
   let rec loop () =
     let op =
       match peek p with
-      | Op "==" -> Some Eq
-      | Op "!=" -> Some Ne
-      | Op "<" -> Some Lt
-      | Op "<=" -> Some Le
-      | Op ">" -> Some Gt
-      | Op ">=" -> Some Ge
+      | Op Op.Eq -> Some Eq
+      | Op Op.Ne -> Some Ne
+      | Op Op.Lt -> Some Lt
+      | Op Op.Le -> Some Le
+      | Op Op.Gt -> Some Gt
+      | Op Op.Ge -> Some Ge
       | Name "in" -> Some In
-      | Name "not" when match fst p.toks.(p.k + 1) with Name "in" -> true | _ -> false ->
-          Some Not_in
+      | Name "not" when match peek2 p with Name "in" -> true | _ -> false -> Some Not_in
       | _ -> None
     in
     match op with
@@ -234,12 +313,12 @@ and add p =
   let a = ref (concat p) in
   let rec loop () =
     match peek p with
-    | Op "+" ->
+    | Op Op.Plus ->
         bump p;
         let b = concat p in
         a := mk !a.loc (Binop (Add, !a, b));
         loop ()
-    | Op "-" ->
+    | Op Op.Minus ->
         bump p;
         let b = concat p in
         a := mk !a.loc (Binop (Sub, !a, b));
@@ -251,7 +330,7 @@ and add p =
 
 and concat p =
   let a = ref (mul p) in
-  while peek p = Op "~" do
+  while peek p = Op Op.Tilde do
     bump p;
     let b = mul p in
     a := mk !a.loc (Binop (Concat, !a, b))
@@ -262,12 +341,12 @@ and mul p =
   let a = ref (unary p) in
   let rec loop () =
     match peek p with
-    | Op "*" ->
+    | Op Op.Star ->
         bump p;
         let b = unary p in
         a := mk !a.loc (Binop (Mul, !a, b));
         loop ()
-    | Op "%" ->
+    | Op Op.Percent ->
         bump p;
         let b = unary p in
         a := mk !a.loc (Binop (Mod, !a, b));
@@ -278,7 +357,7 @@ and mul p =
   !a
 
 and unary p =
-  if peek p = Op "-" then (
+  if peek p = Op Op.Minus then (
     let l = ploc p in
     bump p;
     mk l (Neg (unary p)))
@@ -307,17 +386,17 @@ and primary p =
         (Printf.sprintf "Write %s; lfm fmt lowercases it." (String.lowercase_ascii w))
   | Name "caller" ->
       bump p;
-      expect p "(";
-      expect p ")";
+      expect p Op.Lparen;
+      expect p Op.Rparen;
       mk l Caller
-  | Name x when fst p.toks.(p.k + 1) = Op "(" ->
+  | Name x when peek2 p = Op Op.Lparen ->
       bump p;
       bump p;
       if
         x = "range" || x = "dict" || x = "lipsum" || x = "namespace" || x = "cycler" || x = "joiner"
       then
         raise
-          (Err
+          (Problem
              ( l,
                x ^ "() is not in the subset.",
                "Templates have no functions; loop over a config list instead." ));
@@ -326,22 +405,22 @@ and primary p =
   | Name x ->
       bump p;
       mk l (Var x)
-  | Op "(" ->
+  | Op Op.Lparen ->
       bump p;
       let e = expr p in
-      expect p ")";
+      expect p Op.Rparen;
       e
-  | Op "[" ->
+  | Op Op.Lbracket ->
       bump p;
       let items = ref [] in
-      if not (eat p "]") then (
+      if not (eat p Op.Rbracket) then (
         items := [ expr p ];
-        while eat p "," do
-          if peek p <> Op "]" then items := expr p :: !items
+        while eat p Op.Comma do
+          if peek p <> Op Op.Rbracket then items := expr p :: !items
         done;
-        expect p "]");
+        expect p Op.Rbracket);
       mk l (List (List.rev !items))
-  | Op "{" ->
+  | Op Op.Lbrace ->
       bump p;
       let items = ref [] in
       let entry () =
@@ -352,40 +431,40 @@ and primary p =
               s
           | _ -> fail p "Map keys are strings." "Quote the key: {\"src\": x}."
         in
-        expect p ":";
+        expect p Op.Colon;
         items := (k, expr p) :: !items
       in
-      if not (eat p "}") then (
+      if not (eat p Op.Rbrace) then (
         entry ();
-        while eat p "," do
-          if peek p <> Op "}" then entry ()
+        while eat p Op.Comma do
+          if peek p <> Op Op.Rbrace then entry ()
         done;
-        expect p "}");
+        expect p Op.Rbrace);
       mk l (Map (List.rev !items))
   | Eof -> fail p "Expected an expression." "Complete the expression."
-  | Op o -> fail p (Printf.sprintf "Unexpected %s." o) "Check the expression."
+  | Op o -> fail p (Printf.sprintf "Unexpected %s." (Op.to_string o)) "Check the expression."
 
 and kwargs p =
   let acc = ref [] in
-  if not (eat p ")") then (
+  if not (eat p Op.Rparen) then (
     let one () =
-      match (peek p, fst p.toks.(p.k + 1)) with
-      | Name k, Op "=" ->
+      match (peek p, peek2 p) with
+      | Name k, Op Op.Assign ->
           bump p;
           bump p;
           acc := (k, expr p) :: !acc
       | _ -> fail p "Arguments must be named." "Write name=value: card(title=page.title)."
     in
     one ();
-    while eat p "," do
-      if peek p <> Op ")" then one ()
+    while eat p Op.Comma do
+      if peek p <> Op Op.Rparen then one ()
     done;
-    expect p ")");
+    expect p Op.Rparen);
   List.rev !acc
 
 and postfix p a =
   match peek p with
-  | Op "." ->
+  | Op Op.Dot ->
       bump p;
       let l = ploc p in
       let field =
@@ -398,74 +477,78 @@ and postfix p a =
             string_of_int i
         | _ -> fail p "Expected a name after the dot." "Write a.b."
       in
-      if peek p = Op "(" then
+      if peek p = Op Op.Lparen then
         raise
-          (Err
+          (Problem
              ( l,
                Printf.sprintf ".%s() is a method call, which the subset has no." field,
                method_fix field field ));
       postfix p (mk a.loc (Attr (a, field)))
-  | Op "[" ->
+  | Op Op.Lbracket ->
       bump p;
-      if eat p ":" then (
-        let hi = if peek p = Op "]" then None else Some (expr p) in
-        expect p "]";
+      if eat p Op.Colon then (
+        let hi = if peek p = Op Op.Rbracket then None else Some (expr p) in
+        expect p Op.Rbracket;
         postfix p (mk a.loc (Slice (a, None, hi))))
       else
         let i = expr p in
-        if eat p ":" then (
-          let hi = if peek p = Op "]" then None else Some (expr p) in
-          expect p "]";
+        if eat p Op.Colon then (
+          let hi = if peek p = Op Op.Rbracket then None else Some (expr p) in
+          expect p Op.Rbracket;
           postfix p (mk a.loc (Slice (a, Some i, hi))))
         else (
-          expect p "]";
+          expect p Op.Rbracket;
           postfix p (mk a.loc (Index (a, i))))
-  | Op "(" ->
+  | Op Op.Lparen ->
       fail p "Only components are called."
         "Call a component by name with named arguments: card(title=…)."
   | _ -> a
 
 and filters_and_tests p a =
   match peek p with
-  | Op "|" ->
+  | Op Op.Pipe ->
       bump p;
       let l = ploc p in
       let f = name p in
-      let filter = List.assoc_opt f Ast.filters in
-      if filter = None then
-        raise
-          (Err
-             ( l,
-               Printf.sprintf "%s is not one of the fifteen filters." f,
-               match f with
-               | "default" | "d" ->
-                   "There are no defaults: every value is set in config, or guarded with is \
-                    defined."
-               | "safe" -> "Config text is always escaped; put markup in the HTML, not in config."
-               | "escape" | "e" -> "Escaping is automatic; remove the filter."
-               | "title" | "capitalize" -> "Write the text as it should appear in config."
-               | _ -> "Use one of: " ^ String.concat ", " filters ^ "." ));
+      let filter =
+        match List.assoc_opt f Ast.filters with
+        | Some filter -> filter
+        | None ->
+            raise
+              (Problem
+                 ( l,
+                   Printf.sprintf "%s is not one of the fifteen filters." f,
+                   match f with
+                   | "default" | "d" ->
+                       "There are no defaults: every value is set in config, or guarded with is \
+                        defined."
+                   | "safe" ->
+                       "Config text is always escaped; put markup in the HTML, not in config."
+                   | "escape" | "e" -> "Escaping is automatic; remove the filter."
+                   | "title" | "capitalize" -> "Write the text as it should appear in config."
+                   | _ -> "Use one of: " ^ String.concat ", " filters ^ "." ))
+      in
       let args, kwargs =
-        if eat p "(" then (
+        if eat p Op.Lparen then (
           let args = ref [] and kw = ref [] in
           let one () =
-            match (peek p, fst p.toks.(p.k + 1)) with
-            | Name k, Op "=" ->
+            match (peek p, peek2 p) with
+            | Name k, Op Op.Assign ->
                 bump p;
                 bump p;
                 kw := (k, expr p) :: !kw
             | _ -> args := expr p :: !args
           in
-          if not (eat p ")") then (
+          if not (eat p Op.Rparen) then (
             one ();
-            while eat p "," do
+            while eat p Op.Comma do
               one ()
             done;
-            expect p ")");
+            expect p Op.Rparen);
           (List.rev !args, List.rev !kw))
         else ([], [])
       in
-      filters_and_tests p (mk a.loc (Filter { arg = a; name = Option.get filter; args; kwargs }))
+      filters_and_tests p (mk a.loc (Filter { arg = a; name = filter; args; kwargs }))
   | Name "is" ->
       bump p;
       let negated =
@@ -476,14 +559,16 @@ and filters_and_tests p a =
       in
       let l = ploc p in
       let t = name p in
-      let test = List.assoc_opt t Ast.tests in
-      if test = None then
-        raise
-          (Err
-             ( l,
-               Printf.sprintf "%s is not a test in the subset." t,
-               "Use is defined, is none or is eq." ));
-      let test = Option.get test in
+      let test =
+        match List.assoc_opt t Ast.tests with
+        | Some test -> test
+        | None ->
+            raise
+              (Problem
+                 ( l,
+                   Printf.sprintf "%s is not a test in the subset." t,
+                   "Use is defined, is none or is eq." ))
+      in
       let args = if test = Is_eq then [ unary p ] else [] in
       mk a.loc (Test { arg = a; name = test; negated; args })
   | _ -> a
@@ -495,7 +580,7 @@ let rec check_values ~cond (e : expr) =
   | Binop ((And | Or), a, b) ->
       if not cond then
         raise
-          (Err
+          (Problem
              ( e.loc,
                "and/or outside a condition return an operand: a hidden default.",
                "Write x if cond else y." ));
@@ -504,7 +589,7 @@ let rec check_values ~cond (e : expr) =
   | Not a ->
       if not cond then
         raise
-          (Err
+          (Problem
              ( e.loc,
                "not is only for conditions.",
                "Use it inside {% if %} or an inline if's condition." ));
@@ -581,7 +666,7 @@ let parse ~file src =
     Lfm_base.Rule.at Tmpl_rules.syntax file ~line:l.line ~column:l.column what ~fix
   in
   match Lexer.tokens src with
-  | exception Lexer.Error (l, w, f) -> Error (to_diag l w f)
+  | exception Problem (l, w, f) -> Error (to_diag l w f)
   | toks -> (
       let toks = ref toks in
       let next () =
@@ -607,37 +692,35 @@ let parse ~file src =
               let kw, rest, rest_loc = split_first body_loc body in
               if List.mem kw stops then (List.rev !acc, Some (kw, rest, loc, rest_loc))
               else
-                match kw with
-                | "if" ->
-                    acc := if_ loc rest_loc rest :: !acc;
-                    loop ()
-                | "for" ->
-                    acc := for_ loc rest_loc rest :: !acc;
-                    loop ()
-                | "set" ->
-                    acc := set_ loc rest_loc rest :: !acc;
-                    loop ()
-                | "call" ->
-                    acc := call_ loc rest_loc rest :: !acc;
-                    loop ()
-                | _ when List.mem_assoc kw banned ->
-                    raise
-                      (Err
-                         ( loc,
-                           Printf.sprintf "{%% %s %%} is not in the subset." kw,
-                           List.assoc kw banned ))
-                | "elif" | "else" | "endif" | "endfor" | "endcall" ->
-                    raise
-                      (Err
-                         ( loc,
-                           Printf.sprintf "{%% %s %%} without its opening tag." kw,
-                           "Remove it, or open the block it closes." ))
-                | _ ->
-                    raise
-                      (Err
-                         ( loc,
-                           Printf.sprintf "Unknown statement %S." kw,
-                           "Use if, for, set or call." )))
+                match (kw, List.assoc_opt kw banned) with
+                | _, Some fix ->
+                    raise (Problem (loc, Printf.sprintf "{%% %s %%} is not in the subset." kw, fix))
+                | kw, None -> (
+                    match kw with
+                    | "if" ->
+                        acc := if_ loc rest_loc rest :: !acc;
+                        loop ()
+                    | "for" ->
+                        acc := for_ loc rest_loc rest :: !acc;
+                        loop ()
+                    | "set" ->
+                        acc := set_ loc rest_loc rest :: !acc;
+                        loop ()
+                    | "call" ->
+                        acc := call_ loc rest_loc rest :: !acc;
+                        loop ()
+                    | "elif" | "else" | "endif" | "endfor" | "endcall" ->
+                        raise
+                          (Problem
+                             ( loc,
+                               Printf.sprintf "{%% %s %%} without its opening tag." kw,
+                               "Remove it, or open the block it closes." ))
+                    | _ ->
+                        raise
+                          (Problem
+                             ( loc,
+                               Printf.sprintf "Unknown statement %S." kw,
+                               "Use if, for, set or call." ))))
         in
         loop ()
       and if_ loc cond_loc cond =
@@ -653,9 +736,9 @@ let parse ~file src =
               else_ := Some body;
               match stop with
               | Some _ -> ()
-              | None -> raise (Err (loc, "{% if %} is never closed.", "Add {% endif %}.")))
+              | None -> raise (Problem (loc, "{% if %} is never closed.", "Add {% endif %}.")))
           | Some _ -> ()
-          | None -> raise (Err (loc, "{% if %} is never closed.", "Add {% endif %}."))
+          | None -> raise (Problem (loc, "{% if %} is never closed.", "Add {% endif %}."))
         in
         go cond_loc cond;
         If { branches = List.rev !branches; else_ = !else_; loc }
@@ -664,14 +747,15 @@ let parse ~file src =
            words, so its strings and its positions stay exactly as written. *)
         let p = { toks = lex_expr rest_loc rest; k = 0 } in
         let needs () =
-          raise (Err (loc, "A for loop needs: for x in list.", "Write {% for x in page.items %}."))
+          raise
+            (Problem (loc, "A for loop needs: for x in list.", "Write {% for x in page.items %}."))
         in
         let rec names acc =
           match peek p with
           | Name "in" -> List.rev acc
           | Name x ->
               bump p;
-              if eat p "," then names (x :: acc)
+              if eat p Op.Comma then names (x :: acc)
               else if is_kw p "in" then List.rev (x :: acc)
               else needs ()
           | _ -> needs ()
@@ -681,7 +765,7 @@ let parse ~file src =
         bump p;
         if targets = [] || List.length targets > 2 then
           raise
-            (Err
+            (Problem
                ( loc,
                  "A for loop binds one name, or two for k, v.",
                  "Write for x in … or for k, v in … | items." ));
@@ -689,7 +773,7 @@ let parse ~file src =
         let it = or_ p in
         if is_kw p "if" then
           raise
-            (Err
+            (Problem
                ( ploc p,
                  "for … if is not in the subset.",
                  "Filter the list with selectattr, which keeps loop.last and the counts right." ));
@@ -701,12 +785,13 @@ let parse ~file src =
             let empty, stop = nodes [ "endfor" ] in
             match stop with
             | Some _ -> For { targets; iter = it; body; empty = Some empty; loc }
-            | None -> raise (Err (loc, "{% for %} is never closed.", "Add {% endfor %}.")))
+            | None -> raise (Problem (loc, "{% for %} is never closed.", "Add {% endfor %}.")))
         | Some _ -> For { targets; iter = it; body; empty = None; loc }
-        | None -> raise (Err (loc, "{% for %} is never closed.", "Add {% endfor %}."))
+        | None -> raise (Problem (loc, "{% for %} is never closed.", "Add {% endfor %}."))
       and set_ loc rest_loc rest =
         match String.index_opt rest '=' with
-        | None -> raise (Err (loc, "Block set is not in the subset.", "Write {% set x = value %}."))
+        | None ->
+            raise (Problem (loc, "Block set is not in the subset.", "Write {% set x = value %}."))
         | Some i ->
             let name = String.trim (String.sub rest 0 i) in
             if
@@ -717,7 +802,7 @@ let parse ~file src =
                       name)
             then
               raise
-                (Err
+                (Problem
                    ( loc,
                      Printf.sprintf "%S is not a name to set." name,
                      "Use a snake_case name: {% set total_price = … %}." ));
@@ -737,10 +822,10 @@ let parse ~file src =
             let body, stop = nodes [ "endcall" ] in
             match stop with
             | Some _ -> Call_block { name; kwargs; body; loc }
-            | None -> raise (Err (loc, "{% call %} is never closed.", "Add {% endcall %}.")))
+            | None -> raise (Problem (loc, "{% call %} is never closed.", "Add {% endcall %}.")))
         | _ ->
             raise
-              (Err
+              (Problem
                  ( loc,
                    "{% call %} needs a component call.",
                    "Write {% call card(title=…) %}…{% endcall %}." ))
@@ -752,7 +837,7 @@ let parse ~file src =
             (to_diag loc
                (Printf.sprintf "{%% %s %%} without its opening tag." kw)
                "Remove it, or open the block it closes.")
-      | exception Err (l, w, f) -> Error (to_diag l w f))
+      | exception Problem (l, w, f) -> Error (to_diag l w f))
 
 (* ── Tests ── *)
 

@@ -129,8 +129,14 @@ let element name attrs =
 
 let rec write b = function
   | Text s | Raw s -> Buffer.add_string b s
-  | Comment s -> Buffer.add_string b ("<!--" ^ s ^ "-->")
-  | Doctype s -> Buffer.add_string b ("<!" ^ s ^ ">")
+  | Comment s ->
+      Buffer.add_string b "<!--";
+      Buffer.add_string b s;
+      Buffer.add_string b "-->"
+  | Doctype s ->
+      Buffer.add_string b "<!";
+      Buffer.add_string b s;
+      Buffer.add_char b '>'
   | Origin (_, children) -> List.iter (write b) children
   | Element { name; attrs; children; self_closing } ->
       Buffer.add_char b '<';
@@ -155,7 +161,8 @@ let rec write b = function
           Buffer.add_string b name;
           Buffer.add_char b '>'))
 
-(* The serialised length, without building the string. *)
+(* The serialised length, without building the string. It mirrors [write] case by case; the test
+   "size is the serialised length" covers every constructor. *)
 let rec size_of = function
   | Text s | Raw s -> String.length s
   | Comment s -> String.length s + 7

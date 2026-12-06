@@ -4,8 +4,6 @@ type token =
   | Text of string * Ast.loc
   | Tag of { kind : kind; body : string; loc : Ast.loc; body_loc : Ast.loc }
 
-exception Error of Ast.loc * string * string
-
 (* Line and column (in characters) of byte offsets. Tokens are located in increasing order, so a
    cursor walks forward from the last answer: the whole source is scanned once, however long its
    lines. An offset behind the cursor starts again from the beginning. *)
@@ -79,7 +77,7 @@ let tokens src =
         match Lfm_base.Text.find ~from:inner src close with
         | None ->
             raise
-              (Error
+              (Ast.Problem
                  ( loc j,
                    Printf.sprintf "The tag opened here is never closed with %s." close,
                    "Close it with " ^ close ^ "." ))
@@ -96,7 +94,8 @@ let tokens src =
               (* Everything up to {% endraw %} is text. *)
               let rec find_end p =
                 match Lfm_base.Text.find ~from:p src "{%" with
-                | None -> raise (Error (loc j, "{% raw %} is never closed.", "Add {% endraw %}."))
+                | None ->
+                    raise (Ast.Problem (loc j, "{% raw %} is never closed.", "Add {% endraw %}."))
                 | Some q -> (
                     match Lfm_base.Text.find ~from:q src "%}" with
                     | Some r ->
@@ -113,7 +112,8 @@ let tokens src =
                           else b'
                         in
                         if b' = "endraw" then (q, r + 2) else find_end (q + 2)
-                    | None -> raise (Error (loc q, "A tag is never closed.", "Close it with %}.")))
+                    | None ->
+                        raise (Ast.Problem (loc q, "A tag is never closed.", "Close it with %}.")))
               in
               let q, resume = find_end after in
               trim_next := trim_after;
@@ -158,4 +158,6 @@ let%test "locations count lines and characters" =
   | _ -> false
 
 let%test "an unclosed tag is an error" =
-  match tokens "a {{ x" with exception Error ({ line = 1; column = 3 }, _, _) -> true | _ -> false
+  match tokens "a {{ x" with
+  | exception Ast.Problem ({ line = 1; column = 3 }, _, _) -> true
+  | _ -> false

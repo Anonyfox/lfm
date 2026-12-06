@@ -30,8 +30,6 @@ type node =
   | Set of { name : string; value : A.expr; loc : A.loc }
   | Call_block of { name : string; kwargs : (string * A.expr) list; body : node list; loc : A.loc }
 
-exception Err of A.loc * string * string
-
 (* Whether [f] holds for any expression in the nodes, attributes and raw bodies included. *)
 let exists_expr f nodes =
   let part = function Lit _ -> false | Hole e -> A.exists f e in
@@ -94,19 +92,19 @@ let refuse_in_literal ~js (e : A.expr) = function
   | Code -> ()
   | Line_comment | Block_comment _ ->
       raise
-        (Err
+        (A.Problem
            ( e.loc,
              "An expression inside a " ^ (if js then "JS" else "CSS") ^ " comment.",
              "Move it out of the comment." ))
   | Quote _ when js ->
       raise
-        (Err
+        (A.Problem
            ( e.loc,
              "An expression inside a JS string literal.",
              "Drop the quotes: the value is printed as a JS literal already." ))
   | Quote _ ->
       raise
-        (Err
+        (A.Problem
            ( e.loc,
              "An expression inside a CSS string.",
              "Use a custom property: --x: {{ … }}; and var(--x)." ))
@@ -153,9 +151,11 @@ type mode =
       mutable prev : char;
     }
 
+(* [root] collects the top-level nodes; [open_] holds the open elements, innermost first. *)
 type b = {
   mutable mode : mode;
-  mutable stack : frame list;
+  root : frame;
+  mutable open_ : frame list;
   text : Buffer.t;
   mutable text_loc : A.loc;
 }
@@ -175,7 +175,7 @@ let fresh_tag loc =
     slash = false;
   }
 
-let top b = List.hd b.stack
+let top b = match b.open_ with f :: _ -> f | [] -> b.root
 
 let emit b n =
   let f = top b in
@@ -203,7 +203,7 @@ let finish_attr t ~valued =
     let name = Buffer.contents t.aname in
     if List.mem (lower name) (List.concat_map attr_names t.attrs) then
       raise
-        (Err
+        (A.Problem
            ( t.aloc,
              Printf.sprintf "The attribute %s is set twice on this tag." name,
              "Keep one of them." ));
@@ -215,7 +215,7 @@ let finish_attr t ~valued =
     t.parts <- [];
     t.css <- Code)
 
-let foreign b = List.exists (fun f -> f.name = "svg" || f.name = "math") b.stack
+let foreign b = List.exists (fun f -> f.name = "svg" || f.name = "math") b.open_
 
 (* A start tag is complete. *)
 let open_element b t =
@@ -225,7 +225,7 @@ let open_element b t =
   if t.slash && (not (Html.void lname)) && (not (foreign b)) && lname <> "svg" && lname <> "math"
   then
     raise
-      (Err
+      (A.Problem
          ( t.tloc,
            Printf.sprintf "<%s/> is not a closed element in HTML." name,
            Printf.sprintf "Write <%s></%s>." name name ));
@@ -253,14 +253,15 @@ let open_element b t =
          });
     b.mode <- Data)
   else (
-    b.stack <- { name; fattrs = attrs; floc = t.tloc; kids = [] } :: b.stack;
+    b.open_ <- { name; fattrs = attrs; floc = t.tloc; kids = [] } :: b.open_;
     b.mode <- Data)
 
 let close_element b name loc =
   let lname = lower name in
-  match b.stack with
-  | f :: (parent :: _ as rest) when lower f.name = lname ->
-      b.stack <- rest;
+  match b.open_ with
+  | f :: rest when lower f.name = lname ->
+      b.open_ <- rest;
+      let parent = top b in
       parent.kids <-
         Element
           {
@@ -273,25 +274,26 @@ let close_element b name loc =
         :: parent.kids
   | _ when Html.void lname ->
       raise
-        (Err
+        (A.Problem
            ( loc,
              Printf.sprintf "<%s> is a void element; it has no end tag." name,
              Printf.sprintf "Remove </%s>." name ))
-  | f :: _ when List.exists (fun g -> lower g.name = lname) b.stack && f.name <> "" ->
+  | f :: _ when List.exists (fun g -> lower g.name = lname) b.open_ ->
       raise
-        (Err
+        (A.Problem
            ( loc,
              Printf.sprintf "</%s> closes an element while <%s> (line %d) is still open." name
                f.name f.floc.line,
              Printf.sprintf "Close <%s> first: elements nest properly." f.name ))
-  | f :: _ when f.name <> "" ->
+  | f :: _ ->
       raise
-        (Err
+        (A.Problem
            ( loc,
              Printf.sprintf "</%s> has no matching start tag; <%s> (line %d) is open here." name
                f.name f.floc.line,
              Printf.sprintf "Remove it, or close <%s> with </%s>." f.name f.name ))
-  | _ -> raise (Err (loc, Printf.sprintf "</%s> has no matching start tag." name, "Remove it."))
+  | [] ->
+      raise (A.Problem (loc, Printf.sprintf "</%s> has no matching start tag." name, "Remove it."))
 
 let is_name_char c =
   match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | ':' | '.' -> true | _ -> false
@@ -363,12 +365,12 @@ let rec feed b (loc : A.loc) c =
       else if c = '>' then
         let s = Buffer.contents buf in
         let body = String.sub s 1 (String.length s - 2) in
-        if String.length body >= 7 && lower (String.sub body 0 7) = "doctype" then (
+        if Lfm_base.Text.starts_with_ci ~prefix:"doctype" body then (
           emit b (Doctype body);
           b.mode <- Data)
         else
           raise
-            (Err
+            (A.Problem
                ( b.text_loc,
                  "<!" ^ body ^ "> is not something HTML pages contain.",
                  "Remove it; comments are <!-- … -->." ))
@@ -408,7 +410,7 @@ let rec feed b (loc : A.loc) c =
             t.phase <- Before_attr)
           else
             raise
-              (Err
+              (A.Problem
                  ( loc,
                    Printf.sprintf "%C cannot be part of a tag name." c,
                    "Tag names are letters, digits and dashes." ))
@@ -423,7 +425,8 @@ let rec feed b (loc : A.loc) c =
             t.phase <- Attr_name)
           else
             raise
-              (Err (loc, Printf.sprintf "%C cannot start an attribute." c, "Write name=\"value\"."))
+              (A.Problem
+                 (loc, Printf.sprintf "%C cannot start an attribute." c, "Write name=\"value\"."))
       | Attr_name ->
           if is_name_char c || c = '@' then Buffer.add_char t.aname c
           else if c = '=' then t.phase <- Before_value
@@ -437,7 +440,7 @@ let rec feed b (loc : A.loc) c =
             t.phase <- Before_attr)
           else
             raise
-              (Err
+              (A.Problem
                  ( loc,
                    Printf.sprintf "%C cannot be part of an attribute name." c,
                    "Write name=\"value\"." ))
@@ -452,7 +455,8 @@ let rec feed b (loc : A.loc) c =
           if is_ws c then ()
           else if c = '"' || c = '\'' then t.phase <- Value c
           else if c = '>' then
-            raise (Err (loc, "An attribute value is missing after =.", "Write name=\"value\"."))
+            raise
+              (A.Problem (loc, "An attribute value is missing after =.", "Write name=\"value\"."))
           else (
             t.phase <- Unquoted;
             Buffer.add_char t.abuf c)
@@ -500,21 +504,21 @@ let hole b (e : A.expr) =
       match t.phase with
       | Value _ ->
           let an = lower (Buffer.contents t.aname) in
-          if String.length an > 2 && String.sub an 0 2 = "on" then
+          if String.length an > 2 && String.starts_with ~prefix:"on" an then
             raise
-              (Err
+              (A.Problem
                  ( e.loc,
                    Printf.sprintf "An expression in the %s handler cannot be escaped safely." an,
                    "Move the handler into the page's JS and read the value there." ));
           if expr_is_markup e then
             raise
-              (Err
+              (A.Problem
                  ( e.loc,
                    "A component's HTML cannot go into an attribute.",
                    "Pass the value itself, not a component call." ));
           if an = "style" && t.css <> Code then
             raise
-              (Err
+              (A.Problem
                  ( e.loc,
                    "An expression inside a CSS string in style=\"…\".",
                    "Set a custom property instead: style=\"--image: {{ … }}\" and read \
@@ -523,36 +527,36 @@ let hole b (e : A.expr) =
           t.parts <- Hole e :: t.parts
       | Unquoted | Before_value ->
           raise
-            (Err
+            (A.Problem
                ( e.loc,
                  "An expression in an unquoted attribute value.",
                  "Quote the value: name=\"{{ … }}\"." ))
       | Tag_name | Attr_name ->
           raise
-            (Err
+            (A.Problem
                ( e.loc,
                  "An expression in a tag or attribute name.",
                  "Names are fixed; choose between whole attributes with {% if %}." ))
       | Before_attr | After_attr_name ->
           raise
-            (Err
+            (A.Problem
                ( e.loc,
                  "An expression where an attribute belongs.",
                  "Write the attribute with its name: name=\"{{ … }}\", or choose whole attributes \
                   with {% if %}." )))
   | In_comment _ ->
       raise
-        (Err
+        (A.Problem
            ( e.loc,
              "An expression inside an HTML comment.",
              "Remove it; comments are not rendered for readers." ))
   | In_decl _ | End_tag _ ->
-      raise (Err (e.loc, "An expression inside a tag's name.", "Names are fixed."))
+      raise (A.Problem (e.loc, "An expression inside a tag's name.", "Names are fixed."))
   | In_raw r ->
       refuse_in_literal ~js:(r.rname = "script") e r.lit;
       if expr_is_markup e then
         raise
-          (Err
+          (A.Problem
              ( e.loc,
                "A component's HTML cannot go into a " ^ r.rname ^ " element.",
                "Call components in HTML." ));
@@ -563,7 +567,7 @@ let hole b (e : A.expr) =
 
 let block_err (l : A.loc) =
   raise
-    (Err
+    (A.Problem
        ( l,
          "A block must hold whole elements or whole attributes; this one is inside a tag, a value \
           or raw text.",
@@ -620,7 +624,7 @@ let rec run b (nodes : A.node list) =
                    })
           | In_tag _ ->
               raise
-                (Err
+                (A.Problem
                    ( loc,
                      "A loop inside a tag.",
                      "Loop over elements, not attributes; build one value with join instead." ))
@@ -638,18 +642,19 @@ and sub_nodes (loc : A.loc) body =
   let s =
     {
       mode = Data;
-      stack = [ { name = ""; fattrs = []; floc = loc; kids = [] } ];
+      root = { name = ""; fattrs = []; floc = loc; kids = [] };
+      open_ = [];
       text = Buffer.create 64;
       text_loc = loc;
     }
   in
   run s body;
   flush_text s;
-  (match (s.mode, s.stack) with
-  | Data, [ _ ] -> ()
+  (match (s.mode, s.open_) with
+  | Data, [] -> ()
   | Data, f :: _ ->
       raise
-        (Err
+        (A.Problem
            ( f.floc,
              Printf.sprintf "<%s> opens inside a block (line %d) but closes outside it." f.name
                loc.line,
@@ -657,11 +662,11 @@ and sub_nodes (loc : A.loc) body =
               element." ))
   | _ ->
       raise
-        (Err
+        (A.Problem
            ( loc,
              "A tag starts inside this block and ends outside it.",
              "Keep each tag whole inside the block." )));
-  List.rev (List.hd s.stack).kids
+  List.rev s.root.kids
 
 (* A block's body inside a start tag: whole attributes only. *)
 and sub_attrs (loc : A.loc) body =
@@ -670,7 +675,8 @@ and sub_attrs (loc : A.loc) body =
   let s =
     {
       mode = In_tag t;
-      stack = [ { name = ""; fattrs = []; floc = loc; kids = [] } ];
+      root = { name = ""; fattrs = []; floc = loc; kids = [] };
+      open_ = [];
       text = Buffer.create 4;
       text_loc = loc;
     }
@@ -682,7 +688,7 @@ and sub_attrs (loc : A.loc) body =
       finish_attr t ~valued:false
   | _ ->
       raise
-        (Err
+        (A.Problem
            ( loc,
              "This block's attributes are not whole.",
              "Each branch holds complete attributes: name=\"value\"." )));
@@ -691,7 +697,7 @@ and sub_attrs (loc : A.loc) body =
 let build (t : A.template) =
   let root = { name = ""; fattrs = []; floc = { line = 1; column = 1 }; kids = [] } in
   let b =
-    { mode = Data; stack = [ root ]; text = Buffer.create 256; text_loc = { line = 1; column = 1 } }
+    { mode = Data; root; open_ = []; text = Buffer.create 256; text_loc = { line = 1; column = 1 } }
   in
   match
     run b t.nodes;
@@ -700,26 +706,26 @@ let build (t : A.template) =
     | Data -> ()
     | In_raw r ->
         raise
-          (Err
+          (A.Problem
              ( r.rloc,
                Printf.sprintf "<%s> is never closed." r.rname,
                Printf.sprintf "Add </%s>." r.rname ))
-    | In_comment _ -> raise (Err (b.text_loc, "A comment is never closed.", "Close it with -->."))
-    | In_tag tg -> raise (Err (tg.tloc, "A tag is never closed.", "Close it with >."))
-    | End_tag (_, l) -> raise (Err (l, "An end tag is never closed.", "Close it with >."))
-    | In_decl _ -> raise (Err (b.text_loc, "A tag is never closed.", "Close it with >.")));
-    match b.stack with
-    | [ r ] -> List.rev r.kids
+    | In_comment _ ->
+        raise (A.Problem (b.text_loc, "A comment is never closed.", "Close it with -->."))
+    | In_tag tg -> raise (A.Problem (tg.tloc, "A tag is never closed.", "Close it with >."))
+    | End_tag (_, l) -> raise (A.Problem (l, "An end tag is never closed.", "Close it with >."))
+    | In_decl _ -> raise (A.Problem (b.text_loc, "A tag is never closed.", "Close it with >.")));
+    match b.open_ with
+    | [] -> List.rev root.kids
     | f :: _ ->
         raise
-          (Err
+          (A.Problem
              ( f.floc,
                Printf.sprintf "<%s> is never closed." f.name,
                Printf.sprintf "Add </%s>: every element is closed explicitly." f.name ))
-    | [] -> []
   with
   | nodes -> Ok nodes
-  | exception Err (l, what, fix) ->
+  | exception A.Problem (l, what, fix) ->
       Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
 
 (* ── Tests ── *)
@@ -807,14 +813,14 @@ let build_raw ~js (t : A.template) =
             refuse_in_literal ~js e !st;
             if expr_is_markup e then
               raise
-                (Err
+                (A.Problem
                    ( e.loc,
                      "A component's HTML cannot go into a " ^ lang ^ " file.",
                      "Call components in HTML." ));
             parts := Hole e :: !parts
         | A.If { loc; _ } | A.For { loc; _ } | A.Set { loc; _ } | A.Call_block { loc; _ } ->
             raise
-              (Err
+              (A.Problem
                  ( loc,
                    "Blocks are for HTML; a " ^ lang ^ " file only prints values.",
                    if js then
@@ -823,7 +829,7 @@ let build_raw ~js (t : A.template) =
       t.nodes
   with
   | () -> Ok (List.rev !parts)
-  | exception Err (l, what, fix) ->
+  | exception A.Problem (l, what, fix) ->
       Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
 
 let raw_st ~js s =

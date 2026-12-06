@@ -51,7 +51,7 @@ let expect st c fix =
 
 let literal st word v =
   let n = String.length word in
-  if st.i + n <= st.len && String.sub st.src st.i n = word then (
+  if Text.at st.src st.i word then (
     for _ = 1 to n do
       advance st
     done;
@@ -280,7 +280,7 @@ and arr st dups =
 let parse ~file src =
   let st = { src; len = String.length src; i = 0; line = 1; col = 1 } in
   (* A UTF-8 byte order mark is tolerated, as editors write it. *)
-  if st.len >= 3 && String.sub src 0 3 = "\xEF\xBB\xBF" then st.i <- 3;
+  if String.starts_with ~prefix:"\xEF\xBB\xBF" src then st.i <- 3;
   let dups = ref [] in
   match
     let v = value st dups in

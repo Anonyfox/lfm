@@ -6,5 +6,11 @@ val find : ?from:int -> string -> string -> int option
 val contains : string -> string -> bool
 (** [contains s sub]; the empty string is in every string. *)
 
+val at : string -> int -> string -> bool
+(** [at s pos sub]: [sub] occurs in [s] at [pos], without copying. *)
+
+val starts_with_ci : prefix:string -> string -> bool
+(** [String.starts_with], ignoring ASCII case. *)
+
 val strip_bom : string -> string
 (** Without a leading UTF-8 byte order mark, which is not content. *)

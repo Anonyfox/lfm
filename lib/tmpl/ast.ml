@@ -2,6 +2,11 @@
     the checker and every finding point at the exact source. *)
 
 type loc = { line : int; column : int }
+
+(* A template problem found while lexing, parsing or structuring: where, what is wrong, the fix.
+   Each pass turns it into a finding of its own rule at its boundary. *)
+exception Problem of loc * string * string
+
 type binop = Eq | Ne | Lt | Le | Gt | Ge | In | Not_in | Concat | Add | Sub | Mul | Mod | And | Or
 
 (* The fifteen filters and three tests (5.2): names resolved once by the parser, so the checker and
@@ -25,28 +30,47 @@ type filter =
 
 type test = Is_defined | Is_none | Is_eq
 
-let filters =
-  [
-    ("lower", Lower);
-    ("upper", Upper);
-    ("trim", Trim);
-    ("replace", Replace);
-    ("length", Length);
-    ("first", First);
-    ("last", Last);
-    ("join", Join);
-    ("reverse", Reverse);
-    ("sort", Sort);
-    ("selectattr", Selectattr);
-    ("rejectattr", Rejectattr);
-    ("map", Map_attr);
-    ("items", Items);
-    ("tojson", Tojson);
-  ]
+let filter_name = function
+  | Lower -> "lower"
+  | Upper -> "upper"
+  | Trim -> "trim"
+  | Replace -> "replace"
+  | Length -> "length"
+  | First -> "first"
+  | Last -> "last"
+  | Join -> "join"
+  | Reverse -> "reverse"
+  | Sort -> "sort"
+  | Selectattr -> "selectattr"
+  | Rejectattr -> "rejectattr"
+  | Map_attr -> "map"
+  | Items -> "items"
+  | Tojson -> "tojson"
 
-let tests = [ ("defined", Is_defined); ("none", Is_none); ("eq", Is_eq) ]
-let filter_name f = fst (List.find (fun (_, g) -> g = f) filters)
-let test_name t = fst (List.find (fun (_, u) -> u = t) tests)
+let test_name = function Is_defined -> "defined" | Is_none -> "none" | Is_eq -> "eq"
+
+let filters =
+  List.map
+    (fun f -> (filter_name f, f))
+    [
+      Lower;
+      Upper;
+      Trim;
+      Replace;
+      Length;
+      First;
+      Last;
+      Join;
+      Reverse;
+      Sort;
+      Selectattr;
+      Rejectattr;
+      Map_attr;
+      Items;
+      Tojson;
+    ]
+
+let tests = List.map (fun t -> (test_name t, t)) [ Is_defined; Is_none; Is_eq ]
 
 type expr = { e : expr_desc; loc : loc }
 

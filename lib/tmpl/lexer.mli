@@ -10,7 +10,5 @@ type token =
       (** [body] is the inside of the tag, without delimiters and trim markers; [body_loc] is where
           it starts. *)
 
-exception Error of Ast.loc * string * string
-(** Where, what is wrong, the fix. *)
-
 val tokens : string -> token list
+(** Raises [Ast.Problem] for a tag that is never closed. *)

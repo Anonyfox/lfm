@@ -16,10 +16,15 @@ type env = {
 let make_env ?(components = []) ?(record = ignore) ~globals ~site () =
   { globals; components; site; record; origin = ""; depth = 0 }
 
-exception Fail of Rule.t * loc * string * string (* rule, where, what, fix *)
+(* A render failure: its rule, where, what is wrong, the fix. [file] is set on the way out of a
+   component, so a failure inside one is located in the component's own file. *)
+type failure = { rule : Rule.t; file : string option; loc : loc; what : string; fix : string }
 
-(* A failure inside a component's body, located in the component's file. *)
-exception Fail_in of string * Rule.t * loc * string * string
+exception Fail of failure
+
+let finding_of default (f : failure) =
+  Rule.at f.rule (Option.value f.file ~default) ~line:f.loc.line ~column:f.loc.column f.what
+    ~fix:f.fix
 
 (* Components nest; a cycle is refused by the checker, and this depth is the renderer's own backstop. *)
 let max_depth = 64
@@ -27,7 +32,7 @@ let max_depth = 64
 (* Whether a loop body reads [loop] at all: only then is it built for each iteration. Conservative
    (a nested loop's own [loop] counts too). *)
 let mentions_loop = Structure.exists_expr (fun e -> e.e = Var "loop")
-let fail rule loc what fix = raise (Fail (rule, loc, what, fix))
+let fail rule loc what fix = raise (Fail { rule; file = None; loc; what; fix })
 
 (* The dotted text of an access path, for messages: page.hero.src *)
 let rec path_text e =
@@ -217,13 +222,7 @@ let rec eval env sc (e : expr) : V.t =
         match ev b with
         | V.List l -> List.exists (equal x) l
         | V.Map m -> ( match x with V.Str k -> List.mem_assoc k m | _ -> false)
-        | V.Str s -> (
-            match x with
-            | V.Str sub ->
-                let n = String.length s and m = String.length sub in
-                let rec f i = i + m <= n && (String.sub s i m = sub || f (i + 1)) in
-                f 0
-            | _ -> false)
+        | V.Str s -> ( match x with V.Str sub -> Lfm_base.Text.contains s sub | _ -> false)
         | v ->
             fail Tmpl_rules.render e.loc
               ("in needs a list, map or string, not " ^ V.kind v ^ ".")
@@ -276,7 +275,7 @@ and filter loc name v args kwargs =
         let lo = String.length o in
         let rec go i =
           if i > String.length s - lo then Buffer.add_substring b s i (String.length s - i)
-          else if String.sub s i lo = o then (
+          else if Lfm_base.Text.at s i o then (
             Buffer.add_string b n;
             go (i + lo))
           else (
@@ -290,7 +289,7 @@ and filter loc name v args kwargs =
   | Length, V.Map m -> V.Int (List.length m)
   | Length, V.Str s -> V.Int (Utf8.length s)
   | First, V.List (x :: _) -> x
-  | Last, V.List (_ :: _ as l) -> List.nth l (List.length l - 1)
+  | Last, V.List (x :: rest) -> List.fold_left (fun _ y -> y) x rest
   | (First | Last), V.List [] ->
       fail Tmpl_rules.render loc
         (Ast.filter_name name ^ " of an empty list.")
@@ -415,7 +414,7 @@ and call env sc loc name kwargs body =
       in
       match nodes cenv inner c.nodes with
       | html -> [ Html.Origin (name, html) ]
-      | exception Fail (r, l, what, fix) -> raise (Fail_in (c.file, r, l, what, fix)))
+      | exception Fail ({ file = None; _ } as f) -> raise (Fail { f with file = Some c.file }))
 
 (* The value at a path when it is there: [is defined] asks this, without catching a failure that may
    come from somewhere else in the expression. *)
@@ -475,18 +474,15 @@ and url_check loc attr v =
   let candidates =
     if attr = "srcset" then
       List.map
-        (fun c -> List.hd (String.split_on_char ' ' (String.trim c)))
+        (fun c -> match String.split_on_char ' ' (String.trim c) with u :: _ -> u | [] -> "")
         (String.split_on_char ',' v)
     else [ String.trim v ]
   in
   List.iter
     (fun u ->
       match String.index_opt u ':' with
-      | Some i
-        when not
-               (String.contains (String.sub u 0 i) '/'
-               || String.contains (String.sub u 0 i) '?'
-               || String.contains (String.sub u 0 i) '#') ->
+      | Some i when not (String.exists (fun c -> c = '/' || c = '?' || c = '#') (String.sub u 0 i))
+        ->
           let scheme = String.lowercase_ascii (String.sub u 0 i) in
           if not (List.mem scheme [ "http"; "https"; "mailto"; "tel" ]) then
             fail Tmpl_rules.render loc
@@ -549,8 +545,12 @@ and attrs env sc (al : Structure.attr list) =
           | None -> Option.fold ~none:[] ~some:(attrs env sc) else_))
     al
 
-and nodes env sc (ns : Structure.node list) : Html.node list =
-  let out = ref [] in
+(* Render into an accumulator, newest first: nested blocks (if, for) render straight into it, so no
+   level reverses a list of its own. *)
+and nodes env sc (ns : Structure.node list) : Html.node list = List.rev (nodes_into env sc [] ns)
+
+and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
+  let out = ref acc in
   List.iter
     (function
       | Structure.Text (s, _) -> out := Html.Text s :: !out
@@ -584,8 +584,8 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
             :: !out
       | Structure.If { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
-          | Some (_, body) -> out := List.rev_append (nodes env sc body) !out
-          | None -> Option.iter (fun b -> out := List.rev_append (nodes env sc b) !out) else_)
+          | Some (_, body) -> out := nodes_into env sc !out body
+          | None -> Option.iter (fun b -> out := nodes_into env sc !out b) else_)
       | Structure.For { targets; iter; body; empty; loc } ->
           let items =
             match eval env sc iter with
@@ -599,7 +599,7 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
                   "Loop over a list from config."
           in
           let n = List.length items in
-          if n = 0 then Option.iter (fun b -> out := List.rev_append (nodes env sc b) !out) empty
+          if n = 0 then Option.iter (fun b -> out := nodes_into env sc !out b) empty
           else
             let with_loop = mentions_loop body in
             List.iteri
@@ -622,7 +622,7 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
                          ("last", V.Bool (i = n - 1));
                          ("length", V.Int n);
                        ]);
-                out := List.rev_append (nodes env inner body) !out)
+                out := nodes_into env inner !out body)
               items
       | Structure.Set { name; value; _ } -> Hashtbl.replace sc.vars name (eval env sc value)
       | Structure.Call_block { name; kwargs; body; loc } ->
@@ -630,15 +630,12 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
           let inner = nodes env { vars = Hashtbl.create 1; parent = Some sc } body in
           out := List.rev_append (call env sc loc name kwargs (Some inner)) !out)
     ns;
-  List.rev !out
+  !out
 
 let render env ~file ns =
   match nodes env { vars = Hashtbl.create 8; parent = None } ns with
   | html -> Ok html
-  | exception Fail (rule, l, what, fix) ->
-      Error (Rule.at rule file ~line:l.line ~column:l.column what ~fix)
-  | exception Fail_in (file, rule, l, what, fix) ->
-      Error (Rule.at rule file ~line:l.line ~column:l.column what ~fix)
+  | exception Fail f -> Error (finding_of file f)
 
 (* ── Tests ── *)
 
@@ -829,8 +826,7 @@ let raw env ~file ~js (parts : Structure.part list) =
          parts)
   with
   | s -> Ok s
-  | exception Fail (rule, l, what, fix) ->
-      Error (Rule.at rule file ~line:l.line ~column:l.column what ~fix)
+  | exception Fail f -> Error (finding_of file f)
 
 let%test "JS files get JSON literals, CSS files plain values" =
   let env =
