@@ -299,7 +299,8 @@ let name p =
 
 let mk loc e = { e; loc }
 
-let rec expr p =
+(* One level deeper: every recursion of the grammar counts, so no input outgrows the stack. *)
+let nest p f =
   if p.depth >= max_depth then
     raise
       (Problem
@@ -307,9 +308,11 @@ let rec expr p =
            Printf.sprintf "The expression is nested more than %d deep." max_depth,
            "Split it: compute parts with {% set %}." ));
   p.depth <- p.depth + 1;
-  let e = inline_if p in
+  let e = f () in
   p.depth <- p.depth - 1;
   e
+
+let rec expr p = nest p (fun () -> inline_if p)
 
 and inline_if p =
   let a = or_ p in
@@ -318,7 +321,7 @@ and inline_if p =
     let cond = or_ p in
     if not (is_kw p "else") then fail p "An inline if needs its else." "Write: a if cond else b.";
     bump p;
-    let else_ = inline_if p in
+    let else_ = nest p (fun () -> inline_if p) in
     mk a.loc (Cond { cond; then_ = a; else_ }))
   else a
 
@@ -344,7 +347,7 @@ and not_ p =
   if is_kw p "not" then (
     let l = ploc p in
     bump p;
-    mk l (Not (not_ p)))
+    mk l (Not (nest p (fun () -> not_ p))))
   else compare_ p
 
 and compare_ p =
@@ -362,14 +365,18 @@ and compare_ p =
       | Name "not" when match peek2 p with Name "in" -> true | _ -> false -> Some Not_in
       | _ -> None
     in
-    match op with
-    | Some o ->
+    match (op, !a) with
+    (* Jinja chains comparisons (a < b < c is a < b and b < c); one would read it as (a < b) < c.
+       Neither is guessed: a second comparison is refused. *)
+    | Some _, { e = Binop ((Eq | Ne | Lt | Le | Gt | Ge | In | Not_in), _, _); _ } ->
+        fail p "Comparisons do not chain here." "Write each one apart: a < b and b < c."
+    | Some o, _ ->
         bump p;
         if o = Not_in then bump p;
         let b = add p in
         a := mk !a.loc (Binop (o, !a, b));
         loop ()
-    | None -> ()
+    | None, _ -> ()
   in
   loop ();
   !a
@@ -421,12 +428,15 @@ and mul p =
   loop ();
   !a
 
-and unary p =
+(* As Jinja: the minus binds to its operand first, then filters apply: -x | length is (-x) | length. *)
+and unary p = filters_and_tests p (negation p)
+
+and negation p =
   if peek p = Op Op.Minus then (
     let l = ploc p in
     bump p;
-    mk l (Neg (unary p)))
-  else filters_and_tests p (postfix p (primary p))
+    mk l (Neg (nest p (fun () -> negation p))))
+  else postfix p (primary p)
 
 and primary p =
   let l = ploc p in
@@ -1100,3 +1110,12 @@ let%test "deeply nested blocks are a finding" =
     ^ String.concat "" (List.init n (fun _ -> "{% endif %}"))
   in
   err src <> None
+
+let%test "comparisons do not chain; minus binds before filters; deep not and minus are findings" =
+  err "{{ a == b == c }}" <> None
+  && err "{{ 1 < 2 < 3 }}" <> None
+  && (match ok "{{ -x | length }}" with
+    | Some [ Ast.Print { e = Filter { arg = { e = Neg _; _ }; _ }; _ } ] -> true
+    | _ -> false)
+  && err ("{{ " ^ String.concat "" (List.init 10_000 (fun _ -> "not ")) ^ "x }}") <> None
+  && err ("{{ " ^ String.make 10_000 '-' ^ "1 }}") <> None

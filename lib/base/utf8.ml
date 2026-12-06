@@ -84,6 +84,36 @@ let upper_cp c =
   else if c >= 0x450 && c <= 0x45F then c - 0x50
   else c
 
+(* Python's whitespace, which Jinja's trim strips: ASCII space, tab, line breaks, \x0b, \x0c,
+   \x1c-\x1f, and Unicode's spaces and line separators. *)
+let is_white = function
+  | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D | 0x1C | 0x1D | 0x1E | 0x1F | 0x20 | 0x85 | 0xA0 | 0x1680
+  | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 ->
+      true
+  | c -> c >= 0x2000 && c <= 0x200A
+
+let trim s =
+  let n = String.length s in
+  let rec start i =
+    if i >= n then n
+    else
+      let d = String.get_utf_8_uchar s i in
+      if is_white (Uchar.to_int (Uchar.utf_decode_uchar d)) then
+        start (i + Uchar.utf_decode_length d)
+      else i
+  in
+  let a = start 0 in
+  (* From the end: the last code point that is not white. *)
+  let rec scan i last =
+    if i >= n then last
+    else
+      let d = String.get_utf_8_uchar s i in
+      let l = Uchar.utf_decode_length d in
+      scan (i + l) (if is_white (Uchar.to_int (Uchar.utf_decode_uchar d)) then last else i + l)
+  in
+  let b = scan a a in
+  String.sub s a (b - a)
+
 let map_case f s =
   let n = String.length s in
   (* ASCII-only text, the common case, needs no decoding. *)

@@ -70,7 +70,7 @@ let checked_mul loc x y =
 
 let num_op loc op a b =
   match (a, b) with
-  | V.Int _, V.Int 0 when op = Modulo ->
+  | (V.Int _ | V.Float _), (V.Int 0 | V.Float 0.) when op = Modulo ->
       fail Tmpl_rules.render loc "Modulo by zero." "Check the divisor."
   | V.Int x, V.Int y -> (
       match op with
@@ -96,6 +96,8 @@ let num_op loc op a b =
 
 let compare_values loc a b =
   match (a, b) with
+  (* Integers exactly: past 2^53 a float cannot tell neighbours apart. *)
+  | V.Int x, V.Int y -> compare x y
   | (V.Int _ | V.Float _), (V.Int _ | V.Float _) ->
       let f = function V.Int i -> float_of_int i | V.Float f -> f | _ -> 0. in
       compare (f a) (f b)
@@ -284,7 +286,7 @@ and filter loc name v args kwargs =
   match (name, v) with
   | Lower, V.Str s -> V.Str (Utf8.lowercase s)
   | Upper, V.Str s -> V.Str (Utf8.uppercase s)
-  | Trim, V.Str s -> V.Str (String.trim s)
+  | Trim, V.Str s -> V.Str (Utf8.trim s)
   | Replace, V.Str s ->
       let o = str_arg 0 and n = str_arg 1 in
       if o = "" then (
@@ -1025,3 +1027,10 @@ let%test "values in SVG scripts and styles cannot smuggle a character reference"
     | Ok out -> not (Lfm_base.Text.contains out "&quot;")
     | Error _ -> false)
   && Result.is_error (r "<svg><style>a{fill:{{ page.c }}}</style></svg>")
+
+let%test "modulo by a float zero is a finding; big integers order exactly; trim takes any space" =
+  let env = make_env ~globals:[ ("page", V.Map []) ] ~site:(V.Map []) () in
+  let r s = Result.map Html.to_string (render env ~file:"p.html" (tpl s)) in
+  Result.is_error (r "{{ 5 % 0.0 }}")
+  && r "{% if 9007199254740993 > 9007199254740992 %}more{% endif %}" = Ok "more"
+  && r "{{ \"\\u00a0 x\\u3000\" | trim }}" = Ok "x"

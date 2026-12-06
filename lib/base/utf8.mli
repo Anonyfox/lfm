@@ -14,5 +14,9 @@ val lowercase : string -> string
 
 val uppercase : string -> string
 
+val trim : string -> string
+(** Without leading and trailing whitespace as Python (and so Jinja) knows it, Unicode's included.
+*)
+
 val begins : char -> bool
 (** Whether a byte begins a code point (is not a UTF-8 continuation byte): a column counts these. *)
