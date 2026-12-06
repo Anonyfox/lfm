@@ -1,0 +1,3 @@
+(library
+ (name lfm_compile)
+ (libraries lfm_base lfm_site))

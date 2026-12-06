@@ -1,5 +1,7 @@
 (library
  (name lfm_base)
+ ; Unreferenced after the release strip, so the linker drops it (no -linkall).
+ (libraries fennec_hunt_prop)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

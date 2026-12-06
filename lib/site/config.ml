@@ -1,0 +1,119 @@
+module J = Lfm_base.Json_src
+
+type origin = { file : string; span : J.span }
+
+type t = { value : value; origin : origin }
+
+and value =
+  | Null
+  | Bool of bool
+  | Int of int
+  | Float of float
+  | String of string
+  | Array of t list
+  | Object of (string * member) list
+
+and member = { key_origin : origin; v : t }
+
+let rec of_source ~file (s : J.t) =
+  let o span = { file; span } in
+  let value =
+    match s.value with
+    | J.Null -> Null
+    | J.Bool b -> Bool b
+    | J.Int i -> Int i
+    | J.Float f -> Float f
+    | J.String x -> String x
+    | J.Array l -> Array (List.map (of_source ~file) l)
+    | J.Object l ->
+        Object
+          (List.map
+             (fun ((k : J.key), v) ->
+               (k.name, { key_origin = o k.key_span; v = of_source ~file v }))
+             l)
+  in
+  { value; origin = o s.span }
+
+let rec merge ~root ~page =
+  match (root.value, page.value) with
+  | Object rs, Object ps ->
+      (* Root keys in root order: merged with the page's value, replaced, or removed by its null. *)
+      let from_root =
+        List.filter_map
+          (fun (k, rm) ->
+            match List.assoc_opt k ps with
+            | None -> Some (k, rm)
+            | Some { v = { value = Null; _ }; _ } -> None
+            | Some pm -> Some (k, { pm with v = merge ~root:rm.v ~page:pm.v }))
+          rs
+      in
+      (* Then keys new in the page, in page order; a null for a key the root lacks removes nothing. *)
+      let fresh =
+        List.filter (fun (k, pm) -> (not (List.mem_assoc k rs)) && pm.v.value <> Null) ps
+      in
+      { value = Object (from_root @ fresh); origin = page.origin }
+  | _ -> page
+
+let rec get t = function
+  | [] -> Some t
+  | k :: rest -> (
+      match t.value with
+      | Object l -> Option.bind (List.assoc_opt k l) (fun m -> get m.v rest)
+      | _ -> None)
+
+let flatten t =
+  let acc = ref [] in
+  let rec go path t =
+    match t.value with
+    | Object [] -> acc := (path, t) :: !acc
+    | Object l -> List.iter (fun (k, m) -> go (if path = "" then k else path ^ "." ^ k) m.v) l
+    | _ -> acc := (path, t) :: !acc
+  in
+  go "" t;
+  List.rev !acc
+
+let rec to_json t : Lfm_base.Json.t =
+  match t.value with
+  | Null -> `Null
+  | Bool b -> `Bool b
+  | Int i -> `Int i
+  | Float f -> `Float f
+  | String s -> `String s
+  | Array l -> `List (List.map to_json l)
+  | Object l -> `Assoc (List.map (fun (k, m) -> (k, to_json m.v)) l)
+
+(* ── Tests ── *)
+
+let cfg file s = match J.parse ~file s with Ok v -> of_source ~file v | Error _ -> failwith s
+let show t = Lfm_base.Json.to_string (to_json t)
+
+let root =
+  cfg "lfm-root.json"
+    {|{"url":"https://x.dev/","budgets":{"cssKiB":20,"jsKiB":50},"offers":{"a":{"sku":"a"}},"tags":[1,2]}|}
+
+let%test "objects merge key by key; other values replace; order is root then page" =
+  let page = cfg "lfm.json" {|{"title":"P","budgets":{"cssKiB":10},"tags":[3]}|} in
+  show (merge ~root ~page)
+  = {|{"url":"https://x.dev/","budgets":{"cssKiB":10,"jsKiB":50},"offers":{"a":{"sku":"a"}},"tags":[3],"title":"P"}|}
+
+let%test "null removes an inherited key" =
+  let page = cfg "lfm.json" {|{"offers":null,"nothing":null}|} in
+  show (merge ~root ~page)
+  = {|{"url":"https://x.dev/","budgets":{"cssKiB":20,"jsKiB":50},"tags":[1,2]}|}
+
+let%test "every value keeps the file that supplied it" =
+  let page = cfg "lfm.json" "{\n  \"budgets\": {\"cssKiB\": 10}\n}" in
+  let m = merge ~root ~page in
+  match (get m [ "budgets"; "cssKiB" ], get m [ "budgets"; "jsKiB" ]) with
+  | Some a, Some b ->
+      a.origin.file = "lfm.json" && a.origin.span.start.line = 2 && b.origin.file = "lfm-root.json"
+  | _ -> false
+
+let%test "a page value of another type replaces, the merge never fails" =
+  let page = cfg "lfm.json" {|{"budgets":"none"}|} in
+  match get (merge ~root ~page) [ "budgets" ] with
+  | Some { value = String "none"; _ } -> true
+  | _ -> false
+
+let%test "flatten lists leaves with dotted paths" =
+  List.map fst (flatten root) = [ "url"; "budgets.cssKiB"; "budgets.jsKiB"; "offers.a.sku"; "tags" ]
