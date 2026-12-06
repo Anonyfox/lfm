@@ -17,5 +17,8 @@ val truthy : t -> bool
 val kind : t -> string
 (** ["a string"], ["a list"], … for messages. *)
 
+val to_json : t -> Lfm_base.Json.t option
+(** The value as JSON; [None] when it holds component HTML, which has none. *)
+
 val float_text : float -> string
 (** As Jinja prints a float: [8.0], [0.5], [1e+20]. *)

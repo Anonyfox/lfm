@@ -1,0 +1,15 @@
+(** UTF-8 text by code point: so "é" counts as one letter and a slice never cuts one in half.
+    Invalid bytes pass through as single units. *)
+
+val length : string -> int
+
+val sub : string -> int -> int -> string
+(** [sub s lo hi]: code points [lo] to [hi] (exclusive), clamped to the text. *)
+
+val reverse : string -> string
+
+val lowercase : string -> string
+(** Simple case mapping for Latin (Basic, Latin-1, Extended-A), Greek and Cyrillic; other scripts
+    unchanged. *)
+
+val uppercase : string -> string

@@ -6,24 +6,25 @@ type token =
 
 exception Error of Ast.loc * string * string
 
-(* Line and column (in characters) of every byte offset are computed on demand from a line table. *)
-let line_table s =
-  let l = ref [ 0 ] in
-  String.iteri (fun i c -> if c = '\n' then l := (i + 1) :: !l) s;
-  Array.of_list (List.rev !l)
-
-let loc_of tbl s off : Ast.loc =
-  let lo = ref 0 and hi = ref (Array.length tbl - 1) in
-  while !lo < !hi do
-    let mid = (!lo + !hi + 1) / 2 in
-    if tbl.(mid) <= off then lo := mid else hi := mid - 1
-  done;
-  let start = tbl.(!lo) in
-  let col = ref 1 in
-  for i = start to off - 1 do
-    if Char.code s.[i] land 0xC0 <> 0x80 then incr col
-  done;
-  { line = !lo + 1; column = !col }
+(* Line and column (in characters) of byte offsets. Tokens are located in increasing order, so a
+   cursor walks forward from the last answer: the whole source is scanned once, however long its
+   lines. An offset behind the cursor starts again from the beginning. *)
+let locator s =
+  let off = ref 0 and line = ref 1 and col = ref 1 in
+  fun target : Ast.loc ->
+    if target < !off then (
+      off := 0;
+      line := 1;
+      col := 1);
+    while !off < target do
+      (match s.[!off] with
+      | '\n' ->
+          incr line;
+          col := 1
+      | c -> if Char.code c land 0xC0 <> 0x80 then incr col);
+      incr off
+    done;
+    { line = !line; column = !col }
 
 let is_ws = function ' ' | '\t' | '\n' | '\r' -> true | _ -> false
 
@@ -41,16 +42,8 @@ let ltrim s =
   done;
   String.sub s !i (String.length s - !i)
 
-let find_from s sub i =
-  let n = String.length s and m = String.length sub in
-  let rec go i =
-    if i + m > n then None else if String.sub s i m = sub then Some i else go (i + 1)
-  in
-  go i
-
 let tokens src =
-  let tbl = line_table src in
-  let loc = loc_of tbl src in
+  let loc = locator src in
   let n = String.length src in
   let out = ref [] in
   let trim_next = ref false in
@@ -83,7 +76,7 @@ let tokens src =
         let inner = j + 2 in
         let trim_before = inner < n && src.[inner] = '-' in
         let inner = if trim_before then inner + 1 else inner in
-        match find_from src close inner with
+        match Lfm_base.Text.find ~from:inner src close with
         | None ->
             raise
               (Error
@@ -102,10 +95,10 @@ let tokens src =
             else if opener = '%' && String.trim body = "raw" then (
               (* Everything up to {% endraw %} is text. *)
               let rec find_end p =
-                match find_from src "{%" p with
+                match Lfm_base.Text.find ~from:p src "{%" with
                 | None -> raise (Error (loc j, "{% raw %} is never closed.", "Add {% endraw %}."))
                 | Some q -> (
-                    match find_from src "%}" q with
+                    match Lfm_base.Text.find ~from:q src "%}" with
                     | Some r ->
                         let b = String.sub src (q + 2) (r - q - 2) in
                         let b' =
@@ -126,18 +119,15 @@ let tokens src =
               trim_next := trim_after;
               push_text (String.sub src after (q - after)) after;
               go resume)
-            else (
+            else
+              (* In offset order: record fields are evaluated right to left. *)
+              let tag_loc = loc j in
+              let body_loc = loc inner in
               out :=
-                Tag
-                  {
-                    kind = (if opener = '{' then Print else Stmt);
-                    body;
-                    loc = loc j;
-                    body_loc = loc inner;
-                  }
+                Tag { kind = (if opener = '{' then Print else Stmt); body; loc = tag_loc; body_loc }
                 :: !out;
               trim_next := trim_after;
-              go after))
+              go after)
   in
   go 0;
   List.rev !out

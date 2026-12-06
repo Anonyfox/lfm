@@ -4,7 +4,7 @@
     operation or filter is [template.render]. The static checker (section 5.2) moves these before
     rendering; the renderer stays total either way. *)
 
-type component = { nodes : Structure.node list; uses_caller : bool }
+type component = { nodes : Structure.node list; uses_caller : bool; file : string }
 
 type env = {
   globals : (string * Value.t) list;  (** [page] and [site] for a page; [site] for a component. *)
@@ -13,7 +13,17 @@ type env = {
   record : string -> unit;
       (** Called with each component's name as it renders (5.3, what ships). *)
   origin : string;  (** The component being rendered; [""] in the page. *)
+  depth : int;  (** How many components deep: [0] for a page. *)
 }
+
+val make_env :
+  ?components:(string * component) list ->
+  ?record:(string -> unit) ->
+  globals:(string * Value.t) list ->
+  site:Value.t ->
+  unit ->
+  env
+(** An environment for a page or a template file: no components and no recording by default. *)
 
 val render :
   env -> file:string -> Structure.node list -> (Html.node list, Lfm_base.Diagnostic.t) result

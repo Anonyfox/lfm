@@ -53,3 +53,7 @@ val url_attr : string -> bool
 val build_raw : js:bool -> Ast.template -> (part list, Lfm_base.Diagnostic.t) result
 (** A [.js] or [.css] file as a template: literal text and values. A value inside a string or
     comment is an error, and blocks belong to HTML. *)
+
+val exists_expr : (Ast.expr -> bool) -> node list -> bool
+(** Whether the predicate holds for any expression in the nodes, attributes and raw bodies included.
+*)

@@ -32,6 +32,31 @@ type node =
 
 exception Err of A.loc * string * string
 
+(* Whether [f] holds for any expression in the nodes, attributes and raw bodies included. *)
+let exists_expr f nodes =
+  let part = function Lit _ -> false | Hole e -> A.exists f e in
+  let rec attr = function
+    | Attr { value; _ } -> Option.fold ~none:false ~some:(List.exists part) value
+    | Attr_if { branches; else_; _ } ->
+        List.exists (fun (c, l) -> A.exists f c || List.exists attr l) branches
+        || Option.fold ~none:false ~some:(List.exists attr) else_
+  and node = function
+    | Text _ | Comment _ | Doctype _ -> false
+    | Print e -> A.exists f e
+    | Element { attrs; children; _ } -> List.exists attr attrs || List.exists node children
+    | Raw_element { attrs; body; _ } -> List.exists attr attrs || List.exists part body
+    | If { branches; else_; _ } ->
+        List.exists (fun (c, l) -> A.exists f c || List.exists node l) branches
+        || Option.fold ~none:false ~some:(List.exists node) else_
+    | For { iter; body; empty; _ } ->
+        A.exists f iter || List.exists node body
+        || Option.fold ~none:false ~some:(List.exists node) empty
+    | Set { value; _ } -> A.exists f value
+    | Call_block { kwargs; body; _ } ->
+        List.exists (fun (_, x) -> A.exists f x) kwargs || List.exists node body
+  in
+  List.exists node nodes
+
 let url_attr = function
   | "href" | "src" | "action" | "formaction" | "poster" | "srcset" | "cite" | "data" | "ping"
   | "xlink:href" ->
@@ -40,21 +65,51 @@ let url_attr = function
 
 let lower = String.lowercase_ascii
 
-(* String and comment state of the JS or CSS seen so far, to refuse an expression inside a literal. *)
-type lit_state = Code | Quote of char | Line_comment | Block_comment
+(* String and comment state of the JS or CSS seen so far, to refuse an expression inside a literal.
+   A quote remembers whether the last character was a backslash (so 'a\\' closes), and a block
+   comment whether it has seen a closing star (so the opening star of /*/ does not close it). *)
+type lit_state =
+  | Code
+  | Quote of char * bool  (** quote, escaped *)
+  | Line_comment
+  | Block_comment of bool  (** a star that may close it was just seen *)
 
 let step_lit ~js st prev c =
   match st with
   | Code -> (
       match c with
-      | '"' | '\'' -> Quote c
-      | '`' when js -> Quote '`'
+      | '"' | '\'' -> Quote (c, false)
+      | '`' when js -> Quote ('`', false)
       | '/' when js && prev = '/' -> Line_comment
-      | '*' when prev = '/' -> Block_comment
+      | '*' when prev = '/' -> Block_comment false
       | _ -> Code)
-  | Quote q -> if c = q && prev <> '\\' then Code else if c = '\n' && q <> '`' then Code else st
+  | Quote (q, true) -> Quote (q, false)
+  | Quote (q, false) ->
+      if c = '\\' then Quote (q, true) else if c = q || (c = '\n' && q <> '`') then Code else st
   | Line_comment -> if c = '\n' then Code else st
-  | Block_comment -> if c = '/' && prev = '*' then Code else st
+  | Block_comment star -> if star && c = '/' then Code else Block_comment (c = '*')
+
+(* An expression may not sit inside a JS or CSS string or comment: refused with the right fix. *)
+let refuse_in_literal ~js (e : A.expr) = function
+  | Code -> ()
+  | Line_comment | Block_comment _ ->
+      raise
+        (Err
+           ( e.loc,
+             "An expression inside a " ^ (if js then "JS" else "CSS") ^ " comment.",
+             "Move it out of the comment." ))
+  | Quote _ when js ->
+      raise
+        (Err
+           ( e.loc,
+             "An expression inside a JS string literal.",
+             "Drop the quotes: the value is printed as a JS literal already." ))
+  | Quote _ ->
+      raise
+        (Err
+           ( e.loc,
+             "An expression inside a CSS string.",
+             "Use a custom property: --x: {{ … }}; and var(--x)." ))
 
 (* A start tag under construction. *)
 type phase =
@@ -80,13 +135,7 @@ type tag = {
   mutable slash : bool;
 }
 
-type frame = {
-  name : string;
-  fattrs : attr list;
-  floc : A.loc;
-  mutable kids : node list;
-  fself : bool;
-}
+type frame = { name : string; fattrs : attr list; floc : A.loc; mutable kids : node list }
 
 type mode =
   | Data
@@ -162,7 +211,7 @@ let finish_attr t ~valued =
 let foreign b = List.exists (fun f -> f.name = "svg" || f.name = "math") b.stack
 
 (* A start tag is complete. *)
-let open_element b t loc_here =
+let open_element b t =
   let name = Buffer.contents t.tname in
   let lname = lower name in
   let attrs = List.rev t.attrs in
@@ -173,7 +222,6 @@ let open_element b t loc_here =
          ( t.tloc,
            Printf.sprintf "<%s/> is not a closed element in HTML." name,
            Printf.sprintf "Write <%s></%s>." name name ));
-  ignore loc_here;
   if Html.raw_text lname then
     b.mode <-
       In_raw
@@ -198,7 +246,7 @@ let open_element b t loc_here =
          });
     b.mode <- Data)
   else (
-    b.stack <- { name; fattrs = attrs; floc = t.tloc; kids = []; fself = false } :: b.stack;
+    b.stack <- { name; fattrs = attrs; floc = t.tloc; kids = [] } :: b.stack;
     b.mode <- Data)
 
 let close_element b name loc =
@@ -212,7 +260,7 @@ let close_element b name loc =
             name = f.name;
             attrs = f.fattrs;
             children = List.rev f.kids;
-            self_closing = f.fself;
+            self_closing = false;
             loc = f.floc;
           }
         :: parent.kids
@@ -243,6 +291,40 @@ let is_name_char c =
 
 let is_ws c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
 
+(* Buffer tests that read in place: the passes below run per character, so nothing may copy a
+   buffer that grows with the input. *)
+let ends_with buf suffix =
+  let n = Buffer.length buf and m = String.length suffix in
+  n >= m
+  &&
+  let rec eq k = k = m || (Buffer.nth buf (n - m + k) = suffix.[k] && eq (k + 1)) in
+  eq 0
+
+let is_named buf name =
+  Buffer.length buf = String.length name
+  &&
+  let rec eq k =
+    k = String.length name || (Char.lowercase_ascii (Buffer.nth buf k) = name.[k] && eq (k + 1))
+  in
+  eq 0
+
+(* The raw text ends with "</name" and optional spaces before the '>' just added (any case): the
+   index where that close starts, if so. *)
+let raw_close buf name =
+  let close = "</" ^ name and n = Buffer.length buf in
+  let m = String.length close in
+  let rec back i = if i > 0 && is_ws (Buffer.nth buf (i - 1)) then back (i - 1) else i in
+  let e = back (n - 1) in
+  if
+    e >= m
+    &&
+    let rec eq k =
+      k = m || (Char.lowercase_ascii (Buffer.nth buf (e - m + k)) = close.[k] && eq (k + 1))
+    in
+    eq 0
+  then Some (e - m)
+  else None
+
 (* Feed one character of source text at its location. *)
 let rec feed b (loc : A.loc) c =
   match b.mode with
@@ -269,9 +351,10 @@ let rec feed b (loc : A.loc) c =
         feed b loc c)
   | In_decl buf ->
       Buffer.add_char buf c;
-      let s = Buffer.contents buf in
-      if s = "!--" then b.mode <- In_comment (Buffer.create 32)
+      if Buffer.length buf = 3 && Buffer.contents buf = "!--" then
+        b.mode <- In_comment (Buffer.create 32)
       else if c = '>' then
+        let s = Buffer.contents buf in
         let body = String.sub s 1 (String.length s - 2) in
         if String.length body >= 7 && lower (String.sub body 0 7) = "doctype" then (
           emit b (Doctype body);
@@ -284,40 +367,35 @@ let rec feed b (loc : A.loc) c =
                  "Remove it; comments are <!-- … -->." ))
   | In_comment buf ->
       Buffer.add_char buf c;
-      let s = Buffer.contents buf in
-      let n = String.length s in
-      if n >= 3 && String.sub s (n - 3) 3 = "-->" then (
-        emit b (Comment (String.sub s 0 (n - 3)));
+      if c = '>' && ends_with buf "-->" then (
+        emit b (Comment (Buffer.sub buf 0 (Buffer.length buf - 3)));
         b.mode <- Data)
   | End_tag (buf, l) ->
       if c = '>' then (
         close_element b (String.trim (Buffer.contents buf)) l;
         b.mode <- Data)
       else Buffer.add_char buf c
-  | In_raw r ->
+  | In_raw r -> (
       Buffer.add_char r.buf c;
       r.lit <- step_lit ~js:(r.rname = "script") r.lit r.prev c;
       r.prev <- c;
+      (* Does the literal end with </script or </style (any case, optional spaces)? *)
       if c = '>' then
-        (* Does the literal end with </script or </style (any case, optional spaces)? *)
-        let s = Buffer.contents r.buf in
-        let close = "</" ^ r.rname in
-        let n = String.length s and m = String.length close in
-        let rec back i = if i > 0 && is_ws s.[i - 1] then back (i - 1) else i in
-        let e = back (n - 1) in
-        if e >= m && lower (String.sub s (e - m) m) = close then (
-          let lit = String.sub s 0 (e - m) in
-          if lit <> "" then r.rparts <- Lit lit :: r.rparts;
-          emit b
-            (Raw_element
-               { name = r.rname; attrs = r.rattrs; body = List.rev r.rparts; loc = r.rloc });
-          b.mode <- Data)
+        match raw_close r.buf r.rname with
+        | None -> ()
+        | Some at ->
+            let lit = Buffer.sub r.buf 0 at in
+            if lit <> "" then r.rparts <- Lit lit :: r.rparts;
+            emit b
+              (Raw_element
+                 { name = r.rname; attrs = r.rattrs; body = List.rev r.rparts; loc = r.rloc });
+            b.mode <- Data)
   | In_tag t -> (
       match t.phase with
       | Tag_name ->
           if is_name_char c then Buffer.add_char t.tname c
           else if is_ws c then t.phase <- Before_attr
-          else if c = '>' then open_element b t loc
+          else if c = '>' then open_element b t
           else if c = '/' then (
             t.slash <- true;
             t.phase <- Before_attr)
@@ -329,7 +407,7 @@ let rec feed b (loc : A.loc) c =
                    "Tag names are letters, digits and dashes." ))
       | Before_attr ->
           if is_ws c then ()
-          else if c = '>' then open_element b t loc
+          else if c = '>' then open_element b t
           else if c = '/' then t.slash <- true
           else if is_name_char c || c = '@' then (
             t.slash <- false;
@@ -345,7 +423,7 @@ let rec feed b (loc : A.loc) c =
           else if is_ws c then t.phase <- After_attr_name
           else if c = '>' then (
             finish_attr t ~valued:false;
-            open_element b t loc)
+            open_element b t)
           else if c = '/' then (
             finish_attr t ~valued:false;
             t.slash <- true;
@@ -377,7 +455,7 @@ let rec feed b (loc : A.loc) c =
             t.phase <- Before_attr)
           else (
             Buffer.add_char t.abuf c;
-            if lower (Buffer.contents t.aname) = "style" then (
+            if is_named t.aname "style" then (
               t.css <- step_lit ~js:false t.css t.cprev c;
               t.cprev <- c))
       | Unquoted ->
@@ -386,7 +464,7 @@ let rec feed b (loc : A.loc) c =
             t.phase <- Before_attr)
           else if c = '>' then (
             finish_attr t ~valued:true;
-            open_element b t loc)
+            open_element b t)
           else Buffer.add_char t.abuf c)
 
 let feed_text b (s, (l : A.loc)) =
@@ -464,28 +542,7 @@ let hole b (e : A.expr) =
   | In_decl _ | End_tag _ ->
       raise (Err (e.loc, "An expression inside a tag's name.", "Names are fixed."))
   | In_raw r ->
-      (match r.lit with
-      | Code -> ()
-      | Line_comment | Block_comment ->
-          raise
-            (Err
-               ( e.loc,
-                 "An expression inside a "
-                 ^ (if r.rname = "script" then "JS" else "CSS")
-                 ^ " comment.",
-                 "Move it out of the comment." ))
-      | Quote _ when r.rname = "script" ->
-          raise
-            (Err
-               ( e.loc,
-                 "An expression inside a JS string literal.",
-                 "Drop the quotes: the value is printed as a JS literal already." ))
-      | Quote _ ->
-          raise
-            (Err
-               ( e.loc,
-                 "An expression inside a CSS string.",
-                 "Use a custom property: --x: {{ … }}; and var(--x)." )));
+      refuse_in_literal ~js:(r.rname = "script") e r.lit;
       if expr_is_markup e then
         raise
           (Err
@@ -574,7 +631,7 @@ and sub_nodes (loc : A.loc) body =
   let s =
     {
       mode = Data;
-      stack = [ { name = ""; fattrs = []; floc = loc; kids = []; fself = false } ];
+      stack = [ { name = ""; fattrs = []; floc = loc; kids = [] } ];
       text = Buffer.create 64;
       text_loc = loc;
     }
@@ -606,7 +663,7 @@ and sub_attrs (loc : A.loc) body =
   let s =
     {
       mode = In_tag t;
-      stack = [ { name = ""; fattrs = []; floc = loc; kids = []; fself = false } ];
+      stack = [ { name = ""; fattrs = []; floc = loc; kids = [] } ];
       text = Buffer.create 4;
       text_loc = loc;
     }
@@ -625,9 +682,7 @@ and sub_attrs (loc : A.loc) body =
   List.rev t.attrs
 
 let build (t : A.template) =
-  let root =
-    { name = ""; fattrs = []; floc = { line = 1; column = 1 }; kids = []; fself = false }
-  in
+  let root = { name = ""; fattrs = []; floc = { line = 1; column = 1 }; kids = [] } in
   let b =
     { mode = Data; stack = [ root ]; text = Buffer.create 256; text_loc = { line = 1; column = 1 } }
   in
@@ -742,26 +797,7 @@ let build_raw ~js (t : A.template) =
               s;
             parts := Lit s :: !parts
         | A.Print e ->
-            (match !st with
-            | Code -> ()
-            | Line_comment | Block_comment ->
-                raise
-                  (Err
-                     ( e.loc,
-                       "An expression inside a " ^ lang ^ " comment.",
-                       "Move it out of the comment." ))
-            | Quote _ when js ->
-                raise
-                  (Err
-                     ( e.loc,
-                       "An expression inside a JS string literal.",
-                       "Drop the quotes: the value is printed as a JS literal already." ))
-            | Quote _ ->
-                raise
-                  (Err
-                     ( e.loc,
-                       "An expression inside a CSS string.",
-                       "Use a custom property: --x: {{ … }}; and var(--x)." )));
+            refuse_in_literal ~js e !st;
             if expr_is_markup e then
               raise
                 (Err
@@ -801,3 +837,13 @@ let%test "JS and CSS files: values in code, never in strings, comments or blocks
      = "Use a custom property: --x: {{ … }}; and var(--x)."
   && raw_fix ~js:true "{% if page.x %}a(){% endif %}"
      = "Print the value and branch in JS: const on = {{ page.flag }}; if (on) …"
+
+let%test "literal tracking: an escaped quote ends the string, /*/ does not close a comment" =
+  let raw js src =
+    match Parser.parse ~file:"f" src with
+    | Ok t -> Result.is_ok (build_raw ~js t)
+    | Error _ -> false
+  in
+  raw true "const s = 'a\\\\'; const x = {{ page.x }};"
+  && (not (raw false "/*/ {{ page.x }} */"))
+  && raw false "/* a */ .x { color: {{ page.c }} }"

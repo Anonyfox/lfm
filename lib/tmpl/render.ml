@@ -2,7 +2,7 @@ open Ast
 module V = Value
 open Lfm_base
 
-type component = { nodes : Structure.node list; uses_caller : bool }
+type component = { nodes : Structure.node list; uses_caller : bool; file : string }
 
 type env = {
   globals : (string * V.t) list;
@@ -10,53 +10,23 @@ type env = {
   site : V.t;
   record : string -> unit;
   origin : string;  (** The component being rendered, [""] in the page. *)
+  depth : int;  (** How many components deep this render is. *)
 }
+
+let make_env ?(components = []) ?(record = ignore) ~globals ~site () =
+  { globals; components; site; record; origin = ""; depth = 0 }
 
 exception Fail of Rule.t * loc * string * string (* rule, where, what, fix *)
 
+(* A failure inside a component's body, located in the component's file. *)
+exception Fail_in of string * Rule.t * loc * string * string
+
+(* Components nest; a cycle is refused by the checker, and this depth is the renderer's own backstop. *)
+let max_depth = 64
+
 (* Whether a loop body reads [loop] at all: only then is it built for each iteration. Conservative
    (a nested loop's own [loop] counts too). *)
-let mentions_loop body =
-  let rec ex (e : expr) =
-    match e.e with
-    | Var "loop" -> true
-    | Var _ | Str _ | Int _ | Float _ | Bool _ | None_ | Caller -> false
-    | Attr (a, _) | Not a | Neg a -> ex a
-    | Index (a, b) | Binop (_, a, b) -> ex a || ex b
-    | Slice (a, x, y) ->
-        ex a || Option.fold ~none:false ~some:ex x || Option.fold ~none:false ~some:ex y
-    | List l -> List.exists ex l
-    | Map l -> List.exists (fun (_, x) -> ex x) l
-    | Cond { cond; then_; else_ } -> ex cond || ex then_ || ex else_
-    | Filter { arg; args; kwargs; _ } ->
-        ex arg || List.exists ex args || List.exists (fun (_, x) -> ex x) kwargs
-    | Test { arg; args; _ } -> ex arg || List.exists ex args
-    | Call { kwargs; _ } -> List.exists (fun (_, x) -> ex x) kwargs
-  in
-  let part = function Structure.Lit _ -> false | Structure.Hole e -> ex e in
-  let rec attr = function
-    | Structure.Attr { value; _ } -> Option.fold ~none:false ~some:(List.exists part) value
-    | Structure.Attr_if { branches; else_; _ } ->
-        List.exists (fun (c, l) -> ex c || List.exists attr l) branches
-        || Option.fold ~none:false ~some:(List.exists attr) else_
-  in
-  let rec node = function
-    | Structure.Text _ | Structure.Comment _ | Structure.Doctype _ -> false
-    | Structure.Print e -> ex e
-    | Structure.Element { attrs; children; _ } ->
-        List.exists attr attrs || List.exists node children
-    | Structure.Raw_element { attrs; body; _ } -> List.exists attr attrs || List.exists part body
-    | Structure.If { branches; else_; _ } ->
-        List.exists (fun (c, l) -> ex c || List.exists node l) branches
-        || Option.fold ~none:false ~some:(List.exists node) else_
-    | Structure.For { iter; body; empty; _ } ->
-        ex iter || List.exists node body || Option.fold ~none:false ~some:(List.exists node) empty
-    | Structure.Set { value; _ } -> ex value
-    | Structure.Call_block { kwargs; body; _ } ->
-        List.exists (fun (_, x) -> ex x) kwargs || List.exists node body
-  in
-  List.exists node body
-
+let mentions_loop = Structure.exists_expr (fun e -> e.e = Var "loop")
 let fail rule loc what fix = raise (Fail (rule, loc, what, fix))
 
 (* The dotted text of an access path, for messages: page.hero.src *)
@@ -214,9 +184,10 @@ let rec eval env sc (e : expr) : V.t =
           let a, b = sub n (idx 0 lo) (idx n hi) in
           V.List (List.filteri (fun i _ -> i >= a && i < b) l)
       | V.Str s ->
-          let n = String.length s in
+          (* By code point: a slice never cuts a letter in half. *)
+          let n = Utf8.length s in
           let a, b = sub n (idx 0 lo) (idx n hi) in
-          V.Str (String.sub s a (b - a))
+          V.Str (Utf8.sub s a b)
       | v ->
           fail Tmpl_rules.render e.loc ("Cannot slice " ^ V.kind v ^ ".") "Slice lists or strings.")
   | Not a -> V.Bool (not (V.truthy (ev a)))
@@ -263,17 +234,13 @@ let rec eval env sc (e : expr) : V.t =
   | Test { arg; name; negated; args } ->
       let r =
         match name with
-        | "defined" -> (
-            match eval env sc arg with
-            | _ -> true
-            | exception Fail (r, _, _, _) when r == Tmpl_rules.bindings -> false)
-        | "none" -> ev arg = V.None_
+        | Is_defined -> present env sc arg <> None
+        | Is_none -> ev arg = V.None_
         | _ -> equal (ev arg) (match args with [ a ] -> ev a | _ -> V.None_)
       in
       V.Bool (if negated then not r else r)
   | Filter { arg; name; args; kwargs } ->
-      filter env sc e.loc name (ev arg) (List.map ev args)
-        (List.map (fun (k, x) -> (k, ev x)) kwargs)
+      filter e.loc name (ev arg) (List.map ev args) (List.map (fun (k, x) -> (k, ev x)) kwargs)
   | Call { name; kwargs } -> V.Markup (call env sc e.loc name kwargs None)
   | Caller -> (
       match lookup sc "caller" with
@@ -282,10 +249,10 @@ let rec eval env sc (e : expr) : V.t =
           fail Tmpl_rules.render e.loc "caller() outside a component called with {% call %}."
             "Call the component with {% call %}…{% endcall %}.")
 
-and filter env sc loc name v args kwargs =
+and filter loc name v args kwargs =
   let bad what =
     fail Tmpl_rules.render loc
-      (Printf.sprintf "%s needs %s, not %s." name what (V.kind v))
+      (Printf.sprintf "%s needs %s, not %s." (Ast.filter_name name) what (V.kind v))
       "Check the value's type in config."
   in
   let attr_key x k = match x with V.Map m -> List.assoc_opt k m | _ -> None in
@@ -294,16 +261,14 @@ and filter env sc loc name v args kwargs =
     | Some (V.Str s) -> s
     | _ ->
         fail Tmpl_rules.render loc
-          (Printf.sprintf "%s needs a string argument." name)
+          (Printf.sprintf "%s needs a string argument." (Ast.filter_name name))
           "Pass a string."
   in
-  ignore sc;
-  ignore env;
   match (name, v) with
-  | "lower", V.Str s -> V.Str (String.lowercase_ascii s)
-  | "upper", V.Str s -> V.Str (String.uppercase_ascii s)
-  | "trim", V.Str s -> V.Str (String.trim s)
-  | "replace", V.Str s ->
+  | Lower, V.Str s -> V.Str (Utf8.lowercase s)
+  | Upper, V.Str s -> V.Str (Utf8.uppercase s)
+  | Trim, V.Str s -> V.Str (String.trim s)
+  | Replace, V.Str s ->
       let o = str_arg 0 and n = str_arg 1 in
       if o = "" then V.Str s
       else
@@ -320,15 +285,17 @@ and filter env sc loc name v args kwargs =
         in
         go 0;
         V.Str (Buffer.contents b)
-  | ("lower" | "upper" | "trim" | "replace"), _ -> bad "a string"
-  | "length", V.List l -> V.Int (List.length l)
-  | "length", V.Map m -> V.Int (List.length m)
-  | "length", V.Str s -> V.Int (String.length s)
-  | "first", V.List (x :: _) -> x
-  | "last", V.List (_ :: _ as l) -> List.nth l (List.length l - 1)
-  | ("first" | "last"), V.List [] ->
-      fail Tmpl_rules.render loc (name ^ " of an empty list.") "Check {% if xs %} first."
-  | "join", V.List l ->
+  | (Lower | Upper | Trim | Replace), _ -> bad "a string"
+  | Length, V.List l -> V.Int (List.length l)
+  | Length, V.Map m -> V.Int (List.length m)
+  | Length, V.Str s -> V.Int (Utf8.length s)
+  | First, V.List (x :: _) -> x
+  | Last, V.List (_ :: _ as l) -> List.nth l (List.length l - 1)
+  | (First | Last), V.List [] ->
+      fail Tmpl_rules.render loc
+        (Ast.filter_name name ^ " of an empty list.")
+        "Check {% if xs %} first."
+  | Join, V.List l ->
       let sep = match args with [] -> "" | _ -> str_arg 0 in
       V.Str
         (String.concat sep
@@ -342,10 +309,9 @@ and filter env sc loc name v args kwargs =
                       ("join cannot print " ^ V.kind x ^ ".")
                       "Join strings and numbers only.")
               l))
-  | "reverse", V.List l -> V.List (List.rev l)
-  | "reverse", V.Str s ->
-      V.Str (String.init (String.length s) (fun i -> s.[String.length s - 1 - i]))
-  | "sort", V.List l ->
+  | Reverse, V.List l -> V.List (List.rev l)
+  | Reverse, V.Str s -> V.Str (Utf8.reverse s)
+  | Sort, V.List l ->
       let key x =
         match List.assoc_opt "attribute" kwargs with
         | Some (V.Str a) -> (
@@ -358,7 +324,7 @@ and filter env sc loc name v args kwargs =
         | _ -> x
       in
       V.List (List.stable_sort (fun a b -> compare_values loc (key a) (key b)) l)
-  | ("selectattr" | "rejectattr"), V.List l ->
+  | (Selectattr | Rejectattr), V.List l ->
       let a = str_arg 0 in
       let keep x =
         let field = attr_key x a in
@@ -370,13 +336,13 @@ and filter env sc loc name v args kwargs =
           | [ _; V.Str "none" ] -> field = Some V.None_
           | _ ->
               fail Tmpl_rules.render loc
-                (name ^ " takes (attribute), or (attribute, \"eq\", value).")
+                (Ast.filter_name name ^ " takes (attribute), or (attribute, \"eq\", value).")
                 "Write selectattr(\"draft\") or selectattr(\"category\", \"eq\", \"essays\")."
         in
-        if name = "selectattr" then r else not r
+        if name = Selectattr then r else not r
       in
       V.List (List.filter keep l)
-  | "map", V.List l -> (
+  | Map_attr, V.List l -> (
       match List.assoc_opt "attribute" kwargs with
       | Some (V.Str a) ->
           V.List
@@ -390,22 +356,17 @@ and filter env sc loc name v args kwargs =
                        "Give every item the field.")
                l)
       | _ -> fail Tmpl_rules.render loc "map needs attribute=…." "Write map(attribute=\"name\").")
-  | "items", V.Map m -> V.List (List.map (fun (k, x) -> V.List [ V.Str k; x ]) m)
-  | "tojson", _ ->
-      let rec j : V.t -> Json.t = function
-        | V.Str s -> `String s
-        | V.Markup _ ->
+  | Items, V.Map m -> V.List (List.map (fun (k, x) -> V.List [ V.Str k; x ]) m)
+  | Tojson, _ ->
+      let json =
+        match V.to_json v with
+        | Some j -> j
+        | None ->
             fail Tmpl_rules.render loc "A component's HTML cannot become JSON."
               "Pass values, not component output."
-        | V.Int i -> `Int i
-        | V.Float f -> `Float f
-        | V.Bool b -> `Bool b
-        | V.None_ -> `Null
-        | V.List l -> `List (List.map j l)
-        | V.Map m -> `Assoc (List.map (fun (k, x) -> (k, j x)) m)
       in
       (* Safe inside HTML: no character that ends a tag or an attribute survives (5.5). *)
-      let s = Json.to_string (j v) in
+      let s = Json.to_string json in
       let b = Buffer.create (String.length s) in
       String.iter
         (function
@@ -416,12 +377,9 @@ and filter env sc loc name v args kwargs =
           | c -> Buffer.add_char b c)
         s;
       V.Str (Buffer.contents b)
-  | ("length" | "first" | "last" | "join" | "sort" | "selectattr" | "rejectattr" | "map"), _ ->
-      bad "a list"
-  | "reverse", _ -> bad "a list or a string"
-  | "items", _ -> bad "a map"
-  | _ ->
-      fail Tmpl_rules.render loc ("Unknown filter " ^ name ^ ".") "Use one of the fifteen filters."
+  | (Length | First | Last | Join | Sort | Selectattr | Rejectattr | Map_attr), _ -> bad "a list"
+  | Reverse, _ -> bad "a list or a string"
+  | Items, _ -> bad "a map"
 
 and call env sc loc name kwargs body =
   match List.assoc_opt name env.components with
@@ -429,7 +387,7 @@ and call env sc loc name kwargs body =
       fail Tmpl_rules.bindings loc
         (Printf.sprintf "No component named %s." name)
         (Printf.sprintf "Add _shared/%s/%s.html, or check the name." name name)
-  | Some c ->
+  | Some c -> (
       env.record name;
       (match (c.uses_caller, body) with
       | true, None ->
@@ -448,8 +406,30 @@ and call env sc loc name kwargs body =
       Option.iter
         (fun b -> Hashtbl.replace inner.vars "caller" (V.Markup [ Html.Origin (env.origin, b) ]))
         body;
-      let cenv = { env with globals = [ ("site", env.site) ]; origin = name } in
-      [ Html.Origin (name, nodes cenv inner c.nodes) ]
+      if env.depth >= max_depth then
+        fail Tmpl_rules.render loc
+          (Printf.sprintf "Components nest more than %d deep here." max_depth)
+          "A component may not call itself, directly or through another.";
+      let cenv =
+        { env with globals = [ ("site", env.site) ]; origin = name; depth = env.depth + 1 }
+      in
+      match nodes cenv inner c.nodes with
+      | html -> [ Html.Origin (name, html) ]
+      | exception Fail (r, l, what, fix) -> raise (Fail_in (c.file, r, l, what, fix)))
+
+(* The value at a path when it is there: [is defined] asks this, without catching a failure that may
+   come from somewhere else in the expression. *)
+and present env sc (e : expr) =
+  match e.e with
+  | Var x -> ( match lookup sc x with Some v -> Some v | None -> List.assoc_opt x env.globals)
+  | Attr (a, f) -> Option.bind (present env sc a) (fun b -> attr_of e.loc b f)
+  | Index (a, i) ->
+      Option.bind (present env sc a) (fun b ->
+          match (b, eval env sc i) with
+          | V.List l, V.Int n -> List.nth_opt l (if n < 0 then List.length l + n else n)
+          | (V.Map _ as m), V.Str k -> attr_of e.loc m k
+          | _ -> None)
+  | _ -> Some (eval env sc e)
 
 (* A value in HTML text: strings are escaped, numbers printed, component HTML spliced. *)
 and text_of loc acc = function
@@ -478,17 +458,17 @@ and scalar loc ~where = function
         "Print a field of it."
 
 and css_check loc s =
-  match String.index_from_opt s 0 '\n' with
-  | _
-    when String.exists
-           (function
-             | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' -> true | _ -> false)
-           s ->
-      fail Tmpl_rules.render loc
-        (Printf.sprintf "The value %S could break out of its CSS declaration." s)
-        "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
-         property's simple value."
-  | _ -> s
+  if
+    String.exists
+      (function
+        | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' -> true | _ -> false)
+      s
+  then
+    fail Tmpl_rules.render loc
+      (Printf.sprintf "The value %S could break out of its CSS declaration." s)
+      "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
+       property's simple value."
+  else s
 
 (* Allowed URL schemes in attributes (5.5): relative, #, http(s), mailto, tel. *)
 and url_check loc attr v =
@@ -513,23 +493,17 @@ and url_check loc attr v =
               (Printf.sprintf "%s=%S uses the scheme %s:, which a page link must not." attr v scheme)
               "Use a relative path, #fragment, http(s), mailto or tel."
       | _ -> ())
-    candidates;
-  v
+    candidates
 
 and json_literal loc v =
-  let rec j : V.t -> Json.t = function
-    | V.Str s -> `String s
-    | V.Int i -> `Int i
-    | V.Float f -> `Float f
-    | V.Bool b -> `Bool b
-    | V.None_ -> `Null
-    | V.List l -> `List (List.map j l)
-    | V.Map m -> `Assoc (List.map (fun (k, x) -> (k, j x)) m)
-    | V.Markup _ ->
+  let json =
+    match V.to_json v with
+    | Some j -> j
+    | None ->
         fail Tmpl_rules.value loc "A component's HTML cannot go into a script."
           "Call components in HTML."
   in
-  let s = Json.to_string (j v) in
+  let s = Json.to_string json in
   let b = Buffer.create (String.length s + 8) in
   (* "<" can never close the script early; U+2028/9 are line breaks in older JS. *)
   let n = String.length s in
@@ -567,7 +541,7 @@ and attrs env sc (al : Structure.attr list) =
                        Html.escape_text v)
                  parts)
           in
-          if dynamic && Structure.url_attr lname then ignore (url_check loc name plain);
+          if dynamic && Structure.url_attr lname then url_check loc name plain;
           [ (name, Some plain) ]
       | Structure.Attr_if { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
@@ -596,7 +570,7 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
                    | Structure.Lit s -> s
                    | Structure.Hole e when name = "script" -> (
                        match e.e with
-                       | Filter { name = "tojson"; _ } ->
+                       | Filter { name = Tojson; _ } ->
                            fail Tmpl_rules.render e.loc
                              "Values in a script are JSON literals already." "Drop | tojson."
                        | _ -> json_literal e.loc (eval env sc e))
@@ -652,7 +626,8 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
               items
       | Structure.Set { name; value; _ } -> Hashtbl.replace sc.vars name (eval env sc value)
       | Structure.Call_block { name; kwargs; body; loc } ->
-          let inner = nodes env sc body in
+          (* A call's body is a scope of its own, as a loop's is. *)
+          let inner = nodes env { vars = Hashtbl.create 1; parent = Some sc } body in
           out := List.rev_append (call env sc loc name kwargs (Some inner)) !out)
     ns;
   List.rev !out
@@ -661,6 +636,8 @@ let render env ~file ns =
   match nodes env { vars = Hashtbl.create 8; parent = None } ns with
   | html -> Ok html
   | exception Fail (rule, l, what, fix) ->
+      Error (Rule.at rule file ~line:l.line ~column:l.column what ~fix)
+  | exception Fail_in (file, rule, l, what, fix) ->
       Error (Rule.at rule file ~line:l.line ~column:l.column what ~fix)
 
 (* ── Tests ── *)
@@ -693,8 +670,14 @@ let comps =
       {
         nodes = tpl ~file:"card.html" "<a>{{ title }}{{ caller() }}</a>{{ site.name }}";
         uses_caller = true;
+        file = "card.html";
       } );
-    ("pill", { nodes = tpl ~file:"pill.html" "<b>{{ label | upper }}</b>"; uses_caller = false });
+    ( "pill",
+      {
+        nodes = tpl ~file:"pill.html" "<b>{{ label | upper }}</b>";
+        uses_caller = false;
+        file = "pill.html";
+      } );
   ]
 
 let env =
@@ -704,6 +687,7 @@ let env =
     site;
     record = ignore;
     origin = "";
+    depth = 0;
   }
 
 let r s = Result.map Html.to_string (render env ~file:"page.html" (tpl s))
@@ -856,6 +840,7 @@ let%test "JS files get JSON literals, CSS files plain values" =
       site = V.Map [];
       record = ignore;
       origin = "";
+      depth = 0;
     }
   in
   let parts s js =
@@ -866,3 +851,27 @@ let%test "JS files get JSON literals, CSS files plain values" =
   raw env ~file:"page.js" ~js:true (parts "const b = {{ page.brand }};" true)
   = Ok "const b = \"A\\u003c/script>\";"
   && raw env ~file:"page.css" ~js:false (parts "a{color:{{ page.c }}}" false) = Ok "a{color:red}"
+
+let%test "an error inside a component is located in the component's file" =
+  (match r "<p>{{ pill(label=page.tags) }}</p>" with
+    | Error { location = Some { file; _ }; _ } -> file = "pill.html"
+    | _ -> false)
+  &&
+  match r "<p>{{ pill(label=page.nope_never) }}</p>" with
+  | Error { location = Some { file; _ }; _ } -> file = "page.html"
+  | _ -> false
+
+let%test "is defined asks for the path, and a failure elsewhere still fails" =
+  r "{% if page.hero.nope is defined %}y{% else %}n{% endif %}" = Ok "n"
+  && Result.is_error (r "{% if (1 % 0) is defined %}y{% endif %}")
+
+let%test "string filters and slices count letters, not bytes" =
+  let p = V.Map [ ("w", V.Str "Éclair") ] in
+  let r s =
+    Result.map Html.to_string
+      (render (make_env ~globals:[ ("page", p) ] ~site:(V.Map []) ()) ~file:"p.html" (tpl s))
+  in
+  r
+    "{{ page.w | length }} {{ page.w | reverse }} {{ page.w[:2] }} {{ page.w | upper }} {{ page.w \
+     | lower }}"
+  = Ok "6 rialcÉ Éc ÉCLAIR éclair"

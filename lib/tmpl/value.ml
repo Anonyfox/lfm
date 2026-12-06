@@ -43,3 +43,19 @@ let%test "floats print as Jinja prints them" =
   && float_text 0.5 = "0.5"
   && float_text 0.1 = "0.1"
   && float_text (-2.25) = "-2.25"
+
+(* A value as JSON; [None] for a value that has none: component HTML. *)
+let rec to_json : t -> Lfm_base.Json.t option = function
+  | Str s -> Some (`String s)
+  | Int i -> Some (`Int i)
+  | Float f -> Some (`Float f)
+  | Bool b -> Some (`Bool b)
+  | None_ -> Some `Null
+  | List l ->
+      let items = List.map to_json l in
+      if List.mem None items then None else Some (`List (List.map Option.get items))
+  | Map m ->
+      let items = List.map (fun (k, x) -> (k, to_json x)) m in
+      if List.exists (fun (_, x) -> x = None) items then None
+      else Some (`Assoc (List.map (fun (k, x) -> (k, Option.get x)) items))
+  | Markup _ -> None

@@ -2,31 +2,32 @@ open Ast
 
 exception Err of loc * string * string
 
-let filters =
-  [
-    "lower";
-    "upper";
-    "trim";
-    "replace";
-    "length";
-    "first";
-    "last";
-    "join";
-    "reverse";
-    "sort";
-    "selectattr";
-    "rejectattr";
-    "map";
-    "items";
-    "tojson";
-  ]
-
-let tests = [ "defined"; "none"; "eq" ]
+let filters = List.map fst Ast.filters
 
 let method_fix = function
   | "upper" | "lower" | "strip" | "replace" | "items" | "join" ->
       fun m -> Printf.sprintf "Use the filter: x | %s." (if m = "strip" then "trim" else m)
   | _ -> fun _ -> "Methods are not in the subset; use one of the fifteen filters."
+
+(* ── Positions inside a tag ── *)
+
+(* The location of byte offsets in [s], which starts at [base]: a cursor that walks forward, so
+   locating every token of a tag scans it once. *)
+let locator (base : loc) s =
+  let off = ref 0 and line = ref base.line and col = ref base.column in
+  fun i ->
+    if i < !off then (
+      off := 0;
+      line := base.line;
+      col := base.column);
+    while !off < i do
+      if s.[!off] = '\n' then (
+        incr line;
+        col := 1)
+      else if Char.code s.[!off] land 0xC0 <> 0x80 then incr col;
+      incr off
+    done;
+    { line = !line; column = !col }
 
 (* ── Expression tokens ── *)
 
@@ -41,17 +42,7 @@ type tok =
 let lex_expr (base : loc) s =
   let n = String.length s in
   let toks = ref [] in
-  let loc_at i =
-    (* Columns advance by characters within the tag; tags never span lines in practice, but count them. *)
-    let line = ref base.line and col = ref base.column in
-    for k = 0 to i - 1 do
-      if s.[k] = '\n' then (
-        incr line;
-        col := 1)
-      else if Char.code s.[k] land 0xC0 <> 0x80 then incr col
-    done;
-    { line = !line; column = !col }
-  in
+  let loc_at = locator base s in
   let rec go i =
     if i >= n then ()
     else
@@ -440,7 +431,8 @@ and filters_and_tests p a =
       bump p;
       let l = ploc p in
       let f = name p in
-      if not (List.mem f filters) then
+      let filter = List.assoc_opt f Ast.filters in
+      if filter = None then
         raise
           (Err
              ( l,
@@ -473,7 +465,7 @@ and filters_and_tests p a =
           (List.rev !args, List.rev !kw))
         else ([], [])
       in
-      filters_and_tests p (mk a.loc (Filter { arg = a; name = f; args; kwargs }))
+      filters_and_tests p (mk a.loc (Filter { arg = a; name = Option.get filter; args; kwargs }))
   | Name "is" ->
       bump p;
       let negated =
@@ -484,14 +476,16 @@ and filters_and_tests p a =
       in
       let l = ploc p in
       let t = name p in
-      if not (List.mem t tests) then
+      let test = List.assoc_opt t Ast.tests in
+      if test = None then
         raise
           (Err
              ( l,
                Printf.sprintf "%s is not a test in the subset." t,
                "Use is defined, is none or is eq." ));
-      let args = if t = "eq" then [ unary p ] else [] in
-      mk a.loc (Test { arg = a; name = t; negated; args })
+      let test = Option.get test in
+      let args = if test = Is_eq then [ unary p ] else [] in
+      mk a.loc (Test { arg = a; name = test; negated; args })
   | _ -> a
 
 (* and/or/not only where a condition is expected (5.4): elsewhere they would be hidden defaults. *)
@@ -552,11 +546,19 @@ let parse_expr ~cond loc body =
 
 (* ── Statements ── *)
 
-let split_first body =
-  let b = String.trim body in
-  match String.index_opt b ' ' with
-  | Some i -> (String.sub b 0 i, String.trim (String.sub b i (String.length b - i)))
-  | None -> (b, "")
+let is_space = function ' ' | '\t' | '\n' | '\r' -> true | _ -> false
+
+(* A statement's keyword and the rest, split at the first whitespace of any kind, with the location
+   where the rest starts: every expression is located exactly. *)
+let split_first (loc : loc) body =
+  let n = String.length body in
+  let rec skip i = if i < n && is_space body.[i] then skip (i + 1) else i in
+  let rec word i = if i < n && not (is_space body.[i]) then word (i + 1) else i in
+  let i = skip 0 in
+  let j = word i in
+  let k = skip j in
+  let rec back e = if e > k && is_space body.[e - 1] then back (e - 1) else e in
+  (String.sub body i (j - i), String.sub body k (back n - k), locator loc body k)
 
 let banned =
   [
@@ -607,21 +609,21 @@ let parse ~file src =
               acc := Print (parse_expr ~cond:false body_loc body) :: !acc;
               loop ()
           | Some (Lexer.Tag { kind = Stmt; body; loc; body_loc }) -> (
-              let kw, rest = split_first body in
-              if List.mem kw stops then (List.rev !acc, Some (kw, rest, loc, body_loc))
+              let kw, rest, rest_loc = split_first body_loc body in
+              if List.mem kw stops then (List.rev !acc, Some (kw, rest, loc, rest_loc))
               else
                 match kw with
                 | "if" ->
-                    acc := if_ loc body_loc rest :: !acc;
+                    acc := if_ loc rest_loc rest :: !acc;
                     loop ()
                 | "for" ->
-                    acc := for_ loc body_loc rest :: !acc;
+                    acc := for_ loc rest_loc rest :: !acc;
                     loop ()
                 | "set" ->
-                    acc := set_ loc body_loc rest :: !acc;
+                    acc := set_ loc rest_loc rest :: !acc;
                     loop ()
                 | "call" ->
-                    acc := call_ loc body_loc rest :: !acc;
+                    acc := call_ loc rest_loc rest :: !acc;
                     loop ()
                 | _ when List.mem_assoc kw banned ->
                     raise
@@ -643,16 +645,14 @@ let parse ~file src =
                            "Use if, for, set or call." )))
         in
         loop ()
-      and if_ loc body_loc cond =
+      and if_ loc cond_loc cond =
         let branches = ref [] and else_ = ref None in
-        let rec go cond =
-          let c = parse_expr ~cond:true body_loc cond in
+        let rec go cond_loc cond =
+          let c = parse_expr ~cond:true cond_loc cond in
           let body, stop = nodes [ "elif"; "else"; "endif" ] in
           branches := (c, body) :: !branches;
           match stop with
-          | Some ("elif", rest, _, bl) ->
-              ignore bl;
-              go rest
+          | Some ("elif", rest, _, rest_loc) -> go rest_loc rest
           | Some ("else", _, _, _) -> (
               let body, stop = nodes [ "endif" ] in
               else_ := Some body;
@@ -662,41 +662,34 @@ let parse ~file src =
           | Some _ -> ()
           | None -> raise (Err (loc, "{% if %} is never closed.", "Add {% endif %}."))
         in
-        go cond;
+        go cond_loc cond;
         If { branches = List.rev !branches; else_ = !else_; loc }
-      and for_ loc body_loc rest =
-        let targets, iter =
-          match String.index_opt rest ' ' with
-          | None ->
-              raise
-                (Err (loc, "A for loop needs: for x in list.", "Write {% for x in page.items %}."))
-          | Some _ ->
-              let words = String.split_on_char ' ' rest |> List.filter (( <> ) "") in
-              let rec split acc = function
-                | "in" :: tl -> (List.rev acc, String.concat " " tl)
-                | w :: tl -> split (w :: acc) tl
-                | [] ->
-                    raise
-                      (Err
-                         ( loc,
-                           "A for loop needs: for x in list.",
-                           "Write {% for x in page.items %}." ))
-              in
-              let names, iter = split [] words in
-              let names =
-                String.concat " " names |> String.split_on_char ',' |> List.map String.trim
-                |> List.filter (( <> ) "")
-              in
-              (names, iter)
+      and for_ loc rest_loc rest =
+        (* The names and the iterable come from one token stream: the iterable is never rebuilt from
+           words, so its strings and its positions stay exactly as written. *)
+        let p = { toks = lex_expr rest_loc rest; k = 0 } in
+        let needs () =
+          raise (Err (loc, "A for loop needs: for x in list.", "Write {% for x in page.items %}."))
         in
+        let rec names acc =
+          match peek p with
+          | Name "in" -> List.rev acc
+          | Name x ->
+              bump p;
+              if eat p "," then names (x :: acc)
+              else if is_kw p "in" then List.rev (x :: acc)
+              else needs ()
+          | _ -> needs ()
+        in
+        let targets = names [] in
+        if not (is_kw p "in") then needs ();
+        bump p;
         if targets = [] || List.length targets > 2 then
           raise
             (Err
                ( loc,
                  "A for loop binds one name, or two for k, v.",
                  "Write for x in … or for k, v in … | items." ));
-        (* `for x in xs if cond` is not in the subset. *)
-        let p = { toks = lex_expr body_loc iter; k = 0 } in
         (* The iterable has no inline if, so a trailing `if` is recognised as `for … if`. *)
         let it = or_ p in
         if is_kw p "if" then
@@ -716,7 +709,7 @@ let parse ~file src =
             | None -> raise (Err (loc, "{% for %} is never closed.", "Add {% endfor %}.")))
         | Some _ -> For { targets; iter = it; body; empty = None; loc }
         | None -> raise (Err (loc, "{% for %} is never closed.", "Add {% endfor %}."))
-      and set_ loc body_loc rest =
+      and set_ loc rest_loc rest =
         match String.index_opt rest '=' with
         | None -> raise (Err (loc, "Block set is not in the subset.", "Write {% set x = value %}."))
         | Some i ->
@@ -737,12 +730,13 @@ let parse ~file src =
               {
                 name;
                 value =
-                  parse_expr ~cond:false body_loc
+                  parse_expr ~cond:false
+                    (locator rest_loc rest (i + 1))
                     (String.sub rest (i + 1) (String.length rest - i - 1));
                 loc;
               }
-      and call_ loc body_loc rest =
-        let e = parse_expr ~cond:false body_loc rest in
+      and call_ loc rest_loc rest =
+        let e = parse_expr ~cond:false rest_loc rest in
         match e.e with
         | Call { name; kwargs } -> (
             let body, stop = nodes [ "endcall" ] in
@@ -774,7 +768,7 @@ let%test "precedence: filters bind tight, ~ below +, comparisons below" =
   match ok "{{ a ~ b | upper }}{% if x + 1 == 2 and not y %}z{% endif %}" with
   | Some
       [
-        Print { e = Binop (Concat, { e = Var "a"; _ }, { e = Filter { name = "upper"; _ }; _ }); _ };
+        Print { e = Binop (Concat, { e = Var "a"; _ }, { e = Filter { name = Upper; _ }; _ }); _ };
         If
           {
             branches =
@@ -853,3 +847,24 @@ let%prop "never raises on any input [budget 200ms: 100 random inputs]" =
  fun (s : string) ->
   ignore (parse ~file:"f" s);
   true
+
+let%test "statements split at any whitespace; for keeps its iterable as written" =
+  (match
+     ok "{% if\tx %}a{% elif\n y %}b{% endif %}{% for\nx in\n['a  b'] %}{{ x }}{% endfor %}"
+   with
+    | Some
+        [
+          If { branches = [ _; _ ]; _ };
+          For { targets = [ "x" ]; iter = { e = List [ { e = Str "a  b"; _ } ]; _ }; _ };
+        ] ->
+        true
+    | _ -> false)
+  && (match ok "{% for k , v in m | items %}{% endfor %}" with
+    | Some [ For { targets = [ "k"; "v" ]; _ } ] -> true
+    | _ -> false)
+  && err "{% for in xs %}{% endfor %}" <> None
+
+let%test "an error in an elif is located in the elif, not the if" =
+  match err "{% if a %}\n\n{% elif b | bogus %}{% endif %}" with
+  | Some { location = Some { at = Some { line = 3; column = c }; _ }; _ } -> c > 10
+  | _ -> false

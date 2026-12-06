@@ -96,9 +96,7 @@ let template ~note ~file ~js ~vars ~globals ~site src =
       match Lfm_tmpl.Check.raw ~file ~vars ~components:[] ~css:(not js) parts with
       | _ :: _ as ds -> Error ds
       | [] -> (
-          let env =
-            { Lfm_tmpl.Render.globals; components = []; site; record = ignore; origin = "" }
-          in
+          let env = Lfm_tmpl.Render.make_env ~globals ~site () in
           match Lfm_tmpl.Render.raw env ~file ~js parts with Ok s -> Ok s | Error d -> Error [ d ]))
 
 (* Whose a stylesheet is: a component's (shared by the pages that render it) or a page's own. *)
@@ -253,9 +251,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
                   | Some _ -> [ ("page", page_v); ("site", site) ]
                   | None -> [ ("site", site) ]
                 in
-                let env =
-                  { Lfm_tmpl.Render.globals; components = []; site; record = ignore; origin = "" }
-                in
+                let env = Lfm_tmpl.Render.make_env ~globals ~site () in
                 match Lfm_tmpl.Render.render env ~file nodes with
                 | Ok html -> Ok (H.to_string html)
                 | Error d -> Error [ d ])))

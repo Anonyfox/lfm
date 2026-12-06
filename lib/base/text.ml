@@ -1,6 +1,6 @@
-let find s sub =
+let find ?(from = 0) s sub =
   let n = String.length s and m = String.length sub in
-  if m = 0 then Some 0
+  if m = 0 then Some (min from n)
   else
     let c = sub.[0] in
     let rec go i =
@@ -13,7 +13,7 @@ let find s sub =
             let rec eq k = k = m || (s.[j + k] = sub.[k] && eq (k + 1)) in
             if eq 1 then Some j else go (j + 1)
     in
-    go 0
+    go from
 
 let contains s sub = find s sub <> None
 

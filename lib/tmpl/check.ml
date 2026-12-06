@@ -80,20 +80,28 @@ let component_name n =
 
 (* ── Collecting findings ── *)
 
+(* Findings of one check, each once, shared by every nested context. *)
+type found = { list : Diagnostic.t list ref; seen : (Diagnostic.t, unit) Hashtbl.t }
+
+let new_found () = { list = ref []; seen = Hashtbl.create 8 }
+
 type ctx = {
   file : string;
-  found : Diagnostic.t list ref; (* shared by every nested context *)
+  found : found;
   comps : component list;
   guards : string list; (* paths proven present by an enclosing if *)
   vars : (string * shape) list;
   via : string; (* for findings inside a component: where it was called *)
-  reads : (string, unit) Hashtbl.t; (* every page.… and site.… path read *)
+  stack : string list; (* the components being checked, innermost first *)
+  unbound_fix : string option; (* the fix for a name not defined here, when the place has its own *)
 }
 
 let report c rule (loc : loc) message fix =
   let message = if c.via = "" then message else message ^ " (" ^ c.via ^ ")" in
   let d = Rule.at rule c.file ~line:loc.line ~column:loc.column message ~fix in
-  if not (List.mem d !(c.found)) then c.found := d :: !(c.found)
+  if not (Hashtbl.mem c.found.seen d) then (
+    Hashtbl.replace c.found.seen d ();
+    c.found.list := d :: !(c.found.list))
 
 let rec path_text e =
   match e.e with
@@ -116,8 +124,8 @@ let guarded c e =
 let rec proven (e : expr) =
   match e.e with
   | Binop (And, a, b) -> proven a @ proven b
-  | Test { arg; name = "defined"; negated = false; _ }
-  | Test { arg; name = "none"; negated = true; _ } ->
+  | Test { arg; name = Is_defined; negated = false; _ }
+  | Test { arg; name = Is_none; negated = true; _ } ->
       Option.to_list (path_text arg)
   | Var _ | Attr _ | Index _ -> Option.to_list (path_text e)
   | _ -> []
@@ -139,10 +147,13 @@ let rec expr c (e : expr) : shape =
       | None ->
           report c Tmpl_rules.bindings e.loc
             (Printf.sprintf "%s is not defined here." x)
-            (if x = "page" then
-               "Components see only their inputs and site: pass the value as an input, \
-                card(title=page.title)."
-             else "Use page or site, a loop variable, or a name set with {% set %}.");
+            (match c.unbound_fix with
+            | Some fix -> fix
+            | None ->
+                if x = "page" then
+                  "Components see only their inputs and site: pass the value as an input, \
+                   card(title=page.title)."
+                else "Use page or site, a loop variable, or a name set with {% set %}.");
           Unknown)
   | Attr (a, f) -> access c e (ex a) f
   | Index (a, i) -> (
@@ -218,22 +229,19 @@ let rec expr c (e : expr) : shape =
       common t (ex else_)
   | Test { arg; name; args; _ } ->
       List.iter (fun x -> ignore (ex x)) args;
-      if name = "defined" then
+      if name = Is_defined then
         ignore (expr { c with guards = Option.to_list (path_text arg) @ c.guards } arg)
       else ignore (ex arg);
       Bool
   | Filter { arg; name; args; kwargs } ->
-      filter c e.loc name (ex arg) (List.map ex args) kwargs args
+      List.iter (fun a -> ignore (ex a)) args;
+      filter c e.loc name (ex arg) kwargs args
   | Call { name; kwargs } ->
       call c e.loc name kwargs ~block:false;
       Markup
   | Caller -> Markup
 
 and access c e base f =
-  (match path_text e with
-  | Some p when String.length p > 5 && (String.sub p 0 5 = "page." || String.sub p 0 5 = "site.") ->
-      Hashtbl.replace c.reads p ()
-  | _ -> ());
   match base with
   | Map m -> (
       match List.assoc_opt f m with
@@ -276,11 +284,11 @@ and access c e base f =
         "Read fields of maps only.";
       Unknown
 
-and filter c loc name s args kwargs raw_args =
+and filter c loc name s kwargs raw_args =
   let need what ok =
     if not ok then
       report c Tmpl_rules.render loc
-        (Printf.sprintf "%s needs %s, not %s." name what (kind s))
+        (Printf.sprintf "%s needs %s, not %s." (Ast.filter_name name) what (kind s))
         "Check the value's type in config."
   in
   let elem = match s with List el -> el | _ -> Unknown in
@@ -297,19 +305,18 @@ and filter c loc name s args kwargs raw_args =
           "Give every item the field, or filter the list first."
     | _ -> ()
   in
-  ignore args;
   match name with
-  | "lower" | "upper" | "trim" | "replace" ->
+  | Lower | Upper | Trim | Replace ->
       need "a string" (s = Str || s = Unknown);
       Str
-  | "length" ->
+  | Length ->
       need "a list, a map or a string"
         (match s with List _ | Map _ | Str | Unknown -> true | _ -> false);
       Int
-  | "first" | "last" ->
+  | First | Last ->
       need "a list" (match s with List _ | Unknown -> true | _ -> false);
       elem
-  | "join" ->
+  | Join ->
       need "a list" (match s with List _ | Unknown -> true | _ -> false);
       (match elem with
       | Str | Int | Float | Unknown -> ()
@@ -318,17 +325,17 @@ and filter c loc name s args kwargs raw_args =
             ("join cannot print " ^ kind k ^ ".")
             "Join strings and numbers only.");
       Str
-  | "reverse" ->
+  | Reverse ->
       need "a list or a string" (match s with List _ | Str | Unknown -> true | _ -> false);
       s
-  | "sort" ->
+  | Sort ->
       need "a list" (match s with List _ | Unknown -> true | _ -> false);
       Option.iter check_attr (attr ());
       s
-  | "selectattr" | "rejectattr" ->
+  | Selectattr | Rejectattr ->
       need "a list" (match s with List _ | Unknown -> true | _ -> false);
       s
-  | "map" -> (
+  | Map_attr -> (
       need "a list" (match s with List _ | Unknown -> true | _ -> false);
       match attr () with
       | Some a ->
@@ -340,7 +347,7 @@ and filter c loc name s args kwargs raw_args =
       | None ->
           report c Tmpl_rules.render loc "map needs attribute=…." "Write map(attribute=\"name\").";
           Unknown)
-  | "items" -> (
+  | Items -> (
       match s with
       | Map m ->
           Items
@@ -351,12 +358,18 @@ and filter c loc name s args kwargs raw_args =
       | _ ->
           need "a map" false;
           Unknown)
-  | "tojson" -> Str
-  | _ -> Unknown
+  | Tojson -> Str
 
 and call c loc name kwargs ~block =
-  List.iter (fun (_, x) -> ignore (expr c x)) kwargs;
+  let shapes = List.map (fun (n, x) -> (n, expr c x)) kwargs in
   match List.find_opt (fun (k : component) -> k.name = name) c.comps with
+  | Some _ when List.mem name c.stack ->
+      (* A cycle would never finish rendering: a component may not call itself, directly or through
+         another. *)
+      let path = String.concat " → " (List.rev (name :: c.stack)) in
+      report c Tmpl_rules.render loc
+        (Printf.sprintf "%s calls itself (%s), so it would never finish." name path)
+        "Break the cycle: render the repeated part with a loop over the data instead."
   | None ->
       report c Tmpl_rules.bindings loc
         (Printf.sprintf "No component named %s." name)
@@ -391,11 +404,18 @@ and call c loc name kwargs ~block =
         extra;
       (* The component's body with this call's shapes: every path it reads must exist in what is passed. *)
       if missing = [] then
-        let vars =
-          List.map (fun (n, x) -> (n, expr { c with found = ref [] } x)) kwargs
-          @ [ ("site", List.assoc "site" c.vars) ]
-        in
-        nodes { c with file = k.file; vars; guards = []; via = "called at " ^ here } k.nodes
+        let site = Option.value ~default:Unknown (List.assoc_opt "site" c.vars) in
+        ignore
+        @@ nodes
+             {
+               c with
+               file = k.file;
+               vars = shapes @ [ ("site", site) ];
+               guards = [];
+               via = "called at " ^ here;
+               stack = name :: c.stack;
+             }
+             k.nodes
 
 and attrs c (al : S.attr list) =
   List.iter
@@ -421,6 +441,9 @@ and scalar c e s =
         (Printf.sprintf "Printing %s is not allowed here: only strings and numbers print." (kind s))
         "Print a field of it."
 
+(* Check nodes in order and return the scope after them. As in Jinja, elements and if branches are
+   not scopes: a {% set %} there is visible after them (after an if, only a name every branch sets,
+   else included). A loop's body and a call's body are scopes of their own. *)
 and nodes c (ns : S.node list) =
   let c = ref c in
   List.iter
@@ -438,7 +461,7 @@ and nodes c (ns : S.node list) =
                 "Print a field of it, loop over it, or test it in {% if %}.")
       | S.Element { attrs = a; children; _ } ->
           attrs cur a;
-          nodes cur children
+          c := nodes cur children
       | S.Raw_element { attrs = a; body; name; _ } ->
           attrs cur a;
           List.iter
@@ -448,14 +471,31 @@ and nodes c (ns : S.node list) =
                   if name = "style" then scalar cur e s
               | S.Lit _ -> ())
             body
-      | S.If { branches; else_; _ } ->
-          List.iter
-            (fun (cond, body) ->
-              let g = { cur with guards = proven cond @ cur.guards } in
-              ignore (expr g cond);
-              nodes g body)
-            branches;
-          Option.iter (nodes cur) else_
+      | S.If { branches; else_; _ } -> (
+          let after =
+            List.map
+              (fun (cond, body) ->
+                let g = { cur with guards = proven cond @ cur.guards } in
+                ignore (expr g cond);
+                nodes g body)
+              branches
+            @ Option.to_list (Option.map (nodes cur) else_)
+          in
+          (* The names each branch set, beyond what was in scope before. *)
+          let set_in (b : ctx) =
+            let rec take l =
+              if l == cur.vars then [] else match l with x :: r -> x :: take r | [] -> []
+            in
+            take b.vars
+          in
+          if else_ <> None then
+            match List.map set_in after with
+            | first :: others ->
+                let everywhere =
+                  List.filter (fun (n, _) -> List.for_all (List.mem_assoc n) others) first
+                in
+                c := { cur with vars = everywhere @ cur.vars }
+            | [] -> ())
       | S.For { targets; iter; body; empty; loc } ->
           let s = expr cur iter in
           let bind =
@@ -482,13 +522,14 @@ and nodes c (ns : S.node list) =
             Map
               [ ("index", Int); ("index0", Int); ("first", Bool); ("last", Bool); ("length", Int) ]
           in
-          nodes { cur with vars = (("loop", loop) :: bind) @ cur.vars } body;
-          Option.iter (nodes cur) empty
+          ignore (nodes { cur with vars = (("loop", loop) :: bind) @ cur.vars } body);
+          Option.iter (fun e -> ignore (nodes cur e)) empty
       | S.Set { name; value; _ } -> c := { cur with vars = (name, expr cur value) :: cur.vars }
       | S.Call_block { name; kwargs; body; loc } ->
-          nodes cur body;
+          ignore (nodes cur body);
           call cur loc name kwargs ~block:true)
-    ns
+    ns;
+  !c
 
 (* ── Component inputs ── *)
 
@@ -594,16 +635,17 @@ let page ~file ~page:pv ~site ~components ns =
   let c =
     {
       file;
-      found = ref [];
+      found = new_found ();
       comps = components;
       guards = [];
       vars = [ ("page", shape_of pv); ("site", site) ];
       via = "";
-      reads = Hashtbl.create 32;
+      stack = [];
+      unbound_fix = None;
     }
   in
-  nodes c ns;
-  List.rev !(c.found)
+  ignore (nodes c ns);
+  List.rev !(c.found.list)
 
 (* ── Tests ── *)
 
@@ -736,7 +778,7 @@ let fields ns =
     | Filter { arg; args; kwargs; name } ->
         ex arg;
         (match (name, args) with
-        | ("selectattr" | "rejectattr"), { e = Ast.Str k; _ } :: _ -> add k
+        | (Selectattr | Rejectattr), { e = Ast.Str k; _ } :: _ -> add k
         | _ -> ());
         List.iter
           (fun (k, x) ->
@@ -808,12 +850,18 @@ let raw ~file ~vars ~components ~css (parts : S.part list) =
   let c =
     {
       file;
-      found = ref [];
+      found = new_found ();
       comps = components;
       guards = [];
       vars;
       via = "";
-      reads = Hashtbl.create 4;
+      stack = [];
+      unbound_fix =
+        (if List.mem_assoc "page" vars then None
+         else
+           Some
+             "A component's CSS and JS see only site. Pass per-call values through its HTML, such \
+              as style=\"--accent: {{ accent }}\", and read var(--accent).");
     }
   in
   List.iter
@@ -823,18 +871,7 @@ let raw ~file ~vars ~components ~css (parts : S.part list) =
           if css then scalar c e s
       | S.Lit _ -> ())
     parts;
-  let component = not (List.mem_assoc "page" vars) in
-  List.rev_map
-    (fun (d : Diagnostic.t) ->
-      if component && String.ends_with ~suffix:"is not defined here." d.message then
-        {
-          d with
-          fix =
-            "A component's CSS and JS see only site. Pass per-call values through its HTML, such \
-             as style=\"--accent: {{ accent }}\", and read var(--accent).";
-        }
-      else d)
-    !(c.found)
+  List.rev !(c.found.list)
 
 let%test "a component's CSS sees only site; an input there gets the custom-property fix" =
   let parts =
@@ -847,8 +884,31 @@ let%test "a component's CSS sees only site; an input there gets the custom-prope
     | Error _ -> []
   in
   match raw ~file:"card.css" ~vars:[ ("site", Map []) ] ~components:[] ~css:true parts with
-  | [ d ] -> d.message = "accent is not defined here."
+  | [ d ] ->
+      d.message = "accent is not defined here." && Lfm_base.Text.contains d.fix "var(--accent)"
   | _ -> false
 
 let fields_raw (parts : S.part list) =
   fields (List.filter_map (function S.Hole e -> Some (S.Print e) | S.Lit _ -> None) parts)
+
+let%test "a component that calls itself, directly or through another, is a cycle, not a hang" =
+  let comp name src =
+    match Result.bind (Parser.parse ~file:(name ^ ".html") src) Structure.build with
+    | Ok nodes -> (
+        match infer ~name ~file:(name ^ ".html") nodes with Ok c -> c | Error _ -> failwith name)
+    | Error _ -> failwith name
+  in
+  let a = comp "tree" "<ul>{{ leaf(x=x) }}</ul>" and b = comp "leaf" "<li>{{ tree(x=x) }}</li>" in
+  match
+    Result.bind (Parser.parse ~file:"p.html" "{{ tree(x=1) }}") Structure.build
+    |> Result.map (page ~file:"p.html" ~page:(Map []) ~site:(Map []) ~components:[ a; b ])
+  with
+  | Ok [ d ] -> Lfm_base.Text.contains d.message "tree → leaf → tree"
+  | _ -> false
+
+let%test "set: elements share the scope; after an if, what every branch sets" =
+  msgs "<div>{% set a = 'x' %}</div>{{ a }}" = []
+  && msgs "{% if page.title %}{% set b = 'x' %}{% else %}{% set b = 'y' %}{% endif %}{{ b }}" = []
+  && msgs "{% if page.title %}{% set c = 'x' %}{% endif %}{{ c }}" = [ "c is not defined here." ]
+  && msgs "{% for t in page.tags %}{% set d = t %}{% endfor %}{{ d }}"
+     = [ "d is not defined here." ]

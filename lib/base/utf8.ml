@@ -1,0 +1,97 @@
+(* UTF-8 text by code point: what template filters need so that "é" counts as one letter and a slice
+   never cuts one in half. Invalid bytes pass through as single units. *)
+
+(* The byte offset where each code point starts, and the end. *)
+let starts s =
+  let n = String.length s in
+  let rec go i acc =
+    if i >= n then List.rev (n :: acc)
+    else
+      let d = String.get_utf_8_uchar s i in
+      go (i + Uchar.utf_decode_length d) (i :: acc)
+  in
+  Array.of_list (go 0 [])
+
+let length s =
+  let n = String.length s in
+  let rec go i k =
+    if i >= n then k else go (i + Uchar.utf_decode_length (String.get_utf_8_uchar s i)) (k + 1)
+  in
+  go 0 0
+
+(* Code points [lo, hi), clamped. *)
+let sub s lo hi =
+  let st = starts s in
+  let count = Array.length st - 1 in
+  let lo = max 0 (min lo count) and hi = max 0 (min hi count) in
+  if hi <= lo then "" else String.sub s st.(lo) (st.(hi) - st.(lo))
+
+let reverse s =
+  let st = starts s in
+  let b = Buffer.create (String.length s) in
+  for k = Array.length st - 2 downto 0 do
+    Buffer.add_substring b s st.(k) (st.(k + 1) - st.(k))
+  done;
+  Buffer.contents b
+
+(* Simple case mapping for Latin (Basic, Latin-1, Extended-A), Greek and Cyrillic. *)
+let lower_cp c =
+  if c >= 0x41 && c <= 0x5A then c + 0x20
+  else if c >= 0xC0 && c <= 0xDE && c <> 0xD7 then c + 0x20
+  else if c = 0x178 then 0xFF
+  else if c >= 0x100 && c <= 0x137 && c land 1 = 0 && c <> 0x130 then c + 1
+  else if c = 0x130 then 0x69
+  else if c >= 0x139 && c <= 0x148 && c land 1 = 1 then c + 1
+  else if c >= 0x14A && c <= 0x177 && c land 1 = 0 then c + 1
+  else if c >= 0x179 && c <= 0x17E && c land 1 = 1 then c + 1
+  else if c >= 0x391 && c <= 0x3A9 && c <> 0x3A2 then c + 0x20
+  else if c >= 0x410 && c <= 0x42F then c + 0x20
+  else if c >= 0x400 && c <= 0x40F then c + 0x50
+  else c
+
+let upper_cp c =
+  if c >= 0x61 && c <= 0x7A then c - 0x20
+  else if c >= 0xE0 && c <= 0xFE && c <> 0xF7 then c - 0x20
+  else if c = 0xFF then 0x178
+  else if c >= 0x101 && c <= 0x137 && c land 1 = 1 && c <> 0x131 then c - 1
+  else if c = 0x131 then 0x49
+  else if c >= 0x13A && c <= 0x148 && c land 1 = 0 then c - 1
+  else if c >= 0x14B && c <= 0x177 && c land 1 = 1 then c - 1
+  else if c >= 0x17A && c <= 0x17E && c land 1 = 0 then c - 1
+  else if c >= 0x3B1 && c <= 0x3C9 && c <> 0x3C2 then c - 0x20
+  else if c = 0x3C2 then 0x3A3
+  else if c >= 0x430 && c <= 0x44F then c - 0x20
+  else if c >= 0x450 && c <= 0x45F then c - 0x50
+  else c
+
+let map_case f s =
+  let n = String.length s in
+  (* ASCII-only text, the common case, needs no decoding. *)
+  if String.for_all (fun c -> Char.code c < 0x80) s then
+    String.map (fun c -> Char.chr (f (Char.code c))) s
+  else
+    let b = Buffer.create n in
+    let rec go i =
+      if i < n then (
+        let d = String.get_utf_8_uchar s i in
+        let len = Uchar.utf_decode_length d in
+        if Uchar.utf_decode_is_valid d then
+          Buffer.add_utf_8_uchar b (Uchar.of_int (f (Uchar.to_int (Uchar.utf_decode_uchar d))))
+        else Buffer.add_substring b s i len;
+        go (i + len))
+    in
+    go 0;
+    Buffer.contents b
+
+let lowercase = map_case lower_cp
+let uppercase = map_case upper_cp
+
+let%test "code points, not bytes" =
+  length "éa" = 2
+  && reverse "éa" = "aé"
+  && sub "Straße" 0 5 = "Straß"
+  && sub "日本語" 1 10 = "本語"
+  && lowercase "ÄÖÜ ÉÈ Ğİ ΑΩ ДЁ" = "äöü éè ği αω дё"
+  && uppercase "straße ăę ωσς жё" = "STRAßE ĂĘ ΩΣΣ ЖЁ"
+  && lowercase "ABC" = "abc"
+  && reverse "a\xffb" = "b\xffa"
