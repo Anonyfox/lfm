@@ -1,0 +1,13 @@
+[package]
+name = "book-probe"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fulgur = "0.41"
+pulldown-cmark = "0.13.6"
+
+[profile.release]
+lto = "thin"
+debug = 1
+codegen-units = 4

@@ -1,0 +1,24 @@
+[package]
+name = "pager-probe"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+blitz-dom = { version = "=0.3.0-beta.6", features = ["floats", "complex-scripts"] }
+blitz-html = "=0.3.0-beta.6"
+blitz-paint = "=0.3.0-beta.6"
+blitz-traits = "=0.3.0-beta.6"
+anyrender = "0.15.1"
+parley = "*"
+peniko = "0.6"
+kurbo = "0.13"
+krilla = "0.8"
+pulldown-cmark = "0.13"
+
+[patch.crates-io]
+blitz-dom = { path = "../vendor/blitz-dom" }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+debug = 1

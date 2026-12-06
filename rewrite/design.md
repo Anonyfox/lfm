@@ -1646,6 +1646,27 @@ re-paginates from that chapter on. To prove in the spike: the deliverable budget
 - Krilla throughput on that book.
 - libxml2 and Formualizer cost per Office file.
 
+#### Spike results: paginator and Krilla
+
+Measured 2026-12-06 in `spike/pager-probe` and `spike/book-probe`. No real book exists on this machine,
+so the book is lfm's own prose: nine chapters (the docs, the changelog and this design), 41,957 words,
+tables and code blocks, at 5.5 × 8.5 in.
+
+- **Our paginator on Blitz with Krilla: 203 pages in 130 ms (0.65 ms a page).** Blitz lays the book out
+  as one column at the text block's width (43 ms), the paint commands are recorded once (10 ms), page
+  breaks are chosen from the line boxes so no line is ever cut (1.5 ms), chapters force a new right-hand
+  page, and each page's commands are replayed into Krilla with mirrored margins and a page-number margin
+  box (75 ms, 261,181 glyphs, 596 KB PDF). The pages read correctly at a glance: justified text, code
+  blocks, tables, numbers in the margin.
+- **fulgur, the reference, takes 5.4 s for the same book (215 pages).** Its own layout is 136 ms; the
+  rest is creating a new Blitz document with a full system-font scan for every page and margin box. lfm's
+  single font context without system fonts removes that cost by construction, so fulgur is a reference for
+  CSS paged-media behaviour, not a dependency.
+- **Still to build, now measured to fit the budget:** hyphenation with hypher (the loose justified lines
+  on dense pages show why), widows and orphans over the same line bands, footnotes, `target-counter()` for
+  the contents, running heads, the gutter from the page count, bookmarks and tags (Krilla supports both),
+  images. Each adds work per line or per page, against a measured cost of 0.65 ms a page.
+
 #### Selling inside a site — Decided (2026-12-06)
 
 - Deliverables live in `deliverables/<kind>/` inside a page folder, as today.
