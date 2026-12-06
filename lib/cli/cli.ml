@@ -244,6 +244,61 @@ let compile_cmd ~json (p : Args.parsed) =
   in
   print_report ~json ~strict { r with headline = Some headline; next }
 
+(* lfm init [path] [--site]: a page that compiles cleanly, or a site with its home page. *)
+let init_cmd ~json (p : Args.parsed) =
+  let dir = match p.positionals with [ d ] -> d | _ -> "." in
+  let site = Args.has p "site" in
+  match Lfm_compile.Init.plan ~site dir with
+  | Error ds ->
+      print_report ~json ~strict:false
+        {
+          command = "init";
+          headline = None;
+          findings = ds;
+          next = "choose an empty folder and run lfm init again";
+        }
+  | Ok plan -> (
+      match Lfm_compile.Init.apply plan with
+      | Error e ->
+          print_report ~json ~strict:false
+            {
+              command = "init";
+              headline = None;
+              findings =
+                [
+                  {
+                    rule = Rule_id.v "lfm.init";
+                    severity = Severity.Error;
+                    location = None;
+                    message = "Could not write: " ^ e;
+                    fix = "Check that the folder is writable.";
+                  };
+                ];
+              next = "fix the folder and run lfm init again";
+            }
+      | Ok () ->
+          let what =
+            match plan.kind with
+            | `Site -> "a site with its home page"
+            | `Site_page -> "a page in this site"
+            | `Standalone -> "a standalone page"
+          in
+          print_report ~json ~strict:false
+            {
+              command = "init";
+              headline =
+                Some
+                  (Printf.sprintf "created %s in %s (%d files)" what (Render.relative dir)
+                     (List.length plan.files));
+              findings = [];
+              next =
+                (match plan.kind with
+                | `Site_page -> "run lfm compile, then start with research: lfm skills research"
+                | _ ->
+                    "set url and language in the config, run lfm compile, then start with \
+                     research: lfm skills research");
+            })
+
 let run (p : Args.parsed) =
   let json = Args.has p "json" in
   match p.command.name with
@@ -262,6 +317,7 @@ let run (p : Args.parsed) =
           (String.concat " · " (List.map (fun (k, v) -> k ^ " " ^ v) engines));
       0
   | "config" -> config_cmd ~json p
+  | "init" -> init_cmd ~json p
   | "compile" -> compile_cmd ~json p
   | _ -> print_report ~json ~strict:(Args.has p "strict-warnings") (not_yet p)
 
