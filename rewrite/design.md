@@ -2397,6 +2397,24 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    runner with time budgets, benchmarks, CI as one job. The intended UX and DX are fixed before any
    feature. Then each feature lands as a small, modular, measured step, and the next starts only when the
    last is excellent; nothing is rushed in for speed of progress.
+   **Done (2026-12-06):**
+   - Layout: `bin/` (the `lfm` executable), `lib/{base,tty,native,cli}`, `native/` (one Rust crate, one
+     Go module, `ensure.sh`, `emit_flags.sh`), `vendor/fennec-hunt/`, `bench/`. The Go implementation
+     stays beside it until the cut-over; the root `dune` excludes its folders.
+   - The command line of section 7 is complete as data (`lib/cli/spec.ml`); the parser, every
+     `--help`, the guide and every usage error come from it. Usage errors are `lfm.usage` findings
+     with a did-you-mean fix and exit 2; `build`, `serve`, `doctor` and `help` point at their
+     replacements. Every command parses its real arguments and answers with an `lfm.not-implemented`
+     error in the final report format, human and `--json`; `version` already reports both archives.
+   - Native archives: keyed by a hash of their sources and lock files, built once into
+     `native/_prebuilt/<key>-<os>-<arch>/` (about 20 s), fetched from a `native-<key>` release asset
+     when one exists, and only copied into `_build`; `dune clean` keeps them.
+   - Tests: inline `let%test` everywhere, a 50 ms budget per test, lean output with the slowest
+     tests. `dune build @bench` checks the product budgets on the built binary.
+   - CI: `.github/workflows/rewrite.yml`, one Linux job (format, build, test, budgets) with the
+     archives and the opam switch cached.
+   - Measured on the M5: process start 3.1 ms (budget 10 ms; the Go runtime adds 0.9 ms); clean
+     build with archives present 2.1 s; incremental build after one edit 0.27 s; `dune test` 0.8 s.
 2. **Templates and the site.** Jinja subset, site, inheritance, links, components, build and publish.
    First target: one production site (anonyfox.com or horizon) ported by hand as the reference and built in
    under a second.

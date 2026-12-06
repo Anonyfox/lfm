@@ -9,3 +9,8 @@ output.next-*/
 # .NET build output of the Open XML validator
 internal/ooxml/validator/bin/
 internal/ooxml/validator/obj/
+
+# OCaml rewrite
+_build/
+*.install
+spike/html-parse/lexbor_bench

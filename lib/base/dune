@@ -1,0 +1,6 @@
+(library
+ (name lfm_base)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

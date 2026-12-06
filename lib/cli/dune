@@ -1,0 +1,7 @@
+(library
+ (name lfm_cli)
+ (libraries lfm_base lfm_tty lfm_native unix)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

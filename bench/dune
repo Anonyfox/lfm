@@ -1,0 +1,12 @@
+; `dune build @bench`: the product budgets (C1), measured on the built binary. A budget that does not
+; hold fails the build. New budgets join as their features land.
+
+(executable
+ (name budgets)
+ (modules budgets)
+ (libraries unix))
+
+(rule
+ (alias bench)
+ (action
+  (run %{exe:budgets.exe} %{exe:../bin/main.exe})))

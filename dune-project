@@ -1,0 +1,37 @@
+(lang dune 3.16)
+
+(name lfm)
+
+(generate_opam_files true)
+
+(source
+ (github Anonyfox/lfm))
+
+(authors "Anonyfox")
+
+(maintainers "Anonyfox")
+
+(license MIT)
+
+(package
+ (name lfm)
+ (synopsis "Compiles agent-built landing pages, sites and their deliverables, and refuses generic ones")
+ (description
+  "One binary that checks, compiles and serves pages and sites, builds the deliverables they sell, and blocks pages that are broken, slow, inaccessible, invisible to search or generic.")
+ (depends
+  (ocaml
+   (>= 5.4))
+  (dune
+   (>= 3.16))
+  (eio
+   (>= 1.3))
+  (eio_main
+   (>= 1.3))
+  (ppxlib
+   (and
+    :with-test
+    (>= 0.36)))
+  (qcheck-core
+   (and
+    :with-test
+    (>= 0.91)))))

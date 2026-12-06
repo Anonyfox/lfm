@@ -1,0 +1,32 @@
+; The native archives are built once per version set by native/ensure.sh and kept outside _build
+; (rewrite/design.md, section 10); this rule only copies them in.
+
+(rule
+ (targets liblfm_rs.a liblfm_go.a)
+ (deps
+  ../../native/ensure.sh
+  (source_tree ../../native/rust/src)
+  ../../native/rust/Cargo.toml
+  ../../native/rust/Cargo.lock
+  (source_tree ../../native/go))
+ (action
+  (run bash %{dep:../../native/ensure.sh} %{targets})))
+
+(rule
+ (target link_flags.sexp)
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (run bash %{dep:../../native/emit_flags.sh}))))
+
+(library
+ (name lfm_native)
+ (modes native)
+ (foreign_stubs
+  (language c)
+  (flags
+   (:standard -O2))
+  (names lfm_native_stubs))
+ (foreign_archives lfm_rs lfm_go)
+ (c_library_flags
+  (:include link_flags.sexp)))

@@ -1,0 +1,21 @@
+[package]
+name = "lfm-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# One umbrella crate, one static archive: every Rust engine lfm links lives behind this crate
+# (rewrite/design.md, section 10). Engines are added one at a time, each measured.
+[lib]
+name = "lfm_native"
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = 3

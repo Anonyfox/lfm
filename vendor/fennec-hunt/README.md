@@ -1,0 +1,13 @@
+# fennec-hunt (vendored subset)
+
+The inline-test layer of fennec-hunt (`~/projects/github.com/Anonyfox/fennec/hunt`, commit 844ef23):
+the unit runtime, the property layer, the ppx rules and driver, and the dune `inline_tests` backend.
+Libraries are private to this repository (no `public_name`).
+
+Changes for lfm: a time budget per test (`LFM_TEST_BUDGET_MS`, default 50 ms; a test raises its own with
+`[budget <n>ms: <reason>]` in its name), lean output (failures and a summary with the slowest tests;
+`--verbose` lists every test), and no fennec environment variable. The production strip is keyed to
+`LFM_DROP_TESTS` as well as `FENNEC_DROP_TESTS`.
+
+Later: fennec-hunt's testing library will be published as its own opam package, and lfm switches to it.
+Until then, changes here stay small and are offered back upstream.

@@ -1,0 +1,6 @@
+version = 0.29.0
+profile = default
+margin = 100
+parse-docstrings = true
+wrap-comments = false
+exp-grouping = preserve

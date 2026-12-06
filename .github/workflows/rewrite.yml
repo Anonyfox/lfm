@@ -1,0 +1,36 @@
+# The OCaml rewrite: one Linux job per push, within C2 (≤ 3 min, aiming at about 1 min).
+# Native archives build once per version key and are restored from cache; the opam switch is cached
+# on the hash of the opam file.
+name: rewrite
+
+on:
+  push:
+    branches: [ocaml-rewrite]
+    paths-ignore: ["internal/**", "cmd/**", "testdata/**", "docs/**"]
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native archives (once per version key)
+        uses: actions/cache@v4
+        with:
+          path: native/_prebuilt
+          key: native-${{ runner.os }}-${{ hashFiles('native/ensure.sh', 'native/rust/**', 'native/go/**') }}
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.4.1
+          dune-cache: true
+          opam-pin: false
+      - run: opam install . --deps-only --with-test --yes
+      - run: opam install ocamlformat.0.29.0 --yes
+      - name: Format
+        run: opam exec -- dune build @fmt
+      - name: Build
+        run: opam exec -- dune build
+      - name: Test
+        run: opam exec -- dune test
+      - name: Budgets
+        run: opam exec -- dune build @bench
