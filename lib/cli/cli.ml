@@ -50,7 +50,8 @@ let config_cmd ~json (p : Args.parsed) =
       let page =
         match project with
         | Standalone pg -> Some pg
-        | Site { pages = [ pg ]; _ } -> Some pg
+        | Site { pages; scope = [ path ]; _ } ->
+            List.find_opt (fun (pg : Lfm_site.Discover.page) -> pg.path = path) pages
         | Site _ -> None
       in
       match page with
@@ -159,7 +160,7 @@ let compile_cmd ~json (p : Args.parsed) =
             in
             if errors then (r.pages, r.findings, None)
             else
-              match Lfm_compile.Publish.publish ~dir r.outputs with
+              match Lfm_compile.Publish.publish ~keep_rest:r.partial ~dir r.outputs with
               | Ok () -> (r.pages, r.findings, Some dir)
               | Error e ->
                   ( r.pages,

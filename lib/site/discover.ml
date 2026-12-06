@@ -1,12 +1,12 @@
 open Lfm_base
 
 type entry = { name : string; is_dir : bool }
-type fs = { list : string -> entry list option }
+type fs = { list : string -> entry list option; id : string -> string option }
 type page = { path : string; dir : string }
 
 type project =
   | Standalone of page
-  | Site of { root : string; pages : page list; components : string list }
+  | Site of { root : string; pages : page list; scope : string list; components : string list }
 
 let known_underscore = [ "_shared"; "_output"; "_distribution"; "_public"; "_research" ]
 
@@ -54,101 +54,111 @@ let base path =
   | None -> path
 
 (* Walk a root or group folder: pages, groups, lfm's own `_` folders, and every violation. *)
-let rec walk fs ~url ~dir ~at_root (pages, comps, errs) =
-  match fs.list dir with
-  | None -> (pages, comps, errs)
-  | Some entries ->
-      List.fold_left
-        (fun (pages, comps, errs) e ->
-          let p = join dir e.name in
-          if hidden e.name then (pages, comps, errs)
-          else if not e.is_dir then
-            if at_root && List.mem e.name root_files then (pages, comps, errs)
-            else
-              ( pages,
-                comps,
-                finding "site.structure" p
-                  (Printf.sprintf "%S sits in a %s folder, which holds only pages." e.name
-                     (if at_root then "site's root" else "group"))
-                  "Move it into the page that uses it, or into _shared/ if several pages do."
-                :: errs )
-          else if e.name.[0] = '_' then
-            if not at_root then
-              ( pages,
-                comps,
-                finding "site.structure" p
-                  (Printf.sprintf "%s/ belongs at the site's root, not in a group." e.name)
-                  "Move it to the root."
-                :: errs )
-            else if e.name = "_shared" then
-              let names =
-                match fs.list p with
-                | Some l ->
-                    List.filter_map
-                      (fun c -> if c.is_dir && not (hidden c.name) then Some c.name else None)
-                      l
-                | None -> []
-              in
-              (pages, comps @ names, errs)
-            else if List.mem e.name known_underscore then (pages, comps, errs)
-            else
-              let best =
-                List.fold_left
-                  (fun (bn, bd) k ->
-                    let d = Fuzzy.distance e.name k in
-                    if d < bd then (k, d) else (bn, bd))
-                  ("", max_int) known_underscore
-              in
-              ( pages,
-                comps,
-                finding "site.structure" p
-                  (Printf.sprintf "%s/ is not a folder lfm knows." e.name)
-                  (if snd best <= 2 then
-                     Printf.sprintf "Did you mean %s/? lfm's folders are %s." (fst best)
-                       (String.concat ", " known_underscore)
-                   else
-                     Printf.sprintf "lfm's folders are %s; page and group folders are slugs."
-                       (String.concat ", " known_underscore))
-                :: errs )
-          else if e.name = "node_modules" && at_root then (pages, comps, errs)
-          else if not (is_slug e.name) then
-            ( pages,
-              comps,
-              finding "site.structure" p
-                (Printf.sprintf "%s/ is not a slug, so it cannot be a URL." e.name)
-                (Printf.sprintf "Rename it to %s/: lowercase letters, digits and single dashes."
-                   (slugify e.name))
-              :: errs )
-          else
-            let seg = if e.name = "index" then url else join url e.name in
-            match fs.list p with
-            | Some sub when has sub "lfm.json" ->
-                let path = if seg = "" then "/" else "/" ^ seg in
-                let errs =
-                  List.fold_left
-                    (fun errs c ->
-                      if c.is_dir && not (hidden c.name) then
-                        match fs.list (join p c.name) with
-                        | Some cs when has cs "lfm.json" ->
-                            finding "site.structure" (join p c.name)
-                              (Printf.sprintf
-                                 "%s/ is a page inside the page %s; pages never contain pages."
-                                 c.name path)
-                              (Printf.sprintf "Move it beside %s/, or into a group folder." e.name)
-                            :: errs
-                        | _ -> errs
-                      else errs)
-                    errs sub
-                in
-                ({ path; dir = p } :: pages, comps, errs)
-            | _ when e.name = "index" ->
+let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
+  let ident = fs.id dir in
+  if ident <> None && List.mem ident !seen then
+    ( pages,
+      comps,
+      finding "site.structure" dir
+        "This folder links back to a folder already in the site (a symlink cycle)."
+        "Remove the symlink, or point it outside the site's folders."
+      :: errs )
+  else (
+    seen := ident :: !seen;
+    match fs.list dir with
+    | None -> (pages, comps, errs)
+    | Some entries ->
+        List.fold_left
+          (fun (pages, comps, errs) e ->
+            let p = join dir e.name in
+            if hidden e.name then (pages, comps, errs)
+            else if not e.is_dir then
+              if at_root && List.mem e.name root_files then (pages, comps, errs)
+              else
                 ( pages,
                   comps,
-                  finding "site.structure" p "index/ has no lfm.json; it can only be a page."
-                    "Add its lfm.json, or remove the folder."
+                  finding "site.structure" p
+                    (Printf.sprintf "%S sits in a %s folder, which holds only pages." e.name
+                       (if at_root then "site's root" else "group"))
+                    "Move it into the page that uses it, or into _shared/ if several pages do."
                   :: errs )
-            | _ -> walk fs ~url:seg ~dir:p ~at_root:false (pages, comps, errs))
-        (pages, comps, errs) entries
+            else if e.name.[0] = '_' then
+              if not at_root then
+                ( pages,
+                  comps,
+                  finding "site.structure" p
+                    (Printf.sprintf "%s/ belongs at the site's root, not in a group." e.name)
+                    "Move it to the root."
+                  :: errs )
+              else if e.name = "_shared" then
+                let names =
+                  match fs.list p with
+                  | Some l ->
+                      List.filter_map
+                        (fun c -> if c.is_dir && not (hidden c.name) then Some c.name else None)
+                        l
+                  | None -> []
+                in
+                (pages, comps @ names, errs)
+              else if List.mem e.name known_underscore then (pages, comps, errs)
+              else
+                let best =
+                  List.fold_left
+                    (fun (bn, bd) k ->
+                      let d = Fuzzy.distance e.name k in
+                      if d < bd then (k, d) else (bn, bd))
+                    ("", max_int) known_underscore
+                in
+                ( pages,
+                  comps,
+                  finding "site.structure" p
+                    (Printf.sprintf "%s/ is not a folder lfm knows." e.name)
+                    (if snd best <= 2 then
+                       Printf.sprintf "Did you mean %s/? lfm's folders are %s." (fst best)
+                         (String.concat ", " known_underscore)
+                     else
+                       Printf.sprintf "lfm's folders are %s; page and group folders are slugs."
+                         (String.concat ", " known_underscore))
+                  :: errs )
+            else if e.name = "node_modules" && at_root then (pages, comps, errs)
+            else if not (is_slug e.name) then
+              ( pages,
+                comps,
+                finding "site.structure" p
+                  (Printf.sprintf "%s/ is not a slug, so it cannot be a URL." e.name)
+                  (Printf.sprintf "Rename it to %s/: lowercase letters, digits and single dashes."
+                     (slugify e.name))
+                :: errs )
+            else
+              let seg = if e.name = "index" then url else join url e.name in
+              match fs.list p with
+              | Some sub when has sub "lfm.json" ->
+                  let path = if seg = "" then "/" else "/" ^ seg in
+                  let errs =
+                    List.fold_left
+                      (fun errs c ->
+                        if c.is_dir && not (hidden c.name) then
+                          match fs.list (join p c.name) with
+                          | Some cs when has cs "lfm.json" ->
+                              finding "site.structure" (join p c.name)
+                                (Printf.sprintf
+                                   "%s/ is a page inside the page %s; pages never contain pages."
+                                   c.name path)
+                                (Printf.sprintf "Move it beside %s/, or into a group folder." e.name)
+                              :: errs
+                          | _ -> errs
+                        else errs)
+                      errs sub
+                  in
+                  ({ path; dir = p } :: pages, comps, errs)
+              | _ when e.name = "index" ->
+                  ( pages,
+                    comps,
+                    finding "site.structure" p "index/ has no lfm.json; it can only be a page."
+                      "Add its lfm.json, or remove the folder."
+                    :: errs )
+              | _ -> walk ~seen fs ~url:seg ~dir:p ~at_root:false (pages, comps, errs))
+          (pages, comps, errs) entries)
 
 (* From the starting folder upwards: the root is the first folder with lfm-root.json, reached through
    group folders only. *)
@@ -205,11 +215,13 @@ let discover fs start =
           in
           if errs <> [] then Error (List.rev errs)
           else
+            let pages = sort pages in
             Ok
               (Site
                  {
                    root;
-                   pages = sort (List.filter within pages);
+                   pages;
+                   scope = List.map (fun p -> p.path) (List.filter within pages);
                    components = List.sort compare comps;
                  }))
 
@@ -236,7 +248,7 @@ let mem paths =
       Hashtbl.replace dirs "s" (try Hashtbl.find dirs "s" with Not_found -> []);
       go "s" parts)
     paths;
-  { list = (fun d -> Hashtbl.find_opt dirs d) }
+  { list = (fun d -> Hashtbl.find_opt dirs d); id = (fun d -> Some d) }
 
 let site =
   mem
@@ -259,13 +271,13 @@ let%test "a root finds every page with its URL path" =
 
 let%test "a group handles the pages under it" =
   match discover site "s/blog" with
-  | Ok (Site { pages; root; _ }) ->
-      root = "s" && List.map (fun p -> p.path) pages = [ "/blog"; "/blog/beating-the-average" ]
+  | Ok (Site { scope; root; pages; _ }) ->
+      root = "s" && scope = [ "/blog"; "/blog/beating-the-average" ] && List.length pages = 4
   | _ -> false
 
 let%test "a page inside a site handles itself, with the site" =
   match discover site "s/blog/beating-the-average" with
-  | Ok (Site { pages = [ p ]; _ }) -> p.path = "/blog/beating-the-average"
+  | Ok (Site { scope = [ p ]; _ }) -> p = "/blog/beating-the-average"
   | _ -> false
 
 let%test "a page without a root is standalone" =

@@ -15,6 +15,11 @@ let fs : Discover.fs =
                       (try Sys.is_directory (Filename.concat path name) with Sys_error _ -> false);
                   }))
         | exception Sys_error _ -> None);
+    id =
+      (fun path ->
+        match Unix.stat path with
+        | st -> Some (Printf.sprintf "%d:%d" st.st_dev st.st_ino)
+        | exception Unix.Unix_error _ -> None);
   }
 
 let read file =
@@ -34,7 +39,28 @@ let load file =
            }
             : Lfm_base.Diagnostic.t);
         ]
-  | Ok src -> Result.map (Config.of_source ~file) (Lfm_base.Json_src.parse ~file src)
+  | Ok src -> (
+      match Lfm_base.Json_src.parse ~file src with
+      | Error ds -> Error ds
+      | Ok ({ value = Object _; _ } as v) -> Ok (Config.of_source ~file v)
+      | Ok v ->
+          Error
+            [
+              ({
+                 rule = Lfm_base.Rule_id.v "config.invalid";
+                 severity = Lfm_base.Severity.Error;
+                 location = Some (Lfm_base.Json_src.location ~file v.span);
+                 message =
+                   Filename.basename file ^ " holds one JSON object, not another kind of value.";
+                 fix = "Wrap the settings in { … }; an empty config is {}.";
+               }
+                : Lfm_base.Diagnostic.t);
+            ])
+
+let root_config : Discover.project -> (Config.t option, Lfm_base.Diagnostic.t list) result =
+  function
+  | Standalone _ -> Ok None
+  | Site { root; _ } -> Result.map Option.some (load (Filename.concat root "lfm-root.json"))
 
 let config (project : Discover.project) (page : Discover.page) =
   let page_cfg = load (Filename.concat page.dir "lfm.json") in

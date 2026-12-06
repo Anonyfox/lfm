@@ -4,6 +4,10 @@
 val fs : Lfm_site.Discover.fs
 (** Directory listings from the disk. *)
 
+val root_config :
+  Lfm_site.Discover.project -> (Lfm_site.Config.t option, Lfm_base.Diagnostic.t list) result
+(** The site's [lfm-root.json]; [None] for a standalone page. *)
+
 val config :
   Lfm_site.Discover.project ->
   Lfm_site.Discover.page ->

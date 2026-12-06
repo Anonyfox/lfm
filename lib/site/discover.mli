@@ -4,9 +4,10 @@
 
 type entry = { name : string; is_dir : bool }
 
-type fs = { list : string -> entry list option }
-(** [list path] is the entries of a directory ([None] if it is not one). Paths are absolute or
-    relative, joined with ["/"]; the classifier never touches the disk itself. *)
+type fs = { list : string -> entry list option; id : string -> string option }
+(** [list path] is the entries of a directory ([None] if it is not one); [id path] its identity on
+    the disk (device and inode), so a symlink cycle is walked once. Paths are absolute or relative,
+    joined with ["/"]; the classifier never touches the disk itself. *)
 
 type page = {
   path : string;
@@ -16,9 +17,10 @@ type page = {
 
 type project =
   | Standalone of page  (** A page with no root above it; it builds into its own [output/]. *)
-  | Site of { root : string; pages : page list; components : string list }
-      (** [pages] are the ones under the starting folder, in URL order; [components] the [_shared/]
-          names. *)
+  | Site of { root : string; pages : page list; scope : string list; components : string list }
+      (** [pages] is every page of the site in URL order (listings and links need them all); [scope]
+          the paths of the pages under the starting folder, the ones to compile; [components] the
+          [_shared/] names. *)
 
 val discover : fs -> string -> (project, Lfm_base.Diagnostic.t list) result
 (** Classify from a starting folder: a root, a group or a page handles exactly what lies there
