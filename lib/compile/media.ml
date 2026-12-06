@@ -334,6 +334,18 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
             (Rule.report Compile_rules.engine e
                ~fix:"Report this to lfm with the image that caused it.");
           List.iter (fun ((s : source), _) -> s.info <- Some (Error e)) to_probe);
+  (* A CMYK JPEG is known from its header, so it is reported on every compile, encoded or cached. *)
+  Hashtbl.fold (fun _ (s : source) acc -> s :: acc) sources []
+  |> List.sort (fun (a : source) b -> compare a.display b.display)
+  |> List.iter (fun (s : source) ->
+      match s.info with
+      | Some (Ok { cmyk = true; _ }) ->
+          report
+            (Rule.at Compile_rules.images_cmyk s.display
+               (Printf.sprintf "%s is a CMYK JPEG; its colours are converted only approximately."
+                  s.display)
+               ~fix:"Export it as an sRGB JPEG.")
+      | _ -> ());
   let digest (s : source) =
     match s.digest with
     | Some d -> d

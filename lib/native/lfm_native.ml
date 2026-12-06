@@ -241,7 +241,7 @@ end
 
 module Image = struct
   type format = Jpeg | Png | Webp | Gif | Svg
-  type info = { format : format; width : int; height : int; alpha : bool; animated : bool }
+  type info = { format : format; width : int; height : int; animated : bool; cmyk : bool }
 
   let format_of = function
     | "jpeg" -> Jpeg
@@ -270,8 +270,8 @@ module Image = struct
                         format = format_of (str "format" x);
                         width = int "width" x;
                         height = int "height" x;
-                        alpha = bool "alpha" x;
                         animated = bool "animated" x;
+                        cmyk = bool "cmyk" x;
                       } )))
 
   type kind = Webp | Jpeg | Png | Ico
@@ -299,13 +299,7 @@ module Image = struct
     images : images option;
   }
 
-  type written = { width : int; height : int; bytes : int }
-
-  type 'o decoded = {
-    width : int;
-    height : int;
-    outs : ('o * (written, string) Stdlib.result) list;
-  }
+  type 'o decoded = { outs : ('o * (unit, string) Stdlib.result) list }
 
   let enc_out (o : out) =
     `Assoc
@@ -362,21 +356,13 @@ module Image = struct
                 | None ->
                     Ok
                       {
-                        width = int "width" x;
-                        height = int "height" x;
                         outs =
                           paired "variants" j.outs (list "outs" x)
                           |> List.map (fun ((tag, _), w) ->
                               ( tag,
                                 match opt_str "error" w with
                                 | Some e -> Error (String.trim e)
-                                | None ->
-                                    Ok
-                                      {
-                                        width = int "width" w;
-                                        height = int "height" w;
-                                        bytes = int "bytes" w;
-                                      } ));
+                                | None -> Ok () ));
                       } )))
 end
 
@@ -492,8 +478,8 @@ let%test "image probe: orientation, profile, alpha, animation, SVG and errors, i
   with
   | [ (_, Ok o); (_, Ok p); (_, Ok a); (_, Ok g); (_, Ok s); (_, Error _); (_, Error _) ] ->
       (o.format, o.width, o.height) = (Jpeg, 30, 60)
-      && (p.format, p.width, p.height, p.alpha) = (Png, 64, 48, false)
-      && a.alpha && g.animated && (not o.animated)
+      && (p.format, p.width, p.height) = (Png, 64, 48)
+      && a.format = Png && g.animated && (not o.animated)
       && (s.format, s.width, s.height) = (Svg, 32, 32)
   | _ -> false
 
@@ -540,16 +526,18 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
            };
          ])
   in
-  let dims l =
-    List.map
-      (function _, Ok (w : Image.written) -> Some (w.width, w.height) | _, Error _ -> None)
-      l
+  (* The sizes as written, read back by the probe. *)
+  let dims files =
+    match Image.probe (List.map (fun f -> ((), o f)) files) with
+    | Ok l -> List.map (function _, Ok (i : Image.info) -> Some (i.width, i.height) | _ -> None) l
+    | Error _ -> []
   in
   match r with
   | [ (_, Ok a); (_, Ok s); (_, Error _) ] ->
-      (a.width, a.height) = (30, 60)
-      && dims a.outs = [ Some (20, 40); Some (30, 60); Some (40, 20) ]
-      && dims s.outs = [ Some (180, 180); Some (32, 32); Some (512, 512) ]
+      List.for_all (fun (_, w) -> w = Ok ()) (a.outs @ s.outs)
+      && dims [ "a-20.webp"; "a-big.webp"; "a.jpg" ]
+         = [ Some (20, 40); Some (30, 60); Some (40, 20) ]
+      && dims [ "touch.png"; "maskable.png" ] = [ Some (180, 180); Some (512, 512) ]
       && List.for_all Sys.file_exists
            (List.map o
               [ "a-20.webp"; "a-big.webp"; "a.jpg"; "touch.png"; "favicon.ico"; "maskable.png" ])
@@ -678,3 +666,35 @@ let%test
   in
   escaped && once && js
 
+let%test "probe: CMYK JPEGs flagged; an SVG behind a long prologue; XML that is no SVG refused" =
+  Fs.with_temp_dir "lfm-probe" @@ fun tmp ->
+  let long = Filename.concat tmp "long.svg" and xml = Filename.concat tmp "data.svg" in
+  Fs.write_atomic long
+    ("<?xml version=\"1.0\"?>\n<!-- " ^ String.make 10_000 'x'
+   ^ " -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"5\"/>");
+  Fs.write_atomic xml "<?xml version=\"1.0\"?>\n<data/>";
+  match
+    Image.probe
+      [
+        ("cmyk", fixture "cmyk.jpg"); ("rgb", fixture "oriented.jpg"); ("long", long); ("xml", xml);
+      ]
+  with
+  | Ok [ (_, Ok c); (_, Ok r); (_, Ok l); (_, Error _) ] ->
+      c.cmyk && (not r.cmyk) && (l.format, l.width, l.height) = (Svg, 7, 5)
+  | _ -> false
+
+let%test "encode: a font that cannot be read is the job's error [budget 300ms: encoders]" =
+  Fs.with_temp_dir "lfm-font" @@ fun tmp ->
+  match
+    Image.encode
+      [
+        {
+          src = fixture "logo.svg";
+          fonts = [ Filename.concat tmp "missing.woff2" ];
+          images = None;
+          outs = [ ((), Image.out ~kind:Png ~width:32 (Filename.concat tmp "o.png")) ];
+        };
+      ]
+  with
+  | Ok [ (_, Error e) ] -> Text.contains e "missing.woff2"
+  | _ -> false

@@ -72,8 +72,9 @@ end
 module Image : sig
   type format = Jpeg | Png | Webp | Gif | Svg
 
-  type info = { format : format; width : int; height : int; alpha : bool; animated : bool }
-  (** [width] and [height] as displayed: after EXIF orientation. *)
+  type info = { format : format; width : int; height : int; animated : bool; cmyk : bool }
+  (** [width] and [height] as displayed: after EXIF orientation. [cmyk]: a CMYK JPEG, whose colours
+      are converted to RGB approximately. *)
 
   val probe : ('k * string) list -> (('k * (info, string) Stdlib.result) list, string) Stdlib.result
   (** Formats and sizes from the headers only: each file, under the caller's tag, with its answer;
@@ -120,14 +121,8 @@ module Image : sig
   (** Each output under the caller's tag. [fonts]: font files for the text of an SVG source;
       [images]: where its image files may be read ([None]: none; [data:] URLs always work). *)
 
-  type written = { width : int; height : int; bytes : int }
-
-  type 'o decoded = {
-    width : int;
-    height : int;
-    outs : ('o * (written, string) Stdlib.result) list;
-  }
-  (** The source as decoded and oriented, and each output's tag with its answer. *)
+  type 'o decoded = { outs : ('o * (unit, string) Stdlib.result) list }
+  (** Each output's tag with its answer. *)
 
   val encode :
     'o job list -> (('o job * ('o decoded, string) Stdlib.result) list, string) Stdlib.result

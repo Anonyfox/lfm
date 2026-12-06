@@ -1,13 +1,15 @@
 //! Images (rewrite/design.md, 6.2): a header-only probe, and an encoder that decodes each source once,
 //! applies EXIF orientation, converts its colour profile to sRGB, drops every piece of metadata, and
-//! writes each requested variant as a file. Pixels never cross into OCaml; only sizes and paths do.
+//! writes each requested variant as a file. Pixels never cross into OCaml; only paths, sizes from the
+//! probe, and errors do.
 //!
 //! Answers come back in request order. Every task is isolated: a panic in one image becomes that
 //! image's error, never a hang or a lost answer.
 //!
 //! Encoding runs on one worker per core over a single queue. Encodes of a decoded source go before
 //! the next decode, so at most about one decoded source per worker is alive at a time, and a single
-//! large image still spreads its widths over every core.
+//! large image still spreads its widths over every core. A memory budget bounds the decoded pixels
+//! alive at once, however many cores there are.
 use crate::util::{answer, cores, lock, panic_message, par_map, Frame};
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
@@ -39,8 +41,9 @@ pub struct Probed {
     /// After EXIF orientation, so these are the dimensions a browser shows.
     width: u32,
     height: u32,
-    alpha: bool,
     animated: bool,
+    /// A CMYK JPEG: its colours are converted approximately.
+    cmyk: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
@@ -48,10 +51,23 @@ pub struct Probed {
 #[derive(Serialize)]
 pub struct ProbeResponse { images: Vec<Probed> }
 
-fn is_svg(head: &[u8]) -> bool {
-    let s = String::from_utf8_lossy(&head[..head.len().min(1024)]);
-    let t = s.trim_start_matches('\u{feff}').trim_start();
-    t.starts_with("<svg") || ((t.starts_with("<?xml") || t.starts_with("<!--") || t.starts_with("<!DOCTYPE svg")) && s.contains("<svg"))
+/// Whether the bytes begin like an SVG: `<svg` itself, or an XML prologue (declaration, comment,
+/// doctype) that an `<svg` element follows somewhere. The prologue may be long (old editors write
+/// entity blocks), so the whole of what is given is searched.
+fn is_svg(bytes: &[u8]) -> bool {
+    let start = bytes.iter().position(|b| !b" \t\r\n".contains(b)).unwrap_or(bytes.len());
+    let t = &bytes[start..];
+    let t = t.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(t);
+    let prologue = t.starts_with(b"<?xml") || t.starts_with(b"<!--") || t.starts_with(b"<!DOCTYPE svg");
+    t.starts_with(b"<svg") || (prologue && t.windows(4).any(|w| w == b"<svg"))
+}
+
+/// The probe sees only the buffered head; with an XML prologue the rest of the file decides.
+fn may_be_svg(head: &[u8]) -> bool {
+    let start = head.iter().position(|b| !b" \t\r\n".contains(b)).unwrap_or(head.len());
+    let t = &head[start..];
+    let t = t.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(t);
+    t.starts_with(b"<svg") || t.starts_with(b"<?xml") || t.starts_with(b"<!--") || t.starts_with(b"<!DOCTYPE svg")
 }
 
 /// Where an SVG's `<image href>` files may be read: relative to `base`, never outside `root`.
@@ -118,6 +134,49 @@ fn raster_of(f: image::ImageFormat) -> Option<Raster> {
     }
 }
 
+/// A JPEG's size, whether its EXIF orientation turns it a quarter, and whether it is CMYK (four
+/// components), from the markers before the image data: no scan is read.
+fn jpeg_header(mut r: impl Read) -> Result<(u32, u32, bool, bool), String> {
+    let mut byte = || -> Result<u8, String> { let mut b = [0u8; 1]; r.read_exact(&mut b).map(|_| b[0]).map_err(|e| e.to_string()) };
+    if byte()? != 0xFF || byte()? != 0xD8 { return Err("not a JPEG".into()) }
+    let mut quarter = false;
+    loop {
+        // A marker: 0xFF (fill bytes allowed), then its code.
+        let mut code = byte()?;
+        if code != 0xFF { return Err("a JPEG marker is malformed".into()) }
+        while code == 0xFF { code = byte()?; }
+        if code == 0xD9 || code == 0xDA { return Err("a JPEG has no frame header".into()) }
+        if (0xD0..=0xD7).contains(&code) || code == 0x01 { continue; }
+        let len = ((byte()? as usize) << 8 | byte()? as usize).checked_sub(2).ok_or("a JPEG segment is malformed")?;
+        let mut seg = vec![0u8; len];
+        for b in seg.iter_mut() { *b = byte()?; }
+        match code {
+            // SOF0–SOF15 without DHT (C4), JPG (C8) and DAC (CC): precision, height, width.
+            0xC0..=0xCF if code != 0xC4 && code != 0xC8 && code != 0xCC => {
+                if seg.len() < 6 { return Err("a JPEG frame header is short".into()) }
+                let h = u32::from(seg[1]) << 8 | u32::from(seg[2]);
+                let w = u32::from(seg[3]) << 8 | u32::from(seg[4]);
+                return Ok((w, h, quarter, seg[5] == 4));
+            }
+            0xE1 if seg.starts_with(b"Exif\0\0") => quarter = exif_quarter(&seg[6..]).unwrap_or(false),
+            _ => {}
+        }
+    }
+}
+
+/// Whether a TIFF block's IFD0 orientation (tag 0x0112) is one of the four that turn a quarter.
+fn exif_quarter(t: &[u8]) -> Option<bool> {
+    let le = match t.get(..2)? { b"II" => true, b"MM" => false, _ => return None };
+    let u16_at = |i: usize| -> Option<u16> { let b: [u8; 2] = t.get(i..i + 2)?.try_into().ok()?; Some(if le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) }) };
+    let u32_at = |i: usize| -> Option<u32> { let b: [u8; 4] = t.get(i..i + 4)?.try_into().ok()?; Some(if le { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) }) };
+    let ifd = u32_at(4)? as usize;
+    let n = u16_at(ifd)? as usize;
+    (0..n).find_map(|k| {
+        let e = ifd.checked_add(2 + 12 * k)?;
+        (u16_at(e)? == 0x0112).then(|| u16_at(e + 8).map(|o| (5..=8).contains(&o))).flatten()
+    })
+}
+
 fn failed(e: impl ToString) -> Probed { Probed { error: Some(e.to_string()), ..Default::default() } }
 
 fn probe_one(path: &str) -> Probed {
@@ -131,11 +190,13 @@ fn probe_one(path: &str) -> Probed {
         Ok(h) => h.to_vec(),
         Err(e) => return failed(e),
     };
-    if is_svg(&head) {
+    if may_be_svg(&head) {
         let mut bytes = Vec::new();
+        if let Err(e) = reader.read_to_end(&mut bytes) { return failed(e) }
+        if !is_svg(&bytes) { return failed("not an image lfm can read (JPEG, PNG, WebP, GIF or SVG)") }
         // The size needs no image file: the probe reads none.
-        return match reader.read_to_end(&mut bytes).map_err(|e| e.to_string()).and_then(|_| svg_tree(&bytes, None, None)) {
-            Ok(t) => Probed { format: Some(Format::Svg), width: t.size().width().round() as u32, height: t.size().height().round() as u32, alpha: true, ..Default::default() },
+        return match svg_tree(&bytes, None, None) {
+            Ok(t) => Probed { format: Some(Format::Svg), width: t.size().width().round() as u32, height: t.size().height().round() as u32, ..Default::default() },
             Err(e) => failed(e),
         };
     }
@@ -148,10 +209,14 @@ fn probe_one(path: &str) -> Probed {
         let (w, h) = d.dimensions();
         let swap = matches!(d.orientation().unwrap_or(NoTransforms), Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH);
         let (width, height) = if swap { (h, w) } else { (w, h) };
-        Probed { format: Some(format), width, height, alpha: d.color_type().has_alpha(), animated, error: None }
+        Probed { format: Some(format), width, height, animated, ..Default::default() }
     }
     let r = match raster {
-        Raster::Jpeg => image::codecs::jpeg::JpegDecoder::new(reader).map(|d| shown(d, format, false)),
+        // image's JPEG decoder reads the whole file before its header: the markers are read here.
+        Raster::Jpeg => return jpeg_header(reader).map_or_else(failed, |(w, h, quarter, cmyk)| {
+            let (width, height) = if quarter { (h, w) } else { (w, h) };
+            Probed { format: Some(format), width, height, cmyk, ..Default::default() }
+        }),
         Raster::Png => image::codecs::png::PngDecoder::new(reader).and_then(|d| { let a = d.is_apng()?; Ok(shown(d, format, a)) }),
         Raster::Webp => image::codecs::webp::WebPDecoder::new(reader).map(|d| { let a = d.has_animation(); shown(d, format, a) }),
         Raster::Gif => {
@@ -162,7 +227,7 @@ fn probe_one(path: &str) -> Probed {
                 Ok(mut d) => {
                     let (width, height) = (d.width() as u32, d.height() as u32);
                     let frames = (0..2).take_while(|_| matches!(d.next_frame_info(), Ok(Some(_)))).count();
-                    Probed { format: Some(format), width, height, alpha: true, animated: frames > 1, error: None }
+                    Probed { format: Some(format), width, height, animated: frames > 1, ..Default::default() }
                 }
                 Err(e) => failed(e),
             };
@@ -233,17 +298,12 @@ pub struct EncodeRequest { jobs: Vec<Job> }
 
 #[derive(Serialize, Default)]
 pub struct Written {
-    width: u32,
-    height: u32,
-    bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
 
 #[derive(Serialize, Default)]
 pub struct JobResult {
-    width: u32,
-    height: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
     outs: Vec<Written>,
@@ -252,17 +312,50 @@ pub struct JobResult {
 #[derive(Serialize)]
 pub struct EncodeResponse { jobs: Vec<JobResult> }
 
-/// A decoded source: straight (not premultiplied) RGBA8 in sRGB, oriented, or a parsed SVG.
+/// A decoded source: straight (not premultiplied) RGBA8 in sRGB, oriented, or a parsed SVG. A raster
+/// holds its share of the memory budget until it is dropped.
 enum Source {
-    Raster { w: u32, h: u32, rgba: Vec<u8>, alpha: bool },
+    Raster { w: u32, h: u32, rgba: Vec<u8>, alpha: bool, _permit: Permit },
     Svg(resvg::usvg::Tree),
+}
+
+/// Bytes of decoded pixels alive at once, across workers. A 100-megapixel photo takes about 0.8 GB
+/// while it decodes (file, decoder output, RGBA, an oriented copy): ten such decodes at once would
+/// run a machine out of memory, which no catch_unwind survives.
+const BUDGET: u64 = 2 << 30;
+
+struct Budget { left: Mutex<u64>, freed: Condvar }
+
+/// A share of the budget, given back when dropped.
+struct Permit { budget: Arc<Budget>, n: u64 }
+
+impl Budget {
+    /// Waits until `n` bytes are free; more than the whole budget waits for all of it. Waiting
+    /// cannot deadlock: the encodes that free memory are queued before any decode, and the worker
+    /// that queued them runs them.
+    fn take(self: &Arc<Self>, n: u64) -> Permit {
+        let n = n.min(BUDGET);
+        let mut left = lock(&self.left);
+        while *left < n { left = self.freed.wait(left).unwrap_or_else(|e| e.into_inner()); }
+        *left -= n;
+        Permit { budget: self.clone(), n }
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        *lock(&self.budget.left) += self.n;
+        self.budget.freed.notify_all();
+    }
 }
 
 /// Convert to sRGB in place, in slices, so no second full-size buffer exists. A profile that maps
 /// colours to themselves (an sRGB profile under another name) is detected and skipped.
+/// A profile that cannot be read or applied leaves the colours as they are, read as sRGB, as browsers
+/// do. A CMYK source is converted to RGB by the decoder already, approximately; the probe reports it
+/// (`cmyk`), so the author hears of it on every compile, not only on the one that encodes.
 fn to_srgb(rgba: &mut [u8], icc: &[u8]) {
     let Ok(profile) = moxcms::ColorProfile::new_from_slice(icc) else { return };
-    // A gray or CMYK profile does not describe RGBA pixels.
     if profile.color_space != moxcms::DataColorSpace::Rgb { return; }
     let srgb = moxcms::ColorProfile::new_srgb();
     let Ok(t) = profile.create_transform_8bit(moxcms::Layout::Rgba, &srgb, moxcms::Layout::Rgba, moxcms::TransformOptions::default()) else { return };
@@ -278,26 +371,34 @@ fn to_srgb(rgba: &mut [u8], icc: &[u8]) {
 }
 
 /// One font database per distinct font list in a request: share cards of a site share their fonts.
-struct FontCache(Mutex<HashMap<Vec<String>, Fonts>>);
+/// A font that cannot be read, or holds no face, is the job's error: its text would vanish.
+struct FontCache(Mutex<HashMap<Vec<String>, Result<Fonts, String>>>);
 
 impl FontCache {
-    fn get(&self, files: &[String]) -> Option<Fonts> {
-        if files.is_empty() { return None; }
+    fn get(&self, files: &[String]) -> Result<Option<Fonts>, String> {
+        if files.is_empty() { return Ok(None); }
         let mut m = lock(&self.0);
-        Some(m.entry(files.to_vec()).or_insert_with(|| {
+        m.entry(files.to_vec()).or_insert_with(|| {
             let mut db = resvg::usvg::fontdb::Database::new();
-            for f in files { if let Ok(b) = std::fs::read(f) { db.load_font_data(b); } }
-            Arc::new(db)
-        }).clone())
+            for f in files {
+                let before = db.len();
+                let b = std::fs::read(f).map_err(|e| format!("the font {f} cannot be read: {e}"))?;
+                db.load_font_data(b);
+                if db.len() == before { return Err(format!("{f} holds no font lfm can use")); }
+            }
+            Ok(Arc::new(db))
+        }).clone().map(Some)
     }
 }
 
-fn decode(bytes: &[u8], fonts: Option<Fonts>, images: Option<&ImageFiles>) -> Result<Source, String> {
+fn decode(bytes: &[u8], fonts: Option<Fonts>, images: Option<&ImageFiles>, budget: &Arc<Budget>) -> Result<Source, String> {
     if is_svg(bytes) { return svg_tree(bytes, fonts.as_ref(), images).map(Source::Svg); }
     let r = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let mut d = r.into_decoder().map_err(|e| e.to_string())?;
     let (w, h) = d.dimensions();
     if w as u64 * h as u64 > MAX_PIXELS { return Err(format!("{w}×{h} is over lfm's limit of 100 megapixels")); }
+    // Decoder output, RGBA and an oriented copy can be alive together.
+    let permit = budget.take(w as u64 * h as u64 * 8);
     let orientation = d.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let icc = d.icc_profile().ok().flatten();
     let may_have_alpha = d.color_type().has_alpha();
@@ -308,7 +409,7 @@ fn decode(bytes: &[u8], fonts: Option<Fonts>, images: Option<&ImageFiles>) -> Re
     if let Some(icc) = icc { to_srgb(&mut rgba, &icc); }
     // An RGBA file whose pixels are all opaque encodes without an alpha channel.
     let alpha = may_have_alpha && rgba.chunks_exact(4).any(|p| p[3] != 255);
-    Ok(Source::Raster { w, h, rgba, alpha })
+    Ok(Source::Raster { w, h, rgba, alpha, _permit: permit })
 }
 
 fn resize(rgba: &[u8], sw: u32, sh: u32, dw: u32, dh: u32, cover: bool) -> Result<Vec<u8>, String> {
@@ -416,7 +517,7 @@ fn png(w: u32, h: u32, rgba: &[u8], alpha: bool) -> Result<Vec<u8>, String> {
     Ok(oxipng::optimize_from_memory(&raw, &opts).unwrap_or(raw))
 }
 
-fn encode_out(src: &Source, out: &Out) -> Result<(u32, u32, Vec<u8>), String> {
+fn encode_out(src: &Source, out: &Out) -> Result<Vec<u8>, String> {
     let (w, h, mut px, alpha) = pixels(src, out)?;
     let bytes = match out.kind {
         Kind::Webp => {
@@ -458,7 +559,7 @@ fn encode_out(src: &Source, out: &Out) -> Result<(u32, u32, Vec<u8>), String> {
             v
         }
     };
-    Ok((w, h, bytes))
+    Ok(bytes)
 }
 
 /// Written beside the target and renamed, so a cache entry is whole or absent.
@@ -483,20 +584,16 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
     let ready = Condvar::new();
     let total: usize = req.jobs.len() + req.jobs.iter().map(|j| j.outs.len()).sum::<usize>();
     let fonts = FontCache(Mutex::new(HashMap::new()));
+    let budget = Arc::new(Budget { left: Mutex::new(BUDGET), freed: Condvar::new() });
     // Run one task; returns how many of the `total` units it settles.
     let run = |task: Task| -> usize {
         match task {
             Task::Decode(j) => {
                 let job = &req.jobs[j];
-                let decoded = std::fs::read(&job.src).map_err(|e| e.to_string()).and_then(|b| decode(&b, fonts.get(&job.fonts), job.images.as_ref()));
+                let decoded = std::fs::read(&job.src).map_err(|e| e.to_string())
+                    .and_then(|b| decode(&b, fonts.get(&job.fonts)?, job.images.as_ref(), &budget));
                 match decoded {
                     Ok(src) => {
-                        let mut r = lock(&results[j]);
-                        (r.width, r.height) = match &src {
-                            Source::Raster { w, h, .. } => (*w, *h),
-                            Source::Svg(t) => (t.size().width().round() as u32, t.size().height().round() as u32),
-                        };
-                        drop(r);
                         let src = Arc::new(src);
                         let mut q = lock(&queue);
                         // Encodes go first: this source's memory is freed before another decode.
@@ -508,12 +605,8 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
             }
             Task::Encode(j, o, src) => {
                 let out = &req.jobs[j].outs[o];
-                let w = encode_out(&src, out).and_then(|(w, h, b)| write_atomic(&out.path, &b).map(|_| (w, h, b.len() as u64)));
-                let mut r = lock(&results[j]);
-                match w {
-                    Ok((width, height, bytes)) => r.outs[o] = Written { width, height, bytes, error: None },
-                    Err(e) => r.outs[o].error = Some(e),
-                }
+                let w = encode_out(&src, out).and_then(|b| write_atomic(&out.path, &b));
+                if let Err(e) = w { lock(&results[j]).outs[o].error = Some(e); }
                 1
             }
         }

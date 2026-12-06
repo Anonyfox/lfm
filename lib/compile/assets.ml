@@ -63,27 +63,37 @@ let slug path =
   else String.concat "-" (List.filter (( <> ) "") (String.split_on_char '/' path))
 
 (* Inline code can never close its own element: every "</tag", in any case, becomes "<\/tag". *)
+(* Inlined code cannot end its element early: "</script" (any case) becomes "<\/script", which JS and
+   CSS read the same. In a script, "<!--" also becomes "\x3C!--": it would put the HTML parser in a
+   state where the closing tag lfm writes no longer closes the element. *)
 let safe_inline ~tag s =
   let close = "</" ^ tag in
-  let m = String.length close and n = String.length s in
-  let at i =
-    let rec eq k = k = m || (Char.lowercase_ascii s.[i + k] = close.[k] && eq (k + 1)) in
-    i + m <= n && eq 0
-  in
+  let n = String.length s in
+  let script = tag = "script" in
   if not (String.contains s '<') then s
   else
     let b = Buffer.create (n + 16) in
     let rec go i last =
       match String.index_from_opt s i '<' with
-      | Some j when at j ->
+      | Some j when Lfm_base.Text.at_ci s j close ->
           Buffer.add_substring b s last (j - last);
           Buffer.add_string b "<\\/";
           go (j + 2) (j + 2)
+      | Some j when script && Lfm_base.Text.at s j "<!--" ->
+          Buffer.add_substring b s last (j - last);
+          Buffer.add_string b "\\x3C";
+          go (j + 1) (j + 1)
       | Some j -> go (j + 1) last
       | None -> Buffer.add_substring b s last (n - last)
     in
     go 0 0;
     Buffer.contents b
+
+let%test "inlined code cannot close or confuse its element" =
+  safe_inline ~tag:"script" "a='</SCRIPT>';b='<!--<script>'"
+  = "a='<\\/SCRIPT>';b='\\x3C!--<script>'"
+  && safe_inline ~tag:"style" "a{b:'</style>'}" = "a{b:'<\\/style>'}"
+  && safe_inline ~tag:"style" "/*<!--*/" = "/*<!--*/"
 
 let el name attrs children = H.Element { name; attrs; children; self_closing = false }
 

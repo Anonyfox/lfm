@@ -17,6 +17,7 @@ val outside : Lfm_base.Rule.t
 val image : Lfm_base.Rule.t
 val sizes : Lfm_base.Rule.t
 val icon_small : Lfm_base.Rule.t
+val images_cmyk : Lfm_base.Rule.t
 val social_fonts : Lfm_base.Rule.t
 val public_collision : Lfm_base.Rule.t
 val public_outside : Lfm_base.Rule.t

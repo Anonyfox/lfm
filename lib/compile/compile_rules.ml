@@ -32,6 +32,9 @@ let sizes =
 let icon_small =
   Rule.define "icons.small" ~severity:warn "The icon source is too small for app icons."
 
+let images_cmyk =
+  Rule.define "images.cmyk" ~severity:warn "A CMYK JPEG, whose colours convert only approximately."
+
 let social_fonts = Rule.define "social.fonts" ~severity:warn "A share card's text has no font."
 let public_collision = Rule.define "public.collision" "A public file collides with another output."
 let public_outside = Rule.define "public.outside" "A public file is a symlink out of the site."

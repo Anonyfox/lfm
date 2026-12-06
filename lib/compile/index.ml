@@ -40,11 +40,11 @@ let load file =
   List.iter
     (fun line ->
       match String.split_on_char '\t' line with
-      | [ abs; stamp_s; digest; format; w; h; alpha; animated ] ->
+      | [ abs; stamp_s; digest; format; w; h; animated; cmyk ] ->
           let probed =
             match (format_of format, int_of_string_opt w, int_of_string_opt h) with
             | Some format, Some width, Some height ->
-                Some { I.format; width; height; alpha = alpha = "1"; animated = animated = "1" }
+                Some { I.format; width; height; animated = animated = "1"; cmyk = cmyk = "1" }
             | _ -> None
           in
           (* The stamp is compared as text; the entry's own is only for saving it again. *)
@@ -89,8 +89,8 @@ let save ?(now = Unix.gettimeofday ()) t entries =
                   format_name i.format;
                   string_of_int i.width;
                   string_of_int i.height;
-                  (if i.alpha then "1" else "0");
                   (if i.animated then "1" else "0");
+                  (if i.cmyk then "1" else "0");
                 ]
             | None -> [ "-"; "-"; "-"; "-"; "-" ]
           in
@@ -111,7 +111,7 @@ let%test "entries survive a save and load while the file is unchanged" =
     {
       stamp = Option.get (stamp img);
       digest = Some "abc";
-      probed = Some { I.format = Png; width = 4; height = 2; alpha = true; animated = false };
+      probed = Some { I.format = Png; width = 4; height = 2; animated = false; cmyk = false };
     }
   in
   save ~now:(e.stamp.mtime +. 10.) (load file) [ (img, e) ];
