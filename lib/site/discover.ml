@@ -53,25 +53,6 @@ let base path =
   | Some i -> String.sub path (i + 1) (String.length path - i - 1)
   | None -> path
 
-let distance a b =
-  let la = String.length a and lb = String.length b in
-  let d = Array.make_matrix (la + 1) (lb + 1) 0 in
-  for i = 0 to la do
-    d.(i).(0) <- i
-  done;
-  for j = 0 to lb do
-    d.(0).(j) <- j
-  done;
-  for i = 1 to la do
-    for j = 1 to lb do
-      d.(i).(j) <-
-        min
-          (min (d.(i - 1).(j) + 1) (d.(i).(j - 1) + 1))
-          (d.(i - 1).(j - 1) + if a.[i - 1] = b.[j - 1] then 0 else 1)
-    done
-  done;
-  d.(la).(lb)
-
 (* Walk a root or group folder: pages, groups, lfm's own `_` folders, and every violation. *)
 let rec walk fs ~url ~dir ~at_root (pages, comps, errs) =
   match fs.list dir with
@@ -114,7 +95,7 @@ let rec walk fs ~url ~dir ~at_root (pages, comps, errs) =
               let best =
                 List.fold_left
                   (fun (bn, bd) k ->
-                    let d = distance e.name k in
+                    let d = Fuzzy.distance e.name k in
                     if d < bd then (k, d) else (bn, bd))
                   ("", max_int) known_underscore
               in

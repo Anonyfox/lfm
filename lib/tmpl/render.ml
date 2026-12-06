@@ -124,10 +124,19 @@ let rec eval env sc (e : expr) : V.t =
       match attr_of e.loc base f with
       | Some v -> v
       | None ->
-          fail "template.bindings" e.loc
-            (Printf.sprintf "%s is not set." (path_text e))
-            (Printf.sprintf "Add %S to the config, or guard it with {%% if %s is defined %%}." f
-               (path_text e)))
+          let keys = match base with V.Map m -> List.map fst m | _ -> [] in
+          let fix =
+            match Fuzzy.closest f keys with
+            | Some k ->
+                Printf.sprintf
+                  "Did you mean %s? Otherwise add %S to the config, or guard it with is defined."
+                  (path_text a ^ "." ^ k)
+                  f
+            | None ->
+                Printf.sprintf "Add %S to the config, or guard it with {%% if %s is defined %%}." f
+                  (path_text e)
+          in
+          fail "template.bindings" e.loc (Printf.sprintf "%s is not set." (path_text e)) fix)
   | Index (a, i) -> (
       match (ev a, ev i) with
       | V.List l, V.Int n -> (
@@ -533,6 +542,14 @@ let%test "a missing value is a located finding with the path" =
   | Error { rule; location = Some { line = 2; _ }; message; _ } ->
       Rule_id.to_string rule = "template.bindings" && message = "page.hero.title is not set."
   | _ -> false
+
+let%test "a typo gets the closest key" =
+  match r "{{ page.titel }}" with
+  | Error d ->
+      d.fix
+      = "Did you mean page.title? Otherwise add \"titel\" to the config, or guard it with is \
+         defined."
+  | Ok _ -> false
 
 let%test "printing a list or a boolean is an error" =
   match (r "{{ page.tags }}", r "{{ true }}") with

@@ -15,32 +15,7 @@ type t =
 
 let has p name = List.mem_assoc name p.flags
 let value p name = Option.join (List.assoc_opt name p.flags)
-
-(* Edit distance, for "did you mean". Inputs are short, so the quadratic table is fine. *)
-let distance a b =
-  let la = String.length a and lb = String.length b in
-  let d = Array.make_matrix (la + 1) (lb + 1) 0 in
-  for i = 0 to la do
-    d.(i).(0) <- i
-  done;
-  for j = 0 to lb do
-    d.(0).(j) <- j
-  done;
-  for i = 1 to la do
-    for j = 1 to lb do
-      let c = if a.[i - 1] = b.[j - 1] then 0 else 1 in
-      d.(i).(j) <- min (min (d.(i - 1).(j) + 1) (d.(i).(j - 1) + 1)) (d.(i - 1).(j - 1) + c)
-    done
-  done;
-  d.(la).(lb)
-
-let closest word candidates =
-  List.fold_left
-    (fun best c ->
-      let k = distance word c in
-      match best with Some (_, bk) when bk <= k -> best | _ when k <= 2 -> Some (c, k) | _ -> best)
-    None candidates
-  |> Option.map fst
+let closest = Fuzzy.closest
 
 let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in

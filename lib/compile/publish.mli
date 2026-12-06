@@ -1,0 +1,5 @@
+(** Writes a clean result: everything goes into a fresh folder beside the output, which then
+    replaces the output in one rename, so a reader never sees a half-written site and a failed
+    compile keeps the last good output (C9). *)
+
+val publish : dir:string -> Build.output list -> (unit, string) result

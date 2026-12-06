@@ -3,8 +3,14 @@ module T = Lfm_tty.Tty
 
 let indent = "       "
 
+(* Paths under the working folder print relative to it: shorter for people, fewer tokens for agents. *)
+let relative f =
+  let cwd = Sys.getcwd () ^ "/" in
+  let n = String.length cwd in
+  if String.length f > n && String.sub f 0 n = cwd then String.sub f n (String.length f - n) else f
+
 let loc_text caps (l : Diagnostic.location) =
-  let txt = Printf.sprintf "%s:%d" l.file l.line in
+  let txt = Printf.sprintf "%s:%d" (relative l.file) l.line in
   T.link caps
     ~url:("file://" ^ (if Filename.is_relative l.file then Sys.getcwd () ^ "/" else "") ^ l.file)
     txt

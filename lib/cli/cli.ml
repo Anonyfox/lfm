@@ -141,6 +141,62 @@ let config_cmd ~json (p : Args.parsed) =
                 0
               end))
 
+(* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
+let compile_cmd ~json (p : Args.parsed) =
+  let t0 = Unix.gettimeofday () in
+  let strict = Args.has p "strict-warnings" in
+  let targets = match p.positionals with [] -> [ "." ] | l -> l in
+  let reports =
+    List.map
+      (fun target ->
+        match Lfm_site.Discover.discover Lfm_compile.Project.fs target with
+        | Error ds -> (0, ds, None)
+        | Ok project -> (
+            let r = Lfm_compile.Build.compile project in
+            let dir = Lfm_compile.Build.output_dir project in
+            let errors =
+              List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
+            in
+            if errors then (r.pages, r.findings, None)
+            else
+              match Lfm_compile.Publish.publish ~dir r.outputs with
+              | Ok () -> (r.pages, r.findings, Some dir)
+              | Error e ->
+                  ( r.pages,
+                    r.findings
+                    @ [
+                        {
+                          rule = Rule_id.v "build.failed";
+                          severity = Severity.Error;
+                          location = None;
+                          message = "Could not write the output: " ^ e;
+                          fix = "Check that the folder is writable.";
+                        };
+                      ],
+                    None )))
+      targets
+  in
+  let pages = List.fold_left (fun a (n, _, _) -> a + n) 0 reports in
+  let findings = List.concat_map (fun (_, f, _) -> f) reports in
+  let dirs = List.filter_map (fun (_, _, d) -> d) reports in
+  let ms = (Unix.gettimeofday () -. t0) *. 1000. in
+  let r : Report.t = { command = "compile"; headline = None; findings; next = "" } in
+  let e = Report.errors r and w = Report.warnings r in
+  let headline =
+    Printf.sprintf "compiled %d page%s in %.0f ms · %d error%s · %d warning%s" pages
+      (if pages = 1 then "" else "s")
+      ms e
+      (if e = 1 then "" else "s")
+      w
+      (if w = 1 then "" else "s")
+  in
+  let next =
+    if e > 0 then "fix the first error above and compile again"
+    else if w > 0 then "resolve the warnings; a page is done at 0 errors and 0 warnings"
+    else "deploy " ^ String.concat ", " (List.map Render.relative dirs)
+  in
+  print_report ~json ~strict { r with headline = Some headline; next }
+
 let run (p : Args.parsed) =
   let json = Args.has p "json" in
   match p.command.name with
@@ -159,6 +215,7 @@ let run (p : Args.parsed) =
           (String.concat " · " (List.map (fun (k, v) -> k ^ " " ^ v) engines));
       0
   | "config" -> config_cmd ~json p
+  | "compile" -> compile_cmd ~json p
   | _ -> print_report ~json ~strict:(Args.has p "strict-warnings") (not_yet p)
 
 let main argv =
