@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Deserialize)]
 pub struct SheetIn { path: String, code_blob: Blob }
-pub struct Sheet { path: String, code: String }
+pub struct Sheet<'a> { path: String, code: &'a str }
 #[derive(Deserialize)]
 pub struct Request { sheets: Vec<SheetIn>, minify: bool, root: String }
 
@@ -28,7 +28,7 @@ pub struct Out { #[serde(skip)] code: String, code_blob: Blob, errors: Vec<Probl
 pub struct Response { sheets: Vec<Out> }
 
 /// Serves the rendered entry from memory and everything it imports from disk, inside `root` only.
-struct Provider { entry: PathBuf, code: String, root: PathBuf, files: Mutex<Vec<Box<str>>>, read: Mutex<Vec<String>> }
+struct Provider<'c> { entry: PathBuf, code: &'c str, root: PathBuf, files: Mutex<Vec<Box<str>>>, read: Mutex<Vec<String>> }
 
 /// `.` dropped and `..` resolved by the path alone: `a/./b.css` and `a/b.css` are one file to the
 /// bundler, so it is bundled once.
@@ -44,10 +44,10 @@ fn normalize(p: &Path) -> PathBuf {
     }
     out
 }
-impl SourceProvider for Provider {
+impl<'c> SourceProvider for Provider<'c> {
     type Error = std::io::Error;
     fn read<'a>(&'a self, file: &Path) -> Result<&'a str, Self::Error> {
-        if file == self.entry { return Ok(&self.code); }
+        if file == self.entry { return Ok(self.code); }
         let s: Box<str> = std::fs::read_to_string(file)?.into_boxed_str();
         let p: *const str = &*s;
         lock(&self.files).push(s);
@@ -93,9 +93,9 @@ fn problem<T: std::fmt::Display>(e: &lightningcss::error::Error<T>, fallback: &s
     }
 }
 
-fn one(s: &Sheet, minify: bool, root: &Path) -> Out {
+fn one(s: &Sheet<'_>, minify: bool, root: &Path) -> Out {
     let entry = normalize(Path::new(&s.path));
-    let provider = Provider { entry: entry.clone(), code: s.code.clone(), root: normalize(root), files: Mutex::new(vec![]), read: Mutex::new(vec![]) };
+    let provider = Provider { entry: entry.clone(), code: s.code, root: normalize(root), files: Mutex::new(vec![]), read: Mutex::new(vec![]) };
     // Invalid declarations are dropped by CSS; lfm reports each one instead of losing it silently.
     let warns = Arc::new(RwLock::new(Vec::new()));
     let opts = ParserOptions { filename: s.path.clone(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };

@@ -67,15 +67,15 @@ module Frame = struct
     Buffer.add_string w s;
     `List [ `Int off; `Int (String.length s) ]
 
+  (* Assembled in place: the blobs are copied once, from the writer into the request. *)
   let encode w (header : Json.t) =
     let h = Json.to_string header in
-    let b = Buffer.create (8 + String.length h + Buffer.length w) in
-    let len = Bytes.create 8 in
-    Bytes.set_int64_le len 0 (Int64.of_int (String.length h));
-    Buffer.add_bytes b len;
-    Buffer.add_string b h;
-    Buffer.add_buffer b w;
-    Buffer.contents b
+    let hn = String.length h in
+    let b = Bytes.create (8 + hn + Buffer.length w) in
+    Bytes.set_int64_le b 0 (Int64.of_int hn);
+    Bytes.blit_string h 0 b 8 hn;
+    Buffer.blit w 0 b (8 + hn) (Buffer.length w);
+    Bytes.unsafe_to_string b
 
   (* The header, and a reader of the blobs it names. *)
   let decode s =

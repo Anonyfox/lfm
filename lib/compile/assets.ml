@@ -244,6 +244,8 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
            r.warnings))
     css;
   (* An SVG template (5.5): a page's sees [page] and [site], any other [site] alone. *)
+  let page_by_path = Hashtbl.create 64 in
+  List.iter (fun p -> Hashtbl.replace page_by_path p.page.path p) pages;
   let render_svg ~owner ~file =
     match Fs.read file with
     | None ->
@@ -251,7 +253,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
           [ Rule.at Compile_rules.missing file "The SVG cannot be read." ~fix:"Check the file." ]
     | Some src -> (
         let page_v =
-          Option.bind owner (fun path -> List.find_opt (fun p -> p.page.path = path) pages)
+          Option.bind owner (Hashtbl.find_opt page_by_path)
           |> Option.fold ~none:(V.Map []) ~some:(fun p -> p.value)
         in
         match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with

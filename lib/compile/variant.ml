@@ -23,9 +23,14 @@ type t = {
   mutable failed : string option;
 }
 
-type registry = { cache : string; root : string; table : (string, t) Hashtbl.t }
+type registry = {
+  cache : string;
+  root : string;
+  table : (string, t) Hashtbl.t;
+  digests : (string, string) Hashtbl.t;  (** fonts and SVG images, each hashed once per compile *)
+}
 
-let registry ~root cache = { cache; root; table = Hashtbl.create 64 }
+let registry ~root cache = { cache; root; table = Hashtbl.create 64; digests = Hashtbl.create 8 }
 
 (* The files an SVG's <image href="…"> attributes name, relative to the SVG's own folder: their bytes
    are inputs of every encode of it, so they join its cache key. data: URLs and anything with a
@@ -64,7 +69,15 @@ let get r ~digest ~display ?(fonts = []) src op =
   let file_key files =
     String.concat ","
       (List.map
-         (fun f -> match Digest.file f with d -> Digest.to_hex d | exception Sys_error _ -> "-")
+         (fun f ->
+           match Hashtbl.find_opt r.digests f with
+           | Some d -> d
+           | None ->
+               let d =
+                 match Digest.file f with d -> Digest.to_hex d | exception Sys_error _ -> "-"
+               in
+               Hashtbl.replace r.digests f d;
+               d)
          files)
   in
   let key =

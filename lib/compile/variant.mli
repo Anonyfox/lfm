@@ -20,7 +20,8 @@ type t = private {
 }
 
 type registry
-(** The variants of one compile, each once however often it is asked for. *)
+(** The variants of one compile, each once however often it is asked for. Not shared across domains:
+    variants are planned on one. *)
 
 val registry : root:string -> string -> registry
 (** Variants cached in this folder; an SVG source reads image files only inside [root]. *)

@@ -148,17 +148,24 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     svg_used := name :: !svg_used;
     path
   in
+  (* The page whose folder holds a file: up the file's folders to the first page folder (pages never
+     hold pages), O(depth) rather than O(pages). *)
+  let page_dirs = Hashtbl.create 64 in
+  List.iter (fun (p : page) -> Hashtbl.replace page_dirs p.dir p.path) pages;
+  let owner_of abs =
+    let rec up d =
+      match Hashtbl.find_opt page_dirs d with
+      | Some path -> Some path
+      | None ->
+          let parent = Filename.dirname d in
+          if parent = d then None else up parent
+    in
+    up (Filename.dirname abs)
+  in
   let effective ~report ?social abs =
     if not (Ext.svg abs) then Ok abs
     else
-      let owner =
-        match social with
-        | Some (p : page) -> Some p.path
-        | None ->
-            List.find_map
-              (fun (p : page) -> if Fs.is_under ~dir:p.dir abs then Some p.path else None)
-              pages
-      in
+      let owner = match social with Some (p : page) -> Some p.path | None -> owner_of abs in
       locked @@ fun () ->
       match Hashtbl.find_opt rendered (abs, owner) with
       | Some r -> r
@@ -339,8 +346,10 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                   s.display)
                ~fix:"Export it as an sRGB JPEG.")
       | _ -> ());
+  (* Hashed outside the lock (a video is large), recorded under it: two domains may hash the same
+     file once each, never block every other on it. *)
   let digest (s : source) =
-    match s.digest with
+    match locked (fun () -> s.digest) with
     | Some d -> d
     | None ->
         let d =
@@ -348,7 +357,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
           | Some { digest = Some d; _ } -> d
           | _ -> Digest.to_hex (Digest.file s.abs)
         in
-        s.digest <- Some d;
+        locked (fun () -> s.digest <- Some d);
         d
   in
   (* ── 3. Plan ── *)
@@ -549,14 +558,14 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
   let as_file v = locked (fun () -> ship v) in
   let copied = Hashtbl.create 16 in
   let copy (s : source) =
+    let d = digest s in
     locked @@ fun () ->
     match Hashtbl.find_opt copied s.abs with
     | Some url -> url
     | None ->
         let e = Ext.of_path s.display in
         let name =
-          Printf.sprintf "%s-%s%s" (Ext.stem s.display)
-            (String.sub (digest s) 0 10)
+          Printf.sprintf "%s-%s%s" (Ext.stem s.display) (String.sub d 0 10)
             (if e = "" then "" else "." ^ e)
         in
         Hashtbl.replace files ("_assets/" ^ name) (Output.Copy s.abs);

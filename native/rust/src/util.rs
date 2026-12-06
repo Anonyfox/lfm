@@ -64,8 +64,9 @@ impl<'a> Frame<'a> {
         let (off, len) = (off as usize, len as usize);
         self.blobs.get(off..off.checked_add(len).ok_or("blob range")?).ok_or_else(|| "a blob runs past the request's end".to_string())
     }
-    pub fn text(&self, b: Blob) -> Result<String, String> {
-        String::from_utf8(self.blob(b)?.to_vec()).map_err(|_| "a blob is not valid UTF-8".to_string())
+    /// The blob as text, borrowed from the request: nothing is copied.
+    pub fn text(&self, b: Blob) -> Result<&'a str, String> {
+        std::str::from_utf8(self.blob(b)?).map_err(|_| "a blob is not valid UTF-8".to_string())
     }
 }
 
