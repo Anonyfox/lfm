@@ -1,0 +1,2383 @@
+# lfm in OCaml: the design
+
+The single source of truth for the rewrite. Status: **designing**, no code yet. Every section is
+**Decided** except the engine choices in 6.5 and 6.6 (Blitz, quickjs-ng, lexbor, the paginator, the
+Office layers), which wait for the spike; the subsections marked Decided inside them, and sections 13
+and 14 apart from their measuring engines, stand. A feature sweep on 2026-12-06 checked every capability of Go lfm 0.2.11 against this
+design; its resolutions are part of the sections below.
+
+How decisions are recorded: a proposal is marked **Proposed**; once the owner agrees it becomes
+**Decided (YYYY-MM-DD)**, and a rule the code must keep goes into Constraints. Change a Decided part only
+with the owner. Constraints are the frame, Learnings the evidence, sections 1–15 the design, Engines the
+heavy tools and their replacements.
+
+Reference code on this machine (read-only for us):
+
+- `~/projects/github.com/Anonyfox/fennec`: the OCaml blueprint for embedding esbuild (Go c-archive) and
+  Lightning CSS (Rust staticlib), harness hooks, the event journal, verdict rendering, the tty layer and
+  the dev supervisor. Paths are listed in the sections below.
+- `~/projects/github.com/Anonyfox/ocaml-light`: the earlier buildkit (`BUILD_AND_DEPENDENCY_STRATEGY.md`).
+- `~/projects/github.com/Anonyfox/lfm-engines` (branch `experiment/native-engines`): measured replacements for Chrome prints, pictures
+  and Lighthouse (`experiments/engines/README.md`).
+- The Go lfm on `main`: the behaviour and the rule catalogue we keep, unless a note here says otherwise.
+- Production sites: `~/projects/QuantumPylonLabs/anonyfox.com/pages` (135 pages),
+  `~/projects/github.com/Anonyfox/gastrorocket-horizon` (22), `~/projects/github.com/Anonyfox/gastrorocket-shop`.
+
+## Constraints
+
+These come from the owner (2026-12-05) and from production. Each one has a number so we can measure it.
+If a design cannot meet one, the design changes and the constraint stays.
+
+### C1. Speed before caches
+
+The work itself must be fast. A cache is a last resort and needs a measurement that justifies it.
+
+| What | Budget | Go lfm today |
+| --- | --- | --- |
+| Compile one page, every check included | ≤ 20 ms wall | tens of ms on an ordinary compile; `--release` takes seconds to minutes |
+| Compile a 150-page site, all pages, cold | ≤ 1 s wall on a laptop | each page is its own process; sync scripts on top |
+| Dev server: save → browser reloaded | ≤ 50 ms for the affected pages | full recompile of one project per save |
+| Agent hook: edit → verdict in its context | ≤ 100 ms plus the build | not available |
+| `lfm check <file>` | ≤ 50 ms plus network | similar, minus Chrome |
+| Process start (`lfm --help`) | ≤ 10 ms | fine |
+| One printable page, laid out, verified and written as PDF | about 1 ms | Chrome print, seconds, release only |
+| A 200-page book, EPUB and every PDF, cold | about 200 ms | Chrome twice or three times, release only |
+| One Office file with all verification layers | ≤ 20 ms | pure-Go file fast; LibreOffice and Word in seconds, behind flags |
+
+These budgets hold with no persistent cache at all. Parallelism uses OCaml 5 domains across pages.
+
+**No slow path behind a flag.** There is one build, and every check in it meets these budgets. Slow work
+is never moved behind `--release`, `--validate` or any other flag: agents run the flag every time "to be
+safe", so the cost comes back in full. Go lfm proved this. Making the work itself fast is the engineering
+task.
+
+**No feature is sacrificed.** Every capability of Go lfm survives unless the owner retires it. Nothing is
+dropped, weakened or moved behind a flag to meet a budget. A check that does not fit is re-engineered until
+it does. Making it hard is not a reason to remove it.
+
+Images are the one exception (encode time), and the `.lfm/` cache (section 6.3) covers them. Work that
+scales with the site rather than the edit (frames, for example) runs only for pages whose output changed.
+
+### C2. Fast development of lfm itself
+
+| What | Budget | Go lfm today |
+| --- | --- | --- |
+| Incremental `dune build` after editing one module | ≤ 1 s | |
+| `dune test` for the whole tree, warm | ≤ 10 s | `go test -short`: 28 s wall, 65 s CPU, with every browser test skipped |
+| Clean build of the OCaml code with the native archives already built | ≤ 30 s | `go build -a`: 7.6 s wall, 44 s CPU |
+| CI, every push | one Linux job, ≤ 3 min wall | 14 parallel jobs (lint, 4 test groups, 8 fuzz shards, build); 3–12 min wall each |
+| CI, macOS | release tags, plus the nightly Office canary (6.6) | same today |
+
+The default test suite needs no browser, no network, no LibreOffice and no Java. Tests are hermetic: they
+never read the real user cache, home or state directory (today `TestImageLinksSurvivePruningAndReleaseTheirBudget`
+fails on a machine whose user cache holds earlier artifacts). Fuzzing and any browser-backed test run on
+demand or nightly, never on every push.
+
+### C3. Disk and resources
+
+- Persistent state is exactly four things:
+  - the output folder;
+  - the distribution folder with the store packages (6.6, Store packages), never deployed, written like the output;
+  - the project's `.lfm/` cache (section 6.3);
+  - one small agent state directory (a few hundred KB, rotated).
+  
+  No Chrome profiles, no frame archives, no scratch directories left behind. The Go version holds
+  454 MB in `~/Library/Caches/lfm` on this machine, beyond its own 300 MiB cap, and has grown to
+  gigabytes on agent cloud machines.
+- The cache holds only expensive transform outputs (image encodes and rasterised listing images), keyed by their inputs.
+  After every successful full build, entries the build did not use are deleted, so it never exceeds what
+  the current site needs. Deleting it is always safe.
+- Publishing hard-links unchanged files and cached images; only changed bytes are written. Disk use stays
+  about 1× the site.
+- A site emits each shared asset once.
+- No temporary files in the normal path; everything stays in memory until publish.
+- Memory: a whole-site build stays within a few hundred MB peak.
+
+### C4. No heavyweight external tools in the default path
+
+`compile`, `check` and `dev` run with nothing but the `lfm` binary. Every engine we need is statically linked
+(OCaml, C, C++, Rust staticlib or Go c-archive). The binary may exceed 100 MB. Layout, pixels and
+JavaScript run on linked engines (Blitz and quickjs-ng, section 6.5). Chrome is not part of the product; it
+serves only as a fidelity oracle in lfm's own nightly tests. LibreOffice, Lighthouse, Node, Java, Word and Excel leave the product; they run only in lfm's own nightly canary (section 6.6). See
+Engines.
+
+### C5. A small, sharp CLI
+
+Four use cases, each isolated and excellent:
+
+1. **Check** any built page from any host or from disk, however it was built.
+2. **Build** a page or a whole site quickly, with the skills and the research phases as today.
+3. **Make** each deliverable (book, deck, document, spreadsheet, printable) in isolation, to perfection.
+4. **Serve** a live-reloading preview of every page in a site.
+
+Plus the supporting commands (init, skills, rules, agent hooks). No flags for a single project. The commands are fixed in section 7 (Decided 2026-12-06): `compile`, `check`, `dev`, `init`,
+`fmt`, `config`, `rules`, `skills`, `agent`, `version`; `--json` and `--strict-warnings` are the only
+shared flags. A
+configurable edge case needs a production reason, and two projects asking for it.
+
+### C6. One page by default, sites when needed — Decided (2026-12-05)
+
+- A standalone page keeps today's shape and needs nothing new.
+- A site is page folders side by side under a root marked by `lfm-root.json`. Running lfm in a root,
+  a group or a page handles exactly what lies there, with no mode and no flag.
+- `lfm-root.json` has exactly the format of `lfm.json`; pages inherit it and override it, one level,
+  never recursively. One schema, never flavours.
+- Inheritance is a plain deep merge: objects merge key by key, every other value (arrays included)
+  replaces, `null` removes. The merge never fails; the merged result is validated once, and every value
+  keeps its origin for findings. Coupled facts are never separate fields in the schema.
+- Pages only tighten inherited limits: budgets go lower, rule levels go up, never the other way.
+- File-based routing: a page's path from the root is its URL; `index` serves its parent; slug folders
+  without `lfm.json` only group. Pages never contain pages.
+- Where folder names are URLs, lfm's own names start with `_` (`_shared/`, `_output/`); page and group
+  names are slugs, so the two never collide and no URL is ever forbidden.
+- Shared components are folders in `_shared/` with their own template, CSS, JS and assets, fused into
+  each page's output at build time and never copied. Their inputs are inferred from what they read,
+  with no local defaults: every call passes every input, or the build fails with both locations.
+- A page's ID is its URL path. Links are plain hrefs, each checked against the page graph in the site's
+  one URL style (`trailingSlash`). Redirects are the deployment's concern, not lfm's.
+
+The full model is in sections 1–3.
+
+### C7. Jinja, our own implementation — Decided (2026-12-06)
+
+- Templates use Jinja syntax, a strict subset. An accepted template means exactly what it means in Jinja.
+  Anything outside the subset is an error with a positioned fix, never a silent divergence.
+- One implementation in OCaml, hand-written, with a location on every node. The formatter, the linter and
+  input inference all work on its AST, and the renderer walks it. No template engine is linked into `lfm`.
+- MiniJinja is the differential test oracle: any rendering difference fails the test suite.
+- A page template sees `page` and `site`; a component sees its inputs and `site`. Any key in `lfm.json` is
+  readable; the config is the data, with no separate data layer. Every read is checked before rendering
+  against the real values, and keys nothing reads are reported.
+- Components are called like Jinja macros with named arguments only, take at most one slot through
+  `call`/`caller()`, and are the only reuse mechanism (no `macro`, `include`, `import`, `extends`). Every
+  input is inferred, required on every call, and checked both ways.
+- Expressions keep only what Jinja2 and MiniJinja agree on, what can be checked before rendering, and what
+  pages need: fifteen filters, three tests, no functions (printables alone add seeded generators, `range`,
+  arithmetic and edition tests, 6.6 Printables). Only strings and numbers print;
+  config text is always escaped. A relative path resolves from the folder of the file it is written in.
+- `.html`, `.css`, `.js` and `.svg` sources are templates. Escaping follows the context (HTML, URL, JS as
+  JSON literals, CSS with break-out characters rejected); where no escaping is safe, it is an error.
+  Template blocks hold whole elements or attributes, and elements are closed explicitly.
+- A page's files are `lfm.json`, `page.html`, `page.css`, `page.js` (or `.ts`/`.tsx`); a component's are named after it. No
+  Markdown in pages: prose is HTML, config strings are plain text (except the strings of `jsonld`,
+  which are templates in the JSON context). Books, decks and documents
+  stay in Markdown (section 6.6).
+
+### C8. Agent-native loop
+
+- Change → result is one atomic step: the agent's edit returns the verdict in the same tool call through
+  harness hooks (fennec's fastlane design), within the budget in C1.
+- Feedback costs few tokens: about three lines on success, and on failure the first finding with its fix.
+- Human output and agent output come from one model, so they never disagree. `--json` mirrors the human
+  output.
+- No daemon: the hook compiles in-process, reuses any verdict stored for the same source digest, and
+  reports only what changed since the agent last looked; silence when nothing did.
+- The Stop hook blocks a turn that ends with errors, once per verdict. Hooks install themselves from
+  `lfm init` and `lfm skills install` inside a harness (section 8, Decided 2026-12-06).
+
+### C9. Code
+
+- Modern OCaml (5.4): `.mli` for every public module, sum types that make illegal states unrepresentable,
+  pure cores with IO at the edges, one concept per file, inline tests next to the code.
+- Lean dependencies. Each one earns its place, and the owner approves it. Approved (2026-12-06): Eio,
+  fennec-hunt's inline tests (vendored), ocamlformat as a tool; native engines chosen by result quality
+  first, licence second (section 10).
+- Native archives build once per version set and are fetched, never rebuilt, in normal work and CI.
+- Binaries for Linux and macOS (x64, arm64) need nothing installed: static musl on Linux, only system
+  libraries on macOS.
+- Speed is watched: tests have a 50 ms default budget, product benchmarks fail on a 20 % regression,
+  and anything in the dev loop that takes seconds is a bug.
+- The Go version's principles stay: report, never rewrite; nothing is written until verification passes;
+  every finding has a rule ID, a message, a fix and the next step.
+
+### C10. Research, generator defaults and intensity — Decided (2026-12-06)
+
+- The research and concept standard carries over in every detail: files, grammar, IDs, vocabularies,
+  rules and numbers (section 12). A site may add `_research/` (IDs `SV`, `SP`) and a site
+  `concept.md` inherited by section; minimums apply to what a page stands on.
+- Every generator-default check of Go lfm carries over, reads computed styles at every viewport and
+  scheme, and gains pixel checks, image provenance and a visual estimate. Strong signals are errors by
+  default. Every surface a buyer sees is checked, in all 8 languages (section 13).
+- Intensity is a config key, a floor set by the site, and a measured contract per section across the
+  registers of web design. Restrained is lean with a ceiling; immersive brings every register to every
+  section. Contract findings are errors (section 14).
+
+## Learnings from production
+
+Go lfm: 354 commits from 2026-10-16 to 0.2.11 (2026-12-05), 61k lines of code and 33k lines of tests in
+about 50 packages, 203 rules (30 required), 94 documented config keys, and a 37 MB binary.
+
+### What works and must survive
+
+- **One project folder per page with a few known files**: `lfm.json`, one HTML template, `assets/`,
+  `research/`, `concept.md`, deliverables. Agents find their way around it without help.
+- **The three phases with their skills** (research → concept → implementation), with the compiler checking
+  each handover: uncited concepts, pages that ignore the concept's palette, type and imagery.
+- **Every finding has a rule ID, a message and a fix; every report ends with the next step and the skill
+  for it.** Agents working unattended stay on the path.
+- **The "distinct" checks**: stock palettes, eyebrow labels, emoji bullets, icon-card grids, AI copy
+  phrases (`slop`, `aitext`). They are the reason lfm pages do not look generated.
+- **Correctness checks owners rely on**: template values exist and have the right shape, declared URLs,
+  JSON-LD identity and graph checks, FAQ parity, sitemap and lastmod, social previews, contrast, form
+  labels, Stripe offer and legal links, budgets.
+- **Nothing is written until verification passes**; a failed compile keeps the last good output.
+- **Skills are embedded and version-stamped**; installs keep copies the project changed.
+- **Recent flags came from production**: `--strict-warnings` (exit 1 when any warning remains),
+  `--origin` (judge a loopback dev URL as the public origin), `build.validation.copyRequires` (for example
+  the analytics beacon exactly once).
+
+### What hurts
+
+#### Multi-page sites are rebuilt by hand outside lfm
+
+All three production sites invented the same workaround, each separately:
+
+- **anonyfox.com** (135 pages, `pages/` is 834 MB):
+  - `scripts/kit_sync.py` copies a 2.4 MB brand kit into every page (`kit/`, `partials/kit/`). It also
+    rewrites owned keys in each `lfm.json`: `urls.kit…`, `data.kit`, `footer`, `social`, asset packing
+    overrides, budgets as a ceiling, and Lighthouse rule levels. A `--check` mode catches drift in CI.
+  - `scripts/site.py` writes `site.json` and `data/site.json` into every page (the pages it may link)
+    and `urls.site…` keys, keeps a registry, and holds the `RETIRED` list answered with 410.
+  - The Rust server rewrites every compiled page: `./file` becomes absolute, hashed files move into a
+    shared `/_lfm/` namespace, and trailing slashes are stripped from canonical, OG and JSON-LD URLs.
+    lfm requires a trailing slash; the site's URLs have none.
+  - `kitRandom`: one random public page per page, picked by path, as a cross-link.
+- **gastrorocket-horizon** (22 pages, 1.2 GB): a `shared/` folder holds the header, breadcrumb, footer,
+  assets and a `site.json` topic map (what each page owns, what it leaves to a sibling, which siblings it
+  links). It is synced into every project.
+- **gastrorocket-shop** (918 MB): a `kit/` and `tools/shop.mjs` doing the same job.
+
+What this tells us:
+
+- Shared partials with their own CSS, JS and parameters belong in lfm.
+- So do config inheritance, a page graph with typed links, a shared asset namespace, the URL style
+  (slash or not), sitemaps per site rather than per page, and nav derived from the hierarchy
+  (breadcrumbs, index pages, categories). Redirects and retired pages turned out to be the deployment's
+  concern (section 4).
+- Every change to the kit currently means a sync plus 135 separate compiles, each re-deciding the same
+  shared CSS.
+
+#### Development of lfm costs too much
+
+- CI fans out to 14 jobs per push. Wall time is 3–12 minutes, and the billed minutes are several times
+  that. macOS runs only on tags (10× billing) for the same reason.
+- `go test -short` takes 28 s with every browser test skipped. Full race runs need Chrome, epubcheck
+  (Java) and a sysctl to allow Chrome's sandbox.
+- The test suite is split by hand into groups (`scripts/test-group.sh`) just to fit wall time.
+- Golden manifests of whole outputs make every output change a large review.
+- Tests are not hermetic: one reads the real user cache and fails locally.
+
+#### Disk and processes pile up
+
+- `~/Library/Caches/lfm` holds 454 MB here, over its own 300 MiB cap: frames 136 MB, img 147 MB,
+  four Chrome profiles 113 MB, lighthouse 22 MB, release 37 MB. Agent cloud machines reach gigabytes.
+- Projects keep `qa/` frame folders (8 MB per page), `imagery/` sources and committed `output/`.
+- Every `--release` starts Chrome per phase (critical CSS, images, audit, Lighthouse), each with its own
+  profile. The changelog has entries about stale `Singleton*` locks, waits for browser job slots, and
+  leftover processes (`TestReleaseLeavesNothingRunning`).
+
+#### Chrome as a tool for everything
+
+16 commits mention Chrome and 7 critical CSS. Determinism fixes followed one after another:
+
+- font-display and responsive image decoding (0.2.4, 0.2.6)
+- `var()` shorthands serialised as empty longhands (0.2.3)
+- lazy images that never intersect, which hung extraction (0.2.3)
+- tagged-PDF IDs that made macOS CI flaky (0.2.3)
+- Chrome shrinking deck speaker notes to about 70 % when printing (lfm-notes `017dd63`; that fix is not on
+  main yet, so port its check)
+
+Critical CSS splitting needs a browser to be correct, and anonyfox.com inlines all kit CSS anyway.
+
+#### The rule framework does not compose
+
+- Rules are not fused: 49 call sites compile a CSS selector and walk the whole tree each time.
+- The assemble stage walks the tree about 12 times and serialises it 3–4 times.
+- There are six CSS parsers and two separate mini cascades.
+- About 25 analyses are memoised on one `Document` object behind flags.
+- Severity is hard-coded where a finding is reported, not in the catalog.
+- The catalog is assembled by hand from 13 packages.
+- Compiler facts reach the checker by list index (`Options.Images[i]`).
+- `rules_design.go` has 1482 lines.
+
+#### Chrome checks catch real problems
+
+Overflow, covered text, split values, missing glyphs, empty screens and unmet reduced motion all came
+from production pages. The saved frames are what agents review by eye. The skill also asks for
+CPU-friendly motion (transform and opacity only, pausable, off-screen video stopped), and no check
+verifies it.
+
+#### Images ship as authored
+
+There is no resizing, no WebP and no generated `srcset` in Go lfm (`docs/compiling.md`). Naive PNGs ship
+unchanged. Social cards and book SVGs go through Chrome.
+
+#### Config grew with edge cases
+
+94 keys, plus moved keys. Many exist so that sync scripts can pin per-page values (budgets, rule levels,
+asset overrides) that really belong to the site. Inheritance removes most of that pressure.
+
+#### Research is shared by copying
+
+Horizon imports 593 voices from `site/` into its pages (afterwork: 51 of 64 voices imported).
+anonyfox.com marks 106 leaf pages with a `shortfall:` only to lower the minimums. Research is site-level
+in practice, and lfm has no place for it.
+
+#### Slop checks have loopholes and blind spots
+
+- Design rules read raw CSS: glow through `var()` passes (documented in the production kit); phone,
+  dark and print styles are never checked.
+- No image content is ever examined; screenshots are only saved for agents.
+- Decks, documents, printables, listings and download pages get none of the page checks.
+- Page copy rules know German and English only.
+- Two exemption attributes behave differently; 128 of 144 `data-slop-skip` uses sit on one breadcrumb.
+- Owners change no rule config (133 `lfm.json` files without bans or allowances); horizon raises slop and
+  motion rules to error on all 22 pages by hand.
+
+#### Intensity is the setting that matters, and it has no teeth
+
+Every production page is `immersive`, set by the owner. One warning differs by level; restrained and
+balanced behave alike; an invalid value silently counts as restrained; `design.motion` contradicts
+immersive. Budgets are raised by hand on immersive pages.
+
+### Rules the rewrite inherits from these learnings
+
+- A site-level need gets site-level config, never per-page copies kept in sync.
+- A feature that needs a browser to be correct is rebuilt on a deterministic in-process engine (critical
+  CSS on Blitz, 6.5), never by making a browser deterministic.
+- The user cache is not a dumping ground; see C3.
+- A test that needs an external tool is not a default test.
+
+## 1. Pages and sites — Decided (2026-12-05)
+
+The default is one page: a folder with its config, template, assets, research and concept, exactly as
+today. Several pages make a site: page folders side by side under a root that `lfm-root.json` marks.
+Nothing else changes shape.
+
+```
+my-offer/                      a standalone page: today's shape, files named as in 5.6
+  lfm.json  page.html  page.css  page.js  research/  concept.md  output/
+
+site/                          a site
+  lfm-root.json                marks the root; same format as lfm.json; every page inherits it
+  AGENTS.md  CLAUDE.md         once per site, never per page (5.6)
+  package.json                 optional; npm packages for every page (5.6)
+  concept.md                   site-level concept, inherited by section (section 12); a file, so no prefix
+  _shared/
+    footer/  footer.html  footer.css  footer.js  logo.svg
+    card/    card.html    card.css
+  index/                       /
+    lfm.json  page.html  page.css  research/  concept.md
+  pricing/                     /pricing
+    lfm.json  page.html …
+  blog/                        a group: no lfm.json, only adds the segment /blog
+    index/                     /blog
+    beating-the-average/       /blog/beating-the-average
+      lfm.json  page.html  deliverables/book/
+  _output/                     the whole built site, the only thing a site build writes
+    index.html  pricing/…  blog/…  _assets/<name>-<hash>.<ext>   (only what ships as files, 6.2)
+```
+
+### The rules
+
+1. **A folder with `lfm.json` is a page.** Its path from the root is its URL path, which is also its ID
+   (section 4). A page named
+   `index` serves its parent's path.
+2. **A slug folder without `lfm.json` groups pages.** It adds one URL segment and holds nothing else:
+   no config, no shared folder, no assets. Inheritance therefore stays one level.
+3. **Pages never contain pages.** A page folder holds lfm's own things only, so names inside a page are
+   never URLs and keep plain names (`research/`, `concept.md`, deliverable folders; files as in 5.6).
+4. **Where folder names are URLs (the root and group folders), lfm's own names start with `_`.**
+   - Page and group folder names are slugs: `a–z`, `0–9` and `-`, matching `[a-z0-9]+(-[a-z0-9]+)*`.
+   - The two sets are disjoint by construction. No URL is ever forbidden, and adding a name later breaks
+     nobody.
+   - An unknown `_name` is an error that suggests the known name (a typo such as `_shraed`).
+   - A folder that is neither a slug nor a known `_name` is an error that gives its slug spelling as the
+     fix (`Blog_Posts` → `blog-posts`).
+   - Files are never URLs, so `lfm-root.json` and a root `concept.md` need no prefix.
+   - The same rule names the asset folder in the output, `/_assets/` (6.2).
+5. **`lfm-root.json` has exactly the format of `lfm.json`.** There is one schema, one parser and one
+   reference; there are no flavours. Pages override it key by key (section 2).
+
+Known `_` names at the root: `_shared/`, `_output/`, `_distribution/`, `_public/` and `_research/`
+(sections 6.2, 6.6 and 12).
+
+### What follows from the rules
+
+- **Finding the root.** In a page folder, lfm looks at the parent for `lfm-root.json`, and through group
+  folders up to the first one it finds. It stops at the first folder that is neither a group nor a root.
+  No `lfm-root.json` means the page is standalone. The root is marked only by `lfm-root.json`; a `_shared/`
+  without it is an error.
+- **Running anywhere does the right thing.** Run in a root, lfm handles every page. Run in a group, it
+  handles the pages under it. Run in a page, it handles that page, with the site's config and shared
+  components. There is no mode and no flag.
+- **A page is portable.** Every path inside a page is relative. Moving a standalone page into a site, or
+  out of one, changes no file inside it.
+- **One page that needs shared components becomes a site of one**: an `lfm-root.json` (it may be `{}`),
+  `_shared/` and the page folder. There is no second mechanism for page-local components.
+- **Output.** A standalone page builds into its own `output/`. A site builds into `_output/` at the root,
+  which mirrors the URL tree; pages inside a site write nothing of their own. `_output/` is the one folder
+  to deploy.
+
+## 2. Config inheritance — Decided (2026-12-05)
+
+`lfm-root.json` holds values like any page config. A page's `lfm.json` holds its own. The page's
+effective config is the root merged with the page, and the most specific value wins. A standalone page
+has nothing to merge.
+
+### The merge: three rules
+
+1. **Objects merge key by key, recursively.** A key only the root has is kept, a key only the page has
+   is added, and a key both have recurses when both values are objects.
+2. **Every other value replaces.** A page's string, number, boolean or array replaces the root's value
+   whole. Arrays are never merged; the agent copies the list and edits it.
+3. **`null` removes.** `"offers": null` in a page drops the inherited offers. The schema therefore never
+   gives `null` a meaning of its own. This also retires per-key off switches like today's
+   `"footer": false`.
+
+### Around the merge
+
+- **The merge never fails; validation runs once, afterwards.** The merge is blind to types: a page
+  string over a root object is a replacement like any other. The schema then validates the merged
+  result exactly as it validates a standalone page. One validator and one format, with no errors that
+  belong to the merge.
+- **Every merged value carries its origin**: file, line and key path. A finding about a value points at
+  the file and key that supplied it.
+- **`lfm config <page>`** prints the effective config with each value's origin, so an agent never has to
+  guess what a page sees.
+- **Key order is deterministic**: the root's keys in the root's order, then keys new in the page in the
+  page's order. Everything built from config is stable.
+- **Only config inherits.** Research, concept, assets and templates never merge; `_shared/` (section 3)
+  and the site-level phases cover what is shared there.
+- **Keys that make sense at one level only** are a schema check on the merged result, not a second
+  format. In a site, `url` (the base URL), `trailingSlash` and `assets` (the bundling mode, 6.2) come
+  from the root; a page that sets one is an error at its key. Each page's URL is the base plus its path (section 1).
+
+### Schema rule: no coupled facts as separate fields
+
+Deep merge is wrong for an object whose fields only make sense together. A page that overrides only an
+inherited offer's price would ship a page showing one price and a checkout charging another, and every
+field would still be valid.
+
+The fix belongs in the schema, never in the merge (no per-key merge exceptions). Every config object is
+one of two kinds:
+
+- **Open maps**, merged key by key, which is the point: budgets, rule levels, and the author's
+  own keys (section 5.2).
+- **Compact values** whose facts cannot be overridden one by one. Each entry of `offers` is one
+  (section 2, Offers): a page replaces a whole offer, never its price alone. Compile checks prices against the
+  Stripe snapshot in config and never needs the network.
+
+A pass over today's 94 config keys classifies each one under this rule; its table is written with
+the schema (section 15, step 2).
+
+### Limits only tighten
+
+A page may tighten an inherited limit, never loosen it.
+- A budget may only go lower.
+- A rule level may only go up: `off` → `warning` → `error`.
+- `intensity` may only go up: `restrained` → `balanced` → `immersive` (section 14).
+
+This is a check on the merged result against the root's value, using the origins above; the merge itself
+stays the three rules. A page that needs one deliberate exception uses the existing per-finding
+justification, never a looser level. Loosening for every page happens in `lfm-root.json`.
+
+### Offers — Decided (2026-12-06)
+
+Today: `data.commerce.offers.<key>` with `sku`, `name`, `checkoutUrlKey` (into `urls`),
+`price.amountMinor`, `price.currency`, `stripe` (ids and the `customFields` snapshot). Deliverables name
+their offer by key. An earlier draft of section 2 said "offer is one identifier, price read from Stripe", which cannot
+express several offers and implies network access at compile time (C4).
+
+- An lfm key `offers`: a map of named offers, each `{ sku, name, checkout, price: { amountMinor,
+  currency }, stripe: { productId, priceId, paymentLinkId, customFields } }`. `checkout` is the URL
+  itself; no `urls` indirection.
+- Offers inherit from `lfm-root.json` like every key, so a site declares shared offers once.
+- Deliverables keep `offer: "<key>"`.
+- Compile stays offline: prices and Stripe fields are checked against the snapshot in config. The skills
+  tell agents to refresh the snapshot from Stripe (connector or CLI) when it changes.
+- Every `commerce.*` rule, the listing-price checks and the German fixed book price check bind to this.
+
+## 3. Shared components — Decided (2026-12-05)
+
+- **A component is a folder in `_shared/`, named by its folder.** Its files are named after it
+  (`footer/footer.html`, `footer.css`, `footer.js`), so a file in a diff, a search result or an editor
+  tab says what it is. It may also hold images, fonts and other assets it references.
+- **No local defaults; inputs are inferred.**
+  - A component does not declare parameters. Its inputs are the variables its template reads, and the
+    compiler finds them from the template's AST.
+  - Every call must pass every input, or the build fails with both locations, for example:
+    `card reads href (_shared/card/card.html:4); the call at pricing/page.html:12 passes title, image`.
+  - "Optional" means the caller passes `none` and the component guards with `if`. Every call site states
+    every input, and nothing is implied.
+- **Fused at build, never copied.**
+  - The build reads every source where it lies and collects each page's components transitively.
+  - Per page: the components' CSS joins the page's CSS (as its own shared file or inlined, per the
+    bundling mode in 6.2) and their JS through esbuild into the
+    page's script, once per page however often a component is called. CSS goes in dependency order,
+    ties broken by name, so output is deterministic.
+  - Per site: assets referenced from a component resolve relative to the component's folder and are
+    emitted once, content-hashed, under `/_assets/` (or inlined, per the bundling mode in 6.2).
+  - Nothing is ever copied into a page.
+- **Site-wide fonts, tokens and chrome are components too** (`_shared/brand/`, `_shared/layout/`).
+  There is no separate shared-assets folder with rules of its own.
+- **CSS isolation is reported, not rewritten.** A rule checks that every selector in `card.css` is
+  rooted in the component's own class. Collisions between components are reported, and the CSS stays the
+  author's.
+- **Components may call components.** A cycle is an error that names the chain.
+- **What a component can read**: only its inputs and the site's config (`lfm-root.json` values). It
+  cannot read page config directly, so its dependencies are exact, and the dev server and the agent hook
+  know exactly which pages an edit affects.
+- **Unused components** are reported per site.
+
+How components are called, slots, and the exact inference rules: section 5.3. Component folder names are
+snake_case identifiers (section 5.3), so `_shared/site_footer/site_footer.html`.
+
+How a page's fused CSS and JS ship (inline or as files) follows the bundling mode: section 6.2.
+
+### The built-in footer is retired — Decided (2026-12-06)
+
+The built-in footer and its 19 `footer.*` keys go. A site's footer is a component in `_shared/`
+(section 3), like any other; standalone pages write their own. With it go `footer.duplicate` and the
+footer exemptions in `perf.budgets`, `concept.fidelity` and `design.mono`: a footer is judged like the
+rest of the page.
+
+## 4. Links between pages — Decided (2026-12-06)
+
+### A page's ID is its URL path; links are plain HTML
+
+- **A page is identified by the path a browser shows**: `/`, `/pricing/`, `/blog/`,
+  `/blog/beating-the-average/` (in the site's slash form, below).
+- **Links are ordinary hrefs, checked against the page graph**:
+  `<a href="/pricing/">Pricing</a>`, `<a href="/blog/beating-the-average/#results">Results</a>`.
+- **lfm has no link function.** With every href checked, including its exact form, a function would be a
+  second way to write the same link. (This revised 5.4, which first had `url()`.)
+- **Two kinds of relative reference, never mixed:**
+  - a path starting with `/` is a page;
+  - `./` and `../` are files (5.4).
+  
+  A relative href that lands on a page folder is an error, and its fix is the root path.
+- **Templates see `page.path` and `page.url`** (5.2):
+  - `path` is for links;
+  - `url` is the absolute URL, for canonical, Open Graph and JSON-LD.
+  
+  Every entry of `site.pages` has both.
+- **Within a standalone page**, only its own path and fragments are internal links.
+
+### The URL style: one root key decides everything
+
+`trailingSlash` in `lfm-root.json` (or in a standalone page's `lfm.json`), default `true`:
+
+| `trailingSlash` | Canonical form | Links must be written | Output file |
+| --- | --- | --- | --- |
+| `true` (default) | `/pricing/` | `/pricing/` | `pricing/index.html` |
+| `false` | `/pricing` | `/pricing` | `pricing.html` |
+
+- **`true` is the default** because `pricing/index.html` at `/pricing/` works on every static host
+  without a redirect.
+- **`false` needs a host with clean URLs** (Caddy, Cloudflare Pages, Netlify, Vercel, an own server).
+  anonyfox.com sets it, and its server's rewrite pass for trailing slashes disappears.
+- **A link in the wrong form is an error**, with the right form as the fix.
+
+### Redirects are not lfm's concern
+
+- Redirects and retired pages belong to the deployment: every host does them differently, and Caddy
+  already handles them for our sites. lfm has no redirect config and emits no redirect file.
+- A link to a page that no longer exists is an unknown path like any other.
+
+### Checks
+
+**Errors**, a page that would ship broken:
+- an unknown internal path
+- a link in the wrong slash form
+- a fragment missing on the target page (`/pricing/#faq` without `id="faq"`); cheap, since every page is
+  in memory
+- a relative href that points at a page
+- an undeclared external URL: an external link must appear as a value somewhere in the config, never only
+  inline in HTML. This is today's `links.declared`, the guard against invented URLs, generalised. Named
+  URLs stay a good convention but are no longer a special `urls` key with rules of its own.
+
+**Warnings**, a page that ships but is probably wrong:
+- an orphan page that no other page links to (the home page exempt)
+- duplicate titles, descriptions or canonicals across pages
+- conflicting JSON-LD Organization or WebSite identities across pages
+
+**Gone by construction for sites lfm builds:**
+- The sitemap is generated from the page graph, without noindex pages, and its dates come from the pages'
+  own config. "Missing from the sitemap" and `lastmod` disagreements cannot happen.
+- Those checks stay in `lfm check` for sites lfm did not build.
+
+## 5. Template language
+
+Six decisions, taken in order:
+1. The language and its implementation (Decided).
+2. What a template can see (Decided).
+3. Components in templates (Decided).
+4. Expressions and filters (Decided).
+5. HTML awareness and escaping (Decided).
+6. File naming and Markdown (Decided).
+
+### 5.1 Language and implementation — Decided (2026-12-06)
+
+**Jinja syntax, a strict subset, implemented by our own hand-written parser in OCaml. MiniJinja is only a
+differential test oracle, never part of the product.**
+
+#### Why Jinja
+
+- **The most training data by far.** The Jinja family (Jinja, Django, Twig, Nunjucks) agrees on the
+  core: `{{ }}`, `{% if/elif/else %}`, `{% for x in y %}`, `| filter(arg)`, macros with named arguments.
+  GitHub file counts on 2026-12-05:
+  - Jinja family: `.twig` 1.94M, `.j2` 758k, `.njk` 356k, `.jinja` 157k, plus Django, Flask, dbt,
+    Ansible and Hugging Face chat templates hidden in `.html`, `.sql` and `.yml`
+  - Handlebars: 1.30M
+  - Liquid: 585k
+  - Mustache: 322k
+- **The other families trip weak agents:**
+  - Liquid: colon-style filter arguments, `elsif`, competing Shopify, Jekyll and 11ty dialects.
+  - Handlebars and Mustache: no logic, so `a == b` needs a helper that agents guess wrong.
+  - Go templates: the shifting `.` context and prefix comparisons (`eq .A "x"`), seen going wrong in
+    production.
+- **Compact in tokens.** Named-argument calls fit components whose inputs are inferred (section 3).
+
+#### Why not an existing engine (researched 2026-12-05)
+
+- **jingoo** (the only OCaml Jinja engine):
+  - no positions anywhere in its AST;
+  - undefined names render as empty;
+  - every `include` re-reads and re-parses its file;
+  - global mutable state, and extensions loaded through Dynlink;
+  - open bugs that are all silent wrong output with real Jinja: no `~` (#149), `and`/`or` return
+    booleans (#146), numbers print as `8.` (#148), `default` broken (#114).
+
+  Forking it would touch nearly every line.
+- **ocaml-mustache** is well engineered: `{ loc; desc }` nodes, structured located errors, an AST
+  printer and a strict mode. But Mustache cannot express components or index pages, and the package has
+  been dormant since 2024. Its engineering is the model to copy.
+- **The other OCaml packages:**
+  - EML, pla and mlx compile templates into the binary;
+  - xtmpl (GPL) and weberizer are XML or HTML only;
+  - liquid_ml and handlebars-ml have no positions and reparse on every render.
+- **MiniJinja** (Rust, 3.1.0, Apache-2.0, about 1.6 MB, very active) renders well.
+  - Its C interface exposes no AST, positions or variable list.
+  - The parser API it does have is explicitly unstable and drops comments.
+  - It reports undefined names only while rendering.
+  - `undeclared_variables` ignores includes and carries no positions.
+  
+  We would still write our own parser and analysis, and rendering through it would put two parsers that
+  can disagree into production.
+- **Others:**
+  - Tera 2: no public AST, and its macros differ from Jinja.
+  - Inja and Jinja2Cpp: C++ glue and no variable listing.
+  - Go Jinja ports (gonja, pongo2): weaker.
+  - Askama: compile-time only.
+- **No reusable formatter or linter exists.** djLint is pattern-based and GPL. The Prettier Jinja
+  plugin swaps template tags for placeholders. Shopify's `liquid-html-parser` builds one AST of HTML
+  and template nodes together, and it is the design reference for our formatter.
+
+#### The implementation
+
+- **Hand-written lexer and parser**, not menhir.
+  - Jinja lexing is modal: text, tag, expression, raw, and trim markers that eat neighbouring whitespace.
+  - Recursive descent with Pratt parsing for expressions gives messages like "expected `%}` after
+    `for x in items`" directly.
+  - It resyncs at the next `{%`, so the linter can report several errors at once.
+- **Every node carries its location** (`{ loc; desc }`), and errors are structured variants with
+  locations, rendered with rule ID, message and fix.
+- **Comments and raw text stay in the AST**, so the AST printer is the formatter.
+- **Parsed once per load and rendered by a tree walk** into a buffer. No global state; parallel pages
+  share the parsed templates read-only.
+- **Rough size**: 2.5–3k lines plus tests, using only the stdlib.
+  - lexer about 350, AST about 120, parser about 600
+  - scope analysis about 250, renderer about 450
+  - values and filters about 350, escapers about 150, formatter about 300
+- **A native fuzz target**, as lfm's rules require for parsers of author input.
+- **The promise to agents: an accepted template means exactly what it means in Jinja.** The test suite
+  holds this with a differential test: templates generated by the fuzzer and taken from the corpus are
+  rendered by our engine and by MiniJinja, and any difference fails. MiniJinja is built only for that
+  test, through the Rust toolchain we already have, and is never linked into `lfm`.
+- **Outside the subset is an error with a positioned fix**, never a silent divergence. Example:
+  "`.items()` isn't supported; loop with `for k, v in x | items`".
+- **Silent divergence is the worst outcome with weak authors.** jingoo's open issues #144–#152 become
+  regression tests.
+
+### 5.2 What a template can see — Decided (2026-12-06)
+
+**A page template sees exactly `page` and `site`. A component sees its inputs and `site`.** The only
+other names are Jinja's own (`loop`, `caller`); lfm adds no functions (5.4). This is the pair agents
+know from Jekyll, Eleventy and Hugo, and it matches the structure: `lfm-root.json` is the site, and
+`lfm.json` merged over it is the page.
+
+#### The config is the data
+
+- **Any key in `lfm.json` is readable.** `"hero": {"headline": …}` is `{{ page.hero.headline }}`.
+  Keys in `lfm-root.json` reach every page through the merge (section 2), so a shared value like a brand
+  name needs nothing extra.
+- **No `data` key and no `data/` folder in pages** (printable data stays, 6.6). One file per page holds everything it says. Large or
+  generated data files may return if a real need appears; most of what anonyfox.com generated per page
+  was cross-page data, which `site.pages` now provides.
+- **lfm's own keys are a small, fixed, documented set** (`title`, `description`, `url`, `offers`,
+  `social`, …). The complete table of lfm's keys is written with the schema (section 15, step 2).
+  - Using one means lfm's meaning.
+  - A new lfm key is rare and ships as a breaking change with a migration note.
+- **Unused keys are reported.** A key that neither lfm nor any template reads is a warning with the
+  nearest real name as the fix ("`descripton` is never read; did you mean `description`?"). This replaces
+  an unknown-key check, and it also finds stale content nobody renders.
+
+#### `page`
+
+- The current page's effective config (section 2) plus derived fields:
+  - `page.path`: the URL path, which is also the page's ID, for example `/blog/beating-the-average/`
+    (section 4)
+  - `page.url`: the absolute URL, standalone or in a site
+  - `page.parent` and `page.children`: from the folder structure
+  - `page.ancestors`: for breadcrumbs
+- **Derived names are reserved** (`path`, `parent`, `children`, `ancestors`); setting one in config is an
+  error at its key. `url` is the exception: in config it is the base URL (section 2), and `page.url` is
+  that base plus `page.path`.
+- A template written for a standalone page works unchanged inside a site, because `page` already holds
+  the inherited values.
+
+#### `site`
+
+- The root's config plus `site.pages`: every page in path order, each with the same shape as `page`.
+- Index, category and "related" lists are filters over it:
+  `site.pages | selectattr("category", "eq", "essays")`.
+- A standalone page is a site of one, so `site` always exists with the same meaning.
+
+#### Components
+
+- A component's inputs are its free names, minus `site` and Jinja's own names.
+- Reading `page` in a component is an error whose fix is to pass the value as an input. Section 3's rule
+  ("only its inputs and the site's config") is enforced by the language, and every component's
+  dependencies are exact.
+
+#### The contract
+
+- **The values are the schema.** Every value a template reads is concrete JSON at build time, so every
+  path is checked before rendering, with no type declarations. Example: "`page.hero.title` doesn't exist
+  (`pricing/lfm.json`); `hero` has `headline`, `image`". Inside a loop, the element's shape is what all
+  elements share.
+- **Absence is the only "optional", and `if` is the only guard.**
+  - Reading a missing value is an error, except under `if x` or `x is defined`.
+  - The merge treats `null` as "remove", and the effective config never contains `null`: a key exists or
+    it doesn't.
+  - A component's optional input is passed as `none` and guarded the same way.
+
+### 5.3 Components in templates — Decided (2026-12-06)
+
+#### Calls
+
+A component is called like a Jinja macro, with named arguments only:
+
+```jinja
+{{ card(title="Pricing", href="/pricing/", image=page.hero) }}
+```
+
+- **Every component is in scope by name in every template**, with no import.
+- **Arguments must be named.** Inputs are inferred, so no declared order exists for positional arguments.
+- **"Inputs plus `site`" is plain Jinja semantics.** A Jinja macro sees only its arguments and globals,
+  never the caller's variables, so section 3's rule needs no lfm-specific scoping.
+- **For the oracle**, each component becomes a macro with its inferred inputs, imported automatically,
+  and MiniJinja renders the identical program.
+
+#### One slot
+
+Markup is passed through Jinja's `call` block, and the component places it with `{{ caller() }}`:
+
+```jinja
+{% call card(title="Pricing", href="/pricing/", image=none) %}
+  <p>Everything included.</p>
+{% endcall %}
+```
+
+- **The check runs both ways.** A component that uses `caller()` must be called with `{% call %}`, and
+  one that doesn't use it must not be.
+- **More than one region is composition**: pass the parts as inputs, or split the component. Jinja has
+  one slot; named slots would leave the subset.
+
+#### Input inference
+
+- **An input is any name the component reads that it does not bind itself.**
+  - Bound names: `set` and `for` targets.
+  - Not inputs: Jinja's `loop` and `caller`, and lfm's `site`.
+- **Control flow is ignored.** A name read only inside `{% if %}` is still an input, so every call states
+  every input; "optional" means passing `none` (section 5.2).
+- **A name is either an input or a local throughout the component, never both.** Reading a name and
+  setting it elsewhere is an error. This keeps Jinja's loop scoping (a `set` inside a loop is gone after
+  it) out of agents' way.
+- **Paths give shapes.** A component reading `image.src` and `image.alt` requires every call's `image` to
+  have both, checked against the real values, or the shape all elements share inside a loop.
+- **Calls are checked both ways**, with both locations in every message:
+  - a missing input is an error;
+  - an argument the component never reads is an error (typos, stale arguments).
+
+#### Components are the only reuse mechanism
+
+- **The subset has no `macro`, `include`, `import`, `from`, `extends` or `block`.**
+- Repetition within a page is a `for` loop over its config values.
+- Anything reusable is a component. A standalone page that needs one becomes a site of one (section 1).
+- One mechanism gives one dependency graph and one way for agents to do it.
+
+#### Names
+
+- **Component folder names are Jinja identifiers**: `[a-z][a-z0-9_]*`, snake_case as LLMs expect from
+  Jinja. They are not URLs, so the slug rule does not apply. A hyphen is an error with the snake_case
+  spelling as the fix.
+- **A name that clashes with `page`, `site`, `loop`, `caller` or a filter is an error.**
+- **No dynamic dispatch** (no component chosen through a variable), so the call graph is fully static.
+
+#### What rebuilds versus what ships
+
+- **Dependencies are static.** Every call in a template counts, even in a branch not taken, so the dev
+  server and the agent hook never miss a page.
+- **Shipped CSS and JS are exact.** A page ships `card.css` and `card.js` only when `card` actually
+  rendered on it. Rendering records calls anyway, so this costs nothing.
+
+### 5.4 Expressions, tests, filters and functions — Decided (2026-12-06)
+
+A construct is in the subset only if all three hold:
+- Jinja2 and MiniJinja give it the same meaning.
+- It can be type-checked against the real values before rendering.
+- A landing page actually needs it.
+
+Everything else is an error with a fix, never a silent divergence.
+
+#### Expressions
+
+- **Literals:**
+  - strings in `"…"` or `'…'`
+  - integers and floats as in JSON (`8` is an integer, `8.0` a float)
+  - lowercase `true`, `false` and `none`
+  - lists `[a, b]` and maps `{"src": x, "alt": y}`, for structured component inputs
+- **Access:** `a.b`, `a["key"]`, `a[0]`, and slices `a[:3]`.
+- **Comparisons:** `== != < <= > >=`, `in`, `not in`.
+- **Concatenation:** `~`, strings only.
+- **Arithmetic:** `+ - * %`, numbers only.
+- **Inline if:** `a if cond else b`; the `else` is required.
+- **Dropped:**
+  - `/`, `//` and `**`. `/` always yields a float (`10/2` prints `5.0`), and pages do not need division.
+  - `and`, `or` and `not` outside conditions. They return an operand, so `x or y` would be a hidden
+    default. In `if`, an inline-if condition or a test they are fine; elsewhere the fix is
+    `x if cond else y`.
+  - Method calls such as `.items()` or `.upper()`; the fix names the filter.
+  - `+` on strings; the fix is `~`.
+  - `True`, `False` and `None`; `lfm fmt` lowercases them.
+
+#### Statements and loops
+
+- **Statements:**
+  - `if`/`elif`/`else`
+  - `for … in …` with an optional `{% else %}` for the empty case
+  - `{% set x = expr %}`
+  - `call` (section 5.3)
+  - `raw`, comments, and whitespace trimming `{%- -%}`
+- **Dropped:**
+  - `for … if`; filter with `selectattr`, which keeps `loop.last` and the counts right
+  - block `set`, `with`, `filter` blocks and `do`
+  - `break` and `continue`
+  - `namespace`
+- **`loop`:** `index`, `index0`, `first`, `last`, `length`. No `cycle()`, `changed()` or `depth`.
+
+#### Tests
+
+- `defined`, `none` and `eq` (inside `selectattr`/`rejectattr`), each with its `is not` form.
+- `defined` guards absence (5.2); `none` is for optional component inputs (5.3).
+
+#### What can be printed
+
+- **Only strings and numbers.** Printing a boolean, `none`, a list or a map is an error. Jinja2 prints
+  `None` where MiniJinja prints `none`, and lists print as Python reprs (jingoo #147). The ban removes the
+  divergence and catches the mistake before rendering.
+- **Config strings are always text and always escaped.** There is no `safe`, so config can never inject
+  markup. Prose and markup live in HTML (5.6).
+
+#### Filters
+
+Fifteen filters. Each is in both Jinja2's and MiniJinja's core and has a checked type.
+
+| Group | Filters |
+| --- | --- |
+| Text | `lower`, `upper`, `trim`, `replace(old, new)` |
+| Lists | `length`, `first`, `last`, `join(sep)`, `reverse`, `sort(attribute=…)`, `selectattr(attr, test, value)`, `rejectattr(…)`, `map(attribute=…)` |
+| Maps | `items` (`for k, v in m \| items`) |
+| Embedding | `tojson` (`data-*` attributes) |
+
+- **Type errors come before rendering**, for example "`join` needs a list; `page.tags` is a string
+  (`blog/x/lfm.json:7`)".
+- **Not included:**
+  - `default` (section 3) and `safe` (above)
+  - `escape`, which is automatic (5.5)
+  - `title` and `capitalize`, whose edge cases differ between implementations
+  - `truncate` and `wordcount`, which are not core in MiniJinja
+  - `groupby` and `batch`
+  - `int`, `float` and `round`
+
+#### Functions: none
+
+- **lfm adds no functions** (printables are the one exception, 6.6 Printables). Templates are Jinja plus
+  the fifteen filters. Links are plain hrefs checked
+  against the page graph (section 4; this replaced a first decision for a `url()` function).
+- **No `style()` or `script()`.** A page's own CSS and JS are found by file name, like a component's,
+  and bundled through esbuild, which also resolves npm `import`s. The names are decided in 5.6.
+- **No asset function. One rule: a relative path resolves from the folder of the file it is written
+  in.**
+  - In a page's HTML, from the page folder; in a component, from the component folder; in CSS, through
+    Lightning CSS.
+  - In config, from that config file's folder, using the origin every merged value carries (section 2).
+    An image set in `lfm-root.json` resolves from the root.
+  - The build emits each file once, content-hashed, under `/_assets/` or inlines it (6.2), and adds
+    dimensions and responsive variants in the assemble stage, listed in the build report.
+
+#### Open, deliberately
+
+- **Localised dates and formatted prices.** Jinja has no locale formatting.
+  - Prices: derived from the offer's `price` (section 2, Offers).
+  - Dates: a `date(style)` filter (`short`, `long`, `iso`, in the page's `lang`), added only when the blog
+    skill needs it.
+
+### 5.5 HTML awareness and escaping — Decided (2026-12-06)
+
+#### Which files are templates
+
+- **A page's or component's own `.html`, `.css`, `.js` and `.svg` files are templates.** npm code,
+  fonts, images and other binaries never are.
+- **CSS, JS and SVG ship once per page**, while a component can be called many times with different
+  inputs. So:
+  - a page's CSS, JS and SVG see `page` and `site`;
+  - a component's CSS, JS and SVG see `site` only, and only its HTML sees its inputs;
+  - per-call variation goes through the HTML, typically a custom property:
+    `<div class="card" style="--accent: {{ accent }}">` with `card.css` reading `var(--accent)`;
+  - a component's inputs are the free names of its HTML (5.3). An input read in its CSS or JS is an
+    error with the custom-property fix.
+- **A literal `{{`, `{%` or `{#` in hand-written JS or CSS** (minified `class A{#x=1}`, say) fails
+  loudly as a template error. The fix is `{% raw %}`. npm code is never templated, so this stays rare.
+
+#### Escaping follows the context
+
+Every expression is escaped for where it lands. There is no filter to remember and no `safe`.
+
+| Where the value lands | What happens |
+| --- | --- |
+| HTML text, quoted attribute values, `<title>`, `<textarea>` | HTML-escaped (`& < > " '`) |
+| URL attributes (`href`, `src`, `action`, `srcset`, …) | Scheme checked: relative, `#`, `http(s)`, `mailto` and `tel` pass; `javascript:` and anything unknown is an error |
+| `.js` files, inline `<script>`, JSON-LD | Printed as a JSON literal (`const brand = {{ site.brand }};` gives `"Acme"`); `<` becomes `\u003c`, so `</script>` can never close the tag early |
+| `.css` files, inline `<style>`, `style="…"` | Printed as is; a value containing `; { } " ' \ < >` or a line break is an error with the custom-property fix |
+
+**Errors where escaping cannot make a value safe:**
+- an expression inside a JS or CSS string literal (`'{{ x }}'`); the fix is to drop the quotes in JS
+  (the value is already a literal) or to use a custom property in CSS
+- an expression in an `on*` attribute; the fix is to move the handler into the page's JS
+- an expression in a tag or attribute name, in an unquoted attribute value, or in an HTML comment
+
+Printing JSON literals in JS is MiniJinja's own behaviour for `.js` files with JSON escaping: standard,
+not ours.
+
+#### The template parser reads HTML structure
+
+- **What it reads**: tags, attributes and the raw-text elements `script` and `style`, enough to know each
+  expression's context. It does not build the HTML5 tree; the output checks run on the typed tree
+  the renderer emits (6.1), and lexbor serves foreign pages and the test oracle.
+- **A block (`if`, `for`, `call`) holds whole elements or whole attributes**, as Shopify's
+  liquid-html-parser requires.
+  - `{% if x %}<div>{% endif %}…</div>` is an error.
+  - `<a href="…" {% if x %}target="_blank"{% endif %}>` is fine.
+- **Every non-void element is closed explicitly and nested properly.** Today's "parses without browser
+  repairs" moves into the source, and its error points at the template line.
+- **A properly nested tree of HTML and template nodes can always be printed back out**, which is what
+  makes `lfm fmt` possible.
+
+#### Testing
+
+- **The MiniJinja oracle tests the language**: control flow, scoping, filters and printing. It compares
+  the two engines with escaping off on both sides, because MiniJinja escapes HTML the same everywhere.
+- **Escaping by context is ours**, so it has its own exhaustive tests, one per context, and a fuzz target
+  that tries to break out of each.
+
+### 5.6 File naming, and no Markdown — Decided (2026-12-06)
+
+#### A page's files have fixed names
+
+```
+pricing/
+  lfm.json      config; its presence makes the folder a page
+  page.html     the template (required unless every deliverable sells only through shops, 6.6)
+  page.css      CSS entry, through Lightning CSS (optional)
+  page.js       JS entry, through esbuild (optional; or page.ts / page.tsx)
+  public/       copied verbatim to the page's output folder (6.2, Fixed-URL files)
+  concept.md  research/  deliverables/ …   phases and deliverables
+  hero.jpg …    any file, shipped only when referenced
+```
+
+- **Fixed names keep pages portable.** A page changes folder name with its URL, or moves into or out of a
+  site, without any file inside it changing (section 1).
+- **`page`, not `index`.**
+  - A source `index.html` would look like the built `index.html`, and agents would edit the output.
+  - `index/index.html` is noise.
+  - `page.html` says what the file is, as `card.html` does for a component.
+- **Components keep their own name** (`card/card.html`, `card.css`, `card.js`; section 3). Their folder
+  name is their call name, so renaming one is an API change, and renaming its files goes with it. Pages
+  are addressed by path, components by name.
+- **CSS and JS files are entries only.** Other `.css` or `.js` files count only when an entry imports
+  them; nothing is collected from the folder.
+- **npm packages** resolve through esbuild's usual walk up to `node_modules`, so one `package.json` at
+  the site root serves every page. lfm never runs npm.
+- **No required `assets/` folder.** Any file is referenced by a relative path (5.4) and ships only when
+  referenced, so research, concept and drafts can never leak into the output. `assets/` is a convention,
+  not a rule.
+- **One `AGENTS.md` and `CLAUDE.md` per site**, at the root, written by `lfm init`. anonyfox.com
+  carries 135 copies today.
+
+#### No Markdown in pages
+
+- **All prose is HTML in `page.html`, blog posts included.**
+  - One language, no conversion step.
+  - Components and interactive elements work inside a post like anywhere else.
+  - The structure checks and `lfm fmt` cover all of it.
+- **No `page.md`, no `page.content`, no `markdown` filter.**
+- **Config strings stay plain text**, always escaped (5.4). The one exception is the `jsonld` key
+  (5.7), whose strings are templates rendered in the JSON context. The division:
+  - **Facts go in config**: titles, descriptions, prices, names, dates, URLs, and whatever a listing
+    reads from `site.pages`.
+  - **Prose and markup go in HTML**: emphasis, links, anything with structure.
+  
+  Copy that needs a link belongs in the template, not in a JSON string.
+- **The filter set stays at fifteen**, all of them Jinja core, and no Markdown library joins the
+  dependencies.
+- **Deliverables** (books, decks, documents) stay in Markdown (6.6): they are products in their own
+  formats, not web pages, and get their own parser (6.6, Markdown).
+
+### 5.7 JSON-LD in the config — Decided (2026-12-06)
+
+Today: a `jsonld` key in `lfm.json` with `{{.x}}` string references; handwritten blocks in the template
+are an error (`jsonld.block`).
+
+- JSON-LD stays where it is, in the `jsonld` key of `lfm.json` (and of `lfm-root.json` for the site's
+  organisation and website, inherited like any key). No extra file.
+- The template engine renders the strings of `jsonld` before lfm reads them, in the JSON context: a
+  string holding text with `{{ page.title }}` gets the value spliced in and escaped; a string that is
+  exactly one expression (`"{{ page.offers.book.name }}"`; a price needs the price derivation of 5.4, Open) becomes that value with its JSON type. The
+  checks of 5.2 apply: every path read must exist with the right shape.
+- This is the only key whose strings are templates; every other config string stays plain text.
+- lfm emits the result into `<head>`; a handwritten `<script type="application/ld+json">` stays an error,
+  so there is exactly one source. `jsonld.empty` keeps its meaning; a missing path is a
+  `template.bindings` finding (5.2).
+
+## 6. Build model — Decided (2026-12-06), except the engines of 6.5 and 6.6
+
+Performance here is easy to lose and hard to win back. The implementation is not to be rushed: every
+stage is measured against the budgets before the next one is built on it.
+
+### 6.1 The pipeline and the rule library
+
+**Eight stages, pure in the middle:**
+
+```
+discover → load → analyse → render → bundle → assemble → check → publish
+   IO        IO      pure      pure     native    native     pure       IO
+```
+
+1. **Discover**: classify every folder by the section 1 rules. Binary files are only stat'ed until
+   something references them.
+2. **Load**: read and parse every text source (config, templates, CSS, JS, SVG), merge config, and infer
+   component inputs.
+3. **Analyse**: the static checks before rendering (5.2–5.5), with every error from every page in one
+   report. A page with errors here is not rendered.
+4. **Render**:
+   - pages: their HTML, CSS and JS, once each;
+   - component CSS and JS: once per site, since they see only `site` (5.5);
+   - each page records the components it actually rendered.
+5. **Bundle**: CSS through Lightning CSS, JS through esbuild.
+6. **Assemble**: file references, images (6.2), favicons, resource hints, inlining (6.2). Every automatic
+   repair is listed in the report.
+7. **Check**: the rule catalogue per page, then site rules once.
+8. **Publish**: only if the whole run has no errors (6.3).
+
+**Parallelism and native calls:**
+- **Per-page stages run on Eio's executor pool across domains**, with parsed templates, config and page graph shared read-only.
+  There are no locks in the hot path.
+- **One native call per tool per run, carrying every input.**
+  - esbuild builds all pages in one call, served the rendered sources by a Go-side plugin, so it never
+    calls back into OCaml. With code splitting, JS shared across pages becomes chunks emitted once.
+  - Lightning CSS processes every stylesheet in one call, in parallel on the Rust side.
+  - The OCaml runtime lock is released during native calls.
+- **Determinism**: everything is sorted before it is emitted, and names are content hashes. Output bytes
+  never depend on scheduling.
+
+**One tree from render to publish:**
+- The renderer knows the HTML structure (5.5), so it emits our own typed tree, never a string.
+- The assemble repairs and all checks work on that tree, and it is serialised once.
+- A fuzzed property test (parse ∘ serialise = identity) proves the shipped bytes are the bytes checked,
+  so there is no reparse.
+- The full HTML5 parser (lexbor, 6.5) serves `lfm check` on foreign pages and is the test oracle.
+
+**The rule library**, designed against what the Go version taught us. There, rules are not fused, 49 call
+sites compile a selector and walk the whole tree each time, assemble walks the tree about 12 times, there
+are six CSS parsers, 25 flag-guarded analyses sit on one object, and severity is hard-coded at report
+sites.
+- **Facts and rules are separate layers.**
+  - A fact (the tree, the style model, text segments, links, images, fonts, JSON-LD, commerce) is computed
+    once per page by one module with explicit inputs.
+  - Facts are typed lazy values, forced only when an enabled rule needs them. There is no central object
+    and there are no flags.
+- **One walk for all element rules.** A rule registers handlers by tag. The engine walks the tree once
+  and dispatches through an array indexed by interned tag, using pattern matching instead of selector
+  strings. Whole-page questions go through facts.
+- **One CSS parser, Lightning CSS.** It returns a compact description of each stylesheet (rules,
+  declarations, positions), and the one style model is built from it.
+- **The catalog is data.** Each rule is a record: id, summary, help, default severity, required, scope
+  (template, page, site, project) and its function.
+  - Each family is one module with a static list.
+  - The engine applies config levels (tighten only, section 2).
+  - A rule never picks its severity; a warning and an error for one concern are two rules.
+- **Site rules read per-page summaries** (title, canonical, links, fragment ids, JSON-LD identities), not
+  trees, so memory stays flat as sites grow.
+- **Small modules**: one file per fact and per family, at most about 300 lines each.
+
+**Findings point at the author's file.** The renderer keeps a map from output positions to template
+positions, so findings from esbuild, Lightning CSS and the checks name the line the author wrote.
+
+**Dev and the agent hook** keep the loaded site and per-page stage results in memory and rerun only the
+pages the dependency graph names (section 3). The one-shot CLI runs everything and still meets the
+budget.
+
+#### Rule IDs carried over — Decided (2026-12-06)
+
+- Retired, each answered with its replacement when found in config: `links.literal` (internal links are
+  plain hrefs now), `template.browser-data` (JSON literals in `page.js`), `release.browser`,
+  `release.lighthouse`, `release.pending`, `release.validate`, `lighthouse.run`, `book.pdf` (no Chrome).
+- `links.registry` survives as part of `links.declared`: an external URL typed into visible copy is
+  still reported.
+- Renamed: `release.layout` → `layout.*` (one ID per finding kind), `release.runtime` → `script.*`,
+  `release.critical` and `release.css` (required) → `critical.*`; the `template.*` IDs are reassigned to
+  the Jinja errors (syntax, bindings, render, empty, inactive, unused, value), required ones stay
+  required.
+- `bundle.warning` (esbuild and Lightning CSS warnings) → `assets.warning`, so `bundle.*` means only the
+  bundle deliverable.
+- `design.media` keeps its text-wall check; its immersive half becomes `intensity.section`.
+  `design.motion` reads the intensity (restrained and balanced moment counts; immersive pages are judged by
+  the contract).
+- `build.stale` stays: `lfm check` on a site's output compares its digest with the sources.
+- Every new check in sections 1–14 gets an ID in the catalogue when it is implemented.
+
+#### What assemble also does — Decided (2026-12-06)
+
+Carry over as they are:
+- X tags (`twitter:card`, `title`, `description`, `site`, `creator`) filled in the crawler prefix;
+  `og:image:width`/`height` from the real file; `socialImage.alt` (`og:image:alt`).
+- The identicon favicon when no icon is given.
+- Authored `<script>` and `<link>` tags merged into the asset graph, scripts moved to the end of
+  `<body>`, `data-lfm-classic` for UMD, `<template>` content bundled dormant, inline `style=""` minified,
+  `page.ts` and `page.tsx` entries, CSS modules.
+- HTML compaction verified by tree comparison and comment removal, in the one serialiser
+  (`html.compaction` stays).
+- Sticker, Farcaster and player images keep their format and size (no crop, no WebP).
+- The source boundary: no symlinks out of the site, `<base>` forbidden, reserved IDs.
+- The deployment manifest in `--json` (`files` with name, bytes and SHA-256).
+- `data-lfm-shared` becomes unnecessary: output of `_shared` components is excluded from the cross-page
+  copy rules by construction.
+- `template.empty`: a value that renders empty, or a loop with nothing to loop over and no `else`, is a
+  warning.
+
+### 6.2 Images and assets
+
+The author writes plain `<img src="./hero.jpg" alt="…">`. The assemble stage makes it right and lists
+what it did. Go lfm today does nothing to pixels; fennec links libwebp but ignores EXIF orientation and
+colour profiles.
+
+**Raster images:**
+- **WebP only.** It has 97.3 % support (November 2026) and is the real libwebp/cwebp encoder.
+  - AVIF is left out because its tooling is expensive (rav1e, assembler toolchains, slow encodes).
+  - JPEG XL is at 77.7 %; revisit in 2027.
+  - There is no `<picture>` and no fallback format: the author's `<img>` gets a WebP `src` and `srcset`.
+- **Widths come from HTML semantics, not a layout engine.**
+  - `<img width="600">` gets 1× and 2× candidates.
+  - A fluid image needs the author's `sizes`, and candidates are chosen from it (steps from about 480 to
+    2400 px), never wider than the source.
+  - A responsive image without `sizes` is a warning with the fix.
+- **Correct by default:**
+  - EXIF orientation applied;
+  - colour profiles converted to sRGB (moxcms);
+  - all metadata stripped (GPS, camera serials);
+  - premultiplied-alpha Lanczos resizing (fast_image_resize, about 5× the `image` crate's own resize).
+- **No quality settings in config.** WebP q78 at method 4 is the fixed default, held by a
+  perceptual-quality test.
+- **One native call per image** returns every width, decoding the source once.
+
+**Social images:**
+- `og:image` is a raster file (cropped and encoded to a 1200×630 mozjpeg JPEG) or an SVG template.
+- An SVG template is a Jinja template seeing `page` and `site` (5.5). The share card is the one SVG in
+  `_shared/` rendered once per page with that page's `page`, the single exception to 5.5's component
+  rule; resvg rasterises it with the site's fonts, so one template yields a card per page.
+- This replaces Chrome screenshots of HTML cards.
+
+**Favicons from one source** (SVG preferred, or a PNG of at least 512 px):
+- `favicon.ico` at 32 px, `icon.svg`, `apple-touch-icon` at 180 px;
+- manifest icons at 192 and 512 px and a separate padded maskable icon;
+- `/favicon.ico` at the site root, where crawlers look.
+
+**The linked stack**, about 4 MB added to the existing Rust staticlib:
+- `image` to decode; moxcms; fast_image_resize;
+- libwebp through `webp`/`libwebp-sys`;
+- mozjpeg for social images; oxipng for icons; resvg for SVG.
+
+Not needed: AVIF encoders (WebP only), libimagequant and libheif (no format here needs them).
+
+**Bundling: one key, `assets`**, set in `lfm-root.json` or a standalone page's `lfm.json`:
+
+| Value | What ships |
+| --- | --- |
+| `"dynamic"` (default) | Adaptive: inline what keeps the page fast and fully crawlable, files for the rest |
+| `"compact"` | One HTML file per page, however large |
+| `"efficient"` | No inlining: CSS, JS, images and fonts are files |
+
+- **`dynamic` decides per asset, in order:**
+  1. **Used by several pages → file.** Shared component CSS, esbuild's shared chunks, and images used
+     across pages ship once.
+  2. **Used by this page only and small → inline**, with today's defaults ported unchanged (about
+     24 KiB raw per file). While the document is above its target (about 256 KiB), the largest inlined
+     items move out first.
+  3. **Everything else → file.**
+  
+  A light one-pager ships as one `index.html`; heavier pages and sites get files beside their HTML.
+- **An inlined image is one variant**: a WebP data URL at the 2× width. `srcset` is for files only.
+  `compact` inlines every image this way.
+- **Files by nature, in every mode**, because a data URL cannot do their job:
+  - `og:image`;
+  - `/favicon.ico`, the apple-touch icon and manifest icons;
+  - `download` targets, video and audio.
+- **Checks do not depend on the mode.** The HTML-size warning and error (1.8 and 2 MB) and the 32 KiB
+  crawler prefix for sharing tags still apply in `compact`. The mode decides what ships, never what is
+  acceptable.
+- **Files live in `/_assets/`** inside the output folder, which stays copy-and-ship.
+  - Each file exists once per site, and the one prefix can be served as immutable.
+  - It exists only when something ships as a file.
+  - Hashed file names have extensions and page paths never do, so the two cannot collide.
+
+#### Fixed-URL files and robots.txt — Decided (2026-12-06)
+
+Today: `public/` is copied verbatim (`.well-known/`, verification files, `ads.txt`, `favicon.ico`,
+robots and sitemap overrides) with collision errors; `robots.txt` is generated at the host root with the
+`Sitemap:` line; a page in a subfolder gets a sitemap and no robots. 5.6 ("only what is referenced
+ships") contradicts `public/`.
+
+- `public/` in a page and `_public/` at a site root are copied verbatim to that folder of the output,
+  the one exception to 5.6. Collisions with generated files are errors.
+- `robots.txt` is generated at the host root with the `Sitemap:` line; a file in `public/` or `_public/`
+  replaces it. The subfolder rule stays.
+
+### 6.3 Reuse between runs: one cache, bounded by the site
+
+Measured on an M5: WebP for one hero image at six widths takes about 0.4 s, and a page of ten images
+several seconds on one core, more on CI. Images are the only work that does not fit the budget, so they
+get a cache designed for it.
+
+- **Where**: `.lfm/` at the site root, or in a standalone page. Dot-folders are ignored by the structure
+  rules, like `.git`. Being project-local, it is visible, safe to delete, cacheable in CI, and never piles
+  up on a machine.
+- **What**: only outputs of expensive transforms: image encodes and rasterised listing images (6.6),
+  plus `.lfm/lock` (section 7, Inside), which serialises builds. Everything else runs in milliseconds and is never cached.
+- **Key**: a hash of the source bytes, the operation and its parameters, and the encoder versions. Each
+  entry is one file named by its hash.
+- **Size is bounded by the site.** After every successful full build, entries the build did not use are
+  deleted. The cache never holds more than the current site's encoded images, with no age limit and no
+  size cap to tune. Partial builds only mark entries; they never sweep.
+- **No copies:**
+  - publishing hard-links images from the cache into the new output folder;
+  - unchanged files are hard-linked from the old output, and only changed bytes are written;
+  - disk use stays about 1× the site.
+- **No `clean` command.** Deleting `.lfm/` is always safe; it costs one re-encode.
+
+**Publishing:**
+- The new output folder is built beside the old one and swapped atomically: `renameat2(RENAME_EXCHANGE)`
+  on Linux, `renamex_np(RENAME_SWAP)` on macOS, through a small C stub. Then the old folder is deleted.
+- The output folder belongs to lfm entirely; nothing this run did not produce survives.
+- One error anywhere means nothing is published. Pages link to each other, so a partial publish would mix
+  old and new.
+- A targeted run (for example `lfm compile blog/x` in a site) uses the same swap, with everything outside
+  the target hard-linked.
+
+### 6.4 Reporting: only what is relevant
+
+- **The human report**: findings (repeats collapsed), then the summary, Lighthouse and `next` lines of
+  section 7, Output.
+- **Stage timings** appear only when a budget in C1 is exceeded, and then only for the
+  slow stage.
+- **Encode work** appears only when it happened ("encoded 14 images, 3.1 s").
+- **`--json`** carries the same information, structured, and nothing more.
+- **Budgets are enforced** by a benchmark test in CI against a migrated production site, not through the
+  report.
+
+### 6.5 Quality checks beyond static analysis — Proposed, gated by a spike (2026-12-06)
+
+Go lfm drives Chrome and Lighthouse for checks that caught real production problems. The demands stay;
+the browser does not. Research on 2026-12-06 covered the Go inventory, embeddable engines, parsers and
+browser-free audits.
+
+#### The demands
+
+| Demand | Why it exists (commits, changelog, skills) |
+| --- | --- |
+| Critical CSS | Render-blocking CSS delays first paint on phones; the kit page went from 1.7 s to 1.2 s FCP. Most of the history is determinism fixes (async fonts, image decoding, video frames). |
+| Image hints | The hero must never be lazy and should get `fetchpriority`; everything below the fold loads lazily. This drives LCP. |
+| Runtime probe | Uncaught exceptions, `console.error` and 404s that visitors hit on first load. |
+| Frame-by-frame layout audit | Sideways scrolling, text under fixed or sticky layers, empty or half-faded screens in scroll scenes, text under 9 px, contrast on the real ground, split values ("49 €"), missing glyphs, a first screen without heading or control, motion that ignores reduced motion, content lost without JS. **The frames are also what agents review by eye** (implementation skill, round 4). |
+| Lighthouse | FCP, LCP, CLS, TBT, Speed Index (serving compressed fixed misleading numbers). Accessibility and SEO overlap with lfm's static rules. |
+| CPU, animation, device heat | **No check exists.** The skill requires transform and opacity only, pausable motion and off-screen video stopped; nothing verifies it. |
+
+#### Tier 1: static, every build
+
+Uses our tree, style model and font files.
+- **Missing glyphs**: each text run's resolved font against that font file's character map. Exact, and
+  faster than asking a browser.
+- **Contrast where the background is known**: a flat colour on the element or an ancestor. Gradients,
+  images and transparency are reported as "unknown", never "pass".
+- **Cascade-level and DOM-level checks**: small text, hidden-from-everyone, and the accessibility checks
+  that need only the DOM and cascade (names, labels, ARIA, landmarks, heading order).
+- **Reduced motion in CSS, exactly**: every looping or long animation and every transform transition is
+  neutralised under `prefers-reduced-motion`.
+- **New CPU and animation rules**:
+  - CSS (through Lightning CSS): animating layout properties; infinite animation without a reduced-motion
+    guard; `will-change` overuse; `transition: all`.
+  - JS: non-passive touch and scroll listeners; scroll listeners that read layout;
+    `requestAnimationFrame` loops without a stop; `setInterval` under 100 ms. esbuild exposes no syntax
+    tree; oxc's parser (Rust) is the candidate.
+  - Media: video below the fold autoplaying without pausing off-screen.
+- **Performance estimates from the dependency graph** (every shipped byte and every render-blocking
+  resource are known):
+  - critical-path depth and render-blocking bytes;
+  - FCP and LCP on Lighthouse's mobile settings (simulated slow 4G and CPU), feeding the Lighthouse scores
+    below.
+
+#### Tier 2: Blitz, linked in-process
+
+Blitz (DioxusLabs: Stylo cascade, Taffy flex and grid, Parley text, Vello CPU raster; MIT/Apache) runs
+headless and has no JavaScript, so it shows the page without JS: the baseline every page must hold.
+- **Critical CSS**:
+  - layout at the three viewports (phone 390, tablet 768, desktop 1440) gives the first-screen nodes, and Stylo gives their matched rules;
+  - verification compares Blitz's own renders with and without the split;
+  - fonts are local and nothing is asynchronous, so the result is deterministic, which removes the root
+    cause of Go lfm's determinism fixes;
+  - it runs only when CSS ships as a file and is large. Inlined CSS has nothing to split (6.2).
+- **Image hints** from first-screen geometry.
+- **Layout checks**:
+  - overflow;
+  - text covered by fixed layers;
+  - split values from real line boxes;
+  - first-screen heading and control;
+  - empty stretches on pages without JS reveals;
+  - contrast on rendered pixels, including over images (Chrome's version skipped images).
+- **Frames** for visual review: the three viewports, kept in memory and served by `lfm dev` at
+  `/_dev/frames/` (section 9); rendered only for pages whose output changed, so their cost follows the
+  edit, not the site. Nothing is written to disk.
+- **Engine gaps are closed, never designed around.**
+  - The spike lists what Blitz lacks against our corpus: sticky, `overflow:auto`, container queries,
+    subgrid, 3D transforms, partial filters.
+  - Each gap is closed, either upstream in Blitz (open source, MIT/Apache) or in our own layer.
+  - Until a gap is closed, findings in an affected subtree say plainly that the area is unverified, under
+    a rule that names the gap. They are never silently passed and never reported as page bugs.
+  - The open gaps are tracked in the spike results (6.5, The gate).
+
+#### Tier 3: JavaScript, in-process, in every build
+
+Everything that needs scripts runs inside lfm. No browser is involved and no flag gates it.
+- **Engine**: quickjs-ng (C, MIT, about 1 MB), linked. Page scripts run against a DOM bound to Blitz's
+  document, so script changes reach layout, pixels and frames. Blitz's own example (Preact driving the
+  Blitz DOM through Boa) shows the pattern.
+- **A virtual clock.** Timers, `requestAnimationFrame`, transitions and animations advance in fixed
+  steps of simulated time, never in real time. Checks are deterministic and take milliseconds, where
+  Chrome's probe waited out real 200 ms windows.
+- **What it checks**:
+  - exceptions, `console.error` and failing local requests on first load;
+  - JS-on versus JS-off (lost heading, lost content);
+  - script-driven motion under reduced motion;
+  - frames of JS-revealed and scroll-driven content;
+  - empty stretches in scroll scenes;
+  - the CPU and animation demand, measured: `requestAnimationFrame` loops that never settle, work per
+    frame, listeners that read layout on scroll.
+- **Measured metrics**: Lighthouse's Lantern (Apache-2.0, bundled) simulates FCP, LCP, CLS and TBT on the
+  dependency graph we know exactly. Its CPU nodes come from the scripts' actual execution in QuickJS,
+  scaled to the simulated device, so there is no trace and no browser.
+- **Lighthouse scores, reported straight** (decided 2026-12-06): every build and every `lfm check`
+  reports the four Lighthouse category scores for each page: performance, accessibility, best practices,
+  SEO.
+  - Performance uses Lighthouse's own metric weights and log-normal scoring curves on the Lantern
+    metrics (FCP, LCP, TBT, CLS, Speed Index), with Lighthouse's mobile defaults.
+  - Accessibility, best practices and SEO use Lighthouse's audit lists and weights, each audit answered
+    by our DOM, cascade and pixel facts.
+  - Findings keep today's form: a scored audit below 100 % or a metric outside the mobile good threshold
+    is a warning `lighthouse.<audit-id>`, with the audit's guidance; `lighthouse.*` sets all levels.
+  - The nightly Chrome oracle runs real Lighthouse on the corpus and holds every category within
+    2 points; a larger gap fails lfm's own CI, never the user's build.
+- **The DOM surface** is the part landing-page scripts actually use, not the whole web platform:
+  - `querySelector*`, `classList`, `dataset`, `style`, attributes, events;
+  - `IntersectionObserver`, `ResizeObserver`, `matchMedia`, `requestAnimationFrame`, timers;
+  - Web Animations, `fetch` of local files, `scrollTo` and geometry reads.
+  
+  It is measured against a corpus of real page scripts. An API a script uses that is not implemented yet
+  is reported as unverified, under a rule that names it, and is the next one to implement.
+- **Chrome stays only as lfm's own fidelity oracle**: a nightly test compares our three tiers with Chrome
+  on a corpus of pages. It is never part of the product and never something an agent runs.
+
+#### Parsing
+
+- **Pages we build** are checked on our own tree (6.1), with no reparse.
+- **lexbor** (C, Apache-2.0, v3.0, active), linked as one amalgamated C file, serves:
+  - `lfm check` on foreign pages;
+  - the oracle for the tree round trip.
+
+  It passes 100 % of the html5lib tree-construction tests and reports spec parse errors with byte offsets
+  ("the browser would repair this"). It also brings a Selectors Level 4 engine, encoding detection and
+  the WHATWG URL parser, replacing Go's `net/url`.
+- **lexbor's output is converted into the same OCaml tree**, with positions in a side table, so one rule
+  library runs on both.
+- **Fallback**: html5ever, which Blitz links anyway, with only line positions.
+
+#### Rejected
+
+- **Servo**: it runs JS, but its API breaks monthly and SpiderMonkey's C++ build would join ours. Revisit
+  later.
+- **Ladybird**: no library API.
+- **litehtml and NetSurf**: no grid.
+- **Ultralight and Sciter**: licences.
+- **WebKit WPE**: system dependencies.
+- **Beasties-style critical CSS**: no viewport, so it keeps nearly everything on a long page.
+
+#### The gate: the spike
+
+Measure on lfm.cash and three anonyfox.com pages:
+- **Blitz**: layout at three viewports, frames, and the linked size;
+- **quickjs-ng with a minimal DOM bound to Blitz**: script execution with the virtual clock, on the
+  corpus pages' real scripts;
+- **lexbor against html5ever**: speed and positions on real pages.
+
+Nobody has published Blitz's per-page time or statically linked size, and lexbor's speed claims date
+from 2016.
+
+Tier 2 runs in every build or not at all; it is never moved behind a flag (C1). The spike
+therefore has to show that Blitz fits the budget:
+- one layout pass per viewport;
+- pages in parallel;
+- only pages whose output changed are laid out again in dev and the agent hook.
+
+Tier 3 (QuickJS and the DOM bound to Blitz) is measured the same way: the cost of running the corpus
+pages' scripts with the virtual clock.
+
+If something does not fit, the implementation is engineered until it does. No check is dropped,
+weakened or moved behind a flag. Only after the spike does this section become Decided.
+
+### 6.6 Deliverables — Proposed, gated by the spike (2026-12-06)
+
+Every deliverable Go lfm makes survives (C1), builds in every build, and is verified in every
+build. Go lfm verified most of them only behind `--release` and `--validate` (a cold release took 23.6 s)
+with Chrome, LibreOffice, Word and Java. The rewrite does the same verification in process.
+
+#### Authoring — Decided (2026-12-06)
+
+Books, decks and documents stay written in Markdown, as today: one file per chapter, deck or document and
+language. They are long-form content that becomes EPUB, PDF, `.docx` and `.pptx`, not web pages, so the
+"no Markdown in pages" rule (5.6) does not reach them. Printables stay HTML templates of fixed-size pages;
+spreadsheets stay `workbook.json`.
+
+#### What each deliverable guarantees today
+
+| Deliverable | Outputs | Guarantees and production lessons |
+| --- | --- | --- |
+| Book | EPUB 3 with accessibility metadata; screen PDF with linked contents and bookmarks; paperback interior and KDP/Lulu cover wraps; cover JPEG; packages for 12 store channels | Gutter grows with the page count, chapters start on right-hand pages, even page count, every font embedded, tagged PDF, not PDF/X. A mimetype bug once made stores refuse the EPUB |
+| Printable | A PDF per paper size and variant, listing JPEGs, previews | Seeded generators (sudoku with exactly one solution, unique bingo cards); 6.35 mm safe inset; page counts and sizes come from the build |
+| Spreadsheet | `.xlsx` per edition (blank, example), start PDF, listing images | Every formula computed on every build. Excel once offered repair over a broken formula highlight that LibreOffice and Numbers accepted |
+| Document | `.docx` per document, language and paper; edition ZIPs; prints | Real styles, theme, numbering, embedded fonts. Word never needs more pages than the print |
+| Deck | `.pptx` (master, six layouts, notes, embedded fonts); slide, notes and quiz prints | Text fits its box, at most one step stricter than Chrome (a font-measured check, 2.2 ms). Chrome once shrank speaker notes to 70 % |
+| Bundle | Download page, hero image, shop packages | Built from the units' outputs |
+
+#### Print and PDF: one layout engine, one PDF writer
+
+- **Blitz lays out print as well as pages** (6.5), so a page, its print and its previews cannot drift
+  apart. Printables are fixed-size pages and need no fragmentation.
+- **The paginator is ours** (fulgur as the reference) and fragments flowing content:
+  - margin boxes, `counter(page)`, running heads, `target-counter()` for page numbers in the contents;
+  - `break-*`, widows and orphans;
+  - footnotes, which no Blitz-based engine has yet;
+  - hyphenation with **hypher** (Liang patterns, about 35 languages) before Parley shapes the text;
+  - right-hand chapter starts, even page counts, and a gutter computed from the page count iteratively in
+    memory, never by printing twice.
+- **Krilla writes every PDF**: tagged PDF, PDF/UA-1 and PDF/A, font subsetting and embedding, CMYK with
+  ICC profiles, bleed and trim boxes. Two print profiles:
+  - **KDP**: plain PDF 1.7, no outline or annotations, bleed from KDP's table.
+  - **IngramSpark**: PDF/X-4. Krilla writes CMYK, **lopdf** adds the output intent (FOGRA39 or SWOP).
+- **Page images** (previews, listing images, thumbnails) are painted from the Blitz scene with vello_cpu,
+  without a PDF round trip. **hayro** renders the shipped PDF bytes, and the two are compared, which proves
+  the file shows what was checked.
+- **Deterministic**: only project fonts and fonts bundled with lfm. System fonts are never loaded.
+- **Rejected**: Typst (a second styling language next to `book.css`, so the look is defined twice);
+  go-weasyprint (a second Go runtime, while one process allows one Go c-archive, which esbuild holds; no
+  tags or PDF/A); Chrome.
+
+#### EPUB: our writer, our validator
+
+- The writer is ported to OCaml: EPUB 3.3 with EPUB Accessibility 1.1 metadata (the European
+  Accessibility Act effectively requires it).
+- The validator is native and keyed to EPUBCheck's message IDs (PKG, OPF, RSC, NAV, HTM, MED, ACC). It
+  covers everything our writer could get wrong. epubveri's coverage matrix is the checklist; its code is
+  AGPL; under section 10's selection rule it is a candidate to link if it is the best validator. Apple, Kobo and Google refuse files with EPUBCheck errors, so zero is the bar.
+
+#### Office files: our writers, four verification layers in every build
+
+1. **Writers** ported to OCaml, deterministic and golden-tested; xlsx is diffed against
+   rust_xlsxwriter's structure.
+2. **Package and semantic checker** (OCaml):
+   - content types, relationships, orphan parts, ID ranges and uniqueness;
+   - a port of the Open XML SDK's semantic constraints (MIT source);
+   - the known repair triggers, for example Excel's sheet-name rules, `_xlfn.` prefixes and
+     dynamic-array metadata; Word's `sectPr` last and every `numId` resolved; PowerPoint's ID ranges and
+     `notesMaster` rules.
+3. **Schema validation with libxml2** (C, MIT, static) against ECMA-376 transitional plus Microsoft's
+   extension schemas. Markup-compatibility parts are stripped first; schemas are parsed once per process.
+4. **An independent second opinion for each claim:**
+   - **Formulas**: **Formualizer** (Rust, MIT/Apache) recalculates our `.xlsx` bytes with its own parser
+     and must agree with our evaluator cell by cell. It replaces the LibreOffice CSV pass.
+   - **Fit**: **harfrust** and the **ICU4X segmenter** shape text with the embedded font and lay it out
+     with PowerPoint's and Word's insets and line-height rules. This generalises today's 2.2 ms deck check
+     to every box in docx and pptx.
+   - **docx**: **rdocx** reads our files as an outside parser would and lays them out; it must accept
+     them.
+   - **Google Sheets**: an allowlist lint over each formula's syntax tree, dated in the repository.
+   - **Fonts**: `fsType` permissions, TrueType outlines only, full embedding for editable templates.
+
+#### Real Office is lfm's canary, never the product's
+
+A nightly macOS job in lfm's own CI opens a corpus in Word, Excel and PowerPoint (today's AppleScript
+repair detection) and runs the Open XML SDK, EPUBCheck, veraPDF (PDF/X) and LibreOffice. Their findings
+tune layers 2–4 and the paginator. Agents and users never run them.
+
+#### Budgets, with no flags
+
+Every deliverable builds and is verified in every build. In dev and the agent hook only changed
+deliverables rebuild, and pagination keeps per-chapter layout in memory, so editing a chapter
+re-paginates from that chapter on. To prove in the spike: the deliverable budgets in C1.
+
+#### Risks we accept, and what covers them
+
+- Undocumented Word or Excel repair prompts: the canary finds new ones; each becomes a layer-2 rule.
+- Our evaluator and Formualizer sharing a misconception: fixtures recorded from Excel pin them.
+- Fit models PowerPoint and Word; it is not them: margins absorb the difference, the canary measures it.
+- No open validator for PDF/X: veraPDF in the canary.
+- The paginator is the largest piece of engineering here.
+
+#### The spike grows by three items
+
+- The paginator on a real book: footnotes, hyphenation, page numbers in the contents.
+- Krilla throughput on that book.
+- libxml2 and Formualizer cost per Office file.
+
+#### Selling inside a site — Decided (2026-12-06)
+
+- Deliverables live in `deliverables/<kind>/` inside a page folder, as today.
+- `sell` (`page`, `shops`, `bundle`), `path` and `offer` carry over unchanged. A missing `path` prints a
+  fresh one, as today.
+- A page folder whose every deliverable sells through shops may omit `page.html`, as today.
+- A download `path` is checked against the whole site: no collision with a page, group or `_` name, and
+  the leak check (`*.delivery`) scans every page, the sitemap and `site.pages`.
+- Download files keep their buyer-facing names inside the unlisted folder; they never move to
+  `/_assets/`.
+- The download page is a built-in Jinja template of lfm, in the site's URL style, `noindex` and
+  `no-referrer`, and it passes lfm's own copy and design rules (a test).
+- `seller.name`, `seller.imprint` and every deliverable's `version`, `language`, `papers`, `formats`,
+  `paper`, `isbn`, `kind`, `author` carry over as lfm keys.
+- The Google masters (`sheets`, `docs`, `slides` maps, copy links, `spreadsheet.sheets`) carry over.
+
+#### Store packages — Decided (2026-12-06)
+
+Store packages are output that is never deployed: `distribution/` next to `output/` for a standalone page,
+`_distribution/` next to `_output/` at a site root. They are written exactly like the output (in memory,
+verified, swapped atomically, hard links for unchanged bytes) by the same publish step, so there is no
+second mechanism. C3 names four persistent things: output, distribution, `.lfm/`, agent
+state.
+
+#### Printables — Decided (2026-12-06)
+
+Today: Go templates with `.Edition.Is`, `.Option`, `.Data` (from `data/*.json`), generators (`calendar`,
+`bingo`, `wordsearch`, `sudoku`, `maze`) and helpers (`seq`, `chunk`, `dict`, arithmetic). Section 5.4 has
+no functions, and 5.5 has no raw markup.
+
+- `printable.html` is Jinja like every template. Its context adds `edition` (size and variant, with
+  tests such as `edition is size("a4")`) and the printable's data from `deliverables/printable/data/`,
+  which stays because it is deliverable data, not page data.
+- Printables, and only printables, get a fixed set of seeded generator functions with the same
+  guarantees as today. Their SVG is a typed value lfm produced, so it prints unescaped without any `safe`
+  filter.
+- `range(n)` and the arithmetic printables need are allowed there too. Limits stay (range ≤ 10000,
+  64 MB, 10 s per edition).
+
+#### Markdown — Decided (2026-12-06)
+
+Authoring: above. Go has two dialects: goldmark for books (CommonMark,
+tables, footnotes, typographer with quotes for 11 languages) and `internal/markup` for documents and decks
+(`:::` directives, `==field==`, page and slide breaks, numeric table alignment, typography rules).
+
+One Markdown parser of our own in OCaml with positions on every node and two profiles, `book`
+and `office`, that reproduce today's dialects exactly; checked against the CommonMark spec tests and the
+Go outputs as golden files. The dialects are written down as a reference (in the guide printed by `lfm`).
+
+#### Every deliverable detail carries over — Decided (2026-12-06)
+
+Every capability of today's deliverables ports; listed so none is lost:
+- Book: Lulu cover wrap and spine math (pages / 444 + 0.06 in, spine text from 79 pages), EAN-13 barcode,
+  ISBN checks, paperback links as text with URL, cover JPEG and print cover checks, KDP trims, SVG safety,
+  the presale preview EPUB and "being written" download page, the 12 channel guides with royalty bands.
+- Printable: sizes letter, a4, a5, half-letter, tablet; the tablet PDF with links for note apps; page
+  numbers and references; month and weekday names in 8 languages; ISO weeks.
+- Spreadsheet: every writer feature (formats per currency and language, conditional formats, validation,
+  names, merges, comments, panes, page setup, native charts), the 67 functions.
+- Document: front matter, look lines to theme tokens, three table styles, form and signature tables,
+  `.odttf` font obfuscation, editions per language and paper.
+- Deck: notes and quiz syntax, EOT fonts, notes coverage at 130 words a minute, trademark list.
+- Bundle: units, hero, images from each unit, a ZIP per unit for Etsy.
+- Expensive images (listing JPEGs) are cached in `.lfm/`; output is deterministic, so Go's stamps are not
+  needed.
+- Wording of guides and download pages: en, de, fr, es as today.
+
+## 7. CLI — Decided (2026-12-06)
+
+Go lfm has 8 commands whose help is mostly about `--release`, `--validate`, `--browser-jobs`, Chrome
+paths and `doctor`. All of that goes (C1 and C4), which leaves few commands, each sharp.
+
+### Commands
+
+| Command | Does | Replaces |
+| --- | --- | --- |
+| `lfm` | The guide: what lfm is, the phases, every command. Raw Markdown when piped, styled on a TTY | `lfm`, `help` |
+| `lfm init [path] [--site]` | A page that builds cleanly; inside a site its `lfm.json` starts empty and inherits everything. `--site` writes `lfm-root.json` and `_shared/` instead | `init` |
+| `lfm compile [target…]` | Everything under the targets: a site, a group, a page, or one deliverable alone (`pricing/deliverables/book`). Every check and every artifact, every time | `compile` (no `--release`, `--validate`) |
+| `lfm check <url\|folder\|file>` | Any built page or site, however it was made, with all three quality tiers (6.5); `.txt` and `.md` get the copy rules | `check` |
+| `lfm dev [path] [--port N] [--open]` | Live preview of every page; rebuilds only what changed; writes the agent journal | `serve` |
+| `lfm fmt [target…]` | Formats templates, components and config | new |
+| `lfm config <page> [key]` | The effective config with the file each value comes from; with a key, also its documentation | `help config` |
+| `lfm rules [id\|family]` | The catalogue, or one rule explained | `rules` |
+| `lfm skills [topic] \| install [--agents\|--claude\|--global\|--force]` | As today | `skills` |
+| `lfm agent attach\|detach\|status\|hook\|wait` | Harness hooks (section 8) | new |
+| `lfm version` | The version | `version` |
+
+Gone: `doctor` (no external tools to find); `--release`, `--validate`, `--browser-jobs`; `LFM_CHROME`,
+`LFM_LIGHTHOUSE`, `LFM_SOFFICE`, `LFM_BROWSER_JOBS`.
+
+Later: `lfm migrate` (section 15, step 9).
+
+### Decisions
+
+1. **`compile` stays.** lfm is a compiler: it parses, analyses, verifies and emits, and refuses output
+   that fails. The name carries that weight, and agents and skills already know it. A `build` command does
+   not exist; `lfm build` exits 2 with "unknown command: run `lfm compile`".
+2. **Deliverables by path.** `lfm compile pricing/deliverables/book` compiles and publishes that deliverable
+   alone. Fewer verbs; the isolation lives in the pipeline, not in the CLI.
+3. **`check` finds its project.** A path inside a site's output is paired with the site and page that
+   built it, so project rules run without a flag. Only a URL takes `--source <dir>` (today's
+   `--project`). `--origin` stays for loopback URLs, `--lang` for text files. Scripts of a foreign page
+   run in quickjs-ng without network access, so analytics never fire.
+4. **`fmt` only rewrites.** `compile` reports unformatted files as a warning pointing at `lfm fmt`; no
+   `--check` mode is needed.
+5. **A site starts with `lfm init --site`.** A standalone page moved into a site works unchanged.
+
+### Shared flags
+
+- `--json`: the same report model as the human output, ending with `next`.
+- `--strict-warnings` on `compile` and `check`: exit 1 while any warning remains.
+
+Nothing else is global. No environment variable changes behaviour, except `NO_COLOR` and the XDG
+directories.
+
+### Exit codes
+
+- `0`: clean, or only warnings.
+- `1`: errors, an unreadable target, or warnings with `--strict-warnings`.
+- `2`: a mistake in the command line, explained with a fix and the usage line on stderr.
+- `130`: interrupted.
+
+### Output
+
+The report goes to stdout and nothing else does. On a TTY: colour and `file:line` hyperlinks; piped:
+plain text. No progress bars; builds take milliseconds.
+
+```
+compiled 135 pages · 2 deliverables in 412 ms · 0 errors · 0 warnings
+lighthouse  performance 97 · accessibility 100 · best practices 100 · seo 100   lowest: blog/need-for-speed
+next  deploy _output/
+```
+
+```
+compiled 135 pages in 418 ms · 1 error · 14 warnings
+
+error  intensity.section  pricing/page.html:88
+       Section "Plans" lacks motion, interaction (immersive: every section has all).
+       fix  Add the planned moment and interaction from concept.md Spine 4.
+
+warn   design.arrows ×12 pages   blog/rust-maud/page.html:14 and 11 more
+       Small uppercase label above the h2.
+       fix  Remove it, or let the heading carry the context.
+
+next  fix the error above; lfm rules intensity.section explains it
+```
+
+- Lighthouse scores are always reported (6.5): one line with the four scores for a page; for a site,
+  the lowest score per category and the page it belongs to. `--json` carries every page's scores.
+- Errors are always listed in full.
+- Warnings are grouped by rule and message with the first location and a count, so a 135-page site
+  stays readable and cheap in tokens.
+- `--json` carries every finding from the same report.
+
+### Inside
+
+- **Arguments**: our own small parser with each command's spec as data. Help, usage errors and the guide
+  are generated from it, so usage errors follow the finding format (what was wrong, the fix).
+- **Two builds at once** (an agent and `lfm dev`): `.lfm/lock` serialises builds of one site. A second
+  build waits, or reads the running `lfm dev` journal instead of building again (section 8).
+
+### `check`, reports and exit codes — Decided (2026-12-06)
+
+Carry over: fetch limits and behaviour (redirects ≤ 5, 8 MiB per file, 32 MiB total, 512 files,
+8 concurrent, timeouts, `X-Robots-Tag`, content sniffing), the list of skipped rules when there is no
+project, exit code 130 on interrupt, the per-deliverable report lines and summaries. The `--json` shapes of
+`compile` and `check` get a written schema and golden tests.
+
+### Next steps and deploy notes — Decided (2026-12-06)
+
+Carry over: the deliverable sequence in the next-step logic, the Google master step, `listing.md` steps,
+"the page is optional for shop sales", the Stripe after-payment redirect and invoice footer notes, the
+compression check, the shop notes. Starter detection carries over (known starter content by hash).
+
+## 8. The agent loop — Decided (2026-12-06)
+
+fennec's fastlane (`cli/dev/fastlane/`, `cli/dev/verdict.ml`, about 1,900 lines) is the blueprint: one
+adapter value per harness in a registry, one global hook entry marked so that installing and detaching
+are exact, one verdict sum type rendered for terminal, journal and hook. fennec's hook waits for a
+running dev server and needs a pre-tool mark to tie a verdict to an edit. lfm compiles in milliseconds,
+so both go.
+
+### The hook compiles in-process, and stays silent when nothing changed
+
+The post-tool hook:
+
+1. finds the site from the edited file or the working directory (the page's `lfm.json`, then
+   `lfm-root.json`, section 1) and exits silently outside lfm;
+2. takes the digest of the source tree and its dependency graph (mtimes and sizes; only changed files
+   are hashed);
+3. reuses the verdict stored for that digest by any earlier compile (hook, `lfm dev` or CLI), or
+   compiles the affected pages, publishes if there are no errors, and stores the verdict;
+4. reports what changed since the last verdict this agent session saw, or nothing.
+
+- **No daemon, no mark, no socket.** Whoever holds `.lfm/lock` compiles; everyone else reuses the
+  stored verdict. `lfm dev` reloads browsers whenever the output changes, whoever compiled it.
+- **Shell tools are covered.** The hook also runs after shell commands, since agents write files with
+  `sed`, scripts and image tools. An unchanged digest is silent, so harmless commands cost nothing.
+- **Image encodes never hold the verdict.** Checks need dimensions, not encoded bytes. The hook answers
+  when the verdict is known; a child that keeps the lock finishes cold encodes and publishes.
+
+### Feedback: few tokens, only the difference
+
+| Situation | The agent gets |
+| --- | --- |
+| Nothing changed | nothing |
+| Clean, findings unchanged | `lfm ✓ pricing · 31 ms` |
+| Findings changed | `lfm pricing · 0 errors · 3 warnings (fixed 1, new 1) · 34 ms` and the new finding with location and fix |
+| Error | the first error with location, excerpt and fix, then `+2 more errors · lfm compile shows all` |
+| Phase progress | `research 42/60 voices · 4/5 platforms · 8/12 peers`, only when the numbers move |
+| Phase change | the next step once, e.g. `next  write concept.md (lfm-design)` |
+
+- Plain text, at most about 600 characters, no escape codes. Rendered from the same verdict type as the
+  terminal and `--json`, so they never disagree.
+- What a session has seen is a small cursor file per harness session, so two agents on one site each
+  get their own difference.
+
+### The gate at the end of a turn
+
+When an agent ends its turn with **errors** in a site it touched this session, the Stop hook blocks once:
+`pricing has 1 error: intensity.section … fix it before finishing`. Warnings never block, as they never
+block output. Once per verdict, so it cannot loop. For harnesses with a stop event (Claude Code, Codex).
+
+### Installing itself
+
+- `lfm agent attach` installs the global hooks for every harness found on the machine: Claude Code,
+  Codex, Gemini, Cline, Cursor, Vibe. fennec's adapters carry over as they are (Codex's `trusted_hash`,
+  each harness's output shape). `detach` removes exactly our marked entries; `status` shows them.
+- `lfm init` and `lfm skills install` attach automatically when run inside a recognised harness, and say
+  so in one line of their report.
+- An offline self-test of every adapter runs in lfm's test suite and in `lfm agent status`, so a
+  harness changing its format fails lfm's CI, not a user's session.
+
+### The event stream
+
+- `lfm agent wait` blocks until the next verdict, for harnesses without hooks and background agents.
+- Every compile appends one line to `events.jsonl` in `$XDG_STATE_HOME/lfm/<root-hash>/`, next to the
+  stored verdicts and the session cursors. Rotated at a fixed size of a few hundred KB; it is the only
+  state lfm keeps outside the site (C3).
+
+### Budgets
+
+- hook process start: < 10 ms;
+- unchanged digest answered: < 15 ms;
+- a page edit: ≤ 100 ms plus the compile;
+- a shared component used by 135 pages: < 1 s.
+
+## 9. Dev server — Decided (2026-12-06)
+
+Kept from Go lfm's `serve`:
+- 127.0.0.1 only, a Host check against DNS rebinding, GET and HEAD only.
+- The reload client is injected into served HTML only; deployed output is never touched. A page whose CSP
+  blocks the client is reported.
+- A failed compile keeps the last good output.
+- Browsers reload only when what they show changed; scroll position is restored.
+- Pages are served at their deployed paths, download pages at their unlisted paths.
+- Port 8080 by default, a free port when busy, `--port 0`, `--open`.
+
+### One compile service, shared with the hook
+
+- `lfm dev` compiles on every change, holds `.lfm/lock` and stores the verdict per source digest, so the
+  agent hook (section 8) reuses it and nothing compiles twice.
+- As a long-running process it keeps parsed templates and components, CSS syntax trees, fonts and Blitz
+  layouts per page in memory, and recompiles only the pages that depend on the changed file.
+- Budget: save → browser reloaded ≤ 50 ms (C1).
+
+### Watching
+
+- Native events (FSEvents, inotify) through Rust `notify` in the staticlib; polling only where native
+  events are unavailable (network mounts).
+- Events within about 20 ms coalesce into one change; editors' write-and-rename saves compile once.
+- Watched: exactly the files the compile read (the dependency graph from analyse), plus new files in the
+  site's folders.
+
+### Reload
+
+- Each change event lists the page paths it affects; a browser reloads only when its page is listed.
+- A CSS-only change swaps stylesheets in place, without a reload.
+- An image change reloads only the pages that use it.
+
+### Errors as an overlay
+
+- A page with errors keeps showing its last good version, with an overlay listing the errors (`file:line`,
+  fix, link to `lfm rules <id>`). It disappears and the page reloads when they are fixed.
+- Warnings appear as a small count in a corner that opens the list.
+- Both exist only in the dev server.
+
+### `/_dev/`: the site overview
+
+A path that exists only in the dev server, never in the output:
+- every page and deliverable with errors, warnings, the four Lighthouse scores and its intensity;
+- links to download pages and deliverable previews (PDFs, page images, listing images);
+- `/_dev/frames/<page>/`: the Blitz frames at phone, tablet and desktop, served from memory. The frame
+  review agents and owners did in `qa/` folders (8 MB per page on disk), with nothing written;
+- the event stream for reloads.
+
+When no page serves `/`, `/` redirects to `/_dev/`.
+
+### Terminal
+
+One writer, as in fennec's `ui.ml`: an append-only event log, and the open problems pinned below it.
+
+```
+lfm dev  http://127.0.0.1:8080  ·  135 pages · 2 deliverables  ·  compiled in 640 ms
+12:04:31  pricing/page.css → pricing · css swapped · 18 ms
+12:04:40  _shared/footer/footer.html → 135 pages · reloaded 2 browsers · 212 ms
+─────────────────────────────────────────────
+1 error  intensity.section  pricing/page.html:88  Section "Plans" lacks motion
+3 warnings
+```
+
+Piped, it prints one plain line per event.
+
+### Lifecycle
+
+- A second `lfm dev` on the same site prints the running server's URL (from the agent state directory)
+  and exits 0.
+- Ctrl-C leaves nothing beyond the four things C3 names, and releases `.lfm/lock`.
+- `lfm check http://127.0.0.1:8080/pricing/ --origin https://example.com` works against it.
+
+## 10. Code structure and OCaml — Decided (2026-12-06)
+
+The aim is modular, fast and maintainable code that uses the full power of OCaml, so that lfm is leaner
+and faster than the same tool in another language could be.
+
+### Libraries, in one direction only
+
+```
+lfm_base → lfm_tty, lfm_native → lfm_html, lfm_tmpl, lfm_lang → lfm_site → lfm_research
+        → lfm_rules → lfm_quality → lfm_compile → lfm_paginate, lfm_epub, lfm_ooxml → lfm_deliver_*
+        → lfm_agent, lfm_dev → lfm_cli
+```
+
+| Library | Holds |
+| --- | --- |
+| `lfm_base` | Source positions, `Diagnostic.t`, rule IDs, severities, catalogue types, our JSON parser with positions, UTF-8 helpers |
+| `lfm_tty` | Terminal capabilities, colour, width, hyperlinks (fennec `tty.ml`) |
+| `lfm_native` | The only library that calls C: typed modules over the stubs, one per engine (`Esbuild`, `Css`, `Image`, `Layout`, `Script`, `Html5`, `Pdf`, `Ooxml_check`, `Text`, `Fetch`, `Watch`, `Hash`, `Deflate`, `Regex`) and our own small hot-path stubs |
+| `lfm_html` | Our tree for pages we build (from our serializer); the tree for foreign pages (from lexbor) |
+| `lfm_tmpl` | The Jinja subset: lexer, parser, syntax tree, input inference, formatter, renderer |
+| `lfm_lang` | The 8 language packs, language detection, the copy engine, the AI-text estimate |
+| `lfm_site` | Discovery's classification over a listing passed in, the config schema as data, inheritance with origins, the page graph, URLs |
+| `lfm_research` | Research and concept parsers and rules, site research and concept inheritance, book concepts |
+| `lfm_rules` | The catalogue and every check, pure functions over facts, one module per rule family |
+| `lfm_quality` | Tiers 2 and 3: frames, the intensity profile per section, Lighthouse scoring, the visual estimate |
+| `lfm_compile` | The pipeline, the executor pool, the `.lfm/` cache, the lock, verdicts per source digest, publish |
+| `lfm_paginate`, `lfm_epub`, `lfm_ooxml` | Shared by deliverables: the paginator; the EPUB writer and validator; the Office writers and the semantic checker |
+| `lfm_deliver_*` | One per kind: book, printable, spreadsheet, document, deck, bundle |
+| `lfm_agent` | Harness adapters, journal, verdict |
+| `lfm_dev` | Server, watcher, reload, `/_dev/` |
+| `lfm_cli` | Commands, the argument parser, reports, exit codes; the only place that knows argv |
+
+- **IO at the edges.** Only `lfm_native` calls C; only `lfm_compile`, `lfm_dev`, `lfm_agent` and
+  `lfm_cli` do IO. Everything else is pure and tested without a disk.
+- **Rules are pure** and declare the facts they read; the fused walk (6.1) computes each fact once:
+
+  ```ocaml
+  type rule = { id : Rule_id.t; summary : string; help : string; scope : Scope.t;
+                default : Severity.t; required : bool; reads : Fact.set;
+                run : Facts.t -> Diagnostic.t list }
+  ```
+- Catalogue invariants (unique IDs, standard help, every reported ID registered) are inline tests.
+- One concept per file, `.mli` for every module, internals private.
+
+### OCaml's full power, where it pays
+
+- **Types that make illegal states unrepresentable**: sum types for every state machine; private types
+  for validated values (`Page_id.t`, `Url.t`, `Rule_id.t`, `Slug.t`); GADTs where they remove a runtime
+  check (typed template values, fact keys with their value type).
+- **Modules and functors** for the rule families, the harness registry and the deliverable pipelines, so
+  a new kind is a new module, never a change to the core.
+- **Effects** for diagnostics collection and for Eio's direct-style concurrency.
+- **Domains through Eio's executor pool** for pages in parallel.
+- **Allocation discipline in hot paths**: bytes buffers reused per domain, no intermediate lists in the
+  walk, `[@inline]` and unboxed floats where measurement says so. Release builds use flambda with `-O3`;
+  the `fastdev` profile does not.
+- **Small inline C stubs for hot paths** are welcome when measured to help and safe: UTF-8 scanning,
+  byte search, hashing glue, tight loops over buffers. Rules for them: no OCaml-heap pointers kept
+  across allocation, `[@@noalloc]` only where valid, every index bounds-checked, every stub covered by a
+  property test and the fuzz corpus.
+
+### Concurrency: Eio
+
+Eio is the concurrency baseline: direct-style IO for the dev server, the watcher, SSE, the agent hook and
+fetches, and `Eio.Executor_pool` for compiling pages across domains. Backend `eio_posix` on macOS and
+`eio_linux` (io_uring, linked statically) on Linux, with `eio_posix` as fallback where io_uring is
+unavailable.
+
+### Dependencies
+
+| Package | For | In the `lfm` binary |
+| --- | --- | --- |
+| eio, eio_main (and their dependencies) | Concurrency and IO | yes |
+| fennec-hunt's inline tests (`unit`, `ppx`, `prop`), with ppxlib and qcheck-core | `let%test` and `let%prop` next to the code, stripped from release builds | no |
+| ocamlformat (pinned) | Formatting lfm's own code | no |
+| dune | Build | no |
+
+- **fennec-hunt** is vendored as a subpackage (`vendor/fennec-hunt/`: unit, ppx, prop, about 840 lines)
+  so tests are organised properly from day one. Note for later: fennec-hunt's testing library will be
+  published as its own opam package; lfm then switches to it. Not today.
+- Everything else is ours (JSON, argument parser, template engine, HTML tree, research parsers) or
+  native.
+
+### Native archives
+
+| Archive | Holds |
+| --- | --- |
+| Go c-archive | esbuild; `net/http` for `lfm check <url>` (TLS, HTTP/2, proxies, with the Go runtime already linked) |
+| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu); Krilla, lopdf, hayro; hypher, harfrust, ICU4X (segmenter, normaliser, case mapping); Formualizer, rdocx; `regex-automata` (Go-compatible syntax, one automaton per language pack); BLAKE3; zlib-rs; `notify`; `subsetter`; the oxc parser (candidate, 6.5) |
+| C, built with the archives | lexbor, quickjs-ng, libxml2 |
+
+**Selection: the best result first, the licence second.** A library is chosen because it is genuinely
+the best at its job; licences are reviewed later and only acted on if one turns out to be a real
+problem. (This reopens epubveri, AGPL, as an EPUB validator candidate in 6.6.) Size and throughput per
+library are measured in the spike.
+
+### Build once: native archives never slow the loop
+
+The archives build once per version set and are never rebuilt during normal work:
+
+- **The key** is a hash of `Cargo.lock`, `go.sum`, the pinned C versions and our stub sources. Nothing
+  else invalidates them.
+- **Outside `_build`**: archives live in `native/_prebuilt/<key>/` (ignored by git), so `dune clean`
+  never drops them; dune links them with `foreign_archives`. Older keys are deleted when a new one is
+  built.
+- **Fetched before built**: a fresh clone or CI runner downloads the archives for its key from a
+  release asset (`native-<key>`); only a new key builds them, in one dedicated CI job that publishes the
+  asset.
+- **The opam switch** is cached in CI on the hash of the lock file.
+- **Targets**: CI per push restores switch and archives, then `dune build` and `dune test`: within
+  C2 (≤ 3 min), aiming at about 1 min.
+
+### Platforms and static linking
+
+- Linux x64 and arm64, macOS arm64 and x64. No Windows.
+- **Zero dependencies for users**: Linux binaries are fully static (musl), with every engine inside.
+  macOS binaries link only libSystem and system frameworks, which every Mac has; nothing to install.
+  macOS x64 builds under Rosetta on the arm64 release runner, on tags only.
+
+### Speed of lfm's own development, watched
+
+fennec's lessons carry over (fastdev profile, cached archives, warm test workers), and speed is checked,
+not hoped for:
+
+- every inline test has a default budget of 50 ms; a slower test fails unless it is annotated with a
+  reason and its own budget;
+- the whole `dune test` stays ≤ 10 s warm (C2), and the runner prints the slowest tests;
+- benchmarks of the product budgets (one page ≤ 20 ms, a 150-page site ≤ 1 s, hook ≤ 100 ms) run in CI
+  and fail on a regression above 20 %;
+- a build or test step that starts taking seconds is treated as a bug: something is naive and gets
+  optimised, never accepted.
+
+### Development loop
+
+- `dune build` with the `fastdev` profile (no `-g`; fennec measured relinks about 7× faster), warnings
+  as errors.
+- `dune test`: inline tests, property tests, golden reports; no browser, network or Java.
+- Fuzzing: every parser of author or LLM input has generators and mutations of a real corpus; a short run
+  in `dune test`, long runs nightly.
+- CI per push: one Linux job, `ocamlformat --check`, `dune build`, `dune test`. Nightly: fuzzing, the
+  Chrome and Lighthouse oracle, the Office, EPUBCheck and veraPDF canary. Releases on tags.
+
+## 11. Skills, scaffold and distribution of lfm — Decided (2026-12-06)
+
+- Every skill, the root `SKILL.md` and the `AGENTS.md` template are rewritten for the new design (Jinja,
+  `page.html`, `_shared`, sites, `lfm dev`, frames, intensity, site research, `data-reason`). New skill:
+  `lfm-site` (sites, components, links).
+- `[[ ]]` placeholders filled from code constants stay (Jinja's `{{ }}` appears in skill text).
+- The skill tests carry over: the spec test, no planted defaults, real command names, a skill per
+  deliverable, examples parsed by the real parsers.
+- `lfm init` writes `page.html`, `page.css`, `page.js`, `lfm.json`, `research/`, a share card template,
+  `.gitignore` (`output/`, `distribution/`, `.lfm/`; at a site root `_output/`, `_distribution/`, `.lfm/`), and once per site root `AGENTS.md` and `CLAUDE.md`.
+- `install.sh` with checksums and the four platforms; a Homebrew tap; no `go install` fallback.
+
+## 12. Research and concept — Decided (2026-12-06)
+
+The research phase and its standard carry over in every detail. Go lfm's `internal/research` and
+`internal/concept` are the specification; their tests become ours. Two additions come from production.
+
+### What carries over exactly
+
+- **Files**: `research/human-voices.md` and `research/competitor-analysis.md`, nothing else in `research/`.
+- **Grammar**: the line grammar where only heading, field, table and `>` lines carry structure; the
+  separator ` · `; batch headings (`from zero` or `ongoing: <trigger>`, `queries:`, `unreachable:`,
+  optional `shortfall:`); voice headings with six fields (platform with place in parentheses, author,
+  `posted` at day, month, year or `unknown` precision, `fetched`, `via`); the quote, the `<URL>` line,
+  optional `Observer note:` and `Imported:` in that order; peer headings with five fields, the ten peer
+  facts, `Grid after this batch`, `Baseline` and `Gaps`.
+- **Vocabularies**: authors `buyer adjacent creator brand expert`; methods `connector fetch browser user`;
+  peer facts `Opening Palette Type Imagery Motion Mechanism Proof Price Tone Takeaway`.
+- **IDs**: `V` or `P` plus 3–6 digits, consecutive across batches, never reused.
+- **Rules and numbers**:
+  - `research.format`, `research.substance` and `research.balance`;
+  - 60 voices, 5 platforms, 12 peers; no platform above 40 %; no posted day above 30 %;
+  - the fetch window of the batch date −1 to +7 days with one day of time-zone slack;
+  - duplicate quotes and peer URLs; grid counts equal the number of peers;
+  - the cross-file rule (voices without peers and the reverse);
+  - `shortfall:` waives minimums but never the dominance rules.
+- **The research summary** in the report and in `--json`.
+- **`concept.md`**:
+  - its 20 sections in fixed order and every minimum (8 voice notes, 3 path steps, 2 rejected
+    mechanisms, 10 facts, 5 axes, 3–5 sparks, 8 directions with exactly one chosen and never one of the
+    first two, 3 spine items, 3 colours, 3 copy items);
+  - `concept.format`, `concept.evidence` (a third of the voices up to 20, three platforms, five peers),
+    `concept.open`, `concept.defaults` and `concept.ground` (an error);
+  - `concept.fidelity`: every font and colour on the page declared, every declared font used, the
+    planned images shown, `Use:` phrases present (with the English inflections), `Avoid:` phrases absent
+    outside quotations.
+- **Books and fiction**: their concept formats, minimums (8 voices, 3 peers cited), `book.concept`,
+  `book.evidence`, `book.open`; the book adds an `ongoing: book` batch to the same research files.
+- **Phases**: research → concept → implementation, the next-step lines and the skill pointers.
+- **Tests**: the skills' example blocks are parsed by the real parser; the quote round trip is fuzzed.
+
+### Addition 1: site research
+
+Production copies research from page to page: on horizon 593 voices come from `site/`, and afterwork
+imports 51 of its 64. On anonyfox.com 106 leaf pages declare a `shortfall:` only to lower the minimums.
+
+- A site root may hold `_research/` with the same two files in the same grammar. Its IDs are `SV001` and
+  `SP001`, so both layers append independently and never collide.
+- A page's concept cites page IDs and site IDs alike. The minimums, the balance rules and
+  `concept.evidence` apply to the research the page stands on: the site's plus its own.
+- A leaf page therefore collects only what is specific to it. `shortfall:` again means that research
+  came up short. `Imported:` stays readable for existing projects and is no longer needed.
+
+### Addition 2: site concept, inherited by section
+
+- A site root may hold `concept.md` with the sections the whole site shares (typically Palette, Type,
+  Copy, Imagery direction).
+- A page's `concept.md` inherits each section it omits; a section it writes replaces the site's section
+  whole. This is the config merge (section 2) with the section as the key, one level, never recursive.
+- Every concept rule and the page-to-concept checks run on the merged concept, and each finding names
+  the file the section came from.
+
+### Gaps closed
+
+- `Intensity reason:` must cite a research ID or a fact (the level itself lives in config, section 14).
+- Links in the `Source` cells of Palette, Type and Imagery are checked like links in Facts.
+- `lfm check --source` reports research and concept findings instead of discarding them.
+- Any `research.*` finding keeps the project in the research phase; today only empty research does.
+
+## 13. Generator defaults ("slop") — Decided (2026-12-06)
+
+Detecting and blocking the look and the wording of generated pages is a core promise of lfm. Everything
+Go lfm detects carries over; what it misses is closed. The measuring parts that need layout and pixels
+depend on the 6.5 spike.
+
+### What carries over
+
+- **The shared copy engine**: the 17 rules (`copy.tells`, `reveal`, `negative-list`, `superlative`,
+  `hype`, `food-filler`, `trailing-clause`, `triad`, `comma-chain`, `unsourced-number`, `emoji`,
+  `internal-leak`, `german-dash`, `duplicate-sentence`, `rhythm`, `filler`, `vague-source`), the 51 tells
+  with their thresholds, `copyBans`, `copyRequires` and `copyAllow`.
+- **Checker copy rules**: `copy.machine` (the AI-text estimate: 29 features, two models, 8 languages,
+  calibrated to about 1 % false alarms), `copy.placeholder`, `copy.actions`, `copy.triplets`,
+  `copy.cross-page`.
+- **All 22 design rules** with every stock list: 25 stock accents, the violet gradient, 28 shadcn
+  tokens, 15 stock sans, 9 display faces, 21 mono families, traffic-light dots, eyebrows, icon-card grids,
+  stat strips, stripes, glass, glow, surfaces, scroll reveal, arrows, chrome, proof furniture, stock
+  section sets, `design.kit`, `design.defaults` and `design.ground`.
+- **Book prose checks** in all 8 languages (`book.copy`, `book.value`, `book.machine`, `book.listing`).
+
+### Every rule reads computed styles
+
+Go lfm reads raw CSS values and only the base context: a glow written through `var(--glow)` passes
+(the production kit documents this), and `max-width` queries, dark mode and print are never checked.
+Here every design rule reads Stylo's computed values from Blitz (6.5) at the three viewports, in light and
+dark. A selector-level trick that changes nothing on screen changes nothing in the verdict.
+
+### One exemption, with a reason
+
+- `data-reason="<text>"` exempts an element and its subtree from copy and design rules alike. It
+  replaces `data-slop-skip` and `data-design-reason`.
+- The value must be real text (no placeholder, no ellipsis); a citation of a research ID or a concept
+  section is the expected form.
+- The report counts exemptions per page, so overuse is visible.
+- `design.ground`, `copy.internal-leak` and AI-image provenance cannot be exempted.
+- Structure that is not prose needs no exemption: breadcrumbs, `<time>`, navigation, quotations of
+  research. (Today 128 of 144 `data-slop-skip` uses sit on one breadcrumb partial.)
+
+### Pixels and images (new)
+
+Go lfm never looks at what an image shows. lfm decodes every image anyway (6.2) and Blitz paints every
+frame (6.5):
+
+- **Painted ground**: the warm-light ground and noise, paper and grain textures are judged on painted
+  pixels, not on CSS values or file names.
+- **Visual estimate** (`design.machine`), the visual twin of `copy.machine`: a small calibrated model over
+  the frames, with features such as hue concentration, violet and blue gradient area, blurred orbs and
+  bokeh, surface uniformity, centred-formula composition, repeated card geometry and empty stretches.
+  Calibrated to about 1 % false alarms on two corpora kept in lfm's test data: production pages as the
+  human set, and pages from current site generators as the generated set.
+- **Image provenance**: C2PA manifests and IPTC `trainedAlgorithmicMedia` metadata identify generated
+  images. The concept's Imagery `Source` column states each image's kind (photo, generated,
+  illustration, render). A generated image where the row says photo, or standing in for the product, a
+  place or a person, is an error.
+- **Stock hosts**: Unsplash images, Pexels, Shutterstock and iStock join the placeholder hosts.
+- **Sameness within a site** (`design.cross-page`): perceptual hashes of each section's frame flag
+  near-identical sections on different pages; shared components are excluded.
+
+### Every surface a buyer sees
+
+The copy engine and the AI-text estimate run on decks, documents, printables, spreadsheet start guides,
+listings and download pages. The design rules also run on printables and download pages. Decks and
+documents get a stock-theme check: default Office themes, their colours and their stock fonts.
+
+### Language packs
+
+One data set per language, for all 8 languages: tells, filler, superlatives, hype, weak action labels,
+section headings, proof claims, stock names, hedges. Pages, books, decks and documents share it; page
+copy covered only German and English until now. Every entry carries examples that must and must not
+match, run by the tests. Language detection covers the same 8.
+
+### Severity: teeth by default
+
+- Strong signals are **errors**: the violet gradient, stock accents in use, eyebrows, icon-card grids,
+  gradient text, internal leaks, placeholder hosts, AI-image provenance, `design.machine` and
+  `copy.machine` above threshold.
+- Weak signals warn and add up in `design.defaults`.
+- Production raised these by hand on every horizon page; that is now the default.
+
+### Speed
+
+All patterns of a language compile into one automaton that scans the text once. Design rules are facts
+of the one fused walk (6.1). `copy.machine` stays at about 2 ms a page; `design.machine` reads frames
+Blitz paints anyway.
+
+## 14. Intensity — Decided (2026-12-06)
+
+Intensity is the scale of a page's ambition and the most important setting in lfm. **Restrained** is
+professional and lean. **Immersive** pulls every register of web design to make every section a rich,
+interactive, gorgeous experience. The build measures the level and enforces it.
+
+### Today
+
+It is declared in `concept.md` (`## Motion`), and one warning differs by level (media in every section,
+immersive only). Restrained and balanced behave alike; an invalid value behaves like restrained. Every
+production page is immersive, set by the owner; horizon raises the rules to error by hand. `design.motion`
+still tells immersive pages to have one orchestrated moment.
+
+### Where it lives
+
+- `"intensity": "restrained" | "balanced" | "immersive"` in `lfm.json`; `lfm-root.json` sets it for a
+  site. Default: `restrained`.
+- Pages only raise it (section 2, limits only tighten): the site's level is a floor.
+- The concept keeps `Intensity reason:` with a citation; the level is stored once, in config.
+
+### The registers
+
+Each section of the built page gets a profile, measured with Blitz geometry and the script tier's virtual
+clock (6.5):
+
+| Register | Measured as |
+| --- | --- |
+| Media | Real media (photo, video, canvas, illustration, render) covering a share of the section; icons excluded |
+| Motion | Distinct moments running on the virtual clock: entrances, scroll-linked scenes, loops, sequences |
+| Interaction | Elements that respond to input with more than a colour change: toggles, sliders, calculators, drag, reveals, cursor- or scroll-driven scenes (synthetic events, state compared before and after) |
+| Typography | Display scale (largest to body ratio), type roles in use, a typographic moment in the section |
+| Composition | The section's layout skeleton (from geometry); variety across sections; full bleed, overlap, layering |
+| Colour and depth | The section's ground and surfaces; change between sections; depth through layering and light |
+| Detail | Art-directed assets, custom drawings, micro-details (borders, rules, textures from the concept) |
+
+### The contract per level
+
+Starting numbers, calibrated on the production corpus (horizon's 22 pages as the immersive reference):
+
+| | restrained | balanced | immersive |
+| --- | --- | --- | --- |
+| Registers per section | lean: consistent skeleton, one type system | at least 2 beyond text | **all**: media, motion and interaction in every section, plus composition, typography, colour and detail |
+| Media | first screen | at least half the sections | every section, at least 20 % of its area |
+| First screen (phone and desktop) | a sized image or poster | media covers ≥ 30 % | media covers ≥ 50 %, and it moves or responds |
+| Motion | exactly one orchestrated moment, plus feedback | 2–4 moments | at least one per section, with scroll-linked scenes |
+| Interaction | forms and feedback | at least 1 interactive element beyond forms | at least one per section |
+| Composition | consistent | no three consecutive sections share a skeleton | no two consecutive sections share a skeleton |
+| Default budgets (`imageKiB`, `firstScreenKiB`, `videoKiB`, `jsKiB`) | tighter than today | today's | higher, so immersive pages need no hand-raised budgets |
+
+Budget defaults follow the effective intensity. The tighten-only check (section 2) compares a page's
+budgets with the root's after the intensity defaults are applied, so raising intensity is not a
+loosening.
+
+- Restrained has a **ceiling** as well as a floor: more than one moment, or decoration beyond the
+  concept, is a finding. Lean means lean.
+- Contract findings are **errors**. Each names the section and the registers it lacks:
+  `intensity.section  "Pricing" lacks motion, interaction (immersive: every section has all)`.
+
+### The concept plans it
+
+For balanced and immersive, each Spine item names what its section brings, for example
+`Pricing: compare plans · media: … · moment: … · interaction: …`. The Imagery table has a row per
+section that needs media. The page is checked against the plan, and the plan against the level.
+
+### Applies at every level
+
+- Under `prefers-reduced-motion` movement really stops (measured on the virtual clock).
+- Anything moving longer than 5 s can be paused.
+- Animations touch only `transform` and `opacity`; none triggers layout or paint on every frame.
+- Informative loops are captioned; content reads without animation and without JavaScript.
+
+These are what make immersive affordable: rich, and still fast, cool and accessible.
+
+## 15. Order of work
+
+1. **Skeleton.** The tooling, DX and OCaml setup in shape first: dune project and profiles, the
+   native-archive pipeline (build once, fetch by key), `lfm_tty`, diagnostics, the complete CLI surface of
+   section 7 with every command answering "not implemented yet" in the final report format, the test
+   runner with time budgets, benchmarks, CI as one job. The intended UX and DX are fixed before any
+   feature. Then each feature lands as a small, modular, measured step, and the next starts only when the
+   last is excellent; nothing is rushed in for speed of progress.
+2. **Templates and the site.** Jinja subset, site, inheritance, links, components, build and publish.
+   First target: one production site (anonyfox.com or horizon) ported by hand as the reference and built in
+   under a second.
+3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
+4. **`lfm dev`** and the agent hooks.
+5. **Skills, research and concept checks**, site-level concept included.
+6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.
+7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
+8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
+   corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.
+9. **`lfm migrate`** for Go-lfm projects: it rewrites what is mechanical and reports the rest as
+   findings, and the schema answers old keys with where they went. Designed and built only after the
+   OCaml version is done, when the shape of a project is known in detail.
+
+## Engines: heavy tools and their replacements
+
+Rule: the default path links everything statically. We decide case by case: link the proven native
+library, write it in OCaml when it is small and central, or engineer the browser-grade part ourselves.
+No feature is dropped (C1).
+
+Selection: section 10 (best result first, licence second). Every archive builds once per version set
+(section 10).
+
+### The blueprint (fennec)
+
+fennec links esbuild and Lightning CSS into an OCaml binary today:
+
+- **Build**: `fennec/buildkit/dune` has a rule that runs `native/build.sh`.
+  - Go: `go build -buildmode=c-archive -ldflags="-s -w"`.
+  - Rust: `cargo build --release`, as a `staticlib` with `lto`, `codegen-units=1`, `panic=abort` and `strip`.
+  - dune pulls both in with `foreign_archives`. The archives rebuild only when `native/` changes, and the
+    dune cache keeps them in CI (it saves about 75 s).
+- **Linker flags**: `native/emit_flags.sh` writes them per OS.
+  - Darwin: CoreFoundation, CoreServices, Security, resolv, iconv.
+  - Linux: pthread, dl, resolv, rt, util, gcc_s.
+- **ABI**: C stubs copy the results into OCaml strings and free the native buffer, and release the
+  runtime lock around blocking calls.
+  - The esbuild options cross as JSON, with contexts kept by int handle.
+  - Rust returns a `CString`, or null on error.
+- **Gaps to fix in lfm**:
+  - Lightning CSS errors are lost: null becomes a generic failure. lfm needs locations and messages,
+    because findings must point at the source.
+  - esbuild errors are truncated at 4096 bytes.
+- **Sizes**: `libfennec_css.a` is 15 MB and `libfennec_esbuild.a` 9.9 MB. A fennec binary is 52 MB
+  unstripped.
+- **Platforms**: linux-x64 and macos-arm64. Linux cross-builds run in Docker buildx. Release builds need Go
+  and Rust, so the release ships prebuilt binaries.
+
+lfm adds no second foreign-language toolchain unless a library justifies it. The Go and Rust archives can
+each host several libraries; C libraries build alongside them (section 10).
+
+### Tool by tool
+
+| Today | Used for | Proposed replacement | Evidence |
+| --- | --- | --- | --- |
+| esbuild (Go, in process) | JS/CSS bundling and minification | Same esbuild, as a Go c-archive (fennec) | fennec: cold context 0.4 s, warm rebuild in single-digit ms |
+| — | CSS parsing, minifying, lowering, bundling; the facts behind palette and contrast checks | Lightning CSS staticlib, with full error detail, plus its AST or a token stream for our checks | fennec |
+| Chrome: critical CSS (`release/browser.go`, `critical.js`) | First-screen CSS split | **Proposed (section 6.5)**: Blitz layout at three viewports, Stylo's matched rules, verified by Blitz renders; deterministic because nothing is asynchronous. Only when CSS ships as a file and is large | Kit page FCP 1.7 → 1.2 s in Chrome; seven determinism fixes, all from async loading |
+| Chrome: runtime probe and frame-by-frame layout audit (`release/runtime.go`, `layout.go`) | Overflow, covered text, empty stretches, small text, contrast, split values, missing glyphs, first screen, reduced motion, no-JS, frames for agents | **Proposed (section 6.5)**: static checks; Blitz for geometry, pixels and frames; quickjs-ng with a DOM bound to Blitz and a virtual clock for everything script-driven. All in every build | Gate: spike |
+| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Proposed (section 6.6)**: Blitz layout plus our own paginator (footnotes, hypher hyphenation, `target-counter`, gutter); **Krilla** writes every PDF (tagged, PDF/UA-1, PDF/A, CMYK, bleed); **lopdf** adds the PDF/X-4 output intent; **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
+| Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Proposed (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
+| Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Proposed (section 6.5)**: Lighthouse's Lantern (bundled, Apache-2.0) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
+| LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Proposed (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |
+| Microsoft Word, Excel and PowerPoint on macOS (`office/`) | Repair prompts, recalculation | **Proposed (section 6.6)**: the semantic checker ports the Open XML SDK constraints and every known repair trigger; **rdocx** reads our docx as an outside parser. Real Office runs only in lfm's nightly macOS canary, whose findings become checker rules | Repair detection exists today only in tests and behind env flags |
+| epubcheck (Java) | EPUB validity | **Proposed (section 6.6)**: our own validator, keyed to EPUBCheck's message IDs, covering everything our writer can get wrong; epubveri as checklist and linking candidate (AGPL; quality first, section 10). EPUBCheck runs in lfm's nightly canary | Needed in CI today; stores refuse files with EPUBCheck errors |
+| Chrome for `lfm check <url>` runtime parts | Same as audit | The same in-process tiers as the build (section 6.5): Blitz, quickjs-ng with a DOM bound to Blitz, Lantern | |
+| Image decode, resize, encode | Responsive images, social images, favicons (Go lfm does none of the pixel work today) | **Decided (section 6.2)**: `image`, moxcms, fast_image_resize, libwebp (WebP only), mozjpeg (social), oxipng (icons), resvg (SVG) in the Rust staticlib; about 4 MB | Benchmarked on an M5, 2026-12-06: WebP q75 m4 (measured at q75; the default is q78) 163 ms per 3.84 MP; mozjpeg 119 ms; resize 7 ms vs 36 ms |
+| Font inspection and subsetting (`fontcheck`, `typeface`) | Font checks, embedding in Office and PDF | Port the inspection to OCaml (bounded binary reads); subsetting with Rust `subsetter` in the same staticlib | |
+| HTML5 parsing (Go `x/net/html`) | Every page check; "parses without browser repairs" | **Proposed (section 6.5)**: our own tree for built pages; **lexbor** (C, Apache-2.0, amalgamation) for foreign pages and as test oracle, also giving selectors, encoding detection and the WHATWG URL parser. Fallback: html5ever | lexbor: 100 % of html5lib tree-construction tests, parse errors with byte offsets; gate: spike |
+| JSON-LD expansion (`json-gold` + bundled Schema.org context) | JSON-LD checks | OCaml: expansion of the subset we check, against the bundled context | |
+| PDF reading (`pdfx`: pages, outline, scale) | Print checks | Checks run on the paginator's layout before it becomes a PDF; **hayro** renders the shipped bytes to confirm the file shows the same | |
+| ZIP writing (`zipx`) | EPUB, Office, downloads | OCaml writer over zlib-rs (`Deflate` in `lfm_native`), byte-exact as today | |
+
+### New engines (section 6.5)
+
+- **Blitz** (Rust staticlib): headless layout and CPU raster for critical CSS, layout checks and frames.
+- **lexbor** (C): HTML5 parsing, selectors, encoding detection, URL parsing.
+- **oxc parser** (Rust, candidate): a JS syntax tree for CPU and animation rules.
+- **quickjs-ng** (C): page scripts against a DOM bound to Blitz, with a virtual clock; Lantern for metrics.
+
+### New engines (section 6.6, deliverables)
+
+- **Krilla** (Rust, MIT/Apache): the only PDF writer. **lopdf** (Rust): the PDF/X-4 output intent.
+- **hayro** (Rust): renders shipped PDFs to compare them with the layout they came from.
+- **hypher** (Rust): hyphenation patterns for the paginator.
+- **harfrust** and the **ICU4X segmenter** (Rust): shaping and line breaking for fit checks in Office files.
+- **libxml2** (C, MIT): XSD validation of OOXML parts.
+- **Formualizer** (Rust, MIT/Apache): the independent formula engine.
+- **rdocx** (Rust): an independent docx reader and layout.
+- Real Word, Excel, PowerPoint, the Open XML SDK, EPUBCheck, veraPDF and LibreOffice run only in lfm's
+  nightly macOS canary, never in the product.
+
+## Open questions for the owner
+
+1. ~~The command name~~: `compile` stays (section 7, Decided 2026-12-06).
+2. The three-tier quality checks (6.5): confirm after the Blitz and lexbor spike.
+3. Deliverables (6.6): confirm after the extended spike. Office verification is proposed as four in-process
+   layers plus a nightly canary with real Office.
+4. ~~Test runner~~: fennec-hunt's inline tests, vendored (section 10, Decided 2026-12-06).
+5. ~~Deliverables authored in Markdown or HTML?~~ Decided (2026-12-06): books, decks and documents stay
+   in Markdown (6.6).
+6. ~~Platforms~~: Linux and macOS, x64 and arm64, static (section 10, Decided 2026-12-06).
+7. Sizes and throughput of every engine: measured in the spike (Engines).
