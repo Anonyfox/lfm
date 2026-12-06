@@ -125,11 +125,11 @@ module Image : sig
   (** Each output under the caller's tag. [fonts]: font files for the text of an SVG source;
       [images]: where its image files may be read ([None]: none; [data:] URLs always work). *)
 
-  type 'o decoded = { outs : ('o * (unit, string) Stdlib.result) list }
-  (** Each output's tag with its answer. *)
-
   val encode :
-    'o job list -> (('o job * ('o decoded, string) Stdlib.result) list, string) Stdlib.result
+    'o job list ->
+    ( ('o job * (('o * (unit, string) Stdlib.result) list, string) Stdlib.result) list,
+      string )
+    Stdlib.result
   (** Each source decoded once (orientation applied, colour converted to sRGB, metadata dropped),
       every variant written atomically, all jobs in parallel. One answer per job, in order. *)
 end

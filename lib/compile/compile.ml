@@ -9,10 +9,10 @@ type summary = {
   findings : Diagnostic.t list;
   published : string list;
   encoded : int;
-  seconds : float;
+  encode_seconds : float;
 }
 
-let no_work = { pages = 0; findings = []; published = []; encoded = 0; seconds = 0. }
+let no_work = { pages = 0; findings = []; published = []; encoded = 0; encode_seconds = 0. }
 
 let add a b =
   {
@@ -20,7 +20,7 @@ let add a b =
     findings = a.findings @ b.findings;
     published = a.published @ b.published;
     encoded = a.encoded + b.encoded;
-    seconds = a.seconds +. b.seconds;
+    encode_seconds = a.encode_seconds +. b.encode_seconds;
   }
 
 (* Two targets in one site would compile it twice: each site, or standalone page, runs once, with the
@@ -55,7 +55,7 @@ let one ~par ~on_wait project =
         findings = r.findings;
         published = [];
         encoded = r.images.encoded;
-        seconds = r.images.seconds;
+        encode_seconds = r.images.seconds;
       }
     in
     if List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings then summary

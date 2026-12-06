@@ -193,16 +193,15 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                     Error ()
                 | Ok svg ->
                     let path = write_cached (Digest.to_hex (Digest.string svg) ^ ".svg") svg in
-                    ignore
-                      (Hashtbl.replace sources path
-                         {
-                           abs = path;
-                           display = abs;
-                           pages = [];
-                           info = None;
-                           digest = None;
-                           stamp = Index.stamp path;
-                         });
+                    Hashtbl.replace sources path
+                      {
+                        abs = path;
+                        display = abs;
+                        pages = [];
+                        info = None;
+                        digest = None;
+                        stamp = Index.stamp path;
+                      };
                     Ok path)
             | _ -> Ok abs
           in

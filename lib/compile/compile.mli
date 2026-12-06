@@ -7,7 +7,7 @@ type summary = {
   findings : Lfm_base.Diagnostic.t list;
   published : string list;  (** The output folders written. *)
   encoded : int;  (** Image files encoded now (6.4). *)
-  seconds : float;  (** Time spent encoding them. *)
+  encode_seconds : float;  (** Time spent encoding them. *)
 }
 
 val targets : ?par:Lfm_par.t -> ?on_wait:(unit -> unit) -> string list -> summary

@@ -310,8 +310,6 @@ module Image = struct
     images : images option;
   }
 
-  type 'o decoded = { outs : ('o * (unit, string) Stdlib.result) list }
-
   let enc_out (o : out) =
     `Assoc
       ([
@@ -359,22 +357,19 @@ module Image = struct
              ])
       in
       call "the image encoder" image_encode request (fun v _ ->
-          paired "images" jobs (list "jobs" v)
+          paired "jobs" jobs (list "jobs" v)
           |> List.map (fun ((j : _ job), x) ->
               ( j,
                 match opt_str "error" x with
                 | Some e -> Error (String.trim e)
                 | None ->
                     Ok
-                      {
-                        outs =
-                          paired "variants" j.outs (list "outs" x)
-                          |> List.map (fun ((tag, _), w) ->
-                              ( tag,
-                                match opt_str "error" w with
-                                | Some e -> Error (String.trim e)
-                                | None -> Ok () ));
-                      } )))
+                      (paired "variants" j.outs (list "outs" x)
+                      |> List.map (fun ((tag, _), w) ->
+                          ( tag,
+                            match opt_str "error" w with
+                            | Some e -> Error (String.trim e)
+                            | None -> Ok () ))) )))
 end
 
 (* ── Tests: the engines through the real archives ── *)
@@ -545,7 +540,7 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
   in
   match r with
   | [ (_, Ok a); (_, Ok s); (_, Error _) ] ->
-      List.for_all (fun (_, w) -> w = Ok ()) (a.outs @ s.outs)
+      List.for_all (fun (_, w) -> w = Ok ()) (a @ s)
       && dims [ "a-20.webp"; "a-big.webp"; "a.jpg" ]
          = [ Some (20, 40); Some (30, 60); Some (40, 20) ]
       && dims [ "touch.png"; "maskable.png" ] = [ Some (180, 180); Some (512, 512) ]
@@ -724,5 +719,5 @@ let%test "encoded files are read-only, so a hard-linked output cannot change the
         };
       ]
   with
-  | Ok [ (_, Ok { outs = [ (_, Ok ()) ] }) ] -> (Unix.stat out).st_perm land 0o222 = 0
+  | Ok [ (_, Ok [ (_, Ok ()) ]) ] -> (Unix.stat out).st_perm land 0o222 = 0
   | _ -> false

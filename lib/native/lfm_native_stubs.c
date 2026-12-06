@@ -49,7 +49,7 @@ static value call(value req, engine_fn engine, release_fn release) {
   size_t n = caml_string_length(req), m = 0;
   byte *c = malloc(n == 0 ? 1 : n);
   if (c == NULL) caml_raise_out_of_memory();
-  memcpy(c, Bytes_val(req), n);
+  memcpy(c, String_val(req), n);
   caml_release_runtime_system();
   byte *r = engine(c, n, &m);
   caml_acquire_runtime_system();

@@ -190,9 +190,6 @@ let style_urls s =
   go 0;
   List.rev !acc
 
-(* Map each [Some v] attribute that names a file through [f ~kind value], walking the tree with the
-   folder each node was written in, and dropping the origin marks. [style] attributes are handled
-   through [f ~kind:Picture] for each url() in them. *)
 (* One attribute through [f]: a file attribute, each srcset candidate, each style url(). Returns the
    very same pair when nothing changed, so untouched trees are shared, not copied. *)
 let map_attr ~dir ~origin ~f table ((k, v) as pair) =
@@ -235,6 +232,9 @@ let rec map_share g = function
 
 let has_style attrs = List.exists (fun (k, v) -> k = "style" && v <> None) attrs
 
+(* Map each [Some v] attribute that names a file through [f ~kind value], walking the tree with the
+   folder each node was written in, and dropping the origin marks. [style] attributes are handled
+   through [f ~kind:Picture] for each url() in them. *)
 let walk ~dir_of ?(el = fun ~dir:_ ~origin:_ _ attrs -> attrs)
     ~(f : dir:string -> origin:string -> kind:kind -> string -> string) ~origin nodes =
   let rec list origin nodes =

@@ -201,10 +201,10 @@ let encode r =
         (fun ((job : t I.job), result) ->
           match result with
           | Error e -> List.iter (fun (v, _) -> v.failed <- Some e) job.outs
-          | Ok (d : t I.decoded) ->
+          | Ok outs ->
               List.iter
-                (fun (v, w) -> match w with Error e -> v.failed <- Some e | Ok _ -> ())
-                d.outs)
+                (fun (v, w) -> match w with Error e -> v.failed <- Some e | Ok () -> ())
+                outs)
         results;
       List.iter
         (fun v ->

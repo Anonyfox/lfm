@@ -85,27 +85,24 @@ let save ?(now = Unix.gettimeofday ()) t entries =
       (* Each entry keeps the stamp taken before its digest and probe were computed, so a file edited
          meanwhile is computed again next time. A path with a tab or a newline, or a file changed
          just now, is simply not remembered. *)
-      match e.stamp with
-      | s
-        when e.stamp.mtime < now -. racy
-             && not (String.contains abs '\t' || String.contains abs '\n') ->
-          let s = stamp_text s in
-          let fields =
-            match e.probed with
-            | Some (i : I.info) ->
-                [
-                  format_name i.format;
-                  string_of_int i.width;
-                  string_of_int i.height;
-                  (if i.animated then "1" else "0");
-                  (if i.cmyk then "1" else "0");
-                ]
-            | None -> [ "-"; "-"; "-"; "-"; "-" ]
-          in
-          Buffer.add_string b
-            (String.concat "\t" ([ abs; s; Option.value ~default:"-" e.digest ] @ fields));
-          Buffer.add_char b '\n'
-      | _ -> ())
+      if e.stamp.mtime < now -. racy && not (String.contains abs '\t' || String.contains abs '\n')
+      then (
+        let s = stamp_text e.stamp in
+        let fields =
+          match e.probed with
+          | Some (i : I.info) ->
+              [
+                format_name i.format;
+                string_of_int i.width;
+                string_of_int i.height;
+                (if i.animated then "1" else "0");
+                (if i.cmyk then "1" else "0");
+              ]
+          | None -> [ "-"; "-"; "-"; "-"; "-" ]
+        in
+        Buffer.add_string b
+          (String.concat "\t" ([ abs; s; Option.value ~default:"-" e.digest ] @ fields));
+        Buffer.add_char b '\n'))
     (List.sort compare entries);
   let text = Buffer.contents b in
   (* Written only when it changed: a warm compile writes nothing here. *)

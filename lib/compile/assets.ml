@@ -62,7 +62,6 @@ let slug path =
   if path = "/" then "home"
   else String.concat "-" (List.filter (( <> ) "") (String.split_on_char '/' path))
 
-(* Inline code can never close its own element: every "</tag", in any case, becomes "<\/tag". *)
 (* Inlined code cannot end its element early: "</script" (any case) becomes "<\/script", which JS and
    CSS read the same. In a script, "<!--" also becomes "\x3C!--": it would put the HTML parser in a
    state where the closing tag lfm writes no longer closes the element. *)

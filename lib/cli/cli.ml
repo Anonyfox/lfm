@@ -174,7 +174,7 @@ let compile_cmd ~json (p : Args.parsed) =
     (* Encode work appears only when it happened (6.4). *)
     ^
     if s.encoded = 0 then ""
-    else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.seconds
+    else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.encode_seconds
   in
   let next =
     if e > 0 then "fix the first error above and compile again"

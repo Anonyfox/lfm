@@ -113,8 +113,6 @@ let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
   in
   (!fields, result)
 
-(* The URL path a site is served under, ending in "/": "https://x.dev/docs" → "/docs/". *)
-
 (* public/ in each page and _public/ at a site's root, with the folder each ships to. *)
 let public_folders : Discover.project -> (string * string) list = function
   | Standalone p -> [ (Filename.concat p.dir "public", "") ]
