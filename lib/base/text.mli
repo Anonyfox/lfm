@@ -16,6 +16,9 @@ val drop_prefix : prefix:string -> string -> string option
 val at : string -> int -> string -> bool
 (** [at s pos sub]: [sub] occurs in [s] at [pos], without copying. *)
 
+val at_ci : string -> int -> string -> bool
+(** {!at}, ignoring ASCII case. *)
+
 val starts_with_ci : prefix:string -> string -> bool
 (** [String.starts_with], ignoring ASCII case. *)
 

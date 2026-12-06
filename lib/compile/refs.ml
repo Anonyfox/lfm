@@ -111,15 +111,55 @@ let unpercent s =
     go 0;
     Buffer.contents b
 
-(* [srcset] candidates: "a.jpg 1x, b.jpg 2x" → [("a.jpg", "1x"); ("b.jpg", "2x")]. A URL may contain
-   commas only when it is not followed by a space, as the HTML spec splits them. *)
+(* [srcset] candidates: "a.jpg 1x, b.jpg 2x" → [("a.jpg", "1x"); ("b.jpg", "2x")], as the HTML spec
+   parses them: a URL runs to whitespace (so it may hold commas, as data: URLs do) and trailing
+   commas end it; descriptors run to a comma outside parentheses; any HTML whitespace separates. *)
 let candidates s =
-  String.split_on_char ',' s
-  |> List.filter_map (fun c ->
-      match String.split_on_char ' ' (String.trim c) |> List.filter (( <> ) "") with
-      | [] -> None
-      | [ u ] -> Some (u, "")
-      | u :: d -> Some (u, String.concat " " d))
+  let n = String.length s in
+  let sp = Lfm_base.Text.is_space in
+  let rec skip i p = if i < n && p s.[i] then skip (i + 1) p else i in
+  let rec go i acc =
+    let i = skip i (fun c -> sp c || c = ',') in
+    if i >= n then List.rev acc
+    else
+      let j = skip i (fun c -> not (sp c)) in
+      let url = String.sub s i (j - i) in
+      if String.ends_with ~suffix:"," url then
+        let rec strip u =
+          if String.ends_with ~suffix:"," u then strip (String.sub u 0 (String.length u - 1)) else u
+        in
+        go j ((strip url, "") :: acc)
+      else
+        (* Descriptors: up to a comma at depth 0, words split by whitespace. *)
+        let b = Buffer.create 8 and words = ref [] in
+        let word () =
+          if Buffer.length b > 0 then (
+            words := Buffer.contents b :: !words;
+            Buffer.clear b)
+        in
+        let rec desc k depth =
+          if k >= n then k
+          else
+            match s.[k] with
+            | ',' when depth = 0 -> k + 1
+            | '(' ->
+                Buffer.add_char b '(';
+                desc (k + 1) (depth + 1)
+            | ')' ->
+                Buffer.add_char b ')';
+                desc (k + 1) (max 0 (depth - 1))
+            | c when sp c && depth = 0 ->
+                word ();
+                desc (k + 1) depth
+            | c ->
+                Buffer.add_char b c;
+                desc (k + 1) depth
+        in
+        let next = desc j 0 in
+        word ();
+        go next ((url, String.concat " " (List.rev !words)) :: acc)
+  in
+  go 0 []
 
 let join_candidates l =
   String.concat ", " (List.map (fun (u, d) -> if d = "" then u else u ^ " " ^ d) l)
@@ -130,7 +170,7 @@ let style_urls s =
   let acc = ref [] in
   let rec go i =
     if i + 4 <= n then
-      if lower (String.sub s i 4) = "url(" then (
+      if Lfm_base.Text.at_ci s i "url(" then (
         let j = ref (i + 4) in
         while !j < n && s.[!j] = ' ' do
           incr j
@@ -294,3 +334,12 @@ let%test "walk resolves from each node's origin and drops the marks" =
   = [ "page/a.jpg"; "shared/card/b.jpg"; "shared/card/b.jpg"; "shared/card/c.jpg"; "page/d.pdf" ]
   && H.to_string out = "<img src=\"X\"><img src=\"X\" srcset=\"X 1x, X 2x\"><a href=\"X\"></a>"
   && not (List.exists (function H.Origin _ -> true | _ -> false) out)
+
+let%test "srcset candidates as the HTML spec splits them" =
+  candidates "a.jpg 1x, b.jpg 2x" = [ ("a.jpg", "1x"); ("b.jpg", "2x") ]
+  && candidates "data:image/svg+xml,%3Csvg%3E 1x, b.jpg\t2x"
+     = [ ("data:image/svg+xml,%3Csvg%3E", "1x"); ("b.jpg", "2x") ]
+  && candidates "a.jpg,b.jpg 2x" = [ ("a.jpg,b.jpg", "2x") ]
+  && candidates "a.jpg, b.jpg 2x" = [ ("a.jpg", ""); ("b.jpg", "2x") ]
+  && candidates "\n a.jpg\n480w,\n b.jpg 960w \n" = [ ("a.jpg", "480w"); ("b.jpg", "960w") ]
+  && candidates "" = []

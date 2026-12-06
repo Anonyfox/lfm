@@ -35,6 +35,16 @@ let at s pos sub =
   let rec eq k = k = m || (s.[pos + k] = sub.[k] && eq (k + 1)) in
   eq 0
 
+let at_ci s pos sub =
+  let m = String.length sub in
+  pos >= 0
+  && pos + m <= String.length s
+  &&
+  let rec eq k =
+    k = m || (Char.lowercase_ascii s.[pos + k] = Char.lowercase_ascii sub.[k] && eq (k + 1))
+  in
+  eq 0
+
 let starts_with_ci ~prefix s =
   let m = String.length prefix in
   String.length s >= m
@@ -63,6 +73,8 @@ let%test "find" =
   && (not (at "ab" (-1) "a"))
   && at "ab" 2 ""
   && drop_prefix ~prefix:"--" "--json" = Some "json"
+  && at_ci "a URL(x)" 2 "url("
+  && (not (at_ci "ur" 0 "url("))
   && drop_prefix ~prefix:"--" "-j" = None
 
 let%prop "agrees with a naive search [budget 100ms: 100 random pairs]" =
