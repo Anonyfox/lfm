@@ -28,9 +28,11 @@ type registry = {
   root : string;
   table : (string, t) Hashtbl.t;
   digests : (string, string) Hashtbl.t;  (** fonts and SVG images, each hashed once per compile *)
+  images : (string * string, string list) Hashtbl.t;  (** each SVG's image files, read once *)
 }
 
-let registry ~root cache = { cache; root; table = Hashtbl.create 64; digests = Hashtbl.create 8 }
+let registry ~root cache =
+  { cache; root; table = Hashtbl.create 64; digests = Hashtbl.create 8; images = Hashtbl.create 8 }
 
 (* The files an SVG's <image> and <feImage> elements name (href or xlink:href, as the SVG is parsed:
    any spacing, unquoted values, entities decoded), relative to the SVG's own folder: their bytes
@@ -78,6 +80,14 @@ let spec = function
   | Icon (Icons.Ico _ as z) -> ("icon:" ^ Icons.label z, "ico")
   | Icon z -> ("icon:" ^ Icons.label z, "png")
 
+let images_of r ~display src =
+  match Hashtbl.find_opt r.images (display, src) with
+  | Some l -> l
+  | None ->
+      let l = svg_images ~display src in
+      Hashtbl.replace r.images (display, src) l;
+      l
+
 let get r ~digest ~display ?(fonts = []) src op =
   let op_s, ext = spec op in
   let file_key files =
@@ -98,7 +108,7 @@ let get r ~digest ~display ?(fonts = []) src op =
     Digest.to_hex
       (Digest.string
          (String.concat "|"
-            [ digest; op_s; recipe; file_key fonts; file_key (svg_images ~display src) ]))
+            [ digest; op_s; recipe; file_key fonts; file_key (images_of r ~display src) ]))
   in
   match Hashtbl.find_opt r.table key with
   | Some v -> v

@@ -267,7 +267,10 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     (fun ((p : page), refs) ->
       let use abs =
         let s = source abs in
-        if not (List.mem p.path s.pages) then s.pages <- p.path :: s.pages
+        (* A page's references come together: it is at the head if it is there at all. *)
+        match s.pages with
+        | q :: _ when q = p.path -> ()
+        | _ -> s.pages <- p.path :: s.pages
       in
       List.iter
         (function
@@ -587,10 +590,23 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         Hashtbl.replace copied s.abs url;
         url
   in
-  let file_data_url (s : source) =
-    "data:" ^ Ext.mime s.display ^ ";base64,"
-    ^ Base64.encode (Option.value ~default:"" (Fs.read s.abs))
+  (* An inlined file is read and encoded once, however many pages inline it (Compact mode inlines
+     shared items on every page): made outside the lock, kept under it. *)
+  let data_urls = Hashtbl.create 16 in
+  let memo_url key make =
+    match locked (fun () -> Hashtbl.find_opt data_urls key) with
+    | Some u -> u
+    | None ->
+        let u = make () in
+        locked (fun () -> Hashtbl.replace data_urls key u);
+        u
   in
+  let file_data_url (s : source) =
+    memo_url s.abs (fun () ->
+        "data:" ^ Ext.mime s.display ^ ";base64,"
+        ^ Base64.encode (Option.value ~default:"" (Fs.read s.abs)))
+  in
+  let variant_data_url (v : Variant.t) = memo_url v.cache_file (fun () -> Variant.data_url v) in
   let size f = match Unix.stat f with st -> st.st_size | exception _ -> max_int in
   (* An image shipped as it is (SVG, animated GIF) is inlined by the same rule as an encoded one. *)
   let inline_copy ~shared (s : source) =
@@ -604,7 +620,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     match (Hashtbl.find_opt other_plans (abs, kind), kind) with
     | Some (Single v), Social when Variant.ok v -> Some (absolute_url (as_file v))
     | Some (Single v), Picture when Variant.ok v && inline_variant ~shared:(shared abs) v ->
-        Some (Variant.data_url v)
+        Some (variant_data_url v)
     | Some (Single v), _ when Variant.ok v -> Some (as_file v ^ frag)
     | Some (Copied s), Social -> Some (absolute_url (copy s))
     | Some (Copied s), Picture when frag = "" && inline_copy ~shared:(shared abs) s ->
@@ -664,7 +680,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
               | Some (Copied s) -> A.set "src" (copy s ^ frag) attrs
               | Some (Single v) when Variant.ok v ->
                   if may_inline && inline_variant ~shared:(shared abs) v then
-                    inlined (Variant.data_url v)
+                    inlined (variant_data_url v)
                   else A.set "src" (as_file v) attrs
               | Some (Variants (vs, fallback)) when List.for_all (fun (v, _) -> Variant.ok v) vs ->
                   let largest =
@@ -674,7 +690,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                       fallback vs
                   in
                   if inline_variant ~shared:(shared abs) largest then
-                    inlined (Variant.data_url largest)
+                    inlined (variant_data_url largest)
                   else
                     A.set "src" (as_file fallback) attrs
                     |> A.set "srcset"
@@ -768,7 +784,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
           | Some (abs, frag) -> (
               match Hashtbl.find_opt other_plans (abs, css_kind abs) with
               | Some (Single v) when Variant.ok v ->
-                  if inline_variant ~shared:false v then Variant.data_url v else as_file v ^ frag
+                  if inline_variant ~shared:false v then variant_data_url v else as_file v ^ frag
               | Some (Copied s) when frag = "" && (mode = Compact || inline_copy ~shared:false s) ->
                   file_data_url s
               | Some (Copied s) -> copy s ^ frag
