@@ -2724,9 +2724,17 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        11 contexts. 306 tests, 9 Rust, 2 Go.
    - **Consolidation after the reviews.** `Placement` holds the whole escaping policy: every place
      a value is refused is one typed reason with one wording, and Structure only decides which one
-     applies. Redundant memo tables and clumsy helpers left by fixes were folded away. Known debt:
-     `Media.run` is one 800-line function of five stages sharing closures; it splits into resolve,
-     plan and place modules over a state record before deliverables add to it.
+     applies. Redundant memo tables and clumsy helpers left by fixes were folded away.
+   - **Media split into its stages (2026-12-06).** `Media.run` was one 800-line function whose five
+     stages shared closures. It is now a 30-line orchestration over four modules, each with its own
+     interface:
+     - `Media_state` holds the run's sources, findings, lock, cache and index, with probe and digest.
+     - `Media_resolve` collects and resolves references and finds icons.
+     - `Media_plan` decides what ships and encodes it.
+     - `Media_place` inlines or ships every reference and rewrites the pages.
+     Each stage hands the next an abstract result with accessors, so no stage reaches into another's
+     tables. A media site in all three bundling modes, cold and warm, gives byte-identical output,
+     index and findings before and after.
 
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.

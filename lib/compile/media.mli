@@ -2,7 +2,7 @@
     checked against the site's boundary, images probed and encoded once each into the [.lfm/] cache,
     and every reference placed inline or as a content-hashed file under [/_assets/]. *)
 
-type page = {
+type page = Media_state.page = {
   path : string;
   dir : string;
   html : Lfm_tmpl.Html.node list;

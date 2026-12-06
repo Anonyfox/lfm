@@ -1,0 +1,20 @@
+(** Stage 5 of a media run: every reference placed inline (a data: URL) or as a content-hashed file
+    under [/_assets/] by the bundling mode (6.2), each page rewritten in parallel: [srcset] for its
+    variants, [og:image] sizes, the icon links it lacks. *)
+
+type t = {
+  pages : (string * Lfm_tmpl.Html.node list) list;
+  css : (string * string) list;  (** Each CSS [url()] placeholder and the URL that replaces it. *)
+  files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)
+}
+
+val run :
+  ?par:Lfm_par.t ->
+  Media_state.t ->
+  Media_resolve.t ->
+  Media_plan.t ->
+  mode:Bundling.mode ->
+  base_path:string ->
+  site_url:string ->
+  Media_state.page list ->
+  t
