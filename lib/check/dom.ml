@@ -19,6 +19,7 @@ let hidden_bit = 4
 let inactive_bit = 8
 let aria_hidden_bit = 16
 let closed_bit = 32
+let reason_bit = 64
 
 (* The namespace an element's children are parsed in. *)
 type ns = Html_ns | Svg | Math
@@ -103,7 +104,11 @@ let build ?at nodes =
               lor (if html && H.Attr.mem attrs "hidden" then hidden_bit lor inactive_bit
                    else if html && H.Attr.mem attrs "inert" then inactive_bit
                    else 0)
-              lor if H.Attr.get attrs "aria-hidden" = Some "true" then aria_hidden_bit else 0
+              lor (if H.Attr.get attrs "aria-hidden" = Some "true" then aria_hidden_bit else 0)
+              lor
+              match H.Attr.get attrs "data-reason" with
+              | Some r when String.trim r <> "" -> reason_bit
+              | _ -> 0
             in
             d.name.(i) <- name;
             d.tag.(i) <- (if html then Tag.of_name name else Tag.other);
@@ -181,6 +186,7 @@ let hidden d i = flag d i hidden_bit
 let inactive d i = flag d i inactive_bit
 let aria_hidden d i = flag d i aria_hidden_bit
 let closed d i = flag d i closed_bit
+let reasoned d i = flag d i reason_bit
 let at d i = d.at.(i)
 
 let label d i =
@@ -262,6 +268,8 @@ let%test "templates, hidden, inert and closed dialogs and details are inactive; 
   && (not (closed d (find d "em")))
   && (not (closed d (find d "button")))
   && aria_hidden (dom "<div aria-hidden=true><i>x</i></div>") 4
+  && reasoned (dom "<div data-reason=\"R3: brand\"><i>x</i></div>") 4
+  && (not (reasoned (dom "<div data-reason=\" \"><i>x</i></div>") 4))
   && not (aria_hidden (dom "<div aria-hidden=false><i>x</i></div>") 4)
 
 let%test "attributes read as plain text, names lowercase; labels name the element" =

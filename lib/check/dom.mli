@@ -68,6 +68,10 @@ val closed : t -> int -> bool
 (** Inside a closed [<dialog>] or [<details>] (outside the details' summary): not shown as the page
     loads. *)
 
+val reasoned : t -> int -> bool
+(** The element or an ancestor carries [data-reason="…"] with text: a decision the author
+    documented, exempt from the design and copy rules (section 13). *)
+
 val inactive : t -> int -> bool
 (** Never focused or used as the page loads: in a template, [hidden] or [inert] (or inside one), or
     inside a closed [<dialog>] or [<details>] (outside the details' summary). *)

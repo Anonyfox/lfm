@@ -156,7 +156,7 @@ let hidden_check =
         | Some h1 ->
             let rec up n =
               if n < 0 || List.mem (Dom.name d n) [ "body"; "html" ] then ()
-              else if Dom.has d n "data-design-reason" || Dom.has d n "data-slop-skip" then ()
+              else if Dom.reasoned d n then ()
               else
                 let get = Styles.get c Styles.phone n in
                 (* The animation first: Stylo applies its first frame, so the opacity it sets
@@ -213,7 +213,9 @@ let%test "hidden start: opacity, visibility or an invisible first frame, on the 
        "<style>@keyframes up{from{transform:translateY(4px)}to{transform:none}} h1{animation:up \
         1s}</style><h1>T</h1>"
        "ux.hidden-start"
-  && quiet "<style>h1{opacity:0}</style><h1 data-design-reason=reveal>T</h1>" "ux.hidden-start"
+  && quiet
+       "<style>h1{opacity:0}</style><h1 data-reason=\"R12: the hero fades in on purpose\">T</h1>"
+       "ux.hidden-start"
   && quiet "<h1>T</h1>" "ux.hidden-start"
 
 let%test "reduced motion: moving animations, slow transform transitions and smooth scrolling" =
