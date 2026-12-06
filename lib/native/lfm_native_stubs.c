@@ -41,7 +41,9 @@ typedef void (*release_fn)(byte *, size_t);
 
 static void go_release(byte *p, size_t n) { (void)n; lfm_go_free(p); }
 
-static value call(value req, engine_fn engine, release_fn release, const char *what) {
+/* An engine that answers nothing (it never should) gives an empty string, which the OCaml side
+   reports as an error like any unreadable answer: no exception escapes the result contract. */
+static value call(value req, engine_fn engine, release_fn release) {
   CAMLparam1(req);
   CAMLlocal1(out);
   size_t n = caml_string_length(req), m = 0;
@@ -52,24 +54,24 @@ static value call(value req, engine_fn engine, release_fn release, const char *w
   byte *r = engine(c, n, &m);
   caml_acquire_runtime_system();
   free(c);
-  if (r == NULL) caml_failwith(what);
+  if (r == NULL) CAMLreturn(caml_alloc_string(0));
   out = caml_alloc_initialized_string(m, (const char *)r);
   release(r, m);
   CAMLreturn(out);
 }
 
 value lfm_native_css_bundle(value req) {
-  return call(req, (engine_fn)lfm_css_bundle, lfm_rs_free, "Lightning CSS returned nothing");
+  return call(req, (engine_fn)lfm_css_bundle, lfm_rs_free);
 }
 
 value lfm_native_image_probe(value req) {
-  return call(req, (engine_fn)lfm_image_probe, lfm_rs_free, "the image probe returned nothing");
+  return call(req, (engine_fn)lfm_image_probe, lfm_rs_free);
 }
 
 value lfm_native_image_encode(value req) {
-  return call(req, (engine_fn)lfm_image_encode, lfm_rs_free, "the image encoder returned nothing");
+  return call(req, (engine_fn)lfm_image_encode, lfm_rs_free);
 }
 
 value lfm_native_js_bundle(value req) {
-  return call(req, lfm_js_bundle, go_release, "esbuild returned nothing");
+  return call(req, lfm_js_bundle, go_release);
 }

@@ -79,15 +79,22 @@ module Frame = struct
   (* The header, and a reader of the blobs it names. *)
   let decode s =
     let n = String.length s in
-    if n < 8 then Error "the answer is shorter than its frame header"
+    if n = 0 then Error "there is no answer"
+    else if n < 8 then Error "the answer is shorter than its frame header"
     else
-      let h = Int64.to_int (String.get_int64_le s 0) in
-      if h < 0 || h > n - 8 then Error "the answer's header runs past its end"
+      (* Compared as 64 bits before converting: a length past OCaml's int never wraps around. *)
+      let h64 = String.get_int64_le s 0 in
+      if Int64.compare h64 0L < 0 || Int64.compare h64 (Int64.of_int (n - 8)) > 0 then
+        Error "the answer's header runs past its end"
       else
+        let h = Int64.to_int h64 in
         let blobs = 8 + h in
+        let room = n - blobs in
+        (* Each bound checked on its own, so no sum can overflow. *)
         let blob v k =
           match req k v with
-          | `List [ `Int off; `Int len ] when off >= 0 && len >= 0 && blobs + off + len <= n ->
+          | `List [ `Int off; `Int len ]
+            when off >= 0 && len >= 0 && off <= room && len <= room - off ->
               String.sub s (blobs + off) len
           | _ -> malformed (k ^ " is not a blob in the answer")
         in
@@ -609,3 +616,23 @@ let%test "an SVG's image files are read beside it and only inside the site [budg
   && Result.is_error (encode (Filename.concat tmp "secret.png"))
   && Result.is_error (encode "https://example.com/x.png")
   && Result.is_error (encode "missing.png")
+
+let%test "frame bounds never overflow: huge lengths and offsets are errors" =
+  let frame header blobs =
+    let h = Json.to_string header in
+    let b = Bytes.create 8 in
+    Bytes.set_int64_le b 0 (Int64.of_int (String.length h));
+    Bytes.to_string b ^ h ^ blobs
+  in
+  let huge = Bytes.create 8 in
+  Bytes.set_int64_le huge 0 Int64.max_int;
+  let blob_of s =
+    match Frame.decode s with
+    | Ok (v, blob) -> ( try Ok (blob v "b") with Malformed m -> Error m)
+    | Error e -> Error e
+  in
+  Result.is_error (Frame.decode "")
+  && Result.is_error (Frame.decode (Bytes.to_string huge ^ "{}"))
+  && Result.is_error (blob_of (frame (`Assoc [ ("b", `List [ `Int max_int; `Int 2 ]) ]) "xy"))
+  && Result.is_error (blob_of (frame (`Assoc [ ("b", `List [ `Int 1; `Int max_int ]) ]) "xy"))
+  && blob_of (frame (`Assoc [ ("b", `List [ `Int 1; `Int 1 ]) ]) "xy") = Ok "y"

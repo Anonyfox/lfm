@@ -124,7 +124,9 @@ func lfm_js_bundle(req *C.uchar, length C.size_t, outLen *C.size_t) (answer *C.u
 			answer = reply(response{Error: fmt.Sprintf("panic: %v", p)}, outLen)
 		}
 	}()
-	f, err := parseFrame(C.GoBytes(unsafe.Pointer(req), C.int(length)))
+	// The request is read in place: the C side keeps it alive until this call returns, every string
+	// taken from it is copied, and its length is never narrowed to an int32.
+	f, err := parseFrame(unsafe.Slice((*byte)(unsafe.Pointer(req)), int(length)))
 	if err != nil {
 		return reply(response{Error: err.Error()}, outLen)
 	}
