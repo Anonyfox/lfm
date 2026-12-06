@@ -21,8 +21,11 @@ let files dir =
    ("site/about/public", "about/"). [root]: nothing may lead outside it through a symlink. *)
 let collect ~root ~folders (outputs : Output.t list) =
   let real_root = try Unix.realpath root with Unix.Unix_error _ -> root in
+  (* Paths compare without case: on a case-insensitive file system (macOS, Windows) Robots.txt and
+     robots.txt are one file, and which one survives would depend on the order of the writes. *)
+  let key = String.lowercase_ascii in
   let taken = Hashtbl.create 64 in
-  List.iter (fun (o : Output.t) -> Hashtbl.replace taken o.path ()) outputs;
+  List.iter (fun (o : Output.t) -> Hashtbl.replace taken (key o.path) o.path) outputs;
   let seen = Hashtbl.create 16 in
   let findings = ref [] and add = ref [] and replaced = Hashtbl.create 4 in
   List.iter
@@ -39,27 +42,32 @@ let collect ~root ~folders (outputs : Output.t list) =
                   "Copy the file in instead of linking to it."
                 :: !findings
           | _ | (exception Unix.Unix_error _) -> (
-              match Hashtbl.find_opt seen path with
+              match Hashtbl.find_opt seen (key path) with
               | Some first ->
                   findings :=
                     finding Compile_rules.public_collision full
-                      (Printf.sprintf "%s ships to /%s, like %s." shown path first)
+                      (Printf.sprintf
+                         "%s ships to /%s, like %s (names that differ only in case are one file on \
+                          many systems)."
+                         shown path first)
                       "Keep one of the two files."
                     :: !findings
-              | None ->
-                  Hashtbl.replace seen path shown;
-                  if Hashtbl.mem taken path then
-                    if List.mem path replaceable then (
-                      Hashtbl.replace replaced path ();
-                      add := { Output.path; body = Copy full } :: !add)
-                    else
-                      findings :=
-                        finding Compile_rules.public_collision full
-                          (Printf.sprintf "%s would replace /%s, which lfm generates." shown path)
-                          "Rename or remove the file; only robots.txt, sitemap.xml and favicon.ico \
-                           may be replaced."
-                        :: !findings
-                  else add := { Output.path; body = Copy full } :: !add))
+              | None -> (
+                  Hashtbl.replace seen (key path) shown;
+                  match Hashtbl.find_opt taken (key path) with
+                  | Some generated ->
+                      if generated = path && List.mem path replaceable then (
+                        Hashtbl.replace replaced path ();
+                        add := { Output.path; body = Copy full } :: !add)
+                      else
+                        findings :=
+                          finding Compile_rules.public_collision full
+                            (Printf.sprintf "%s would replace /%s, which lfm generates." shown
+                               generated)
+                            "Rename or remove the file; only robots.txt, sitemap.xml and \
+                             favicon.ico may be replaced, under exactly those names."
+                          :: !findings
+                  | None -> add := { Output.path; body = Copy full } :: !add)))
         (files dir))
     folders;
   let outputs = List.filter (fun (o : Output.t) -> not (Hashtbl.mem replaced o.path)) outputs in
@@ -88,3 +96,17 @@ let%test "public files ship; defaults are replaced; other collisions are errors"
     | { body = Copy _; _ } -> true
     | _ -> false)
   && List.map (fun (d : Diagnostic.t) -> d.rule) ds = [ Rule.id Compile_rules.public_collision ]
+
+let%test "a name that differs only in case collides" =
+  Fs.with_temp_dir "lfm-public" @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  w "_public/Robots.txt" "x";
+  w "_public/about/x.txt" "x";
+  w "about/public/X.txt" "x";
+  let _, ds =
+    collect ~root
+      ~folders:
+        [ (Filename.concat root "_public", ""); (Filename.concat root "about/public", "about/") ]
+      [ { Output.path = "robots.txt"; body = Bytes "gen" } ]
+  in
+  List.length ds = 2
