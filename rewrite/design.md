@@ -1508,6 +1508,36 @@ Further results:
 - **Fidelity.** The frames of all four pages match what a browser shows at a glance (layout, type,
   images, gradients); a systematic comparison with Chrome is the nightly oracle's job (6.5).
 - **Size.** The probe (Blitz, Stylo, Taffy, Parley, vello_cpu, `image`) is 13.7 MB stripped.
+- **lexbor against html5ever: html5ever wins by not being a new dependency.** On the four pages
+  lexbor parses in 0.03–0.16 ms, html5ever (with its reference DOM) in 0.09–0.44 ms; node counts are
+  identical. Both are noise next to 5–22 ms of layout. Blitz already links html5ever, Stylo's `selectors`
+  and the `url` crate, so foreign pages parse with html5ever (line numbers through the tree sink), selectors
+  come from `selectors`, URLs from `url`; lexbor is not linked. This changes the parsing plan below
+  (Proposed until the owner agrees).
+- **quickjs-ng with a DOM bound to Blitz: runs the real scripts, fits.** `spike/js-probe`:
+  quickjs-ng 0.18 (through rquickjs), a thin JS DOM whose state lives in the Blitz document (about 20
+  native calls: selectors, attributes, text, tree edits, inline style, geometry, computed style), and a
+  virtual clock that runs timers, `IntersectionObserver`, `ResizeObserver`, scroll events and
+  `requestAnimationFrame` frame by frame. All four pages' scripts run without errors: the anonyfox.com
+  kit (18 KB module) and horizon's inline script. Per page and viewport, five virtual seconds at 60
+  frames while scrolling the whole page:
+
+  | Page | Script execution | 300 frames | DOM mutations | Forced layouts | All script work |
+  | --- | --- | --- | --- | --- | --- |
+  | hochzeit | 0.25 ms | 1.0 ms | 9 | 1 (0.07 ms) | 2.1 ms |
+  | datenschutz | 1.0 ms | 2.3 ms | 6 | 1 (1.7 ms) | 4.3 ms |
+  | _index | 1.1 ms | 0.5 ms | 2 | 0 | 2.8–3.3 ms |
+  | cv | 7.4–8.6 ms | 8.6–18.7 ms | 74 | 4 (11–20 ms) | 17–28 ms |
+
+  - Under `prefers-reduced-motion` the same scripts do measurably less (cv: 71 mutations and 2 forced
+    layouts instead of 74 and 4): exactly the signal the reduced-motion rule needs, without a browser.
+  - The gaps the pages hit were `document.referrer`, reflected attributes (`value`, `checked`…), `URL`,
+    `URLSearchParams` and `console`; quickjs-ng has no `URL` and no `Intl` (horizon uses `Intl`). The
+    product binds `URL` to the `url` crate and `Intl` to ICU4X (already linked, section 10); every API a
+    page uses and lfm lacks is reported as unverified (6.5), never silently skipped.
+  - The cost that matters is restyle after mutations (cv: about 5 ms each, four times): Blitz restyles
+    more than the mutation invalidates. The same incremental-restyle work as for viewport changes fixes
+    both.
 - **Next optimisation**, measured as the largest remaining cost: Stylo restyles the whole tree on each
   viewport change (about 4 ms on the heaviest page). A restyle limited to what the media and viewport
   change affects is the target.
