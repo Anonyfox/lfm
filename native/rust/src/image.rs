@@ -512,7 +512,11 @@ fn png(w: u32, h: u32, rgba: &[u8], alpha: bool) -> Result<Vec<u8>, String> {
     let r = if alpha { image::ImageEncoder::write_image(enc, rgba, w, h, image::ExtendedColorType::Rgba8) }
             else { image::ImageEncoder::write_image(enc, &rgb_of(rgba), w, h, image::ExtendedColorType::Rgb8) };
     r.map_err(|e| e.to_string())?;
-    let mut opts = oxipng::Options::from_preset(2);
+    // PNG is written only for app icons, at most 512 px. Preset 1's two filter trials with deflate
+    // level 7: within 8 % of preset 2's size at a quarter of its time (a 512 px icon: 6 ms against
+    // 24 ms), which keeps a cold one-page compile in its 20 ms budget (C1).
+    let mut opts = oxipng::Options::from_preset(1);
+    opts.deflater = oxipng::Deflater::Libdeflater { compression: 7 };
     opts.strip = oxipng::StripChunks::All;
     Ok(oxipng::optimize_from_memory(&raw, &opts).unwrap_or(raw))
 }

@@ -15,6 +15,11 @@ let fs : Discover.fs =
                       (try Sys.is_directory (Filename.concat path name) with Sys_error _ -> false);
                   }))
         | exception Sys_error _ -> None);
+    file =
+      (fun path ->
+        match Unix.stat path with
+        | { st_kind = S_REG; _ } -> true
+        | _ | (exception Unix.Unix_error _) -> false);
     id =
       (fun path ->
         match Unix.stat path with

@@ -1,7 +1,14 @@
 open Lfm_base
 
 type entry = { name : string; is_dir : bool }
-type fs = { list : string -> entry list option; id : string -> string option; cwd : unit -> string }
+
+type fs = {
+  list : string -> entry list option;
+  file : string -> bool;
+  id : string -> string option;
+  cwd : unit -> string;
+}
+
 type page = { path : string; dir : string }
 
 type project =
@@ -156,21 +163,16 @@ let rec walk ~seen fs ~url ~dir ~at_root acc =
    group folders only. *)
 let find_root fs start =
   let rec up dir steps =
-    (* One listing per folder on the way up. *)
-    let entries = fs.list dir in
-    match entries with
-    | Some es when has es "lfm-root.json" -> Some (dir, steps)
-    | _ ->
-        let p = parent dir in
-        if p = dir then None
-        else
-          (* Only a group (a slug folder without lfm.json) or the starting page may be passed through. *)
-          let passable =
-            steps = []
-            || is_slug (base dir)
-               && match entries with Some es -> not (has es "lfm.json") | None -> false
-          in
-          if passable then up p (base dir :: steps) else None
+    (* Two file checks per folder on the way up, never a listing: a parent such as the system's
+       temporary folder or ~/Downloads may hold thousands of entries. *)
+    if fs.file (join dir "lfm-root.json") then Some (dir, steps)
+    else
+      let p = parent dir in
+      if p = dir then None
+      else
+        (* Only a group (a slug folder without lfm.json) or the starting page may be passed through. *)
+        let passable = steps = [] || (is_slug (base dir) && not (fs.file (join dir "lfm.json"))) in
+        if passable then up p (base dir :: steps) else None
   in
   up start []
 
@@ -244,7 +246,16 @@ let%fixture mem paths =
       if not (Hashtbl.mem dirs "/s") then Hashtbl.replace dirs "/s" [];
       go "/s" parts)
     paths;
-  { list = (fun d -> Hashtbl.find_opt dirs d); id = (fun d -> Some d); cwd = (fun () -> "/") }
+  {
+    list = (fun d -> Hashtbl.find_opt dirs d);
+    file =
+      (fun p ->
+        match Hashtbl.find_opt dirs (Filename.dirname p) with
+        | Some es -> has es (Filename.basename p)
+        | None -> false);
+    id = (fun d -> Some d);
+    cwd = (fun () -> "/");
+  }
 
 let%fixture site =
   mem

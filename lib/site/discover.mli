@@ -4,10 +4,16 @@
 
 type entry = { name : string; is_dir : bool }
 
-type fs = { list : string -> entry list option; id : string -> string option; cwd : unit -> string }
-(** [list path] is the entries of a directory ([None] if it is not one); [id path] its identity on
-    the disk (device and inode), so a symlink cycle is walked once; [cwd ()] the folder relative
-    starting folders are resolved against. The classifier never touches the disk itself. *)
+type fs = {
+  list : string -> entry list option;
+  file : string -> bool;
+  id : string -> string option;
+  cwd : unit -> string;
+}
+(** [list path] is the entries of a directory ([None] if it is not one); [file path] whether a
+    regular file is there (the search for a root asks this, never listing a parent); [id path] its
+    identity on the disk (device and inode), so a symlink cycle is walked once; [cwd ()] the folder
+    relative starting folders are resolved against. The classifier never touches the disk itself. *)
 
 type page = {
   path : string;
