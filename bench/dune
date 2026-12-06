@@ -10,3 +10,10 @@
  (alias bench)
  (action
   (run %{exe:budgets.exe} %{exe:../bin/main.exe})))
+
+; In-process compile of a site, repeated: for profiling the pipeline without process noise.
+
+(executable
+ (name compile_loop)
+ (modules compile_loop)
+ (libraries lfm_site lfm_compile unix))

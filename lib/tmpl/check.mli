@@ -24,11 +24,12 @@ val infer :
 val page :
   file:string ->
   page:Value.t ->
-  site:Value.t ->
+  site:shape ->
   components:component list ->
   Structure.node list ->
   Lfm_base.Diagnostic.t list
-(** Checks a page template and every component call in it. *)
+(** Checks a page template and every component call in it. [site] is the site's shape, computed once
+    per compile with {!shape_of}. *)
 
 val component_name : string -> (unit, string * string) result
 (** A component folder name: [a-z][a-z0-9_]*, not a reserved name. [Error (what, fix)]. *)

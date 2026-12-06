@@ -614,7 +614,7 @@ let page ~file ~page:pv ~site ~components ns =
       found = ref [];
       comps = components;
       guards = [];
-      vars = [ ("page", shape_of pv); ("site", shape_of site) ];
+      vars = [ ("page", shape_of pv); ("site", site) ];
       via = "";
       reads = Hashtbl.create 32;
     }
@@ -653,7 +653,7 @@ let card =
   | Ok c -> c
   | Error _ -> failwith "card"
 
-let chk s = page ~file:"page.html" ~page:pv ~site ~components:[ card ] (st s)
+let chk s = page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components:[ card ] (st s)
 let msgs s = List.map (fun (d : Diagnostic.t) -> d.message) (chk s)
 let fixes s = List.map (fun (d : Diagnostic.t) -> d.fix) (chk s)
 

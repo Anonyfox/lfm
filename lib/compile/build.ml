@@ -57,7 +57,7 @@ let compile (project : Discover.project) =
     match Project.root_config project with Ok c -> (c, []) | Error ds -> (None, ds)
   in
   (* Every page's config, in scope or not: site.pages and the links need the whole site. *)
-  let configs = List.map (fun p -> (p, Project.config project p)) pages in
+  let configs = List.map (fun p -> (p, Project.config ?root:root_cfg project p)) pages in
   let cfg_errs =
     List.concat_map (fun (_, r) -> match r with Error ds -> ds | Ok _ -> []) configs
   in
@@ -68,6 +68,8 @@ let compile (project : Discover.project) =
   in
   let model = Model.build ~root:root_cfg loaded in
   let slash = match loaded with p :: _ -> Model.slash root_cfg p.config | [] -> true in
+  (* The site's shape is the same for every page: computed once. *)
+  let site_shape = Lfm_tmpl.Check.shape_of model.site in
   let render_page ((p : Discover.page), page_v) =
     let file = Filename.concat p.dir "page.html" in
     match read file with
@@ -87,7 +89,7 @@ let compile (project : Discover.project) =
         | Error d -> Error [ d ]
         | Ok nodes -> (
             match
-              Lfm_tmpl.Check.page ~file ~page:page_v ~site:model.site ~components:comps nodes
+              Lfm_tmpl.Check.page ~file ~page:page_v ~site:site_shape ~components:comps nodes
             with
             | _ :: _ as ds -> Error ds
             | [] -> (

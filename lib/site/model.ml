@@ -86,9 +86,6 @@ let key_rules ~in_site (pages : page_in list) (root : Config.t option) =
   in
   Option.fold ~none:[] ~some:check root @ List.concat_map (fun p -> check p.config) pages
 
-let is_prefix pre s =
-  String.length s > String.length pre && String.sub s 0 (String.length pre) = pre
-
 let build ~root pages =
   let pages = List.sort (fun a b -> compare a.page.path b.page.path) pages in
   let site_cfg =
@@ -106,32 +103,42 @@ let build ~root pages =
     in
     fields @ [ ("path", V.Str path); ("url", V.Str (base ^ path)) ]
   in
-  let owns = List.map (fun p -> (p.page.path, own p)) pages in
-  let summary path = V.Map (List.assoc path owns) in
-  (* Parent: the nearest page above in the URL tree; groups without an index page are skipped. *)
+  let owns = Hashtbl.create (List.length pages) in
+  List.iter (fun p -> Hashtbl.replace owns p.page.path (own p)) pages;
+  let summary path = V.Map (Hashtbl.find owns path) in
+  (* Parent: the nearest page above in the URL tree, found by walking up the path's segments
+     (groups without an index page are skipped). O(depth), not O(pages). *)
+  let up path =
+    match String.rindex_opt path '/' with Some 0 | None -> "/" | Some i -> String.sub path 0 i
+  in
   let parent_of path =
     if path = "/" then None
     else
-      List.fold_left
-        (fun best (q, _) ->
-          let pre = if q = "/" then "/" else q ^ "/" in
-          if q <> path && (q = "/" || is_prefix pre path) then
-            match best with Some b when String.length b >= String.length q -> best | _ -> Some q
-          else best)
-        None owns
+      let rec go p = if Hashtbl.mem owns p then Some p else if p = "/" then None else go (up p) in
+      go (up path)
   in
-  let rec ancestors path = match parent_of path with None -> [] | Some p -> ancestors p @ [ p ] in
+  let parents = Hashtbl.create (List.length pages) in
+  List.iter (fun p -> Hashtbl.replace parents p.page.path (parent_of p.page.path)) pages;
+  let children = Hashtbl.create 16 in
+  List.iter
+    (fun p ->
+      match Hashtbl.find parents p.page.path with
+      | Some q ->
+          Hashtbl.replace children q
+            (p.page.path :: (try Hashtbl.find children q with Not_found -> []))
+      | None -> ())
+    (List.rev pages);
+  let rec ancestors path =
+    match Hashtbl.find parents path with None -> [] | Some p -> ancestors p @ [ p ]
+  in
   let full (p : page_in) =
     let path = p.page.path in
     V.Map
-      (List.assoc path owns
+      (Hashtbl.find owns path
       @ [
-          ("parent", match parent_of path with Some q -> summary q | None -> V.None_);
+          ("parent", match Hashtbl.find parents path with Some q -> summary q | None -> V.None_);
           ( "children",
-            V.List
-              (List.filter_map
-                 (fun (q, _) -> if parent_of q = Some path then Some (summary q) else None)
-                 owns) );
+            V.List (List.map summary (try Hashtbl.find children path with Not_found -> [])) );
           ("ancestors", V.List (List.map summary (ancestors path)));
         ])
   in

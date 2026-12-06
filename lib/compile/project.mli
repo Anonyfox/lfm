@@ -9,6 +9,7 @@ val root_config :
 (** The site's [lfm-root.json]; [None] for a standalone page. *)
 
 val config :
+  ?root:Lfm_site.Config.t ->
   Lfm_site.Discover.project ->
   Lfm_site.Discover.page ->
   (Lfm_site.Config.t, Lfm_base.Diagnostic.t list) result

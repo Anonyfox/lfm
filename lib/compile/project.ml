@@ -62,7 +62,15 @@ let root_config : Discover.project -> (Config.t option, Lfm_base.Diagnostic.t li
   | Standalone _ -> Ok None
   | Site { root; _ } -> Result.map Option.some (load (Filename.concat root "lfm-root.json"))
 
-let config (project : Discover.project) (page : Discover.page) =
+let rec config ?root (project : Discover.project) (page : Discover.page) =
+  match (root, project) with
+  | Some r, Discover.Site _ ->
+      Result.map
+        (fun p -> Config.merge ~root:r ~page:p)
+        (load (Filename.concat page.dir "lfm.json"))
+  | _ -> config_uncached project page
+
+and config_uncached (project : Discover.project) (page : Discover.page) =
   let page_cfg = load (Filename.concat page.dir "lfm.json") in
   match project with
   | Standalone _ -> page_cfg
