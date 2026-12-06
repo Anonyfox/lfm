@@ -361,7 +361,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
             Rule.report Compile_rules.engine e
               ~fix:"Report this to lfm with the script that caused it.";
           ];
-        { outputs = []; entries = []; imports = []; errors = []; warnings = [] }
+        N.Js.empty
   in
   add
     (List.map

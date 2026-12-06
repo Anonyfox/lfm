@@ -5,7 +5,10 @@ let of_config (c : Lfm_site.Config.t option) =
   match Option.bind c (fun c -> Lfm_site.Config.get c [ "assets" ]) with
   | Some { value = String "compact"; _ } -> Compact
   | Some { value = String "efficient"; _ } -> Efficient
-  | _ -> Dynamic
+  | Some { value = String "dynamic"; _ } | None -> Dynamic
+  (* Any other value is an error the schema reports at its key, so nothing ships; the compile still
+     runs in the default mode to report everything else. *)
+  | Some _ -> Dynamic
 
 (* Today's defaults, ported unchanged: about 24 KiB raw per item, a 256 KiB document target. *)
 let inline_limit = 24 * 1024

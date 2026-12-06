@@ -20,8 +20,9 @@ let write_atomic f s =
     Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
     Sys.rename tmp f
   with e ->
+    let bt = Printexc.get_raw_backtrace () in
     (try Sys.remove tmp with Sys_error _ -> ());
-    raise e
+    Printexc.raise_with_backtrace e bt
 
 external exchange_errno : string -> string -> int = "lfm_fs_exchange"
 
@@ -41,7 +42,7 @@ let rec rm_rf p =
   | _ -> Unix.unlink p
   | exception Unix.Unix_error (ENOENT, _, _) -> ()
 
-let files_under ?(follow = false) dir =
+let files_under ?(follow = false) ?(enter = fun _ -> true) dir =
   (* Folders already walked, by device and inode: a symlink cycle is walked once. *)
   let walked = Hashtbl.create 16 in
   let stat = if follow then Unix.stat else Unix.lstat in
@@ -55,7 +56,7 @@ let files_under ?(follow = false) dir =
             (fun acc n ->
               let r = if rel = "" then n else Filename.concat rel n in
               match stat (Filename.concat dir r) with
-              | { st_kind = S_DIR; _ } as st -> folder r st acc
+              | { st_kind = S_DIR; _ } as st -> if enter r then folder r st acc else r :: acc
               (* Files only: a FIFO or socket would block or fail the reader. Without [follow], a
                  symlink is an entry of its own. *)
               | { st_kind = S_REG | S_LNK; _ } -> r :: acc

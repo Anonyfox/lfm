@@ -35,6 +35,11 @@ let racy = 2.
 let format_name = I.format_name
 let format_of = I.format_of_name
 
+(* A digest as lfm writes it: an MD5 in 32 lowercase hex digits. Anything else in a damaged index is
+   no digest at all, and is computed again. *)
+let hex_digest d =
+  String.length d = 32 && String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) d
+
 let load file =
   let old = Option.value ~default:"" (Fs.read file) in
   let known = Hashtbl.create 64 in
@@ -44,7 +49,7 @@ let load file =
       | [ abs; stamp_s; digest; format; w; h; animated; cmyk ] ->
           let probed =
             match (format_of format, int_of_string_opt w, int_of_string_opt h) with
-            | Some format, Some width, Some height ->
+            | Some format, Some width, Some height when width > 0 && height > 0 ->
                 Some { I.format; width; height; animated = animated = "1"; cmyk = cmyk = "1" }
             | _ -> None
           in
@@ -53,7 +58,8 @@ let load file =
             (fun s ->
               Hashtbl.replace known abs
                 ( stamp_s,
-                  { stamp = s; digest = (if digest = "-" then None else Some digest); probed } ))
+                  { stamp = s; digest = (if hex_digest digest then Some digest else None); probed }
+                ))
             (match String.split_on_char ':' stamp_s with
             | [ size; mtime; ctime; ino; dev ] -> (
                 match
@@ -115,7 +121,7 @@ let%test "entries survive a save and load while the file is unchanged" =
   let e =
     {
       stamp = Option.get (stamp img);
-      digest = Some "abc";
+      digest = Some (Digest.to_hex (Digest.string "x"));
       probed = Some { I.format = Png; width = 4; height = 2; animated = false; cmyk = false };
     }
   in
@@ -131,7 +137,7 @@ let%test "a file changed just before the save is not remembered" =
   Fs.write_atomic img "x";
   let s = Option.get (stamp img) in
   save ~now:(s.mtime +. 0.5) (load file)
-    [ (img, { stamp = s; digest = Some "abc"; probed = None }) ];
+    [ (img, { stamp = s; digest = Some (Digest.to_hex (Digest.string "x")); probed = None }) ];
   find (load file) img = None
 
 let%test "a copy that keeps size and mtime is still new; an index of another format is not read" =
@@ -140,7 +146,7 @@ let%test "a copy that keeps size and mtime is still new; an index of another for
   Fs.write_atomic img "x";
   let s = Option.get (stamp img) in
   save ~now:(s.mtime +. 10.) (load file)
-    [ (img, { stamp = s; digest = Some "abc"; probed = None }) ];
+    [ (img, { stamp = s; digest = Some (Digest.to_hex (Digest.string "x")); probed = None }) ];
   let kept = find (load file) img <> None in
   Unix.sleepf 0.01;
   (* As cp -p or rsync -t: other bytes of the same size, the old mtime put back. *)
@@ -150,3 +156,12 @@ let%test "a copy that keeps size and mtime is still new; an index of another for
   Fs.write_atomic file
     ("lfm-index 1\n" ^ String.concat "\t" [ img; "1:0x0p+0:1"; "abc"; "png"; "1"; "1"; "0"; "0" ]);
   kept && changed && find (load file) img = None
+
+let%test "a damaged entry's digest or size is not trusted" =
+  Lfm_testkit.with_temp_dir "lfm-index" @@ fun d ->
+  let img = Filename.concat d "a.png" and file = Filename.concat d "index" in
+  Fs.write_atomic img "x";
+  let st = stamp_text (Option.get (stamp img)) in
+  Fs.write_atomic file
+    (header ^ "\n" ^ String.concat "\t" [ img; st; "short"; "png"; "-4"; "2"; "0"; "0" ]);
+  find (load file) img = Some { stamp = Option.get (stamp img); digest = None; probed = None }

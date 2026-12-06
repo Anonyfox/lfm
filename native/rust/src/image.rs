@@ -138,30 +138,34 @@ fn raster_of(f: image::ImageFormat) -> Option<Raster> {
 /// A JPEG's size, whether its EXIF orientation turns it a quarter, and whether it is CMYK (four
 /// components), from the markers before the image data: no scan is read.
 fn jpeg_header(mut r: impl Read) -> Result<(u32, u32, bool, bool), String> {
-    let mut byte = || -> Result<u8, String> { let mut b = [0u8; 1]; r.read_exact(&mut b).map(|_| b[0]).map_err(|e| e.to_string()) };
-    if byte()? != 0xFF || byte()? != 0xD8 { return Err("not a JPEG".into()) }
+    fn byte(r: &mut impl Read) -> Result<u8, String> { let mut b = [0u8; 1]; r.read_exact(&mut b).map(|_| b[0]).map_err(|e| e.to_string()) }
+    if byte(&mut r)? != 0xFF || byte(&mut r)? != 0xD8 { return Err("not a JPEG".into()) }
     let mut quarter = false;
     loop {
         // A marker: 0xFF (fill bytes allowed), then its code.
-        let mut code = byte()?;
+        let mut code = byte(&mut r)?;
         if code != 0xFF { return Err("a JPEG marker is malformed".into()) }
-        while code == 0xFF { code = byte()?; }
+        while code == 0xFF { code = byte(&mut r)?; }
         if code == 0xD9 || code == 0xDA { return Err("a JPEG has no frame header".into()) }
         if (0xD0..=0xD7).contains(&code) || code == 0x01 { continue; }
-        let len = ((byte()? as usize) << 8 | byte()? as usize).checked_sub(2).ok_or("a JPEG segment is malformed")?;
-        let mut seg = vec![0u8; len];
-        for b in seg.iter_mut() { *b = byte()?; }
-        match code {
-            // SOF0–SOF15 without DHT (C4), JPG (C8) and DAC (CC): precision, height, width.
-            0xC0..=0xCF if code != 0xC4 && code != 0xC8 && code != 0xCC => {
-                if seg.len() < 6 { return Err("a JPEG frame header is short".into()) }
-                let h = u32::from(seg[1]) << 8 | u32::from(seg[2]);
-                let w = u32::from(seg[3]) << 8 | u32::from(seg[4]);
-                return Ok((w, h, quarter, seg[5] == 4));
-            }
-            0xE1 if seg.starts_with(b"Exif\0\0") => quarter = exif_quarter(&seg[6..]).unwrap_or(false),
-            _ => {}
+        let len = ((byte(&mut r)? as usize) << 8 | byte(&mut r)? as usize).checked_sub(2).ok_or("a JPEG segment is malformed")?;
+        // SOF0–SOF15 without DHT (C4), JPG (C8) and DAC (CC), and EXIF in APP1, are read; every other
+        // segment (colour profiles, thumbnails, tables) is skipped unread.
+        let frame = (0xC0..=0xCF).contains(&code) && code != 0xC4 && code != 0xC8 && code != 0xCC;
+        if !frame && code != 0xE1 {
+            let skipped = std::io::copy(&mut Read::by_ref(&mut r).take(len as u64), &mut std::io::sink()).map_err(|e| e.to_string())?;
+            if skipped < len as u64 { return Err("a JPEG segment is cut short".into()) }
+            continue;
         }
+        let mut seg = vec![0u8; len];
+        r.read_exact(&mut seg).map_err(|e| e.to_string())?;
+        if frame {
+            if seg.len() < 6 { return Err("a JPEG frame header is short".into()) }
+            let h = u32::from(seg[1]) << 8 | u32::from(seg[2]);
+            let w = u32::from(seg[3]) << 8 | u32::from(seg[4]);
+            return Ok((w, h, quarter, seg[5] == 4));
+        }
+        if seg.starts_with(b"Exif\0\0") { quarter = exif_quarter(&seg[6..]).unwrap_or(false); }
     }
 }
 
@@ -400,15 +404,18 @@ impl FontCache {
 
 fn decode(bytes: &[u8], fonts: Option<Fonts>, images: Option<&ImageFiles>, budget: &Arc<Budget>) -> Result<Source, String> {
     if is_svg(bytes) { return svg_tree(bytes, fonts.as_ref(), images).map(|t| Source::Svg(Box::new(t))); }
-    let mut r = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
-    // The decoder's own allocation limit is lfm's pixel limit at the widest pixels (16-bit RGBA), so
-    // a source under 100 megapixels is never refused by it, and one over gets lfm's message.
+    let reader = || ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string());
+    // The size from the header alone first: a source over the limit gets lfm's message, not the
+    // decoder's allocation error.
+    let (w, h) = reader()?.into_dimensions().map_err(|e| e.to_string())?;
+    if w as u64 * h as u64 > MAX_PIXELS { return Err(format!("{w}×{h} is over lfm's limit of 100 megapixels")); }
+    // The decoder's own allocation limit is lfm's pixel limit at the widest pixels (16-bit RGBA): a
+    // source under 100 megapixels is never refused by it, and a lying header is.
+    let mut r = reader()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_PIXELS * 8);
     r.limits(limits);
     let mut d = r.into_decoder().map_err(|e| e.to_string())?;
-    let (w, h) = d.dimensions();
-    if w as u64 * h as u64 > MAX_PIXELS { return Err(format!("{w}×{h} is over lfm's limit of 100 megapixels")); }
     // What is alive at once at the peak: the file's bytes, the decoded pixels and an oriented copy of
     // them (16-bit sources are twice as wide), and the RGBA8 they become.
     let permit = budget.take(bytes.len() as u64 + d.total_bytes() * 2 + w as u64 * h as u64 * 4);
@@ -591,6 +598,9 @@ fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), String> {
     let p = Path::new(path);
     if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
     let tmp = format!("{path}.{}.{:?}.tmp", std::process::id(), std::thread::current().id());
+    // A run killed after making its temp file read-only leaves it; a later run with the same process
+    // and thread ids must not fail on it.
+    let _ = std::fs::remove_file(&tmp);
     let written = std::fs::write(&tmp, bytes).and_then(|_| {
         let mut perms = std::fs::metadata(&tmp)?.permissions();
         perms.set_readonly(true);
@@ -677,4 +687,47 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
     });
     let jobs = results.into_iter().map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner())).collect();
     answer(&EncodeResponse { jobs })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn segment(code: u8, body: &[u8]) -> Vec<u8> {
+        let mut v = vec![0xFF, code];
+        v.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
+        v.extend_from_slice(body);
+        v
+    }
+
+    #[test]
+    fn the_jpeg_header_skips_what_it_does_not_need() {
+        // SOI, a 60 KB colour profile (skipped unread), EXIF turning a quarter, then the frame.
+        let mut j = vec![0xFF, 0xD8];
+        j.extend(segment(0xE2, &vec![7u8; 60_000]));
+        let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0".to_vec();
+        exif.extend_from_slice(&[0, 0, 0, 0]);
+        j.extend(segment(0xE1, &exif));
+        j.extend(segment(0xC0, &[8, 0, 20, 0, 30, 4, 1, 0x11, 0]));
+        assert_eq!(jpeg_header(&j[..]).unwrap(), (30, 20, true, true));
+        // A segment cut short is an error, not a hang or a panic.
+        let mut cut = vec![0xFF, 0xD8];
+        cut.extend_from_slice(&[0xFF, 0xE2, 0x10, 0x00, 1, 2, 3]);
+        assert!(jpeg_header(&cut[..]).is_err());
+        assert!(jpeg_header(&b"\xFF\xD8\xFF\xD9"[..]).is_err());
+    }
+
+    #[test]
+    fn the_budget_makes_a_taker_wait_until_memory_is_given_back() {
+        let budget = Arc::new(Budget { left: Mutex::new(100), freed: Condvar::new() });
+        let first = budget.take(60);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let b = budget.clone();
+        let waiter = std::thread::spawn(move || { let p = b.take(60); tx.send(()).unwrap(); drop(p) });
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(50)).is_err(), "took more than is left");
+        drop(first);
+        rx.recv_timeout(std::time::Duration::from_secs(5)).expect("never woke");
+        waiter.join().unwrap();
+        assert_eq!(*lock(&budget.left), 100);
+    }
 }

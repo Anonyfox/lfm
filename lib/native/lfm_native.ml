@@ -46,16 +46,16 @@ let list k v =
   | _ -> malformed (k ^ " is not a list")
 
 let opt_str k v = match opt k v with Some (`String s) -> Some s | _ -> None
-let opt_int k v = match opt k v with Some (`Int i) -> i | _ -> 0
 
+(* Every engine sends all four fields: file "" and line 0 where it knows no position. *)
 let problems k v =
   List.map
     (fun p ->
       {
-        message = (match opt_str "message" p with Some m -> m | None -> str "text" p);
-        file = Option.value ~default:"" (opt_str "file" p);
-        line = opt_int "line" p;
-        column = opt_int "column" p;
+        message = str "message" p;
+        file = str "file" p;
+        line = int "line" p;
+        column = int "column" p;
       })
     (list k v)
 
@@ -631,6 +631,19 @@ let%test "an answer is read only inside its bounds, and not at all once given ba
    answer_release a;
    answer_length a = 0 && refused (fun () -> answer_sub a 0 1))
 
+let%test "answers nobody released are given back by the GC, from either runtime" =
+  let req = "\x02\x00\x00\x00\x00\x00\x00\x00{}" in
+  for _ = 1 to 50 do
+    ignore (Sys.opaque_identity (image_probe req));
+    ignore (Sys.opaque_identity (js_bundle req))
+  done;
+  Gc.full_major ();
+  (* Still callable afterwards: nothing was freed twice or through a runtime it must not enter. *)
+  let a = js_bundle req in
+  let ok = answer_length a > 8 in
+  answer_release a;
+  ok
+
 let%test "frame bounds never overflow: huge lengths and offsets are errors" =
   let frame header blobs =
     let h = Json.to_string header in
@@ -729,6 +742,62 @@ let%test "encode: a font that cannot be read is the job's error [budget 300ms: e
       ]
   with
   | Ok [ (_, Error e) ] -> Text.contains e "missing.woff2"
+  | _ -> false
+
+let%test "a source over 100 megapixels is refused from its header, nothing decoded" =
+  Lfm_testkit.with_temp_dir "lfm-huge" @@ fun tmp ->
+  (* A PNG claiming 20000×20000, with an empty IDAT: a header and no pixel data. *)
+  let src = Filename.concat tmp "huge.png" in
+  Fs.write_atomic src
+    "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x4e\x20\x00\x00\x4e\x20\x08\x06\x00\x00\x00\xe3\x70\x46\x39\x00\x00\x00\x00\x49\x44\x41\x54\x35\xaf\x06\x1e\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+  match
+    Image.encode
+      [
+        {
+          Image.src;
+          fonts = [];
+          images = None;
+          outs = [ ((), Image.out ~kind:Png ~width:16 (Filename.concat tmp "o.png")) ];
+        };
+      ]
+  with
+  | Ok [ (_, Error e) ] -> Text.contains e "100 megapixels"
+  | _ -> false
+
+let%test "icons at 256 px and up, and boxes far from the source's shape [budget 200ms: encoders]" =
+  Lfm_testkit.with_temp_dir "lfm-shapes" @@ fun tmp ->
+  (* A 1000×10 strip into square boxes: covered and padded, never an empty or failed image. *)
+  let strip = Filename.concat tmp "strip.svg" in
+  Fs.write_atomic strip
+    "<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='10'><rect width='1000' \
+     height='10' fill='#2a6'/></svg>";
+  let o f = Filename.concat tmp f in
+  match
+    Image.encode
+      [
+        {
+          Image.src = strip;
+          fonts = [];
+          images = None;
+          outs =
+            [
+              ("ico", Image.out ~kind:Ico ~width:256 ~height:256 ~fit:(Pad 1.) (o "big.ico"));
+              ("cover", Image.out ~kind:Png ~width:64 ~height:64 ~fit:Cover (o "cover.png"));
+              ("pad", Image.out ~kind:Png ~width:64 ~height:64 ~fit:(Pad 1.) (o "pad.png"));
+            ];
+        };
+      ]
+  with
+  | Ok [ (_, Ok l) ] -> (
+      List.for_all (fun (_, r) -> r = Ok ()) l
+      (* An ICO's width and height bytes hold 0 for 256. *)
+      && (match Fs.read (o "big.ico") with
+        | Some b -> String.length b > 22 && b.[6] = '\000' && b.[7] = '\000'
+        | None -> false)
+      &&
+      match Image.probe [ ((), o "cover.png"); ((), o "pad.png") ] with
+      | Ok [ (_, Ok c); (_, Ok p) ] -> (c.width, c.height, p.width, p.height) = (64, 64, 64, 64)
+      | _ -> false)
   | _ -> false
 
 let%test "encoded files are read-only, so a hard-linked output cannot change the cache" =

@@ -10,6 +10,36 @@ let base_path base = snd (split base) ^ "/"
 let absolute base u = if base = "" then u else fst (split base) ^ u
 let at_host_root base = base <> "" && snd (split base) = ""
 
+(* Percent-escapes in a path ("my%20photo.jpg") name the file on disk with the bytes they stand for. *)
+let unpercent s =
+  if not (String.contains s '%') then s
+  else
+    let b = Buffer.create (String.length s) in
+    let n = String.length s in
+    let hex c =
+      match c with
+      | '0' .. '9' -> Some (Char.code c - 48)
+      | 'a' .. 'f' -> Some (Char.code c - 87)
+      | 'A' .. 'F' -> Some (Char.code c - 55)
+      | _ -> None
+    in
+    let rec go i =
+      if i < n then
+        if s.[i] = '%' && i + 2 < n then (
+          match (hex s.[i + 1], hex s.[i + 2]) with
+          | Some a, Some c ->
+              Buffer.add_char b (Char.chr ((a * 16) + c));
+              go (i + 3)
+          | _ ->
+              Buffer.add_char b '%';
+              go (i + 1))
+        else (
+          Buffer.add_char b s.[i];
+          go (i + 1))
+    in
+    go 0;
+    Buffer.contents b
+
 let%test "split" =
   split "https://x.dev" = ("https://x.dev", "")
   && split "https://x.dev/docs" = ("https://x.dev", "/docs")
@@ -19,4 +49,6 @@ let%test "split" =
   && absolute "https://x.dev/docs" "/docs/a.png" = "https://x.dev/docs/a.png"
   && absolute "" "/a.png" = "/a.png"
   && at_host_root "https://x.dev"
-  && not (at_host_root "https://x.dev/docs")
+  && (not (at_host_root "https://x.dev/docs"))
+  && unpercent "my%20photo.jpg" = "my photo.jpg"
+  && unpercent "100%" = "100%"

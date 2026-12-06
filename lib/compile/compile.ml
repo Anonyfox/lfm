@@ -49,6 +49,7 @@ let one ~par ~on_wait project =
   let root = match project with Discover.Site { root; _ } -> root | Standalone p -> p.dir in
   let run () =
     let r = Build.compile ~par project in
+    Prof.count "files probed or hashed" r.images.read;
     let summary =
       {
         pages = r.pages;

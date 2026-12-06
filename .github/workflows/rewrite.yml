@@ -15,16 +15,13 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Read access lets native/ensure.sh fetch a published key's archives instead of building them.
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       # The toolchains the archive key names: pinned in native/rust/rust-toolchain.toml and
       # native/go/go.mod.
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
         with:
           rust-src-dir: native/rust
           cache: false
@@ -42,7 +39,15 @@ jobs:
             native/_prebuilt/*-linux-*
             !native/_prebuilt/cargo-target-*
           key: native-${{ runner.os }}-${{ steps.key.outputs.key }}
-      - uses: ocaml/setup-ocaml@v3
+      # A published key's archives are fetched with the (read-only) token; a missing one is built in
+      # the next step, with no token around for third-party build scripts.
+      - name: Fetch native archives
+        run: bash native/ensure.sh --fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build native archives
+        run: bash native/ensure.sh
+      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
         with:
           ocaml-compiler: 5.4.1
           dune-cache: true
@@ -59,11 +64,39 @@ jobs:
       # let%fixture) is unused there, so nothing test-only runs when the binary starts.
       - name: Stripped build
         run: LFM_DROP_TESTS=true opam exec -- dune build --build-dir "$PWD/_build-drop"
-      # The binary users get: tests stripped, -O3. Built, not only the dev profile.
+      # The binary users get (tests stripped, -O3), in a build folder of its own; the budgets measure
+      # that binary, not the development one.
       - name: Release build
-        run: opam exec -- dune build --profile release bin/main.exe
+        run: opam exec -- dune build --profile release --build-dir "$PWD/_build-release" bin/main.exe
       - name: Budgets
-        run: opam exec -- dune build @bench
+        run: opam exec -- dune build --profile release --build-dir "$PWD/_build-release" @bench
+
+  # The engines' own unit tests (frames, paths, the JPEG header, the memory budget), beside the check
+  # so they add nothing to its time.
+  native-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target
+      LFM_NATIVE_KEY: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rust-src-dir: native/rust
+          cache-workspaces: native/rust -> target
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go/go.mod
+          cache-dependency-path: native/go/go.sum
+      - name: Rust
+        working-directory: native/rust
+        run: cargo test --locked
+      - name: Go
+        working-directory: native/go
+        run: go vet ./... && go test ./...
 
   # A new key's archives become a release asset, so fresh clones and runners fetch instead of
   # building them (rewrite/design.md, section 10). Published once per key, by a job of its own: the
@@ -80,7 +113,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
         with:
           rust-src-dir: native/rust
           cache: false
@@ -88,9 +121,20 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
+      # A key already published is done: nothing is rebuilt, packed or attested again. (This runner
+      # is linux-amd64, the only platform this job packs.)
       - id: key
-        run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+        run: |
+          key="$(bash native/ensure.sh --key)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          names="$(gh release view "native-$key" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          if printf '%s\n' "$names" | grep -x "native-$key-linux-amd64.tar.gz" >/dev/null; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.key.outputs.published != 'true'
+        uses: actions/cache/restore@v4
         with:
           path: |
             native/_prebuilt/*-linux-*
@@ -98,10 +142,13 @@ jobs:
           key: native-${{ runner.os }}-${{ steps.key.outputs.key }}
       # Built (or restored) and packed with no token in the environment: third-party build scripts
       # never see a credential.
-      - run: release/publish.sh native-pack "$RUNNER_TEMP/native"
-      - uses: actions/attest-build-provenance@v2
+      - if: steps.key.outputs.published != 'true'
+        run: release/publish.sh native-pack "$RUNNER_TEMP/native"
+      - if: steps.key.outputs.published != 'true'
+        uses: actions/attest-build-provenance@v2
         with:
           subject-path: ${{ runner.temp }}/native/*.tar.gz
-      - run: release/publish.sh native-upload "$RUNNER_TEMP/native"
+      - if: steps.key.outputs.published != 'true'
+        run: release/publish.sh native-upload "$RUNNER_TEMP/native"
         env:
           GH_TOKEN: ${{ github.token }}

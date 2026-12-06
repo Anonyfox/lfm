@@ -9,3 +9,5 @@ let stage name f =
     let r = f () in
     Printf.eprintf "  %-22s %7.2f ms\n%!" name ((Unix.gettimeofday () -. t) *. 1000.);
     r
+
+let count name n = if on then Printf.eprintf "  %-22s %7d\n%!" name n

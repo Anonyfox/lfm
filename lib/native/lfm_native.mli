@@ -48,6 +48,9 @@ module Js : sig
     warnings : problem list;
   }
 
+  val empty : result
+  (** No outputs, no findings: what a build that could not run leaves. *)
+
   val bundle :
     minify:bool ->
     splitting:bool ->

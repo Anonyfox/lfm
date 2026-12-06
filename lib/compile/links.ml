@@ -108,7 +108,12 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
             let err = finding in
             let target_fragment (target, target_ids) frag =
               match frag with
-              | Some f when f <> "" && not (Hashtbl.mem target_ids f) ->
+              (* Browsers try the fragment as written, then percent-decoded: #caf%C3%A9 finds
+                 id="café". *)
+              | Some f
+                when f <> ""
+                     && (not (Hashtbl.mem target_ids f))
+                     && not (Hashtbl.mem target_ids (Url.unpercent f)) ->
                   add
                     (err Compile_rules.links_fragments p.file
                        (Printf.sprintf "%s links to #%s, but %s has no element with id=\"%s\"."
@@ -377,3 +382,13 @@ let%test "under a base path: page paths carry it, other paths on the host are ex
           <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n\
          \  <url><loc>https://x.dev/docs/p/</loc></url>\n\
           </urlset>\n"
+
+let%test "a percent-encoded fragment finds its id" =
+  check ~slash:true
+    ~declared:(fun _ -> false)
+    [
+      pg "/" [ a "/p/#caf%C3%A9"; a "/p/#caf%C3%A8" ];
+      pg "/p/" [ el "h2" [ ("id", "caf\xc3\xa9") ] []; a "/" ];
+    ]
+  |> List.map (fun (d : Diagnostic.t) -> d.message)
+  = [ "/ links to #caf%C3%A8, but /p/ has no element with id=\"caf%C3%A8\"." ]

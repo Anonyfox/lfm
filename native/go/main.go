@@ -1,7 +1,7 @@
 // Package main is lfm's Go c-archive: esbuild (and later net/http) behind a C ABI (design section 10).
 // Only one Go c-archive may live in a process, so every Go engine joins this one. Requests and answers
-// are framed messages passed with their length (see frame.go); an answer is malloc'd here and owned by
-// this side until lfm_go_free gives it back.
+// are framed messages passed with their length (see frame.go); an answer is malloc'd here (C.malloc) and
+// the C side gives it back with free.
 package main
 
 /*
@@ -42,9 +42,6 @@ func esbuildVersion() string {
 	return "unknown"
 }
 
-//export lfm_go_free
-func lfm_go_free(p *C.uchar) { C.free(unsafe.Pointer(p)) }
-
 type entry struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`      // the entry's real path: imports resolve from its folder
@@ -62,11 +59,12 @@ type request struct {
 	Root      string  `json:"root"` // no file outside it is read
 }
 
+// A problem, named as the Rust engines name it: file "" and line 0 when esbuild knows no location.
 type message struct {
-	Text   string `json:"text"`
-	File   string `json:"file"`
-	Line   int    `json:"line"`
-	Column int    `json:"column"`
+	Message string `json:"message"`
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Column  int    `json:"column"`
 }
 
 type output struct {
@@ -87,9 +85,9 @@ type response struct {
 func messages(cwd string, ms []api.Message) []message {
 	out := []message{}
 	for _, m := range ms {
-		x := message{Text: m.Text}
+		x := message{Message: m.Text}
 		for _, n := range m.Notes {
-			x.Text += " " + n.Text
+			x.Message += " " + n.Text
 		}
 		if m.Location != nil {
 			// esbuild reports files relative to the working folder; findings need the real path.

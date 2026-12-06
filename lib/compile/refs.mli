@@ -23,9 +23,6 @@ val local : string -> bool
 val split : string -> string * string
 (** The path and its fragment; a query is dropped (assets are content-hashed). *)
 
-val unpercent : string -> string
-(** Percent-escapes decoded, so "my%20photo.jpg" names the file on disk. *)
-
 val candidates : string -> (string * string) list
 (** A [srcset] as (url, descriptor) pairs. *)
 

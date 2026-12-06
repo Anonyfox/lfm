@@ -7,10 +7,10 @@ mod css;
 mod image;
 mod util;
 
-/// The version of this archive, for `lfm version`.
+/// The archive's key (native/ensure.sh passes it in), shown by `lfm version`: it changes with every
+/// source, lock file and toolchain that decides what the engines produce, so caches of their output
+/// can key on it.
 #[unsafe(no_mangle)]
-/// The archive's key (native/ensure.sh passes it in): it changes with every source, lock file and
-/// toolchain that decides what the engines produce, so caches of their output can key on it.
 pub extern "C" fn lfm_rs_version() -> *const c_char {
     match option_env!("LFM_NATIVE_KEY") {
         Some(_) => concat!(env!("LFM_NATIVE_KEY"), "\0").as_ptr().cast(),

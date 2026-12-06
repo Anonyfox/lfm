@@ -11,9 +11,15 @@ let junk n = n = ".DS_Store" || n = "Thumbs.db" || n = "desktop.ini"
 let finding rule file message fix = Rule.at rule file message ~fix
 
 (* Every file under [dir], as (path relative to it, absolute path), dot-folders like .well-known
-   included, symlinked folders followed. *)
-let files dir =
-  Fs.files_under ~follow:true dir
+   included, symlinked folders followed while they stay inside the site: one that leads out is
+   listed itself, reported once, never walked. *)
+let files ~real_root dir =
+  let inside r =
+    match Unix.realpath (Filename.concat dir r) with
+    | real -> Fs.is_under ~dir:real_root real
+    | exception Unix.Unix_error _ -> false
+  in
+  Fs.files_under ~follow:true ~enter:inside dir
   |> List.filter (fun r -> not (junk (Filename.basename r)))
   |> List.map (fun r -> (r, Filename.concat dir r))
 
@@ -76,7 +82,7 @@ let collect ~root ~folders (outputs : Output.t list) =
                              favicon.ico may be replaced, under exactly those names."
                           :: !findings
                   | None -> add := { Output.path; body = Copy full } :: !add)))
-        (files dir))
+        (files ~real_root dir))
     folders;
   let outputs = List.filter (fun (o : Output.t) -> not (Hashtbl.mem replaced o.path)) outputs in
   (outputs @ List.rev !add, List.rev !findings)
@@ -124,3 +130,14 @@ let%test "public files may not ship into _assets/" =
   Fs.write_atomic (Filename.concat root "_public/_assets/x.txt") "x";
   let outs, ds = collect ~root ~folders:[ (Filename.concat root "_public", "") ] [] in
   outs = [] && List.length ds = 1
+
+let%test "a symlinked folder leading outside the site is reported once, never walked" =
+  Lfm_testkit.with_temp_dir "lfm-public" @@ fun d ->
+  let root = Filename.concat d "site" and outside = Filename.concat d "elsewhere" in
+  List.iter
+    (fun n -> Fs.write_atomic (Filename.concat outside n) n)
+    [ "a.txt"; "b.txt"; "deep/c.txt" ];
+  Fs.write_atomic (Filename.concat root "_public/ok.txt") "ok";
+  Unix.symlink outside (Filename.concat root "_public/x");
+  let outs, ds = collect ~root ~folders:[ (Filename.concat root "_public", "") ] [] in
+  List.map (fun (o : Output.t) -> o.path) outs = [ "ok.txt" ] && List.length ds = 1

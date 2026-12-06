@@ -2,6 +2,7 @@
    leads. A relative path resolves from the folder of the file it is written in; the renderer marks
    component output with [Html.Origin], and [walk] carries the folder down the tree. *)
 module H = Lfm_tmpl.Html
+module Url = Lfm_site.Url
 
 (* How a referenced file ships. *)
 type kind =
@@ -80,36 +81,6 @@ let split u =
   let path, frag = cut '#' u in
   let path, _query = cut '?' path in
   (path, frag)
-
-(* Percent-escapes in a path ("my%20photo.jpg") name the file on disk with the bytes they stand for. *)
-let unpercent s =
-  if not (String.contains s '%') then s
-  else
-    let b = Buffer.create (String.length s) in
-    let n = String.length s in
-    let hex c =
-      match c with
-      | '0' .. '9' -> Some (Char.code c - 48)
-      | 'a' .. 'f' -> Some (Char.code c - 87)
-      | 'A' .. 'F' -> Some (Char.code c - 55)
-      | _ -> None
-    in
-    let rec go i =
-      if i < n then
-        if s.[i] = '%' && i + 2 < n then (
-          match (hex s.[i + 1], hex s.[i + 2]) with
-          | Some a, Some c ->
-              Buffer.add_char b (Char.chr ((a * 16) + c));
-              go (i + 3)
-          | _ ->
-              Buffer.add_char b '%';
-              go (i + 1))
-        else (
-          Buffer.add_char b s.[i];
-          go (i + 1))
-    in
-    go 0;
-    Buffer.contents b
 
 (* [srcset] candidates: "a.jpg 1x, b.jpg 2x" → [("a.jpg", "1x"); ("b.jpg", "2x")], as the HTML spec
    parses them: a URL runs to whitespace (so it may hold commas, as data: URLs do) and trailing
@@ -301,8 +272,8 @@ let%test "only project paths are local" =
 let%test "queries leave, fragments stay; percent escapes name the bytes" =
   split "a.svg?v=2#icon" = ("a.svg", "#icon")
   && split "b.jpg" = ("b.jpg", "")
-  && unpercent "my%20photo.jpg" = "my photo.jpg"
-  && unpercent "100%.png" = "100%.png"
+  && Url.unpercent "my%20photo.jpg" = "my photo.jpg"
+  && Url.unpercent "100%.png" = "100%.png"
 
 let%test "style url()s, quoted or not" =
   List.map (fun (_, _, u) -> u) (style_urls "background:url( 'a.jpg' ) ,URL(b.png);x:url(\"c d\")")
@@ -372,6 +343,6 @@ let%prop
               ])))
     (fun s ->
       ignore (style_urls s);
-      ignore (unpercent s);
+      ignore (Url.unpercent s);
       let c = candidates s in
       candidates (join_candidates c) = c)

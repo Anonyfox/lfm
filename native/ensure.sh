@@ -7,7 +7,11 @@
 # recent keys stay, so switching branches does not rebuild. A missing key is fetched from the release
 # asset `native-<key>-<os>-<arch>.tar.gz` when one exists and its `.sha256` asset matches, and built
 # otherwise. Called by dune with the target paths to copy into; prints nothing on the fast path.
-# `ensure.sh --key` prints the key of the current sources and toolchains, and does nothing else.
+# `ensure.sh --key` prints the key of the current sources and toolchains and builds nothing; asking
+# the pinned folders for their versions may make rustup or Go install the pinned toolchains first,
+# so the key names the toolchains a build would use.
+# `ensure.sh --fetch` only fetches a published key's archives, building nothing: CI runs it with a
+# token, then builds in a step without one.
 # Dune re-runs this script when the sources change. After a system compiler or SDK update (a new Xcode,
 # a distribution upgrade), run `dune clean` once, so the new toolchain's key is computed.
 set -euo pipefail
@@ -22,7 +26,7 @@ os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"; [ "$arch" = a
 # for it, not for the build machine's version.
 [ "$os" = darwin ] && export MACOSX_DEPLOYMENT_TARGET=13.0
 if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
-key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/src go -type f 2>/dev/null \
+key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/src go -type f ! -name '*_test.go' 2>/dev/null \
           | LC_ALL=C sort | xargs "${sha[@]}";
         echo "$os-$arch"
         # In their own folders, where the pins (rust-toolchain.toml, go.mod) choose the version.
@@ -35,6 +39,8 @@ key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-
         if [ "$os" = darwin ]; then xcrun --show-sdk-version 2>/dev/null || true
         else ldd --version 2>&1 | head -n 1 || true; fi) | "${sha[@]}" | cut -c1-16)"
 if [ "${1:-}" = --key ]; then echo "$key"; exit 0; fi
+fetch_only=false
+if [ "${1:-}" = --fetch ]; then fetch_only=true; shift; fi
 dir="$here/_prebuilt/$key-$os-$arch"
 if [ ! -f "$dir/.complete" ]; then
   mkdir -p "$here/_prebuilt"
@@ -58,34 +64,31 @@ if [ ! -f "$dir/.complete" ]; then
     fi
     rm -f "$tmp/$asset" "$tmp/$asset.sha256"
   fi
+  if [ "$fetched" = false ] && [ "$fetch_only" = true ]; then exit 0; fi
   if [ "$fetched" = false ]; then
     echo "lfm native: building archives for key $key ($os-$arch), once" >&2
     # Cargo's build folder per platform: a Linux build in a container never clobbers the macOS one.
     target="$here/_prebuilt/cargo-target-$os-$arch"
     # The key goes into the archive: image caches key on it, so a new encoder never serves old output.
-    (cd "$here/rust" && LFM_NATIVE_KEY="$key" CARGO_TARGET_DIR="$target" cargo build --release --quiet)
+    (cd "$here/rust" && LFM_NATIVE_KEY="$key" CARGO_TARGET_DIR="$target" cargo build --release --locked --quiet)
     cp "$target/release/liblfm_native.a" "$tmp/liblfm_rs.a"
     # netgo and osusergo: Go's own resolver and user lookup, so a static binary needs no libc NSS.
-    (cd "$here/go" && CGO_ENABLED=1 go build -buildmode=c-archive -trimpath -tags netgo,osusergo -ldflags="-s -w" -o "$tmp/liblfm_go.a" .)
+    (cd "$here/go" && CGO_ENABLED=1 go build -mod=readonly -buildmode=c-archive -trimpath -tags netgo,osusergo -ldflags="-s -w" -o "$tmp/liblfm_go.a" .)
     rm -f "$tmp/liblfm_go.h"
   fi
   touch "$tmp/.complete"
   # Publishing holds a lock (mkdir is atomic): under it, a folder without .complete is a crashed
   # run's leftover that nobody reads, and a complete one published meanwhile is kept as it is.
   lock="$dir.lock"
-  # Another build publishing holds it briefly. One that was killed mid-publish left it behind: a
-  # lock older than 15 minutes is taken over, and nobody waits longer than 30.
+  # Another build holds it for one rename at most. Only a build killed in that instant (SIGKILL;
+  # anything else runs the trap) leaves it behind, so a lock older than 15 minutes is reported, never
+  # taken over: no two builds can then both think they hold it.
   waited=0
   until mkdir "$lock" 2>/dev/null; do
-    # A stale lock is taken over by renaming it, which only one waiter can do; if what was renamed
-    # turns out fresh (another waiter took over and locked meanwhile), it goes back.
-    if [ -n "$(find "$lock" -maxdepth 0 -mmin +15 2>/dev/null)" ] && mv "$lock" "$lock.$$" 2>/dev/null; then
-      if [ -n "$(find "$lock.$$" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$lock.$$" 2>/dev/null || rm -rf "$lock.$$"
-      else mv "$lock.$$" "$lock" 2>/dev/null || rmdir "$lock.$$" 2>/dev/null || true; fi
-      continue
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then
+      echo "lfm native: $lock is left from a killed build; remove it (rmdir) and run again" >&2; exit 1
     fi
     [ "$waited" -eq 25 ] && echo "lfm native: waiting for $lock (another build publishing)" >&2
-    [ "$waited" -ge 9000 ] && { echo "lfm native: $lock is held too long; remove it if no build runs" >&2; exit 1; }
     sleep 0.2; waited=$((waited + 1))
   done
   trap 'rm -rf "$tmp"; rmdir "$lock" 2>/dev/null || true' EXIT

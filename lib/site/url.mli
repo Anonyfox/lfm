@@ -11,3 +11,7 @@ val absolute : string -> string -> string
 
 val at_host_root : string -> bool
 (** The site is the whole host, so it owns robots.txt. *)
+
+val unpercent : string -> string
+(** Percent-escapes decoded: ["my%20photo.jpg"] names the file on disk, ["#caf%C3%A9"] the id. A [%]
+    not followed by two hex digits stays. *)

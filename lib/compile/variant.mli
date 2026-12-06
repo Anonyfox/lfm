@@ -28,8 +28,10 @@ type registry
 (** The variants of one compile, each once however often it is asked for. Not shared across domains:
     variants are planned on one. *)
 
-val registry : root:string -> string -> registry
-(** Variants cached in this folder; an SVG source reads image files only inside [root]. *)
+val registry : root:string -> file_digest:(string -> string) -> string -> registry
+(** Variants cached in this folder; an SVG source reads image files only inside [root].
+    [file_digest] names the bytes of a font or an SVG's image file (["-"] for one that cannot be
+    read); each is asked once per file and compile. *)
 
 val get : registry -> digest:string -> display:string -> ?fonts:string list -> string -> op -> t
 (** [get r ~digest ~display src op]: the variant of [src] (whose bytes hash to [digest]); its file

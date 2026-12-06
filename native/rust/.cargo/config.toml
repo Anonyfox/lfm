@@ -1,0 +1,6 @@
+# Plain cargo (an editor's rust-analyzer, cargo check or clippy by hand) builds under
+# native/_prebuilt/, which dune and the release scripts never read as sources. This sets nothing
+# else: native/ensure.sh names its own folder with CARGO_TARGET_DIR, which wins, so the archives'
+# bytes (and their key) never depend on this file.
+[build]
+target-dir = "../_prebuilt/cargo-target-dev"

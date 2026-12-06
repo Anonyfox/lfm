@@ -128,6 +128,12 @@ let attempts = 3
 
 let () =
   let exe = Sys.argv.(1) in
+  (* The temporary sites go however the bench ends, a failed run included (LFM_BENCH_KEEP=1 keeps
+     them for profiling: bench/compile_loop.exe <dir> <n>). *)
+  let keep = Sys.getenv_opt "LFM_BENCH_KEEP" = Some "1" in
+  at_exit (fun () ->
+      if keep then Printf.printf "  site kept at %s\n%!" site150
+      else List.iter rm_rf [ site150; page1 ]);
   (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
      in the log next to the numbers it inflates. *)
   let floor = measure "/usr/bin/true" [] in
@@ -147,7 +153,4 @@ let () =
         name m limit
         (if k > 1 then Printf.sprintf "  (attempt %d of %d)" k attempts else ""))
     budgets;
-  (* LFM_BENCH_KEEP=1 keeps the site for profiling (bench/compile_loop.exe <dir> <n>). *)
-  if Sys.getenv_opt "LFM_BENCH_KEEP" = Some "1" then Printf.printf "  site kept at %s\n" site150
-  else List.iter rm_rf [ site150; page1 ];
   exit (if !failed > 0 then 1 else 0)

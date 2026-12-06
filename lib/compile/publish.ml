@@ -53,9 +53,44 @@ let in_assets path = String.starts_with ~prefix:(assets ^ "/") path
    be renamed: the folder stays, and its entries are swapped one level down. *)
 type layout = Beside | Inside
 
-let mount_point dir =
-  match (Unix.lstat dir, Unix.stat (Filename.dirname dir)) with
-  | d, p -> d.st_dev <> p.st_dev
+(* The mount points /proc/self/mountinfo lists (Linux), its octal escapes undone: the fifth field of
+   each line. A bind mount from the same filesystem shares its parent's device, so only this list
+   shows it. *)
+let mounts_of text =
+  let unescape s =
+    let b = Buffer.create (String.length s) in
+    let n = String.length s in
+    let rec go i =
+      if i < n then
+        if
+          s.[i] = '\\'
+          && i + 3 < n
+          && String.for_all (function '0' .. '7' -> true | _ -> false) (String.sub s (i + 1) 3)
+        then (
+          Buffer.add_char b (Char.chr (int_of_string ("0o" ^ String.sub s (i + 1) 3) land 255));
+          go (i + 4))
+        else (
+          Buffer.add_char b s.[i];
+          go (i + 1))
+    in
+    go 0;
+    Buffer.contents b
+  in
+  List.filter_map
+    (fun line ->
+      match String.split_on_char ' ' line with
+      | _ :: _ :: _ :: _ :: point :: _ -> Some (unescape point)
+      | _ -> None)
+    (String.split_on_char '\n' text)
+
+let mount_point ?(mountinfo = "/proc/self/mountinfo") dir =
+  (match (Unix.lstat dir, Unix.stat (Filename.dirname dir)) with
+    | d, p -> d.st_dev <> p.st_dev
+    | exception Unix.Unix_error _ -> false)
+  ||
+  match (Fs.read mountinfo, Unix.realpath dir) with
+  | Some text, real -> List.mem real (mounts_of text)
+  | None, _ -> false
   | exception Unix.Unix_error _ -> false
 
 let places layout dir =
@@ -108,8 +143,9 @@ let swap ~exchange layout ~dir ~next ~old =
               Sys.rename next dir;
               old
             with e ->
+              let bt = Printexc.get_raw_backtrace () in
               Sys.rename old dir;
-              raise e))
+              Printexc.raise_with_backtrace e bt))
 
 let message = function
   | Sys_error m -> m
@@ -120,10 +156,25 @@ let message = function
 let run ?layout ?(exchange = Fs.exchange) ?(par = Lfm_par.sequential) ?(keep_rest = false) ~dir
     (outputs : Build.output list) =
   (* An output folder that is a symlink (to a deploy folder) is published where it points: the
-     link stays, and nothing is ever deleted through it. *)
+     link stays, and nothing is ever deleted through it. A link to a folder not made yet gets that
+     folder. *)
   let dir =
     match Unix.lstat dir with
-    | { st_kind = S_LNK; _ } -> ( try Unix.realpath dir with Unix.Unix_error _ -> dir)
+    | { st_kind = S_LNK; _ } -> (
+        let target () =
+          let t = Unix.readlink dir in
+          if Filename.is_relative t then Filename.concat (Filename.dirname dir) t else t
+        in
+        match Unix.realpath dir with
+        | real -> real
+        | exception Unix.Unix_error (Unix.ENOENT, _, _) -> (
+            match
+              Fs.mkdir_p (target ());
+              Unix.realpath dir
+            with
+            | real -> real
+            | exception (Unix.Unix_error _ | Sys_error _) -> dir)
+        | exception Unix.Unix_error _ -> dir)
     | _ | (exception Unix.Unix_error _) -> dir
   in
   let layout =
@@ -262,6 +313,14 @@ let%test "a symlinked output folder is published where it points; nothing is del
   && (Unix.lstat dir).st_kind = S_LNK
   && tree deploy = [ ("index.html", "one") ]
 
+let%test "a symlinked output folder that does not exist yet is made where the link points" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" in
+  Unix.symlink "deploy/site" dir;
+  publish ~dir [ bytes "index.html" "one" ] = Ok []
+  && (Unix.lstat dir).st_kind = S_LNK
+  && tree (Filename.concat d "deploy/site") = [ ("index.html", "one") ]
+
 let%test "an asset whose size differs from what this run expects is written again" =
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" in
@@ -300,3 +359,41 @@ let%test "without an atomic exchange, two renames publish just the same" =
   run ~exchange ~dir [ bytes "index.html" "two" ] = Ok []
   && tree dir = [ ("index.html", "two") ]
   && not (Sys.file_exists (dir ^ ".old"))
+
+let%test "a bind mount on the same device is a mount point: mountinfo lists it" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "my out" in
+  Fs.mkdir_p dir;
+  let real = Unix.realpath dir in
+  let escaped = String.concat "\\040" (String.split_on_char ' ' real) in
+  let info = Filename.concat d "mountinfo" in
+  Fs.write_atomic info
+    (Printf.sprintf
+       "22 1 0:21 / / rw shared:1 - ext4 /dev/a rw\n36 22 0:21 /src %s rw - ext4 /dev/a rw\n"
+       escaped);
+  mounts_of "1 2 3 / /a\\040b rw" = [ "/a b" ]
+  && mount_point ~mountinfo:info dir
+  && (not (mount_point ~mountinfo:info d))
+  && not (mount_point ~mountinfo:(Filename.concat d "none") dir)
+
+let%test "inside a mount point, a run stopped midway is put back before the next one" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" in
+  ignore (run ~layout:Inside ~dir [ bytes "index.html" "one"; bytes "a.html" "a" ]);
+  (* Stopped after moving index.html out and before moving the new entries in. *)
+  let next, old = places Inside dir in
+  Fs.mkdir_p old;
+  Sys.rename (Filename.concat dir "index.html") (Filename.concat old "index.html");
+  Fs.write_atomic (Filename.concat next "half.html") "half";
+  run ~layout:Inside ~keep_rest:true ~dir [ bytes "b.html" "b" ] = Ok []
+  && tree dir = [ ("a.html", "a"); ("b.html", "b"); ("index.html", "one") ]
+
+let%test "a two-rename swap whose second rename fails puts the live output back" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" in
+  ignore (publish ~dir [ bytes "index.html" "one" ]);
+  let next, old = places Beside dir in
+  (* No new output where it should be: the rename into place fails. *)
+  match swap ~exchange:(fun _ _ -> Error "no") Beside ~dir ~next ~old with
+  | _ -> false
+  | exception Sys_error _ -> tree dir = [ ("index.html", "one") ] && not (Sys.file_exists old)

@@ -2,3 +2,6 @@
 *)
 
 val stage : string -> (unit -> 'a) -> 'a
+
+val count : string -> int -> unit
+(** With [LFM_PROFILE=1], a count beside the timings: how much work a stage did. *)

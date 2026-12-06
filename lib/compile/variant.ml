@@ -28,12 +28,13 @@ type registry = {
   cache : string;
   root : string;
   table : (string, t) Hashtbl.t;
-  digests : (string, string) Hashtbl.t;  (** fonts and SVG images, each hashed once per compile *)
+  file_digest : string -> string;
+      (** fonts and SVG images: the caller's digest, which its index answers for unchanged files *)
   images : (string * string, string list) Hashtbl.t;  (** each SVG's image files, read once *)
 }
 
-let registry ~root cache =
-  { cache; root; table = Hashtbl.create 64; digests = Hashtbl.create 8; images = Hashtbl.create 8 }
+let registry ~root ~file_digest cache =
+  { cache; root; table = Hashtbl.create 64; file_digest; images = Hashtbl.create 8 }
 
 (* The files an SVG's <image> and <feImage> elements name (href or xlink:href, as the SVG is parsed:
    any spacing, unquoted values, entities decoded), relative to the SVG's own folder: their bytes
@@ -44,36 +45,39 @@ let svg_images ~display src =
   else
     let module S = Lfm_tmpl.Structure in
     let text = Option.value ~default:"" (Fs.read src) in
-    match Result.bind (Lfm_tmpl.Parser.parse ~file:display text) S.build with
-    | Error _ -> []
-    | Ok nodes ->
-        let found = ref [] in
-        let value parts =
-          Lfm_tmpl.Html.unescape
-            (String.concat ""
-               (List.filter_map (function S.Lit s -> Some s | S.Hole _ -> None) parts))
-        in
-        let rec walk = function
-          | S.Element { name; attrs; children; _ } ->
-              if String.lowercase_ascii name = "image" || String.lowercase_ascii name = "feimage"
-              then
-                List.iter
-                  (function
-                    | S.Attr { name = "href" | "xlink:href"; value = Some parts; _ } ->
-                        let v = String.trim (value parts) in
-                        if v <> "" && (not (String.contains v ':')) && v.[0] <> '#' then
-                          found := Filename.concat (Filename.dirname display) v :: !found
-                    | _ -> ())
-                  attrs;
-              List.iter walk children
-          | S.If { branches; else_; _ } ->
-              List.iter (fun (_, b) -> List.iter walk b) branches;
-              Option.iter (List.iter walk) else_
-          | S.For { body; _ } | S.Call_block { body; _ } -> List.iter walk body
-          | _ -> ()
-        in
-        List.iter walk nodes;
-        List.sort_uniq compare !found
+    (* Most SVGs name no image: they are not parsed at all. *)
+    if not (Text.contains (String.lowercase_ascii text) "image") then []
+    else
+      match Result.bind (Lfm_tmpl.Parser.parse ~file:display text) S.build with
+      | Error _ -> []
+      | Ok nodes ->
+          let found = ref [] in
+          let value parts =
+            Lfm_tmpl.Html.unescape
+              (String.concat ""
+                 (List.filter_map (function S.Lit s -> Some s | S.Hole _ -> None) parts))
+          in
+          let rec walk = function
+            | S.Element { name; attrs; children; _ } ->
+                if String.lowercase_ascii name = "image" || String.lowercase_ascii name = "feimage"
+                then
+                  List.iter
+                    (function
+                      | S.Attr { name = "href" | "xlink:href"; value = Some parts; _ } ->
+                          let v = String.trim (value parts) in
+                          if v <> "" && (not (String.contains v ':')) && v.[0] <> '#' then
+                            found := Filename.concat (Filename.dirname display) v :: !found
+                      | _ -> ())
+                    attrs;
+                List.iter walk children
+            | S.If { branches; else_; _ } ->
+                List.iter (fun (_, b) -> List.iter walk b) branches;
+                Option.iter (List.iter walk) else_
+            | S.For { body; _ } | S.Call_block { body; _ } -> List.iter walk body
+            | _ -> ()
+          in
+          List.iter walk nodes;
+          List.sort_uniq compare !found
 
 (* The share card's size: what og:image:width and og:image:height say about it. *)
 let social_w, social_h = (1200, 630)
@@ -94,20 +98,7 @@ let images_of r ~display src =
 
 let get r ~digest ~display ?(fonts = []) src op =
   let op_s, ext = spec op in
-  let file_key files =
-    String.concat ","
-      (List.map
-         (fun f ->
-           match Hashtbl.find_opt r.digests f with
-           | Some d -> d
-           | None ->
-               let d =
-                 match Digest.file f with d -> Digest.to_hex d | exception Sys_error _ -> "-"
-               in
-               Hashtbl.replace r.digests f d;
-               d)
-         files)
-  in
+  let file_key files = String.concat "," (List.map r.file_digest files) in
   let key =
     Digest.to_hex
       (Digest.string
@@ -239,9 +230,12 @@ let mime v =
 let data_url v =
   "data:" ^ mime v ^ ";base64," ^ Base64.encode (Option.value ~default:"" (Fs.read v.cache_file))
 
+let%fixture file_digest f =
+  match Digest.file f with d -> Digest.to_hex d | exception Sys_error _ -> "-"
+
 let%test "a variant is made once per input set, named after the author's file" =
   Lfm_testkit.with_temp_dir "lfm-variant" @@ fun d ->
-  let r = registry ~root:d (Filename.concat d ".lfm/img") in
+  let r = registry ~root:d ~file_digest (Filename.concat d ".lfm/img") in
   let a = get r ~digest:"abc" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 480) in
   let b = get r ~digest:"abc" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 480) in
   let c = get r ~digest:"abc" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 960) in
@@ -258,7 +252,10 @@ let%test "an SVG's image files are inputs of its cache key" =
     {|<svg xmlns="http://www.w3.org/2000/svg"><image href = "photo.png"/><image href="data:x"/><a href="other.png"></a><feImage xlink:href=photo.png /></svg>|};
   Fs.write_atomic img "one";
   let key () =
-    (get (registry ~root:d (Filename.concat d "c")) ~digest:"s" ~display:svg svg Social).cache_file
+    (get
+       (registry ~root:d ~file_digest (Filename.concat d "c"))
+       ~digest:"s" ~display:svg svg Social)
+      .cache_file
   in
   let before = key () in
   Fs.write_atomic img "two";

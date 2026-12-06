@@ -2162,9 +2162,12 @@ The archives build once per version set and are never rebuilt during normal work
 - **Outside `_build`**: archives live in `native/_prebuilt/<key>-<os>-<arch>/` (ignored by git), so
   `dune clean` never drops them; dune links them with `foreign_archives`. The three most recently
   used keys of a platform stay, so switching branches does not rebuild.
-- **Fetched before built**: a fresh clone or CI runner downloads the archives for its key from a
-  release asset (`native-<key>`), unpacked only when its `.sha256` asset matches; only a new key
-  builds them. The CI job on Linux publishes a new key's asset once (`release/publish.sh native`).
+- **Fetched before built**: a machine whose key has been published downloads the archives from the
+  release asset `native-<key>` of `Anonyfox/lfm`, unpacked only when its `.sha256` matches and
+  `gh attestation verify` proves lfm's CI built it; anything else builds them. The key includes the
+  C compiler and libc or SDK version, and only the Linux CI job publishes (`release/publish.sh
+  native-pack`, without a token, then `native-upload`), so in practice CI runners of the same image
+  fetch; a developer's machine builds once per key.
 - **The opam switch** is cached by setup-ocaml in CI. Release images pin their base by digest, and
   with it the opam-repository snapshot the dependencies come from.
 - **Targets**: CI per push restores switch and archives, then `dune build` and `dune test`: within

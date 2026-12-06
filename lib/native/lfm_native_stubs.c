@@ -16,7 +16,6 @@ typedef unsigned char byte;
 
 extern const char *lfm_rs_version(void);
 extern char *lfm_go_version(void);
-extern void lfm_go_free(byte *);
 extern void lfm_rs_free(byte *, size_t);
 extern byte *lfm_css_bundle(const byte *, size_t, size_t *);
 extern byte *lfm_image_probe(const byte *, size_t, size_t *);
@@ -33,7 +32,7 @@ value lfm_native_go_version(value unit) {
   CAMLlocal1(s);
   char *v = lfm_go_version();
   s = caml_copy_string(v);
-  lfm_go_free((byte *)v);
+  free(v); /* Go allocates its answers with C.malloc */
   CAMLreturn(s);
 }
 
@@ -42,7 +41,12 @@ value lfm_native_go_version(value unit) {
 typedef byte *(*engine_fn)(const byte *, size_t, size_t *);
 typedef void (*release_fn)(byte *, size_t);
 
-static void go_release(byte *p, size_t n) { (void)n; lfm_go_free(p); }
+/* Go allocates every answer with C.malloc: it goes back with free, never through a call into the Go
+   runtime, which a GC finaliser must not make. */
+static void go_release(byte *p, size_t n) {
+  (void)n;
+  free(p);
+}
 
 static byte *js_bundle(const byte *req, size_t n, size_t *out) {
   /* esbuild only reads the request; cgo cannot spell const. */
@@ -77,6 +81,10 @@ static value call(value req, engine_fn engine, release_fn release) {
   CAMLparam1(req);
   CAMLlocal1(out);
   size_t n = caml_string_length(req), m = 0;
+  /* Allocated before the engine runs, so a failed allocation cannot strand its answer; filled in
+     after, through [out], which the GC keeps current if it moved the block meanwhile. */
+  out = caml_alloc_custom_mem(&answer_ops, sizeof(struct answer), 0);
+  *Answer_val(out) = (struct answer){NULL, 0, release};
   byte *c = malloc(n == 0 ? 1 : n);
   if (c == NULL) caml_raise_out_of_memory();
   memcpy(c, String_val(req), n);
@@ -84,9 +92,7 @@ static value call(value req, engine_fn engine, release_fn release) {
   byte *r = engine(c, n, &m);
   caml_acquire_runtime_system();
   free(c);
-  /* The answer's size counts toward the GC's pace, as if it were on the OCaml heap. */
-  out = caml_alloc_custom_mem(&answer_ops, sizeof(struct answer), r == NULL ? 0 : m);
-  *Answer_val(out) = (struct answer){r, r == NULL ? 0 : m, release};
+  if (r != NULL) *Answer_val(out) = (struct answer){r, m, release};
   CAMLreturn(out);
 }
 

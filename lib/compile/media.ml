@@ -112,7 +112,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
   in
   let locate ~report ~also ~file ?line ?column ~dir u =
     let path, frag = Refs.split u in
-    let at d = Fs.absolute (Filename.concat d (Refs.unpercent path)) in
+    let at d = Fs.absolute (Filename.concat d (Url.unpercent path)) in
     let abs =
       match List.find_opt (fun d -> Sys.file_exists (at d)) (dir :: also) with
       | Some d -> at d
@@ -407,7 +407,18 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         Broken
   in
   (* ── 3. Plan ── *)
-  let variants = Variant.registry ~root cache in
+  (* Fonts and an SVG's image files join its cache key by their digests, which the index answers
+     for unchanged files: a warm compile reads none of them. *)
+  let file_digests = Hashtbl.create 8 in
+  let file_digest f =
+    match Hashtbl.find_opt file_digests f with
+    | Some d -> d
+    | None ->
+        let d = match digest (source f) with d -> d | exception Sys_error _ -> "-" in
+        Hashtbl.replace file_digests f d;
+        d
+  in
+  let variants = Variant.registry ~root ~file_digest cache in
   let variant ?fonts (s : source) op =
     Variant.get variants ~digest:(digest s) ~display:s.display ?fonts s.abs op
   in
