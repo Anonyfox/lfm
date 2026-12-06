@@ -19,10 +19,15 @@ say() { printf '%s\n' "$*" >&2; }
 die() { say "release: $*"; exit 1; }
 
 # dist/<name>.tar.gz holding one file, lfm, and dist/<name>.tar.gz.sha256 in sha256sum's format.
+# Reproducible: owner, group and time are fixed, and gzip records no name or time.
 pack() { # <binary> <name>
   local stage; stage="$(mktemp -d)"
   cp "$1" "$stage/lfm"
-  tar -czf "$dist/$2.tar.gz" -C "$stage" lfm
+  chmod 755 "$stage/lfm"
+  touch -t 198001010000 "$stage/lfm"
+  local owner=(--uid 0 --gid 0 --uname root --gname root)  # bsdtar (macOS)
+  if tar --version 2>/dev/null | grep -q GNU; then owner=(--owner=0 --group=0 --numeric-owner); fi
+  tar -cf - "${owner[@]}" -C "$stage" lfm | gzip -n -9 > "$dist/$2.tar.gz"
   rm -rf "$stage"
   (cd "$dist" && "${sha[@]}" "$2.tar.gz" > "$2.tar.gz.sha256")
   say "release: dist/$2.tar.gz"
@@ -47,29 +52,35 @@ linux() { # <arm64|amd64>
   # The image is built from lfm.opam and the Dockerfile only.
   (cd "$root" && tar -cf - lfm.opam release/linux.Dockerfile) \
     | docker build --quiet --platform "linux/$arch" -t "$image" -f release/linux.Dockerfile - >/dev/null
-  rm -f "$dist/.lfm-linux-$arch"
+  local bin="$dist/.lfm-linux-$arch"
+  rm -f "$bin"
+  # The binary leaves the container on stdout (build output goes to stderr): no bind mount to write
+  # into, so the container's user never needs the host's ownership.
   docker run --rm --platform "linux/$arch" \
     -v "lfm-native-glibc-linux-$arch:/work/native/_prebuilt" \
-    -v "$root:/src:ro" -v "$dist:/out" "$image" bash -euo pipefail -c '
+    -v "$root:/src:ro" "$image" bash -euo pipefail -c '
       tar -C /src -cf - dune-project dune lfm.opam bin lib vendor \
           native/dune native/ensure.sh native/emit_flags.sh native/rust native/go | tar -xf -
-      opam exec -- dune build --profile release bin/main.exe
+      opam exec -- dune build --profile release bin/main.exe >&2
       bin=_build/default/bin/main.exe
-      if readelf -d "$bin" 2>/dev/null | grep -q NEEDED; then
-        echo "release: the Linux binary is not static" >&2; readelf -d "$bin" >&2; exit 1
+      # Captured first: with pipefail, grep -q closing the pipe early could fail readelf.
+      dynamic="$(readelf -d "$bin" 2>/dev/null | grep NEEDED || true)"
+      if [ -n "$dynamic" ]; then
+        echo "release: the Linux binary is not static: $dynamic" >&2; exit 1
       fi
-      # A stripped copy (dune leaves its outputs read-only, so strip writes a new file).
-      strip -o /tmp/lfm-bin "$bin" && cp /tmp/lfm-bin /out/.lfm-linux-'"$arch"''
-  local bin="$dist/.lfm-linux-$arch"
+      strip -o /tmp/lfm-bin "$bin" && cat /tmp/lfm-bin' > "$bin"
+  chmod 755 "$bin"
   # The static binary on distributions with nothing installed, glibc and musl: a page created and
   # compiled on each.
-  local version="" image v
-  for image in debian:stable-slim alpine:3.22; do
-    v="$(docker run --rm --platform "linux/$arch" -v "$dist:/d:ro" "$image" sh -euc '
+  local version="" distro v
+  for distro in \
+      debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab \
+      alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f; do
+    v="$(docker run --rm --platform "linux/$arch" -v "$dist:/d:ro" "$distro" sh -euc '
         cp /d/.lfm-linux-'"$arch"' /usr/local/bin/lfm
         mkdir /p && cd /p && lfm init >/dev/null && lfm compile >/dev/null
         lfm version --json' | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
-    [ -n "$v" ] || die "the Linux $arch binary did not run on $image"
+    [ -n "$v" ] || die "the Linux $arch binary did not run on $distro"
     version="$v"
   done
   pack "$bin" "lfm-$version-linux-$arch"

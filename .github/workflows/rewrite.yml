@@ -8,6 +8,9 @@ on:
     branches: [ocaml-rewrite]
     paths-ignore: ["internal/**", "cmd/**", "testdata/**", "docs/**"]
 
+permissions:
+  contents: write  # publishing new native archive keys (the last step)
+
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -53,3 +56,9 @@ jobs:
         run: opam exec -- dune build --profile release bin/main.exe
       - name: Budgets
         run: opam exec -- dune build @bench
+      # A new key's archives become a release asset, so fresh clones and runners fetch instead of
+      # building them (rewrite/design.md, section 10). Published once per key.
+      - name: Publish native archives (new keys only)
+        run: release/publish.sh native
+        env:
+          GH_TOKEN: ${{ github.token }}

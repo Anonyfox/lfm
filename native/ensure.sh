@@ -7,6 +7,7 @@
 # recent keys stay, so switching branches does not rebuild. A missing key is fetched from the release
 # asset `native-<key>-<os>-<arch>.tar.gz` when one exists and its `.sha256` asset matches, and built
 # otherwise. Called by dune with the target paths to copy into; prints nothing on the fast path.
+# `ensure.sh --key` prints the key of the current sources and toolchains, and does nothing else.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # dune runs a copy of this script inside its build folder (_build, or _build-release for release
@@ -20,7 +21,11 @@ os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"; [ "$arch" = a
 if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
 key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/src go -type f 2>/dev/null \
           | LC_ALL=C sort | xargs "${sha[@]}";
-        echo "$os-$arch"; rustc -V 2>/dev/null || true; go version 2>/dev/null || true) | "${sha[@]}" | cut -c1-16)"
+        echo "$os-$arch"
+        # In their own folders, where the pins (rust-toolchain.toml, go.mod) choose the version.
+        (cd "$here/rust" && rustc -V 2>/dev/null) || true
+        (cd "$here/go" && go version 2>/dev/null) || true) | "${sha[@]}" | cut -c1-16)"
+if [ "${1:-}" = --key ]; then echo "$key"; exit 0; fi
 dir="$here/_prebuilt/$key-$os-$arch"
 if [ ! -f "$dir/.complete" ]; then
   mkdir -p "$here/_prebuilt"
@@ -50,12 +55,19 @@ if [ ! -f "$dir/.complete" ]; then
     rm -f "$tmp/liblfm_go.h"
   fi
   touch "$tmp/.complete"
-  # The rename publishes a complete folder; a concurrent run that finished first wins.
+  # Publishing holds a lock (mkdir is atomic): under it, a folder without .complete is a crashed
+  # run's leftover that nobody reads, and a complete one published meanwhile is kept as it is.
+  lock="$dir.lock"
+  until mkdir "$lock" 2>/dev/null; do sleep 0.2; done
+  trap 'rm -rf "$tmp"; rmdir "$lock" 2>/dev/null || true' EXIT
   if [ ! -f "$dir/.complete" ]; then rm -rf "$dir"; mv "$tmp" "$dir"; fi
+  rmdir "$lock"
   trap - EXIT
   rm -rf "$tmp"
-  # Keep the three most recent keys of this platform (cargo's folder is not a key).
+  # Keep the three most recently used keys of this platform (cargo's folder is not a key).
   ls -1dt "$here"/_prebuilt/*-"$os-$arch" 2>/dev/null | grep -v '/cargo-target-' | tail -n +4 \
     | while read -r old; do rm -rf "$old"; done
 fi
+# Marked as used, so pruning keeps the keys in use rather than the newest built.
+touch "$dir"
 for t in "$@"; do cp "$dir/$(basename "$t")" "$t"; done

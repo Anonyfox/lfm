@@ -2154,14 +2154,15 @@ library are measured in the spike.
 
 The archives build once per version set and are never rebuilt during normal work:
 
-- **The key** is a hash of `Cargo.lock`, `go.sum`, the pinned C versions and our stub sources. Nothing
-  else invalidates them.
-- **Outside `_build`**: archives live in `native/_prebuilt/<key>/` (ignored by git), so `dune clean`
-  never drops them; dune links them with `foreign_archives`. Older keys are deleted when a new one is
-  built.
+- **The key** is a hash of everything that decides the archives' bytes: the Rust and Go manifests,
+  lock files, toolchain pins and sources, `ensure.sh`, the platform, and the pinned compilers'
+  versions. Nothing else invalidates them; `native/ensure.sh --key` prints it.
+- **Outside `_build`**: archives live in `native/_prebuilt/<key>-<os>-<arch>/` (ignored by git), so
+  `dune clean` never drops them; dune links them with `foreign_archives`. The three most recently
+  used keys of a platform stay, so switching branches does not rebuild.
 - **Fetched before built**: a fresh clone or CI runner downloads the archives for its key from a
-  release asset (`native-<key>`); only a new key builds them, in one dedicated CI job that publishes the
-  asset.
+  release asset (`native-<key>`), unpacked only when its `.sha256` asset matches; only a new key
+  builds them. The CI job on Linux publishes a new key's asset once (`release/publish.sh native`).
 - **The opam switch** is cached in CI on the hash of the lock file.
 - **Targets**: CI per push restores switch and archives, then `dune build` and `dune test`: within
   C2 (≤ 3 min), aiming at about 1 min.
@@ -2169,9 +2170,13 @@ The archives build once per version set and are never rebuilt during normal work
 ### Platforms and static linking
 
 - Linux x64 and arm64, macOS arm64 and x64. No Windows.
-- **Zero dependencies for users**: Linux binaries are fully static (musl), with every engine inside.
-  macOS binaries link only libSystem and system frameworks, which every Mac has; nothing to install.
-  macOS x64 builds under Rosetta on the arm64 release runner, on tags only.
+- **Zero dependencies for users**: Linux binaries are fully static, with every engine inside. They
+  link glibc statically, not musl: a Go c-archive reads argc and argv from the arguments libc passes
+  to `.init_array` functions, which musl does not pass, so it crashes at start-up (golang/go#13492).
+  The static glibc binary runs on glibc and musl distributions alike (checked on Debian and Alpine for
+  every release). macOS binaries link only libSystem and system frameworks, which every Mac has;
+  nothing to install. macOS x64 builds on an Intel runner. Releases run by hand
+  (`rewrite-release`).
 
 ### Speed of lfm's own development, watched
 
@@ -2569,8 +2574,10 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        as `data`.
    - **Releases.**
      - `release/build.sh` makes `dist/lfm-<version>-<os>-<arch>.tar.gz` with a `.sha256` beside it.
-     - Linux builds on Alpine (musl) in Docker and must be fully static. Each binary then creates
-       and compiles a page on a plain Debian.
+     - Linux builds on Debian in Docker and must be fully static (glibc; section 10 says why not
+       musl). Each binary then creates and compiles a page on a plain Debian and a plain Alpine.
+     - Archives are reproducible (fixed owner and time, gzip without name or time); base images are
+       pinned by digest.
      - macOS may link only libSystem and system frameworks.
      - `release/publish.sh` uploads binaries and native archives. `ensure.sh` unpacks a fetched
        archive only when its `.sha256` matches.

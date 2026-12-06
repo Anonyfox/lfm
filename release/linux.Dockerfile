@@ -1,10 +1,12 @@
 # The toolchains for lfm's static Linux binaries (rewrite/design.md, section 10): Debian's glibc,
 # linked fully static. Not musl: a Go c-archive reads argc and argv from the arguments libc passes to
 # .init_array functions, which glibc passes and musl does not, so on musl it crashes at start-up
-# (golang/go#13492). OCaml and the opam dependencies, Rust and Go at the versions the sources pin.
+# (golang/go#13492). The static link warns that getpwnam, getaddrinfo and the like would need glibc's
+# NSS libraries at run time: lfm calls none of them (Go resolves names itself, netgo and osusergo). OCaml and the opam dependencies, Rust and Go at the versions the sources pin.
 # Built by release/build.sh from lfm.opam and this file only; the sources come in at run time, so a
 # code change never rebuilds this image.
-FROM ocaml/opam:debian-13-ocaml-5.4
+# Pinned by digest: the same base gives the same toolchain on every build.
+FROM ocaml/opam:debian-13-ocaml-5.4@sha256:4564ad6a2a5faf1f4d5778e6af1386d901d1ce0a73991f26393d3ec6f92801ba
 
 USER root
 RUN apt-get update \

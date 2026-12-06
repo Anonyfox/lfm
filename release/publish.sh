@@ -28,13 +28,17 @@ case "${1:-}" in
     gh release upload "$tag" --clobber "${files[@]}" "${files[@]/%/.sha256}"
     ;;
   native)
-    # The key and folder ensure.sh uses: run it, then take the newest folder of this platform.
+    # The key of the current sources and toolchains, as ensure.sh computes it; built if missing.
     os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"; [ "$arch" = aarch64 ] && arch=arm64
     (cd "$root" && opam exec -- dune build lib/native/liblfm_rs.a lib/native/liblfm_go.a)
-    dir="$(ls -1dt "$root"/native/_prebuilt/*-"$os-$arch" | grep -v '/cargo-target-' | head -n 1)"
-    [ -f "$dir/.complete" ] || die "no complete archives for $os-$arch"
-    key="$(basename "$dir")"; key="${key%-"$os-$arch"}"
+    key="$(bash "$root/native/ensure.sh" --key)"
+    dir="$root/native/_prebuilt/$key-$os-$arch"
+    [ -f "$dir/.complete" ] || die "no complete archives for key $key ($os-$arch)"
     asset="native-$key-$os-$arch.tar.gz"
+    # Published once per key: an existing asset is the same archive.
+    if gh release view "native-$key" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$asset"; then
+      echo "publish: $asset is already published"; exit 0
+    fi
     stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
     tar -czf "$stage/$asset" -C "$dir" liblfm_rs.a liblfm_go.a
     (cd "$stage" && "${sha[@]}" "$asset" > "$asset.sha256")
