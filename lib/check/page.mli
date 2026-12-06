@@ -1,0 +1,26 @@
+(** What the rules check: one page, as the browser reads it, with what lfm knows about it. Every
+    input a fact or rule reads is a field here, so nothing reaches the checks any other way. *)
+
+type level =
+  | Off
+  | On of Lfm_base.Severity.t
+      (** A rule's level on this page, from config ([rules] in lfm.json): off, or at a severity. *)
+
+type t = {
+  file : string;
+      (** The page's template, or the file [lfm check] reads: where a finding goes when its element
+          has no position of its own. *)
+  nodes : Lfm_html.Html.node list;  (** The browser's tree of the page. *)
+  at : (int -> Lfm_html.Html.at) option;
+      (** Where element [i] (pre-order) was written, when the page was built from templates. *)
+  bytes : string;  (** The page as it ships, or as it was read. *)
+  level : Lfm_base.Rule_id.t -> level option;  (** A rule's configured level; [None]: its default. *)
+}
+
+val v :
+  ?at:(int -> Lfm_html.Html.at) ->
+  ?level:(Lfm_base.Rule_id.t -> level option) ->
+  file:string ->
+  bytes:string ->
+  Lfm_html.Html.node list ->
+  t

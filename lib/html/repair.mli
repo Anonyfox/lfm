@@ -25,5 +25,11 @@ val first : ours:Html.node list -> browser:Html.node list -> t option
 (** The first difference in document order; [None] when the browser builds what lfm checked. Later
     differences usually follow from the first, so only it is reported. *)
 
+val align :
+  matched:(int -> Html.at -> unit) -> ours:Html.node list -> browser:Html.node list -> t option
+(** {!first}, telling [matched i at] for each element of the browser's tree that is one of the
+    page's, up to the first difference: [i] counts the browser's elements in pre-order, [at] is
+    where the page's element was written. Elements the browser implied are not told. *)
+
 val message : t -> string * string
 (** What happens, and the fix. *)

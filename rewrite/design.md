@@ -2786,6 +2786,55 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - An integration-point name (`title`, `desc`, `mi` and others) evaluated the rest of the open
          elements twice. Deep nesting of such names took exponential time. Now each open element is
          looked at once.
+   - **Every element knows where it was written.** `Html.Element` carries `at = {file; line}`.
+     - The renderer sets it from the template being rendered: a page's, a component's, or the
+       caller's for a slot.
+     - html5ever sets the source line.
+     - Elements lfm adds itself are `nowhere`.
+     - Html5's separate line array is gone.
+   - **The rule engine (`lfm_check`)**, as 6.1 describes it:
+     - **Rules see the browser's tree.**
+       - The oracle's compare also aligns the two trees (`Repair.align`). Each element of the
+         browser's tree gets the `at` of the page element it matches.
+       - So checks see implied `html`, `head`, `body` and `tbody`, and any repair, as visitors
+         get them.
+       - Findings still name the template file and line the author wrote, inside components too.
+       - Implied elements, and those after a repair, point at the page's file.
+     - **`Dom`** flattens a page in one walk into arrays in pre-order.
+       - Each element has its parent, depth and last descendant, so a subtree is a range and
+         children and siblings are array steps.
+       - Names are as the parser reads them; namespaces follow the integration points.
+       - Flags are computed on the way down: in a template, hidden, inactive (hidden, inert,
+         template, closed dialog or details, a details' summary excepted).
+     - **`Tag`** interns HTML element names; dispatch is an array per tag.
+     - **`Ctx.Fact`**: typed facts keyed by `Type.Id`. Each is computed once per page on first use,
+       and a fact that needs itself is refused by name. There is no central object.
+     - **`Check`** is rules as data: the rules a check reports, and the tags it visits (every
+       element, some tags, or none for a whole-page check).
+     - **`Engine`** works per page:
+       - one walk dispatches each element to the checks that asked for its tag;
+       - each check's `finish` reports what needs the whole page;
+       - checks whose rules are all off do not start;
+       - a failing check becomes one `lfm.internal` finding and the others go on.
+     - **Levels** come from the page's `rules` config: off drops a finding, warn and error set its
+       severity. A rule never picks its severity: where Go mixed one concern's warning and
+       error, there are two rules.
+     - **`Scope`** keeps the nearest open ancestor of a kind as the walk goes down, so nesting
+       checks are constant time however deep the page.
+     - Rules have `help` (what `lfm rules <id>` explains). `lfm.internal` moved to `lfm_base`.
+   - **The html family**:
+     - `html.document`: the doctype (missing, legacy, repeated; legacy-compat allowed) and the
+       encoding declaration (not UTF-8, repeated, or ending after byte 1,024; comments skipped,
+       http-equiv included).
+     - `html.charset` (warning): no encoding declared. It was a warning inside `html.document`.
+     - `html.content-model`, `html.ids`, `html.references` and `html.json` as in Go, with three
+       differences:
+       - template content may hold any element, so its parent is not checked;
+       - nesting uses `Scope` instead of walking up from every element;
+       - a same-page fragment without a target is `links.fragments`, already checked site-wide.
+     - `html.syntax` stays with the oracle. `html.client-shell` comes with the text facts.
+     - The Rust stream now carries a doctype's public and system identifiers.
+     - Cost on the 150-page site: the check stage takes 2.5 to 5 ms.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

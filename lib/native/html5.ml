@@ -16,6 +16,17 @@ type doc = {
   error_count : int;
 }
 
+(* A doctype as browsers serialise it, without its angle brackets. *)
+let doctype name public system =
+  let q s = " \"" ^ s ^ "\"" in
+  String.concat ""
+    [
+      "DOCTYPE";
+      (if name = "" then "" else " " ^ name);
+      (if public <> "" then " PUBLIC" ^ q public else if system <> "" then " SYSTEM" else "");
+      (if system <> "" then q system else "");
+    ]
+
 (* The stream, strictly: every length checked against what is left, every count against what it
    can hold, the element count against the header. Nesting is bounded by the parser (512). *)
 let read_tree s ~elements =
@@ -53,7 +64,9 @@ let read_tree s ~elements =
       | 5 -> nodes ~top (H.Comment (str ()) :: acc)
       | 6 ->
           let name = str () in
-          nodes ~top (H.Doctype (if name = "" then "DOCTYPE" else "DOCTYPE " ^ name) :: acc)
+          let public = str () in
+          let system = str () in
+          nodes ~top (H.Doctype (doctype name public system) :: acc)
       | t -> malformed (Printf.sprintf "a node of unknown kind %d" t)
   and element () =
     let ns = byte () in
@@ -164,6 +177,16 @@ let%test "a page parses into lfm's tree, escaped as lfm's own pages are" =
   = {|<!DOCTYPE html><html><head><title>A &amp; B</title></head><body><p class="x y" hidden="">1 &lt; 2<br></p></body></html>|}
   && d.quirks = No_quirks && d.encoding = "UTF-8" && (not d.malformed)
   && List.length (lines d.nodes) = 6
+
+let%test "a doctype keeps its public and system identifiers, as browsers serialise them" =
+  let dt s = match (page s).nodes with H.Doctype d :: _ -> d | _ -> "(none)" in
+  dt "<!doctype html>" = "DOCTYPE html"
+  && dt
+       {|<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">|}
+     = {|DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd"|}
+  && dt {|<!DOCTYPE html SYSTEM "about:legacy-compat">|}
+     = {|DOCTYPE html SYSTEM "about:legacy-compat"|}
+  && dt "<p>" = "(none)"
 
 let%test "raw text, foreign content, templates and comments come through as written" =
   let d =

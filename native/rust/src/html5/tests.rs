@@ -2,7 +2,7 @@
 use super::*;
 
 /// The stream read back as a compact notation: `<p a="1">…</p>`, text as `"…"`, raw as `r"…"`,
-/// comments `<!--…-->`, doctypes `<!name>`; SVG and MathML names keep a prefix (`svg:`, `math:`).
+/// comments `<!--…-->`, doctypes `<!name|public|system>`; SVG and MathML names keep a prefix (`svg:`, `math:`).
 fn show(bytes: &[u8]) -> String {
     fn str(b: &[u8], p: &mut usize) -> String {
         let n = u32::from_le_bytes(b[*p..*p + 4].try_into().unwrap()) as usize;
@@ -39,7 +39,10 @@ fn show(bytes: &[u8]) -> String {
             3 => { out.push_str(&format!("{:?}", str(bytes, &mut p))); }
             4 => { out.push_str(&format!("r{:?}", str(bytes, &mut p))); }
             5 => { out.push_str(&format!("<!--{}-->", str(bytes, &mut p))); }
-            6 => { out.push_str(&format!("<!{}>", str(bytes, &mut p))); }
+            6 => {
+                let (name, public, system) = (str(bytes, &mut p), str(bytes, &mut p), str(bytes, &mut p));
+                out.push_str(&format!("<!{name}|{public}|{system}>"));
+            }
             t => panic!("unknown record {t}"),
         }
     }
@@ -60,7 +63,7 @@ fn body(html: &str) -> String {
 fn a_document_gets_its_implied_elements_and_keeps_what_was_written() {
     assert_eq!(
         parsed("<!DOCTYPE html><title>T</title><p class=a>Hi &amp; bye"),
-        r#"<!html><html><head><title>"T"</title></head><body><p class="a">"Hi & bye"</p></body></html>"#
+        r#"<!html||><html><head><title>"T"</title></head><body><p class="a">"Hi & bye"</p></body></html>"#
     );
 }
 
@@ -80,6 +83,8 @@ fn browser_repairs_happen_as_in_a_browser() {
     assert_eq!(body("<b>1<p>2</b>3</p>"), r#"<b>"1"</b><p><b>"2"</b>"3"</p>"#);
     // Adjacent text becomes one node.
     assert_eq!(body("a<!---->b"), r#""a"<!---->"b""#);
+    assert!(parsed(r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><p>"#)
+        .starts_with("<!html|-//W3C//DTD XHTML 1.0 Strict//EN|http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd><html>"));
     assert_eq!(body("a&amp;b"), r#""a&b""#);
 }
 
@@ -118,7 +123,13 @@ fn elements_carry_their_lines_and_errors_theirs() {
                     for _ in 0..2 * n { skip(&mut p); }
                 }
                 2 => p += 1,
-                _ => { p += 1; let n = u32::from_le_bytes(b[p..p + 4].try_into().unwrap()) as usize; p += 4 + n; }
+                t => {
+                    p += 1;
+                    for _ in 0..(if t == 6 { 3 } else { 1 }) {
+                        let n = u32::from_le_bytes(b[p..p + 4].try_into().unwrap()) as usize;
+                        p += 4 + n;
+                    }
+                }
             }
         }
         out
@@ -148,7 +159,10 @@ fn depths(b: &[u8]) -> Vec<usize> {
                 for _ in 0..2 * n { p += 4 + u32_at(p); }
             }
             2 => { depth -= 1; p += 1; }
-            _ => { p += 1; p += 4 + u32_at(p); }
+            t => {
+                p += 1;
+                for _ in 0..(if t == 6 { 3 } else { 1 }) { p += 4 + u32_at(p); }
+            }
         }
     }
     out

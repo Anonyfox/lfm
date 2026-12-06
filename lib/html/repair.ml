@@ -61,6 +61,7 @@ type cursor = {
   mutable name : string;
   mutable attrs : Html.Attr.t;
   mutable kids : Html.node list;
+  mutable el_at : Html.at;
 }
 
 let enter c nodes =
@@ -79,11 +80,12 @@ let rec advance c =
   | n :: rest -> (
       c.here <- rest;
       match n with
-      | Html.Element { name; attrs; children; _ } ->
+      | Html.Element { name; attrs; children; at; _ } ->
           c.at <- Elem;
           c.name <- name;
           c.attrs <- attrs;
-          c.kids <- children
+          c.kids <- children;
+          c.el_at <- at
       | Html.Origin (_, kids) ->
           enter c kids;
           advance c
@@ -113,7 +115,15 @@ and run c seen =
           run c seen
       | Html.Element _ -> if seen then c.at <- Text else advance c)
 
-let cursor () = { here = []; up = []; at = Done; name = ""; attrs = []; kids = [] }
+let cursor () =
+  { here = []; up = []; at = Done; name = ""; attrs = []; kids = []; el_at = Html.nowhere }
+
+(* Elements in a list of nodes, all levels down: what a skipped subtree holds. *)
+let rec elements acc = function
+  | [] -> acc
+  | Html.Element { children; _ } :: rest -> elements (elements (acc + 1) children) rest
+  | Html.Origin (_, kids) :: rest -> elements (elements acc kids) rest
+  | _ :: rest -> elements acc rest
 
 (* The first difference, inside the elements named in [path] (outermost first), with what the page
    has there ([o]) and what the browser has ([b]). Text the browser has where the page has a table
@@ -132,7 +142,9 @@ let describe path o b =
   in
   { path; kind }
 
-let first ~ours ~browser =
+let compare ~matched ~ours ~browser =
+  (* The browser's elements are met in pre-order: [seen] counts them. *)
+  let seen = ref 0 in
   (* One cursor pair per depth, made when the walk first goes that deep and reused after. *)
   let pairs = ref [||] in
   let pair d =
@@ -165,11 +177,15 @@ let first ~ours ~browser =
     match (o.at, b.at) with
     | Done, Done -> None
     | Elem, Elem when eq_ci o.name b.name -> (
+        matched !seen o.el_at;
+        incr seen;
         if not (same_attrs o.attrs b.attrs) then
           Some { path = path d @ [ lower o.name ]; kind = Attributes { element = lower o.name } }
         else
           match
-            if raw_text o.name then None
+            if raw_text o.name then (
+              seen := elements !seen b.kids;
+              None)
             else (
               push d o.name;
               level (d + 1) o.kids b.kids)
@@ -184,12 +200,16 @@ let first ~ours ~browser =
         advance b;
         step d o b
     | _, Elem when optional_start b.name ->
+        incr seen;
         enter b b.kids;
         advance b;
         step d o b
     | _ -> Some (describe (path d) o b)
   in
   level 0 ours browser
+
+let first ~ours ~browser = compare ~matched:(fun _ _ -> ()) ~ours ~browser
+let align ~matched ~ours ~browser = compare ~matched ~ours ~browser
 
 let message r =
   let at = String.concat " > " r.path in
@@ -342,3 +362,27 @@ let%test "a difference deep down is found with its whole path, however deep" =
   | Some { path; kind = Moved { element = "p"; parent = "div" } } ->
       List.length path = 100 && List.for_all (( = ) "div") path
   | _ -> false
+
+let%test "alignment tells each browser element the page wrote, by pre-order index" =
+  let at line = { Html.file = "page.html"; line } in
+  let mine line name kids =
+    Html.Element { name; attrs = []; children = kids; self_closing = false; at = at line }
+  in
+  let told = ref [] in
+  let r =
+    align
+      ~matched:(fun i a -> told := (i, a.Html.line) :: !told)
+      ~ours:
+        [
+          mine 1 "title" [ t "T" ]; mine 2 "noscript" [ el "img" [] ]; mine 3 "p" [ mine 4 "b" [] ];
+        ]
+      ~browser:
+        [
+          el "html"
+            [
+              el "head" [ el "title" [ t "T" ]; el "noscript" [ el "img" [] ] ];
+              el "body" [ el "p" [ el "b" [] ] ];
+            ];
+        ]
+  in
+  r = None && List.rev !told = [ (2, 1); (3, 2); (6, 3); (7, 4) ]

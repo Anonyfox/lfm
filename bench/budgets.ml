@@ -42,7 +42,7 @@ let page1 =
   write "page.css" "main{display:grid;gap:1rem;& h1{margin:0}}";
   write "page.js" "document.body.dataset.ready = '1';";
   write "page.html"
-    {|<!doctype html><html lang="{{ page.language }}"><head><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"></head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|};
+    {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"></head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|};
   dir
 
 (* A 64×48 PNG, generated once: bench/budgets.ml has no encoder of its own. *)
@@ -84,7 +84,7 @@ let site150 =
     write (d ^ "page.css") (Printf.sprintf "h1{color:#%06x}" (i * 997));
     write (d ^ "page.js") (Printf.sprintf "console.log(%d, {{ page.title }});" i);
     write (d ^ "page.html")
-      {|<!doctype html><html lang="{{ page.language }}"><head><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"></head><body>
+      {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"></head><body>
 <main><h1>{{ page.title | upper }}</h1><p>{{ page.tags | join(", ") }}</p>
 <img src="picture.png" alt="A picture" width="64" height="48">
 {% for s in page.sections %}<section id="{{ s.h }}">{% call card(title=s.h, href=page.path ~ "#" ~ s.h) %}<p>{{ s.p }}</p>{% endcall %}</section>{% endfor %}

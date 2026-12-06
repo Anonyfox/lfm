@@ -3,12 +3,16 @@ open Lfm_base
 
 let usage = Rule.define "lfm.usage" "The command line cannot be understood."
 let not_implemented = Rule.define "lfm.not-implemented" "A command the rewrite does not have yet."
-let internal = Rule.define "lfm.internal" "lfm itself failed: a bug, reported instead of a crash."
+let internal = Base_rules.internal
 let unknown_key = Rule.define "config.unknown-key" "lfm config was asked for a key the page lacks."
 
 (* Linking the libraries defines their rules. *)
 let () =
-  ignore (Lfm_tmpl.Tmpl_rules.syntax, Lfm_site.Site_rules.structure, Lfm_compile.Compile_rules.css)
+  ignore
+    ( Lfm_tmpl.Tmpl_rules.syntax,
+      Lfm_site.Site_rules.structure,
+      Lfm_compile.Compile_rules.css,
+      Lfm_check.Catalogue.checks )
 
 (* A rule is a value made by Rule.define, so a rule any code reports is in the catalogue by
    construction; what can go wrong is a family that never got linked, or a summary that is not a

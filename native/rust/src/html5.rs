@@ -8,7 +8,7 @@
 //!   count (u32), each attribute's name and value; then its children, then `2`. A template's
 //!   children are its template contents.
 //! - `3` text, `4` raw text (the body of script, style, xmp, iframe, noembed, noframes, plaintext,
-//!   noscript: printed as it is), `5` comment, `6` doctype (its name).
+//!   noscript: printed as it is), `5` comment, `6` doctype (its name, public and system identifiers).
 use crate::util::{par_map, Blob, Frame, Writer};
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252, X_USER_DEFINED};
 use html5ever::tendril::{StrTendril, TendrilSink};
@@ -188,7 +188,7 @@ enum Data {
     Document,
     /// A template's contents, with the template it belongs to (for the depth).
     Fragment { host: RefCell<Weak<Node>> },
-    Doctype { name: StrTendril },
+    Doctype { name: StrTendril, public: StrTendril, system: StrTendril },
     Text { text: RefCell<StrTendril> },
     Comment { text: StrTendril },
     Element { name: QualName, attrs: RefCell<Vec<Attribute>>, contents: Option<Rc<Node>>, aip: bool, line: u32 },
@@ -320,8 +320,8 @@ impl TreeSink for Sink {
         if element.parent().is_some() { self.append_before_sibling(element, child) } else { self.append(prev_element, child) }
     }
 
-    fn append_doctype_to_document(&self, name: StrTendril, _public: StrTendril, _system: StrTendril) {
-        Self::append_node(&self.document, node(Data::Doctype { name }));
+    fn append_doctype_to_document(&self, name: StrTendril, public: StrTendril, system: StrTendril) {
+        Self::append_node(&self.document, node(Data::Doctype { name, public, system }));
     }
 
     fn get_template_contents(&self, target: &Handle) -> Handle {
@@ -447,7 +447,12 @@ fn stream(document: &Handle) -> (Vec<u8>, usize) {
                 put_str(&mut out, &text.borrow());
             }
             Data::Comment { text } => { out.push(5); put_str(&mut out, text); }
-            Data::Doctype { name } => { out.push(6); put_str(&mut out, name); }
+            Data::Doctype { name, public, system } => {
+                out.push(6);
+                put_str(&mut out, name);
+                put_str(&mut out, public);
+                put_str(&mut out, system);
+            }
             Data::Document | Data::Fragment { .. } => {}
         }
     }

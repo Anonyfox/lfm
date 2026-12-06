@@ -6,6 +6,7 @@
   lfm_site
   lfm_tmpl
   lfm_native
+  lfm_check
   lfm_par
   unix
   lfm_testkit)

@@ -1,0 +1,29 @@
+open Lfm_base
+
+let checks = List.concat [ Html_rules.checks ]
+let engine = Engine.plan checks
+
+let levels config =
+  let t = Hashtbl.create 8 in
+  (match config with
+  | Some (`Assoc l) ->
+      List.iter
+        (fun (k, v) ->
+          match v with
+          | `String "off" -> Hashtbl.replace t k Page.Off
+          | `String "warn" -> Hashtbl.replace t k (Page.On Severity.Warning)
+          | `String "error" -> Hashtbl.replace t k (Page.On Severity.Error)
+          | _ -> ())
+        l
+  | _ -> ());
+  if Hashtbl.length t = 0 then fun _ -> None
+  else fun id -> Hashtbl.find_opt t (Rule_id.to_string id)
+
+let%test "config levels: off, warn, error; anything else is the default" =
+  let l =
+    levels (Some (`Assoc [ ("a.b", `String "off"); ("c.d", `String "warn"); ("e.f", `Int 1) ]))
+  in
+  l (Rule_id.v "a.b") = Some Page.Off
+  && l (Rule_id.v "c.d") = Some (Page.On Severity.Warning)
+  && l (Rule_id.v "e.f") = None
+  && levels None (Rule_id.v "a.b") = None

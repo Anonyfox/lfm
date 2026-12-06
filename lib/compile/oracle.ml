@@ -5,32 +5,51 @@ open Lfm_base
 module H = Lfm_html.Html
 
 type page = { file : string; tree : H.node list; bytes : string }
+type read = { page : page; browser : H.node list; at : (int -> H.at) option }
+
+let rec elements acc = function
+  | [] -> acc
+  | H.Element { children; _ } :: rest -> elements (elements (acc + 1) children) rest
+  | H.Origin (_, kids) :: rest -> elements (elements acc kids) rest
+  | _ :: rest -> elements acc rest
 
 let check ?(par = Lfm_par.sequential) (pages : page list) =
   let engine e =
-    [ Rule.report Compile_rules.engine e ~fix:"Report this to lfm with the page that caused it." ]
+    Rule.report Compile_rules.engine e ~fix:"Report this to lfm with the page that caused it."
   in
+  let unread p = { page = p; browser = p.tree; at = None } in
   (* lfm writes UTF-8: said, so nothing is sniffed. *)
   match
     Prof.stage "  parse" @@ fun () ->
     Lfm_native.Html5.parse ~par
       (List.map (fun p -> (p, { Lfm_native.Html5.bytes = p.bytes; charset = Some "utf-8" })) pages)
   with
-  | Error e -> engine e
+  | Error e -> ([ engine e ], List.map unread pages)
   | Ok parsed ->
-      Prof.stage "  compare" @@ fun () ->
-      Lfm_par.map par
-        (fun (p, r) ->
-          match r with
-          | Error e -> engine e
-          | Ok (d : Lfm_native.Html5.doc) -> (
-              match Lfm_html.Repair.first ~ours:p.tree ~browser:d.nodes with
-              | None -> []
-              | Some r ->
-                  let what, fix = Lfm_html.Repair.message r in
-                  [ Rule.at Compile_rules.html_syntax p.file what ~fix ]))
-        parsed
-      |> List.concat
+      let each =
+        Prof.stage "  compare" @@ fun () ->
+        Lfm_par.map par
+          (fun (p, r) ->
+            match r with
+            | Error e -> ([ engine e ], unread p)
+            | Ok (d : Lfm_native.Html5.doc) ->
+                let ats = Array.make (elements 0 d.nodes) H.nowhere in
+                let repair =
+                  Lfm_html.Repair.align
+                    ~matched:(fun i a -> ats.(i) <- a)
+                    ~ours:p.tree ~browser:d.nodes
+                in
+                let found =
+                  match repair with
+                  | None -> []
+                  | Some r ->
+                      let what, fix = Lfm_html.Repair.message r in
+                      [ Rule.at Compile_rules.html_syntax p.file what ~fix ]
+                in
+                (found, { page = p; browser = d.nodes; at = Some (Array.get ats) }))
+          parsed
+      in
+      (List.concat_map fst each, List.map snd each)
 
 (* ── Tests: the real parser on what lfm's renderer would ship ── *)
 
@@ -51,7 +70,7 @@ let%fixture repairs html =
             | Ok t -> t
             | Error d -> failwith d.message))
   in
-  check [ { file = "page.html"; tree; bytes = H.to_string tree } ]
+  fst (check [ { file = "page.html"; tree; bytes = H.to_string tree } ])
   |> List.map (fun (d : Diagnostic.t) -> d.message)
 
 let%test "a well-formed page, and what HTML lets a page leave out, is no repair" =

@@ -289,13 +289,31 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             (p, html, Lfm_html.Html.to_string html)))
   in
   (* ── The oracle: the shipped bytes as a browser parses them ── *)
-  let repairs =
+  let repairs, reads =
     Prof.stage "oracle" (fun () ->
         Oracle.check ~par
           (List.map
              (fun ((p : Discover.page), tree, bytes) ->
                { Oracle.file = Filename.concat p.dir "page.html"; tree; bytes })
              shipped))
+  in
+  (* ── Check: the rule catalogue on the browser's tree of every page, at its config's levels ── *)
+  let checked =
+    let levels = Hashtbl.create 64 in
+    List.iter
+      (fun (l : Model.page_in) ->
+        Hashtbl.replace levels
+          (Filename.concat l.page.dir "page.html")
+          (Lfm_check.Catalogue.levels (Option.map Config.to_json (Config.get l.config [ "rules" ]))))
+      loaded;
+    Prof.stage "check" (fun () ->
+        Lfm_check.Engine.run_all ~par Lfm_check.Catalogue.engine
+          (List.map
+             (fun (r : Oracle.read) ->
+               Lfm_check.Page.v ?at:r.at
+                 ?level:(Hashtbl.find_opt levels r.page.file)
+                 ~file:r.page.file ~bytes:r.page.bytes r.browser)
+             reads))
   in
   let outputs =
     List.map
@@ -327,6 +345,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             rendered;
           link_findings;
           repairs;
+          checked;
           assets.findings;
           public_findings;
         ];
@@ -359,7 +378,7 @@ let%test
       (if i = 7 then
          "<!doctype html><html><head><title>x</title></head><body>{{ page.nope }}</body></html>"
        else
-         {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title></head><body>{{ nav() }}{% call card(title=page.title, href=page.path) %}<p>{{ page.description }}</p>{% endcall %}</body></html>|})
+         {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title></head><body>{{ nav() }}{% call card(title=page.title, href=page.path) %}<p>{{ page.description }}</p>{% endcall %}</body></html>|})
   done;
   let run par =
     match Lfm_site.Discover.discover Project.fs root with
@@ -409,7 +428,7 @@ let%test
     {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|};
   write "page.js" "document.body.dataset.ok = '1';";
   write "page.html"
-    {|<!doctype html><html lang="en"><head><title>T</title></head><body><p>x</p></body></html>|};
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>x</p></body></html>|};
   match Lfm_site.Discover.discover Project.fs root with
   | Ok p ->
       let r = compile p in
@@ -441,7 +460,7 @@ let%test "a lazily imported script ships with the page [budget 400ms: one compil
           ("page.js", "import('./lazy.js').then((m) => m.run());");
           ("lazy.js", "export function run() { document.body.dataset.lazyRan = '1'; }");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><title>T</title></head><body><p>x</p></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>x</p></body></html>|}
           );
         ]
   with
@@ -464,7 +483,7 @@ let%test "CSS imported from JS is an error at the import [budget 400ms: one comp
           ("page.js", "import './x.css';");
           ("x.css", "p{color:red}");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><title>T</title></head><body><p>x</p></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>x</p></body></html>|}
           );
         ]
   with
@@ -488,7 +507,7 @@ let%test
   write "_shared/w/w.html" "<i>w</i>";
   write "_shared/w/w.js" "document.body.dataset.w = '1';";
   let page =
-    {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title></head><body>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</body></html>|}
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title></head><body>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</body></html>|}
   in
   List.iter
     (fun (d, t) ->
@@ -538,7 +557,7 @@ let%test "page.jsx is a script entry [budget 400ms: one compile with esbuild]" =
             {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|} );
           ("page.jsx", "/** @jsx h */\nconst h = (t) => t;\ndocument.body.dataset.jsx = <b />;");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><title>T</title></head><body><p>x</p></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>x</p></body></html>|}
           );
         ]
   with
@@ -551,3 +570,38 @@ let%test "page.jsx is a script entry [budget 400ms: one compile with esbuild]" =
              | Link _ | Copy _ -> false)
            r.outputs
   | None -> false
+
+let%test
+    "checks run on the browser's tree and point at the author's line, in pages and components; \
+     config levels apply [budget 400ms: one compile]" =
+  Lfm_testkit.with_temp_dir "lfm-checks" @@ fun root ->
+  let write rel s = Fs.write_atomic (Filename.concat root rel) s in
+  write "lfm-root.json"
+    {|{"url":"https://x.dev/","language":"en","description":"A test page.","title":"T"}|};
+  write "_shared/w/w.html" "<b>w</b>\n<li>stray</li>";
+  (* No <head> or <body>: the browser implies them, and the checks see them. *)
+  write "index/lfm.json" "{}";
+  write "index/page.html"
+    "<!doctype html><meta charset=\"utf-8\"><title>T</title>\n<p id=a>a</p>\n<p id=a>b</p>{{ w() }}";
+  write "off/lfm.json" {|{"rules":{"html.ids":"off","html.content-model":"warn"}}|};
+  write "off/page.html"
+    "<!doctype html><meta charset=\"utf-8\"><title>T</title>\n<p id=a>a</p>\n<p id=a>b</p>{{ w() }}";
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let r = compile p in
+      let at (d : Diagnostic.t) =
+        match d.location with
+        | Some { file; at = Some { line; _ } } ->
+            Printf.sprintf "%s %s:%d %s" (Rule_id.to_string d.rule)
+              (Filename.concat (Filename.basename (Filename.dirname file)) (Filename.basename file))
+              line (Severity.to_string d.severity)
+        | _ -> "elsewhere"
+      in
+      let html (d : Diagnostic.t) = String.starts_with ~prefix:"html." (Rule_id.to_string d.rule) in
+      List.sort compare (List.map at (List.filter html r.findings))
+      = [
+          "html.content-model w/w.html:2 error";
+          "html.content-model w/w.html:2 warn";
+          "html.ids index/page.html:3 error";
+        ]
+  | Error _ -> false

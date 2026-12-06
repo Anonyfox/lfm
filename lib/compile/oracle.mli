@@ -9,5 +9,15 @@ type page = {
   bytes : string;  (** What ships: [tree] serialised. *)
 }
 
-val check : ?par:Lfm_par.t -> page list -> Lfm_base.Diagnostic.t list
-(** Every page in one parser call; the comparisons on [par]. *)
+type read = {
+  page : page;
+  browser : Lfm_html.Html.node list;
+      (** The tree the browser builds: what the rules check, so they see implied elements and any
+          repair as visitors get them. [page.tree] when the parser could not answer. *)
+  at : (int -> Lfm_html.Html.at) option;
+      (** Where each of the browser's elements (pre-order) was written in the templates, up to the
+          first repair; implied elements and those after a repair are {!Lfm_html.Html.nowhere}. *)
+}
+
+val check : ?par:Lfm_par.t -> page list -> Lfm_base.Diagnostic.t list * read list
+(** Every page in one parser call; the comparisons on [par]. Pages are read in order. *)

@@ -1,20 +1,25 @@
-type t = { id : Rule_id.t; severity : Severity.t; summary : string }
+type t = { id : Rule_id.t; severity : Severity.t; summary : string; help : string option }
 
 let defined : (string, t) Hashtbl.t = Hashtbl.create 64
 
-let define id ?(severity = Severity.Error) summary =
+let define id ?(severity = Severity.Error) ?help summary =
   (* The catalogue is written only while modules initialise, on the main domain; once work runs on
      several domains it is only read. *)
   if not (Domain.is_main_domain ()) then invalid_arg ("Rule.define: " ^ id ^ " outside start-up");
   let rid = Rule_id.v id in
   if Hashtbl.mem defined id then invalid_arg ("Rule.define: " ^ id ^ " is defined twice");
   if String.trim summary = "" then invalid_arg ("Rule.define: " ^ id ^ " has no summary");
-  let r = { id = rid; severity; summary } in
+  (match help with
+  | Some h when String.trim h = "" -> invalid_arg ("Rule.define: " ^ id ^ " has an empty help")
+  | _ -> ());
+  let r = { id = rid; severity; summary; help } in
   Hashtbl.replace defined id r;
   r
 
 let id r = r.id
 let summary r = r.summary
+let severity r = r.severity
+let help r = r.help
 
 (* Constant time: findings and config checks ask while pages compile in parallel, and the table is
    only read by then. *)

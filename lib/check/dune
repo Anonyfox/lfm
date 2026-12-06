@@ -1,0 +1,16 @@
+; The rule library (6.1): facts computed once per page, one walk for every element rule, the
+; catalogue as data. Serves pages lfm builds and pages `lfm check` reads.
+
+(library
+ (name lfm_check)
+ (libraries
+  lfm_base
+  lfm_html
+  lfm_native
+  lfm_par
+  fennec_hunt_prop
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))
