@@ -1465,6 +1465,53 @@ pages' scripts with the virtual clock.
 If something does not fit, the implementation is engineered until it does. No check is dropped,
 weakened or moved behind a flag. Only after the spike does this section become Decided.
 
+#### Spike results
+
+Measured on an M5 (10 cores), 2026-12-06, Blitz 0.3.0-beta.6 with `floats` and `complex-scripts`, in
+`spike/blitz-probe`. Corpus: anonyfox.com `_index` (1,606 nodes, 90 KB CSS, 17 images), `cv` (1,584
+nodes), `datenschutz` (569 nodes) and horizon `hochzeit` (959 nodes, 7 photos). lfm.cash's source is not
+on this machine; these four stand in.
+
+**Blitz: measured, fits.**
+
+| Per page, three viewports | First measurement | After the fixes below |
+| --- | --- | --- |
+| hochzeit | 75 ms | 5.6 ms |
+| datenschutz | 82 ms | 7.4 ms |
+| cv | 182 ms | 20.0 ms |
+| _index | 146 ms | 21.9 ms |
+
+Breakdown after the fixes, heaviest page: parse with resources 3.4 ms; per viewport Stylo restyle
+about 4 ms, Taffy layout about 1 ms, recording the paint commands 0.5 ms. One document per page is reused
+across the three viewports (`set_viewport`, then `resolve`); its warm shaping caches make that faster than
+three documents on three threads (16 ms wall). Pages run in parallel across cores instead.
+
+What the fixes were (each is a patch to our vendored `blitz-dom`, to be offered upstream):
+1. **No decoding twice.** Blitz decoded every image through the `image` crate (1–5 ms each, 31 ms for
+   hochzeit's photos). The compiler already holds the pixels from its own image pipeline (6.2) and hands
+   them over raw (`LFMRGBA8`, width, height, RGBA rows); Blitz takes them as they are.
+2. **Fonts decoded once.** WOFF2 is decompressed once by the compiler and handed over as TrueType.
+3. **Fonts registered once.** Every document registered its `@font-face` fonts into the shared font
+   collection again, which invalidated every cached font query (the top of the profile). Registration
+   is now keyed by bytes and descriptors and happens once per process.
+4. **One font context for all documents**, without system fonts: 0.5 ms once, and the output depends
+   only on project and bundled fonts (6.6, Deterministic).
+
+Further results:
+- **Frames are rendered only on demand.** A full raster costs 8–48 ms per viewport and grows with text,
+  not with page height; at quarter scale 4–12 ms. The checks do not need it: pixel statistics (6.5 tier 2,
+  section 13) are computed from the recorded paint commands (fills, gradients, shadows, glyph runs,
+  images with their known pixels), 0.2–0.6 ms per viewport. Raster frames are made when `lfm dev` serves
+  `/_dev/frames/` or a check needs pixels of a region.
+- **Cold start.** The first document in a process pays about 6 ms of shaping initialisation (46 ms with a
+  cold OS file cache); the agent hook pays it once per edit.
+- **Fidelity.** The frames of all four pages match what a browser shows at a glance (layout, type,
+  images, gradients); a systematic comparison with Chrome is the nightly oracle's job (6.5).
+- **Size.** The probe (Blitz, Stylo, Taffy, Parley, vello_cpu, `image`) is 13.7 MB stripped.
+- **Next optimisation**, measured as the largest remaining cost: Stylo restyles the whole tree on each
+  viewport change (about 4 ms on the heaviest page). A restyle limited to what the media and viewport
+  change affects is the target.
+
 ### 6.6 Deliverables — Proposed, gated by the spike (2026-12-06)
 
 Every deliverable Go lfm makes survives (C1), builds in every build, and is verified in every
