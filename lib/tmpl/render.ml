@@ -55,28 +55,36 @@ let rec lookup sc x =
   | Some v -> Some v
   | None -> Option.bind sc.parent (fun p -> lookup p x)
 
+(* The arithmetic operators, apart from the other binops, so every match on them is total. *)
+type arith = Plus | Minus | Times | Modulo
+
+(* Python's modulo takes the sign of the divisor: -7 % 3 is 2, as in Jinja. *)
+let floor_mod x y = ((x mod y) + y) mod y
+
+let floor_rem x y =
+  let r = Float.rem x y in
+  if r <> 0. && r < 0. <> (y < 0.) then r +. y else r
+
 let num_op loc op a b =
   match (a, b) with
+  | V.Int _, V.Int 0 when op = Modulo ->
+      fail Tmpl_rules.render loc "Modulo by zero." "Check the divisor."
   | V.Int x, V.Int y -> (
       match op with
-      | Add -> V.Int (x + y)
-      | Sub -> V.Int (x - y)
-      | Mul -> V.Int (x * y)
-      | Mod ->
-          if y = 0 then fail Tmpl_rules.render loc "Modulo by zero." "Check the divisor."
-          else V.Int (x mod y)
-      | _ -> assert false)
+      | Plus -> V.Int (x + y)
+      | Minus -> V.Int (x - y)
+      | Times -> V.Int (x * y)
+      | Modulo -> V.Int (floor_mod x y))
   | (V.Int _ | V.Float _), (V.Int _ | V.Float _) ->
       let f = function V.Int i -> float_of_int i | V.Float f -> f | _ -> 0. in
       let x = f a and y = f b in
       V.Float
         (match op with
-        | Add -> x +. y
-        | Sub -> x -. y
-        | Mul -> x *. y
-        | Mod -> Float.rem x y
-        | _ -> assert false)
-  | V.Str _, V.Str _ when op = Add ->
+        | Plus -> x +. y
+        | Minus -> x -. y
+        | Times -> x *. y
+        | Modulo -> floor_rem x y)
+  | V.Str _, V.Str _ when op = Plus ->
       fail Tmpl_rules.render loc "+ does not join strings." "Use ~ to join strings."
   | _ ->
       fail Tmpl_rules.render loc
@@ -214,7 +222,10 @@ let rec eval env sc (e : expr) : V.t =
           fail Tmpl_rules.render e.loc
             (Printf.sprintf "~ joins strings, not %s and %s." (V.kind x) (V.kind y))
             "Keep numbers apart: {{ a }} {{ b }}, or store the text in config.")
-  | Binop (((Add | Sub | Mul | Mod) as op), a, b) -> num_op e.loc op (ev a) (ev b)
+  | Binop (Add, a, b) -> num_op e.loc Plus (ev a) (ev b)
+  | Binop (Sub, a, b) -> num_op e.loc Minus (ev a) (ev b)
+  | Binop (Mul, a, b) -> num_op e.loc Times (ev a) (ev b)
+  | Binop (Mod, a, b) -> num_op e.loc Modulo (ev a) (ev b)
   | Binop (Eq, a, b) -> V.Bool (equal (ev a) (ev b))
   | Binop (Ne, a, b) -> V.Bool (not (equal (ev a) (ev b)))
   | Binop (((Lt | Le | Gt | Ge) as op), a, b) ->
@@ -239,7 +250,7 @@ let rec eval env sc (e : expr) : V.t =
         match name with
         | Is_defined -> present env sc arg <> None
         | Is_none -> ev arg = V.None_
-        | _ -> equal (ev arg) (match args with [ a ] -> ev a | _ -> V.None_)
+        | Is_eq -> equal (ev arg) (match args with [ a ] -> ev a | _ -> V.None_)
       in
       V.Bool (if negated then not r else r)
   | Filter { arg; name; args; kwargs } ->
@@ -902,3 +913,11 @@ let%test "sort: ascending, without case by default; reverse and case_sensitive a
   r {|{{ page.w | sort | join(",") }}|} = Ok "A,b,B,c"
   && r {|{{ page.w | sort(reverse=true) | join(",") }}|} = Ok "c,b,B,A"
   && r {|{{ page.w | sort(case_sensitive=true) | join(",") }}|} = Ok "A,B,b,c"
+
+let%test "modulo follows Jinja (Python): the result takes the divisor's sign" =
+  floor_mod (-7) 3 = 2
+  && floor_mod 7 (-3) = -2
+  && floor_mod 7 3 = 1
+  && floor_rem (-7.5) 2. = 0.5
+  && floor_rem 7.5 (-2.) = -0.5
+  && floor_rem 4. 2. = 0.

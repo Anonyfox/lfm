@@ -157,18 +157,30 @@ let rec expr c (e : expr) : shape =
       let sa = ex a in
       match (i.e, sa) with
       | Ast.Str k, _ -> access c e sa k
-      | _, List el ->
-          ignore (ex i);
-          el
-      | _, Unknown ->
-          ignore (ex i);
-          Unknown
-      | _ ->
-          ignore (ex i);
-          report c Tmpl_rules.render e.loc
-            (Printf.sprintf "%s cannot be indexed with a number." (kind sa))
-            "Index lists with numbers, maps with strings.";
-          Unknown)
+      | _ -> (
+          match (sa, ex i) with
+          | List el, (Int | Unknown) -> el
+          (* A key computed at render time: any of the map's values. *)
+          | Map m, (Str | Unknown) -> (
+              match m with
+              | [] -> Unknown
+              | (_, x) :: xs -> List.fold_left (fun acc (_, y) -> common acc y) x xs)
+          | Unknown, _ -> Unknown
+          | List _, si ->
+              report c Tmpl_rules.render e.loc
+                (Printf.sprintf "A list is indexed with numbers, not %s." (kind si))
+                "Index lists with numbers, maps with strings.";
+              Unknown
+          | Map _, si ->
+              report c Tmpl_rules.render e.loc
+                (Printf.sprintf "A map is indexed with strings, not %s." (kind si))
+                "Index lists with numbers, maps with strings.";
+              Unknown
+          | _ ->
+              report c Tmpl_rules.render e.loc
+                (Printf.sprintf "%s cannot be indexed." (kind sa))
+                "Index lists with numbers, maps with strings.";
+              Unknown))
   | Slice (a, x, y) ->
       Option.iter (fun v -> ignore (ex v)) x;
       Option.iter (fun v -> ignore (ex v)) y;
@@ -917,3 +929,8 @@ let%test "filter calls are checked against the filter's signature" =
   && msgs {|{{ page.posts | map }}|} = [ "map needs attribute=…." ]
   && first {|{{ page.posts | sort(by="t") }}|} = "sort has no argument by."
   && msgs {|{{ page.tags | sort(reverse=true) | join(", ") }}|} = []
+
+let%test "a map indexed by a string variable reads one of its values" =
+  msgs {|{% for k in page.tags %}{{ page.hero[k] }}{% endfor %}|} = []
+  && msgs {|{{ page.hero[page.n] }}|} = [ "A map is indexed with strings, not an integer." ]
+  && msgs {|{{ page.tags[page.title] }}|} = [ "A list is indexed with numbers, not a string." ]

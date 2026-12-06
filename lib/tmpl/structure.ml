@@ -124,6 +124,7 @@ type tag = {
   tloc : A.loc;
   mutable phase : phase;
   mutable attrs : attr list; (* reversed *)
+  names : (string, unit) Hashtbl.t; (* every attribute name in [attrs], lowercased *)
   aname : Buffer.t;
   mutable aloc : A.loc;
   mutable parts : part list; (* reversed *)
@@ -166,6 +167,7 @@ let fresh_tag loc =
     tloc = loc;
     phase = Tag_name;
     attrs = [];
+    names = Hashtbl.create 8;
     aname = Buffer.create 8;
     aloc = loc;
     parts = [];
@@ -198,15 +200,22 @@ let rec attr_names = function
       List.concat_map (fun (_, l) -> List.concat_map attr_names l) branches
       @ Option.fold ~none:[] ~some:(List.concat_map attr_names) else_
 
+(* A name joins the tag once: a plain attribute and an {% if %} that may set it, or two such ifs,
+   would both end up on the element. *)
+let claim t loc name =
+  let l = lower name in
+  if Hashtbl.mem t.names l then
+    raise
+      (A.Problem
+         ( loc,
+           Printf.sprintf "The attribute %s is set twice on this tag." name,
+           "Keep one of them; branches of one {% if %} may each set it." ));
+  Hashtbl.replace t.names l ()
+
 let finish_attr t ~valued =
   if Buffer.length t.aname > 0 then (
     let name = Buffer.contents t.aname in
-    if List.mem (lower name) (List.concat_map attr_names t.attrs) then
-      raise
-        (A.Problem
-           ( t.aloc,
-             Printf.sprintf "The attribute %s is set twice on this tag." name,
-             "Keep one of them." ));
+    claim t t.aloc name;
     flush_lit t;
     t.attrs <-
       Attr { name; value = (if valued then Some (List.rev t.parts) else None); loc = t.aloc }
@@ -642,14 +651,17 @@ let rec run b (nodes : A.node list) =
             ->
               finish_attr t ~valued:false;
               t.phase <- Before_attr;
-              t.attrs <-
+              let a =
                 Attr_if
                   {
                     branches = List.map (fun (c, body) -> (c, sub_attrs loc body)) branches;
                     else_ = Option.map (sub_attrs loc) else_;
                     loc;
                   }
-                :: t.attrs
+              in
+              (* Branches exclude each other: one name in several of them is set once. *)
+              List.iter (claim t loc) (List.sort_uniq compare (attr_names a));
+              t.attrs <- a :: t.attrs
           | _ -> block_err loc)
       | A.For { targets; iter; body; empty; loc } -> (
           match b.mode with
@@ -864,7 +876,8 @@ let%test "blocks inside values or raw text are refused" =
      = "Use an inline value instead: {{ 'a' if cond else 'b' }}."
 
 let%test "duplicate attributes, unclosed script" =
-  err_fix {|<a href="a" href="b"></a>|} = "Keep one of them."
+  err_fix {|<a href="a" href="b"></a>|}
+  = "Keep one of them; branches of one {% if %} may each set it."
   && err_fix "<script>x" = "Add </script>."
 
 let%test "a lone < in text is text" = ok "<p>a < b and 3 <= 4</p>"
@@ -914,3 +927,8 @@ let%test "no expression in srcdoc or a meta refresh" =
   && refused {|<meta http-equiv="refresh" content="0;url={{ page.x }}">|}
   && refused {|<meta content="{{ page.x }}" http-equiv="refresh">|}
   && not (refused {|<meta name="description" content="{{ page.x }}">|})
+
+let%test "an attribute an if may set is set twice with the same one before or after it" =
+  (not (ok {|<p class="b" {% if page.a %}class="a"{% endif %}></p>|}))
+  && (not (ok {|<p {% if page.a %}class="a"{% endif %} {% if page.b %}class="b"{% endif %}></p>|}))
+  && ok {|<p {% if page.a %}class="a"{% else %}class="b"{% endif %}></p>|}

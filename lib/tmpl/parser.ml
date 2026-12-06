@@ -690,7 +690,17 @@ let parse ~file src =
               loop ()
           | Some (Lexer.Tag { kind = Stmt; body; loc; body_loc }) -> (
               let kw, rest, rest_loc = split_first body_loc body in
-              if List.mem kw stops then (List.rev !acc, Some (kw, rest, loc, rest_loc))
+              if List.mem kw stops then (
+                (* else and the end tags take nothing: {% else if x %} is not an elif. *)
+                if kw <> "elif" && rest <> "" then
+                  raise
+                    (Problem
+                       ( rest_loc,
+                         Printf.sprintf "{%% %s %%} takes nothing after %s." kw kw,
+                         if kw = "else" then
+                           "Write {% elif condition %} for another branch, or {% else %} alone."
+                         else Printf.sprintf "Write {%% %s %%} alone." kw ));
+                (List.rev !acc, Some (kw, rest, loc, rest_loc)))
               else
                 match (kw, List.assoc_opt kw banned) with
                 | _, Some fix ->
@@ -796,6 +806,7 @@ let parse ~file src =
             let name = String.trim (String.sub rest 0 i) in
             if
               name = ""
+              || (match name.[0] with 'a' .. 'z' | '_' -> false | _ -> true)
               || not
                    (String.for_all
                       (function 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false)
@@ -948,3 +959,11 @@ let%test "an error in an elif is located in the elif, not the if" =
   match err "{% if a %}\n\n{% elif b | bogus %}{% endif %}" with
   | Some { location = Some { at = Some { line = 3; column = c }; _ }; _ } -> c > 10
   | _ -> false
+
+let%test "else and the end tags take nothing after them; set names start with a letter" =
+  let refused s = err s <> None in
+  refused "{% if a %}x{% else if b %}y{% endif %}"
+  && refused "{% for x in xs %}{{ x }}{% endfor junk %}"
+  && refused "{% if a %}x{% endif a %}"
+  && refused "{% set 1x = 2 %}"
+  && ok "{% if a %}x{% elif b %}y{% else %}z{% endif %}{% set _x = 1 %}" <> None
