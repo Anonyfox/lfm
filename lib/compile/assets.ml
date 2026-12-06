@@ -301,12 +301,12 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         let comps = List.filter (fun (n, _, _) -> List.mem n p.used) comp_js in
         if comps = [] && own = None then None
         else
+          (* A JSON string is a JS string literal for any path, non-ASCII included; OCaml's %S
+             would write decimal escapes, which a module rejects. *)
+          let import file = "import " ^ Json.to_string (`String file) ^ ";" in
           let imports =
-            List.map (fun (_, file, _) -> Printf.sprintf "import %S;" file) comps
-            @
-            match own with
-            | Some (file, _, _) -> [ Printf.sprintf "import %S;" file ]
-            | None -> []
+            List.map (fun (_, file, _) -> import file) comps
+            @ match own with Some (file, _, _) -> [ import file ] | None -> []
           in
           Some
             {

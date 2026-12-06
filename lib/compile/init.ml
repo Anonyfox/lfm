@@ -46,11 +46,13 @@ let research name =
 
 let json fields =
   "{\n"
-  ^ String.concat ",\n" (List.map (fun (k, v) -> Printf.sprintf "  %S: %S" k v) fields)
+  ^ String.concat ",\n"
+      (List.map
+         (fun (k, v) -> "  " ^ Json.to_string (`String k) ^ ": " ^ Json.to_string (`String v))
+         fields)
   ^ "\n}\n"
 
 let finding file message fix = Rule.at Compile_rules.init file message ~fix
-let abs dir = if Filename.is_relative dir then Filename.concat (Sys.getcwd ()) dir else dir
 
 let plan ~site dir =
   let dir =
@@ -58,11 +60,11 @@ let plan ~site dir =
       String.sub dir 0 (String.length dir - 1)
     else dir
   in
-  let name = Filename.basename (abs dir) in
+  let name = Filename.basename (Fs.absolute dir) in
   let title = title_of name in
   let in_site =
     (* A folder inside a site: the parent (or a group above it) holds lfm-root.json. *)
-    let parent = Filename.dirname (abs dir) in
+    let parent = Filename.dirname (Fs.absolute dir) in
     match Lfm_site.Discover.discover Project.fs parent with
     | Ok (Lfm_site.Discover.Site _) -> true
     | _ -> Sys.file_exists (Filename.concat parent "lfm-root.json")

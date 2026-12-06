@@ -391,3 +391,27 @@ let%test "a broken lfm-root.json is reported once, not once per page" =
       = 1
       && r.outputs = []
   | Error _ -> false
+
+let%test
+    "a project under a non-ASCII folder bundles its JS [budget 400ms: one compile with esbuild]" =
+  Fs.with_temp_dir "lfm-b\xc3\xa4ckerei" @@ fun root ->
+  let write rel s = Fs.write_atomic (Filename.concat root rel) s in
+  write "lfm.json"
+    {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|};
+  write "page.js" "document.body.dataset.ok = '1';";
+  write "page.html"
+    {|<!doctype html><html lang="en"><head><title>T</title></head><body><p>x</p></body></html>|};
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let r = compile p in
+      (not
+         (List.exists
+            (fun (d : Lfm_base.Diagnostic.t) -> d.severity = Lfm_base.Severity.Error)
+            r.findings))
+      && List.exists
+           (fun (o : Output.t) ->
+             match o.body with
+             | Bytes b -> o.path = "index.html" && Lfm_base.Text.contains b "dataset.ok"
+             | Link _ | Copy _ -> false)
+           r.outputs
+  | Error _ -> false
