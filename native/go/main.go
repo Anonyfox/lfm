@@ -176,6 +176,13 @@ func bundle(r request) response {
 				}
 				return api.OnResolveResult{}, nil
 			})
+			// CSS goes through lfm's own pipeline (page.css and component CSS): an import from JS
+			// would bundle it unprocessed, or not at all.
+			b.OnResolve(api.OnResolveOptions{Filter: `\.css$`}, func(a api.OnResolveArgs) (api.OnResolveResult, error) {
+				return api.OnResolveResult{Errors: []api.Message{{
+					Text: "CSS cannot be imported from JavaScript; put it in page.css or the component's CSS file.",
+				}}}, nil
+			})
 			b.OnLoad(api.OnLoadOptions{Filter: ".*"}, func(a api.OnLoadArgs) (api.OnLoadResult, error) {
 				e, ok := byPath[a.Path]
 				if !ok {
@@ -210,15 +217,20 @@ func bundle(r request) response {
 		return resp
 	}
 	for _, f := range res.OutputFiles {
-		rel, _ := filepath.Rel(filepath.Clean(r.Outdir), f.Path)
+		rel, err := filepath.Rel(filepath.Clean(r.Outdir), f.Path)
+		if err != nil {
+			resp.Error = "an output lies outside the output folder: " + err.Error()
+			return resp
+		}
 		resp.Outputs = append(resp.Outputs, output{Path: rel, code: f.Contents})
 	}
 	var meta struct {
 		Outputs map[string]struct {
 			EntryPoint string `json:"entryPoint"`
 			Imports    []struct {
-				Path string `json:"path"`
-				Kind string `json:"kind"`
+				Path     string `json:"path"`
+				Kind     string `json:"kind"`
+				External bool   `json:"external"`
 			} `json:"imports"`
 		} `json:"outputs"`
 	}
@@ -232,6 +244,7 @@ func bundle(r request) response {
 		if !filepath.IsAbs(p) {
 			abs = filepath.Join(cwd, p)
 		}
+		// Both paths are absolute, so Rel cannot fail.
 		r2, _ := filepath.Rel(filepath.Clean(r.Outdir), abs)
 		return r2
 	}
@@ -246,8 +259,9 @@ func bundle(r request) response {
 				resp.Entries[e.ID] = o
 			}
 		}
+		// Static and dynamic imports of other outputs: everything an entry can load must ship.
 		for _, im := range m.Imports {
-			if im.Kind == "import-statement" {
+			if (im.Kind == "import-statement" || im.Kind == "dynamic-import") && !im.External {
 				resp.Imports[o] = append(resp.Imports[o], rel(im.Path))
 			}
 		}

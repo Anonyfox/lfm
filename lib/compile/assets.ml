@@ -361,6 +361,25 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
     pages;
   let js_code = Hashtbl.create 64 in
   List.iter (fun (o : N.Js.output) -> Hashtbl.replace js_code o.path o.code) js.outputs;
+  let js_entries = Hashtbl.create 64 and js_imports = Hashtbl.create 64 in
+  List.iter (fun (id, out) -> Hashtbl.replace js_entries id out) js.entries;
+  List.iter (fun (out, l) -> Hashtbl.replace js_imports out l) js.imports;
+  (* Every output an entry can load, statically or through import(): chunks import chunks, and a
+     lazily loaded script is an output of its own. In first-seen order, each once. *)
+  let reachable out =
+    let seen = Hashtbl.create 8 in
+    let rec go acc o =
+      List.fold_left
+        (fun acc c ->
+          if Hashtbl.mem seen c || c = out then acc
+          else (
+            Hashtbl.replace seen c ();
+            go (c :: acc) c))
+        acc
+        (Option.value ~default:[] (Hashtbl.find_opt js_imports o))
+    in
+    List.rev (go [] out)
+  in
   let media_html = Hashtbl.create 64 in
   List.iter (fun (path, html) -> Hashtbl.replace media_html path html) media.pages;
   let placed =
@@ -397,10 +416,10 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
                  (Hashtbl.find_opt sheet_code (Page p.page.path)))
         in
         let scripts =
-          match List.assoc_opt p.page.path js.entries with
+          match Hashtbl.find_opt js_entries p.page.path with
           | None -> []
           | Some out -> (
-              let chunks = Option.value ~default:[] (List.assoc_opt out js.imports) in
+              let chunks = reachable out in
               match Hashtbl.find_opt js_code out with
               | Some code -> [ { shared = chunks <> []; code; kind = Script (out, chunks) } ]
               | None -> [])

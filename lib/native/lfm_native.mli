@@ -49,7 +49,8 @@ module Js : sig
   type result = {
     outputs : output list;
     entries : (string * string) list;  (** Entry id to its output path. *)
-    imports : (string * string list) list;  (** Output path to the chunks it imports. *)
+    imports : (string * string list) list;
+        (** Output path to the outputs it loads, statically or through [import()]. *)
     errors : problem list;
     warnings : problem list;
   }

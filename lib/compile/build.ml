@@ -415,3 +415,53 @@ let%test
              | Link _ | Copy _ -> false)
            r.outputs
   | Error _ -> false
+
+let%fixture compile_page ~files =
+  Fs.with_temp_dir "lfm-js" @@ fun root ->
+  List.iter (fun (rel, s) -> Fs.write_atomic (Filename.concat root rel) s) files;
+  match Lfm_site.Discover.discover Project.fs root with Ok p -> Some (compile p) | Error _ -> None
+
+let%test "a lazily imported script ships with the page [budget 400ms: one compile with esbuild]" =
+  match
+    compile_page
+      ~files:
+        [
+          ( "lfm.json",
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test","assets":"efficient"}|}
+          );
+          ("page.js", "import('./lazy.js').then((m) => m.run());");
+          ("lazy.js", "export function run() { document.body.dataset.lazyRan = '1'; }");
+          ( "page.html",
+            {|<!doctype html><html lang="en"><head><title>T</title></head><body><p>x</p></body></html>|}
+          );
+        ]
+  with
+  | Some r ->
+      List.exists
+        (fun (o : Output.t) ->
+          match o.body with
+          | Bytes b -> Filename.check_suffix o.path ".js" && Lfm_base.Text.contains b "lazyRan"
+          | Link _ | Copy _ -> false)
+        r.outputs
+  | None -> false
+
+let%test "CSS imported from JS is an error at the import [budget 400ms: one compile with esbuild]" =
+  match
+    compile_page
+      ~files:
+        [
+          ( "lfm.json",
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|} );
+          ("page.js", "import './x.css';");
+          ("x.css", "p{color:red}");
+          ( "page.html",
+            {|<!doctype html><html lang="en"><head><title>T</title></head><body><p>x</p></body></html>|}
+          );
+        ]
+  with
+  | Some r ->
+      List.exists
+        (fun (d : Lfm_base.Diagnostic.t) ->
+          Lfm_base.Text.contains d.message "CSS cannot be imported from JavaScript")
+        r.findings
+  | None -> false
