@@ -14,7 +14,7 @@ type t =
   | Usage_error of { command : Spec.command option; json : bool; finding : Diagnostic.t }
 
 let has p name = List.mem_assoc name p.flags
-let value p name = Option.join (List.assoc_opt name p.flags)
+let%fixture value p name = Option.join (List.assoc_opt name p.flags)
 
 let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in

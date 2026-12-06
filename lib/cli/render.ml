@@ -35,7 +35,7 @@ let loc_text caps (l : Diagnostic.location) =
          (if Filename.is_relative l.file then Filename.concat (Lazy.force cwd) l.file else l.file))
     txt
 
-(* Findings with the same severity, rule and message collapse into one entry with a count. A group
+(* Findings with the same severity, rule, message and fix collapse into one entry with a count. A group
    is its first finding and how many share it, so it is never empty. *)
 type group = { first : Diagnostic.t; mutable count : int }
 
@@ -43,7 +43,8 @@ let groups findings =
   let tbl = Hashtbl.create 16 and order = ref [] in
   List.iter
     (fun (d : Diagnostic.t) ->
-      let k = (d.severity, Rule_id.to_string d.rule, d.message) in
+      (* The fix too: the same message with another fix (another "Did you mean") is another entry. *)
+      let k = (d.severity, Rule_id.to_string d.rule, d.message, d.fix) in
       match Hashtbl.find_opt tbl k with
       | Some g -> g.count <- g.count + 1
       | None ->

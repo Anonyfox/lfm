@@ -26,6 +26,3 @@ val parse : file:string -> string -> (t, Diagnostic.t list) result
     any of them is not returned. *)
 
 val location : file:string -> span -> Diagnostic.location
-
-val to_json : t -> Json.t
-(** Drops positions. *)

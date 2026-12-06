@@ -9,8 +9,10 @@ val define : string -> ?severity:Severity.t -> string -> t
     duplicate ID, so a mistake fails at start-up and in every test run. *)
 
 val id : t -> Rule_id.t
-val severity : t -> Severity.t
 val summary : t -> string
+
+val find : Rule_id.t -> t option
+(** The rule with this ID, if lfm has one. *)
 
 val catalogue : unit -> t list
 (** Every defined rule, by ID. *)

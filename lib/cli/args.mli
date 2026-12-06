@@ -21,4 +21,3 @@ val parse : string list -> t
 (** The arguments after the program name. *)
 
 val has : parsed -> string -> bool
-val value : parsed -> string -> string option

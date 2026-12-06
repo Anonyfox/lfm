@@ -117,7 +117,7 @@ let rec check path kind (c : Config.t) =
       List.concat_map
         (fun (k, (m : Config.member)) ->
           (match Rule_id.of_string k with
-            | Ok id when List.exists (fun r -> Rule.id r = id) (Rule.catalogue ()) -> []
+            | Ok id when Rule.find id <> None -> []
             | Ok _ ->
                 (* A level for a rule lfm does not have changes nothing: said, with the nearest. *)
                 let ids = List.map (fun r -> Rule_id.to_string (Rule.id r)) (Rule.catalogue ()) in

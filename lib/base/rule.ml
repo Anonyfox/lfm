@@ -14,8 +14,11 @@ let define id ?(severity = Severity.Error) summary =
   r
 
 let id r = r.id
-let severity r = r.severity
 let summary r = r.summary
+
+(* Constant time: findings and config checks ask while pages compile in parallel, and the table is
+   only read by then. *)
+let find id = Hashtbl.find_opt defined (Rule_id.to_string id)
 
 let catalogue () =
   Hashtbl.fold (fun _ r acc -> r :: acc) defined []

@@ -321,7 +321,7 @@ let parse ~file src =
                ~fix:"Keep one of them.")
            !dups)
 
-let rec to_json t : Json.t =
+let%fixture rec to_json t : Json.t =
   match t.value with
   | Null -> `Null
   | Bool b -> `Bool b

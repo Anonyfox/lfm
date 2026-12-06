@@ -102,21 +102,36 @@ let tokens src =
               go after)
             else if opener = '%' && String.trim body = "raw" then (
               (* Everything up to {% endraw %} is text; its trim markers apply as on any tag. *)
+              (* The next "%}" is remembered: a body full of "{%" scans forward once, not once
+                 per opener. *)
+              let close = ref None in
+              let close_after from =
+                match !close with
+                | Some r when r >= from -> Some r
+                | _ ->
+                    let r = Lfm_base.Text.find ~from src "%}" in
+                    close := r;
+                    r
+              in
               let rec find_end p =
                 match Lfm_base.Text.find ~from:p src "{%" with
                 | None ->
                     raise (Ast.Problem (loc j, "{% raw %} is never closed.", "Add {% endraw %}."))
                 | Some q -> (
-                    match Lfm_base.Text.find ~from:(q + 2) src "%}" with
+                    match close_after (q + 2) with
                     | Some r ->
                         let lo = q + 2 and hi = r in
                         let trim_l = lo < hi && src.[lo] = '-' in
                         let trim_r = hi > lo && src.[hi - 1] = '-' in
                         let lo = if trim_l then lo + 1 else lo in
                         let hi = if trim_r && hi > lo then hi - 1 else hi in
-                        if String.trim (String.sub src lo (hi - lo)) = "endraw" then
-                          (q, r + 2, trim_l, trim_r)
-                        else find_end (q + 2)
+                        (* In place: "endraw" between spaces, nothing copied. *)
+                        let rec skip i =
+                          if i < hi && Lfm_base.Text.is_space src.[i] then skip (i + 1) else i
+                        in
+                        let a = skip lo in
+                        let is_endraw = Lfm_base.Text.at src a "endraw" && skip (a + 6) = hi in
+                        if is_endraw then (q, r + 2, trim_l, trim_r) else find_end (q + 2)
                     | None ->
                         raise (Ast.Problem (loc q, "A tag is never closed.", "Close it with %}.")))
               in
@@ -192,4 +207,10 @@ let%test "{% raw %} with a lone {%} inside is text, not a crash" =
 let%test "text after a trim marker keeps its own line" =
   match tokens "{% if x -%}\n\n<div>{% endif %}" with
   | [ _; Text ("<div>", { line = 3; column = 1 }); _ ] -> true
+  | _ -> false
+
+let%test "a raw body full of openers is read in linear time [budget 50ms: 100 000 openers]" =
+  let body = String.concat "" (List.init 100_000 (fun _ -> "{%x")) in
+  match tokens ("{% raw %}" ^ body ^ " %}{% endraw %}") with
+  | [ Text (t, _) ] -> String.length t = String.length body + 3
   | _ -> false
