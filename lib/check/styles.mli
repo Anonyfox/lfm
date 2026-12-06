@@ -44,15 +44,22 @@ type prop =
   | Transition_duration
   | Text_fill_color
   | Mask_image
+  | Scroll_behavior
 
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)
 
-type variant = { viewport : int; dark : bool }
-(** [viewport]: 0 phone (390), 1 tablet (768), 2 desktop (1440). *)
+type variant = { viewport : int; dark : bool; reduced_motion : bool }
+(** [viewport]: 0 phone (390), 1 tablet (768), 2 desktop (1440). Reduced motion is styled for the
+    phone in light only. *)
 
 val all : variant list
+(** The six without reduced motion. *)
+
 val phone : variant
+
+val reduced : variant
+(** The phone in light, asking for reduced motion. *)
 
 val get : Ctx.t -> variant -> int -> prop -> string
 (** The element's resolved value; [""] when it is not rendered in that variant, or the page has no
@@ -63,6 +70,9 @@ val rendered : Ctx.t -> variant -> int -> bool
 
 val box : Ctx.t -> variant -> int -> float * float * float * float
 (** x, y, width, height of the border box from the page's top left; zeros without styles. *)
+
+val animation : Ctx.t -> string -> Lfm_native.Style.animation option
+(** An [@keyframes] animation the page runs, by name. *)
 
 val available : Ctx.t -> bool
 (** The page was styled: rules that need styles say nothing without them. *)

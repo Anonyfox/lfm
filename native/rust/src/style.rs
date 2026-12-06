@@ -1,5 +1,5 @@
 //! The style model (design 6.5, section 13): every page styled by Blitz's Stylo cascade and laid out
-//! by Taffy, at each viewport in light and dark, and every element's resolved values (what
+//! by Taffy, at each viewport in light and dark and once with reduced motion, and every element's resolved values (what
 //! `getComputedStyle` answers) for the properties the checks read, with its layout box.
 //!
 //! The site's files (stylesheets, fonts) travel once per call, shared by every page. Fonts are the
@@ -12,10 +12,13 @@
 //! - the string table: count S, then each string as a u32 length and UTF-8 bytes;
 //! - E name ids (each element's local name, in the string table);
 //! - the row table: count R, then R rows of P string ids (one value per property);
-//! - V × E row ids (`u32::MAX`: not rendered in that variant: `display: none` or inside it, or
-//!   template content);
+//! - V × E row ids, `u32::MAX` where the element has no box (`display: none` or inside it,
+//!   template content). The variants: each viewport in light, each in dark, then the first viewport
+//!   in light with reduced motion requested;
 //! - V × E boxes of four f32: x, y, width, height of the border box, in CSS pixels from the page's
-//!   top left.
+//!   top left;
+//! - the animations the page runs: count A, then each as its name's string id and flags (1: it
+//!   moves things, changing a position or transform; 2: its first frame is invisible).
 //!
 //! Elements are in document order, a template's contents in its place, as lfm's own trees have them.
 use crate::util::{par_map, Blob, Frame, Writer};
@@ -59,6 +62,8 @@ struct MemNet {
     files: HashMap<String, bytes::Bytes>,
     /// Some file names the colour scheme (see `names_scheme`).
     scheme: bool,
+    /// Some file mentions the reduced-motion preference.
+    reduce: bool,
 }
 
 impl NetProvider for MemNet {
@@ -71,15 +76,10 @@ impl NetProvider for MemNet {
     }
 }
 
-/// Properties Servo's Stylo keeps behind preferences that every browser has on: the design rules
-/// read them (glass, gradient text, masks). Set once, before the first document.
+/// Stylo's preferences as Blitz sets them (the properties browsers have that Servo keeps behind
+/// preferences: backdrop-filter, masks, scroll-behavior and more), before any property name is read.
 fn prefs() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        stylo_static_prefs::set_pref!("layout.css.backdrop-filter.enabled", true);
-        stylo_static_prefs::set_pref!("layout.css.webkit-text-fill-color.enabled", true);
-        stylo_static_prefs::set_pref!("layout.css.masking.enabled", true);
-    });
+    let _ = blitz_dom::UserAgentStylesheet::default_sheet();
 }
 
 /// One font context for every document: the fallback registered once, never system fonts.
@@ -161,6 +161,21 @@ fn origin(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, (f32, f32)>
     p
 }
 
+/// What moves an element on screen: an animation changing one of these moves it.
+const MOTION: &[&str] = &[
+    "transform", "translate", "rotate", "scale", "offset-path", "offset-distance", "top", "left", "right",
+    "bottom", "margin-top", "margin-left", "margin-right", "margin-bottom", "background-position-x",
+    "background-position-y",
+];
+
+/// Each viewport in light, then in dark, then the phone in light with reduced motion.
+fn variants(viewports: usize) -> usize { 2 * viewports + 1 }
+
+/// Whether anything can make reduced motion differ.
+fn names_motion(text: &[u8]) -> bool {
+    text.windows(22).any(|w| w.eq_ignore_ascii_case(b"prefers-reduced-motion"))
+}
+
 /// Whether anything can make dark mode differ: a page or stylesheet that never names the colour
 /// scheme renders the same in dark as in light, as browsers do.
 fn names_scheme(text: &[u8]) -> bool {
@@ -170,7 +185,7 @@ fn names_scheme(text: &[u8]) -> bool {
 
 fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports: &[[u32; 2]]) -> DocOut {
     let (html, base) = d;
-    let scheme = net.scheme;
+    let (scheme, reduce) = (net.scheme, net.reduce);
     let net = net.clone();
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.clone()),
@@ -193,7 +208,43 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     // serialised once per page, not once per element and variant.
     // Each entry keeps its style alive, so no struct it names is freed and its address reused.
     let mut seen: HashMap<[usize; 10], (u32, style::servo_arc::Arc<style::properties::ComputedValues>)> = HashMap::new();
+    let mut animations: HashMap<String, NodeId> = HashMap::new();
+    // One variant's rows and boxes, as the document is styled now.
+    let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>| {
+        let mut memo = HashMap::with_capacity(ids.len());
+        for &id in &ids {
+            let node = doc.get_node(id).expect("an element of this document");
+            // No box: inside `display: none` (unstyled), or `display: none` itself.
+            let Some(styles) = node.primary_styles().filter(|s| !s.get_box().display.is_none()) else {
+                rows.push(u32::MAX);
+                boxes.extend([0f32; 4]);
+                continue;
+            };
+            let row = match seen.get(&key(&styles)) {
+                Some(&(r, _)) => r,
+                None => {
+                    // The animations this style runs, looked up once each after styling.
+                    let names = styles.computed_value_to_string(PropertyDeclarationId::Longhand(LonghandId::AnimationName));
+                    for n in names.split(',').map(str::trim).filter(|n| !n.is_empty() && *n != "none") {
+                        animations.entry(n.to_string()).or_insert(id);
+                    }
+                    let values: Vec<u32> = props.iter()
+                        .map(|&p| t.string(styles.computed_value_to_string(PropertyDeclarationId::Longhand(p))))
+                        .collect();
+                    let r = t.row(values);
+                    seen.insert(key(&styles), (r, (*styles).clone()));
+                    r
+                }
+            };
+            drop(styles);
+            rows.push(row);
+            let (x, y) = origin(doc, id, &mut memo);
+            let size = node.final_layout().size;
+            boxes.extend([x, y, size.width, size.height]);
+        }
+    };
     let dark = scheme || names_scheme(html.as_bytes());
+    let motion = reduce || names_motion(html.as_bytes());
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         if scheme == ColorScheme::Dark && !dark {
             // Dark is light: the same rows and boxes, without styling again.
@@ -204,38 +255,50 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
         for &[w, h] in viewports {
             doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
             doc.resolve(0.0);
-            let mut memo = HashMap::with_capacity(ids.len());
-            for &id in &ids {
-                let node = doc.get_node(id).expect("an element of this document");
-                // No box: inside `display: none` (unstyled), or `display: none` itself.
-                let Some(styles) = node.primary_styles().filter(|s| !s.get_box().display.is_none()) else {
-                    rows.push(u32::MAX);
-                    boxes.extend([0f32; 4]);
-                    continue;
-                };
-                let row = match seen.get(&key(&styles)) {
-                    Some(&(r, _)) => r,
-                    None => {
-                        let values: Vec<u32> = props.iter()
-                            .map(|&p| t.string(styles.computed_value_to_string(PropertyDeclarationId::Longhand(p))))
-                            .collect();
-                        let r = t.row(values);
-                        seen.insert(key(&styles), (r, (*styles).clone()));
-                        r
-                    }
-                };
-                drop(styles);
-                rows.push(row);
-                let (x, y) = origin(&doc, id, &mut memo);
-                let size = node.final_layout().size;
-                boxes.extend([x, y, size.width, size.height]);
-            }
+            capture(&doc, &mut rows, &mut boxes);
         }
     }
+    // The last variant: the phone, light, asking for reduced motion; the first one where nothing
+    // mentions the preference.
+    if motion {
+        doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
+        doc.set_prefers_reduced_motion(true);
+        doc.resolve(0.0);
+        capture(&doc, &mut rows, &mut boxes);
+    } else {
+        rows.extend_from_within(..ids.len());
+        boxes.extend_from_within(..4 * ids.len());
+    }
+    // Each animation used: whether it moves things, whether its first frame is invisible.
+    let motion_props: Vec<PropertyDeclarationId> = MOTION.iter()
+        .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()))
+        .map(PropertyDeclarationId::Longhand)
+        .collect();
+    let mut anims: Vec<(u32, u32)> = animations.iter().filter_map(|(name, &node)| {
+        doc.with_keyframes(node, name, |a, guard| {
+            let moves = motion_props.iter().any(|&p| a.properties_changed.contains(p));
+            let hidden = a.steps.iter().filter(|s| s.start_offset.percentage.0 == 0.0).any(|s| match &s.value {
+                style::stylesheets::keyframes_rule::KeyframesStepValue::Declarations { block } => {
+                    let b = block.read_with(guard);
+                    let css = |name: &str| {
+                        let mut v = String::new();
+                        PropertyId::parse_enabled_for_all_content(name).ok()
+                            .map(|id| { let _ = b.property_value_to_css(&id, &mut v); v })
+                            .unwrap_or_default()
+                    };
+                    let o = css("opacity");
+                    matches!(o.trim(), "0" | "0%" | "0.0") || css("visibility").trim() == "hidden"
+                }
+                _ => false,
+            });
+            (moves as u32) | ((hidden as u32) << 1)
+        }).map(|flags| (t.string(name.clone()), flags))
+    }).collect();
+    anims.sort_unstable();
     let mut out = Vec::with_capacity(64 + 4 * (rows.len() * 5 + t.rows.len() * props.len()));
     let u32s = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
     u32s(&mut out, ids.len() as u32);
-    u32s(&mut out, (2 * viewports.len()) as u32);
+    u32s(&mut out, variants(viewports.len()) as u32);
     u32s(&mut out, props.len() as u32);
     u32s(&mut out, t.strings.len() as u32);
     for s in &t.strings { u32s(&mut out, s.len() as u32); out.extend_from_slice(s.as_bytes()); }
@@ -244,6 +307,8 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     for r in &t.rows { for &v in r { u32s(&mut out, v); } }
     for r in rows { u32s(&mut out, r); }
     for b in boxes { out.extend_from_slice(&b.to_le_bytes()); }
+    u32s(&mut out, anims.len() as u32);
+    for (name, flags) in anims { u32s(&mut out, name); u32s(&mut out, flags); }
     DocOut { elements: ids.len(), data: out, ..Default::default() }
 }
 
@@ -259,14 +324,15 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
         .collect::<Result<HashMap<_, _>, String>>()?;
     let scheme = files.values().any(|f| names_scheme(f));
-    let net = Arc::new(MemNet { files, scheme });
+    let reduce = files.values().any(|f| names_motion(f));
+    let net = Arc::new(MemNet { files, scheme, reduce });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone())))
         .collect::<Result<Vec<_>, String>>()?;
     let mut out = par_map(&docs, |d| one(d, &net, &props, &req.viewports),
         |_, m| DocOut { error: Some(format!("styling failed on this page: {m}")), ..Default::default() });
     let mut w = Writer::default();
     for d in &mut out { d.styles_blob = w.place(d.data.len()); }
-    let response = Response { docs: out, variants: 2 * req.viewports.len() };
+    let response = Response { docs: out, variants: variants(req.viewports.len()) };
     w.finish(&response, response.docs.iter().map(|d| d.data.as_slice()))
 }
 
@@ -276,7 +342,7 @@ mod tests {
     #[test]
     fn every_property_the_rules_read_is_known_with_the_prefs_on() {
         super::prefs();
-        for p in ["backdrop-filter", "-webkit-text-fill-color", "mask-image", "filter", "background-clip"] {
+        for p in ["backdrop-filter", "-webkit-text-fill-color", "mask-image", "filter", "background-clip", "scroll-behavior"] {
             assert!(blitz_dom::css_property_is_supported(p), "{p}");
         }
     }

@@ -42,6 +42,7 @@ type prop =
   | Transition_duration
   | Text_fill_color
   | Mask_image
+  | Scroll_behavior
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -86,6 +87,7 @@ let index = function
   | Transition_duration -> 38
   | Text_fill_color -> 39
   | Mask_image -> 40
+  | Scroll_behavior -> 41
 
 let names =
   [
@@ -130,19 +132,24 @@ let names =
     "transition-duration";
     "-webkit-text-fill-color";
     "mask-image";
+    "scroll-behavior";
   ]
 
-type variant = { viewport : int; dark : bool }
+type variant = { viewport : int; dark : bool; reduced_motion : bool }
 
 let all =
-  List.concat_map (fun dark -> List.init 3 (fun viewport -> { viewport; dark })) [ false; true ]
+  List.concat_map
+    (fun dark -> List.init 3 (fun viewport -> { viewport; dark; reduced_motion = false }))
+    [ false; true ]
 
-let phone = { viewport = 0; dark = false }
-let variant v = (if v.dark then 3 else 0) + v.viewport
+let phone = { viewport = 0; dark = false; reduced_motion = false }
+let reduced = { phone with reduced_motion = true }
+let variant v = if v.reduced_motion then 6 else (if v.dark then 3 else 0) + v.viewport
 
 module S = Lfm_native.Style
 
 let available c = Ctx.styles c <> None
+let animation c name = Option.bind (Ctx.styles c) (fun d -> S.animation d name)
 
 let get c v i p =
   match Ctx.styles c with Some d -> S.value d ~variant:(variant v) i (index p) | None -> ""
@@ -154,7 +161,7 @@ let box c v i =
   match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
 
 let%test "the names are the props, one each, in order" =
-  List.length names = index Mask_image + 1 && List.nth names (index Color) = "color"
+  List.length names = index Scroll_behavior + 1 && List.nth names (index Color) = "color"
 
 let%test "rules read each element's resolved values and boxes, per viewport and scheme" =
   let html =
@@ -178,8 +185,8 @@ let%test "rules read each element's resolved values and boxes, per viewport and 
   available c
   && get c phone h1 Color = "rgb(204, 0, 0)"
   && get c phone h1 Font_size = "24px"
-  && get c { viewport = 2; dark = false } h1 Font_size = "48px"
-  && get c { viewport = 0; dark = true } h1 Color = "rgb(255, 255, 255)"
+  && get c { phone with viewport = 2 } h1 Font_size = "48px"
+  && get c { phone with dark = true } h1 Color = "rgb(255, 255, 255)"
   && (not (rendered c phone p))
   && get c phone p Color = ""
   && w > 300.

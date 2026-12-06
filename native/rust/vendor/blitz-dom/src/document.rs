@@ -261,6 +261,8 @@ pub struct BaseDocument {
     pub(crate) viewport: Viewport,
     /// CSS media type used to evaluate `@media` rules.
     pub(crate) media_type: MediaType,
+    /// Whether `prefers-reduced-motion: reduce` matches (lfm).
+    pub(crate) reduced_motion: bool,
     /// Changes to the stylist [`Device`] that have been requested since the
     /// last [`resolve`](Self::resolve), to be applied (coalesced into a single
     /// device rebuild) at the start of the next resolve.
@@ -538,6 +540,7 @@ impl BaseDocument {
             nodes_to_id,
             viewport,
             media_type,
+            reduced_motion: false,
             pending_device_changes: DeviceChanges::empty(),
             flags: DocumentFlags::empty(),
             style_threading: config.style_threading,
@@ -2445,6 +2448,34 @@ impl BaseDocument {
         self.queue_device_changes(DeviceChanges::MEDIA_TYPE);
     }
 
+/// Reads the `@keyframes` rule an element's `animation-name` resolves to, with the lock its
+    /// declarations live under (lfm).
+    pub fn with_keyframes<R>(
+        &self,
+        node_id: NodeId,
+        name: &str,
+        f: impl FnOnce(
+            &style::stylesheets::keyframes_rule::KeyframesAnimation,
+            &style::shared_lock::SharedRwLockReadGuard,
+        ) -> R,
+    ) -> Option<R> {
+        let node = self.get_node(node_id)?;
+        let animation = self
+            .stylist
+            .lookup_keyframes(&style::Atom::from(name), crate::stylo::BlitzNode(node))?;
+        Some(f(animation, &self.guard.read()))
+    }
+
+        /// Sets whether the reader asks for reduced motion, and queues a device rebuild so
+    /// `@media (prefers-reduced-motion)` rules apply on the next restyle (lfm).
+    pub fn set_prefers_reduced_motion(&mut self, reduced: bool) {
+        if self.reduced_motion == reduced {
+            return;
+        }
+        self.reduced_motion = reduced;
+        self.queue_device_changes(DeviceChanges::MOTION);
+    }
+
     pub fn viewport(&self) -> &Viewport {
         &self.viewport
     }
@@ -2541,7 +2572,7 @@ impl BaseDocument {
             return;
         }
 
-        let media_data = make_media_data(&self.viewport, self.media_type.clone());
+        let media_data = make_media_data(&self.viewport, self.media_type.clone(), self.reduced_motion);
         let device = self.stylist.device_mut();
         let old_viewport_size = device.au_viewport_size();
         device.set_media_data(media_data);

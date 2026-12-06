@@ -1194,7 +1194,6 @@ dependencies = [
  "serde",
  "serde_json",
  "stylo",
- "stylo_static_prefs",
  "url",
  "webp",
 ]
@@ -2338,8 +2337,6 @@ dependencies = [
 [[package]]
 name = "stylo"
 version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bcaf37ee278f57db8274561000dd859cb94d82871fbfde34bbf3045914855376"
 dependencies = [
  "app_units",
  "arrayvec",
@@ -2397,8 +2394,6 @@ dependencies = [
 [[package]]
 name = "stylo_atoms"
 version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bda4fa668ec6d629dbb031f7ea4adda29f4a2fc7183a89ae57f0b2dcd72b558"
 dependencies = [
  "string_cache",
  "string_cache_codegen",

@@ -13,10 +13,12 @@ type doc = {
   rows : int array;  (** Row [r]'s values: [rows.(r * props + p)]. *)
   row_of : int array;  (** [row_of.(v * elements + el)], [-1] when not rendered. *)
   boxes : float array;  (** Four per element and variant. *)
+  animations : (string, int) Hashtbl.t;
+      (** Each animation used: 1 moves things, 2 starts invisible. *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
-let variants = 2 * List.length viewports
+let variants = (2 * List.length viewports) + 1
 
 (* The answer's binary part, every count checked against what is left. *)
 let read s =
@@ -67,8 +69,13 @@ let read s =
         pos := !pos + 4;
         f)
   in
+  let animations = Hashtbl.create 4 in
+  for _ = 1 to count 8 do
+    let name = strings.(id ()) in
+    Hashtbl.replace animations name (u32 ())
+  done;
   if !pos <> n then malformed "bytes after the styles";
-  { elements; props; strings; names; rows; row_of; boxes }
+  { elements; props; strings; names; rows; row_of; boxes; animations }
 
 let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
   if docs = [] then Ok []
@@ -120,6 +127,13 @@ let value d ~variant i p =
   let r = d.row_of.((variant * d.elements) + i) in
   if r < 0 then "" else d.strings.(d.rows.((r * d.props) + p))
 
+type animation = { moves : bool; starts_hidden : bool }
+
+let animation d name =
+  Option.map
+    (fun f -> { moves = f land 1 <> 0; starts_hidden = f land 2 <> 0 })
+    (Hashtbl.find_opt d.animations name)
+
 let box d ~variant i =
   let k = 4 * ((variant * d.elements) + i) in
   (d.boxes.(k), d.boxes.(k + 1), d.boxes.(k + 2), d.boxes.(k + 3))
@@ -150,8 +164,8 @@ let%test
             data = "p{color:var(--ink)} @media (min-width:700px){p{font-size:20px}}";
           };
         ]
-      ~props:[ "color"; "font-size"; "display" ]
-      {|<!doctype html><html><head><link rel=stylesheet href="/s.css"><style>:root{--ink:#123456} @media (prefers-color-scheme: dark){:root{--ink:white}} .gone{display:none}</style></head><body><p>x</p><div class=gone><i>hidden</i></div><template><b>t</b></template><u hidden>h</u></body></html>|}
+      ~props:[ "color"; "font-size"; "display"; "animation-name" ]
+      {|<!doctype html><html><head><link rel=stylesheet href="/s.css"><style>:root{--ink:#123456} @media (prefers-color-scheme: dark){:root{--ink:white}} .gone{display:none} @keyframes slide{from{opacity:0;transform:translateY(8px)}to{opacity:1}} @media (prefers-reduced-motion: no-preference){s{animation-name:slide}} @media (prefers-reduced-motion: reduce){s{animation-name:none}}</style></head><body><p>x</p><div class=gone><i>hidden</i></div><template><b>t</b></template><u hidden>h</u><s>m</s></body></html>|}
   in
   let p = find d "p" and i = find d "i" and b = find d "b" in
   value d ~variant:0 p 0 = "rgb(18, 52, 86)"
@@ -163,7 +177,11 @@ let%test
   && (not (rendered d ~variant:0 b))
   && value d ~variant:0 i 0 = ""
   && b > find d "template"
-  && not (rendered d ~variant:0 (find d "u"))
+  && (not (rendered d ~variant:0 (find d "u")))
+  && value d ~variant:0 (find d "s") 3 = "slide"
+  && value d ~variant:6 (find d "s") 3 = "none"
+  && animation d "slide" = Some { moves = true; starts_hidden = true }
+  && animation d "nope" = None
 
 let%test "boxes follow each viewport; elements are in lfm's order" =
   let d =

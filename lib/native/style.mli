@@ -1,7 +1,8 @@
 (** The style model (6.5, section 13): pages styled by Blitz's Stylo cascade and laid out by Taffy,
-    at each viewport in light and dark, read back as every element's resolved values (what
-    [getComputedStyle] answers) for the properties asked, and its layout box. Fonts are the page's
-    own and one bundled fallback, never the system's, so the answer depends only on the project. *)
+    at each viewport in light and dark and once with reduced motion requested, read back as every
+    element's resolved values (what [getComputedStyle] answers) for the properties asked, and its
+    layout box. Fonts are the page's own and one bundled fallback, never the system's, so the answer
+    depends only on the project. *)
 
 type file = { url : string; data : string }
 (** A file pages load (a stylesheet, a font), by its absolute URL. *)
@@ -19,8 +20,8 @@ val viewports : (int * int) list
 (** Phone, tablet and desktop: 390×844, 768×1024, 1440×900. *)
 
 val variants : int
-(** Each viewport in light, then each in dark: variant [v] is viewport [v mod 3], dark when
-    [v >= 3]. *)
+(** Each viewport in light (0 to 2), then each in dark (3 to 5), then the phone in light with
+    reduced motion requested (6). *)
 
 val compute :
   ?par:Lfm_par.t ->
@@ -43,6 +44,14 @@ val rendered : doc -> variant:int -> int -> bool
 val value : doc -> variant:int -> int -> int -> string
 (** [value doc ~variant el prop]: the resolved value of the [prop]-th property asked; [""] when the
     element is not rendered. *)
+
+type animation = { moves : bool; starts_hidden : bool }
+(** An [@keyframes] animation the page runs: whether it changes a position or transform, and whether
+    its first frame has [opacity: 0] or [visibility: hidden]. *)
+
+val animation : doc -> string -> animation option
+(** An animation by the name [animation-name] gives; [None] when no element runs it or no
+    [@keyframes] defines it. *)
 
 val box : doc -> variant:int -> int -> float * float * float * float
 (** The border box: x, y from the page's top left, width, height, in CSS pixels. *)

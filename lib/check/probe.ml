@@ -26,10 +26,10 @@ let%fixture found ?url ?robots_header ?styled ?files checks s =
   Engine.run (Engine.plan checks) (page ?url ?robots_header ?styled ?files s)
   |> List.map (fun (f : Lfm_base.Diagnostic.t) -> (Lfm_base.Rule_id.to_string f.rule, f.message))
 
-let%fixture says ?url ?robots_header checks s rule part =
+let%fixture says ?url ?robots_header ?styled checks s rule part =
   List.exists
     (fun (r, m) -> r = rule && Lfm_base.Text.contains m part)
-    (found ?url ?robots_header checks s)
+    (found ?url ?robots_header ?styled checks s)
 
-let%fixture quiet ?url checks s rule =
-  not (List.exists (fun (r, _) -> r = rule) (found ?url checks s))
+let%fixture quiet ?url ?styled checks s rule =
+  not (List.exists (fun (r, _) -> r = rule) (found ?url ?styled checks s))

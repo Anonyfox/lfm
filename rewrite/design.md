@@ -2994,6 +2994,35 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - restyle only what a viewport change affects (the spike's next optimisation);
        - better scaling across cores (3.8× on 10). mimalloc gave about 20 % and was not
          adopted without the owner's approval of the dependency.
+   - **Stylo vendored too, for `prefers-reduced-motion`.**
+     - Servo's Stylo lacks the media feature, so every `@media (prefers-reduced-motion: …)` rule
+       was dropped. A page that animates only under `no-preference`, the common pattern, got
+       wrong values in every check.
+     - `vendor/stylo` and `vendor/stylo_atoms` now carry the feature (a value, the device's media
+       data, the evaluator). Blitz gains `set_prefers_reduced_motion`, a device change like the
+       colour scheme. Both patches are to be offered upstream.
+     - The style call answers a seventh variant: the phone, light, with reduced motion
+       requested. It is styled only where the page or a stylesheet mentions the preference;
+       otherwise it is the first variant, as in browsers.
+     - Blitz's own Stylo preferences (backdrop-filter, masks, scroll-behavior and more) are set
+       before any property name is read, so no preference of lfm's own remains.
+   - **Keyframes from the stylist.**
+     - Blitz gains `with_keyframes`. Each animation a page runs is answered by name: whether it
+       changes a position or transform, and whether its first frame has opacity 0 or
+       visibility hidden.
+     - This replaces Go's brace-counting scan of raw CSS.
+   - **`ux.hidden-start` and `ux.reduced-motion` on computed styles.**
+     - The heading check walks up from the first rendered h1 and names an invisible first frame
+       before the opacity it computes to.
+     - Reduced motion is no longer "the page never mentions the preference". It is: an element
+       still moves in the reduced-motion variant, through a moving animation, a transform or
+       position transition of 400 ms or more, or smooth scrolling.
+     - A page whose scripts mention the preference is trusted until scripts run in the checks
+       (tier 3). Pages read their loaded scripts through `Page.asset`, a lookup of what ships at
+       a URL.
+   - **The catalogue had silently lost two families.** `Commerce_rules` and `Shell_rules` never
+     reached it, because an edit missed its formatted list; a test now holds every family's
+     checks in it. The 150-page budgets are 152 ms cold and 153 ms warm.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

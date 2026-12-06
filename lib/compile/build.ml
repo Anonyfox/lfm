@@ -354,6 +354,17 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     in
     (t, errors)
   in
+  (* What ships, by the absolute URL pages load it at: rules read scripts and stylesheets. *)
+  let asset =
+    let base = if base_url = "" then "https://lfm.invalid" else base_url in
+    let t = Hashtbl.create 64 in
+    List.iter (fun (o : Output.t) -> Hashtbl.replace t (base ^ "/" ^ o.path) o.body) assets.files;
+    fun url ->
+      match Hashtbl.find_opt t url with
+      | Some (Output.Bytes b) -> Some b
+      | Some (Copy f | Link f) -> Fs.read f
+      | None -> None
+  in
   let checked =
     let levels = Hashtbl.create 64 in
     List.iter
@@ -427,7 +438,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                  ?budget:(Hashtbl.find_opt budgets r.page.file)
                  ?offers:(Hashtbl.find_opt offers r.page.file)
                  ?styles:(Hashtbl.find_opt styles r.page.file)
-                 ~file:r.page.file ~bytes:r.page.bytes r.browser)
+                 ~asset ~file:r.page.file ~bytes:r.page.bytes r.browser)
              reads))
   in
   let outputs =

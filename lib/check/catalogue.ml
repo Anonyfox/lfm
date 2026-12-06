@@ -9,6 +9,9 @@ let checks =
       Ux_rules.checks;
       Perf_rules.checks;
       Links_rules.checks;
+      Commerce_rules.checks;
+      Shell_rules.checks;
+      Motion_rules.checks;
     ]
 
 let engine = Engine.plan checks
@@ -37,3 +40,20 @@ let%test "config levels: off, warn, error; anything else is the default" =
   && l (Rule_id.v "c.d") = Some (Page.On Severity.Warning)
   && l (Rule_id.v "e.f") = None
   && levels None (Rule_id.v "a.b") = None
+
+let%test "every family's checks are in the catalogue" =
+  List.for_all
+    (fun family -> List.for_all (fun c -> List.memq c checks) family)
+    [
+      Html_rules.checks;
+      Seo_rules.checks;
+      A11y_rules.checks;
+      Ux_rules.checks;
+      Perf_rules.checks;
+      Links_rules.checks;
+      Commerce_rules.checks;
+      Shell_rules.checks;
+      Motion_rules.checks;
+    ]
+  && List.length checks
+     = List.length (List.sort_uniq compare (List.map (fun (c : Check.t) -> c.name) checks))

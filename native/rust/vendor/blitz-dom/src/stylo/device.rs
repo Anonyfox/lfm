@@ -15,7 +15,7 @@ use style::device::servo::MediaData;
 use style::media_queries::MediaType;
 use style::properties::ComputedValues;
 use style::properties::style_structs::Font;
-use style::queries::values::PrefersColorScheme;
+use style::queries::values::{PrefersColorScheme, PrefersReducedMotion};
 use style::servo::media_features::PointerCapabilities;
 
 use crate::font_metrics::BlitzFontMetricsProvider;
@@ -40,6 +40,8 @@ bitflags! {
         const COLOR_SCHEME = 0b0000_0100;
         /// The media type (e.g. screen/print) changed.
         const MEDIA_TYPE = 0b0000_1000;
+        /// The reduced-motion preference changed (lfm).
+        const MOTION = 0b0001_0000;
     }
 }
 
@@ -70,13 +72,13 @@ pub(crate) fn make_device(
         ComputedValues::initial_values_with_font_override(Font::initial_values()),
         Box::new(BlitzFontMetricsProvider { font_ctx }),
         "Submit Query".into(),
-        make_media_data(viewport, media_type),
+        make_media_data(viewport, media_type, false),
     )
 }
 
 /// The [`MediaData`] (the media-query-visible state of the [`Device`]) for the given viewport
 /// and media type.
-pub(crate) fn make_media_data(viewport: &Viewport, media_type: MediaType) -> MediaData {
+pub(crate) fn make_media_data(viewport: &Viewport, media_type: MediaType, reduced_motion: bool) -> MediaData {
     let (width, height) = viewport.logical_size();
     let viewport_size = euclid::Size2D::new(width, height);
     let device_pixel_ratio = euclid::Scale::new(viewport.scale());
@@ -90,6 +92,7 @@ pub(crate) fn make_media_data(viewport: &Viewport, media_type: MediaType) -> Med
             ColorScheme::Light => PrefersColorScheme::Light,
             ColorScheme::Dark => PrefersColorScheme::Dark,
         },
+        prefers_reduced_motion: if reduced_motion { PrefersReducedMotion::Reduce } else { PrefersReducedMotion::NoPreference },
         primary_pointer_capabilities: PointerCapabilities::default(),
         all_pointer_capabilities: PointerCapabilities::default(),
     }
