@@ -2,6 +2,11 @@ open Ast
 
 let filters = List.map fst Ast.filters
 
+(* Words the expression grammar owns, and Jinja's functions the subset refuses: no variable or
+   component can take these names. *)
+let keywords = [ "and"; "or"; "not"; "in"; "is"; "if"; "else"; "true"; "false"; "none"; "caller" ]
+let banned_functions = [ "range"; "dict"; "lipsum"; "namespace"; "cycler"; "joiner" ]
+
 let method_fix = function
   | "upper" | "lower" | "strip" | "replace" | "items" | "join" ->
       fun m -> Printf.sprintf "Use the filter: x | %s." (if m = "strip" then "trim" else m)
@@ -444,9 +449,7 @@ and primary p =
   | Name x when peek2 p = Op Op.Lparen ->
       bump p;
       bump p;
-      if
-        x = "range" || x = "dict" || x = "lipsum" || x = "namespace" || x = "cycler" || x = "joiner"
-      then
+      if List.mem x banned_functions then
         raise
           (Problem
              ( l,

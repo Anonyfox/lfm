@@ -3,5 +3,12 @@
 
 val parse : file:string -> string -> (Ast.template, Lfm_base.Diagnostic.t) result
 
+val keywords : string list
+(** Words the expression grammar owns ([and], [not], [in], [if], [none], …): no variable or
+    component can take these names. *)
+
+val banned_functions : string list
+(** Jinja's functions the subset refuses ([range], [dict], …). *)
+
 val filters : string list
 (** The fifteen filters. *)

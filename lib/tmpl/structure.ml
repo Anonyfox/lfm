@@ -261,10 +261,27 @@ let refresh_check lname attrs =
         all
 
 (* A start tag is complete. *)
+(* HTML names are case-insensitive: stored lowercase, so every later reader compares plainly. SVG
+   and MathML keep theirs (viewBox, linearGradient). *)
+let rec lower_attrs attrs =
+  List.map
+    (function
+      | Attr a -> Attr { a with name = lower a.name }
+      | Attr_if a ->
+          Attr_if
+            {
+              a with
+              branches = List.map (fun (c, l) -> (c, lower_attrs l)) a.branches;
+              else_ = Option.map lower_attrs a.else_;
+            })
+    attrs
+
 let open_element b t =
-  let name = Buffer.contents t.tname in
-  let lname = lower name in
-  let attrs = List.rev t.attrs in
+  let written = Buffer.contents t.tname in
+  let lname = lower written in
+  let html = not (foreign b || lname = "svg" || lname = "math") in
+  let name = if html then lname else written in
+  let attrs = if html then lower_attrs (List.rev t.attrs) else List.rev t.attrs in
   refresh_check lname attrs;
   if t.slash && (not (Html.void lname)) && (not (foreign b)) && lname <> "svg" && lname <> "math"
   then
@@ -932,3 +949,19 @@ let%test "an attribute an if may set is set twice with the same one before or af
   (not (ok {|<p class="b" {% if page.a %}class="a"{% endif %}></p>|}))
   && (not (ok {|<p {% if page.a %}class="a"{% endif %} {% if page.b %}class="b"{% endif %}></p>|}))
   && ok {|<p {% if page.a %}class="a"{% else %}class="b"{% endif %}></p>|}
+
+let%test "HTML names are stored lowercase; SVG keeps its case" =
+  match st {|<TITLE Lang="en">x</TITLE><svg viewBox="0 0 1 1"><linearGradient/></svg>|} with
+  | Ok
+      [
+        Element { name = "title"; attrs = [ Attr { name = "lang"; _ } ]; _ };
+        Element
+          {
+            name = "svg";
+            attrs = [ Attr { name = "viewBox"; _ } ];
+            children = [ Element { name = "linearGradient"; _ } ];
+            _;
+          };
+      ] ->
+      true
+  | _ -> false

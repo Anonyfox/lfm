@@ -142,10 +142,23 @@ let build ~root pages =
     | _ -> []
   in
   let site = V.Map (site_fields @ [ ("pages", V.List (List.map snd values)) ]) in
+  (* site.pages is every page, derived: a pages key in the site-wide config would vanish. *)
+  let pages_key =
+    match Option.map (fun (c : Config.t) -> c.value) settings with
+    | Some (Object l) -> (
+        match List.assoc_opt "pages" l with
+        | Some m ->
+            [
+              key_finding m "pages is derived by lfm: site.pages lists every page."
+                "Rename the key; site.pages comes from the folder structure.";
+            ]
+        | None -> [])
+    | _ -> []
+  in
   {
     pages = values;
     site;
-    findings = key_rules ~in_site:(root <> None) pages root;
+    findings = pages_key @ key_rules ~in_site:(root <> None) pages root;
     settings;
     slash = sl;
     base_url = base;
@@ -241,3 +254,12 @@ let%test "root-only keys and reserved names are errors at their key" =
     (fun (d : Diagnostic.t) -> match d.location with Some { at = Some p; _ } -> p.line | _ -> 0)
     m.findings
   = [ 2; 3 ]
+
+let%test "a pages key in the site-wide config is an error at the key" =
+  let root = cfg "lfm-root.json" {|{"url":"https://x.dev","pages":[1]}|} in
+  let m =
+    build ~root:(Some root)
+      [ { page = pg "/a" "s/a"; config = Config.merge ~root ~page:(cfg "s/a/lfm.json" "{}") } ]
+  in
+  List.map (fun (d : Diagnostic.t) -> d.message) m.findings
+  = [ "pages is derived by lfm: site.pages lists every page." ]

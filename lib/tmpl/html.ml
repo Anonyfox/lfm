@@ -34,8 +34,185 @@ let escape_text s =
       s;
     Buffer.contents b
 
-(* Attribute values and text in the tree are escaped; [unescape] gives the plain text back: the five
-   entities lfm writes, and numeric references. *)
+(* The named references authors type: the five lfm writes, HTML 4's Latin-1 letters and symbols,
+   and its punctuation and arrows. A name outside them stays as written. *)
+let named =
+  let latin1 =
+    [
+      "nbsp";
+      "iexcl";
+      "cent";
+      "pound";
+      "curren";
+      "yen";
+      "brvbar";
+      "sect";
+      "uml";
+      "copy";
+      "ordf";
+      "laquo";
+      "not";
+      "shy";
+      "reg";
+      "macr";
+      "deg";
+      "plusmn";
+      "sup2";
+      "sup3";
+      "acute";
+      "micro";
+      "para";
+      "middot";
+      "cedil";
+      "sup1";
+      "ordm";
+      "raquo";
+      "frac14";
+      "frac12";
+      "frac34";
+      "iquest";
+      "Agrave";
+      "Aacute";
+      "Acirc";
+      "Atilde";
+      "Auml";
+      "Aring";
+      "AElig";
+      "Ccedil";
+      "Egrave";
+      "Eacute";
+      "Ecirc";
+      "Euml";
+      "Igrave";
+      "Iacute";
+      "Icirc";
+      "Iuml";
+      "ETH";
+      "Ntilde";
+      "Ograve";
+      "Oacute";
+      "Ocirc";
+      "Otilde";
+      "Ouml";
+      "times";
+      "Oslash";
+      "Ugrave";
+      "Uacute";
+      "Ucirc";
+      "Uuml";
+      "Yacute";
+      "THORN";
+      "szlig";
+      "agrave";
+      "aacute";
+      "acirc";
+      "atilde";
+      "auml";
+      "aring";
+      "aelig";
+      "ccedil";
+      "egrave";
+      "eacute";
+      "ecirc";
+      "euml";
+      "igrave";
+      "iacute";
+      "icirc";
+      "iuml";
+      "eth";
+      "ntilde";
+      "ograve";
+      "oacute";
+      "ocirc";
+      "otilde";
+      "ouml";
+      "divide";
+      "oslash";
+      "ugrave";
+      "uacute";
+      "ucirc";
+      "uuml";
+      "yacute";
+      "thorn";
+      "yuml";
+    ]
+  in
+  let t = Hashtbl.create 160 in
+  List.iteri (fun k name -> Hashtbl.replace t name (0xA0 + k)) latin1;
+  List.iter
+    (fun (name, c) -> Hashtbl.replace t name c)
+    [
+      ("amp", 0x26);
+      ("lt", 0x3C);
+      ("gt", 0x3E);
+      ("quot", 0x22);
+      ("apos", 0x27);
+      ("OElig", 0x152);
+      ("oelig", 0x153);
+      ("Scaron", 0x160);
+      ("scaron", 0x161);
+      ("Yuml", 0x178);
+      ("fnof", 0x192);
+      ("circ", 0x2C6);
+      ("tilde", 0x2DC);
+      ("ensp", 0x2002);
+      ("emsp", 0x2003);
+      ("thinsp", 0x2009);
+      ("zwnj", 0x200C);
+      ("zwj", 0x200D);
+      ("lrm", 0x200E);
+      ("rlm", 0x200F);
+      ("ndash", 0x2013);
+      ("mdash", 0x2014);
+      ("lsquo", 0x2018);
+      ("rsquo", 0x2019);
+      ("sbquo", 0x201A);
+      ("ldquo", 0x201C);
+      ("rdquo", 0x201D);
+      ("bdquo", 0x201E);
+      ("dagger", 0x2020);
+      ("Dagger", 0x2021);
+      ("bull", 0x2022);
+      ("hellip", 0x2026);
+      ("permil", 0x2030);
+      ("prime", 0x2032);
+      ("Prime", 0x2033);
+      ("lsaquo", 0x2039);
+      ("rsaquo", 0x203A);
+      ("euro", 0x20AC);
+      ("trade", 0x2122);
+      ("larr", 0x2190);
+      ("uarr", 0x2191);
+      ("rarr", 0x2192);
+      ("darr", 0x2193);
+      ("harr", 0x2194);
+      ("minus", 0x2212);
+      ("ne", 0x2260);
+      ("le", 0x2264);
+      ("ge", 0x2265);
+      ("infin", 0x221E);
+      ("hearts", 0x2665);
+      ("check", 0x2713);
+      ("star", 0x2606);
+    ];
+  t
+
+(* A numeric reference as browsers read it: decimal or hex digits only; zero, surrogates and code
+   points past U+10FFFF become U+FFFD. *)
+let numeric e =
+  let n = String.length e in
+  let digits ok from = from < n && String.for_all ok (String.sub e from (n - from)) in
+  let dec = function '0' .. '9' -> true | _ -> false in
+  let hex = function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false in
+  let code =
+    if n > 1 && e.[0] = '#' && (e.[1] = 'x' || e.[1] = 'X') then
+      if digits hex 2 then int_of_string_opt ("0x" ^ String.sub e 2 (n - 2)) else None
+    else if n > 0 && e.[0] = '#' && digits dec 1 then int_of_string_opt (String.sub e 1 (n - 1))
+    else None
+  in
+  Option.map (fun c -> if c = 0 || not (Uchar.is_valid c) then 0xFFFD else c) code
+
+(* Attribute values and text in the tree are escaped; [unescape] gives the plain text back. *)
 let unescape s =
   if not (String.contains s '&') then s
   else
@@ -48,35 +225,13 @@ let unescape s =
           go (i + 1))
         else
           match String.index_from_opt s i ';' with
-          | Some j when j - i <= 10 -> (
+          | Some j when j - i <= 12 -> (
               let e = String.sub s (i + 1) (j - i - 1) in
-              let code =
-                if String.length e > 1 && e.[0] = '#' then
-                  if e.[1] = 'x' || e.[1] = 'X' then
-                    int_of_string_opt ("0x" ^ String.sub e 2 (String.length e - 2))
-                  else int_of_string_opt (String.sub e 1 (String.length e - 1))
-                else None
-              in
-              match (e, code) with
-              | "amp", _ ->
-                  Buffer.add_char b '&';
-                  go (j + 1)
-              | "lt", _ ->
-                  Buffer.add_char b '<';
-                  go (j + 1)
-              | "gt", _ ->
-                  Buffer.add_char b '>';
-                  go (j + 1)
-              | "quot", _ ->
-                  Buffer.add_char b '"';
-                  go (j + 1)
-              | "apos", _ ->
-                  Buffer.add_char b '\'';
-                  go (j + 1)
-              | _, Some c when Uchar.is_valid c ->
+              match match numeric e with Some c -> Some c | None -> Hashtbl.find_opt named e with
+              | Some c ->
                   Buffer.add_utf_8_uchar b (Uchar.of_int c);
                   go (j + 1)
-              | _ ->
+              | None ->
                   Buffer.add_char b '&';
                   go (i + 1))
           | _ ->
@@ -86,14 +241,16 @@ let unescape s =
     go 0;
     Buffer.contents b
 
-let rec text nodes =
-  String.concat ""
-    (List.map
-       (function
-         | Text t -> unescape t
-         | Element { children; _ } | Origin (_, children) -> text children
-         | Raw _ | Comment _ | Doctype _ -> "")
-       nodes)
+(* The text a reader sees, in one buffer however deep the tree. *)
+let text nodes =
+  let b = Buffer.create 64 in
+  let rec go = function
+    | Text t -> Buffer.add_string b (unescape t)
+    | Element { children; _ } | Origin (_, children) -> List.iter go children
+    | Raw _ | Comment _ | Doctype _ -> ()
+  in
+  List.iter go nodes;
+  Buffer.contents b
 
 module Attr = struct
   type t = (string * string option) list
@@ -112,8 +269,10 @@ module Attr = struct
   let tokens (attrs : t) k =
     match get attrs k with
     | Some v ->
-        String.split_on_char ' ' (String.lowercase_ascii v)
-        |> List.concat_map (String.split_on_char '\t')
+        (* Split on ASCII whitespace, as HTML's token lists are. *)
+        String.lowercase_ascii v
+        |> String.map (function '\t' | '\n' | '\012' | '\r' -> ' ' | c -> c)
+        |> String.split_on_char ' '
         |> List.filter (( <> ) "")
     | None -> []
 end
@@ -234,3 +393,12 @@ let%test "attributes are read as plain text and written escaped" =
   && List.assoc "alt" a = Some "Tom &amp; &#34;Jerry&#34;"
   && Attr.tokens a "rel" = [ "icon"; "apple-touch-icon" ]
   && unescape "a&#47;b&#x2F;c&amp;d&bogus;" = "a/b/c&d&bogus;"
+
+let%test "references: named ones authors type, strict numbers, U+FFFD for impossible ones" =
+  unescape "A &mdash; B&nbsp;&copy;&hellip;" = "A \xe2\x80\x94 B\xc2\xa0\xc2\xa9\xe2\x80\xa6"
+  && unescape "&eacute;&Eacute;&yuml;" = "\xc3\xa9\xc3\x89\xc3\xbf"
+  && unescape "&#0x41;&#1_0;&#x;" = "&#0x41;&#1_0;&#x;"
+  && unescape "&#0;&#xD800;&#x110000;" = "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+  && unescape "&nosuch;" = "&nosuch;"
+  && Attr.tokens [ ("rel", Some "icon\napple-touch-icon\r\x0c x") ] "rel"
+     = [ "icon"; "apple-touch-icon"; "x" ]

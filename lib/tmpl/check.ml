@@ -61,7 +61,7 @@ type component = {
 
 (* Names a template has without binding them, and the names no component may take. *)
 let implicit = [ "page"; "site"; "loop"; "caller" ]
-let reserved = implicit @ [ "none"; "true"; "false" ]
+let reserved = implicit @ Parser.keywords @ Parser.banned_functions
 
 let component_name n =
   let ident =
@@ -934,3 +934,9 @@ let%test "a map indexed by a string variable reads one of its values" =
   msgs {|{% for k in page.tags %}{{ page.hero[k] }}{% endfor %}|} = []
   && msgs {|{{ page.hero[page.n] }}|} = [ "A map is indexed with strings, not an integer." ]
   && msgs {|{{ page.tags[page.title] }}|} = [ "A list is indexed with numbers, not a string." ]
+
+let%test "component names that the grammar or a refused function owns are refused" =
+  List.for_all
+    (fun n -> Result.is_error (component_name n))
+    [ "range"; "dict"; "not"; "if"; "in"; "is"; "caller"; "upper" ]
+  && Result.is_ok (component_name "card")
