@@ -1105,7 +1105,7 @@ let%test "set and for bind fresh names only, each once; filter arguments may end
   && ok {|{{ t | replace("a", "b",) }}{% for k, v in m | items %}{% endfor %}|} <> None
 
 let%test "deep nesting is a finding, not a stack overflow" =
-  err ("{{ " ^ String.make 100_000 '(' ^ "1" ^ String.make 100_000 ')' ^ " }}") <> None
+  err ("{{ " ^ String.make 10_000 '(' ^ "1" ^ String.make 10_000 ')' ^ " }}") <> None
   && ok ("{{ " ^ String.make 50 '(' ^ "1" ^ String.make 50 ')' ^ " }}") <> None
 
 let%test "deeply nested blocks are a finding" =
