@@ -1667,6 +1667,26 @@ tables and code blocks, at 5.5 × 8.5 in.
   the contents, running heads, the gutter from the page count, bookmarks and tags (Krilla supports both),
   images. Each adds work per line or per page, against a measured cost of 0.65 ms a page.
 
+#### Spike results: Office verification
+
+Measured 2026-12-06 in `spike/office-probe` on the 22 `.xlsx` files Go lfm built for gastrorocket-shop
+(84 to 3,126 formulas each).
+
+- **The independent reader found a real defect at once.** Every sheet Go lfm writes declares
+  `<dimension ref="A1">` while its cells reach F301 or O81. Excel tolerates it; Formualizer refuses the
+  file. This is exactly what layer 4 is for, and the port must write the true dimension (layer 2 checks
+  it).
+- **Formualizer recalculation: mean 19 ms a workbook, worst 62 ms** (files with the dimension fixed),
+  reading the package from disk. All formulas evaluate without errors; in 19 workbooks every cached value
+  lfm wrote agrees. In three example workbooks 7–8 cached values differ: either lfm's evaluator or
+  Formualizer is wrong there, to be settled cell by cell before the port.
+- **Against the budget** (an Office file with all four layers ≤ 20 ms, C1): the mean fits the
+  recalculation alone, the worst does not. Recalculation runs only for changed workbooks (6.6, Budgets) and
+  in parallel; handing Formualizer the in-memory parts instead of the file, and profiling the worst
+  workbook, are the next steps.
+- **Not yet measured:** libxml2 validation against the ECMA-376 schemas (the schema set is not on this
+  machine) and the layout fit layer.
+
 #### Selling inside a site — Decided (2026-12-06)
 
 - Deliverables live in `deliverables/<kind>/` inside a page folder, as today.

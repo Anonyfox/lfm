@@ -1,0 +1,10 @@
+[package]
+name = "office-probe"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+formualizer = "0.17"
+
+[profile.release]
+lto = "thin"
