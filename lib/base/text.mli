@@ -6,6 +6,9 @@ val find : ?from:int -> string -> string -> int option
 val contains : string -> string -> bool
 (** [contains s sub]; the empty string is in every string. *)
 
+val drop_prefix : prefix:string -> string -> string option
+(** [s] without [prefix], when it starts with it. *)
+
 val at : string -> int -> string -> bool
 (** [at s pos sub]: [sub] occurs in [s] at [pos], without copying. *)
 

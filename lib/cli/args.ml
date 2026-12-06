@@ -26,7 +26,7 @@ let parse_command (c : Spec.command) args =
   let rec go flags pos = function
     | [] -> Ok (List.rev flags, List.rev pos)
     | "--" :: rest -> Ok (List.rev flags, List.rev_append pos rest)
-    | a :: rest when String.length a > 2 && String.sub a 0 2 = "--" -> (
+    | a :: rest when String.length a > 2 && String.starts_with ~prefix:"--" a -> (
         let body = String.sub a 2 (String.length a - 2) in
         let name, inline =
           match String.index_opt body '=' with
@@ -116,7 +116,7 @@ let parse_command (c : Spec.command) args =
 let parse = function
   | [] -> Guide
   | ("--help" | "-h") :: _ -> Guide
-  | ("--version" | "-V") :: rest -> parse_command (Option.get (Spec.find "version")) rest
+  | ("--version" | "-V") :: rest -> parse_command Spec.version rest
   | name :: rest -> (
       let json = List.mem "--json" rest in
       match Spec.find name with
@@ -127,8 +127,7 @@ let parse = function
           | Some instead ->
               usage_error ~json
                 (Printf.sprintf "lfm has no command %S." name)
-                (if String.length instead > 4 && String.sub instead 0 4 = "lfm " then
-                   "Run " ^ instead ^ "."
+                (if String.starts_with ~prefix:"lfm " instead then "Run " ^ instead ^ "."
                  else Printf.sprintf "Run lfm %s." instead)
           | None ->
               let names = List.map (fun (c : Spec.command) -> c.name) Spec.commands in
@@ -154,8 +153,7 @@ let%test "a typo gets a did-you-mean fix" =
   match parse [ "compile"; "--jsno" ] with
   | Usage_error { finding; _ } ->
       Lfm_base.Rule_id.to_string finding.rule = "lfm.usage"
-      && String.length finding.fix > 0
-      && String.sub finding.fix 0 21 = "Did you mean --json? "
+      && String.starts_with ~prefix:"Did you mean --json? " finding.fix
   | _ -> false
 
 let%test "build points at compile" =

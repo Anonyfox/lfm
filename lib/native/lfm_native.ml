@@ -7,7 +7,12 @@ external js_bundle : string -> string = "lfm_native_js_bundle"
 external image_probe : string -> string = "lfm_native_image_probe"
 external image_encode : string -> string = "lfm_native_image_encode"
 
-let engines () = [ ("native", rs_version ()); ("go", go_version ()) ]
+let engines () =
+  ("native", rs_version ())
+  ::
+  (match String.split_on_char '\n' (go_version ()) with
+  | [ go; esbuild ] -> [ ("go", go); ("esbuild", esbuild) ]
+  | _ -> [ ("go", go_version ()) ])
 
 type problem = { message : string; file : string; line : int; column : int }
 

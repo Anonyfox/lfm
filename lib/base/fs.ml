@@ -52,6 +52,17 @@ let files_under ?(follow = false) dir =
   List.sort compare (go "" [])
 
 let is_under ~dir p = p = dir || String.starts_with ~prefix:(dir ^ "/") p
+
+let relative ~base p =
+  let base = if String.ends_with ~suffix:"/" base then base else base ^ "/" in
+  match Text.drop_prefix ~prefix:base p with Some r when r <> "" -> r | _ -> p
+
+let%test "relative" =
+  relative ~base:"/a" "/a/b/c" = "b/c"
+  && relative ~base:"/a/" "/a/b" = "b"
+  && relative ~base:"/a" "/ab/c" = "/ab/c"
+  && relative ~base:"/a" "/a" = "/a"
+
 let counter = Atomic.make 0
 
 let with_temp_dir prefix f =

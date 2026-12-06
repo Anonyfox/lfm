@@ -4,7 +4,8 @@
 val relative : string -> string
 (** A path relative to the working folder when it lies inside it. *)
 
-val report : Lfm_tty.Tty.caps -> Lfm_base.Report.t -> string
+val report : ?body:(Lfm_tty.Tty.caps -> string) -> Lfm_tty.Tty.caps -> Lfm_base.Report.t -> string
+(** [body] prints the report's [data] for people, between the headline and the findings. *)
 val help : Lfm_tty.Tty.caps -> Spec.command -> string
 
 val guide : Lfm_tty.Tty.caps -> string

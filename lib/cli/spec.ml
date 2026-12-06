@@ -19,6 +19,8 @@ let pos ?(many = false) ?(optional = true) pname doc = { pname; doc; many; optio
 let cmd ?(positionals = []) ?(actions = []) ?(flags = []) ~summary ~doc name =
   { name; summary; positionals; actions; flags = flags @ [ json ]; doc }
 
+let version = cmd "version" ~summary:"Print the version and the linked engines" ~doc:""
+
 let commands =
   [
     cmd "init" ~summary:"Create a page that compiles cleanly, standalone or inside a site"
@@ -97,7 +99,7 @@ let commands =
           ("wait", "block until the next verdict");
         ]
       ~doc:"Hooks compile in process and report only what changed since the agent last looked.";
-    cmd "version" ~summary:"Print the version and the linked engines" ~doc:"";
+    version;
   ]
 
 let find name = List.find_opt (fun c -> c.name = name) commands

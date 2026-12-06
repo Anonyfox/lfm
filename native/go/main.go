@@ -16,14 +16,17 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"unsafe"
 
 	"github.com/evanw/esbuild/pkg/api"
 )
 
+// The Go runtime's version and esbuild's, one per line.
+//
 //export lfm_go_version
 func lfm_go_version() *C.char {
-	return C.CString(runtime.Version() + " · esbuild " + esbuildVersion())
+	return C.CString(runtime.Version() + "\n" + esbuildVersion())
 }
 
 // The version go.mod pins, read from the build itself so it never drifts from a constant.
@@ -31,7 +34,7 @@ func esbuildVersion() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, d := range info.Deps {
 			if d.Path == "github.com/evanw/esbuild" {
-				return d.Version[1:]
+				return strings.TrimPrefix(d.Version, "v")
 			}
 		}
 	}

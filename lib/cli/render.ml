@@ -4,14 +4,11 @@ module T = Lfm_tty.Tty
 let indent = "       "
 
 (* Paths under the working folder print relative to it: shorter for people, fewer tokens for agents. *)
-let cwd = lazy (Sys.getcwd () ^ "/")
+let cwd = lazy (Sys.getcwd ())
 
 let relative f =
-  let cwd = Lazy.force cwd in
-  let n = String.length cwd in
-  if String.length f > n && String.sub f 0 n = cwd then String.sub f n (String.length f - n)
-  else if String.length f > 2 && String.sub f 0 2 = "./" then String.sub f 2 (String.length f - 2)
-  else f
+  let f = Fs.relative ~base:(Lazy.force cwd) f in
+  match Text.drop_prefix ~prefix:"./" f with Some r when r <> "" -> r | _ -> f
 
 let loc_text caps (l : Diagnostic.location) =
   let txt =
@@ -20,25 +17,30 @@ let loc_text caps (l : Diagnostic.location) =
     | None -> relative l.file
   in
   T.link caps
-    ~url:("file://" ^ (if Filename.is_relative l.file then Sys.getcwd () ^ "/" else "") ^ l.file)
+    ~url:
+      ("file://"
+      ^ if Filename.is_relative l.file then Filename.concat (Lazy.force cwd) l.file else l.file)
     txt
 
-(* Findings with the same severity, rule and message collapse into one entry with a count. *)
+(* Findings with the same severity, rule and message collapse into one entry with a count. A group
+   is its first finding and how many share it, so it is never empty. *)
+type group = { first : Diagnostic.t; mutable count : int }
+
 let groups findings =
   let tbl = Hashtbl.create 16 and order = ref [] in
   List.iter
     (fun (d : Diagnostic.t) ->
       let k = (d.severity, Rule_id.to_string d.rule, d.message) in
       match Hashtbl.find_opt tbl k with
-      | Some l -> Hashtbl.replace tbl k (d :: l)
+      | Some g -> g.count <- g.count + 1
       | None ->
-          Hashtbl.add tbl k [ d ];
-          order := k :: !order)
+          let g = { first = d; count = 1 } in
+          Hashtbl.add tbl k g;
+          order := g :: !order)
     findings;
-  List.rev_map (fun k -> List.rev (Hashtbl.find tbl k)) !order
+  List.rev !order
 
-let finding caps (ds : Diagnostic.t list) =
-  let d = List.hd ds and n = List.length ds in
+let finding caps { first = d; count = n } =
   let sev =
     match d.severity with
     | Severity.Error -> T.styled caps T.Red "error"
@@ -56,9 +58,14 @@ let finding caps (ds : Diagnostic.t list) =
     (if where = "" then "" else "  " ^ where)
     indent d.message indent (T.styled caps T.Dim "fix") d.fix
 
-let report caps (r : Report.t) =
+let report ?body caps (r : Report.t) =
   let b = Buffer.create 512 in
   Option.iter (fun h -> Buffer.add_string b (h ^ "\n\n")) r.headline;
+  Option.iter
+    (fun f ->
+      Buffer.add_string b (f caps);
+      Buffer.add_char b '\n')
+    body;
   (* Errors first, always in full; then warnings. *)
   let errs, warns =
     List.partition (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
@@ -112,10 +119,7 @@ let guide caps =
 
 let%test "repeated findings collapse into one entry" =
   let d f = Rule.at Cli_rules.usage ~severity:Warning f ~line:3 "m" ~fix:"x" in
-  let out =
-    report T.plain
-      { command = "compile"; headline = None; findings = [ d "a"; d "b"; d "c" ]; next = "n" }
-  in
+  let out = report T.plain (Report.make "compile" ~findings:[ d "a"; d "b"; d "c" ] ~next:"n") in
   let count sub =
     List.length (String.split_on_char '\n' out |> List.filter (fun l -> Text.contains l sub))
   in

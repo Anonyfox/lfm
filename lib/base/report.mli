@@ -5,8 +5,19 @@ type t = {
   command : string;  (** ["compile"], ["check"], … *)
   headline : string option;  (** The summary line, e.g. ["compiled 135 pages in 412 ms"]. *)
   findings : Diagnostic.t list;
+  data : (string * Json.t) list;
+      (** What the command answers besides findings ([lfm config]'s values, [lfm version]'s
+          engines); [--json] carries it as fields, the terminal as the command prints it. *)
   next : string;  (** The next step, always present. *)
 }
+
+val make :
+  ?headline:string ->
+  ?findings:Diagnostic.t list ->
+  ?data:(string * Json.t) list ->
+  next:string ->
+  string ->
+  t
 
 val errors : t -> int
 val warnings : t -> int

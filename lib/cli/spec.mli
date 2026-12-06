@@ -24,8 +24,12 @@ val commands : command list
 
 val find : string -> command option
 
+val version : command
+(** [lfm version], which [lfm --version] runs. *)
+
 val usage : command -> string
-(** ["lfm compile [target…] [--json] [--strict-warnings]"]. *)
+(** ["lfm compile [target…] [--strict-warnings] [--json]"]: positionals, then the command's flags in
+    table order, [--json] last. *)
 
 val retired : (string * string) list
 (** Old or guessed command names and the command to run instead: [build] → [compile], … *)

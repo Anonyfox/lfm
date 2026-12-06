@@ -18,6 +18,9 @@ val files_under : ?follow:bool -> string -> string list
     walked too, each folder once. *)
 
 val is_under : dir:string -> string -> bool
+
+val relative : base:string -> string -> string
+(** [p] relative to the folder [base] when it lies inside it, otherwise [p] unchanged. *)
 (** The path is the folder itself or inside it (both absolute and normalised). *)
 
 val with_temp_dir : string -> (string -> 'a) -> 'a

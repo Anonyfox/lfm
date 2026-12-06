@@ -5,28 +5,32 @@ let version = "0.3.0-dev"
 
 (* Until a command lands, it answers in its final report format with one finding, so its interface is
    already the one agents will use (rewrite/design.md, section 15, step 1). *)
-let not_yet (p : Args.parsed) : Report.t =
+let not_yet (p : Args.parsed) =
   let what = "lfm " ^ p.command.name ^ Option.fold ~none:"" ~some:(( ^ ) " ") p.action in
-  {
-    command = p.command.name;
-    headline = None;
-    findings =
+  Report.make p.command.name
+    ~findings:
       [
         Rule.report Cli_rules.not_implemented
           (what ^ " is not implemented yet in the OCaml rewrite.")
           ~fix:
             "Use Go lfm 0.2.11 for this until it lands; the order of work is in rewrite/design.md, \
              section 15.";
-      ];
-    next = "track the rewrite in rewrite/design.md";
-  }
+      ]
+    ~next:"track the rewrite in rewrite/design.md"
 
-let print_report ~json ~strict (r : Report.t) =
+(* Every command answers with one report: JSON on stdout, or text for people on [stream]. *)
+let emit ?body ?(stream = `Stdout) ~json (r : Report.t) =
   if json then print_endline (Json.to_string (Report.to_json r))
-  else print_string (Render.report (T.detect Unix.stdout) r);
+  else
+    match stream with
+    | `Stdout -> print_string (Render.report ?body (T.detect Unix.stdout) r)
+    | `Stderr -> prerr_string (Render.report ?body (T.detect Unix.stderr) r)
+
+let print_report ?body ~json ~strict r =
+  emit ?body ~json r;
   Report.exit_code ~strict_warnings:strict r
 
-let failed command findings next : Report.t = { command; headline = None; findings; next }
+let failed command findings next = Report.make command ~findings ~next
 
 (* lfm config <page> [key]: the effective config, each value with the file and line it comes from. *)
 let config_cmd ~json (p : Args.parsed) =
@@ -34,14 +38,13 @@ let config_cmd ~json (p : Args.parsed) =
     match p.positionals with [ d ] -> (d, None) | [ d; k ] -> (d, Some k) | _ -> (".", None)
   in
   let dir =
-    if String.length dir > 1 && dir.[String.length dir - 1] = '/' then
+    if String.length dir > 1 && String.ends_with ~suffix:"/" dir then
       String.sub dir 0 (String.length dir - 1)
     else dir
   in
+  let fail findings next = print_report ~json ~strict:false (failed "config" findings next) in
   match Lfm_site.Discover.discover Lfm_compile.Project.fs dir with
-  | Error ds ->
-      print_report ~json ~strict:false
-        (failed "config" ds "fix the folders above, then run lfm config again")
+  | Error ds -> fail ds "fix the folders above, then run lfm config again"
   | Ok project -> (
       let page =
         match project with
@@ -52,82 +55,70 @@ let config_cmd ~json (p : Args.parsed) =
       in
       match page with
       | None ->
-          print_report ~json ~strict:false
-            (failed "config"
-               [
-                 Rule.report Cli_rules.usage (dir ^ " is not one page.")
-                   ~fix:"Name a page folder: lfm config <page>.";
-               ]
-               "run lfm config with a page folder")
+          fail
+            [
+              Rule.report Cli_rules.usage (dir ^ " is not one page.")
+                ~fix:"Name a page folder: lfm config <page>.";
+            ]
+            "run lfm config with a page folder"
       | Some pg -> (
           match Lfm_compile.Project.config project pg with
-          | Error ds ->
-              print_report ~json ~strict:false
-                (failed "config" ds "fix the config above, then run lfm config again")
-          | Ok cfg ->
-              let leaves = Lfm_site.Config.flatten cfg in
+          | Error ds -> fail ds "fix the config above, then run lfm config again"
+          | Ok cfg -> (
+              let all = Lfm_site.Config.flatten cfg in
               let leaves =
                 match key with
-                | None -> leaves
-                | Some k ->
-                    List.filter
-                      (fun (path, _) ->
-                        path = k
-                        || String.length path > String.length k
-                           && String.sub path 0 (String.length k + 1) = k ^ ".")
-                      leaves
+                | None -> Ok all
+                | Some k -> (
+                    match
+                      List.filter
+                        (fun (path, _) -> path = k || String.starts_with ~prefix:(k ^ ".") path)
+                        all
+                    with
+                    | [] -> Error k
+                    | l -> Ok l)
               in
-              if key <> None && leaves = [] then
-                print_report ~json ~strict:false
-                  (failed "config"
-                     [
-                       Rule.report Cli_rules.unknown_key
-                         (Printf.sprintf "%s has no key %s." pg.path (Option.get key))
-                         ~fix:("Run lfm config " ^ dir ^ " to see every key.");
-                     ]
-                     "run lfm config without a key")
-              else begin
-                (* Origins relative to the site's root (or the page), as an agent would type them. *)
-                let base =
-                  match project with Site { root; _ } -> root | Standalone pg -> pg.dir
-                in
-                let rel f =
-                  let pre = base ^ "/" in
-                  let lp = String.length pre in
-                  if String.length f > lp && String.sub f 0 lp = pre then
-                    String.sub f lp (String.length f - lp)
-                  else f
-                in
-                let where (o : Lfm_site.Config.origin) =
-                  Printf.sprintf "%s:%d" (rel o.file) o.span.start.line
-                in
-                if json then
-                  print_endline
-                    (Json.to_string
-                       (`Assoc
-                          [
-                            ("page", `String pg.path);
-                            ("config", Lfm_site.Config.to_json cfg);
-                            ( "origins",
-                              `Assoc
-                                (List.map
-                                   (fun (k, (v : Lfm_site.Config.t)) ->
-                                     (k, `String (where v.origin)))
-                                   leaves) );
-                          ]))
-                else begin
-                  let caps = T.detect Unix.stdout in
-                  let w = List.fold_left (fun m (k, _) -> max m (String.length k)) 0 leaves in
-                  Printf.printf "%s\n\n" (T.styled caps T.Bold ("config of " ^ pg.path));
-                  List.iter
-                    (fun (k, (v : Lfm_site.Config.t)) ->
-                      Printf.printf "  %-*s  %s  %s\n" w k
-                        (Json.to_string (Lfm_site.Config.to_json v))
-                        (T.styled caps T.Dim (where v.origin)))
-                    leaves
-                end;
-                0
-              end))
+              match leaves with
+              | Error k ->
+                  fail
+                    [
+                      Rule.report Cli_rules.unknown_key
+                        (Printf.sprintf "%s has no key %s." pg.path k)
+                        ~fix:("Run lfm config " ^ dir ^ " to see every key.");
+                    ]
+                    "run lfm config without a key"
+              | Ok leaves ->
+                  (* Origins relative to the site's root (or the page), as an agent would type them. *)
+                  let base =
+                    match project with Site { root; _ } -> root | Standalone pg -> pg.dir
+                  in
+                  let where (o : Lfm_site.Config.origin) =
+                    Printf.sprintf "%s:%d" (Fs.relative ~base o.file) o.span.start.line
+                  in
+                  let body caps =
+                    let w = List.fold_left (fun m (k, _) -> max m (String.length k)) 0 leaves in
+                    String.concat ""
+                      (List.map
+                         (fun (k, (v : Lfm_site.Config.t)) ->
+                           Printf.sprintf "  %-*s  %s  %s\n" w k
+                             (Json.to_string (Lfm_site.Config.to_json v))
+                             (T.styled caps T.Dim (where v.origin)))
+                         leaves)
+                  in
+                  print_report ~body ~json ~strict:false
+                    (Report.make "config" ~headline:("config of " ^ pg.path)
+                       ~data:
+                         [
+                           ("page", `String pg.path);
+                           ("config", Lfm_site.Config.to_json cfg);
+                           ( "origins",
+                             `Assoc
+                               (List.map
+                                  (fun (k, (v : Lfm_site.Config.t)) ->
+                                    (k, `String (where v.origin)))
+                                  leaves) );
+                         ]
+                       ~next:"change a value in the file named beside it, then run lfm compile"))))
 
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
 let plural n word = Printf.sprintf "%d %s%s" n word (if n = 1 then "" else "s")
@@ -142,7 +133,7 @@ let compile_cmd ~json (p : Args.parsed) =
       ~on_wait:(fun () -> prerr_endline "waiting for another compile of this site…")
       targets
   in
-  let r : Report.t = { command = "compile"; headline = None; findings = s.findings; next = "" } in
+  let r = Report.make "compile" ~findings:s.findings ~next:"" in
   let e = Report.errors r and w = Report.warnings r in
   let headline =
     Printf.sprintf "compiled %s in %.0f ms · %s · %s" (plural s.pages "page")
@@ -168,26 +159,17 @@ let init_cmd ~json (p : Args.parsed) =
   match Lfm_compile.Init.plan ~site dir with
   | Error ds ->
       print_report ~json ~strict:false
-        {
-          command = "init";
-          headline = None;
-          findings = ds;
-          next = "choose an empty folder and run lfm init again";
-        }
+        (failed "init" ds "choose an empty folder and run lfm init again")
   | Ok plan -> (
       match Lfm_compile.Init.apply plan with
       | Error e ->
           print_report ~json ~strict:false
-            {
-              command = "init";
-              headline = None;
-              findings =
-                [
-                  Rule.report Lfm_compile.Compile_rules.init ("Could not write: " ^ e)
-                    ~fix:"Check that the folder is writable.";
-                ];
-              next = "fix the folder and run lfm init again";
-            }
+            (failed "init"
+               [
+                 Rule.report Lfm_compile.Compile_rules.init ("Could not write: " ^ e)
+                   ~fix:"Check that the folder is writable.";
+               ]
+               "fix the folder and run lfm init again")
       | Ok () ->
           let what =
             match plan.kind with
@@ -196,35 +178,31 @@ let init_cmd ~json (p : Args.parsed) =
             | `Standalone -> "a standalone page"
           in
           print_report ~json ~strict:false
-            {
-              command = "init";
-              headline =
-                Some
-                  (Printf.sprintf "created %s in %s (%d files)" what (Render.relative dir)
-                     (List.length plan.files));
-              findings = [];
-              next =
-                (match plan.kind with
-                | `Site_page -> "run lfm compile, then start with research: lfm skills research"
-                | _ ->
-                    "set url and language in the config, run lfm compile, then start with \
-                     research: lfm skills research");
-            })
+            (Report.make "init"
+               ~headline:
+                 (Printf.sprintf "created %s in %s (%d files)" what (Render.relative dir)
+                    (List.length plan.files))
+               ~next:
+                 (match plan.kind with
+                 | `Site_page -> "run lfm compile, then start with research: lfm skills research"
+                 | _ ->
+                     "set url and language in the config, run lfm compile, then start with \
+                      research: lfm skills research")))
 
 let version_cmd ~json (_ : Args.parsed) =
   let engines = Lfm_native.engines () in
-  if json then
-    print_endline
-      (Json.to_string
-         (`Assoc
-            [
-              ("version", `String version);
-              ("engines", `Assoc (List.map (fun (k, v) -> (k, `String v)) engines));
-            ]))
-  else
-    Printf.printf "lfm %s\nengines  %s\n" version
-      (String.concat " · " (List.map (fun (k, v) -> k ^ " " ^ v) engines));
-  0
+  let body _ =
+    Printf.sprintf "engines  %s\n"
+      (String.concat " · " (List.map (fun (k, v) -> k ^ " " ^ v) engines))
+  in
+  print_report ~body ~json ~strict:false
+    (Report.make "version" ~headline:("lfm " ^ version)
+       ~data:
+         [
+           ("version", `String version);
+           ("engines", `Assoc (List.map (fun (k, v) -> (k, `String v)) engines));
+         ]
+       ~next:"run lfm for the guide")
 
 (* The commands the rewrite has; every other command in Spec answers that it is not here yet. *)
 let handlers =
@@ -251,14 +229,8 @@ let main argv =
       0
   | Run p -> run p
   | Usage_error { command; json; finding } ->
-      let r : Report.t =
-        {
-          command = Option.fold ~none:"lfm" ~some:(fun (c : Spec.command) -> c.name) command;
-          headline = None;
-          findings = [ finding ];
-          next = "fix the command line and run it again";
-        }
-      in
-      if json then print_endline (Json.to_string (Report.to_json r))
-      else prerr_string (Render.report (T.detect Unix.stderr) r);
+      emit ~stream:`Stderr ~json
+        (Report.make
+           (Option.fold ~none:"lfm" ~some:(fun (c : Spec.command) -> c.name) command)
+           ~findings:[ finding ] ~next:"fix the command line and run it again");
       2

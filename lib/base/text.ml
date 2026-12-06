@@ -17,6 +17,12 @@ let find ?(from = 0) s sub =
 
 let contains s sub = find s sub <> None
 
+let drop_prefix ~prefix s =
+  if String.starts_with ~prefix s then
+    let n = String.length prefix in
+    Some (String.sub s n (String.length s - n))
+  else None
+
 let at s pos sub =
   let m = String.length sub in
   pos >= 0
@@ -51,6 +57,8 @@ let%test "find" =
   && (not (at "abcd" 3 "de"))
   && (not (at "ab" (-1) "a"))
   && at "ab" 2 ""
+  && drop_prefix ~prefix:"--" "--json" = Some "json"
+  && drop_prefix ~prefix:"--" "-j" = None
 
 let%prop "agrees with a naive search [budget 100ms: 100 random pairs]" =
  fun (s : string) (sub : string) ->

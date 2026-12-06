@@ -2,6 +2,7 @@
     compile's inputs in one call. *)
 
 val engines : unit -> (string * string) list
+(** Each linked engine with its version: [native], [go], [esbuild]. *)
 (** Each linked archive with its version, for [lfm version]. *)
 
 type problem = { message : string; file : string; line : int; column : int }
