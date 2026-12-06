@@ -16,6 +16,7 @@ type t = {
   bytes : string;  (** The page as it ships, or as it was read. *)
   url : string option;  (** The page's own URL, as configured: what its canonical must say. *)
   robots_header : string list;  (** The [X-Robots-Tag] headers it was served with. *)
+  budget : string -> int option;  (** The page's [budgets] from config, by name ([cssKiB]). *)
   level : Lfm_base.Rule_id.t -> level option;  (** A rule's configured level; [None]: its default. *)
 }
 
@@ -24,6 +25,7 @@ val v :
   ?level:(Lfm_base.Rule_id.t -> level option) ->
   ?url:string ->
   ?robots_header:string list ->
+  ?budget:(string -> int option) ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->

@@ -306,6 +306,20 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           (Filename.concat l.page.dir "page.html")
           (Lfm_check.Catalogue.levels (Option.map Config.to_json (Config.get l.config [ "rules" ]))))
       loaded;
+    (* Each page's budgets: counts and sizes the checks hold it to. *)
+    let budgets = Hashtbl.create 64 in
+    List.iter
+      (fun (l : Model.page_in) ->
+        match Config.get l.config [ "budgets" ] with
+        | Some { value = Object members; _ } ->
+            let t = Hashtbl.create 8 in
+            List.iter
+              (fun (k, (m : Config.member)) ->
+                match m.v.value with Int v -> Hashtbl.replace t k v | _ -> ())
+              members;
+            Hashtbl.replace budgets (Filename.concat l.page.dir "page.html") (Hashtbl.find_opt t)
+        | _ -> ())
+      loaded;
     (* Each page's own URL, when the site has one: what its canonical must say. *)
     let urls = Hashtbl.create 64 in
     List.iter
@@ -325,6 +339,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                Lfm_check.Page.v ?at:r.at
                  ?level:(Hashtbl.find_opt levels r.page.file)
                  ?url:(Hashtbl.find_opt urls r.page.file)
+                 ?budget:(Hashtbl.find_opt budgets r.page.file)
                  ~file:r.page.file ~bytes:r.page.bytes r.browser)
              reads))
   in
@@ -391,7 +406,7 @@ let%test
       (if i = 7 then
          "<!doctype html><html><head><title>x</title></head><body>{{ page.nope }}</body></html>"
        else
-         {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body>{{ nav() }}{% call card(title=page.title, href=page.path) %}<p>{{ page.description }}</p>{% endcall %}</body></html>|})
+         {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body>{{ nav() }}{% call card(title=page.title, href=page.path) %}<p>{{ page.description }}</p>{% endcall %}</body></html>|})
   done;
   let run par =
     match Lfm_site.Discover.discover Project.fs root with
@@ -441,7 +456,7 @@ let%test
     {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev"}|};
   write "page.js" "document.body.dataset.ok = '1';";
   write "page.html"
-    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|};
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|};
   match Lfm_site.Discover.discover Project.fs root with
   | Ok p ->
       let r = compile p in
@@ -473,7 +488,7 @@ let%test "a lazily imported script ships with the page [budget 400ms: one compil
           ("page.js", "import('./lazy.js').then((m) => m.run());");
           ("lazy.js", "export function run() { document.body.dataset.lazyRan = '1'; }");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
           );
         ]
   with
@@ -496,7 +511,7 @@ let%test "CSS imported from JS is an error at the import [budget 400ms: one comp
           ("page.js", "import './x.css';");
           ("x.css", "p{color:red}");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
           );
         ]
   with
@@ -520,7 +535,7 @@ let%test
   write "_shared/w/w.html" "<i>w</i>";
   write "_shared/w/w.js" "document.body.dataset.w = '1';";
   let page =
-    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</main></body></html>|}
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</main></body></html>|}
   in
   List.iter
     (fun (d, t) ->
@@ -570,7 +585,7 @@ let%test "page.jsx is a script entry [budget 400ms: one compile with esbuild]" =
             {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev"}|} );
           ("page.jsx", "/** @jsx h */\nconst h = (t) => t;\ndocument.body.dataset.jsx = <b />;");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
           );
         ]
   with

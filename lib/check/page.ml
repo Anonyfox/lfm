@@ -7,8 +7,10 @@ type t = {
   bytes : string;
   url : string option;
   robots_header : string list;
+  budget : string -> int option;
   level : Lfm_base.Rule_id.t -> level option;
 }
 
-let v ?at ?(level = fun _ -> None) ?url ?(robots_header = []) ~file ~bytes nodes =
-  { file; nodes; at; bytes; url; robots_header; level }
+let v ?at ?(level = fun _ -> None) ?url ?(robots_header = []) ?(budget = fun _ -> None) ~file ~bytes
+    nodes =
+  { file; nodes; at; bytes; url; robots_header; budget; level }

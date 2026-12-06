@@ -2899,6 +2899,31 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        0.3 µs per link.
      - The check stage takes 4 to 6 ms for 150 pages, with 22 rules.
    - `Probe` holds the families' shared test fixture.
+   - **The ux family, markup part**:
+     - `ux.forms`: button types, implicit submits, and number fields' bounds as HTML numbers.
+     - `ux.disclosures` (errors): summary order, and command targets.
+     - `ux.summary` (warning, split out): a details element without a summary.
+     - `ux.media`: autoplay that starts with sound.
+     - `ux.hidden-start` and `ux.reduced-motion` come with the style model.
+   - **`Sections`**: content sections as a fact. They are the outermost sections in main, else
+     the content grouped at each h1 and h2, with navigation, footers and templates aside. An
+     array gives each element's section; `perf.video` and later `design.media` read it.
+   - **The perf family, page part**:
+     - `perf.html-size` (error above 2,000,000 bytes) and `perf.html-heavy` (warning from
+       1,800,000), split from one mixed rule.
+     - `perf.inline-assets`: data URLs over 32 KiB counted across their occurrences, and srcset
+       candidates embedded in the page.
+     - `perf.images`, `perf.viewport` and `perf.video`.
+     - `perf.budgets` covers the DOM's element count and depth, from the page's `budgets`
+       config, which pages now carry.
+     - CSS, JS, image, video and first-screen bytes, `perf.image-assets`, `perf.fonts` and
+       `perf.font-assets` come with the asset facts from assemble.
+   - **Measured again.** `perf.inline-assets` visits only img and source, and its data-URL scan
+     jumps between the letter d. `a11y.link-purpose` keeps one mutable group per name and
+     builds a table only once a second destination appears.
+
+     Link names remain the largest cost, about 160 ns per link on the bench's 23,000 links. The
+     check stage takes about 6 ms for 150 pages, with 33 rules.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

@@ -456,6 +456,17 @@ let focus_check =
 
 (* ── a11y.link-purpose ── *)
 
+(* Links with one name: the first, how many, and where they lead (one destination needs no table). *)
+type group = {
+  first : int;
+  mutable count : int;
+  one : string;
+  mutable more : (string, unit) Hashtbl.t option;
+}
+
+let lower s =
+  if String.exists (fun c -> c >= 'A' && c <= 'Z') s then String.lowercase_ascii s else s
+
 let link_purpose_check =
   Check.elements "a11y.link-purpose" [ link_purpose ] ~tags:[ "a"; "area" ] (fun c ->
       let d = Ctx.dom c in
@@ -464,31 +475,39 @@ let link_purpose_check =
         if Dom.has d i "href" && (not (Dom.in_template d i)) && not (A11y.unexposed d i) then
           let name = A11y.squash (A11y.control_name c i) in
           if name <> "" then begin
-            let key = String.lowercase_ascii name in
-            let first, count, hrefs =
-              match Hashtbl.find_opt groups key with
-              | Some g -> g
-              | None ->
-                  order := key :: !order;
-                  (i, ref 0, Hashtbl.create 2)
-            in
-            incr count;
-            Hashtbl.replace hrefs (String.trim (attr d i "href")) ();
-            Hashtbl.replace groups key (first, count, hrefs)
+            let key = lower name in
+            let href = String.trim (attr d i "href") in
+            match Hashtbl.find_opt groups key with
+            | None ->
+                order := key :: !order;
+                Hashtbl.replace groups key { first = i; count = 1; one = href; more = None }
+            | Some g -> (
+                g.count <- g.count + 1;
+                match g.more with
+                | Some t -> Hashtbl.replace t href ()
+                | None ->
+                    if href <> g.one then begin
+                      let t = Hashtbl.create 4 in
+                      Hashtbl.replace t g.one ();
+                      Hashtbl.replace t href ();
+                      g.more <- Some t
+                    end)
           end
       in
       let finish () =
         List.iter
           (fun key ->
-            let first, count, hrefs = Hashtbl.find groups key in
-            if Hashtbl.length hrefs >= 2 then
-              Ctx.report c link_purpose ~el:first
-                (Printf.sprintf "%d links named %S lead to %d different places." !count
-                   (A11y.squash (A11y.control_name c first))
-                   (Hashtbl.length hrefs))
-                ~fix:
-                  "Name each link by where it goes or what it does; aria-label can carry a longer \
-                   name.")
+            let g = Hashtbl.find groups key in
+            match g.more with
+            | Some t ->
+                Ctx.report c link_purpose ~el:g.first
+                  (Printf.sprintf "%d links named %S lead to %d different places." g.count
+                     (A11y.squash (A11y.control_name c g.first))
+                     (Hashtbl.length t))
+                  ~fix:
+                    "Name each link by where it goes or what it does; aria-label can carry a \
+                     longer name."
+            | None -> ())
           (List.rev !order)
       in
       { visit; finish })
