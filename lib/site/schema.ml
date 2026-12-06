@@ -91,12 +91,14 @@ let rec check path kind (c : Config.t) =
           | None -> "Use one of: " ^ String.concat ", " opts ^ ".");
       ]
   | One_of opts, _ -> bad ("one of " ^ String.concat ", " opts) "Write the value as a string."
+  | Url_k, String s when String.exists Text.is_space s ->
+      bad "a URL without spaces" "Remove the spaces and line breaks."
+  | Url_k, String s when String.contains s '?' || String.contains s '#' ->
+      (* Page URLs are the base plus a path: a query or fragment would sit in the middle of each. *)
+      bad "a base URL without ? or #"
+        "Keep only the scheme, host and path: https://example.com/docs."
   | Url_k, String s ->
-      if
-        String.starts_with ~prefix:"https://" s
-        && String.length s > 8
-        && not (String.contains s ' ')
-      then []
+      if String.starts_with ~prefix:"https://" s && String.length s > 8 then []
       else if String.starts_with ~prefix:"http://" s then
         bad "an https URL" ("Write " ^ "https://" ^ String.sub s 7 (String.length s - 7) ^ ".")
       else bad "an absolute https URL" "Write it like https://example.com/."
@@ -108,7 +110,18 @@ let rec check path kind (c : Config.t) =
       List.concat_map
         (fun (k, (m : Config.member)) ->
           (match Rule_id.of_string k with
-            | Ok _ -> []
+            | Ok id when List.exists (fun r -> Rule.id r = id) (Rule.catalogue ()) -> []
+            | Ok _ ->
+                (* A level for a rule lfm does not have changes nothing: said, with the nearest. *)
+                let ids = List.map (fun r -> Rule_id.to_string (Rule.id r)) (Rule.catalogue ()) in
+                [
+                  Rule.report Site_rules.config_unused ~at:(Config.location m.key_origin)
+                    (Printf.sprintf "%s.%s names no rule lfm has." path k)
+                    ~fix:
+                      (match Fuzzy.closest ~max:3 k ids with
+                      | Some r -> Printf.sprintf "Did you mean %s?" r
+                      | None -> "lfm rules lists every rule ID.");
+                ]
             | Error why ->
                 [
                   at m.v Base_rules.config_invalid
@@ -287,7 +300,7 @@ let%test "types are checked at the value, required keys reported" =
   fixes
     (validate ~site:false
        (cfg "lfm.json"
-          {|{"title":"T","description":"","url":"http://x.dev/","trailingSlash":"yes","assets":"compakt","budgets":{"cssKiB":"20"},"rules":{"design.mono":"of"},"offers":{"a":{"sku":"a","prize":1}}}|}))
+          {|{"title":"T","description":"","url":"http://x.dev/","trailingSlash":"yes","assets":"compakt","budgets":{"cssKiB":"20"},"rules":{"config.unused":"of"},"offers":{"a":{"sku":"a","prize":1}}}|}))
   = [
       "Give description a value, or remove the key.";
       "Write https://x.dev/.";
@@ -353,3 +366,16 @@ let%test "budgets are one level of counts" =
   msgs ("{" ^ base ^ {|,"budgets":{"cssKiB":20}}|}) = []
   && msgs ("{" ^ base ^ {|,"budgets":20}|}) = [ "budgets must be an object of named entries." ]
   && msgs ("{" ^ base ^ {|,"budgets":{"a":{"b":1}}}|}) = [ "budgets.a must be a whole number." ]
+
+let%test "rule levels name real rules; a base URL is scheme, host and path" =
+  let msgs src =
+    List.map (fun (d : Diagnostic.t) -> d.message) (validate ~site:true (cfg "lfm.json" src))
+  in
+  let base = {|"title":"t","description":"d","language":"en"|} in
+  msgs ("{" ^ base ^ {|,"rules":{"config.unsed":"off"}}|})
+  = [ "rules.config.unsed names no rule lfm has." ]
+  && msgs ("{" ^ base ^ {|,"rules":{"config.unused":"off"}}|}) = []
+  && msgs ("{" ^ base ^ {|,"url":"https://x.dev/?a=1"}|})
+     = [ "url must be a base URL without ? or #." ]
+  && msgs ("{" ^ base ^ {|,"url":"https://x.dev/\tdocs"}|})
+     = [ "url must be a URL without spaces." ]

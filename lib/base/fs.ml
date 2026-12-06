@@ -93,11 +93,17 @@ let%test "absolute" =
   && absolute "/p//q/./r/" = "/p/q/r"
   && absolute ~cwd:"/" "." = "/"
 
-let is_under ~dir p = p = dir || String.starts_with ~prefix:(dir ^ "/") p
+let is_under ~dir p =
+  p = dir
+  ||
+  if dir = "/" then String.starts_with ~prefix:"/" p else String.starts_with ~prefix:(dir ^ "/") p
 
 let relative ~base p =
   let base = if String.ends_with ~suffix:"/" base then base else base ^ "/" in
   match Text.drop_prefix ~prefix:base p with Some r when r <> "" -> r | _ -> p
+
+let%test "everything absolute is under the root folder" =
+  is_under ~dir:"/" "/a/b" && is_under ~dir:"/a" "/a/b" && not (is_under ~dir:"/a" "/ab")
 
 let%test "relative" =
   relative ~base:"/a" "/a/b/c" = "b/c"

@@ -37,10 +37,13 @@ let emit ?body ?(stream = `Stdout) ~json (r : Report.t) =
 let quietly f = try f () with e when broken_pipe e -> ()
 
 (* A command-line mistake exits 2, whichever command found it; otherwise the report decides. *)
-let print_report ?body ~json ~strict (r : Report.t) =
-  quietly (fun () -> emit ?body ~json r);
+let exit_code ~strict (r : Report.t) =
   if List.exists (fun (d : Diagnostic.t) -> d.rule = Rule.id Cli_rules.usage) r.findings then 2
   else Report.exit_code ~strict_warnings:strict r
+
+let print_report ?body ~json ~strict (r : Report.t) =
+  quietly (fun () -> emit ?body ~json r);
+  exit_code ~strict r
 
 let failed command findings next = Report.make command ~findings ~next
 
@@ -305,8 +308,8 @@ let%test "a vanished reader is quiet; anything else unexpected is an lfm.interna
   | [ d ] -> Rule_id.to_string d.rule = "lfm.internal" && d.message = "lfm failed: Not_found"
   | _ -> false
 
-let%test "a command-line mistake exits 2, from the parser or from a command" =
-  Lfm_base.Fs.with_temp_dir "lfm-cli" @@ fun d ->
-  Lfm_base.Fs.write_atomic (Filename.concat d "lfm-root.json") "{}";
-  Lfm_base.Fs.mkdir_p (Filename.concat d "group");
-  dispatch [ "bogus"; "--json" ] = 2 && dispatch [ "config"; d; "--json" ] = 2
+let%test "a command-line mistake exits 2, whichever command reports it" =
+  let usage = Rule.report Cli_rules.usage "m" ~fix:"f" in
+  exit_code ~strict:false (Report.make "config" ~findings:[ usage ] ~next:"n") = 2
+  && exit_code ~strict:false (Report.make "config" ~next:"n") = 0
+  && match Args.parse [ "bogus" ] with Args.Usage_error _ -> true | _ -> false

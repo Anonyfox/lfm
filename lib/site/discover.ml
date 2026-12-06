@@ -42,7 +42,9 @@ let slugify s =
     s;
   if Buffer.length b = 0 then "page" else Buffer.contents b
 
-let join a b = if a = "" || a = "." then b else a ^ "/" ^ b
+let join a b =
+  if a = "" || a = "." then b else if String.ends_with ~suffix:"/" a then a ^ b else a ^ "/" ^ b
+
 let has entries name = List.exists (fun e -> e.name = name && not e.is_dir) entries
 let hidden n = String.length n > 0 && n.[0] = '.'
 let finding rule file message fix = Rule.at rule file message ~fix
@@ -90,19 +92,36 @@ let slug_folder fs ~url p name =
   match fs.list p with
   | Some sub when has sub "lfm.json" ->
       let path = if seg = "" then "/" else "/" ^ seg in
-      let nested =
-        List.filter_map
-          (fun c ->
-            match fs.list (join p c.name) with
-            | Some cs when has cs "lfm.json" ->
-                Some
-                  (finding Site_rules.structure (join p c.name)
-                     (Printf.sprintf "%s/ is a page inside the page %s; pages never contain pages."
-                        c.name path)
-                     (Printf.sprintf "Move it beside %s/, or into a group folder." name))
-            | _ -> None)
-          (subdirs sub)
+      (* A page under it at any depth (research/x/, a/b/c/) would never compile: each is reported.
+         Folders are walked once each, symlink cycles included; node_modules is not a page's. *)
+      let seen = Hashtbl.create 8 in
+      let rec nested acc d entries =
+        List.fold_left
+          (fun acc c ->
+            let q = join d c.name in
+            let fresh =
+              match fs.id q with
+              | Some i when Hashtbl.mem seen i -> false
+              | Some i ->
+                  Hashtbl.replace seen i ();
+                  true
+              | None -> true
+            in
+            if c.name = "node_modules" || not fresh then acc
+            else
+              match fs.list q with
+              | Some cs when has cs "lfm.json" ->
+                  finding Site_rules.structure q
+                    (Printf.sprintf "%s/ is a page inside the page %s; pages never contain pages."
+                       (String.sub q (String.length p + 1) (String.length q - String.length p - 1))
+                       path)
+                    (Printf.sprintf "Move it beside %s/, or into a group folder." name)
+                  :: acc
+              | Some cs -> nested acc q cs
+              | None -> acc)
+          acc (subdirs entries)
       in
+      let nested = List.rev (nested [] p sub) in
       Page ({ path; dir = p }, nested)
   | _ when name = "index" ->
       Violation
@@ -341,3 +360,12 @@ let%test "slugs" =
   && (not (List.exists is_slug [ ""; "-a"; "a-"; "a--b"; "A"; "a_b" ]))
   && slugify "Blog_Posts" = "blog-posts"
   && slugify "  Hello  World!" = "hello-world"
+
+let%test "a page nested at any depth inside a page is reported" =
+  match
+    discover (mem [ "lfm-root.json"; "a/lfm.json"; "a/sub/x/lfm.json"; "a/research/y.md" ]) "s"
+  with
+  | Error [ d ] -> d.message = "sub/x/ is a page inside the page /a; pages never contain pages."
+  | _ -> false
+
+let%test "join never doubles a slash" = join "/" "x" = "/x" && join "/a" "x" = "/a/x"
