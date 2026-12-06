@@ -7,5 +7,7 @@ val indexability : Lfm_base.Rule.t
 val snippets : Lfm_base.Rule.t
 val headings : Lfm_base.Rule.t
 val content : Lfm_base.Rule.t
+val social : Lfm_base.Rule.t
+val social_url : Lfm_base.Rule.t
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list

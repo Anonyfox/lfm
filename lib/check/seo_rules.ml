@@ -58,7 +58,25 @@ let content =
        data-nosnippet containers. Search engines and AI answers quote what the HTML holds, and \
        screen reader users jump to <main>. Render the primary content in <main>, as text."
 
-let rules = [ metadata; listing; indexability; snippets; headings; content ]
+let social =
+  Rule.define "seo.social" ~severity:Severity.Warning
+    "Open Graph and X card fields are present, single, in <head>, and name this page."
+    ~help:
+      "Warns for missing og:title, og:type, og:url or og:image, fields outside <head> or with the \
+       wrong attribute (property= for og:*, name= for twitter:*), empty or repeated single-value \
+       fields, and an og:url that is not the page's canonical URL. A shared link without them \
+       shows as a bare URL, which few people click. Render the Open Graph fields in <head> from \
+       the page's config."
+
+let social_url =
+  Rule.define "seo.social-url" "Share URLs and images are public absolute URLs."
+    ~help:
+      "Errors when og:url, og:image, twitter:image or twitter:url is not an absolute http(s) URL a \
+       visitor anywhere can reach: relative, a data: URL, a local or private host, credentials or \
+       a fragment. Platforms fetch these from their own servers, so the preview breaks. Use the \
+       page's public URL and a deployed image file."
+
+let rules = [ metadata; listing; indexability; snippets; headings; content; social; social_url ]
 let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
 let blank s = String.for_all space s
 let t_head = Tag.v "head"
@@ -426,7 +444,122 @@ let content_check =
       in
       { visit; finish })
 
-let checks = [ head_check; robots_check; headings_check; content_check ]
+(* ── seo.social and seo.social-url ── *)
+
+let prefixed k = String.starts_with ~prefix:"og:" k || String.starts_with ~prefix:"twitter:" k
+
+let single_fields =
+  [ "og:title"; "og:type"; "og:url"; "og:description"; "twitter:card"; "twitter:title";
+    "twitter:description"; "twitter:image"; "twitter:image:src"; "twitter:url" ]
+[@@ocamlformat "disable"]
+
+let url_fields =
+  [ "og:url"; "twitter:url"; "og:image"; "og:image:url"; "og:image:secure_url"; "twitter:image";
+    "twitter:image:src" ]
+[@@ocamlformat "disable"]
+
+let social_check =
+  Check.elements "seo.social" [ social; social_url ] ~tags:[ "meta"; "link" ] (fun c ->
+      let d = Ctx.dom c in
+      let fields = Hashtbl.create 16 and canonical = ref None in
+      let content i = Option.value ~default:"" (Dom.attr d i "content") in
+      let visit i =
+        if not (Dom.in_template d i) then
+          if Dom.name d i = "link" then
+            begin if
+              !canonical = None
+              && List.mem "canonical" (Lfm_html.Html.Attr.tokens (Dom.attrs d i) "rel")
+              && in_head d i
+            then
+              match Dom.attr d i "href" with
+              | Some h when Web.public h -> canonical := Some h
+              | _ -> ()
+            end
+          else
+            let get k =
+              String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i k)))
+            in
+            let key, by =
+              let p = get "property" in
+              if prefixed p then (p, "property") else (get "name", "name")
+            in
+            if prefixed key then begin
+              Hashtbl.replace fields key
+                (i :: Option.value ~default:[] (Hashtbl.find_opt fields key));
+              let og = String.starts_with ~prefix:"og:" key in
+              if (og && by <> "property") || ((not og) && by <> "name") then
+                Ctx.report c social ~el:i
+                  (Printf.sprintf "%s is set with %s=; it takes %s=." key by
+                     (if og then "property" else "name"))
+                  ~fix:"Use property= for Open Graph fields and name= for twitter: fields.";
+              if not (in_head d i) then
+                Ctx.report c social ~el:i
+                  (Printf.sprintf "%s is outside <head>." key)
+                  ~fix:"Move it into <head>: platforms stop reading before the body."
+            end
+      in
+      let finish () =
+        let get k = List.rev (Option.value ~default:[] (Hashtbl.find_opt fields k)) in
+        let missing =
+          List.filter
+            (fun k ->
+              let nodes = if k = "og:image" then get k @ get "og:image:url" else get k in
+              not (List.exists (fun i -> not (blank (content i))) nodes))
+            [ "og:title"; "og:type"; "og:url"; "og:image" ]
+        in
+        if missing <> [] then
+          Ctx.report c social
+            (Printf.sprintf "The share preview lacks %s." (String.concat ", " missing))
+            ~fix:
+              "Render the Open Graph fields in <head> from the page's config: its canonical URL \
+               and a public image.";
+        List.iter
+          (fun k ->
+            List.iteri
+              (fun n i ->
+                if n = 1 then
+                  Ctx.report c social ~el:i
+                    (Printf.sprintf "%s is set more than once." k)
+                    ~fix:"Keep one value: platforms pick different ones. Several og:image are fine.";
+                if blank (content i) && not (List.mem k [ "og:title"; "og:type"; "og:url" ]) then
+                  Ctx.report c social ~el:i (Printf.sprintf "%s is empty." k)
+                    ~fix:"Fill it from the config, or remove it so platforms fall back.")
+              (get k))
+          single_fields;
+        let canonical = match !canonical with Some u -> Some u | None -> (Ctx.page c).url in
+        let key u =
+          match Href.parse u with Ok h -> Href.href (Href.without_fragment h) | Error _ -> u
+        in
+        List.iter
+          (fun k ->
+            List.iter
+              (fun i ->
+                let v = content i in
+                if not (Web.public v) then
+                  Ctx.report c social_url ~el:i
+                    (Printf.sprintf "%s=%S is not a public absolute http(s) URL." k v)
+                    ~fix:
+                      "Use the page's public URL, and a deployed image file rather than a data: \
+                       URL."
+                else if k = "og:url" || k = "twitter:url" then
+                  match canonical with
+                  | Some can ->
+                      let identity =
+                        match String.index_opt v '?' with Some q -> String.sub v 0 q | None -> v
+                      in
+                      if key identity <> key can then
+                        Ctx.report c social ~el:i
+                          (Printf.sprintf "%s is %S, not the page's canonical %S." k v can)
+                          ~fix:
+                            "Point it at this page's canonical URL; a deliberate query variant is \
+                             fine."
+                  | None -> ())
+              (get k))
+          url_fields
+      in
+      { visit; finish })
+
+let checks = [ head_check; robots_check; headings_check; content_check; social_check ]
 
 (* ── Tests ── *)
 
@@ -436,7 +569,7 @@ let%fixture says ?url ?robots_header s rule part =
   List.exists (fun (r, m) -> r = rule && Text.contains m part) (found ?url ?robots_header s)
 
 let%fixture good =
-  {|<!doctype html><html lang="de-AT"><head><title>T</title><meta name="description" content="D"><link rel="canonical" href="https://x.dev/a/"></head><body><svg><title>icon</title></svg><main><h1>T</h1><p>Text.</p></main>|}
+  {|<!doctype html><html lang="de-AT"><head><title>T</title><meta name="description" content="D"><link rel="canonical" href="https://x.dev/a/"><meta property="og:title" content="T"><meta property="og:type" content="website"><meta property="og:url" content="https://x.dev/a/"><meta property="og:image" content="https://x.dev/a.png"></head><body><svg><title>icon</title></svg><main><h1>T</h1><p>Text.</p></main>|}
 
 let%test "a page with its title, description, language and canonical reports nothing" =
   found ~url:"https://x.dev/a/" good = [] && found ~url:"https://X.dev:443/a/" good = []
@@ -493,8 +626,8 @@ let%test
   && says ~robots_header:[ "max-snippet: 10" ] good "seo.snippets" "max-snippet:10"
   && not (says ~robots_header:[ "otherbot: noindex" ] good "seo.indexability" "index")
 
-let%fixture says_ s rule part = Probe.says checks s rule part
-let%fixture quiet s rule = Probe.quiet checks s rule
+let%fixture says_ ?url s rule part = Probe.says ?url checks s rule part
+let%fixture quiet ?url s rule = Probe.quiet ?url checks s rule
 
 let%test "headings: an h1, no skipped level, no empty heading; hidden ones do not count" =
   says_ "<main><h2>a</h2></main>" "seo.headings" "start at <h2>"
@@ -521,3 +654,37 @@ let%test "content: one visible main, with text readable without scripts and open
         view</main>"
        "seo.content"
   && quiet "<div role=main><p>text</p><div data-nosnippet>legal</div></div>" "seo.content"
+
+let%fixture og =
+  {|<meta property="og:title" content="T"><meta property="og:type" content="website"><meta property="og:url" content="https://x.dev/a/"><meta property="og:image" content="https://x.dev/a.png">|}
+
+let%test "social: the four Open Graph fields, single, in head, with the right attribute" =
+  quiet
+    (og
+   ^ {|<link rel="canonical" href="https://x.dev/a/"><meta name="twitter:card" content="summary_large_image">|}
+    )
+    "seo.social"
+  && says_ "<title>t</title>" "seo.social" "lacks og:title, og:type, og:url, og:image"
+  && says_ (og ^ {|<meta name="og:description" content="d">|}) "seo.social" "set with name="
+  && says_ (og ^ {|<meta property="twitter:card" content="summary">|}) "seo.social" "it takes name="
+  && says_
+       (og ^ {|<meta property="og:title" content="Again">|})
+       "seo.social" "og:title is set more than once"
+  && says_
+       (og ^ {|<meta property="og:description" content=" ">|})
+       "seo.social" "og:description is empty"
+  && says_ ("<body><p>x</p>" ^ og) "seo.social" "outside <head>"
+  && quiet (og ^ {|<meta property="og:image" content="https://x.dev/b.png">|}) "seo.social"
+
+let%test "social URLs: public and absolute; og:url names this page" =
+  says_
+    (og ^ {|<meta property="og:image" content="/a.png">|})
+    "seo.social-url" "og:image=\"/a.png\""
+  && says_
+       (og ^ {|<meta name="twitter:image" content="data:image/png;base64,AA">|})
+       "seo.social-url" "twitter:image"
+  && says_ ~url:"https://x.dev/b/" og "seo.social" "not the page's canonical"
+  && quiet ~url:"https://x.dev/a/"
+       (og ^ {|<meta property="og:url" content="https://x.dev/a/?ref=x">|})
+       "seo.social-url"
+  && not (says_ ~url:"https://x.dev/a/" og "seo.social" "canonical")

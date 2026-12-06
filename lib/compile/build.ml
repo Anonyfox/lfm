@@ -531,11 +531,13 @@ let%test
   Lfm_testkit.with_temp_dir "lfm-slugs" @@ fun root ->
   let write rel s = Fs.write_atomic (Filename.concat root rel) s in
   write "lfm-root.json"
-    {|{"url":"https://x.dev/docs/","language":"en","description":"A test page.","assets":"efficient"}|};
+    {|{"url":"https://x.dev/docs/","language":"en","description":"A test page.","assets":"efficient","socialImage":{"src":"_shared/share.svg","alt":"A card."}}|};
+  write "_shared/share.svg"
+    {|<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><rect width="1200" height="630" fill="#123"/></svg>|};
   write "_shared/w/w.html" "<i>w</i>";
   write "_shared/w/w.js" "document.body.dataset.w = '1';";
   let page =
-    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</main></body></html>|}
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"><meta property="og:type" content="website"><meta property="og:url" content="{{ page.url }}"><meta property="og:title" content="{{ page.title }}"><meta property="og:image" content="{{ page.socialImage.src }}"></head><body><main><h1>{{ page.title }}</h1>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</main></body></html>|}
   in
   List.iter
     (fun (d, t) ->
@@ -582,10 +584,14 @@ let%test "page.jsx is a script entry [budget 400ms: one compile with esbuild]" =
       ~files:
         [
           ( "lfm.json",
-            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev"}|} );
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","socialImage":{"src":"share.svg","alt":"A card."}}|}
+          );
+          ( "share.svg",
+            {|<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><rect width="1200" height="630" fill="#123"/></svg>|}
+          );
           ("page.jsx", "/** @jsx h */\nconst h = (t) => t;\ndocument.body.dataset.jsx = <b />;");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"><meta property="og:type" content="website"><meta property="og:url" content="{{ page.url }}"><meta property="og:title" content="{{ page.title }}"><meta property="og:image" content="{{ page.socialImage.src }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
           );
         ]
   with

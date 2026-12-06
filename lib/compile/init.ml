@@ -18,6 +18,11 @@ let page_html =
 <title>{{ page.title }}</title>
 <meta name="description" content="{{ page.description }}">
 <link rel="canonical" href="{{ page.url }}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{ page.url }}">
+<meta property="og:title" content="{{ page.title }}">
+<meta property="og:description" content="{{ page.description }}">
+<meta property="og:image" content="{{ page.socialImage.src }}">
 </head>
 <body>
 <main>
@@ -27,6 +32,25 @@ let page_html =
 </body>
 </html>
 |}
+
+(* The share card: an SVG template lfm renders per page as the 1200×630 image platforms show.
+   Shapes only, so it needs no font; text on it needs a .ttf or .otf beside it. *)
+let share_svg =
+  {|<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+<!-- The share card: replace it with one that shows the offer. It is a template, like page.html. -->
+<rect width="1200" height="630" fill="#1d3557"/>
+<rect x="80" y="420" width="560" height="28" rx="14" fill="#f1faee"/>
+<rect x="80" y="476" width="360" height="28" rx="14" fill="#a8dadc"/>
+</svg>
+|}
+
+let social_image src =
+  ( "socialImage",
+    `Assoc
+      [
+        ("src", `String src);
+        ("alt", `String "Placeholder share card: replace it with an image that shows the offer.");
+      ] )
 
 let agents =
   {|# Working on this site with lfm
@@ -44,14 +68,22 @@ let research name =
     ("research/competitor-analysis.md", "# Competitor analysis: " ^ name ^ "\n");
   ]
 
+(* A config file: one key per line, as people write them. *)
 let json fields =
-  "{\n"
-  ^ String.concat ",\n"
-      (List.map
-         (fun (k, v) -> "  " ^ Json.to_string (`String k) ^ ": " ^ Json.to_string (`String v))
-         fields)
-  ^ "\n}\n"
+  let rec value indent = function
+    | `Assoc l ->
+        "{\n"
+        ^ String.concat ",\n"
+            (List.map
+               (fun (k, v) ->
+                 indent ^ "  " ^ Json.to_string (`String k) ^ ": " ^ value (indent ^ "  ") v)
+               l)
+        ^ "\n" ^ indent ^ "}"
+    | v -> Json.to_string v
+  in
+  value "" (`Assoc fields) ^ "\n"
 
+let strings = List.map (fun (k, v) -> (k, `String v))
 let finding file message fix = Rule.at Compile_rules.init file message ~fix
 
 let plan ~site dir =
@@ -72,15 +104,20 @@ let plan ~site dir =
   let files, kind =
     if site then
       ( [
-          ("lfm-root.json", json [ ("url", "https://example.com/"); ("language", "en") ]);
+          ( "lfm-root.json",
+            json
+              (strings [ ("url", "https://example.com/"); ("language", "en") ]
+              @ [ social_image "_shared/share.svg" ]) );
+          ("_shared/share.svg", share_svg);
           ("AGENTS.md", agents);
           ("CLAUDE.md", "@AGENTS.md\n");
           (".gitignore", "_output/\n_output.next/\n_output.old/\n_distribution/\n.lfm/\n");
-          ("_shared/.gitkeep", "");
           ( "index/lfm.json",
             json
-              [ ("title", title); ("description", "What " ^ title ^ " offers, in one sentence.") ]
-          );
+              (strings
+                 [
+                   ("title", title); ("description", "What " ^ title ^ " offers, in one sentence.");
+                 ]) );
           ("index/page.html", page_html);
         ]
         @ List.map (fun (f, c) -> ("index/" ^ f, c)) (research title),
@@ -89,8 +126,10 @@ let plan ~site dir =
       ( [
           ( "lfm.json",
             json
-              [ ("title", title); ("description", "What " ^ title ^ " offers, in one sentence.") ]
-          );
+              (strings
+                 [
+                   ("title", title); ("description", "What " ^ title ^ " offers, in one sentence.");
+                 ]) );
           ("page.html", page_html);
         ]
         @ research title,
@@ -99,13 +138,16 @@ let plan ~site dir =
       ( [
           ( "lfm.json",
             json
-              [
-                ("url", "https://example.com/");
-                ("language", "en");
-                ("title", title);
-                ("description", "What " ^ title ^ " offers, in one sentence.");
-              ] );
+              (strings
+                 [
+                   ("url", "https://example.com/");
+                   ("language", "en");
+                   ("title", title);
+                   ("description", "What " ^ title ^ " offers, in one sentence.");
+                 ]
+              @ [ social_image "share.svg" ]) );
           ("page.html", page_html);
+          ("share.svg", share_svg);
           ("AGENTS.md", agents);
           ("CLAUDE.md", "@AGENTS.md\n");
           (".gitignore", "output/\noutput.next/\noutput.old/\ndistribution/\n.lfm/\n");
