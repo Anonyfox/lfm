@@ -6,13 +6,13 @@ type page_in = {
   page : Lfm_site.Discover.page;
   config_dirs : string -> string list;
       (** The folders of the config files holding this text as a value (see {!Media.page}). *)
-  html : Lfm_tmpl.Html.node list;
+  html : Lfm_html.Html.node list;
   value : Lfm_tmpl.Value.t;  (** The page's [page]. *)
   used : string list;  (** The components it actually rendered. *)
 }
 
 type result = {
-  pages : (string * Lfm_tmpl.Html.node list) list;
+  pages : (string * Lfm_html.Html.node list) list;
       (** Page path to its tree, with its CSS, JS and files placed. *)
   files : Output.t list;  (** What ships under [_assets/]. *)
   findings : Lfm_base.Diagnostic.t list;

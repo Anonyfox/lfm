@@ -288,7 +288,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         |> Lfm_par.map par (fun ((p : Discover.page), html) ->
             {
               Output.path = Model.output_file ~slash p.path;
-              body = Bytes (Lfm_tmpl.Html.to_string html);
+              body = Bytes (Lfm_html.Html.to_string html);
             }))
     @ generated @ assets.files
   in

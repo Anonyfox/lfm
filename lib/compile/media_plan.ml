@@ -1,7 +1,7 @@
 (* Stages 3 and 4 of a media run: what each resolved reference ships as (responsive WebP variants,
    share images, icon sets, copies), then one native call that encodes what the cache lacks. *)
 open Lfm_base
-module A = Lfm_tmpl.Html.Attr
+module A = Lfm_html.Html.Attr
 module S = Media_state
 module R = Media_resolve
 

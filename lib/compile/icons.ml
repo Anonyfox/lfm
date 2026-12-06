@@ -1,6 +1,6 @@
 (* Favicons from one source (6.2): the pure parts. Which files a source yields, the web manifest, the
    link tags a page gets, and the identicon used when no icon is given. *)
-module H = Lfm_tmpl.Html
+module H = Lfm_html.Html
 
 (* The set one icon source yields. The apple-touch icon is opaque (iOS fills transparency with
    black); the maskable icon keeps its content inside the safe zone on an opaque square. *)

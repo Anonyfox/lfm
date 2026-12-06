@@ -53,7 +53,7 @@ let svg_images ~display src =
       | Ok nodes ->
           let found = ref [] in
           let value parts =
-            Lfm_tmpl.Html.unescape
+            Lfm_html.Html.unescape
               (String.concat ""
                  (List.filter_map (function S.Lit s -> Some s | S.Hole _ -> None) parts))
           in

@@ -7,7 +7,7 @@
    5. place every reference inline or as a content-hashed file under /_assets/, rewriting the pages
       in parallel (Media_place). *)
 open Lfm_base
-module H = Lfm_tmpl.Html
+module H = Lfm_html.Html
 module S = Media_state
 
 type page = S.page = {

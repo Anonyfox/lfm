@@ -7,7 +7,7 @@ module I = Lfm_native.Image
 type page = {
   path : string;
   dir : string;
-  html : Lfm_tmpl.Html.node list;
+  html : Lfm_html.Html.node list;
   config_dirs : string -> string list;
 }
 

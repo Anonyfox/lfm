@@ -16,7 +16,7 @@ type t
 val run : Media_state.t -> Media_resolve.t -> Media_state.page list -> t
 (** Plans every reference and every page's icon set, then encodes. *)
 
-val img : t -> Media_state.page -> string -> Lfm_tmpl.Html.Attr.t -> placed option
+val img : t -> Media_state.page -> string -> Lfm_html.Html.Attr.t -> placed option
 (** An [<img>] of this page, by its source and attributes. *)
 
 val other : t -> string -> Refs.kind -> placed option

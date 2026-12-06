@@ -4,7 +4,7 @@
 type page = {
   path : string;  (** Where the page is served ({!Lfm_site.Model.served}). *)
   file : string;  (** The page's template, for findings. *)
-  html : Lfm_tmpl.Html.node list;
+  html : Lfm_html.Html.node list;
 }
 
 val check :

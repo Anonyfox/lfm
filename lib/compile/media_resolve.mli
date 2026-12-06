@@ -7,7 +7,7 @@ type img_use = {
   page : Media_state.page;
   file : string;  (** The template the [<img>] is written in. *)
   src : string;  (** The source it resolved to. *)
-  attrs : Lfm_tmpl.Html.Attr.t;
+  attrs : Lfm_html.Html.Attr.t;
 }
 
 type t

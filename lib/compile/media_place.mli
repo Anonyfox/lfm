@@ -3,7 +3,7 @@
     variants, [og:image] sizes, the icon links it lacks. *)
 
 type t = {
-  pages : (string * Lfm_tmpl.Html.node list) list;
+  pages : (string * Lfm_html.Html.node list) list;
   css : (string * string) list;  (** Each CSS [url()] placeholder and the URL that replaces it. *)
   files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)
 }

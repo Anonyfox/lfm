@@ -1,5 +1,5 @@
 open Lfm_base
-module H = Lfm_tmpl.Html
+module H = Lfm_html.Html
 module Url = Lfm_site.Url
 
 type page = { path : string; file : string; html : H.node list }

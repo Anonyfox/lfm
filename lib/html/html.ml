@@ -17,7 +17,10 @@ let void = function
       true
   | _ -> false
 
-let raw_text = function "script" -> Some Lit.Js | "style" -> Some Lit.Css | _ -> None
+type lang = Js | Css
+
+let raw_text = function "script" -> Some Js | "style" -> Some Css | _ -> None
+let raw_tag = function Js -> "script" | Css -> "style"
 
 let escape_text s =
   if not (String.exists (function '&' | '<' | '>' | '"' | '\'' -> true | _ -> false) s) then s

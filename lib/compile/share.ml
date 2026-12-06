@@ -57,7 +57,7 @@ let fill ~page html =
 let%test "X tags come from what the page says; authored tags stay" =
   let m k c = Head.meta (if String.starts_with ~prefix:"og:" k then "property" else "name") k c in
   let head children =
-    [ Lfm_tmpl.Html.Element { name = "head"; attrs = []; children; self_closing = false } ]
+    [ Lfm_html.Html.Element { name = "head"; attrs = []; children; self_closing = false } ]
   in
   let page =
     V.Map
@@ -67,15 +67,15 @@ let%test "X tags come from what the page says; authored tags stay" =
       ]
   in
   let out =
-    Lfm_tmpl.Html.to_string
+    Lfm_html.Html.to_string
       (fill ~page
          (head
             [
-              Lfm_tmpl.Html.Element
+              Lfm_html.Html.Element
                 {
                   name = "title";
                   attrs = [];
-                  children = [ Lfm_tmpl.Html.Text "Sourdough &amp; you" ];
+                  children = [ Lfm_html.Html.Text "Sourdough &amp; you" ];
                   self_closing = false;
                 };
               m "og:image" "https://x/a.jpg";

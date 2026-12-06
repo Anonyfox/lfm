@@ -1,7 +1,7 @@
 (** Where the JS or CSS read so far has left off (5.5): in code, or inside a string, a template
     literal, a regular expression or a comment. A template value may only be printed in code. *)
 
-type lang = Js | Css
+type lang = Lfm_html.Html.lang = Js | Css
 
 val tag : lang -> string
 (** The element that holds the language in HTML: ["script"] or ["style"]. *)

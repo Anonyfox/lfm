@@ -3,4 +3,4 @@
     [social.x]. An authored tag is never replaced; new tags join the page's other sharing tags,
     early in the document where crawlers read. *)
 
-val fill : page:Lfm_tmpl.Value.t -> Lfm_tmpl.Html.node list -> Lfm_tmpl.Html.node list
+val fill : page:Lfm_tmpl.Value.t -> Lfm_html.Html.node list -> Lfm_html.Html.node list

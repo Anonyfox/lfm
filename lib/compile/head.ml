@@ -1,5 +1,5 @@
 (* The document head's sharing and icon tags, read and written as plain text. *)
-module H = Lfm_tmpl.Html
+module H = Lfm_html.Html
 
 (* A <meta>'s key: its property, else its name, lowercase. *)
 let key attrs =

@@ -1,7 +1,7 @@
 (* File references in rendered HTML (5.4, 6.2): which attributes name files, and where a relative path
    leads. A relative path resolves from the folder of the file it is written in; the renderer marks
    component output with [Html.Origin], and [walk] carries the folder down the tree. *)
-module H = Lfm_tmpl.Html
+module H = Lfm_html.Html
 
 (* How a referenced file ships. *)
 type kind =

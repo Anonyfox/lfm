@@ -2,7 +2,7 @@
    resolved once, from the file it is written in, against the site's boundary. SVG templates are
    rendered here; icons are found for every page and the site. *)
 open Lfm_base
-module H = Lfm_tmpl.Html
+module H = Lfm_html.Html
 module A = H.Attr
 module Url = Lfm_site.Url
 module S = Media_state

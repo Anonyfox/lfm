@@ -7,9 +7,9 @@
    bracket, a comma, a colon, a semicolon, the start, or one of the keywords that take an expression
    (return, typeof, …); division after a value (a name, a number, a closing bracket, a string). *)
 
-type lang = Js | Css
+type lang = Lfm_html.Html.lang = Js | Css
 
-let tag = function Js -> "script" | Css -> "style"
+let tag = Lfm_html.Html.raw_tag
 
 type where = In_code | In_rule | In_unsure | In_string | In_template | In_regex | In_comment
 

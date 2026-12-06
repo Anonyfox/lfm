@@ -5,7 +5,7 @@
 type page = Media_state.page = {
   path : string;
   dir : string;
-  html : Lfm_tmpl.Html.node list;
+  html : Lfm_html.Html.node list;
   config_dirs : string -> string list;
       (** The folders of the config files that hold this text as a value, for this page: a path from
           config resolves from its config file's folder (5.4). *)
@@ -20,7 +20,7 @@ type stats = {
 }
 
 type result = {
-  pages : (string * Lfm_tmpl.Html.node list) list;
+  pages : (string * Lfm_html.Html.node list) list;
       (** Each page's tree with its references placed and its origin marks removed. *)
   css : (string * string) list;  (** Each CSS [url()] placeholder and the URL that replaces it. *)
   files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)

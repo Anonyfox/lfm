@@ -1,6 +1,8 @@
 (library
  (name lfm_tmpl)
- (libraries lfm_base fennec_hunt_prop lfm_testkit)
+ (libraries lfm_base lfm_html fennec_hunt_prop lfm_testkit)
+ (flags
+  (:standard -open Lfm_html))
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

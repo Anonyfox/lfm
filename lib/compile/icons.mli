@@ -31,5 +31,5 @@ val links :
   svg:string option ->
   apple:string ->
   manifest:string ->
-  Lfm_tmpl.Html.node list
+  Lfm_html.Html.node list
 (** The icon links a page is missing; authored ones are never doubled. *)

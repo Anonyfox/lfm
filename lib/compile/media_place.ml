@@ -2,7 +2,7 @@
    /_assets/, the pages rewritten in parallel. What the rewrite writes (files, copies, data URLs,
    manifests) goes through the state's lock; everything else it reads was decided before. *)
 open Lfm_base
-module H = Lfm_tmpl.Html
+module H = Lfm_html.Html
 module A = H.Attr
 module Url = Lfm_site.Url
 module S = Media_state

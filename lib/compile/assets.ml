@@ -2,7 +2,7 @@
    parallel, one Lightning CSS call, one esbuild call, the media pass, then each page's CSS and JS
    placed inline or as files by the bundling mode. *)
 open Lfm_base
-module H = Lfm_tmpl.Html
+module H = Lfm_html.Html
 module V = Lfm_tmpl.Value
 module N = Lfm_native
 

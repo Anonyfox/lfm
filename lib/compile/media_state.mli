@@ -5,7 +5,7 @@
 type page = {
   path : string;
   dir : string;
-  html : Lfm_tmpl.Html.node list;
+  html : Lfm_html.Html.node list;
   config_dirs : string -> string list;
       (** The folders of the config files that hold this text as a value, for this page: a path from
           config resolves from its config file's folder (5.4). *)
