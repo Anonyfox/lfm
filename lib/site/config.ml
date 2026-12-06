@@ -64,6 +64,23 @@ let rec get t = function
       | Object l -> Option.bind (List.assoc_opt k l) (fun m -> get m.v rest)
       | _ -> None)
 
+(* A dotted key as lfm config takes it: keys may hold dots themselves (rule IDs such as design.mono),
+   so at each object the longest key that the rest of the path starts with is taken. *)
+let rec find t key =
+  if key = "" then Some t
+  else
+    match t.value with
+    | Object l ->
+        List.filter (fun (k, _) -> k = key || String.starts_with ~prefix:(k ^ ".") key) l
+        |> List.sort (fun (a, _) (b, _) -> compare (String.length b) (String.length a))
+        |> List.find_map (fun (k, m) ->
+            let rest =
+              if k = key then ""
+              else String.sub key (String.length k + 1) (String.length key - String.length k - 1)
+            in
+            find m.v rest)
+    | _ -> None
+
 let flatten t =
   let acc = ref [] in
   let rec go path t =
@@ -124,3 +141,10 @@ let%test "a page value of another type replaces, the merge never fails" =
 
 let%test "flatten lists leaves with dotted paths" =
   List.map fst (flatten root) = [ "url"; "budgets.cssKiB"; "budgets.jsKiB"; "offers.a.sku"; "tags" ]
+
+let%test "dotted keys resolve against the keys that exist, dots in keys included" =
+  let c = cfg "lfm.json" {|{"rules":{"design.mono":"off"},"a":{"b":{"c":1}}}|} in
+  (match find c "rules.design.mono" with Some { value = String "off"; _ } -> true | _ -> false)
+  && (match find c "a.b.c" with Some { value = Int 1; _ } -> true | _ -> false)
+  && find c "a.x" = None
+  && find c "rules.design" = None

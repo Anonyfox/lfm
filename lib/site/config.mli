@@ -30,6 +30,9 @@ val merge : root:t -> page:t -> t
 val get : t -> string list -> t option
 (** The value at a key path. *)
 
+val find : t -> string -> t option
+(** The value at a dotted key, such as [rules.design.mono]: keys may hold dots themselves. *)
+
 val flatten : t -> (string * t) list
 (** Every leaf with its dotted key path, in config order: what [lfm config] prints. *)
 

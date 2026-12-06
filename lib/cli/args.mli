@@ -14,6 +14,9 @@ type t =
   | Run of parsed
   | Usage_error of { command : Spec.command option; json : bool; finding : Lfm_base.Diagnostic.t }
 
+val wants_json : string list -> bool
+(** Whether the arguments ask for JSON ([--json] or [--json=…]), however broken the rest is. *)
+
 val parse : string list -> t
 (** The arguments after the program name. *)
 

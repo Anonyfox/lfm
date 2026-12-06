@@ -33,10 +33,14 @@ let emit ?body ?(stream = `Stdout) ~json (r : Report.t) =
     | `Stdout -> print_string (Render.report ?body (T.detect Unix.stdout) r)
     | `Stderr -> prerr_string (Render.report ?body (T.detect Unix.stderr) r)
 
-(* The exit code stands even when the reader stopped reading (lfm compile | head). *)
-let print_report ?body ~json ~strict r =
-  (try emit ?body ~json r with e when broken_pipe e -> ());
-  Report.exit_code ~strict_warnings:strict r
+(* Output a reader may have stopped reading (lfm compile | head): the exit code stands. *)
+let quietly f = try f () with e when broken_pipe e -> ()
+
+(* A command-line mistake exits 2, whichever command found it; otherwise the report decides. *)
+let print_report ?body ~json ~strict (r : Report.t) =
+  quietly (fun () -> emit ?body ~json r);
+  if List.exists (fun (d : Diagnostic.t) -> d.rule = Rule.id Cli_rules.usage) r.findings then 2
+  else Report.exit_code ~strict_warnings:strict r
 
 let failed command findings next = Report.make command ~findings ~next
 
@@ -44,11 +48,6 @@ let failed command findings next = Report.make command ~findings ~next
 let config_cmd ~json (p : Args.parsed) =
   let dir, key =
     match p.positionals with [ d ] -> (d, None) | [ d; k ] -> (d, Some k) | _ -> (".", None)
-  in
-  let dir =
-    if String.length dir > 1 && String.ends_with ~suffix:"/" dir then
-      String.sub dir 0 (String.length dir - 1)
-    else dir
   in
   let fail findings next = print_report ~json ~strict:false (failed "config" findings next) in
   match Lfm_site.Discover.discover Lfm_compile.Project.fs dir with
@@ -124,9 +123,7 @@ let config_cmd ~json (p : Args.parsed) =
                           Lfm_site.Schema.keys)
                   in
                   let shown =
-                    match key with
-                    | None -> Some cfg
-                    | Some k -> Lfm_site.Config.get cfg (String.split_on_char '.' k)
+                    match key with None -> Some cfg | Some k -> Lfm_site.Config.find cfg k
                   in
                   let body caps =
                     Option.fold ~none:""
@@ -256,23 +253,24 @@ let%test "every handler belongs to a command the command line knows" =
 let dispatch argv =
   match Args.parse argv with
   | Guide ->
-      print_string (Render.guide (T.detect Unix.stdout));
+      quietly (fun () -> print_string (Render.guide (T.detect Unix.stdout)));
       0
   | Help c ->
-      print_string (Render.help (T.detect Unix.stdout) c);
+      quietly (fun () -> print_string (Render.help (T.detect Unix.stdout) c));
       0
   | Run p -> run p
   | Usage_error { command; json; finding } ->
-      emit ~stream:`Stderr ~json
-        (Report.make
-           (Option.fold ~none:"lfm" ~some:(fun (c : Spec.command) -> c.name) command)
-           ~findings:[ finding ] ~next:"fix the command line and run it again");
+      quietly (fun () ->
+          emit ~stream:`Stderr ~json
+            (Report.make
+               (Option.fold ~none:"lfm" ~some:(fun (c : Spec.command) -> c.name) command)
+               ~findings:[ finding ] ~next:"fix the command line and run it again"));
       2
 
 (* Anything unexpected is a finding with exit code 3, in the command's own format, never an OCaml
    "Fatal error" that would read as a command-line mistake. *)
-let internal e backtrace =
-  Report.make "lfm"
+let internal ~command e backtrace =
+  Report.make command
     ~findings:
       [
         Rule.report Cli_rules.internal
@@ -284,18 +282,31 @@ let internal e backtrace =
 
 let main argv =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  (* A bug's report carries where it happened. *)
+  Printexc.record_backtrace true;
   match dispatch argv with
   | code -> code
   | exception e when broken_pipe e -> 0
   | exception e ->
-      let r = internal e (Printexc.get_backtrace ()) in
-      (try emit ~stream:`Stderr ~json:(List.mem "--json" argv) r with _ -> ());
+      let command =
+        match List.find_opt (fun a -> not (String.starts_with ~prefix:"-" a)) argv with
+        | Some c when Spec.find c <> None -> c
+        | _ -> "lfm"
+      in
+      let r = internal ~command e (Printexc.get_backtrace ()) in
+      (try emit ~stream:`Stderr ~json:(Args.wants_json argv) r with _ -> ());
       3
 
 let%test "a vanished reader is quiet; anything else unexpected is an lfm.internal finding" =
   broken_pipe (Sys_error "Broken pipe")
   && (not (broken_pipe Not_found))
   &&
-  match (internal Not_found "").findings with
+  match (internal ~command:"compile" Not_found "").findings with
   | [ d ] -> Rule_id.to_string d.rule = "lfm.internal" && d.message = "lfm failed: Not_found"
   | _ -> false
+
+let%test "a command-line mistake exits 2, from the parser or from a command" =
+  Lfm_base.Fs.with_temp_dir "lfm-cli" @@ fun d ->
+  Lfm_base.Fs.write_atomic (Filename.concat d "lfm-root.json") "{}";
+  Lfm_base.Fs.mkdir_p (Filename.concat d "group");
+  dispatch [ "bogus"; "--json" ] = 2 && dispatch [ "config"; d; "--json" ] = 2
