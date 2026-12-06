@@ -9,7 +9,6 @@ type quirks = No_quirks | Limited_quirks | Quirks
 
 type doc = {
   nodes : H.node list;
-  lines : int array;
   encoding : string;
   malformed : bool;
   quirks : quirks;
@@ -22,7 +21,7 @@ type doc = {
 let read_tree s ~elements =
   let n = String.length s in
   let pos = ref 0 in
-  let lines = Array.make elements 0 and seen = ref 0 in
+  let seen = ref 0 in
   let byte () =
     if !pos >= n then malformed "the tree ends inside a node";
     let c = Char.code s.[!pos] in
@@ -72,15 +71,15 @@ let read_tree s ~elements =
     in
     let attrs = attrs [] count in
     if !seen >= elements then malformed "more elements than the header says";
-    lines.(!seen) <- line;
     incr seen;
     let children = nodes ~top:false [] in
     (* An SVG or MathML element without content is written self-closing, as it was parsed. *)
-    H.Element { name; attrs; children; self_closing = ns <> 0 && children = [] }
+    H.Element
+      { name; attrs; children; self_closing = ns <> 0 && children = []; at = { file = ""; line } }
   in
   let tree = nodes ~top:true [] in
   if !seen <> elements then malformed "fewer elements than the header says";
-  (tree, lines)
+  tree
 
 let quirks_of = function
   | "no" -> No_quirks
@@ -121,7 +120,6 @@ let answers docs =
                     int "elements" x,
                     {
                       nodes = [];
-                      lines = [||];
                       encoding = str "encoding" x;
                       malformed = bool "malformed" x;
                       quirks = quirks_of (str "quirks" x);
@@ -135,7 +133,7 @@ let trees par =
       ( k,
         Result.bind r (fun (tree, elements, doc) ->
             match read_tree tree ~elements with
-            | nodes, lines -> Ok { doc with nodes; lines }
+            | nodes -> Ok { doc with nodes }
             | exception Malformed what ->
                 Error ("the HTML parser answered a malformed tree: " ^ what)) ))
 
@@ -143,6 +141,16 @@ let parse ?(par = Lfm_par.sequential) (docs : ('k * input) list) =
   if docs = [] then Ok [] else Result.map (trees par) (answers docs)
 
 (* ── Tests: through the real archive ── *)
+
+(* Each element's line, in pre-order. *)
+let%fixture lines nodes =
+  let rec go acc = function
+    | [] -> acc
+    | H.Element { at; children; _ } :: rest -> go (go (at.line :: acc) children) rest
+    | H.Origin (_, kids) :: rest -> go (go acc kids) rest
+    | _ :: rest -> go acc rest
+  in
+  List.rev (go [] nodes)
 
 let%fixture page ?charset s =
   match parse [ ((), { bytes = s; charset }) ] with
@@ -155,7 +163,7 @@ let%test "a page parses into lfm's tree, escaped as lfm's own pages are" =
   H.to_string d.nodes
   = {|<!DOCTYPE html><html><head><title>A &amp; B</title></head><body><p class="x y" hidden="">1 &lt; 2<br></p></body></html>|}
   && d.quirks = No_quirks && d.encoding = "UTF-8" && (not d.malformed)
-  && Array.length d.lines = 6
+  && List.length (lines d.nodes) = 6
 
 let%test "raw text, foreign content, templates and comments come through as written" =
   let d =
@@ -175,7 +183,7 @@ let%test "an empty attribute is there and empty: alt=\"\" is not a missing alt" 
 let%test "elements carry their lines; errors theirs, counted beyond those kept" =
   let d = page "<!DOCTYPE html>\n<p>\n<div>\n</span>" in
   (* html, head and body are implied by the <p>, and take its line. *)
-  Array.to_list d.lines = [ 2; 2; 2; 2; 3 ]
+  lines d.nodes = [ 2; 2; 2; 2; 3 ]
   && List.exists (fun (l, _) -> l = 4) d.errors
   && d.error_count >= List.length d.errors
 
@@ -208,7 +216,7 @@ let%test "a damaged stream is an error, never an exception or a half tree" =
   && fails "\x02" 0 && fails "\x09" 0
   && fails "\x01\x00\x01\x00\x00\x00\x01\x00\x00\x00p\xff\xff\xff\x7f" 1
   && fails "" 1
-  && read_tree "" ~elements:0 = ([], [||])
+  && read_tree "" ~elements:0 = []
 
 let%prop "any bytes parse into a tree that serialises, never a crash [budget 400ms: 200 inputs]" =
   Fennec_hunt_prop.forall ~count:200
@@ -232,7 +240,7 @@ let%test
   in
   let strip =
     Result.map
-      (List.map (fun (k, r) -> (k, Result.map (fun d -> (H.to_string d.nodes, d.lines)) r)))
+      (List.map (fun (k, r) -> (k, Result.map (fun d -> (H.to_string d.nodes, lines d.nodes)) r)))
   in
   strip (parse docs) = Lfm_par.run ~domains:4 (fun par -> strip (parse ~par docs))
 
@@ -249,7 +257,7 @@ let%test "a large page parses in milliseconds [budget 200ms: 18 000 elements, pa
   in
   let once () =
     match parse [ ((), { bytes = page; charset = None }) ] with
-    | Ok [ ((), Ok d) ] -> Array.length d.lines
+    | Ok [ ((), Ok d) ] -> List.length (lines d.nodes)
     | _ -> 0
   in
   once () = 18_003 && once () = 18_003

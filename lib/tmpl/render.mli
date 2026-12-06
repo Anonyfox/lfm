@@ -11,6 +11,9 @@ type env = {
   record : string -> unit;
       (** Called with each component's name as it renders (5.3, what ships). *)
   origin : string;  (** The component being rendered; [""] in the page. *)
+  file : string;
+      (** The template being rendered, set by {!render} and by each component call: every element
+          carries it with its line ({!Html.at}). *)
   depth : int;  (** How many components deep: [0] for a page. *)
 }
 

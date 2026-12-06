@@ -8,11 +8,12 @@ type env = {
   site : V.t;
   record : string -> unit;
   origin : string;  (** The component being rendered, [""] in the page. *)
+  file : string;
   depth : int;  (** How many components deep this render is. *)
 }
 
 let make_env ?(components = []) ?(record = ignore) ~globals ~site () =
-  { globals; components; site; record; origin = ""; depth = 0 }
+  { globals; components; site; record; origin = ""; file = ""; depth = 0 }
 
 (* A render failure: its rule, where, what is wrong, the fix. [file] is set on the way out of a
    component, so a failure inside one is located in the component's own file. *)
@@ -472,7 +473,13 @@ and call env sc loc name kwargs body =
           (Printf.sprintf "Components nest more than %d deep here." max_depth)
           "A component may not call itself, directly or through another.";
       let cenv =
-        { env with globals = [ ("site", env.site) ]; origin = name; depth = env.depth + 1 }
+        {
+          env with
+          globals = [ ("site", env.site) ];
+          origin = name;
+          file = c.file;
+          depth = env.depth + 1;
+        }
       in
       match nodes cenv inner c.nodes with
       | html -> [ Html.Origin (name, html) ]
@@ -627,12 +634,18 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
       | Structure.Comment s -> out := Html.Comment s :: !out
       | Structure.Doctype s -> out := Html.Doctype s :: !out
       | Structure.Print e -> out := text_of e.loc !out (eval env sc e)
-      | Structure.Element { name; attrs = a; children; self_closing; _ } ->
+      | Structure.Element { name; attrs = a; children; self_closing; loc } ->
           out :=
             Html.Element
-              { name; attrs = attrs env sc a; children = nodes env sc children; self_closing }
+              {
+                name;
+                attrs = attrs env sc a;
+                children = nodes env sc children;
+                self_closing;
+                at = { file = env.file; line = loc.line };
+              }
             :: !out
-      | Structure.Raw_element { lang; attrs = a; body; _ } ->
+      | Structure.Raw_element { lang; attrs = a; body; loc } ->
           let text =
             String.concat ""
               (List.map
@@ -650,6 +663,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
                 attrs = attrs env sc a;
                 children = [ Html.Raw text ];
                 self_closing = false;
+                at = { file = env.file; line = loc.line };
               }
             :: !out
       | Structure.If { branches; else_; _ } -> (
@@ -702,7 +716,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
   !out
 
 let render env ~file ns =
-  match nodes env { vars = Hashtbl.create 8; parent = None } ns with
+  match nodes { env with file } { vars = Hashtbl.create 8; parent = None } ns with
   | html -> Ok html
   | exception Fail f -> Error (finding_of file f)
 
@@ -769,6 +783,7 @@ let%fixture env () =
     site;
     record = ignore;
     origin = "";
+    file = "";
     depth = 0;
   }
 
@@ -791,6 +806,27 @@ let%test "component output is marked with its origin; a slot keeps the caller's"
   and shapes l = String.concat "" (List.map shape l) in
   match render env ~file:"page.html" (tpl "{% call card(title=1) %}<i></i>{% endcall %}") with
   | Ok l -> shapes l = "card(a[.page(i[])].)"
+  | Error _ -> false
+
+let%test "every element carries the file and line it was written at, in components and slots" =
+  let rec ats = function
+    | Html.Origin (_, l) -> List.concat_map ats l
+    | Html.Element { name; at; children; _ } ->
+        (name, at.Html.file, at.line) :: List.concat_map ats children
+    | _ -> []
+  in
+  match
+    render (env ()) ~file:"page.html"
+      (tpl "<p>\n{% call card(title=1) %}\n<i></i>{% endcall %}</p>\n<style>a{}</style>")
+  with
+  | Ok l ->
+      List.concat_map ats l
+      = [
+          ("p", "page.html", 1);
+          ("a", "card.html", 1);
+          ("i", "page.html", 3);
+          ("style", "page.html", 4);
+        ]
   | Error _ -> false
 
 let%test "loops, loop variables, empty else, selectattr" =
@@ -918,6 +954,7 @@ let%test "JS files get JSON literals, CSS files plain values" =
       site = V.Map [];
       record = ignore;
       origin = "";
+      file = "";
       depth = 0;
     }
   in

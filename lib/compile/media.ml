@@ -95,7 +95,9 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
   svg "page/near.png" 301 200;
   svg "_shared/card/c.png" 300 300;
   svg "_shared/brand/logo.png" 64 64;
-  let el name attrs = H.Element { name; attrs; children = []; self_closing = false } in
+  let el name attrs =
+    H.Element { name; attrs; children = []; self_closing = false; at = H.nowhere }
+  in
   let img ?(more = []) src = el "img" ([ ("src", Some src); ("alt", Some "") ] @ more) in
   let html =
     [

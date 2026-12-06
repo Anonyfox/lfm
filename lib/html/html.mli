@@ -2,12 +2,21 @@
     tree are already HTML-safe: source text is kept verbatim, values are escaped when they enter the
     tree. *)
 
+type at = { file : string; line : int }
+(** Where an element was written: the template (a page's or a component's) and the line of its start
+    tag. Elements lfm adds itself are {!nowhere}; a parsed foreign page's have [file = ""] and their
+    line. Findings about an element point here. *)
+
+val nowhere : at
+(** [{ file = ""; line = 0 }]: not written by the author. *)
+
 type node =
   | Element of {
       name : string;
       attrs : (string * string option) list;
       children : node list;
       self_closing : bool;
+      at : at;
     }  (** [None] is a boolean attribute; [Some v] is printed as [name="v"], [v] already escaped. *)
   | Text of string  (** HTML text, already escaped. *)
   | Raw of string  (** The body of [script] or [style], printed as is. *)

@@ -94,7 +94,8 @@ let%test "inlined code cannot close or confuse its element" =
   && safe_inline ~tag:"style" "a{b:'</style>'}" = "a{b:'<\\/style>'}"
   && safe_inline ~tag:"style" "/*<!--*/" = "/*<!--*/"
 
-let el name attrs children = H.Element { name; attrs; children; self_closing = false }
+let el name attrs children =
+  H.Element { name; attrs; children; self_closing = false; at = H.nowhere }
 
 (* A CSS or JS template: structured, checked and rendered, telling [note] each config field it reads. *)
 let template ~note ~file ~lang ~vars ~globals ~site src =

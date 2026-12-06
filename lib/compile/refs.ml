@@ -279,7 +279,9 @@ let%test "style url()s, quoted or not" =
   = [ "a.jpg"; "b.png"; "c d" ]
 
 let%test "walk resolves from each node's origin and drops the marks" =
-  let el name attrs children = H.Element { name; attrs; children; self_closing = false } in
+  let el name attrs children =
+    H.Element { name; attrs; children; self_closing = false; at = H.nowhere }
+  in
   let tree =
     [
       el "img" [ ("src", Some "a.jpg") ] [];

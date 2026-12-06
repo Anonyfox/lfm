@@ -64,12 +64,20 @@ let insert ~after extra html =
     match place html with html, true -> html | _ -> fst (Refs.append_to "head" extra html)
 
 let%test "metas, title, links; insertion after the last match" =
-  let head l = [ H.Element { name = "head"; attrs = []; children = l; self_closing = false } ] in
+  let head l =
+    [ H.Element { name = "head"; attrs = []; children = l; self_closing = false; at = H.nowhere } ]
+  in
   let h =
     head
       [
         H.Element
-          { name = "title"; attrs = []; children = [ H.Text "A &amp; B" ]; self_closing = false };
+          {
+            name = "title";
+            attrs = [];
+            children = [ H.Text "A &amp; B" ];
+            self_closing = false;
+            at = H.nowhere;
+          };
         meta "property" "og:image" "x";
         meta "property" "og:title" "t";
         H.element "link" [ ("rel", "Icon") ];

@@ -13,10 +13,9 @@ type quirks = No_quirks | Limited_quirks | Quirks
 type doc = {
   nodes : Lfm_html.Html.node list;
       (** Text and attribute values escaped as in lfm's own trees; the bodies of script, style and
-          the other raw-text elements kept as written; SVG and MathML names in their case. *)
-  lines : int array;
-      (** The source line of each element, in pre-order (template contents included); an element the
-          parser implied (html, head, body, tbody) has the line of the token that implied it. *)
+          the other raw-text elements kept as written; SVG and MathML names in their case. Each
+          element's [at] has its source line (and [file = ""]); an element the parser implied (html,
+          head, body, tbody) has the line of the token that implied it. *)
   encoding : string;  (** The encoding the bytes were read in, by its standard name. *)
   malformed : bool;  (** Some bytes were not valid in it and became U+FFFD. *)
   quirks : quirks;

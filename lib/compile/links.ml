@@ -278,7 +278,13 @@ let robots ~base =
 
 let%fixture el name attrs children =
   H.Element
-    { name; attrs = List.map (fun (k, v) -> (k, Some v)) attrs; children; self_closing = false }
+    {
+      name;
+      attrs = List.map (fun (k, v) -> (k, Some v)) attrs;
+      children;
+      self_closing = false;
+      at = H.nowhere;
+    }
 
 let%fixture a href = el "a" [ ("href", href) ] []
 let%fixture pg path html = { path; file = "s" ^ path ^ "page.html"; html }
@@ -350,6 +356,7 @@ let%test "sitemap leaves out noindex pages; robots only at the host's root" =
                 attrs = [ ("name", Some "robots"); ("content", Some "noindex, follow") ];
                 children = [];
                 self_closing = false;
+                at = H.nowhere;
               };
           ];
       ]

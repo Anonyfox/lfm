@@ -1,9 +1,14 @@
+type at = { file : string; line : int }
+
+let nowhere = { file = ""; line = 0 }
+
 type node =
   | Element of {
       name : string;
       attrs : (string * string option) list;
       children : node list;
       self_closing : bool;
+      at : at;
     }
   | Text of string
   | Raw of string
@@ -309,6 +314,7 @@ let element name attrs =
       attrs = List.map (fun (k, v) -> (k, Some (escape_text v))) attrs;
       children = [];
       self_closing = false;
+      at = nowhere;
     }
 
 let rec write b = function
@@ -322,7 +328,7 @@ let rec write b = function
       Buffer.add_string b s;
       Buffer.add_char b '>'
   | Origin (_, children) -> List.iter (write b) children
-  | Element { name; attrs; children; self_closing } ->
+  | Element { name; attrs; children; self_closing; _ } ->
       Buffer.add_char b '<';
       Buffer.add_string b name;
       List.iter
@@ -352,7 +358,7 @@ let rec size_of = function
   | Comment s -> String.length s + 7
   | Doctype s -> String.length s + 3
   | Origin (_, children) -> List.fold_left (fun n c -> n + size_of c) 0 children
-  | Element { name; attrs; children; self_closing } ->
+  | Element { name; attrs; children; self_closing; _ } ->
       let a =
         List.fold_left
           (fun n (k, v) ->
@@ -383,9 +389,10 @@ let%test "serialises elements, void elements and boolean attributes" =
           children =
             [
               Text "x &amp; y";
-              Element { name = "br"; attrs = []; children = []; self_closing = false };
+              Element { name = "br"; attrs = []; children = []; self_closing = false; at = nowhere };
             ];
           self_closing = false;
+          at = nowhere;
         };
     ]
   = {|<!doctype html><p class="a" hidden>x &amp; y<br></p>|}
@@ -402,12 +409,20 @@ let%test "size is the serialised length" =
           children =
             [
               Text "x";
-              Element { name = "br"; attrs = []; children = []; self_closing = false };
+              Element { name = "br"; attrs = []; children = []; self_closing = false; at = nowhere };
               Origin ("c", [ Raw "y" ]);
             ];
           self_closing = false;
+          at = nowhere;
         };
-      Element { name = "path"; attrs = [ ("d", Some "M0") ]; children = []; self_closing = true };
+      Element
+        {
+          name = "path";
+          attrs = [ ("d", Some "M0") ];
+          children = [];
+          self_closing = true;
+          at = nowhere;
+        };
     ]
   in
   size n = String.length (to_string n)

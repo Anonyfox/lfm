@@ -256,7 +256,13 @@ let message r =
 
 let%fixture el ?(attrs = []) name kids =
   Html.Element
-    { name; attrs = List.map (fun k -> (k, Some "")) attrs; children = kids; self_closing = false }
+    {
+      name;
+      attrs = List.map (fun k -> (k, Some "")) attrs;
+      children = kids;
+      self_closing = false;
+      at = Html.nowhere;
+    }
 
 let%fixture t s = Html.Text s
 
