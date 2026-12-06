@@ -1,9 +1,8 @@
-(** lfm's linked engines. Only this library calls C (section 10). Every engine takes all of a
-    compile's inputs in one call. *)
+(** lfm's linked engines. Only this library calls the engines' archives (section 10). Every engine
+    takes all of a compile's inputs in one call. *)
 
 val engines : unit -> (string * string) list
-(** Each linked engine with its version: [native], [go], [esbuild]. *)
-(** Each linked archive with its version, for [lfm version]. *)
+(** Each linked engine with its version, for [lfm version]: [native], [go], [esbuild]. *)
 
 type problem = { message : string; file : string; line : int; column : int }
 (** A problem an engine found in the author's code, at their file when it knows one ([line] 0: no
@@ -114,8 +113,8 @@ module Image : sig
   (** A variant written to the path, WebP q78 by default. *)
 
   type images = { base : string; root : string }
-  (** Where an SVG source's [<image href>] files are read: relative to [base], never outside
-      [root]. *)
+  (** Where an SVG source's [<image href>] files are read: relative to [base], never outside [root].
+  *)
 
   type 'o job = {
     src : string;

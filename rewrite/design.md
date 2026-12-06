@@ -2585,6 +2585,32 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - The `rewrite-release` workflow runs all of this by hand.
      - The CI budgets re-measure a budget that is over, up to three times, and print the machine's
        process-spawn floor beside them.
+   - **Review round 1: 76 findings, all fixed.** Two independent reviews, with every item fixed, each
+     with a test where it could have one.
+     - *Security*: expressions in `srcdoc` and in a refresh `<meta>` are refused. An SVG's image
+       files are read only beside it and inside the site. CSS `@import`s and JS imports stay inside
+       the site. A page's `null` cannot remove a limit.
+     - *Correctness*:
+       - Discovery resolves `.`, `blog/` and `..`.
+       - JS bundles under non-ASCII paths, and lazily imported scripts ship.
+       - The site lock is a kernel record lock.
+       - Publishing recovers an interrupted swap and swaps in one step where the OS can.
+       - The index keeps the stamp taken before reading.
+       - `srcset` parses as the spec says, and public files collide without case.
+       - Floor modulo, filter signatures checked from one table, `sort` with `reverse` and
+         `case_sensitive`, negated guards.
+     - *Robustness*: decoded pixels fit a memory budget, and the JPEG probe reads markers only. CMYK
+       JPEGs and unreadable fonts are reported. Unexpected exceptions become `lfm.internal` (exit 3).
+       A vanished reader keeps the exit code.
+     - *Releases*: the Linux binary is glibc-static (section 10), tested on Debian and Alpine.
+       Archives are reproducible and checksummed.
+     - *Hygiene*:
+       - Test fixtures are `let%fixture`, absent from release builds; a stripped build in CI proves it.
+       - One walk each over expressions and nodes; one component record; shared `Url`, `Fs.relative`,
+         `Fs.absolute`, `Text.at` and `Utf8.begins`.
+     - *Budgets* are measured as C1 states them: cold, and a failing run fails. One page went from
+       36 ms to 14 ms once the root search stopped listing parent folders and icon PNGs were tuned.
+     - 214 tests.
 
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.

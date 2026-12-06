@@ -6,7 +6,9 @@ val relative : string -> string
 
 val report : ?body:(Lfm_tty.Tty.caps -> string) -> Lfm_tty.Tty.caps -> Lfm_base.Report.t -> string
 (** [body] prints the report's [data] for people, between the headline and the findings. *)
+
 val help : Lfm_tty.Tty.caps -> Spec.command -> string
+(** [lfm <command> --help]: the usage line, the summary, then every action, argument and flag. *)
 
 val guide : Lfm_tty.Tty.caps -> string
 (** Bare [lfm]: what lfm is, the process, every command. Raw Markdown when piped. *)
