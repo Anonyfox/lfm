@@ -7,6 +7,17 @@ let filters = List.map fst Ast.filters
 let keywords = [ "and"; "or"; "not"; "in"; "is"; "if"; "else"; "true"; "false"; "none"; "caller" ]
 let banned_functions = [ "range"; "dict"; "lipsum"; "namespace"; "cycler"; "joiner" ]
 
+(* A name a template may bind with set or for: not a word of the grammar, and not one of the names
+   every template has (page, site, loop). *)
+let bindable x = not (List.mem x keywords || List.mem x [ "page"; "site"; "loop" ])
+
+let refuse_name loc x =
+  raise
+    (Problem
+       ( loc,
+         Printf.sprintf "%s is a name templates already have; it cannot be bound." x,
+         "Choose another name." ))
+
 (* The fix for x.m(): the filter that does what the Python method does, where there is one. *)
 let method_fix = function
   | ("upper" | "lower" | "replace" | "items" | "join") as m ->
@@ -255,8 +266,10 @@ let lex_expr (base : loc) s =
 
 (* ── Pratt parser over one tag's tokens ── *)
 
-type p = { toks : (tok * loc) array; mutable k : int }
+type p = { toks : (tok * loc) array; mutable k : int; mutable depth : int }
 
+(* Nesting deeper than any template needs, far shallower than the stack. *)
+let max_depth = 128
 let peek p = fst p.toks.(p.k)
 let ploc p = snd p.toks.(p.k)
 
@@ -288,7 +301,17 @@ let name p =
 
 let mk loc e = { e; loc }
 
-let rec expr p = inline_if p
+let rec expr p =
+  if p.depth >= max_depth then
+    raise
+      (Problem
+         ( snd p.toks.(p.k),
+           Printf.sprintf "The expression is nested more than %d deep." max_depth,
+           "Split it: compute parts with {% set %}." ));
+  p.depth <- p.depth + 1;
+  let e = inline_if p in
+  p.depth <- p.depth - 1;
+  e
 
 and inline_if p =
   let a = or_ p in
@@ -589,8 +612,9 @@ and filters_and_tests p a =
           in
           if not (eat p Op.Rparen) then (
             one ();
+            (* A trailing comma is fine, as in lists, maps and component arguments. *)
             while eat p Op.Comma do
-              one ()
+              if peek p <> Op Op.Rparen then one ()
             done;
             expect p Op.Rparen);
           (List.rev !args, List.rev !kw))
@@ -670,7 +694,7 @@ let rec check_values ~cond (e : expr) =
   | Str _ | Int _ | Float _ | Bool _ | None_ | Var _ | Caller -> ()
 
 let parse_expr ~cond loc body =
-  let p = { toks = lex_expr loc body; k = 0 } in
+  let p = { toks = lex_expr loc body; k = 0; depth = 0 } in
   let e = expr p in
   if peek p <> Eof then
     fail p "Unexpected text after the expression." "Remove it, or close the tag.";
@@ -725,7 +749,20 @@ let parse ~file src =
         | [] -> None
       in
       (* Parse nodes until one of [stops] (a statement keyword) or the end. Returns nodes and the stop. *)
+      let depth = ref 0 and opened = ref { line = 1; column = 1 } in
       let rec nodes stops =
+        (* Blocks nest as deep as any page needs, not as deep as the stack allows. *)
+        if !depth > max_depth then
+          raise
+            (Problem
+               ( !opened,
+                 Printf.sprintf "Blocks are nested more than %d deep." max_depth,
+                 "Use a component for the repeated part." ));
+        incr depth;
+        let r = nodes_in stops in
+        decr depth;
+        r
+      and nodes_in stops =
         let acc = ref [] in
         let rec loop () =
           match next () with
@@ -782,6 +819,7 @@ let parse ~file src =
         in
         loop ()
       and if_ loc cond_loc cond =
+        opened := loc;
         let branches = ref [] and else_ = ref None in
         let rec go cond_loc cond =
           let c = parse_expr ~cond:true cond_loc cond in
@@ -801,17 +839,20 @@ let parse ~file src =
         go cond_loc cond;
         If { branches = List.rev !branches; else_ = !else_; loc }
       and for_ loc rest_loc rest =
+        opened := loc;
         (* The names and the iterable come from one token stream: the iterable is never rebuilt from
            words, so its strings and its positions stay exactly as written. *)
-        let p = { toks = lex_expr rest_loc rest; k = 0 } in
+        let p = { toks = lex_expr rest_loc rest; k = 0; depth = 0 } in
         let needs () =
           raise
             (Problem (loc, "A for loop needs: for x in list.", "Write {% for x in page.items %}."))
         in
         let rec names acc =
           match peek p with
-          | Name "in" -> List.rev acc
-          | Name x ->
+          | Name x when x <> "in" ->
+              if not (bindable x) then refuse_name (ploc p) x;
+              if List.mem x acc then
+                raise (Problem (ploc p, Printf.sprintf "%s is bound twice." x, "Use two names."));
               bump p;
               if eat p Op.Comma then names (x :: acc)
               else if is_kw p "in" then List.rev (x :: acc)
@@ -852,6 +893,7 @@ let parse ~file src =
             raise (Problem (loc, "Block set is not in the subset.", "Write {% set x = value %}."))
         | Some i ->
             let name = String.trim (String.sub rest 0 i) in
+            if name <> "" && not (bindable name) then refuse_name loc name;
             if
               name = ""
               || (match name.[0] with 'a' .. 'z' | '_' -> false | _ -> true)
@@ -875,6 +917,7 @@ let parse ~file src =
                 loc;
               }
       and call_ loc rest_loc rest =
+        opened := loc;
         let e = parse_expr ~cond:false rest_loc rest in
         match e.e with
         | Call { name; kwargs } -> (
@@ -1039,3 +1082,24 @@ let%test "an argument or a map key given twice is an error" =
   err "{{ card(a=1, a=2) }}" <> None
   && err {|{{ {"k": 1, "k": 2} }}|} <> None
   && ok {|{{ card(a=1, b={"k": 1, "j": 2}) }}|} <> None
+
+let%test "set and for bind fresh names only, each once; filter arguments may end with a comma" =
+  err "{% set page = 1 %}" <> None
+  && err "{% set none = 1 %}" <> None
+  && err "{% for not in xs %}{% endfor %}" <> None
+  && err "{% for loop in xs %}{% endfor %}" <> None
+  && err "{% for x, x in m | items %}{% endfor %}" <> None
+  && err "{% for x, in xs %}{% endfor %}" <> None
+  && ok {|{{ t | replace("a", "b",) }}{% for k, v in m | items %}{% endfor %}|} <> None
+
+let%test "deep nesting is a finding, not a stack overflow" =
+  err ("{{ " ^ String.make 100_000 '(' ^ "1" ^ String.make 100_000 ')' ^ " }}") <> None
+  && ok ("{{ " ^ String.make 50 '(' ^ "1" ^ String.make 50 ')' ^ " }}") <> None
+
+let%test "deeply nested blocks are a finding" =
+  let n = 1000 in
+  let src =
+    String.concat "" (List.init n (fun _ -> "{% if a %}"))
+    ^ String.concat "" (List.init n (fun _ -> "{% endif %}"))
+  in
+  err src <> None

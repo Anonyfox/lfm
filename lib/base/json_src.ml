@@ -19,8 +19,17 @@ let location ~file s = Diagnostic.file ~line:s.start.line ~column:s.start.column
 exception Syntax of pos * string * string (* where, what is wrong, the fix *)
 
 (* The cursor. Line and column are kept incrementally; a column counts UTF-8 lead bytes only. *)
-type st = { src : string; len : int; mutable i : int; mutable line : int; mutable col : int }
+type st = {
+  src : string;
+  len : int;
+  mutable i : int;
+  mutable line : int;
+  mutable col : int;
+  mutable depth : int;  (** objects and arrays open here *)
+}
 
+(* Deeper than any config needs, far shallower than the stack: deeper is a finding, not a crash. *)
+let max_depth = 256
 let here st = { line = st.line; column = st.col; offset = st.i }
 let fail st what fix = raise (Syntax (here st, what, fix))
 let peek st = if st.i < st.len then Some (String.unsafe_get st.src st.i) else None
@@ -191,12 +200,22 @@ let rec value st dups =
   let v =
     match peek st with
     | None -> fail st "Expected a value, found the end of the file." "Complete the value."
+    | Some ('{' | '[') when st.depth >= max_depth ->
+        fail st
+          (Printf.sprintf "Values are nested more than %d deep." max_depth)
+          "Flatten the structure."
     | Some '{' ->
         advance st;
-        obj st dups
+        st.depth <- st.depth + 1;
+        let v = obj st dups in
+        st.depth <- st.depth - 1;
+        v
     | Some '[' ->
         advance st;
-        arr st dups
+        st.depth <- st.depth + 1;
+        let v = arr st dups in
+        st.depth <- st.depth - 1;
+        v
     | Some '"' ->
         advance st;
         String (string_body st)
@@ -278,7 +297,7 @@ and arr st dups =
     items []
 
 let parse ~file src =
-  let st = { src; len = String.length src; i = 0; line = 1; col = 1 } in
+  let st = { src; len = String.length src; i = 0; line = 1; col = 1; depth = 0 } in
   (* A UTF-8 byte order mark is tolerated, as editors write it. *)
   if String.starts_with ~prefix:"\xEF\xBB\xBF" src then st.i <- 3;
   let dups = ref [] in
@@ -361,3 +380,7 @@ let%prop "round-trips what the writer writes [budget 200ms: 100 random documents
     `Assoc [ ("xs", `List (List.map (fun i -> `Int i) l)); ("s", `String "a\"b\n") ]
   in
   match parse ~file:"f" (Json.to_string j) with Ok v -> to_json v = j | Error _ -> false
+
+let%test "deep nesting is a finding, not a stack overflow" =
+  Result.is_error (parse ~file:"x.json" (String.make 1_000_000 '['))
+  && Result.is_ok (parse ~file:"x.json" (String.make 100 '[' ^ String.make 100 ']'))
