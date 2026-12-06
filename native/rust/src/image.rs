@@ -377,8 +377,10 @@ struct FontCache(Mutex<HashMap<Vec<String>, Result<Fonts, String>>>);
 impl FontCache {
     fn get(&self, files: &[String]) -> Result<Option<Fonts>, String> {
         if files.is_empty() { return Ok(None); }
-        let mut m = lock(&self.0);
-        m.entry(files.to_vec()).or_insert_with(|| {
+        if let Some(r) = lock(&self.0).get(files) { return r.clone().map(Some); }
+        // Read without the lock: other workers go on meanwhile. Two may load the same list once
+        // each; the first stored is kept.
+        let loaded = (|| {
             let mut db = resvg::usvg::fontdb::Database::new();
             for f in files {
                 let before = db.len();
@@ -387,18 +389,25 @@ impl FontCache {
                 if db.len() == before { return Err(format!("{f} holds no font lfm can use")); }
             }
             Ok(Arc::new(db))
-        }).clone().map(Some)
+        })();
+        lock(&self.0).entry(files.to_vec()).or_insert(loaded).clone().map(Some)
     }
 }
 
 fn decode(bytes: &[u8], fonts: Option<Fonts>, images: Option<&ImageFiles>, budget: &Arc<Budget>) -> Result<Source, String> {
     if is_svg(bytes) { return svg_tree(bytes, fonts.as_ref(), images).map(Source::Svg); }
-    let r = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let mut r = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    // The decoder's own allocation limit is lfm's pixel limit at the widest pixels (16-bit RGBA), so
+    // a source under 100 megapixels is never refused by it, and one over gets lfm's message.
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_PIXELS * 8);
+    r.limits(limits);
     let mut d = r.into_decoder().map_err(|e| e.to_string())?;
     let (w, h) = d.dimensions();
     if w as u64 * h as u64 > MAX_PIXELS { return Err(format!("{w}×{h} is over lfm's limit of 100 megapixels")); }
-    // Decoder output, RGBA and an oriented copy can be alive together.
-    let permit = budget.take(w as u64 * h as u64 * 8);
+    // What is alive at once at the peak: the file's bytes, the decoded pixels and an oriented copy of
+    // them (16-bit sources are twice as wide), and the RGBA8 they become.
+    let permit = budget.take(bytes.len() as u64 + d.total_bytes() * 2 + w as u64 * h as u64 * 4);
     let orientation = d.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let icc = d.icc_profile().ok().flatten();
     let may_have_alpha = d.color_type().has_alpha();

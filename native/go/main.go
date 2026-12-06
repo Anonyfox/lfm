@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -303,14 +304,31 @@ func bundle(r request) response {
 func reply(r response, outLen *C.size_t) *C.uchar {
 	w := writer{}
 	for i := range r.Outputs {
-		r.Outputs[i].CodeBlob = w.add(r.Outputs[i].code)
+		r.Outputs[i].CodeBlob = w.place(r.Outputs[i].code)
 	}
-	b, err := w.finish(r)
+	h, total, err := w.header(r)
 	if err != nil {
-		b, _ = writer{}.finish(response{Error: "cannot encode the answer: " + err.Error()})
+		w = writer{}
+		h, total, _ = w.header(response{Error: "cannot encode the answer: " + err.Error()})
 	}
-	*outLen = C.size_t(len(b))
-	return (*C.uchar)(C.CBytes(b))
+	// Straight into C memory: the code is copied once on this side.
+	p := C.malloc(C.size_t(total))
+	if p == nil {
+		// Out of memory: no answer, which the OCaml side reports as one.
+		*outLen = 0
+		return nil
+	}
+	w.into(unsafe.Slice((*byte)(p), total), h)
+	*outLen = C.size_t(total)
+	return (*C.uchar)(p)
+}
+
+// LFM_DOMAINS caps esbuild's parallelism as it caps lfm's own, so a measurement with fewer cores
+// is one.
+func init() {
+	if n, err := strconv.Atoi(os.Getenv("LFM_DOMAINS")); err == nil && n >= 1 && n < runtime.NumCPU() {
+		runtime.GOMAXPROCS(n)
+	}
 }
 
 func main() {}

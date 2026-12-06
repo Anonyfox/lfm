@@ -35,21 +35,34 @@ func (f frame) blob(r blob) ([]byte, error) {
 	return f.blobs[off : off+n], nil
 }
 
-type writer struct{ blobs []byte }
+// The blob area of an answer, laid out before anything is copied: each blob gets its place by its
+// length; header and blobs are then copied once, into the buffer that crosses to OCaml.
+type writer struct {
+	len   uint64
+	parts [][]byte
+}
 
-func (w *writer) add(b []byte) blob {
-	off := uint64(len(w.blobs))
-	w.blobs = append(w.blobs, b...)
+func (w *writer) place(b []byte) blob {
+	off := w.len
+	w.len += uint64(len(b))
+	w.parts = append(w.parts, b)
 	return blob{off, uint64(len(b))}
 }
 
-func (w writer) finish(header any) ([]byte, error) {
+// The frame's header bytes and its total length.
+func (w *writer) header(header any) ([]byte, int, error) {
 	h, err := json.Marshal(header)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	out := make([]byte, 8, 8+len(h)+len(w.blobs))
+	return h, 8 + len(h) + int(w.len), nil
+}
+
+// Writes the frame into out, which holds exactly the total length.
+func (w *writer) into(out []byte, h []byte) {
 	binary.LittleEndian.PutUint64(out, uint64(len(h)))
-	out = append(out, h...)
-	return append(out, w.blobs...), nil
+	n := 8 + copy(out[8:], h)
+	for _, p := range w.parts {
+		n += copy(out[n:], p)
+	}
 }

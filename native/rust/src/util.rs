@@ -2,8 +2,15 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-/// The machine's parallelism, never zero.
-pub fn cores() -> usize { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) }
+/// The machine's parallelism, never zero; LFM_DOMAINS caps it, as it caps lfm's own domains, so a
+/// measurement with fewer cores is one.
+pub fn cores() -> usize {
+    let all = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    match std::env::var("LFM_DOMAINS").ok().and_then(|v| v.parse::<usize>().ok()) {
+        Some(n) if n >= 1 => n.min(all),
+        _ => all,
+    }
+}
 
 /// A lock that a panicking holder cannot poison for the others: every task is isolated already.
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -70,24 +77,28 @@ impl<'a> Frame<'a> {
     }
 }
 
+/// The blob area of an answer, laid out before anything is copied: each blob gets its place by its
+/// length, the header (which names the places) is written, and then header and blobs are copied
+/// once, into the one buffer that crosses to OCaml.
 #[derive(Default)]
-pub struct Writer { blobs: Vec<u8> }
+pub struct Writer { len: u64 }
 
 impl Writer {
-    pub fn add(&mut self, bytes: &[u8]) -> Blob {
-        let off = self.blobs.len() as u64;
-        self.blobs.extend_from_slice(bytes);
-        [off, bytes.len() as u64]
+    pub fn place(&mut self, n: usize) -> Blob {
+        let off = self.len;
+        self.len += n as u64;
+        [off, n as u64]
     }
-    pub fn finish(self, header: &impl serde::Serialize) -> Result<Vec<u8>, String> {
+    /// The frame: the header, then `parts` in the order they were placed.
+    pub fn finish<'p>(self, header: &impl serde::Serialize, parts: impl Iterator<Item = &'p [u8]>) -> Result<Vec<u8>, String> {
         let h = serde_json::to_vec(header).map_err(|e| e.to_string())?;
-        let mut out = Vec::with_capacity(8 + h.len() + self.blobs.len());
+        let mut out = Vec::with_capacity(8 + h.len() + self.len as usize);
         out.extend_from_slice(&(h.len() as u64).to_le_bytes());
         out.extend_from_slice(&h);
-        out.extend_from_slice(&self.blobs);
+        for p in parts { out.extend_from_slice(p); }
         Ok(out)
     }
 }
 
 /// A framed answer with a header only.
-pub fn answer(header: &impl serde::Serialize) -> Result<Vec<u8>, String> { Writer::default().finish(header) }
+pub fn answer(header: &impl serde::Serialize) -> Result<Vec<u8>, String> { Writer::default().finish(header, std::iter::empty()) }

@@ -144,6 +144,7 @@ pub fn bundle(frame: &Frame) -> Result<Vec<u8>, String> {
     });
     // Code goes into the blob area as it is.
     let mut w = Writer::default();
-    for o in &mut sheets { o.code_blob = w.add(o.code.as_bytes()); }
-    w.finish(&Response { sheets })
+    for o in &mut sheets { o.code_blob = w.place(o.code.len()); }
+    let response = Response { sheets };
+    w.finish(&response, response.sheets.iter().map(|o| o.code.as_bytes()))
 }
