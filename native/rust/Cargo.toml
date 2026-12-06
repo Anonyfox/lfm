@@ -12,6 +12,16 @@ crate-type = ["staticlib"]
 path = "src/lib.rs"
 
 [dependencies]
+# The style model (6.5): Blitz's Stylo cascade and Taffy layout, without system fonts. blitz-dom is
+# vendored with lfm's patches (vendor/blitz-dom, each to be offered upstream).
+blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["floats", "complex-scripts", "woff", "svg", "text-transform-icu"] }
+blitz-html = "=0.3.0-beta.6"
+blitz-traits = { version = "=0.3.0-beta.6", default-features = false }
+bytes = "1"
+stylo_static_prefs = "0.24"
+style = { package = "stylo", version = "0.24.0" }
+parley = { version = "0.13", default-features = false, features = ["std"] }
+url = "2"
 encoding_rs = "0.8.44"
 fast_image_resize = "6"
 gif = "0.14"
@@ -32,3 +42,6 @@ codegen-units = 1
 panic = "unwind"
 strip = true
 opt-level = 3
+
+[patch.crates-io]
+blitz-dom = { path = "vendor/blitz-dom" }

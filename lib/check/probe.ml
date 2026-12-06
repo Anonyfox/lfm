@@ -1,13 +1,30 @@
 (* Tests' way to run checks: a page from HTML through the real parser, findings as rule and
    message. Fixtures only: a release build strips them. *)
 
-let%fixture found ?url ?robots_header checks s =
+(* The page through the real parser and the real style engine, as a compile checks it. *)
+let%fixture page ?url ?robots_header ?(styled = false) ?(files = []) s =
   match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ] with
   | Ok [ ((), Ok d) ] ->
-      Engine.run (Engine.plan checks) (Page.v ?url ?robots_header ~file:"p.html" ~bytes:s d.nodes)
-      |> List.map (fun (f : Lfm_base.Diagnostic.t) ->
-          (Lfm_base.Rule_id.to_string f.rule, f.message))
+      let styles =
+        if not styled then None
+        else
+          match
+            Lfm_native.Style.compute ~files ~props:Styles.names
+              [
+                ( (),
+                  { Lfm_native.Style.html = s; base = Option.value url ~default:"https://x.dev/p/" }
+                );
+              ]
+          with
+          | Ok [ ((), Ok st) ] -> Some st
+          | _ -> failwith "styles"
+      in
+      Page.v ?url ?robots_header ?styles ~file:"p.html" ~bytes:s d.nodes
   | _ -> failwith "parse"
+
+let%fixture found ?url ?robots_header ?styled ?files checks s =
+  Engine.run (Engine.plan checks) (page ?url ?robots_header ?styled ?files s)
+  |> List.map (fun (f : Lfm_base.Diagnostic.t) -> (Lfm_base.Rule_id.to_string f.rule, f.message))
 
 let%fixture says ?url ?robots_header checks s rule part =
   List.exists

@@ -6,6 +6,7 @@ use std::ffi::c_char;
 mod css;
 mod html5;
 mod image;
+mod style;
 mod util;
 
 /// The archive's key (native/ensure.sh passes it in), shown by `lfm version`: it changes with every
@@ -50,6 +51,10 @@ pub extern "C" fn lfm_image_encode(req: *const u8, len: usize, out_len: *mut usi
 /// Parse pages as browsers do, into lfm's tree stream (see `html5.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_html5_parse(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, html5::parse) }
+
+/// Style and lay out pages with Blitz, at every viewport in light and dark (see `style.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_style_compute(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, style::compute) }
 
 /// Return an answer to Rust's allocator, with the length it was returned with.
 #[unsafe(no_mangle)]

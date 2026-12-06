@@ -30,7 +30,7 @@ case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; x86_64 | amd64) arch=amd64 
 # for it, not for the build machine's version.
 [ "$os" = darwin ] && export MACOSX_DEPLOYMENT_TARGET=13.0
 if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
-key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/build.rs rust/src go -type f ! -name '*_test.go' ! -name tests.rs 2>/dev/null \
+key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/build.rs rust/src rust/vendor rust/assets go -type f ! -name '*_test.go' ! -name tests.rs 2>/dev/null \
           | LC_ALL=C sort | xargs "${sha[@]}";
         echo "$os-$arch"
         # In their own folders, where the pins (rust-toolchain.toml, go.mod) choose the version.

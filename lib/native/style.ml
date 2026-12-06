@@ -1,0 +1,182 @@
+(* The style model: Blitz through native/rust/src/style.rs. The answer is read strictly into flat
+   arrays: values are string ids into one table, identical rows of values stored once. *)
+open Engine
+
+type file = { url : string; data : string }
+type input = { html : string; base : string }
+
+type doc = {
+  elements : int;
+  props : int;
+  strings : string array;
+  names : int array;
+  rows : int array;  (** Row [r]'s values: [rows.(r * props + p)]. *)
+  row_of : int array;  (** [row_of.(v * elements + el)], [-1] when not rendered. *)
+  boxes : float array;  (** Four per element and variant. *)
+}
+
+let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
+let variants = 2 * List.length viewports
+
+(* The answer's binary part, every count checked against what is left. *)
+let read s =
+  let n = String.length s in
+  let pos = ref 0 in
+  let u32 () =
+    if n - !pos < 4 then malformed "the styles end inside a number";
+    let v = Int32.to_int (String.get_int32_le s !pos) land 0xFFFF_FFFF in
+    pos := !pos + 4;
+    v
+  in
+  let count each =
+    let c = u32 () in
+    if c > (n - !pos) / each then malformed "a count larger than the styles hold";
+    c
+  in
+  let elements = u32 () in
+  let v = u32 () in
+  if v <> variants then malformed "another number of variants than asked";
+  let props = u32 () in
+  let strings =
+    Array.init (count 4) (fun _ ->
+        let len = count 1 in
+        let r = String.sub s !pos len in
+        pos := !pos + len;
+        r)
+  in
+  let id () =
+    let i = u32 () in
+    if i >= Array.length strings then malformed "a string id outside the table";
+    i
+  in
+  if elements > (n - !pos) / 4 then malformed "more elements than the styles hold";
+  let names = Array.init elements (fun _ -> id ()) in
+  let r = count (4 * max 1 props) in
+  let rows = Array.init (r * props) (fun _ -> id ()) in
+  if variants * elements > (n - !pos) / 20 then malformed "fewer rows and boxes than elements";
+  let row_of =
+    Array.init (variants * elements) (fun _ ->
+        let x = u32 () in
+        if x = 0xFFFF_FFFF then -1 else if x >= r then malformed "a row id outside the table" else x)
+  in
+  let boxes =
+    Array.init
+      (4 * variants * elements)
+      (fun _ ->
+        let f = Int32.float_of_bits (String.get_int32_le s !pos) in
+        pos := !pos + 4;
+        f)
+  in
+  if !pos <> n then malformed "bytes after the styles";
+  { elements; props; strings; names; rows; row_of; boxes }
+
+let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
+  if docs = [] then Ok []
+  else
+    let size =
+      List.fold_left (fun n (_, d) -> n + String.length d.html) 0 docs
+      + List.fold_left (fun n f -> n + String.length f.data) 0 files
+    in
+    let w = Frame.writer ~size () in
+    let request =
+      Frame.encode w
+        (`Assoc
+           [
+             ("props", `List (List.map (fun p -> `String p) props));
+             ("viewports", `List (List.map (fun (a, b) -> `List [ `Int a; `Int b ]) viewports));
+             ( "files",
+               `List
+                 (List.map
+                    (fun f -> `Assoc [ ("url", `String f.url); ("data_blob", Frame.blob w f.data) ])
+                    files) );
+             ( "docs",
+               `List
+                 (List.map
+                    (fun (_, d) ->
+                      `Assoc [ ("html_blob", Frame.blob w d.html); ("base", `String d.base) ])
+                    docs) );
+           ])
+    in
+    call "the style engine" style_compute request (fun v blob ->
+        if int "variants" v <> variants then malformed "another number of variants than asked";
+        paired "docs" docs (list "docs" v)
+        |> List.map (fun ((k, _), x) ->
+            (k, match opt_str "error" x with Some e -> Error e | None -> Ok (blob x "styles_blob"))))
+    |> Result.map
+         (Lfm_par.map par (fun (k, r) ->
+              ( k,
+                Result.bind r (fun s ->
+                    match read s with
+                    | d -> Ok d
+                    | exception Malformed what ->
+                        Error ("the style engine answered malformed styles: " ^ what)) )))
+
+let elements d = d.elements
+let name_of d i = d.strings.(d.names.(i))
+let name = name_of
+let rendered d ~variant i = d.row_of.((variant * d.elements) + i) >= 0
+
+let value d ~variant i p =
+  let r = d.row_of.((variant * d.elements) + i) in
+  if r < 0 then "" else d.strings.(d.rows.((r * d.props) + p))
+
+let box d ~variant i =
+  let k = 4 * ((variant * d.elements) + i) in
+  (d.boxes.(k), d.boxes.(k + 1), d.boxes.(k + 2), d.boxes.(k + 3))
+
+(* ── Tests: through the real archive ── *)
+
+let%fixture styled ?(files = []) ~props html =
+  match compute ~files ~props [ ((), { html; base = "https://x.dev/p/" }) ] with
+  | Ok [ ((), Ok d) ] -> d
+  | Ok [ ((), Error e) ] | Error e -> failwith e
+  | Ok _ -> failwith "shape"
+
+let%fixture find d name =
+  let rec go i =
+    if i >= d.elements then failwith name else if name_of d i = name then i else go (i + 1)
+  in
+  go 0
+
+let%test
+    "the cascade as browsers compute it: linked sheets, var(), media queries, dark mode [budget \
+     400ms: first document]" =
+  let d =
+    styled
+      ~files:
+        [
+          {
+            url = "https://x.dev/s.css";
+            data = "p{color:var(--ink)} @media (min-width:700px){p{font-size:20px}}";
+          };
+        ]
+      ~props:[ "color"; "font-size"; "display" ]
+      {|<!doctype html><html><head><link rel=stylesheet href="/s.css"><style>:root{--ink:#123456} @media (prefers-color-scheme: dark){:root{--ink:white}} .gone{display:none}</style></head><body><p>x</p><div class=gone><i>hidden</i></div><template><b>t</b></template><u hidden>h</u></body></html>|}
+  in
+  let p = find d "p" and i = find d "i" and b = find d "b" in
+  value d ~variant:0 p 0 = "rgb(18, 52, 86)"
+  && value d ~variant:3 p 0 = "rgb(255, 255, 255)"
+  && value d ~variant:0 p 1 = "16px"
+  && value d ~variant:1 p 1 = "20px"
+  && rendered d ~variant:0 p
+  && (not (rendered d ~variant:0 i))
+  && (not (rendered d ~variant:0 b))
+  && value d ~variant:0 i 0 = ""
+  && b > find d "template"
+  && not (rendered d ~variant:0 (find d "u"))
+
+let%test "boxes follow each viewport; elements are in lfm's order" =
+  let d =
+    styled ~props:[ "width" ]
+      "<body style=margin:0><main><p>a</p><section><h1>b</h1></section></main>"
+  in
+  let main = find d "main" in
+  let _, _, w0, _ = box d ~variant:0 main and _, _, w2, _ = box d ~variant:2 main in
+  let _, y, _, h = box d ~variant:0 (find d "h1") in
+  w0 = 390. && w2 = 1440. && y > 0. && h > 0.
+  && List.init (elements d) (name_of d) = [ "html"; "head"; "body"; "main"; "p"; "section"; "h1" ]
+
+let%test "an unknown property is refused by name" =
+  match compute ~props:[ "colour" ] [ ((), { html = "<p>"; base = "https://x.dev/" }) ] with
+  | Error e -> Lfm_base.Text.contains e "colour"
+  | Ok _ -> false

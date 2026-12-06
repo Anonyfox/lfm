@@ -6,6 +6,8 @@
  (deps
   ../../native/ensure.sh
   (source_tree ../../native/rust/src)
+  (source_tree ../../native/rust/vendor)
+  (source_tree ../../native/rust/assets)
   ../../native/rust/Cargo.toml
   ../../native/rust/Cargo.lock
   ../../native/rust/rust-toolchain.toml

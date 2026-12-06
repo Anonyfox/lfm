@@ -17,9 +17,10 @@ type t = {
   robots_header : string list;
   budget : string -> int option;
   offers : offer list;
+  styles : Lfm_native.Style.doc option;
   level : Lfm_base.Rule_id.t -> level option;
 }
 
 let v ?at ?(level = fun _ -> None) ?url ?(robots_header = []) ?(budget = fun _ -> None)
-    ?(offers = []) ~file ~bytes nodes =
-  { file; nodes; at; bytes; url; robots_header; budget; offers; level }
+    ?(offers = []) ?styles ~file ~bytes nodes =
+  { file; nodes; at; bytes; url; robots_header; budget; offers; styles; level }

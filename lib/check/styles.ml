@@ -1,0 +1,185 @@
+(* The style model as checks read it: Blitz's answer, aligned with the page's Dom. *)
+
+type prop =
+  | Display
+  | Visibility
+  | Opacity
+  | Position
+  | Z_index
+  | Color
+  | Background_color
+  | Background_image
+  | Background_clip
+  | Background_size
+  | Background_repeat
+  | Font_family
+  | Font_size
+  | Font_weight
+  | Font_style
+  | Letter_spacing
+  | Text_transform
+  | Text_align
+  | Text_shadow
+  | Box_shadow
+  | Border_radius_top_left
+  | Border_radius_bottom_right
+  | Border_left_width
+  | Border_left_style
+  | Border_left_color
+  | Border_top_width
+  | Border_right_width
+  | Border_bottom_width
+  | Backdrop_filter
+  | Filter
+  | Transform
+  | Clip_path
+  | Overflow_x
+  | Overflow_y
+  | Animation_name
+  | Animation_duration
+  | Animation_iteration_count
+  | Transition_property
+  | Transition_duration
+  | Text_fill_color
+  | Mask_image
+
+(* The engine's property index of each prop: its position in [names]. *)
+let index = function
+  | Display -> 0
+  | Visibility -> 1
+  | Opacity -> 2
+  | Position -> 3
+  | Z_index -> 4
+  | Color -> 5
+  | Background_color -> 6
+  | Background_image -> 7
+  | Background_clip -> 8
+  | Background_size -> 9
+  | Background_repeat -> 10
+  | Font_family -> 11
+  | Font_size -> 12
+  | Font_weight -> 13
+  | Font_style -> 14
+  | Letter_spacing -> 15
+  | Text_transform -> 16
+  | Text_align -> 17
+  | Text_shadow -> 18
+  | Box_shadow -> 19
+  | Border_radius_top_left -> 20
+  | Border_radius_bottom_right -> 21
+  | Border_left_width -> 22
+  | Border_left_style -> 23
+  | Border_left_color -> 24
+  | Border_top_width -> 25
+  | Border_right_width -> 26
+  | Border_bottom_width -> 27
+  | Backdrop_filter -> 28
+  | Filter -> 29
+  | Transform -> 30
+  | Clip_path -> 31
+  | Overflow_x -> 32
+  | Overflow_y -> 33
+  | Animation_name -> 34
+  | Animation_duration -> 35
+  | Animation_iteration_count -> 36
+  | Transition_property -> 37
+  | Transition_duration -> 38
+  | Text_fill_color -> 39
+  | Mask_image -> 40
+
+let names =
+  [
+    "display";
+    "visibility";
+    "opacity";
+    "position";
+    "z-index";
+    "color";
+    "background-color";
+    "background-image";
+    "background-clip";
+    "background-size";
+    "background-repeat";
+    "font-family";
+    "font-size";
+    "font-weight";
+    "font-style";
+    "letter-spacing";
+    "text-transform";
+    "text-align";
+    "text-shadow";
+    "box-shadow";
+    "border-top-left-radius";
+    "border-bottom-right-radius";
+    "border-left-width";
+    "border-left-style";
+    "border-left-color";
+    "border-top-width";
+    "border-right-width";
+    "border-bottom-width";
+    "backdrop-filter";
+    "filter";
+    "transform";
+    "clip-path";
+    "overflow-x";
+    "overflow-y";
+    "animation-name";
+    "animation-duration";
+    "animation-iteration-count";
+    "transition-property";
+    "transition-duration";
+    "-webkit-text-fill-color";
+    "mask-image";
+  ]
+
+type variant = { viewport : int; dark : bool }
+
+let all =
+  List.concat_map (fun dark -> List.init 3 (fun viewport -> { viewport; dark })) [ false; true ]
+
+let phone = { viewport = 0; dark = false }
+let variant v = (if v.dark then 3 else 0) + v.viewport
+
+module S = Lfm_native.Style
+
+let available c = Ctx.styles c <> None
+
+let get c v i p =
+  match Ctx.styles c with Some d -> S.value d ~variant:(variant v) i (index p) | None -> ""
+
+let rendered c v i =
+  match Ctx.styles c with Some d -> S.rendered d ~variant:(variant v) i | None -> true
+
+let box c v i =
+  match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
+
+let%test "the names are the props, one each, in order" =
+  List.length names = index Mask_image + 1 && List.nth names (index Color) = "color"
+
+let%test "rules read each element's resolved values and boxes, per viewport and scheme" =
+  let html =
+    {|<style>h1{color:#c00;font-size:24px} @media (min-width:700px){h1{font-size:48px}} @media (prefers-color-scheme:dark){h1{color:#fff}}</style><h1>T</h1><p hidden>x</p>|}
+  in
+  let nodes =
+    match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = html; charset = None }) ] with
+    | Ok [ ((), Ok d) ] -> d.nodes
+    | _ -> failwith "parse"
+  in
+  let styles =
+    match S.compute ~props:names [ ((), { S.html; base = "https://x.dev/" }) ] with
+    | Ok [ ((), Ok d) ] -> d
+    | _ -> failwith "styles"
+  in
+  let c = Ctx.make (Page.v ~styles ~file:"p" ~bytes:html nodes) in
+  let d = Ctx.dom c in
+  let rec find i n = if Dom.name d i = n then i else find (i + 1) n in
+  let h1 = find 0 "h1" and p = find 0 "p" in
+  let _, _, w, _ = box c phone h1 in
+  available c
+  && get c phone h1 Color = "rgb(204, 0, 0)"
+  && get c phone h1 Font_size = "24px"
+  && get c { viewport = 2; dark = false } h1 Font_size = "48px"
+  && get c { viewport = 0; dark = true } h1 Color = "rgb(255, 255, 255)"
+  && (not (rendered c phone p))
+  && get c phone p Color = ""
+  && w > 300.

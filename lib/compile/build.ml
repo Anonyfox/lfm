@@ -298,6 +298,62 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
              shipped))
   in
   (* ── Check: the rule catalogue on the browser's tree of every page, at its config's levels ── *)
+  (* ── Styles: every page styled by Blitz at each viewport, light and dark, with the stylesheets and
+     fonts it ships ── *)
+  let styles, style_errors =
+    Prof.stage "styles" @@ fun () ->
+    (* The URL everything is served at; a site without one gets a stand-in origin, the same for
+       pages and files, so references resolve as they will on the real one. *)
+    let base = if base_url = "" then "https://lfm.invalid" else base_url in
+    let served = Hashtbl.create 64 in
+    List.iter
+      (fun ((p : Discover.page), _) ->
+        Hashtbl.replace served
+          (Filename.concat p.dir "page.html")
+          (Url.absolute base (Model.served ~base_url ~slash p.path)))
+      model.pages;
+    let fetched = [ ".css"; ".woff2"; ".woff"; ".ttf"; ".otf" ] in
+    let files =
+      List.filter_map
+        (fun (o : Output.t) ->
+          if not (List.mem (String.lowercase_ascii (Filename.extension o.path)) fetched) then None
+          else
+            let data = match o.body with Bytes b -> Some b | Copy f | Link f -> Fs.read f in
+            Option.map (fun data -> { Lfm_native.Style.url = base ^ "/" ^ o.path; data }) data)
+        assets.files
+    in
+    let t = Hashtbl.create 64 in
+    let failed file e =
+      Rule.at Compile_rules.engine file ("The style engine failed: " ^ e)
+        ~fix:"Report this to lfm with the page; the rules that read styles did not run."
+    in
+    let errors =
+      match
+        Lfm_native.Style.compute ~par ~files ~props:Lfm_check.Styles.names
+          (List.filter_map
+             (fun (r : Oracle.read) ->
+               Option.map
+                 (fun url -> (r.page.file, { Lfm_native.Style.html = r.page.bytes; base = url }))
+                 (Hashtbl.find_opt served r.page.file))
+             reads)
+      with
+      | Ok docs ->
+          List.filter_map
+            (fun (f, r) ->
+              match r with
+              | Ok d ->
+                  Hashtbl.replace t f d;
+                  None
+              | Error e -> Some (failed f e))
+            docs
+      | Error e ->
+          [
+            Rule.report Compile_rules.engine ("The style engine failed: " ^ e)
+              ~fix:"Report this to lfm.";
+          ]
+    in
+    (t, errors)
+  in
   let checked =
     let levels = Hashtbl.create 64 in
     List.iter
@@ -370,6 +426,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                  ?url:(Hashtbl.find_opt urls r.page.file)
                  ?budget:(Hashtbl.find_opt budgets r.page.file)
                  ?offers:(Hashtbl.find_opt offers r.page.file)
+                 ?styles:(Hashtbl.find_opt styles r.page.file)
                  ~file:r.page.file ~bytes:r.page.bytes r.browser)
              reads))
   in
@@ -461,6 +518,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           link_findings;
           repairs;
           checked;
+          style_errors;
           secrets;
           assets.findings;
           public_findings;

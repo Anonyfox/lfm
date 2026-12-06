@@ -7,6 +7,10 @@ val make : Page.t -> t
 val page : t -> Page.t
 val dom : t -> Dom.t
 
+val styles : t -> Lfm_native.Style.doc option
+(** The page's styles, when they are the styles of this page's tree: a mismatch (another element
+    count or name) is an [lfm.internal] finding and no styles. *)
+
 val enabled : t -> Lfm_base.Rule.t -> bool
 (** The rule is not off on this page. *)
 

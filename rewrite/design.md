@@ -1134,8 +1134,10 @@ sites.
 - **One walk for all element rules.** A rule registers handlers by tag. The engine walks the tree once
   and dispatches through an array indexed by interned tag, using pattern matching instead of selector
   strings. Whole-page questions go through facts.
-- **One CSS parser, Lightning CSS.** It returns a compact description of each stylesheet (rules,
-  declarations, positions), and the one style model is built from it.
+- **One CSS parser for bundling, Lightning CSS; one cascade for checking, Stylo.** Decided by the
+  owner (2026-12-06), superseding the earlier plan of a style model built from Lightning CSS's
+  description: the style model is Blitz's Stylo cascade (6.5, section 13), so every rule reads the
+  values a browser computes, at the three viewports, in light and dark. No second cascade exists.
 - **The catalog is data.** Each rule is a record: id, summary, help, default severity, required, scope
   (template, page, site, project) and its function.
   - Each family is one module with a static list.
@@ -2949,6 +2951,49 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        catalogue's back. Go raised the shell finding to an error instead.
      - `html.client-shell` explains the seo family's "missing" findings. Those messages are
        constants in `Seo_rules`, used both to report them and to match them.
+   - **The style model: Blitz's Stylo cascade, linked now** (owner's decision, 2026-12-06; it
+     pulls step 6's engine forward, and layout and frames build on it).
+     - **`blitz-dom` is vendored** in `native/rust/vendor` with lfm's patches, each to be offered
+       upstream:
+       - raw pixels for images (from the spike);
+       - the HTML standard's `[hidden]` rules, missing from its UA stylesheet.
+
+       The archive key covers the vendored source and the bundled fallback font.
+     - **One native call per compile.**
+       - It takes every shipped page with its URL, and the site's stylesheets and fonts once.
+       - It styles pages in parallel at 390, 768 and 1440 px, light and dark.
+       - It answers each element's values for the properties asked and its border box.
+       - Interned strings and rows keep the answer small. Elements come in document order with
+         template contents in place, and are checked against the page's tree (count and names)
+         before any rule reads them.
+     - **Deterministic fonts.** The page's own fonts plus one bundled fallback (Go Regular,
+       BSD); system fonts are off in the build itself, so no platform font library is linked.
+     - **What browsers have on, Stylo has on.** `backdrop-filter`, `-webkit-text-fill-color` and
+       `mask-image` sit behind Servo preferences; they are turned on before the first document.
+     - **"Rendered" means it has a box.** `display: none` itself, as well as everything inside it.
+     - **`Styles` in `lfm_check`:**
+       - a closed `prop` type (41 longhands), so a rule names `Color`, never a string;
+       - `get`, `rendered` and `box` per variant;
+       - without styles, rules that need them say nothing.
+     - **Measured and made fast.** On the 150-page bench site the first version took 400 ms and
+       broke the warm budget.
+       - `getComputedStyle` per element and property, which parsed the property name every time,
+         became direct serialisation of the computed values.
+       - Each row is keyed by the addresses of the ten style structs holding the properties.
+         Stylo shares those among elements styled alike and keeps them across restyles that
+         change nothing, so a style is serialised once per page.
+       - The cache keeps each keyed style alive, so no address can be reused.
+       - Dark mode is styled only when the page or a stylesheet names the colour scheme
+         (`color-scheme`, `prefers-color-scheme`, `light-dark()`); otherwise it is light, as in
+         browsers.
+       - Boxes are memoised along containing blocks.
+
+       The stage now takes 40 to 60 ms in the compile (one page about 1 ms on one thread), and
+       the warm 150-page compile is within budget.
+     - **Next:**
+       - restyle only what a viewport change affects (the spike's next optimisation);
+       - better scaling across cores (3.8× on 10). mimalloc gave about 20 % and was not
+         adopted without the owner's approval of the dependency.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

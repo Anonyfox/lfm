@@ -1,0 +1,68 @@
+(** The style model as checks read it: each element's resolved CSS values and layout box, at every
+    viewport in light and dark, from Blitz (6.5, section 13). Properties are a closed type, so a
+    rule names [Color], never a string, and the engine asks for exactly these. *)
+
+type prop =
+  | Display
+  | Visibility
+  | Opacity
+  | Position
+  | Z_index
+  | Color
+  | Background_color
+  | Background_image
+  | Background_clip
+  | Background_size
+  | Background_repeat
+  | Font_family
+  | Font_size
+  | Font_weight
+  | Font_style
+  | Letter_spacing
+  | Text_transform
+  | Text_align
+  | Text_shadow
+  | Box_shadow
+  | Border_radius_top_left
+  | Border_radius_bottom_right
+  | Border_left_width
+  | Border_left_style
+  | Border_left_color
+  | Border_top_width
+  | Border_right_width
+  | Border_bottom_width
+  | Backdrop_filter
+  | Filter
+  | Transform
+  | Clip_path
+  | Overflow_x
+  | Overflow_y
+  | Animation_name
+  | Animation_duration
+  | Animation_iteration_count
+  | Transition_property
+  | Transition_duration
+  | Text_fill_color
+  | Mask_image
+
+val names : string list
+(** The CSS names of every [prop], in order: what the engine is asked for. *)
+
+type variant = { viewport : int; dark : bool }
+(** [viewport]: 0 phone (390), 1 tablet (768), 2 desktop (1440). *)
+
+val all : variant list
+val phone : variant
+
+val get : Ctx.t -> variant -> int -> prop -> string
+(** The element's resolved value; [""] when it is not rendered in that variant, or the page has no
+    styles. *)
+
+val rendered : Ctx.t -> variant -> int -> bool
+(** The element has a box in this variant. Without styles, every element counts as rendered. *)
+
+val box : Ctx.t -> variant -> int -> float * float * float * float
+(** x, y, width, height of the border box from the page's top left; zeros without styles. *)
+
+val available : Ctx.t -> bool
+(** The page was styled: rules that need styles say nothing without them. *)

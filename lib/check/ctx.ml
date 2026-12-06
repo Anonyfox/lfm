@@ -5,6 +5,7 @@ type binding = Empty | Computing of string | Value : 'a Type.Id.t * 'a -> bindin
 type t = {
   page : Page.t;
   dom : Dom.t;
+  styles : Lfm_native.Style.doc option;
   mutable found : Diagnostic.t list;
   mutable facts : binding array;
 }
@@ -12,16 +13,34 @@ type t = {
 (* Facts are numbered as they are defined, at start-up; a context makes room for all of them. *)
 let defined = Atomic.make 0
 
+(* Blitz parsed the same bytes with the same parser: the same elements in the same order. *)
+let aligned dom d =
+  let module S = Lfm_native.Style in
+  S.elements d = Dom.length dom
+  &&
+  let rec go i =
+    i = Dom.length dom || (Text.equal_ci (S.name d i) (Dom.name dom i) && go (i + 1))
+  in
+  go 0
+
 let make (page : Page.t) =
-  {
-    page;
-    dom = Dom.build ?at:page.at page.nodes;
-    found = [];
-    facts = Array.make (Atomic.get defined) Empty;
-  }
+  let dom = Dom.build ?at:page.at page.nodes in
+  let styles, found =
+    match page.styles with
+    | Some d when not (aligned dom d) ->
+        ( None,
+          [
+            Rule.report Base_rules.internal ~at:(Diagnostic.file page.file)
+              "The page's styles do not match its tree, so the style rules did not run."
+              ~fix:"Report this to lfm with the page.";
+          ] )
+    | s -> (s, [])
+  in
+  { page; dom; styles; found; facts = Array.make (Atomic.get defined) Empty }
 
 let page c = c.page
 let dom c = c.dom
+let styles c = c.styles
 let level c r = c.page.level (Rule.id r)
 let enabled c r = level c r <> Some Page.Off
 

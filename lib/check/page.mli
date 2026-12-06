@@ -27,6 +27,9 @@ type t = {
   robots_header : string list;  (** The [X-Robots-Tag] headers it was served with. *)
   budget : string -> int option;  (** The page's [budgets] from config, by name ([cssKiB]). *)
   offers : offer list;
+  styles : Lfm_native.Style.doc option;
+      (** The page styled by Blitz, when it was: element [i] of the styles is element [i] of the
+          page. *)
   level : Lfm_base.Rule_id.t -> level option;  (** A rule's configured level; [None]: its default. *)
 }
 
@@ -37,6 +40,7 @@ val v :
   ?robots_header:string list ->
   ?budget:(string -> int option) ->
   ?offers:offer list ->
+  ?styles:Lfm_native.Style.doc ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->
