@@ -46,10 +46,11 @@ let tokens src =
   let n = String.length src in
   let out = ref [] in
   let trim_next = ref false in
+  (* Trimmed text is located where what remains starts, so findings inside it keep their lines. *)
   let push_text s off =
-    let s = if !trim_next then ltrim s else s in
+    let t = if !trim_next then ltrim s else s in
     trim_next := false;
-    if s <> "" then out := Text (s, loc off) :: !out
+    if t <> "" then out := Text (t, loc (off + String.length s - String.length t)) :: !out
   in
   let trim_prev () =
     match !out with
@@ -108,7 +109,7 @@ let tokens src =
                 | None ->
                     raise (Ast.Problem (loc j, "{% raw %} is never closed.", "Add {% endraw %}."))
                 | Some q -> (
-                    match Lfm_base.Text.find ~from:q src "%}" with
+                    match Lfm_base.Text.find ~from:(q + 2) src "%}" with
                     | Some r ->
                         let lo = q + 2 and hi = r in
                         let trim_l = lo < hi && src.[lo] = '-' in
@@ -185,4 +186,12 @@ let%test "a closer inside a string or a nested map does not end the tag" =
 let%test "trim markers on endraw apply" =
   match tokens "{% raw %}x  {%- endraw -%}  y" with
   | [ Text ("x", _); Text ("y", _) ] -> true
+  | _ -> false
+
+let%test "{% raw %} with a lone {%} inside is text, not a crash" =
+  match tokens "{% raw %}{%}{% endraw %}" with [ Text ("{%}", _) ] -> true | _ -> false
+
+let%test "text after a trim marker keeps its own line" =
+  match tokens "{% if x -%}\n\n<div>{% endif %}" with
+  | [ _; Text ("<div>", { line = 3; column = 1 }); _ ] -> true
   | _ -> false

@@ -84,46 +84,28 @@ let url_attr = function
 
 let lower = String.lowercase_ascii
 
-(* String and comment state of the JS or CSS seen so far, to refuse an expression inside a literal.
-   A quote remembers whether the last character was a backslash (so 'a\\' closes), and a block
-   comment whether it has seen a closing star (so the opening star of /*/ does not close it). *)
-type lit_state =
-  | Code
-  | Quote of char * bool  (** quote, escaped *)
-  | Line_comment
-  | Block_comment of bool  (** a star that may close it was just seen *)
-
-let step_lit ~js st prev c =
-  match st with
-  | Code -> (
-      match c with
-      | '"' | '\'' -> Quote (c, false)
-      | '`' when js -> Quote ('`', false)
-      | '/' when js && prev = '/' -> Line_comment
-      | '*' when prev = '/' -> Block_comment false
-      | _ -> Code)
-  | Quote (q, true) -> Quote (q, false)
-  | Quote (q, false) ->
-      if c = '\\' then Quote (q, true) else if c = q || (c = '\n' && q <> '`') then Code else st
-  | Line_comment -> if c = '\n' then Code else st
-  | Block_comment star -> if star && c = '/' then Code else Block_comment (c = '*')
-
 (* An expression may not sit inside a JS or CSS string or comment: refused with the right fix. *)
-let refuse_in_literal ~js (e : A.expr) = function
-  | Code -> ()
-  | Line_comment | Block_comment _ ->
+let refuse_in_literal ~js (e : A.expr) (where : Lit.where) =
+  let lang = if js then "JS" else "CSS" in
+  match where with
+  | In_code -> ()
+  | In_comment ->
       raise
         (A.Problem
-           ( e.loc,
-             "An expression inside a " ^ (if js then "JS" else "CSS") ^ " comment.",
-             "Move it out of the comment." ))
-  | Quote _ when js ->
+           (e.loc, "An expression inside a " ^ lang ^ " comment.", "Move it out of the comment."))
+  | (In_string | In_template) when js ->
       raise
         (A.Problem
            ( e.loc,
              "An expression inside a JS string literal.",
              "Drop the quotes: the value is printed as a JS literal already." ))
-  | Quote _ ->
+  | In_regex ->
+      raise
+        (A.Problem
+           ( e.loc,
+             "An expression inside a JS regular expression.",
+             "Build the pattern in JS from the value: new RegExp(value)." ))
+  | In_string | In_template ->
       raise
         (A.Problem
            ( e.loc,
@@ -150,8 +132,7 @@ type tag = {
   mutable aloc : A.loc;
   mutable parts : part list; (* reversed *)
   abuf : Buffer.t;
-  mutable css : lit_state; (* inside style="…" *)
-  mutable cprev : char;
+  css : Lit.t; (* inside style="…" *)
   mutable slash : bool;
 }
 
@@ -169,8 +150,7 @@ type mode =
       rloc : A.loc;
       buf : Buffer.t;
       mutable rparts : part list;
-      mutable lit : lit_state;
-      mutable prev : char;
+      lit : Lit.t;
     }
 
 (* [root] collects the top-level nodes; [open_] holds the open elements, innermost first. *)
@@ -197,8 +177,7 @@ let fresh_tag loc =
     aloc = loc;
     parts = [];
     abuf = Buffer.create 16;
-    css = Code;
-    cprev = ' ';
+    css = Lit.create ~js:false;
     slash = false;
   }
 
@@ -247,7 +226,7 @@ let finish_attr t ~valued =
       :: t.attrs;
     Buffer.clear t.aname;
     t.parts <- [];
-    t.css <- Code)
+    Lit.reset t.css)
 
 let foreign b = List.exists (fun f -> f.name = "svg" || f.name = "math") b.open_
 
@@ -324,8 +303,7 @@ let open_element b t =
           rloc = t.tloc;
           buf = Buffer.create 256;
           rparts = [];
-          lit = Code;
-          prev = ' ';
+          lit = Lit.create ~js:(lname = "script");
         }
   else if Html.void lname || t.slash then (
     emit b
@@ -472,8 +450,7 @@ let rec feed b c =
       else Buffer.add_char buf c
   | In_raw r -> (
       Buffer.add_char r.buf c;
-      r.lit <- step_lit ~js:(r.rname = "script") r.lit r.prev c;
-      r.prev <- c;
+      Lit.step r.lit c;
       (* Does the literal end with </script or </style (any case, optional spaces)? *)
       if c = '>' then
         match raw_close r.buf r.rname with
@@ -552,9 +529,7 @@ let rec feed b c =
             t.phase <- Before_attr)
           else (
             Buffer.add_char t.abuf c;
-            if is_named t.aname "style" then (
-              t.css <- step_lit ~js:false t.css t.cprev c;
-              t.cprev <- c))
+            if is_named t.aname "style" then Lit.step t.css c)
       | Unquoted ->
           if is_ws c then (
             finish_attr t ~valued:true;
@@ -612,7 +587,7 @@ let hole b (e : A.expr) =
                  ( e.loc,
                    "A component's HTML cannot go into an attribute.",
                    "Pass the value itself, not a component call." ));
-          if an = "style" && t.css <> Code then
+          if an = "style" && Lit.where t.css <> In_code then
             raise
               (A.Problem
                  ( e.loc,
@@ -649,7 +624,7 @@ let hole b (e : A.expr) =
   | In_decl _ | End_tag _ ->
       raise (A.Problem (e.loc, "An expression inside a tag's name.", "Names are fixed."))
   | In_raw r ->
-      refuse_in_literal ~js:(r.rname = "script") e r.lit;
+      refuse_in_literal ~js:(r.rname = "script") e (Lit.where r.lit);
       if expr_is_markup e then
         raise
           (A.Problem
@@ -845,20 +820,16 @@ let build (t : A.template) =
 (* ── JS and CSS files as templates (5.5) ── *)
 
 let build_raw ~js (t : A.template) =
-  let parts = ref [] and st = ref Code and prev = ref ' ' in
+  let parts = ref [] and st = Lit.create ~js in
   let lang = if js then "JS" else "CSS" in
   match
     List.iter
       (function
         | A.Text (s, _) ->
-            String.iter
-              (fun c ->
-                st := step_lit ~js !st !prev c;
-                prev := c)
-              s;
+            Lit.feed st s;
             parts := Lit s :: !parts
         | A.Print e ->
-            refuse_in_literal ~js e !st;
+            refuse_in_literal ~js e (Lit.where st);
             if expr_is_markup e then
               raise
                 (A.Problem
@@ -1008,3 +979,9 @@ let%test "HTML names are stored lowercase; SVG keeps its case" =
       ] ->
       true
   | _ -> false
+
+let%test "a script value may not land in a regex, or in a string a regex's quote hid" =
+  (not (ok "<script>const r = /x{{ page.v }}/;</script>"))
+  && (not (ok "<script>const r = /'/; s = '{{ page.v }}';</script>"))
+  && (not (ok "<script>t = `a ${ b } {{ page.v }}`;</script>"))
+  && ok "<script>t = `a ${ {{ page.v }} } b`; x = a / {{ page.n }};</script>"

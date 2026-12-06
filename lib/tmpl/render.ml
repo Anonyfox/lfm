@@ -513,11 +513,18 @@ and json_literal loc v =
   in
   let s = Json.to_string json in
   let b = Buffer.create (String.length s + 8) in
-  (* "<" can never close the script early; U+2028/9 are line breaks in older JS. *)
+  (* "<" can never close the script early; U+2028/9 are line breaks in older JS. "/", "'", "`" and
+     "$" (which JSON only has inside strings) are escaped too, so the literal stays inert even where
+     the template put it inside a regex, a quoted string or a template literal: Structure refuses
+     those places, and this holds should a guess about one be wrong. *)
   let n = String.length s in
   let i = ref 0 in
   while !i < n do
     if s.[!i] = '<' then Buffer.add_string b "\\u003c"
+    else if s.[!i] = '/' then Buffer.add_string b "\\u002f"
+    else if s.[!i] = '\'' then Buffer.add_string b "\\u0027"
+    else if s.[!i] = '`' then Buffer.add_string b "\\u0060"
+    else if s.[!i] = '$' then Buffer.add_string b "\\u0024"
     else if
       !i + 2 < n
       && s.[!i] = '\xe2'
@@ -812,8 +819,9 @@ let%test "scripts get JSON literals that cannot close the tag" =
     "<script>const s = {{ page.evil }}, n = {{ page.n }}, xs = {{ page.xs }}, m = {{ page.m \
      }};</script>"
   = Ok
-      "<script>const s = \"\\u003c/script>\\u003cscript>alert(1)\\u003c/script>\\u2028\", n = 3, \
-       xs = [1,\"\\u003c\"], m = {\"k\":true};</script>"
+      "<script>const s = \
+       \"\\u003c\\u002fscript>\\u003cscript>alert(1)\\u003c\\u002fscript>\\u2028\", n = 3, xs = \
+       [1,\"\\u003c\"], m = {\"k\":true};</script>"
 
 let%test "tojson inside a script is refused" =
   rc_fix "<script>x = {{ page.xs | tojson }}</script>" = "Drop | tojson."
@@ -858,7 +866,7 @@ let%test "JS files get JSON literals, CSS files plain values" =
     | Error d -> failwith d.message
   in
   raw env ~file:"page.js" ~js:true (parts "const b = {{ page.brand }};" true)
-  = Ok "const b = \"A\\u003c/script>\";"
+  = Ok "const b = \"A\\u003c\\u002fscript>\";"
   && raw env ~file:"page.css" ~js:false (parts "a{color:{{ page.c }}}" false) = Ok "a{color:red}"
 
 let%test "an error inside a component is located in the component's file" =
@@ -910,3 +918,11 @@ let%test "modulo follows Jinja (Python): the result takes the divisor's sign" =
   && floor_rem (-7.5) 2. = 0.5
   && floor_rem 7.5 (-2.) = -0.5
   && floor_rem 4. 2. = 0.
+
+let%test "a JS literal cannot leave a regex, a quoted string or a template literal" =
+  let env =
+    make_env ~globals:[ ("page", V.Map [ ("v", V.Str "a/';`${x}") ]) ] ~site:(V.Map []) ()
+  in
+  match Result.bind (Parser.parse ~file:"x.js" "{{ page.v }}") (Structure.build_raw ~js:true) with
+  | Ok parts -> raw env ~file:"x.js" ~js:true parts = Ok {|"a\u002f\u0027;\u0060\u0024{x}"|}
+  | Error _ -> false
