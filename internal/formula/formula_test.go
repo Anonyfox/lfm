@@ -103,6 +103,25 @@ func TestEvaluatesLikeTheApps(t *testing.T) {
 	}
 }
 
+// TestLoanFunctionsKeepTheirDigits holds PMT, FV and NPER to the exact value
+// of their inputs within two ulps: 1+rate rounds away a monthly rate's low
+// digits, which once cost 35 to 64 ulps and differed from other engines.
+func TestLoanFunctionsKeepTheirDigits(t *testing.T) {
+	g := book()
+	for src, exact := range map[string]float64{
+		`=PMT(0.065/12,7*12,40000)`:                 -593.97745887324362, // exact to 17 digits for the rounded rate
+		`=PMT(7.5/100/12,60,-25000)`:                500.94871489059413,
+		`=PMT(0.075/12,84,-154041.60130841122)`:     2362.7325737255196,
+		`=FV(0.04/12,120,-100)`:                     14724.980472547448,
+		`=NPER(0.065/12,-593.97745887324362,40000)`: 84,
+	} {
+		got := eval(t, g, src)
+		if got.Kind != Number || math.Abs(got.Num-exact) > 2*(math.Nextafter(math.Abs(exact), math.Inf(1))-math.Abs(exact)) {
+			t.Errorf("%s = %v, want %v within two ulps", src, got.Num, exact)
+		}
+	}
+}
+
 func TestPrintsTheStoredSyntax(t *testing.T) {
 	resolve := func(name string) (Node, error) {
 		switch name {

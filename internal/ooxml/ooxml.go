@@ -2,6 +2,8 @@
 // require. Word and Excel refuse a file whose elements come out of order
 // ("unreadable content") where LibreOffice and Pages read it silently, so
 // every part lfm writes or takes from a library passes through Order.
+// Worksheets also get the used range strict readers hold their cells to
+// (SetDimension, CheckDimension).
 package ooxml
 
 import (

@@ -1014,8 +1014,20 @@ func pmt(c *Context, args []Node) Value {
 	if rate == 0 {
 		return NumberValue(-(pv + fv) / n)
 	}
-	f := math.Pow(1+rate, n)
-	return NumberValue(-(rate * (pv*f + fv)) / ((1 + rate*typ) * (f - 1)))
+	f, grown := growth(rate, n)
+	return NumberValue(-(rate * (pv*f + fv)) / ((1 + rate*typ) * grown))
+}
+
+// growth is (1+rate)^n and (1+rate)^n - 1. Through log1p and expm1 a small
+// rate keeps the digits 1+rate would round away, so a loan payment is
+// within an ulp or two of the exact value rather than dozens.
+func growth(rate, n float64) (f, grown float64) {
+	if rate <= -1 {
+		f = math.Pow(1+rate, n)
+		return f, f - 1
+	}
+	l := n * math.Log1p(rate)
+	return math.Exp(l), math.Expm1(l)
 }
 
 func fv(c *Context, args []Node) Value {
@@ -1027,8 +1039,8 @@ func fv(c *Context, args []Node) Value {
 	if rate == 0 {
 		return NumberValue(-(pv + payment*n))
 	}
-	f := math.Pow(1+rate, n)
-	return NumberValue(-(pv*f + payment*(1+rate*typ)*(f-1)/rate))
+	f, grown := growth(rate, n)
+	return NumberValue(-(pv*f + payment*(1+rate*typ)*grown/rate))
 }
 
 func nper(c *Context, args []Node) Value {
@@ -1048,7 +1060,7 @@ func nper(c *Context, args []Node) Value {
 	if num/den <= 0 {
 		return ErrorValue(ErrNum)
 	}
-	return NumberValue(math.Log(num/den) / math.Log(1+rate))
+	return NumberValue(math.Log(num/den) / math.Log1p(rate))
 }
 
 func textOp(c *Context, args []Node, f func(string) Value) Value {
