@@ -166,14 +166,7 @@ let build ~root pages =
 
 (* ── Tests ── *)
 
-let%fixture cfg file s =
-  match Json_src.parse ~file s with
-  | Ok v ->
-      Config.of_source
-        ~source:(if Filename.basename file = "lfm-root.json" then Config.Root else Config.Page)
-        ~file v
-  | Error _ -> failwith s
-
+let%fixture cfg file s = match Config.parse ~file s with Ok c -> c | Error _ -> failwith s
 let%fixture pg path dir = { Discover.path; dir }
 let%fixture field v k = match v with V.Map m -> List.assoc_opt k m | _ -> None
 let%fixture str v k = match field v k with Some (V.Str s) -> s | _ -> "?"

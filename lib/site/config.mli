@@ -30,6 +30,10 @@ val merge : root:t -> page:t -> t
 val get : t -> string list -> t option
 (** The value at a key path. *)
 
+val parse : file:string -> string -> (t, Lfm_base.Diagnostic.t list) result
+(** A config file's text: one JSON object, every value with its origin; the site's root config when
+    the file is lfm-root.json. *)
+
 val find : t -> string -> t option
 (** The value at a dotted key, such as [rules.design.mono]: keys may hold dots themselves. *)
 

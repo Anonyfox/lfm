@@ -39,6 +39,20 @@ let rec of_source ~source ~file (s : J.t) =
 
 (* A page's null removes a key; where nothing is merged under it, there is nothing to remove, and the
    null goes too, at any depth. *)
+(* A config file's text: one JSON object, the site's root config when the file is lfm-root.json. *)
+let parse ~file text =
+  let source = if Filename.basename file = "lfm-root.json" then Root else Page in
+  match J.parse ~file text with
+  | Error ds -> Error ds
+  | Ok ({ value = Object _; _ } as v) -> Ok (of_source ~source ~file v)
+  | Ok v ->
+      Error
+        [
+          Lfm_base.Rule.report Lfm_base.Base_rules.config_invalid ~at:(J.location ~file v.span)
+            (Filename.basename file ^ " holds one JSON object, not another kind of value.")
+            ~fix:"Wrap the settings in { … }; an empty config is {}.";
+        ]
+
 let rec strip_nulls t =
   match t.value with
   | Object l ->
@@ -131,11 +145,7 @@ let rec to_json t : Lfm_base.Json.t =
 
 (* ── Tests ── *)
 
-let%fixture cfg file s =
-  match J.parse ~file s with
-  | Ok v -> of_source ~source:(if file = "lfm-root.json" then Root else Page) ~file v
-  | Error _ -> failwith s
-
+let%fixture cfg file s = match parse ~file s with Ok c -> c | Error _ -> failwith s
 let%fixture show t = Lfm_base.Json.to_string (to_json t)
 
 let%fixture root =

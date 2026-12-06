@@ -294,14 +294,7 @@ let unused ~read (c : Config.t) =
 
 (* ── Tests ── *)
 
-let%fixture cfg file s =
-  match Json_src.parse ~file s with
-  | Ok v ->
-      Config.of_source
-        ~source:(if Filename.basename file = "lfm-root.json" then Config.Root else Config.Page)
-        ~file v
-  | Error _ -> failwith s
-
+let%fixture cfg file s = match Config.parse ~file s with Ok c -> c | Error _ -> failwith s
 let%fixture fixes ds = List.map (fun (d : Diagnostic.t) -> d.fix) ds
 
 let%test "types are checked at the value, required keys reported" =

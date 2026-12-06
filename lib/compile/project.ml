@@ -31,7 +31,7 @@ let fs : Discover.fs =
 let read file =
   try Ok (In_channel.with_open_bin file In_channel.input_all) with Sys_error e -> Error e
 
-let load ~source file =
+let load file =
   match read file with
   | Error e ->
       Error
@@ -39,24 +39,12 @@ let load ~source file =
           Lfm_base.Rule.at Lfm_base.Base_rules.config_invalid file ("Cannot read the file: " ^ e)
             ~fix:"Check that it exists and is readable.";
         ]
-  | Ok src -> (
-      match Lfm_base.Json_src.parse ~file src with
-      | Error ds -> Error ds
-      | Ok ({ value = Object _; _ } as v) -> Ok (Config.of_source ~source ~file v)
-      | Ok v ->
-          Error
-            [
-              Lfm_base.Rule.report Lfm_base.Base_rules.config_invalid
-                ~at:(Lfm_base.Json_src.location ~file v.span)
-                (Filename.basename file ^ " holds one JSON object, not another kind of value.")
-                ~fix:"Wrap the settings in { … }; an empty config is {}.";
-            ])
+  | Ok src -> Config.parse ~file src
 
 let root_config : Discover.project -> (Config.t option, Lfm_base.Diagnostic.t list) result =
   function
   | Standalone _ -> Ok None
-  | Site { root; _ } ->
-      Result.map Option.some (load ~source:Config.Root (Filename.concat root "lfm-root.json"))
+  | Site { root; _ } -> Result.map Option.some (load (Filename.concat root "lfm-root.json"))
 
 type loaded = { own : Config.t; effective : Config.t }
 
@@ -67,7 +55,7 @@ let page_config ~root (page : Discover.page) =
         own;
         effective = (match root with Some r -> Config.merge ~root:r ~page:own | None -> own);
       })
-    (load ~source:Config.Page (Filename.concat page.dir "lfm.json"))
+    (load (Filename.concat page.dir "lfm.json"))
 
 let config project page =
   match (root_config project, page_config ~root:None page) with
