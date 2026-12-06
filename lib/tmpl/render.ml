@@ -14,6 +14,49 @@ type env = {
 
 exception Fail of string * loc * string * string (* rule, where, what, fix *)
 
+(* Whether a loop body reads [loop] at all: only then is it built for each iteration. Conservative
+   (a nested loop's own [loop] counts too). *)
+let mentions_loop body =
+  let rec ex (e : expr) =
+    match e.e with
+    | Var "loop" -> true
+    | Var _ | Str _ | Int _ | Float _ | Bool _ | None_ | Caller -> false
+    | Attr (a, _) | Not a | Neg a -> ex a
+    | Index (a, b) | Binop (_, a, b) -> ex a || ex b
+    | Slice (a, x, y) ->
+        ex a || Option.fold ~none:false ~some:ex x || Option.fold ~none:false ~some:ex y
+    | List l -> List.exists ex l
+    | Map l -> List.exists (fun (_, x) -> ex x) l
+    | Cond { cond; then_; else_ } -> ex cond || ex then_ || ex else_
+    | Filter { arg; args; kwargs; _ } ->
+        ex arg || List.exists ex args || List.exists (fun (_, x) -> ex x) kwargs
+    | Test { arg; args; _ } -> ex arg || List.exists ex args
+    | Call { kwargs; _ } -> List.exists (fun (_, x) -> ex x) kwargs
+  in
+  let part = function Structure.Lit _ -> false | Structure.Hole e -> ex e in
+  let rec attr = function
+    | Structure.Attr { value; _ } -> Option.fold ~none:false ~some:(List.exists part) value
+    | Structure.Attr_if { branches; else_; _ } ->
+        List.exists (fun (c, l) -> ex c || List.exists attr l) branches
+        || Option.fold ~none:false ~some:(List.exists attr) else_
+  in
+  let rec node = function
+    | Structure.Text _ | Structure.Comment _ | Structure.Doctype _ -> false
+    | Structure.Print e -> ex e
+    | Structure.Element { attrs; children; _ } ->
+        List.exists attr attrs || List.exists node children
+    | Structure.Raw_element { attrs; body; _ } -> List.exists attr attrs || List.exists part body
+    | Structure.If { branches; else_; _ } ->
+        List.exists (fun (c, l) -> ex c || List.exists node l) branches
+        || Option.fold ~none:false ~some:(List.exists node) else_
+    | Structure.For { iter; body; empty; _ } ->
+        ex iter || List.exists node body || Option.fold ~none:false ~some:(List.exists node) empty
+    | Structure.Set { value; _ } -> ex value
+    | Structure.Call_block { kwargs; body; _ } ->
+        List.exists (fun (_, x) -> ex x) kwargs || List.exists node body
+  in
+  List.exists node body
+
 let fail rule loc what fix = raise (Fail (rule, loc, what, fix))
 
 (* The dotted text of an access path, for messages: page.hero.src *)
@@ -584,9 +627,10 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
           let n = List.length items in
           if n = 0 then Option.iter (fun b -> out := List.rev_append (nodes env sc b) !out) empty
           else
+            let with_loop = mentions_loop body in
             List.iteri
               (fun i item ->
-                let inner = { vars = Hashtbl.create 4; parent = Some sc } in
+                let inner = { vars = Hashtbl.create 1; parent = Some sc } in
                 (match (targets, item) with
                 | [ x ], v -> Hashtbl.replace inner.vars x v
                 | [ k; v ], V.List [ a; c ] ->
@@ -594,15 +638,16 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
                     Hashtbl.replace inner.vars v c
                 | _ ->
                     fail "template.render" loc "Two loop names need pairs." "Loop over m | items.");
-                Hashtbl.replace inner.vars "loop"
-                  (V.Map
-                     [
-                       ("index", V.Int (i + 1));
-                       ("index0", V.Int i);
-                       ("first", V.Bool (i = 0));
-                       ("last", V.Bool (i = n - 1));
-                       ("length", V.Int n);
-                     ]);
+                if with_loop then
+                  Hashtbl.replace inner.vars "loop"
+                    (V.Map
+                       [
+                         ("index", V.Int (i + 1));
+                         ("index0", V.Int i);
+                         ("first", V.Bool (i = 0));
+                         ("last", V.Bool (i = n - 1));
+                         ("length", V.Int n);
+                       ]);
                 out := List.rev_append (nodes env inner body) !out)
               items
       | Structure.Set { name; value; _ } -> Hashtbl.replace sc.vars name (eval env sc value)

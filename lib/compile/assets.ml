@@ -116,13 +116,13 @@ let append_to = Refs.append_to
 (* esbuild and Lightning CSS need absolute paths; findings show them relative again. *)
 let absolute = Refs.absolute
 
-let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:note
-    (pages : page_in list) =
+let assemble ?(par = Lfm_par.sequential) ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape
+    ~read:note (pages : page_in list) =
   let root = Option.map absolute root and outdir = absolute outdir in
   let pages =
     List.map (fun p -> { p with page = { p.page with dir = absolute p.page.dir } }) pages
   in
-  let template = template ~read:note in
+  let tpl = template ~read:note in
   let findings = ref [] in
   let add ds = findings := !findings @ ds in
   let asset_url name = base_path ^ "_assets/" ^ name in
@@ -142,7 +142,7 @@ let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:no
             match read file with
             | None -> None
             | Some src -> (
-                match template ~file ~js ~vars:site_vars ~globals:[ ("site", site) ] ~site src with
+                match tpl ~file ~js ~vars:site_vars ~globals:[ ("site", site) ] ~site src with
                 | Ok code -> Some (name, file, code)
                 | Error ds ->
                     add ds;
@@ -150,56 +150,71 @@ let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:no
         | None -> None)
       used_comps
   in
-  let comp_css = comp_src ".css" ~js:false and comp_js = comp_src ".js" ~js:true in
+  let comp_css, comp_js =
+    Prof.stage "  comp templates" (fun () -> (comp_src ".css" ~js:false, comp_src ".js" ~js:true))
+  in
   let page_vars p = [ ("page", Lfm_tmpl.Check.shape_of p.value); ("site", site_shape) ] in
-  let page_css =
-    List.filter_map
+  (* A page's own CSS and JS templates, per page in parallel: each collects the fields it reads and
+     its findings, merged after. *)
+  let per_page =
+    Prof.stage "  page templates" @@ fun () ->
+    Lfm_par.map par
       (fun p ->
-        let file = Filename.concat p.page.dir "page.css" in
-        Option.bind (read file) (fun src ->
-            match
-              template ~file ~js:false ~vars:(page_vars p)
-                ~globals:[ ("page", p.value); ("site", site) ]
-                ~site src
-            with
-            | Ok code -> Some (p.page.path, file, code)
-            | Error ds ->
-                add ds;
-                None))
-      pages
-  in
-  let page_js =
-    List.filter_map
-      (fun p ->
-        let found =
-          List.filter_map
-            (fun (f, l) ->
-              let file = Filename.concat p.page.dir f in
-              Option.map (fun s -> (file, l, s)) (read file))
-            [ ("page.js", "js"); ("page.ts", "ts"); ("page.tsx", "tsx") ]
+        let fields = ref [] and found = ref [] in
+        let add ds = found := !found @ ds in
+        let template = template ~read:(fun f -> fields := f :: !fields) in
+        let css =
+          let file = Filename.concat p.page.dir "page.css" in
+          Option.bind (read file) (fun src ->
+              match
+                template ~file ~js:false ~vars:(page_vars p)
+                  ~globals:[ ("page", p.value); ("site", site) ]
+                  ~site src
+              with
+              | Ok code -> Some (p.page.path, file, code)
+              | Error ds ->
+                  add ds;
+                  None)
         in
-        match found with
-        | [] -> None
-        | _ :: _ :: _ ->
-            add
-              [
-                finding "assets.js" p.page.dir 1 1
-                  "The page has more than one script entry (page.js, page.ts, page.tsx)."
-                  "Keep one; import the others from it.";
-              ];
-            None
-        | [ (file, loader, src) ] -> (
-            match
-              template ~file ~js:true ~vars:(page_vars p)
-                ~globals:[ ("page", p.value); ("site", site) ]
-                ~site src
-            with
-            | Ok code -> Some (p.page.path, (file, loader, code))
-            | Error ds ->
-                add ds;
-                None))
+        let js =
+          let found =
+            List.filter_map
+              (fun (f, l) ->
+                let file = Filename.concat p.page.dir f in
+                Option.map (fun s -> (file, l, s)) (read file))
+              [ ("page.js", "js"); ("page.ts", "ts"); ("page.tsx", "tsx") ]
+          in
+          match found with
+          | [] -> None
+          | _ :: _ :: _ ->
+              add
+                [
+                  finding "assets.js" p.page.dir 1 1
+                    "The page has more than one script entry (page.js, page.ts, page.tsx)."
+                    "Keep one; import the others from it.";
+                ];
+              None
+          | [ (file, loader, src) ] -> (
+              match
+                template ~file ~js:true ~vars:(page_vars p)
+                  ~globals:[ ("page", p.value); ("site", site) ]
+                  ~site src
+              with
+              | Ok code -> Some (p.page.path, (file, loader, code))
+              | Error ds ->
+                  add ds;
+                  None)
+        in
+        (css, js, !fields, !found))
       pages
   in
+  List.iter
+    (fun (_, _, fields, found) ->
+      List.iter note (List.rev fields);
+      add found)
+    per_page;
+  let page_css = List.filter_map (fun (c, _, _, _) -> c) per_page in
+  let page_js = List.filter_map (fun (_, j, _, _) -> j) per_page in
   (* ── CSS: one Lightning CSS call ── *)
   let sheets =
     List.map (fun (n, file, code) -> { Lfm_native.Css.id = "c:" ^ n; path = file; code }) comp_css
@@ -207,7 +222,7 @@ let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:no
         (fun (path, file, code) -> { Lfm_native.Css.id = "p:" ^ path; path = file; code })
         page_css
   in
-  let css = Lfm_native.Css.bundle ~minify:true sheets in
+  let css = Prof.stage "  css" (fun () -> Lfm_native.Css.bundle ~minify:true sheets) in
   List.iter
     (fun (r : Lfm_native.Css.result) ->
       add
@@ -262,7 +277,8 @@ let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:no
   in
   (* ── Files the pages and stylesheets reference: one probe and one encode call (6.2) ── *)
   let media =
-    Media.run
+    Prof.stage "  media" @@ fun () ->
+    Media.run ~par
       ~mode:(match mode with Dynamic -> `Dynamic | Compact -> `Compact | Efficient -> `Efficient)
       ~root:
         (match (root, pages) with
@@ -340,6 +356,7 @@ let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:no
         page_js
   in
   let js =
+    Prof.stage "  js" @@ fun () ->
     Lfm_native.Js.bundle ~minify:true ~splitting:(mode <> Compact)
       ~outdir:(Filename.concat outdir "_assets")
       ~modules entries
@@ -355,21 +372,35 @@ let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:no
          finding ~severity:Severity.Warning "assets.warning" e.file e.line e.column e.message
            "Check the script at this line.")
        js.warnings);
-  let js_code path =
-    List.find_map
-      (fun (o : Lfm_native.Js.output) -> if o.path = path then Some o.code else None)
-      js.outputs
-  in
-  (* ── Placement ── *)
-  let comp_pages n = List.length (List.filter (fun p -> List.mem n p.used) pages) in
-  let files = Hashtbl.create 16 in
-  let file name bytes =
-    Hashtbl.replace files ("_assets/" ^ name) bytes;
-    asset_url name
-  in
+  (* ── Placement: per page, in parallel; everything it reads is computed once before. ── *)
+  let comp_users = Hashtbl.create 16 in
+  List.iter
+    (fun p ->
+      List.iter
+        (fun n ->
+          Hashtbl.replace comp_users n (1 + Option.value ~default:0 (Hashtbl.find_opt comp_users n)))
+        (List.sort_uniq compare p.used))
+    pages;
+  let comp_pages n = Option.value ~default:0 (Hashtbl.find_opt comp_users n) in
+  let sheet_code = Hashtbl.create 64 in
+  List.iter
+    (fun (r : Lfm_native.Css.result) ->
+      match css_of r.id with Some c -> Hashtbl.replace sheet_code r.id c | None -> ())
+    css;
+  let css_of id = Hashtbl.find_opt sheet_code id in
+  let js_by_path = Hashtbl.create 64 in
+  List.iter (fun (o : Lfm_native.Js.output) -> Hashtbl.replace js_by_path o.path o.code) js.outputs;
+  let js_code path = Hashtbl.find_opt js_by_path path in
   let placed =
-    List.map
+    Prof.stage "  place" @@ fun () ->
+    Lfm_par.map par
       (fun p ->
+        let mine = ref [] and found = ref [] in
+        let file name bytes =
+          mine := ("_assets/" ^ name, bytes) :: !mine;
+          asset_url name
+        in
+        let add ds = found := !found @ ds in
         (* Items: (shared, size, as_inline, as_file). *)
         let css_items =
           List.filter_map
@@ -404,7 +435,7 @@ let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:no
           |> Share.fill ~page:p.value
         in
         (* While the document is above its target, the largest inlined items move out. *)
-        let base_size = String.length (H.to_string page_html) in
+        let base_size = H.size page_html in
         let rec settle inl =
           let size = base_size + List.fold_left (fun a (_, c, _) -> a + String.length c) 0 inl in
           if mode = Dynamic && size > document_target && inl <> [] then
@@ -474,11 +505,17 @@ let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:no
               finding "assets.inject" page_file 1 1 "The page has JS but no <body> to load it in."
                 "Give page.html a <body> element.";
             ];
-        (p.page.path, html))
+        (p.page.path, html, !mine, !found))
       pages
   in
+  let files = Hashtbl.create 64 in
+  List.iter
+    (fun (_, _, mine, found) ->
+      List.iter (fun (k, v) -> Hashtbl.replace files k v) mine;
+      add found)
+    placed;
   {
-    pages = placed;
+    pages = List.map (fun (path, html, _, _) -> (path, html)) placed;
     files =
       Hashtbl.fold (fun k v acc -> { Output.path = k; body = Bytes v } :: acc) files media.files
       |> List.sort compare;

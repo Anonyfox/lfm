@@ -11,6 +11,20 @@ let rec rm_rf p =
   | false -> Sys.remove p
   | exception Sys_error _ -> ()
 
+(* The old output, deleted on every core: its entries two levels down go in parallel (a site's
+   pages sit under group folders), then the emptied folders. *)
+let rm_rf_par par p =
+  let entries d =
+    match Sys.readdir d with
+    | a -> Array.to_list a |> List.map (Filename.concat d)
+    | exception Sys_error _ -> []
+  in
+  let is_dir x = try Sys.is_directory x with Sys_error _ -> false in
+  let top = entries p in
+  let jobs = List.concat_map (fun x -> if is_dir x then entries x else [ x ]) top in
+  Lfm_par.iter par rm_rf jobs;
+  rm_rf p
+
 (* Every file under a folder, as paths relative to it. *)
 let rec files_under base rel =
   let p = if rel = "" then base else Filename.concat base rel in
@@ -54,14 +68,15 @@ let in_assets path =
   String.length path > String.length assets + 1
   && String.sub path 0 (String.length assets + 1) = assets ^ "/"
 
-let publish ?(keep_rest = false) ~dir (outputs : Build.output list) =
+let publish ?(par = Lfm_par.sequential) ?(keep_rest = false) ~dir (outputs : Build.output list) =
   let next = dir ^ ".next" and old = dir ^ ".old" in
   let live_assets = Filename.concat dir assets and next_assets = Filename.concat next assets in
   let moved = ref false in
   try
     (* Leftovers of an interrupted run are cleared first. *)
-    rm_rf next;
-    rm_rf old;
+    Prof.stage "  clear" (fun () ->
+        rm_rf next;
+        rm_rf old);
     mkdir_p next;
     (* The previous _assets/ moves over whole, one rename instead of a link per file; only new files
        are added, and a full run drops the ones nothing references any more. *)
@@ -87,12 +102,21 @@ let publish ?(keep_rest = false) ~dir (outputs : Build.output list) =
         (files_under dir ""));
     (* Large unchanged files are linked, not rewritten (C3). Small ones are cheaper to write than to
        compare; images come from the .lfm/ cache by key and are linked from there. *)
+    (* Folders first, then every file in parallel: the writes share nothing. *)
+    let todo =
+      List.filter
+        (fun (o : Build.output) ->
+          not (!moved && in_assets o.path && Sys.file_exists (Filename.concat next o.path)))
+        outputs
+    in
     List.iter
+      (fun (o : Build.output) -> ensure (Filename.dirname (Filename.concat next o.path)))
+      todo;
+    Prof.stage "  writes" @@ fun () ->
+    Lfm_par.iter par
       (fun (o : Build.output) ->
         let f = Filename.concat next o.path in
-        if !moved && in_assets o.path && Sys.file_exists f then ()
-        else (
-          ensure (Filename.dirname f);
+        begin
           let prev = Filename.concat dir o.path in
           match o.body with
           | Bytes b ->
@@ -100,8 +124,9 @@ let publish ?(keep_rest = false) ~dir (outputs : Build.output list) =
               let same = n >= 65536 && size prev = Some n && read prev = Some b in
               if same then link_or_copy prev f else write f b
           | Link src -> link_or_copy src f
-          | Copy src -> copy src f))
-      outputs;
+          | Copy src -> copy src f
+        end)
+      todo;
     if !moved && not keep_rest then (
       let wanted = Hashtbl.create 64 in
       List.iter (fun (o : Build.output) -> Hashtbl.replace wanted o.path ()) outputs;
@@ -112,7 +137,7 @@ let publish ?(keep_rest = false) ~dir (outputs : Build.output list) =
         (files_under next_assets ""));
     if Sys.file_exists dir then Sys.rename dir old;
     Sys.rename next dir;
-    rm_rf old;
+    Prof.stage "  drop old" (fun () -> rm_rf_par par old);
     Ok ()
   with (Sys_error _ | Unix.Unix_error _) as e ->
     (* Nothing is published: the live output gets its _assets/ back. *)

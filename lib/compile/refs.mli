@@ -48,3 +48,12 @@ val walk :
     it was written in ([dir_of] of the node's origin) — including each [srcset] candidate and each
     [url()] of a [style] attribute — and every [Origin] mark removed. [el] sees each element's name
     and attributes first and may rewrite them all (an image gains a [srcset]). *)
+
+val iter :
+  dir_of:(string -> string) ->
+  ?el:(dir:string -> origin:string -> string -> (string * string option) list -> unit) ->
+  f:(dir:string -> origin:string -> kind:kind -> string -> unit) ->
+  origin:string ->
+  Lfm_tmpl.Html.node list ->
+  unit
+(** The same visit as {!walk}, building nothing. *)

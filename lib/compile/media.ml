@@ -226,8 +226,8 @@ let index_text entries =
     (List.sort compare entries);
   Buffer.contents b
 
-let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg (pages : page list)
-    css_urls =
+let run ?(par = Lfm_par.sequential) ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir
+    ~render_svg (pages : page list) css_urls =
   let root = Refs.absolute root and outdir = Refs.absolute outdir in
   let cache = Filename.concat root ".lfm/img" in
   let index_file = Filename.concat root ".lfm/index" in
@@ -248,9 +248,14 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
   in
   let real_root = try Unix.realpath root with Unix.Unix_error _ -> root in
   let findings = ref [] in
-  let report d = if not (List.mem d !findings) then findings := d :: !findings in
+  (* The rewrite runs per page in parallel: from then on nothing is reported, and the few tables it
+     still writes (what ships, copies, manifests) are guarded by one lock. *)
+  let quiet = ref false and lock = Mutex.create () in
+  let locked f = Mutex.protect lock f in
+  let report d = if not !quiet then if not (List.mem d !findings) then findings := d :: !findings in
   let sources : (string, source) Hashtbl.t = Hashtbl.create 64 in
   let source abs =
+    locked @@ fun () ->
     match Hashtbl.find_opt sources abs with
     | Some s -> s
     | None ->
@@ -334,6 +339,7 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
   let effective ?social abs =
     if ext abs <> "svg" then Ok abs
     else
+      locked @@ fun () ->
       let owner = owner_of ?social abs in
       match Hashtbl.find_opt rendered (abs, owner) with
       | Some r -> r
@@ -362,13 +368,24 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
           Hashtbl.replace rendered (abs, owner) r;
           r
   in
-  let resolve ?social ?also ~file ~dir u =
-    Result.bind (resolve ?also ~file ~dir u) (fun (abs, frag) ->
-        Result.map (fun a -> (a, frag)) (effective ?social abs))
+  (* Each reference resolves once: the collect pass fills the memo, the parallel rewrite only reads
+     it and reports nothing. *)
+  let memo = Hashtbl.create 256 in
+  let resolve ?social ?(also = []) ~file ~dir u =
+    let key = (file, dir, u, also, Option.map (fun (p : page) -> p.path) social) in
+    match Hashtbl.find_opt memo key with
+    | Some r -> r
+    | None ->
+        let r =
+          Result.bind (resolve ~also ~file ~dir u) (fun (abs, frag) ->
+              Result.map (fun a -> (a, frag)) (effective ?social abs))
+        in
+        if not !quiet then Hashtbl.replace memo key r;
+        r
   in
   let display a = Option.value ~default:a (Hashtbl.find_opt original a) in
 
-  (* ── 1. Collect: every reference, by page ── *)
+  (* ── 1. Collect: each page's references as written, in parallel; then resolved here, once. ── *)
   let img_uses =
     ref []
     (* (page, file, abs, attrs) *)
@@ -378,65 +395,71 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
     (* (abs, kind) *)
   in
   let page_icon = Hashtbl.create 8 in
-  let collect (p : page) =
-    let use abs =
-      let s = source abs in
-      if not (List.mem p.path s.pages) then s.pages <- p.path :: s.pages
-    in
+  let dir_of (p : page) o = if o = "" then p.dir else comp_dir o in
+  let extract (p : page) =
+    let refs = ref [] in
     let el ~dir ~origin name attrs =
-      (* The page's icon: its first <link rel=icon> (apple-touch and mask icons are other kinds). *)
-      (if name = "link" && not (Hashtbl.mem page_icon p.path) then
-         match (Refs.attr attrs "rel", Refs.attr attrs "href") with
-         | Some rel, Some u
-           when List.mem "icon" (String.split_on_char ' ' (lower rel)) && Refs.local u -> (
-             match
-               resolve
-                 ~also:(p.config_dirs (Links.unescape u))
-                 ~file:(origin_file p origin) ~dir (Links.unescape u)
-             with
-             | Ok (abs, _) -> Hashtbl.replace page_icon p.path abs
-             | Error () -> ())
-         | _ -> ());
-      (if name = "img" then
-         match Refs.attr attrs "src" with
-         | Some u when Refs.local u -> (
-             match
-               resolve
-                 ~also:(p.config_dirs (Links.unescape u))
-                 ~file:(origin_file p origin) ~dir (Links.unescape u)
-             with
-             | Ok (abs, _) ->
-                 use abs;
-                 img_uses := (p, origin_file p origin, abs, attrs) :: !img_uses
-             | Error () -> ())
-         | _ -> ());
-      attrs
+      if name = "link" then
+        match (Refs.attr attrs "rel", Refs.attr attrs "href") with
+        | Some rel, Some u
+          when List.mem "icon" (String.split_on_char ' ' (lower rel)) && Refs.local u ->
+            refs := `Icon (origin, dir, Links.unescape u) :: !refs
+        | _ -> ()
+      else if name = "img" then
+        match Refs.attr attrs "src" with
+        | Some u when Refs.local u -> refs := `Img (origin, dir, Links.unescape u, attrs) :: !refs
+        | _ -> ()
     in
     let f ~dir ~origin ~kind u =
-      (match kind with
+      match kind with
       | Refs.Img -> ()
       | _ when not (Refs.local u) -> ()
-      | kind -> (
+      | kind ->
           let raw = Links.unescape u in
-          let file = origin_file p origin in
           (* A plain link to a file that is not there is the link checker's: unless it has an
              extension, it may be meant as a page. *)
           let a_link =
             kind = Refs.File && not (String.contains (Filename.basename (fst (Refs.split raw))) '.')
           in
-          if not a_link then
-            let social = if kind = Refs.Social then Some p else None in
-            match resolve ?social ~also:(p.config_dirs raw) ~file ~dir raw with
-            | Ok (abs, _) ->
-                use abs;
-                other_uses := (abs, kind) :: !other_uses
-            | Error () -> ()));
-      u
+          if not a_link then refs := `Other (origin, dir, kind, raw) :: !refs
     in
-    ignore
-      (Refs.walk ~dir_of:(fun o -> if o = "" then p.dir else comp_dir o) ~el ~f ~origin:"" p.html)
+    Refs.iter ~dir_of:(dir_of p) ~el ~f ~origin:"" p.html;
+    (p, List.rev !refs)
   in
-  List.iter collect pages;
+  let extracted = Prof.stage "    collect" (fun () -> Lfm_par.map par extract pages) in
+  List.iter
+    (fun ((p : page), refs) ->
+      let use abs =
+        let s = source abs in
+        if not (List.mem p.path s.pages) then s.pages <- p.path :: s.pages
+      in
+      List.iter
+        (function
+          | `Icon (origin, dir, raw) -> (
+              if
+                (* The page's icon: its first <link rel=icon>. *)
+                not (Hashtbl.mem page_icon p.path)
+              then
+                match resolve ~also:(p.config_dirs raw) ~file:(origin_file p origin) ~dir raw with
+                | Ok (abs, _) -> Hashtbl.replace page_icon p.path abs
+                | Error () -> ())
+          | `Img (origin, dir, raw, attrs) -> (
+              match resolve ~also:(p.config_dirs raw) ~file:(origin_file p origin) ~dir raw with
+              | Ok (abs, _) ->
+                  use abs;
+                  img_uses := (p, origin_file p origin, abs, attrs) :: !img_uses
+              | Error () -> ())
+          | `Other (origin, dir, kind, raw) -> (
+              let social = if kind = Refs.Social then Some p else None in
+              match
+                resolve ?social ~also:(p.config_dirs raw) ~file:(origin_file p origin) ~dir raw
+              with
+              | Ok (abs, _) ->
+                  use abs;
+                  other_uses := (abs, kind) :: !other_uses
+              | Error () -> ()))
+        refs)
+    extracted;
   let css_resolved =
     List.map
       (fun (id, (u : Lfm_native.Css.url)) ->
@@ -494,7 +517,10 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
           | _ -> abs :: acc)
       sources []
   in
-  List.iter (fun (i : I.info) -> (Hashtbl.find sources i.path).info <- Some i) (I.probe to_probe);
+  Prof.stage "    probe" (fun () ->
+      List.iter
+        (fun (i : I.info) -> (Hashtbl.find sources i.path).info <- Some i)
+        (I.probe to_probe));
   let digest (s : source) =
     match s.digest with
     | Some d -> d
@@ -756,7 +782,7 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
       by_src []
   in
   let encode_started = Unix.gettimeofday () in
-  let results = I.encode jobs in
+  let results = Prof.stage "    encode" (fun () -> I.encode jobs) in
   let encode_seconds = Unix.gettimeofday () -. encode_started in
   List.iter
     (fun (r : I.result) ->
@@ -791,12 +817,14 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
     variants;
   (* ── 5. Place ── *)
   let files = Hashtbl.create 32 in
-  let as_file v =
+  let ship v =
     Hashtbl.replace files ("_assets/" ^ v.name) (Output.Link v.cache_file);
     asset_url v.name
   in
+  let as_file v = locked (fun () -> ship v) in
   let copied = Hashtbl.create 16 in
   let copy s =
+    locked @@ fun () ->
     match Hashtbl.find_opt copied s.abs with
     | Some url -> url
     | None ->
@@ -878,6 +906,7 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
   (* One manifest per icon source, named after the first page that uses it (the home page first). *)
   let manifests = Hashtbl.create 4 in
   let manifest_for src set =
+    locked @@ fun () ->
     match Hashtbl.find_opt manifests src with
     | Some url -> url
     | None ->
@@ -892,7 +921,7 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
         in
         let icon z maskable =
           let v = List.assoc z set in
-          (as_file v, Icons.px z, maskable)
+          (ship v, Icons.px z, maskable)
         in
         let body =
           Icons.manifest ~name
@@ -1011,12 +1040,7 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
               match place_other (abs, kind) frag with "" -> u | url -> H.escape_text url)
           | Error () -> u)
     in
-    (* Findings were made while collecting; the rewrite reports nothing twice. *)
-    let saved = !findings in
-    let html =
-      Refs.walk ~dir_of:(fun o -> if o = "" then p.dir else comp_dir o) ~el ~f ~origin:"" p.html
-    in
-    findings := saved;
+    let html = Refs.walk ~dir_of:(dir_of p) ~el ~f ~origin:"" p.html in
     (* The share image's real size, so platforms lay out the preview before fetching it. *)
     let html =
       match !og_size with
@@ -1046,7 +1070,8 @@ let run ~(mode : mode) ~root ~outdir ~base_path ~site_url ~comp_dir ~render_svg 
     in
     (p.path, html)
   in
-  let pages = List.map rewrite pages in
+  quiet := true;
+  let pages = Prof.stage "    rewrite" (fun () -> Lfm_par.map par rewrite pages) in
   let css =
     List.map
       (fun (_, (u : Lfm_native.Css.url), target) ->

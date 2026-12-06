@@ -14,7 +14,8 @@ type result = {
   encoded : int * float;  (** Image variants encoded now, and the seconds that took (6.4). *)
 }
 
-val compile : Lfm_site.Discover.project -> result
+val compile : ?par:Lfm_par.t -> Lfm_site.Discover.project -> result
+(** [par] spreads per-page work over cores; the result is the same with or without it. *)
 
 val output_dir : Lfm_site.Discover.project -> string
 (** [output/] of a standalone page, [_output/] of a site's root. *)

@@ -87,9 +87,20 @@ let%test "public files ship; defaults are replaced; other collisions are errors"
     Filename.concat (Filename.get_temp_dir_name ())
       (Printf.sprintf "lfm-public-%d" (Unix.getpid ()))
   in
+  let rec mk d =
+    if not (Sys.file_exists d) then (
+      mk (Filename.dirname d);
+      Sys.mkdir d 0o755)
+  in
+  let rec rm p =
+    if Sys.is_directory p then (
+      Array.iter (fun n -> rm (Filename.concat p n)) (Sys.readdir p);
+      Sys.rmdir p)
+    else Sys.remove p
+  in
   let w rel s =
     let f = Filename.concat root rel in
-    ignore (Sys.command ("mkdir -p " ^ Filename.quote (Filename.dirname f)));
+    mk (Filename.dirname f);
     Out_channel.with_open_bin f (fun oc -> output_string oc s)
   in
   w "_public/robots.txt" "User-agent: *";
@@ -106,7 +117,7 @@ let%test "public files ship; defaults are replaced; other collisions are errors"
         { path = "index.html"; body = Bytes "<p>" };
       ]
   in
-  ignore (Sys.command ("rm -rf " ^ Filename.quote root));
+  rm root;
   let paths = List.map (fun (o : Output.t) -> o.path) outs in
   paths = [ "index.html"; ".well-known/security.txt"; "robots.txt"; "about/ads.txt" ]
   && (match List.find (fun (o : Output.t) -> o.path = "robots.txt") outs with

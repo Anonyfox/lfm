@@ -2126,6 +2126,9 @@ unavailable.
   inline-test runner links every dependency's tests too, which ran the native tests in every runner
   and broke fixture paths. `Fennec_hunt_unit.own_roots` scopes the generated runner to its own folder
   (sandboxed or not); worth upstreaming with fennec-hunt.
+- **Dev knobs, never in a report:** `LFM_PROFILE=1` prints each compile stage's time to stderr;
+  `LFM_DOMAINS=n` caps the domains, for measuring and for checking that output never depends on
+  scheduling; `LFM_BENCH_KEEP=1` keeps the benchmark's generated site for `bench/compile_loop.exe`.
 - **The archives' C parts target macOS 13** (`MACOSX_DEPLOYMENT_TARGET` in `native/ensure.sh`), not
   the build machine's version: consumer binaries run on older macOS, and the linker no longer warns.
 - **fennec-hunt** is vendored as a subpackage (`vendor/fennec-hunt/`: unit, ppx, prop, about 840 lines)
@@ -2492,7 +2495,28 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - Cold: 30 six-megapixel photos (245 variants) take 4.4 s on all cores.
      - Warm: 6 ms. One changed width costs about 0.1 s.
 
-   Still open in this step: pages in parallel on Eio. Recorded for step 3:
+   Pages run in parallel on Eio (2026-12-06), which completes step 2.
+   - **The pool.** `lfm_par` is one `Eio.Executor_pool`, one worker per core beside the main domain.
+     It starts on the first map large enough to need it.
+   - **What runs per page in parallel:** config loading, rendering, the page CSS/JS templates,
+     reference collection and rewriting, placement, link checks, serialisation, and publishing's
+     writes and deletes. Each page returns its own findings and the fields it read; the few shared
+     tables in the media rewrite sit behind one lock.
+   - **Determinism.** Output and reports are byte-identical on one domain and on all; an inline test
+     holds it.
+   - **Measured** on a loaded M5 (medians):
+     - 150 pages: 117 → 101 ms.
+     - 1,000 pages with a footer linking every page (a million anchors): 1.87 → 1.05 s.
+     - Render scales to about four domains. Past that, minor collections that pause every domain set
+       the limit; a 1M-word minor heap gained about 10 %.
+     - Publishing is bound by filesystem metadata: about 25 ms per 300 entries on APFS, parallel or
+       not.
+     - Deleting the old output in the background of the next compile, under `.lfm/`, would hide that
+       part. Not done: it keeps a second copy of the output between runs.
+   - **Along the way:** tree walks share unchanged subtrees instead of copying them, a loop builds
+     `loop` only when its body reads it, and placement measures a page without serialising it.
+
+   Recorded for step 3:
    - Lightning CSS keeps an unparseable value or an unknown property as tokens without a warning, so
      the CSS facts check them (a known property whose value does not parse, a near-miss property name).
    - Image `width`/`height` inference waits for the style model: adding a dimension attribute is safe

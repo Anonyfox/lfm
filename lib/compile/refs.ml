@@ -167,53 +167,92 @@ let style_urls s =
 (* Map each [Some v] attribute that names a file through [f ~kind value], walking the tree with the
    folder each node was written in, and dropping the origin marks. [style] attributes are handled
    through [f ~kind:Picture] for each url() in them. *)
+(* One attribute through [f]: a file attribute, each srcset candidate, each style url(). Returns the
+   very same pair when nothing changed, so untouched trees are shared, not copied. *)
+let map_attr ~dir ~origin ~f table ((k, v) as pair) =
+  match v with
+  | None -> pair
+  | Some value when k = "style" ->
+      let spans = style_urls value in
+      if spans = [] then pair
+      else
+        let b = Buffer.create (String.length value) in
+        let last =
+          List.fold_left
+            (fun pos (s, t, u) ->
+              Buffer.add_string b (String.sub value pos (s - pos));
+              Buffer.add_string b (f ~dir ~origin ~kind:Picture u);
+              t)
+            0 spans
+        in
+        Buffer.add_string b (String.sub value last (String.length value - last));
+        let v' = Buffer.contents b in
+        if v' = value then pair else (k, Some v')
+  | Some value -> (
+      match List.assoc_opt k table with
+      | Some Candidates ->
+          let cands = candidates value in
+          let mapped = List.map (fun (u, d) -> (f ~dir ~origin ~kind:Candidates u, d)) cands in
+          if List.for_all2 (fun (u, _) (u', _) -> u == u') cands mapped then pair
+          else (k, Some (join_candidates mapped))
+      | Some kind ->
+          let v' = f ~dir ~origin ~kind value in
+          if v' == value then pair else (k, Some v')
+      | None -> pair)
+
+(* [List.map] that returns the same list when every element maps to itself. *)
+let rec map_share g = function
+  | [] as l -> l
+  | x :: rest as l ->
+      let x' = g x and rest' = map_share g rest in
+      if x' == x && rest' == rest then l else x' :: rest'
+
+let has_style attrs = List.exists (fun (k, v) -> k = "style" && v <> None) attrs
+
 let walk ~dir_of ?(el = fun ~dir:_ ~origin:_ _ attrs -> attrs)
     ~(f : dir:string -> origin:string -> kind:kind -> string -> string) ~origin nodes =
-  let rec go origin acc = function
-    | [] -> acc
-    | H.Origin (o, children) :: rest -> go origin (go o acc children) rest
-    | H.Element e :: rest ->
+  let rec list origin nodes =
+    if List.exists (function H.Origin _ -> true | _ -> false) nodes then
+      List.concat_map
+        (function H.Origin (o, children) -> list o children | n -> [ node origin n ])
+        nodes
+    else map_share (node origin) nodes
+  and node origin = function
+    | H.Element e as n ->
         let dir = dir_of origin in
         let attrs0 = el ~dir ~origin e.name e.attrs in
         let table = file_attrs e.name attrs0 in
         let attrs =
-          List.map
-            (fun (k, v) ->
-              match v with
-              | None -> (k, v)
-              | Some value when k = "style" ->
-                  let spans = style_urls value in
-                  if spans = [] then (k, v)
-                  else
-                    let b = Buffer.create (String.length value) in
-                    let last =
-                      List.fold_left
-                        (fun pos (s, t, u) ->
-                          Buffer.add_string b (String.sub value pos (s - pos));
-                          Buffer.add_string b (f ~dir ~origin ~kind:Picture u);
-                          t)
-                        0 spans
-                    in
-                    Buffer.add_string b (String.sub value last (String.length value - last));
-                    (k, Some (Buffer.contents b))
-              | Some value -> (
-                  match List.assoc_opt k table with
-                  | Some Candidates ->
-                      ( k,
-                        Some
-                          (join_candidates
-                             (List.map
-                                (fun (u, d) -> (f ~dir ~origin ~kind:Candidates u, d))
-                                (candidates value))) )
-                  | Some kind -> (k, Some (f ~dir ~origin ~kind value))
-                  | None -> (k, v)))
-            attrs0
+          if table = [] && not (has_style attrs0) then attrs0
+          else map_share (map_attr ~dir ~origin ~f table) attrs0
         in
-        let children = List.rev (go origin [] e.children) in
-        go origin (H.Element { e with attrs; children } :: acc) rest
-    | n :: rest -> go origin (n :: acc) rest
+        let children = list origin e.children in
+        if attrs == e.attrs && children == e.children then n
+        else H.Element { e with attrs; children }
+    | n -> n
   in
-  List.rev (go origin [] nodes)
+  list origin nodes
+
+(* The same visit, building nothing: for collecting what a page references. *)
+let iter ~dir_of ?(el = fun ~dir:_ ~origin:_ _ _ -> ())
+    ~(f : dir:string -> origin:string -> kind:kind -> string -> unit) ~origin nodes =
+  let f' ~dir ~origin ~kind u =
+    f ~dir ~origin ~kind u;
+    u
+  in
+  let rec list origin = List.iter (node origin)
+  and node origin = function
+    | H.Origin (o, children) -> list o children
+    | H.Element e ->
+        let dir = dir_of origin in
+        el ~dir ~origin e.name e.attrs;
+        let table = file_attrs e.name e.attrs in
+        if table <> [] || has_style e.attrs then
+          List.iter (fun a -> ignore (map_attr ~dir ~origin ~f:f' table a)) e.attrs;
+        list origin e.children
+    | _ -> ()
+  in
+  list origin nodes
 
 let%test "srcset candidates split and join" =
   candidates "a.jpg 1x, b.jpg 2x,c.jpg" = [ ("a.jpg", "1x"); ("b.jpg", "2x"); ("c.jpg", "") ]

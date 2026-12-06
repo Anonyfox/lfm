@@ -79,5 +79,7 @@ let () =
         (if ok then "ok  " else "OVER")
         name m limit)
     budgets;
-  ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; site150 ]));
+  (* LFM_BENCH_KEEP=1 keeps the site for profiling (bench/compile_loop.exe <dir> <n>). *)
+  if Sys.getenv_opt "LFM_BENCH_KEEP" = Some "1" then Printf.printf "  site kept at %s\n" site150
+  else ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; site150 ]));
   exit (if !failed > 0 then 1 else 0)

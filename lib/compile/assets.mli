@@ -25,6 +25,7 @@ type result = {
 }
 
 val assemble :
+  ?par:Lfm_par.t ->
   mode:mode ->
   root:string option ->
   outdir:string ->

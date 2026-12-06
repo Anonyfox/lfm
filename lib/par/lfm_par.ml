@@ -1,0 +1,77 @@
+type t =
+  | Sequential
+  | Pool of { pool : Eio.Executor_pool.t Lazy.t; sw : Eio.Switch.t; workers : int }
+
+let sequential = Sequential
+let domains = function Sequential -> 1 | Pool { workers; _ } -> workers + 1
+
+let run f =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  (* The main domain works too: it takes the first chunk of every map. *)
+  (* LFM_DOMAINS caps the domains, for measuring and for checking that output never depends on
+     scheduling; by default every core works. *)
+  let cores = Domain.recommended_domain_count () in
+  let wanted =
+    match Option.bind (Sys.getenv_opt "LFM_DOMAINS") int_of_string_opt with
+    | Some n when n >= 1 -> min n cores
+    | _ -> cores
+  in
+  let workers = max 0 (wanted - 1) in
+  (* Rendering allocates many short-lived nodes, and every minor collection pauses all domains: a
+     1M-word minor heap (8 MB per domain) measured about 10 % faster on 1,000 pages, larger worse. *)
+  Gc.set { (Gc.get ()) with minor_heap_size = 1 lsl 20 };
+  if workers = 0 then f Sequential
+  else
+    (* Domains start on the first map that needs them: a run that never does pays nothing. Maps
+       are only called from the main domain, so forcing the lazy value is never contended. *)
+    let pool =
+      lazy (Eio.Executor_pool.create ~sw (Eio.Stdenv.domain_mgr env) ~domain_count:workers)
+    in
+    f (Pool { pool; sw; workers })
+
+(* Small work is not worth a hand-off: a chunk is at least this many elements. *)
+let min_chunk = 4
+
+let map t f l =
+  match t with
+  | Sequential -> List.map f l
+  | Pool { pool; sw; workers } ->
+      let a = Array.of_list l in
+      let n = Array.length a in
+      if n < 2 * min_chunk then List.map f l
+      else
+        (* About four chunks per domain balances uneven pages without paying per element. *)
+        let chunks = min ((workers + 1) * 4) ((n + min_chunk - 1) / min_chunk) in
+        let size = (n + chunks - 1) / chunks in
+        let out = Array.make n None in
+        let work c () =
+          let lo = c * size and hi = min n ((c + 1) * size) in
+          for i = lo to hi - 1 do
+            out.(i) <- Some (f a.(i))
+          done
+        in
+        let pool = Lazy.force pool in
+        let promises =
+          List.init (chunks - 1) (fun c ->
+              Eio.Executor_pool.submit_fork ~sw pool ~weight:1.0 (work (c + 1)))
+        in
+        let first = try Ok (work 0 ()) with e -> Error e in
+        let results = first :: List.map Eio.Promise.await promises in
+        (match List.find_map (function Error e -> Some e | Ok () -> None) results with
+        | Some e -> raise e
+        | None -> ());
+        Array.to_list (Array.map Option.get out)
+
+let iter t f l = ignore (map t f l)
+
+let%test "map keeps order and matches List.map, sequential or pooled [budget 300ms: pool start]" =
+  let l = List.init 1000 (fun i -> i) in
+  let f i = i * i mod 97 in
+  map sequential f l = List.map f l && run (fun p -> map p f l = List.map f l && map p f [] = [])
+
+let%test "an exception in one element is raised [budget 300ms: pool start]" =
+  run (fun p ->
+      match map p (fun i -> if i = 500 then failwith "boom" else i) (List.init 1000 Fun.id) with
+      | _ -> false
+      | exception Failure m -> m = "boom")

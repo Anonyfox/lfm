@@ -105,18 +105,16 @@ let finding sev rule file message fix : Diagnostic.t =
     fix;
   }
 
-let check ?(base = "") ~slash ~declared pages =
+let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
   let by_path = Hashtbl.create (List.length pages) in
   List.iter (fun p -> Hashtbl.replace by_path p.path p) pages;
-  let id_cache = Hashtbl.create 16 in
-  let ids_of p =
-    match Hashtbl.find_opt id_cache p.path with
-    | Some t -> t
-    | None ->
-        let t = ids p.html in
-        Hashtbl.replace id_cache p.path t;
-        t
-  in
+  (* Every page's ids, computed once in parallel; read-only while the pages are checked. *)
+  let id_tables = Hashtbl.create (List.length pages) in
+  List.iter2
+    (fun p t -> Hashtbl.replace id_tables p.path t)
+    pages
+    (Lfm_par.map par (fun p -> ids p.html) pages);
+  let ids_of p = Hashtbl.find id_tables p.path in
   let declared_t = Hashtbl.create 64 in
   List.iter (fun s -> Hashtbl.replace declared_t s ()) declared;
   let other_form u =
@@ -125,94 +123,109 @@ let check ?(base = "") ~slash ~declared pages =
       String.sub u 0 (String.length u - 1)
     else u ^ "/"
   in
-  let linked = Hashtbl.create 64 in
-  let findings = ref [] in
-  let add d = if not (List.mem d !findings) then findings := d :: !findings in
-  List.iter
-    (fun p ->
-      List.iter
-        (fun href ->
-          let err = finding Severity.Error in
-          let target_fragment target frag =
-            match frag with
-            | Some f when f <> "" && not (Hashtbl.mem (ids_of target) f) ->
-                add
-                  (err "links.fragments" p.file
-                     (Printf.sprintf "%s links to #%s, but %s has no element with id=\"%s\"." p.path
-                        f target.path f)
-                     (Printf.sprintf
-                        "Add id=\"%s\" to the target element on %s, or fix the fragment." f
-                        target.path))
-            | _ -> ()
-          in
-          (* A link to the site's own origin is an internal link: checked like its root path. *)
-          let href =
-            let b = String.length base in
-            if
-              b > 0
-              && String.length href > b
-              && String.sub href 0 b = base
-              && (href.[b] = '/' || href.[b] = '#')
-            then String.sub href b (String.length href - b)
-            else if b > 0 && href = base then "/"
-            else href
-          in
-          match scheme href with
-          | Some ("http" | "https") ->
-              if not (Hashtbl.mem declared_t href) then
-                add
-                  (err "links.declared" p.file
-                     (Printf.sprintf "The external link %s is not in the config." href)
-                     "Put the URL in lfm.json (or lfm-root.json) and print it from there: an \
-                      invented URL cannot ship.")
-          | Some _ -> ()
-          | None when String.length href >= 2 && String.sub href 0 2 = "//" ->
-              add
-                (err "links.syntax" p.file
-                   (Printf.sprintf "%s is protocol-relative." href)
-                   "Write the full https:// URL and put it in the config.")
-          | None when href = "" ->
-              add (err "links.syntax" p.file "An empty href." "Give the link its target.")
-          | None when href.[0] = '#' ->
-              target_fragment p (Some (String.sub href 1 (String.length href - 1)))
-          | None when href.[0] = '/' -> (
-              let path, frag = split_fragment href in
-              match Hashtbl.find_opt by_path path with
-              | Some target ->
-                  (* A page's links to itself do not keep it from being an orphan. *)
-                  if target.path <> p.path then Hashtbl.replace linked target.path ();
-                  target_fragment target frag
-              | None ->
-                  if Hashtbl.mem by_path (other_form path) then
-                    add
-                      (err "links.form" p.file
-                         (Printf.sprintf "%s is written in the wrong form for this site." path)
-                         (Printf.sprintf "Write %s%s (trailingSlash is %b)." (other_form path)
-                            (match frag with Some f -> "#" ^ f | None -> "")
-                            slash))
-                  else if not (String.contains (Filename.basename path) '.') then
-                    let paths = Hashtbl.fold (fun k _ acc -> k :: acc) by_path [] in
-                    add
-                      (err "links.unknown" p.file
-                         (Printf.sprintf "%s is not a page of this site." path)
-                         (match Fuzzy.closest ~max:3 path paths with
-                         | Some q -> Printf.sprintf "Did you mean %s?" q
-                         | None -> "Link to an existing page, or create it with lfm init.")))
-          | None -> (
-              (* ./ and ../ are files; one that lands on a page is the wrong kind of link. *)
-              let path, _ = split_fragment href in
-              let target = resolve ~from:p.path path in
-              match
-                (Hashtbl.find_opt by_path target, Hashtbl.find_opt by_path (other_form target))
-              with
-              | Some t, _ | None, Some t ->
+  (* Each page's links are checked in parallel into its own findings and targets, merged after. *)
+  let per_page =
+    Lfm_par.map par
+      (fun p ->
+        let linked = ref [] and findings = ref [] in
+        let add d = findings := d :: !findings in
+        let mark path = linked := path :: !linked in
+        List.iter
+          (fun href ->
+            let err = finding Severity.Error in
+            let target_fragment target frag =
+              match frag with
+              | Some f when f <> "" && not (Hashtbl.mem (ids_of target) f) ->
                   add
-                    (err "links.relative" p.file
-                       (Printf.sprintf "%s is a relative link to the page %s." href t.path)
-                       (Printf.sprintf "Write the root path: %s." t.path))
-              | None, None -> ()))
-        (hrefs p.html))
-    pages;
+                    (err "links.fragments" p.file
+                       (Printf.sprintf "%s links to #%s, but %s has no element with id=\"%s\"."
+                          p.path f target.path f)
+                       (Printf.sprintf
+                          "Add id=\"%s\" to the target element on %s, or fix the fragment." f
+                          target.path))
+              | _ -> ()
+            in
+            (* A link to the site's own origin is an internal link: checked like its root path. *)
+            let href =
+              let b = String.length base in
+              if
+                b > 0
+                && String.length href > b
+                && String.sub href 0 b = base
+                && (href.[b] = '/' || href.[b] = '#')
+              then String.sub href b (String.length href - b)
+              else if b > 0 && href = base then "/"
+              else href
+            in
+            match scheme href with
+            | Some ("http" | "https") ->
+                if not (Hashtbl.mem declared_t href) then
+                  add
+                    (err "links.declared" p.file
+                       (Printf.sprintf "The external link %s is not in the config." href)
+                       "Put the URL in lfm.json (or lfm-root.json) and print it from there: an \
+                        invented URL cannot ship.")
+            | Some _ -> ()
+            | None when String.length href >= 2 && String.sub href 0 2 = "//" ->
+                add
+                  (err "links.syntax" p.file
+                     (Printf.sprintf "%s is protocol-relative." href)
+                     "Write the full https:// URL and put it in the config.")
+            | None when href = "" ->
+                add (err "links.syntax" p.file "An empty href." "Give the link its target.")
+            | None when href.[0] = '#' ->
+                target_fragment p (Some (String.sub href 1 (String.length href - 1)))
+            | None when href.[0] = '/' -> (
+                let path, frag = split_fragment href in
+                match Hashtbl.find_opt by_path path with
+                | Some target ->
+                    (* A page's links to itself do not keep it from being an orphan. *)
+                    if target.path <> p.path then mark target.path;
+                    target_fragment target frag
+                | None ->
+                    if Hashtbl.mem by_path (other_form path) then
+                      add
+                        (err "links.form" p.file
+                           (Printf.sprintf "%s is written in the wrong form for this site." path)
+                           (Printf.sprintf "Write %s%s (trailingSlash is %b)." (other_form path)
+                              (match frag with Some f -> "#" ^ f | None -> "")
+                              slash))
+                    else if not (String.contains (Filename.basename path) '.') then
+                      let paths = Hashtbl.fold (fun k _ acc -> k :: acc) by_path [] in
+                      add
+                        (err "links.unknown" p.file
+                           (Printf.sprintf "%s is not a page of this site." path)
+                           (match Fuzzy.closest ~max:3 path paths with
+                           | Some q -> Printf.sprintf "Did you mean %s?" q
+                           | None -> "Link to an existing page, or create it with lfm init.")))
+            | None -> (
+                (* ./ and ../ are files; one that lands on a page is the wrong kind of link. *)
+                let path, _ = split_fragment href in
+                let target = resolve ~from:p.path path in
+                match
+                  (Hashtbl.find_opt by_path target, Hashtbl.find_opt by_path (other_form target))
+                with
+                | Some t, _ | None, Some t ->
+                    add
+                      (err "links.relative" p.file
+                         (Printf.sprintf "%s is a relative link to the page %s." href t.path)
+                         (Printf.sprintf "Write the root path: %s." t.path))
+                | None, None -> ()))
+          (hrefs p.html);
+        (List.rev !findings, !linked))
+      pages
+  in
+  let linked = Hashtbl.create 64 and seen = Hashtbl.create 64 and findings = ref [] in
+  let add d =
+    if not (Hashtbl.mem seen d) then (
+      Hashtbl.replace seen d ();
+      findings := d :: !findings)
+  in
+  List.iter
+    (fun (fs, ls) ->
+      List.iter add fs;
+      List.iter (fun l -> Hashtbl.replace linked l ()) ls)
+    per_page;
   (* Orphans: pages no other page links to; the home page is exempt. *)
   if List.length pages > 1 then
     List.iter

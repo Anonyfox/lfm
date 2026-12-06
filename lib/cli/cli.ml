@@ -144,6 +144,8 @@ let config_cmd ~json (p : Args.parsed) =
 
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
 let compile_cmd ~json (p : Args.parsed) =
+  (* Per-page work spreads over every core (section 10); the result is the same either way. *)
+  Lfm_par.run @@ fun par ->
   let t0 = Unix.gettimeofday () in
   let strict = Args.has p "strict-warnings" in
   let targets = match p.positionals with [] -> [ "." ] | l -> l in
@@ -151,7 +153,10 @@ let compile_cmd ~json (p : Args.parsed) =
   let projects =
     List.fold_left
       (fun acc target ->
-        let r = Lfm_site.Discover.discover Lfm_compile.Project.fs target in
+        let r =
+          Lfm_compile.Prof.stage "discover" (fun () ->
+              Lfm_site.Discover.discover Lfm_compile.Project.fs target)
+        in
         let key = match r with Ok (Site { root; _ }) -> Some root | _ -> None in
         match (key, r) with
         | Some k, Ok (Site s) -> (
@@ -178,14 +183,17 @@ let compile_cmd ~json (p : Args.parsed) =
               | Standalone pg -> pg.dir
             in
             let run () =
-              let r = Lfm_compile.Build.compile project in
+              let r = Lfm_compile.Build.compile ~par project in
               let dir = Lfm_compile.Build.output_dir project in
               let errors =
                 List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
               in
               if errors then (r.pages, r.findings, None, r.encoded)
               else
-                match Lfm_compile.Publish.publish ~keep_rest:r.partial ~dir r.outputs with
+                match
+                  Lfm_compile.Prof.stage "publish" @@ fun () ->
+                  Lfm_compile.Publish.publish ~par ~keep_rest:r.partial ~dir r.outputs
+                with
                 | Ok () ->
                     (* After a full build, the cache keeps only what this site uses (6.3). *)
                     (if not r.partial then

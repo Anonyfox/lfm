@@ -28,4 +28,7 @@ val escape_text : string -> string
 (** For HTML text and double-quoted attribute values: ampersand, angle brackets and both quotes
     become character references. *)
 
+val size : node list -> int
+(** [String.length (to_string nodes)], without building the string. *)
+
 val to_string : node list -> string

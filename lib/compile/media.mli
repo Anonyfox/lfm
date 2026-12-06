@@ -26,6 +26,7 @@ type result = {
 }
 
 val run :
+  ?par:Lfm_par.t ->
   mode:mode ->
   root:string ->
   outdir:string ->

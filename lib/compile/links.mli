@@ -8,7 +8,12 @@ type page = {
 }
 
 val check :
-  ?base:string -> slash:bool -> declared:string list -> page list -> Lfm_base.Diagnostic.t list
+  ?par:Lfm_par.t ->
+  ?base:string ->
+  slash:bool ->
+  declared:string list ->
+  page list ->
+  Lfm_base.Diagnostic.t list
 (** [declared]: every string value in the site's config; an external URL must be one of them.
     [base]: the site's own origin and path; links to it are internal. *)
 
