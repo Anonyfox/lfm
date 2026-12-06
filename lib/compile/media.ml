@@ -156,11 +156,20 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
      is an ordinary SVG: a share card for the page that shares it, an SVG in a page's folder for that
      page, any other for the site alone. *)
   let rendered = Hashtbl.create 8 and svg_used = ref [] in
-  let write_cached name text =
+  (* None when .lfm/ cannot take it (a full disk, no permission): reported, and the reference that
+     needed it is then broken, not a crash. *)
+  let write_cached ~file name text =
     let path = Filename.concat cache name in
-    if not (Sys.file_exists path) then Fs.write_atomic path text;
-    svg_used := name :: !svg_used;
-    path
+    match if not (Sys.file_exists path) then Fs.write_atomic path text with
+    | () ->
+        svg_used := name :: !svg_used;
+        Some path
+    | exception Sys_error e ->
+        report
+          (Rule.at Compile_rules.image file
+             (Printf.sprintf "%s could not be written to lfm's cache: %s." name e)
+             ~fix:"Check that .lfm/ is writable and the disk has space.");
+        None
   in
   (* The page whose folder holds a file: up the file's folders to the first page folder (pages never
      hold pages), O(depth) rather than O(pages). *)
@@ -180,7 +189,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     if not (Ext.svg abs) then Ok abs
     else
       let owner = match social with Some (p : page) -> Some p.path | None -> owner_of abs in
-      locked @@ fun () ->
+      (* Resolution runs on one domain, after the parallel collection: no lock needed here. *)
       match Hashtbl.find_opt rendered (abs, owner) with
       | Some r -> r
       | None ->
@@ -191,18 +200,14 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                 | Error ds ->
                     List.iter report ds;
                     Error ()
-                | Ok svg ->
-                    let path = write_cached (Digest.to_hex (Digest.string svg) ^ ".svg") svg in
-                    Hashtbl.replace sources path
-                      {
-                        abs = path;
-                        display = abs;
-                        pages = [];
-                        info = None;
-                        digest = None;
-                        stamp = Index.stamp path;
-                      };
-                    Ok path)
+                | Ok svg -> (
+                    match
+                      write_cached ~file:abs (Digest.to_hex (Digest.string svg) ^ ".svg") svg
+                    with
+                    | Some path ->
+                        ignore (source ~display:abs path);
+                        Ok path
+                    | None -> Error ()))
             | _ -> Ok abs
           in
           Hashtbl.replace rendered (abs, owner) r;
@@ -320,10 +325,15 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     | Some abs -> Some abs
     | None when pages = [] -> None
     | None ->
-        let svg = Icons.identicon (if site_url = "" then root else site_url) in
-        let path = write_cached (Digest.to_hex (Digest.string svg) ^ ".svg") svg in
-        ignore (source ~display:(Filename.concat root "icon.svg") path);
-        Some path
+        (* Seeded by the site's URL, or its folder's name: the same in every checkout. *)
+        let svg = Icons.identicon (if site_url = "" then Filename.basename root else site_url) in
+        Option.map
+          (fun path ->
+            ignore (source ~display:(Filename.concat root "icon.svg") path);
+            path)
+          (write_cached ~file:(Filename.concat root "icon.svg")
+             (Digest.to_hex (Digest.string svg) ^ ".svg")
+             svg)
   in
   let icon_of (p : page) =
     match Hashtbl.find_opt page_icon p.path with Some a -> Some a | None -> site_icon
@@ -376,6 +386,18 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         locked (fun () -> s.digest <- Some d);
         d
   in
+  (* A file shipped as it is is read now, while planning: one that cannot be read (no permission,
+     vanished) is reported at its reference and broken, never an exception in the parallel phase. *)
+  let copied ~file (s : source) =
+    match digest s with
+    | _ -> Copied s
+    | exception Sys_error e ->
+        report
+          (Rule.at Compile_rules.missing file
+             (Printf.sprintf "%s cannot be read: %s." s.display e)
+             ~fix:"Check that the file exists and is readable.");
+        Broken
+  in
   (* ── 3. Plan ── *)
   let variants = Variant.registry ~root cache in
   let variant ?fonts (s : source) op =
@@ -406,7 +428,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     if not (readable ~file s) then Broken
     else
       match still s with
-      | None -> Copied s
+      | None -> copied ~file s
       | Some i -> (
           let sw = i.width in
           let width =
@@ -478,7 +500,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
           match still s with
           | Some i ->
               Single (variant s (Webp (if kind = Picture then min i.width max_width else i.width)))
-          | None -> Copied s)
+          | None -> copied ~file s)
     | Social -> (
         if not (readable ~file s) then Broken
         else
@@ -495,8 +517,8 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
                         component folder (web fonts in .woff2 are not read here).");
               Single (variant ~fonts s Social)
           | Some (Ok _) -> Single (variant s Social)
-          | _ -> Copied s)
-    | Img | Icon | File -> Copied s
+          | _ -> copied ~file s)
+    | Img | Icon | File -> copied ~file s
   in
   let img_plans = Hashtbl.create 32 in
   List.iter

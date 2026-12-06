@@ -158,3 +158,17 @@ let%test "a symlink into lfm's output is refused like a path into it [budget 400
   List.exists
     (fun (d : Diagnostic.t) -> Text.contains d.message "into lfm's own output or cache")
     s.findings
+
+let%test
+    "an unreadable linked file is a finding at its reference, not a crash [budget 400ms: a compile]"
+    =
+  site_with [ "a" ] @@ fun root ->
+  let pdf = Filename.concat root "a/brochure.pdf" in
+  Fs.write_atomic pdf "%PDF";
+  Unix.chmod pdf 0;
+  Fs.write_atomic
+    (Filename.concat root "a/page.html")
+    {|<!doctype html><html lang="en"><head><title>T</title></head><body><a href="brochure.pdf">B</a></body></html>|};
+  let s = targets [ Filename.concat root "a" ] in
+  Unix.chmod pdf 0o644;
+  List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "cannot be read") s.findings
