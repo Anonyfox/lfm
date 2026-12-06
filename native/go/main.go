@@ -312,12 +312,8 @@ func reply(r response, outLen *C.size_t) *C.uchar {
 		h, total, _ = w.header(response{Error: "cannot encode the answer: " + err.Error()})
 	}
 	// Straight into C memory: the code is copied once on this side.
+	// cgo's malloc never returns nil: it ends the process when memory is gone.
 	p := C.malloc(C.size_t(total))
-	if p == nil {
-		// Out of memory: no answer, which the OCaml side reports as one.
-		*outLen = 0
-		return nil
-	}
 	w.into(unsafe.Slice((*byte)(p), total), h)
 	*outLen = C.size_t(total)
 	return (*C.uchar)(p)

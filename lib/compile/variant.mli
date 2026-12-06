@@ -1,6 +1,6 @@
 (** An encoded image (6.2): what is made from which source, its cache entry keyed by every input
-    (source bytes, operation, encoder recipe, fonts), and its content-hashed name under [_assets/].
-*)
+    (source bytes, operation, the encoder's own key, fonts, an SVG's image files), and its
+    content-hashed name under [_assets/]. *)
 
 type op =
   | Webp of int  (** A WebP at this width. *)

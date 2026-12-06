@@ -8,8 +8,9 @@ type op = Webp of int | Social | Icon of Icons.size
 let webp_quality = 78.
 let social_quality = 82.
 
-(* Bump when an encode changes for the same inputs, so stale cache entries are never reused. *)
-let recipe = "img1"
+(* The encoder's identity: the native archive's key, which changes with every source, lock file and
+   toolchain behind it, so a new encoder never serves an old cache entry. *)
+let encoder = lazy (Lfm_native.Image.encoder ())
 
 type t = {
   src : string;
@@ -108,7 +109,9 @@ let get r ~digest ~display ?(fonts = []) src op =
     Digest.to_hex
       (Digest.string
          (String.concat "|"
-            [ digest; op_s; recipe; file_key fonts; file_key (images_of r ~display src) ]))
+            [
+              digest; op_s; Lazy.force encoder; file_key fonts; file_key (images_of r ~display src);
+            ]))
   in
   match Hashtbl.find_opt r.table key with
   | Some v -> v

@@ -71,6 +71,10 @@ end
 module Image : sig
   type format = Jpeg | Png | Webp | Gif | Svg
 
+  val encoder : unit -> string
+  (** The encoder's identity (the native archive's key): it changes whenever the encoders could
+      produce other bytes for the same input. *)
+
   val format_name : format -> string
   (** ["jpeg"], ["png"], …: the names the probe answers with. *)
 

@@ -244,6 +244,8 @@ module Image = struct
   type format = Jpeg | Png | Webp | Gif | Svg
   type info = { format : format; width : int; height : int; animated : bool; cmyk : bool }
 
+  let encoder () = rs_version ()
+
   let format_name = function
     | Jpeg -> "jpeg"
     | Png -> "png"

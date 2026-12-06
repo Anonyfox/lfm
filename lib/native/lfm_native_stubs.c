@@ -36,10 +36,17 @@ value lfm_native_go_version(value unit) {
   CAMLreturn(s);
 }
 
-typedef byte *(*engine_fn)(byte *, size_t, size_t *);
+/* Every engine as the Rust exports are typed; the Go export takes a non-const pointer, so it is
+   called through an adapter rather than a cast (calling through a mismatched type is undefined). */
+typedef byte *(*engine_fn)(const byte *, size_t, size_t *);
 typedef void (*release_fn)(byte *, size_t);
 
 static void go_release(byte *p, size_t n) { (void)n; lfm_go_free(p); }
+
+static byte *js_bundle(const byte *req, size_t n, size_t *out) {
+  /* esbuild only reads the request; cgo cannot spell const. */
+  return lfm_js_bundle((byte *)req, n, out);
+}
 
 /* An engine that answers nothing (it never should) gives an empty string, which the OCaml side
    reports as an error like any unreadable answer: no exception escapes the result contract. */
@@ -61,17 +68,17 @@ static value call(value req, engine_fn engine, release_fn release) {
 }
 
 value lfm_native_css_bundle(value req) {
-  return call(req, (engine_fn)lfm_css_bundle, lfm_rs_free);
+  return call(req, lfm_css_bundle, lfm_rs_free);
 }
 
 value lfm_native_image_probe(value req) {
-  return call(req, (engine_fn)lfm_image_probe, lfm_rs_free);
+  return call(req, lfm_image_probe, lfm_rs_free);
 }
 
 value lfm_native_image_encode(value req) {
-  return call(req, (engine_fn)lfm_image_encode, lfm_rs_free);
+  return call(req, lfm_image_encode, lfm_rs_free);
 }
 
 value lfm_native_js_bundle(value req) {
-  return call(req, lfm_js_bundle, go_release);
+  return call(req, js_bundle, go_release);
 }

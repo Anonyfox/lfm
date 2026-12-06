@@ -54,7 +54,8 @@ if [ ! -f "$dir/.complete" ]; then
     echo "lfm native: building archives for key $key ($os-$arch), once" >&2
     # Cargo's build folder per platform: a Linux build in a container never clobbers the macOS one.
     target="$here/_prebuilt/cargo-target-$os-$arch"
-    (cd "$here/rust" && CARGO_TARGET_DIR="$target" cargo build --release --quiet)
+    # The key goes into the archive: image caches key on it, so a new encoder never serves old output.
+    (cd "$here/rust" && LFM_NATIVE_KEY="$key" CARGO_TARGET_DIR="$target" cargo build --release --quiet)
     cp "$target/release/liblfm_native.a" "$tmp/liblfm_rs.a"
     # netgo and osusergo: Go's own resolver and user lookup, so a static binary needs no libc NSS.
     (cd "$here/go" && CGO_ENABLED=1 go build -buildmode=c-archive -trimpath -tags netgo,osusergo -ldflags="-s -w" -o "$tmp/liblfm_go.a" .)
