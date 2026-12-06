@@ -1,7 +1,8 @@
 /* Exchanging two paths in one step, where the operating system can: macOS renamex_np with
    RENAME_SWAP, Linux renameat2 with RENAME_EXCHANGE. Readers then see the old tree or the new one,
-   never neither. Answers 0, or the errno; where the system or the filesystem cannot (ENOTSUP,
-   ENOSYS, or EINVAL on Linux filesystems without RENAME_EXCHANGE), the caller renames twice. */
+   never neither. Answers 0, or the errno. Whatever the reason it fails (no support in the system
+   or the filesystem, or anything else), the caller falls back to two renames, which also recover
+   from every failure the exchange could have. */
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
 #include <caml/threads.h>

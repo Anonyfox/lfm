@@ -10,6 +10,8 @@
 # `ensure.sh --key` prints the key of the current sources and toolchains and builds nothing; asking
 # the pinned folders for their versions may make rustup or Go install the pinned toolchains first,
 # so the key names the toolchains a build would use.
+# `ensure.sh --asset` prints the release asset's name (without .tar.gz), which is also its folder
+# under _prebuilt/ after "native-".
 # `ensure.sh --fetch` only fetches a published key's archives, building nothing: CI runs it with a
 # token, then builds in a step without one.
 # Dune re-runs this script when the sources change. After a system compiler or SDK update (a new Xcode,
@@ -21,12 +23,14 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # native/ensure.sh.
 # (Cut at the last /_build: a checkout may itself sit under a folder named like one.)
 case "$here" in */_build/* | */_build-*/*) here="${here%/_build*}/native" ;; esac
-os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"; [ "$arch" = aarch64 ] && arch=arm64
+# Architectures by the names releases use (Go's): arm64 and amd64, whatever uname calls them.
+os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; x86_64 | amd64) arch=amd64 ;; *) arch="$(uname -m)" ;; esac
 # Consumer binaries run on macOS 13 and later; the archives' C parts (libwebp, mozjpeg, ...) are built
 # for it, not for the build machine's version.
 [ "$os" = darwin ] && export MACOSX_DEPLOYMENT_TARGET=13.0
 if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
-key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/src go -type f ! -name '*_test.go' 2>/dev/null \
+key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/build.rs rust/src go -type f ! -name '*_test.go' ! -name tests.rs 2>/dev/null \
           | LC_ALL=C sort | xargs "${sha[@]}";
         echo "$os-$arch"
         # In their own folders, where the pins (rust-toolchain.toml, go.mod) choose the version.
@@ -39,6 +43,7 @@ key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-
         if [ "$os" = darwin ]; then xcrun --show-sdk-version 2>/dev/null || true
         else ldd --version 2>&1 | head -n 1 || true; fi) | "${sha[@]}" | cut -c1-16)"
 if [ "${1:-}" = --key ]; then echo "$key"; exit 0; fi
+if [ "${1:-}" = --asset ]; then echo "native-$key-$os-$arch"; exit 0; fi
 fetch_only=false
 if [ "${1:-}" = --fetch ]; then fetch_only=true; shift; fi
 dir="$here/_prebuilt/$key-$os-$arch"
@@ -51,14 +56,15 @@ if [ ! -f "$dir/.complete" ]; then
   fetched=false
   # From lfm's own repository only, whatever the checkout's remote. The .sha256 catches a broken
   # download; the build attestation, made by lfm's CI when it built the archive, proves where it came
-  # from. Without both the archives are built here instead.
+  # from (only the workflow that publishes them is trusted). Without both they are built here.
   repo=Anonyfox/lfm
   if command -v gh >/dev/null 2>&1 \
      && gh release download "native-$key" --repo "$repo" --pattern "$asset" --pattern "$asset.sha256" \
           --dir "$tmp" --clobber >/dev/null 2>&1; then
     if [ -f "$tmp/$asset.sha256" ] \
        && [ "$(cd "$tmp" && "${sha[@]}" "$asset" | cut -d' ' -f1)" = "$(cut -d' ' -f1 < "$tmp/$asset.sha256")" ] \
-       && gh attestation verify "$tmp/$asset" --repo "$repo" >/dev/null 2>&1 \
+       && gh attestation verify "$tmp/$asset" --repo "$repo" \
+            --signer-workflow "$repo/.github/workflows/rewrite.yml" >/dev/null 2>&1 \
        && tar -xzf "$tmp/$asset" -C "$tmp" && [ -f "$tmp/liblfm_rs.a" ] && [ -f "$tmp/liblfm_go.a" ]; then
       fetched=true
     fi

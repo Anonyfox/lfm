@@ -6,7 +6,8 @@ val printable : string -> string
     terminal. *)
 
 val relative : string -> string
-(** A path relative to the working folder when it lies inside it. *)
+(** A path relative to the working folder when it lies inside it, as written (the human report makes
+    it {!printable}; JSON carries it exactly). *)
 
 val report : ?body:(Lfm_tty.Tty.caps -> string) -> Lfm_tty.Tty.caps -> Lfm_base.Report.t -> string
 (** [body] prints the report's [data] for people, between the headline and the findings. *)

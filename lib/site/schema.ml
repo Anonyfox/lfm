@@ -25,18 +25,26 @@ let offer =
       ("stripe", Any);
     ]
 
+(* The keys lfm itself reads by name, spelled once. *)
+module Key = struct
+  let url = "url"
+  let trailing_slash = "trailingSlash"
+  let assets = "assets"
+  let pages = "pages"
+end
+
 let spec =
   [
     ("title", String_k, "The page title: browser tab, search results, share previews.");
     ("description", String_k, "One sentence for search results and share previews.");
-    ( "url",
+    ( Key.url,
       Base_url,
       "The site's base URL (https, absolute); a page's URL is the base plus its path." );
     ("language", String_k, "The page's language as a BCP 47 tag, such as en or de-AT.");
-    ( "trailingSlash",
+    ( Key.trailing_slash,
       Bool_k,
       "The site's URL style: true for /pricing/ (default), false for /pricing." );
-    ( "assets",
+    ( Key.assets,
       One_of [ "dynamic"; "compact"; "efficient" ],
       "Bundling: dynamic (default), compact (one file per page) or efficient (no inlining)." );
     ( "intensity",
@@ -68,7 +76,7 @@ let spec =
 let keys = List.map (fun (name, _, doc) -> { name; doc }) spec
 
 (* Keys that hold for the whole site, so in a site only lfm-root.json sets them. *)
-let site_wide = [ "url"; "trailingSlash"; "assets" ]
+let site_wide = [ Key.url; Key.trailing_slash; Key.assets ]
 
 (* What lfm derives for every page from the folders: no config may set these. *)
 let derived = [ "path"; "parent"; "children"; "ancestors" ]
@@ -106,12 +114,57 @@ let rec check path kind (c : Config.t) =
       (* Page URLs are the base plus a path: a query or fragment would sit in the middle of each. *)
       bad "a base URL without ? or #"
         "Keep only the scheme, host and path: https://example.com/docs."
-  | (Base_url | Https_url), String s ->
-      (* A host after the scheme: https:/// has none. *)
-      if String.starts_with ~prefix:"https://" s && String.length s > 8 && s.[8] <> '/' then []
-      else if String.starts_with ~prefix:"http://" s then
+  | ((Base_url | Https_url) as kind), String s ->
+      if String.starts_with ~prefix:"http://" s then
         bad "an https URL" ("Write " ^ "https://" ^ String.sub s 7 (String.length s - 7) ^ ".")
-      else bad "an absolute https URL" "Write it like https://example.com/."
+      else if not (String.starts_with ~prefix:"https://" s) then
+        bad "an absolute https URL" "Write it like https://example.com/."
+      else
+        let rest = String.sub s 8 (String.length s - 8) in
+        let cut = Option.value ~default:(String.length rest) (String.index_opt rest '/') in
+        let host = String.sub rest 0 cut
+        and path = String.sub rest cut (String.length rest - cut) in
+        (* The host as browsers and lfm both read it: a name and an optional port, no user. *)
+        let name, port =
+          match String.rindex_opt host ':' with
+          | Some i ->
+              (String.sub host 0 i, Some (String.sub host (i + 1) (String.length host - i - 1)))
+          | None -> (host, None)
+        in
+        let host_ok =
+          name <> ""
+          && String.for_all
+               (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '.' | '-' -> true | _ -> false)
+               name
+          &&
+          match port with
+          | None -> true
+          | Some p -> p <> "" && String.for_all (function '0' .. '9' -> true | _ -> false) p
+        in
+        (* A base URL's path is printed into every page's address: URL characters only. A
+           checkout link may carry a query, but nothing a browser would rewrite (\) or that would
+           need quoting in HTML. *)
+        let path_ok =
+          String.for_all
+            (fun c ->
+              match c with
+              | 'a' .. 'z'
+              | 'A' .. 'Z'
+              | '0' .. '9'
+              | '-' | '.' | '_' | '~' | '/' | '%' | '!' | '$' | '&' | '(' | ')' | '*' | '+' | ','
+              | ';' | '=' | ':' | '@' ->
+                  true
+              | '?' | '#' | '\'' -> kind = Https_url
+              | _ -> false)
+            path
+        in
+        if not host_ok then
+          bad "an https URL with a host name (and an optional port), no user"
+            "Write it like https://example.com/."
+        else if not path_ok then
+          bad "a URL of URL characters only"
+            "Percent-encode other characters (a space is %20), and write / rather than \\."
+        else []
   | (Base_url | Https_url), _ ->
       bad "an absolute https URL" "Write it like \"https://example.com/\"."
   | Count, Int n when n >= 0 -> []
@@ -183,7 +236,7 @@ let validate ~site (c : Config.t) =
                    (Printf.sprintf "The config has no %s." k)
                    (Printf.sprintf "Add \"%s\" to lfm.json%s." k
                       (if site then " or lfm-root.json" else ""))))
-          (required @ if site then [] else [ "url" ])
+          (required @ if site then [] else [ Key.url ])
   | _ -> []
 
 (* A page's null removes an inherited key (Config.merge), so a limit the root sets would vanish: in
@@ -392,6 +445,11 @@ let%test "rule levels name real rules; a base URL is scheme, host and path" =
      = []
   && msgs ("{" ^ base ^ {|,"offers":{"a":{"sku":"a","checkout":"http://buy.example/x"}}}|})
      = [ "offers.a.checkout must be an https URL." ]
+  (* a host is a name and a port; a path is URL characters *)
+  && List.for_all
+       (fun u -> msgs ("{" ^ base ^ {|,"url":"|} ^ u ^ {|"}|}) <> [])
+       [ "https://:80"; "https://user@host.dev"; {|https://a.com\\b/docs|}; "https://a.com/<x>" ]
+  && msgs ("{" ^ base ^ {|,"url":"https://a-b.example.com:8443/docs/v2"}|}) = []
 
 let%test "an invalid level is one finding; a base URL needs a host" =
   let root = cfg "lfm-root.json" {|{"rules":{"config.unused":"error"}}|} in

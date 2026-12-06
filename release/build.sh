@@ -81,8 +81,8 @@ darwin() {
 
 linux() { # <arm64|amd64>
   local arch="$1" image="lfm-release-linux-$1"
-  # The image is built from lfm.opam and the Dockerfile only.
-  (cd "$root" && tar -cf - lfm.opam release/linux.Dockerfile) \
+  # The image is built from lfm.opam, the toolchain pins and the Dockerfile only.
+  (cd "$root" && tar -cf - lfm.opam native/rust/rust-toolchain.toml native/go/go.mod release/linux.Dockerfile) \
     | docker build --quiet --platform "linux/$arch" -t "$image" -f release/linux.Dockerfile - >/dev/null
   local bin="$dist/.lfm-linux-$arch"
   rm -f "$bin"; cleanup+=("$bin")
@@ -94,7 +94,7 @@ linux() { # <arm64|amd64>
       # Sources only, named one by one: no build folder a local cargo or editor left in the tree.
       tar -C /src -cf - dune-project dune lfm.opam bin lib vendor \
           native/dune native/ensure.sh native/emit_flags.sh \
-          native/rust/Cargo.toml native/rust/Cargo.lock native/rust/rust-toolchain.toml \
+          native/rust/Cargo.toml native/rust/Cargo.lock native/rust/rust-toolchain.toml native/rust/build.rs \
           native/rust/src native/go | tar -xf -
       opam exec -- dune build --profile release bin/main.exe >&2
       bin=_build/default/bin/main.exe

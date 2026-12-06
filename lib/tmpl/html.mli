@@ -21,8 +21,8 @@ type node =
 val void : string -> bool
 (** Elements that have no end tag: [br], [img], [meta], … *)
 
-val raw_text : string -> bool
-(** [script] and [style]: their content is raw text. *)
+val raw_text : string -> Lit.lang option
+(** The raw-text elements of HTML, by the language of their text: [script] and [style]. *)
 
 val escape_text : string -> string
 (** For HTML text and double-quoted attribute values: ampersand, angle brackets and both quotes

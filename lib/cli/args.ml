@@ -13,8 +13,9 @@ type t =
   | Run of parsed
   | Usage_error of { command : Spec.command option; json : bool; finding : Diagnostic.t }
 
-let has p name = List.mem_assoc name p.flags
-let%fixture value p name = Option.join (List.assoc_opt name p.flags)
+(* By the flag itself, never its spelling: a lookup of a flag that does not exist cannot compile. *)
+let has p (f : Spec.flag) = List.mem_assoc f.long p.flags
+let%fixture value p (f : Spec.flag) = Option.join (List.assoc_opt f.long p.flags)
 
 let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in
@@ -135,7 +136,20 @@ let asks_help args =
 
 let parse args =
   (* Flags before the command (lfm --json compile) belong to it. *)
+  (* A flag that takes a value in any command (--origin URL) takes the next word with it. *)
+  let takes_value a =
+    String.length a > 2
+    && String.starts_with ~prefix:"--" a
+    && (not (String.contains a '='))
+    &&
+    let name = String.sub a 2 (String.length a - 2) in
+    List.exists
+      (fun (c : Spec.command) ->
+        List.exists (fun (f : Spec.flag) -> f.long = name && f.value <> None) c.flags)
+      Spec.commands
+  in
   let rec split_leading acc = function
+    | a :: v :: rest when takes_value a -> split_leading (v :: a :: acc) rest
     | a :: rest
       when String.starts_with ~prefix:"-" a
            && not (List.mem a [ "--help"; "-h"; "--version"; "-V" ]) ->
@@ -149,6 +163,15 @@ let parse args =
       usage_error ~json:(wants_json leading)
         (Printf.sprintf "%s needs a command." (String.concat " " leading))
         "Run lfm for the guide and every command."
+  (* lfm --help compile is lfm compile --help. *)
+  | ("--help" | "-h") :: name :: more when not (String.starts_with ~prefix:"-" name) -> (
+      let json = wants_json (leading @ more) in
+      match Spec.find name with
+      | Some c -> Help { command = c; json }
+      | None ->
+          usage_error ~json
+            (Printf.sprintf "lfm has no command %s." (Text.quote name))
+            "Run lfm for the guide and every command.")
   | ("--help" | "-h") :: more -> Guide { json = wants_json (leading @ more) }
   | ("--version" | "-V") :: more -> parse_command Spec.version (leading @ more)
   | name :: more -> (
@@ -174,14 +197,14 @@ let parse args =
 
 let%test "flags parse in any position" =
   match parse [ "compile"; "--json"; "blog"; "--strict-warnings" ] with
-  | Run p -> p.positionals = [ "blog" ] && has p "json" && has p "strict-warnings"
+  | Run p -> p.positionals = [ "blog" ] && has p Spec.json && has p Spec.strict
   | _ -> false
 
 let%test "flag values parse inline and separately" =
   match
     (parse [ "check"; "x"; "--origin=https://a" ], parse [ "check"; "x"; "--origin"; "https://a" ])
   with
-  | Run a, Run b -> value a "origin" = Some "https://a" && value b "origin" = Some "https://a"
+  | Run a, Run b -> value a Spec.origin = Some "https://a" && value b Spec.origin = Some "https://a"
   | _ -> false
 
 let%test "a typo gets a did-you-mean fix" =
@@ -208,7 +231,7 @@ let%test
     "flags before the command belong to it; --json=… asks for JSON; a flag given twice is an error"
     =
   (match parse [ "--json"; "compile"; "blog" ] with
-    | Run p -> p.command.name = "compile" && has p "json" && p.positionals = [ "blog" ]
+    | Run p -> p.command.name = "compile" && has p Spec.json && p.positionals = [ "blog" ]
     | _ -> false)
   && (match parse [ "--json" ] with Usage_error { json = true; _ } -> true | _ -> false)
   && (match parse [ "compile"; "--json=yes" ] with
@@ -236,4 +259,14 @@ let%test "--json after -- is a positional, never a request for JSON" =
   &&
   match parse [ "config"; "a"; "b"; "c"; "--"; "--json" ] with
   | Usage_error { json; _ } -> not json
-  | _ -> true
+  | _ -> false
+
+let%test "flags before the command: a value goes with its flag; --help names a command" =
+  (match parse [ "--origin"; "https://x.dev"; "check"; "page" ] with
+    | Run { command; _ } -> command.name = "check"
+    | _ -> false)
+  && (match parse [ "--help"; "compile" ] with
+    | Help { command; _ } -> command.name = "compile"
+    | _ -> false)
+  && (match parse [ "-h"; "bogus" ] with Usage_error _ -> true | _ -> false)
+  && match parse [ "--help" ] with Guide _ -> true | _ -> false

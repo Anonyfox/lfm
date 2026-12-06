@@ -16,13 +16,15 @@ val exchange : string -> string -> (unit, string) result
     system or filesystem cannot: then the caller renames twice. *)
 
 val rm_rf : string -> unit
-(** The file or folder and everything in it; nothing when it does not exist. *)
+(** The file or folder and everything in it; nothing when it does not exist, or where a part
+    vanished meanwhile. Raises [Unix.Unix_error] or [Sys_error] when something cannot be removed
+    (permissions, a busy mount): callers report it. *)
 
 val files_under : ?follow:bool -> ?enter:(string -> bool) -> string -> string list
 (** Every file under a folder, as paths relative to it, sorted; FIFOs, sockets and devices are left
     out. With [follow], symlinks are followed (each folder walked once); without, a symlink is
-    listed as an entry of its own. A folder [enter] refuses (given its relative path) is listed as
-    an entry instead of walked. *)
+    listed as an entry of its own; the folder given is followed either way. A folder [enter] refuses
+    (given its relative path) is listed as an entry instead of walked. *)
 
 val absolute : ?cwd:string -> string -> string
 (** An absolute, normalised path: relative to [cwd] (default: the working folder), with ["."],

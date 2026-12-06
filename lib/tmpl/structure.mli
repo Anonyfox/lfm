@@ -11,9 +11,10 @@
       none in CSS outside a declaration's value, and none where the element's end tag could begin.
 *)
 
+(** A piece of an attribute value, a raw element's body or a JS or CSS file. *)
 type part =
-  | Lit of string
-  | Hole of Ast.expr  (** An attribute value: literal text and expressions. *)
+  | Lit of string  (** Text as written. *)
+  | Hole of Ast.expr  (** An expression, printed there. *)
 
 type attr =
   | Attr of { name : string; value : part list option; loc : Ast.loc }
@@ -30,8 +31,9 @@ type node =
       self_closing : bool;
       loc : Ast.loc;
     }
-  | Raw_element of { name : string; attrs : attr list; body : part list; loc : Ast.loc }
-      (** [script] or [style]: [Hole]s are JS literals or CSS values. *)
+  | Raw_element of { lang : Lit.lang; attrs : attr list; body : part list; loc : Ast.loc }
+      (** A script ([Js]) or style ([Css]) element in HTML: its [Hole]s print JS literals or CSS
+          values. *)
   | Comment of string
   | Doctype of string
   | If of { branches : (Ast.expr * node list) list; else_ : node list option; loc : Ast.loc }
@@ -56,7 +58,7 @@ val build : Ast.template -> (node list, Lfm_base.Diagnostic.t) result
 val url_attr : string -> bool
 (** Attributes whose value is a URL: [href], [src], [action], [srcset], … *)
 
-val build_raw : js:bool -> Ast.template -> (part list, Lfm_base.Diagnostic.t) result
+val build_raw : lang:Lit.lang -> Ast.template -> (part list, Lfm_base.Diagnostic.t) result
 (** A [.js] or [.css] file as a template: literal text and values. A value inside a string or
     comment is an error, and blocks belong to HTML. *)
 

@@ -48,6 +48,49 @@ type arith = Plus | Minus | Times | Modulo
 
 (* Python's modulo takes the sign of the divisor: -7 % 3 is 2, as in Jinja. Corrected only when the
    signs differ, so no sum can overflow (y = min_int included). *)
+(* JSON that stays inert wherever lfm prints it (5.5): in HTML no character ends a tag or an
+   attribute ("<", ">", "&", "'"); in a script "<" never closes it early and U+2028/9 are not line
+   breaks in older JS. "/", "`" and "$" are escaped too, a second fence behind Structure, which keeps
+   every value in code: a regex, a single-quoted string or a template literal could not be left
+   even if it were wrong. A double-quoted string could ('"' has no other JSON spelling), which is
+   why Structure's reading of the code is what keeps values in place. *)
+let inert_json s =
+  let n = String.length s in
+  let b = Buffer.create (n + 8) in
+  let rec go i =
+    if i < n then
+      match s.[i] with
+      | '<' ->
+          Buffer.add_string b "\\u003c";
+          go (i + 1)
+      | '>' ->
+          Buffer.add_string b "\\u003e";
+          go (i + 1)
+      | '&' ->
+          Buffer.add_string b "\\u0026";
+          go (i + 1)
+      | '\'' ->
+          Buffer.add_string b "\\u0027";
+          go (i + 1)
+      | '/' ->
+          Buffer.add_string b "\\u002f";
+          go (i + 1)
+      | '`' ->
+          Buffer.add_string b "\\u0060";
+          go (i + 1)
+      | '$' ->
+          Buffer.add_string b "\\u0024";
+          go (i + 1)
+      | '\xe2' when i + 2 < n && s.[i + 1] = '\x80' && (s.[i + 2] = '\xa8' || s.[i + 2] = '\xa9') ->
+          Buffer.add_string b (if s.[i + 2] = '\xa8' then "\\u2028" else "\\u2029");
+          go (i + 3)
+      | c ->
+          Buffer.add_char b c;
+          go (i + 1)
+  in
+  go 0;
+  Buffer.contents b
+
 let floor_mod x y =
   let r = x mod y in
   if r <> 0 && r < 0 <> (y < 0) then r + y else r
@@ -389,26 +432,12 @@ and filter loc name v args kwargs =
                l)
       | _ -> fail Tmpl_rules.render loc "map needs attribute=…." "Write map(attribute=\"name\").")
   | Items, V.Map m -> V.List (List.map (fun (k, x) -> V.List [ V.Str k; x ]) m)
-  | Tojson, _ ->
-      let json =
-        match V.to_json v with
-        | Some j -> j
-        | None ->
-            fail Tmpl_rules.render loc "A component's HTML cannot become JSON."
-              "Pass values, not component output."
-      in
-      (* Safe inside HTML: no character that ends a tag or an attribute survives (5.5). *)
-      let s = Json.to_string json in
-      let b = Buffer.create (String.length s) in
-      String.iter
-        (function
-          | '<' -> Buffer.add_string b "\\u003c"
-          | '>' -> Buffer.add_string b "\\u003e"
-          | '&' -> Buffer.add_string b "\\u0026"
-          | '\'' -> Buffer.add_string b "\\u0027"
-          | c -> Buffer.add_char b c)
-        s;
-      V.Str (Buffer.contents b)
+  | Tojson, _ -> (
+      match V.to_json v with
+      | Some j -> V.Str (inert_json (Json.to_string j))
+      | None ->
+          fail Tmpl_rules.render loc "A component's HTML cannot become JSON."
+            "Pass values, not component output.")
   | (Length | First | Last | Join | Sort | Selectattr | Rejectattr | Map_attr), _ -> bad "a list"
   | Reverse, _ -> bad "a list or a string"
   | Items, _ -> bad "a map"
@@ -454,7 +483,9 @@ and call env sc loc name kwargs body =
 and present env sc (e : expr) =
   match e.e with
   | Var x -> ( match lookup sc x with Some v -> Some v | None -> List.assoc_opt x env.globals)
-  | Attr (a, f) -> Option.bind (present env sc a) (fun b -> attr_of e.loc b f)
+  (* A field of something that is not a map is simply not there: is defined answers false. *)
+  | Attr (a, f) ->
+      Option.bind (present env sc a) (function V.Map _ as b -> attr_of e.loc b f | _ -> None)
   | Index (a, i) ->
       Option.bind (present env sc a) (fun b ->
           match (b, eval env sc i) with
@@ -490,15 +521,19 @@ and scalar loc ~where = function
         "Print a field of it."
 
 and css_check loc s =
-  (* A comment opener would swallow the rest of the stylesheet: "/*" and "*/" are refused too. *)
+  (* A comment opener would swallow the rest of the stylesheet: "/*" and "*/" are refused too, and
+     a value starting with "*" or ending with "/", which could make one with the text around it
+     (calc(1px /{{ v }}) with v = "*x"). *)
+  let n = String.length s in
   if
-    String.exists
-      (function
-        (* & too, kept out though values never reach an SVG style (where a character reference
-           would be decoded first); and the form feed, which CSS reads as a line break. *)
-        | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' | '&' | '\012' -> true
-        | _ -> false)
-      s
+    (n > 0 && (s.[0] = '*' || s.[n - 1] = '/'))
+    || String.exists
+         (function
+           (* & too, a second fence wherever a character reference could be decoded first; and the
+           form feed, which CSS reads as a line break. *)
+           | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' | '&' | '\012' -> true
+           | _ -> false)
+         s
     || Lfm_base.Text.contains s "/*" || Lfm_base.Text.contains s "*/"
   then
     fail Tmpl_rules.render loc
@@ -518,6 +553,20 @@ and url_check loc attr v =
   in
   List.iter
     (fun u ->
+      (* What decides the scheme is read after the browser decodes character references:
+         "&#106;avascript:" and "javascript&colon;" are javascript:. A reference there is refused;
+         past the first / ? or # it is part of a path or query, which no scheme reads. *)
+      let head =
+        match (String.index_from_opt u 0 '/', String.index_opt u '?', String.index_opt u '#') with
+        | a, b, c ->
+            let cut = List.fold_left min (String.length u) (List.filter_map Fun.id [ a; b; c ]) in
+            String.sub u 0 cut
+      in
+      if String.contains head '&' then
+        fail Tmpl_rules.render loc
+          (Printf.sprintf "%s=%s holds a character reference where its scheme is read." attr
+             (Lfm_base.Text.quote v))
+          "Write the URL's start without & references: a path, #fragment, or https://…";
       match String.index_opt u ':' with
       | Some i when not (String.exists (fun c -> c = '/' || c = '?' || c = '#') (String.sub u 0 i))
         ->
@@ -531,41 +580,11 @@ and url_check loc attr v =
     candidates
 
 and json_literal loc v =
-  let json =
-    match V.to_json v with
-    | Some j -> j
-    | None ->
-        fail Tmpl_rules.value loc "A component's HTML cannot go into a script."
-          "Call components in HTML."
-  in
-  let s = Json.to_string json in
-  let b = Buffer.create (String.length s + 8) in
-  (* "<" can never close the script early; U+2028/9 are line breaks in older JS. "/", "'", "`" and
-     "$" (which JSON only has inside strings) are escaped too, so the literal stays inert even where
-     the template put it inside a regex, a quoted string or a template literal: Structure refuses
-     those places, and this holds should a guess about one be wrong. *)
-  let n = String.length s in
-  let i = ref 0 in
-  while !i < n do
-    if s.[!i] = '<' then Buffer.add_string b "\\u003c"
-    else if s.[!i] = '/' then Buffer.add_string b "\\u002f"
-    else if s.[!i] = '\'' then Buffer.add_string b "\\u0027"
-    else if s.[!i] = '`' then Buffer.add_string b "\\u0060"
-    else if s.[!i] = '$' then Buffer.add_string b "\\u0024"
-      (* Kept inert though values never reach an SVG script, where references are decoded. *)
-    else if s.[!i] = '&' then Buffer.add_string b "\\u0026"
-    else if
-      !i + 2 < n
-      && s.[!i] = '\xe2'
-      && s.[!i + 1] = '\x80'
-      && (s.[!i + 2] = '\xa8' || s.[!i + 2] = '\xa9')
-    then (
-      Buffer.add_string b (if s.[!i + 2] = '\xa8' then "\\u2028" else "\\u2029");
-      i := !i + 2)
-    else Buffer.add_char b s.[!i];
-    incr i
-  done;
-  Buffer.contents b
+  match V.to_json v with
+  | Some j -> inert_json (Json.to_string j)
+  | None ->
+      fail Tmpl_rules.value loc "A component's HTML cannot go into a script."
+        "Call components in HTML."
 
 and attrs env sc (al : Structure.attr list) =
   List.concat_map
@@ -615,20 +634,25 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
             Html.Element
               { name; attrs = attrs env sc a; children = nodes env sc children; self_closing }
             :: !out
-      | Structure.Raw_element { name; attrs = a; body; _ } ->
+      | Structure.Raw_element { lang; attrs = a; body; _ } ->
           let text =
             String.concat ""
               (List.map
                  (function
                    | Structure.Lit s -> s
-                   | Structure.Hole e when name = "script" -> json_literal e.loc (eval env sc e)
+                   | Structure.Hole e when lang = Lit.Js -> json_literal e.loc (eval env sc e)
                    | Structure.Hole e ->
                        css_check e.loc (scalar e.loc ~where:"a style element" (eval env sc e)))
                  body)
           in
           out :=
             Html.Element
-              { name; attrs = attrs env sc a; children = [ Html.Raw text ]; self_closing = false }
+              {
+                name = Lit.tag lang;
+                attrs = attrs env sc a;
+                children = [ Html.Raw text ];
+                self_closing = false;
+              }
             :: !out
       | Structure.If { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
@@ -684,14 +708,14 @@ let render env ~file ns =
   | html -> Ok html
   | exception Fail f -> Error (finding_of file f)
 
-let raw env ~file ~js (parts : Structure.part list) =
+let raw env ~file ~(lang : Lit.lang) (parts : Structure.part list) =
   let sc = { vars = Hashtbl.create 4; parent = None } in
   match
     String.concat ""
       (List.map
          (function
            | Structure.Lit s -> s
-           | Structure.Hole e when js -> json_literal e.loc (eval env sc e)
+           | Structure.Hole e when lang = Js -> json_literal e.loc (eval env sc e)
            | Structure.Hole e -> css_check e.loc (scalar e.loc ~where:"a CSS file" (eval env sc e)))
          parts)
   with
@@ -722,7 +746,7 @@ let%fixture page =
 
 let%fixture site = V.Map [ ("name", V.Str "Site") ]
 
-let%fixture comps =
+let%fixture comps () =
   [
     {
       Component.name = "card";
@@ -740,17 +764,17 @@ let%fixture comps =
     };
   ]
 
-let%fixture env =
+let%fixture env () =
   {
     globals = [ ("page", page); ("site", site) ];
-    components = comps;
+    components = comps ();
     site;
     record = ignore;
     origin = "";
     depth = 0;
   }
 
-let%fixture r s = Result.map Html.to_string (render env ~file:"page.html" (tpl s))
+let%fixture r s = Result.map Html.to_string (render (env ()) ~file:"page.html" (tpl s))
 
 let%test "prints escape; markup from components does not" =
   r "<h1>{{ page.title }}</h1>{{ pill(label=page.tags | join(\", \")) }}"
@@ -761,6 +785,7 @@ let%test "call blocks pass their body; components see their inputs and site only
   = Ok "<a>A hero<i>990</i></a>Site"
 
 let%test "component output is marked with its origin; a slot keeps the caller's" =
+  let env = env () in
   let rec shape = function
     | Html.Origin (o, l) -> Printf.sprintf "%s(%s)" (if o = "" then "page" else o) (shapes l)
     | Html.Element { name; children; _ } -> name ^ "[" ^ shapes children ^ "]"
@@ -805,6 +830,8 @@ let%test "is defined guards absence" =
     "{% if page.missing is defined %}a{% else %}b{% endif %}{{ 'y' if page.title is not none else \
      'n' }}"
   = Ok "by"
+  (* a field of a string is not there either *)
+  && r "{% if page.title.src is defined %}a{% else %}b{% endif %}" = Ok "b"
 
 let%test "an unknown component names the file to add" =
   match r "{{ hero(x=1) }}" with
@@ -813,7 +840,7 @@ let%test "an unknown component names the file to add" =
 
 let%test "tojson is safe inside HTML" =
   r "{{ {\"a\": \"</script>&\"} | tojson }}"
-  = Ok "{&#34;a&#34;:&#34;\\u003c/script\\u003e\\u0026&#34;}"
+  = Ok "{&#34;a&#34;:&#34;\\u003c\\u002fscript\\u003e\\u0026&#34;}"
 
 (* ── Escaping by context (5.5): one test per context, and the break-out attempts ── *)
 
@@ -827,6 +854,8 @@ let%fixture ctx_page =
       ("ok", V.Str "/pricing/#faq");
       ("mail", V.Str "mailto:a@b.c");
       ("color", V.Str "red");
+      ("star", V.Str "*x");
+      ("slash", V.Str "1/");
       ("css", V.Str "red;}body{display:none");
       ("n", V.Int 3);
       ("xs", V.List [ V.Int 1; V.Str "<" ]);
@@ -835,7 +864,9 @@ let%fixture ctx_page =
 
 let%fixture rc s =
   Result.map Html.to_string
-    (render { env with globals = [ ("page", ctx_page); ("site", site) ] } ~file:"p.html" (tpl s))
+    (render
+       { (env ()) with globals = [ ("page", ctx_page); ("site", site) ] }
+       ~file:"p.html" (tpl s))
 
 let%fixture rc_fix s = match rc s with Error d -> d.fix | Ok out -> "(rendered) " ^ out
 
@@ -849,8 +880,8 @@ let%test "scripts get JSON literals that cannot close the tag" =
      }};</script>"
   = Ok
       "<script>const s = \
-       \"\\u003c\\u002fscript>\\u003cscript>alert(1)\\u003c\\u002fscript>\\u2028\", n = 3, xs = \
-       [1,\"\\u003c\"], m = {\"k\":true};</script>"
+       \"\\u003c\\u002fscript\\u003e\\u003cscript\\u003ealert(1)\\u003c\\u002fscript\\u003e\\u2028\", \
+       n = 3, xs = [1,\"\\u003c\"], m = {\"k\":true};</script>"
 
 let%test "URL attributes refuse unsafe schemes" =
   rc_fix {|<a href="{{ page.js }}"></a>|}
@@ -859,6 +890,10 @@ let%test "URL attributes refuse unsafe schemes" =
      = "Use a relative path, #fragment, http(s), mailto or tel."
   && rc {|<a href="{{ page.ok }}"></a><a href="{{ page.mail }}"></a>|}
      = Ok {|<a href="/pricing/#faq"></a><a href="mailto:a@b.c"></a>|}
+  (* a reference where the scheme is read decodes to one: refused *)
+  && Result.is_error (rc {|<a href="&#106;avascript:{{ page.color }}"></a>|})
+  && Result.is_error (rc {|<a href="javascript&colon;{{ page.color }}"></a>|})
+  && rc {|<a href="/p?a=1&amp;b={{ page.n }}"></a>|} = Ok {|<a href="/p?a=1&amp;b=3"></a>|}
 
 let%test "CSS values cannot break out of their declaration" =
   rc {|<p style="color: {{ page.color }}"></p><style>a{color:{{ page.color }}}</style>|}
@@ -866,6 +901,8 @@ let%test "CSS values cannot break out of their declaration" =
   && rc_fix {|<p style="color: {{ page.css }}"></p>|}
      = "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
         property's simple value."
+  && Result.is_error (rc "<style>a{width:calc(1px /{{ page.star }})}</style>")
+  && Result.is_error (rc "<style>a{width:calc({{ page.slash }}*2)}</style>")
   && rc_fix "<style>a{color:{{ page.css }}}</style>"
      = "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
         property's simple value."
@@ -886,14 +923,14 @@ let%test "JS files get JSON literals, CSS files plain values" =
       depth = 0;
     }
   in
-  let parts s js =
-    match Result.bind (Parser.parse ~file:"f" s) (Structure.build_raw ~js) with
+  let parts s lang =
+    match Result.bind (Parser.parse ~file:"f" s) (Structure.build_raw ~lang) with
     | Ok p -> p
     | Error d -> failwith d.message
   in
-  raw env ~file:"page.js" ~js:true (parts "const b = {{ page.brand }};" true)
-  = Ok "const b = \"A\\u003c\\u002fscript>\";"
-  && raw env ~file:"page.css" ~js:false (parts "a{color:{{ page.c }}}" false) = Ok "a{color:red}"
+  raw env ~file:"page.js" ~lang:Js (parts "const b = {{ page.brand }};" Js)
+  = Ok "const b = \"A\\u003c\\u002fscript\\u003e\";"
+  && raw env ~file:"page.css" ~lang:Css (parts "a{color:{{ page.c }}}" Css) = Ok "a{color:red}"
 
 let%test "an error inside a component is located in the component's file" =
   (match r "<p>{{ pill(label=page.tags) }}</p>" with
@@ -953,16 +990,16 @@ let%test "a JS literal cannot leave a regex, a quoted string or a template liter
   let env =
     make_env ~globals:[ ("page", V.Map [ ("v", V.Str "a/';`${x}") ]) ] ~site:(V.Map []) ()
   in
-  match Result.bind (Parser.parse ~file:"x.js" "{{ page.v }}") (Structure.build_raw ~js:true) with
-  | Ok parts -> raw env ~file:"x.js" ~js:true parts = Ok {|"a\u002f\u0027;\u0060\u0024{x}"|}
+  match Result.bind (Parser.parse ~file:"x.js" "{{ page.v }}") (Structure.build_raw ~lang:Js) with
+  | Ok parts -> raw env ~file:"x.js" ~lang:Js parts = Ok {|"a\u002f\u0027;\u0060\u0024{x}"|}
   | Error _ -> false
 
 let%test "a CSS value cannot open or close a comment" =
   let env = make_env ~globals:[ ("page", V.Map [ ("c", V.Str "red/*") ]) ] ~site:(V.Map []) () in
   match
-    Result.bind (Parser.parse ~file:"x.css" "a{color:{{ page.c }}}") (Structure.build_raw ~js:false)
+    Result.bind (Parser.parse ~file:"x.css" "a{color:{{ page.c }}}") (Structure.build_raw ~lang:Css)
   with
-  | Ok parts -> Result.is_error (raw env ~file:"x.css" ~js:false parts)
+  | Ok parts -> Result.is_error (raw env ~file:"x.css" ~lang:Css parts)
   | Error _ -> false
 
 let%test "replace with an empty pattern and integer overflow behave as Jinja would, or are findings"
@@ -976,6 +1013,7 @@ let%test "replace with an empty pattern and integer overflow behave as Jinja wou
 
 let%prop
     "renders whatever structures, to a page or a finding [budget 400ms: 500 generated templates]" =
+  let comps = comps () in
   let env =
     make_env
       ~globals:
@@ -1055,7 +1093,7 @@ let%fixture hostile_pieces =
   ]
 
 (* Each context: a template with one hole, and what its output must still be when read back. *)
-let%fixture contexts : (string * (Structure.node list -> bool)) list =
+let%fixture contexts () : (string * (Structure.node list -> bool)) list =
   let one_text = function [ Structure.Text _ ] | [] -> true | _ -> false in
   let only_attr name ok_kids = function
     | [ Structure.Element { attrs = [ Structure.Attr { name = n; _ } ]; children; _ } ] ->
@@ -1063,13 +1101,13 @@ let%fixture contexts : (string * (Structure.node list -> bool)) list =
     | _ -> false
   in
   let script_with pre post = function
-    | [ Structure.Raw_element { name = "script"; body = [ Structure.Lit b ]; _ } ] ->
+    | [ Structure.Raw_element { lang = Js; body = [ Structure.Lit b ]; _ } ] ->
         String.starts_with ~prefix:pre b && String.ends_with ~suffix:post b
         &&
         let lit =
           String.sub b (String.length pre) (String.length b - String.length pre - String.length post)
         in
-        let t = Lit.create ~js:true () in
+        let t = Lit.create ~lang:Js () in
         Lit.feed t lit;
         Lit.where t = In_code
     | _ -> false
@@ -1087,17 +1125,35 @@ let%fixture contexts : (string * (Structure.node list -> bool)) list =
       script_with "const a = " "; const b = 1;" );
     ( "<style>a{color:{{ page.v }}}</style>",
       function
-      | [ Structure.Raw_element { name = "style"; body = [ Structure.Lit b ]; _ } ] ->
+      | [ Structure.Raw_element { lang = Css; body = [ Structure.Lit b ]; _ } ] ->
           String.length b > 0
           && b.[String.length b - 1] = '}'
           && List.length (String.split_on_char '{' b) = 2
       | _ -> false );
     ({|<p style="color:{{ page.v }}">x</p>|}, only_attr "style" one_text);
+    (* inside a block, inside SVG text, and inside a brace: the same one text node *)
+    ( "{% if true %}<p>{{ page.v }}</p>{% endif %}",
+      function
+      | [ Structure.Element { name = "p"; children; attrs = []; _ } ] -> one_text children
+      | _ -> false );
+    ( "<svg><text>{{ page.v }}</text></svg>",
+      function
+      | [
+          Structure.Element
+            { name = "svg"; children = [ Structure.Element { name = "text"; children; _ } ]; _ };
+        ] ->
+          one_text children
+      | _ -> false );
+    ( "<p>{ {{ page.v }} }</p>",
+      function
+      | [ Structure.Element { name = "p"; children; attrs = []; _ } ] -> one_text children
+      | _ -> false );
   ]
 
 (* The property below accepts a refusal; this keeps it honest: an ordinary value renders in every
    context, in its shape. *)
 let%test "an ordinary value renders in every context the property checks" =
+  let contexts = contexts () in
   let env = make_env ~globals:[ ("page", V.Map [ ("v", V.Str "x1") ]) ] ~site:(V.Map []) () in
   List.for_all
     (fun (src, shape) ->
@@ -1112,7 +1168,9 @@ let%test "an ordinary value renders in every context the property checks" =
     contexts
 
 let%prop
-    "no value leaves its context, in any context [budget 1500ms: 400 hostile values × 8 contexts]" =
+    "no value leaves its context, in any context [budget 1500ms: 400 hostile values × 11 contexts]"
+    =
+  let contexts = contexts () in
   Fennec_hunt_prop.forall ~count:400
     Fennec_hunt_prop.Gen.(
       map (String.concat "") (list_size (int_range 1 6) (oneof_list hostile_pieces)))

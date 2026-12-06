@@ -2,7 +2,13 @@
     publish over each other. It is a kernel record lock, released when its process ends however it
     ends. *)
 
+type failure =
+  | Busy of string  (** Another compile held it for the whole timeout. *)
+  | Cannot_open of string
+      (** The lock file could not be made or locked (permissions, a read-only disk). *)
+
 val with_lock :
-  root:string -> ?on_wait:(unit -> unit) -> ?timeout:float -> (unit -> 'a) -> ('a, string) result
-(** Runs the function holding the site's lock; waits up to [timeout] seconds (default 60) for
-    another holder, calling [on_wait] once. An [Error] when it cannot be had. *)
+  root:string -> ?on_wait:(unit -> unit) -> ?timeout:float -> (unit -> 'a) -> ('a, failure) result
+(** Runs the function holding the site's lock, against other processes and against other compiles in
+    this one; waits up to [timeout] seconds (default 60) for another holder, calling [on_wait] once.
+*)

@@ -19,6 +19,13 @@ type command = {
   doc : string;  (** What [--help] adds below the usage line. *)
 }
 
+val json : flag
+val strict : flag
+val site : flag
+
+val origin : flag
+(** The flags code reads, so a lookup names a flag that exists. *)
+
 val commands : command list
 (** Every command, in the guide's order. *)
 

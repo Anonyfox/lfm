@@ -1,6 +1,7 @@
-(** Writes a clean result: everything goes into a fresh folder beside the output, which then
-    replaces the output in one rename, so a reader never sees a half-written site and a failed
-    compile keeps the last good output (C9). *)
+(** Writes a clean result (C9): everything goes into a fresh folder, and the live output is not
+    touched until the new one is complete. Then the new folder takes its place: in one atomic
+    exchange where the system can, else in two renames; inside an output folder that is a mount
+    point, entry by entry. A failure at any step leaves the last good output. *)
 
 val publish :
   ?par:Lfm_par.t ->

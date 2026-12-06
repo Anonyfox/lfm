@@ -2,7 +2,7 @@
 type mode = Dynamic | Compact | Efficient
 
 let of_config (c : Lfm_site.Config.t option) =
-  match Option.bind c (fun c -> Lfm_site.Config.get c [ "assets" ]) with
+  match Option.bind c (fun c -> Lfm_site.Config.get c [ Lfm_site.Schema.Key.assets ]) with
   | Some { value = String "compact"; _ } -> Compact
   | Some { value = String "efficient"; _ } -> Efficient
   | Some { value = String "dynamic"; _ } | None -> Dynamic

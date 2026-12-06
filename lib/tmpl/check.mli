@@ -43,7 +43,7 @@ val fields_raw : Structure.part list -> string list
 val raw :
   file:string ->
   vars:(string * shape) list ->
-  js:bool ->
+  lang:Lit.lang ->
   Structure.part list ->
   Lfm_base.Diagnostic.t list
 (** Checks a [.js] (with [js]) or [.css] template: [vars] are [page] and [site] for a page, [site]

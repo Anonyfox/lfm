@@ -81,8 +81,8 @@ module Image : sig
       are converted to RGB approximately. *)
 
   val probe : ('k * string) list -> (('k * (info, string) Stdlib.result) list, string) Stdlib.result
-  (** Formats and sizes from the headers only: each file, under the caller's tag, with its answer;
-      in parallel. *)
+  (** Formats and sizes, from the headers of raster files (an SVG is parsed whole): each file, under
+      the caller's tag, with its answer; in parallel. *)
 
   type kind = Webp | Jpeg | Png | Ico
 

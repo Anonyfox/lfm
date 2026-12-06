@@ -117,16 +117,30 @@ let recover layout ~dir ~old =
 (* The new output takes the live one's place: in one step where the system can, else in two renames
    with the old kept until the new one is in; inside a mount point, entry by entry. Answers where the
    old output now is, to be dropped. *)
-let swap ~exchange layout ~dir ~next ~old =
+let swap ?(rename = Sys.rename) ~exchange layout ~dir ~next ~old =
   match layout with
   | Inside ->
       Fs.mkdir_p old;
       List.iter
         (fun n -> if not (ours n) then Sys.rename (Filename.concat dir n) (Filename.concat old n))
         (entries dir);
-      List.iter
-        (fun n -> Sys.rename (Filename.concat next n) (Filename.concat dir n))
-        (entries next);
+      (* A rename that fails midway takes back the new entries already in, so the old ones can all
+         return: never half of each. *)
+      let moved = ref [] in
+      (try
+         List.iter
+           (fun n ->
+             rename (Filename.concat next n) (Filename.concat dir n);
+             moved := n :: !moved)
+           (entries next)
+       with e ->
+         let bt = Printexc.get_raw_backtrace () in
+         List.iter
+           (fun n ->
+             try Sys.rename (Filename.concat dir n) (Filename.concat next n)
+             with Sys_error _ -> ())
+           !moved;
+         Printexc.raise_with_backtrace e bt);
       Unix.rmdir next;
       old
   | Beside -> (
@@ -152,9 +166,9 @@ let message = function
   | Unix.Unix_error (e, _, p) -> p ^ ": " ^ Unix.error_message e
   | e -> Printexc.to_string e
 
-(* [layout] and [exchange] are the machine's, except in tests, which force each path. *)
-let run ?layout ?(exchange = Fs.exchange) ?(par = Lfm_par.sequential) ?(keep_rest = false) ~dir
-    (outputs : Build.output list) =
+(* [layout], [exchange] and [rename] are the machine's, except in tests, which force each path. *)
+let run ?layout ?(exchange = Fs.exchange) ?rename ?(par = Lfm_par.sequential) ?(keep_rest = false)
+    ~dir (outputs : Build.output list) =
   (* An output folder that is a symlink (to a deploy folder) is published where it points: the
      link stays, and nothing is ever deleted through it. A link to a folder not made yet gets that
      folder. *)
@@ -242,7 +256,7 @@ let run ?layout ?(exchange = Fs.exchange) ?(par = Lfm_par.sequential) ?(keep_res
               | Link src -> link_or_copy src f
               | Copy src -> copy src f)
           outputs);
-    swap ~exchange layout ~dir ~next ~old
+    swap ?rename ~exchange layout ~dir ~next ~old
   with
   | exception ((Sys_error _ | Unix.Unix_error _) as e) ->
       (* Nothing is published: the live output stays as it was. *)
@@ -397,3 +411,16 @@ let%test "a two-rename swap whose second rename fails puts the live output back"
   match swap ~exchange:(fun _ _ -> Error "no") Beside ~dir ~next ~old with
   | _ -> false
   | exception Sys_error _ -> tree dir = [ ("index.html", "one") ] && not (Sys.file_exists old)
+
+let%test "inside a mount point, a swap that fails midway leaves the old output whole" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" in
+  ignore (run ~layout:Inside ~dir [ bytes "a.html" "a1"; bytes "b.html" "b1" ]);
+  (* The second entry moved into place fails, as a busy nested mount would. *)
+  let n = ref 0 in
+  let rename a b =
+    incr n;
+    if !n = 2 then raise (Sys_error "busy") else Sys.rename a b
+  in
+  Result.is_error (run ~layout:Inside ~rename ~dir [ bytes "a.html" "a2"; bytes "b.html" "b2" ])
+  && tree dir = [ ("a.html", "a1"); ("b.html", "b1") ]

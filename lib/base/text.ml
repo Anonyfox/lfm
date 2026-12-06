@@ -128,16 +128,33 @@ let%test "find" =
   && (not (at_ci "ur" 0 "url("))
   && drop_prefix ~prefix:"--" "-j" = None
 
-let%prop "agrees with a naive search [budget 100ms: 100 random pairs]" =
- fun (s : string) (sub : string) ->
-  let naive =
-    let n = String.length s and m = String.length sub in
-    let rec go i =
-      if i + m > n then None else if String.sub s i m = sub then Some i else go (i + 1)
-    in
-    go 0
-  in
-  find s sub = naive
+(* Over "a" and "b" only, so matches, near misses and overlaps are common: every fallback of the
+   search is reached, and replace_all is checked against a naive left-to-right replace. *)
+let%prop "find and replace_all agree with naive versions [budget 200ms: 300 pairs over a, b]" =
+  let ab = Fennec_hunt_prop.Gen.(string_size ~gen:(oneof_list [ 'a'; 'b' ]) (int_range 0 30)) in
+  Fennec_hunt_prop.forall ~count:300
+    Fennec_hunt_prop.Gen.(pair ab (string_size ~gen:(oneof_list [ 'a'; 'b' ]) (int_range 1 4)))
+    (fun (s, sub) ->
+      let n = String.length s and m = String.length sub in
+      let at i = i + m <= n && String.sub s i m = sub in
+      let rec naive_find i =
+        if i + m > n then None else if at i then Some i else naive_find (i + 1)
+      in
+      let naive_replace =
+        let b = Buffer.create n in
+        let rec go i =
+          if i >= n then ()
+          else if at i then (
+            Buffer.add_string b "X";
+            go (i + m))
+          else (
+            Buffer.add_char b s.[i];
+            go (i + 1))
+        in
+        go 0;
+        Buffer.contents b
+      in
+      find s sub = naive_find 0 && replace_all s ~sub ~by:"X" = naive_replace)
 
 let%test "search and replace stay linear on repetitive text, and match as before" =
   let a = String.make 200_000 'a' in

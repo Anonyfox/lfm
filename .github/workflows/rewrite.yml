@@ -78,7 +78,6 @@ jobs:
     timeout-minutes: 15
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target
-      LFM_NATIVE_KEY: test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,7 +101,7 @@ jobs:
   # building them (rewrite/design.md, section 10). Published once per key, by a job of its own: the
   # tests never run with write access.
   publish-native:
-    needs: check
+    needs: [check, native-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -121,14 +120,15 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
-      # A key already published is done: nothing is rebuilt, packed or attested again. (This runner
-      # is linux-amd64, the only platform this job packs.)
+      # A key already published is done: nothing is rebuilt, packed or attested again. The asset's
+      # name comes from ensure.sh, as native-pack's does.
       - id: key
         run: |
           key="$(bash native/ensure.sh --key)"
+          asset="$(bash native/ensure.sh --asset).tar.gz"
           echo "key=$key" >> "$GITHUB_OUTPUT"
           names="$(gh release view "native-$key" --json assets --jq '.assets[].name' 2>/dev/null || true)"
-          if printf '%s\n' "$names" | grep -x "native-$key-linux-amd64.tar.gz" >/dev/null; then
+          if printf '%s\n' "$names" | grep -x "$asset" >/dev/null; then
             echo "published=true" >> "$GITHUB_OUTPUT"
           fi
         env:

@@ -14,6 +14,15 @@ let json =
   { long = "json"; value = None; doc = "print the report as JSON; it mirrors the human report" }
 
 let strict = { long = "strict-warnings"; value = None; doc = "exit 1 while any warning remains" }
+let site = { long = "site"; value = None; doc = "create a site root: lfm-root.json and _shared/" }
+
+let origin =
+  {
+    long = "origin";
+    value = Some "URL";
+    doc = "judge a loopback URL as if served from this origin";
+  }
+
 let pos ?(many = false) ?(optional = true) pname doc = { pname; doc; many; optional }
 
 let cmd ?(positionals = []) ?(actions = []) ?(flags = []) ~summary ~doc name =
@@ -25,8 +34,7 @@ let commands =
   [
     cmd "init" ~summary:"Create a page that compiles cleanly, standalone or inside a site"
       ~positionals:[ pos "path" "folder to create the page in (default: the current one)" ]
-      ~flags:
-        [ { long = "site"; value = None; doc = "create a site root: lfm-root.json and _shared/" } ]
+      ~flags:[ site ]
       ~doc:
         "Inside a site the page's lfm.json starts empty and inherits everything from lfm-root.json.";
     cmd "compile"
@@ -41,11 +49,7 @@ let commands =
       ~positionals:[ pos ~optional:false "target" "a URL, a folder or a file (.html, .txt, .md)" ]
       ~flags:
         [
-          {
-            long = "origin";
-            value = Some "URL";
-            doc = "judge a loopback URL as if served from this origin";
-          };
+          origin;
           {
             long = "source";
             value = Some "DIR";

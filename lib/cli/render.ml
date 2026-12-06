@@ -4,18 +4,39 @@ module T = Lfm_tty.Tty
 let indent = "       "
 
 (* Text from outside lfm (folder names, template text, config keys) as it may reach a terminal:
-   control characters other than the line break become "?", so none can move the cursor, recolour
-   or retitle the terminal. *)
+   control characters other than the line break become "?", the C1 ones (U+0080 to U+009F, CSI
+   among them) and bytes that are not UTF-8 included, so none can move the cursor, recolour or
+   retitle the terminal. *)
 let printable s =
-  if not (String.exists (fun c -> (c < ' ' && c <> '\n') || c = '\127') s) then s
-  else String.map (fun c -> if (c < ' ' && c <> '\n') || c = '\127' then '?' else c) s
+  let n = String.length s in
+  let control c = (c < ' ' && c <> '\n') || c = '\127' in
+  if String.for_all (fun c -> (c >= ' ' && c < '\127') || c = '\n') s then s
+  else
+    let b = Buffer.create n in
+    let rec go i =
+      if i < n then (
+        let c = s.[i] in
+        if Char.code c < 0x80 then (
+          Buffer.add_char b (if control c then '?' else c);
+          go (i + 1))
+        else
+          let d = String.get_utf_8_uchar s i in
+          let len = Uchar.utf_decode_length d in
+          let u = Uchar.to_int (Uchar.utf_decode_uchar d) in
+          if (not (Uchar.utf_decode_is_valid d)) || (u >= 0x80 && u <= 0x9f) then
+            Buffer.add_char b '?'
+          else Buffer.add_substring b s i len;
+          go (i + len))
+    in
+    go 0;
+    Buffer.contents b
 
 (* Paths under the working folder print relative to it: shorter for people, fewer tokens for agents. *)
 let cwd = lazy (Sys.getcwd ())
 
 let relative f =
   let f = Fs.relative ~base:(Lazy.force cwd) f in
-  printable (match Text.drop_prefix ~prefix:"./" f with Some r when r <> "" -> r | _ -> f)
+  match Text.drop_prefix ~prefix:"./" f with Some r when r <> "" -> r | _ -> f
 
 (* A file:// URL for a path: every byte outside the unreserved set and "/" percent-encoded, so spaces,
    # and non-ASCII names link correctly. *)
@@ -32,9 +53,10 @@ let file_url path =
 
 let loc_text caps (l : Diagnostic.location) =
   let txt =
-    match l.at with
-    | Some p -> Printf.sprintf "%s:%d" (relative l.file) p.line
-    | None -> relative l.file
+    printable
+      (match l.at with
+      | Some p -> Printf.sprintf "%s:%d" (relative l.file) p.line
+      | None -> relative l.file)
   in
   T.link caps
     ~url:
@@ -152,6 +174,7 @@ let%test "file links are percent-encoded" =
 
 let%test "control characters from outside never reach the terminal" =
   printable "a\027[31mb\nc\007\127" = "a?[31mb\nc??"
+  && printable "x\xc2\x9b31m \x9b caf\xc3\xa9" = "x?31m ? caf\xc3\xa9"
   && printable "plain" == "plain"
   &&
   let r =

@@ -52,22 +52,26 @@ pub struct Probed {
 #[derive(Serialize)]
 pub struct ProbeResponse { images: Vec<Probed> }
 
+/// A file's text after a byte-order mark and leading whitespace, in either order.
+fn head_of(bytes: &[u8]) -> &[u8] {
+    let ws = |t: &[u8]| -> usize { t.iter().position(|b| !b" \t\r\n".contains(b)).unwrap_or(t.len()) };
+    let t = &bytes[ws(bytes)..];
+    let t = t.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(t);
+    &t[ws(t)..]
+}
+
 /// Whether the bytes begin like an SVG: `<svg` itself, or an XML prologue (declaration, comment,
 /// doctype) that an `<svg` element follows somewhere. The prologue may be long (old editors write
 /// entity blocks), so the whole of what is given is searched.
 fn is_svg(bytes: &[u8]) -> bool {
-    let start = bytes.iter().position(|b| !b" \t\r\n".contains(b)).unwrap_or(bytes.len());
-    let t = &bytes[start..];
-    let t = t.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(t);
+    let t = head_of(bytes);
     let prologue = t.starts_with(b"<?xml") || t.starts_with(b"<!--") || t.starts_with(b"<!DOCTYPE svg");
     t.starts_with(b"<svg") || (prologue && t.windows(4).any(|w| w == b"<svg"))
 }
 
 /// The probe sees only the buffered head; with an XML prologue the rest of the file decides.
 fn may_be_svg(head: &[u8]) -> bool {
-    let start = head.iter().position(|b| !b" \t\r\n".contains(b)).unwrap_or(head.len());
-    let t = &head[start..];
-    let t = t.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(t);
+    let t = head_of(head);
     t.starts_with(b"<svg") || t.starts_with(b"<?xml") || t.starts_with(b"<!--") || t.starts_with(b"<!DOCTYPE svg")
 }
 
@@ -201,7 +205,7 @@ fn probe_one(path: &str) -> Probed {
         if !is_svg(&bytes) { return failed("not an image lfm can read (JPEG, PNG, WebP, GIF or SVG)") }
         // The size needs no image file: the probe reads none.
         return match svg_tree(&bytes, None, None) {
-            Ok(t) => Probed { format: Some(Format::Svg), width: t.size().width().round() as u32, height: t.size().height().round() as u32, ..Default::default() },
+            Ok(t) => { let (width, height) = svg_size(&t); Probed { format: Some(Format::Svg), width, height, ..Default::default() } }
             Err(e) => failed(e),
         };
     }
@@ -329,7 +333,9 @@ enum Source {
 
 /// Bytes of decoded pixels alive at once, across workers. A 100-megapixel photo takes about 0.8 GB
 /// while it decodes (file, decoder output, RGBA, an oriented copy): ten such decodes at once would
-/// run a machine out of memory, which no catch_unwind survives.
+/// run a machine out of memory, which no catch_unwind survives. A permit counts the file's bytes
+/// too, but is taken once the file is read (its header decides the rest): at most one file per
+/// worker is outside the budget, and an image file is a fraction of its decoded pixels.
 const BUDGET: u64 = 2 << 30;
 
 struct Budget { left: Mutex<u64>, freed: Condvar }
@@ -473,13 +479,15 @@ fn flatten(rgba: &mut [u8], bg: [u8; 4]) {
 }
 
 /// Place `inner` (iw×ih) centred on a w×h canvas filled with `bg`.
+/// Indices in usize: no product of the sizes can wrap.
 fn place(inner: &[u8], iw: u32, ih: u32, w: u32, h: u32, bg: [u8; 4]) -> Vec<u8> {
-    let mut c = bg.repeat((w * h) as usize);
+    let (iw, ih, w, h) = (iw as usize, ih as usize, w as usize, h as usize);
+    let mut c = bg.repeat(w * h);
     let (ox, oy) = ((w - iw) / 2, (h - ih) / 2);
     for y in 0..ih {
         for x in 0..iw {
-            let s = ((y * iw + x) * 4) as usize;
-            let d = (((y + oy) * w + x + ox) * 4) as usize;
+            let s = (y * iw + x) * 4;
+            let d = ((y + oy) * w + x + ox) * 4;
             if bg[3] == 0 { c[d..d + 4].copy_from_slice(&inner[s..s + 4]); continue; }
             let a = inner[s + 3] as u32;
             for i in 0..3 { c[d + i] = ((inner[s + i] as u32 * a + c[d + i] as u32 * (255 - a) + 127) / 255) as u8; }
@@ -491,13 +499,19 @@ fn place(inner: &[u8], iw: u32, ih: u32, w: u32, h: u32, bg: [u8; 4]) -> Vec<u8>
 
 fn round_dim(x: f64) -> u32 { (x.round() as u32).max(1) }
 
+/// An SVG's size in whole pixels, as the probe reports it and the encoder renders it: a fractional
+/// edge is a pixel more (10.4 is 11), never cut.
+fn svg_size(t: &resvg::usvg::Tree) -> (u32, u32) {
+    ((t.size().width().ceil() as u32).max(1), (t.size().height().ceil() as u32).max(1))
+}
+
 /// An output's pixels: width, height, straight RGBA, and whether any pixel is transparent.
 type Pixels<'s> = (u32, u32, Cow<'s, [u8]>, bool);
 
 fn pixels<'s>(src: &'s Source, out: &Out) -> Result<Pixels<'s>, String> {
     let (sw, sh, alpha) = match src {
         Source::Raster { w, h, alpha, .. } => (*w, *h, *alpha),
-        Source::Svg(t) => (t.size().width().ceil() as u32, t.size().height().ceil() as u32, true),
+        Source::Svg(t) => { let (w, h) = svg_size(t); (w, h, true) }
     };
     let ratio = sh as f64 / sw.max(1) as f64;
     let boxed = (out.width.max(1), if out.height > 0 { out.height } else { out.width.max(1) });
@@ -690,44 +704,4 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn segment(code: u8, body: &[u8]) -> Vec<u8> {
-        let mut v = vec![0xFF, code];
-        v.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
-        v.extend_from_slice(body);
-        v
-    }
-
-    #[test]
-    fn the_jpeg_header_skips_what_it_does_not_need() {
-        // SOI, a 60 KB colour profile (skipped unread), EXIF turning a quarter, then the frame.
-        let mut j = vec![0xFF, 0xD8];
-        j.extend(segment(0xE2, &vec![7u8; 60_000]));
-        let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0".to_vec();
-        exif.extend_from_slice(&[0, 0, 0, 0]);
-        j.extend(segment(0xE1, &exif));
-        j.extend(segment(0xC0, &[8, 0, 20, 0, 30, 4, 1, 0x11, 0]));
-        assert_eq!(jpeg_header(&j[..]).unwrap(), (30, 20, true, true));
-        // A segment cut short is an error, not a hang or a panic.
-        let mut cut = vec![0xFF, 0xD8];
-        cut.extend_from_slice(&[0xFF, 0xE2, 0x10, 0x00, 1, 2, 3]);
-        assert!(jpeg_header(&cut[..]).is_err());
-        assert!(jpeg_header(&b"\xFF\xD8\xFF\xD9"[..]).is_err());
-    }
-
-    #[test]
-    fn the_budget_makes_a_taker_wait_until_memory_is_given_back() {
-        let budget = Arc::new(Budget { left: Mutex::new(100), freed: Condvar::new() });
-        let first = budget.take(60);
-        let (tx, rx) = std::sync::mpsc::channel();
-        let b = budget.clone();
-        let waiter = std::thread::spawn(move || { let p = b.take(60); tx.send(()).unwrap(); drop(p) });
-        assert!(rx.recv_timeout(std::time::Duration::from_millis(50)).is_err(), "took more than is left");
-        drop(first);
-        rx.recv_timeout(std::time::Duration::from_secs(5)).expect("never woke");
-        waiter.join().unwrap();
-        assert_eq!(*lock(&budget.left), 100);
-    }
-}
+mod tests;

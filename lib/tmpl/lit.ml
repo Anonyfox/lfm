@@ -1,13 +1,17 @@
 (* Where the JS or CSS seen so far has left off: in code, or inside a string, a template literal, a
-   regular expression or a comment. Fed one character at a time; nothing is allocated per character
-   except an identifier's text once it ends.
+   regular expression or a comment. Fed one character at a time; what it allocates is per
+   identifier (its text, once it ends) and per bracket (a "(" or "${" pushes onto a stack).
 
    JS needs a tokenizer's one hard decision: whether a "/" starts a regular expression or divides.
    As tokenizers decide it: a regex where a value cannot end, that is after an operator, an opening
    bracket, a comma, a colon, a semicolon, the start, or one of the keywords that take an expression
    (return, typeof, …); division after a value (a name, a number, a closing bracket, a string). *)
 
-type where = In_code | In_rule | In_string | In_template | In_regex | In_comment
+type lang = Js | Css
+
+let tag = function Js -> "script" | Css -> "style"
+
+type where = In_code | In_rule | In_unsure | In_string | In_template | In_regex | In_comment
 
 type mode =
   | Code
@@ -44,9 +48,13 @@ type t = {
   outer : int;  (** CSS: the block depth at the start, 1 for a style attribute's declarations *)
   mutable depth : int;  (** CSS: the blocks open *)
   mutable in_value : bool;  (** CSS: after a declaration's ":", before its ";" or the block's end *)
+  mutable unsure : bool;
+      (** JS: a "/" on this line may have been a regex or a division (after "}" or a word that is a
+          keyword in some places and a name in others), so where a value lands is not known *)
 }
 
-let create ?(declarations = false) ~js () =
+let create ?(declarations = false) ~lang () =
+  let js = lang = Js in
   let outer = if declarations then 1 else 0 in
   {
     js;
@@ -64,6 +72,7 @@ let create ?(declarations = false) ~js () =
     outer;
     depth = outer;
     in_value = false;
+    unsure = false;
   }
 
 let reset t =
@@ -79,16 +88,22 @@ let reset t =
   t.bol <- true;
   t.dashes_at_bol <- false;
   t.depth <- t.outer;
-  t.in_value <- false
+  t.in_value <- false;
+  t.unsure <- false
 
 let ident c = match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '$' -> true | _ -> false
 let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
 
 let keyword_before_expression = function
-  | "return" | "typeof" | "case" | "do" | "else" | "in" | "of" | "new" | "delete" | "void" | "throw"
-  | "yield" | "await" | "instanceof" ->
+  | "return" | "typeof" | "case" | "do" | "else" | "in" | "new" | "delete" | "void" | "throw"
+  | "instanceof" ->
       true
   | _ -> false
+
+(* Where a "/" cannot be told apart without parsing: after "}" (a block's end, or an object
+   literal's) and after of, yield, await and let (keywords in some places, names in others). *)
+let undecidable t =
+  t.last = '}' || (ident t.last && List.mem t.last_word [ "of"; "yield"; "await"; "let" ])
 
 (* Whether a "/" here starts a regular expression. *)
 let regex_here t =
@@ -201,15 +216,19 @@ and step t c =
   | Slash ->
       if t.js && c = '/' then t.mode <- Line_comment
       else if c = '*' then t.mode <- Block_comment
-      else if t.js && regex_here t then (
-        t.mode <- Regex;
-        step t c)
       else (
-        (* Division (or, in CSS, a lone slash): the slash is the last significant character. *)
-        t.mode <- Code;
-        t.last <- '/';
-        t.last_word <- "";
-        code t c)
+        (* Read one way (a regex after "}", as a statement would have it), but marked: no value
+           goes anywhere on this line. *)
+        if t.js && undecidable t then t.unsure <- true;
+        if t.js && regex_here t then (
+          t.mode <- Regex;
+          step t c)
+        else (
+          (* Division (or, in CSS, a lone slash): the slash is the last significant character. *)
+          t.mode <- Code;
+          t.last <- '/';
+          t.last_word <- "";
+          code t c))
   | Quote q ->
       if c = '\\' then t.mode <- Quote_escape q
       else if c = q || c = '\n' then (
@@ -251,22 +270,38 @@ and step t c =
   | Block_comment -> if c = '*' then t.mode <- Block_star
   | Block_star -> if c = '/' then t.mode <- Code else if c <> '*' then t.mode <- Block_comment
 
+(* A line ends both readings of an undecidable "/": a regex cannot span lines. *)
+let step t c =
+  step t c;
+  if c = '\n' && t.mode = Code then t.unsure <- false
+
 let feed t s = String.iter (step t) s
+
+(* A printed value sits here: a literal in code, so what follows reads as after any value (a "/"
+   divides). Whatever was pending before it (a "/") was code. *)
+let value t =
+  if t.mode = Slash then t.mode <- Code;
+  end_word t;
+  value_ended t;
+  t.prev <- 'a';
+  t.prev2 <- 'a'
 
 (* Where a value printed now would land. A pending "/" lands in a regex where one could start. *)
 let where t =
   let code = if t.js || t.in_value then In_code else In_rule in
-  match t.mode with
-  | Code | Code_escape -> code
-  | Slash -> if t.js && regex_here t then In_regex else code
-  | Quote _ | Quote_escape _ -> In_string
-  | Template | Template_escape | Template_dollar -> In_template
-  | Regex | Regex_escape | Regex_class | Regex_class_escape -> In_regex
-  | Line_comment | Block_comment | Block_star -> In_comment
+  if t.unsure then In_unsure
+  else
+    match t.mode with
+    | Code | Code_escape -> code
+    | Slash -> if t.js && regex_here t then In_regex else code
+    | Quote _ | Quote_escape _ -> In_string
+    | Template | Template_escape | Template_dollar -> In_template
+    | Regex | Regex_escape | Regex_class | Regex_class_escape -> In_regex
+    | Line_comment | Block_comment | Block_star -> In_comment
 
 let%test "JS: strings, templates with ${…}, regexes and comments, told apart" =
   let at s =
-    let t = create ~js:true () in
+    let t = create ~lang:Js () in
     feed t s;
     where t
   in
@@ -301,10 +336,26 @@ let%test "JS: strings, templates with ${…}, regexes and comments, told apart" 
   && at "x = 1;\n  --> /* not a comment opener\ns = \"*/\"; t = \"" = In_string
   && at "x = 1;\n--> '\nt = " = In_code
   && at "if (a-->b) t = " = In_code
+  (* a "/" after "}" or a word that may be a name: nothing on that line, read either way *)
+  && at "var x = {} /\"/i, y = " = In_unsure
+  && at "var of = 2; z = of /\"/i, y = " = In_unsure
+  && at "if (a) {} /re/.test(s);\nt = " = In_code
+  (* after a printed value, a "/" divides *)
+  && (let t = create ~lang:Js () in
+      feed t "const x = ";
+      value t;
+      feed t " / 2, s = \"/";
+      where t = In_string)
+  &&
+  let t = create ~lang:Js () in
+  feed t "const avg = ";
+  value t;
+  feed t " / ";
+  where t = In_code
 
 let%test "CSS: strings and comments only; a slash is a slash" =
   let at s =
-    let t = create ~js:false () in
+    let t = create ~lang:Css () in
     feed t s;
     where t
   in
@@ -321,7 +372,7 @@ let%test "CSS: strings and comments only; a slash is a slash" =
   && at "a { b: 1 } " = In_rule
   && at "@media (min-width: 1px) { a { b: " = In_code
   &&
-  let t = create ~declarations:true ~js:false () in
+  let t = create ~declarations:true ~lang:Css () in
   feed t "color: red; ";
   let between = where t in
   feed t "background: ";

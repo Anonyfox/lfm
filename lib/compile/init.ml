@@ -75,7 +75,7 @@ let plan ~site dir =
           ("lfm-root.json", json [ ("url", "https://example.com/"); ("language", "en") ]);
           ("AGENTS.md", agents);
           ("CLAUDE.md", "@AGENTS.md\n");
-          (".gitignore", "_output/\n_distribution/\n.lfm/\n");
+          (".gitignore", "_output/\n_output.next/\n_output.old/\n_distribution/\n.lfm/\n");
           ("_shared/.gitkeep", "");
           ( "index/lfm.json",
             json
@@ -108,7 +108,7 @@ let plan ~site dir =
           ("page.html", page_html);
           ("AGENTS.md", agents);
           ("CLAUDE.md", "@AGENTS.md\n");
-          (".gitignore", "output/\ndistribution/\n.lfm/\n");
+          (".gitignore", "output/\noutput.next/\noutput.old/\ndistribution/\n.lfm/\n");
         ]
         @ research title,
         `Standalone )

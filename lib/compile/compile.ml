@@ -93,17 +93,13 @@ let one ~par ~on_wait project =
   in
   match Lock.with_lock ~root ~on_wait run with
   | Ok s -> s
-  | Error e ->
-      {
-        no_work with
-        findings =
-          [
-            Rule.report Compile_rules.failed e
-              ~fix:
-                "Wait for it to finish, or stop it; a lock left by a finished process is taken \
-                 over.";
-          ];
-      }
+  | Error failure ->
+      let message, fix =
+        match failure with
+        | Lock.Busy m -> (m, "Wait for that compile to finish, or stop it, then run lfm again.")
+        | Lock.Cannot_open m -> (m, "Check that the site's .lfm/ folder can be written.")
+      in
+      { no_work with findings = [ Rule.report Compile_rules.failed message ~fix ] }
 
 let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) targets =
   List.fold_left

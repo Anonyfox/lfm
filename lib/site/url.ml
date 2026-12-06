@@ -52,3 +52,6 @@ let%test "split" =
   && (not (at_host_root "https://x.dev/docs"))
   && unpercent "my%20photo.jpg" = "my photo.jpg"
   && unpercent "100%" = "100%"
+  && unpercent "a%2" = "a%2"
+  && unpercent "%zz%41" = "%zzA"
+  && unpercent "%e2%82%ac" = "\xe2\x82\xac"

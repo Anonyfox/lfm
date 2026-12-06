@@ -112,7 +112,11 @@ let rec find t key =
   else
     match t.value with
     | Object l ->
-        List.filter (fun (k, _) -> k = key || String.starts_with ~prefix:(k ^ ".") key) l
+        List.filter
+          (fun (k, _) ->
+            k = key
+            || (String.length key > String.length k + 1 && String.starts_with ~prefix:(k ^ ".") key))
+          l
         |> List.sort (fun (a, _) (b, _) -> compare (String.length b) (String.length a))
         |> List.find_map (fun (k, m) ->
             let rest =
@@ -148,21 +152,24 @@ let rec to_json t : Lfm_base.Json.t =
 let%fixture cfg file s = match parse ~file s with Ok c -> c | Error _ -> failwith s
 let%fixture show t = Lfm_base.Json.to_string (to_json t)
 
-let%fixture root =
+let%fixture root () =
   cfg "lfm-root.json"
     {|{"url":"https://x.dev/","budgets":{"cssKiB":20,"jsKiB":50},"offers":{"a":{"sku":"a"}},"tags":[1,2]}|}
 
 let%test "objects merge key by key; other values replace; order is root then page" =
+  let root = root () in
   let page = cfg "lfm.json" {|{"title":"P","budgets":{"cssKiB":10},"tags":[3]}|} in
   show (merge ~root ~page)
   = {|{"url":"https://x.dev/","budgets":{"cssKiB":10,"jsKiB":50},"offers":{"a":{"sku":"a"}},"tags":[3],"title":"P"}|}
 
 let%test "null removes an inherited key" =
+  let root = root () in
   let page = cfg "lfm.json" {|{"offers":null,"nothing":null}|} in
   show (merge ~root ~page)
   = {|{"url":"https://x.dev/","budgets":{"cssKiB":20,"jsKiB":50},"tags":[1,2]}|}
 
 let%test "every value keeps the file that supplied it" =
+  let root = root () in
   let page = cfg "lfm.json" "{\n  \"budgets\": {\"cssKiB\": 10}\n}" in
   let m = merge ~root ~page in
   match (get m [ "budgets"; "cssKiB" ], get m [ "budgets"; "jsKiB" ]) with
@@ -171,12 +178,14 @@ let%test "every value keeps the file that supplied it" =
   | _ -> false
 
 let%test "a page value of another type replaces, the merge never fails" =
+  let root = root () in
   let page = cfg "lfm.json" {|{"budgets":"none"}|} in
   match get (merge ~root ~page) [ "budgets" ] with
   | Some { value = String "none"; _ } -> true
   | _ -> false
 
 let%test "flatten lists leaves with dotted paths" =
+  let root = root () in
   List.map fst (flatten root) = [ "url"; "budgets.cssKiB"; "budgets.jsKiB"; "offers.a.sku"; "tags" ]
 
 let%test "dotted keys resolve against the keys that exist, dots in keys included" =
@@ -185,6 +194,7 @@ let%test "dotted keys resolve against the keys that exist, dots in keys included
   && (match find c "a.b.c" with Some { value = Int 1; _ } -> true | _ -> false)
   && find c "a.x" = None
   && find c "rules.design" = None
+  && find c "a." = None
 
 let%test "a page's nulls go at any depth, merged or not" =
   let root = cfg "lfm-root.json" {|{"a":1}|} in

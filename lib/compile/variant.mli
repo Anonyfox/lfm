@@ -44,4 +44,6 @@ val encode : registry -> (int * float, string) result
     encoder failed as a whole. Each variant's [bytes] or [failed] is set. *)
 
 val ok : t -> bool
-val data_url : t -> string
+
+val data_url : t -> string option
+(** The encoded file as a data: URL; [None] when its bytes are gone. *)

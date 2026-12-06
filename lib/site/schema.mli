@@ -2,6 +2,14 @@
     change from the root to a page (section 2). Every other key is the author's, readable by
     templates; one that nothing reads is reported. *)
 
+(** The keys lfm itself reads by name, spelled once. *)
+module Key : sig
+  val url : string
+  val trailing_slash : string
+  val assets : string
+  val pages : string
+end
+
 type key = { name : string; doc : string }
 
 val keys : key list

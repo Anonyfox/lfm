@@ -42,13 +42,12 @@ case "${1:-}" in
     # The archives of the current sources and toolchains (built if missing), packed with their
     # .sha256 into <dir>. Needs no token: in CI this runs before any credential is around.
     out="${2:-}"; [ -n "$out" ] || die "usage: release/publish.sh native-pack <dir>"
-    os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"; [ "$arch" = aarch64 ] && arch=arm64
-    scratch="$(mktemp -d)"; trap 'rm -rf "$scratch"' EXIT
-    bash "$root/native/ensure.sh" "$scratch/liblfm_rs.a" "$scratch/liblfm_go.a"
-    key="$(bash "$root/native/ensure.sh" --key)"
-    dir="$root/native/_prebuilt/$key-$os-$arch"
-    [ -f "$dir/.complete" ] || die "no complete archives for key $key ($os-$arch)"
-    asset="native-$key-$os-$arch.tar.gz"
+    bash "$root/native/ensure.sh"
+    # One name, from ensure.sh: the same the workflow checks and ensure.sh fetches.
+    name="$(bash "$root/native/ensure.sh" --asset)"
+    dir="$root/native/_prebuilt/${name#native-}"
+    [ -f "$dir/.complete" ] || die "no complete archives at $dir"
+    asset="$name.tar.gz"
     mkdir -p "$out"
     tar -czf "$out/$asset" -C "$dir" liblfm_rs.a liblfm_go.a
     (cd "$out" && "${sha[@]}" "$asset" > "$asset.sha256")

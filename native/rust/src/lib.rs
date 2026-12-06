@@ -12,10 +12,8 @@ mod util;
 /// can key on it.
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_rs_version() -> *const c_char {
-    match option_env!("LFM_NATIVE_KEY") {
-        Some(_) => concat!(env!("LFM_NATIVE_KEY"), "\0").as_ptr().cast(),
-        None => concat!(env!("CARGO_PKG_VERSION"), "-dev\0").as_ptr().cast(),
-    }
+    // Always set: by native/ensure.sh, or by build.rs for plain cargo.
+    concat!(env!("LFM_NATIVE_KEY"), "\0").as_ptr().cast()
 }
 
 /// Run one engine call. The answer is the engine's, or a header `{"error": "…"}` when the request was

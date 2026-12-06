@@ -16,4 +16,4 @@
 (executable
  (name compile_loop)
  (modules compile_loop)
- (libraries lfm_site lfm_compile unix))
+ (libraries lfm_site lfm_compile lfm_par unix))

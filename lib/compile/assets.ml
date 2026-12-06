@@ -97,16 +97,18 @@ let%test "inlined code cannot close or confuse its element" =
 let el name attrs children = H.Element { name; attrs; children; self_closing = false }
 
 (* A CSS or JS template: structured, checked and rendered, telling [note] each config field it reads. *)
-let template ~note ~file ~js ~vars ~globals ~site src =
-  match Result.bind (Lfm_tmpl.Parser.parse ~file src) (Lfm_tmpl.Structure.build_raw ~js) with
+let template ~note ~file ~lang ~vars ~globals ~site src =
+  match Result.bind (Lfm_tmpl.Parser.parse ~file src) (Lfm_tmpl.Structure.build_raw ~lang) with
   | Error d -> Error [ d ]
   | Ok parts -> (
       List.iter note (Lfm_tmpl.Check.fields_raw parts);
-      match Lfm_tmpl.Check.raw ~file ~vars ~js parts with
+      match Lfm_tmpl.Check.raw ~file ~vars ~lang parts with
       | _ :: _ as ds -> Error ds
       | [] -> (
           let env = Lfm_tmpl.Render.make_env ~globals ~site () in
-          match Lfm_tmpl.Render.raw env ~file ~js parts with Ok s -> Ok s | Error d -> Error [ d ]))
+          match Lfm_tmpl.Render.raw env ~file ~lang parts with
+          | Ok s -> Ok s
+          | Error d -> Error [ d ]))
 
 (* Whose a stylesheet is: a component's (shared by the pages that render it) or a page's own. *)
 type owner = Component of string | Page of string
@@ -135,7 +137,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
   let comp_dir n = Filename.concat (Filename.concat (Option.value root ~default:"") "_shared") n in
   (* ── Templates: components' CSS and JS see [site]; a page's see [page] and [site] ── *)
   let used_comps = List.sort_uniq compare (List.concat_map (fun p -> p.used) pages) in
-  let comp_src ext ~js =
+  let comp_src ext ~lang =
     if root = None then []
     else
       List.filter_map
@@ -143,7 +145,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
           let file = Filename.concat (comp_dir name) (name ^ ext) in
           Option.bind (Fs.read file) (fun src ->
               match
-                template ~note ~file ~js
+                template ~note ~file ~lang
                   ~vars:[ ("site", site_shape) ]
                   ~globals:[ ("site", site) ]
                   ~site src
@@ -155,18 +157,18 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         used_comps
   in
   let comp_css, comp_js =
-    Prof.stage "  comp templates" (fun () -> (comp_src ".css" ~js:false, comp_src ".js" ~js:true))
+    Prof.stage "  comp templates" (fun () -> (comp_src ".css" ~lang:Css, comp_src ".js" ~lang:Js))
   in
   let per_page =
     Prof.stage "  page templates" @@ fun () ->
     Lfm_par.map par
       (fun p ->
         let fields = ref [] and found = ref [] in
-        let render ~file ~js src =
+        let render ~file ~lang src =
           match
             template
               ~note:(fun f -> fields := f :: !fields)
-              ~file ~js
+              ~file ~lang
               ~vars:[ ("page", Lfm_tmpl.Check.shape_of p.value); ("site", site_shape) ]
               ~globals:[ ("page", p.value); ("site", site) ]
               ~site src
@@ -179,7 +181,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         let css =
           let file = Filename.concat p.page.dir "page.css" in
           Option.bind (Fs.read file) (fun src ->
-              Option.map (fun code -> (file, code)) (render ~file ~js:false src))
+              Option.map (fun code -> (file, code)) (render ~file ~lang:Css src))
         in
         let js =
           let scripts =
@@ -197,7 +199,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
           match scripts with
           | [] -> None
           | [ (file, loader, src) ] ->
-              Option.map (fun code -> (file, loader, code)) (render ~file ~js:true src)
+              Option.map (fun code -> (file, loader, code)) (render ~file ~lang:Js src)
           | _ ->
               found :=
                 Rule.at Compile_rules.js p.page.dir

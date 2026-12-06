@@ -246,9 +246,10 @@ func bundle(r request) response {
 		return resp
 	}
 	for _, f := range res.OutputFiles {
+		// Rel answers "../x" for a path outside, without an error: both are checked.
 		rel, err := filepath.Rel(filepath.Clean(r.Outdir), f.Path)
-		if err != nil {
-			resp.Error = "an output lies outside the output folder: " + err.Error()
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			resp.Error = "an output lies outside the output folder: " + f.Path
 			return resp
 		}
 		resp.Outputs = append(resp.Outputs, output{Path: rel, code: f.Contents})

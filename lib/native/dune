@@ -9,6 +9,7 @@
   ../../native/rust/Cargo.toml
   ../../native/rust/Cargo.lock
   ../../native/rust/rust-toolchain.toml
+  ../../native/rust/build.rs
   (source_tree ../../native/go))
  (action
   (run bash %{dep:../../native/ensure.sh} %{targets})))

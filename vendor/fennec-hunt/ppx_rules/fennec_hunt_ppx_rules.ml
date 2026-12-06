@@ -6,7 +6,9 @@
    Supports:
      let%test "name" = <bool expr>          — fails if false
      let%test_unit "name" = <unit expr>     — fails if raises
-     let%fixture name = <expr>               — a value for tests; gone when tests are stripped
+     let%fixture name = <value>              — a value for tests, written out (a literal, record,
+                                               list, function); one that computes is a function,
+                                               let%fixture name () = <expr>. Gone when stripped
      let%prop "name" = fun (x : t) -> <bool> — property test; types drive the generator + printer
                                                (or = forall <gen> <pred> for a custom generator)
 
@@ -326,10 +328,33 @@ let ext_http =
 (* A value only tests use: an ordinary binding while tests are kept, and nothing at all when they are
    stripped, so a production binary never computes it at start-up and production code cannot
    depend on it (the build would fail). *)
+(* A fixture without parameters is evaluated when its module starts, in every binary that keeps
+   tests (a development build of the product included): it must be a value written out (a literal, a
+   constructor, a record, a list, a function), never a computation, which could cost time at every
+   start or raise before any handler runs. One that computes is a function: let%fixture name () =. *)
+let rec written_out (e : expression) =
+  match e.pexp_desc with
+  | Pexp_constant _ | Pexp_ident _ | Pexp_function _ -> true
+  | Pexp_construct (_, arg) | Pexp_variant (_, arg) -> Option.fold ~none:true ~some:written_out arg
+  | Pexp_tuple es -> List.for_all written_out es
+  | Pexp_array es -> List.for_all written_out es
+  | Pexp_record (fields, base) ->
+      List.for_all (fun (_, e) -> written_out e) fields && Option.fold ~none:true ~some:written_out base
+  | Pexp_constraint (e, _) | Pexp_coerce (e, _, _) -> written_out e
+  | _ -> false
+
 let expand_fixture ~ctxt payload =
   let loc = Expansion_context.Extension.extension_point_loc ctxt in
   match payload with
-  | PStr [ ({ pstr_desc = Pstr_value _; _ } as item) ] -> if !drop_tests then [] else [ item ]
+  | PStr [ ({ pstr_desc = Pstr_value (_, bindings); _ } as item) ] ->
+      List.iter
+        (fun (vb : value_binding) ->
+          if not (written_out vb.pvb_expr) then
+            Location.raise_errorf ~loc:vb.pvb_loc
+              "let%%fixture: this value is computed when the module starts, in every binary that \
+               keeps tests. Write it out, or make it a function: let%%fixture name () = ...")
+        bindings;
+      if !drop_tests then [] else [ item ]
   | _ -> Location.raise_errorf ~loc "let%%fixture requires: let%%fixture name = <expression>"
 
 let ext_fixture =

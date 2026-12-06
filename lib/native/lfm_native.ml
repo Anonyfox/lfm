@@ -117,11 +117,12 @@ let answered engine src decode =
   match Frame.decode src with
   | Error e -> Error (Printf.sprintf "%s answered with an unreadable frame (%s)" engine e)
   | Ok (v, blob) -> (
-      match opt_str "error" v with
-      | Some e -> Error (Printf.sprintf "%s failed: %s" engine e)
-      | None -> (
-          try Ok (decode v blob)
-          with Malformed what -> Error (Printf.sprintf "%s answered malformed: %s" engine what)))
+      (* A header that is JSON but not an object is malformed too: every read is inside the try. *)
+      try
+        match opt_str "error" v with
+        | Some e -> Error (Printf.sprintf "%s failed: %s" engine e)
+        | None -> Ok (decode v blob)
+      with Malformed what -> Error (Printf.sprintf "%s answered malformed: %s" engine what))
 
 (* One engine call; its answer is given back as soon as it is decoded. *)
 let call engine f request decode =
@@ -574,6 +575,8 @@ let%test "a malformed answer is an error, never an empty default" =
   && answered "test" (framed (`Assoc [ ("error", `String "panic: boom") ])) (fun _ _ -> ())
      = Error "test failed: panic: boom"
   && Result.is_error (answered "test" (Frame.of_string "short") (fun _ _ -> ()))
+  && Result.is_error (answered "test" (framed (`List [])) (fun _ _ -> ()))
+  && Result.is_error (answered "test" (framed `Null) (fun _ _ -> ()))
   && Result.is_error
        (answered "test" (Frame.of_string "\255\255\255\255\255\255\255\127{}") (fun _ _ -> ()))
 
@@ -694,22 +697,26 @@ let%test
         && Text.contains r.code "color:#00f"
     | None -> false
   in
-  let js =
+  (* A symlink inside the site that leads out is outside too: by where it leads, not where it is. *)
+  Unix.symlink (Filename.concat tmp "outside.css") (Filename.concat site "link.css");
+  Unix.symlink (Filename.concat tmp "outside.js") (Filename.concat site "link.js");
+  let linked =
+    match css "@import \"./link.css\";" with
+    | Some r ->
+        List.exists (fun (p : problem) -> Text.contains p.message "outside the site") r.errors
+    | None -> false
+  in
+  let js code =
     match
       Js.bundle ~minify:true ~splitting:false ~outdir:(Filename.concat site "out") ~root:site
-        [
-          {
-            id = "p";
-            path = Filename.concat site "page.js";
-            code = "import { o } from '../outside.js'; console.log(o);";
-            loader = Js;
-          };
-        ]
+        [ { id = "p"; path = Filename.concat site "page.js"; code; loader = Js } ]
     with
     | Ok r -> List.exists (fun (p : problem) -> Text.contains p.message "outside the site") r.errors
     | Error _ -> false
   in
-  escaped && once && js
+  escaped && once && linked
+  && js "import { o } from '../outside.js'; console.log(o);"
+  && js "import { o } from './link.js'; console.log(o);"
 
 let%test "probe: CMYK JPEGs flagged; an SVG behind a long prologue; XML that is no SVG refused" =
   Lfm_testkit.with_temp_dir "lfm-probe" @@ fun tmp ->

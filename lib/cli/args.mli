@@ -20,4 +20,4 @@ val wants_json : string list -> bool
 val parse : string list -> t
 (** The arguments after the program name. *)
 
-val has : parsed -> string -> bool
+val has : parsed -> Spec.flag -> bool

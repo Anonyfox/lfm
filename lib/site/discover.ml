@@ -298,7 +298,7 @@ let%fixture mem paths =
     cwd = (fun () -> "/");
   }
 
-let%fixture site =
+let%fixture site () =
   mem
     [
       "lfm-root.json";
@@ -311,6 +311,7 @@ let%fixture site =
     ]
 
 let%test "a root finds every page with its URL path" =
+  let site = site () in
   match discover site "s" with
   | Ok (Site { pages; components; _ }) ->
       List.map (fun p -> p.path) pages = [ "/"; "/blog"; "/blog/beating-the-average"; "/pricing" ]
@@ -318,12 +319,14 @@ let%test "a root finds every page with its URL path" =
   | _ -> false
 
 let%test "a group handles the pages under it" =
+  let site = site () in
   match discover site "s/blog" with
   | Ok (Site { scope; root; pages; _ }) ->
       root = "/s" && scope = [ "/blog"; "/blog/beating-the-average" ] && List.length pages = 4
   | _ -> false
 
 let%test "relative starting folders resolve: ., a trailing slash, .." =
+  let site = site () in
   let at cwd start =
     match discover { site with cwd = (fun () -> cwd) } start with
     | Ok (Site { root; scope; _ }) -> Some (root, scope)
@@ -335,6 +338,7 @@ let%test "relative starting folders resolve: ., a trailing slash, .." =
   && at "/s/pricing" "." = Some ("/s", [ "/pricing" ])
 
 let%test "a page inside a site handles itself, with the site" =
+  let site = site () in
   match discover site "s/blog/beating-the-average" with
   | Ok (Site { scope = [ p ]; _ }) -> p = "/blog/beating-the-average"
   | _ -> false

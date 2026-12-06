@@ -34,12 +34,16 @@ let exchange a b =
     | 0 -> Ok ()
     | e -> Error (Printf.sprintf "cannot exchange %s and %s (errno %d)" a b e)
 
+(* Something else may remove a part first (another cleanup, a user): what is gone is done. *)
 let rec rm_rf p =
+  let gone f = try f () with Unix.Unix_error (ENOENT, _, _) -> () in
   match Unix.lstat p with
   | { st_kind = S_DIR; _ } ->
-      Array.iter (fun n -> rm_rf (Filename.concat p n)) (Sys.readdir p);
-      Unix.rmdir p
-  | _ -> Unix.unlink p
+      (match Sys.readdir p with
+      | names -> Array.iter (fun n -> rm_rf (Filename.concat p n)) names
+      | exception Sys_error _ when not (Sys.file_exists p) -> ());
+      gone (fun () -> Unix.rmdir p)
+  | _ -> gone (fun () -> Unix.unlink p)
   | exception Unix.Unix_error (ENOENT, _, _) -> ()
 
 let files_under ?(follow = false) ?(enter = fun _ -> true) dir =
@@ -65,7 +69,8 @@ let files_under ?(follow = false) ?(enter = fun _ -> true) dir =
             acc names
       | exception Sys_error _ -> acc)
   in
-  match stat dir with
+  (* The folder itself is followed even without [follow]: a link to a folder is that folder. *)
+  match Unix.stat dir with
   | { st_kind = S_DIR; _ } as st -> List.sort compare (folder "" st [])
   | _ | (exception Unix.Unix_error _) -> []
 
@@ -147,3 +152,13 @@ let%test "mkdir_p refuses a file in the way" =
   match mkdir_p (Filename.concat d "f/g") with
   | () -> false
   | exception Sys_error m -> Text.contains m "not a folder"
+
+let%test "a folder reached through a symlink is listed; rm_rf of what is gone is done" =
+  Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->
+  write_atomic (Filename.concat d "real/a.txt") "a";
+  Unix.symlink (Filename.concat d "real") (Filename.concat d "link");
+  files_under (Filename.concat d "link") = [ "a.txt" ]
+  &&
+  (rm_rf (Filename.concat d "nothing");
+   rm_rf (Filename.concat d "real");
+   not (Sys.file_exists (Filename.concat d "real")))

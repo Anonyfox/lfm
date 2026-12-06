@@ -431,7 +431,9 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     | Some (Error _) when Ext.of_path s.abs = "avif" -> true
     | Some (Error e) ->
         let empty =
-          match Unix.stat s.abs with { st_size = 0; _ } -> true | _ | (exception _) -> false
+          match Unix.stat s.abs with
+          | { st_size = 0; _ } -> true
+          | _ | (exception Unix.Unix_error _) -> false
         in
         report
           (Rule.at Compile_rules.image file
@@ -641,13 +643,24 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         locked (fun () -> Hashtbl.replace data_urls key u);
         u
   in
+  (* A file gone since planning is never an empty data: URL: it ships as a file, whose missing
+     bytes then fail the publish with their path. *)
   let file_data_url (s : source) =
-    memo_url s.abs (fun () ->
-        "data:" ^ Ext.mime s.display ^ ";base64,"
-        ^ Base64.encode (Option.value ~default:"" (Fs.read s.abs)))
+    match
+      memo_url s.abs (fun () ->
+          Option.map
+            (fun b -> "data:" ^ Ext.mime s.display ^ ";base64," ^ Base64.encode b)
+            (Fs.read s.abs))
+    with
+    | Some u -> u
+    | None -> copy s
   in
-  let variant_data_url (v : Variant.t) = memo_url v.cache_file (fun () -> Variant.data_url v) in
-  let size f = match Unix.stat f with st -> st.st_size | exception _ -> max_int in
+  let variant_data_url (v : Variant.t) =
+    match memo_url v.cache_file (fun () -> Variant.data_url v) with
+    | Some u -> u
+    | None -> as_file v
+  in
+  let size f = match Unix.stat f with st -> st.st_size | exception Unix.Unix_error _ -> max_int in
   (* An image shipped as it is (SVG, animated GIF) is inlined by the same rule as an encoded one. *)
   let inline_copy ~shared (s : source) =
     Ext.image s.display && Bundling.inline mode ~shared ~bytes:(size s.abs)

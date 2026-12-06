@@ -160,7 +160,9 @@ let out v =
       I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 0.7) ~background:white v.cache_file
 
 let size f =
-  match Unix.stat f with st when st.st_size > 0 -> Some st.st_size | _ | (exception _) -> None
+  match Unix.stat f with
+  | st when st.st_size > 0 -> Some st.st_size
+  | _ | (exception Unix.Unix_error _) -> None
 
 let encode r =
   let all = all r in
@@ -228,7 +230,7 @@ let mime v =
   | Icon _ -> "image/png"
 
 let data_url v =
-  "data:" ^ mime v ^ ";base64," ^ Base64.encode (Option.value ~default:"" (Fs.read v.cache_file))
+  Option.map (fun b -> "data:" ^ mime v ^ ";base64," ^ Base64.encode b) (Fs.read v.cache_file)
 
 let%fixture file_digest f =
   match Digest.file f with d -> Digest.to_hex d | exception Sys_error _ -> "-"

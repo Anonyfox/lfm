@@ -564,13 +564,13 @@ and nodes c (ns : S.node list) =
       | S.Element { attrs = a; children; _ } ->
           attrs cur a;
           c := nodes cur children
-      | S.Raw_element { attrs = a; body; name; _ } ->
+      | S.Raw_element { attrs = a; body; lang; _ } ->
           attrs cur a;
           List.iter
             (function
               | S.Hole e ->
                   let s = expr cur e in
-                  if name = "style" then scalar cur e s
+                  if lang = Lit.Css then scalar cur e s
                   else if s = Markup then
                     report cur Tmpl_rules.value e.loc "A component's HTML cannot go into a script."
                       "Call components in HTML; pass values to the script instead."
@@ -707,7 +707,7 @@ let fields ns =
 
 (* ── JS and CSS files ── *)
 
-let raw ~file ~vars ~js (parts : S.part list) =
+let raw ~file ~vars ~(lang : Lit.lang) (parts : S.part list) =
   let c =
     {
       file;
@@ -729,7 +729,7 @@ let raw ~file ~vars ~js (parts : S.part list) =
     (function
       | S.Hole e ->
           let s = expr c e in
-          if not js then scalar c e s
+          if lang = Lit.Css then scalar c e s
       | S.Lit _ -> ())
     parts;
   List.rev !(c.found.list)
@@ -758,7 +758,7 @@ let%fixture pv =
 
 let%fixture site = V.Map [ ("brand", V.Str "B"); ("pages", V.List []) ]
 
-let%fixture card =
+let%fixture card () =
   match
     infer ~name:"card" ~file:"card.html"
       (st ~file:"card.html"
@@ -769,12 +769,13 @@ let%fixture card =
   | Error _ -> failwith "card"
 
 let%fixture chk s =
-  page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components:[ card ] (st s)
+  page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components:[ card () ] (st s)
 
 let%fixture msgs s = List.map (fun (d : Diagnostic.t) -> d.message) (chk s)
 let%fixture fixes s = List.map (fun (d : Diagnostic.t) -> d.fix) (chk s)
 
 let%test "inputs are the free names, minus site, loop, caller and locals" =
+  let card = card () in
   card.inputs = [ "href"; "image"; "title" ] && card.uses_caller
 
 let%test "every branch is checked, taken or not, and all problems are reported" =
@@ -856,12 +857,12 @@ let%test "a component's CSS sees only site; an input there gets the custom-prope
     match
       Result.bind
         (Parser.parse ~file:"card.css" ".card{color:{{ accent }}}")
-        (Structure.build_raw ~js:false)
+        (Structure.build_raw ~lang:Css)
     with
     | Ok p -> p
     | Error _ -> []
   in
-  match raw ~file:"card.css" ~vars:[ ("site", Map []) ] ~js:false parts with
+  match raw ~file:"card.css" ~vars:[ ("site", Map []) ] ~lang:Css parts with
   | [ d ] ->
       d.message = "accent is not defined here." && Lfm_base.Text.contains d.fix "var(--accent)"
   | _ -> false
@@ -964,6 +965,7 @@ let%test "component HTML in a script is found before rendering" =
   |> List.exists (fun m -> m = "A component's HTML cannot go into a script.")
 
 let%prop "checks whatever structures without raising [budget 400ms: 500 generated templates]" =
+  let card = card () in
   Fennec_hunt_prop.forall ~count:500 Lfm_testkit.template_gen (fun s ->
       match Result.bind (Parser.parse ~file:"page.html" s) Structure.build with
       | Ok nodes ->

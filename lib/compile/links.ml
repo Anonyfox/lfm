@@ -283,7 +283,7 @@ let%fixture el name attrs children =
 let%fixture a href = el "a" [ ("href", href) ] []
 let%fixture pg path html = { path; file = "s" ^ path ^ "page.html"; html }
 
-let%fixture site =
+let%fixture site () =
   [
     pg "/" [ a "/pricing/"; a "/blog/a/#results"; a "https://github.com/x" ];
     pg "/pricing/" [ el "h2" [ ("id", "faq") ] []; a "/"; a "#faq" ];
@@ -298,12 +298,13 @@ let%fixture site =
       ];
   ]
 
-let%fixture msgs =
+let%fixture msgs () =
   List.map
     (fun (d : Diagnostic.t) -> (Rule_id.to_string d.rule, d.fix))
-    (check ~slash:true ~declared:(fun s -> List.mem s [ "https://github.com/x" ]) site)
+    (check ~slash:true ~declared:(fun s -> List.mem s [ "https://github.com/x" ]) (site ()))
 
 let%test "every kind of broken link, each with its fix" =
+  let msgs = msgs () in
   msgs
   = [
       ("links.relative", "Write the root path: /pricing/.");

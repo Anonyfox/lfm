@@ -24,7 +24,7 @@ let rec value (c : Config.t) : V.t =
 
 (* The site's URL style; only the site-wide config sets it, so a page cannot disagree. *)
 let slash settings =
-  match Option.bind settings (fun c -> Config.get c [ "trailingSlash" ]) with
+  match Option.bind settings (fun c -> Config.get c [ Schema.Key.trailing_slash ]) with
   | Some { value = Bool b; _ } -> b
   | _ -> true
 
@@ -41,7 +41,7 @@ let output_file ~slash p =
     if slash then rel ^ "/index.html" else rel ^ ".html"
 
 let base_url (c : Config.t option) =
-  match Option.bind c (fun c -> Config.get c [ "url" ]) with
+  match Option.bind c (fun c -> Config.get c [ Schema.Key.url ]) with
   | Some { value = String u; _ } ->
       (* Every trailing slash: https://x.dev// is https://x.dev. *)
       let rec strip u =
@@ -103,7 +103,8 @@ let build ~root pages =
     let path = served ~base_url:base ~slash:sl p.page.path in
     let fields =
       match value p.config with
-      | V.Map m -> List.filter (fun (k, _) -> k <> "url" && not (List.mem k Schema.derived)) m
+      | V.Map m ->
+          List.filter (fun (k, _) -> k <> Schema.Key.url && not (List.mem k Schema.derived)) m
       | _ -> []
     in
     fields @ [ ("path", V.Str path); ("url", V.Str (Url.absolute base path)) ]
@@ -147,18 +148,18 @@ let build ~root pages =
            page's own address is its url (n.url in site.pages). *)
         List.filter_map
           (fun (k, v) ->
-            if k = "pages" then None
-            else if k = "url" && base <> "" then Some (k, V.Str base)
+            if k = Schema.Key.pages then None
+            else if k = Schema.Key.url && base <> "" then Some (k, V.Str base)
             else Some (k, v))
           m
     | _ -> []
   in
-  let site = V.Map (site_fields @ [ ("pages", V.List (List.map snd values)) ]) in
+  let site = V.Map (site_fields @ [ (Schema.Key.pages, V.List (List.map snd values)) ]) in
   (* site.pages is every page, derived: a pages key in the site-wide config would vanish. *)
   let pages_key =
     match Option.map (fun (c : Config.t) -> c.value) settings with
     | Some (Object l) -> (
-        match List.assoc_opt "pages" l with
+        match List.assoc_opt Schema.Key.pages l with
         | Some m ->
             [
               key_finding m "pages is derived by lfm: site.pages lists every page."
@@ -182,9 +183,10 @@ let%fixture cfg file s = match Config.parse ~file s with Ok c -> c | Error _ -> 
 let%fixture pg path dir = { Discover.path; dir }
 let%fixture field v k = match v with V.Map m -> List.assoc_opt k m | _ -> None
 let%fixture str v k = match field v k with Some (V.Str s) -> s | _ -> "?"
-let%fixture root = cfg "lfm-root.json" {|{"url":"https://x.dev/","brand":"X"}|}
+let%fixture root () = cfg "lfm-root.json" {|{"url":"https://x.dev/","brand":"X"}|}
 
-let%fixture site_pages =
+let%fixture site_pages () =
+  let root = root () in
   [
     {
       page = pg "/" "s/index";
@@ -204,11 +206,13 @@ let%fixture site_pages =
     };
   ]
 
-let%fixture m = build ~root:(Some root) site_pages
+let%fixture m () = build ~root:(Some (root ())) (site_pages ())
 
 let%fixture page path =
   Option.value ~default:V.None_
-    (List.find_map (fun ((p : Discover.page), v) -> if p.path = path then Some v else None) m.pages)
+    (List.find_map
+       (fun ((p : Discover.page), v) -> if p.path = path then Some v else None)
+       (m ()).pages)
 
 let%test "paths in the slash form, urls from the base" =
   str (page "/blog/a") "path" = "/blog/a/"
@@ -227,6 +231,7 @@ let%test "parent, children and ancestors follow the URL tree; groups without ind
   && field (page "/") "parent" = Some V.None_
 
 let%test "site is the root's config plus every page" =
+  let m = m () in
   str m.site "brand" = "X"
   && match field m.site "pages" with Some (V.List l) -> List.length l = 4 | _ -> false
 
@@ -250,6 +255,7 @@ let%test "trailingSlash false: paths and files without the slash" =
   && output_file ~slash:true "/a" = "a/index.html"
 
 let%test "root-only keys and reserved names are errors at their key" =
+  let root = root () in
   let bad =
     Config.merge ~root
       ~page:(cfg "s/a/lfm.json" "{\n\"url\": \"https://y.dev/\",\n\"children\": []\n}")
