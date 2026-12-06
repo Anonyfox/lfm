@@ -1,0 +1,334 @@
+(* What assistive technology makes of a page, as far as markup decides it: roles, accessible names,
+   labels, and which elements take keyboard focus. A focused static computation, not the full
+   accessible-name algorithm: it covers what pages lfm builds and checks actually use. *)
+open Lfm_base
+module H = Lfm_html.Html
+
+let ci = Text.equal_ci
+let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
+
+let words s =
+  List.filter (( <> ) "")
+    (String.split_on_char ' ' (String.map (fun c -> if space c then ' ' else c) s))
+
+(* Most names are already squashed: then the string itself, not a copy. *)
+let squash s =
+  let n = String.length s in
+  let rec clean i =
+    i >= n - 1 || (((not (space s.[i])) || (s.[i] = ' ' && not (space s.[i + 1]))) && clean (i + 1))
+  in
+  if n = 0 || ((not (space s.[0])) && (not (space s.[n - 1])) && clean 0) then s
+  else String.concat " " (words s)
+
+let set l =
+  let t = Hashtbl.create 64 in
+  List.iter (fun w -> Hashtbl.replace t w ()) l;
+  Hashtbl.mem t
+
+(* ARIA 1.2 concrete roles and the newer document roles. Unknown tokens are skipped: the first
+   known one is the element's role, as browsers fall back. *)
+let known_role =
+  set
+    (words
+       "alert alertdialog application article banner blockquote button caption cell checkbox code \
+        columnheader combobox comment complementary contentinfo definition deletion dialog \
+        directory document emphasis feed figure form generic grid gridcell group heading img \
+        insertion link list listbox listitem log main marquee math menu menubar menuitem \
+        menuitemcheckbox menuitemradio meter navigation none note option paragraph presentation \
+        progressbar radio radiogroup region row rowgroup rowheader scrollbar search searchbox \
+        separator slider spinbutton status strong subscript suggestion superscript switch tab \
+        table tablist tabpanel term textbox time timer toolbar tooltip tree treegrid treeitem")
+
+(* Roles named by their content, roles that need a name, roles a keyboard user operates alone. *)
+let content_named =
+  set
+    (words
+       "button checkbox link menuitem menuitemcheckbox menuitemradio option radio row rowheader \
+        columnheader switch tab treeitem")
+
+let needs_name =
+  set
+    (words
+       "alertdialog button checkbox combobox dialog grid img link listbox menuitem \
+        menuitemcheckbox menuitemradio meter option progressbar radio radiogroup scrollbar \
+        searchbox slider spinbutton switch tab textbox tree treegrid treeitem")
+
+let standalone =
+  set (words "button checkbox combobox link radio searchbox slider spinbutton switch textbox")
+
+let role d i =
+  match Dom.attr d i "role" with
+  | None -> ""
+  | Some r -> ( match List.find_opt known_role (words r) with Some r -> r | None -> "")
+
+let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+
+let input_type d i =
+  String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "type")))
+
+let labelable d i =
+  (not (Dom.foreign d i))
+  &&
+  match Dom.name d i with
+  | "input" -> input_type d i <> "hidden"
+  | "button" | "meter" | "output" | "progress" | "select" | "textarea" -> true
+  | _ -> false
+
+(* The first summary child of a details: the one a closed details still shows. *)
+let first_summary d i =
+  let rec go k =
+    if k < 0 then -1 else if html d k "summary" then k else go (Dom.next_sibling d k)
+  in
+  go (Dom.first_child d i)
+
+let native_keyboard d i =
+  if Dom.foreign d i then Dom.name d i = "a" && Dom.has d i "href"
+  else
+    match Dom.name d i with
+    | "button" | "select" | "textarea" -> true
+    | "input" -> input_type d i <> "hidden"
+    | "a" | "area" -> Dom.has d i "href"
+    | "summary" ->
+        let p = Dom.parent d i in
+        p >= 0 && html d p "details" && first_summary d p = i
+    | _ -> false
+
+(* Hidden from everyone, or from assistive technology. *)
+let unexposed d i = Dom.hidden d i || Dom.aria_hidden d i
+
+(* ── Facts: the page's IDs, its labels, the composites that manage their active descendant ── *)
+
+let ids =
+  Ctx.Fact.v "a11y.ids" (fun c ->
+      let d = Ctx.dom c in
+      let t = Hashtbl.create 64 in
+      for i = 0 to Dom.length d - 1 do
+        if not (Dom.in_template d i) then
+          match Dom.attr d i "id" with
+          | Some id when id <> "" && not (Hashtbl.mem t id) -> Hashtbl.replace t id i
+          | _ -> ()
+      done;
+      t)
+
+let target c id = Hashtbl.find_opt (Ctx.Fact.get c ids) id
+
+(* The first labelable element inside a label, templates aside. *)
+let first_labelable d i =
+  let rec go k last =
+    if k > last then -1
+    else if html d k "template" then go (Dom.last d k + 1) last
+    else if labelable d k then k
+    else go (k + 1) last
+  in
+  go (i + 1) (Dom.last d i)
+
+(* A label's control: its [for] target, else the first labelable element inside it. *)
+let label_target c i =
+  let d = Ctx.dom c in
+  if Dom.has d i "for" then
+    match target c (Option.value ~default:"" (Dom.attr d i "for")) with Some t -> t | None -> -1
+  else first_labelable d i
+
+let labels =
+  Ctx.Fact.v "a11y.labels" (fun c ->
+      let d = Ctx.dom c in
+      let t = Hashtbl.create 16 in
+      for i = 0 to Dom.length d - 1 do
+        if html d i "label" && not (Dom.in_template d i) then
+          let k = label_target c i in
+          if k >= 0 && labelable d k then
+            Hashtbl.replace t k (i :: Option.value ~default:[] (Hashtbl.find_opt t k))
+      done;
+      Hashtbl.filter_map_inplace (fun _ l -> Some (List.rev l)) t;
+      t)
+
+let managed =
+  Ctx.Fact.v "a11y.managed" (fun c ->
+      let d = Ctx.dom c in
+      let t = Hashtbl.create 8 in
+      for i = 0 to Dom.length d - 1 do
+        if not (Dom.in_template d i) then
+          match Dom.attr d i "aria-activedescendant" with
+          | Some id when String.trim id <> "" ->
+              let id = String.trim id in
+              Hashtbl.replace t id (i :: Option.value ~default:[] (Hashtbl.find_opt t id))
+          | _ -> ()
+      done;
+      t)
+
+(* ── Names ── *)
+
+(* The text a name is made of: text, images' alt; not scripts, styles, templates or fields, and
+   not hidden content unless [hidden] (an explicitly referenced label may be hidden). *)
+let name_text ?(hidden = false) nodes =
+  match nodes with
+  | [ H.Text t ] -> H.unescape t (* The common case: a link or button with plain text. *)
+  | _ ->
+      let b = Buffer.create 64 in
+      let rec go = function
+        | H.Text s -> Buffer.add_string b (H.unescape s)
+        | H.Origin (_, kids) -> List.iter go kids
+        | H.Element { name; attrs; children; _ } ->
+            if
+              (not hidden)
+              && (H.Attr.mem attrs "hidden" || H.Attr.get attrs "aria-hidden" = Some "true")
+              || name = "script" || name = "style" || name = "template"
+            then ()
+            else begin
+              if name = "img" then
+                Buffer.add_string b (Option.value ~default:"" (H.Attr.get attrs "alt"));
+              if name <> "input" then List.iter go children
+            end
+        | _ -> ()
+      in
+      List.iter go nodes;
+      Buffer.contents b
+
+let visible_text d i = name_text (Dom.children d i)
+
+let accessible_name c i =
+  let d = Ctx.dom c in
+  let attr k = Option.value ~default:"" (Dom.attr d i k) in
+  let trimmed k = String.trim (attr k) in
+  let labelled =
+    match words (attr "aria-labelledby") with
+    | [] -> ""
+    | refs ->
+        String.trim
+          (String.concat " "
+             (List.filter_map
+                (fun id ->
+                  Option.map
+                    (fun t ->
+                      let label =
+                        String.trim (Option.value ~default:"" (Dom.attr d t "aria-label"))
+                      in
+                      if label <> "" then label
+                      else
+                        let kind = input_type d t in
+                        if
+                          html d t "input"
+                          && List.mem kind [ ""; "text"; "search"; "email"; "tel"; "url"; "number" ]
+                        then Option.value ~default:"" (Dom.attr d t "value")
+                        else name_text ~hidden:(unexposed d t) (Dom.children d t))
+                    (target c id))
+                refs))
+  in
+  if labelled <> "" then labelled
+  else if trimmed "aria-label" <> "" then trimmed "aria-label"
+  else
+    let r = role d i in
+    let own =
+      if html d i "input" then
+        match input_type d i with
+        | ("submit" | "reset") as k ->
+            if Dom.has d i "value" then attr "value" else if k = "submit" then "Submit" else "Reset"
+        | "button" -> attr "value"
+        | "image" -> attr "alt"
+        | _ -> ""
+      else if
+        (html d i "button" || html d i "a" || html d i "summary" || content_named r)
+        && (r = "" || content_named r)
+      then String.trim (visible_text d i)
+      else ""
+    in
+    if String.trim own <> "" then own
+    else if Dom.foreign d i && Dom.name d i = "svg" then
+      let rec title k =
+        if k < 0 then ""
+        else if Dom.name d k = "title" then Dom.text d k
+        else title (Dom.next_sibling d k)
+      in
+      let t = title (Dom.first_child d i) in
+      if t <> "" then t else attr "title"
+    else if html d i "area" && attr "alt" <> "" then attr "alt"
+    else attr "title"
+
+(* A control's name, falling back to its labels' names or text. *)
+let compute_control_name c i =
+  match String.trim (accessible_name c i) with
+  | "" ->
+      let d = Ctx.dom c in
+      String.trim
+        (String.concat " "
+           (List.map
+              (fun l ->
+                match String.trim (accessible_name c l) with "" -> visible_text d l | n -> n)
+              (Option.value ~default:[] (Hashtbl.find_opt (Ctx.Fact.get c labels) i))))
+  | n -> n
+
+(* Names are asked for by several checks: each element's is computed once per page. *)
+let names = Ctx.Fact.v "a11y.names" (fun _ -> Hashtbl.create 64)
+
+let control_name c i =
+  let t = Ctx.Fact.get c names in
+  match Hashtbl.find_opt t i with
+  | Some n -> n
+  | None ->
+      let n = compute_control_name c i in
+      Hashtbl.replace t i n;
+      n
+
+(* ── Focus ── *)
+
+let tabindex d i =
+  match Dom.attr d i "tabindex" with Some v -> int_of_string_opt (String.trim v) | None -> None
+
+(* Disabled: the attribute on a form control, or a disabled fieldset around it (its first legend
+   aside). *)
+let disabled d i =
+  if Dom.foreign d i then false
+  else
+    let name = Dom.name d i in
+    let control = List.mem name [ "button"; "input"; "select"; "textarea" ] in
+    if (control || List.mem name [ "fieldset"; "optgroup"; "option" ]) && Dom.has d i "disabled"
+    then true
+    else if not control then false
+    else
+      let rec up p =
+        if p < 0 then false
+        else if html d p "fieldset" && Dom.has d p "disabled" then
+          let rec legend k =
+            if k < 0 then -1 else if html d k "legend" then k else legend (Dom.next_sibling d k)
+          in
+          let l = legend (Dom.first_child d p) in
+          if l < 0 || not (i > l && i <= Dom.last d l) then true else up (Dom.parent d p)
+        else up (Dom.parent d p)
+      in
+      up (Dom.parent d i)
+
+let editable d i =
+  match Dom.attr d i "contenteditable" with
+  | Some v -> v = "" || ci v "true" || ci v "plaintext-only"
+  | None -> false
+
+(* In the sequential (Tab) focus order as the page loads. *)
+let tabbable d i =
+  if Dom.inactive d i || disabled d i then false
+  else
+    match tabindex d i with
+    | Some v -> v >= 0
+    | None ->
+        native_keyboard d i || html d i "iframe"
+        || editable d i
+           &&
+           let rec up p = p < 0 || ((not (Dom.has d p "contenteditable")) && up (Dom.parent d p)) in
+           up (Dom.parent d i)
+
+let%prop
+    "squash equals joining the words, and returns a clean string itself [budget 100ms: 500 strings]"
+    =
+  Fennec_hunt_prop.forall ~count:500
+    Fennec_hunt_prop.Gen.(
+      map
+        (String.map (fun c ->
+             if Char.code c mod 3 = 0 then ' ' else if Char.code c mod 7 = 0 then '\n' else c))
+        string)
+    (fun s ->
+      let r = squash s in
+      let joined = String.concat " " (words s) in
+      r = joined && if joined = s then r == s else true)
+
+let%test "a clean name is returned without a copy" =
+  let s = "Buy the kit" in
+  squash s == s && squash " a  b\n" = "a b" && squash "" = ""

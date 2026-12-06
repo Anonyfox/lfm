@@ -40,7 +40,25 @@ let snippets =
        results and keep the page out of AI answers, which lowers clicks. Remove unintended limits; \
        keep a deliberate one and turn this rule off for that page."
 
-let rules = [ metadata; listing; indexability; snippets ]
+let headings =
+  Rule.define "seo.headings" ~severity:Severity.Warning
+    "A visible h1, and headings that do not skip levels or stand empty."
+    ~help:
+      "Warns when no visible h1 exists, when levels skip (h2 to h4) or start below h1, or when a \
+       heading has no readable text or name; hidden headings do not count. Screen reader users and \
+       search engines read the outline to understand and navigate the page. Pick levels for the \
+       structure and sizes with CSS; more than one h1 is allowed."
+
+let content =
+  Rule.define "seo.content" ~severity:Severity.Warning
+    "One visible main landmark with readable text in the initial HTML."
+    ~help:
+      "Warns when no visible <main> (or role=main) exists or several do, when the main content has \
+       no text a crawler can read without running scripts, or when all of it sits in \
+       data-nosnippet containers. Search engines and AI answers quote what the HTML holds, and \
+       screen reader users jump to <main>. Render the primary content in <main>, as text."
+
+let rules = [ metadata; listing; indexability; snippets; headings; content ]
 let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
 let blank s = String.for_all space s
 let t_head = Tag.v "head"
@@ -269,22 +287,156 @@ let robots_check =
       in
       { visit; finish })
 
-let checks = [ head_check; robots_check ]
+(* ── seo.headings ── *)
+
+(* Not shown as the page loads: hidden, aria-hidden, or in a closed dialog or details. *)
+let unshown d i = A11y.unexposed d i || Dom.closed d i
+
+let headings_check =
+  Check.elements "seo.headings" [ headings ] ~tags:[ "h1"; "h2"; "h3"; "h4"; "h5"; "h6" ] (fun c ->
+      let d = Ctx.dom c in
+      let previous = ref 0 and main = ref false in
+      let visit i =
+        if not (Dom.in_template d i || unshown d i) then begin
+          let name = Dom.name d i in
+          let level = Char.code name.[1] - 48 in
+          if level = 1 then main := true;
+          if level > !previous + 1 then
+            Ctx.report c headings ~el:i
+              (if !previous = 0 then Printf.sprintf "The headings start at <%s>, not <h1>." name
+               else Printf.sprintf "The headings jump from <h%d> to <%s>." !previous name)
+              ~fix:"Use levels for the structure and CSS for size: start at h1, skip no level.";
+          previous := level;
+          if blank (A11y.visible_text d i) && blank (A11y.accessible_name c i) then
+            Ctx.report c headings ~el:i
+              (Printf.sprintf "The <%s> has no readable text." name)
+              ~fix:"Give it text, or an image with alt text."
+        end
+      in
+      let finish () =
+        if not !main then
+          Ctx.report c headings "The page has no visible <h1>."
+            ~fix:
+              "Give the page a main heading in its HTML; hidden ones and those in templates do not \
+               count."
+      in
+      { visit; finish })
+
+(* ── seo.content ── *)
+
+let nosnippet name attrs =
+  Lfm_html.Html.Attr.mem attrs "data-nosnippet"
+  && (name = "div" || name = "span" || name = "section")
+
+(* Text a reader sees as the page loads, without scripts: not in hidden or closed parts, not in
+   scripts, media, fields or templates; with [snippets], not in data-nosnippet parts either. *)
+let rec initial_text ~snippets = function
+  | [] -> false
+  | Lfm_html.Html.Text t :: rest -> (not (blank t)) || initial_text ~snippets rest
+  | Lfm_html.Html.Origin (_, kids) :: rest ->
+      initial_text ~snippets kids || initial_text ~snippets rest
+  | Lfm_html.Html.Element { name; attrs; children; _ } :: rest ->
+      let has = Lfm_html.Html.Attr.mem attrs in
+      let skip =
+        has "hidden"
+        || (match Lfm_html.Html.Attr.get attrs "aria-hidden" with
+          | Some v -> ci v "true"
+          | None -> false)
+        || List.mem name
+             [
+               "script";
+               "style";
+               "template";
+               "noscript";
+               "svg";
+               "canvas";
+               "iframe";
+               "object";
+               "textarea";
+               "select";
+             ]
+        || (name = "dialog" && not (has "open"))
+        || (snippets && nosnippet name attrs)
+      in
+      let inside =
+        if skip then false
+        else if name = "details" && not (has "open") then
+          let rec summary = function
+            | (Lfm_html.Html.Element { name = "summary"; _ } as s) :: _ ->
+                initial_text ~snippets [ s ]
+            | _ :: rest -> summary rest
+            | [] -> false
+          in
+          summary children
+        else initial_text ~snippets children
+      in
+      inside || initial_text ~snippets rest
+  | _ :: rest -> initial_text ~snippets rest
+
+let content_check =
+  Check.elements "seo.content" [ content ] (fun c ->
+      let d = Ctx.dom c in
+      let mains = ref [] and body = ref (-1) in
+      let visit i =
+        if not (Dom.foreign d i || Dom.in_template d i) then begin
+          if Dom.name d i = "body" && !body < 0 then body := i;
+          let main =
+            Dom.name d i = "main"
+            || match Dom.attr d i "role" with Some r -> String.trim r = "main" | None -> false
+          in
+          if main && not (unshown d i) then mains := i :: !mains
+        end
+      in
+      let finish () =
+        let mains = List.rev !mains in
+        (match mains with
+        | [] ->
+            Ctx.report c content "The page has no visible <main>."
+              ~fix:"Wrap the primary content in <main>."
+        | _ :: second :: _ ->
+            Ctx.report c content ~el:second "The page has more than one visible <main>."
+              ~fix:"Keep one; hide inactive alternate views, or use sections."
+        | _ -> ());
+        let roots = if mains = [] then if !body >= 0 then [ !body ] else [] else mains in
+        let readable =
+          List.exists (fun i -> initial_text ~snippets:false (Dom.children d i)) roots
+        in
+        if not readable then
+          Ctx.report c content "The main content has no text readable without scripts."
+            ~fix:
+              "Render the primary content as HTML text; scripts, images, canvas and closed views \
+               alone do not count."
+        else begin
+          let blocked i =
+            let rec up p =
+              p >= 0 && (nosnippet (Dom.name d p) (Dom.attrs d p) || up (Dom.parent d p))
+            in
+            nosnippet (Dom.name d i) (Dom.attrs d i) || up (Dom.parent d i)
+          in
+          if
+            not
+              (List.exists
+                 (fun i -> (not (blocked i)) && initial_text ~snippets:true (Dom.children d i))
+                 roots)
+          then
+            Ctx.report c content ~el:(List.hd roots)
+              "All readable main content is inside data-nosnippet containers."
+              ~fix:"Leave the useful text open to snippets; restrict only passages that need it."
+        end
+      in
+      { visit; finish })
+
+let checks = [ head_check; robots_check; headings_check; content_check ]
 
 (* ── Tests ── *)
 
-let%fixture found ?url ?robots_header s =
-  match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ] with
-  | Ok [ ((), Ok d) ] ->
-      Engine.run (Engine.plan checks) (Page.v ?url ?robots_header ~file:"p.html" ~bytes:s d.nodes)
-      |> List.map (fun (f : Diagnostic.t) -> (Rule_id.to_string f.rule, f.message))
-  | _ -> failwith "parse"
+let%fixture found ?url ?robots_header s = Probe.found ?url ?robots_header checks s
 
 let%fixture says ?url ?robots_header s rule part =
   List.exists (fun (r, m) -> r = rule && Text.contains m part) (found ?url ?robots_header s)
 
 let%fixture good =
-  {|<!doctype html><html lang="de-AT"><head><title>T</title><meta name="description" content="D"><link rel="canonical" href="https://x.dev/a/"></head><body><svg><title>icon</title></svg>|}
+  {|<!doctype html><html lang="de-AT"><head><title>T</title><meta name="description" content="D"><link rel="canonical" href="https://x.dev/a/"></head><body><svg><title>icon</title></svg><main><h1>T</h1><p>Text.</p></main>|}
 
 let%test "a page with its title, description, language and canonical reports nothing" =
   found ~url:"https://x.dev/a/" good = [] && found ~url:"https://X.dev:443/a/" good = []
@@ -340,3 +492,32 @@ let%test
        "X-Robots-Tag: The page asks"
   && says ~robots_header:[ "max-snippet: 10" ] good "seo.snippets" "max-snippet:10"
   && not (says ~robots_header:[ "otherbot: noindex" ] good "seo.indexability" "index")
+
+let%fixture says_ s rule part = Probe.says checks s rule part
+let%fixture quiet s rule = Probe.quiet checks s rule
+
+let%test "headings: an h1, no skipped level, no empty heading; hidden ones do not count" =
+  says_ "<main><h2>a</h2></main>" "seo.headings" "start at <h2>"
+  && says_ "<h1>a</h1><h3>b</h3>" "seo.headings" "jump from <h1> to <h3>"
+  && says_ "<h1>a</h1><h2> </h2>" "seo.headings" "<h2> has no readable text"
+  && says_ "<h1 hidden>a</h1>" "seo.headings" "no visible <h1>"
+  && says_ "<details><h1>a</h1></details>" "seo.headings" "no visible <h1>"
+  && says_ "<template><h1>a</h1></template>" "seo.headings" "no visible <h1>"
+  && quiet
+       "<h1>a</h1><h2>b</h2><h3>c</h3><h2><img src=x alt=Logo></h2><h1>again</h1><h2 \
+        aria-label=x></h2>"
+       "seo.headings"
+
+let%test "content: one visible main, with text readable without scripts and open to snippets" =
+  says_ "<body><p>x" "seo.content" "no visible <main>"
+  && says_ "<main><p>a</main><main><p>b</main>" "seo.content" "more than one"
+  && says_ "<main><div id=app></div><script>render()</script></main>" "seo.content"
+       "no text readable"
+  && says_ "<main><dialog><p>x</p></dialog><details><p>y</p></details></main>" "seo.content"
+       "no text readable"
+  && says_ "<main><div data-nosnippet><p>all of it</p></div></main>" "seo.content" "data-nosnippet"
+  && quiet
+       "<main><details><summary>Read me</summary><p>x</p></details></main><main hidden>alt \
+        view</main>"
+       "seo.content"
+  && quiet "<div role=main><p>text</p><div data-nosnippet>legal</div></div>" "seo.content"

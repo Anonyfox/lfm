@@ -17,6 +17,8 @@ let foreign_bit = 1
 let template_bit = 2
 let hidden_bit = 4
 let inactive_bit = 8
+let aria_hidden_bit = 16
+let closed_bit = 32
 
 (* The namespace an element's children are parsed in. *)
 type ns = Html_ns | Svg | Math
@@ -97,11 +99,11 @@ let build ?at nodes =
             let flags =
               inherited
               lor (if html then 0 else foreign_bit)
-              lor (if inactive_here then inactive_bit else 0)
-              lor
-              if html && H.Attr.mem attrs "hidden" then hidden_bit lor inactive_bit
-              else if html && H.Attr.mem attrs "inert" then inactive_bit
-              else 0
+              lor (if inactive_here then inactive_bit lor closed_bit else 0)
+              lor (if html && H.Attr.mem attrs "hidden" then hidden_bit lor inactive_bit
+                   else if html && H.Attr.mem attrs "inert" then inactive_bit
+                   else 0)
+              lor if H.Attr.get attrs "aria-hidden" = Some "true" then aria_hidden_bit else 0
             in
             d.name.(i) <- name;
             d.tag.(i) <- (if html then Tag.of_name name else Tag.other);
@@ -177,6 +179,8 @@ let foreign d i = flag d i foreign_bit
 let in_template d i = flag d i template_bit
 let hidden d i = flag d i hidden_bit
 let inactive d i = flag d i inactive_bit
+let aria_hidden d i = flag d i aria_hidden_bit
+let closed d i = flag d i closed_bit
 let at d i = d.at.(i)
 
 let label d i =
@@ -252,7 +256,13 @@ let%test "templates, hidden, inert and closed dialogs and details are inactive; 
   && inactive d (find d "p")
   && (not (inactive d (find d "details")))
   && (not (inactive d (find d "q")))
-  && not (inactive d (last d (find d "html")))
+  && (not (inactive d (last d (find d "html"))))
+  && closed d (find d "input")
+  && closed d (find d "p")
+  && (not (closed d (find d "em")))
+  && (not (closed d (find d "button")))
+  && aria_hidden (dom "<div aria-hidden=true><i>x</i></div>") 4
+  && not (aria_hidden (dom "<div aria-hidden=false><i>x</i></div>") 4)
 
 let%test "attributes read as plain text, names lowercase; labels name the element" =
   let d =

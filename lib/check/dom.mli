@@ -61,6 +61,13 @@ val in_template : t -> int -> bool
 val hidden : t -> int -> bool
 (** The element or an ancestor has the [hidden] attribute. *)
 
+val aria_hidden : t -> int -> bool
+(** The element or an ancestor has [aria-hidden="true"]: removed from the accessibility tree. *)
+
+val closed : t -> int -> bool
+(** Inside a closed [<dialog>] or [<details>] (outside the details' summary): not shown as the page
+    loads. *)
+
 val inactive : t -> int -> bool
 (** Never focused or used as the page loads: in a template, [hidden] or [inert] (or inside one), or
     inside a closed [<dialog>] or [<details>] (outside the details' summary). *)

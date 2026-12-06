@@ -489,13 +489,7 @@ let checks =
 
 (* ── Tests: real pages through the real parser ── *)
 
-let%fixture found s =
-  match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ] with
-  | Ok [ ((), Ok d) ] ->
-      Engine.run (Engine.plan checks) (Page.v ~file:"p.html" ~bytes:s d.nodes)
-      |> List.map (fun (f : Diagnostic.t) -> (Rule_id.to_string f.rule, f.message))
-  | _ -> failwith "parse"
-
+let%fixture found s = Probe.found checks s
 let%fixture clean s = found s = []
 let%fixture ids_of s = List.map fst (found s)
 

@@ -2870,6 +2870,35 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
 
      The check stage takes 1.5 to 3 ms for 150 pages. Building the page arrays (2 ms of
      sequential work) is now the largest share.
+   - **`A11y`: the accessibility facts.**
+     - Roles: the first known token.
+     - Accessible names from aria-labelledby, aria-label, native values, content, an SVG's
+       title, alt and title. Control names fall back to their labels.
+     - Facts: the ids, labels and managed descendants.
+     - Labelable elements, disabled ones (a disabled fieldset's legend excepted), the native
+       keyboard controls, and the Tab order.
+     - `Dom` gains `aria_hidden` and `closed` flags, inherited on the way down. Go's walks up from
+       every element became flag reads.
+     - Names are memoised per page, because several checks ask for them.
+   - **The a11y family**, as in Go:
+     - `a11y.images`: no alt, a file name or generic word, one alt for different images.
+     - `a11y.controls`: controls and roles without a name.
+     - `a11y.relationships` (errors): labels and references aimed at the wrong kind of element.
+     - `a11y.aria`: tokens, numbers, the state of custom widgets, ranges.
+     - `a11y.focus`: tabindex, autofocus scopes, focus inside aria-hidden, keyboard reach,
+       click handlers.
+     - `a11y.link-purpose`: one name, one destination.
+   - **seo.headings and seo.content**: the outline and the main landmark with initially readable
+     text. Shown means not hidden, aria-hidden or in a closed dialog or details.
+   - **Cheap tests first.** Measured per check:
+     - Each a11y check first asks the cheap question that rules most elements out: a tag in a
+       precomputed set, any `aria-*` attribute, a role or onclick, the aria-hidden flag.
+     - `a11y.aria` reads only `aria-*` attributes.
+     - A name made of one text node is that text, and a clean name is not copied.
+     - What is left is computing link names. The bench pages have 153 links each, about
+       0.3 µs per link.
+     - The check stage takes 4 to 6 ms for 150 pages, with 22 rules.
+   - `Probe` holds the families' shared test fixture.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

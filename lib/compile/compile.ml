@@ -118,7 +118,7 @@ let%fixture site_with pages f =
     (fun d ->
       w (d ^ "/lfm.json") (Printf.sprintf {|{"title":"%s"}|} d);
       w (d ^ "/page.html")
-        {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><p>x</p></body></html>|})
+        {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|})
     pages;
   f root
 
