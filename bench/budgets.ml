@@ -32,7 +32,11 @@ let site150 =
   in
   write "lfm-root.json" {|{"url":"https://example.dev/","language":"en","description":"Posts."}|};
   write "_shared/card/card.html"
-    {|<article><h2><a href="{{ href }}">{{ title }}</a></h2>{{ caller() }}</article>|};
+    {|<article class="card"><h2><a href="{{ href }}">{{ title }}</a></h2>{{ caller() }}</article>|};
+  write "_shared/card/card.css" ".card{border:1px solid #ddd;padding:1rem;& h2{margin:0}}";
+  write "_shared/card/card.js"
+    "document.querySelectorAll('.card').forEach(c => c.dataset.ready = '1');";
+  write "_shared/footer/footer.css" "footer{display:grid;gap:.5rem}";
   write "_shared/footer/footer.html"
     {|<footer>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}</footer>|};
   for i = 1 to 150 do
@@ -41,6 +45,8 @@ let site150 =
       (Printf.sprintf
          {|{"title":"Post %d","tags":["a","b"],"sections":[{"h":"one","p":"Text"},{"h":"two","p":"Text"},{"h":"three","p":"Text"}]}|}
          i);
+    write (d ^ "page.css") (Printf.sprintf "h1{color:#%06x}" (i * 997));
+    write (d ^ "page.js") (Printf.sprintf "console.log(%d, {{ page.title }});" i);
     write (d ^ "page.html")
       {|<!doctype html><html lang="{{ page.language }}"><head><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"></head><body>
 <main><h1>{{ page.title | upper }}</h1><p>{{ page.tags | join(", ") }}</p>

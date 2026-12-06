@@ -50,7 +50,14 @@ let parse what s =
 
 module Css = struct
   type sheet = { id : string; path : string; code : string }
-  type result = { id : string; code : string; errors : problem list; imports : string list }
+
+  type result = {
+    id : string;
+    code : string;
+    errors : problem list;
+    warnings : problem list;
+    imports : string list;
+  }
 
   let bundle ~minify (sheets : sheet list) =
     if sheets = [] then []
@@ -78,6 +85,7 @@ module Css = struct
             id = str "id" x;
             code = str "code" x;
             errors = problems "errors" x;
+            warnings = problems "warnings" x;
             imports = strings "imports" x;
           })
         (list "sheets" r)
@@ -95,7 +103,16 @@ module Js = struct
     warnings : problem list;
   }
 
-  let bundle ~minify ~outdir (entries : entry list) =
+  let enc (e : entry) =
+    `Assoc
+      [
+        ("id", `String e.id);
+        ("path", `String e.path);
+        ("code", `String e.code);
+        ("loader", `String e.loader);
+      ]
+
+  let bundle ~minify ~splitting ~outdir ?(modules = []) (entries : entry list) =
     if entries = [] then { outputs = []; entries = []; imports = []; errors = []; warnings = [] }
     else
       let req =
@@ -103,19 +120,10 @@ module Js = struct
           (`Assoc
              [
                ("minify", `Bool minify);
+               ("splitting", `Bool splitting);
                ("outdir", `String outdir);
-               ( "entries",
-                 `List
-                   (List.map
-                      (fun (e : entry) ->
-                        `Assoc
-                          [
-                            ("id", `String e.id);
-                            ("path", `String e.path);
-                            ("code", `String e.code);
-                            ("loader", `String e.loader);
-                          ])
-                      entries) );
+               ("entries", `List (List.map enc entries));
+               ("modules", `List (List.map enc modules));
              ])
       in
       let r = parse "esbuild" (js_bundle req) in
@@ -172,18 +180,15 @@ let%test
       && r.imports = [ Filename.concat tmp "./base.css" ]
   | _ -> false
 
-let%test "css: an error has the author's line and column" =
+let%test "css: a problem has the author's line and column, as an error or a recovered warning" =
   match
     Css.bundle ~minify:true
-      [
-        {
-          id = "p";
-          path = "/x/page.css";
-          code = ".a { color: red }\n.b { color: }\n@import 'late.css';";
-        };
-      ]
+      [ { id = "p"; path = "/x/page.css"; code = ".a { color: red }\n.b[ { color: blue }\n" } ]
   with
-  | [ { errors = e :: _; _ } ] -> e.file = "/x/page.css" && e.line >= 2
+  | [ r ] -> (
+      match r.errors @ r.warnings with
+      | p :: _ -> p.file = "/x/page.css" && p.line >= 2
+      | [] -> false)
   | _ -> false
 
 let%test
@@ -192,14 +197,14 @@ let%test
   write "shared.js" "export const greet = (n) => 'hi ' + n;";
   let e id code = { Js.id; path = Filename.concat tmp (id ^ ".js"); code; loader = "js" } in
   let r =
-    Js.bundle ~minify:true ~outdir:(Filename.concat tmp "out")
+    Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out")
       [
         e "a" "import {greet} from './shared.js'; console.log(greet('a'));";
         e "b" "import {greet} from './shared.js'; console.log(greet('b'));";
       ]
   in
   let bad =
-    Js.bundle ~minify:true ~outdir:(Filename.concat tmp "out")
+    Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out")
       [ e "c" "const x = ;\nimport y from './nope.js';" ]
   in
   r.errors = []

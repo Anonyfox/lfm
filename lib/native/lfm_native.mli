@@ -11,8 +11,15 @@ module Css : sig
   type sheet = { id : string; path : string; code : string }
   (** [path] is where the source lives: [@import]s resolve from its folder. *)
 
-  type result = { id : string; code : string; errors : problem list; imports : string list }
-  (** [imports]: every file read through [@import], for the dependency graph. *)
+  type result = {
+    id : string;
+    code : string;
+    errors : problem list;
+    warnings : problem list;
+    imports : string list;
+  }
+  (** [warnings]: invalid declarations CSS would drop silently. [imports]: every file read through
+      [@import], for the dependency graph. *)
 
   val bundle : minify:bool -> sheet list -> result list
   (** Lightning CSS: [@import]s inlined, lowered for modern browsers, minified. *)
@@ -34,6 +41,9 @@ module Js : sig
     warnings : problem list;
   }
 
-  val bundle : minify:bool -> outdir:string -> entry list -> result
-  (** esbuild: every page's JS in one build, shared code split into chunks emitted once. *)
+  val bundle :
+    minify:bool -> splitting:bool -> outdir:string -> ?modules:entry list -> entry list -> result
+  (** esbuild: every page's JS in one build. With [splitting], code shared by entries becomes chunks
+      emitted once. [modules] are served from memory like entries (rendered templates) but are not
+      entry points. *)
 end

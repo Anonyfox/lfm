@@ -34,9 +34,11 @@ type entry struct {
 }
 
 type request struct {
-	Entries []entry `json:"entries"`
-	Minify  bool    `json:"minify"`
-	Outdir  string  `json:"outdir"`
+	Entries   []entry `json:"entries"`
+	Modules   []entry `json:"modules"` // served from memory like entries, but not entry points
+	Minify    bool    `json:"minify"`
+	Splitting bool    `json:"splitting"`
+	Outdir    string  `json:"outdir"`
 }
 
 type message struct {
@@ -110,17 +112,23 @@ func lfm_js_bundle(req *C.char) *C.char {
 		byPath[e.Path] = e
 		paths = append(paths, e.Path)
 	}
+	served := []string{}
+	for _, m := range r.Modules {
+		m.Path = filepath.Clean(m.Path)
+		byPath[m.Path] = m
+		served = append(served, m.Path)
+	}
 	if len(paths) == 0 {
 		return reply(resp)
 	}
 	quoted := ""
-	for i, p := range paths {
+	for i, p := range append(append([]string{}, paths...), served...) {
 		if i > 0 {
 			quoted += "|"
 		}
 		quoted += regexp.QuoteMeta(p)
 	}
-	served := api.Plugin{
+	plugin := api.Plugin{
 		Name: "lfm-rendered-entries",
 		Setup: func(b api.PluginBuild) {
 			// Entries need not exist on disk: they are resolved to themselves and served from memory.
@@ -137,19 +145,19 @@ func lfm_js_bundle(req *C.char) *C.char {
 	res := api.Build(api.BuildOptions{
 		EntryPoints:       paths,
 		Bundle:            true,
-		Splitting:         true,
+		Splitting:         r.Splitting,
 		Format:            api.FormatESModule,
 		Platform:          api.PlatformBrowser,
 		Target:            api.ES2020,
 		Outdir:            filepath.Clean(r.Outdir),
-		EntryNames:        "[dir]/[name]-[hash]",
+		EntryNames:        "[name]-[hash]",
 		ChunkNames:        "chunk-[hash]",
 		Write:             false,
 		Metafile:          true,
 		MinifyWhitespace:  r.Minify,
 		MinifyIdentifiers: r.Minify,
 		MinifySyntax:      r.Minify,
-		Plugins:           []api.Plugin{served},
+		Plugins:           []api.Plugin{plugin},
 		LogLevel:          api.LogLevelSilent,
 	})
 	resp.Errors = messages(res.Errors)

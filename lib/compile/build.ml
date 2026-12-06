@@ -76,6 +76,7 @@ let compile (project : Discover.project) =
       List.iter (fun f -> Hashtbl.replace read_fields f ()) (Lfm_tmpl.Check.fields c.nodes))
     comps;
   let render_page ((p : Discover.page), page_v) =
+    let used = ref [] in
     let file = Filename.concat p.dir "page.html" in
     match read file with
     | None when Sys.file_exists file ->
@@ -108,17 +109,52 @@ let compile (project : Discover.project) =
                           (c.name, { Lfm_tmpl.Render.nodes = c.nodes; uses_caller = c.uses_caller }))
                         comps;
                     site = model.site;
+                    record = (fun n -> if not (List.mem n !used) then used := n :: !used);
                   }
                 in
                 match Lfm_tmpl.Render.render env ~file nodes with
-                | Ok html -> Ok html
+                | Ok html -> Ok (html, !used)
                 | Error d -> Error [ d ])))
   in
   let in_scope (p : Discover.page) = List.mem p.path scope in
+  let mode =
+    Assets.mode_of
+      (match root_cfg with
+      | Some _ -> root_cfg
+      | None -> Option.map (fun (l : Model.page_in) -> l.config) (List.nth_opt loaded 0))
+  in
   (* Every page renders: links and fragments need the whole site. Only the scope reports and ships. *)
   let rendered =
     if root_errs <> [] || model.findings <> [] then []
-    else List.map (fun ((p : Discover.page), v) -> (p, render_page (p, v))) model.pages
+    else List.map (fun ((p : Discover.page), v) -> (p, v, render_page (p, v))) model.pages
+  in
+  (* CSS and JS for every rendered page: one Lightning CSS and one esbuild call (6.1, 6.2). *)
+  let base0 =
+    Model.base_url
+      (match root_cfg with
+      | Some _ -> root_cfg
+      | None -> Option.map (fun (l : Model.page_in) -> l.config) (List.nth_opt loaded 0))
+  in
+  let base_path =
+    match String.index_from_opt base0 (min (String.length base0) 8) '/' with
+    | Some i -> String.sub base0 i (String.length base0 - i) ^ "/"
+    | None -> "/"
+  in
+  let assets =
+    Assets.assemble ~mode ~root ~outdir:(output_dir project) ~base_path ~site:model.site ~site_shape
+      ~read:(fun f -> Hashtbl.replace read_fields f ())
+      (List.filter_map
+         (fun ((p : Discover.page), v, r) ->
+           match r with
+           | Ok (html, used) -> Some { Assets.page = p; html; value = v; used }
+           | Error _ -> None)
+         rendered)
+  in
+  let rendered =
+    List.map
+      (fun ((p : Discover.page), _, r) ->
+        (p, Result.map (fun _ -> Option.value ~default:[] (List.assoc_opt p.path assets.pages)) r))
+      rendered
   in
   let canonical (p : Discover.page) = Model.canonical ~slash p.path in
   let link_pages =
@@ -207,7 +243,7 @@ let compile (project : Discover.project) =
     @ List.concat_map
         (fun ((p : Discover.page), r) -> match r with Error ds when in_scope p -> ds | _ -> [])
         rendered
-    @ link_findings
+    @ link_findings @ assets.findings
   in
   {
     pages = List.length scope;
@@ -219,7 +255,8 @@ let compile (project : Discover.project) =
               Some { path = Model.output_file ~slash p.path; bytes = Lfm_tmpl.Html.to_string html }
           | _ -> None)
         rendered
-      @ generated;
+      @ generated
+      @ List.map (fun (path, bytes) -> { path; bytes }) assets.files;
     findings;
     partial = List.length scope < List.length pages;
   }

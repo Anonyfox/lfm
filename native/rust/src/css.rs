@@ -6,7 +6,7 @@ use lightningcss::stylesheet::{MinifyOptions, ParserOptions, PrinterOptions};
 use lightningcss::targets::{Browsers, Targets};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Deserialize)]
 pub struct Sheet { id: String, path: String, code: String }
@@ -16,7 +16,7 @@ pub struct Request { sheets: Vec<Sheet>, minify: bool }
 #[derive(Serialize)]
 pub struct Problem { message: String, file: String, line: u32, column: u32 }
 #[derive(Serialize)]
-pub struct Out { id: String, code: String, errors: Vec<Problem>, imports: Vec<String> }
+pub struct Out { id: String, code: String, errors: Vec<Problem>, warnings: Vec<Problem>, imports: Vec<String> }
 #[derive(Serialize)]
 pub struct Response { sheets: Vec<Out> }
 
@@ -63,9 +63,11 @@ fn problem<T: std::fmt::Display>(e: &lightningcss::error::Error<T>, fallback: &s
 fn one(s: Sheet, minify: bool) -> Out {
     let entry = PathBuf::from(&s.path);
     let provider = Provider { entry: entry.clone(), code: s.code, files: Mutex::new(vec![]), read: Mutex::new(vec![]) };
-    let opts = ParserOptions { filename: s.path.clone(), ..Default::default() };
+    // Invalid declarations are dropped by CSS; lfm reports each one instead of losing it silently.
+    let warns = Arc::new(RwLock::new(Vec::new()));
+    let opts = ParserOptions { filename: s.path.clone(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };
     let mut bundler = Bundler::new(&provider, None, opts);
-    let mut out = Out { id: s.id, code: String::new(), errors: vec![], imports: vec![] };
+    let mut out = Out { id: s.id, code: String::new(), errors: vec![], warnings: vec![], imports: vec![] };
     match bundler.bundle(&entry) {
         Err(e) => out.errors.push(problem(&e, &s.path)),
         Ok(mut sheet) => {
@@ -78,6 +80,7 @@ fn one(s: Sheet, minify: bool) -> Out {
             }
         }
     }
+    out.warnings = warns.read().unwrap().iter().map(|w| problem(w, &s.path)).collect();
     out.imports = provider.read.lock().unwrap().clone();
     out
 }
@@ -89,11 +92,11 @@ pub fn bundle(json: &str) -> String {
             // Sheets are independent: one thread each, as many as the machine has.
             let sheets: Vec<Out> = std::thread::scope(|sc| {
                 req.sheets.into_iter().map(|s| sc.spawn(move || one(s, minify))).collect::<Vec<_>>()
-                    .into_iter().map(|h| h.join().unwrap_or_else(|_| Out { id: String::new(), code: String::new(), errors: vec![Problem { message: "Lightning CSS failed on this sheet.".into(), file: String::new(), line: 1, column: 1 }], imports: vec![] })).collect()
+                    .into_iter().map(|h| h.join().unwrap_or_else(|_| Out { id: String::new(), code: String::new(), errors: vec![Problem { message: "Lightning CSS failed on this sheet.".into(), file: String::new(), line: 1, column: 1 }], warnings: vec![], imports: vec![] })).collect()
             });
             Response { sheets }
         }
-        Err(e) => Response { sheets: vec![Out { id: String::new(), code: String::new(), errors: vec![Problem { message: format!("bad request: {e}"), file: String::new(), line: 1, column: 1 }], imports: vec![] }] },
+        Err(e) => Response { sheets: vec![Out { id: String::new(), code: String::new(), errors: vec![Problem { message: format!("bad request: {e}"), file: String::new(), line: 1, column: 1 }], warnings: vec![], imports: vec![] }] },
     };
     serde_json::to_string(&resp).unwrap_or_else(|_| "{\"sheets\":[]}".into())
 }

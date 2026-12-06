@@ -822,7 +822,17 @@ let%test "fields read anywhere" =
 (* ── JS and CSS files ── *)
 
 let raw ~file ~vars ~components ~css (parts : S.part list) =
-  let c = { file; found = ref []; comps = components; guards = []; vars; via = ""; reads = Hashtbl.create 4 } in
+  let c =
+    {
+      file;
+      found = ref [];
+      comps = components;
+      guards = [];
+      vars;
+      via = "";
+      reads = Hashtbl.create 4;
+    }
+  in
   List.iter
     (function
       | S.Hole e ->
@@ -834,12 +844,28 @@ let raw ~file ~vars ~components ~css (parts : S.part list) =
   List.rev_map
     (fun (d : Diagnostic.t) ->
       if component && String.ends_with ~suffix:"is not defined here." d.message then
-        { d with fix = "A component's CSS and JS see only site. Pass per-call values through its HTML, such as style=\"--accent: {{ accent }}\", and read var(--accent)." }
+        {
+          d with
+          fix =
+            "A component's CSS and JS see only site. Pass per-call values through its HTML, such \
+             as style=\"--accent: {{ accent }}\", and read var(--accent).";
+        }
       else d)
     !(c.found)
 
 let%test "a component's CSS sees only site; an input there gets the custom-property fix" =
-  let parts = match Result.bind (Parser.parse ~file:"card.css" ".card{color:{{ accent }}}") (Structure.build_raw ~js:false) with Ok p -> p | Error _ -> [] in
+  let parts =
+    match
+      Result.bind
+        (Parser.parse ~file:"card.css" ".card{color:{{ accent }}}")
+        (Structure.build_raw ~js:false)
+    with
+    | Ok p -> p
+    | Error _ -> []
+  in
   match raw ~file:"card.css" ~vars:[ ("site", Map []) ] ~components:[] ~css:true parts with
   | [ d ] -> d.message = "accent is not defined here."
   | _ -> false
+
+let fields_raw (parts : S.part list) =
+  fields (List.filter_map (function S.Hole e -> Some (S.Print e) | S.Lit _ -> None) parts)

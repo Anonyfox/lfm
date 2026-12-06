@@ -3,7 +3,13 @@ module V = Value
 open Lfm_base
 
 type component = { nodes : Structure.node list; uses_caller : bool }
-type env = { globals : (string * V.t) list; components : (string * component) list; site : V.t }
+
+type env = {
+  globals : (string * V.t) list;
+  components : (string * component) list;
+  site : V.t;
+  record : string -> unit;
+}
 
 exception Fail of string * loc * string * string (* rule, where, what, fix *)
 
@@ -380,6 +386,7 @@ and call env sc loc name kwargs body =
         (Printf.sprintf "No component named %s." name)
         (Printf.sprintf "Add _shared/%s/%s.html, or check the name." name name)
   | Some c ->
+      env.record name;
       (match (c.uses_caller, body) with
       | true, None ->
           fail "template.render" loc
@@ -648,7 +655,9 @@ let comps =
     ("pill", { nodes = tpl ~file:"pill.html" "<b>{{ label | upper }}</b>"; uses_caller = false });
   ]
 
-let env = { globals = [ ("page", page); ("site", site) ]; components = comps; site }
+let env =
+  { globals = [ ("page", page); ("site", site) ]; components = comps; site; record = ignore }
+
 let r s = Result.map Html.to_string (render env ~file:"page.html" (tpl s))
 
 let%test "prints escape; markup from components does not" =
@@ -780,10 +789,29 @@ let raw env ~file ~js (parts : Structure.part list) =
   with
   | s -> Ok s
   | exception Fail (rule, l, what, fix) ->
-      Error { Diagnostic.rule = Rule_id.v rule; severity = Severity.Error; location = Some { file; line = l.line; column = l.column }; message = what; fix }
+      Error
+        {
+          Diagnostic.rule = Rule_id.v rule;
+          severity = Severity.Error;
+          location = Some { file; line = l.line; column = l.column };
+          message = what;
+          fix;
+        }
 
 let%test "JS files get JSON literals, CSS files plain values" =
-  let env = { globals = [ ("page", V.Map [ ("brand", V.Str "A</script>"); ("c", V.Str "red") ]) ]; components = []; site = V.Map [] } in
-  let parts s js = match Result.bind (Parser.parse ~file:"f" s) (Structure.build_raw ~js) with Ok p -> p | Error d -> failwith d.message in
-  raw env ~file:"page.js" ~js:true (parts "const b = {{ page.brand }};" true) = Ok "const b = \"A\\u003c/script>\";"
+  let env =
+    {
+      globals = [ ("page", V.Map [ ("brand", V.Str "A</script>"); ("c", V.Str "red") ]) ];
+      components = [];
+      site = V.Map [];
+      record = ignore;
+    }
+  in
+  let parts s js =
+    match Result.bind (Parser.parse ~file:"f" s) (Structure.build_raw ~js) with
+    | Ok p -> p
+    | Error d -> failwith d.message
+  in
+  raw env ~file:"page.js" ~js:true (parts "const b = {{ page.brand }};" true)
+  = Ok "const b = \"A\\u003c/script>\";"
   && raw env ~file:"page.css" ~js:false (parts "a{color:{{ page.c }}}" false) = Ok "a{color:red}"

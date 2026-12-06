@@ -740,33 +740,76 @@ let build_raw ~js (t : A.template) =
     List.iter
       (function
         | A.Text (s, _) ->
-            String.iter (fun c -> st := step_lit ~js !st !prev c; prev := c) s;
+            String.iter
+              (fun c ->
+                st := step_lit ~js !st !prev c;
+                prev := c)
+              s;
             parts := Lit s :: !parts
         | A.Print e ->
             (match !st with
-             | Code -> ()
-             | Line_comment | Block_comment -> raise (Err (e.loc, "An expression inside a " ^ lang ^ " comment.", "Move it out of the comment."))
-             | Quote _ when js -> raise (Err (e.loc, "An expression inside a JS string literal.", "Drop the quotes: the value is printed as a JS literal already."))
-             | Quote _ -> raise (Err (e.loc, "An expression inside a CSS string.", "Use a custom property: --x: {{ … }}; and var(--x).")));
-            if expr_is_markup e then raise (Err (e.loc, "A component's HTML cannot go into a " ^ lang ^ " file.", "Call components in HTML."));
+            | Code -> ()
+            | Line_comment | Block_comment ->
+                raise
+                  (Err
+                     ( e.loc,
+                       "An expression inside a " ^ lang ^ " comment.",
+                       "Move it out of the comment." ))
+            | Quote _ when js ->
+                raise
+                  (Err
+                     ( e.loc,
+                       "An expression inside a JS string literal.",
+                       "Drop the quotes: the value is printed as a JS literal already." ))
+            | Quote _ ->
+                raise
+                  (Err
+                     ( e.loc,
+                       "An expression inside a CSS string.",
+                       "Use a custom property: --x: {{ … }}; and var(--x)." )));
+            if expr_is_markup e then
+              raise
+                (Err
+                   ( e.loc,
+                     "A component's HTML cannot go into a " ^ lang ^ " file.",
+                     "Call components in HTML." ));
             parts := Hole e :: !parts
         | A.If { loc; _ } | A.For { loc; _ } | A.Set { loc; _ } | A.Call_block { loc; _ } ->
-            raise (Err (loc, "Blocks are for HTML; a " ^ lang ^ " file only prints values.",
-                        if js then "Print the value and branch in JS: const on = {{ page.flag }}; if (on) …" else "Print values into custom properties and choose in CSS.")))
+            raise
+              (Err
+                 ( loc,
+                   "Blocks are for HTML; a " ^ lang ^ " file only prints values.",
+                   if js then
+                     "Print the value and branch in JS: const on = {{ page.flag }}; if (on) …"
+                   else "Print values into custom properties and choose in CSS." )))
       t.nodes
   with
   | () -> Ok (List.rev !parts)
   | exception Err (l, what, fix) ->
-      Error { Lfm_base.Diagnostic.rule = Lfm_base.Rule_id.v "template.structure"; severity = Lfm_base.Severity.Error;
-              location = Some { file = t.file; line = l.line; column = l.column }; message = what; fix }
+      Error
+        {
+          Lfm_base.Diagnostic.rule = Lfm_base.Rule_id.v "template.structure";
+          severity = Lfm_base.Severity.Error;
+          location = Some { file = t.file; line = l.line; column = l.column };
+          message = what;
+          fix;
+        }
 
-let raw_st ~js s = match Parser.parse ~file:(if js then "page.js" else "page.css") s with Ok t -> build_raw ~js t | Error d -> Error d
+let raw_st ~js s =
+  match Parser.parse ~file:(if js then "page.js" else "page.css") s with
+  | Ok t -> build_raw ~js t
+  | Error d -> Error d
+
 let raw_fix ~js s = match raw_st ~js s with Error d -> d.fix | Ok _ -> "(ok)"
 
 let%test "JS and CSS files: values in code, never in strings, comments or blocks" =
-  Result.is_ok (raw_st ~js:true "const brand = {{ site.brand }}, n = {{ page.n }};\nconst s = 'a{b}';")
+  Result.is_ok
+    (raw_st ~js:true "const brand = {{ site.brand }}, n = {{ page.n }};\nconst s = 'a{b}';")
   && Result.is_ok (raw_st ~js:false ".a { color: {{ page.c }}; } .b::after { content: 'x' }")
-  && raw_fix ~js:true "const s = \"{{ page.x }}\";" = "Drop the quotes: the value is printed as a JS literal already."
+  && raw_fix ~js:true "const s = \"{{ page.x }}\";"
+     = "Drop the quotes: the value is printed as a JS literal already."
   && raw_fix ~js:true "/* {{ page.x }} */" = "Move it out of the comment."
-  && raw_fix ~js:false "a { content: '{{ page.x }}' }" = "Use a custom property: --x: {{ … }}; and var(--x)."
-  && raw_fix ~js:true "{% if page.x %}a(){% endif %}" = "Print the value and branch in JS: const on = {{ page.flag }}; if (on) …"
+  && raw_fix ~js:false "a { content: '{{ page.x }}' }"
+     = "Use a custom property: --x: {{ … }}; and var(--x)."
+  && raw_fix ~js:true "{% if page.x %}a(){% endif %}"
+     = "Print the value and branch in JS: const on = {{ page.flag }}; if (on) …"
