@@ -4,11 +4,9 @@
     operation or filter is [template.render]. The static checker (section 5.2) moves these before
     rendering; the renderer stays total either way. *)
 
-type component = { nodes : Structure.node list; uses_caller : bool; file : string }
-
 type env = {
   globals : (string * Value.t) list;  (** [page] and [site] for a page; [site] for a component. *)
-  components : (string * component) list;
+  components : Component.t list;
   site : Value.t;
   record : string -> unit;
       (** Called with each component's name as it renders (5.3, what ships). *)
@@ -17,7 +15,7 @@ type env = {
 }
 
 val make_env :
-  ?components:(string * component) list ->
+  ?components:Component.t list ->
   ?record:(string -> unit) ->
   globals:(string * Value.t) list ->
   site:Value.t ->

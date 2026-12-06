@@ -31,7 +31,7 @@ let advance st =
   if c = '\n' then (
     st.line <- st.line + 1;
     st.col <- 1)
-  else if Char.code c land 0xC0 <> 0x80 then st.col <- st.col + 1
+  else if Utf8.begins c then st.col <- st.col + 1
 
 let rec skip_ws st =
   match peek st with

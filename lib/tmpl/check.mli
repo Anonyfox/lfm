@@ -5,7 +5,7 @@ type shape
 
 val shape_of : Value.t -> shape
 
-type component = {
+type component = Component.t = {
   name : string;
   file : string;
   nodes : Structure.node list;

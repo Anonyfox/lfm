@@ -51,7 +51,7 @@ let kind = function
   | Unknown -> "a value"
   | Items _ -> "a list of pairs"
 
-type component = {
+type component = Component.t = {
   name : string;
   file : string;
   nodes : S.node list;
@@ -110,12 +110,7 @@ let report c rule (loc : loc) message fix =
     Hashtbl.replace c.found.seen d ();
     c.found.list := d :: !(c.found.list))
 
-let rec path_text e =
-  match e.e with
-  | Var x -> Some x
-  | Attr (a, f) -> Option.map (fun p -> p ^ "." ^ f) (path_text a)
-  | Index (a, { e = Ast.Str k; _ }) -> Option.map (fun p -> p ^ "." ^ k) (path_text a)
-  | _ -> None
+let path_text = Ast.path_text
 
 let guarded c e =
   match path_text e with
@@ -592,82 +587,18 @@ and nodes c (ns : S.node list) =
 
 let infer ~name ~file ns =
   let reads = ref [] and binds = ref [] and caller = ref false and page_at = ref None in
-  let rec ex (e : expr) =
-    match e.e with
-    | Var x ->
-        if x = "page" && !page_at = None then page_at := Some e.loc;
-        reads := x :: !reads
-    | Caller -> caller := true
-    | Attr (a, _) | Not a | Neg a -> ex a
-    | Index (a, b) | Binop (_, a, b) ->
-        ex a;
-        ex b
-    | Slice (a, x, y) ->
-        ex a;
-        Option.iter ex x;
-        Option.iter ex y
-    | Ast.List l -> List.iter ex l
-    | Ast.Map l -> List.iter (fun (_, x) -> ex x) l
-    | Cond { cond; then_; else_ } ->
-        ex cond;
-        ex then_;
-        ex else_
-    | Filter { arg; args; kwargs; _ } ->
-        ex arg;
-        List.iter ex args;
-        List.iter (fun (_, x) -> ex x) kwargs
-    | Test { arg; args; _ } ->
-        ex arg;
-        List.iter ex args
-    | Call { kwargs; _ } -> List.iter (fun (_, x) -> ex x) kwargs
-    | Ast.Str _ | Ast.Int _ | Ast.Float _ | Ast.Bool _ | Ast.None_ -> ()
-  in
-  let rec at l =
-    List.iter
-      (function
-        | S.Attr { value = Some p; _ } -> List.iter (function S.Hole e -> ex e | _ -> ()) p
-        | S.Attr { value = None; _ } -> ()
-        | S.Attr_if { branches; else_; _ } ->
-            List.iter
-              (fun (c, a) ->
-                ex c;
-                at a)
-              branches;
-            Option.iter at else_)
-      l
-  in
-  let rec go l =
-    List.iter
-      (function
-        | S.Text _ | S.Comment _ | S.Doctype _ -> ()
-        | S.Print e -> ex e
-        | S.Element { attrs; children; _ } ->
-            at attrs;
-            go children
-        | S.Raw_element { attrs; body; _ } ->
-            at attrs;
-            List.iter (function S.Hole e -> ex e | _ -> ()) body
-        | S.If { branches; else_; _ } ->
-            List.iter
-              (fun (c, b) ->
-                ex c;
-                go b)
-              branches;
-            Option.iter go else_
-        | S.For { targets; iter; body; empty; _ } ->
-            ex iter;
-            binds := targets @ !binds;
-            go body;
-            Option.iter go empty
-        | S.Set { name; value; _ } ->
-            ex value;
-            binds := name :: !binds
-        | S.Call_block { kwargs; body; _ } ->
-            List.iter (fun (_, x) -> ex x) kwargs;
-            go body)
-      l
-  in
-  go ns;
+  S.iter ns
+    ~node:(function
+      | S.For { targets; _ } -> binds := targets @ !binds
+      | S.Set { name; _ } -> binds := name :: !binds
+      | _ -> ())
+    ~expr:(fun (e : expr) ->
+      match e.e with
+      | Var x ->
+          if x = "page" && !page_at = None then page_at := Some e.loc;
+          reads := x :: !reads
+      | Caller -> caller := true
+      | _ -> ());
   let found = ref [] in
   let err (l : loc) message fix =
     found := Rule.at Tmpl_rules.bindings file ~line:l.line ~column:l.column message ~fix :: !found
@@ -706,89 +637,18 @@ let page ~file ~page:pv ~site ~components ns =
 let fields ns =
   let acc = Hashtbl.create 64 in
   let add k = Hashtbl.replace acc k () in
-  let rec ex (e : expr) =
-    match e.e with
-    | Attr (a, f) ->
-        add f;
-        ex a
-    | Index (a, b) ->
-        (match b.e with Ast.Str k -> add k | _ -> ());
-        ex a;
-        ex b
-    | Not a | Neg a -> ex a
-    | Binop (_, a, b) ->
-        ex a;
-        ex b
-    | Slice (a, x, y) ->
-        ex a;
-        Option.iter ex x;
-        Option.iter ex y
-    | Ast.List l -> List.iter ex l
-    | Ast.Map l -> List.iter (fun (_, x) -> ex x) l
-    | Cond { cond; then_; else_ } ->
-        ex cond;
-        ex then_;
-        ex else_
-    | Filter { arg; args; kwargs; name } ->
-        ex arg;
-        (match (name, args) with
-        | (Selectattr | Rejectattr), { e = Ast.Str k; _ } :: _ -> add k
-        | _ -> ());
-        List.iter
-          (fun (k, x) ->
-            (match (k, x.e) with "attribute", Ast.Str a -> add a | _ -> ());
-            ex x)
-          kwargs;
-        List.iter ex args
-    | Test { arg; args; _ } ->
-        ex arg;
-        List.iter ex args
-    | Call { kwargs; _ } -> List.iter (fun (_, x) -> ex x) kwargs
-    | Var _ | Caller | Ast.Str _ | Ast.Int _ | Ast.Float _ | Ast.Bool _ | Ast.None_ -> ()
-  in
-  let rec at l =
-    List.iter
-      (function
-        | S.Attr { value = Some p; _ } -> List.iter (function S.Hole e -> ex e | _ -> ()) p
-        | S.Attr { value = None; _ } -> ()
-        | S.Attr_if { branches; else_; _ } ->
-            List.iter
-              (fun (c, a) ->
-                ex c;
-                at a)
-              branches;
-            Option.iter at else_)
-      l
-  in
-  let rec go l =
-    List.iter
-      (function
-        | S.Text _ | S.Comment _ | S.Doctype _ -> ()
-        | S.Print e -> ex e
-        | S.Element { attrs; children; _ } ->
-            at attrs;
-            go children
-        | S.Raw_element { attrs; body; _ } ->
-            at attrs;
-            List.iter (function S.Hole e -> ex e | _ -> ()) body
-        | S.If { branches; else_; _ } ->
-            List.iter
-              (fun (c, b) ->
-                ex c;
-                go b)
-              branches;
-            Option.iter go else_
-        | S.For { iter; body; empty; _ } ->
-            ex iter;
-            go body;
-            Option.iter go empty
-        | S.Set { value; _ } -> ex value
-        | S.Call_block { kwargs; body; _ } ->
-            List.iter (fun (_, x) -> ex x) kwargs;
-            go body)
-      l
-  in
-  go ns;
+  S.iter ns ~expr:(fun (e : expr) ->
+      match e.e with
+      | Attr (_, f) -> add f
+      | Index (_, { e = Ast.Str k; _ }) -> add k
+      | Filter { name; args; kwargs; _ } -> (
+          List.iter
+            (fun (k, (x : expr)) -> match (k, x.e) with "attribute", Ast.Str a -> add a | _ -> ())
+            kwargs;
+          match (name, args) with
+          | (Selectattr | Rejectattr), { e = Ast.Str k; _ } :: _ -> add k
+          | _ -> ())
+      | _ -> ());
   Hashtbl.fold (fun k () a -> k :: a) acc [] |> List.sort compare
 
 (* ── JS and CSS files ── *)

@@ -7,6 +7,9 @@ val find : ?from:int -> string -> string -> int option
 val contains : string -> string -> bool
 (** [contains s sub]; the empty string is in every string. *)
 
+val is_space : char -> bool
+(** ASCII whitespace as HTML and templates read it: space, tab, LF, FF, CR. *)
+
 val drop_prefix : prefix:string -> string -> string option
 (** [s] without [prefix], when it starts with it. *)
 

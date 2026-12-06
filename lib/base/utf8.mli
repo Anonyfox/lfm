@@ -13,3 +13,6 @@ val lowercase : string -> string
     unchanged. *)
 
 val uppercase : string -> string
+
+val begins : char -> bool
+(** Whether a byte begins a code point (is not a UTF-8 continuation byte): a column counts these. *)

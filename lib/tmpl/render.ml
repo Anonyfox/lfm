@@ -2,11 +2,9 @@ open Ast
 module V = Value
 open Lfm_base
 
-type component = { nodes : Structure.node list; uses_caller : bool; file : string }
-
 type env = {
   globals : (string * V.t) list;
-  components : (string * component) list;
+  components : Component.t list;
   site : V.t;
   record : string -> unit;
   origin : string;  (** The component being rendered, [""] in the page. *)
@@ -36,13 +34,7 @@ let nth l n =
   if n < 0 then None else List.nth_opt l n
 
 (* The dotted text of an access path, for messages: page.hero.src *)
-let rec path_text e =
-  match e.e with
-  | Var x -> x
-  | Attr (a, f) -> path_text a ^ "." ^ f
-  | Index (a, { e = Str k; _ }) -> path_text a ^ "[\"" ^ k ^ "\"]"
-  | Index (a, { e = Int i; _ }) -> path_text a ^ "[" ^ string_of_int i ^ "]"
-  | _ -> "the value"
+let path_text e = Option.value ~default:"the value" (Ast.path_text e)
 
 type scope = { vars : (string, V.t) Hashtbl.t; parent : scope option }
 
@@ -401,7 +393,7 @@ and filter loc name v args kwargs =
   | Items, _ -> bad "a map"
 
 and call env sc loc name kwargs body =
-  match List.assoc_opt name env.components with
+  match List.find_opt (fun (c : Component.t) -> c.name = name) env.components with
   | None ->
       fail Tmpl_rules.bindings loc
         (Printf.sprintf "No component named %s." name)
@@ -696,18 +688,20 @@ let%fixture site = V.Map [ ("name", V.Str "Site") ]
 
 let%fixture comps =
   [
-    ( "card",
-      {
-        nodes = tpl ~file:"card.html" "<a>{{ title }}{{ caller() }}</a>{{ site.name }}";
-        uses_caller = true;
-        file = "card.html";
-      } );
-    ( "pill",
-      {
-        nodes = tpl ~file:"pill.html" "<b>{{ label | upper }}</b>";
-        uses_caller = false;
-        file = "pill.html";
-      } );
+    {
+      Component.name = "card";
+      nodes = tpl ~file:"card.html" "<a>{{ title }}{{ caller() }}</a>{{ site.name }}";
+      inputs = [ "title" ];
+      uses_caller = true;
+      file = "card.html";
+    };
+    {
+      Component.name = "pill";
+      nodes = tpl ~file:"pill.html" "<b>{{ label | upper }}</b>";
+      inputs = [ "label" ];
+      uses_caller = false;
+      file = "pill.html";
+    };
   ]
 
 let%fixture env =

@@ -4,27 +4,7 @@ type token =
   | Text of string * Ast.loc
   | Tag of { kind : kind; body : string; loc : Ast.loc; body_loc : Ast.loc }
 
-(* Line and column (in characters) of byte offsets. Tokens are located in increasing order, so a
-   cursor walks forward from the last answer: the whole source is scanned once, however long its
-   lines. An offset behind the cursor starts again from the beginning. *)
-let locator s =
-  let off = ref 0 and line = ref 1 and col = ref 1 in
-  fun target : Ast.loc ->
-    if target < !off then (
-      off := 0;
-      line := 1;
-      col := 1);
-    while !off < target do
-      (match s.[!off] with
-      | '\n' ->
-          incr line;
-          col := 1
-      | c -> if Char.code c land 0xC0 <> 0x80 then incr col);
-      incr off
-    done;
-    { line = !line; column = !col }
-
-let is_ws = function ' ' | '\t' | '\n' | '\r' -> true | _ -> false
+let is_ws = Lfm_base.Text.is_space
 
 let rtrim s =
   let n = ref (String.length s) in
@@ -62,7 +42,7 @@ let find_close src from close =
   go from 0 None
 
 let tokens src =
-  let loc = locator src in
+  let loc = Ast.locator { line = 1; column = 1 } src in
   let n = String.length src in
   let out = ref [] in
   let trim_next = ref false in

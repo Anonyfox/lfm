@@ -18,6 +18,9 @@ let find ?(from = 0) s sub =
 
 let contains s sub = find s sub <> None
 
+(* HTML's ASCII whitespace: space, tab, LF, FF, CR. *)
+let is_space = function ' ' | '\t' | '\n' | '\012' | '\r' -> true | _ -> false
+
 let drop_prefix ~prefix s =
   if String.starts_with ~prefix s then
     let n = String.length prefix in

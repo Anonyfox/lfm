@@ -171,22 +171,51 @@ type node =
 
 type template = { file : string; nodes : node list }
 
-(* Whether [f] holds for the expression or any expression inside it. *)
-let rec exists f (e : expr) =
-  f e
-  ||
+(* The expressions directly inside one: every walk over expressions is built on this one match. *)
+let children (e : expr) =
   match e.e with
-  | Str _ | Int _ | Float _ | Bool _ | None_ | Var _ | Caller -> false
-  | Attr (a, _) | Not a | Neg a -> exists f a
-  | Index (a, b) | Binop (_, a, b) -> exists f a || exists f b
-  | Slice (a, x, y) ->
-      exists f a
-      || Option.fold ~none:false ~some:(exists f) x
-      || Option.fold ~none:false ~some:(exists f) y
-  | List l -> List.exists (exists f) l
-  | Map l -> List.exists (fun (_, x) -> exists f x) l
-  | Cond { cond; then_; else_ } -> exists f cond || exists f then_ || exists f else_
-  | Filter { arg; args; kwargs; _ } ->
-      exists f arg || List.exists (exists f) args || List.exists (fun (_, x) -> exists f x) kwargs
-  | Test { arg; args; _ } -> exists f arg || List.exists (exists f) args
-  | Call { kwargs; _ } -> List.exists (fun (_, x) -> exists f x) kwargs
+  | Str _ | Int _ | Float _ | Bool _ | None_ | Var _ | Caller -> []
+  | Attr (a, _) | Not a | Neg a -> [ a ]
+  | Index (a, b) | Binop (_, a, b) -> [ a; b ]
+  | Slice (a, x, y) -> a :: (Option.to_list x @ Option.to_list y)
+  | List l -> l
+  | Map l -> List.map snd l
+  | Cond { cond; then_; else_ } -> [ cond; then_; else_ ]
+  | Filter { arg; args; kwargs; _ } -> (arg :: args) @ List.map snd kwargs
+  | Test { arg; args; _ } -> arg :: args
+  | Call { kwargs; _ } -> List.map snd kwargs
+
+(* The location of byte offsets in [s], which starts at [base]: a cursor that walks forward, so
+   locating every token of a tag scans it once. *)
+let locator (base : loc) s =
+  let off = ref 0 and line = ref base.line and col = ref base.column in
+  fun i ->
+    if i < !off then (
+      off := 0;
+      line := base.line;
+      col := base.column);
+    while !off < i do
+      if s.[!off] = '\n' then (
+        incr line;
+        col := 1)
+      else if Lfm_base.Utf8.begins s.[!off] then incr col;
+      incr off
+    done;
+    { line = !line; column = !col }
+
+(* The access path an expression names, if it names one: page.hero.src, page.tags[0]. A string index
+   reads as a field (page.hero["src"] is page.hero.src), so a guard on one covers the other. *)
+let rec path_text e =
+  match e.e with
+  | Var x -> Some x
+  | Attr (a, f) | Index (a, { e = Str f; _ }) -> Option.map (fun p -> p ^ "." ^ f) (path_text a)
+  | Index (a, { e = Int i; _ }) -> Option.map (fun p -> Printf.sprintf "%s[%d]" p i) (path_text a)
+  | _ -> None
+
+(* Whether [f] holds for the expression or any expression inside it. *)
+let rec exists f e = f e || List.exists (exists f) (children e)
+
+(* [f] on the expression and every expression inside it, outside in. *)
+let rec iter f e =
+  f e;
+  List.iter (iter f) (children e)

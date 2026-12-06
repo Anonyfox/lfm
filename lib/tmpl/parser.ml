@@ -16,23 +16,7 @@ let method_fix = function
 
 (* ── Positions inside a tag ── *)
 
-(* The location of byte offsets in [s], which starts at [base]: a cursor that walks forward, so
-   locating every token of a tag scans it once. *)
-let locator (base : loc) s =
-  let off = ref 0 and line = ref base.line and col = ref base.column in
-  fun i ->
-    if i < !off then (
-      off := 0;
-      line := base.line;
-      col := base.column);
-    while !off < i do
-      if s.[!off] = '\n' then (
-        incr line;
-        col := 1)
-      else if Char.code s.[!off] land 0xC0 <> 0x80 then incr col;
-      incr off
-    done;
-    { line = !line; column = !col }
+let locator = Ast.locator
 
 (* The operators and punctuation of an expression: a closed set, so a mistyped one is a compile
    error, not a token that never matches. *)
@@ -692,7 +676,7 @@ let parse_expr ~cond loc body =
 
 (* ── Statements ── *)
 
-let is_space = function ' ' | '\t' | '\n' | '\r' -> true | _ -> false
+let is_space = Lfm_base.Text.is_space
 
 (* A statement's keyword and the rest, split at the first whitespace of any kind, with the location
    where the rest starts: every expression is located exactly. *)

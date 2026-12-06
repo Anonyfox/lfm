@@ -58,3 +58,7 @@ val build_raw : js:bool -> Ast.template -> (part list, Lfm_base.Diagnostic.t) re
 val exists_expr : (Ast.expr -> bool) -> node list -> bool
 (** Whether the predicate holds for any expression in the nodes, attributes and raw bodies included.
 *)
+
+val iter : ?node:(node -> unit) -> expr:(Ast.expr -> unit) -> node list -> unit
+(** [node] on every node and [expr] on every expression in it (attributes and raw bodies included),
+    in document order. *)

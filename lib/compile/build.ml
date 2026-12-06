@@ -103,17 +103,7 @@ let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
                 let env =
                   Lfm_tmpl.Render.make_env
                     ~globals:[ ("page", page_v); ("site", site) ]
-                    ~site
-                    ~components:
-                      (List.map
-                         (fun (c : Lfm_tmpl.Check.component) ->
-                           ( c.name,
-                             {
-                               Lfm_tmpl.Render.nodes = c.nodes;
-                               uses_caller = c.uses_caller;
-                               file = c.file;
-                             } ))
-                         comps)
+                    ~site ~components:comps
                     ~record:(fun n -> if not (List.mem n !used) then used := n :: !used)
                     ()
                 in

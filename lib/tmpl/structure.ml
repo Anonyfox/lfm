@@ -31,30 +31,50 @@ type node =
   | Set of { name : string; value : A.expr; loc : A.loc }
   | Call_block of { name : string; kwargs : (string * A.expr) list; body : node list; loc : A.loc }
 
+(* What one node holds directly: its expressions (attributes and raw bodies included) and its child
+   node lists. Every walk over the tree is built on these two matches. *)
+let rec attr_exprs = function
+  | Attr { value; _ } ->
+      Option.fold ~none:[]
+        ~some:(List.filter_map (function Hole e -> Some e | Lit _ -> None))
+        value
+  | Attr_if { branches; else_; _ } ->
+      List.concat_map (fun (c, l) -> c :: List.concat_map attr_exprs l) branches
+      @ Option.fold ~none:[] ~some:(List.concat_map attr_exprs) else_
+
+let node_exprs = function
+  | Text _ | Comment _ | Doctype _ -> []
+  | Print e -> [ e ]
+  | Element { attrs; _ } -> List.concat_map attr_exprs attrs
+  | Raw_element { attrs; body; _ } ->
+      List.concat_map attr_exprs attrs
+      @ List.filter_map (function Hole e -> Some e | Lit _ -> None) body
+  | If { branches; _ } -> List.map fst branches
+  | For { iter; _ } -> [ iter ]
+  | Set { value; _ } -> [ value ]
+  | Call_block { kwargs; _ } -> List.map snd kwargs
+
+let node_kids = function
+  | Text _ | Comment _ | Doctype _ | Print _ | Raw_element _ | Set _ -> []
+  | Element { children; _ } -> [ children ]
+  | If { branches; else_; _ } -> List.map snd branches @ Option.to_list else_
+  | For { body; empty; _ } -> body :: Option.to_list empty
+  | Call_block { body; _ } -> [ body ]
+
 (* Whether [f] holds for any expression in the nodes, attributes and raw bodies included. *)
-let exists_expr f nodes =
-  let part = function Lit _ -> false | Hole e -> A.exists f e in
-  let rec attr = function
-    | Attr { value; _ } -> Option.fold ~none:false ~some:(List.exists part) value
-    | Attr_if { branches; else_; _ } ->
-        List.exists (fun (c, l) -> A.exists f c || List.exists attr l) branches
-        || Option.fold ~none:false ~some:(List.exists attr) else_
-  and node = function
-    | Text _ | Comment _ | Doctype _ -> false
-    | Print e -> A.exists f e
-    | Element { attrs; children; _ } -> List.exists attr attrs || List.exists node children
-    | Raw_element { attrs; body; _ } -> List.exists attr attrs || List.exists part body
-    | If { branches; else_; _ } ->
-        List.exists (fun (c, l) -> A.exists f c || List.exists node l) branches
-        || Option.fold ~none:false ~some:(List.exists node) else_
-    | For { iter; body; empty; _ } ->
-        A.exists f iter || List.exists node body
-        || Option.fold ~none:false ~some:(List.exists node) empty
-    | Set { value; _ } -> A.exists f value
-    | Call_block { kwargs; body; _ } ->
-        List.exists (fun (_, x) -> A.exists f x) kwargs || List.exists node body
-  in
-  List.exists node nodes
+let rec exists_expr f nodes =
+  List.exists
+    (fun n -> List.exists (A.exists f) (node_exprs n) || List.exists (exists_expr f) (node_kids n))
+    nodes
+
+(* [node] on every node and [expr] on every expression in it, in document order. *)
+let rec iter ?(node = ignore) ~expr nodes =
+  List.iter
+    (fun n ->
+      node n;
+      List.iter (A.iter expr) (node_exprs n);
+      List.iter (iter ~node ~expr) (node_kids n))
+    nodes
 
 let url_attr = function
   | "href" | "src" | "action" | "formaction" | "poster" | "srcset" | "cite" | "data" | "ping"
@@ -160,7 +180,11 @@ type b = {
   mutable open_ : frame list;
   text : Buffer.t;
   mutable text_loc : A.loc;
+  mutable line : int; (* the position of the character being fed *)
+  mutable col : int;
 }
+
+let here b : A.loc = { line = b.line; column = b.col }
 
 let fresh_tag loc =
   {
@@ -360,7 +384,7 @@ let close_element b name loc =
 let is_name_char c =
   match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | ':' | '.' -> true | _ -> false
 
-let is_ws c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
+let is_ws = Lfm_base.Text.is_space
 
 (* Buffer tests that read in place: the passes below run per character, so nothing may copy a
    buffer that grows with the input. *)
@@ -397,15 +421,15 @@ let raw_close buf name =
   else None
 
 (* Feed one character of source text at its location. *)
-let rec feed b (loc : A.loc) c =
+let rec feed b c =
   match b.mode with
   | Data ->
       if c = '<' then (
         flush_text b;
         b.mode <- In_decl (Buffer.create 4);
-        b.text_loc <- loc)
+        b.text_loc <- here b)
       else (
-        if Buffer.length b.text = 0 then b.text_loc <- loc;
+        if Buffer.length b.text = 0 then b.text_loc <- here b;
         Buffer.add_char b.text c)
   | In_decl buf when Buffer.length buf = 0 ->
       (* Just after '<': decide what this is. *)
@@ -419,7 +443,7 @@ let rec feed b (loc : A.loc) c =
         (* "a < b": a lone '<' is text. *)
         b.mode <- Data;
         Buffer.add_char b.text '<';
-        feed b loc c)
+        feed b c)
   | In_decl buf ->
       Buffer.add_char buf c;
       if Buffer.length buf = 3 && Buffer.contents buf = "!--" then
@@ -473,7 +497,7 @@ let rec feed b (loc : A.loc) c =
           else
             raise
               (A.Problem
-                 ( loc,
+                 ( here b,
                    Printf.sprintf "%C cannot be part of a tag name." c,
                    "Tag names are letters, digits and dashes." ))
       | Before_attr ->
@@ -483,12 +507,12 @@ let rec feed b (loc : A.loc) c =
           else if is_name_char c || c = '@' then (
             t.slash <- false;
             Buffer.add_char t.aname c;
-            t.aloc <- loc;
+            t.aloc <- here b;
             t.phase <- Attr_name)
           else
             raise
               (A.Problem
-                 (loc, Printf.sprintf "%C cannot start an attribute." c, "Write name=\"value\"."))
+                 (here b, Printf.sprintf "%C cannot start an attribute." c, "Write name=\"value\"."))
       | Attr_name ->
           if is_name_char c || c = '@' then Buffer.add_char t.aname c
           else if c = '=' then t.phase <- Before_value
@@ -503,7 +527,7 @@ let rec feed b (loc : A.loc) c =
           else
             raise
               (A.Problem
-                 ( loc,
+                 ( here b,
                    Printf.sprintf "%C cannot be part of an attribute name." c,
                    "Write name=\"value\"." ))
       | After_attr_name ->
@@ -512,13 +536,13 @@ let rec feed b (loc : A.loc) c =
           else (
             finish_attr t ~valued:false;
             t.phase <- Before_attr;
-            feed b loc c)
+            feed b c)
       | Before_value ->
           if is_ws c then ()
           else if c = '"' || c = '\'' then t.phase <- Value c
           else if c = '>' then
             raise
-              (A.Problem (loc, "An attribute value is missing after =.", "Write name=\"value\"."))
+              (A.Problem (here b, "An attribute value is missing after =.", "Write name=\"value\"."))
           else (
             t.phase <- Unquoted;
             Buffer.add_char t.abuf c)
@@ -540,15 +564,18 @@ let rec feed b (loc : A.loc) c =
             open_element b t)
           else Buffer.add_char t.abuf c)
 
+(* The position advances per character as two integers; a location record is built only where one
+   is kept (a tag's start, an error). *)
 let feed_text b (s, (l : A.loc)) =
-  let line = ref l.line and col = ref l.column in
+  b.line <- l.line;
+  b.col <- l.column;
   String.iter
     (fun c ->
-      feed b { A.line = !line; column = !col } c;
+      feed b c;
       if c = '\n' then (
-        incr line;
-        col := 1)
-      else if Char.code c land 0xC0 <> 0x80 then incr col)
+        b.line <- b.line + 1;
+        b.col <- 1)
+      else if Lfm_base.Utf8.begins c then b.col <- b.col + 1)
     s
 
 let rec expr_is_markup (e : A.expr) =
@@ -721,6 +748,8 @@ and sub_nodes (loc : A.loc) body =
       open_ = [];
       text = Buffer.create 64;
       text_loc = loc;
+      line = loc.line;
+      col = loc.column;
     }
   in
   run s body;
@@ -754,6 +783,8 @@ and sub_attrs (loc : A.loc) body =
       open_ = [];
       text = Buffer.create 4;
       text_loc = loc;
+      line = loc.line;
+      col = loc.column;
     }
   in
   run s body;
@@ -772,7 +803,15 @@ and sub_attrs (loc : A.loc) body =
 let build (t : A.template) =
   let root = { name = ""; fattrs = []; floc = { line = 1; column = 1 }; kids = [] } in
   let b =
-    { mode = Data; root; open_ = []; text = Buffer.create 256; text_loc = { line = 1; column = 1 } }
+    {
+      mode = Data;
+      root;
+      open_ = [];
+      text = Buffer.create 256;
+      text_loc = { line = 1; column = 1 };
+      line = 1;
+      col = 1;
+    }
   in
   match
     run b t.nodes;

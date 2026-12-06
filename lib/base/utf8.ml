@@ -1,6 +1,9 @@
 (* UTF-8 text by code point: what template filters need so that "é" counts as one letter and a slice
    never cuts one in half. Invalid bytes pass through as single units. *)
 
+(* Whether a byte begins a code point (is not a continuation byte): columns count these. *)
+let begins c = Char.code c land 0xC0 <> 0x80
+
 (* The byte offset where each code point starts, and the end. *)
 let starts s =
   let n = String.length s in
