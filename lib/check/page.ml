@@ -5,7 +5,10 @@ type t = {
   nodes : Lfm_html.Html.node list;
   at : (int -> Lfm_html.Html.at) option;
   bytes : string;
+  url : string option;
+  robots_header : string list;
   level : Lfm_base.Rule_id.t -> level option;
 }
 
-let v ?at ?(level = fun _ -> None) ~file ~bytes nodes = { file; nodes; at; bytes; level }
+let v ?at ?(level = fun _ -> None) ?url ?(robots_header = []) ~file ~bytes nodes =
+  { file; nodes; at; bytes; url; robots_header; level }

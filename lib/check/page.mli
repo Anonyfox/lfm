@@ -14,12 +14,16 @@ type t = {
   at : (int -> Lfm_html.Html.at) option;
       (** Where element [i] (pre-order) was written, when the page was built from templates. *)
   bytes : string;  (** The page as it ships, or as it was read. *)
+  url : string option;  (** The page's own URL, as configured: what its canonical must say. *)
+  robots_header : string list;  (** The [X-Robots-Tag] headers it was served with. *)
   level : Lfm_base.Rule_id.t -> level option;  (** A rule's configured level; [None]: its default. *)
 }
 
 val v :
   ?at:(int -> Lfm_html.Html.at) ->
   ?level:(Lfm_base.Rule_id.t -> level option) ->
+  ?url:string ->
+  ?robots_header:string list ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->

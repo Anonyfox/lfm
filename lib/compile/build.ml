@@ -306,12 +306,25 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           (Filename.concat l.page.dir "page.html")
           (Lfm_check.Catalogue.levels (Option.map Config.to_json (Config.get l.config [ "rules" ]))))
       loaded;
+    (* Each page's own URL, when the site has one: what its canonical must say. *)
+    let urls = Hashtbl.create 64 in
+    List.iter
+      (fun ((p : Discover.page), v) ->
+        match v with
+        | Lfm_tmpl.Value.Map fields -> (
+            match List.assoc_opt "url" fields with
+            | Some (Lfm_tmpl.Value.Str u) when String.starts_with ~prefix:"http" u ->
+                Hashtbl.replace urls (Filename.concat p.dir "page.html") u
+            | _ -> ())
+        | _ -> ())
+      model.pages;
     Prof.stage "check" (fun () ->
         Lfm_check.Engine.run_all ~par Lfm_check.Catalogue.engine
           (List.map
              (fun (r : Oracle.read) ->
                Lfm_check.Page.v ?at:r.at
                  ?level:(Hashtbl.find_opt levels r.page.file)
+                 ?url:(Hashtbl.find_opt urls r.page.file)
                  ~file:r.page.file ~bytes:r.page.bytes r.browser)
              reads))
   in
@@ -378,7 +391,7 @@ let%test
       (if i = 7 then
          "<!doctype html><html><head><title>x</title></head><body>{{ page.nope }}</body></html>"
        else
-         {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title></head><body>{{ nav() }}{% call card(title=page.title, href=page.path) %}<p>{{ page.description }}</p>{% endcall %}</body></html>|})
+         {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body>{{ nav() }}{% call card(title=page.title, href=page.path) %}<p>{{ page.description }}</p>{% endcall %}</body></html>|})
   done;
   let run par =
     match Lfm_site.Discover.discover Project.fs root with
@@ -425,10 +438,10 @@ let%test
   Lfm_testkit.with_temp_dir "lfm-b\xc3\xa4ckerei" @@ fun root ->
   let write rel s = Fs.write_atomic (Filename.concat root rel) s in
   write "lfm.json"
-    {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|};
+    {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev"}|};
   write "page.js" "document.body.dataset.ok = '1';";
   write "page.html"
-    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>x</p></body></html>|};
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><p>x</p></body></html>|};
   match Lfm_site.Discover.discover Project.fs root with
   | Ok p ->
       let r = compile p in
@@ -455,12 +468,12 @@ let%test "a lazily imported script ships with the page [budget 400ms: one compil
       ~files:
         [
           ( "lfm.json",
-            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test","assets":"efficient"}|}
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","assets":"efficient"}|}
           );
           ("page.js", "import('./lazy.js').then((m) => m.run());");
           ("lazy.js", "export function run() { document.body.dataset.lazyRan = '1'; }");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>x</p></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><p>x</p></body></html>|}
           );
         ]
   with
@@ -479,11 +492,11 @@ let%test "CSS imported from JS is an error at the import [budget 400ms: one comp
       ~files:
         [
           ( "lfm.json",
-            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|} );
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev"}|} );
           ("page.js", "import './x.css';");
           ("x.css", "p{color:red}");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>x</p></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><p>x</p></body></html>|}
           );
         ]
   with
@@ -507,7 +520,7 @@ let%test
   write "_shared/w/w.html" "<i>w</i>";
   write "_shared/w/w.js" "document.body.dataset.w = '1';";
   let page =
-    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title></head><body>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</body></html>|}
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</body></html>|}
   in
   List.iter
     (fun (d, t) ->
@@ -554,10 +567,10 @@ let%test "page.jsx is a script entry [budget 400ms: one compile with esbuild]" =
       ~files:
         [
           ( "lfm.json",
-            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|} );
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev"}|} );
           ("page.jsx", "/** @jsx h */\nconst h = (t) => t;\ndocument.body.dataset.jsx = <b />;");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title></head><body><p>x</p></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><p>x</p></body></html>|}
           );
         ]
   with

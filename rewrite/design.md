@@ -2835,6 +2835,41 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - `html.syntax` stays with the oracle. `html.client-shell` comes with the text facts.
      - The Rust stream now carries a doctype's public and system identifiers.
      - Cost on the 150-page site: the check stage takes 2.5 to 5 ms.
+   - **`Href`: URLs as browsers read them.** It follows the WHATWG URL Standard's basic parser,
+     in OCaml:
+     - special and opaque schemes;
+     - credentials;
+     - IPv4 in its legacy forms and IPv6, serialised canonically;
+     - the percent-encode sets;
+     - dot segments;
+     - relative resolution, including scheme-relative URLs and backslashes in special URLs.
+
+     Non-ASCII hosts are kept and marked rather than mapped through IDNA. Tests are drawn from
+     the web-platform-tests URL data, plus a property: never raise, and an `href` parses back to
+     itself. Every links, seo, sharing and commerce rule reads URLs through it.
+   - `Lang_tag`: BCP 47 syntax. Language subtags of four to eight letters are refused, so a
+     language's name written by mistake fails.
+   - `Web.public`: Go's public-URL policy. It accepts an absolute http(s) URL; it refuses local
+     names, private, loopback and link-local addresses (IPv4-mapped ones included), credentials
+     and fragments.
+   - **The seo family, head part**:
+     - `seo.metadata` (errors): a repeated or misplaced title; a missing, repeated, misplaced,
+       non-public or query-bearing canonical, or one that is not the page's url (compared after
+       parsing, so `X.dev:443` equals `x.dev`).
+     - `seo.listing` (warnings, split from Go's mixed `seo.metadata`): a missing or empty title
+       or description, a repeated or misplaced description, a missing or malformed html lang.
+     - `seo.indexability` and `seo.snippets` read robots meta tags and `X-Robots-Tag` headers
+       (`Page.robots_header`, filled by `lfm check`).
+     - `seo.headings` and `seo.content` come with the accessibility facts.
+     - Pages now carry their configured `url`.
+   - **Measured, then fixed.** A per-check profile of the 150-page site showed three costs:
+     - `html.references` asked for 14 attributes on every element. It now passes once over the
+       element's own attributes: 4 ms became 0.1 ms.
+     - The nesting check built a list per element.
+     - The encoding scan compared strings at every byte instead of jumping between `<`.
+
+     The check stage takes 1.5 to 3 ms for 150 pages. Building the page arrays (2 ms of
+     sequential work) is now the largest share.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

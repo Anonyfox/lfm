@@ -1,6 +1,6 @@
 open Lfm_base
 
-let checks = List.concat [ Html_rules.checks ]
+let checks = List.concat [ Html_rules.checks; Seo_rules.checks ]
 let engine = Engine.plan checks
 
 let levels config =

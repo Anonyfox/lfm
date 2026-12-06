@@ -113,12 +113,12 @@ let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) targets =
 let%fixture site_with pages f =
   Lfm_testkit.with_temp_dir "lfm-compile" @@ fun root ->
   let w rel s = Fs.write_atomic (Filename.concat root rel) s in
-  w "lfm-root.json" {|{"url":"https://c.test","language":"en","description":"A test site."}|};
+  w "lfm-root.json" {|{"url":"https://c.dev","language":"en","description":"A test site."}|};
   List.iter
     (fun d ->
       w (d ^ "/lfm.json") (Printf.sprintf {|{"title":"%s"}|} d);
       w (d ^ "/page.html")
-        {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title></head><body><p>x</p></body></html>|})
+        {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><p>x</p></body></html>|})
     pages;
   f root
 
@@ -150,7 +150,7 @@ let%test "a symlink into lfm's output is refused like a path into it [budget 400
   Unix.symlink (Filename.concat root "_output") (Filename.concat root "a/out");
   Fs.write_atomic
     (Filename.concat root "a/page.html")
-    {|<!doctype html><html lang="en"><head><title>T</title></head><body><img src="out/_assets/x.png" alt="x"></body></html>|};
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><img src="out/_assets/x.png" alt="x"></body></html>|};
   let s = targets [ Filename.concat root "a" ] in
   List.exists
     (fun (d : Diagnostic.t) -> Text.contains d.message "into lfm's own output or cache")
@@ -165,7 +165,7 @@ let%test
   Unix.chmod pdf 0;
   Fs.write_atomic
     (Filename.concat root "a/page.html")
-    {|<!doctype html><html lang="en"><head><title>T</title></head><body><a href="brochure.pdf">B</a></body></html>|};
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><a href="brochure.pdf">B</a></body></html>|};
   let s = targets [ Filename.concat root "a" ] in
   Unix.chmod pdf 0o644;
   List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "cannot be read") s.findings

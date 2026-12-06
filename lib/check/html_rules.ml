@@ -161,7 +161,8 @@ let modern d = ci d "doctype html" || ci d {|doctype html SYSTEM "about:legacy-c
    the encoding only from the first 1,024 bytes. *)
 let declaration_end s =
   let n = String.length s in
-  let rec scan i =
+  let rec scan i = match String.index_from_opt s (min i n) '<' with None -> None | Some i -> at i
+  and at i =
     if i >= n then None
     else if Text.at s i "<!--" then
       match Text.find ~from:(i + 4) s "-->" with Some j -> scan (j + 3) | None -> None
@@ -324,17 +325,23 @@ let content_check =
           (* The nearest ancestor this element may not be in, inside the nearest template. *)
           let floor = Scope.nearest template i in
           let inter = interactive d i in
-          let pick best cand = if cand > floor && cand > fst best then (cand, snd best) else best in
+          (* The nearest ancestor among those this element may not be inside. *)
+          let near applies scope best =
+            if applies then
+              let p = Scope.nearest scope i in
+              if p > floor && p > best then p else best
+            else best
+          in
           let nested =
-            List.fold_left
-              (fun best (applies, scope) ->
-                if applies then pick best (Scope.nearest scope i) else best)
-              (-1, `Nested)
-              [ (t = t_form, form); (t = t_label, label); (t = t_a || inter, a); (inter, button) ]
+            -1
+            |> near (t = t_form) form
+            |> near (t = t_label) label
+            |> near (t = t_a || inter) a
+            |> near inter button
           in
           let ph = if mem flow_only t then Scope.nearest phrasing i else -1 in
           (match nested with
-          | p, _ when p >= 0 && p >= ph ->
+          | p when p >= 0 && p >= ph ->
               report i
                 (Printf.sprintf "<%s> cannot be nested inside <%s>: browsers %s." name
                    (Dom.name d p)
@@ -389,13 +396,12 @@ let ids_check =
 (* ── html.references ── *)
 
 (* The attributes that name other elements by ID; single ones hold one ID, the rest a list. *)
-let reference_keys =
-  [
-    "aria-labelledby"; "aria-describedby"; "aria-controls"; "aria-owns"; "aria-activedescendant";
-    "aria-details"; "aria-errormessage"; "aria-flowto"; "headers"; "list"; "form"; "for";
-    "popovertarget"; "commandfor";
-  ]
-[@@ocamlformat "disable"]
+let is_reference = function
+  | "aria-labelledby" | "aria-describedby" | "aria-controls" | "aria-owns" | "aria-activedescendant"
+  | "aria-details" | "aria-errormessage" | "aria-flowto" | "headers" | "list" | "form" | "for"
+  | "popovertarget" | "commandfor" ->
+      true
+  | _ -> false
 
 let typed d i v = match Dom.attr d i "type" with Some t -> ci (String.trim t) v | None -> false
 let form_owners = set [ "button"; "fieldset"; "input"; "object"; "output"; "select"; "textarea" ]
@@ -432,18 +438,20 @@ let references_check =
       {
         visit =
           (fun i ->
-            if not (Dom.in_template d i) then begin
-              (match Dom.attr d i "id" with Some id -> Hashtbl.replace ids id () | None -> ());
+            (* One pass over the element's own attributes: most have none of the keys. *)
+            if not (Dom.in_template d i) then
               List.iter
-                (fun key ->
-                  match Dom.attr d i key with
-                  | Some v when String.trim v <> "" && applies d i key ->
-                      List.iter
-                        (fun id -> refs := (i, key, id) :: !refs)
-                        (if single d i key then [ v ] else tokens v)
+                (fun (key, v) ->
+                  match v with
+                  | Some v when key = "id" -> Hashtbl.replace ids (Lfm_html.Html.unescape v) ()
+                  | Some v when is_reference key && applies d i key ->
+                      let v = Lfm_html.Html.unescape v in
+                      if String.trim v <> "" then
+                        List.iter
+                          (fun id -> refs := (i, key, id) :: !refs)
+                          (if single d i key then [ v ] else tokens v)
                   | _ -> ())
-                reference_keys
-            end);
+                (Dom.attrs d i));
         finish =
           (fun () ->
             List.iter
