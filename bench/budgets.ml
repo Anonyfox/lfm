@@ -14,9 +14,48 @@ let time_run exe args =
   Unix.close devnull;
   (Unix.gettimeofday () -. t0) *. 1000.
 
+(* A generated 150-page site: components, a slot, loops over site.pages, inherited config and links,
+   like a real site (C1: a 150-page site, cold, within 1 s). Built once in a temporary folder. *)
+let site150 =
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-bench-%d" (Unix.getpid ()))
+  in
+  let write f s =
+    let p = Filename.concat dir f in
+    let rec mk d =
+      if not (Sys.file_exists d) then (
+        mk (Filename.dirname d);
+        Sys.mkdir d 0o755)
+    in
+    mk (Filename.dirname p);
+    Out_channel.with_open_bin p (fun oc -> output_string oc s)
+  in
+  write "lfm-root.json" {|{"url":"https://example.dev/","language":"en","description":"Posts."}|};
+  write "_shared/card/card.html"
+    {|<article><h2><a href="{{ href }}">{{ title }}</a></h2>{{ caller() }}</article>|};
+  write "_shared/footer/footer.html"
+    {|<footer>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}</footer>|};
+  for i = 1 to 150 do
+    let d = Printf.sprintf "blog/post-%d/" i in
+    write (d ^ "lfm.json")
+      (Printf.sprintf
+         {|{"title":"Post %d","tags":["a","b"],"sections":[{"h":"one","p":"Text"},{"h":"two","p":"Text"},{"h":"three","p":"Text"}]}|}
+         i);
+    write (d ^ "page.html")
+      {|<!doctype html><html lang="{{ page.language }}"><head><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"></head><body>
+<main><h1>{{ page.title | upper }}</h1><p>{{ page.tags | join(", ") }}</p>
+{% for s in page.sections %}<section id="{{ s.h }}">{% call card(title=s.h, href=page.path ~ "#" ~ s.h) %}<p>{{ s.p }}</p>{% endcall %}</section>{% endfor %}
+</main>{{ footer() }}</body></html>|}
+  done;
+  dir
+
 let budgets =
   (* name, arguments, limit in ms *)
-  [ ("process start (lfm --help)", [ "--help" ], 10.); ("lfm version", [ "version" ], 10.) ]
+  [
+    ("process start (lfm --help)", [ "--help" ], 10.);
+    ("lfm version", [ "version" ], 10.);
+    ("compile a 150-page site", [ "compile"; site150 ], 1000.);
+  ]
 
 let () =
   let exe = Sys.argv.(1) in
@@ -26,11 +65,13 @@ let () =
       for _ = 1 to 10 do
         ignore (time_run exe args)
       done;
-      let m = median (List.init 101 (fun _ -> time_run exe args)) in
+      let runs = if List.mem "compile" args then 21 else 101 in
+      let m = median (List.init runs (fun _ -> time_run exe args)) in
       let ok = m <= limit in
       if not ok then incr failed;
       Printf.printf "  %s  %-28s median %5.2f ms  budget %4.0f ms\n"
         (if ok then "ok  " else "OVER")
         name m limit)
     budgets;
+  ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; site150 ]));
   exit (if !failed > 0 then 1 else 0)
