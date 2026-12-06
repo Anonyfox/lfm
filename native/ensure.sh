@@ -8,12 +8,15 @@
 # asset `native-<key>-<os>-<arch>.tar.gz` when one exists and its `.sha256` asset matches, and built
 # otherwise. Called by dune with the target paths to copy into; prints nothing on the fast path.
 # `ensure.sh --key` prints the key of the current sources and toolchains, and does nothing else.
+# Dune re-runs this script when the sources change. After a system compiler or SDK update (a new Xcode,
+# a distribution upgrade), run `dune clean` once, so the new toolchain's key is computed.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # dune runs a copy of this script inside its build folder (_build, or _build-release for release
 # archives; sandboxed or not); the archives belong to the source tree, where this script lives at
 # native/ensure.sh.
-case "$here" in */_build/* | */_build-*/*) here="${here%%/_build*}/native" ;; esac
+# (Cut at the last /_build: a checkout may itself sit under a folder named like one.)
+case "$here" in */_build/* | */_build-*/*) here="${here%/_build*}/native" ;; esac
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"; [ "$arch" = aarch64 ] && arch=arm64
 # Consumer binaries run on macOS 13 and later; the archives' C parts (libwebp, mozjpeg, ...) are built
 # for it, not for the build machine's version.
@@ -40,11 +43,16 @@ if [ ! -f "$dir/.complete" ]; then
   trap 'rm -rf "$tmp"' EXIT
   asset="native-$key-$os-$arch.tar.gz"
   fetched=false
+  # From lfm's own repository only, whatever the checkout's remote. The .sha256 catches a broken
+  # download; the build attestation, made by lfm's CI when it built the archive, proves where it came
+  # from. Without both the archives are built here instead.
+  repo=Anonyfox/lfm
   if command -v gh >/dev/null 2>&1 \
-     && gh release download "native-$key" --pattern "$asset" --pattern "$asset.sha256" --dir "$tmp" --clobber >/dev/null 2>&1; then
-    # Only an archive whose checksum matches its .sha256 asset is unpacked.
+     && gh release download "native-$key" --repo "$repo" --pattern "$asset" --pattern "$asset.sha256" \
+          --dir "$tmp" --clobber >/dev/null 2>&1; then
     if [ -f "$tmp/$asset.sha256" ] \
        && [ "$(cd "$tmp" && "${sha[@]}" "$asset" | cut -d' ' -f1)" = "$(cut -d' ' -f1 < "$tmp/$asset.sha256")" ] \
+       && gh attestation verify "$tmp/$asset" --repo "$repo" >/dev/null 2>&1 \
        && tar -xzf "$tmp/$asset" -C "$tmp" && [ -f "$tmp/liblfm_rs.a" ] && [ -f "$tmp/liblfm_go.a" ]; then
       fetched=true
     fi
@@ -69,7 +77,13 @@ if [ ! -f "$dir/.complete" ]; then
   # lock older than 15 minutes is taken over, and nobody waits longer than 30.
   waited=0
   until mkdir "$lock" 2>/dev/null; do
-    if [ -n "$(find "$lock" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null || true; continue; fi
+    # A stale lock is taken over by renaming it, which only one waiter can do; if what was renamed
+    # turns out fresh (another waiter took over and locked meanwhile), it goes back.
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +15 2>/dev/null)" ] && mv "$lock" "$lock.$$" 2>/dev/null; then
+      if [ -n "$(find "$lock.$$" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$lock.$$" 2>/dev/null || rm -rf "$lock.$$"
+      else mv "$lock.$$" "$lock" 2>/dev/null || rmdir "$lock.$$" 2>/dev/null || true; fi
+      continue
+    fi
     [ "$waited" -eq 25 ] && echo "lfm native: waiting for $lock (another build publishing)" >&2
     [ "$waited" -ge 9000 ] && { echo "lfm native: $lock is held too long; remove it if no build runs" >&2; exit 1; }
     sleep 0.2; waited=$((waited + 1))

@@ -32,13 +32,16 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
+      # The cache is keyed exactly as the archives are: sources, lock files and toolchain versions.
+      - id: key
+        run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"
       - name: Native archives (once per version key)
         uses: actions/cache@v4
         with:
           path: |
             native/_prebuilt/*-linux-*
             !native/_prebuilt/cargo-target-*
-          key: native-${{ runner.os }}-${{ hashFiles('native/ensure.sh', 'native/rust/Cargo.toml', 'native/rust/Cargo.lock', 'native/rust/rust-toolchain.toml', 'native/rust/src/**', 'native/go/**') }}
+          key: native-${{ runner.os }}-${{ steps.key.outputs.key }}
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: 5.4.1
@@ -70,7 +73,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: write # the release asset
+      id-token: write # the build attestation
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,12 +88,20 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
+      - id: key
+        run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         with:
           path: |
             native/_prebuilt/*-linux-*
             !native/_prebuilt/cargo-target-*
-          key: native-${{ runner.os }}-${{ hashFiles('native/ensure.sh', 'native/rust/Cargo.toml', 'native/rust/Cargo.lock', 'native/rust/rust-toolchain.toml', 'native/rust/src/**', 'native/go/**') }}
-      - run: release/publish.sh native
+          key: native-${{ runner.os }}-${{ steps.key.outputs.key }}
+      # Built (or restored) and packed with no token in the environment: third-party build scripts
+      # never see a credential.
+      - run: release/publish.sh native-pack "$RUNNER_TEMP/native"
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/native/*.tar.gz
+      - run: release/publish.sh native-upload "$RUNNER_TEMP/native"
         env:
           GH_TOKEN: ${{ github.token }}
