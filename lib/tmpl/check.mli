@@ -19,7 +19,7 @@ val infer :
   Structure.node list ->
   (component, Lfm_base.Diagnostic.t list) result
 (** A component's inputs: the names it reads and does not bind, minus [site], [loop] and [caller].
-    Reading [page] is an error, and so is a name that clashes with lfm's or Jinja's own. *)
+    Reading [page] is an error: a component sees only its inputs and [site]. *)
 
 val page :
   file:string ->

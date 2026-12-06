@@ -7,10 +7,12 @@ let filters = List.map fst Ast.filters
 let keywords = [ "and"; "or"; "not"; "in"; "is"; "if"; "else"; "true"; "false"; "none"; "caller" ]
 let banned_functions = [ "range"; "dict"; "lipsum"; "namespace"; "cycler"; "joiner" ]
 
+(* The fix for x.m(): the filter that does what the Python method does, where there is one. *)
 let method_fix = function
-  | "upper" | "lower" | "strip" | "replace" | "items" | "join" ->
-      fun m -> Printf.sprintf "Use the filter: x | %s." (if m = "strip" then "trim" else m)
-  | _ -> fun _ -> "Methods are not in the subset; use one of the fifteen filters."
+  | ("upper" | "lower" | "replace" | "items" | "join") as m ->
+      Printf.sprintf "Use the filter: x | %s." m
+  | "strip" -> "Use the filter: x | trim."
+  | _ -> "Methods are not in the subset; use one of the fifteen filters."
 
 (* ── Positions inside a tag ── *)
 
@@ -486,6 +488,8 @@ and primary p =
               s
           | _ -> fail p "Map keys are strings." "Quote the key: {\"src\": x}."
         in
+        if List.mem_assoc k !items then
+          fail p (Printf.sprintf "The key %S is given twice." k) "Give each key once.";
         expect p Op.Colon;
         items := (k, expr p) :: !items
       in
@@ -505,6 +509,8 @@ and kwargs p =
     let one () =
       match (peek p, peek2 p) with
       | Name k, Op Op.Assign ->
+          if List.mem_assoc k !acc then
+            fail p (Printf.sprintf "%s is given twice." k) "Give each argument once.";
           bump p;
           bump p;
           acc := (k, expr p) :: !acc
@@ -537,7 +543,7 @@ and postfix p a =
           (Problem
              ( l,
                Printf.sprintf ".%s() is a method call, which the subset has no." field,
-               method_fix field field ));
+               method_fix field ));
       postfix p (mk a.loc (Attr (a, field)))
   | Op Op.Lbracket ->
       bump p;
@@ -656,7 +662,7 @@ let rec check_values ~cond (e : expr) =
       c k;
       v then_;
       v else_
-  | Attr (a, _) | Neg a | Slice (a, None, None) -> v a
+  | Attr (a, _) | Neg a -> v a
   | Index (a, i) ->
       v a;
       v i
@@ -1041,3 +1047,8 @@ let%test "a non-ASCII character is named, and typographic quotes get their fix" 
   match err "{{ caf\xc3\xa9 }}" with
   | Some d -> d.message = "\xc3\xa9 (U+00E9) is not part of a template expression."
   | None -> false
+
+let%test "an argument or a map key given twice is an error" =
+  err "{{ card(a=1, a=2) }}" <> None
+  && err {|{{ {"k": 1, "k": 2} }}|} <> None
+  && ok {|{{ card(a=1, b={"k": 1, "j": 2}) }}|} <> None

@@ -132,19 +132,30 @@ let of_string src =
     go !i;
     Buffer.contents b
   in
+  (* JSON's grammar exactly: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? *)
   let number () =
     let start = !i in
-    let rec go () =
-      if !i < n then
-        match src.[!i] with
-        | '0' .. '9' | '-' | '+' | '.' | 'e' | 'E' ->
-            incr i;
-            go ()
-        | _ -> ()
+    let at c = !i < n && src.[!i] = c in
+    let digit () = !i < n && match src.[!i] with '0' .. '9' -> true | _ -> false in
+    let digits () =
+      if not (digit ()) then bad "bad number";
+      while digit () do
+        incr i
+      done
     in
-    go ();
+    if at '-' then incr i;
+    if at '0' then incr i else digits ();
+    let frac = at '.' in
+    if frac then (
+      incr i;
+      digits ());
+    let exp = at 'e' || at 'E' in
+    if exp then (
+      incr i;
+      if at '+' || at '-' then incr i;
+      digits ());
     let t = String.sub src start (!i - start) in
-    match int_of_string_opt t with
+    match if frac || exp then None else int_of_string_opt t with
     | Some v -> `Int v
     | None -> ( match float_of_string_opt t with Some f -> `Float f | None -> bad "bad number")
   in
@@ -225,3 +236,10 @@ let%test "escapes control characters and quotes" =
 
 let%test "writes numbers and lists" =
   to_string (`List [ `Int 3; `Float 2.; `Float 0.5; `Null; `Bool true ]) = "[3,2,0.5,null,true]"
+
+let%test "numbers follow JSON's grammar exactly" =
+  of_string "[0,-1,1.5,2e3,-0.5E-2]"
+  = Ok (`List [ `Int 0; `Int (-1); `Float 1.5; `Float 2000.; `Float (-0.005) ])
+  && List.for_all
+       (fun s -> Result.is_error (of_string s))
+       [ "+1"; "01"; "1."; ".5"; "1e"; "0x1F"; "1_000"; "-" ]

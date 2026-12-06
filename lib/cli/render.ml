@@ -10,6 +10,19 @@ let relative f =
   let f = Fs.relative ~base:(Lazy.force cwd) f in
   match Text.drop_prefix ~prefix:"./" f with Some r when r <> "" -> r | _ -> f
 
+(* A file:// URL for a path: every byte outside the unreserved set and "/" percent-encoded, so spaces,
+   # and non-ASCII names link correctly. *)
+let file_url path =
+  let b = Buffer.create (String.length path + 8) in
+  Buffer.add_string b "file://";
+  String.iter
+    (fun c ->
+      match c with
+      | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '.' | '_' | '~' | '/' -> Buffer.add_char b c
+      | c -> Printf.bprintf b "%%%02X" (Char.code c))
+    path;
+  Buffer.contents b
+
 let loc_text caps (l : Diagnostic.location) =
   let txt =
     match l.at with
@@ -18,8 +31,8 @@ let loc_text caps (l : Diagnostic.location) =
   in
   T.link caps
     ~url:
-      ("file://"
-      ^ if Filename.is_relative l.file then Filename.concat (Lazy.force cwd) l.file else l.file)
+      (file_url
+         (if Filename.is_relative l.file then Filename.concat (Lazy.force cwd) l.file else l.file))
     txt
 
 (* Findings with the same severity, rule and message collapse into one entry with a count. A group
@@ -66,7 +79,7 @@ let report ?body caps (r : Report.t) =
       Buffer.add_string b (f caps);
       Buffer.add_char b '\n')
     body;
-  (* Errors first, always in full; then warnings. *)
+  (* Errors first, then warnings; repeated findings collapse into one entry with a count. *)
   let errs, warns =
     List.partition (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
   in
@@ -125,3 +138,6 @@ let%test "repeated findings collapse into one entry" =
     List.length (String.split_on_char '\n' out |> List.filter (fun l -> Text.contains l sub))
   in
   count "lfm.usage" = 1 && count "a:3 and 2 more" = 1
+
+let%test "file links are percent-encoded" =
+  file_url "/a b/#c/\xc3\xa4.html" = "file:///a%20b/%23c/%C3%A4.html"

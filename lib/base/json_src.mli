@@ -16,14 +16,14 @@ and value =
   | Float of float  (** Any other number. *)
   | String of string
   | Array of t list
-  | Object of (key * t) list  (** In source order; a duplicated key keeps its first value. *)
+  | Object of (key * t) list  (** In source order; keys are unique (see {!parse}). *)
 
 and key = { name : string; key_span : span }
 
 val parse : file:string -> string -> (t, Diagnostic.t list) result
 (** The document, or every problem found: a syntax error stops parsing (one finding,
-    [config.invalid]); duplicate keys are all reported ([config.duplicate-key]) and the document is
-    still returned only when there is no other problem. *)
+    [config.invalid]); duplicate keys are all reported ([config.duplicate-key]), and a document with
+    any of them is not returned. *)
 
 val location : file:string -> span -> Diagnostic.location
 

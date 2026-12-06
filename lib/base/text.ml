@@ -1,4 +1,5 @@
 let find ?(from = 0) s sub =
+  let from = max 0 from in
   let n = String.length s and m = String.length sub in
   if m = 0 then Some (min from n)
   else
@@ -50,6 +51,7 @@ let%test "find" =
   && find "abc" "" = Some 0
   && find "" "a" = None
   && contains "x<text y" "<text"
+  && find ~from:(-5) "abc" "b" = Some 1
   && starts_with_ci ~prefix:"doctype" "DOCTYPE html"
   && starts_with_ci ~prefix:"on" "onclick"
   && (not (starts_with_ci ~prefix:"doctype" "doc"))

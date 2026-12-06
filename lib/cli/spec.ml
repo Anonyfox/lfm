@@ -134,5 +134,12 @@ let%test "usage is generated from the spec" =
   | Some c -> usage c = "lfm compile [target…] [--strict-warnings] [--json]"
   | None -> false
 
-let%test "every command has a summary and --json" =
-  List.for_all (fun c -> c.summary <> "" && List.exists (fun f -> f.long = "json") c.flags) commands
+let%test "every command has a summary, names unique, flags unique per command, --json last" =
+  let rec unique = function [] -> true | x :: r -> (not (List.mem x r)) && unique r in
+  unique (List.map (fun c -> c.name) commands)
+  && List.for_all
+       (fun c ->
+         c.summary <> ""
+         && unique (List.map (fun f -> f.long) c.flags)
+         && match List.rev c.flags with f :: _ -> f.long = "json" | [] -> false)
+       commands
