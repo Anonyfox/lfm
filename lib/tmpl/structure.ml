@@ -1076,3 +1076,10 @@ let%test "blocks inside <svg> keep its rules: self-closing and case-sensitive na
       ] ->
       true
   | _ -> false
+
+let%prop "never raises on template-like input [budget 300ms: 500 generated templates]" =
+  Fennec_hunt_prop.forall ~count:500 Lfm_testkit.template_gen (fun s ->
+      ignore (st s);
+      ignore (raw_st ~js:true s);
+      ignore (raw_st ~js:false s);
+      true)

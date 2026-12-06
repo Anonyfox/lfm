@@ -2,4 +2,4 @@
 
 (library
  (name lfm_testkit)
- (libraries unix))
+ (libraries unix qcheck-core))

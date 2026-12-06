@@ -975,3 +975,26 @@ let%test "replace with an empty pattern and integer overflow behave as Jinja wou
   && Result.is_error (r "{{ page.big + 1 }}")
   && Result.is_error (r "{{ page.big * 2 }}")
   && r "{{ page.big - 1 }}" = Ok (string_of_int (max_int - 1))
+
+let%prop
+    "renders whatever structures, to a page or a finding [budget 400ms: 500 generated templates]" =
+  let env =
+    make_env
+      ~globals:
+        [
+          ( "page",
+            V.Map
+              [
+                ("x", V.Str "a/';`${x}</script>");
+                ("tags", V.List [ V.Str "t" ]);
+                ("n", V.Int max_int);
+              ] );
+          ("site", V.Map []);
+          ("xs", V.List [ V.Int 1; V.Float 0.5 ]);
+        ]
+      ~site:(V.Map []) ~components:comps ()
+  in
+  Fennec_hunt_prop.forall ~count:500 Lfm_testkit.template_gen (fun s ->
+      match Result.bind (Parser.parse ~file:"p.html" s) Structure.build with
+      | Ok nodes -> ( match render env ~file:"p.html" nodes with Ok _ | Error _ -> true)
+      | Error _ -> true)

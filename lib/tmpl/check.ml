@@ -935,3 +935,12 @@ let%test "component HTML in a script is found before rendering" =
     "{% set m = card(href=page.title, title=page.title, image=page.hero) %}<script>x = {{ m \
      }};</script>"
   |> List.exists (fun m -> m = "A component's HTML cannot go into a script.")
+
+let%prop "checks whatever structures without raising [budget 400ms: 500 generated templates]" =
+  Fennec_hunt_prop.forall ~count:500 Lfm_testkit.template_gen (fun s ->
+      match Result.bind (Parser.parse ~file:"page.html" s) Structure.build with
+      | Ok nodes ->
+          ignore (page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components:[ card ] nodes);
+          ignore (fields nodes);
+          true
+      | Error _ -> true)

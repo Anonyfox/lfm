@@ -1022,6 +1022,11 @@ let%prop "never raises on any input [budget 200ms: 100 random inputs]" =
   ignore (parse ~file:"f" s);
   true
 
+let%prop "never raises on template-like input [budget 300ms: 500 generated templates]" =
+  Fennec_hunt_prop.forall ~count:500 Lfm_testkit.template_gen (fun s ->
+      ignore (parse ~file:"f" s);
+      true)
+
 let%test "statements split at any whitespace; for keeps its iterable as written" =
   (match
      ok "{% if\tx %}a{% elif\n y %}b{% endif %}{% for\nx in\n['a  b'] %}{{ x }}{% endfor %}"
