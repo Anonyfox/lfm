@@ -9,7 +9,7 @@ type t =
   | None_
   | List of t list
   | Map of (string * t) list  (** In source order. *)
-  | Markup of string
+  | Markup of Html.node list
 
 val truthy : t -> bool
 (** Jinja's truthiness: empty strings, lists and maps, zero, [false] and [none] are false. *)

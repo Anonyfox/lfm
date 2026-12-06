@@ -600,8 +600,8 @@ let parse ~file src =
         let rec loop () =
           match next () with
           | None -> (List.rev !acc, None)
-          | Some (Lexer.Text (s, _)) ->
-              acc := Text s :: !acc;
+          | Some (Lexer.Text (s, l)) ->
+              acc := Text (s, l) :: !acc;
               loop ()
           | Some (Lexer.Tag { kind = Print; body; body_loc; _ }) ->
               acc := Print (parse_expr ~cond:false body_loc body) :: !acc;
@@ -787,7 +787,7 @@ let%test "precedence: filters bind tight, ~ below +, comparisons below" =
                           { e = Not _; _ } );
                     _;
                   },
-                  [ Text "z" ] );
+                  [ Text ("z", _) ] );
               ];
             _;
           };
@@ -803,7 +803,12 @@ let%test "components with named arguments, call blocks and caller" =
   | Some
       [
         Print { e = Call { name = "card"; kwargs = [ ("title", _); ("n", _) ] }; _ };
-        Call_block { name = "card"; body = [ Text "<p>"; Print { e = Caller; _ }; Text "</p>" ]; _ };
+        Call_block
+          {
+            name = "card";
+            body = [ Text ("<p>", _); Print { e = Caller; _ }; Text ("</p>", _) ];
+            _;
+          };
       ] ->
       true
   | _ -> false
@@ -814,7 +819,7 @@ let%test "for with else, two targets, slices and maps" =
   with
   | Some
       [
-        For { targets = [ "k"; "v" ]; empty = Some [ Text "-" ]; _ };
+        For { targets = [ "k"; "v" ]; empty = Some [ Text ("-", _) ]; _ };
         Print { e = Slice (_, None, Some _); _ };
         Print { e = Map [ ("a", _) ]; _ };
       ] ->

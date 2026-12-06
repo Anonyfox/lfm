@@ -1,0 +1,732 @@
+module A = Ast
+
+type part = Lit of string | Hole of A.expr
+
+type attr =
+  | Attr of { name : string; value : part list option; loc : A.loc }
+  | Attr_if of { branches : (A.expr * attr list) list; else_ : attr list option; loc : A.loc }
+
+type node =
+  | Text of string * A.loc
+  | Print of A.expr
+  | Element of {
+      name : string;
+      attrs : attr list;
+      children : node list;
+      self_closing : bool;
+      loc : A.loc;
+    }
+  | Raw_element of { name : string; attrs : attr list; body : part list; loc : A.loc }
+  | Comment of string
+  | Doctype of string
+  | If of { branches : (A.expr * node list) list; else_ : node list option; loc : A.loc }
+  | For of {
+      targets : string list;
+      iter : A.expr;
+      body : node list;
+      empty : node list option;
+      loc : A.loc;
+    }
+  | Set of { name : string; value : A.expr; loc : A.loc }
+  | Call_block of { name : string; kwargs : (string * A.expr) list; body : node list; loc : A.loc }
+
+exception Err of A.loc * string * string
+
+let url_attr = function
+  | "href" | "src" | "action" | "formaction" | "poster" | "srcset" | "cite" | "data" | "ping"
+  | "xlink:href" ->
+      true
+  | _ -> false
+
+let lower = String.lowercase_ascii
+
+(* String and comment state of the JS or CSS seen so far, to refuse an expression inside a literal. *)
+type lit_state = Code | Quote of char | Line_comment | Block_comment
+
+let step_lit ~js st prev c =
+  match st with
+  | Code -> (
+      match c with
+      | '"' | '\'' -> Quote c
+      | '`' when js -> Quote '`'
+      | '/' when js && prev = '/' -> Line_comment
+      | '*' when prev = '/' -> Block_comment
+      | _ -> Code)
+  | Quote q -> if c = q && prev <> '\\' then Code else if c = '\n' && q <> '`' then Code else st
+  | Line_comment -> if c = '\n' then Code else st
+  | Block_comment -> if c = '/' && prev = '*' then Code else st
+
+(* A start tag under construction. *)
+type phase =
+  | Tag_name
+  | Before_attr
+  | Attr_name
+  | After_attr_name
+  | Before_value
+  | Value of char
+  | Unquoted
+
+type tag = {
+  tname : Buffer.t;
+  tloc : A.loc;
+  mutable phase : phase;
+  mutable attrs : attr list; (* reversed *)
+  aname : Buffer.t;
+  mutable aloc : A.loc;
+  mutable parts : part list; (* reversed *)
+  abuf : Buffer.t;
+  mutable css : lit_state; (* inside style="…" *)
+  mutable cprev : char;
+  mutable slash : bool;
+}
+
+type frame = {
+  name : string;
+  fattrs : attr list;
+  floc : A.loc;
+  mutable kids : node list;
+  fself : bool;
+}
+
+type mode =
+  | Data
+  | In_tag of tag
+  | End_tag of Buffer.t * A.loc
+  | In_comment of Buffer.t
+  | In_decl of Buffer.t
+  | In_raw of {
+      rname : string;
+      rattrs : attr list;
+      rloc : A.loc;
+      buf : Buffer.t;
+      mutable rparts : part list;
+      mutable lit : lit_state;
+      mutable prev : char;
+    }
+
+type b = {
+  mutable mode : mode;
+  mutable stack : frame list;
+  text : Buffer.t;
+  mutable text_loc : A.loc;
+}
+
+let fresh_tag loc =
+  {
+    tname = Buffer.create 8;
+    tloc = loc;
+    phase = Tag_name;
+    attrs = [];
+    aname = Buffer.create 8;
+    aloc = loc;
+    parts = [];
+    abuf = Buffer.create 16;
+    css = Code;
+    cprev = ' ';
+    slash = false;
+  }
+
+let top b = List.hd b.stack
+
+let emit b n =
+  let f = top b in
+  f.kids <- n :: f.kids
+
+let flush_text b =
+  if Buffer.length b.text > 0 then (
+    emit b (Text (Buffer.contents b.text, b.text_loc));
+    Buffer.clear b.text)
+
+let flush_lit t =
+  if Buffer.length t.abuf > 0 then (
+    t.parts <- Lit (Buffer.contents t.abuf) :: t.parts;
+    Buffer.clear t.abuf)
+
+let finish_attr t ~valued =
+  if Buffer.length t.aname > 0 then (
+    let name = Buffer.contents t.aname in
+    if List.exists (function Attr a -> lower a.name = lower name | _ -> false) t.attrs then
+      raise
+        (Err
+           ( t.aloc,
+             Printf.sprintf "The attribute %s is set twice on this tag." name,
+             "Keep one of them." ));
+    flush_lit t;
+    t.attrs <-
+      Attr { name; value = (if valued then Some (List.rev t.parts) else None); loc = t.aloc }
+      :: t.attrs;
+    Buffer.clear t.aname;
+    t.parts <- [];
+    t.css <- Code)
+
+let foreign b = List.exists (fun f -> f.name = "svg" || f.name = "math") b.stack
+
+(* A start tag is complete. *)
+let open_element b t loc_here =
+  let name = Buffer.contents t.tname in
+  let lname = lower name in
+  let attrs = List.rev t.attrs in
+  if t.slash && (not (Html.void lname)) && (not (foreign b)) && lname <> "svg" && lname <> "math"
+  then
+    raise
+      (Err
+         ( t.tloc,
+           Printf.sprintf "<%s/> is not a closed element in HTML." name,
+           Printf.sprintf "Write <%s></%s>." name name ));
+  ignore loc_here;
+  if Html.raw_text lname then
+    b.mode <-
+      In_raw
+        {
+          rname = lname;
+          rattrs = attrs;
+          rloc = t.tloc;
+          buf = Buffer.create 256;
+          rparts = [];
+          lit = Code;
+          prev = ' ';
+        }
+  else if Html.void lname || t.slash then (
+    emit b
+      (Element
+         {
+           name;
+           attrs;
+           children = [];
+           self_closing = t.slash && not (Html.void lname);
+           loc = t.tloc;
+         });
+    b.mode <- Data)
+  else (
+    b.stack <- { name; fattrs = attrs; floc = t.tloc; kids = []; fself = false } :: b.stack;
+    b.mode <- Data)
+
+let close_element b name loc =
+  let lname = lower name in
+  match b.stack with
+  | f :: (parent :: _ as rest) when lower f.name = lname ->
+      b.stack <- rest;
+      parent.kids <-
+        Element
+          {
+            name = f.name;
+            attrs = f.fattrs;
+            children = List.rev f.kids;
+            self_closing = f.fself;
+            loc = f.floc;
+          }
+        :: parent.kids
+  | _ when Html.void lname ->
+      raise
+        (Err
+           ( loc,
+             Printf.sprintf "<%s> is a void element; it has no end tag." name,
+             Printf.sprintf "Remove </%s>." name ))
+  | f :: _ when List.exists (fun g -> lower g.name = lname) b.stack && f.name <> "" ->
+      raise
+        (Err
+           ( loc,
+             Printf.sprintf "</%s> closes an element while <%s> (line %d) is still open." name
+               f.name f.floc.line,
+             Printf.sprintf "Close <%s> first: elements nest properly." f.name ))
+  | f :: _ when f.name <> "" ->
+      raise
+        (Err
+           ( loc,
+             Printf.sprintf "</%s> has no matching start tag; <%s> (line %d) is open here." name
+               f.name f.floc.line,
+             Printf.sprintf "Remove it, or close <%s> with </%s>." f.name f.name ))
+  | _ -> raise (Err (loc, Printf.sprintf "</%s> has no matching start tag." name, "Remove it."))
+
+let is_name_char c =
+  match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | ':' | '.' -> true | _ -> false
+
+let is_ws c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
+
+(* Feed one character of source text at its location. *)
+let rec feed b (loc : A.loc) c =
+  match b.mode with
+  | Data ->
+      if c = '<' then (
+        flush_text b;
+        b.mode <- In_decl (Buffer.create 4);
+        b.text_loc <- loc)
+      else (
+        if Buffer.length b.text = 0 then b.text_loc <- loc;
+        Buffer.add_char b.text c)
+  | In_decl buf when Buffer.length buf = 0 ->
+      (* Just after '<': decide what this is. *)
+      if c = '!' then Buffer.add_char buf c
+      else if c = '/' then b.mode <- End_tag (Buffer.create 8, b.text_loc)
+      else if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') then (
+        let t = fresh_tag b.text_loc in
+        Buffer.add_char t.tname c;
+        b.mode <- In_tag t)
+      else (
+        (* "a < b": a lone '<' is text. *)
+        b.mode <- Data;
+        Buffer.add_char b.text '<';
+        feed b loc c)
+  | In_decl buf ->
+      Buffer.add_char buf c;
+      let s = Buffer.contents buf in
+      if s = "!--" then b.mode <- In_comment (Buffer.create 32)
+      else if c = '>' then
+        let body = String.sub s 1 (String.length s - 2) in
+        if String.length body >= 7 && lower (String.sub body 0 7) = "doctype" then (
+          emit b (Doctype body);
+          b.mode <- Data)
+        else
+          raise
+            (Err
+               ( b.text_loc,
+                 "<!" ^ body ^ "> is not something HTML pages contain.",
+                 "Remove it; comments are <!-- … -->." ))
+  | In_comment buf ->
+      Buffer.add_char buf c;
+      let s = Buffer.contents buf in
+      let n = String.length s in
+      if n >= 3 && String.sub s (n - 3) 3 = "-->" then (
+        emit b (Comment (String.sub s 0 (n - 3)));
+        b.mode <- Data)
+  | End_tag (buf, l) ->
+      if c = '>' then (
+        close_element b (String.trim (Buffer.contents buf)) l;
+        b.mode <- Data)
+      else Buffer.add_char buf c
+  | In_raw r ->
+      Buffer.add_char r.buf c;
+      r.lit <- step_lit ~js:(r.rname = "script") r.lit r.prev c;
+      r.prev <- c;
+      if c = '>' then
+        (* Does the literal end with </script or </style (any case, optional spaces)? *)
+        let s = Buffer.contents r.buf in
+        let close = "</" ^ r.rname in
+        let n = String.length s and m = String.length close in
+        let rec back i = if i > 0 && is_ws s.[i - 1] then back (i - 1) else i in
+        let e = back (n - 1) in
+        if e >= m && lower (String.sub s (e - m) m) = close then (
+          let lit = String.sub s 0 (e - m) in
+          if lit <> "" then r.rparts <- Lit lit :: r.rparts;
+          emit b
+            (Raw_element
+               { name = r.rname; attrs = r.rattrs; body = List.rev r.rparts; loc = r.rloc });
+          b.mode <- Data)
+  | In_tag t -> (
+      match t.phase with
+      | Tag_name ->
+          if is_name_char c then Buffer.add_char t.tname c
+          else if is_ws c then t.phase <- Before_attr
+          else if c = '>' then open_element b t loc
+          else if c = '/' then (
+            t.slash <- true;
+            t.phase <- Before_attr)
+          else
+            raise
+              (Err
+                 ( loc,
+                   Printf.sprintf "%C cannot be part of a tag name." c,
+                   "Tag names are letters, digits and dashes." ))
+      | Before_attr ->
+          if is_ws c then ()
+          else if c = '>' then open_element b t loc
+          else if c = '/' then t.slash <- true
+          else if is_name_char c || c = '@' then (
+            t.slash <- false;
+            Buffer.add_char t.aname c;
+            t.aloc <- loc;
+            t.phase <- Attr_name)
+          else
+            raise
+              (Err (loc, Printf.sprintf "%C cannot start an attribute." c, "Write name=\"value\"."))
+      | Attr_name ->
+          if is_name_char c || c = '@' then Buffer.add_char t.aname c
+          else if c = '=' then t.phase <- Before_value
+          else if is_ws c then t.phase <- After_attr_name
+          else if c = '>' then (
+            finish_attr t ~valued:false;
+            open_element b t loc)
+          else if c = '/' then (
+            finish_attr t ~valued:false;
+            t.slash <- true;
+            t.phase <- Before_attr)
+          else
+            raise
+              (Err
+                 ( loc,
+                   Printf.sprintf "%C cannot be part of an attribute name." c,
+                   "Write name=\"value\"." ))
+      | After_attr_name ->
+          if is_ws c then ()
+          else if c = '=' then t.phase <- Before_value
+          else (
+            finish_attr t ~valued:false;
+            t.phase <- Before_attr;
+            feed b loc c)
+      | Before_value ->
+          if is_ws c then ()
+          else if c = '"' || c = '\'' then t.phase <- Value c
+          else if c = '>' then
+            raise (Err (loc, "An attribute value is missing after =.", "Write name=\"value\"."))
+          else (
+            t.phase <- Unquoted;
+            Buffer.add_char t.abuf c)
+      | Value q ->
+          if c = q then (
+            finish_attr t ~valued:true;
+            t.phase <- Before_attr)
+          else (
+            Buffer.add_char t.abuf c;
+            if lower (Buffer.contents t.aname) = "style" then (
+              t.css <- step_lit ~js:false t.css t.cprev c;
+              t.cprev <- c))
+      | Unquoted ->
+          if is_ws c then (
+            finish_attr t ~valued:true;
+            t.phase <- Before_attr)
+          else if c = '>' then (
+            finish_attr t ~valued:true;
+            open_element b t loc)
+          else Buffer.add_char t.abuf c)
+
+let feed_text b (s, (l : A.loc)) =
+  let line = ref l.line and col = ref l.column in
+  String.iter
+    (fun c ->
+      feed b { A.line = !line; column = !col } c;
+      if c = '\n' then (
+        incr line;
+        col := 1)
+      else if Char.code c land 0xC0 <> 0x80 then incr col)
+    s
+
+let rec expr_is_markup (e : A.expr) =
+  match e.e with
+  | A.Call _ | A.Caller -> true
+  | A.Cond { then_; else_; _ } -> expr_is_markup then_ || expr_is_markup else_
+  | _ -> false
+
+let hole b (e : A.expr) =
+  match b.mode with
+  | Data ->
+      flush_text b;
+      emit b (Print e)
+  | In_tag t -> (
+      match t.phase with
+      | Value _ ->
+          let an = lower (Buffer.contents t.aname) in
+          if String.length an > 2 && String.sub an 0 2 = "on" then
+            raise
+              (Err
+                 ( e.loc,
+                   Printf.sprintf "An expression in the %s handler cannot be escaped safely." an,
+                   "Move the handler into the page's JS and read the value there." ));
+          if expr_is_markup e then
+            raise
+              (Err
+                 ( e.loc,
+                   "A component's HTML cannot go into an attribute.",
+                   "Pass the value itself, not a component call." ));
+          if an = "style" && t.css <> Code then
+            raise
+              (Err
+                 ( e.loc,
+                   "An expression inside a CSS string in style=\"…\".",
+                   "Set a custom property instead: style=\"--image: {{ … }}\" and read \
+                    var(--image) in CSS." ));
+          flush_lit t;
+          t.parts <- Hole e :: t.parts
+      | Unquoted | Before_value ->
+          raise
+            (Err
+               ( e.loc,
+                 "An expression in an unquoted attribute value.",
+                 "Quote the value: name=\"{{ … }}\"." ))
+      | Tag_name | Attr_name ->
+          raise
+            (Err
+               ( e.loc,
+                 "An expression in a tag or attribute name.",
+                 "Names are fixed; choose between whole attributes with {% if %}." ))
+      | Before_attr | After_attr_name ->
+          raise
+            (Err
+               ( e.loc,
+                 "An expression where an attribute belongs.",
+                 "Write the attribute with its name: name=\"{{ … }}\", or choose whole attributes \
+                  with {% if %}." )))
+  | In_comment _ ->
+      raise
+        (Err
+           ( e.loc,
+             "An expression inside an HTML comment.",
+             "Remove it; comments are not rendered for readers." ))
+  | In_decl _ | End_tag _ ->
+      raise (Err (e.loc, "An expression inside a tag's name.", "Names are fixed."))
+  | In_raw r ->
+      (match r.lit with
+      | Code -> ()
+      | Line_comment | Block_comment ->
+          raise
+            (Err
+               ( e.loc,
+                 "An expression inside a "
+                 ^ (if r.rname = "script" then "JS" else "CSS")
+                 ^ " comment.",
+                 "Move it out of the comment." ))
+      | Quote _ when r.rname = "script" ->
+          raise
+            (Err
+               ( e.loc,
+                 "An expression inside a JS string literal.",
+                 "Drop the quotes: the value is printed as a JS literal already." ))
+      | Quote _ ->
+          raise
+            (Err
+               ( e.loc,
+                 "An expression inside a CSS string.",
+                 "Use a custom property: --x: {{ … }}; and var(--x)." )));
+      if expr_is_markup e then
+        raise
+          (Err
+             ( e.loc,
+               "A component's HTML cannot go into a " ^ r.rname ^ " element.",
+               "Call components in HTML." ));
+      let s = Buffer.contents r.buf in
+      if s <> "" then r.rparts <- Lit s :: r.rparts;
+      Buffer.clear r.buf;
+      r.rparts <- Hole e :: r.rparts
+
+let block_err (l : A.loc) =
+  raise
+    (Err
+       ( l,
+         "A block must hold whole elements or whole attributes; this one is inside a tag, a value \
+          or raw text.",
+         "Use an inline value instead: {{ 'a' if cond else 'b' }}." ))
+
+let rec run b (nodes : A.node list) =
+  List.iter
+    (fun (n : A.node) ->
+      match n with
+      | A.Text (s, l) -> feed_text b (s, l)
+      | A.Print e -> hole b e
+      | A.Set { name; value; loc } -> (
+          match b.mode with
+          | Data ->
+              flush_text b;
+              emit b (Set { name; value; loc })
+          | _ -> block_err loc)
+      | A.If { branches; else_; loc } -> (
+          match b.mode with
+          | Data ->
+              flush_text b;
+              emit b
+                (If
+                   {
+                     branches = List.map (fun (c, body) -> (c, sub_nodes loc body)) branches;
+                     else_ = Option.map (sub_nodes loc) else_;
+                     loc;
+                   })
+          | In_tag t when t.phase = Before_attr || t.phase = After_attr_name || t.phase = Attr_name
+            ->
+              finish_attr t ~valued:false;
+              t.phase <- Before_attr;
+              t.attrs <-
+                Attr_if
+                  {
+                    branches = List.map (fun (c, body) -> (c, sub_attrs loc body)) branches;
+                    else_ = Option.map (sub_attrs loc) else_;
+                    loc;
+                  }
+                :: t.attrs
+          | _ -> block_err loc)
+      | A.For { targets; iter; body; empty; loc } -> (
+          match b.mode with
+          | Data ->
+              flush_text b;
+              emit b
+                (For
+                   {
+                     targets;
+                     iter;
+                     body = sub_nodes loc body;
+                     empty = Option.map (sub_nodes loc) empty;
+                     loc;
+                   })
+          | In_tag _ ->
+              raise
+                (Err
+                   ( loc,
+                     "A loop inside a tag.",
+                     "Loop over elements, not attributes; build one value with join instead." ))
+          | _ -> block_err loc)
+      | A.Call_block { name; kwargs; body; loc } -> (
+          match b.mode with
+          | Data ->
+              flush_text b;
+              emit b (Call_block { name; kwargs; body = sub_nodes loc body; loc })
+          | _ -> block_err loc))
+    nodes
+
+(* A block's body in HTML text: whole elements only. *)
+and sub_nodes (loc : A.loc) body =
+  let s =
+    {
+      mode = Data;
+      stack = [ { name = ""; fattrs = []; floc = loc; kids = []; fself = false } ];
+      text = Buffer.create 64;
+      text_loc = loc;
+    }
+  in
+  run s body;
+  flush_text s;
+  (match (s.mode, s.stack) with
+  | Data, [ _ ] -> ()
+  | Data, f :: _ ->
+      raise
+        (Err
+           ( f.floc,
+             Printf.sprintf "<%s> opens inside a block (line %d) but closes outside it." f.name
+               loc.line,
+             "Open and close the element within the same block, or move the block inside the \
+              element." ))
+  | _ ->
+      raise
+        (Err
+           ( loc,
+             "A tag starts inside this block and ends outside it.",
+             "Keep each tag whole inside the block." )));
+  List.rev (List.hd s.stack).kids
+
+(* A block's body inside a start tag: whole attributes only. *)
+and sub_attrs (loc : A.loc) body =
+  let t = fresh_tag loc in
+  t.phase <- Before_attr;
+  let s =
+    {
+      mode = In_tag t;
+      stack = [ { name = ""; fattrs = []; floc = loc; kids = []; fself = false } ];
+      text = Buffer.create 4;
+      text_loc = loc;
+    }
+  in
+  run s body;
+  (match s.mode with
+  | In_tag t'
+    when t' == t && (t.phase = Before_attr || t.phase = Attr_name || t.phase = After_attr_name) ->
+      finish_attr t ~valued:false
+  | _ ->
+      raise
+        (Err
+           ( loc,
+             "This block's attributes are not whole.",
+             "Each branch holds complete attributes: name=\"value\"." )));
+  List.rev t.attrs
+
+let build (t : A.template) =
+  let root =
+    { name = ""; fattrs = []; floc = { line = 1; column = 1 }; kids = []; fself = false }
+  in
+  let b =
+    { mode = Data; stack = [ root ]; text = Buffer.create 256; text_loc = { line = 1; column = 1 } }
+  in
+  match
+    run b t.nodes;
+    flush_text b;
+    (match b.mode with
+    | Data -> ()
+    | In_raw r ->
+        raise
+          (Err
+             ( r.rloc,
+               Printf.sprintf "<%s> is never closed." r.rname,
+               Printf.sprintf "Add </%s>." r.rname ))
+    | In_comment _ -> raise (Err (b.text_loc, "A comment is never closed.", "Close it with -->."))
+    | In_tag tg -> raise (Err (tg.tloc, "A tag is never closed.", "Close it with >."))
+    | End_tag (_, l) -> raise (Err (l, "An end tag is never closed.", "Close it with >."))
+    | In_decl _ -> raise (Err (b.text_loc, "A tag is never closed.", "Close it with >.")));
+    match b.stack with
+    | [ r ] -> List.rev r.kids
+    | f :: _ ->
+        raise
+          (Err
+             ( f.floc,
+               Printf.sprintf "<%s> is never closed." f.name,
+               Printf.sprintf "Add </%s>: every element is closed explicitly." f.name ))
+    | [] -> []
+  with
+  | nodes -> Ok nodes
+  | exception Err (l, what, fix) ->
+      Error
+        {
+          Lfm_base.Diagnostic.rule = Lfm_base.Rule_id.v "template.structure";
+          severity = Lfm_base.Severity.Error;
+          location = Some { file = t.file; line = l.line; column = l.column };
+          message = what;
+          fix;
+        }
+
+(* ── Tests ── *)
+
+let st s = match Parser.parse ~file:"t.html" s with Ok t -> build t | Error d -> Error d
+let ok s = Result.is_ok (st s)
+let err_fix s = match st s with Error d -> d.fix | Ok _ -> "(no error)"
+let err_line s = match st s with Error { location = Some l; _ } -> l.line | _ -> -1
+
+let%test "a well-formed page with expressions in every allowed place" =
+  ok
+    {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title><style>.a{color:{{ site.c }}}</style></head>
+<body><a href="{{ page.url }}" class="x" {% if page.n %}target="_blank"{% else %}rel="me"{% endif %} hidden>{{ page.t }}</a>
+<img src="./a.webp" alt="{{ page.alt }}"><br><svg viewBox="0 0 1 1"><path d="M0"/></svg>
+<script>const brand = {{ site.brand }}; if (a < b) {}</script><!-- note -->
+{% for x in page.xs %}<li>{{ x }}</li>{% endfor %}</body></html>|}
+
+let%test "a block may not cut an element" =
+  err_fix "{% if x %}<div>{% endif %}</div>"
+  = "Open and close the element within the same block, or move the block inside the element."
+
+let%test "misnesting points at the open element" =
+  err_fix "<p><b>x</p></b>" = "Close <b> first: elements nest properly."
+  && err_line "<p>\n<b>x</p></b>" = 2
+
+let%test "unclosed and stray tags" =
+  err_fix "<div><p>x</p>" = "Add </div>: every element is closed explicitly."
+  && err_fix "x</span>" = "Remove it."
+  && err_fix "<br></br>" = "Remove </br>."
+  && err_fix "<div/>" = "Write <div></div>."
+
+let%test "expressions where escaping cannot make them safe" =
+  err_fix {|<a onclick="go({{ x }})">|}
+  = "Move the handler into the page's JS and read the value there."
+  && err_fix "<a href={{ x }}>" = "Quote the value: name=\"{{ … }}\"."
+  && err_fix "<{{ t }}>" = "Names are fixed."
+  && err_fix "<a {{ x }}>"
+     = "Write the attribute with its name: name=\"{{ … }}\", or choose whole attributes with {% if \
+        %}."
+  && err_fix "<!-- {{ x }} -->" = "Remove it; comments are not rendered for readers."
+  && err_fix "<script>const a = '{{ x }}';</script>"
+     = "Drop the quotes: the value is printed as a JS literal already."
+  && err_fix "<script>// {{ x }}\n</script>" = "Move it out of the comment."
+  && err_fix "<style>a{content:\"{{ x }}\"}</style>"
+     = "Use a custom property: --x: {{ … }}; and var(--x)."
+  && err_fix {|<div style="background:url('{{ x }}')"></div>|}
+     = "Set a custom property instead: style=\"--image: {{ … }}\" and read var(--image) in CSS."
+  && err_fix {|<a title="{{ card(x=1) }}"></a>|} = "Pass the value itself, not a component call."
+
+let%test "blocks inside values or raw text are refused" =
+  err_fix {|<a class="a {% if x %}b{% endif %}"></a>|}
+  = "Use an inline value instead: {{ 'a' if cond else 'b' }}."
+  && err_fix "<script>{% if x %}a(){% endif %}</script>"
+     = "Use an inline value instead: {{ 'a' if cond else 'b' }}."
+
+let%test "duplicate attributes, unclosed script" =
+  err_fix {|<a href="a" href="b"></a>|} = "Keep one of them."
+  && err_fix "<script>x" = "Add </script>."
+
+let%test "a lone < in text is text" = ok "<p>a < b and 3 <= 4</p>"
+
+let%prop "never raises on any input" =
+ fun (s : string) ->
+  ignore (st s);
+  true

@@ -79,9 +79,11 @@ let components root names =
             :: errs )
       | Some src -> (
           match Lfm_tmpl.Parser.parse ~file src with
-          | Ok t ->
-              ( (name, { Lfm_tmpl.Render.template = t; uses_caller = uses_caller t.nodes }) :: acc,
-                errs )
+          | Ok t -> (
+              match Lfm_tmpl.Structure.build t with
+              | Ok nodes ->
+                  ((name, { Lfm_tmpl.Render.nodes; uses_caller = uses_caller t.nodes }) :: acc, errs)
+              | Error d -> (acc, d :: errs))
           | Error d -> (acc, d :: errs)))
     ([], []) names
 
@@ -151,16 +153,19 @@ let compile (project : Discover.project) =
             match Lfm_tmpl.Parser.parse ~file src with
             | Error d -> Error [ d ]
             | Ok t -> (
-                let env =
-                  {
-                    Lfm_tmpl.Render.globals = [ ("page", page_value p cfg); ("site", site) ];
-                    components = comps;
-                    site;
-                  }
-                in
-                match Lfm_tmpl.Render.render env t with
-                | Ok html -> Ok { path = out_path cfg p; bytes = html }
-                | Error d -> Error [ d ])))
+                match Lfm_tmpl.Structure.build t with
+                | Error d -> Error [ d ]
+                | Ok nodes -> (
+                    let env =
+                      {
+                        Lfm_tmpl.Render.globals = [ ("page", page_value p cfg); ("site", site) ];
+                        components = comps;
+                        site;
+                      }
+                    in
+                    match Lfm_tmpl.Render.render env ~file nodes with
+                    | Ok html -> Ok { path = out_path cfg p; bytes = Lfm_tmpl.Html.to_string html }
+                    | Error d -> Error [ d ]))))
       loaded
   in
   let findings =

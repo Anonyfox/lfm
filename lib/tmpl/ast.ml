@@ -29,7 +29,7 @@ and expr_desc =
   | Caller  (** [caller()] inside a component. *)
 
 type node =
-  | Text of string
+  | Text of string * loc
   | Print of expr
   | If of { branches : (expr * node list) list; else_ : node list option; loc : loc }
   | For of {

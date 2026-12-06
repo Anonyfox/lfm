@@ -6,10 +6,11 @@ type t =
   | None_
   | List of t list
   | Map of (string * t) list
-  | Markup of string
+  | Markup of Html.node list
 
 let truthy = function
-  | Str s | Markup s -> s <> ""
+  | Str s -> s <> ""
+  | Markup l -> l <> []
   | Int i -> i <> 0
   | Float f -> f <> 0.
   | Bool b -> b

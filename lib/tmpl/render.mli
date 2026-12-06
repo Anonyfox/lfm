@@ -4,7 +4,7 @@
     operation or filter is [template.render]. The static checker (section 5.2) moves these before
     rendering; the renderer stays total either way. *)
 
-type component = { template : Ast.template; uses_caller : bool }
+type component = { nodes : Structure.node list; uses_caller : bool }
 
 type env = {
   globals : (string * Value.t) list;  (** [page] and [site] for a page; [site] for a component. *)
@@ -12,5 +12,5 @@ type env = {
   site : Value.t;
 }
 
-val render : env -> Ast.template -> (string, Lfm_base.Diagnostic.t) result
-val escape_html : string -> string
+val render :
+  env -> file:string -> Structure.node list -> (Html.node list, Lfm_base.Diagnostic.t) result

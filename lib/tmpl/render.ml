@@ -2,27 +2,12 @@ open Ast
 module V = Value
 open Lfm_base
 
-type component = { template : Ast.template; uses_caller : bool }
+type component = { nodes : Structure.node list; uses_caller : bool }
 type env = { globals : (string * V.t) list; components : (string * component) list; site : V.t }
 
 exception Fail of string * loc * string * string (* rule, where, what, fix *)
 
 let fail rule loc what fix = raise (Fail (rule, loc, what, fix))
-
-let escape_html s =
-  if not (String.exists (function '&' | '<' | '>' | '"' | '\'' -> true | _ -> false) s) then s
-  else
-    let b = Buffer.create (String.length s + 16) in
-    String.iter
-      (function
-        | '&' -> Buffer.add_string b "&amp;"
-        | '<' -> Buffer.add_string b "&lt;"
-        | '>' -> Buffer.add_string b "&gt;"
-        | '"' -> Buffer.add_string b "&#34;"
-        | '\'' -> Buffer.add_string b "&#39;"
-        | c -> Buffer.add_char b c)
-      s;
-    Buffer.contents b
 
 (* The dotted text of an access path, for messages: page.hero.src *)
 let rec path_text e =
@@ -88,7 +73,6 @@ let rec equal a b =
       && List.for_all
            (fun (k, v) -> match List.assoc_opt k y with Some w -> equal v w | None -> false)
            x
-  | V.Markup x, V.Str y | V.Str x, V.Markup y -> x = y
   | _ -> a = b
 
 let attr_of loc v name =
@@ -195,7 +179,7 @@ let rec eval env sc (e : expr) : V.t =
   | Binop (Or, a, b) -> V.Bool (V.truthy (ev a) || V.truthy (ev b))
   | Binop (Concat, a, b) -> (
       match (ev a, ev b) with
-      | (V.Str x | V.Markup x), (V.Str y | V.Markup y) -> V.Str (x ^ y)
+      | V.Str x, V.Str y -> V.Str (x ^ y)
       | x, y ->
           fail "template.render" e.loc
             (Printf.sprintf "~ joins strings, not %s and %s." (V.kind x) (V.kind y))
@@ -300,7 +284,7 @@ and filter env sc loc name v args kwargs =
         (String.concat sep
            (List.map
               (function
-                | V.Str s | V.Markup s -> s
+                | V.Str s -> s
                 | V.Int i -> string_of_int i
                 | V.Float f -> V.float_text f
                 | x ->
@@ -359,7 +343,10 @@ and filter env sc loc name v args kwargs =
   | "items", V.Map m -> V.List (List.map (fun (k, x) -> V.List [ V.Str k; x ]) m)
   | "tojson", _ ->
       let rec j : V.t -> Json.t = function
-        | V.Str s | V.Markup s -> `String s
+        | V.Str s -> `String s
+        | V.Markup _ ->
+            fail "template.render" loc "A component's HTML cannot become JSON."
+              "Pass values, not component output."
         | V.Int i -> `Int i
         | V.Float f -> `Float f
         | V.Bool b -> `Bool b
@@ -408,30 +395,170 @@ and call env sc loc name kwargs body =
       List.iter (fun (k, v) -> Hashtbl.replace inner.vars k v) args;
       Option.iter (fun b -> Hashtbl.replace inner.vars "caller" (V.Markup b)) body;
       let cenv = { env with globals = [ ("site", env.site) ] } in
-      let b = Buffer.create 1024 in
-      nodes cenv inner b c.template.nodes;
-      Buffer.contents b
+      nodes cenv inner c.nodes
 
-and print_value loc b = function
-  | V.Str s -> Buffer.add_string b (escape_html s)
-  | V.Markup s -> Buffer.add_string b s
-  | V.Int i -> Buffer.add_string b (string_of_int i)
-  | V.Float f -> Buffer.add_string b (V.float_text f)
+(* A value in HTML text: strings are escaped, numbers printed, component HTML spliced. *)
+and text_of loc acc = function
+  | V.Str s -> Html.Text (Html.escape_text s) :: acc
+  | V.Markup l -> List.rev_append l acc
+  | V.Int i -> Html.Text (string_of_int i) :: acc
+  | V.Float f -> Html.Text (V.float_text f) :: acc
   | v ->
       fail "template.value" loc
         (Printf.sprintf "Printing %s is not allowed: only strings and numbers print." (V.kind v))
         "Print a field of it, loop over it, or test it in {% if %}."
 
-and nodes env sc b ns =
+(* A value inside an attribute or CSS: the plain text, unescaped. *)
+and scalar loc ~where = function
+  | V.Str s -> s
+  | V.Int i -> string_of_int i
+  | V.Float f -> V.float_text f
+  | V.Markup _ ->
+      fail "template.value" loc
+        ("A component's HTML cannot go into " ^ where ^ ".")
+        "Pass the value itself."
+  | v ->
+      fail "template.value" loc
+        (Printf.sprintf "Printing %s into %s is not allowed: only strings and numbers print."
+           (V.kind v) where)
+        "Print a field of it."
+
+and css_check loc s =
+  match String.index_from_opt s 0 '\n' with
+  | _
+    when String.exists
+           (function
+             | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' -> true | _ -> false)
+           s ->
+      fail "template.render" loc
+        (Printf.sprintf "The value %S could break out of its CSS declaration." s)
+        "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
+         property's simple value."
+  | _ -> s
+
+(* Allowed URL schemes in attributes (5.5): relative, #, http(s), mailto, tel. *)
+and url_check loc attr v =
+  let candidates =
+    if attr = "srcset" then
+      List.map
+        (fun c -> List.hd (String.split_on_char ' ' (String.trim c)))
+        (String.split_on_char ',' v)
+    else [ String.trim v ]
+  in
+  List.iter
+    (fun u ->
+      match String.index_opt u ':' with
+      | Some i
+        when not
+               (String.contains (String.sub u 0 i) '/'
+               || String.contains (String.sub u 0 i) '?'
+               || String.contains (String.sub u 0 i) '#') ->
+          let scheme = String.lowercase_ascii (String.sub u 0 i) in
+          if not (List.mem scheme [ "http"; "https"; "mailto"; "tel" ]) then
+            fail "template.render" loc
+              (Printf.sprintf "%s=%S uses the scheme %s:, which a page link must not." attr v scheme)
+              "Use a relative path, #fragment, http(s), mailto or tel."
+      | _ -> ())
+    candidates;
+  v
+
+and json_literal loc v =
+  let rec j : V.t -> Json.t = function
+    | V.Str s -> `String s
+    | V.Int i -> `Int i
+    | V.Float f -> `Float f
+    | V.Bool b -> `Bool b
+    | V.None_ -> `Null
+    | V.List l -> `List (List.map j l)
+    | V.Map m -> `Assoc (List.map (fun (k, x) -> (k, j x)) m)
+    | V.Markup _ ->
+        fail "template.value" loc "A component's HTML cannot go into a script."
+          "Call components in HTML."
+  in
+  let s = Json.to_string (j v) in
+  let b = Buffer.create (String.length s + 8) in
+  (* "<" can never close the script early; U+2028/9 are line breaks in older JS. *)
+  let n = String.length s in
+  let i = ref 0 in
+  while !i < n do
+    if s.[!i] = '<' then Buffer.add_string b "\\u003c"
+    else if
+      !i + 2 < n
+      && s.[!i] = '\xe2'
+      && s.[!i + 1] = '\x80'
+      && (s.[!i + 2] = '\xa8' || s.[!i + 2] = '\xa9')
+    then (
+      Buffer.add_string b (if s.[!i + 2] = '\xa8' then "\\u2028" else "\\u2029");
+      i := !i + 2)
+    else Buffer.add_char b s.[!i];
+    incr i
+  done;
+  Buffer.contents b
+
+and attrs env sc (al : Structure.attr list) =
+  List.concat_map
+    (function
+      | Structure.Attr { name; value = None; _ } -> [ (name, None) ]
+      | Structure.Attr { name; value = Some parts; loc } ->
+          let lname = String.lowercase_ascii name in
+          let dynamic = List.exists (function Structure.Hole _ -> true | _ -> false) parts in
+          let plain =
+            String.concat ""
+              (List.map
+                 (function
+                   | Structure.Lit s -> s
+                   | Structure.Hole e ->
+                       let v = scalar e.loc ~where:("the " ^ name ^ " attribute") (eval env sc e) in
+                       let v = if lname = "style" then css_check e.loc v else v in
+                       Html.escape_text v)
+                 parts)
+          in
+          if dynamic && Structure.url_attr lname then ignore (url_check loc name plain);
+          [ (name, Some plain) ]
+      | Structure.Attr_if { branches; else_; _ } -> (
+          match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
+          | Some (_, a) -> attrs env sc a
+          | None -> Option.fold ~none:[] ~some:(attrs env sc) else_))
+    al
+
+and nodes env sc (ns : Structure.node list) : Html.node list =
+  let out = ref [] in
   List.iter
     (function
-      | Text s -> Buffer.add_string b s
-      | Print e -> print_value e.loc b (eval env sc e)
-      | If { branches; else_; _ } -> (
+      | Structure.Text (s, _) -> out := Html.Text s :: !out
+      | Structure.Comment s -> out := Html.Comment s :: !out
+      | Structure.Doctype s -> out := Html.Doctype s :: !out
+      | Structure.Print e -> out := text_of e.loc !out (eval env sc e)
+      | Structure.Element { name; attrs = a; children; self_closing; _ } ->
+          out :=
+            Html.Element
+              { name; attrs = attrs env sc a; children = nodes env sc children; self_closing }
+            :: !out
+      | Structure.Raw_element { name; attrs = a; body; _ } ->
+          let text =
+            String.concat ""
+              (List.map
+                 (function
+                   | Structure.Lit s -> s
+                   | Structure.Hole e when name = "script" -> (
+                       match e.e with
+                       | Filter { name = "tojson"; _ } ->
+                           fail "template.render" e.loc
+                             "Values in a script are JSON literals already." "Drop | tojson."
+                       | _ -> json_literal e.loc (eval env sc e))
+                   | Structure.Hole e ->
+                       css_check e.loc (scalar e.loc ~where:"a style element" (eval env sc e)))
+                 body)
+          in
+          out :=
+            Html.Element
+              { name; attrs = attrs env sc a; children = [ Html.Raw text ]; self_closing = false }
+            :: !out
+      | Structure.If { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
-          | Some (_, body) -> nodes env sc b body
-          | None -> Option.iter (nodes env sc b) else_)
-      | For { targets; iter; body; empty; loc } ->
+          | Some (_, body) -> out := List.rev_append (nodes env sc body) !out
+          | None -> Option.iter (fun b -> out := List.rev_append (nodes env sc b) !out) else_)
+      | Structure.For { targets; iter; body; empty; loc } ->
           let items =
             match eval env sc iter with
             | V.List l -> l
@@ -444,7 +571,7 @@ and nodes env sc b ns =
                   "Loop over a list from config."
           in
           let n = List.length items in
-          if n = 0 then Option.iter (nodes env sc b) empty
+          if n = 0 then Option.iter (fun b -> out := List.rev_append (nodes env sc b) !out) empty
           else
             List.iteri
               (fun i item ->
@@ -465,25 +592,24 @@ and nodes env sc b ns =
                        ("last", V.Bool (i = n - 1));
                        ("length", V.Int n);
                      ]);
-                nodes env inner b body)
+                out := List.rev_append (nodes env inner body) !out)
               items
-      | Set { name; value; _ } -> Hashtbl.replace sc.vars name (eval env sc value)
-      | Call_block { name; kwargs; body; loc } ->
-          let inner = Buffer.create 256 in
-          nodes env sc inner body;
-          Buffer.add_string b (call env sc loc name kwargs (Some (Buffer.contents inner))))
-    ns
+      | Structure.Set { name; value; _ } -> Hashtbl.replace sc.vars name (eval env sc value)
+      | Structure.Call_block { name; kwargs; body; loc } ->
+          let inner = nodes env sc body in
+          out := List.rev_append (call env sc loc name kwargs (Some inner)) !out)
+    ns;
+  List.rev !out
 
-let render env (t : template) =
-  let b = Buffer.create 8192 in
-  match nodes env { vars = Hashtbl.create 8; parent = None } b t.nodes with
-  | () -> Ok (Buffer.contents b)
+let render env ~file ns =
+  match nodes env { vars = Hashtbl.create 8; parent = None } ns with
+  | html -> Ok html
   | exception Fail (rule, l, what, fix) ->
       Error
         {
           Diagnostic.rule = Rule_id.v rule;
           severity = Severity.Error;
-          location = Some { file = t.file; line = l.line; column = l.column };
+          location = Some { file; line = l.line; column = l.column };
           message = what;
           fix;
         }
@@ -491,7 +617,9 @@ let render env (t : template) =
 (* ── Tests ── *)
 
 let tpl ?(file = "page.html") s =
-  match Parser.parse ~file s with Ok t -> t | Error d -> failwith d.message
+  match Parser.parse ~file s with
+  | Error d -> failwith d.message
+  | Ok t -> ( match Structure.build t with Ok n -> n | Error d -> failwith d.message)
 
 let page =
   V.Map
@@ -514,14 +642,14 @@ let comps =
   [
     ( "card",
       {
-        template = tpl ~file:"card.html" "<a>{{ title }}{{ caller() }}</a>{{ site.name }}";
+        nodes = tpl ~file:"card.html" "<a>{{ title }}{{ caller() }}</a>{{ site.name }}";
         uses_caller = true;
       } );
-    ("pill", { template = tpl ~file:"pill.html" "<b>{{ label | upper }}</b>"; uses_caller = false });
+    ("pill", { nodes = tpl ~file:"pill.html" "<b>{{ label | upper }}</b>"; uses_caller = false });
   ]
 
 let env = { globals = [ ("page", page); ("site", site) ]; components = comps; site }
-let r s = render env (tpl s)
+let r s = Result.map Html.to_string (render env ~file:"page.html" (tpl s))
 
 let%test "prints escape; markup from components does not" =
   r "<h1>{{ page.title }}</h1>{{ pill(label=page.tags | join(\", \")) }}"
@@ -576,3 +704,65 @@ let%test "an unknown component names the file to add" =
 let%test "tojson is safe inside HTML" =
   r "{{ {\"a\": \"</script>&\"} | tojson }}"
   = Ok "{&#34;a&#34;:&#34;\\u003c/script\\u003e\\u0026&#34;}"
+
+(* ── Escaping by context (5.5): one test per context, and the break-out attempts ── *)
+
+let ctx_page =
+  V.Map
+    [
+      ("evil", V.Str "</script><script>alert(1)</script>\xe2\x80\xa8");
+      ("q", V.Str "a\"b'c<d>&");
+      ("js", V.Str "javascript:alert(1)");
+      ("data", V.Str "data:text/html,x");
+      ("ok", V.Str "/pricing/#faq");
+      ("mail", V.Str "mailto:a@b.c");
+      ("color", V.Str "red");
+      ("css", V.Str "red;}body{display:none");
+      ("n", V.Int 3);
+      ("xs", V.List [ V.Int 1; V.Str "<" ]);
+      ("m", V.Map [ ("k", V.Bool true) ]);
+    ]
+
+let rc s =
+  Result.map Html.to_string
+    (render { env with globals = [ ("page", ctx_page); ("site", site) ] } ~file:"p.html" (tpl s))
+
+let rc_fix s = match rc s with Error d -> d.fix | Ok out -> "(rendered) " ^ out
+
+let%test "HTML text and attributes escape all five characters" =
+  rc {|<p title="{{ page.q }}">{{ page.q }}</p>|}
+  = Ok {|<p title="a&#34;b&#39;c&lt;d&gt;&amp;">a&#34;b&#39;c&lt;d&gt;&amp;</p>|}
+
+let%test "scripts get JSON literals that cannot close the tag" =
+  rc
+    "<script>const s = {{ page.evil }}, n = {{ page.n }}, xs = {{ page.xs }}, m = {{ page.m \
+     }};</script>"
+  = Ok
+      "<script>const s = \"\\u003c/script>\\u003cscript>alert(1)\\u003c/script>\\u2028\", n = 3, \
+       xs = [1,\"\\u003c\"], m = {\"k\":true};</script>"
+
+let%test "tojson inside a script is refused" =
+  rc_fix "<script>x = {{ page.xs | tojson }}</script>" = "Drop | tojson."
+
+let%test "URL attributes refuse unsafe schemes" =
+  rc_fix {|<a href="{{ page.js }}"></a>|}
+  = "Use a relative path, #fragment, http(s), mailto or tel."
+  && rc_fix {|<img src="{{ page.data }}">|}
+     = "Use a relative path, #fragment, http(s), mailto or tel."
+  && rc {|<a href="{{ page.ok }}"></a><a href="{{ page.mail }}"></a>|}
+     = Ok {|<a href="/pricing/#faq"></a><a href="mailto:a@b.c"></a>|}
+
+let%test "CSS values cannot break out of their declaration" =
+  rc {|<p style="color: {{ page.color }}"></p><style>a{color:{{ page.color }}}</style>|}
+  = Ok {|<p style="color: red"></p><style>a{color:red}</style>|}
+  && rc_fix {|<p style="color: {{ page.css }}"></p>|}
+     = "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
+        property's simple value."
+  && rc_fix "<style>a{color:{{ page.css }}}</style>"
+     = "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
+        property's simple value."
+
+let%test "component output never lands in an attribute (refused before rendering)" =
+  match tpl {|<a title="{{ 'x' if page.n else pill(label='y') }}"></a>|} with
+  | _ -> false
+  | exception Failure m -> m = "A component's HTML cannot go into an attribute."
