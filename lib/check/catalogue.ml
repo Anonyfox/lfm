@@ -2,7 +2,14 @@ open Lfm_base
 
 let checks =
   List.concat
-    [ Html_rules.checks; Seo_rules.checks; A11y_rules.checks; Ux_rules.checks; Perf_rules.checks ]
+    [
+      Html_rules.checks;
+      Seo_rules.checks;
+      A11y_rules.checks;
+      Ux_rules.checks;
+      Perf_rules.checks;
+      Links_rules.checks;
+    ]
 
 let engine = Engine.plan checks
 
