@@ -2,8 +2,6 @@
     checked against the site's boundary, images probed and encoded once each into the [.lfm/] cache,
     and every reference placed inline or as a content-hashed file under [/_assets/]. *)
 
-type mode = [ `Dynamic | `Compact | `Efficient ]
-
 type page = {
   path : string;
   dir : string;
@@ -13,21 +11,25 @@ type page = {
           config resolves from its config file's folder (5.4). *)
 }
 
-type result = {
-  pages : (string * Lfm_tmpl.Html.node list) list;
-      (** Each page's tree with its references placed and its origin marks removed. *)
-  css : (string * string) list;  (** Each CSS [url()] placeholder and the URL that replaces it. *)
-  files : Output.t list;  (** What ships under [_assets/]. *)
-  findings : Lfm_base.Diagnostic.t list;
+type stats = {
   cache : string;  (** The image cache folder. *)
-  used : string list;  (** The cache entries this build used, for {!sweep}. *)
+  used : string list;  (** The cache entries this build used, for [sweep]. *)
   encoded : int;  (** Variants encoded now; the rest came from the cache. *)
   seconds : float;  (** Time spent encoding. *)
 }
 
+type result = {
+  pages : (string * Lfm_tmpl.Html.node list) list;
+      (** Each page's tree with its references placed and its origin marks removed. *)
+  css : (string * string) list;  (** Each CSS [url()] placeholder and the URL that replaces it. *)
+  files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)
+  findings : Lfm_base.Diagnostic.t list;
+  stats : stats;
+}
+
 val run :
   ?par:Lfm_par.t ->
-  mode:mode ->
+  mode:Bundling.mode ->
   root:string ->
   outdir:string ->
   base_path:string ->
@@ -36,13 +38,13 @@ val run :
   render_svg:
     (owner:string option -> file:string -> (string, Lfm_base.Diagnostic.t list) Stdlib.result) ->
   page list ->
-  (string * Lfm_native.Css.url) list ->
+  Lfm_native.Css.url list ->
   result
 (** [site_url] is the site's base URL (["https://example.com/docs"]), or [""]: share images get
     absolute URLs from it. [root] is the boundary every reference stays inside and the home of
     [.lfm/]: the site's root, or a standalone page's folder. [comp_dir] gives a component's folder
-    by name. The CSS URLs come with the id of their sheet. [render_svg] renders an SVG template for
-    a page ([owner] is its path) or for the site alone ([None]). *)
+    by name. [render_svg] renders an SVG template for a page ([owner] is its path) or for the site
+    alone ([None]). Per-page work runs on [par]. *)
 
 val sweep : cache:string -> used:string list -> unit
 (** Delete every cache entry not in [used]: after a full build, the cache holds only this site's

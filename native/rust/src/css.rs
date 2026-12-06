@@ -7,6 +7,7 @@ use lightningcss::stylesheet::{MinifyOptions, ParserOptions, PrinterOptions};
 use lightningcss::targets::{Browsers, Targets};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use crate::util::{lock, par_map};
 use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Deserialize)]
@@ -26,29 +27,31 @@ pub struct Out { id: String, code: String, errors: Vec<Problem>, warnings: Vec<P
 pub struct Response { sheets: Vec<Out> }
 
 /// Serves the rendered entry from memory and everything it imports from disk.
-struct Provider { entry: PathBuf, code: String, files: Mutex<Vec<*mut String>>, read: Mutex<Vec<String>> }
-unsafe impl Sync for Provider {}
-unsafe impl Send for Provider {}
+struct Provider { entry: PathBuf, code: String, files: Mutex<Vec<Box<str>>>, read: Mutex<Vec<String>> }
 impl SourceProvider for Provider {
     type Error = std::io::Error;
     fn read<'a>(&'a self, file: &Path) -> Result<&'a str, Self::Error> {
         if file == self.entry { return Ok(&self.code); }
-        let s = std::fs::read_to_string(file)?;
-        self.read.lock().unwrap().push(file.display().to_string());
-        let p = Box::into_raw(Box::new(s));
-        self.files.lock().unwrap().push(p);
-        // SAFETY: the box lives until the provider is dropped, and is never removed before.
+        let s: Box<str> = std::fs::read_to_string(file)?.into_boxed_str();
+        let p: *const str = &*s;
+        lock(&self.files).push(s);
+        // SAFETY: the boxed str's heap memory never moves when the Vec grows, and every box lives
+        // until the provider is dropped, so the reference stays valid for the borrow `'a`.
         Ok(unsafe { &*p })
     }
     fn resolve(&self, spec: &str, from: &Path) -> Result<ResolveResult, Self::Error> {
         if spec.starts_with("http://") || spec.starts_with("https://") || spec.starts_with("//") {
             return Ok(ResolveResult::External(spec.to_string()));
         }
-        Ok(from.with_file_name(spec).into())
+        if spec.starts_with('/') {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,
+                format!("@import \"{spec}\" starts at the filesystem root; write it relative to this file")));
+        }
+        let p = from.with_file_name(spec);
+        // Every import a sheet asks for is a dependency, read or not: creating it later must rebuild.
+        lock(&self.read).push(p.display().to_string());
+        Ok(p.into())
     }
-}
-impl Drop for Provider {
-    fn drop(&mut self) { for p in self.files.lock().unwrap().iter() { drop(unsafe { Box::from_raw(*p) }); } }
 }
 
 /// The browsers lfm's CSS must work in: modern evergreen, so nesting and the like are lowered only as
@@ -65,14 +68,14 @@ fn problem<T: std::fmt::Display>(e: &lightningcss::error::Error<T>, fallback: &s
     }
 }
 
-fn one(s: Sheet, minify: bool) -> Out {
+fn one(s: &Sheet, minify: bool) -> Out {
     let entry = PathBuf::from(&s.path);
-    let provider = Provider { entry: entry.clone(), code: s.code, files: Mutex::new(vec![]), read: Mutex::new(vec![]) };
+    let provider = Provider { entry: entry.clone(), code: s.code.clone(), files: Mutex::new(vec![]), read: Mutex::new(vec![]) };
     // Invalid declarations are dropped by CSS; lfm reports each one instead of losing it silently.
     let warns = Arc::new(RwLock::new(Vec::new()));
     let opts = ParserOptions { filename: s.path.clone(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };
     let mut bundler = Bundler::new(&provider, None, opts);
-    let mut out = Out { id: s.id, code: String::new(), errors: vec![], warnings: vec![], imports: vec![], urls: vec![] };
+    let mut out = Out { id: s.id.clone(), code: String::new(), errors: vec![], warnings: vec![], imports: vec![], urls: vec![] };
     match bundler.bundle(&entry) {
         Err(e) => out.errors.push(problem(&e, &s.path)),
         Ok(mut sheet) => {
@@ -93,23 +96,22 @@ fn one(s: Sheet, minify: bool) -> Out {
             }
         }
     }
-    out.warnings = warns.read().unwrap().iter().map(|w| problem(w, &s.path)).collect();
-    out.imports = provider.read.lock().unwrap().clone();
+    out.warnings = warns.read().unwrap_or_else(|e| e.into_inner()).iter().map(|w| problem(w, &s.path)).collect();
+    let mut imports = lock(&provider.read).clone();
+    imports.sort();
+    imports.dedup();
+    out.imports = imports;
     out
 }
 
-pub fn bundle(json: &str) -> String {
-    let resp = match serde_json::from_str::<Request>(json) {
-        Ok(req) => {
-            let minify = req.minify;
-            // Sheets are independent: one thread each, as many as the machine has.
-            let sheets: Vec<Out> = std::thread::scope(|sc| {
-                req.sheets.into_iter().map(|s| sc.spawn(move || one(s, minify))).collect::<Vec<_>>()
-                    .into_iter().map(|h| h.join().unwrap_or_else(|_| Out { id: String::new(), code: String::new(), errors: vec![Problem { message: "Lightning CSS failed on this sheet.".into(), file: String::new(), line: 1, column: 1 }], warnings: vec![], imports: vec![], urls: vec![] })).collect()
-            });
-            Response { sheets }
-        }
-        Err(e) => Response { sheets: vec![Out { id: String::new(), code: String::new(), errors: vec![Problem { message: format!("bad request: {e}"), file: String::new(), line: 1, column: 1 }], warnings: vec![], imports: vec![], urls: vec![] }] },
-    };
-    serde_json::to_string(&resp).unwrap_or_else(|_| "{\"sheets\":[]}".into())
+pub fn bundle(json: &str) -> Result<String, String> {
+    let req: Request = serde_json::from_str(json).map_err(|e| format!("bad request: {e}"))?;
+    let minify = req.minify;
+    // Sheets are independent: as many at once as the machine has cores, answers in request order.
+    let sheets = par_map(&req.sheets, |s| one(s, minify), |s, m| Out {
+        id: s.id.clone(), code: String::new(),
+        errors: vec![Problem { message: format!("Lightning CSS failed on this sheet: {m}"), file: s.path.clone(), line: 1, column: 1 }],
+        warnings: vec![], imports: vec![], urls: vec![],
+    });
+    serde_json::to_string(&Response { sheets }).map_err(|e| e.to_string())
 }

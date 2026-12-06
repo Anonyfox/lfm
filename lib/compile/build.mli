@@ -9,9 +9,9 @@ type result = {
   outputs : output list;
   findings : Lfm_base.Diagnostic.t list;
   partial : bool;  (** Only part of a site was compiled; the rest of its output is kept. *)
-  cache : (string * string list) option;
-      (** The image cache and the entries this build used: swept after a full publish (6.3). *)
-  encoded : int * float;  (** Image variants encoded now, and the seconds that took (6.4). *)
+  images : Media.stats;
+      (** The image cache, the entries this build used (swept after a full publish, 6.3), and the
+          encode work (6.4). *)
 }
 
 val compile : ?par:Lfm_par.t -> Lfm_site.Discover.project -> result

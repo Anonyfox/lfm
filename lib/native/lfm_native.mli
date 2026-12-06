@@ -5,10 +5,14 @@ val engines : unit -> (string * string) list
 (** Each linked archive with its version, for [lfm version]. *)
 
 type problem = { message : string; file : string; line : int; column : int }
-(** A problem an engine found, at the author's file when it knows one. *)
+(** A problem an engine found in the author's code, at their file when it knows one ([line] 0: no
+    position). *)
+
+(** Every engine call answers [Error why] when the engine itself failed: a malformed answer, a
+    panic, or a request it could not read. Problems in the author's code are part of an [Ok]. *)
 
 module Css : sig
-  type sheet = { id : string; path : string; code : string }
+  type sheet = { path : string; code : string }
   (** [path] is where the source lives: [@import]s resolve from its folder. *)
 
   type url = { placeholder : string; url : string; file : string; line : int; column : int }
@@ -16,25 +20,27 @@ module Css : sig
       stylesheet that wrote it, which may be an import. *)
 
   type result = {
-    id : string;
     code : string;
     errors : problem list;
     warnings : problem list;
     imports : string list;
     urls : url list;
   }
-  (** [urls]: every [url()], to be replaced by its final address. [warnings]: invalid declarations
-      CSS would drop silently. [imports]: every file read through [@import], for the dependency
-      graph. *)
+  (** [warnings]: invalid declarations CSS would drop silently. [imports]: every file an [@import]
+      asked for, read or not, for the dependency graph. [urls]: every [url()], to be replaced by its
+      final address. *)
 
-  val bundle : minify:bool -> sheet list -> result list
-  (** Lightning CSS: [@import]s inlined, lowered for modern browsers, minified. *)
+  val bundle : minify:bool -> sheet list -> (result list, string) Stdlib.result
+  (** Lightning CSS: [@import]s inlined, lowered for modern browsers, minified. One result per
+      sheet, in order. *)
 end
 
 module Js : sig
-  type entry = { id : string; path : string; code : string; loader : string }
+  type loader = Js | Ts | Tsx | Jsx
+
+  type entry = { id : string; path : string; code : string; loader : loader }
   (** [path] is the entry's real path (imports and npm packages resolve from its folder); [code] its
-      rendered contents. [loader] is [js], [ts], [tsx] or [jsx]. *)
+      rendered contents. *)
 
   type output = { path : string; code : string }
   (** Relative to the output folder: entries and the chunks they share. *)
@@ -48,25 +54,25 @@ module Js : sig
   }
 
   val bundle :
-    minify:bool -> splitting:bool -> outdir:string -> ?modules:entry list -> entry list -> result
+    minify:bool ->
+    splitting:bool ->
+    outdir:string ->
+    ?modules:entry list ->
+    entry list ->
+    (result, string) Stdlib.result
   (** esbuild: every page's JS in one build. With [splitting], code shared by entries becomes chunks
       emitted once. [modules] are served from memory like entries (rendered templates) but are not
       entry points. *)
 end
 
 module Image : sig
-  type info = {
-    path : string;
-    format : string;  (** jpeg, png, webp, gif or svg; empty when unreadable. *)
-    width : int;
-    height : int;  (** As displayed: after EXIF orientation. *)
-    alpha : bool;
-    animated : bool;
-    error : string;  (** Empty when the image was read. *)
-  }
+  type format = Jpeg | Png | Webp | Gif | Svg
 
-  val probe : string list -> info list
-  (** Formats and sizes from the headers only, one per file in order, in parallel. *)
+  type info = { format : format; width : int; height : int; alpha : bool; animated : bool }
+  (** [width] and [height] as displayed: after EXIF orientation. *)
+
+  val probe : string list -> ((info, string) Stdlib.result list, string) Stdlib.result
+  (** Formats and sizes from the headers only, one answer per file in order, in parallel. *)
 
   type kind = Webp | Jpeg | Png | Ico
 
@@ -99,17 +105,12 @@ module Image : sig
   type job = { src : string; outs : out list; fonts : string list }
   (** [fonts]: font files for the text of an SVG source. *)
 
-  type written = { path : string; width : int; height : int; bytes : int; error : string }
+  type written = { width : int; height : int; bytes : int }
 
-  type result = {
-    src : string;
-    width : int;
-    height : int;  (** The source as decoded and oriented. *)
-    error : string;
-    outs : written list;
-  }
+  type decoded = { width : int; height : int; outs : (written, string) Stdlib.result list }
+  (** The source as decoded and oriented, and each variant in order. *)
 
-  val encode : job list -> result list
+  val encode : job list -> ((decoded, string) Stdlib.result list, string) Stdlib.result
   (** Each source decoded once (orientation applied, colour converted to sRGB, metadata dropped),
-      every variant written atomically, all jobs in parallel. One result per job, in order. *)
+      every variant written atomically, all jobs in parallel. One answer per job, in order. *)
 end

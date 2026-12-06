@@ -2,175 +2,159 @@
 //! applies EXIF orientation, converts its colour profile to sRGB, drops every piece of metadata, and
 //! writes each requested variant as a file. Pixels never cross into OCaml; only sizes and paths do.
 //!
-//! Work runs on one worker per core over a single queue. Encodes of a decoded source go before the
-//! next decode, so at most about one decoded source per worker is alive at a time, and a single large
-//! image still spreads its widths over every core.
-use fast_image_resize::images::Image;
+//! Answers come back in request order. Every task is isolated: a panic in one image becomes that
+//! image's error, never a hang or a lost answer.
+//!
+//! Encoding runs on one worker per core over a single queue. Encodes of a decoded source go before
+//! the next decode, so at most about one decoded source per worker is alive at a time, and a single
+//! large image still spreads its widths over every core.
+use crate::util::{cores, lock, panic_message, par_map};
+use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::{DynamicImage, ImageDecoder, ImageReader};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
-use std::io::Cursor;
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufReader, Read};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Sources larger than this are refused before decoding: 100 megapixels is a 400 MB RGBA buffer.
 const MAX_PIXELS: u64 = 100_000_000;
 
+type Fonts = Arc<resvg::usvg::fontdb::Database>;
+
 // ── Probe ──
 
 #[derive(Deserialize)]
 pub struct ProbeRequest { files: Vec<String> }
 
+#[derive(Serialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Format { Jpeg, Png, Webp, Gif, Svg }
+
 #[derive(Serialize, Default)]
 pub struct Probed {
-    path: String,
-    /// jpeg, png, webp, gif or svg; empty when unreadable.
-    format: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    format: Option<Format>,
     /// After EXIF orientation, so these are the dimensions a browser shows.
     width: u32,
     height: u32,
     alpha: bool,
     animated: bool,
-    error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct ProbeResponse { images: Vec<Probed> }
 
-fn is_svg(bytes: &[u8]) -> bool {
-    let head = &bytes[..bytes.len().min(1024)];
-    let s = String::from_utf8_lossy(head);
+fn is_svg(head: &[u8]) -> bool {
+    let s = String::from_utf8_lossy(&head[..head.len().min(1024)]);
     let t = s.trim_start_matches('\u{feff}').trim_start();
     t.starts_with("<svg") || ((t.starts_with("<?xml") || t.starts_with("<!--") || t.starts_with("<!DOCTYPE svg")) && s.contains("<svg"))
 }
 
-fn svg_tree(bytes: &[u8], fonts: Option<&Arc<resvg::usvg::fontdb::Database>>) -> Result<resvg::usvg::Tree, String> {
+fn svg_tree(bytes: &[u8], fonts: Option<&Fonts>) -> Result<resvg::usvg::Tree, String> {
     let mut opt = resvg::usvg::Options::default();
     if let Some(db) = fonts { opt.fontdb = db.clone(); }
     resvg::usvg::Tree::from_data(bytes, &opt).map_err(|e| e.to_string())
 }
 
-fn format_name(f: image::ImageFormat) -> &'static str {
+fn format_of(f: image::ImageFormat) -> Option<Format> {
     match f {
-        image::ImageFormat::Jpeg => "jpeg",
-        image::ImageFormat::Png => "png",
-        image::ImageFormat::WebP => "webp",
-        image::ImageFormat::Gif => "gif",
-        _ => "",
+        image::ImageFormat::Jpeg => Some(Format::Jpeg),
+        image::ImageFormat::Png => Some(Format::Png),
+        image::ImageFormat::WebP => Some(Format::Webp),
+        image::ImageFormat::Gif => Some(Format::Gif),
+        _ => None,
     }
 }
 
+fn failed(e: impl ToString) -> Probed { Probed { error: Some(e.to_string()), ..Default::default() } }
+
 fn probe_one(path: &str) -> Probed {
-    let mut p = Probed { path: path.to_string(), ..Default::default() };
     // Headers only: a raster is read as far as its decoder needs, never whole.
-    let open = || std::fs::File::open(path).map(std::io::BufReader::new);
+    let open = || std::fs::File::open(path).map(BufReader::new);
     let mut head = Vec::with_capacity(1024);
     match open() {
-        Ok(f) => { use std::io::Read; let _ = f.take(1024).read_to_end(&mut head); }
-        Err(e) => { p.error = e.to_string(); return p; }
+        Ok(f) => { let _ = f.take(1024).read_to_end(&mut head); }
+        Err(e) => return failed(e),
     }
     if is_svg(&head) {
-        let bytes = match std::fs::read(path) { Ok(b) => b, Err(e) => { p.error = e.to_string(); return p; } };
-        match svg_tree(&bytes, None) {
-            Ok(t) => {
-                p.format = "svg".into();
-                p.width = t.size().width().round() as u32;
-                p.height = t.size().height().round() as u32;
-                p.alpha = true;
-            }
-            Err(e) => p.error = e,
-        }
-        return p;
+        return match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| svg_tree(&b, None)) {
+            Ok(t) => Probed { format: Some(Format::Svg), width: t.size().width().round() as u32, height: t.size().height().round() as u32, alpha: true, ..Default::default() },
+            Err(e) => failed(e),
+        };
     }
     let r = match open().map_err(|e| e.to_string()).and_then(|f| ImageReader::new(f).with_guessed_format().map_err(|e| e.to_string())) {
         Ok(r) => r,
-        Err(e) => { p.error = e.to_string(); return p; }
+        Err(e) => return failed(e),
     };
-    let Some(fmt) = r.format() else { p.error = "not an image lfm can read (JPEG, PNG, WebP, GIF or SVG)".into(); return p; };
-    p.format = format_name(fmt).into();
-    if p.format.is_empty() { p.error = format!("{fmt:?} is not a format lfm reads; use JPEG, PNG, WebP, GIF or SVG"); return p; }
-    p.animated = match fmt {
-        image::ImageFormat::WebP => open().ok().and_then(|f| image::codecs::webp::WebPDecoder::new(f).ok()).map(|d| d.has_animation()).unwrap_or(false),
-        image::ImageFormat::Png => open().ok().and_then(|f| image::codecs::png::PngDecoder::new(f).ok()).and_then(|d| d.is_apng().ok()).unwrap_or(false),
-        image::ImageFormat::Gif => {
+    let Some(fmt) = r.format() else { return failed("not an image lfm can read (JPEG, PNG, WebP, GIF or SVG)") };
+    let Some(format) = format_of(fmt) else { return failed(format!("{fmt:?} is not a format lfm reads; use JPEG, PNG, WebP, GIF or SVG")) };
+    let animated = match format {
+        Format::Webp => open().ok().and_then(|f| image::codecs::webp::WebPDecoder::new(f).ok()).is_some_and(|d| d.has_animation()),
+        Format::Png => open().ok().and_then(|f| image::codecs::png::PngDecoder::new(f).ok()).and_then(|d| d.is_apng().ok()).unwrap_or(false),
+        Format::Gif => {
             use image::AnimationDecoder;
-            open().ok().and_then(|f| image::codecs::gif::GifDecoder::new(f).ok()).map(|d| d.into_frames().take(2).count() > 1).unwrap_or(false)
+            open().ok().and_then(|f| image::codecs::gif::GifDecoder::new(f).ok()).is_some_and(|d| d.into_frames().take(2).count() > 1)
         }
         _ => false,
     };
     match r.into_decoder() {
         Ok(mut d) => {
             let (w, h) = d.dimensions();
-            let o = d.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
             use image::metadata::Orientation::*;
-            let swap = matches!(o, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH);
-            (p.width, p.height) = if swap { (h, w) } else { (w, h) };
-            p.alpha = d.color_type().has_alpha();
+            let swap = matches!(d.orientation().unwrap_or(NoTransforms), Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH);
+            let (width, height) = if swap { (h, w) } else { (w, h) };
+            Probed { format: Some(format), width, height, alpha: d.color_type().has_alpha(), animated, error: None }
         }
-        Err(e) => p.error = e.to_string(),
-    }
-    p
-}
-
-/// Run `f` over `items` on one worker per core, results in input order.
-fn par_map<T: Sync, R: Send + Default + Clone>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let n = items.len();
-    let out = Mutex::new(vec![R::default(); n]);
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(n.max(1));
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if i >= n { break; }
-                let r = f(&items[i]);
-                out.lock().unwrap()[i] = r;
-            });
-        }
-    });
-    out.into_inner().unwrap()
-}
-
-impl Clone for Probed {
-    fn clone(&self) -> Self {
-        Probed { path: self.path.clone(), format: self.format.clone(), width: self.width, height: self.height, alpha: self.alpha, animated: self.animated, error: self.error.clone() }
+        Err(e) => failed(e),
     }
 }
 
-pub fn probe(input: &str) -> String {
-    let req: ProbeRequest = match serde_json::from_str(input) {
-        Ok(r) => r,
-        Err(e) => return serde_json::json!({ "error": e.to_string() }).to_string(),
-    };
-    let images = par_map(&req.files, |f| probe_one(f));
-    serde_json::to_string(&ProbeResponse { images }).unwrap()
+pub fn probe(input: &str) -> Result<String, String> {
+    let req: ProbeRequest = serde_json::from_str(input).map_err(|e| format!("bad request: {e}"))?;
+    let images = par_map(&req.files, |f| probe_one(f), |_, m| failed(format!("the probe failed: {m}")));
+    serde_json::to_string(&ProbeResponse { images }).map_err(|e| e.to_string())
 }
 
 // ── Encode ──
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Kind { Webp, Jpeg, Png, Ico }
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+enum Fit {
+    /// To the width, never wider than a raster source; the height follows.
+    #[default]
+    Scale,
+    /// Cropped from the centre to fill the box.
+    Cover,
+    /// Fitted into `inset` of the box, centred on the background.
+    Pad,
+}
+
+#[derive(Deserialize)]
 pub struct Out {
     path: String,
-    /// webp, jpeg, png or ico.
-    kind: String,
+    kind: Kind,
     width: u32,
     /// 0 keeps the aspect ratio.
     #[serde(default)]
     height: u32,
-    /// scale (never wider than the source), cover (crop to fill) or pad (fit inside, centred).
-    #[serde(default = "scale")]
-    fit: String,
+    #[serde(default)]
+    fit: Fit,
     #[serde(default = "quality")]
     quality: f32,
-    /// pad only: the share of the box the image fills (a maskable icon keeps its safe zone).
     #[serde(default = "one")]
     inset: f32,
     /// RGBA behind transparent pixels (JPEG, pad); none keeps transparency where the format can.
     #[serde(default)]
     background: Option<[u8; 4]>,
 }
-fn scale() -> String { "scale".into() }
 fn quality() -> f32 { 78.0 }
 fn one() -> f32 { 1.0 }
 
@@ -186,11 +170,23 @@ pub struct Job {
 #[derive(Deserialize)]
 pub struct EncodeRequest { jobs: Vec<Job> }
 
-#[derive(Serialize, Default, Clone)]
-pub struct Written { path: String, width: u32, height: u32, bytes: u64, error: String }
+#[derive(Serialize, Default)]
+pub struct Written {
+    width: u32,
+    height: u32,
+    bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
 
-#[derive(Serialize, Default, Clone)]
-pub struct JobResult { src: String, width: u32, height: u32, error: String, outs: Vec<Written> }
+#[derive(Serialize, Default)]
+pub struct JobResult {
+    width: u32,
+    height: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    outs: Vec<Written>,
+}
 
 #[derive(Serialize)]
 pub struct EncodeResponse { jobs: Vec<JobResult> }
@@ -201,58 +197,63 @@ enum Source {
     Svg(resvg::usvg::Tree),
 }
 
+/// Convert to sRGB in place, in slices, so no second full-size buffer exists. A profile that maps
+/// colours to themselves (an sRGB profile under another name) is detected and skipped.
 fn to_srgb(rgba: &mut [u8], icc: &[u8]) {
     let Ok(profile) = moxcms::ColorProfile::new_from_slice(icc) else { return };
-    let srgb = moxcms::ColorProfile::new_srgb();
-    // An sRGB-equivalent profile needs no work; a gray or CMYK profile does not fit RGBA pixels.
+    // A gray or CMYK profile does not describe RGBA pixels.
     if profile.color_space != moxcms::DataColorSpace::Rgb { return; }
+    let srgb = moxcms::ColorProfile::new_srgb();
     let Ok(t) = profile.create_transform_8bit(moxcms::Layout::Rgba, &srgb, moxcms::Layout::Rgba, moxcms::TransformOptions::default()) else { return };
-    let src = rgba.to_vec();
-    let _ = t.transform(&src, rgba);
+    let samples: Vec<u8> = [0u8, 64, 128, 192, 255].iter().flat_map(|&a| [a, 255 - a, a / 2, 255]).chain([200, 100, 50, 255, 30, 160, 220, 255]).collect();
+    let mut mapped = vec![0u8; samples.len()];
+    if t.transform(&samples, &mut mapped).is_ok() && samples.iter().zip(&mapped).all(|(a, b)| a.abs_diff(*b) <= 1) { return; }
+    let mut scratch = vec![0u8; 64 * 1024];
+    for chunk in rgba.chunks_mut(64 * 1024) {
+        let s = &mut scratch[..chunk.len()];
+        s.copy_from_slice(chunk);
+        let _ = t.transform(s, chunk);
+    }
 }
 
-fn decode(bytes: &[u8], fonts: &[String]) -> Result<Source, String> {
-    if is_svg(bytes) {
-        let db = if fonts.is_empty() { None } else {
+/// One font database per distinct font list in a request: share cards of a site share their fonts.
+struct FontCache(Mutex<HashMap<Vec<String>, Fonts>>);
+
+impl FontCache {
+    fn get(&self, files: &[String]) -> Option<Fonts> {
+        if files.is_empty() { return None; }
+        let mut m = lock(&self.0);
+        Some(m.entry(files.to_vec()).or_insert_with(|| {
             let mut db = resvg::usvg::fontdb::Database::new();
-            for f in fonts { if let Ok(b) = std::fs::read(f) { db.load_font_data(b); } }
-            Some(Arc::new(db))
-        };
-        return svg_tree(bytes, db.as_ref()).map(Source::Svg);
+            for f in files { if let Ok(b) = std::fs::read(f) { db.load_font_data(b); } }
+            Arc::new(db)
+        }).clone())
     }
-    let r = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+}
+
+fn decode(bytes: &[u8], fonts: Option<Fonts>) -> Result<Source, String> {
+    if is_svg(bytes) { return svg_tree(bytes, fonts.as_ref()).map(Source::Svg); }
+    let r = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let mut d = r.into_decoder().map_err(|e| e.to_string())?;
     let (w, h) = d.dimensions();
-    if w as u64 * h as u64 > MAX_PIXELS {
-        return Err(format!("{w}×{h} is over lfm's limit of 100 megapixels"));
-    }
+    if w as u64 * h as u64 > MAX_PIXELS { return Err(format!("{w}×{h} is over lfm's limit of 100 megapixels")); }
     let orientation = d.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let icc = d.icc_profile().ok().flatten();
-    let alpha = d.color_type().has_alpha();
+    let may_have_alpha = d.color_type().has_alpha();
     let mut img = DynamicImage::from_decoder(d).map_err(|e| e.to_string())?;
     img.apply_orientation(orientation);
     let (w, h) = (img.width(), img.height());
     let mut rgba = img.into_rgba8().into_raw();
     if let Some(icc) = icc { to_srgb(&mut rgba, &icc); }
+    // An RGBA file whose pixels are all opaque encodes without an alpha channel.
+    let alpha = may_have_alpha && rgba.chunks_exact(4).any(|p| p[3] != 255);
     Ok(Source::Raster { w, h, rgba, alpha })
-}
-
-/// The box the output gets and the canvas it sits in.
-fn target(out: &Out, sw: u32, sh: u32) -> (u32, u32) {
-    let ratio = sh as f64 / sw.max(1) as f64;
-    match out.fit.as_str() {
-        "cover" | "pad" => (out.width.max(1), if out.height > 0 { out.height } else { out.width.max(1) }),
-        _ => {
-            let w = out.width.clamp(1, sw.max(1));
-            let h = if out.height > 0 && out.width <= sw { out.height } else { ((w as f64 * ratio).round() as u32).max(1) };
-            (w, h)
-        }
-    }
 }
 
 fn resize(rgba: &[u8], sw: u32, sh: u32, dw: u32, dh: u32, cover: bool) -> Result<Vec<u8>, String> {
     if sw == dw && sh == dh { return Ok(rgba.to_vec()); }
-    let src = Image::from_vec_u8(sw, sh, rgba.to_vec(), PixelType::U8x4).map_err(|e| e.to_string())?;
+    // The source is borrowed, never copied: one decoded image serves every width.
+    let src = ImageRef::new(sw, sh, rgba, PixelType::U8x4).map_err(|e| e.to_string())?;
     let mut dst = Image::new(dw, dh, PixelType::U8x4);
     let mut opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
     if cover { opts = opts.fit_into_destination(None); }
@@ -289,15 +290,14 @@ fn flatten(rgba: &mut [u8], bg: [u8; 4]) {
 
 /// Place `inner` (iw×ih) centred on a w×h canvas filled with `bg`.
 fn place(inner: &[u8], iw: u32, ih: u32, w: u32, h: u32, bg: [u8; 4]) -> Vec<u8> {
-    let mut c = Vec::with_capacity((w * h * 4) as usize);
-    for _ in 0..w * h { c.extend_from_slice(&bg); }
+    let mut c = bg.repeat((w * h) as usize);
     let (ox, oy) = ((w - iw) / 2, (h - ih) / 2);
     for y in 0..ih {
         for x in 0..iw {
             let s = ((y * iw + x) * 4) as usize;
             let d = (((y + oy) * w + x + ox) * 4) as usize;
-            let a = inner[s + 3] as u32;
             if bg[3] == 0 { c[d..d + 4].copy_from_slice(&inner[s..s + 4]); continue; }
+            let a = inner[s + 3] as u32;
             for i in 0..3 { c[d + i] = ((inner[s + i] as u32 * a + c[d + i] as u32 * (255 - a) + 127) / 255) as u8; }
             c[d + 3] = 255;
         }
@@ -305,37 +305,37 @@ fn place(inner: &[u8], iw: u32, ih: u32, w: u32, h: u32, bg: [u8; 4]) -> Vec<u8>
     c
 }
 
+fn round_dim(x: f64) -> u32 { (x.round() as u32).max(1) }
+
+/// The output's pixels: (width, height, straight RGBA, whether any pixel is transparent).
 fn pixels(src: &Source, out: &Out) -> Result<(u32, u32, Vec<u8>, bool), String> {
     let (sw, sh, alpha) = match src {
         Source::Raster { w, h, alpha, .. } => (*w, *h, *alpha),
         Source::Svg(t) => (t.size().width().ceil() as u32, t.size().height().ceil() as u32, true),
     };
-    let (w, h) = match (src, out.fit.as_str()) {
-        // A vector source has no pixel limit: "scale" may go wider than its nominal size.
-        (Source::Svg(_), "scale") => {
-            let w = out.width.max(1);
-            (w, if out.height > 0 { out.height } else { ((w as f64 * sh as f64 / sw.max(1) as f64).round() as u32).max(1) })
+    let ratio = sh as f64 / sw.max(1) as f64;
+    let boxed = (out.width.max(1), if out.height > 0 { out.height } else { out.width.max(1) });
+    let (w, h) = match (src, out.fit) {
+        (_, Fit::Cover | Fit::Pad) => boxed,
+        // A vector source has no pixel limit: it may scale wider than its nominal size.
+        (Source::Svg(_), Fit::Scale) => (out.width.max(1), if out.height > 0 { out.height } else { round_dim(out.width as f64 * ratio) }),
+        (Source::Raster { .. }, Fit::Scale) => {
+            let w = out.width.clamp(1, sw.max(1));
+            (w, if out.height > 0 && out.width <= sw { out.height } else { round_dim(w as f64 * ratio) })
         }
-        _ => target(out, sw, sh),
     };
-    if out.fit == "pad" {
-        let inset = out.inset.clamp(0.1, 1.0);
-        let (bw, bh) = ((w as f32 * inset) as f64, (h as f32 * inset) as f64);
-        let k = (bw / sw as f64).min(bh / sh as f64);
-        let (iw, ih) = (((sw as f64 * k).round() as u32).max(1), ((sh as f64 * k).round() as u32).max(1));
-        let inner = match src {
-            Source::Raster { rgba, .. } => resize(rgba, sw, sh, iw, ih, false)?,
-            Source::Svg(t) => svg_pixels(t, iw, ih, false)?,
-        };
+    let render = |dw, dh, cover| match src {
+        Source::Raster { rgba, .. } => resize(rgba, sw, sh, dw, dh, cover),
+        Source::Svg(t) => svg_pixels(t, dw, dh, cover),
+    };
+    if out.fit == Fit::Pad {
+        let inset = out.inset.clamp(0.1, 1.0) as f64;
+        let k = (w as f64 * inset / sw as f64).min(h as f64 * inset / sh as f64);
+        let (iw, ih) = (round_dim(sw as f64 * k).min(w), round_dim(sh as f64 * k).min(h));
         let bg = out.background.unwrap_or([0, 0, 0, 0]);
-        return Ok((w, h, place(&inner, iw, ih, w, h, bg), alpha && bg[3] < 255));
+        return Ok((w, h, place(&render(iw, ih, false)?, iw, ih, w, h, bg), alpha && bg[3] < 255));
     }
-    let cover = out.fit == "cover";
-    let px = match src {
-        Source::Raster { rgba, .. } => resize(rgba, sw, sh, w, h, cover)?,
-        Source::Svg(t) => svg_pixels(t, w, h, cover)?,
-    };
-    Ok((w, h, px, alpha))
+    Ok((w, h, render(w, h, out.fit == Fit::Cover)?, alpha))
 }
 
 fn rgb_of(rgba: &[u8]) -> Vec<u8> {
@@ -346,8 +346,10 @@ fn rgb_of(rgba: &[u8]) -> Vec<u8> {
 
 fn png(w: u32, h: u32, rgba: &[u8], alpha: bool) -> Result<Vec<u8>, String> {
     let mut raw = Vec::new();
-    let (data, ct) = if alpha { (rgba.to_vec(), image::ExtendedColorType::Rgba8) } else { (rgb_of(rgba), image::ExtendedColorType::Rgb8) };
-    image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut raw), &data, w, h, ct).map_err(|e| e.to_string())?;
+    let enc = image::codecs::png::PngEncoder::new(&mut raw);
+    let r = if alpha { image::ImageEncoder::write_image(enc, rgba, w, h, image::ExtendedColorType::Rgba8) }
+            else { image::ImageEncoder::write_image(enc, &rgb_of(rgba), w, h, image::ExtendedColorType::Rgb8) };
+    r.map_err(|e| e.to_string())?;
     let mut opts = oxipng::Options::from_preset(2);
     opts.strip = oxipng::StripChunks::All;
     Ok(oxipng::optimize_from_memory(&raw, &opts).unwrap_or(raw))
@@ -355,36 +357,33 @@ fn png(w: u32, h: u32, rgba: &[u8], alpha: bool) -> Result<Vec<u8>, String> {
 
 fn encode_out(src: &Source, out: &Out) -> Result<(u32, u32, Vec<u8>), String> {
     let (w, h, mut px, alpha) = pixels(src, out)?;
-    let bytes = match out.kind.as_str() {
-        "webp" => {
+    let bytes = match out.kind {
+        Kind::Webp => {
             let mut cfg = webp::WebPConfig::new().map_err(|_| "libwebp config")?;
             cfg.quality = out.quality;
             cfg.method = 4;
-            let mem = if alpha {
-                webp::Encoder::from_rgba(&px, w, h).encode_advanced(&cfg)
-            } else {
-                let rgb = rgb_of(&px);
-                webp::Encoder::from_rgb(&rgb, w, h).encode_advanced(&cfg).map(|m| m)
-            };
+            let mem = if alpha { webp::Encoder::from_rgba(&px, w, h).encode_advanced(&cfg) }
+                      else { webp::Encoder::from_rgb(&rgb_of(&px), w, h).encode_advanced(&cfg) };
             mem.map_err(|e| format!("WebP: {e:?}"))?.to_vec()
         }
-        "jpeg" => {
+        Kind::Jpeg => {
             if alpha { flatten(&mut px, out.background.unwrap_or([255, 255, 255, 255])); }
-            let rgb = rgb_of(&px);
-            let mut c = mozjpeg::Compress::new(mozjpeg::ColorSpace::JCS_RGB);
+            // mozjpeg reads RGBA directly and ignores the fourth byte.
+            let mut c = mozjpeg::Compress::new(mozjpeg::ColorSpace::JCS_EXT_RGBA);
             c.set_size(w as usize, h as usize);
             c.set_quality(out.quality);
             c.set_progressive_mode();
             c.set_optimize_scans(true);
             let mut s = c.start_compress(Vec::new()).map_err(|e| e.to_string())?;
-            s.write_scanlines(&rgb).map_err(|e| e.to_string())?;
+            s.write_scanlines(&px).map_err(|e| e.to_string())?;
             s.finish().map_err(|e| e.to_string())?
         }
-        "png" => {
-            if let Some(bg) = out.background { if bg[3] == 255 { flatten(&mut px, bg); } }
-            png(w, h, &px, alpha && out.background.map_or(true, |b| b[3] < 255))?
+        Kind::Png => {
+            let opaque_bg = out.background.filter(|b| b[3] == 255);
+            if let Some(bg) = opaque_bg { flatten(&mut px, bg); }
+            png(w, h, &px, alpha && opaque_bg.is_none())?
         }
-        "ico" => {
+        Kind::Ico => {
             // One PNG inside an ICO container, which every browser and crawler reads.
             let p = png(w, h, &px, alpha)?;
             let mut v = Vec::with_capacity(22 + p.len());
@@ -397,7 +396,6 @@ fn encode_out(src: &Source, out: &Out) -> Result<(u32, u32, Vec<u8>), String> {
             v.extend_from_slice(&p);
             v
         }
-        k => return Err(format!("unknown output kind {k}")),
     };
     Ok((w, h, bytes))
 }
@@ -413,74 +411,80 @@ fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), String> {
 
 enum Task { Decode(usize), Encode(usize, usize, Arc<Source>) }
 
-pub fn encode(input: &str) -> String {
-    let req: EncodeRequest = match serde_json::from_str(input) {
-        Ok(r) => r,
-        Err(e) => return serde_json::json!({ "error": e.to_string() }).to_string(),
-    };
-    let results: Vec<Mutex<JobResult>> = req.jobs.iter().map(|j| Mutex::new(JobResult {
-        src: j.src.clone(),
-        outs: j.outs.iter().map(|o| Written { path: o.path.clone(), ..Default::default() }).collect(),
-        ..Default::default()
-    })).collect();
-    let queue: Mutex<(VecDeque<Task>, usize)> = Mutex::new(((0..req.jobs.len()).map(Task::Decode).collect(), 0));
+struct Queue { tasks: VecDeque<Task>, done: usize }
+
+pub fn encode(input: &str) -> Result<String, String> {
+    let req: EncodeRequest = serde_json::from_str(input).map_err(|e| format!("bad request: {e}"))?;
+    let results: Vec<Mutex<JobResult>> = req.jobs.iter()
+        .map(|j| Mutex::new(JobResult { outs: j.outs.iter().map(|_| Written::default()).collect(), ..Default::default() }))
+        .collect();
+    let queue = Mutex::new(Queue { tasks: (0..req.jobs.len()).map(Task::Decode).collect(), done: 0 });
     let ready = Condvar::new();
     let total: usize = req.jobs.len() + req.jobs.iter().map(|j| j.outs.len()).sum::<usize>();
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(total.max(1));
+    let fonts = FontCache(Mutex::new(HashMap::new()));
+    // Run one task; returns how many of the `total` units it settles.
+    let run = |task: Task| -> usize {
+        match task {
+            Task::Decode(j) => {
+                let job = &req.jobs[j];
+                let decoded = std::fs::read(&job.src).map_err(|e| e.to_string()).and_then(|b| decode(&b, fonts.get(&job.fonts)));
+                match decoded {
+                    Ok(src) => {
+                        let mut r = lock(&results[j]);
+                        (r.width, r.height) = match &src {
+                            Source::Raster { w, h, .. } => (*w, *h),
+                            Source::Svg(t) => (t.size().width().round() as u32, t.size().height().round() as u32),
+                        };
+                        drop(r);
+                        let src = Arc::new(src);
+                        let mut q = lock(&queue);
+                        // Encodes go first: this source's memory is freed before another decode.
+                        for o in (0..job.outs.len()).rev() { q.tasks.push_front(Task::Encode(j, o, src.clone())); }
+                        1
+                    }
+                    Err(e) => { lock(&results[j]).error = Some(e); 1 + job.outs.len() }
+                }
+            }
+            Task::Encode(j, o, src) => {
+                let out = &req.jobs[j].outs[o];
+                let w = encode_out(&src, out).and_then(|(w, h, b)| write_atomic(&out.path, &b).map(|_| (w, h, b.len() as u64)));
+                let mut r = lock(&results[j]);
+                match w {
+                    Ok((width, height, bytes)) => r.outs[o] = Written { width, height, bytes, error: None },
+                    Err(e) => r.outs[o].error = Some(e),
+                }
+                1
+            }
+        }
+    };
     std::thread::scope(|s| {
-        for _ in 0..workers {
+        for _ in 0..cores().min(total.max(1)) {
             s.spawn(|| loop {
                 let task = {
-                    let mut q = queue.lock().unwrap();
+                    let mut q = lock(&queue);
                     loop {
-                        if let Some(t) = q.0.pop_front() { break Some(t); }
-                        if q.1 >= total { break None; }
-                        q = ready.wait(q).unwrap();
+                        if let Some(t) = q.tasks.pop_front() { break Some(t); }
+                        if q.done >= total { break None; }
+                        q = ready.wait(q).unwrap_or_else(|e| e.into_inner());
                     }
                 };
                 let Some(task) = task else { ready.notify_all(); break };
-                let mut done = 1;
-                match task {
-                    Task::Decode(j) => {
-                        let job = &req.jobs[j];
-                        let decoded = std::fs::read(&job.src).map_err(|e| e.to_string()).and_then(|b| decode(&b, &job.fonts));
-                        match decoded {
-                            Ok(src) => {
-                                {
-                                    let mut r = results[j].lock().unwrap();
-                                    (r.width, r.height) = match &src {
-                                        Source::Raster { w, h, .. } => (*w, *h),
-                                        Source::Svg(t) => (t.size().width().round() as u32, t.size().height().round() as u32),
-                                    };
-                                }
-                                let src = Arc::new(src);
-                                let mut q = queue.lock().unwrap();
-                                // Encodes go first: this source's memory is freed before another decode.
-                                for o in (0..job.outs.len()).rev() { q.0.push_front(Task::Encode(j, o, src.clone())); }
-                            }
-                            Err(e) => {
-                                results[j].lock().unwrap().error = e;
-                                done += job.outs.len();
-                            }
-                        }
-                    }
-                    Task::Encode(j, o, src) => {
-                        let out = &req.jobs[j].outs[o];
-                        let w = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| encode_out(&src, out)))
-                            .unwrap_or_else(|_| Err("the encoder failed on this image".into()))
-                            .and_then(|(w, h, b)| write_atomic(&out.path, &b).map(|_| (w, h, b.len() as u64)));
-                        let mut r = results[j].lock().unwrap();
-                        match w {
-                            Ok((w, h, n)) => { r.outs[o].width = w; r.outs[o].height = h; r.outs[o].bytes = n; }
-                            Err(e) => r.outs[o].error = e,
-                        }
-                    }
-                }
-                queue.lock().unwrap().1 += done;
+                // Whatever happens inside, the task is counted: a panic is that task's error.
+                let (j, o, units) = match &task {
+                    Task::Decode(j) => (*j, None, 1 + req.jobs[*j].outs.len()),
+                    Task::Encode(j, o, _) => (*j, Some(*o), 1),
+                };
+                let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(task))).unwrap_or_else(|p| {
+                    let m = format!("the encoder failed on this image: {}", panic_message(&*p));
+                    let mut r = lock(&results[j]);
+                    match o { Some(o) => r.outs[o].error = Some(m), None => r.error = Some(m) }
+                    units
+                });
+                lock(&queue).done += settled;
                 ready.notify_all();
             });
         }
     });
-    let jobs = results.into_iter().map(|m| m.into_inner().unwrap()).collect();
-    serde_json::to_string(&EncodeResponse { jobs }).unwrap()
+    let jobs = results.into_iter().map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner())).collect();
+    serde_json::to_string(&EncodeResponse { jobs }).map_err(|e| e.to_string())
 }

@@ -130,123 +130,36 @@ let config_cmd ~json (p : Args.parsed) =
               end))
 
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
+let plural n word = Printf.sprintf "%d %s%s" n word (if n = 1 then "" else "s")
+
 let compile_cmd ~json (p : Args.parsed) =
   (* Per-page work spreads over every core (section 10); the result is the same either way. *)
   Lfm_par.run @@ fun par ->
   let t0 = Unix.gettimeofday () in
-  let strict = Args.has p "strict-warnings" in
   let targets = match p.positionals with [] -> [ "." ] | l -> l in
-  (* Two targets in one site would compile it twice; each site (or standalone page) runs once. *)
-  let projects =
-    List.fold_left
-      (fun acc target ->
-        let r =
-          Lfm_compile.Prof.stage "discover" (fun () ->
-              Lfm_site.Discover.discover Lfm_compile.Project.fs target)
-        in
-        let key = match r with Ok (Site { root; _ }) -> Some root | _ -> None in
-        match (key, r) with
-        | Some k, Ok (Site s) -> (
-            match List.assoc_opt (Some k) acc with
-            | Some (Ok (Lfm_site.Discover.Site prev)) ->
-                ( Some k,
-                  Ok
-                    (Lfm_site.Discover.Site
-                       { prev with scope = List.sort_uniq compare (prev.scope @ s.scope) }) )
-                :: List.remove_assoc (Some k) acc
-            | _ -> acc @ [ (key, r) ])
-        | _ -> acc @ [ (None, r) ])
-      [] targets
+  let s =
+    Lfm_compile.Compile.targets ~par
+      ~on_wait:(fun () -> prerr_endline "waiting for another compile of this site…")
+      targets
   in
-  let reports =
-    List.map
-      (fun (_, discovered) ->
-        match discovered with
-        | Error ds -> (0, ds, None, (0, 0.))
-        | Ok project -> (
-            let root =
-              match project with
-              | Lfm_site.Discover.Site { root; _ } -> root
-              | Standalone pg -> pg.dir
-            in
-            let run () =
-              let r = Lfm_compile.Build.compile ~par project in
-              let dir = Lfm_compile.Build.output_dir project in
-              let errors =
-                List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
-              in
-              if errors then (r.pages, r.findings, None, r.encoded)
-              else
-                match
-                  Lfm_compile.Prof.stage "publish" @@ fun () ->
-                  Lfm_compile.Publish.publish ~par ~keep_rest:r.partial ~dir r.outputs
-                with
-                | Ok () ->
-                    (* After a full build, the cache keeps only what this site uses (6.3). *)
-                    (if not r.partial then
-                       match r.cache with
-                       | Some (cache, used) -> Lfm_compile.Media.sweep ~cache ~used
-                       | None -> ());
-                    (r.pages, r.findings, Some dir, r.encoded)
-                | Error e ->
-                    ( r.pages,
-                      r.findings
-                      @ [
-                          Rule.report Cli_rules.failed
-                            ("Could not write the output: " ^ e)
-                            ~fix:"Check that the folder is writable.";
-                        ],
-                      None,
-                      r.encoded )
-            in
-            match
-              Lfm_compile.Lock.with_lock ~root
-                ~on_wait:(fun () -> prerr_endline "waiting for another compile of this site…")
-                run
-            with
-            | Ok r -> r
-            | Error e ->
-                ( 0,
-                  [
-                    Rule.report Cli_rules.failed e
-                      ~fix:
-                        "Wait for it to finish, or stop it; a lock left by a finished process is \
-                         taken over.";
-                  ],
-                  None,
-                  (0, 0.) )))
-      projects
-  in
-  let pages = List.fold_left (fun a (n, _, _, _) -> a + n) 0 reports in
-  let findings = List.concat_map (fun (_, f, _, _) -> f) reports in
-  let dirs = List.filter_map (fun (_, _, d, _) -> d) reports in
-  let encoded, seconds =
-    List.fold_left (fun (n, s) (_, _, _, (n', s')) -> (n + n', s +. s')) (0, 0.) reports
-  in
-  let ms = (Unix.gettimeofday () -. t0) *. 1000. in
-  let r : Report.t = { command = "compile"; headline = None; findings; next = "" } in
+  let r : Report.t = { command = "compile"; headline = None; findings = s.findings; next = "" } in
   let e = Report.errors r and w = Report.warnings r in
   let headline =
-    Printf.sprintf "compiled %d page%s in %.0f ms · %d error%s · %d warning%s" pages
-      (if pages = 1 then "" else "s")
-      ms e
-      (if e = 1 then "" else "s")
-      w
-      (if w = 1 then "" else "s")
+    Printf.sprintf "compiled %s in %.0f ms · %s · %s" (plural s.pages "page")
+      ((Unix.gettimeofday () -. t0) *. 1000.)
+      (plural e "error") (plural w "warning")
     (* Encode work appears only when it happened (6.4). *)
     ^
-    if encoded = 0 then ""
-    else
-      Printf.sprintf " · encoded %d image file%s, %.1f s" encoded
-        (if encoded = 1 then "" else "s")
-        seconds
+    if s.encoded = 0 then ""
+    else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.seconds
   in
   let next =
     if e > 0 then "fix the first error above and compile again"
     else if w > 0 then "resolve the warnings; a page is done at 0 errors and 0 warnings"
-    else "deploy " ^ String.concat ", " (List.map Render.relative dirs)
+    else "deploy " ^ String.concat ", " (List.map Render.relative s.published)
   in
-  print_report ~json ~strict { r with headline = Some headline; next }
+  print_report ~json ~strict:(Args.has p "strict-warnings")
+    { r with headline = Some headline; next }
 
 (* lfm init [path] [--site]: a page that compiles cleanly, or a site with its home page. *)
 let init_cmd ~json (p : Args.parsed) =

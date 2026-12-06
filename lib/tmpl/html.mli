@@ -28,6 +28,34 @@ val escape_text : string -> string
 (** For HTML text and double-quoted attribute values: ampersand, angle brackets and both quotes
     become character references. *)
 
+val unescape : string -> string
+(** The plain text of escaped text or an attribute value: the five named entities and numeric
+    references. *)
+
+val text : node list -> string
+(** The plain text of a tree's text nodes. *)
+
+(** An element's attributes: read as plain text, written escaped, so no caller handles escaping. *)
+module Attr : sig
+  type t = (string * string option) list
+
+  val get : t -> string -> string option
+  (** The value as plain text; [None] when absent or boolean. *)
+
+  val mem : t -> string -> bool
+
+  val set : string -> string -> t -> t
+  (** Replace or append, escaping the plain-text value. *)
+
+  val remove : string list -> t -> t
+
+  val tokens : t -> string -> string list
+  (** A space-separated value ([rel], [class]) as lowercase tokens. *)
+end
+
+val element : string -> (string * string) list -> node
+(** A void element (a [<meta>], a [<link>]) with plain-text attributes. *)
+
 val size : node list -> int
 (** [String.length (to_string nodes)], without building the string. *)
 

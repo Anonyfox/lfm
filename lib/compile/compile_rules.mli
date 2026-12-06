@@ -5,6 +5,8 @@ val component_missing : Lfm_base.Rule.t
 val component_name : Lfm_base.Rule.t
 val site_empty : Lfm_base.Rule.t
 val init : Lfm_base.Rule.t
+val engine : Lfm_base.Rule.t
+val failed : Lfm_base.Rule.t
 val css : Lfm_base.Rule.t
 val css_dropped : Lfm_base.Rule.t
 val js : Lfm_base.Rule.t

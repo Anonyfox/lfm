@@ -2,10 +2,6 @@
     inline or as files under [/_assets/] by the bundling mode (6.2), and linked into each page's
     tree. *)
 
-type mode = Dynamic | Compact | Efficient
-
-val mode_of : Lfm_site.Config.t option -> mode
-
 type page_in = {
   page : Lfm_site.Discover.page;
   config_dirs : string -> string list;
@@ -17,16 +13,15 @@ type page_in = {
 
 type result = {
   pages : (string * Lfm_tmpl.Html.node list) list;
-      (** Page path to its tree, with its CSS and JS linked. *)
-  files : Output.t list;  (** Paths inside the output folder ([_assets/…]) and their bytes. *)
+      (** Page path to its tree, with its CSS, JS and files placed. *)
+  files : Output.t list;  (** What ships under [_assets/]. *)
   findings : Lfm_base.Diagnostic.t list;
-  cache : string * string list;  (** The image cache and the entries this build used. *)
-  encoded : int * float;  (** Image variants encoded now, and the seconds it took. *)
+  images : Media.stats;
 }
 
 val assemble :
   ?par:Lfm_par.t ->
-  mode:mode ->
+  mode:Bundling.mode ->
   root:string option ->
   outdir:string ->
   base_path:string ->

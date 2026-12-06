@@ -1,0 +1,136 @@
+(* An encoded image (6.2): what is made from which source, its cache entry keyed by every input, its
+   name under _assets/, and running the encoder for the ones the cache lacks. *)
+open Lfm_base
+module I = Lfm_native.Image
+
+type op = Webp of int | Social | Icon of Icons.size
+
+let webp_quality = 78.
+let social_quality = 82.
+
+(* Bump when an encode changes for the same inputs, so stale cache entries are never reused. *)
+let recipe = "img1"
+
+type t = {
+  src : string;
+  op : op;
+  cache_file : string;
+  name : string;
+  fonts : string list;
+  width : int;
+  mutable bytes : int;
+  mutable failed : string option;
+}
+
+type registry = { cache : string; table : (string, t) Hashtbl.t }
+
+let registry cache = { cache; table = Hashtbl.create 64 }
+
+let spec = function
+  | Webp w -> (Printf.sprintf "webp:%d:q%g" w webp_quality, "webp")
+  | Social -> (Printf.sprintf "social:1200x630:cover:q%g" social_quality, "jpg")
+  | Icon (Icons.Ico _ as z) -> ("icon:" ^ Icons.label z, "ico")
+  | Icon z -> ("icon:" ^ Icons.label z, "png")
+
+let get r ~digest ~display ?(fonts = []) src op =
+  let op_s, ext = spec op in
+  let font_key = String.concat "," (List.map (fun f -> Digest.to_hex (Digest.file f)) fonts) in
+  let key = Digest.to_hex (Digest.string (String.concat "|" [ digest; op_s; recipe; font_key ])) in
+  match Hashtbl.find_opt r.table key with
+  | Some v -> v
+  | None ->
+      let short = String.sub key 0 10 and st = Ext.stem display in
+      let name =
+        match op with
+        | Webp w -> Printf.sprintf "%s-%d-%s.webp" st w short
+        | Icon z -> Printf.sprintf "%s-%s-%s.%s" st (Icons.label z) short ext
+        | Social ->
+            Printf.sprintf "%s-%s.jpg"
+              (if Text.contains st "share" then st else st ^ "-share")
+              short
+      in
+      let v =
+        {
+          src;
+          op;
+          cache_file = Filename.concat r.cache (key ^ "." ^ ext);
+          name;
+          fonts;
+          width = (match op with Webp w -> w | Social -> 1200 | Icon z -> Icons.px z);
+          bytes = 0;
+          failed = None;
+        }
+      in
+      Hashtbl.replace r.table key v;
+      v
+
+let all r = Hashtbl.fold (fun _ v acc -> v :: acc) r.table [] |> List.sort compare
+let ok v = v.failed = None
+
+let out v =
+  let white = (255, 255, 255, 255) in
+  match v.op with
+  | Webp w -> I.out ~kind:I.Webp ~width:w ~quality:webp_quality v.cache_file
+  | Social ->
+      I.out ~kind:I.Jpeg ~width:1200 ~height:630 ~fit:I.Cover ~quality:social_quality v.cache_file
+  | Icon (Icons.Ico n) -> I.out ~kind:I.Ico ~width:n ~height:n ~fit:(I.Pad 1.) v.cache_file
+  | Icon (Icons.Png n) -> I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 1.) v.cache_file
+  | Icon (Icons.Apple n) ->
+      I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 1.) ~background:white v.cache_file
+  | Icon (Icons.Maskable n) ->
+      I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 0.7) ~background:white v.cache_file
+
+let size f =
+  match Unix.stat f with st when st.st_size > 0 -> Some st.st_size | _ | (exception _) -> None
+
+let encode r =
+  let all = all r in
+  (* A cache entry is whole or absent (written atomically); an empty one is not trusted. *)
+  let todo = List.filter (fun v -> size v.cache_file = None) all in
+  let by_src = Hashtbl.create 16 in
+  List.iter
+    (fun v ->
+      Hashtbl.replace by_src v.src (v :: Option.value ~default:[] (Hashtbl.find_opt by_src v.src)))
+    todo;
+  let groups =
+    Hashtbl.fold (fun src vs acc -> (src, List.rev vs) :: acc) by_src [] |> List.sort compare
+  in
+  let jobs =
+    List.map
+      (fun (src, vs) ->
+        { I.src; fonts = (match vs with v :: _ -> v.fonts | [] -> []); outs = List.map out vs })
+      groups
+  in
+  let started = Unix.gettimeofday () in
+  let answer = I.encode jobs in
+  let seconds = Unix.gettimeofday () -. started in
+  match answer with
+  | Error e -> Error e
+  | Ok results ->
+      List.iter2
+        (fun (_, vs) result ->
+          match result with
+          | Error e -> List.iter (fun v -> v.failed <- Some e) vs
+          | Ok (d : I.decoded) ->
+              List.iter2
+                (fun v w -> match w with Error e -> v.failed <- Some e | Ok _ -> ())
+                vs d.outs)
+        groups results;
+      List.iter
+        (fun v ->
+          if v.failed = None then
+            match size v.cache_file with
+            | Some n -> v.bytes <- n
+            | None -> v.failed <- Some "missing from the cache")
+        all;
+      Ok (List.length todo, seconds)
+
+let mime v =
+  match v.op with
+  | Webp _ -> "image/webp"
+  | Social -> "image/jpeg"
+  | Icon (Icons.Ico _) -> "image/x-icon"
+  | Icon _ -> "image/png"
+
+let data_url v =
+  "data:" ^ mime v ^ ";base64," ^ Base64.encode (Option.value ~default:"" (Fs.read v.cache_file))

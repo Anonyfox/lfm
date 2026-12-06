@@ -1,0 +1,38 @@
+(** An encoded image (6.2): what is made from which source, its cache entry keyed by every input
+    (source bytes, operation, encoder recipe, fonts), and its content-hashed name under [_assets/].
+*)
+
+type op =
+  | Webp of int  (** A WebP at this width. *)
+  | Social  (** The 1200×630 JPEG share image. *)
+  | Icon of Icons.size
+
+type t = private {
+  src : string;  (** The source as encoded: a rendered SVG lives in the cache. *)
+  op : op;
+  cache_file : string;
+  name : string;  (** Inside [_assets/]. *)
+  fonts : string list;  (** Font files for an SVG's text (share cards). *)
+  width : int;
+  mutable bytes : int;  (** After {!encode}. *)
+  mutable failed : string option;  (** After {!encode}: why it could not be made. *)
+}
+
+type registry
+(** The variants of one compile, each once however often it is asked for. *)
+
+val registry : string -> registry
+(** Variants cached in this folder. *)
+
+val get : registry -> digest:string -> display:string -> ?fonts:string list -> string -> op -> t
+(** [get r ~digest ~display src op]: the variant of [src] (whose bytes hash to [digest]); its file
+    name comes from [display], the path the author wrote. *)
+
+val all : registry -> t list
+
+val encode : registry -> (int * float, string) result
+(** Encode every variant the cache lacks, in one call: how many and in how many seconds, or why the
+    encoder failed as a whole. Each variant's [bytes] or [failed] is set. *)
+
+val ok : t -> bool
+val data_url : t -> string

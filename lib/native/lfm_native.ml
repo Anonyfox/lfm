@@ -1,4 +1,4 @@
-module J = Lfm_base.Json_src
+open Lfm_base
 
 external rs_version : unit -> string = "lfm_native_rs_version"
 external go_version : unit -> string = "lfm_native_go_version"
@@ -11,52 +11,67 @@ let engines () = [ ("native", rs_version ()); ("go", go_version ()) ]
 
 type problem = { message : string; file : string; line : int; column : int }
 
-(* Reading the engines' JSON responses. *)
-let field k (v : J.t) =
-  match v.value with
-  | J.Object l -> List.find_map (fun ((key : J.key), x) -> if key.name = k then Some x else None) l
-  | _ -> None
+(* ── Answers: decoded strictly. A malformed answer, a panic or an engine's own error is an [Error]
+   for the caller to report; nothing falls back to an empty default. ── *)
 
-let str k v = match field k v with Some { value = J.String s; _ } -> s | _ -> ""
-let int k v = match field k v with Some { value = J.Int i; _ } -> i | _ -> 0
-let bool k v = match field k v with Some { value = J.Bool b; _ } -> b | _ -> false
-let list k v = match field k v with Some { value = J.Array l; _ } -> l | _ -> []
+exception Malformed of string
+
+let malformed what = raise (Malformed what)
+let fields = function `Assoc l -> l | _ -> malformed "an object was expected"
+let opt k v = List.assoc_opt k (fields v)
+let req k v = match opt k v with Some x -> x | None -> malformed ("no field " ^ k)
+let str k v = match req k v with `String s -> s | _ -> malformed (k ^ " is not a string")
+let int k v = match req k v with `Int i -> i | _ -> malformed (k ^ " is not an integer")
+let bool k v = match req k v with `Bool b -> b | _ -> malformed (k ^ " is not a boolean")
+
+(* Go writes an empty list as [null] when it is nil; both mean "none". *)
+let list k v =
+  match opt k v with
+  | Some (`List l) -> l
+  | Some `Null | None -> []
+  | _ -> malformed (k ^ " is not a list")
+
+let opt_str k v = match opt k v with Some (`String s) -> Some s | _ -> None
 
 let strings k v =
-  List.filter_map
-    (fun (x : J.t) -> match x.value with J.String s -> Some s | _ -> None)
-    (list k v)
+  List.map (function `String s -> s | _ -> malformed (k ^ " holds a non-string")) (list k v)
+
+let opt_int k v = match opt k v with Some (`Int i) -> i | _ -> 0
 
 let problems k v =
   List.map
     (fun p ->
       {
-        message = (match str "message" p with "" -> str "text" p | m -> m);
-        file = str "file" p;
-        line = int "line" p;
-        column = int "column" p;
+        message = (match opt_str "message" p with Some m -> m | None -> str "text" p);
+        file = Option.value ~default:"" (opt_str "file" p);
+        line = opt_int "line" p;
+        column = opt_int "column" p;
       })
     (list k v)
 
-let parse what s =
-  match J.parse ~file:what s with
-  | Ok v -> v
-  | Error _ ->
-      {
-        value = J.Object [];
-        span =
-          {
-            start = { line = 1; column = 1; offset = 0 };
-            stop = { line = 1; column = 1; offset = 0 };
-          };
-      }
+(* One engine call: the answer decoded by [decode], or why there is none. *)
+let call engine f request decode =
+  match Json.of_string (f request) with
+  | Error e -> Error (Printf.sprintf "%s answered with unreadable JSON (%s)" engine e)
+  | Ok v -> (
+      match opt_str "error" v with
+      | Some e -> Error (Printf.sprintf "%s failed: %s" engine e)
+      | None -> (
+          try Ok (decode v)
+          with Malformed what -> Error (Printf.sprintf "%s answered malformed: %s" engine what)))
+
+(* Pair answers with requests by position; a count that differs is a malformed answer. *)
+let paired what requests answers =
+  if List.length requests <> List.length answers then
+    malformed
+      (Printf.sprintf "%d %s asked, %d answered" (List.length requests) what (List.length answers));
+  List.combine requests answers
 
 module Css = struct
-  type sheet = { id : string; path : string; code : string }
+  type sheet = { path : string; code : string }
   type url = { placeholder : string; url : string; file : string; line : int; column : int }
 
   type result = {
-    id : string;
     code : string;
     errors : problem list;
     warnings : problem list;
@@ -65,50 +80,51 @@ module Css = struct
   }
 
   let bundle ~minify (sheets : sheet list) =
-    if sheets = [] then []
+    if sheets = [] then Ok []
     else
-      let req =
-        Lfm_base.Json.to_string
+      let request =
+        Json.to_string
           (`Assoc
              [
                ("minify", `Bool minify);
                ( "sheets",
                  `List
-                   (List.map
-                      (fun (s : sheet) ->
+                   (List.mapi
+                      (fun i (s : sheet) ->
                         `Assoc
                           [
-                            ("id", `String s.id); ("path", `String s.path); ("code", `String s.code);
+                            ("id", `String (string_of_int i));
+                            ("path", `String s.path);
+                            ("code", `String s.code);
                           ])
                       sheets) );
              ])
       in
-      let r = parse "lightningcss" (css_bundle req) in
-      List.map
-        (fun x ->
-          {
-            id = str "id" x;
-            code = str "code" x;
-            errors = problems "errors" x;
-            warnings = problems "warnings" x;
-            imports = strings "imports" x;
-            urls =
-              List.map
-                (fun u ->
-                  {
-                    placeholder = str "placeholder" u;
-                    url = str "url" u;
-                    file = str "file" u;
-                    line = int "line" u;
-                    column = int "column" u;
-                  })
-                (list "urls" x);
-          })
-        (list "sheets" r)
+      call "Lightning CSS" css_bundle request (fun v ->
+          paired "sheets" sheets (list "sheets" v)
+          |> List.map (fun (_, x) ->
+              {
+                code = str "code" x;
+                errors = problems "errors" x;
+                warnings = problems "warnings" x;
+                imports = strings "imports" x;
+                urls =
+                  List.map
+                    (fun u ->
+                      {
+                        placeholder = str "placeholder" u;
+                        url = str "url" u;
+                        file = str "file" u;
+                        line = int "line" u;
+                        column = int "column" u;
+                      })
+                    (list "urls" x);
+              }))
 end
 
 module Js = struct
-  type entry = { id : string; path : string; code : string; loader : string }
+  type loader = Js | Ts | Tsx | Jsx
+  type entry = { id : string; path : string; code : string; loader : loader }
   type output = { path : string; code : string }
 
   type result = {
@@ -119,20 +135,24 @@ module Js = struct
     warnings : problem list;
   }
 
+  let loader_name = function Js -> "js" | Ts -> "ts" | Tsx -> "tsx" | Jsx -> "jsx"
+
   let enc (e : entry) =
     `Assoc
       [
         ("id", `String e.id);
         ("path", `String e.path);
         ("code", `String e.code);
-        ("loader", `String e.loader);
+        ("loader", `String (loader_name e.loader));
       ]
 
+  let empty = { outputs = []; entries = []; imports = []; errors = []; warnings = [] }
+
   let bundle ~minify ~splitting ~outdir ?(modules = []) (entries : entry list) =
-    if entries = [] then { outputs = []; entries = []; imports = []; errors = []; warnings = [] }
+    if entries = [] then Ok empty
     else
-      let req =
-        Lfm_base.Json.to_string
+      let request =
+        Json.to_string
           (`Assoc
              [
                ("minify", `Bool minify);
@@ -142,77 +162,60 @@ module Js = struct
                ("modules", `List (List.map enc modules));
              ])
       in
-      let r = parse "esbuild" (js_bundle req) in
-      let obj k = match field k r with Some { value = J.Object l; _ } -> l | _ -> [] in
-      {
-        outputs =
-          List.map (fun x -> { path = str "path" x; code = str "code" x }) (list "outputs" r);
-        entries =
-          List.filter_map
-            (fun ((k : J.key), (v : J.t)) ->
-              match v.value with J.String s -> Some (k.name, s) | _ -> None)
-            (obj "entries");
-        imports =
-          List.map
-            (fun ((k : J.key), (v : J.t)) ->
-              ( k.name,
-                List.filter_map
-                  (fun (x : J.t) -> match x.value with J.String s -> Some s | _ -> None)
-                  (match v.value with J.Array l -> l | _ -> []) ))
-            (obj "imports");
-        errors = problems "errors" r;
-        warnings = problems "warnings" r;
-      }
+      call "esbuild" js_bundle request (fun v ->
+          let obj k =
+            match opt k v with Some (`Assoc l) -> l | Some `Null | None -> [] | _ -> malformed k
+          in
+          let string_list = function
+            | `List l -> List.map (function `String s -> s | _ -> malformed "imports") l
+            | `Null -> []
+            | _ -> malformed "imports"
+          in
+          {
+            outputs =
+              List.map (fun x -> { path = str "path" x; code = str "code" x }) (list "outputs" v);
+            entries =
+              List.map
+                (fun (k, x) -> match x with `String s -> (k, s) | _ -> malformed "entries")
+                (obj "entries");
+            imports = List.map (fun (k, x) -> (k, string_list x)) (obj "imports");
+            errors = problems "errors" v;
+            warnings = problems "warnings" v;
+          })
 end
 
 module Image = struct
-  type info = {
-    path : string;
-    format : string;
-    width : int;
-    height : int;
-    alpha : bool;
-    animated : bool;
-    error : string;
-  }
+  type format = Jpeg | Png | Webp | Gif | Svg
+  type info = { format : format; width : int; height : int; alpha : bool; animated : bool }
+
+  let format_of = function
+    | "jpeg" -> Jpeg
+    | "png" -> Png
+    | "webp" -> Webp
+    | "gif" -> Gif
+    | "svg" -> Svg
+    | f -> malformed ("unknown format " ^ f)
 
   let probe files =
-    if files = [] then []
+    if files = [] then Ok []
     else
-      let req =
-        Lfm_base.Json.to_string (`Assoc [ ("files", `List (List.map (fun f -> `String f) files)) ])
+      let request =
+        Json.to_string (`Assoc [ ("files", `List (List.map (fun f -> `String f) files)) ])
       in
-      let r = parse "image probe" (image_probe req) in
-      let got =
-        List.map
-          (fun x ->
-            {
-              path = str "path" x;
-              format = str "format" x;
-              width = int "width" x;
-              height = int "height" x;
-              alpha = bool "alpha" x;
-              animated = bool "animated" x;
-              error = String.trim (str "error" x);
-            })
-          (list "images" r)
-      in
-      (* A response that lost an entry (it never should) still answers every file. *)
-      List.map
-        (fun f ->
-          match List.find_opt (fun i -> i.path = f) got with
-          | Some i -> i
-          | None ->
-              {
-                path = f;
-                format = "";
-                width = 0;
-                height = 0;
-                alpha = false;
-                animated = false;
-                error = "not probed";
-              })
-        files
+      call "the image probe" image_probe request (fun v ->
+          paired "images" files (list "images" v)
+          |> List.map (fun (_, x) ->
+              match opt_str "error" x with
+              | Some e -> Error (String.trim e)
+              | None ->
+                  Ok
+                    {
+                      format = format_of (str "format" x);
+                      width = int "width" x;
+                      height = int "height" x;
+                      alpha = bool "alpha" x;
+                      animated = bool "animated" x;
+                    }))
 
   type kind = Webp | Jpeg | Png | Ico
   type fit = Scale | Cover | Pad of float
@@ -231,8 +234,8 @@ module Image = struct
     { path; kind; width; height; fit; quality; background }
 
   type job = { src : string; outs : out list; fonts : string list }
-  type written = { path : string; width : int; height : int; bytes : int; error : string }
-  type result = { src : string; width : int; height : int; error : string; outs : written list }
+  type written = { width : int; height : int; bytes : int }
+  type decoded = { width : int; height : int; outs : (written, string) Stdlib.result list }
 
   let enc_out (o : out) =
     `Assoc
@@ -253,10 +256,10 @@ module Image = struct
       | None -> [])
 
   let encode jobs =
-    if jobs = [] then []
+    if jobs = [] then Ok []
     else
-      let req =
-        Lfm_base.Json.to_string
+      let request =
+        Json.to_string
           (`Assoc
              [
                ( "jobs",
@@ -272,64 +275,49 @@ module Image = struct
                       jobs) );
              ])
       in
-      let r = parse "image encoder" (image_encode req) in
-      let got = list "jobs" r in
-      List.mapi
-        (fun i (j : job) ->
-          match List.nth_opt got i with
-          | Some x ->
-              {
-                src = j.src;
-                width = int "width" x;
-                height = int "height" x;
-                error = String.trim (str "error" x);
-                outs =
-                  List.map
-                    (fun w ->
-                      {
-                        path = str "path" w;
-                        width = int "width" w;
-                        height = int "height" w;
-                        bytes = int "bytes" w;
-                        error = String.trim (str "error" w);
-                      })
-                    (list "outs" x);
-              }
-          | None ->
-              {
-                src = j.src;
-                width = 0;
-                height = 0;
-                error = "the image encoder did not answer";
-                outs = [];
-              })
-        jobs
+      call "the image encoder" image_encode request (fun v ->
+          paired "images" jobs (list "jobs" v)
+          |> List.map (fun ((j : job), x) ->
+              match opt_str "error" x with
+              | Some e -> Error (String.trim e)
+              | None ->
+                  Ok
+                    {
+                      width = int "width" x;
+                      height = int "height" x;
+                      outs =
+                        paired "variants" j.outs (list "outs" x)
+                        |> List.map (fun (_, w) ->
+                            match opt_str "error" w with
+                            | Some e -> Error (String.trim e)
+                            | None ->
+                                Ok
+                                  {
+                                    width = int "width" w;
+                                    height = int "height" w;
+                                    bytes = int "bytes" w;
+                                  });
+                    }))
 end
 
 (* ── Tests: the engines through the real archives ── *)
 
-let tmp =
-  let d =
-    Filename.concat (Filename.get_temp_dir_name ())
-      (Printf.sprintf "lfm-native-%d" (Unix.getpid ()))
-  in
-  (try Sys.mkdir d 0o755 with Sys_error _ -> ());
-  d
-
-let write f s = Out_channel.with_open_bin (Filename.concat tmp f) (fun oc -> output_string oc s)
+let write dir f s = Fs.write_atomic (Filename.concat dir f) s
+let ok = function Ok v -> v | Error e -> failwith e
 
 let%test
     "css: nesting lowered, imports inlined, minified [budget 300ms: first call warms the engine]" =
-  write "base.css" "body { margin: 0 }";
+  Fs.with_temp_dir "lfm-native" @@ fun tmp ->
+  write tmp "base.css" "body { margin: 0 }";
   match
-    Css.bundle ~minify:true
-      [
-        {
-          id = "p";
-          path = Filename.concat tmp "page.css";
-          code = "@import \"./base.css\";\n.a { color: red; & .b { color: blue } }";
-        };
-      ]
+    ok
+      (Css.bundle ~minify:true
+         [
+           {
+             path = Filename.concat tmp "page.css";
+             code = "@import \"./base.css\";\n.a { color: red; & .b { color: blue } }";
+           };
+         ])
   with
   | [ r ] ->
       r.errors = []
@@ -338,66 +326,65 @@ let%test
   | _ -> false
 
 let%test "css: every url() is a placeholder, attributed to the file that wrote it" =
-  write "fonts.css" "@font-face { font-family: A; src: url(./a.woff2) }";
+  Fs.with_temp_dir "lfm-native" @@ fun tmp ->
+  write tmp "fonts.css" "@font-face { font-family: A; src: url(./a.woff2) }";
   match
-    Css.bundle ~minify:true
-      [
-        {
-          id = "p";
-          path = Filename.concat tmp "page.css";
-          code = "@import \"./fonts.css\";\n.h { background: url('img/x.png') }";
-        };
-      ]
+    ok
+      (Css.bundle ~minify:true
+         [
+           {
+             path = Filename.concat tmp "page.css";
+             code = "@import \"./fonts.css\";\n.h { background: url('img/x.png') }";
+           };
+         ])
   with
   | [ r ] -> (
       match
         List.sort compare (List.map (fun (u : Css.url) -> (u.url, Filename.basename u.file)) r.urls)
       with
       | [ ("./a.woff2", "fonts.css"); ("img/x.png", "page.css") ] ->
-          List.for_all
-            (fun (u : Css.url) ->
-              let n = String.length u.placeholder in
-              let rec has i =
-                i + n <= String.length r.code
-                && (String.sub r.code i n = u.placeholder || has (i + 1))
-              in
-              has 0)
-            r.urls
+          List.for_all (fun (u : Css.url) -> Text.contains r.code u.placeholder) r.urls
       | _ -> false)
   | _ -> false
 
-let%test "css: a problem has the author's line and column, as an error or a recovered warning" =
+let%test "css: a problem has the author's line and column; a root-absolute import is refused" =
   match
-    Css.bundle ~minify:true
-      [ { id = "p"; path = "/x/page.css"; code = ".a { color: red }\n.b[ { color: blue }\n" } ]
+    ok
+      (Css.bundle ~minify:true
+         [
+           { path = "/x/page.css"; code = ".a { color: red }\n.b[ { color: blue }\n" };
+           { path = "/x/other.css"; code = "@import \"/etc/x.css\";" };
+         ])
   with
-  | [ r ] -> (
-      match r.errors @ r.warnings with
-      | p :: _ -> p.file = "/x/page.css" && p.line >= 2
-      | [] -> false)
+  | [ r; root ] -> (
+      (match r.errors @ r.warnings with
+        | p :: _ -> p.file = "/x/page.css" && p.line >= 2
+        | [] -> false)
+      && match root.errors with p :: _ -> Text.contains p.message "filesystem root" | [] -> false)
   | _ -> false
 
 let%test
     "js: two entries share a chunk; errors and missing imports are located [budget 300ms: esbuild]"
     =
-  write "shared.js" "export const greet = (n) => 'hi ' + n;";
-  let e id code = { Js.id; path = Filename.concat tmp (id ^ ".js"); code; loader = "js" } in
+  Fs.with_temp_dir "lfm-native" @@ fun tmp ->
+  write tmp "shared.js" "export const greet = (n) => 'hi ' + n;";
+  let e id code = { Js.id; path = Filename.concat tmp (id ^ ".js"); code; loader = Js } in
   let r =
-    Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out")
-      [
-        e "a" "import {greet} from './shared.js'; console.log(greet('a'));";
-        e "b" "import {greet} from './shared.js'; console.log(greet('b'));";
-      ]
+    ok
+      (Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out")
+         [
+           e "a" "import {greet} from './shared.js'; console.log(greet('a'));";
+           e "b" "import {greet} from './shared.js'; console.log(greet('b'));";
+         ])
   in
   let bad =
-    Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out")
-      [ e "c" "const x = ;\nimport y from './nope.js';" ]
+    ok
+      (Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out")
+         [ e "c" "const x = ;\nimport y from './nope.js';" ])
   in
   r.errors = []
   && List.length r.entries = 2
-  && List.exists
-       (fun (o : Js.output) -> String.length o.path > 6 && String.sub o.path 0 6 = "chunk-")
-       r.outputs
+  && List.exists (fun (o : Js.output) -> String.starts_with ~prefix:"chunk-" o.path) r.outputs
   &&
   match bad.errors with
   | e1 :: _ -> e1.line = 1 && e1.column > 1 && Filename.basename e1.file = "c.js"
@@ -407,71 +394,87 @@ let fixture f = Filename.concat "testdata" f
 
 let%test "image probe: orientation, profile, alpha, animation, SVG and errors, in order" =
   match
-    Image.probe
-      (List.map fixture
-         [ "oriented.jpg"; "p3.png"; "alpha.png"; "anim.gif"; "logo.svg"; "broken.jpg"; "nope.png" ])
+    ok
+      (Image.probe
+         (List.map fixture
+            [
+              "oriented.jpg";
+              "p3.png";
+              "alpha.png";
+              "anim.gif";
+              "logo.svg";
+              "broken.jpg";
+              "nope.png";
+            ]))
   with
-  | [ o; p; a; g; s; b; n ] ->
-      (o.format, o.width, o.height) = ("jpeg", 30, 60)
-      && (p.format, p.width, p.height, p.alpha) = ("png", 64, 48, false)
+  | [ Ok o; Ok p; Ok a; Ok g; Ok s; Error _; Error _ ] ->
+      (o.format, o.width, o.height) = (Jpeg, 30, 60)
+      && (p.format, p.width, p.height, p.alpha) = (Png, 64, 48, false)
       && a.alpha && g.animated && (not o.animated)
-      && (s.format, s.width, s.height) = ("svg", 32, 32)
-      && b.error <> "" && n.error <> "" && n.format = ""
+      && (s.format, s.width, s.height) = (Svg, 32, 32)
   | _ -> false
 
 let%test "image encode: one decode, every variant written, sizes reported [budget 400ms: encoders]"
     =
-  let out = Filename.concat tmp "img" in
-  let o name = Filename.concat out name in
+  Fs.with_temp_dir "lfm-native" @@ fun tmp ->
+  let o name = Filename.concat tmp name in
   let r =
-    Image.encode
-      [
-        {
-          src = fixture "oriented.jpg";
-          fonts = [];
-          outs =
-            [
-              Image.out ~kind:Webp ~width:20 (o "a-20.webp");
-              Image.out ~kind:Webp ~width:400 (o "a-big.webp");
-              Image.out ~kind:Jpeg ~width:40 ~height:20 ~fit:Cover (o "a.jpg");
-            ];
-        };
-        {
-          src = fixture "logo.svg";
-          fonts = [];
-          outs =
-            [
-              Image.out ~kind:Png ~width:180 (o "touch.png");
-              Image.out ~kind:Ico ~width:32 (o "favicon.ico");
-              Image.out ~kind:Png ~width:512 ~fit:(Pad 0.8) ~background:(255, 255, 255, 255)
-                (o "maskable.png");
-            ];
-        };
-        {
-          src = fixture "broken.jpg";
-          fonts = [];
-          outs = [ Image.out ~kind:Webp ~width:10 (o "x") ];
-        };
-      ]
+    ok
+      (Image.encode
+         [
+           {
+             src = fixture "oriented.jpg";
+             fonts = [];
+             outs =
+               [
+                 Image.out ~kind:Webp ~width:20 (o "a-20.webp");
+                 Image.out ~kind:Webp ~width:400 (o "a-big.webp");
+                 Image.out ~kind:Jpeg ~width:40 ~height:20 ~fit:Cover (o "a.jpg");
+               ];
+           };
+           {
+             src = fixture "logo.svg";
+             fonts = [];
+             outs =
+               [
+                 Image.out ~kind:Png ~width:180 (o "touch.png");
+                 Image.out ~kind:Ico ~width:32 (o "favicon.ico");
+                 Image.out ~kind:Png ~width:512 ~fit:(Pad 0.8) ~background:(255, 255, 255, 255)
+                   (o "maskable.png");
+               ];
+           };
+           {
+             src = fixture "broken.jpg";
+             fonts = [];
+             outs = [ Image.out ~kind:Webp ~width:10 (o "x") ];
+           };
+         ])
+  in
+  let dims l =
+    List.map (function Ok (w : Image.written) -> Some (w.width, w.height) | Error _ -> None) l
   in
   match r with
-  | [ a; s; b ] ->
-      let dims (w : Image.written) = (w.width, w.height) in
+  | [ Ok a; Ok s; Error _ ] ->
       (a.width, a.height) = (30, 60)
-      && List.map dims a.outs = [ (20, 40); (30, 60); (40, 20) ]
-      && List.for_all (fun (w : Image.written) -> w.error = "" && w.bytes > 0) (a.outs @ s.outs)
-      && List.map dims s.outs = [ (180, 180); (32, 32); (512, 512) ]
-      && List.for_all (fun (w : Image.written) -> Sys.file_exists w.path) (a.outs @ s.outs)
-      && b.error <> ""
+      && dims a.outs = [ Some (20, 40); Some (30, 60); Some (40, 20) ]
+      && dims s.outs = [ Some (180, 180); Some (32, 32); Some (512, 512) ]
+      && List.for_all Sys.file_exists
+           (List.map o
+              [ "a-20.webp"; "a-big.webp"; "a.jpg"; "touch.png"; "favicon.ico"; "maskable.png" ])
       && (not (Sys.file_exists (o "x")))
       (* Metadata is dropped: the camera's make is in the source and in no output. *)
-      &&
-      let has s file =
-        let b = In_channel.with_open_bin file In_channel.input_all in
-        let n = String.length s in
-        let rec go i = i + n <= String.length b && (String.sub b i n = s || go (i + 1)) in
-        go 0
-      in
-      has "SecretCam" (fixture "oriented.jpg")
-      && List.for_all (fun (w : Image.written) -> not (has "SecretCam" w.path)) a.outs
+      && Text.contains (Option.get (Fs.read (fixture "oriented.jpg"))) "SecretCam"
+      && List.for_all
+           (fun f -> not (Text.contains (Option.get (Fs.read (o f))) "SecretCam"))
+           [ "a-20.webp"; "a-big.webp"; "a.jpg" ]
   | _ -> false
+
+let%test "a malformed answer is an error, never an empty default" =
+  Result.is_error
+    (call "test"
+       (fun _ -> "{\"sheets\":[{}]}")
+       ""
+       (fun v -> List.map (str "code") (list "sheets" v)))
+  && call "test" (fun _ -> "{\"error\":\"panic: boom\"}") "" (fun _ -> ())
+     = Error "test failed: panic: boom"
+  && Result.is_error (call "test" (fun _ -> "not json") "" (fun _ -> ()))

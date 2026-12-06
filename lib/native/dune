@@ -27,7 +27,7 @@
   (flags
    (:standard -O2))
   (names lfm_native_stubs))
- (libraries lfm_base threads.posix unix fennec_hunt_prop)
+ (libraries lfm_base unix)
  (inline_tests
   (deps
    (glob_files testdata/*))

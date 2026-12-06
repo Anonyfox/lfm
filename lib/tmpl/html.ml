@@ -34,6 +34,99 @@ let escape_text s =
       s;
     Buffer.contents b
 
+(* Attribute values and text in the tree are escaped; [unescape] gives the plain text back: the five
+   entities lfm writes, and numeric references. *)
+let unescape s =
+  if not (String.contains s '&') then s
+  else
+    let b = Buffer.create (String.length s) in
+    let n = String.length s in
+    let rec go i =
+      if i < n then
+        if s.[i] <> '&' then (
+          Buffer.add_char b s.[i];
+          go (i + 1))
+        else
+          match String.index_from_opt s i ';' with
+          | Some j when j - i <= 10 -> (
+              let e = String.sub s (i + 1) (j - i - 1) in
+              let code =
+                if String.length e > 1 && e.[0] = '#' then
+                  if e.[1] = 'x' || e.[1] = 'X' then
+                    int_of_string_opt ("0x" ^ String.sub e 2 (String.length e - 2))
+                  else int_of_string_opt (String.sub e 1 (String.length e - 1))
+                else None
+              in
+              match (e, code) with
+              | "amp", _ ->
+                  Buffer.add_char b '&';
+                  go (j + 1)
+              | "lt", _ ->
+                  Buffer.add_char b '<';
+                  go (j + 1)
+              | "gt", _ ->
+                  Buffer.add_char b '>';
+                  go (j + 1)
+              | "quot", _ ->
+                  Buffer.add_char b '"';
+                  go (j + 1)
+              | "apos", _ ->
+                  Buffer.add_char b '\'';
+                  go (j + 1)
+              | _, Some c when Uchar.is_valid c ->
+                  Buffer.add_utf_8_uchar b (Uchar.of_int c);
+                  go (j + 1)
+              | _ ->
+                  Buffer.add_char b '&';
+                  go (i + 1))
+          | _ ->
+              Buffer.add_char b '&';
+              go (i + 1)
+    in
+    go 0;
+    Buffer.contents b
+
+let rec text nodes =
+  String.concat ""
+    (List.map
+       (function
+         | Text t -> unescape t
+         | Element { children; _ } | Origin (_, children) -> text children
+         | Raw _ | Comment _ | Doctype _ -> "")
+       nodes)
+
+module Attr = struct
+  type t = (string * string option) list
+
+  let get (attrs : t) k = Option.map unescape (Option.join (List.assoc_opt k attrs))
+  let mem (attrs : t) k = List.mem_assoc k attrs
+
+  let set k v (attrs : t) : t =
+    let v = Some (escape_text v) in
+    if List.mem_assoc k attrs then
+      List.map (fun (k', x) -> if k' = k then (k, v) else (k', x)) attrs
+    else attrs @ [ (k, v) ]
+
+  let remove ks (attrs : t) : t = List.filter (fun (k, _) -> not (List.mem k ks)) attrs
+
+  let tokens (attrs : t) k =
+    match get attrs k with
+    | Some v ->
+        String.split_on_char ' ' (String.lowercase_ascii v)
+        |> List.concat_map (String.split_on_char '\t')
+        |> List.filter (( <> ) "")
+    | None -> []
+end
+
+let element name attrs =
+  Element
+    {
+      name;
+      attrs = List.map (fun (k, v) -> (k, Some (escape_text v))) attrs;
+      children = [];
+      self_closing = false;
+    }
+
 let rec write b = function
   | Text s | Raw s -> Buffer.add_string b s
   | Comment s -> Buffer.add_string b ("<!--" ^ s ^ "-->")
@@ -127,3 +220,10 @@ let%test "size is the serialised length" =
     ]
   in
   size n = String.length (to_string n)
+
+let%test "attributes are read as plain text and written escaped" =
+  let a = Attr.set "alt" "Tom & \"Jerry\"" [ ("rel", Some "Icon  apple-touch-icon") ] in
+  Attr.get a "alt" = Some "Tom & \"Jerry\""
+  && List.assoc "alt" a = Some "Tom &amp; &#34;Jerry&#34;"
+  && Attr.tokens a "rel" = [ "icon"; "apple-touch-icon" ]
+  && unescape "a&#47;b&#x2F;c&amp;d&bogus;" = "a/b/c&d&bogus;"
