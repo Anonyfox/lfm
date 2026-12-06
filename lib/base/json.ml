@@ -132,7 +132,8 @@ let of_string src =
     go !i;
     Buffer.contents b
   in
-  (* JSON's grammar exactly: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? *)
+  (* JSON's grammar exactly: an optional minus, 0 or digits not starting with 0, an optional
+     fraction, an optional exponent. *)
   let number () =
     let start = !i in
     let at c = !i < n && src.[!i] = c in
