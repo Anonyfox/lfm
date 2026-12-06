@@ -87,6 +87,11 @@ let lower = String.lowercase_ascii
 (* An expression may not sit inside a JS or CSS string or comment: refused with the right fix. *)
 let refuse_in_literal ~js (e : A.expr) (where : Lit.where) =
   let lang = if js then "JS" else "CSS" in
+  (* A script value is printed as a JS literal already: | tojson would make a string of the JSON. *)
+  (match e.e with
+  | A.Filter { name = Tojson; _ } when js ->
+      raise (A.Problem (e.loc, "Values in a script are JSON literals already.", "Drop | tojson."))
+  | _ -> ());
   match where with
   | In_code -> ()
   | In_comment ->
@@ -1126,3 +1131,7 @@ let%test "raw text ends where a browser ends it; <!-- in a script is refused" =
     | Ok [ Raw_element { body = [ Lit "a{}" ]; _ } ] -> true
     | _ -> false)
   && not (ok "<script>s = '<!--<script>';</script>")
+
+let%test "| tojson in a script or a JS file is refused, before rendering" =
+  (not (ok "<script>const c = {{ page.cfg | tojson }};</script>"))
+  && Result.is_error (raw_st ~js:true "const c = {{ page.cfg | tojson }};")

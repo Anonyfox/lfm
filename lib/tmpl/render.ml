@@ -629,12 +629,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
               (List.map
                  (function
                    | Structure.Lit s -> s
-                   | Structure.Hole e when name = "script" -> (
-                       match e.e with
-                       | Filter { name = Tojson; _ } ->
-                           fail Tmpl_rules.render e.loc
-                             "Values in a script are JSON literals already." "Drop | tojson."
-                       | _ -> json_literal e.loc (eval env sc e))
+                   | Structure.Hole e when name = "script" -> json_literal e.loc (eval env sc e)
                    | Structure.Hole e ->
                        css_check e.loc (scalar e.loc ~where:"a style element" (eval env sc e)))
                  body)
@@ -864,9 +859,6 @@ let%test "scripts get JSON literals that cannot close the tag" =
       "<script>const s = \
        \"\\u003c\\u002fscript>\\u003cscript>alert(1)\\u003c\\u002fscript>\\u2028\", n = 3, xs = \
        [1,\"\\u003c\"], m = {\"k\":true};</script>"
-
-let%test "tojson inside a script is refused" =
-  rc_fix "<script>x = {{ page.xs | tojson }}</script>" = "Drop | tojson."
 
 let%test "URL attributes refuse unsafe schemes" =
   rc_fix {|<a href="{{ page.js }}"></a>|}

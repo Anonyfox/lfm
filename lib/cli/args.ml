@@ -8,8 +8,8 @@ type parsed = {
 }
 
 type t =
-  | Guide
-  | Help of Spec.command
+  | Guide of { json : bool }
+  | Help of { command : Spec.command; json : bool }
   | Run of parsed
   | Usage_error of { command : Spec.command option; json : bool; finding : Diagnostic.t }
 
@@ -122,6 +122,15 @@ let parse_command (c : Spec.command) args =
               "Remove the extra ones."
           else Run { command = c; action; positionals = pos; flags })
 
+(* --help or -h before a "--": after it, every word is an argument. *)
+let asks_help args =
+  let rec go = function
+    | [] | "--" :: _ -> false
+    | ("--help" | "-h") :: _ -> true
+    | _ :: rest -> go rest
+  in
+  go args
+
 let parse args =
   (* Flags before the command (lfm --json compile) belong to it. *)
   let rec split_leading acc = function
@@ -133,18 +142,18 @@ let parse args =
   in
   let leading, rest = split_leading [] args in
   match rest with
-  | [] when leading = [] -> Guide
+  | [] when leading = [] -> Guide { json = false }
   | [] ->
       usage_error ~json:(wants_json leading)
         (Printf.sprintf "%s needs a command." (String.concat " " leading))
         "Run lfm for the guide and every command."
-  | ("--help" | "-h") :: _ -> Guide
+  | ("--help" | "-h") :: more -> Guide { json = wants_json (leading @ more) }
   | ("--version" | "-V") :: more -> parse_command Spec.version (leading @ more)
   | name :: more -> (
       let rest = leading @ more in
       let json = wants_json rest in
       match Spec.find name with
-      | Some c when List.mem "--help" rest || List.mem "-h" rest -> Help c
+      | Some c when asks_help rest -> Help { command = c; json }
       | Some c -> parse_command c rest
       | None -> (
           match List.assoc_opt name Spec.retired with
@@ -206,4 +215,14 @@ let%test
   &&
   match parse [ "check"; "x"; "--origin"; "a"; "--origin"; "b" ] with
   | Usage_error { finding; _ } -> finding.message = "--origin is given twice."
+  | _ -> false
+
+let%test "--help with --json is JSON; -h after -- is an argument" =
+  (match parse [ "compile"; "--help"; "--json" ] with
+    | Help { json = true; _ } -> true
+    | _ -> false)
+  && (match parse [ "--help"; "--json" ] with Guide { json = true } -> true | _ -> false)
+  &&
+  match parse [ "config"; "--"; "-h" ] with
+  | Run { positionals = [ "-h" ]; _ } -> true
   | _ -> false

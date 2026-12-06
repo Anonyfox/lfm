@@ -49,8 +49,9 @@ let failed command findings next = Report.make command ~findings ~next
 
 (* lfm config <page> [key]: the effective config, each value with the file and line it comes from. *)
 let config_cmd ~json (p : Args.parsed) =
+  (* The spec requires the page; a key may follow. *)
   let dir, key =
-    match p.positionals with [ d ] -> (d, None) | [ d; k ] -> (d, Some k) | _ -> (".", None)
+    match p.positionals with d :: k :: _ -> (d, Some k) | d :: _ -> (d, None) | [] -> (".", None)
   in
   let fail findings next = print_report ~json ~strict:false (failed "config" findings next) in
   match Lfm_site.Discover.discover Lfm_compile.Project.fs dir with
@@ -59,8 +60,11 @@ let config_cmd ~json (p : Args.parsed) =
       let page =
         match project with
         | Standalone pg -> Some pg
+        (* A page's own folder: a group holding one page is not that page. *)
         | Site { pages; scope = [ path ]; _ } ->
-            List.find_opt (fun (pg : Lfm_site.Discover.page) -> pg.path = path) pages
+            List.find_opt
+              (fun (pg : Lfm_site.Discover.page) -> pg.path = path && pg.dir = Fs.absolute dir)
+              pages
         | Site _ -> None
       in
       match page with
@@ -75,18 +79,18 @@ let config_cmd ~json (p : Args.parsed) =
           match Lfm_compile.Project.config project pg with
           | Error ds -> fail ds "fix the config above, then run lfm config again"
           | Ok cfg -> (
-              let all = Lfm_site.Config.flatten cfg in
+              (* One resolution for both outputs: the key's value, and its leaves under the key. *)
               let leaves =
                 match key with
-                | None -> Ok all
+                | None -> Ok (Lfm_site.Config.flatten cfg)
                 | Some k -> (
-                    match
-                      List.filter
-                        (fun (path, _) -> path = k || String.starts_with ~prefix:(k ^ ".") path)
-                        all
-                    with
-                    | [] -> Error k
-                    | l -> Ok l)
+                    match Lfm_site.Config.find cfg k with
+                    | None -> Error k
+                    | Some v ->
+                        Ok
+                          (List.map
+                             (fun (path, x) -> ((if path = "" then k else k ^ "." ^ path), x))
+                             (Lfm_site.Config.flatten v)))
               in
               match leaves with
               | Error k ->
@@ -160,12 +164,20 @@ let compile_cmd ~json (p : Args.parsed) =
   Lfm_par.run @@ fun par ->
   let t0 = Unix.gettimeofday () in
   let targets = match p.positionals with [] -> [ "." ] | l -> l in
+  (* People see the wait as it happens; JSON says so in the one report. *)
+  let waited = ref false in
   let s =
     Lfm_compile.Compile.targets ~par
-      ~on_wait:(fun () -> prerr_endline "waiting for another compile of this site…")
+      ~on_wait:(fun () ->
+        waited := true;
+        if not json then prerr_endline "waiting for another compile of this site…")
       targets
   in
-  let r = Report.make "compile" ~findings:s.findings ~next:"" in
+  let r =
+    Report.make "compile" ~findings:s.findings
+      ~data:(if !waited then [ ("waited", `Bool true) ] else [])
+      ~next:""
+  in
   let e = Report.errors r and w = Report.warnings r in
   let headline =
     Printf.sprintf "compiled %s in %.0f ms · %s · %s" (plural s.pages "page")
@@ -255,10 +267,26 @@ let%test "every handler belongs to a command the command line knows" =
 
 let dispatch argv =
   match Args.parse argv with
-  | Guide ->
+  (* Help as JSON is a report like any other, its text as data. *)
+  | Guide { json = true } ->
+      quietly (fun () ->
+          emit ~json:true
+            (Report.make "lfm"
+               ~data:[ ("guide", `String (Render.guide T.plain)) ]
+               ~next:"run a command"));
+      0
+  | Guide { json = false } ->
       quietly (fun () -> print_string (Render.guide (T.detect Unix.stdout)));
       0
-  | Help c ->
+  | Help { command = c; json = true } ->
+      quietly (fun () ->
+          emit ~json:true
+            (Report.make c.name
+               ~data:
+                 [ ("usage", `String (Spec.usage c)); ("help", `String (Render.help T.plain c)) ]
+               ~next:("run " ^ Spec.usage c)));
+      0
+  | Help { command = c; json = false } ->
       quietly (fun () -> print_string (Render.help (T.detect Unix.stdout) c));
       0
   | Run p -> run p

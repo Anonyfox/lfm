@@ -9,8 +9,8 @@ type parsed = {
 }
 
 type t =
-  | Guide  (** Bare [lfm]. *)
-  | Help of Spec.command  (** [lfm <command> --help]. *)
+  | Guide of { json : bool }  (** Bare [lfm], or [lfm --help]. *)
+  | Help of { command : Spec.command; json : bool }  (** [lfm <command> --help]. *)
   | Run of parsed
   | Usage_error of { command : Spec.command option; json : bool; finding : Lfm_base.Diagnostic.t }
 
