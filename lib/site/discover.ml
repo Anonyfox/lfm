@@ -223,7 +223,7 @@ let discover fs start =
 
 (* ── Tests over an in-memory tree ── *)
 
-let mem paths =
+let%fixture mem paths =
   let dirs = Hashtbl.create 32 in
   let add_entry d e =
     let l = Option.value (Hashtbl.find_opt dirs d) ~default:[] in
@@ -246,7 +246,7 @@ let mem paths =
     paths;
   { list = (fun d -> Hashtbl.find_opt dirs d); id = (fun d -> Some d); cwd = (fun () -> "/") }
 
-let site =
+let%fixture site =
   mem
     [
       "lfm-root.json";

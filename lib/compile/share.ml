@@ -1,6 +1,6 @@
 (* Sharing tags assemble fills in (6.2, "What assemble also does"): og:image:alt from socialImage.alt,
    and the X tags from what the page already says. An authored tag is never replaced. *)
-module H = Lfm_tmpl.Html
+
 module V = Lfm_tmpl.Value
 
 let field (v : V.t) path =
@@ -56,7 +56,9 @@ let fill ~page html =
 
 let%test "X tags come from what the page says; authored tags stay" =
   let m k c = Head.meta (if String.starts_with ~prefix:"og:" k then "property" else "name") k c in
-  let head children = [ H.Element { name = "head"; attrs = []; children; self_closing = false } ] in
+  let head children =
+    [ Lfm_tmpl.Html.Element { name = "head"; attrs = []; children; self_closing = false } ]
+  in
   let page =
     V.Map
       [
@@ -65,15 +67,15 @@ let%test "X tags come from what the page says; authored tags stay" =
       ]
   in
   let out =
-    H.to_string
+    Lfm_tmpl.Html.to_string
       (fill ~page
          (head
             [
-              H.Element
+              Lfm_tmpl.Html.Element
                 {
                   name = "title";
                   attrs = [];
-                  children = [ H.Text "Sourdough &amp; you" ];
+                  children = [ Lfm_tmpl.Html.Text "Sourdough &amp; you" ];
                   self_closing = false;
                 };
               m "og:image" "https://x/a.jpg";

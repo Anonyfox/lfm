@@ -282,6 +282,9 @@ and access c e base f =
       Unknown
 
 and filter c loc name s kwargs raw_args =
+  Option.iter
+    (fun (what, fix) -> report c Tmpl_rules.render loc what fix)
+    (Ast.signature_problem name ~positional:(List.length raw_args) ~keywords:(List.map fst kwargs));
   let need what ok =
     if not ok then
       report c Tmpl_rules.render loc
@@ -290,9 +293,7 @@ and filter c loc name s kwargs raw_args =
   in
   let elem = match s with List el -> el | _ -> Unknown in
   let attr () =
-    match (raw_args, List.assoc_opt "attribute" kwargs) with
-    | { e = Ast.Str a; _ } :: _, _ | _, Some { e = Ast.Str a; _ } -> Some a
-    | _ -> None
+    match List.assoc_opt "attribute" kwargs with Some { e = Ast.Str a; _ } -> Some a | _ -> None
   in
   let check_attr a =
     match elem with
@@ -341,9 +342,7 @@ and filter c loc name s kwargs raw_args =
             (match elem with
             | Map m -> Option.value ~default:Unknown (List.assoc_opt a m)
             | _ -> Unknown)
-      | None ->
-          report c Tmpl_rules.render loc "map needs attribute=…." "Write map(attribute=\"name\").";
-          Unknown)
+      | None -> Unknown)
   | Items -> (
       match s with
       | Map m ->
@@ -641,106 +640,6 @@ let page ~file ~page:pv ~site ~components ns =
   ignore (nodes c ns);
   List.rev !(c.found.list)
 
-(* ── Tests ── *)
-
-let st ?(file = "page.html") s =
-  match Result.bind (Parser.parse ~file s) Structure.build with
-  | Ok n -> n
-  | Error d -> failwith d.message
-
-let pv =
-  V.Map
-    [
-      ("title", V.Str "T");
-      ("hero", V.Map [ ("headline", V.Str "H"); ("image", V.Str "i.webp") ]);
-      ( "posts",
-        V.List [ V.Map [ ("t", V.Str "a"); ("draft", V.Bool true) ]; V.Map [ ("t", V.Str "b") ] ] );
-      ("tags", V.List [ V.Str "x" ]);
-      ("flag", V.Bool true);
-      ("n", V.Int 2);
-    ]
-
-let site = V.Map [ ("brand", V.Str "B"); ("pages", V.List []) ]
-
-let card =
-  match
-    infer ~name:"card" ~file:"card.html"
-      (st ~file:"card.html"
-         "<a href=\"{{ href }}\">{{ title }}{{ caller() }}</a><img alt=\"{{ image.alt }}\" \
-          src=\"{{ image.src }}\">{{ site.brand }}")
-  with
-  | Ok c -> c
-  | Error _ -> failwith "card"
-
-let chk s = page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components:[ card ] (st s)
-let msgs s = List.map (fun (d : Diagnostic.t) -> d.message) (chk s)
-let fixes s = List.map (fun (d : Diagnostic.t) -> d.fix) (chk s)
-
-let%test "inputs are the free names, minus site, loop, caller and locals" =
-  card.inputs = [ "href"; "image"; "title" ] && card.uses_caller
-
-let%test "every branch is checked, taken or not, and all problems are reported" =
-  msgs
-    "{% if page.flag %}{{ page.title }}{% else %}{{ page.titel }}{% endif %}{{ page.hero.title }}"
-  = [ "page.titel is not set."; "page.hero.title is not set." ]
-
-let%test "the fix names the closest key, or the keys that exist" =
-  fixes "{{ page.hero.title }}"
-  = [
-      "page.hero has headline, image. Add \"title\" to the config, or guard it with {% if \
-       page.hero.title is defined %}.";
-    ]
-
-let%test "if and is defined guard absence; nothing else does" =
-  chk
-    "{% if page.cta %}{{ page.cta.label }}{% endif %}{% if page.x is defined and page.y %}{{ \
-     page.x.z }}{{ page.y }}{% endif %}{{ 'a' if page.q else 'b' }}"
-  = []
-  && msgs "{% if page.flag %}{{ page.cta }}{% endif %}" = [ "page.cta is not set." ]
-
-let%test "a loop's element shape is what all elements share" =
-  msgs "{% for p in page.posts %}{{ p.t }}{{ p.draft }}{% endfor %}" = [ "p.draft is not set." ]
-
-let%test "printing, filters and loops are typed before rendering" =
-  msgs
-    "{{ page.tags }}{{ page.flag }}{{ page.title | join(',') }}{% for x in page.hero %}{% endfor \
-     %}{{ page.n ~ 'x' }}"
-  = [
-      "Printing a list is not allowed: only strings and numbers print.";
-      "Printing a boolean is not allowed: only strings and numbers print.";
-      "join needs a list, not a string.";
-      "A map is looped with | items.";
-      "~ joins strings, not an integer and a string.";
-    ]
-
-let%test "component calls are checked both ways and the body against the passed shapes" =
-  msgs "{% call card(title=page.title, href='/', image=page.hero) %}x{% endcall %}"
-  = [
-      "image.alt is not set. (called at page.html:1)";
-      "image.src is not set. (called at page.html:1)";
-    ]
-  && msgs "{% call card(title=page.title, hreff='/') %}x{% endcall %}"
-     = [
-         "card needs href, image, which this call does not pass (card.html reads href, image).";
-         "card never reads hreff.";
-       ]
-  && fixes "{{ card(title='a', href='/', image={\"alt\": 'a', \"src\": 's'}) }}"
-     = [ "Write {% call card(…) %}…{% endcall %}." ]
-
-let%test "a component reading page is an error with the input fix" =
-  match infer ~name:"hero" ~file:"hero.html" (st ~file:"hero.html" "<h1>{{ page.title }}</h1>") with
-  | Error [ d ] -> d.fix = "Pass the value as an input: hero(title=page.title), and read title."
-  | _ -> false
-
-let%test "component names" =
-  component_name "site_footer" = Ok ()
-  && Result.is_error (component_name "site-footer")
-  && Result.is_error (component_name "page")
-  && Result.is_error (component_name "join")
-
-let%test "an unknown name in a page" =
-  fixes "{{ title }}" = [ "Use page or site, a loop variable, or a name set with {% set %}." ]
-
 (* ── Fields read anywhere: what makes a config key used ── *)
 
 let fields ns =
@@ -831,13 +730,6 @@ let fields ns =
   go ns;
   Hashtbl.fold (fun k () a -> k :: a) acc [] |> List.sort compare
 
-let%test "fields read anywhere" =
-  fields
-    (st
-       "{{ page.hero.title }}{% for p in site.pages | selectattr('draft') | sort(attribute='date') \
-        %}{{ p['slug'] }}{% endfor %}")
-  = [ "date"; "draft"; "hero"; "pages"; "slug"; "title" ]
-
 (* ── JS and CSS files ── *)
 
 let raw ~file ~vars ~components ~css (parts : S.part list) =
@@ -867,6 +759,118 @@ let raw ~file ~vars ~components ~css (parts : S.part list) =
     parts;
   List.rev !(c.found.list)
 
+let fields_raw (parts : S.part list) =
+  fields (List.filter_map (function S.Hole e -> Some (S.Print e) | S.Lit _ -> None) parts)
+
+(* ── Tests ── *)
+
+let%fixture st ?(file = "page.html") s =
+  match Result.bind (Parser.parse ~file s) Structure.build with
+  | Ok n -> n
+  | Error d -> failwith d.message
+
+let%fixture pv =
+  V.Map
+    [
+      ("title", V.Str "T");
+      ("hero", V.Map [ ("headline", V.Str "H"); ("image", V.Str "i.webp") ]);
+      ( "posts",
+        V.List [ V.Map [ ("t", V.Str "a"); ("draft", V.Bool true) ]; V.Map [ ("t", V.Str "b") ] ] );
+      ("tags", V.List [ V.Str "x" ]);
+      ("flag", V.Bool true);
+      ("n", V.Int 2);
+    ]
+
+let%fixture site = V.Map [ ("brand", V.Str "B"); ("pages", V.List []) ]
+
+let%fixture card =
+  match
+    infer ~name:"card" ~file:"card.html"
+      (st ~file:"card.html"
+         "<a href=\"{{ href }}\">{{ title }}{{ caller() }}</a><img alt=\"{{ image.alt }}\" \
+          src=\"{{ image.src }}\">{{ site.brand }}")
+  with
+  | Ok c -> c
+  | Error _ -> failwith "card"
+
+let%fixture chk s =
+  page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components:[ card ] (st s)
+
+let%fixture msgs s = List.map (fun (d : Diagnostic.t) -> d.message) (chk s)
+let%fixture fixes s = List.map (fun (d : Diagnostic.t) -> d.fix) (chk s)
+
+let%test "inputs are the free names, minus site, loop, caller and locals" =
+  card.inputs = [ "href"; "image"; "title" ] && card.uses_caller
+
+let%test "every branch is checked, taken or not, and all problems are reported" =
+  msgs
+    "{% if page.flag %}{{ page.title }}{% else %}{{ page.titel }}{% endif %}{{ page.hero.title }}"
+  = [ "page.titel is not set."; "page.hero.title is not set." ]
+
+let%test "the fix names the closest key, or the keys that exist" =
+  fixes "{{ page.hero.title }}"
+  = [
+      "page.hero has headline, image. Add \"title\" to the config, or guard it with {% if \
+       page.hero.title is defined %}.";
+    ]
+
+let%test "if and is defined guard absence; nothing else does" =
+  chk
+    "{% if page.cta %}{{ page.cta.label }}{% endif %}{% if page.x is defined and page.y %}{{ \
+     page.x.z }}{{ page.y }}{% endif %}{{ 'a' if page.q else 'b' }}"
+  = []
+  && msgs "{% if page.flag %}{{ page.cta }}{% endif %}" = [ "page.cta is not set." ]
+
+let%test "a loop's element shape is what all elements share" =
+  msgs "{% for p in page.posts %}{{ p.t }}{{ p.draft }}{% endfor %}" = [ "p.draft is not set." ]
+
+let%test "printing, filters and loops are typed before rendering" =
+  msgs
+    "{{ page.tags }}{{ page.flag }}{{ page.title | join(',') }}{% for x in page.hero %}{% endfor \
+     %}{{ page.n ~ 'x' }}"
+  = [
+      "Printing a list is not allowed: only strings and numbers print.";
+      "Printing a boolean is not allowed: only strings and numbers print.";
+      "join needs a list, not a string.";
+      "A map is looped with | items.";
+      "~ joins strings, not an integer and a string.";
+    ]
+
+let%test "component calls are checked both ways and the body against the passed shapes" =
+  msgs "{% call card(title=page.title, href='/', image=page.hero) %}x{% endcall %}"
+  = [
+      "image.alt is not set. (called at page.html:1)";
+      "image.src is not set. (called at page.html:1)";
+    ]
+  && msgs "{% call card(title=page.title, hreff='/') %}x{% endcall %}"
+     = [
+         "card needs href, image, which this call does not pass (card.html reads href, image).";
+         "card never reads hreff.";
+       ]
+  && fixes "{{ card(title='a', href='/', image={\"alt\": 'a', \"src\": 's'}) }}"
+     = [ "Write {% call card(…) %}…{% endcall %}." ]
+
+let%test "a component reading page is an error with the input fix" =
+  match infer ~name:"hero" ~file:"hero.html" (st ~file:"hero.html" "<h1>{{ page.title }}</h1>") with
+  | Error [ d ] -> d.fix = "Pass the value as an input: hero(title=page.title), and read title."
+  | _ -> false
+
+let%test "component names" =
+  component_name "site_footer" = Ok ()
+  && Result.is_error (component_name "site-footer")
+  && Result.is_error (component_name "page")
+  && Result.is_error (component_name "join")
+
+let%test "an unknown name in a page" =
+  fixes "{{ title }}" = [ "Use page or site, a loop variable, or a name set with {% set %}." ]
+
+let%test "fields read anywhere" =
+  fields
+    (st
+       "{{ page.hero.title }}{% for p in site.pages | selectattr('draft') | sort(attribute='date') \
+        %}{{ p['slug'] }}{% endfor %}")
+  = [ "date"; "draft"; "hero"; "pages"; "slug"; "title" ]
+
 let%test "a component's CSS sees only site; an input there gets the custom-property fix" =
   let parts =
     match
@@ -881,9 +885,6 @@ let%test "a component's CSS sees only site; an input there gets the custom-prope
   | [ d ] ->
       d.message = "accent is not defined here." && Lfm_base.Text.contains d.fix "var(--accent)"
   | _ -> false
-
-let fields_raw (parts : S.part list) =
-  fields (List.filter_map (function S.Hole e -> Some (S.Print e) | S.Lit _ -> None) parts)
 
 let%test "a component that calls itself, directly or through another, is a cycle, not a hang" =
   let comp name src =
@@ -906,3 +907,13 @@ let%test "set: elements share the scope; after an if, what every branch sets" =
   && msgs "{% if page.title %}{% set c = 'x' %}{% endif %}{{ c }}" = [ "c is not defined here." ]
   && msgs "{% for t in page.tags %}{% set d = t %}{% endfor %}{{ d }}"
      = [ "d is not defined here." ]
+
+let%test "filter calls are checked against the filter's signature" =
+  let first s = match msgs s with m :: _ -> m | [] -> "" in
+  first {|{{ page.posts | sort("t") }}|} = "sort takes no positional arguments."
+  && msgs {|{{ page.title | replace("a") }}|} = [ "replace takes 2 positional arguments, not 1." ]
+  && msgs {|{{ page.title | upper(1) }}|} = [ "upper takes no positional arguments." ]
+  && first {|{{ page.posts | map(attribute="t", attribute="t") }}|} = "attribute is given twice."
+  && msgs {|{{ page.posts | map }}|} = [ "map needs attribute=…." ]
+  && first {|{{ page.posts | sort(by="t") }}|} = "sort has no argument by."
+  && msgs {|{{ page.tags | sort(reverse=true) | join(", ") }}|} = []

@@ -153,7 +153,7 @@ let build ~root pages =
 
 (* ── Tests ── *)
 
-let cfg file s =
+let%fixture cfg file s =
   match Json_src.parse ~file s with
   | Ok v ->
       Config.of_source
@@ -161,12 +161,12 @@ let cfg file s =
         ~file v
   | Error _ -> failwith s
 
-let pg path dir = { Discover.path; dir }
-let field v k = match v with V.Map m -> List.assoc_opt k m | _ -> None
-let str v k = match field v k with Some (V.Str s) -> s | _ -> "?"
-let root = cfg "lfm-root.json" {|{"url":"https://x.dev/","brand":"X"}|}
+let%fixture pg path dir = { Discover.path; dir }
+let%fixture field v k = match v with V.Map m -> List.assoc_opt k m | _ -> None
+let%fixture str v k = match field v k with Some (V.Str s) -> s | _ -> "?"
+let%fixture root = cfg "lfm-root.json" {|{"url":"https://x.dev/","brand":"X"}|}
 
-let site_pages =
+let%fixture site_pages =
   [
     {
       page = pg "/" "s/index";
@@ -186,9 +186,9 @@ let site_pages =
     };
   ]
 
-let m = build ~root:(Some root) site_pages
+let%fixture m = build ~root:(Some root) site_pages
 
-let page path =
+let%fixture page path =
   Option.value ~default:V.None_
     (List.find_map (fun ((p : Discover.page), v) -> if p.path = path then Some v else None) m.pages)
 

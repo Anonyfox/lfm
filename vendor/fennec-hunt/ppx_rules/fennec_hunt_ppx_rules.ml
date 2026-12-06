@@ -6,6 +6,7 @@
    Supports:
      let%test "name" = <bool expr>          — fails if false
      let%test_unit "name" = <unit expr>     — fails if raises
+     let%fixture name = <expr>               — a value for tests; gone when tests are stripped
      let%prop "name" = fun (x : t) -> <bool> — property test; types drive the generator + printer
                                                (or = forall <gen> <pred> for a custom generator)
 
@@ -320,7 +321,27 @@ let ext_http =
 (*  Exported rules (for any driver to register)                                          *)
 (* ══════════════════════════════════════════════════════════════════════════════════════ *)
 
+(* ══════════════════════════════════════════════════════════════════════════════════════ *)
+(*  let%fixture name = <expr>                                                            *)
+(* ══════════════════════════════════════════════════════════════════════════════════════ *)
+
+(* A value only tests use: an ordinary binding while tests are kept, and nothing at all when they are
+   stripped, so a production binary never computes it at start-up and production code cannot
+   depend on it (the build would fail). *)
+let expand_fixture ~ctxt payload =
+  let loc = Expansion_context.Extension.extension_point_loc ctxt in
+  match payload with
+  | PStr [ ({ pstr_desc = Pstr_value _; _ } as item) ] -> if !drop_tests then [] else [ item ]
+  | _ -> Location.raise_errorf ~loc "let%%fixture requires: let%%fixture name = <expression>"
+
+let ext_fixture =
+  Extension.V3.declare_inline "fixture"
+    Extension.Context.structure_item
+    Ast_pattern.(__)
+    (fun ~ctxt payload -> expand_fixture ~ctxt payload)
+
 let rules = [
+  Context_free.Rule.extension ext_fixture;
   Context_free.Rule.extension ext_test;
   Context_free.Rule.extension ext_test_unit;
   Context_free.Rule.extension ext_prop;

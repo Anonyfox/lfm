@@ -70,6 +70,65 @@ let filters =
       Tojson;
     ]
 
+(* What each filter takes: the checker validates every call against it, so the renderer never sees an
+   argument it would ignore. *)
+type signature = {
+  positional : int * int;  (** How many, at least and at most. *)
+  keywords : string list;  (** The keyword arguments it understands. *)
+  required : string list;  (** Those of [keywords] it cannot do without. *)
+  usage : string;  (** For the fix: [replace("old", "new")]. *)
+}
+
+let signature f =
+  let s ?(positional = (0, 0)) ?(keywords = []) ?(required = []) usage =
+    { positional; keywords; required; usage }
+  in
+  match f with
+  | Lower -> s "lower"
+  | Upper -> s "upper"
+  | Trim -> s "trim"
+  | Length -> s "length"
+  | First -> s "first"
+  | Last -> s "last"
+  | Reverse -> s "reverse"
+  | Items -> s "items"
+  | Tojson -> s "tojson"
+  | Replace -> s ~positional:(2, 2) {|replace("old", "new")|}
+  | Join -> s ~positional:(0, 1) {|join(", ")|}
+  | Sort ->
+      s
+        ~keywords:[ "attribute"; "reverse"; "case_sensitive" ]
+        {|sort, or sort(attribute="date", reverse=true, case_sensitive=true)|}
+  | Selectattr -> s ~positional:(1, 3) {|selectattr("draft") or selectattr("tag", "eq", "go")|}
+  | Rejectattr -> s ~positional:(1, 3) {|rejectattr("draft") or rejectattr("tag", "eq", "go")|}
+  | Map_attr -> s ~keywords:[ "attribute" ] ~required:[ "attribute" ] {|map(attribute="name")|}
+
+(* The first way a call breaks its filter's signature, as (message, fix). *)
+let signature_problem f ~positional ~keywords =
+  let g = signature f and name = filter_name f in
+  let lo, hi = g.positional in
+  let fix = "Write " ^ g.usage ^ "." in
+  let rec dup = function [] -> None | k :: r -> if List.mem k r then Some k else dup r in
+  if positional < lo || positional > hi then
+    Some
+      ( (match (lo, hi) with
+        | 0, 0 -> Printf.sprintf "%s takes no positional arguments." name
+        | l, h when l = h ->
+            Printf.sprintf "%s takes %d positional arguments, not %d." name l positional
+        | l, h ->
+            Printf.sprintf "%s takes %d to %d positional arguments, not %d." name l h positional),
+        fix )
+  else
+    match List.find_opt (fun k -> not (List.mem k g.keywords)) keywords with
+    | Some k -> Some (Printf.sprintf "%s has no argument %s." name k, fix)
+    | None -> (
+        match dup keywords with
+        | Some k -> Some (Printf.sprintf "%s is given twice." k, fix)
+        | None -> (
+            match List.find_opt (fun k -> not (List.mem k keywords)) g.required with
+            | Some k -> Some (Printf.sprintf "%s needs %s=…." name k, fix)
+            | None -> None))
+
 let tests = List.map (fun t -> (test_name t, t)) [ Is_defined; Is_none; Is_eq ]
 
 type expr = { e : expr_desc; loc : loc }

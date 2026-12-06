@@ -87,14 +87,14 @@ let rec to_json t : Lfm_base.Json.t =
 
 (* ── Tests ── *)
 
-let cfg file s =
+let%fixture cfg file s =
   match J.parse ~file s with
   | Ok v -> of_source ~source:(if file = "lfm-root.json" then Root else Page) ~file v
   | Error _ -> failwith s
 
-let show t = Lfm_base.Json.to_string (to_json t)
+let%fixture show t = Lfm_base.Json.to_string (to_json t)
 
-let root =
+let%fixture root =
   cfg "lfm-root.json"
     {|{"url":"https://x.dev/","budgets":{"cssKiB":20,"jsKiB":50},"offers":{"a":{"sku":"a"}},"tags":[1,2]}|}
 

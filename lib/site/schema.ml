@@ -274,7 +274,7 @@ let unused ~read (c : Config.t) =
 
 (* ── Tests ── *)
 
-let cfg file s =
+let%fixture cfg file s =
   match Json_src.parse ~file s with
   | Ok v ->
       Config.of_source
@@ -282,7 +282,7 @@ let cfg file s =
         ~file v
   | Error _ -> failwith s
 
-let fixes ds = List.map (fun (d : Diagnostic.t) -> d.fix) ds
+let%fixture fixes ds = List.map (fun (d : Diagnostic.t) -> d.fix) ds
 
 let%test "types are checked at the value, required keys reported" =
   fixes

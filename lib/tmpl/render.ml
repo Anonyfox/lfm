@@ -315,18 +315,27 @@ and filter loc name v args kwargs =
   | Reverse, V.List l -> V.List (List.rev l)
   | Reverse, V.Str s -> V.Str (Utf8.reverse s)
   | Sort, V.List l ->
+      (* Jinja's defaults: ascending, strings compared without case. *)
+      let flag k = match List.assoc_opt k kwargs with Some v -> V.truthy v | None -> false in
+      let reverse = flag "reverse" and case_sensitive = flag "case_sensitive" in
       let key x =
-        match List.assoc_opt "attribute" kwargs with
-        | Some (V.Str a) -> (
-            match attr_key x a with
-            | Some y -> y
-            | None ->
-                fail Tmpl_rules.bindings loc
-                  ("An item has no " ^ a ^ ".")
-                  "Give every item the field.")
-        | _ -> x
+        let y =
+          match List.assoc_opt "attribute" kwargs with
+          | Some (V.Str a) -> (
+              match attr_key x a with
+              | Some y -> y
+              | None ->
+                  fail Tmpl_rules.bindings loc
+                    ("An item has no " ^ a ^ ".")
+                    "Give every item the field.")
+          | _ -> x
+        in
+        match y with V.Str s when not case_sensitive -> V.Str (Utf8.lowercase s) | y -> y
       in
-      V.List (List.stable_sort (fun a b -> compare_values loc (key a) (key b)) l)
+      let keyed = List.map (fun x -> (key x, x)) l in
+      let cmp (a, _) (b, _) = compare_values loc a b in
+      let sorted = List.stable_sort (if reverse then fun a b -> cmp b a else cmp) keyed in
+      V.List (List.map snd sorted)
   | (Selectattr | Rejectattr), V.List l ->
       let a = str_arg 0 in
       let keep x =
@@ -641,14 +650,28 @@ let render env ~file ns =
   | html -> Ok html
   | exception Fail f -> Error (finding_of file f)
 
+let raw env ~file ~js (parts : Structure.part list) =
+  let sc = { vars = Hashtbl.create 4; parent = None } in
+  match
+    String.concat ""
+      (List.map
+         (function
+           | Structure.Lit s -> s
+           | Structure.Hole e when js -> json_literal e.loc (eval env sc e)
+           | Structure.Hole e -> css_check e.loc (scalar e.loc ~where:"a CSS file" (eval env sc e)))
+         parts)
+  with
+  | s -> Ok s
+  | exception Fail f -> Error (finding_of file f)
+
 (* ── Tests ── *)
 
-let tpl ?(file = "page.html") s =
+let%fixture tpl ?(file = "page.html") s =
   match Parser.parse ~file s with
   | Error d -> failwith d.message
   | Ok t -> ( match Structure.build t with Ok n -> n | Error d -> failwith d.message)
 
-let page =
+let%fixture page =
   V.Map
     [
       ("title", V.Str "Tom & <Jerry>");
@@ -663,9 +686,9 @@ let page =
           ] );
     ]
 
-let site = V.Map [ ("name", V.Str "Site") ]
+let%fixture site = V.Map [ ("name", V.Str "Site") ]
 
-let comps =
+let%fixture comps =
   [
     ( "card",
       {
@@ -681,7 +704,7 @@ let comps =
       } );
   ]
 
-let env =
+let%fixture env =
   {
     globals = [ ("page", page); ("site", site) ];
     components = comps;
@@ -691,7 +714,7 @@ let env =
     depth = 0;
   }
 
-let r s = Result.map Html.to_string (render env ~file:"page.html" (tpl s))
+let%fixture r s = Result.map Html.to_string (render env ~file:"page.html" (tpl s))
 
 let%test "prints escape; markup from components does not" =
   r "<h1>{{ page.title }}</h1>{{ pill(label=page.tags | join(\", \")) }}"
@@ -758,7 +781,7 @@ let%test "tojson is safe inside HTML" =
 
 (* ── Escaping by context (5.5): one test per context, and the break-out attempts ── *)
 
-let ctx_page =
+let%fixture ctx_page =
   V.Map
     [
       ("evil", V.Str "</script><script>alert(1)</script>\xe2\x80\xa8");
@@ -774,11 +797,11 @@ let ctx_page =
       ("m", V.Map [ ("k", V.Bool true) ]);
     ]
 
-let rc s =
+let%fixture rc s =
   Result.map Html.to_string
     (render { env with globals = [ ("page", ctx_page); ("site", site) ] } ~file:"p.html" (tpl s))
 
-let rc_fix s = match rc s with Error d -> d.fix | Ok out -> "(rendered) " ^ out
+let%fixture rc_fix s = match rc s with Error d -> d.fix | Ok out -> "(rendered) " ^ out
 
 let%test "HTML text and attributes escape all five characters" =
   rc {|<p title="{{ page.q }}">{{ page.q }}</p>|}
@@ -817,20 +840,6 @@ let%test "component output never lands in an attribute (refused before rendering
   match tpl {|<a title="{{ 'x' if page.n else pill(label='y') }}"></a>|} with
   | _ -> false
   | exception Failure m -> m = "A component's HTML cannot go into an attribute."
-
-let raw env ~file ~js (parts : Structure.part list) =
-  let sc = { vars = Hashtbl.create 4; parent = None } in
-  match
-    String.concat ""
-      (List.map
-         (function
-           | Structure.Lit s -> s
-           | Structure.Hole e when js -> json_literal e.loc (eval env sc e)
-           | Structure.Hole e -> css_check e.loc (scalar e.loc ~where:"a CSS file" (eval env sc e)))
-         parts)
-  with
-  | s -> Ok s
-  | exception Fail f -> Error (finding_of file f)
 
 let%test "JS files get JSON literals, CSS files plain values" =
   let env =
@@ -882,3 +891,14 @@ let%test "indexes count from either end; out of range is None, never an exceptio
   && nth [ 1; 2; 3 ] (-10) = None
   && nth [ 1; 2; 3 ] 3 = None
   && nth [] 0 = None
+
+let%test "sort: ascending, without case by default; reverse and case_sensitive as in Jinja" =
+  let env =
+    make_env
+      ~globals:[ ("page", V.Map [ ("w", V.List [ V.Str "b"; V.Str "A"; V.Str "c"; V.Str "B" ]) ]) ]
+      ~site ()
+  in
+  let r s = Result.map Html.to_string (render env ~file:"p.html" (tpl s)) in
+  r {|{{ page.w | sort | join(",") }}|} = Ok "A,b,B,c"
+  && r {|{{ page.w | sort(reverse=true) | join(",") }}|} = Ok "c,b,B,A"
+  && r {|{{ page.w | sort(case_sensitive=true) | join(",") }}|} = Ok "A,B,b,c"

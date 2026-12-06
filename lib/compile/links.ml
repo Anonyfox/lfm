@@ -247,14 +247,14 @@ let robots ~base =
 
 (* ── Tests ── *)
 
-let el name attrs children =
+let%fixture el name attrs children =
   H.Element
     { name; attrs = List.map (fun (k, v) -> (k, Some v)) attrs; children; self_closing = false }
 
-let a href = el "a" [ ("href", href) ] []
-let pg path html = { path; file = "s" ^ path ^ "page.html"; html }
+let%fixture a href = el "a" [ ("href", href) ] []
+let%fixture pg path html = { path; file = "s" ^ path ^ "page.html"; html }
 
-let site =
+let%fixture site =
   [
     pg "/" [ a "/pricing/"; a "/blog/a/#results"; a "https://github.com/x" ];
     pg "/pricing/" [ el "h2" [ ("id", "faq") ] []; a "/"; a "#faq" ];
@@ -269,7 +269,7 @@ let site =
       ];
   ]
 
-let msgs =
+let%fixture msgs =
   List.map
     (fun (d : Diagnostic.t) -> (Rule_id.to_string d.rule, d.fix))
     (check ~slash:true ~declared:(fun s -> List.mem s [ "https://github.com/x" ]) site)

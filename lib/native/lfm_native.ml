@@ -362,8 +362,8 @@ end
 
 (* ── Tests: the engines through the real archives ── *)
 
-let write dir f s = Fs.write_atomic (Filename.concat dir f) s
-let ok = function Ok v -> v | Error e -> failwith e
+let%fixture write dir f s = Fs.write_atomic (Filename.concat dir f) s
+let%fixture ok = function Ok v -> v | Error e -> failwith e
 
 let%test
     "css: nesting lowered, imports inlined, minified [budget 300ms: first call warms the engine]" =
@@ -452,7 +452,7 @@ let%test
   | e1 :: _ -> e1.line = 1 && e1.column > 1 && Filename.basename e1.file = "c.js"
   | [] -> false
 
-let fixture f = Filename.concat "testdata" f
+let%fixture fixture f = Filename.concat "testdata" f
 
 let%test "image probe: orientation, profile, alpha, animation, SVG and errors, in order" =
   match

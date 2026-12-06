@@ -770,13 +770,51 @@ let build (t : A.template) =
   | exception A.Problem (l, what, fix) ->
       Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
 
+(* ── JS and CSS files as templates (5.5) ── *)
+
+let build_raw ~js (t : A.template) =
+  let parts = ref [] and st = ref Code and prev = ref ' ' in
+  let lang = if js then "JS" else "CSS" in
+  match
+    List.iter
+      (function
+        | A.Text (s, _) ->
+            String.iter
+              (fun c ->
+                st := step_lit ~js !st !prev c;
+                prev := c)
+              s;
+            parts := Lit s :: !parts
+        | A.Print e ->
+            refuse_in_literal ~js e !st;
+            if expr_is_markup e then
+              raise
+                (A.Problem
+                   ( e.loc,
+                     "A component's HTML cannot go into a " ^ lang ^ " file.",
+                     "Call components in HTML." ));
+            parts := Hole e :: !parts
+        | A.If { loc; _ } | A.For { loc; _ } | A.Set { loc; _ } | A.Call_block { loc; _ } ->
+            raise
+              (A.Problem
+                 ( loc,
+                   "Blocks are for HTML; a " ^ lang ^ " file only prints values.",
+                   if js then
+                     "Print the value and branch in JS: const on = {{ page.flag }}; if (on) …"
+                   else "Print values into custom properties and choose in CSS." )))
+      t.nodes
+  with
+  | () -> Ok (List.rev !parts)
+  | exception A.Problem (l, what, fix) ->
+      Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
+
 (* ── Tests ── *)
 
-let st s = match Parser.parse ~file:"t.html" s with Ok t -> build t | Error d -> Error d
-let ok s = Result.is_ok (st s)
-let err_fix s = match st s with Error d -> d.fix | Ok _ -> "(no error)"
+let%fixture st s = match Parser.parse ~file:"t.html" s with Ok t -> build t | Error d -> Error d
+let%fixture ok s = Result.is_ok (st s)
+let%fixture err_fix s = match st s with Error d -> d.fix | Ok _ -> "(no error)"
 
-let err_line s =
+let%fixture err_line s =
   match st s with Error { location = Some { at = Some p; _ }; _ } -> p.line | _ -> -1
 
 let%test "a well-formed page with expressions in every allowed place" =
@@ -836,50 +874,12 @@ let%prop "never raises on any input [budget 200ms: 100 random inputs]" =
   ignore (st s);
   true
 
-(* ── JS and CSS files as templates (5.5) ── *)
-
-let build_raw ~js (t : A.template) =
-  let parts = ref [] and st = ref Code and prev = ref ' ' in
-  let lang = if js then "JS" else "CSS" in
-  match
-    List.iter
-      (function
-        | A.Text (s, _) ->
-            String.iter
-              (fun c ->
-                st := step_lit ~js !st !prev c;
-                prev := c)
-              s;
-            parts := Lit s :: !parts
-        | A.Print e ->
-            refuse_in_literal ~js e !st;
-            if expr_is_markup e then
-              raise
-                (A.Problem
-                   ( e.loc,
-                     "A component's HTML cannot go into a " ^ lang ^ " file.",
-                     "Call components in HTML." ));
-            parts := Hole e :: !parts
-        | A.If { loc; _ } | A.For { loc; _ } | A.Set { loc; _ } | A.Call_block { loc; _ } ->
-            raise
-              (A.Problem
-                 ( loc,
-                   "Blocks are for HTML; a " ^ lang ^ " file only prints values.",
-                   if js then
-                     "Print the value and branch in JS: const on = {{ page.flag }}; if (on) …"
-                   else "Print values into custom properties and choose in CSS." )))
-      t.nodes
-  with
-  | () -> Ok (List.rev !parts)
-  | exception A.Problem (l, what, fix) ->
-      Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
-
-let raw_st ~js s =
+let%fixture raw_st ~js s =
   match Parser.parse ~file:(if js then "page.js" else "page.css") s with
   | Ok t -> build_raw ~js t
   | Error d -> Error d
 
-let raw_fix ~js s = match raw_st ~js s with Error d -> d.fix | Ok _ -> "(ok)"
+let%fixture raw_fix ~js s = match raw_st ~js s with Error d -> d.fix | Ok _ -> "(ok)"
 
 let%test "JS and CSS files: values in code, never in strings, comments or blocks" =
   Result.is_ok

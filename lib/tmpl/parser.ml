@@ -841,8 +841,8 @@ let parse ~file src =
 
 (* ── Tests ── *)
 
-let ok s = match parse ~file:"t.html" s with Ok t -> Some t.nodes | Error _ -> None
-let err s = match parse ~file:"t.html" s with Error d -> Some d | Ok _ -> None
+let%fixture ok s = match parse ~file:"t.html" s with Ok t -> Some t.nodes | Error _ -> None
+let%fixture err s = match parse ~file:"t.html" s with Error d -> Some d | Ok _ -> None
 
 let%test "precedence: filters bind tight, ~ below +, comparisons below" =
   match ok "{{ a ~ b | upper }}{% if x + 1 == 2 and not y %}z{% endif %}" with

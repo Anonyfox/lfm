@@ -314,8 +314,8 @@ let rec to_json t : Json.t =
 
 (* ── Tests ── *)
 
-let ok s = match parse ~file:"t.json" s with Ok v -> Some v | Error _ -> None
-let err s = match parse ~file:"t.json" s with Error (d :: _) -> Some d | _ -> None
+let%fixture ok s = match parse ~file:"t.json" s with Ok v -> Some v | Error _ -> None
+let%fixture err s = match parse ~file:"t.json" s with Error (d :: _) -> Some d | _ -> None
 
 let%test "parses every value kind" =
   match ok {| {"a": [1, -2.5, 1e3, true, false, null, "x\u00e9\ud83d\ude00"]} |} with
