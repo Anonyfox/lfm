@@ -3,6 +3,7 @@
 use std::ffi::{c_char, CStr, CString};
 
 mod css;
+mod image;
 
 /// The version of this archive, for `lfm version`.
 #[unsafe(no_mangle)]
@@ -20,6 +21,14 @@ fn call(input: *const c_char, f: fn(&str) -> String) -> *mut c_char {
 /// Bundle and minify every stylesheet of a compile (see `css.rs` for the JSON shapes).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_css_bundle(request: *const c_char) -> *mut c_char { call(request, css::bundle) }
+
+/// Read every image's format and displayed size from its header (see `image.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_image_probe(request: *const c_char) -> *mut c_char { call(request, image::probe) }
+
+/// Decode each source once and write every requested variant (see `image.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_image_encode(request: *const c_char) -> *mut c_char { call(request, image::encode) }
 
 /// Returns a response string to Rust's allocator.
 #[unsafe(no_mangle)]

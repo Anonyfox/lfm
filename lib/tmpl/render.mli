@@ -10,7 +10,9 @@ type env = {
   globals : (string * Value.t) list;  (** [page] and [site] for a page; [site] for a component. *)
   components : (string * component) list;
   site : Value.t;
-  record : string -> unit;  (** Called with each component's name as it renders (5.3, what ships). *)
+  record : string -> unit;
+      (** Called with each component's name as it renders (5.3, what ships). *)
+  origin : string;  (** The component being rendered; [""] in the page. *)
 }
 
 val render :

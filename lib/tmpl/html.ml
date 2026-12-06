@@ -9,6 +9,7 @@ type node =
   | Raw of string
   | Comment of string
   | Doctype of string
+  | Origin of string * node list
 
 let void = function
   | "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "source"
@@ -37,6 +38,7 @@ let rec write b = function
   | Text s | Raw s -> Buffer.add_string b s
   | Comment s -> Buffer.add_string b ("<!--" ^ s ^ "-->")
   | Doctype s -> Buffer.add_string b ("<!" ^ s ^ ">")
+  | Origin (_, children) -> List.iter (write b) children
   | Element { name; attrs; children; self_closing } ->
       Buffer.add_char b '<';
       Buffer.add_string b name;

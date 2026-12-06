@@ -2,6 +2,7 @@
 //! (they are rendered templates); `@import`s are read from disk relative to the importing file. Every
 //! problem comes back with its file, line and column, so findings point at the author's source.
 use lightningcss::bundler::{Bundler, ResolveResult, SourceProvider};
+use lightningcss::dependencies::{Dependency, DependencyOptions};
 use lightningcss::stylesheet::{MinifyOptions, ParserOptions, PrinterOptions};
 use lightningcss::targets::{Browsers, Targets};
 use serde::{Deserialize, Serialize};
@@ -15,8 +16,12 @@ pub struct Request { sheets: Vec<Sheet>, minify: bool }
 
 #[derive(Serialize)]
 pub struct Problem { message: String, file: String, line: u32, column: u32 }
+/// A `url()` in the output: `placeholder` stands in the code where the final URL goes, and `url` is
+/// what the author wrote in `file`, relative to that file's folder.
 #[derive(Serialize)]
-pub struct Out { id: String, code: String, errors: Vec<Problem>, warnings: Vec<Problem>, imports: Vec<String> }
+pub struct Url { placeholder: String, url: String, file: String, line: u32, column: u32 }
+#[derive(Serialize)]
+pub struct Out { id: String, code: String, errors: Vec<Problem>, warnings: Vec<Problem>, imports: Vec<String>, urls: Vec<Url> }
 #[derive(Serialize)]
 pub struct Response { sheets: Vec<Out> }
 
@@ -67,15 +72,23 @@ fn one(s: Sheet, minify: bool) -> Out {
     let warns = Arc::new(RwLock::new(Vec::new()));
     let opts = ParserOptions { filename: s.path.clone(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };
     let mut bundler = Bundler::new(&provider, None, opts);
-    let mut out = Out { id: s.id, code: String::new(), errors: vec![], warnings: vec![], imports: vec![] };
+    let mut out = Out { id: s.id, code: String::new(), errors: vec![], warnings: vec![], imports: vec![], urls: vec![] };
     match bundler.bundle(&entry) {
         Err(e) => out.errors.push(problem(&e, &s.path)),
         Ok(mut sheet) => {
             if let Err(e) = sheet.minify(MinifyOptions { targets: targets(), ..Default::default() }) {
                 out.errors.push(problem(&e, &s.path));
             }
-            match sheet.to_css(PrinterOptions { minify, targets: targets(), ..Default::default() }) {
-                Ok(r) => out.code = r.code,
+            let deps = Some(DependencyOptions { remove_imports: false });
+            match sheet.to_css(PrinterOptions { minify, targets: targets(), analyze_dependencies: deps, ..Default::default() }) {
+                Ok(r) => {
+                    out.code = r.code;
+                    for d in r.dependencies.unwrap_or_default() {
+                        if let Dependency::Url(u) = d {
+                            out.urls.push(Url { placeholder: u.placeholder, url: u.url, file: u.loc.file_path, line: u.loc.start.line, column: u.loc.start.column });
+                        }
+                    }
+                }
                 Err(e) => out.errors.push(problem(&e, &s.path)),
             }
         }
@@ -92,11 +105,11 @@ pub fn bundle(json: &str) -> String {
             // Sheets are independent: one thread each, as many as the machine has.
             let sheets: Vec<Out> = std::thread::scope(|sc| {
                 req.sheets.into_iter().map(|s| sc.spawn(move || one(s, minify))).collect::<Vec<_>>()
-                    .into_iter().map(|h| h.join().unwrap_or_else(|_| Out { id: String::new(), code: String::new(), errors: vec![Problem { message: "Lightning CSS failed on this sheet.".into(), file: String::new(), line: 1, column: 1 }], warnings: vec![], imports: vec![] })).collect()
+                    .into_iter().map(|h| h.join().unwrap_or_else(|_| Out { id: String::new(), code: String::new(), errors: vec![Problem { message: "Lightning CSS failed on this sheet.".into(), file: String::new(), line: 1, column: 1 }], warnings: vec![], imports: vec![], urls: vec![] })).collect()
             });
             Response { sheets }
         }
-        Err(e) => Response { sheets: vec![Out { id: String::new(), code: String::new(), errors: vec![Problem { message: format!("bad request: {e}"), file: String::new(), line: 1, column: 1 }], warnings: vec![], imports: vec![] }] },
+        Err(e) => Response { sheets: vec![Out { id: String::new(), code: String::new(), errors: vec![Problem { message: format!("bad request: {e}"), file: String::new(), line: 1, column: 1 }], warnings: vec![], imports: vec![], urls: vec![] }] },
     };
     serde_json::to_string(&resp).unwrap_or_else(|_| "{\"sheets\":[]}".into())
 }

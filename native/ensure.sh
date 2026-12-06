@@ -11,6 +11,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # dune runs a copy of this script inside _build; the archives belong to the source tree.
 case "$here" in */_build/default/*) here="${here%%/_build/default/*}/${here#*/_build/default/}" ;; esac
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"; [ "$arch" = aarch64 ] && arch=arm64
+# Consumer binaries run on macOS 13 and later; the archives' C parts (libwebp, mozjpeg, ...) are built
+# for it, not for the build machine's version.
+[ "$os" = darwin ] && export MACOSX_DEPLOYMENT_TARGET=13.0
 key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/src go -type f 2>/dev/null | LC_ALL=C sort | xargs shasum -a 256; echo "$os-$arch") | shasum -a 256 | cut -c1-16)"
 dir="$here/_prebuilt/$key-$os-$arch"
 if [ ! -f "$dir/.complete" ]; then

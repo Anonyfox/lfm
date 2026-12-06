@@ -17,3 +17,9 @@ val sitemap : base:string -> page list -> string option
 
 val robots : base:string -> string option
 (** [robots.txt] with the sitemap line, only when the site sits at its host's root. *)
+
+val unescape : string -> string
+(** An attribute value as plain text: the tree holds it HTML-escaped. *)
+
+val scheme : string -> string option
+(** A URL's scheme, lowercased: [Some "https"], [Some "mailto"]; [None] for paths. *)

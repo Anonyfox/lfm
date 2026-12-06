@@ -35,10 +35,17 @@ val component_name : string -> (unit, string * string) result
 (** A component folder name: [a-z][a-z0-9_]*, not a reserved name. [Error (what, fix)]. *)
 
 val fields : Structure.node list -> string list
+(** Every field name a template reads, by any path: what makes a config key used. *)
 
 val fields_raw : Structure.part list -> string list
 (** The same for a [.js] or [.css] template. *)
-(** Every field name a template reads, by any path: what makes a config key used. *)
 
-val raw : file:string -> vars:(string * shape) list -> components:component list -> css:bool -> Structure.part list -> Lfm_base.Diagnostic.t list
-(** Checks a [.js] or [.css] template: [vars] are [page] and [site] for a page, [site] for a component. *)
+val raw :
+  file:string ->
+  vars:(string * shape) list ->
+  components:component list ->
+  css:bool ->
+  Structure.part list ->
+  Lfm_base.Diagnostic.t list
+(** Checks a [.js] or [.css] template: [vars] are [page] and [site] for a page, [site] for a
+    component. *)

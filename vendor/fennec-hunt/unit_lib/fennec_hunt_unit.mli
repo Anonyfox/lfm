@@ -64,5 +64,9 @@ val str_contains : string -> string -> bool
     tests, never the framework's — the same way a released/opam build never sees them. *)
 val run : ?roots:string list -> unit -> int
 
+(** The library folder a dune inline-test runner runs in, relative to the workspace (e.g.
+    [["lib/native/"]]), or [[]] outside a dune build: the roots of the library's own tests. *)
+val own_roots : unit -> string list
+
 (** How many tests are registered (for diagnostics / dry-run). *)
 val count : unit -> int

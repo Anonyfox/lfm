@@ -1,8 +1,16 @@
 open Lfm_base
 open Lfm_site
 
-type output = { path : string; bytes : string }
-type result = { pages : int; outputs : output list; findings : Diagnostic.t list; partial : bool }
+type output = Output.t
+
+type result = {
+  pages : int;
+  outputs : output list;
+  findings : Diagnostic.t list;
+  partial : bool;
+  cache : (string * string list) option;
+  encoded : int * float;
+}
 
 let output_dir : Discover.project -> string = function
   | Standalone p -> Filename.concat p.dir "output"
@@ -110,6 +118,7 @@ let compile (project : Discover.project) =
                         comps;
                     site = model.site;
                     record = (fun n -> if not (List.mem n !used) then used := n :: !used);
+                    origin = "";
                   }
                 in
                 match Lfm_tmpl.Render.render env ~file nodes with
@@ -140,13 +149,39 @@ let compile (project : Discover.project) =
     | Some i -> String.sub base0 i (String.length base0 - i) ^ "/"
     | None -> "/"
   in
+  (* Per page, each config string and the folder of the file that supplied it (5.4). *)
+  let config_dirs =
+    let t = Hashtbl.create 64 in
+    List.iter
+      (fun (l : Model.page_in) ->
+        let strings = Hashtbl.create 32 in
+        let rec walk (c : Config.t) =
+          match c.value with
+          | String s ->
+              let d = Filename.dirname c.origin.file in
+              let prev = Option.value ~default:[] (Hashtbl.find_opt strings s) in
+              if not (List.mem d prev) then Hashtbl.replace strings s (prev @ [ d ])
+          | Array l -> List.iter walk l
+          | Object l -> List.iter (fun (_, (m : Config.member)) -> walk m.v) l
+          | _ -> ()
+        in
+        walk l.config;
+        Hashtbl.replace t l.page.path strings)
+      loaded;
+    fun path s ->
+      match Hashtbl.find_opt t path with
+      | Some strings -> Option.value ~default:[] (Hashtbl.find_opt strings s)
+      | None -> []
+  in
   let assets =
-    Assets.assemble ~mode ~root ~outdir:(output_dir project) ~base_path ~site:model.site ~site_shape
+    Assets.assemble ~mode ~root ~outdir:(output_dir project) ~base_path ~site_url:base0
+      ~site:model.site ~site_shape
       ~read:(fun f -> Hashtbl.replace read_fields f ())
       (List.filter_map
          (fun ((p : Discover.page), v, r) ->
            match r with
-           | Ok (html, used) -> Some { Assets.page = p; html; value = v; used }
+           | Ok (html, used) ->
+               Some { Assets.page = p; config_dirs = config_dirs p.path; html; value = v; used }
            | Error _ -> None)
          rendered)
   in
@@ -204,9 +239,12 @@ let compile (project : Discover.project) =
   in
   let generated =
     (match Links.sitemap ~base link_pages with
-      | Some s -> [ { path = "sitemap.xml"; bytes = s } ]
+      | Some s -> [ { Output.path = "sitemap.xml"; body = Bytes s } ]
       | None -> [])
-    @ match Links.robots ~base with Some s -> [ { path = "robots.txt"; bytes = s } ] | None -> []
+    @
+    match Links.robots ~base with
+    | Some s -> [ { Output.path = "robots.txt"; body = Bytes s } ]
+    | None -> []
   in
   let empty =
     match project with
@@ -245,18 +283,43 @@ let compile (project : Discover.project) =
         rendered
     @ link_findings @ assets.findings
   in
+  let outputs =
+    List.filter_map
+      (fun ((p : Discover.page), r) ->
+        match r with
+        | Ok html when in_scope p ->
+            Some
+              {
+                Output.path = Model.output_file ~slash p.path;
+                body = Bytes (Lfm_tmpl.Html.to_string html);
+              }
+        | _ -> None)
+      rendered
+    @ generated @ assets.files
+  in
+  (* Fixed-URL files: _public/ at the root, public/ in each page, to that page's folder (6.2). *)
+  let outputs, public_findings =
+    let folders =
+      match project with
+      | Standalone p -> [ (Filename.concat p.dir "public", "") ]
+      | Site { root; pages; _ } ->
+          (Filename.concat root "_public", "")
+          :: List.map
+               (fun (p : Discover.page) ->
+                 ( Filename.concat p.dir "public",
+                   if p.path = "/" then "" else String.sub p.path 1 (String.length p.path - 1) ^ "/"
+                 ))
+               pages
+    in
+    Public.collect
+      ~root:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
+      ~folders outputs
+  in
   {
     pages = List.length scope;
-    outputs =
-      List.filter_map
-        (fun ((p : Discover.page), r) ->
-          match r with
-          | Ok html when in_scope p ->
-              Some { path = Model.output_file ~slash p.path; bytes = Lfm_tmpl.Html.to_string html }
-          | _ -> None)
-        rendered
-      @ generated
-      @ List.map (fun (path, bytes) -> { path; bytes }) assets.files;
-    findings;
+    outputs;
+    findings = findings @ public_findings;
     partial = List.length scope < List.length pages;
+    cache = Some assets.cache;
+    encoded = assets.encoded;
   }

@@ -16,4 +16,5 @@
  (inline_tests.backend
   (runner_libraries fennec_hunt_unit)
   (generate_runner
-   (echo "let () = exit (Fennec_hunt_unit.run ())"))))
+   (echo
+    "let () = exit (Fennec_hunt_unit.run ~roots:(Fennec_hunt_unit.own_roots ()) ())"))))

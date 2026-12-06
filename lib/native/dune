@@ -29,6 +29,8 @@
   (names lfm_native_stubs))
  (libraries lfm_base threads.posix unix fennec_hunt_prop)
  (inline_tests
+  (deps
+   (glob_files testdata/*))
   (backend fennec_hunt_runner))
  (preprocess
   (pps fennec_hunt_ppx))

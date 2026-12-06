@@ -12,6 +12,7 @@ let mode_of (c : Lfm_site.Config.t option) =
 
 type page_in = {
   page : Lfm_site.Discover.page;
+  config_dirs : string -> string list;
   html : H.node list;
   value : V.t;
   used : string list;
@@ -19,9 +20,41 @@ type page_in = {
 
 type result = {
   pages : (string * H.node list) list;
-  files : (string * string) list;
+  files : Output.t list;
   findings : Diagnostic.t list;
+  cache : string * string list;
+  encoded : int * float;
 }
+
+(* Every occurrence of each placeholder replaced, in one pass over the code. *)
+let replace_all pairs code =
+  if pairs = [] then code
+  else
+    let first = Array.make 256 false in
+    List.iter (fun (p, _) -> if p <> "" then first.(Char.code p.[0]) <- true) pairs;
+    let n = String.length code in
+    let at i p =
+      let m = String.length p in
+      m > 0
+      && i + m <= n
+      &&
+      let rec eq k = k = m || (code.[i + k] = p.[k] && eq (k + 1)) in
+      eq 0
+    in
+    let b = Buffer.create (n + 256) in
+    let rec go i last =
+      if i >= n then Buffer.add_substring b code last (n - last)
+      else if first.(Char.code code.[i]) then
+        match List.find_opt (fun (p, _) -> at i p) pairs with
+        | Some (p, r) ->
+            Buffer.add_substring b code last (i - last);
+            Buffer.add_string b r;
+            go (i + String.length p) (i + String.length p)
+        | None -> go (i + 1) last
+      else go (i + 1) last
+    in
+    go 0 0;
+    Buffer.contents b
 
 let inline_limit = 24 * 1024 (* per item, raw *)
 let document_target = 256 * 1024
@@ -56,7 +89,9 @@ let template ~read:note ~file ~js ~vars ~globals ~site src =
       match Lfm_tmpl.Check.raw ~file ~vars ~components:[] ~css:(not js) parts with
       | _ :: _ as ds -> Error ds
       | [] -> (
-          let env = { Lfm_tmpl.Render.globals; components = []; site; record = ignore } in
+          let env =
+            { Lfm_tmpl.Render.globals; components = []; site; record = ignore; origin = "" }
+          in
           match Lfm_tmpl.Render.raw env ~file ~js parts with Ok s -> Ok s | Error d -> Error [ d ]))
 
 (* Inline code can never close its own element. *)
@@ -76,38 +111,13 @@ let safe_inline ~tag s =
   Buffer.contents b
 
 let el name attrs children = H.Element { name; attrs; children; self_closing = false }
-
-(* Append nodes at the end of the first element with this name. *)
-let rec append_to name extra = function
-  | [] -> ([], false)
-  | H.Element e :: rest when e.name = name ->
-      (H.Element { e with children = e.children @ extra } :: rest, true)
-  | (H.Element e as n) :: rest -> (
-      match append_to name extra e.children with
-      | children, true -> (H.Element { e with children } :: rest, true)
-      | _, false ->
-          let rest', ok = append_to name extra rest in
-          (n :: rest', ok))
-  | n :: rest ->
-      let rest', ok = append_to name extra rest in
-      (n :: rest', ok)
+let append_to = Refs.append_to
 
 (* esbuild and Lightning CSS need absolute paths; findings show them relative again. *)
-let absolute p =
-  let p = if Filename.is_relative p then Filename.concat (Sys.getcwd ()) p else p in
-  (* Normalised, so the paths lfm serves and the paths its imports name are the same strings. *)
-  let parts =
-    List.fold_left
-      (fun acc seg ->
-        match seg with
-        | "" | "." -> acc
-        | ".." -> ( match acc with _ :: r -> r | [] -> [])
-        | s -> s :: acc)
-      [] (String.split_on_char '/' p)
-  in
-  "/" ^ String.concat "/" (List.rev parts)
+let absolute = Refs.absolute
 
-let assemble ~mode ~root ~outdir ~base_path ~site ~site_shape ~read:note (pages : page_in list) =
+let assemble ~mode ~root ~outdir ~base_path ~site_url ~site ~site_shape ~read:note
+    (pages : page_in list) =
   let root = Option.map absolute root and outdir = absolute outdir in
   let pages =
     List.map (fun p -> { p with page = { p.page with dir = absolute p.page.dir } }) pages
@@ -213,9 +223,81 @@ let assemble ~mode ~root ~outdir ~base_path ~site ~site_shape ~read:note (pages 
                "Fix the CSS here; the rules after a broken selector are lost too.")
            r.warnings))
     css;
+  (* An SVG template (5.5): a page's sees [page] and [site], any other [site] alone. *)
+  let render_svg ~owner ~file =
+    match read file with
+    | None ->
+        Error [ finding "assets.missing" file 1 1 "The SVG cannot be read." "Check the file." ]
+    | Some src -> (
+        let page_v =
+          match owner with
+          | Some path -> (
+              match List.find_opt (fun p -> p.page.path = path) pages with
+              | Some p -> p.value
+              | None -> V.Map [])
+          | None -> V.Map []
+        in
+        match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
+        | Error d -> Error [ d ]
+        | Ok nodes -> (
+            List.iter note (Lfm_tmpl.Check.fields nodes);
+            match Lfm_tmpl.Check.page ~file ~page:page_v ~site:site_shape ~components:[] nodes with
+            | _ :: _ as ds -> Error ds
+            | [] -> (
+                let env =
+                  {
+                    Lfm_tmpl.Render.globals =
+                      (match owner with
+                      | Some _ -> [ ("page", page_v); ("site", site) ]
+                      | None -> [ ("site", site) ]);
+                    components = [];
+                    site;
+                    record = ignore;
+                    origin = "";
+                  }
+                in
+                match Lfm_tmpl.Render.render env ~file nodes with
+                | Ok html -> Ok (H.to_string html)
+                | Error d -> Error [ d ])))
+  in
+  (* ── Files the pages and stylesheets reference: one probe and one encode call (6.2) ── *)
+  let media =
+    Media.run
+      ~mode:(match mode with Dynamic -> `Dynamic | Compact -> `Compact | Efficient -> `Efficient)
+      ~root:
+        (match (root, pages) with
+        | Some r, _ -> r
+        | None, p :: _ -> p.page.dir
+        | None, [] -> Sys.getcwd ())
+      ~outdir ~base_path ~site_url ~render_svg
+      ~comp_dir:(fun n ->
+        Filename.concat (Filename.concat (Option.value root ~default:"") "_shared") n)
+      (List.map
+         (fun p ->
+           {
+             Media.path = p.page.path;
+             dir = p.page.dir;
+             html = p.html;
+             config_dirs = p.config_dirs;
+           })
+         pages)
+      (List.concat_map
+         (fun (r : Lfm_native.Css.result) -> List.map (fun u -> (r.id, u)) r.urls)
+         css)
+  in
+  add media.findings;
   let css_of id =
     List.find_map
-      (fun (r : Lfm_native.Css.result) -> if r.id = id && r.errors = [] then Some r.code else None)
+      (fun (r : Lfm_native.Css.result) ->
+        if r.id = id && r.errors = [] then
+          let mine =
+            List.filter_map
+              (fun (u : Lfm_native.Css.url) ->
+                List.assoc_opt u.placeholder media.css |> Option.map (fun x -> (u.placeholder, x)))
+              r.urls
+          in
+          Some (replace_all mine r.code)
+        else None)
       css
   in
   (* ── JS: one esbuild call ── *)
@@ -317,8 +399,12 @@ let assemble ~mode ~root ~outdir ~base_path ~site ~site_shape ~read:note (pages 
           | Efficient -> false
           | Dynamic -> (not shared) && String.length code <= inline_limit
         in
+        let page_html =
+          Option.value ~default:p.html (List.assoc_opt p.page.path media.pages)
+          |> Share.fill ~page:p.value
+        in
         (* While the document is above its target, the largest inlined items move out. *)
-        let base_size = String.length (H.to_string p.html) in
+        let base_size = String.length (H.to_string page_html) in
         let rec settle inl =
           let size = base_size + List.fold_left (fun a (_, c, _) -> a + String.length c) 0 inl in
           if mode = Dynamic && size > document_target && inl <> [] then
@@ -370,7 +456,7 @@ let assemble ~mode ~root ~outdir ~base_path ~site ~site_shape ~read:note (pages 
             ([], []) items
         in
         let html, head_ok =
-          if head_nodes = [] then (p.html, true) else append_to "head" head_nodes p.html
+          if head_nodes = [] then (page_html, true) else append_to "head" head_nodes page_html
         in
         let html, body_ok =
           if body_nodes = [] then (html, true) else append_to "body" body_nodes html
@@ -393,6 +479,10 @@ let assemble ~mode ~root ~outdir ~base_path ~site ~site_shape ~read:note (pages 
   in
   {
     pages = placed;
-    files = Hashtbl.fold (fun k v acc -> (k, v) :: acc) files [] |> List.sort compare;
+    files =
+      Hashtbl.fold (fun k v acc -> { Output.path = k; body = Bytes v } :: acc) files media.files
+      |> List.sort compare;
     findings = !findings;
+    cache = (media.cache, media.used);
+    encoded = (media.encoded, media.seconds);
   }

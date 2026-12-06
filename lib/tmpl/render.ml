@@ -9,6 +9,7 @@ type env = {
   components : (string * component) list;
   site : V.t;
   record : string -> unit;
+  origin : string;  (** The component being rendered, [""] in the page. *)
 }
 
 exception Fail of string * loc * string * string (* rule, where, what, fix *)
@@ -400,9 +401,12 @@ and call env sc loc name kwargs body =
       let args = List.map (fun (k, x) -> (k, eval env sc x)) kwargs in
       let inner = { vars = Hashtbl.create 8; parent = None } in
       List.iter (fun (k, v) -> Hashtbl.replace inner.vars k v) args;
-      Option.iter (fun b -> Hashtbl.replace inner.vars "caller" (V.Markup b)) body;
-      let cenv = { env with globals = [ ("site", env.site) ] } in
-      nodes cenv inner c.nodes
+      (* A slot's content was written at the call: its paths resolve from the caller's file. *)
+      Option.iter
+        (fun b -> Hashtbl.replace inner.vars "caller" (V.Markup [ Html.Origin (env.origin, b) ]))
+        body;
+      let cenv = { env with globals = [ ("site", env.site) ]; origin = name } in
+      [ Html.Origin (name, nodes cenv inner c.nodes) ]
 
 (* A value in HTML text: strings are escaped, numbers printed, component HTML spliced. *)
 and text_of loc acc = function
@@ -656,7 +660,13 @@ let comps =
   ]
 
 let env =
-  { globals = [ ("page", page); ("site", site) ]; components = comps; site; record = ignore }
+  {
+    globals = [ ("page", page); ("site", site) ];
+    components = comps;
+    site;
+    record = ignore;
+    origin = "";
+  }
 
 let r s = Result.map Html.to_string (render env ~file:"page.html" (tpl s))
 
@@ -667,6 +677,16 @@ let%test "prints escape; markup from components does not" =
 let%test "call blocks pass their body; components see their inputs and site only" =
   r "{% call card(title=page.hero.alt) %}<i>{{ page.price }}</i>{% endcall %}"
   = Ok "<a>A hero<i>990</i></a>Site"
+
+let%test "component output is marked with its origin; a slot keeps the caller's" =
+  let rec shape = function
+    | Html.Origin (o, l) -> Printf.sprintf "%s(%s)" (if o = "" then "page" else o) (shapes l)
+    | Html.Element { name; children; _ } -> name ^ "[" ^ shapes children ^ "]"
+    | _ -> "."
+  and shapes l = String.concat "" (List.map shape l) in
+  match render env ~file:"page.html" (tpl "{% call card(title=1) %}<i></i>{% endcall %}") with
+  | Ok l -> shapes l = "card(a[.page(i[])].)"
+  | Error _ -> false
 
 let%test "loops, loop variables, empty else, selectattr" =
   r
@@ -805,6 +825,7 @@ let%test "JS files get JSON literals, CSS files plain values" =
       components = [];
       site = V.Map [];
       record = ignore;
+      origin = "";
     }
   in
   let parts s js =

@@ -12,9 +12,16 @@ crate-type = ["staticlib"]
 path = "src/lib.rs"
 
 [dependencies]
+fast_image_resize = "6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 lightningcss = { version = "1.0.0-alpha.72", features = ["bundler"] }
+moxcms = "0.9"
+mozjpeg = "0.10"
+oxipng = { version = "10.2.1", default-features = false }
+resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+webp = { version = "0.3", default-features = false }
 
 [profile.release]
 lto = "fat"

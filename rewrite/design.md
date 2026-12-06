@@ -1217,11 +1217,29 @@ colour profiles.
   `_shared/` rendered once per page with that page's `page`, the single exception to 5.5's component
   rule; resvg rasterises it with the site's fonts, so one template yields a card per page.
 - This replaces Chrome screenshots of HTML cards.
+- **Decided while building (2026-12-06).**
+  - **The template.** `socialImage.src` names the share card, for a site conventionally
+    `_shared/share.svg` in `lfm-root.json`. Each page's `<meta property="og:image">` prints it, and
+    each page gets its own JPEG.
+  - **Fonts.** resvg reads TrueType and OpenType, not WOFF2. The card's text uses `.ttf`/`.otf` files
+    beside the template and in `_shared/` component folders. A card with text but no such font is
+    `social.fonts`.
+  - **Generated tags.** `og:image` gets the absolute URL from the site's `url`, plus
+    `og:image:width`/`height` from the file that ships.
 
 **Favicons from one source** (SVG preferred, or a PNG of at least 512 px):
 - `favicon.ico` at 32 px, `icon.svg`, `apple-touch-icon` at 180 px;
 - manifest icons at 192 and 512 px and a separate padded maskable icon;
 - `/favicon.ico` at the site root, where crawlers look.
+- **Decided while building (2026-12-06).**
+  - **The source.** It is the page's first `<link rel="icon">`, otherwise the home page's, otherwise
+    the identicon.
+  - **What a page gets.** Each page gets the links it lacks; authored links are never doubled.
+    - An SVG icon gets the ICO beside it for browsers without SVG favicons.
+    - The apple-touch icon is opaque on white, because iOS fills transparency with black.
+    - The maskable icon is padded to 70 % on white.
+    - There is one manifest per source, named after the home page's title.
+  - **Small sources.** A raster source under 512 px is `icons.small`.
 
 **The linked stack**, about 4 MB added to the existing Rust staticlib:
 - `image` to decode; moxcms; fast_image_resize;
@@ -1269,7 +1287,9 @@ robots and sitemap overrides) with collision errors; `robots.txt` is generated a
 ships") contradicts `public/`.
 
 - `public/` in a page and `_public/` at a site root are copied verbatim to that folder of the output,
-  the one exception to 5.6. Collisions with generated files are errors.
+  the one exception to 5.6. Collisions with generated files are errors, except the defaults lfm
+  generates at fixed URLs: a file in `public/` or `_public/` replaces `robots.txt`, `sitemap.xml` or
+  `favicon.ico` (decided while building, 2026-12-06).
 - `robots.txt` is generated at the host root with the `Sitemap:` line; a file in `public/` or `_public/`
   replaces it. The subfolder rule stays.
 
@@ -1286,12 +1306,19 @@ get a cache designed for it.
   plus `.lfm/lock` (section 7, Inside), which serialises builds. Everything else runs in milliseconds and is never cached.
 - **Key**: a hash of the source bytes, the operation and its parameters, and the encoder versions. Each
   entry is one file named by its hash.
+- **The index** (`.lfm/index`, decided while building, 2026-12-06): each source's digest and probe
+  result, valid while its size, mtime and inode hold. An unchanged image is neither read nor probed
+  again, so a warm compile does not grow with the photos' bytes. Like the cache, it keeps only this
+  run's sources.
 - **Size is bounded by the site.** After every successful full build, entries the build did not use are
   deleted. The cache never holds more than the current site's encoded images, with no age limit and no
   size cap to tune. Partial builds only mark entries; they never sweep.
 - **No copies:**
   - publishing hard-links images from the cache into the new output folder;
   - unchanged files are hard-linked from the old output, and only changed bytes are written;
+  - `_assets/` is content-addressed, so the previous one moves into the new output in one rename;
+    only new files are added, and a full build drops the ones nothing references. If publishing
+    fails, it moves back. Measured: 247 hard links cost about 47 ms on APFS, the move about 0;
   - disk use stays about 1× the site.
 - **No `clean` command.** Deleting `.lfm/` is always safe; it costs one re-encode.
 
@@ -2095,6 +2122,12 @@ unavailable.
 | ocamlformat (pinned) | Formatting lfm's own code | no |
 | dune | Build | no |
 
+- **Each library's runner runs only that library's tests** (decided while building, 2026-12-06): a dune
+  inline-test runner links every dependency's tests too, which ran the native tests in every runner
+  and broke fixture paths. `Fennec_hunt_unit.own_roots` scopes the generated runner to its own folder
+  (sandboxed or not); worth upstreaming with fennec-hunt.
+- **The archives' C parts target macOS 13** (`MACOSX_DEPLOYMENT_TARGET` in `native/ensure.sh`), not
+  the build machine's version: consumer binaries run on older macOS, and the linker no longer warns.
 - **fennec-hunt** is vendored as a subpackage (`vendor/fennec-hunt/`: unit, ppx, prop, about 840 lines)
   so tests are organised properly from day one. Note for later: fennec-hunt's testing library will be
   published as its own opam package; lfm then switches to it. Not today.
@@ -2436,10 +2469,35 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    150-page site compiles in about 90 ms on one thread. CSS and JS assets are done (2026-12-06): Lightning
    CSS and esbuild linked, one call each per compile, CSS and JS as templates, the three bundling
    modes, components shipping exactly where they render; the 150-page benchmark with CSS and JS on
-   every page compiles in about 125 ms. Still open in this step: images (WebP, srcset, social images,
-   favicons, 6.2) and pages in parallel on Eio. Recorded for step 3: Lightning CSS keeps an unparseable
-   value or an unknown property as tokens without a warning, so the CSS facts check them (a known
-   property whose value does not parse, a near-miss property name).
+   every page compiles in about 125 ms. Images and files are done (2026-12-06):
+   - **References.** Every file reference resolves from the folder of the file it is written in. The
+     renderer marks component output and slot content with its origin. A config value resolves from
+     its config file's folder. CSS `url()`s resolve through Lightning CSS's dependency report. The
+     boundary checks are `assets.outside` and `assets.missing`.
+   - **Images.** One header-only probe call and one encode call per compile: orientation, sRGB through
+     moxcms (identical to LittleCMS on a P3 test), metadata dropped, Lanczos, WebP q78.
+     - `srcset` is 1× and 2× from `width`; otherwise the fluid steps up to the source; `images.sizes`
+       when neither is given.
+     - An authored `srcset` keeps its candidates.
+     - AVIF, animated images and static SVG ship as they are.
+     - SVG templates are rendered per owner.
+   - **Sharing.** Share cards come from an SVG template named by `socialImage.src`, rendered per page
+     with resvg as a 1200×630 mozjpeg JPEG. `og:image:*` comes from the real file; the X tags and
+     `og:image:alt` are filled.
+   - **Icons.** Favicons from one source: ICO, apple-touch, manifest 192/512 and maskable, the web
+     manifest, `/favicon.ico`, and the identicon.
+   - **Fixed-URL files.** `public/` and `_public/` ship as they are.
+   - **Cache and timings.**
+     - The cache is `.lfm/img/` with mark-and-sweep after full builds.
+     - Cold: 30 six-megapixel photos (245 variants) take 4.4 s on all cores.
+     - Warm: 6 ms. One changed width costs about 0.1 s.
+
+   Still open in this step: pages in parallel on Eio. Recorded for step 3:
+   - Lightning CSS keeps an unparseable value or an unknown property as tokens without a warning, so
+     the CSS facts check them (a known property whose value does not parse, a near-miss property name).
+   - Image `width`/`height` inference waits for the style model: adding a dimension attribute is safe
+     only where no author CSS sizes the image on one axis alone. Go lfm needed a selector-matching
+     screen for this; the style model answers it exactly.
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.

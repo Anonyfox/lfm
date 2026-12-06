@@ -13,6 +13,10 @@ type node =
   | Raw of string  (** The body of [script] or [style], printed as is. *)
   | Comment of string
   | Doctype of string
+  | Origin of string * node list
+      (** Nodes written in another file: a component's name, or [""] for the page. Relative paths
+          inside resolve from that file's folder (5.4); assemble resolves them and removes the mark.
+          Serialised as the children alone. *)
 
 val void : string -> bool
 (** Elements that have no end tag: [br], [img], [meta], … *)

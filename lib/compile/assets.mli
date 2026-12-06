@@ -8,6 +8,8 @@ val mode_of : Lfm_site.Config.t option -> mode
 
 type page_in = {
   page : Lfm_site.Discover.page;
+  config_dirs : string -> string list;
+      (** The folders of the config files holding this text as a value (see {!Media.page}). *)
   html : Lfm_tmpl.Html.node list;
   value : Lfm_tmpl.Value.t;  (** The page's [page]. *)
   used : string list;  (** The components it actually rendered. *)
@@ -16,9 +18,10 @@ type page_in = {
 type result = {
   pages : (string * Lfm_tmpl.Html.node list) list;
       (** Page path to its tree, with its CSS and JS linked. *)
-  files : (string * string) list;
-      (** Paths inside the output folder ([_assets/…]) and their bytes. *)
+  files : Output.t list;  (** Paths inside the output folder ([_assets/…]) and their bytes. *)
   findings : Lfm_base.Diagnostic.t list;
+  cache : string * string list;  (** The image cache and the entries this build used. *)
+  encoded : int * float;  (** Image variants encoded now, and the seconds it took. *)
 }
 
 val assemble :
@@ -26,6 +29,7 @@ val assemble :
   root:string option ->
   outdir:string ->
   base_path:string ->
+  site_url:string ->
   site:Lfm_tmpl.Value.t ->
   site_shape:Lfm_tmpl.Check.shape ->
   read:(string -> unit) ->

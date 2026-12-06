@@ -170,7 +170,7 @@ let compile_cmd ~json (p : Args.parsed) =
     List.map
       (fun (_, discovered) ->
         match discovered with
-        | Error ds -> (0, ds, None)
+        | Error ds -> (0, ds, None, (0, 0.))
         | Ok project -> (
             let root =
               match project with
@@ -183,10 +183,16 @@ let compile_cmd ~json (p : Args.parsed) =
               let errors =
                 List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
               in
-              if errors then (r.pages, r.findings, None)
+              if errors then (r.pages, r.findings, None, r.encoded)
               else
                 match Lfm_compile.Publish.publish ~keep_rest:r.partial ~dir r.outputs with
-                | Ok () -> (r.pages, r.findings, Some dir)
+                | Ok () ->
+                    (* After a full build, the cache keeps only what this site uses (6.3). *)
+                    (if not r.partial then
+                       match r.cache with
+                       | Some (cache, used) -> Lfm_compile.Media.sweep ~cache ~used
+                       | None -> ());
+                    (r.pages, r.findings, Some dir, r.encoded)
                 | Error e ->
                     ( r.pages,
                       r.findings
@@ -199,7 +205,8 @@ let compile_cmd ~json (p : Args.parsed) =
                             fix = "Check that the folder is writable.";
                           };
                         ],
-                      None )
+                      None,
+                      r.encoded )
             in
             match
               Lfm_compile.Lock.with_lock ~root
@@ -220,12 +227,16 @@ let compile_cmd ~json (p : Args.parsed) =
                          taken over.";
                     };
                   ],
-                  None )))
+                  None,
+                  (0, 0.) )))
       projects
   in
-  let pages = List.fold_left (fun a (n, _, _) -> a + n) 0 reports in
-  let findings = List.concat_map (fun (_, f, _) -> f) reports in
-  let dirs = List.filter_map (fun (_, _, d) -> d) reports in
+  let pages = List.fold_left (fun a (n, _, _, _) -> a + n) 0 reports in
+  let findings = List.concat_map (fun (_, f, _, _) -> f) reports in
+  let dirs = List.filter_map (fun (_, _, d, _) -> d) reports in
+  let encoded, seconds =
+    List.fold_left (fun (n, s) (_, _, _, (n', s')) -> (n + n', s +. s')) (0, 0.) reports
+  in
   let ms = (Unix.gettimeofday () -. t0) *. 1000. in
   let r : Report.t = { command = "compile"; headline = None; findings; next = "" } in
   let e = Report.errors r and w = Report.warnings r in
@@ -236,6 +247,13 @@ let compile_cmd ~json (p : Args.parsed) =
       (if e = 1 then "" else "s")
       w
       (if w = 1 then "" else "s")
+    (* Encode work appears only when it happened (6.4). *)
+    ^
+    if encoded = 0 then ""
+    else
+      Printf.sprintf " · encoded %d image file%s, %.1f s" encoded
+        (if encoded = 1 then "" else "s")
+        seconds
   in
   let next =
     if e > 0 then "fix the first error above and compile again"
