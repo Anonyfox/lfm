@@ -2737,6 +2737,32 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      index and findings before and after.
 
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
+   **Progress (2026-12-06):** taken module by module; each lands tested and measured before the next.
+   - `lfm_html`: the tree, escaping, attributes and the serialiser are a library of their own, so the
+     parser and the rules build on them without the template engine. `escape_text` counts first and
+     writes once into a string of the exact length; on text with references that halves its time.
+   - `lfm_native` is one module per engine over one C boundary (`Engine`): `Css`, `Js`, `Image`,
+     `Html5`.
+   - **`Html5`: html5ever behind the boundary.**
+     - Bytes are decoded as browsers decode them, in this order: a byte-order mark, the transport's
+       charset, the spec's `<meta>` prescan over the first 1024 bytes, then UTF-8. Decoding uses
+       `encoding_rs`; invalid bytes are marked.
+     - Pages are parsed by html5ever into an arena sink (Rc nodes, weak parents, names borrowed
+       from their node). Nesting is capped at 512 as Blink caps it, and template contents count
+       through their template.
+     - The tree crosses as a compact pre-order stream. OCaml reads it strictly (every length checked
+       against what is left) into lfm's own tree, escaped as lfm's pages are. Raw-text bodies stay
+       as written, SVG and MathML names keep their case, and `alt=""` stays distinct from a missing
+       alt.
+     - Each element's line goes in a side array in pre-order. Implied elements take the line of the
+       token that implied them. The first 200 parse errors are kept with their lines; all are
+       counted.
+     - Many documents go in one call and are parsed in parallel; their trees are read on the pool.
+     - Measured: a 2.2 MB news homepage (7,848 elements) parses in 15 ms in Rust and reads in
+       4.6 ms. 30 copies of it in one call take 155 ms. Linking html5ever changes neither start-up
+       nor compile times (old and new binaries measured back to back).
+     - The Rust side scales about 4.3× on 10 cores: memory and the allocator. A faster allocator is
+       the candidate when `lfm check` on large sites asks for it.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

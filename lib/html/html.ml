@@ -22,20 +22,37 @@ type lang = Js | Css
 let raw_text = function "script" -> Some Js | "style" -> Some Css | _ -> None
 let raw_tag = function Js -> "script" | Css -> "style"
 
+(* One pass counts what the references add; the result is then written once, into a string of
+   exactly its length. Text without any of the five characters is returned as it is. *)
 let escape_text s =
-  if not (String.exists (function '&' | '<' | '>' | '"' | '\'' -> true | _ -> false) s) then s
+  let n = String.length s in
+  let extra = ref 0 in
+  for i = 0 to n - 1 do
+    match s.[i] with
+    | '&' | '"' | '\'' -> extra := !extra + 4
+    | '<' | '>' -> extra := !extra + 3
+    | _ -> ()
+  done;
+  if !extra = 0 then s
   else
-    let b = Buffer.create (String.length s + 16) in
-    String.iter
-      (function
-        | '&' -> Buffer.add_string b "&amp;"
-        | '<' -> Buffer.add_string b "&lt;"
-        | '>' -> Buffer.add_string b "&gt;"
-        | '"' -> Buffer.add_string b "&#34;"
-        | '\'' -> Buffer.add_string b "&#39;"
-        | c -> Buffer.add_char b c)
-      s;
-    Buffer.contents b
+    let b = Bytes.create (n + !extra) in
+    let j = ref 0 in
+    let put r =
+      Bytes.blit_string r 0 b !j (String.length r);
+      j := !j + String.length r
+    in
+    for i = 0 to n - 1 do
+      match s.[i] with
+      | '&' -> put "&amp;"
+      | '<' -> put "&lt;"
+      | '>' -> put "&gt;"
+      | '"' -> put "&#34;"
+      | '\'' -> put "&#39;"
+      | c ->
+          Bytes.set b !j c;
+          incr j
+    done;
+    Bytes.unsafe_to_string b
 
 (* The named references authors type: the five lfm writes, HTML 4's Latin-1 letters and symbols,
    and its punctuation and arrows. A name outside them stays as written. *)
@@ -414,3 +431,24 @@ let%test "references: named ones authors type, strict numbers, U+FFFD for imposs
 let%test "text full of bare ampersands unescapes in linear time [budget 50ms: 1 MB]" =
   let s = String.make 1_000_000 '&' ^ ";" in
   String.length (unescape s) = 1_000_001
+
+let%prop "escape_text writes the five references and nothing else; unescape reads them back" =
+  Fennec_hunt_prop.forall ~count:300
+    Fennec_hunt_prop.Gen.(
+      map (String.concat "")
+        (list_size (int_range 0 20)
+           (oneof_list [ "&"; "<"; ">"; "\""; "'"; "a"; "é"; " "; "&amp;" ])))
+    (fun s ->
+      let reference =
+        String.concat ""
+          (List.map
+             (function
+               | '&' -> "&amp;"
+               | '<' -> "&lt;"
+               | '>' -> "&gt;"
+               | '"' -> "&#34;"
+               | '\'' -> "&#39;"
+               | c -> String.make 1 c)
+             (List.of_seq (String.to_seq s)))
+      in
+      escape_text s = reference && unescape (escape_text s) = s)

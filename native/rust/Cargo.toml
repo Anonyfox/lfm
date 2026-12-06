@@ -12,8 +12,10 @@ crate-type = ["staticlib"]
 path = "src/lib.rs"
 
 [dependencies]
+encoding_rs = "0.8.44"
 fast_image_resize = "6"
 gif = "0.14"
+html5ever = "0.40.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 lightningcss = { version = "1.0.0-alpha.72", features = ["bundler"] }
 moxcms = "0.9"

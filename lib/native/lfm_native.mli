@@ -14,3 +14,4 @@ type problem = Engine.problem = { message : string; file : string; line : int; c
 module Css = Css
 module Js = Js
 module Image = Image
+module Html5 = Html5

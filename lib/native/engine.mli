@@ -16,6 +16,7 @@ external css_bundle : string -> answer = "lfm_native_css_bundle"
 external js_bundle : string -> answer = "lfm_native_js_bundle"
 external image_probe : string -> answer = "lfm_native_image_probe"
 external image_encode : string -> answer = "lfm_native_image_encode"
+external html5_parse : string -> answer = "lfm_native_html5_parse"
 external answer_length : answer -> int = "lfm_native_answer_length" [@@noalloc]
 
 external answer_sub : answer -> int -> int -> string = "lfm_native_answer_sub"
@@ -50,7 +51,8 @@ val problems : string -> Lfm_base.Json.t -> problem list
     then a blob area. Code travels as raw bytes in the blob area, named in the header as
     [[offset, length]] in fields ending in [_blob]; it is never escaped into JSON. *)
 module Frame : sig
-  val writer : unit -> Buffer.t
+  val writer : ?size:int -> unit -> Buffer.t
+  (** [size]: the blob bytes to come, when known, so the buffer is filled without growing. *)
 
   val blob : Buffer.t -> string -> Lfm_base.Json.t
   (** Places a blob in the writer and answers its [[offset, length]]. *)
