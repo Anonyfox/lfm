@@ -1,0 +1,34 @@
+(** The static checks before rendering (5.2, 5.3): every branch is checked, taken or not, against
+    the shapes of the real values. All problems are reported, not only the first. *)
+
+type shape
+
+val shape_of : Value.t -> shape
+
+type component = {
+  name : string;
+  file : string;
+  nodes : Structure.node list;
+  inputs : string list;
+  uses_caller : bool;
+}
+
+val infer :
+  name:string ->
+  file:string ->
+  Structure.node list ->
+  (component, Lfm_base.Diagnostic.t list) result
+(** A component's inputs: the names it reads and does not bind, minus [site], [loop] and [caller].
+    Reading [page] is an error, and so is a name that clashes with lfm's or Jinja's own. *)
+
+val page :
+  file:string ->
+  page:Value.t ->
+  site:Value.t ->
+  components:component list ->
+  Structure.node list ->
+  Lfm_base.Diagnostic.t list
+(** Checks a page template and every component call in it. *)
+
+val component_name : string -> (unit, string * string) result
+(** A component folder name: [a-z][a-z0-9_]*, not a reserved name. [Error (what, fix)]. *)

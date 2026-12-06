@@ -20,60 +20,29 @@ let finding rule file message fix : Diagnostic.t =
     fix;
   }
 
-(* Does a template place a slot? *)
-let rec uses_caller (ns : Lfm_tmpl.Ast.node list) =
-  let open Lfm_tmpl.Ast in
-  let rec ex e =
-    match e.e with
-    | Caller -> true
-    | Attr (a, _) | Not a | Neg a -> ex a
-    | Index (a, b) | Binop (_, a, b) -> ex a || ex b
-    | Slice (a, x, y) ->
-        ex a || Option.fold ~none:false ~some:ex x || Option.fold ~none:false ~some:ex y
-    | List l -> List.exists ex l
-    | Map l -> List.exists (fun (_, x) -> ex x) l
-    | Cond { cond; then_; else_ } -> ex cond || ex then_ || ex else_
-    | Filter { arg; args; kwargs; _ } ->
-        ex arg || List.exists ex args || List.exists (fun (_, x) -> ex x) kwargs
-    | Test { arg; args; _ } -> ex arg || List.exists ex args
-    | Call { kwargs; _ } -> List.exists (fun (_, x) -> ex x) kwargs
-    | Str _ | Int _ | Float _ | Bool _ | None_ | Var _ -> false
-  in
-  List.exists
-    (function
-      | Text _ -> false
-      | Print e -> ex e
-      | If { branches; else_; _ } ->
-          List.exists (fun (c, b) -> ex c || uses_caller b) branches
-          || Option.fold ~none:false ~some:uses_caller else_
-      | For { iter; body; empty; _ } ->
-          ex iter || uses_caller body || Option.fold ~none:false ~some:uses_caller empty
-      | Set { value; _ } -> ex value
-      | Call_block { kwargs; body; _ } ->
-          List.exists (fun (_, x) -> ex x) kwargs || uses_caller body)
-    ns
-
+(* Components: each named as a template identifier, parsed, structured, and its inputs inferred. *)
 let components root names =
   List.fold_left
     (fun (acc, errs) name ->
-      let file =
-        Filename.concat (Filename.concat (Filename.concat root "_shared") name) (name ^ ".html")
-      in
-      match read file with
-      | None ->
-          ( acc,
-            finding "component.missing" file
-              (Printf.sprintf "_shared/%s/ has no %s.html." name name)
-              (Printf.sprintf "Add %s.html, or remove the folder." name)
-            :: errs )
-      | Some src -> (
-          match Lfm_tmpl.Parser.parse ~file src with
-          | Ok t -> (
-              match Lfm_tmpl.Structure.build t with
-              | Ok nodes ->
-                  ((name, { Lfm_tmpl.Render.nodes; uses_caller = uses_caller t.nodes }) :: acc, errs)
-              | Error d -> (acc, d :: errs))
-          | Error d -> (acc, d :: errs)))
+      let dir = Filename.concat (Filename.concat root "_shared") name in
+      let file = Filename.concat dir (name ^ ".html") in
+      match Lfm_tmpl.Check.component_name name with
+      | Error (what, fix) -> (acc, finding "component.name" dir what fix :: errs)
+      | Ok () -> (
+          match read file with
+          | None ->
+              ( acc,
+                finding "component.missing" file
+                  (Printf.sprintf "_shared/%s/ has no %s.html." name name)
+                  (Printf.sprintf "Add %s.html, or remove the folder." name)
+                :: errs )
+          | Some src -> (
+              match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
+              | Error d -> (acc, d :: errs)
+              | Ok nodes -> (
+                  match Lfm_tmpl.Check.infer ~name ~file nodes with
+                  | Ok c -> (c :: acc, errs)
+                  | Error ds -> (acc, ds @ errs)))))
     ([], []) names
 
 let compile (project : Discover.project) =
@@ -117,17 +86,30 @@ let compile (project : Discover.project) =
         match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
         | Error d -> Error [ d ]
         | Ok nodes -> (
-            let env =
-              {
-                Lfm_tmpl.Render.globals = [ ("page", page_v); ("site", model.site) ];
-                components = comps;
-                site = model.site;
-              }
-            in
-            match Lfm_tmpl.Render.render env ~file nodes with
-            | Ok html ->
-                Ok { path = Model.output_file ~slash p.path; bytes = Lfm_tmpl.Html.to_string html }
-            | Error d -> Error [ d ]))
+            match
+              Lfm_tmpl.Check.page ~file ~page:page_v ~site:model.site ~components:comps nodes
+            with
+            | _ :: _ as ds -> Error ds
+            | [] -> (
+                let env =
+                  {
+                    Lfm_tmpl.Render.globals = [ ("page", page_v); ("site", model.site) ];
+                    components =
+                      List.map
+                        (fun (c : Lfm_tmpl.Check.component) ->
+                          (c.name, { Lfm_tmpl.Render.nodes = c.nodes; uses_caller = c.uses_caller }))
+                        comps;
+                    site = model.site;
+                  }
+                in
+                match Lfm_tmpl.Render.render env ~file nodes with
+                | Ok html ->
+                    Ok
+                      {
+                        path = Model.output_file ~slash p.path;
+                        bytes = Lfm_tmpl.Html.to_string html;
+                      }
+                | Error d -> Error [ d ])))
   in
   let results =
     if root_errs <> [] || model.findings <> [] then []
