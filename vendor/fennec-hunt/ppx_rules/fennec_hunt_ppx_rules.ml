@@ -15,10 +15,11 @@
    like [let%test_unit] but runs its body through [Fennec_hunt.Prop] (a thin QCheck2 layer), so it is
    swept, re-run, and stripped identically — and counts toward coverage like any inline test.
 
-   PRODUCTION STRIP: when the ppx argument [-fennec-drop-tests] is present (passed by the
-   build system for the normal library variant, NOT for the test runner variant), every
-   [let%test] / [let%test_unit] body is dropped to [let () = ()]. Zero cost in production:
-   no closures, no strings, no registration calls, no [Fennec_hunt.Unit] symbols linked. *)
+   PRODUCTION STRIP: when tests are dropped (the [FENNEC_DROP_TESTS] or [LFM_DROP_TESTS]
+   environment variable, which a release profile sets, or the [-fennec-drop-tests] flag), every
+   [let%test] / [let%test_unit] / [let%prop] body becomes [let () = ()] and every [let%fixture]
+   disappears. Zero cost in production: no closures, no strings, no registration calls, no
+   [Fennec_hunt.Unit] symbols linked, no fixture computed at start-up. *)
 
 open Ppxlib
 
@@ -26,11 +27,12 @@ open Ppxlib
 (*  Strip gate                                                                           *)
 (* ══════════════════════════════════════════════════════════════════════════════════════ *)
 
-(* Strip inline-test bodies (let%test / let%test_unit / let%prop / doctests → [let () = ()]) so a
-   production build links NONE of the test runtime or its deps (Fennec_hunt_unit, Fennec_hunt_prop,
-   qcheck-core). Driven by the [FENNEC_DROP_TESTS] env var, which the root [dune] sets in the
-   [release] profile — so [dune build --profile release] strips, while [dune runtest] (dev profile)
-   keeps every test. The explicit [-fennec-drop-tests] flag still forces it on. *)
+(* Strip inline-test bodies (let%test / let%test_unit / let%prop / doctests → [let () = ()]) and
+   fixtures (let%fixture → nothing) so a production build links NONE of the test runtime or its deps
+   (Fennec_hunt_unit, Fennec_hunt_prop, qcheck-core). Driven by the [FENNEC_DROP_TESTS] or
+   [LFM_DROP_TESTS] env var, which the root [dune] sets in the [release] profile — so
+   [dune build --profile release] strips, while [dune runtest] (dev profile) keeps every test. The
+   explicit [-fennec-drop-tests] flag still forces it on. *)
 let env_truthy = function Some v -> v <> "" && v <> "0" && v <> "false" | None -> false
 let drop_tests = ref (env_truthy (Sys.getenv_opt "FENNEC_DROP_TESTS") || env_truthy (Sys.getenv_opt "LFM_DROP_TESTS"))
 let () = Driver.add_arg "-fennec-drop-tests"
@@ -318,10 +320,6 @@ let ext_http =
     (fun ~ctxt payload -> [ expand_http ~ctxt payload ])
 
 (* ══════════════════════════════════════════════════════════════════════════════════════ *)
-(*  Exported rules (for any driver to register)                                          *)
-(* ══════════════════════════════════════════════════════════════════════════════════════ *)
-
-(* ══════════════════════════════════════════════════════════════════════════════════════ *)
 (*  let%fixture name = <expr>                                                            *)
 (* ══════════════════════════════════════════════════════════════════════════════════════ *)
 
@@ -339,6 +337,10 @@ let ext_fixture =
     Extension.Context.structure_item
     Ast_pattern.(__)
     (fun ~ctxt payload -> expand_fixture ~ctxt payload)
+
+(* ══════════════════════════════════════════════════════════════════════════════════════ *)
+(*  Exported rules (for any driver to register)                                          *)
+(* ══════════════════════════════════════════════════════════════════════════════════════ *)
 
 let rules = [
   Context_free.Rule.extension ext_fixture;

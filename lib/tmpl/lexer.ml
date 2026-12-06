@@ -4,18 +4,16 @@ type token =
   | Text of string * Ast.loc
   | Tag of { kind : kind; body : string; loc : Ast.loc; body_loc : Ast.loc }
 
-let is_ws = Lfm_base.Text.is_space
-
 let rtrim s =
   let n = ref (String.length s) in
-  while !n > 0 && is_ws s.[!n - 1] do
+  while !n > 0 && Lfm_base.Text.is_space s.[!n - 1] do
     decr n
   done;
   String.sub s 0 !n
 
 let ltrim s =
   let i = ref 0 in
-  while !i < String.length s && is_ws s.[!i] do
+  while !i < String.length s && Lfm_base.Text.is_space s.[!i] do
     incr i
   done;
   String.sub s !i (String.length s - !i)

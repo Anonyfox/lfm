@@ -384,7 +384,7 @@ let%fixture ok = function Ok v -> v | Error e -> failwith e
 
 let%test
     "css: nesting lowered, imports inlined, minified [budget 300ms: first call warms the engine]" =
-  Fs.with_temp_dir "lfm-native" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-native" @@ fun tmp ->
   write tmp "base.css" "body { margin: 0 }";
   match
     ok
@@ -404,7 +404,7 @@ let%test
   | _ -> false
 
 let%test "css: every url() is a placeholder, attributed to the file that wrote it" =
-  Fs.with_temp_dir "lfm-native" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-native" @@ fun tmp ->
   write tmp "fonts.css" "@font-face { font-family: A; src: url(./a.woff2) }";
   match
     ok
@@ -445,7 +445,7 @@ let%test "css: a problem has the author's line and column; a root-absolute impor
 let%test
     "js: two entries share a chunk; errors and missing imports are located [budget 300ms: esbuild]"
     =
-  Fs.with_temp_dir "lfm-native" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-native" @@ fun tmp ->
   write tmp "shared.js" "export const greet = (n) => 'hi ' + n;";
   let e id code = { Js.id; path = Filename.concat tmp (id ^ ".js"); code; loader = Js } in
   let r =
@@ -496,7 +496,7 @@ let%test "image probe: orientation, profile, alpha, animation, SVG and errors, i
 
 let%test "image encode: one decode, every variant written, sizes reported [budget 400ms: encoders]"
     =
-  Fs.with_temp_dir "lfm-native" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-native" @@ fun tmp ->
   let o name = Filename.concat tmp name in
   let r =
     ok
@@ -575,7 +575,7 @@ let%test "a malformed answer is an error, never an empty default" =
 
 let%test "an SVG's image files are read beside it and only inside the site [budget 400ms: encoders]"
     =
-  Fs.with_temp_dir "lfm-svg-href" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-svg-href" @@ fun tmp ->
   let site = Filename.concat tmp "site" in
   let card = Filename.concat site "card" in
   Fs.mkdir_p card;
@@ -636,7 +636,7 @@ let%test "frame bounds never overflow: huge lengths and offsets are errors" =
 let%test
     "css and js imports stay inside the site; one file under two spellings is one [budget 300ms: \
      esbuild]" =
-  Fs.with_temp_dir "lfm-bounds" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-bounds" @@ fun tmp ->
   let site = Filename.concat tmp "site" in
   write tmp "outside.css" ".o { color: red }";
   write tmp "outside.js" "export const o = 1;";
@@ -678,7 +678,7 @@ let%test
   escaped && once && js
 
 let%test "probe: CMYK JPEGs flagged; an SVG behind a long prologue; XML that is no SVG refused" =
-  Fs.with_temp_dir "lfm-probe" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-probe" @@ fun tmp ->
   let long = Filename.concat tmp "long.svg" and xml = Filename.concat tmp "data.svg" in
   Fs.write_atomic long
     ("<?xml version=\"1.0\"?>\n<!-- " ^ String.make 10_000 'x'
@@ -695,7 +695,7 @@ let%test "probe: CMYK JPEGs flagged; an SVG behind a long prologue; XML that is 
   | _ -> false
 
 let%test "encode: a font that cannot be read is the job's error [budget 300ms: encoders]" =
-  Fs.with_temp_dir "lfm-font" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-font" @@ fun tmp ->
   match
     Image.encode
       [
@@ -711,7 +711,7 @@ let%test "encode: a font that cannot be read is the job's error [budget 300ms: e
   | _ -> false
 
 let%test "encoded files are read-only, so a hard-linked output cannot change the cache" =
-  Fs.with_temp_dir "lfm-ro" @@ fun tmp ->
+  Lfm_testkit.with_temp_dir "lfm-ro" @@ fun tmp ->
   let out = Filename.concat tmp "a.png" in
   match
     Image.encode

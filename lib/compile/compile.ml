@@ -104,7 +104,7 @@ let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) targets =
     no_work (projects targets)
 
 let%fixture site_with pages f =
-  Fs.with_temp_dir "lfm-compile" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-compile" @@ fun root ->
   let w rel s = Fs.write_atomic (Filename.concat root rel) s in
   w "lfm-root.json" {|{"url":"https://c.test","language":"en","description":"A test site."}|};
   List.iter
@@ -125,7 +125,7 @@ let%test "targets in one site merge into one run; a page named twice runs once" 
   scopes = [ [ "/a"; "/b" ] ]
 
 let%test "the same standalone page named twice runs once" =
-  Fs.with_temp_dir "lfm-compile" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-compile" @@ fun d ->
   Fs.write_atomic (Filename.concat d "lfm.json") "{}";
   List.length (projects [ d; d ^ "/"; d ]) = 1
 

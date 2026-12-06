@@ -28,7 +28,7 @@
   (flags
    (:standard -O2))
   (names lfm_native_stubs))
- (libraries lfm_base unix)
+ (libraries lfm_base unix lfm_testkit)
  (inline_tests
   (deps
    (glob_files testdata/*))

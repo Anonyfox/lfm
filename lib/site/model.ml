@@ -43,9 +43,6 @@ let base_url (c : Config.t option) =
   | Some { value = String u; _ } -> u
   | _ -> ""
 
-let reserved = [ "path"; "parent"; "children"; "ancestors" ]
-let root_only = [ "url"; "trailingSlash"; "assets" ]
-
 let key_finding (m : Config.member) message fix =
   Rule.report Base_rules.config_invalid ~at:(Config.location m.key_origin) message ~fix
 
@@ -60,7 +57,7 @@ let key_rules ~in_site (pages : page_in list) (root : Config.t option) =
             if Hashtbl.mem seen at then []
             else (
               Hashtbl.add seen at ();
-              (if List.mem k reserved then
+              (if List.mem k Schema.derived then
                  [
                    key_finding m
                      (Printf.sprintf "%s is derived by lfm; config cannot set it." k)
@@ -68,7 +65,7 @@ let key_rules ~in_site (pages : page_in list) (root : Config.t option) =
                  ]
                else [])
               @
-              if in_site && List.mem k root_only && m.key_origin.source = Config.Page then
+              if in_site && List.mem k Schema.site_wide && m.key_origin.source = Config.Page then
                 [
                   key_finding m
                     (Printf.sprintf "%s belongs to the whole site, so only lfm-root.json sets it." k)
@@ -99,7 +96,7 @@ let build ~root pages =
     let path = canonical ~slash:sl p.page.path in
     let fields =
       match value p.config with
-      | V.Map m -> List.filter (fun (k, _) -> k <> "url" && not (List.mem k reserved)) m
+      | V.Map m -> List.filter (fun (k, _) -> k <> "url" && not (List.mem k Schema.derived)) m
       | _ -> []
     in
     fields @ [ ("path", V.Str path); ("url", V.Str (base ^ path)) ]

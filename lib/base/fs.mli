@@ -33,6 +33,3 @@ val is_under : dir:string -> string -> bool
 
 val relative : base:string -> string -> string
 (** [p] relative to the folder [base] when it lies inside it, otherwise [p] unchanged. *)
-
-val with_temp_dir : string -> (string -> 'a) -> 'a
-(** A fresh folder in the system's temporary folder, removed afterwards: for tests. *)

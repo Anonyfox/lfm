@@ -63,6 +63,12 @@ let spec =
   ]
 
 let keys = List.map (fun (name, _, doc) -> { name; doc }) spec
+
+(* Keys that hold for the whole site, so in a site only lfm-root.json sets them. *)
+let site_wide = [ "url"; "trailingSlash"; "assets" ]
+
+(* What lfm derives for every page from the folders: no config may set these. *)
+let derived = [ "path"; "parent"; "children"; "ancestors" ]
 let required = [ "title"; "description"; "language" ]
 
 let at (c : Config.t) rule message fix =

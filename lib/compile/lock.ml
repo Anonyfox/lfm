@@ -63,7 +63,7 @@ let with_lock ~root ?(on_wait = ignore) ?(timeout = 60.) f =
 let%test
     "a lock another process holds makes this one wait, and is free once released [budget 1500ms: a \
      helper process holds the lock]" =
-  Lfm_base.Fs.with_temp_dir "lfm-lock" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-lock" @@ fun root ->
   (* lockf locks are per process, and fork is refused once domains run: python3's fcntl.lockf takes
      the same kind of lock from outside. *)
   Lfm_base.Fs.mkdir_p (Filename.concat root ".lfm");

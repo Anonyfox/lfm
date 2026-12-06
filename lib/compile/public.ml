@@ -74,7 +74,7 @@ let collect ~root ~folders (outputs : Output.t list) =
   (outputs @ List.rev !add, List.rev !findings)
 
 let%test "public files ship; defaults are replaced; other collisions are errors" =
-  Fs.with_temp_dir "lfm-public" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-public" @@ fun root ->
   let w rel s = Fs.write_atomic (Filename.concat root rel) s in
   w "_public/robots.txt" "User-agent: *";
   w "_public/.well-known/security.txt" "x";
@@ -98,7 +98,7 @@ let%test "public files ship; defaults are replaced; other collisions are errors"
   && List.map (fun (d : Diagnostic.t) -> d.rule) ds = [ Rule.id Compile_rules.public_collision ]
 
 let%test "a name that differs only in case collides" =
-  Fs.with_temp_dir "lfm-public" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-public" @@ fun root ->
   let w rel s = Fs.write_atomic (Filename.concat root rel) s in
   w "_public/Robots.txt" "x";
   w "_public/about/x.txt" "x";

@@ -7,6 +7,12 @@ type key = { name : string; doc : string }
 val keys : key list
 (** lfm's keys with their documentation, for [lfm config <page> <key>] and the reference. *)
 
+val site_wide : string list
+(** Keys that hold for the whole site: in a site, only [lfm-root.json] sets them. *)
+
+val derived : string list
+(** The page fields lfm derives from the folders ([path], [parent], …): no config may set them. *)
+
 val validate : site:bool -> Config.t -> Lfm_base.Diagnostic.t list
 (** Types and required keys of an effective config, each finding at the value's origin. *)
 

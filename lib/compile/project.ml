@@ -77,7 +77,7 @@ let config project page =
   | Error a, Ok _ | Ok _, Error a -> Error a
 
 let%test "a page's config is its own and, in a site, merged over the root's" =
-  Lfm_base.Fs.with_temp_dir "lfm-project" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-project" @@ fun d ->
   let w rel s = Lfm_base.Fs.write_atomic (Filename.concat d rel) s in
   w "lfm-root.json" {|{"brand":"B","title":"root"}|};
   w "a/lfm.json" {|{"title":"A"}|};

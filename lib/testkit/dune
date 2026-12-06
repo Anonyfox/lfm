@@ -1,0 +1,5 @@
+; Helpers only tests use. Unreferenced once tests are stripped, so release binaries do not link it.
+
+(library
+ (name lfm_testkit)
+ (libraries unix))

@@ -328,7 +328,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
 let%test
     "a compile on every core equals a compile on one, findings included [budget 800ms: two \
      compiles with esbuild]" =
-  Fs.with_temp_dir "lfm-par" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-par" @@ fun root ->
   let write rel s = Fs.write_atomic (Filename.concat root rel) s in
   write "lfm-root.json" {|{"url":"https://par.test","language":"en","description":"A test page."}|};
   write "_shared/card/card.html"
@@ -368,7 +368,7 @@ let%test
   fst one <> [] && snd one <> [] && one = all
 
 let%test "a broken lfm-root.json is reported once, not once per page" =
-  Fs.with_temp_dir "lfm-root-err" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-root-err" @@ fun root ->
   let write rel s = Fs.write_atomic (Filename.concat root rel) s in
   write "lfm-root.json" {|{"url": }|};
   List.iter
@@ -392,7 +392,7 @@ let%test "a broken lfm-root.json is reported once, not once per page" =
 
 let%test
     "a project under a non-ASCII folder bundles its JS [budget 400ms: one compile with esbuild]" =
-  Fs.with_temp_dir "lfm-b\xc3\xa4ckerei" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-b\xc3\xa4ckerei" @@ fun root ->
   let write rel s = Fs.write_atomic (Filename.concat root rel) s in
   write "lfm.json"
     {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|};
@@ -415,7 +415,7 @@ let%test
   | Error _ -> false
 
 let%fixture compile_page ~files =
-  Fs.with_temp_dir "lfm-js" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-js" @@ fun root ->
   List.iter (fun (rel, s) -> Fs.write_atomic (Filename.concat root rel) s) files;
   match Lfm_site.Discover.discover Project.fs root with Ok p -> Some (compile p) | Error _ -> None
 

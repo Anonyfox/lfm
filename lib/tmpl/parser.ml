@@ -27,8 +27,6 @@ let method_fix = function
 
 (* ── Positions inside a tag ── *)
 
-let locator = Ast.locator
-
 (* The operators and punctuation of an expression: a closed set, so a mistyped one is a compile
    error, not a token that never matches. *)
 module Op = struct
@@ -113,7 +111,7 @@ type tok = Name of string | Str_t of string | Int_t of int | Float_t of float | 
 let lex_expr (base : loc) s =
   let n = String.length s in
   let toks = ref [] in
-  let loc_at = locator base s in
+  let loc_at = Ast.locator base s in
   let rec go i =
     if i >= n then ()
     else
@@ -703,19 +701,17 @@ let parse_expr ~cond loc body =
 
 (* ── Statements ── *)
 
-let is_space = Lfm_base.Text.is_space
-
 (* A statement's keyword and the rest, split at the first whitespace of any kind, with the location
    where the rest starts: every expression is located exactly. *)
 let split_first (loc : loc) body =
   let n = String.length body in
-  let rec skip i = if i < n && is_space body.[i] then skip (i + 1) else i in
-  let rec word i = if i < n && not (is_space body.[i]) then word (i + 1) else i in
+  let rec skip i = if i < n && Lfm_base.Text.is_space body.[i] then skip (i + 1) else i in
+  let rec word i = if i < n && not (Lfm_base.Text.is_space body.[i]) then word (i + 1) else i in
   let i = skip 0 in
   let j = word i in
   let k = skip j in
-  let rec back e = if e > k && is_space body.[e - 1] then back (e - 1) else e in
-  (String.sub body i (j - i), String.sub body k (back n - k), locator loc body k)
+  let rec back e = if e > k && Lfm_base.Text.is_space body.[e - 1] then back (e - 1) else e in
+  (String.sub body i (j - i), String.sub body k (back n - k), Ast.locator loc body k)
 
 let banned =
   [
@@ -912,7 +908,7 @@ let parse ~file src =
                 name;
                 value =
                   parse_expr ~cond:false
-                    (locator rest_loc rest (i + 1))
+                    (Ast.locator rest_loc rest (i + 1))
                     (String.sub rest (i + 1) (String.length rest - i - 1));
                 loc;
               }
@@ -932,13 +928,9 @@ let parse ~file src =
                    "{% call %} needs a component call.",
                    "Write {% call card(title=…) %}…{% endcall %}." ))
       in
-      match nodes [] with
-      | ns, None -> Ok { file; nodes = ns }
-      | _, Some (kw, _, loc, _) ->
-          Error
-            (to_diag loc
-               (Printf.sprintf "{%% %s %%} without its opening tag." kw)
-               "Remove it, or open the block it closes.")
+      (* At the top there are no stops: a stray end tag is refused inside. *)
+      match fst (nodes []) with
+      | ns -> Ok { file; nodes = ns }
       | exception Problem (l, w, f) -> Error (to_diag l w f))
 
 (* ── Tests ── *)

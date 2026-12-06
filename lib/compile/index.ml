@@ -91,7 +91,7 @@ let save ?(now = Unix.gettimeofday ()) t entries =
   if text <> t.old then try Fs.write_atomic t.file text with Sys_error _ -> ()
 
 let%test "entries survive a save and load while the file is unchanged" =
-  Fs.with_temp_dir "lfm-index" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-index" @@ fun d ->
   let img = Filename.concat d "a.png" and file = Filename.concat d "index" in
   Fs.write_atomic img "x";
   let e =
@@ -108,7 +108,7 @@ let%test "entries survive a save and load while the file is unchanged" =
   found && find (load file) img = None
 
 let%test "a file changed just before the save is not remembered" =
-  Fs.with_temp_dir "lfm-index" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-index" @@ fun d ->
   let img = Filename.concat d "a.png" and file = Filename.concat d "index" in
   Fs.write_atomic img "x";
   let s = Option.get (stamp img) in

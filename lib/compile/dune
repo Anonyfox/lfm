@@ -1,6 +1,6 @@
 (library
  (name lfm_compile)
- (libraries lfm_base lfm_site lfm_tmpl lfm_native lfm_par unix)
+ (libraries lfm_base lfm_site lfm_tmpl lfm_native lfm_par unix lfm_testkit)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

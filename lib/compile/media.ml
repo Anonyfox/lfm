@@ -806,7 +806,7 @@ let sweep ~cache ~used =
 (* ── Tests over a real folder: sources are made by the encoder itself, so no binary fixtures. ── *)
 
 let%test "references resolve, plan, encode, cache and place by mode [budget 600ms: real encodes]" =
-  Fs.with_temp_dir "lfm-media" @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-media" @@ fun root ->
   let p rel = Filename.concat root rel in
   List.iter Fs.mkdir_p [ p "page"; p "_shared/card"; p "_shared/brand" ];
   let svg file w h =

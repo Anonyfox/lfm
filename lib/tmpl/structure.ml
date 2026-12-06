@@ -407,8 +407,6 @@ let close_element b name loc =
 let is_name_char c =
   match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | ':' | '.' -> true | _ -> false
 
-let is_ws = Lfm_base.Text.is_space
-
 (* Buffer tests that read in place: the passes below run per character, so nothing may copy a
    buffer that grows with the input. *)
 let ends_with buf suffix =
@@ -431,7 +429,9 @@ let is_named buf name =
 let raw_close buf name =
   let close = "</" ^ name and n = Buffer.length buf in
   let m = String.length close in
-  let rec back i = if i > 0 && is_ws (Buffer.nth buf (i - 1)) then back (i - 1) else i in
+  let rec back i =
+    if i > 0 && Lfm_base.Text.is_space (Buffer.nth buf (i - 1)) then back (i - 1) else i
+  in
   let e = back (n - 1) in
   if
     e >= m
@@ -511,7 +511,7 @@ let rec feed b c =
       match t.phase with
       | Tag_name ->
           if is_name_char c then Buffer.add_char t.tname c
-          else if is_ws c then t.phase <- Before_attr
+          else if Lfm_base.Text.is_space c then t.phase <- Before_attr
           else if c = '>' then open_element b t
           else if c = '/' then (
             t.slash <- true;
@@ -523,7 +523,7 @@ let rec feed b c =
                    Printf.sprintf "%C cannot be part of a tag name." c,
                    "Tag names are letters, digits and dashes." ))
       | Before_attr ->
-          if is_ws c then ()
+          if Lfm_base.Text.is_space c then ()
           else if c = '>' then open_element b t
           else if c = '/' then t.slash <- true
           else if is_name_char c || c = '@' then (
@@ -538,7 +538,7 @@ let rec feed b c =
       | Attr_name ->
           if is_name_char c || c = '@' then Buffer.add_char t.aname c
           else if c = '=' then t.phase <- Before_value
-          else if is_ws c then t.phase <- After_attr_name
+          else if Lfm_base.Text.is_space c then t.phase <- After_attr_name
           else if c = '>' then (
             finish_attr t ~valued:false;
             open_element b t)
@@ -553,14 +553,14 @@ let rec feed b c =
                    Printf.sprintf "%C cannot be part of an attribute name." c,
                    "Write name=\"value\"." ))
       | After_attr_name ->
-          if is_ws c then ()
+          if Lfm_base.Text.is_space c then ()
           else if c = '=' then t.phase <- Before_value
           else (
             finish_attr t ~valued:false;
             t.phase <- Before_attr;
             feed b c)
       | Before_value ->
-          if is_ws c then ()
+          if Lfm_base.Text.is_space c then ()
           else if c = '"' || c = '\'' then t.phase <- Value c
           else if c = '>' then
             raise
@@ -576,7 +576,7 @@ let rec feed b c =
             Buffer.add_char t.abuf c;
             if is_named t.aname "style" then Lit.step t.css c)
       | Unquoted ->
-          if is_ws c then (
+          if Lfm_base.Text.is_space c then (
             finish_attr t ~valued:true;
             t.phase <- Before_attr)
           else if c = '>' then (

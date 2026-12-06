@@ -152,7 +152,7 @@ let%fixture tree dir =
     (Fs.files_under dir)
 
 let%test "a publish replaces the output; unreferenced assets go, nothing is left beside it" =
-  Fs.with_temp_dir "lfm-pub" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" in
   ignore (publish ~dir [ bytes "index.html" "one"; bytes "_assets/a.css" "a" ]);
   let r = publish ~dir [ bytes "index.html" "two"; bytes "_assets/b.css" "b" ] in
@@ -162,14 +162,14 @@ let%test "a publish replaces the output; unreferenced assets go, nothing is left
   && not (Sys.file_exists (dir ^ ".old"))
 
 let%test "a targeted publish keeps the rest of the output" =
-  Fs.with_temp_dir "lfm-pub" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" in
   ignore (publish ~dir [ bytes "a/index.html" "a1"; bytes "b/index.html" "b1" ]);
   publish ~keep_rest:true ~dir [ bytes "a/index.html" "a2" ] = Ok ()
   && tree dir = [ ("a/index.html", "a2"); ("b/index.html", "b1") ]
 
 let%test "a run interrupted between its renames is put back before the next one" =
-  Fs.with_temp_dir "lfm-pub" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" in
   ignore (publish ~dir [ bytes "index.html" "one"; bytes "_assets/a.css" "a" ]);
   (* Interrupted after the old output moved aside and before the new one moved in. *)
@@ -179,7 +179,7 @@ let%test "a run interrupted between its renames is put back before the next one"
   && tree dir = [ ("_assets/a.css", "a"); ("index.html", "one"); ("other.html", "x") ]
 
 let%test "a failed publish leaves the live output as it was, its _assets/ included" =
-  Fs.with_temp_dir "lfm-pub" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" in
   ignore (publish ~dir [ bytes "index.html" "one"; bytes "_assets/a.css" "a" ]);
   (* A file and a folder of the same name cannot both be written. *)

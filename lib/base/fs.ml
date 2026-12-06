@@ -111,19 +111,8 @@ let%test "relative" =
   && relative ~base:"/a" "/ab/c" = "/ab/c"
   && relative ~base:"/a" "/a" = "/a"
 
-let counter = Atomic.make 0
-
-let with_temp_dir prefix f =
-  let d =
-    Filename.concat (Filename.get_temp_dir_name ())
-      (Printf.sprintf "%s-%d-%d" prefix (Unix.getpid ()) (Atomic.fetch_and_add counter 1))
-  in
-  rm_rf d;
-  mkdir_p d;
-  Fun.protect ~finally:(fun () -> rm_rf d) (fun () -> f d)
-
 let%test "write, list, remove" =
-  with_temp_dir "lfm-fs" (fun d ->
+  Lfm_testkit.with_temp_dir "lfm-fs" (fun d ->
       write_atomic (Filename.concat d "a/b/c.txt") "x";
       write_atomic (Filename.concat d "a/d.txt") "y";
       files_under d = [ "a/b/c.txt"; "a/d.txt" ]
@@ -133,14 +122,14 @@ let%test "write, list, remove" =
        files_under d = []))
 
 let%test "files_under lists files, never FIFOs, and walks a symlink cycle once" =
-  with_temp_dir "lfm-fs" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->
   write_atomic (Filename.concat d "a/b.txt") "x";
   Unix.mkfifo (Filename.concat d "pipe") 0o600;
   Unix.symlink ".." (Filename.concat d "a/up");
   files_under d = [ "a/b.txt"; "a/up" ] && files_under ~follow:true d = [ "a/b.txt" ]
 
 let%test "exchange swaps two folders in one step" =
-  with_temp_dir "lfm-xchg" @@ fun d ->
+  Lfm_testkit.with_temp_dir "lfm-xchg" @@ fun d ->
   let a = Filename.concat d "a" and b = Filename.concat d "b" in
   write_atomic (Filename.concat a "f") "A";
   write_atomic (Filename.concat b "f") "B";

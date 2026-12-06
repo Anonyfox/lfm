@@ -110,10 +110,8 @@ let report c rule (loc : loc) message fix =
     Hashtbl.replace c.found.seen d ();
     c.found.list := d :: !(c.found.list))
 
-let path_text = Ast.path_text
-
 let guarded c e =
-  match path_text e with
+  match Ast.path_text e with
   | Some p -> List.exists (fun g -> g = p || String.starts_with ~prefix:(g ^ ".") p) c.guards
   | None -> false
 
@@ -125,22 +123,22 @@ let rec proven (e : expr) =
   | Not a -> refuted a
   | Test { arg; name = Is_defined; negated = false; _ }
   | Test { arg; name = Is_none; negated = true; _ } ->
-      Option.to_list (path_text arg)
-  | Var _ | Attr _ | Index _ -> Option.to_list (path_text e)
+      Option.to_list (Ast.path_text arg)
+  | Var _ | Attr _ | Index _ -> Option.to_list (Ast.path_text e)
   | _ -> []
 
 and refuted (e : expr) =
   match e.e with
   | Binop (Or, a, b) -> refuted a @ refuted b
   | Not a -> proven a
-  | Test { arg; name = Is_defined; negated = true; _ } -> Option.to_list (path_text arg)
+  | Test { arg; name = Is_defined; negated = true; _ } -> Option.to_list (Ast.path_text arg)
   | _ -> []
 
 (* Bare paths in a condition's truth positions: testing them is how a template asks whether they
    exist, so reading them there needs no guard. *)
 let rec tested (e : expr) =
   match e.e with
-  | Var _ | Attr _ | Index _ -> Option.to_list (path_text e)
+  | Var _ | Attr _ | Index _ -> Option.to_list (Ast.path_text e)
   | Not a -> tested a
   | Binop ((And | Or), a, b) -> tested a @ tested b
   | _ -> []
@@ -269,7 +267,7 @@ let rec expr c (e : expr) : shape =
   | Test { arg; name; args; _ } ->
       List.iter (fun x -> ignore (ex x)) args;
       if name = Is_defined then
-        ignore (expr { c with guards = Option.to_list (path_text arg) @ c.guards } arg)
+        ignore (expr { c with guards = Option.to_list (Ast.path_text arg) @ c.guards } arg)
       else ignore (ex arg);
       Bool
   | Filter { arg; name; args; kwargs } ->
@@ -284,7 +282,7 @@ let rec expr c (e : expr) : shape =
 and access c e base f =
   (* The path of what holds the field, from the expression itself; a value with no path (a filter's
      result, a literal) is named neutrally. *)
-  let parent = match e.e with Attr (a, _) | Index (a, _) -> path_text a | _ -> None in
+  let parent = match e.e with Attr (a, _) | Index (a, _) -> Ast.path_text a | _ -> None in
   let holder = Option.value ~default:"the value" parent in
   let q = Lfm_base.Text.quote f in
   match base with
@@ -295,7 +293,7 @@ and access c e base f =
           (if not (guarded c e) then
              let keys = List.map fst m in
              let guard =
-               match path_text e with
+               match Ast.path_text e with
                | Some p -> Printf.sprintf ", or guard it with {%% if %s is defined %%}" p
                | None -> ""
              in
@@ -314,7 +312,7 @@ and access c e base f =
                      q guard
              in
              let what =
-               match path_text e with
+               match Ast.path_text e with
                | Some p -> p ^ " is not set."
                | None -> Printf.sprintf "The value has no field %s." f
              in
