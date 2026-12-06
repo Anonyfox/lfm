@@ -347,8 +347,9 @@ and filter loc name v args kwargs =
           | [ _; V.Str "none" ] -> field = Some V.None_
           | _ ->
               fail Tmpl_rules.render loc
-                (Ast.filter_name name ^ " takes (attribute), or (attribute, \"eq\", value).")
-                "Write selectattr(\"draft\") or selectattr(\"category\", \"eq\", \"essays\")."
+                (Printf.sprintf "%s tests with \"eq\" and a value, \"defined\" or \"none\"."
+                   (Ast.filter_name name))
+                ("Write " ^ (Ast.signature name).usage ^ ".")
         in
         if name = Selectattr then r else not r
       in

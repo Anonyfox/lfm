@@ -197,7 +197,7 @@ let rec expr c (e : expr) : shape =
           | Unknown, _ -> Unknown
           | List _, si ->
               report c Tmpl_rules.render e.loc
-                (Printf.sprintf "A list is indexed with numbers, not %s." (kind si))
+                (Printf.sprintf "A list is indexed with integers, not %s." (kind si))
                 "Index lists with numbers, maps with strings.";
               Unknown
           | Map _, si ->
@@ -244,11 +244,12 @@ let rec expr c (e : expr) : shape =
             (Printf.sprintf "~ joins strings, not %s and %s." (kind x) (kind y))
             "Keep numbers apart: {{ a }} {{ b }}, or store the text in config.";
           Str)
-  | Binop ((Add | Sub | Mul | Mod), a, b) -> (
+  | Binop (((Add | Sub | Mul | Mod) as op), a, b) -> (
       match (ex a, ex b) with
       | Int, Int -> Int
-      | (Int | Float | Unknown), (Int | Float | Unknown) -> Float
-      | Str, Str ->
+      | Unknown, (Int | Float | Unknown) | (Int | Float), Unknown -> Unknown
+      | (Int | Float), (Int | Float) -> Float
+      | Str, Str when op = Add ->
           report c Tmpl_rules.render e.loc "+ does not join strings." "Use ~ to join strings.";
           Str
       | x, y ->
@@ -272,8 +273,9 @@ let rec expr c (e : expr) : shape =
       else ignore (ex arg);
       Bool
   | Filter { arg; name; args; kwargs } ->
-      List.iter (fun a -> ignore (ex a)) args;
-      filter c e.loc name (ex arg) kwargs args
+      let shapes = List.map ex args in
+      List.iter (fun (_, x) -> ignore (ex x)) kwargs;
+      filter c e.loc name (ex arg) kwargs args shapes
   | Call { name; kwargs } ->
       call c e.loc name kwargs ~block:false;
       Markup
@@ -336,16 +338,40 @@ and access c e base f =
         "Read fields of maps only.";
       Unknown
 
-and filter c loc name s kwargs raw_args =
+and filter c loc name s kwargs raw_args arg_shapes =
   Option.iter
     (fun (what, fix) -> report c Tmpl_rules.render loc what fix)
     (Ast.signature_problem name ~positional:(List.length raw_args) ~keywords:(List.map fst kwargs));
+  (* Positional arguments that must be strings: replace's two, join's separator, the field a
+     selectattr reads. *)
+  List.iteri
+    (fun i sh ->
+      let wants_str =
+        match name with Replace | Join -> true | Selectattr | Rejectattr -> i = 0 | _ -> false
+      in
+      if wants_str && not (sh = Str || sh = Unknown) then
+        report c Tmpl_rules.render loc
+          (Printf.sprintf "%s takes a string here, not %s." (Ast.filter_name name) (kind sh))
+          ("Write " ^ (Ast.signature name).usage ^ "."))
+    arg_shapes;
+  (* selectattr's test is written as a literal, and only eq takes a value. *)
+  (match (name, raw_args) with
+  | (Selectattr | Rejectattr), [ _; { e = Ast.Str t; _ } ] when t = "defined" || t = "none" -> ()
+  | (Selectattr | Rejectattr), [ _; { e = Ast.Str "eq"; _ }; _ ] -> ()
+  | (Selectattr | Rejectattr), _ :: _ :: _ ->
+      report c Tmpl_rules.render loc
+        (Printf.sprintf "%s tests with \"eq\" and a value, \"defined\" or \"none\"."
+           (Ast.filter_name name))
+        ("Write " ^ (Ast.signature name).usage ^ ".")
+  | _ -> ());
   let need what ok =
     if not ok then
       report c Tmpl_rules.render loc
         (Printf.sprintf "%s needs %s, not %s." (Ast.filter_name name) what (kind s))
         "Check the value's type in config."
   in
+  (* m | items is a list of [key, value] pairs to every list filter. *)
+  let s = match s with Items el -> List (List (common Str el)) | s -> s in
   let elem = match s with List el -> el | _ -> Unknown in
   let attr () =
     match List.assoc_opt "attribute" kwargs with Some { e = Ast.Str a; _ } -> Some a | _ -> None
@@ -525,6 +551,9 @@ and nodes c (ns : S.node list) =
               | S.Hole e ->
                   let s = expr cur e in
                   if name = "style" then scalar cur e s
+                  else if s = Markup then
+                    report cur Tmpl_rules.value e.loc "A component's HTML cannot go into a script."
+                      "Call components in HTML; pass values to the script instead."
               | S.Lit _ -> ())
             body
       | S.If { branches; else_; _ } -> (
@@ -847,7 +876,7 @@ let%test "filter calls are checked against the filter's signature" =
 let%test "a map indexed by a string variable reads one of its values" =
   msgs {|{% for k in page.tags %}{{ page.hero[k] }}{% endfor %}|} = []
   && msgs {|{{ page.hero[page.n] }}|} = [ "A map is indexed with strings, not an integer." ]
-  && msgs {|{{ page.tags[page.title] }}|} = [ "A list is indexed with numbers, not a string." ]
+  && msgs {|{{ page.tags[page.title] }}|} = [ "A list is indexed with integers, not a string." ]
 
 let%test "component names that the grammar or a refused function owns are refused" =
   List.for_all
@@ -890,3 +919,21 @@ let%test "a field read from a value with no path names it neutrally" =
   match msgs "{{ (page.posts | first).titel }}" with
   | [ m ] -> m = "The value has no field titel."
   | _ -> false
+
+let%test "list filters take m | items; filter arguments have their shapes" =
+  msgs "{{ page.hero | items | length }}" = []
+  && msgs "{% for p in page.hero | items | sort %}{{ p[0] }}{% endfor %}" = []
+  && msgs {|{{ page.title | replace(1, "b") }}|}
+     = [ "replace takes a string here, not an integer." ]
+  && msgs {|{{ page.tags | join(3) }}|} = [ "join takes a string here, not an integer." ]
+  && msgs {|{{ page.posts | selectattr("t", "eqq", "a") | length }}|}
+     = [ {|selectattr tests with "eq" and a value, "defined" or "none".|} ]
+  && msgs {|{{ page.posts | selectattr("t", "defined") | length }}|} = []
+  && msgs "{{ page.title - page.title }}"
+     = [ "Arithmetic needs numbers, not a string and a string." ]
+
+let%test "component HTML in a script is found before rendering" =
+  msgs
+    "{% set m = card(href=page.title, title=page.title, image=page.hero) %}<script>x = {{ m \
+     }};</script>"
+  |> List.exists (fun m -> m = "A component's HTML cannot go into a script.")

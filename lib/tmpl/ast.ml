@@ -99,8 +99,12 @@ let signature f =
       s
         ~keywords:[ "attribute"; "reverse"; "case_sensitive" ]
         {|sort, or sort(attribute="date", reverse=true, case_sensitive=true)|}
-  | Selectattr -> s ~positional:(1, 3) {|selectattr("draft") or selectattr("tag", "eq", "go")|}
-  | Rejectattr -> s ~positional:(1, 3) {|rejectattr("draft") or rejectattr("tag", "eq", "go")|}
+  | Selectattr ->
+      s ~positional:(1, 3)
+        {|selectattr("draft"), selectattr("tag", "eq", "go") or selectattr("tag", "defined")|}
+  | Rejectattr ->
+      s ~positional:(1, 3)
+        {|rejectattr("draft"), rejectattr("tag", "eq", "go") or rejectattr("tag", "none")|}
   | Map_attr -> s ~keywords:[ "attribute" ] ~required:[ "attribute" ] {|map(attribute="name")|}
 
 (* The first way a call breaks its filter's signature, as (message, fix). *)
