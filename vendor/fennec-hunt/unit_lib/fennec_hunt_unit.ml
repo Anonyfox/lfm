@@ -118,7 +118,12 @@ let loc_str e =
    the path fragments. Substring (not strict prefix) so it works whether [file] is workspace-relative
    (dune's usual [pos_fname]) or absolute. A test registered without a location (file = "") is out of
    scope under any non-empty roots — scoped runs are for located inline tests. *)
-let in_roots roots file = match roots with [] -> true | rs -> List.exists (contains file) rs
+let in_roots roots file =
+  match roots with
+  | [] -> true
+  (* lfm: a root is a workspace-relative folder, as dune names test files: matched as a prefix, so
+     lib/par/ never also matches vendor/x/lib/par/. *)
+  | rs -> List.exists (fun r -> String.length file >= String.length r && String.sub file 0 (String.length r) = r) rs
 
 (* lfm: every test has a time budget (LFM_TEST_BUDGET_MS, default 50 ms). A test that needs more says so
    in its name, with its own budget and a reason: [let%test "parses a 200-page book [budget 300ms: real

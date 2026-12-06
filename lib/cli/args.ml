@@ -15,7 +15,6 @@ type t =
 
 let has p name = List.mem_assoc name p.flags
 let value p name = Option.join (List.assoc_opt name p.flags)
-let closest = Fuzzy.closest
 
 let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in
@@ -41,7 +40,7 @@ let parse_command (c : Spec.command) args =
             Error
               (err
                  (Printf.sprintf "lfm %s has no flag --%s." c.name name)
-                 (match closest name names with
+                 (match Fuzzy.closest name names with
                  | Some n -> Printf.sprintf "Did you mean --%s?" n
                  | None -> "Remove it."))
         | Some { value = None; _ } when inline <> None ->
@@ -77,7 +76,7 @@ let parse_command (c : Spec.command) args =
             ( Error
                 (err
                    (Printf.sprintf "lfm %s has no action %S." c.name a)
-                   (match closest a names with
+                   (match Fuzzy.closest a names with
                    | Some n -> Printf.sprintf "Did you mean %s?" n
                    | None -> "Use one of: " ^ String.concat ", " names ^ ".")),
               pos )
@@ -135,7 +134,7 @@ let parse = function
               let names = List.map (fun (c : Spec.command) -> c.name) Spec.commands in
               usage_error ~json
                 (Printf.sprintf "lfm has no command %S." name)
-                (match closest name names with
+                (match Fuzzy.closest name names with
                 | Some n -> Printf.sprintf "Did you mean lfm %s? Run lfm for the guide." n
                 | None -> "Run lfm for the guide and every command.")))
 

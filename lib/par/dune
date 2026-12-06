@@ -1,6 +1,6 @@
 (library
  (name lfm_par)
- (libraries eio eio_main fennec_hunt_prop)
+ (libraries eio eio_main)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

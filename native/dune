@@ -1,0 +1,4 @@
+; Rust and Go sources: dune reads them as dependencies of lib/native's archive rule, never as
+; dune projects, and never walks cargo's or go's build folders.
+
+(data_only_dirs rust go)

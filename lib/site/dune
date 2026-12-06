@@ -1,6 +1,6 @@
 (library
  (name lfm_site)
- (libraries lfm_base lfm_tmpl fennec_hunt_prop)
+ (libraries lfm_base lfm_tmpl)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

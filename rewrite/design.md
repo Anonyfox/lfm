@@ -2522,6 +2522,42 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - Image `width`/`height` inference waits for the style model: adding a dimension attribute is safe
      only where no author CSS sizes the image on one axis alone. Go lfm needed a selector-matching
      screen for this; the style model answers it exactly.
+   **Consolidation before step 3 (2026-12-06).** Two independent reviews of the new code, then one
+   pass over all of it. What it settled:
+   - **The rule catalogue exists.** Every finding is made through a rule defined once, with its
+     severity and summary: `Base_rules`, `Site_rules`, `Tmpl_rules`, `Compile_rules`, `Cli_rules`.
+     - No rule ID is a string at a call site.
+     - A duplicate ID fails at start-up.
+     - The catalogue is written only while modules initialise, on the main domain.
+     - Step 3 adds families to it rather than creating it.
+   - **Locations are honest.** A finding's location is a file with an optional position. A
+     whole-file finding no longer claims line 1.
+   - **Engines fail loudly.** Answers are decoded strictly. A malformed answer, a panic or an
+     engine's own error is a `build.engine` finding; none falls back to an empty default (a Rust
+     panic used to ship pages without CSS, silently).
+     - Rust isolates every image task: a panic used to hang the worker pool.
+     - Go recovers panics.
+     - The archive key includes the compiler versions; toolchains are pinned in
+       `rust-toolchain.toml` and `go.mod`.
+     - The three most recent keys stay.
+   - **Templates.**
+     - **Linear.** A 240 KB single-line template went from 2.7 s to 5 ms; a 390 KB comment from
+       2.3 s to 4 ms. Statements split at any whitespace, and every expression is located exactly.
+     - **Typed.** Filters and tests are variants, so parser, checker and renderer cannot disagree.
+     - **Components.** A component that calls itself is a `template.render` finding with its path
+       (it used to hang the checker). Errors inside a component are located in its own file.
+     - **Scoping.** One rule, as in Jinja: elements and `if` branches share the scope, while loops
+       and call bodies have their own. After an `if`, a name counts as set only when every branch,
+       `else` included, sets it.
+     - **Text.** String filters and slices count code points, with simple case mapping for Latin,
+       Greek and Cyrillic.
+   - **Compile.**
+     - **Attributes.** `Html.Attr` reads attributes as plain text and writes them escaped; no other
+       code escapes by hand.
+     - **Smaller modules.** Media splits into `Head`, `Ext`, `Index`, `Variant` and `Bundling`.
+     - **Orchestration.** `lfm compile` runs from `Lfm_compile.Compile` with a typed summary.
+   - **Effect.** The 150-page benchmark went from 106 to 78 ms. All 152 tests run in about 1.5 s.
+
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.

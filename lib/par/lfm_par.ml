@@ -3,7 +3,6 @@ type t =
   | Pool of { pool : Eio.Executor_pool.t Lazy.t; sw : Eio.Switch.t; workers : int }
 
 let sequential = Sequential
-let domains = function Sequential -> 1 | Pool { workers; _ } -> workers + 1
 
 let run f =
   Eio_main.run @@ fun env ->
@@ -36,6 +35,8 @@ let min_chunk = 4
 let map t f l =
   match t with
   | Sequential -> List.map f l
+  (* A map from inside a worker runs where it is: the pool never waits on itself. *)
+  | Pool _ when not (Domain.is_main_domain ()) -> List.map f l
   | Pool { pool; sw; workers } ->
       let a = Array.of_list l in
       let n = Array.length a in

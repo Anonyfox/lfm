@@ -4,8 +4,10 @@ module T = Lfm_tty.Tty
 let indent = "       "
 
 (* Paths under the working folder print relative to it: shorter for people, fewer tokens for agents. *)
+let cwd = lazy (Sys.getcwd () ^ "/")
+
 let relative f =
-  let cwd = Sys.getcwd () ^ "/" in
+  let cwd = Lazy.force cwd in
   let n = String.length cwd in
   if String.length f > n && String.sub f 0 n = cwd then String.sub f n (String.length f - n)
   else if String.length f > 2 && String.sub f 0 2 = "./" then String.sub f 2 (String.length f - 2)
@@ -70,7 +72,7 @@ let help caps (c : Spec.command) =
   Printf.bprintf b "%s\n\n%s\n" (T.styled caps T.Bold (Spec.usage c)) c.summary;
   if c.doc <> "" then Printf.bprintf b "\n%s\n" c.doc;
   let rows =
-    List.map (fun (a, d) -> (a, d)) c.actions
+    c.actions
     @ List.map (fun (p : Spec.positional) -> (p.pname, p.doc)) c.positionals
     @ List.map
         (fun (f : Spec.flag) ->

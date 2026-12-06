@@ -27,11 +27,9 @@
    (>= 1.3))
   (eio_main
    (>= 1.3))
+  ; The test ppx preprocesses every library (tests are stripped in release builds), so these are
+  ; build dependencies, not test-only ones.
   (ppxlib
-   (and
-    :with-test
-    (>= 0.36)))
+   (>= 0.36))
   (qcheck-core
-   (and
-    :with-test
-    (>= 0.91)))))
+   (>= 0.91))))

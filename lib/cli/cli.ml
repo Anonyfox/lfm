@@ -211,27 +211,35 @@ let init_cmd ~json (p : Args.parsed) =
                      research: lfm skills research");
             })
 
+let version_cmd ~json (_ : Args.parsed) =
+  let engines = Lfm_native.engines () in
+  if json then
+    print_endline
+      (Json.to_string
+         (`Assoc
+            [
+              ("version", `String version);
+              ("engines", `Assoc (List.map (fun (k, v) -> (k, `String v)) engines));
+            ]))
+  else
+    Printf.printf "lfm %s\nengines  %s\n" version
+      (String.concat " · " (List.map (fun (k, v) -> k ^ " " ^ v) engines));
+  0
+
+(* The commands the rewrite has; every other command in Spec answers that it is not here yet. *)
+let handlers =
+  [ ("version", version_cmd); ("config", config_cmd); ("init", init_cmd); ("compile", compile_cmd) ]
+
 let run (p : Args.parsed) =
   let json = Args.has p "json" in
-  match p.command.name with
-  | "version" ->
-      let engines = Lfm_native.engines () in
-      if json then
-        print_endline
-          (Json.to_string
-             (`Assoc
-                [
-                  ("version", `String version);
-                  ("engines", `Assoc (List.map (fun (k, v) -> (k, `String v)) engines));
-                ]))
-      else
-        Printf.printf "lfm %s\nengines  %s\n" version
-          (String.concat " · " (List.map (fun (k, v) -> k ^ " " ^ v) engines));
-      0
-  | "config" -> config_cmd ~json p
-  | "init" -> init_cmd ~json p
-  | "compile" -> compile_cmd ~json p
-  | _ -> print_report ~json ~strict:(Args.has p "strict-warnings") (not_yet p)
+  match List.assoc_opt p.command.name handlers with
+  | Some handler -> handler ~json p
+  | None -> print_report ~json ~strict:(Args.has p "strict-warnings") (not_yet p)
+
+let%test "every handler belongs to a command the command line knows" =
+  List.for_all
+    (fun (name, _) -> List.exists (fun (c : Spec.command) -> c.name = name) Spec.commands)
+    handlers
 
 let main argv =
   match Args.parse argv with
