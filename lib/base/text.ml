@@ -17,6 +17,10 @@ let find ?(from = 0) s sub =
 
 let contains s sub = find s sub <> None
 
+(* A UTF-8 byte order mark is not content. *)
+let strip_bom s =
+  if String.starts_with ~prefix:"\xEF\xBB\xBF" s then String.sub s 3 (String.length s - 3) else s
+
 let%test "find" =
   find "hello world" "o w" = Some 4
   && find "aaa" "aaaa" = None

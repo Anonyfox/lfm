@@ -52,9 +52,9 @@ let base path =
   | None -> path
 
 (* Walk a root or group folder: pages, groups, lfm's own `_` folders, and every violation. *)
-let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
+let rec walk ~seen fs ~url ~dir ~at_root (pages, comps, errs) =
   let ident = fs.id dir in
-  if ident <> None && List.mem ident !seen then
+  if match ident with Some i -> Hashtbl.mem seen i | None -> false then
     ( pages,
       comps,
       finding Site_rules.structure dir
@@ -62,7 +62,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
         "Remove the symlink, or point it outside the site's folders."
       :: errs )
   else (
-    seen := ident :: !seen;
+    Option.iter (fun i -> Hashtbl.replace seen i ()) ident;
     match fs.list dir with
     | None -> (pages, comps, errs)
     | Some entries ->
@@ -80,7 +80,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
                        (if at_root then "site's root" else "group"))
                     "Move it into the page that uses it, or into _shared/ if several pages do."
                   :: errs )
-            else if e.name.[0] = '_' then
+            else if String.starts_with ~prefix:"_" e.name then
               if not at_root then
                 ( pages,
                   comps,
@@ -100,23 +100,18 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
                 (pages, comps @ names, errs)
               else if List.mem e.name known_underscore then (pages, comps, errs)
               else
-                let best =
-                  List.fold_left
-                    (fun (bn, bd) k ->
-                      let d = Fuzzy.distance e.name k in
-                      if d < bd then (k, d) else (bn, bd))
-                    ("", max_int) known_underscore
-                in
+                let best = Fuzzy.closest ~max:2 e.name known_underscore in
                 ( pages,
                   comps,
                   finding Site_rules.structure p
                     (Printf.sprintf "%s/ is not a folder lfm knows." e.name)
-                    (if snd best <= 2 then
-                       Printf.sprintf "Did you mean %s/? lfm's folders are %s." (fst best)
-                         (String.concat ", " known_underscore)
-                     else
-                       Printf.sprintf "lfm's folders are %s; page and group folders are slugs."
-                         (String.concat ", " known_underscore))
+                    (match best with
+                    | Some b ->
+                        Printf.sprintf "Did you mean %s/? lfm's folders are %s." b
+                          (String.concat ", " known_underscore)
+                    | None ->
+                        Printf.sprintf "lfm's folders are %s; page and group folders are slugs."
+                          (String.concat ", " known_underscore))
                   :: errs )
             else if e.name = "node_modules" && at_root then (pages, comps, errs)
             else if not (is_slug e.name) then
@@ -162,8 +157,10 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
    group folders only. *)
 let find_root fs start =
   let rec up dir steps =
-    match fs.list dir with
-    | Some entries when has entries "lfm-root.json" -> Some (dir, steps)
+    (* One listing per folder on the way up. *)
+    let entries = fs.list dir in
+    match entries with
+    | Some es when has es "lfm-root.json" -> Some (dir, steps)
     | _ ->
         let p = parent dir in
         if p = dir || (p = "." && dir = ".") then None
@@ -172,7 +169,7 @@ let find_root fs start =
           let passable =
             steps = []
             || is_slug (base dir)
-               && match fs.list dir with Some es -> not (has es "lfm.json") | None -> false
+               && match entries with Some es -> not (has es "lfm.json") | None -> false
           in
           if passable then up p (base dir :: steps) else None
   in
@@ -204,12 +201,12 @@ let discover fs start =
             ]
       | Some (root, steps) ->
           let rel = String.concat "/" steps in
-          let pages, comps, errs = walk fs ~url:"" ~dir:root ~at_root:true ([], [], []) in
+          let pages, comps, errs =
+            walk ~seen:(Hashtbl.create 16) fs ~url:"" ~dir:root ~at_root:true ([], [], [])
+          in
           let within p =
-            rel = ""
-            || p.dir = join root rel
-            || String.length p.dir > String.length (join root rel)
-               && String.sub p.dir 0 (String.length (join root rel) + 1) = join root rel ^ "/"
+            let base = join root rel in
+            rel = "" || p.dir = base || String.starts_with ~prefix:(base ^ "/") p.dir
           in
           if errs <> [] then Error (List.rev errs)
           else

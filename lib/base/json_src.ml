@@ -231,12 +231,13 @@ and obj st dups =
       expect st ':' "Put a : between the key and its value.";
       let v = value st dups in
       let acc =
-        if Hashtbl.mem seen name then (
-          dups := (key, Hashtbl.find seen name) :: !dups;
-          acc)
-        else (
-          Hashtbl.add seen name key;
-          (key, v) :: acc)
+        match Hashtbl.find_opt seen name with
+        | Some first ->
+            dups := (key, first) :: !dups;
+            acc
+        | None ->
+            Hashtbl.add seen name key;
+            (key, v) :: acc
       in
       skip_ws st;
       match peek st with

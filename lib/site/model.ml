@@ -61,8 +61,7 @@ let key_rules ~in_site (pages : page_in list) (root : Config.t option) =
                  ]
                else [])
               @
-              if in_site && List.mem k root_only && Filename.basename m.key_origin.file = "lfm.json"
-              then
+              if in_site && List.mem k root_only && m.key_origin.source = Config.Page then
                 [
                   key_finding m
                     (Printf.sprintf "%s belongs to the whole site, so only lfm-root.json sets it." k)
@@ -142,7 +141,12 @@ let build ~root pages =
 (* ── Tests ── *)
 
 let cfg file s =
-  match Json_src.parse ~file s with Ok v -> Config.of_source ~file v | Error _ -> failwith s
+  match Json_src.parse ~file s with
+  | Ok v ->
+      Config.of_source
+        ~source:(if Filename.basename file = "lfm-root.json" then Config.Root else Config.Page)
+        ~file v
+  | Error _ -> failwith s
 
 let pg path dir = { Discover.path; dir }
 let field v k = match v with V.Map m -> List.assoc_opt k m | _ -> None

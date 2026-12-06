@@ -191,10 +191,17 @@ let flush_lit t =
     t.parts <- Lit (Buffer.contents t.abuf) :: t.parts;
     Buffer.clear t.abuf)
 
+(* Every attribute name set so far, those inside {% if %} branches included. *)
+let rec attr_names = function
+  | Attr a -> [ lower a.name ]
+  | Attr_if { branches; else_; _ } ->
+      List.concat_map (fun (_, l) -> List.concat_map attr_names l) branches
+      @ Option.fold ~none:[] ~some:(List.concat_map attr_names) else_
+
 let finish_attr t ~valued =
   if Buffer.length t.aname > 0 then (
     let name = Buffer.contents t.aname in
-    if List.exists (function Attr a -> lower a.name = lower name | _ -> false) t.attrs then
+    if List.mem (lower name) (List.concat_map attr_names t.attrs) then
       raise
         (Err
            ( t.aloc,
@@ -847,3 +854,8 @@ let%test "literal tracking: an escaped quote ends the string, /*/ does not close
   raw true "const s = 'a\\\\'; const x = {{ page.x }};"
   && (not (raw false "/*/ {{ page.x }} */"))
   && raw false "/* a */ .x { color: {{ page.c }} }"
+
+let%test "an attribute set in an if branch and again after it is set twice" =
+  match Parser.parse ~file:"t.html" "<p {% if page.a %}class=\"a\"{% endif %} class=\"b\"></p>" with
+  | Ok t -> Result.is_error (build t)
+  | Error _ -> false

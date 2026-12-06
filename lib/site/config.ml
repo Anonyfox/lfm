@@ -1,6 +1,7 @@
 module J = Lfm_base.Json_src
 
-type origin = { file : string; span : J.span }
+type source = Root | Page
+type origin = { file : string; span : J.span; source : source }
 
 type t = { value : value; origin : origin }
 
@@ -17,8 +18,8 @@ and member = { key_origin : origin; v : t }
 
 let location (o : origin) = Lfm_base.Json_src.location ~file:o.file o.span
 
-let rec of_source ~file (s : J.t) =
-  let o span = { file; span } in
+let rec of_source ~source ~file (s : J.t) =
+  let o span = { file; span; source } in
   let value =
     match s.value with
     | J.Null -> Null
@@ -26,12 +27,12 @@ let rec of_source ~file (s : J.t) =
     | J.Int i -> Int i
     | J.Float f -> Float f
     | J.String x -> String x
-    | J.Array l -> Array (List.map (of_source ~file) l)
+    | J.Array l -> Array (List.map (of_source ~source ~file) l)
     | J.Object l ->
         Object
           (List.map
              (fun ((k : J.key), v) ->
-               (k.name, { key_origin = o k.key_span; v = of_source ~file v }))
+               (k.name, { key_origin = o k.key_span; v = of_source ~source ~file v }))
              l)
   in
   { value; origin = o s.span }
@@ -86,7 +87,11 @@ let rec to_json t : Lfm_base.Json.t =
 
 (* ── Tests ── *)
 
-let cfg file s = match J.parse ~file s with Ok v -> of_source ~file v | Error _ -> failwith s
+let cfg file s =
+  match J.parse ~file s with
+  | Ok v -> of_source ~source:(if file = "lfm-root.json" then Root else Page) ~file v
+  | Error _ -> failwith s
+
 let show t = Lfm_base.Json.to_string (to_json t)
 
 let root =

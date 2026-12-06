@@ -2,7 +2,8 @@
     key by key, every other value replaces, [null] removes. The merge never fails; every value keeps
     the file and span that supplied it, so findings point at the right file. *)
 
-type origin = { file : string; span : Lfm_base.Json_src.span }
+type source = Root | Page  (** [lfm-root.json], or a page's own [lfm.json]. *)
+type origin = { file : string; span : Lfm_base.Json_src.span; source : source }
 
 type t = { value : value; origin : origin }
 
@@ -21,7 +22,7 @@ and member = { key_origin : origin; v : t }
 val location : origin -> Lfm_base.Diagnostic.location
 (** Where a value or key was written, for findings. *)
 
-val of_source : file:string -> Lfm_base.Json_src.t -> t
+val of_source : source:source -> file:string -> Lfm_base.Json_src.t -> t
 
 val merge : root:t -> page:t -> t
 (** The three rules. *)

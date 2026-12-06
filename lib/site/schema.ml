@@ -92,12 +92,11 @@ let rec check path kind (c : Config.t) =
   | One_of opts, _ -> bad ("one of " ^ String.concat ", " opts) "Write the value as a string."
   | Url_k, String s ->
       if
-        String.length s >= 8
-        && String.sub s 0 8 = "https://"
+        String.starts_with ~prefix:"https://" s
         && String.length s > 8
         && not (String.contains s ' ')
       then []
-      else if String.length s >= 7 && String.sub s 0 7 = "http://" then
+      else if String.starts_with ~prefix:"http://" s then
         bad "an https URL" ("Write " ^ "https://" ^ String.sub s 7 (String.length s - 7) ^ ".")
       else bad "an absolute https URL" "Write it like https://example.com/."
   | Url_k, _ -> bad "an absolute https URL" "Write it like \"https://example.com/\"."
@@ -171,7 +170,7 @@ let tighten ~root ~page =
     let rec f i = function [] -> -1 | x :: r -> if x = v then i else f (i + 1) r in
     f 0 opts
   in
-  let from_page (c : Config.t) = Filename.basename c.origin.file = "lfm.json" in
+  let from_page (c : Config.t) = c.origin.source = Config.Page in
   let budgets =
     match (Config.get root [ "budgets" ], Config.get page [ "budgets" ]) with
     | Some { value = Object rs; _ }, Some { value = Object ps; _ } ->
@@ -252,7 +251,12 @@ let unused ~read (c : Config.t) =
 (* ── Tests ── *)
 
 let cfg file s =
-  match Json_src.parse ~file s with Ok v -> Config.of_source ~file v | Error _ -> failwith s
+  match Json_src.parse ~file s with
+  | Ok v ->
+      Config.of_source
+        ~source:(if Filename.basename file = "lfm-root.json" then Config.Root else Config.Page)
+        ~file v
+  | Error _ -> failwith s
 
 let fixes ds = List.map (fun (d : Diagnostic.t) -> d.fix) ds
 

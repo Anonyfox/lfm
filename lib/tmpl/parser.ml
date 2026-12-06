@@ -576,12 +576,7 @@ let banned =
   ]
 
 let parse ~file src =
-  (* A UTF-8 byte order mark is not content. *)
-  let src =
-    if String.length src >= 3 && String.sub src 0 3 = "\xEF\xBB\xBF" then
-      String.sub src 3 (String.length src - 3)
-    else src
-  in
+  let src = Lfm_base.Text.strip_bom src in
   let to_diag (l : loc) what fix =
     Lfm_base.Rule.at Tmpl_rules.syntax file ~line:l.line ~column:l.column what ~fix
   in

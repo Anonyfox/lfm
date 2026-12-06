@@ -25,7 +25,7 @@ let fs : Discover.fs =
 let read file =
   try Ok (In_channel.with_open_bin file In_channel.input_all) with Sys_error e -> Error e
 
-let load file =
+let load ~source file =
   match read file with
   | Error e ->
       Error
@@ -36,7 +36,7 @@ let load file =
   | Ok src -> (
       match Lfm_base.Json_src.parse ~file src with
       | Error ds -> Error ds
-      | Ok ({ value = Object _; _ } as v) -> Ok (Config.of_source ~file v)
+      | Ok ({ value = Object _; _ } as v) -> Ok (Config.of_source ~source ~file v)
       | Ok v ->
           Error
             [
@@ -49,22 +49,23 @@ let load file =
 let root_config : Discover.project -> (Config.t option, Lfm_base.Diagnostic.t list) result =
   function
   | Standalone _ -> Ok None
-  | Site { root; _ } -> Result.map Option.some (load (Filename.concat root "lfm-root.json"))
+  | Site { root; _ } ->
+      Result.map Option.some (load ~source:Config.Root (Filename.concat root "lfm-root.json"))
 
 let rec config ?root (project : Discover.project) (page : Discover.page) =
   match (root, project) with
   | Some r, Discover.Site _ ->
       Result.map
         (fun p -> Config.merge ~root:r ~page:p)
-        (load (Filename.concat page.dir "lfm.json"))
+        (load ~source:Config.Page (Filename.concat page.dir "lfm.json"))
   | _ -> config_uncached project page
 
 and config_uncached (project : Discover.project) (page : Discover.page) =
-  let page_cfg = load (Filename.concat page.dir "lfm.json") in
+  let page_cfg = load ~source:Config.Page (Filename.concat page.dir "lfm.json") in
   match project with
   | Standalone _ -> page_cfg
   | Site { root; _ } -> (
-      match (load (Filename.concat root "lfm-root.json"), page_cfg) with
+      match (load ~source:Config.Root (Filename.concat root "lfm-root.json"), page_cfg) with
       | Ok r, Ok p -> Ok (Config.merge ~root:r ~page:p)
       | Error a, Error b -> Error (a @ b)
       | Error a, _ | _, Error a -> Error a)
