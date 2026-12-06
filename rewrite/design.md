@@ -2433,8 +2433,13 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    (every branch, shapes, component inputs, calls both ways); the tree renderer; the page model
    (paths, parent, children, ancestors, site); links against the page graph, sitemap and robots;
    targeted compiles; the site lock; atomic publish; `lfm config`, `lfm compile`, `lfm init`. A
-   150-page site compiles in about 90 ms on one thread. Still open in this step: assets through
-   esbuild and Lightning CSS with the bundling modes, and pages in parallel on Eio.
+   150-page site compiles in about 90 ms on one thread. CSS and JS assets are done (2026-12-06): Lightning
+   CSS and esbuild linked, one call each per compile, CSS and JS as templates, the three bundling
+   modes, components shipping exactly where they render; the 150-page benchmark with CSS and JS on
+   every page compiles in about 125 ms. Still open in this step: images (WebP, srcset, social images,
+   favicons, 6.2) and pages in parallel on Eio. Recorded for step 3: Lightning CSS keeps an unparseable
+   value or an unknown property as tokens without a warning, so the CSS facts check them (a known
+   property whose value does not parse, a near-miss property name).
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
