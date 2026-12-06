@@ -2612,6 +2612,24 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - *Budgets* are measured as C1 states them: cold, and a failing run fails. One page went from
        36 ms to 14 ms once the root search stopped listing parent folders and icon PNGs were tuned.
      - 214 tests.
+   - **Review round 2: 49 findings, all fixed.** Two fresh reviews of the result.
+     - *Security*: the JS tracker knows regexes and template literals, and printed literals are inert
+       in any context (`/`, `'`, `` ` ``, `$` escaped). CSS values cannot open comments. No
+       expressions in framework attributes (`@`, `:`, `x-`, `v-`, `hx-on`) or in SVG animations of
+       `href`.
+     - *Data safety*: publishing builds beside a live output it never touches until the swap. A
+       symlinked output folder is published where it points; nothing is deleted through a link.
+     - *Releases*: macOS binaries target 13.0, checked. CI jobs are split by permission. Only drafts
+       take binaries. The archive key includes the C toolchain and libc.
+     - *Correctness*: `| items` is a list; filter arguments and `selectattr` tests are checked; set
+       and for bind fresh names; nesting caps instead of stack overflows; Python's `replace("")`;
+       overflow is a finding; dotted config keys resolve against real keys. Usage mistakes exit 2
+       everywhere, and lost output is an error. Index stamps carry ctime and a format header.
+     - *Engines*: one copy fewer per blob each way, `LFM_DOMAINS` caps them too, and the memory
+       budget counts what a decode really holds.
+     - *Tests*: properties over generated template pieces for parser, structure, checker and
+       renderer. Engine tests through the FFI: colour profiles, JPEG markers, malformed frames, random
+       bytes. A warm budget. 255 tests.
 
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.
