@@ -83,9 +83,14 @@ let component_name n =
 (* ── Collecting findings ── *)
 
 (* Findings of one check, each once, shared by every nested context. *)
-type found = { list : Diagnostic.t list ref; seen : (Diagnostic.t, unit) Hashtbl.t }
+type found = {
+  list : Diagnostic.t list ref;
+  seen : (Diagnostic.t, unit) Hashtbl.t;
+  bodies : (string * (string * shape) list, unit) Hashtbl.t;
+      (* component bodies already checked, by name and argument shapes *)
+}
 
-let new_found () = { list = ref []; seen = Hashtbl.create 8 }
+let new_found () = { list = ref []; seen = Hashtbl.create 8; bodies = Hashtbl.create 8 }
 
 type ctx = {
   file : string;
@@ -117,15 +122,44 @@ let guarded c e =
   | Some p -> List.exists (fun g -> g = p || String.starts_with ~prefix:(g ^ ".") p) c.guards
   | None -> false
 
-(* Paths an if condition proves present in its then-branch. *)
+(* The paths a condition proves present when it holds, and those it proves present when it fails
+   (what an else branch, or a later elif, may read). *)
 let rec proven (e : expr) =
   match e.e with
   | Binop (And, a, b) -> proven a @ proven b
+  | Not a -> refuted a
   | Test { arg; name = Is_defined; negated = false; _ }
   | Test { arg; name = Is_none; negated = true; _ } ->
       Option.to_list (path_text arg)
   | Var _ | Attr _ | Index _ -> Option.to_list (path_text e)
   | _ -> []
+
+and refuted (e : expr) =
+  match e.e with
+  | Binop (Or, a, b) -> refuted a @ refuted b
+  | Not a -> proven a
+  | Test { arg; name = Is_defined; negated = true; _ } -> Option.to_list (path_text arg)
+  | _ -> []
+
+(* Bare paths in a condition's truth positions: testing them is how a template asks whether they
+   exist, so reading them there needs no guard. *)
+let rec tested (e : expr) =
+  match e.e with
+  | Var _ | Attr _ | Index _ -> Option.to_list (path_text e)
+  | Not a -> tested a
+  | Binop ((And | Or), a, b) -> tested a @ tested b
+  | _ -> []
+
+(* Each branch of an if with the guards it holds under: its own condition, and every earlier one
+   having failed; the else branch under all of them failing. *)
+let branch_guards branches =
+  let rec go before = function
+    | [] -> ([], before)
+    | (cond, body) :: rest ->
+        let mine, else_guards = go (refuted cond @ before) rest in
+        ((cond, body, proven cond @ before) :: mine, else_guards)
+  in
+  go [] branches
 
 let rec expr c (e : expr) : shape =
   let ex = expr c in
@@ -233,9 +267,9 @@ let rec expr c (e : expr) : shape =
       Bool
   | Cond { cond; then_; else_ } ->
       let g = { c with guards = proven cond @ c.guards } in
-      ignore (expr g cond);
+      ignore (expr { g with guards = tested cond @ g.guards } cond);
       let t = expr g then_ in
-      common t (ex else_)
+      common t (expr { c with guards = refuted cond @ c.guards } else_)
   | Test { arg; name; args; _ } ->
       List.iter (fun x -> ignore (ex x)) args;
       if name = Is_defined then
@@ -281,7 +315,16 @@ and access c e base f =
              in
              report c Tmpl_rules.bindings e.loc (p ^ " is not set.") fix);
           Unknown)
-  | Unknown | None_ -> Unknown
+  | Unknown -> Unknown
+  | None_ ->
+      (* null in the config: rendering would fail on the field, unless an if keeps it out. *)
+      (if not (guarded c e) then
+         let p = Option.value ~default:"the value" (path_text e) in
+         let parent = String.sub p 0 (max 0 (String.length p - String.length f - 1)) in
+         report c Tmpl_rules.bindings e.loc
+           (Printf.sprintf "%s is null, so it has no field %s." parent f)
+           (Printf.sprintf "Guard it with {%% if %s %%}, or give it a value in the config." parent));
+      Unknown
   | s ->
       report c Tmpl_rules.render e.loc
         (Printf.sprintf "%s is %s, which has no field %s."
@@ -410,8 +453,12 @@ and call c loc name kwargs ~block =
             | Some i -> Printf.sprintf "Did you mean %s=…?" i
             | None -> "Remove the argument; " ^ name ^ " reads " ^ String.concat ", " k.inputs ^ "."))
         extra;
-      (* The component's body with this call's shapes: every path it reads must exist in what is passed. *)
-      if missing = [] then
+      (* The component's body with this call's shapes: every path it reads must exist in what is
+         passed. Once per distinct set of shapes: nested components that call each other several
+         times would otherwise be checked exponentially often. *)
+      let key = (name, List.sort compare shapes) in
+      if missing = [] && not (Hashtbl.mem c.found.bodies key) then
+        let () = Hashtbl.replace c.found.bodies key () in
         let site = Option.value ~default:Unknown (List.assoc_opt "site" c.vars) in
         ignore
         @@ nodes
@@ -432,13 +479,14 @@ and attrs c (al : S.attr list) =
           List.iter (function S.Hole e -> scalar c e (expr c e) | S.Lit _ -> ()) parts
       | S.Attr { value = None; _ } -> ()
       | S.Attr_if { branches; else_; _ } ->
+          let each, otherwise = branch_guards branches in
           List.iter
-            (fun (cond, a) ->
-              let g = { c with guards = proven cond @ c.guards } in
-              ignore (expr g cond);
+            (fun (cond, a, gs) ->
+              let g = { c with guards = gs @ c.guards } in
+              ignore (expr { g with guards = tested cond @ g.guards } cond);
               attrs g a)
-            branches;
-          Option.iter (attrs c) else_)
+            each;
+          Option.iter (attrs { c with guards = otherwise @ c.guards }) else_)
     al
 
 and scalar c e s =
@@ -480,14 +528,15 @@ and nodes c (ns : S.node list) =
               | S.Lit _ -> ())
             body
       | S.If { branches; else_; _ } -> (
+          let each, otherwise = branch_guards branches in
           let after =
             List.map
-              (fun (cond, body) ->
-                let g = { cur with guards = proven cond @ cur.guards } in
-                ignore (expr g cond);
+              (fun (cond, body, gs) ->
+                let g = { cur with guards = gs @ cur.guards } in
+                ignore (expr { g with guards = tested cond @ g.guards } cond);
                 nodes g body)
-              branches
-            @ Option.to_list (Option.map (nodes cur) else_)
+              each
+            @ Option.to_list (Option.map (nodes { cur with guards = otherwise @ cur.guards }) else_)
           in
           (* The names each branch set, beyond what was in scope before. *)
           let set_in (b : ctx) =
@@ -940,3 +989,34 @@ let%test "component names that the grammar or a refused function owns are refuse
     (fun n -> Result.is_error (component_name n))
     [ "range"; "dict"; "not"; "if"; "in"; "is"; "caller"; "upper" ]
   && Result.is_ok (component_name "card")
+
+let%test "nested components that call each other twice are checked in linear time" =
+  let depth = 16 in
+  let comp i =
+    let body =
+      if i = depth then "<b>{{ x }}</b>"
+      else Printf.sprintf "{{ c%d(x=x) }}{{ c%d(x=x) }}" (i + 1) (i + 1)
+    in
+    let name = Printf.sprintf "c%d" i in
+    match infer ~name ~file:(name ^ ".html") (st ~file:(name ^ ".html") body) with
+    | Ok c -> c
+    | Error _ -> failwith name
+  in
+  let components = List.init (depth + 1) comp in
+  page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components (st "{{ c0(x=page.title) }}")
+  = []
+
+let%test "a negated condition guards the else branch; a null's field needs a guard" =
+  let chk' pv s =
+    List.map
+      (fun (d : Diagnostic.t) -> d.message)
+      (page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components:[] (st s))
+  in
+  let none = V.Map [ ("cta", V.None_) ] and empty = V.Map [] in
+  chk' empty "{% if not page.cta %}x{% else %}{{ page.cta.label }}{% endif %}" = []
+  && chk' empty "{% if page.cta is not defined %}x{% else %}{{ page.cta.label }}{% endif %}" = []
+  && chk' empty "{% if page.a is not defined or not page.cta %}x{% else %}{{ page.cta }}{% endif %}"
+     = []
+  && chk' empty "{% if page.cta %}{{ page.cta.label }}{% endif %}" = []
+  && chk' none "{{ page.cta.label }}" = [ "page.cta is null, so it has no field label." ]
+  && chk' none "{% if page.cta %}{{ page.cta.label }}{% endif %}" = []
