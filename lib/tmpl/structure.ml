@@ -162,6 +162,7 @@ type b = {
   mutable text_loc : A.loc;
   mutable line : int; (* the position of the character being fed *)
   mutable col : int;
+  in_foreign : bool; (* a block's body inside <svg> or <math>: its elements are foreign too *)
 }
 
 let here b : A.loc = { line = b.line; column = b.col }
@@ -228,7 +229,7 @@ let finish_attr t ~valued =
     t.parts <- [];
     Lit.reset t.css)
 
-let foreign b = List.exists (fun f -> f.name = "svg" || f.name = "math") b.open_
+let foreign b = b.in_foreign || List.exists (fun f -> f.name = "svg" || f.name = "math") b.open_
 
 (* Every attribute a tag may end up with, through every branch. *)
 let rec all_attrs attrs =
@@ -239,6 +240,49 @@ let rec all_attrs attrs =
           List.concat_map (fun (_, l) -> all_attrs l) branches
           @ Option.fold ~none:[] ~some:all_attrs else_)
     attrs
+
+(* SVG animation can set href to its values: <animate attributeName="href" values="…"> is a link that
+   no URL check sees, so no expression may supply those values, or the attribute it animates. *)
+let animation_check lname attrs =
+  if List.mem lname [ "animate"; "set"; "animatemotion"; "animatetransform" ] then
+    let all = all_attrs attrs in
+    let hole_in names =
+      List.find_map
+        (function
+          | Attr { name; value = Some parts; _ } when List.mem (lower name) names ->
+              List.find_map (function Hole (e : A.expr) -> Some e | Lit _ -> None) parts
+          | _ -> None)
+        all
+    in
+    let animates_href =
+      List.exists
+        (function
+          | Attr { name; value = Some parts; _ } when lower name = "attributename" ->
+              List.exists
+                (function
+                  | Lit s -> List.mem (lower (String.trim s)) [ "href"; "xlink:href" ]
+                  | Hole _ -> false)
+                parts
+          | _ -> false)
+        all
+    in
+    match hole_in [ "attributename" ] with
+    | Some e ->
+        raise
+          (A.Problem
+             ( e.loc,
+               "An expression chooses what this animation sets.",
+               "Write attributeName literally." ))
+    | None when animates_href -> (
+        match hole_in [ "values"; "to"; "from"; "by" ] with
+        | Some e ->
+            raise
+              (A.Problem
+                 ( e.loc,
+                   "An expression supplies the link an animation sets, past every URL check.",
+                   "Write the values literally, or animate something other than href." ))
+        | None -> ())
+    | None -> ()
 
 (* <meta http-equiv="refresh" content="0;url=…"> navigates like a link, but no URL check sees it: an
    expression there could send the page anywhere. *)
@@ -287,6 +331,7 @@ let open_element b t =
   let name = if html then lname else written in
   let attrs = if html then lower_attrs (List.rev t.attrs) else List.rev t.attrs in
   refresh_check lname attrs;
+  animation_check lname attrs;
   if t.slash && (not (Html.void lname)) && (not (foreign b)) && lname <> "svg" && lname <> "math"
   then
     raise
@@ -568,11 +613,19 @@ let hole b (e : A.expr) =
       match t.phase with
       | Value _ ->
           let an = lower (Buffer.contents t.aname) in
-          if String.length an > 2 && String.starts_with ~prefix:"on" an then
+          if
+            (String.length an > 2 && String.starts_with ~prefix:"on" an)
+            || List.exists
+                 (fun prefix -> String.starts_with ~prefix an)
+                 [ "@"; ":"; "x-"; "v-"; "hx-on" ]
+          then
             raise
               (A.Problem
                  ( e.loc,
-                   Printf.sprintf "An expression in the %s handler cannot be escaped safely." an,
+                   Printf.sprintf
+                     "An expression in %s, which scripts evaluate as code, cannot be escaped \
+                      safely."
+                     an,
                    "Move the handler into the page's JS and read the value there." ));
           if an = "srcdoc" then
             raise
@@ -663,8 +716,8 @@ let rec run b (nodes : A.node list) =
               emit b
                 (If
                    {
-                     branches = List.map (fun (c, body) -> (c, sub_nodes loc body)) branches;
-                     else_ = Option.map (sub_nodes loc) else_;
+                     branches = List.map (fun (c, body) -> (c, sub_nodes b loc body)) branches;
+                     else_ = Option.map (sub_nodes b loc) else_;
                      loc;
                    })
           | In_tag t when t.phase = Before_attr || t.phase = After_attr_name || t.phase = Attr_name
@@ -687,14 +740,14 @@ let rec run b (nodes : A.node list) =
           match b.mode with
           | Data ->
               flush_text b;
-              let body = sub_nodes loc body in
+              let body = sub_nodes b loc body in
               emit b
                 (For
                    {
                      targets;
                      iter;
                      body;
-                     empty = Option.map (sub_nodes loc) empty;
+                     empty = Option.map (sub_nodes b loc) empty;
                      (* Conservative: a nested loop's own loop counts too. *)
                      uses_loop = exists_expr (fun e -> e.e = A.Var "loop") body;
                      loc;
@@ -710,12 +763,12 @@ let rec run b (nodes : A.node list) =
           match b.mode with
           | Data ->
               flush_text b;
-              emit b (Call_block { name; kwargs; body = sub_nodes loc body; loc })
+              emit b (Call_block { name; kwargs; body = sub_nodes b loc body; loc })
           | _ -> block_err loc))
     nodes
 
 (* A block's body in HTML text: whole elements only. *)
-and sub_nodes (loc : A.loc) body =
+and sub_nodes outer (loc : A.loc) body =
   let s =
     {
       mode = Data;
@@ -725,6 +778,7 @@ and sub_nodes (loc : A.loc) body =
       text_loc = loc;
       line = loc.line;
       col = loc.column;
+      in_foreign = foreign outer;
     }
   in
   run s body;
@@ -760,6 +814,7 @@ and sub_attrs (loc : A.loc) body =
       text_loc = loc;
       line = loc.line;
       col = loc.column;
+      in_foreign = false;
     }
   in
   run s body;
@@ -786,6 +841,7 @@ let build (t : A.template) =
       text_loc = { line = 1; column = 1 };
       line = 1;
       col = 1;
+      in_foreign = false;
     }
   in
   match
@@ -985,3 +1041,38 @@ let%test "a script value may not land in a regex, or in a string a regex's quote
   && (not (ok "<script>const r = /'/; s = '{{ page.v }}';</script>"))
   && (not (ok "<script>t = `a ${ b } {{ page.v }}`;</script>"))
   && ok "<script>t = `a ${ {{ page.v }} } b`; x = a / {{ page.n }};</script>"
+
+let%test "no expression in framework attributes or in an animation of href" =
+  (not (ok {|<button @click="{{ page.x }}"></button>|}))
+  && (not (ok {|<div x-init="{{ page.x }}"></div>|}))
+  && (not (ok {|<a :href="{{ page.x }}"></a>|}))
+  && (not (ok {|<svg><a><animate attributeName="href" values="{{ page.x }}"/></a></svg>|}))
+  && (not (ok {|<svg><animate attributeName="{{ page.a }}" to="x"/></svg>|}))
+  && ok {|<svg><animate attributeName="opacity" to="{{ page.o }}"/></svg>|}
+
+let%test "blocks inside <svg> keep its rules: self-closing and case-sensitive names" =
+  match
+    st
+      {|<svg viewBox="0 0 1 1">{% for p in page.ps %}<path d="{{ p }}"/><linearGradient/>{% endfor %}</svg>|}
+  with
+  | Ok
+      [
+        Element
+          {
+            children =
+              [
+                For
+                  {
+                    body =
+                      [
+                        Element { name = "path"; self_closing = true; _ };
+                        Element { name = "linearGradient"; _ };
+                      ];
+                    _;
+                  };
+              ];
+            _;
+          };
+      ] ->
+      true
+  | _ -> false

@@ -469,11 +469,13 @@ and scalar loc ~where = function
         "Print a field of it."
 
 and css_check loc s =
+  (* A comment opener would swallow the rest of the stylesheet: "/*" and "*/" are refused too. *)
   if
     String.exists
       (function
         | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' -> true | _ -> false)
       s
+    || Lfm_base.Text.contains s "/*" || Lfm_base.Text.contains s "*/"
   then
     fail Tmpl_rules.render loc
       (Printf.sprintf "The value %S could break out of its CSS declaration." s)
@@ -925,4 +927,12 @@ let%test "a JS literal cannot leave a regex, a quoted string or a template liter
   in
   match Result.bind (Parser.parse ~file:"x.js" "{{ page.v }}") (Structure.build_raw ~js:true) with
   | Ok parts -> raw env ~file:"x.js" ~js:true parts = Ok {|"a\u002f\u0027;\u0060\u0024{x}"|}
+  | Error _ -> false
+
+let%test "a CSS value cannot open or close a comment" =
+  let env = make_env ~globals:[ ("page", V.Map [ ("c", V.Str "red/*") ]) ] ~site:(V.Map []) () in
+  match
+    Result.bind (Parser.parse ~file:"x.css" "a{color:{{ page.c }}}") (Structure.build_raw ~js:false)
+  with
+  | Ok parts -> Result.is_error (raw env ~file:"x.css" ~js:false parts)
   | Error _ -> false
