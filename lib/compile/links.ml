@@ -96,14 +96,7 @@ let resolve ~from rel =
   let p = "/" ^ String.concat "/" (List.rev stack) in
   if trailing && p <> "/" then p ^ "/" else p
 
-let finding sev rule file message fix : Diagnostic.t =
-  {
-    rule = Rule_id.v rule;
-    severity = sev;
-    location = Some { file; line = 1; column = 1 };
-    message;
-    fix;
-  }
+let finding rule file message fix = Rule.at rule file message ~fix
 
 let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
   let by_path = Hashtbl.create (List.length pages) in
@@ -132,12 +125,12 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
         let mark path = linked := path :: !linked in
         List.iter
           (fun href ->
-            let err = finding Severity.Error in
+            let err = finding in
             let target_fragment target frag =
               match frag with
               | Some f when f <> "" && not (Hashtbl.mem (ids_of target) f) ->
                   add
-                    (err "links.fragments" p.file
+                    (err Compile_rules.links_fragments p.file
                        (Printf.sprintf "%s links to #%s, but %s has no element with id=\"%s\"."
                           p.path f target.path f)
                        (Printf.sprintf
@@ -161,18 +154,20 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
             | Some ("http" | "https") ->
                 if not (Hashtbl.mem declared_t href) then
                   add
-                    (err "links.declared" p.file
+                    (err Compile_rules.links_declared p.file
                        (Printf.sprintf "The external link %s is not in the config." href)
                        "Put the URL in lfm.json (or lfm-root.json) and print it from there: an \
                         invented URL cannot ship.")
             | Some _ -> ()
             | None when String.length href >= 2 && String.sub href 0 2 = "//" ->
                 add
-                  (err "links.syntax" p.file
+                  (err Compile_rules.links_syntax p.file
                      (Printf.sprintf "%s is protocol-relative." href)
                      "Write the full https:// URL and put it in the config.")
             | None when href = "" ->
-                add (err "links.syntax" p.file "An empty href." "Give the link its target.")
+                add
+                  (err Compile_rules.links_syntax p.file "An empty href."
+                     "Give the link its target.")
             | None when href.[0] = '#' ->
                 target_fragment p (Some (String.sub href 1 (String.length href - 1)))
             | None when href.[0] = '/' -> (
@@ -185,7 +180,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                 | None ->
                     if Hashtbl.mem by_path (other_form path) then
                       add
-                        (err "links.form" p.file
+                        (err Compile_rules.links_form p.file
                            (Printf.sprintf "%s is written in the wrong form for this site." path)
                            (Printf.sprintf "Write %s%s (trailingSlash is %b)." (other_form path)
                               (match frag with Some f -> "#" ^ f | None -> "")
@@ -193,7 +188,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                     else if not (String.contains (Filename.basename path) '.') then
                       let paths = Hashtbl.fold (fun k _ acc -> k :: acc) by_path [] in
                       add
-                        (err "links.unknown" p.file
+                        (err Compile_rules.links_unknown p.file
                            (Printf.sprintf "%s is not a page of this site." path)
                            (match Fuzzy.closest ~max:3 path paths with
                            | Some q -> Printf.sprintf "Did you mean %s?" q
@@ -207,7 +202,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                 with
                 | Some t, _ | None, Some t ->
                     add
-                      (err "links.relative" p.file
+                      (err Compile_rules.links_relative p.file
                          (Printf.sprintf "%s is a relative link to the page %s." href t.path)
                          (Printf.sprintf "Write the root path: %s." t.path))
                 | None, None -> ()))
@@ -232,7 +227,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
       (fun p ->
         if p.path <> "/" && not (Hashtbl.mem linked p.path) then
           add
-            (finding Severity.Warning "links.orphan" p.file
+            (finding Compile_rules.links_orphan p.file
                (Printf.sprintf "No page links to %s." p.path)
                "Link to it from a listing or the navigation, or remove the page."))
       pages;

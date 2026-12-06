@@ -92,15 +92,7 @@ type ctx = {
 
 let report c rule (loc : loc) message fix =
   let message = if c.via = "" then message else message ^ " (" ^ c.via ^ ")" in
-  let d : Diagnostic.t =
-    {
-      rule = Rule_id.v rule;
-      severity = Severity.Error;
-      location = Some { file = c.file; line = loc.line; column = loc.column };
-      message;
-      fix;
-    }
-  in
+  let d = Rule.at rule c.file ~line:loc.line ~column:loc.column message ~fix in
   if not (List.mem d !(c.found)) then c.found := d :: !(c.found)
 
 let rec path_text e =
@@ -145,7 +137,7 @@ let rec expr c (e : expr) : shape =
       match List.assoc_opt x c.vars with
       | Some s -> s
       | None ->
-          report c "template.bindings" e.loc
+          report c Tmpl_rules.bindings e.loc
             (Printf.sprintf "%s is not defined here." x)
             (if x = "page" then
                "Components see only their inputs and site: pass the value as an input, \
@@ -165,7 +157,7 @@ let rec expr c (e : expr) : shape =
           Unknown
       | _ ->
           ignore (ex i);
-          report c "template.render" e.loc
+          report c Tmpl_rules.render e.loc
             (Printf.sprintf "%s cannot be indexed with a number." (kind sa))
             "Index lists with numbers, maps with strings.";
           Unknown)
@@ -176,7 +168,7 @@ let rec expr c (e : expr) : shape =
       (match sa with
       | List _ | Str | Unknown -> ()
       | _ ->
-          report c "template.render" e.loc
+          report c Tmpl_rules.render e.loc
             ("Cannot slice " ^ kind sa ^ ".")
             "Slice lists or strings.");
       sa
@@ -189,7 +181,7 @@ let rec expr c (e : expr) : shape =
       | Float -> Float
       | Unknown -> Unknown
       | s ->
-          report c "template.render" e.loc ("Cannot negate " ^ kind s ^ ".") "Use a number.";
+          report c Tmpl_rules.render e.loc ("Cannot negate " ^ kind s ^ ".") "Use a number.";
           Unknown)
   | Binop ((And | Or), a, b) ->
       ignore (ex a);
@@ -199,7 +191,7 @@ let rec expr c (e : expr) : shape =
       match (ex a, ex b) with
       | (Str | Unknown), (Str | Unknown) -> Str
       | x, y ->
-          report c "template.render" e.loc
+          report c Tmpl_rules.render e.loc
             (Printf.sprintf "~ joins strings, not %s and %s." (kind x) (kind y))
             "Keep numbers apart: {{ a }} {{ b }}, or store the text in config.";
           Str)
@@ -208,10 +200,10 @@ let rec expr c (e : expr) : shape =
       | Int, Int -> Int
       | (Int | Float | Unknown), (Int | Float | Unknown) -> Float
       | Str, Str ->
-          report c "template.render" e.loc "+ does not join strings." "Use ~ to join strings.";
+          report c Tmpl_rules.render e.loc "+ does not join strings." "Use ~ to join strings.";
           Str
       | x, y ->
-          report c "template.render" e.loc
+          report c Tmpl_rules.render e.loc
             (Printf.sprintf "Arithmetic needs numbers, not %s and %s." (kind x) (kind y))
             "Use numbers from config.";
           Unknown)
@@ -270,11 +262,11 @@ and access c e base f =
                      (String.concat ", " (List.filteri (fun i _ -> i < 8) keys))
                      f p
              in
-             report c "template.bindings" e.loc (p ^ " is not set.") fix);
+             report c Tmpl_rules.bindings e.loc (p ^ " is not set.") fix);
           Unknown)
   | Unknown | None_ -> Unknown
   | s ->
-      report c "template.render" e.loc
+      report c Tmpl_rules.render e.loc
         (Printf.sprintf "%s is %s, which has no field %s."
            (Option.value ~default:"The value"
               (Option.map
@@ -287,7 +279,7 @@ and access c e base f =
 and filter c loc name s args kwargs raw_args =
   let need what ok =
     if not ok then
-      report c "template.render" loc
+      report c Tmpl_rules.render loc
         (Printf.sprintf "%s needs %s, not %s." name what (kind s))
         "Check the value's type in config."
   in
@@ -300,7 +292,7 @@ and filter c loc name s args kwargs raw_args =
   let check_attr a =
     match elem with
     | Map m when not (List.mem_assoc a m) ->
-        report c "template.bindings" loc
+        report c Tmpl_rules.bindings loc
           (Printf.sprintf "Not every item has %s." a)
           "Give every item the field, or filter the list first."
     | _ -> ()
@@ -322,7 +314,7 @@ and filter c loc name s args kwargs raw_args =
       (match elem with
       | Str | Int | Float | Unknown -> ()
       | k ->
-          report c "template.render" loc
+          report c Tmpl_rules.render loc
             ("join cannot print " ^ kind k ^ ".")
             "Join strings and numbers only.");
       Str
@@ -346,7 +338,7 @@ and filter c loc name s args kwargs raw_args =
             | Map m -> Option.value ~default:Unknown (List.assoc_opt a m)
             | _ -> Unknown)
       | None ->
-          report c "template.render" loc "map needs attribute=…." "Write map(attribute=\"name\").";
+          report c Tmpl_rules.render loc "map needs attribute=…." "Write map(attribute=\"name\").";
           Unknown)
   | "items" -> (
       match s with
@@ -366,24 +358,24 @@ and call c loc name kwargs ~block =
   List.iter (fun (_, x) -> ignore (expr c x)) kwargs;
   match List.find_opt (fun (k : component) -> k.name = name) c.comps with
   | None ->
-      report c "template.bindings" loc
+      report c Tmpl_rules.bindings loc
         (Printf.sprintf "No component named %s." name)
         (Printf.sprintf "Add _shared/%s/%s.html, or check the name." name name)
   | Some k ->
       let here = Printf.sprintf "%s:%d" (Filename.basename c.file) loc.line in
       if k.uses_caller && not block then
-        report c "template.render" loc
+        report c Tmpl_rules.render loc
           (name ^ " places a slot with caller(), so it is called with {% call %}.")
           (Printf.sprintf "Write {%% call %s(…) %%}…{%% endcall %%}." name);
       if block && not k.uses_caller then
-        report c "template.render" loc
+        report c Tmpl_rules.render loc
           (name ^ " has no slot (it never uses caller()).")
           (Printf.sprintf "Write {{ %s(…) }} without a body." name);
       let given = List.map fst kwargs in
       let missing = List.filter (fun i -> not (List.mem i given)) k.inputs in
       let extra = List.filter (fun g -> not (List.mem g k.inputs)) given in
       if missing <> [] then
-        report c "template.bindings" loc
+        report c Tmpl_rules.bindings loc
           (Printf.sprintf "%s needs %s, which this call does not pass (%s reads %s)." name
              (String.concat ", " missing) (Filename.basename k.file) (String.concat ", " missing))
           ("Pass every input: "
@@ -391,7 +383,7 @@ and call c loc name kwargs ~block =
           ^ "; an optional one is passed as none.");
       List.iter
         (fun x ->
-          report c "template.bindings" loc
+          report c Tmpl_rules.bindings loc
             (Printf.sprintf "%s never reads %s." name x)
             (match Fuzzy.closest x k.inputs with
             | Some i -> Printf.sprintf "Did you mean %s=…?" i
@@ -425,7 +417,7 @@ and scalar c e s =
   match s with
   | Str | Int | Float | Unknown -> ()
   | _ ->
-      report c "template.value" e.loc
+      report c Tmpl_rules.value e.loc
         (Printf.sprintf "Printing %s is not allowed here: only strings and numbers print." (kind s))
         "Print a field of it."
 
@@ -440,7 +432,7 @@ and nodes c (ns : S.node list) =
           match expr cur e with
           | Str | Int | Float | Markup | Unknown -> ()
           | s ->
-              report cur "template.value" e.loc
+              report cur Tmpl_rules.value e.loc
                 (Printf.sprintf "Printing %s is not allowed: only strings and numbers print."
                    (kind s))
                 "Print a field of it, loop over it, or test it in {% if %}.")
@@ -473,15 +465,15 @@ and nodes c (ns : S.node list) =
             | [ k; v ], Items el -> [ (k, Str); (v, el) ]
             | [ k; v ], (Unknown | List _) -> [ (k, Unknown); (v, Unknown) ]
             | _, Map _ ->
-                report cur "template.render" loc "A map is looped with | items."
+                report cur Tmpl_rules.render loc "A map is looped with | items."
                   "Write for k, v in m | items.";
                 List.map (fun t -> (t, Unknown)) targets
             | [ _ ], Items _ ->
-                report cur "template.render" loc "items gives pairs; loop with two names."
+                report cur Tmpl_rules.render loc "items gives pairs; loop with two names."
                   "Write for k, v in m | items.";
                 List.map (fun t -> (t, Unknown)) targets
             | _, s ->
-                report cur "template.render" loc
+                report cur Tmpl_rules.render loc
                   ("for needs a list, not " ^ kind s ^ ".")
                   "Loop over a list from config.";
                 List.map (fun t -> (t, Unknown)) targets
@@ -580,16 +572,7 @@ let infer ~name ~file ns =
   go ns;
   let found = ref [] in
   let err (l : loc) message fix =
-    found :=
-      ({
-         rule = Rule_id.v "template.bindings";
-         severity = Severity.Error;
-         location = Some { file; line = l.line; column = l.column };
-         message;
-         fix;
-       }
-        : Diagnostic.t)
-      :: !found
+    found := Rule.at Tmpl_rules.bindings file ~line:l.line ~column:l.column message ~fix :: !found
   in
   Option.iter
     (fun l ->

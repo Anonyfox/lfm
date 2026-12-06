@@ -65,23 +65,13 @@ let spec =
 let keys = List.map (fun (name, _, doc) -> { name; doc }) spec
 let required = [ "title"; "description"; "language" ]
 
-let at (c : Config.t) rule message fix : Diagnostic.t =
-  {
-    rule = Rule_id.v rule;
-    severity = Severity.Error;
-    location =
-      Some
-        {
-          file = c.origin.file;
-          line = c.origin.span.start.line;
-          column = c.origin.span.start.column;
-        };
-    message;
-    fix;
-  }
+let at (c : Config.t) rule message fix =
+  Rule.report rule ~at:(Config.location c.origin) message ~fix
 
 let rec check path kind (c : Config.t) =
-  let bad what fix = [ at c "config.invalid" (Printf.sprintf "%s must be %s." path what) fix ] in
+  let bad what fix =
+    [ at c Base_rules.config_invalid (Printf.sprintf "%s must be %s." path what) fix ]
+  in
   match (kind, c.value) with
   | Any, _ -> []
   | String_k, String s when String.trim s = "" ->
@@ -93,7 +83,7 @@ let rec check path kind (c : Config.t) =
   | One_of opts, String s when List.mem s opts -> []
   | One_of opts, String s ->
       [
-        at c "config.invalid"
+        at c Base_rules.config_invalid
           (Printf.sprintf "%s is %S, which is not one of %s." path s (String.concat ", " opts))
           (match Fuzzy.closest s opts with
           | Some o -> Printf.sprintf "Did you mean %S?" o
@@ -123,7 +113,7 @@ let rec check path kind (c : Config.t) =
             | Ok _ -> []
             | Error why ->
                 [
-                  at m.v "config.invalid"
+                  at m.v Base_rules.config_invalid
                     (path ^ ": " ^ why)
                     "Use a rule ID such as design.eyebrows; lfm rules lists them.";
                 ])
@@ -137,21 +127,12 @@ let rec check path kind (c : Config.t) =
           | Some kd -> check (path ^ "." ^ k) kd m.v
           | None ->
               [
-                {
-                  (at m.v "config.invalid"
-                     (Printf.sprintf "%s has no field %s." path k)
-                     (match Fuzzy.closest k (List.map fst fields) with
-                     | Some f -> Printf.sprintf "Did you mean %s?" f
-                     | None -> "Its fields are " ^ String.concat ", " (List.map fst fields) ^ "."))
-                  with
-                  location =
-                    Some
-                      {
-                        file = m.key_origin.file;
-                        line = m.key_origin.span.start.line;
-                        column = m.key_origin.span.start.column;
-                      };
-                };
+                Rule.report Base_rules.config_invalid ~at:(Config.location m.key_origin)
+                  (Printf.sprintf "%s has no field %s." path k)
+                  ~fix:
+                    (match Fuzzy.closest k (List.map fst fields) with
+                    | Some f -> Printf.sprintf "Did you mean %s?" f
+                    | None -> "Its fields are " ^ String.concat ", " (List.map fst fields) ^ ".");
               ])
         l
   | Object_k _, _ -> bad "an object" "Write it as { … }."
@@ -176,7 +157,7 @@ let validate ~site (c : Config.t) =
             if present k then None
             else
               Some
-                (at c "config.invalid"
+                (at c Base_rules.config_invalid
                    (Printf.sprintf "The config has no %s." k)
                    (Printf.sprintf "Add \"%s\" to lfm.json%s." k
                       (if site then " or lfm-root.json" else ""))))
@@ -201,7 +182,7 @@ let tighten ~root ~page =
             with
             | Some r, Some p when p > r && from_page pm.v ->
                 Some
-                  (at pm.v "config.loosened"
+                  (at pm.v Site_rules.config_loosened
                      (Printf.sprintf
                         "budgets.%s is %d here, above the site's %d; pages only lower budgets." k p
                         r)
@@ -222,7 +203,7 @@ let tighten ~root ~page =
             with
             | Some r, Some p when rank order p < rank order r && from_page pm.v ->
                 Some
-                  (at pm.v "config.loosened"
+                  (at pm.v Site_rules.config_loosened
                      (Printf.sprintf
                         "rules.%s is %s here, below the site's %s; pages only raise rule levels." k
                         p r)
@@ -239,7 +220,7 @@ let tighten ~root ~page =
         match str pc with
         | Some p when rank order p < rank order r ->
             [
-              at pc "config.loosened"
+              at pc Site_rules.config_loosened
                 (Printf.sprintf "intensity is %s here, below the site's %s; pages only raise it." p
                    r)
                 (Printf.sprintf "Use %s or higher." r);
@@ -257,26 +238,14 @@ let unused ~read (c : Config.t) =
           if List.exists (fun (n, _, _) -> n = k) spec || read k then None
           else
             Some
-              ({
-                 rule = Rule_id.v "config.unused";
-                 severity = Severity.Warning;
-                 location =
-                   Some
-                     {
-                       file = m.key_origin.file;
-                       line = m.key_origin.span.start.line;
-                       column = m.key_origin.span.start.column;
-                     };
-                 message =
-                   Printf.sprintf "%s is never read: no template uses it and lfm has no such key." k;
-                 fix =
+              (Rule.report Site_rules.config_unused ~at:(Config.location m.key_origin)
+                 (Printf.sprintf "%s is never read: no template uses it and lfm has no such key." k)
+                 ~fix:
                    (match Fuzzy.closest k (List.map (fun (n, _, _) -> n) spec) with
                    | Some n ->
                        Printf.sprintf "Did you mean %s? Otherwise remove it, or read it as page.%s."
                          n k
-                   | None -> Printf.sprintf "Remove it, or read it in a template as page.%s." k);
-               }
-                : Diagnostic.t))
+                   | None -> Printf.sprintf "Remove it, or read it in a template as page.%s." k)))
         l
   | _ -> []
 

@@ -30,14 +30,8 @@ let load file =
   | Error e ->
       Error
         [
-          ({
-             rule = Lfm_base.Rule_id.v "config.invalid";
-             severity = Lfm_base.Severity.Error;
-             location = Some { file; line = 1; column = 1 };
-             message = "Cannot read the file: " ^ e;
-             fix = "Check that it exists and is readable.";
-           }
-            : Lfm_base.Diagnostic.t);
+          Lfm_base.Rule.at Lfm_base.Base_rules.config_invalid file ("Cannot read the file: " ^ e)
+            ~fix:"Check that it exists and is readable.";
         ]
   | Ok src -> (
       match Lfm_base.Json_src.parse ~file src with
@@ -46,15 +40,10 @@ let load file =
       | Ok v ->
           Error
             [
-              ({
-                 rule = Lfm_base.Rule_id.v "config.invalid";
-                 severity = Lfm_base.Severity.Error;
-                 location = Some (Lfm_base.Json_src.location ~file v.span);
-                 message =
-                   Filename.basename file ^ " holds one JSON object, not another kind of value.";
-                 fix = "Wrap the settings in { … }; an empty config is {}.";
-               }
-                : Lfm_base.Diagnostic.t);
+              Lfm_base.Rule.report Lfm_base.Base_rules.config_invalid
+                ~at:(Lfm_base.Json_src.location ~file v.span)
+                (Filename.basename file ^ " holds one JSON object, not another kind of value.")
+                ~fix:"Wrap the settings in { … }; an empty config is {}.";
             ])
 
 let root_config : Discover.project -> (Config.t option, Lfm_base.Diagnostic.t list) result =

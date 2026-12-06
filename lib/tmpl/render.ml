@@ -12,7 +12,7 @@ type env = {
   origin : string;  (** The component being rendered, [""] in the page. *)
 }
 
-exception Fail of string * loc * string * string (* rule, where, what, fix *)
+exception Fail of Rule.t * loc * string * string (* rule, where, what, fix *)
 
 (* Whether a loop body reads [loop] at all: only then is it built for each iteration. Conservative
    (a nested loop's own [loop] counts too). *)
@@ -83,7 +83,7 @@ let num_op loc op a b =
       | Sub -> V.Int (x - y)
       | Mul -> V.Int (x * y)
       | Mod ->
-          if y = 0 then fail "template.render" loc "Modulo by zero." "Check the divisor."
+          if y = 0 then fail Tmpl_rules.render loc "Modulo by zero." "Check the divisor."
           else V.Int (x mod y)
       | _ -> assert false)
   | (V.Int _ | V.Float _), (V.Int _ | V.Float _) ->
@@ -97,9 +97,9 @@ let num_op loc op a b =
         | Mod -> Float.rem x y
         | _ -> assert false)
   | V.Str _, V.Str _ when op = Add ->
-      fail "template.render" loc "+ does not join strings." "Use ~ to join strings."
+      fail Tmpl_rules.render loc "+ does not join strings." "Use ~ to join strings."
   | _ ->
-      fail "template.render" loc
+      fail Tmpl_rules.render loc
         (Printf.sprintf "Arithmetic needs numbers, not %s and %s." (V.kind a) (V.kind b))
         "Use numbers from config."
 
@@ -110,7 +110,7 @@ let compare_values loc a b =
       compare (f a) (f b)
   | V.Str x, V.Str y -> compare x y
   | _ ->
-      fail "template.render" loc
+      fail Tmpl_rules.render loc
         (Printf.sprintf "Cannot order %s and %s." (V.kind a) (V.kind b))
         "Compare numbers with numbers, strings with strings."
 
@@ -129,7 +129,7 @@ let attr_of loc v name =
   match v with
   | V.Map m -> List.assoc_opt name m
   | _ ->
-      fail "template.render" loc
+      fail Tmpl_rules.render loc
         (Printf.sprintf "%s has no fields; .%s needs a map." (V.kind v) name)
         "Read fields of maps only."
 
@@ -150,7 +150,7 @@ let rec eval env sc (e : expr) : V.t =
           match List.assoc_opt x env.globals with
           | Some v -> v
           | None ->
-              fail "template.bindings" e.loc
+              fail Tmpl_rules.bindings e.loc
                 (Printf.sprintf "%s is not defined here." x)
                 "Use page or site, a loop variable, or a name set with {% set %}."))
   | Attr (a, f) -> (
@@ -170,7 +170,7 @@ let rec eval env sc (e : expr) : V.t =
                 Printf.sprintf "Add %S to the config, or guard it with {%% if %s is defined %%}." f
                   (path_text e)
           in
-          fail "template.bindings" e.loc (Printf.sprintf "%s is not set." (path_text e)) fix)
+          fail Tmpl_rules.bindings e.loc (Printf.sprintf "%s is not set." (path_text e)) fix)
   | Index (a, i) -> (
       match (ev a, ev i) with
       | V.List l, V.Int n -> (
@@ -178,18 +178,18 @@ let rec eval env sc (e : expr) : V.t =
           match List.nth_opt l n with
           | Some v -> v
           | None ->
-              fail "template.bindings" e.loc
+              fail Tmpl_rules.bindings e.loc
                 (Printf.sprintf "%s is out of range." (path_text e))
                 "Check the list's length first.")
       | (V.Map _ as m), V.Str k -> (
           match attr_of e.loc m k with
           | Some v -> v
           | None ->
-              fail "template.bindings" e.loc
+              fail Tmpl_rules.bindings e.loc
                 (Printf.sprintf "%s is not set." (path_text e))
                 (Printf.sprintf "Add %S to the config." k))
       | b, k ->
-          fail "template.render" e.loc
+          fail Tmpl_rules.render e.loc
             (Printf.sprintf "Cannot index %s with %s." (V.kind b) (V.kind k))
             "Index lists with integers and maps with strings.")
   | Slice (a, lo, hi) -> (
@@ -199,7 +199,7 @@ let rec eval env sc (e : expr) : V.t =
             match ev x with
             | V.Int i -> i
             | v ->
-                fail "template.render" e.loc
+                fail Tmpl_rules.render e.loc
                   ("A slice bound must be an integer, not " ^ V.kind v ^ ".")
                   "Use an integer.")
       in
@@ -218,20 +218,20 @@ let rec eval env sc (e : expr) : V.t =
           let a, b = sub n (idx 0 lo) (idx n hi) in
           V.Str (String.sub s a (b - a))
       | v ->
-          fail "template.render" e.loc ("Cannot slice " ^ V.kind v ^ ".") "Slice lists or strings.")
+          fail Tmpl_rules.render e.loc ("Cannot slice " ^ V.kind v ^ ".") "Slice lists or strings.")
   | Not a -> V.Bool (not (V.truthy (ev a)))
   | Neg a -> (
       match ev a with
       | V.Int i -> V.Int (-i)
       | V.Float f -> V.Float (-.f)
-      | v -> fail "template.render" e.loc ("Cannot negate " ^ V.kind v ^ ".") "Use a number.")
+      | v -> fail Tmpl_rules.render e.loc ("Cannot negate " ^ V.kind v ^ ".") "Use a number.")
   | Binop (And, a, b) -> V.Bool (V.truthy (ev a) && V.truthy (ev b))
   | Binop (Or, a, b) -> V.Bool (V.truthy (ev a) || V.truthy (ev b))
   | Binop (Concat, a, b) -> (
       match (ev a, ev b) with
       | V.Str x, V.Str y -> V.Str (x ^ y)
       | x, y ->
-          fail "template.render" e.loc
+          fail Tmpl_rules.render e.loc
             (Printf.sprintf "~ joins strings, not %s and %s." (V.kind x) (V.kind y))
             "Keep numbers apart: {{ a }} {{ b }}, or store the text in config.")
   | Binop (((Add | Sub | Mul | Mod) as op), a, b) -> num_op e.loc op (ev a) (ev b)
@@ -254,7 +254,7 @@ let rec eval env sc (e : expr) : V.t =
                 f 0
             | _ -> false)
         | v ->
-            fail "template.render" e.loc
+            fail Tmpl_rules.render e.loc
               ("in needs a list, map or string, not " ^ V.kind v ^ ".")
               "Check the right-hand side."
       in
@@ -266,7 +266,7 @@ let rec eval env sc (e : expr) : V.t =
         | "defined" -> (
             match eval env sc arg with
             | _ -> true
-            | exception Fail ("template.bindings", _, _, _) -> false)
+            | exception Fail (r, _, _, _) when r == Tmpl_rules.bindings -> false)
         | "none" -> ev arg = V.None_
         | _ -> equal (ev arg) (match args with [ a ] -> ev a | _ -> V.None_)
       in
@@ -279,12 +279,12 @@ let rec eval env sc (e : expr) : V.t =
       match lookup sc "caller" with
       | Some v -> v
       | None ->
-          fail "template.render" e.loc "caller() outside a component called with {% call %}."
+          fail Tmpl_rules.render e.loc "caller() outside a component called with {% call %}."
             "Call the component with {% call %}…{% endcall %}.")
 
 and filter env sc loc name v args kwargs =
   let bad what =
-    fail "template.render" loc
+    fail Tmpl_rules.render loc
       (Printf.sprintf "%s needs %s, not %s." name what (V.kind v))
       "Check the value's type in config."
   in
@@ -293,7 +293,7 @@ and filter env sc loc name v args kwargs =
     match List.nth_opt args i with
     | Some (V.Str s) -> s
     | _ ->
-        fail "template.render" loc
+        fail Tmpl_rules.render loc
           (Printf.sprintf "%s needs a string argument." name)
           "Pass a string."
   in
@@ -327,7 +327,7 @@ and filter env sc loc name v args kwargs =
   | "first", V.List (x :: _) -> x
   | "last", V.List (_ :: _ as l) -> List.nth l (List.length l - 1)
   | ("first" | "last"), V.List [] ->
-      fail "template.render" loc (name ^ " of an empty list.") "Check {% if xs %} first."
+      fail Tmpl_rules.render loc (name ^ " of an empty list.") "Check {% if xs %} first."
   | "join", V.List l ->
       let sep = match args with [] -> "" | _ -> str_arg 0 in
       V.Str
@@ -338,7 +338,7 @@ and filter env sc loc name v args kwargs =
                 | V.Int i -> string_of_int i
                 | V.Float f -> V.float_text f
                 | x ->
-                    fail "template.render" loc
+                    fail Tmpl_rules.render loc
                       ("join cannot print " ^ V.kind x ^ ".")
                       "Join strings and numbers only.")
               l))
@@ -352,7 +352,7 @@ and filter env sc loc name v args kwargs =
             match attr_key x a with
             | Some y -> y
             | None ->
-                fail "template.bindings" loc
+                fail Tmpl_rules.bindings loc
                   ("An item has no " ^ a ^ ".")
                   "Give every item the field.")
         | _ -> x
@@ -369,7 +369,7 @@ and filter env sc loc name v args kwargs =
           | [ _; V.Str "defined" ] -> field <> None
           | [ _; V.Str "none" ] -> field = Some V.None_
           | _ ->
-              fail "template.render" loc
+              fail Tmpl_rules.render loc
                 (name ^ " takes (attribute), or (attribute, \"eq\", value).")
                 "Write selectattr(\"draft\") or selectattr(\"category\", \"eq\", \"essays\")."
         in
@@ -385,17 +385,17 @@ and filter env sc loc name v args kwargs =
                  match attr_key x a with
                  | Some y -> y
                  | None ->
-                     fail "template.bindings" loc
+                     fail Tmpl_rules.bindings loc
                        ("An item has no " ^ a ^ ".")
                        "Give every item the field.")
                l)
-      | _ -> fail "template.render" loc "map needs attribute=…." "Write map(attribute=\"name\").")
+      | _ -> fail Tmpl_rules.render loc "map needs attribute=…." "Write map(attribute=\"name\").")
   | "items", V.Map m -> V.List (List.map (fun (k, x) -> V.List [ V.Str k; x ]) m)
   | "tojson", _ ->
       let rec j : V.t -> Json.t = function
         | V.Str s -> `String s
         | V.Markup _ ->
-            fail "template.render" loc "A component's HTML cannot become JSON."
+            fail Tmpl_rules.render loc "A component's HTML cannot become JSON."
               "Pass values, not component output."
         | V.Int i -> `Int i
         | V.Float f -> `Float f
@@ -421,23 +421,23 @@ and filter env sc loc name v args kwargs =
   | "reverse", _ -> bad "a list or a string"
   | "items", _ -> bad "a map"
   | _ ->
-      fail "template.render" loc ("Unknown filter " ^ name ^ ".") "Use one of the fifteen filters."
+      fail Tmpl_rules.render loc ("Unknown filter " ^ name ^ ".") "Use one of the fifteen filters."
 
 and call env sc loc name kwargs body =
   match List.assoc_opt name env.components with
   | None ->
-      fail "template.bindings" loc
+      fail Tmpl_rules.bindings loc
         (Printf.sprintf "No component named %s." name)
         (Printf.sprintf "Add _shared/%s/%s.html, or check the name." name name)
   | Some c ->
       env.record name;
       (match (c.uses_caller, body) with
       | true, None ->
-          fail "template.render" loc
+          fail Tmpl_rules.render loc
             (name ^ " places a slot with caller(), so it is called with {% call %}.")
             (Printf.sprintf "Write {%% call %s(…) %%}…{%% endcall %%}." name)
       | false, Some _ ->
-          fail "template.render" loc
+          fail Tmpl_rules.render loc
             (name ^ " has no slot (it never uses caller()).")
             (Printf.sprintf "Write {{ %s(…) }} without a body." name)
       | _ -> ());
@@ -458,7 +458,7 @@ and text_of loc acc = function
   | V.Int i -> Html.Text (string_of_int i) :: acc
   | V.Float f -> Html.Text (V.float_text f) :: acc
   | v ->
-      fail "template.value" loc
+      fail Tmpl_rules.value loc
         (Printf.sprintf "Printing %s is not allowed: only strings and numbers print." (V.kind v))
         "Print a field of it, loop over it, or test it in {% if %}."
 
@@ -468,11 +468,11 @@ and scalar loc ~where = function
   | V.Int i -> string_of_int i
   | V.Float f -> V.float_text f
   | V.Markup _ ->
-      fail "template.value" loc
+      fail Tmpl_rules.value loc
         ("A component's HTML cannot go into " ^ where ^ ".")
         "Pass the value itself."
   | v ->
-      fail "template.value" loc
+      fail Tmpl_rules.value loc
         (Printf.sprintf "Printing %s into %s is not allowed: only strings and numbers print."
            (V.kind v) where)
         "Print a field of it."
@@ -484,7 +484,7 @@ and css_check loc s =
            (function
              | ';' | '{' | '}' | '"' | '\'' | '\\' | '<' | '>' | '\n' | '\r' -> true | _ -> false)
            s ->
-      fail "template.render" loc
+      fail Tmpl_rules.render loc
         (Printf.sprintf "The value %S could break out of its CSS declaration." s)
         "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
          property's simple value."
@@ -509,7 +509,7 @@ and url_check loc attr v =
                || String.contains (String.sub u 0 i) '#') ->
           let scheme = String.lowercase_ascii (String.sub u 0 i) in
           if not (List.mem scheme [ "http"; "https"; "mailto"; "tel" ]) then
-            fail "template.render" loc
+            fail Tmpl_rules.render loc
               (Printf.sprintf "%s=%S uses the scheme %s:, which a page link must not." attr v scheme)
               "Use a relative path, #fragment, http(s), mailto or tel."
       | _ -> ())
@@ -526,7 +526,7 @@ and json_literal loc v =
     | V.List l -> `List (List.map j l)
     | V.Map m -> `Assoc (List.map (fun (k, x) -> (k, j x)) m)
     | V.Markup _ ->
-        fail "template.value" loc "A component's HTML cannot go into a script."
+        fail Tmpl_rules.value loc "A component's HTML cannot go into a script."
           "Call components in HTML."
   in
   let s = Json.to_string (j v) in
@@ -597,7 +597,7 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
                    | Structure.Hole e when name = "script" -> (
                        match e.e with
                        | Filter { name = "tojson"; _ } ->
-                           fail "template.render" e.loc
+                           fail Tmpl_rules.render e.loc
                              "Values in a script are JSON literals already." "Drop | tojson."
                        | _ -> json_literal e.loc (eval env sc e))
                    | Structure.Hole e ->
@@ -617,10 +617,10 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
             match eval env sc iter with
             | V.List l -> l
             | V.Map _ ->
-                fail "template.render" loc "A map is looped with | items."
+                fail Tmpl_rules.render loc "A map is looped with | items."
                   "Write for k, v in m | items."
             | v ->
-                fail "template.render" loc
+                fail Tmpl_rules.render loc
                   ("for needs a list, not " ^ V.kind v ^ ".")
                   "Loop over a list from config."
           in
@@ -637,7 +637,7 @@ and nodes env sc (ns : Structure.node list) : Html.node list =
                     Hashtbl.replace inner.vars k a;
                     Hashtbl.replace inner.vars v c
                 | _ ->
-                    fail "template.render" loc "Two loop names need pairs." "Loop over m | items.");
+                    fail Tmpl_rules.render loc "Two loop names need pairs." "Loop over m | items.");
                 if with_loop then
                   Hashtbl.replace inner.vars "loop"
                     (V.Map
@@ -661,14 +661,7 @@ let render env ~file ns =
   match nodes env { vars = Hashtbl.create 8; parent = None } ns with
   | html -> Ok html
   | exception Fail (rule, l, what, fix) ->
-      Error
-        {
-          Diagnostic.rule = Rule_id.v rule;
-          severity = Severity.Error;
-          location = Some { file; line = l.line; column = l.column };
-          message = what;
-          fix;
-        }
+      Error (Rule.at rule file ~line:l.line ~column:l.column what ~fix)
 
 (* ── Tests ── *)
 
@@ -741,8 +734,8 @@ let%test "loops, loop variables, empty else, selectattr" =
 
 let%test "a missing value is a located finding with the path" =
   match r "\n  {{ page.hero.title }}" with
-  | Error { rule; location = Some { line = 2; _ }; message; _ } ->
-      Rule_id.to_string rule = "template.bindings" && message = "page.hero.title is not set."
+  | Error { rule; location = Some { at = Some { line = 2; _ }; _ }; message; _ } ->
+      rule = Rule.id Tmpl_rules.bindings && message = "page.hero.title is not set."
   | _ -> false
 
 let%test "a typo gets the closest key" =
@@ -755,8 +748,7 @@ let%test "a typo gets the closest key" =
 
 let%test "printing a list or a boolean is an error" =
   match (r "{{ page.tags }}", r "{{ true }}") with
-  | Error a, Error b ->
-      Rule_id.to_string a.rule = "template.value" && Rule_id.to_string b.rule = "template.value"
+  | Error a, Error b -> a.rule = Rule.id Tmpl_rules.value && b.rule = Rule.id Tmpl_rules.value
   | _ -> false
 
 let%test "a slot component called without call is an error" =
@@ -854,14 +846,7 @@ let raw env ~file ~js (parts : Structure.part list) =
   with
   | s -> Ok s
   | exception Fail (rule, l, what, fix) ->
-      Error
-        {
-          Diagnostic.rule = Rule_id.v rule;
-          severity = Severity.Error;
-          location = Some { file; line = l.line; column = l.column };
-          message = what;
-          fix;
-        }
+      Error (Rule.at rule file ~line:l.line ~column:l.column what ~fix)
 
 let%test "JS files get JSON literals, CSS files plain values" =
   let env =

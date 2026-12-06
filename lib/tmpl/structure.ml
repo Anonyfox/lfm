@@ -658,21 +658,16 @@ let build (t : A.template) =
   with
   | nodes -> Ok nodes
   | exception Err (l, what, fix) ->
-      Error
-        {
-          Lfm_base.Diagnostic.rule = Lfm_base.Rule_id.v "template.structure";
-          severity = Lfm_base.Severity.Error;
-          location = Some { file = t.file; line = l.line; column = l.column };
-          message = what;
-          fix;
-        }
+      Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
 
 (* ── Tests ── *)
 
 let st s = match Parser.parse ~file:"t.html" s with Ok t -> build t | Error d -> Error d
 let ok s = Result.is_ok (st s)
 let err_fix s = match st s with Error d -> d.fix | Ok _ -> "(no error)"
-let err_line s = match st s with Error { location = Some l; _ } -> l.line | _ -> -1
+
+let err_line s =
+  match st s with Error { location = Some { at = Some p; _ }; _ } -> p.line | _ -> -1
 
 let%test "a well-formed page with expressions in every allowed place" =
   ok
@@ -786,14 +781,7 @@ let build_raw ~js (t : A.template) =
   with
   | () -> Ok (List.rev !parts)
   | exception Err (l, what, fix) ->
-      Error
-        {
-          Lfm_base.Diagnostic.rule = Lfm_base.Rule_id.v "template.structure";
-          severity = Lfm_base.Severity.Error;
-          location = Some { file = t.file; line = l.line; column = l.column };
-          message = what;
-          fix;
-        }
+      Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
 
 let raw_st ~js s =
   match Parser.parse ~file:(if js then "page.js" else "page.css") s with

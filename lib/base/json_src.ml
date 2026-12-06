@@ -14,7 +14,7 @@ and value =
 
 and key = { name : string; key_span : span }
 
-let location ~file s : Diagnostic.location = { file; line = s.start.line; column = s.start.column }
+let location ~file s = Diagnostic.file ~line:s.start.line ~column:s.start.column file
 
 exception Syntax of pos * string * string (* where, what is wrong, the fix *)
 
@@ -289,32 +289,16 @@ let parse ~file src =
     v
   with
   | exception Syntax (p, what, fix) ->
-      Error
-        [
-          ({
-             rule = Rule_id.v "config.invalid";
-             severity = Severity.Error;
-             location = Some { file; line = p.line; column = p.column };
-             message = what;
-             fix;
-           }
-            : Diagnostic.t);
-        ]
+      Error [ Rule.at Base_rules.config_invalid file ~line:p.line ~column:p.column what ~fix ]
   | v when !dups = [] -> Ok v
   | _ ->
       Error
         (List.rev_map
            (fun (k, first) ->
-             ({
-                rule = Rule_id.v "config.duplicate-key";
-                severity = Severity.Error;
-                location = Some (location ~file k.key_span);
-                message =
-                  Printf.sprintf "%S is set twice in one object (first at line %d)." k.name
-                    first.key_span.start.line;
-                fix = "Keep one of them.";
-              }
-               : Diagnostic.t))
+             Rule.report Base_rules.config_duplicate_key ~at:(location ~file k.key_span)
+               (Printf.sprintf "%S is set twice in one object (first at line %d)." k.name
+                  first.key_span.start.line)
+               ~fix:"Keep one of them.")
            !dups)
 
 let rec to_json t : Json.t =
@@ -348,8 +332,7 @@ let%test "positions count lines and characters" =
 let%test "a trailing comma is an error at its place" =
   match err "{\"a\": 1,\n}" with
   | Some d ->
-      d.location = Some { file = "t.json"; line = 2; column = 1 }
-      && d.fix = "Remove the last comma."
+      d.location = Some (Diagnostic.file ~line:2 "t.json") && d.fix = "Remove the last comma."
   | None -> false
 
 let%test "comments are refused with a fix" =

@@ -8,15 +8,7 @@ let replaceable = [ "robots.txt"; "sitemap.xml"; "favicon.ico" ]
 
 (* Files the operating system leaves behind, never meant to ship. *)
 let junk n = n = ".DS_Store" || n = "Thumbs.db" || n = "desktop.ini"
-
-let finding rule file message fix : Diagnostic.t =
-  {
-    rule = Rule_id.v rule;
-    severity = Severity.Error;
-    location = Some { file; line = 1; column = 1 };
-    message;
-    fix;
-  }
+let finding rule file message fix = Rule.at rule file message ~fix
 
 (* Every file under [dir], as (path relative to it, absolute path), dot-folders like .well-known
    included. *)
@@ -52,14 +44,14 @@ let collect ~root ~folders (outputs : Output.t list) =
                    || String.length real > String.length real_root
                       && String.sub real 0 (String.length real_root + 1) = real_root ^ "/") ->
               findings :=
-                finding "public.outside" full
+                finding Compile_rules.public_outside full
                   (Printf.sprintf "%s is a symlink to %s, outside the site." shown real)
                   "Copy the file in instead of linking to it."
                 :: !findings
           | _ | (exception Unix.Unix_error _) ->
               if Hashtbl.mem seen path then
                 findings :=
-                  finding "public.collision" full
+                  finding Compile_rules.public_collision full
                     (Printf.sprintf "%s ships to /%s, like %s." shown path (Hashtbl.find seen path))
                     "Keep one of the two files."
                   :: !findings
@@ -71,7 +63,7 @@ let collect ~root ~folders (outputs : Output.t list) =
                     add := { Output.path; body = Copy full } :: !add)
                   else
                     findings :=
-                      finding "public.collision" full
+                      finding Compile_rules.public_collision full
                         (Printf.sprintf "%s would replace /%s, which lfm generates." shown path)
                         "Rename or remove the file; only robots.txt, sitemap.xml and favicon.ico \
                          may be replaced."
@@ -83,26 +75,8 @@ let collect ~root ~folders (outputs : Output.t list) =
   (outputs @ List.rev !add, List.rev !findings)
 
 let%test "public files ship; defaults are replaced; other collisions are errors" =
-  let root =
-    Filename.concat (Filename.get_temp_dir_name ())
-      (Printf.sprintf "lfm-public-%d" (Unix.getpid ()))
-  in
-  let rec mk d =
-    if not (Sys.file_exists d) then (
-      mk (Filename.dirname d);
-      Sys.mkdir d 0o755)
-  in
-  let rec rm p =
-    if Sys.is_directory p then (
-      Array.iter (fun n -> rm (Filename.concat p n)) (Sys.readdir p);
-      Sys.rmdir p)
-    else Sys.remove p
-  in
-  let w rel s =
-    let f = Filename.concat root rel in
-    mk (Filename.dirname f);
-    Out_channel.with_open_bin f (fun oc -> output_string oc s)
-  in
+  Fs.with_temp_dir "lfm-public" @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
   w "_public/robots.txt" "User-agent: *";
   w "_public/.well-known/security.txt" "x";
   w "_public/.DS_Store" "x";
@@ -117,10 +91,9 @@ let%test "public files ship; defaults are replaced; other collisions are errors"
         { path = "index.html"; body = Bytes "<p>" };
       ]
   in
-  rm root;
   let paths = List.map (fun (o : Output.t) -> o.path) outs in
   paths = [ "index.html"; ".well-known/security.txt"; "robots.txt"; "about/ads.txt" ]
   && (match List.find (fun (o : Output.t) -> o.path = "robots.txt") outs with
     | { body = Copy _; _ } -> true
     | _ -> false)
-  && List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) ds = [ "public.collision" ]
+  && List.map (fun (d : Diagnostic.t) -> d.rule) ds = [ Rule.id Compile_rules.public_collision ]

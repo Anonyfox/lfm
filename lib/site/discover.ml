@@ -38,9 +38,7 @@ let slugify s =
 let join a b = if a = "" || a = "." then b else a ^ "/" ^ b
 let has entries name = List.exists (fun e -> e.name = name && not e.is_dir) entries
 let hidden n = String.length n > 0 && n.[0] = '.'
-
-let finding ?(severity = Severity.Error) rule file message fix : Diagnostic.t =
-  { rule = Rule_id.v rule; severity; location = Some { file; line = 1; column = 1 }; message; fix }
+let finding rule file message fix = Rule.at rule file message ~fix
 
 let parent path =
   match String.rindex_opt path '/' with
@@ -59,7 +57,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
   if ident <> None && List.mem ident !seen then
     ( pages,
       comps,
-      finding "site.structure" dir
+      finding Site_rules.structure dir
         "This folder links back to a folder already in the site (a symlink cycle)."
         "Remove the symlink, or point it outside the site's folders."
       :: errs )
@@ -77,7 +75,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
               else
                 ( pages,
                   comps,
-                  finding "site.structure" p
+                  finding Site_rules.structure p
                     (Printf.sprintf "%S sits in a %s folder, which holds only pages." e.name
                        (if at_root then "site's root" else "group"))
                     "Move it into the page that uses it, or into _shared/ if several pages do."
@@ -86,7 +84,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
               if not at_root then
                 ( pages,
                   comps,
-                  finding "site.structure" p
+                  finding Site_rules.structure p
                     (Printf.sprintf "%s/ belongs at the site's root, not in a group." e.name)
                     "Move it to the root."
                   :: errs )
@@ -111,7 +109,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
                 in
                 ( pages,
                   comps,
-                  finding "site.structure" p
+                  finding Site_rules.structure p
                     (Printf.sprintf "%s/ is not a folder lfm knows." e.name)
                     (if snd best <= 2 then
                        Printf.sprintf "Did you mean %s/? lfm's folders are %s." (fst best)
@@ -124,7 +122,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
             else if not (is_slug e.name) then
               ( pages,
                 comps,
-                finding "site.structure" p
+                finding Site_rules.structure p
                   (Printf.sprintf "%s/ is not a slug, so it cannot be a URL." e.name)
                   (Printf.sprintf "Rename it to %s/: lowercase letters, digits and single dashes."
                      (slugify e.name))
@@ -140,7 +138,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
                         if c.is_dir && not (hidden c.name) then
                           match fs.list (join p c.name) with
                           | Some cs when has cs "lfm.json" ->
-                              finding "site.structure" (join p c.name)
+                              finding Site_rules.structure (join p c.name)
                                 (Printf.sprintf
                                    "%s/ is a page inside the page %s; pages never contain pages."
                                    c.name path)
@@ -154,7 +152,7 @@ let rec walk ?(seen = ref []) fs ~url ~dir ~at_root (pages, comps, errs) =
               | _ when e.name = "index" ->
                   ( pages,
                     comps,
-                    finding "site.structure" p "index/ has no lfm.json; it can only be a page."
+                    finding Site_rules.structure p "index/ has no lfm.json; it can only be a page."
                       "Add its lfm.json, or remove the folder."
                     :: errs )
               | _ -> walk ~seen fs ~url:seg ~dir:p ~at_root:false (pages, comps, errs))
@@ -186,7 +184,7 @@ let discover fs start =
   | None ->
       Error
         [
-          finding "site.structure" start "This folder does not exist."
+          finding Site_rules.structure start "This folder does not exist."
             "Run lfm in a page, group or site root.";
         ]
   | Some entries -> (
@@ -197,11 +195,11 @@ let discover fs start =
           Error
             [
               (if shared then
-                 finding "site.structure" (join start "_shared")
+                 finding Site_rules.structure (join start "_shared")
                    "_shared/ without lfm-root.json beside it."
                    "Add lfm-root.json (it may be {}) to make this folder a site's root."
                else
-                 finding "site.structure" start "No lfm page or site here."
+                 finding Site_rules.structure start "No lfm page or site here."
                    "Run lfm init to create a page here, or run lfm in a page or site folder.");
             ]
       | Some (root, steps) ->

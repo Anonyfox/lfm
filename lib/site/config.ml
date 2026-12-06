@@ -15,6 +15,8 @@ and value =
 
 and member = { key_origin : origin; v : t }
 
+let location (o : origin) = Lfm_base.Json_src.location ~file:o.file o.span
+
 let rec of_source ~file (s : J.t) =
   let o span = { file; span } in
   let value =

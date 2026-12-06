@@ -1,0 +1,36 @@
+type t = { id : Rule_id.t; severity : Severity.t; summary : string }
+
+let defined : (string, t) Hashtbl.t = Hashtbl.create 64
+
+let define id ?(severity = Severity.Error) summary =
+  (* The catalogue is written only while modules initialise, on the main domain; once work runs on
+     several domains it is only read. *)
+  if not (Domain.is_main_domain ()) then invalid_arg ("Rule.define: " ^ id ^ " outside start-up");
+  let rid = Rule_id.v id in
+  if Hashtbl.mem defined id then invalid_arg ("Rule.define: " ^ id ^ " is defined twice");
+  if String.trim summary = "" then invalid_arg ("Rule.define: " ^ id ^ " has no summary");
+  let r = { id = rid; severity; summary } in
+  Hashtbl.replace defined id r;
+  r
+
+let id r = r.id
+let severity r = r.severity
+let summary r = r.summary
+
+let catalogue () =
+  Hashtbl.fold (fun _ r acc -> r :: acc) defined []
+  |> List.sort (fun a b -> compare (Rule_id.to_string a.id) (Rule_id.to_string b.id))
+
+let report r ?severity ?at message ~fix : Diagnostic.t =
+  { rule = r.id; severity = Option.value severity ~default:r.severity; location = at; message; fix }
+
+let at r ?severity ?line ?column file message ~fix =
+  report r ?severity ~at:(Diagnostic.file ?line ?column file) message ~fix
+
+let%test "a rule is defined once; a finding carries its ID and severity" =
+  let r = define "test.rule-once" ~severity:Severity.Warning "Only for this test." in
+  let d = at r "f.html" ~line:3 "m" ~fix:"f" in
+  (match define "test.rule-once" "Again." with exception Invalid_argument _ -> true | _ -> false)
+  && d.severity = Severity.Warning
+  && d.location = Some { file = "f.html"; at = Some { line = 3; column = 1 } }
+  && List.memq r (catalogue ())

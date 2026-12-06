@@ -12,15 +12,11 @@ let not_yet (p : Args.parsed) : Report.t =
     headline = None;
     findings =
       [
-        {
-          rule = Rule_id.v "lfm.not-implemented";
-          severity = Severity.Error;
-          location = None;
-          message = what ^ " is not implemented yet in the OCaml rewrite.";
-          fix =
+        Rule.report Cli_rules.not_implemented
+          (what ^ " is not implemented yet in the OCaml rewrite.")
+          ~fix:
             "Use Go lfm 0.2.11 for this until it lands; the order of work is in rewrite/design.md, \
              section 15.";
-        };
       ];
     next = "track the rewrite in rewrite/design.md";
   }
@@ -59,13 +55,8 @@ let config_cmd ~json (p : Args.parsed) =
           print_report ~json ~strict:false
             (failed "config"
                [
-                 {
-                   rule = Rule_id.v "lfm.usage";
-                   severity = Severity.Error;
-                   location = None;
-                   message = dir ^ " is not one page.";
-                   fix = "Name a page folder: lfm config <page>.";
-                 };
+                 Rule.report Cli_rules.usage (dir ^ " is not one page.")
+                   ~fix:"Name a page folder: lfm config <page>.";
                ]
                "run lfm config with a page folder")
       | Some pg -> (
@@ -90,13 +81,9 @@ let config_cmd ~json (p : Args.parsed) =
                 print_report ~json ~strict:false
                   (failed "config"
                      [
-                       {
-                         rule = Rule_id.v "config.unknown-key";
-                         severity = Severity.Error;
-                         location = None;
-                         message = Printf.sprintf "%s has no key %s." pg.path (Option.get key);
-                         fix = "Run lfm config " ^ dir ^ " to see every key.";
-                       };
+                       Rule.report Cli_rules.unknown_key
+                         (Printf.sprintf "%s has no key %s." pg.path (Option.get key))
+                         ~fix:("Run lfm config " ^ dir ^ " to see every key.");
                      ]
                      "run lfm config without a key")
               else begin
@@ -205,13 +192,9 @@ let compile_cmd ~json (p : Args.parsed) =
                     ( r.pages,
                       r.findings
                       @ [
-                          {
-                            rule = Rule_id.v "build.failed";
-                            severity = Severity.Error;
-                            location = None;
-                            message = "Could not write the output: " ^ e;
-                            fix = "Check that the folder is writable.";
-                          };
+                          Rule.report Cli_rules.failed
+                            ("Could not write the output: " ^ e)
+                            ~fix:"Check that the folder is writable.";
                         ],
                       None,
                       r.encoded )
@@ -225,15 +208,10 @@ let compile_cmd ~json (p : Args.parsed) =
             | Error e ->
                 ( 0,
                   [
-                    {
-                      rule = Rule_id.v "build.failed";
-                      severity = Severity.Error;
-                      location = None;
-                      message = e;
-                      fix =
+                    Rule.report Cli_rules.failed e
+                      ~fix:
                         "Wait for it to finish, or stop it; a lock left by a finished process is \
                          taken over.";
-                    };
                   ],
                   None,
                   (0, 0.) )))
@@ -292,13 +270,8 @@ let init_cmd ~json (p : Args.parsed) =
               headline = None;
               findings =
                 [
-                  {
-                    rule = Rule_id.v "lfm.init";
-                    severity = Severity.Error;
-                    location = None;
-                    message = "Could not write: " ^ e;
-                    fix = "Check that the folder is writable.";
-                  };
+                  Rule.report Lfm_compile.Compile_rules.init ("Could not write: " ^ e)
+                    ~fix:"Check that the folder is writable.";
                 ];
               next = "fix the folder and run lfm init again";
             }

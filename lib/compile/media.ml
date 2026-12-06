@@ -28,16 +28,8 @@ let social_quality = 82.
 (* Bump when an encode changes for the same inputs, so stale cache entries are never reused. *)
 let recipe = "img1"
 let lower = String.lowercase_ascii
-
-let rec mkdir_p d =
-  if d <> "" && d <> "/" && not (Sys.file_exists d) then (
-    mkdir_p (Filename.dirname d);
-    try Sys.mkdir d 0o755 with Sys_error _ -> ())
-
-let contains s sub =
-  let n = String.length s and m = String.length sub in
-  let rec at i = i + m <= n && (String.sub s i m = sub || at (i + 1)) in
-  m = 0 || at 0
+let mkdir_p = Fs.mkdir_p
+let contains = Text.contains
 
 (* Template syntax in a file: only then is an SVG rendered (5.5); any other SVG ships as it is. *)
 let templated s = contains s "{{" || contains s "{%" || contains s "{#"
@@ -76,20 +68,7 @@ let is_under ~dir p =
   p = dir
   || (String.length p > String.length dir && String.sub p 0 (String.length dir + 1) = dir ^ "/")
 
-let relative_to_cwd file =
-  let cwd = Sys.getcwd () ^ "/" in
-  if String.length file > String.length cwd && String.sub file 0 (String.length cwd) = cwd then
-    String.sub file (String.length cwd) (String.length file - String.length cwd)
-  else file
-
-let finding ?(severity = Severity.Error) rule file message fix : Diagnostic.t =
-  {
-    rule = Rule_id.v rule;
-    severity;
-    location = Some { file = relative_to_cwd file; line = 1; column = 1 };
-    message;
-    fix;
-  }
+let finding rule file message fix = Rule.at rule file message ~fix
 
 (* ── Head helpers ── *)
 
@@ -291,34 +270,34 @@ let run ?(par = Lfm_par.sequential) ~(mode : mode) ~root ~outdir ~base_path ~sit
       | Some d -> at d
       | None -> at dir
     in
-    let shown = relative_to_cwd abs in
+    let shown = abs in
     let bad rule msg fix =
       report (finding rule file msg fix);
       Error ()
     in
     if not (is_under ~dir:root abs) then
-      bad "assets.outside"
+      bad Compile_rules.outside
         (Printf.sprintf "%s leads outside the site, to %s." u shown)
         "Move the file into the site (a page's folder, or _shared/ when several pages use it) and \
          reference it from there."
     else if is_under ~dir:outdir abs || is_under ~dir:(Filename.concat root ".lfm") abs then
-      bad "assets.outside"
+      bad Compile_rules.outside
         (Printf.sprintf "%s points into lfm's own output or cache." u)
         "Reference the source file, not a compiled one."
     else
       match Unix.stat abs with
       | exception Unix.Unix_error _ ->
-          bad "assets.missing"
+          bad Compile_rules.missing
             (Printf.sprintf "%s does not exist (looked for %s)." u shown)
             "Add the file there, or fix the path: it is relative to the file it is written in."
       | st when st.st_kind = Unix.S_DIR ->
-          bad "assets.missing"
+          bad Compile_rules.missing
             (Printf.sprintf "%s is a folder, not a file." u)
             "Name the file inside it."
       | _ -> (
           match Unix.realpath abs with
           | real when not (is_under ~dir:real_root real) ->
-              bad "assets.outside"
+              bad Compile_rules.outside
                 (Printf.sprintf "%s is a symlink to %s, outside the site." u real)
                 "Copy the file into the site instead of linking to it."
           | _ -> Ok (abs, frag)
@@ -610,10 +589,9 @@ let run ?(par = Lfm_par.sequential) ~(mode : mode) ~root ~outdir ~base_path ~sit
     | Some i when i.error <> "" ->
         let empty = match Unix.stat s.abs with st -> st.st_size = 0 | exception _ -> false in
         report
-          (finding "assets.image" file
-             (if empty then Printf.sprintf "%s is empty." (relative_to_cwd s.abs)
-              else
-                Printf.sprintf "%s cannot be read as an image: %s." (relative_to_cwd s.abs) i.error)
+          (finding Compile_rules.image file
+             (if empty then Printf.sprintf "%s is empty." s.abs
+              else Printf.sprintf "%s cannot be read as an image: %s." s.abs i.error)
              "Export it again as JPEG, PNG or WebP.");
         true
     | _ -> false
@@ -650,7 +628,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : mode) ~root ~outdir ~base_path ~sit
           | None, None ->
               if Refs.attr attrs "sizes" = None then
                 report
-                  (finding ~severity:Severity.Warning "images.sizes" file
+                  (finding Compile_rules.sizes file
                      (Printf.sprintf
                         "%s has neither width nor sizes, so browsers assume it fills the screen \
                          and may load a larger file than it shows."
@@ -689,7 +667,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : mode) ~root ~outdir ~base_path ~sit
                  let text = In_channel.with_open_bin s.abs In_channel.input_all in
                  if contains text "<text" then
                    report
-                     (finding ~severity:Severity.Warning "social.fonts" file
+                     (finding Compile_rules.social_fonts file
                         "The share card has text, but the site has no TrueType or OpenType font \
                          for it, so the text would be missing from the image."
                         "Put the font as .ttf or .otf beside the share card or in a _shared/ \
@@ -726,7 +704,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : mode) ~root ~outdir ~base_path ~sit
               | Some i when i.error = "" && i.format <> "" ->
                   if i.format <> "svg" && min i.width i.height < 512 then
                     report
-                      (finding ~severity:Severity.Warning "icons.small" (display abs)
+                      (finding Compile_rules.icon_small (display abs)
                          (Printf.sprintf
                             "The icon is %d×%d; the 512 px app icon made from it will be blurry."
                             i.width i.height)
@@ -806,8 +784,8 @@ let run ?(par = Lfm_par.sequential) ~(mode : mode) ~root ~outdir ~base_path ~sit
               [ "permission denied"; "no space"; "read-only"; "quota" ]
           in
           report
-            (finding "assets.image" (display v.src)
-               (Printf.sprintf "%s could not be encoded: %s." (relative_to_cwd (display v.src)) e)
+            (finding Compile_rules.image (display v.src)
+               (Printf.sprintf "%s could not be encoded: %s." (display v.src) e)
                (if disk then "Check that .lfm/ is writable and the disk has space."
                 else "Export it again as JPEG, PNG or WebP."))
       | None -> (

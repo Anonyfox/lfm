@@ -19,8 +19,6 @@ let to_json r : Json.t =
     ]
 
 let%test "warnings exit 1 only when strict" =
-  let w : Diagnostic.t =
-    { rule = Rule_id.v "a.b"; severity = Warning; location = None; message = "m"; fix = "f" }
-  in
+  let w = Rule.report Base_rules.config_invalid ~severity:Warning "m" ~fix:"f" in
   let r = { command = "c"; headline = None; findings = [ w ]; next = "n" } in
   exit_code ~strict_warnings:false r = 0 && exit_code ~strict_warnings:true r = 1

@@ -1,0 +1,6 @@
+(** The rules the command line reports. *)
+
+val usage : Lfm_base.Rule.t
+val not_implemented : Lfm_base.Rule.t
+val unknown_key : Lfm_base.Rule.t
+val failed : Lfm_base.Rule.t

@@ -19,13 +19,7 @@ let closest = Fuzzy.closest
 
 let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in
-  Usage_error
-    {
-      command;
-      json;
-      finding =
-        { rule = Rule_id.v "lfm.usage"; severity = Severity.Error; location = None; message; fix };
-    }
+  Usage_error { command; json; finding = Rule.report Cli_rules.usage message ~fix }
 
 let parse_command (c : Spec.command) args =
   let json = List.mem "--json" args in

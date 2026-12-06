@@ -49,15 +49,7 @@ let json fields =
   ^ String.concat ",\n" (List.map (fun (k, v) -> Printf.sprintf "  %S: %S" k v) fields)
   ^ "\n}\n"
 
-let finding file message fix : Diagnostic.t =
-  {
-    rule = Rule_id.v "lfm.init";
-    severity = Severity.Error;
-    location = Some { file; line = 1; column = 1 };
-    message;
-    fix;
-  }
-
+let finding file message fix = Rule.at Compile_rules.init file message ~fix
 let abs dir = if Filename.is_relative dir then Filename.concat (Sys.getcwd ()) dir else dir
 
 let plan ~site dir =
@@ -138,20 +130,14 @@ let plan ~site dir =
                  "Run lfm init in an empty folder, or edit the existing files.")
           else None)
         files
-    @ if Sys.file_exists (Filename.concat dir "lfm.json") && not site then [] else []
   in
   if errors <> [] then Error errors else Ok { files; kind }
-
-let rec mkdir_p d =
-  if d <> "" && d <> "." && d <> "/" && not (Sys.file_exists d) then (
-    mkdir_p (Filename.dirname d);
-    Sys.mkdir d 0o755)
 
 let apply p =
   try
     List.iter
       (fun (f, c) ->
-        mkdir_p (Filename.dirname f);
+        Lfm_base.Fs.mkdir_p (Filename.dirname f);
         Out_channel.with_open_bin f (fun oc -> Out_channel.output_string oc c))
       p.files;
     Ok ()

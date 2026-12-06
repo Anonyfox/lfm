@@ -1,15 +1,7 @@
-let rec mkdir_p d =
-  if d <> "" && d <> "." && d <> "/" && not (Sys.file_exists d) then (
-    mkdir_p (Filename.dirname d);
-    Sys.mkdir d 0o755)
+open Lfm_base
 
-let rec rm_rf p =
-  match Sys.is_directory p with
-  | true ->
-      Array.iter (fun n -> rm_rf (Filename.concat p n)) (Sys.readdir p);
-      Sys.rmdir p
-  | false -> Sys.remove p
-  | exception Sys_error _ -> ()
+let mkdir_p = Fs.mkdir_p
+let rm_rf = Fs.rm_rf
 
 (* The old output, deleted on every core: its entries two levels down go in parallel (a site's
    pages sit under group folders), then the emptied folders. *)
@@ -25,17 +17,7 @@ let rm_rf_par par p =
   Lfm_par.iter par rm_rf jobs;
   rm_rf p
 
-(* Every file under a folder, as paths relative to it. *)
-let rec files_under base rel =
-  let p = if rel = "" then base else Filename.concat base rel in
-  match Sys.is_directory p with
-  | true ->
-      Array.to_list (Sys.readdir p)
-      |> List.concat_map (fun n -> files_under base (if rel = "" then n else Filename.concat rel n))
-  | false -> [ rel ]
-  | exception Sys_error _ -> []
-
-let read f = try Some (In_channel.with_open_bin f In_channel.input_all) with Sys_error _ -> None
+let read = Fs.read
 let write f bytes = Out_channel.with_open_bin f (fun oc -> Out_channel.output_string oc bytes)
 
 (* A streamed copy: a video is never held in memory whole. *)
@@ -99,7 +81,7 @@ let publish ?(par = Lfm_par.sequential) ?(keep_rest = false) ~dir (outputs : Bui
             let dst = Filename.concat next rel in
             ensure (Filename.dirname dst);
             link_or_copy (Filename.concat dir rel) dst))
-        (files_under dir ""));
+        (Fs.files_under dir));
     (* Large unchanged files are linked, not rewritten (C3). Small ones are cheaper to write than to
        compare; images come from the .lfm/ cache by key and are linked from there. *)
     (* Folders first, then every file in parallel: the writes share nothing. *)
@@ -134,7 +116,7 @@ let publish ?(par = Lfm_par.sequential) ?(keep_rest = false) ~dir (outputs : Bui
         (fun rel ->
           if not (Hashtbl.mem wanted (Filename.concat assets rel)) then
             rm_rf (Filename.concat next_assets rel))
-        (files_under next_assets ""));
+        (Fs.files_under next_assets));
     if Sys.file_exists dir then Sys.rename dir old;
     Sys.rename next dir;
     Prof.stage "  drop old" (fun () -> rm_rf_par par old);

@@ -58,23 +58,13 @@ let replace_all pairs code =
 
 let inline_limit = 24 * 1024 (* per item, raw *)
 let document_target = 256 * 1024
-let read f = try Some (In_channel.with_open_bin f In_channel.input_all) with Sys_error _ -> None
+let read = Fs.read
 let hash s = String.sub (Digest.to_hex (Digest.string s)) 0 10
 
-let finding ?(severity = Severity.Error) rule file line column message fix : Diagnostic.t =
-  let cwd = Sys.getcwd () ^ "/" in
-  let file =
-    if String.length file > String.length cwd && String.sub file 0 (String.length cwd) = cwd then
-      String.sub file (String.length cwd) (String.length file - String.length cwd)
-    else file
-  in
-  {
-    rule = Rule_id.v rule;
-    severity;
-    location = Some { file; line = max 1 line; column = max 1 column };
-    message;
-    fix;
-  }
+(* A finding at an engine's position; a position it does not know (0) means the whole file. *)
+let finding ?line ?column rule file message fix =
+  let line = Option.bind line (fun l -> if l > 0 then Some l else None) in
+  Rule.at rule ?line ?column file message ~fix
 
 let slug path =
   if path = "/" then "home"
@@ -189,7 +179,7 @@ let assemble ?(par = Lfm_par.sequential) ~mode ~root ~outdir ~base_path ~site_ur
           | _ :: _ :: _ ->
               add
                 [
-                  finding "assets.js" p.page.dir 1 1
+                  finding Compile_rules.js p.page.dir
                     "The page has more than one script entry (page.js, page.ts, page.tsx)."
                     "Keep one; import the others from it.";
                 ];
@@ -228,12 +218,13 @@ let assemble ?(par = Lfm_par.sequential) ~mode ~root ~outdir ~base_path ~site_ur
       add
         (List.map
            (fun (e : Lfm_native.problem) ->
-             finding "assets.css" e.file e.line e.column e.message "Fix the CSS at this line.")
+             finding ~line:e.line ~column:e.column Compile_rules.css e.file e.message
+               "Fix the CSS at this line.")
            r.errors);
       add
         (List.map
            (fun (e : Lfm_native.problem) ->
-             finding ~severity:Severity.Warning "assets.css-dropped" e.file e.line e.column
+             finding ~line:e.line ~column:e.column Compile_rules.css_dropped e.file
                (e.message ^ "; browsers ignore this part of the stylesheet.")
                "Fix the CSS here; the rules after a broken selector are lost too.")
            r.warnings))
@@ -242,7 +233,7 @@ let assemble ?(par = Lfm_par.sequential) ~mode ~root ~outdir ~base_path ~site_ur
   let render_svg ~owner ~file =
     match read file with
     | None ->
-        Error [ finding "assets.missing" file 1 1 "The SVG cannot be read." "Check the file." ]
+        Error [ finding Compile_rules.missing file "The SVG cannot be read." "Check the file." ]
     | Some src -> (
         let page_v =
           match owner with
@@ -364,12 +355,13 @@ let assemble ?(par = Lfm_par.sequential) ~mode ~root ~outdir ~base_path ~site_ur
   add
     (List.map
        (fun (e : Lfm_native.problem) ->
-         finding "assets.js" e.file e.line e.column e.message "Fix the script at this line.")
+         finding ~line:e.line ~column:e.column Compile_rules.js e.file e.message
+           "Fix the script at this line.")
        js.errors);
   add
     (List.map
        (fun (e : Lfm_native.problem) ->
-         finding ~severity:Severity.Warning "assets.warning" e.file e.line e.column e.message
+         finding ~line:e.line ~column:e.column Compile_rules.js_warning e.file e.message
            "Check the script at this line.")
        js.warnings);
   (* ── Placement: per page, in parallel; everything it reads is computed once before. ── *)
@@ -496,13 +488,13 @@ let assemble ?(par = Lfm_par.sequential) ~mode ~root ~outdir ~base_path ~site_ur
         if not head_ok then
           add
             [
-              finding "assets.inject" page_file 1 1
+              finding Compile_rules.inject page_file
                 "The page has CSS but no <head> to link it from." "Give page.html a <head> element.";
             ];
         if not body_ok then
           add
             [
-              finding "assets.inject" page_file 1 1 "The page has JS but no <body> to load it in."
+              finding Compile_rules.inject page_file "The page has JS but no <body> to load it in."
                 "Give page.html a <body> element.";
             ];
         (p.page.path, html, !mine, !found))

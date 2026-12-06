@@ -39,20 +39,8 @@ let base_url (c : Config.t option) =
 let reserved = [ "path"; "parent"; "children"; "ancestors" ]
 let root_only = [ "url"; "trailingSlash"; "assets" ]
 
-let key_finding (m : Config.member) message fix : Diagnostic.t =
-  {
-    rule = Rule_id.v "config.invalid";
-    severity = Severity.Error;
-    location =
-      Some
-        {
-          file = m.key_origin.file;
-          line = m.key_origin.span.start.line;
-          column = m.key_origin.span.start.column;
-        };
-    message;
-    fix;
-  }
+let key_finding (m : Config.member) message fix =
+  Rule.report Base_rules.config_invalid ~at:(Config.location m.key_origin) message ~fix
 
 let key_rules ~in_site (pages : page_in list) (root : Config.t option) =
   let seen = Hashtbl.create 16 in
@@ -227,4 +215,7 @@ let%test "root-only keys and reserved names are errors at their key" =
       ~page:(cfg "s/a/lfm.json" "{\n\"url\": \"https://y.dev/\",\n\"children\": []\n}")
   in
   let m = build ~root:(Some root) [ { page = pg "/a" "s/a"; config = bad } ] in
-  List.map (fun (d : Diagnostic.t) -> (Option.get d.location).line) m.findings = [ 2; 3 ]
+  List.map
+    (fun (d : Diagnostic.t) -> match d.location with Some { at = Some p; _ } -> p.line | _ -> 0)
+    m.findings
+  = [ 2; 3 ]

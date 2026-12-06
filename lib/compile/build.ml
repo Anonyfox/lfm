@@ -16,17 +16,8 @@ let output_dir : Discover.project -> string = function
   | Standalone p -> Filename.concat p.dir "output"
   | Site { root; _ } -> Filename.concat root "_output"
 
-let read file =
-  try Some (In_channel.with_open_bin file In_channel.input_all) with Sys_error _ -> None
-
-let finding rule file message fix : Diagnostic.t =
-  {
-    rule = Rule_id.v rule;
-    severity = Severity.Error;
-    location = Some { file; line = 1; column = 1 };
-    message;
-    fix;
-  }
+let read = Fs.read
+let finding rule file message fix = Rule.at rule file message ~fix
 
 (* Components: each named as a template identifier, parsed, structured, and its inputs inferred. *)
 let components root names =
@@ -35,12 +26,12 @@ let components root names =
       let dir = Filename.concat (Filename.concat root "_shared") name in
       let file = Filename.concat dir (name ^ ".html") in
       match Lfm_tmpl.Check.component_name name with
-      | Error (what, fix) -> (acc, finding "component.name" dir what fix :: errs)
+      | Error (what, fix) -> (acc, finding Compile_rules.component_name dir what fix :: errs)
       | Ok () -> (
           match read file with
           | None ->
               ( acc,
-                finding "component.missing" file
+                finding Compile_rules.component_missing file
                   (Printf.sprintf "_shared/%s/ has no %s.html." name name)
                   (Printf.sprintf "Add %s.html, or remove the folder." name)
                 :: errs )
@@ -96,13 +87,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       | None when Sys.file_exists file ->
           Error
             [
-              finding "page.missing" file "page.html cannot be read."
+              finding Compile_rules.page_missing file "page.html cannot be read."
                 "Check the file's permissions.";
             ]
       | None ->
           Error
             [
-              finding "page.missing" file "The page has no page.html."
+              finding Compile_rules.page_missing file "The page has no page.html."
                 "Add page.html, the page's template.";
             ]
       | Some src -> (
@@ -259,7 +250,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             | Some l ->
                 List.mem l.file scope_files
                 && (List.length scope = List.length pages
-                   || Rule_id.to_string d.rule <> "links.orphan")
+                   || d.rule <> Rule.id Compile_rules.links_orphan)
             | None -> true))
   in
   let generated =
@@ -275,7 +266,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     match project with
     | Site { root; scope = []; _ } ->
         [
-          finding "site.empty" root "There are no pages under this folder."
+          finding Compile_rules.site_empty root "There are no pages under this folder."
             "Create one with lfm init <name> inside the site.";
         ]
     | _ -> []
@@ -354,19 +345,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
 let%test
     "a compile on every core equals a compile on one, findings included [budget 800ms: two \
      compiles with esbuild]" =
-  let root =
-    Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-par-%d" (Unix.getpid ()))
-  in
-  let write rel s =
-    let f = Filename.concat root rel in
-    let rec mk d =
-      if not (Sys.file_exists d) then (
-        mk (Filename.dirname d);
-        Sys.mkdir d 0o755)
-    in
-    mk (Filename.dirname f);
-    Out_channel.with_open_bin f (fun oc -> output_string oc s)
-  in
+  Fs.with_temp_dir "lfm-par" @@ fun root ->
+  let write rel s = Fs.write_atomic (Filename.concat root rel) s in
   write "lfm-root.json" {|{"url":"https://par.test","language":"en","description":"A test page."}|};
   write "_shared/card/card.html"
     {|<article class="card"><a href="{{ href }}">{{ title }}</a>{{ caller() }}<img src="dot.svg" alt=""></article>|};
@@ -401,11 +381,4 @@ let%test
   in
   let one = run Lfm_par.sequential in
   let all = Lfm_par.run run in
-  let rec rm p =
-    if Sys.is_directory p then (
-      Array.iter (fun n -> rm (Filename.concat p n)) (Sys.readdir p);
-      Sys.rmdir p)
-    else Sys.remove p
-  in
-  rm root;
   fst one <> [] && snd one <> [] && one = all

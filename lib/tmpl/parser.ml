@@ -580,14 +580,8 @@ let parse ~file src =
       String.sub src 3 (String.length src - 3)
     else src
   in
-  let to_diag (l : loc) what fix : Lfm_base.Diagnostic.t =
-    {
-      rule = Lfm_base.Rule_id.v "template.syntax";
-      severity = Lfm_base.Severity.Error;
-      location = Some { file; line = l.line; column = l.column };
-      message = what;
-      fix;
-    }
+  let to_diag (l : loc) what fix =
+    Lfm_base.Rule.at Tmpl_rules.syntax file ~line:l.line ~column:l.column what ~fix
   in
   match Lexer.tokens src with
   | exception Lexer.Error (l, w, f) -> Error (to_diag l w f)
@@ -852,7 +846,7 @@ let%test "everything outside the subset is an error with a fix" =
 
 let%test "errors carry the location of the offending token" =
   match err "line one\n  {{ page.title | shout }}" with
-  | Some { location = Some { line = 2; column = 19; _ }; _ } -> true
+  | Some { location = Some { at = Some { line = 2; column = 19 }; _ }; _ } -> true
   | _ -> false
 
 let%prop "never raises on any input [budget 200ms: 100 random inputs]" =

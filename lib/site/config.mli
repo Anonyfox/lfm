@@ -18,6 +18,9 @@ and value =
 
 and member = { key_origin : origin; v : t }
 
+val location : origin -> Lfm_base.Diagnostic.location
+(** Where a value or key was written, for findings. *)
+
 val of_source : file:string -> Lfm_base.Json_src.t -> t
 
 val merge : root:t -> page:t -> t

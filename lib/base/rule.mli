@@ -1,0 +1,32 @@
+(** The rule catalogue (section 8): every finding lfm reports names a rule defined here once, with
+    its default severity and a one-line summary. Rules are defined at module initialisation, before
+    any work starts, so the catalogue is complete and read-only while pages compile in parallel. *)
+
+type t
+
+val define : string -> ?severity:Severity.t -> string -> t
+(** [define id summary]: a rule, [Error] by default. Raises [Invalid_argument] on a malformed or
+    duplicate ID, so a mistake fails at start-up and in every test run. *)
+
+val id : t -> Rule_id.t
+val severity : t -> Severity.t
+val summary : t -> string
+
+val catalogue : unit -> t list
+(** Every defined rule, by ID. *)
+
+val report :
+  t -> ?severity:Severity.t -> ?at:Diagnostic.location -> string -> fix:string -> Diagnostic.t
+(** A finding of this rule: the message (what is wrong) and the fix, at the rule's severity unless
+    [severity] says otherwise. *)
+
+val at :
+  t ->
+  ?severity:Severity.t ->
+  ?line:int ->
+  ?column:int ->
+  string ->
+  string ->
+  fix:string ->
+  Diagnostic.t
+(** [at rule file message ~fix]: a finding in a file, at [line] when given. *)

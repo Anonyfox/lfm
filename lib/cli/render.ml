@@ -12,7 +12,11 @@ let relative f =
   else f
 
 let loc_text caps (l : Diagnostic.location) =
-  let txt = Printf.sprintf "%s:%d" (relative l.file) l.line in
+  let txt =
+    match l.at with
+    | Some p -> Printf.sprintf "%s:%d" (relative l.file) p.line
+    | None -> relative l.file
+  in
   T.link caps
     ~url:("file://" ^ (if Filename.is_relative l.file then Sys.getcwd () ^ "/" else "") ^ l.file)
     txt
@@ -105,24 +109,12 @@ let guide caps =
   Buffer.contents b
 
 let%test "repeated findings collapse into one entry" =
-  let d f : Diagnostic.t =
-    {
-      rule = Rule_id.v "design.arrows";
-      severity = Warning;
-      location = Some { file = f; line = 3; column = 1 };
-      message = "m";
-      fix = "x";
-    }
-  in
+  let d f = Rule.at Cli_rules.usage ~severity:Warning f ~line:3 "m" ~fix:"x" in
   let out =
     report T.plain
       { command = "compile"; headline = None; findings = [ d "a"; d "b"; d "c" ]; next = "n" }
   in
   let count sub =
-    let n = ref 0 and ls = String.length sub in
-    for i = 0 to String.length out - ls do
-      if String.sub out i ls = sub then incr n
-    done;
-    !n
+    List.length (String.split_on_char '\n' out |> List.filter (fun l -> Text.contains l sub))
   in
-  count "design.arrows" = 1 && count "a:3 and 2 more" = 1
+  count "lfm.usage" = 1 && count "a:3 and 2 more" = 1
