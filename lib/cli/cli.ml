@@ -147,35 +147,81 @@ let compile_cmd ~json (p : Args.parsed) =
   let t0 = Unix.gettimeofday () in
   let strict = Args.has p "strict-warnings" in
   let targets = match p.positionals with [] -> [ "." ] | l -> l in
+  (* Two targets in one site would compile it twice; each site (or standalone page) runs once. *)
+  let projects =
+    List.fold_left
+      (fun acc target ->
+        let r = Lfm_site.Discover.discover Lfm_compile.Project.fs target in
+        let key = match r with Ok (Site { root; _ }) -> Some root | _ -> None in
+        match (key, r) with
+        | Some k, Ok (Site s) -> (
+            match List.assoc_opt (Some k) acc with
+            | Some (Ok (Lfm_site.Discover.Site prev)) ->
+                ( Some k,
+                  Ok
+                    (Lfm_site.Discover.Site
+                       { prev with scope = List.sort_uniq compare (prev.scope @ s.scope) }) )
+                :: List.remove_assoc (Some k) acc
+            | _ -> acc @ [ (key, r) ])
+        | _ -> acc @ [ (None, r) ])
+      [] targets
+  in
   let reports =
     List.map
-      (fun target ->
-        match Lfm_site.Discover.discover Lfm_compile.Project.fs target with
+      (fun (_, discovered) ->
+        match discovered with
         | Error ds -> (0, ds, None)
         | Ok project -> (
-            let r = Lfm_compile.Build.compile project in
-            let dir = Lfm_compile.Build.output_dir project in
-            let errors =
-              List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
+            let root =
+              match project with
+              | Lfm_site.Discover.Site { root; _ } -> root
+              | Standalone pg -> pg.dir
             in
-            if errors then (r.pages, r.findings, None)
-            else
-              match Lfm_compile.Publish.publish ~keep_rest:r.partial ~dir r.outputs with
-              | Ok () -> (r.pages, r.findings, Some dir)
-              | Error e ->
-                  ( r.pages,
-                    r.findings
-                    @ [
-                        {
-                          rule = Rule_id.v "build.failed";
-                          severity = Severity.Error;
-                          location = None;
-                          message = "Could not write the output: " ^ e;
-                          fix = "Check that the folder is writable.";
-                        };
-                      ],
-                    None )))
-      targets
+            let run () =
+              let r = Lfm_compile.Build.compile project in
+              let dir = Lfm_compile.Build.output_dir project in
+              let errors =
+                List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
+              in
+              if errors then (r.pages, r.findings, None)
+              else
+                match Lfm_compile.Publish.publish ~keep_rest:r.partial ~dir r.outputs with
+                | Ok () -> (r.pages, r.findings, Some dir)
+                | Error e ->
+                    ( r.pages,
+                      r.findings
+                      @ [
+                          {
+                            rule = Rule_id.v "build.failed";
+                            severity = Severity.Error;
+                            location = None;
+                            message = "Could not write the output: " ^ e;
+                            fix = "Check that the folder is writable.";
+                          };
+                        ],
+                      None )
+            in
+            match
+              Lfm_compile.Lock.with_lock ~root
+                ~on_wait:(fun () -> prerr_endline "waiting for another compile of this site…")
+                run
+            with
+            | Ok r -> r
+            | Error e ->
+                ( 0,
+                  [
+                    {
+                      rule = Rule_id.v "build.failed";
+                      severity = Severity.Error;
+                      location = None;
+                      message = e;
+                      fix =
+                        "Wait for it to finish, or stop it; a lock left by a finished process is \
+                         taken over.";
+                    };
+                  ],
+                  None )))
+      projects
   in
   let pages = List.fold_left (fun a (n, _, _) -> a + n) 0 reports in
   let findings = List.concat_map (fun (_, f, _) -> f) reports in
