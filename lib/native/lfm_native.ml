@@ -2,10 +2,18 @@ open Lfm_base
 
 external rs_version : unit -> string = "lfm_native_rs_version"
 external go_version : unit -> string = "lfm_native_go_version"
-external css_bundle : string -> string = "lfm_native_css_bundle"
-external js_bundle : string -> string = "lfm_native_js_bundle"
-external image_probe : string -> string = "lfm_native_image_probe"
-external image_encode : string -> string = "lfm_native_image_encode"
+
+(* An engine's answer, still in the engine's memory: read with [answer_sub], given back with
+   [answer_release] (or by the GC). *)
+type answer
+
+external css_bundle : string -> answer = "lfm_native_css_bundle"
+external js_bundle : string -> answer = "lfm_native_js_bundle"
+external image_probe : string -> answer = "lfm_native_image_probe"
+external image_encode : string -> answer = "lfm_native_image_encode"
+external answer_length : answer -> int = "lfm_native_answer_length" [@@noalloc]
+external answer_sub : answer -> int -> int -> string = "lfm_native_answer_sub"
+external answer_release : answer -> unit = "lfm_native_answer_release" [@@noalloc]
 
 let engines () =
   let go = go_version () in
@@ -38,10 +46,6 @@ let list k v =
   | _ -> malformed (k ^ " is not a list")
 
 let opt_str k v = match opt k v with Some (`String s) -> Some s | _ -> None
-
-let strings k v =
-  List.map (function `String s -> s | _ -> malformed (k ^ " holds a non-string")) (list k v)
-
 let opt_int k v = match opt k v with Some (`Int i) -> i | _ -> 0
 
 let problems k v =
@@ -77,14 +81,20 @@ module Frame = struct
     Buffer.blit w 0 b (8 + hn) (Buffer.length w);
     Bytes.unsafe_to_string b
 
+  (* Bytes a frame is read from: an engine's answer, or (in tests) a string. Each region read is
+     copied out once. *)
+  type src = { length : int; sub : int -> int -> string }
+
+  let of_string s = { length = String.length s; sub = String.sub s }
+  let of_answer a = { length = answer_length a; sub = answer_sub a }
+
   (* The header, and a reader of the blobs it names. *)
-  let decode s =
-    let n = String.length s in
+  let decode { length = n; sub } =
     if n = 0 then Error "there is no answer"
     else if n < 8 then Error "the answer is shorter than its frame header"
     else
       (* Compared as 64 bits before converting: a length past OCaml's int never wraps around. *)
-      let h64 = String.get_int64_le s 0 in
+      let h64 = String.get_int64_le (sub 0 8) 0 in
       if Int64.compare h64 0L < 0 || Int64.compare h64 (Int64.of_int (n - 8)) > 0 then
         Error "the answer's header runs past its end"
       else
@@ -96,16 +106,15 @@ module Frame = struct
           match req k v with
           | `List [ `Int off; `Int len ]
             when off >= 0 && len >= 0 && off <= room && len <= room - off ->
-              String.sub s (blobs + off) len
+              sub (blobs + off) len
           | _ -> malformed (k ^ " is not a blob in the answer")
         in
-        Result.map (fun header -> (header, blob)) (Json.of_string (String.sub s 8 h))
+        Result.map (fun header -> (header, blob)) (Json.of_string (sub 8 h))
 end
 
-(* One engine call: the answer decoded by [decode] (given the header and its blob reader), or why
-   there is none. *)
-let call engine f request decode =
-  match Frame.decode (f request) with
+(* An answer decoded by [decode] (given the header and its blob reader), or why there is none. *)
+let answered engine src decode =
+  match Frame.decode src with
   | Error e -> Error (Printf.sprintf "%s answered with an unreadable frame (%s)" engine e)
   | Ok (v, blob) -> (
       match opt_str "error" v with
@@ -113,6 +122,13 @@ let call engine f request decode =
       | None -> (
           try Ok (decode v blob)
           with Malformed what -> Error (Printf.sprintf "%s answered malformed: %s" engine what)))
+
+(* One engine call; its answer is given back as soon as it is decoded. *)
+let call engine f request decode =
+  let a = f request in
+  Fun.protect
+    ~finally:(fun () -> answer_release a)
+    (fun () -> answered engine (Frame.of_answer a) decode)
 
 (* Pair answers with requests by position; a count that differs is a malformed answer. *)
 let paired what requests answers =
@@ -124,14 +140,7 @@ let paired what requests answers =
 module Css = struct
   type sheet = { path : string; code : string }
   type url = { placeholder : string; url : string; file : string; line : int; column : int }
-
-  type result = {
-    code : string;
-    errors : problem list;
-    warnings : problem list;
-    imports : string list;
-    urls : url list;
-  }
+  type result = { code : string; errors : problem list; warnings : problem list; urls : url list }
 
   let bundle ~minify ~root (sheets : ('k * sheet) list) =
     if sheets = [] then Ok []
@@ -159,7 +168,6 @@ module Css = struct
                   code = blob x "code_blob";
                   errors = problems "errors" x;
                   warnings = problems "warnings" x;
-                  imports = strings "imports" x;
                   urls =
                     List.map
                       (fun u ->
@@ -304,6 +312,7 @@ module Image = struct
     { path; kind; width; height; fit; quality; background }
 
   type images = { base : string; root : string }
+  type failure = Bad_image of string | Not_written of string
 
   type 'o job = {
     src : string;
@@ -370,7 +379,9 @@ module Image = struct
                       |> List.map (fun ((tag, _), w) ->
                           ( tag,
                             match opt_str "error" w with
-                            | Some e -> Error (String.trim e)
+                            | Some e when opt "write" w = Some (`Bool true) ->
+                                Error (Not_written (String.trim e))
+                            | Some e -> Error (Bad_image (String.trim e))
                             | None -> Ok () ))) )))
 end
 
@@ -394,10 +405,7 @@ let%test
              } );
          ])
   with
-  | [ ((), r) ] ->
-      r.errors = []
-      && r.code = "body{margin:0}.a{color:red}.a .b{color:#00f}"
-      && r.imports = [ Filename.concat tmp "base.css" ]
+  | [ ((), r) ] -> r.errors = [] && r.code = "body{margin:0}.a{color:red}.a .b{color:#00f}"
   | _ -> false
 
 let%test "css: every url() is a placeholder, attributed to the file that wrote it" =
@@ -558,17 +566,16 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
   | _ -> false
 
 let%test "a malformed answer is an error, never an empty default" =
-  let framed j = Frame.encode (Frame.writer ()) j in
+  let framed j = Frame.of_string (Frame.encode (Frame.writer ()) j) in
   Result.is_error
-    (call "test"
-       (fun _ -> framed (`Assoc [ ("sheets", `List [ `Assoc [] ]) ]))
-       ""
+    (answered "test"
+       (framed (`Assoc [ ("sheets", `List [ `Assoc [] ]) ]))
        (fun v b -> List.map (fun x -> b x "code_blob") (list "sheets" v)))
-  && call "test" (fun _ -> framed (`Assoc [ ("error", `String "panic: boom") ])) "" (fun _ _ -> ())
+  && answered "test" (framed (`Assoc [ ("error", `String "panic: boom") ])) (fun _ _ -> ())
      = Error "test failed: panic: boom"
-  && Result.is_error (call "test" (fun _ -> "short") "" (fun _ _ -> ()))
+  && Result.is_error (answered "test" (Frame.of_string "short") (fun _ _ -> ()))
   && Result.is_error
-       (call "test" (fun _ -> "\255\255\255\255\255\255\255\127{}") "" (fun _ _ -> ()))
+       (answered "test" (Frame.of_string "\255\255\255\255\255\255\255\127{}") (fun _ _ -> ()))
 
 let%test "an SVG's image files are read beside it and only inside the site [budget 400ms: encoders]"
     =
@@ -610,6 +617,20 @@ let%test "an SVG's image files are read beside it and only inside the site [budg
   && Result.is_error (encode "https://example.com/x.png")
   && Result.is_error (encode "missing.png")
 
+let%test "an answer is read only inside its bounds, and not at all once given back" =
+  let a = image_probe "\x02\x00\x00\x00\x00\x00\x00\x00{}" in
+  let n = answer_length a in
+  let refused f = match f () with _ -> false | exception Invalid_argument _ -> true in
+  n > 8
+  && answer_sub a 0 n <> ""
+  && refused (fun () -> answer_sub a 1 n)
+  && refused (fun () -> answer_sub a (-1) 1)
+  && refused (fun () -> answer_sub a 0 max_int)
+  &&
+  (answer_release a;
+   answer_release a;
+   answer_length a = 0 && refused (fun () -> answer_sub a 0 1))
+
 let%test "frame bounds never overflow: huge lengths and offsets are errors" =
   let frame header blobs =
     let h = Json.to_string header in
@@ -620,12 +641,12 @@ let%test "frame bounds never overflow: huge lengths and offsets are errors" =
   let huge = Bytes.create 8 in
   Bytes.set_int64_le huge 0 Int64.max_int;
   let blob_of s =
-    match Frame.decode s with
+    match Frame.decode (Frame.of_string s) with
     | Ok (v, blob) -> ( try Ok (blob v "b") with Malformed m -> Error m)
     | Error e -> Error e
   in
-  Result.is_error (Frame.decode "")
-  && Result.is_error (Frame.decode (Bytes.to_string huge ^ "{}"))
+  Result.is_error (Frame.decode (Frame.of_string ""))
+  && Result.is_error (Frame.decode (Frame.of_string (Bytes.to_string huge ^ "{}")))
   && Result.is_error (blob_of (frame (`Assoc [ ("b", `List [ `Int max_int; `Int 2 ]) ]) "xy"))
   && Result.is_error (blob_of (frame (`Assoc [ ("b", `List [ `Int 1; `Int max_int ]) ]) "xy"))
   && blob_of (frame (`Assoc [ ("b", `List [ `Int 1; `Int 1 ]) ]) "xy") = Ok "y"
@@ -654,7 +675,10 @@ let%test
   in
   let once =
     match css "@import \"./a.css\"; @import \"a.css\";" with
-    | Some r -> r.errors = [] && List.length r.imports = 1
+    | Some r ->
+        r.errors = []
+        && List.length (String.split_on_char '#' r.code) = 2
+        && Text.contains r.code "color:#00f"
     | None -> false
   in
   let js =
@@ -724,6 +748,26 @@ let%test "encoded files are read-only, so a hard-linked output cannot change the
   | Ok [ (_, Ok [ (_, Ok ()) ]) ] -> (Unix.stat out).st_perm land 0o222 = 0
   | _ -> false
 
+let%test
+    "a variant that cannot be written is the disk's failure; a source that cannot be read, the \
+     image's" =
+  Lfm_testkit.with_temp_dir "lfm-unwritable" @@ fun tmp ->
+  (* A file where the output's folder should be: no permissions needed, so it holds under root. *)
+  Fs.write_atomic (Filename.concat tmp "blocked") "";
+  Fs.write_atomic (Filename.concat tmp "junk.png") "not a picture";
+  let job src out =
+    { Image.src; fonts = []; images = None; outs = [ ((), Image.out ~kind:Png ~width:16 out) ] }
+  in
+  match
+    Image.encode
+      [
+        job (fixture "logo.svg") (Filename.concat tmp "blocked/a.png");
+        job (Filename.concat tmp "junk.png") (Filename.concat tmp "b.png");
+      ]
+  with
+  | Ok [ (_, Ok [ (_, Error (Image.Not_written _)) ]); (_, Error _) ] -> true
+  | _ -> false
+
 let%test "a colour profile is applied: the same pixels in P3 and untagged encode differently" =
   Lfm_testkit.with_temp_dir "lfm-icc" @@ fun tmp ->
   let enc src name =
@@ -783,7 +827,10 @@ let%test "the JPEG probe reads markers only: size, quarter turns from EXIF, trun
 
 let%test "every engine answers a malformed request with an error frame, never a crash" =
   let engines = [ css_bundle; js_bundle; image_probe; image_encode ] in
-  let answer engine req = Frame.decode (engine req) in
+  let answer engine req =
+    let a = engine req in
+    Fun.protect ~finally:(fun () -> answer_release a) (fun () -> Frame.decode (Frame.of_answer a))
+  in
   let is_error = function Ok (v, _) -> opt_str "error" v <> None | Error _ -> false in
   List.for_all
     (fun req -> List.for_all (fun e -> is_error (answer e req)) engines)

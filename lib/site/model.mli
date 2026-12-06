@@ -21,5 +21,10 @@ val build : root:Config.t option -> page_in list -> t
 val canonical : slash:bool -> string -> string
 (** ["/pricing"] in the site's URL style: ["/pricing/"] or ["/pricing"]; ["/"] stays. *)
 
+val served : base_url:string -> slash:bool -> string -> string
+(** Where a page is served, which is its [page.path]: the base URL's path, then the page path in the
+    URL style. ["/pricing"] under [https://x.dev/docs] is ["/docs/pricing/"]; the home page is
+    ["/docs/"]. *)
+
 val output_file : slash:bool -> string -> string
 (** Where a page's HTML goes in the output: [pricing/index.html] or [pricing.html]. *)

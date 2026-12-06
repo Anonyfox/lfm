@@ -135,15 +135,27 @@ let plan ~site dir =
   in
   if errors <> [] then Error errors else Ok { files; kind }
 
+(* Each file is created, never opened over an existing one: a file that appeared after [plan]
+   checked stays as it is, and the run stops there. *)
 let apply p =
   try
     List.iter
       (fun (f, c) ->
         Lfm_base.Fs.mkdir_p (Filename.dirname f);
-        Out_channel.with_open_bin f (fun oc -> Out_channel.output_string oc c))
+        Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_excl; Open_binary ] 0o644 f
+          (fun oc -> Out_channel.output_string oc c))
       p.files;
     Ok ()
   with Sys_error e -> Error e
+
+let%test "a file made between plan and apply is left as it is" =
+  Lfm_testkit.with_temp_dir "lfm-init" @@ fun dir ->
+  match plan ~site:false dir with
+  | Error _ -> false
+  | Ok p ->
+      let f = Filename.concat dir "page.html" in
+      Lfm_base.Fs.write_atomic f "mine";
+      Result.is_error (apply p) && Lfm_base.Fs.read f = Some "mine"
 
 let%test "titles from folder names" =
   title_of "my-offer" = "My offer"

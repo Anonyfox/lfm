@@ -187,7 +187,12 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
               (fun (f, loader) ->
                 let file = Filename.concat p.page.dir f in
                 Option.map (fun s -> (file, loader, s)) (Fs.read file))
-              [ ("page.js", N.Js.Js); ("page.ts", N.Js.Ts); ("page.tsx", N.Js.Tsx) ]
+              [
+                ("page.js", N.Js.Js);
+                ("page.jsx", N.Js.Jsx);
+                ("page.ts", N.Js.Ts);
+                ("page.tsx", N.Js.Tsx);
+              ]
           in
           match scripts with
           | [] -> None
@@ -196,7 +201,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
           | _ ->
               found :=
                 Rule.at Compile_rules.js p.page.dir
-                  "The page has more than one script entry (page.js, page.ts, page.tsx)."
+                  "The page has more than one script entry (page.js, page.jsx, page.ts, page.tsx)."
                   ~fix:"Keep one; import the others from it."
                 :: !found;
               None

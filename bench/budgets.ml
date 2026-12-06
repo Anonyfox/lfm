@@ -104,7 +104,9 @@ let budgets =
     ("lfm version", [ "version" ], 10., ignore);
     ("compile one page, cold", [ "compile"; page1 ], 20., cold page1 "output");
     ("compile a 150-page site, cold", [ "compile"; site150 ], 1000., cold site150 "_output");
-    ("compile a 150-page site, warm", [ "compile"; site150 ], 1000., ignore);
+    (* Warm: about 0.1 s here. Its own budget, well under the cold one, catches a warm path that
+       does cold work; the media test checks the index itself (nothing probed or hashed again). *)
+    ("compile a 150-page site, warm", [ "compile"; site150 ], 250., ignore);
   ]
 
 (* One measurement: warm-up runs, then the median of many, each after [before] (outside the time). *)

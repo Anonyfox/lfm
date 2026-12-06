@@ -10,9 +10,10 @@ open Lfm_base
 module H = Lfm_tmpl.Html
 module A = H.Attr
 module I = Lfm_native.Image
+module Url = Lfm_site.Url
 
 type page = { path : string; dir : string; html : H.node list; config_dirs : string -> string list }
-type stats = { cache : string; used : string list; encoded : int; seconds : float }
+type stats = { cache : string; used : string list; encoded : int; seconds : float; read : int }
 
 type result = {
   pages : (string * H.node list) list;
@@ -109,7 +110,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     in
     fun p -> List.exists (fun d -> Fs.is_under ~dir:d p) dirs
   in
-  let locate ~report ~also ~file ~dir u =
+  let locate ~report ~also ~file ?line ?column ~dir u =
     let path, frag = Refs.split u in
     let at d = Fs.absolute (Filename.concat d (Refs.unpercent path)) in
     let abs =
@@ -118,7 +119,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
       | None -> at dir
     in
     let bad rule msg fix =
-      report (Rule.at rule file msg ~fix);
+      report (Rule.at rule ?line ?column file msg ~fix);
       Error ()
     in
     if not (Fs.is_under ~dir:root abs) then
@@ -305,7 +306,10 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         let target =
           if not (Refs.local u.url) then None
           else
-            match locate ~report ~also:[] ~file:u.file ~dir:(Filename.dirname u.file) u.url with
+            match
+              locate ~report ~also:[] ~file:u.file ~line:u.line ~column:u.column
+                ~dir:(Filename.dirname u.file) u.url
+            with
             | Ok (abs, frag) ->
                 ignore (source abs);
                 other_uses := (abs, css_kind abs) :: !other_uses;
@@ -352,6 +356,8 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
       sources []
     |> List.sort (fun (_, a) (_, b) -> compare a b)
   in
+  (* Files probed or hashed now: on an unchanged site, none (the index answers). *)
+  let read = Atomic.make (List.length to_probe) in
   Prof.stage "    probe" (fun () ->
       match I.probe to_probe with
       | Ok infos -> List.iter (fun ((s : source), i) -> s.info <- Some i) infos
@@ -381,7 +387,9 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         let d =
           match Index.find index s.abs with
           | Some { digest = Some d; _ } -> d
-          | _ -> Digest.to_hex (Digest.file s.abs)
+          | _ ->
+              Atomic.incr read;
+              Digest.to_hex (Digest.file s.abs)
         in
         locked (fun () -> s.digest <- Some d);
         d
@@ -422,6 +430,8 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         false
     | _ -> true
   in
+  (* Candidates closer than 10 % in width cost an encode each and look the same. *)
+  let wider ~than w = w * 10 >= than * 11 in
   (* Widths for an <img> from its HTML: a fixed width gets 1x and 2x, a fluid one the steps up to the
      source's own width. *)
   let plan_img ~file (s : source) attrs =
@@ -441,7 +451,9 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
           | _, true -> Single (variant s (Webp (min sw max_width)))
           | Some w, false ->
               let one = variant s (Webp (min w sw)) in
-              if sw <= w then Single one
+              (* A second candidate earns its encode only when it is clearly sharper: a 301 px
+                 source for width="300" would be a second "1x". *)
+              if not (wider ~than:w (min (2 * w) sw)) then Single one
               else
                 let two = variant s (Webp (min (2 * w) sw)) in
                 let density = float (min (2 * w) sw) /. float w in
@@ -467,7 +479,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
               let top = min sw max_width in
               let at w = (variant s (Webp w), Printf.sprintf "%dw" w) in
               let largest = at top in
-              let vs = List.map at (List.filter (fun w -> w < top) steps) @ [ largest ] in
+              let vs = List.map at (List.filter (fun w -> wider ~than:w top) steps) @ [ largest ] in
               let near (v : Variant.t) = abs (v.width - 960) in
               let fallback =
                 List.fold_left
@@ -560,33 +572,31 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
       | _ -> ())
     pages;
   (* ── 4. Encode what the cache lacks, in one call ── *)
-  let encoded, seconds =
+  let engine_ok, encoded, seconds =
     match Prof.stage "    encode" (fun () -> Variant.encode variants) with
-    | Ok r -> r
+    | Ok (n, s) -> (true, n, s)
     | Error e ->
         report
           (Rule.report Compile_rules.engine e
              ~fix:"Report this to lfm with the images that caused it.");
-        (0, 0.)
+        (false, 0, 0.)
   in
-  List.iter
-    (fun (v : Variant.t) ->
-      match v.failed with
-      | Some e ->
-          let disk =
-            List.exists
-              (Text.contains (String.lowercase_ascii e))
-              [ "permission denied"; "no space"; "read-only"; "quota" ]
-          in
-          let shown = (source v.src).display in
+  (* Each failed variant at its source; after an engine failure, its one finding says it all. *)
+  if engine_ok then
+    List.iter
+      (fun (v : Variant.t) ->
+        let shown = (source v.src).display in
+        let at why fix =
           report
             (Rule.at Compile_rules.image shown
-               (Printf.sprintf "%s could not be encoded: %s." shown e)
-               ~fix:
-                 (if disk then "Check that .lfm/ is writable and the disk has space."
-                  else "Export it again as JPEG, PNG or WebP."))
-      | None -> ())
-    (Variant.all variants);
+               (Printf.sprintf "%s could not be encoded: %s." shown why)
+               ~fix)
+        in
+        match v.failed with
+        | Some (Bad_image why) -> at why "Export it again as JPEG, PNG or WebP."
+        | Some (Not_written why) -> at why "Check that .lfm/ is writable and the disk has space."
+        | None -> ())
+      (Variant.all variants);
   (* ── 5. Place ── *)
   let files = Hashtbl.create 32 in
   let ship (v : Variant.t) =
@@ -601,10 +611,8 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
     match Hashtbl.find_opt copied s.abs with
     | Some url -> url
     | None ->
-        let e = Ext.of_path s.display in
         let name =
-          Printf.sprintf "%s-%s%s" (Ext.stem s.display) (String.sub d 0 10)
-            (if e = "" then "" else "." ^ e)
+          Printf.sprintf "%s-%s%s" (Ext.stem s.display) (String.sub d 0 10) (Ext.suffix s.display)
         in
         Hashtbl.replace files ("_assets/" ^ name) (Output.Copy s.abs);
         let url = asset_url name in
@@ -754,7 +762,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
         | Ok (abs, frag) -> (
             (if kind = Refs.Social && !og_size = None then
                match Hashtbl.find_opt other_plans (abs, kind) with
-               | Some (Single v) when Variant.ok v -> og_size := Some (1200, 630)
+               | Some (Single v) when Variant.ok v -> og_size := Variant.box v
                | Some (Copied { info = Some (Ok i); _ }) -> og_size := Some (i.width, i.height)
                | _ -> ());
             match place_other (abs, kind) frag with Some url -> H.escape_text url | None -> u)
@@ -838,6 +846,7 @@ let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_
           @ !svg_used;
         encoded;
         seconds;
+        read = Atomic.get read;
       };
   }
 
@@ -883,6 +892,7 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
   in
   svg "page/hero.png" 1000 500;
   svg "page/tiny.png" 40 40;
+  svg "page/near.png" 301 200;
   svg "_shared/card/c.png" 300 300;
   svg "_shared/brand/logo.png" 64 64;
   let el name attrs = H.Element { name; attrs; children = []; self_closing = false } in
@@ -892,6 +902,7 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
       img "hero.png" ~more:[ ("width", Some "300") ];
       img "hero.png" ~more:[ ("sizes", Some "50vw") ];
       img "tiny.png" ~more:[ ("width", Some "20") ];
+      img "near.png" ~more:[ ("width", Some "300") ];
       img "tiny.png";
       img "nope.png";
       img "../../outside.png";
@@ -909,14 +920,27 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
   in
   let css_url : Lfm_native.Css.url =
     { placeholder = "PH1"; url = "tiny.png"; file = p "page/page.css"; line = 1; column = 1 }
+  and css_missing : Lfm_native.Css.url =
+    { placeholder = "PH2"; url = "gone.png"; file = p "page/page.css"; line = 3; column = 5 }
   in
   let go mode =
     run ~mode ~root ~outdir:(p "_output") ~base_path:"/" ~site_url:"https://x.test"
       ~comp_dir:(fun n -> p ("_shared/" ^ n))
       ~render_svg:(fun ~owner:_ ~file:_ -> Error [])
-      [ page ] [ css_url ]
+      [ page ] [ css_url; css_missing ]
   in
   let r = go Dynamic in
+  (* Everything the first run read or wrote, its generated icon in .lfm/ included, made older than
+     the index's racy window: as a compile a few seconds later sees it. *)
+  let past = Unix.time () -. 60. in
+  let rec age d =
+    Array.iter
+      (fun n ->
+        let f = Filename.concat d n in
+        if Sys.is_directory f then age f else Unix.utimes f past past)
+      (Sys.readdir d)
+  in
+  age root;
   let efficient = go Efficient in
   let again = go Dynamic in
   let out = H.to_string (snd (List.hd efficient.pages)) in
@@ -926,16 +950,29 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
       (String.split_on_char ',' (H.to_string (snd (List.hd rr.pages)))
       |> List.filter (String.ends_with ~suffix:"webp;base64"))
   in
-  List.sort compare rules = [ "assets.missing"; "assets.outside"; "images.sizes" ]
-  (* fixed width: 1x and 2x; fluid: the steps below the source's 1000 px, then 1000 *)
+  List.sort compare rules = [ "assets.missing"; "assets.missing"; "assets.outside"; "images.sizes" ]
+  (* a stylesheet's url() is reported where it is written *)
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         match d.location with
+         | Some { at = Some at; file; _ } ->
+             Filename.basename file = "page.css" && at.line = 3 && at.column = 5
+         | _ -> false)
+       r.findings
+  (* fixed width: 1x and 2x, unless the source is barely wider; fluid: the steps at least 10 %
+     narrower than the source's 1000 px (960 is not), then 1000 *)
   && Text.contains out "/_assets/hero-300-"
-  && Text.contains out "-600-" && Text.contains out " 2x"
-  && List.for_all (Text.contains out)
-       [ "hero-480-"; "hero-640-"; "hero-768-"; "hero-960-"; "hero-1000-" ]
+  && Text.contains out "-600-" && Text.contains out " 2x" && Text.contains out "near-300-"
+  && (not (Text.contains out "near-301-"))
+  && List.for_all (Text.contains out) [ "hero-480-"; "hero-640-"; "hero-768-"; "hero-1000-" ]
+  && (not (Text.contains out "hero-960-"))
   && (not (Text.contains out "hero-1200-"))
   (* the component's image resolved from its folder; small single-page images inline in dynamic *)
   && Text.contains out "c-100-"
   && data_urls r > 0
   && List.assoc_opt "PH1" r.css <> None
   && r.stats.encoded > 0 && again.stats.encoded = 0
+  (* an unchanged site is answered by the index: nothing probed or hashed again *)
+  && r.stats.read > 0
+  && again.stats.read = 0
   && data_urls efficient = 0

@@ -2,7 +2,7 @@
     the page graph generates: [sitemap.xml] and [robots.txt]. *)
 
 type page = {
-  path : string;  (** Canonical, in the site's slash form. *)
+  path : string;  (** Where the page is served ({!Lfm_site.Model.served}). *)
   file : string;  (** The page's template, for findings. *)
   html : Lfm_tmpl.Html.node list;
 }
@@ -15,7 +15,8 @@ val check :
   page list ->
   Lfm_base.Diagnostic.t list
 (** [declared]: every string value in the site's config; an external URL must be one of them.
-    [base]: the site's own origin and path; links to it are internal. *)
+    [base]: the site's base URL. Links to its origin are root paths; a root path outside its path is
+    another site on the same host, as external as any other. *)
 
 val sitemap : base:string -> page list -> string option
 (** The sitemap of every indexable page; [None] without a base URL. *)

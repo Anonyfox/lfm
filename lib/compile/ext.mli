@@ -19,3 +19,7 @@ val mime : string -> string
 val stem : string -> string
 (** The file name without extension as a URL-safe slug: ["Hero Photo (1).JPG"] → ["hero-photo-1"].
 *)
+
+val suffix : string -> string
+(** The extension as an asset name ends in it: [".pdf"], or [""] when there is none or it is not
+    letters and digits (at most 10). *)

@@ -16,6 +16,7 @@ type stats = {
   used : string list;  (** The cache entries this build used, for [sweep]. *)
   encoded : int;  (** Variants encoded now; the rest came from the cache. *)
   seconds : float;  (** Time spent encoding. *)
+  read : int;  (** Files probed or hashed now; on an unchanged site the index answers for all. *)
 }
 
 type result = {

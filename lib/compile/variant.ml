@@ -21,7 +21,7 @@ type t = {
   fonts : string list;
   width : int;
   mutable bytes : int;
-  mutable failed : string option;
+  mutable failed : I.failure option;
 }
 
 type registry = {
@@ -75,9 +75,12 @@ let svg_images ~display src =
         List.iter walk nodes;
         List.sort_uniq compare !found
 
+(* The share card's size: what og:image:width and og:image:height say about it. *)
+let social_w, social_h = (1200, 630)
+
 let spec = function
   | Webp w -> (Printf.sprintf "webp:%d:q%g" w webp_quality, "webp")
-  | Social -> (Printf.sprintf "social:1200x630:cover:q%g" social_quality, "jpg")
+  | Social -> (Printf.sprintf "social:%dx%d:cover:q%g" social_w social_h social_quality, "jpg")
   | Icon (Icons.Ico _ as z) -> ("icon:" ^ Icons.label z, "ico")
   | Icon z -> ("icon:" ^ Icons.label z, "png")
 
@@ -134,13 +137,19 @@ let get r ~digest ~display ?(fonts = []) src op =
           cache_file = Filename.concat r.cache (key ^ "." ^ ext);
           name;
           fonts;
-          width = (match op with Webp w -> w | Social -> 1200 | Icon z -> Icons.px z);
+          width = (match op with Webp w -> w | Social -> social_w | Icon z -> Icons.px z);
           bytes = 0;
           failed = None;
         }
       in
       Hashtbl.replace r.table key v;
       v
+
+let box v =
+  match v.op with
+  | Webp _ -> None
+  | Social -> Some (social_w, social_h)
+  | Icon z -> Some (Icons.px z, Icons.px z)
 
 let all r = Hashtbl.fold (fun _ v acc -> v :: acc) r.table [] |> List.sort compare
 let ok v = v.failed = None
@@ -150,7 +159,8 @@ let out v =
   match v.op with
   | Webp w -> I.out ~kind:I.Webp ~width:w ~quality:webp_quality v.cache_file
   | Social ->
-      I.out ~kind:I.Jpeg ~width:1200 ~height:630 ~fit:I.Cover ~quality:social_quality v.cache_file
+      I.out ~kind:I.Jpeg ~width:social_w ~height:social_h ~fit:I.Cover ~quality:social_quality
+        v.cache_file
   | Icon (Icons.Ico n) -> I.out ~kind:I.Ico ~width:n ~height:n ~fit:(I.Pad 1.) v.cache_file
   | Icon (Icons.Png n) -> I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 1.) v.cache_file
   | Icon (Icons.Apple n) ->
@@ -196,14 +206,15 @@ let encode r =
   let seconds = Unix.gettimeofday () -. started in
   match answer with
   | Error e ->
-      (* Nothing was encoded: every variant this run needed is failed, never left looking fine. *)
-      List.iter (fun v -> v.failed <- Some e) todo;
+      (* Nothing was encoded: every variant this run needed is failed, never left looking fine.
+         The caller reports the engine's error once. *)
+      List.iter (fun v -> v.failed <- Some (I.Bad_image e)) todo;
       Error e
   | Ok results ->
       List.iter
         (fun ((job : t I.job), result) ->
           match result with
-          | Error e -> List.iter (fun (v, _) -> v.failed <- Some e) job.outs
+          | Error e -> List.iter (fun (v, _) -> v.failed <- Some (I.Bad_image e)) job.outs
           | Ok outs ->
               List.iter
                 (fun (v, w) -> match w with Error e -> v.failed <- Some e | Ok () -> ())
@@ -214,7 +225,7 @@ let encode r =
           if v.failed = None then
             match size v.cache_file with
             | Some n -> v.bytes <- n
-            | None -> v.failed <- Some "missing from the cache")
+            | None -> v.failed <- Some (I.Not_written "it is missing from the cache"))
         all;
       Ok (List.length todo, seconds)
 

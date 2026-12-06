@@ -16,8 +16,13 @@ type t = private {
   fonts : string list;  (** Font files for an SVG's text (share cards). *)
   width : int;
   mutable bytes : int;  (** After {!encode}. *)
-  mutable failed : string option;  (** After {!encode}: why it could not be made. *)
+  mutable failed : Lfm_native.Image.failure option;
+      (** After {!encode}: why it could not be made. *)
 }
+
+val box : t -> (int * int) option
+(** Width and height of a variant made to a fixed box (share card, icon); [None] for a WebP, whose
+    height follows its source. *)
 
 type registry
 (** The variants of one compile, each once however often it is asked for. Not shared across domains:

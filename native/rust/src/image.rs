@@ -15,6 +15,7 @@ use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::{DynamicImage, ImageDecoder, ImageReader};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -87,7 +88,7 @@ fn svg_tree(bytes: &[u8], fonts: Option<&Fonts>, files: Option<&ImageFiles>) -> 
     opt.image_href_resolver = ImageHrefResolver {
         resolve_data: ImageHrefResolver::default_data_resolver(),
         resolve_string: Box::new(move |href: &str, _opts| {
-            let Some(f) = files.as_ref() else { return None };
+            let f = files.as_ref()?;
             let refuse = |why: String| { lock(&seen).push(why); None };
             let rel = std::path::Path::new(href);
             if href.contains(':') || rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
@@ -300,6 +301,9 @@ pub struct EncodeRequest { jobs: Vec<Job> }
 pub struct Written {
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// The error is the disk's (the variant was made but could not be written), not the image's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    write: bool,
 }
 
 #[derive(Serialize, Default)]
@@ -316,7 +320,7 @@ pub struct EncodeResponse { jobs: Vec<JobResult> }
 /// holds its share of the memory budget until it is dropped.
 enum Source {
     Raster { w: u32, h: u32, rgba: Vec<u8>, alpha: bool, _permit: Permit },
-    Svg(resvg::usvg::Tree),
+    Svg(Box<resvg::usvg::Tree>),
 }
 
 /// Bytes of decoded pixels alive at once, across workers. A 100-megapixel photo takes about 0.8 GB
@@ -395,7 +399,7 @@ impl FontCache {
 }
 
 fn decode(bytes: &[u8], fonts: Option<Fonts>, images: Option<&ImageFiles>, budget: &Arc<Budget>) -> Result<Source, String> {
-    if is_svg(bytes) { return svg_tree(bytes, fonts.as_ref(), images).map(Source::Svg); }
+    if is_svg(bytes) { return svg_tree(bytes, fonts.as_ref(), images).map(|t| Source::Svg(Box::new(t))); }
     let mut r = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     // The decoder's own allocation limit is lfm's pixel limit at the widest pixels (16-bit RGBA), so
     // a source under 100 megapixels is never refused by it, and one over gets lfm's message.
@@ -421,15 +425,17 @@ fn decode(bytes: &[u8], fonts: Option<Fonts>, images: Option<&ImageFiles>, budge
     Ok(Source::Raster { w, h, rgba, alpha, _permit: permit })
 }
 
-fn resize(rgba: &[u8], sw: u32, sh: u32, dw: u32, dh: u32, cover: bool) -> Result<Vec<u8>, String> {
-    if sw == dw && sh == dh { return Ok(rgba.to_vec()); }
+/// At the source's own size the decoded pixels serve as they are: the largest width of a fluid
+/// image is usually the source's, and copying it would cost a whole frame.
+fn resize(rgba: &[u8], sw: u32, sh: u32, dw: u32, dh: u32, cover: bool) -> Result<Cow<'_, [u8]>, String> {
+    if sw == dw && sh == dh { return Ok(Cow::Borrowed(rgba)); }
     // The source is borrowed, never copied: one decoded image serves every width.
     let src = ImageRef::new(sw, sh, rgba, PixelType::U8x4).map_err(|e| e.to_string())?;
     let mut dst = Image::new(dw, dh, PixelType::U8x4);
     let mut opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
     if cover { opts = opts.fit_into_destination(None); }
     Resizer::new().resize(&src, &mut dst, &opts).map_err(|e| e.to_string())?;
-    Ok(dst.into_vec())
+    Ok(Cow::Owned(dst.into_vec()))
 }
 
 fn svg_pixels(tree: &resvg::usvg::Tree, w: u32, h: u32, cover: bool) -> Result<Vec<u8>, String> {
@@ -478,8 +484,10 @@ fn place(inner: &[u8], iw: u32, ih: u32, w: u32, h: u32, bg: [u8; 4]) -> Vec<u8>
 
 fn round_dim(x: f64) -> u32 { (x.round() as u32).max(1) }
 
-/// The output's pixels: (width, height, straight RGBA, whether any pixel is transparent).
-fn pixels(src: &Source, out: &Out) -> Result<(u32, u32, Vec<u8>, bool), String> {
+/// An output's pixels: width, height, straight RGBA, and whether any pixel is transparent.
+type Pixels<'s> = (u32, u32, Cow<'s, [u8]>, bool);
+
+fn pixels<'s>(src: &'s Source, out: &Out) -> Result<Pixels<'s>, String> {
     let (sw, sh, alpha) = match src {
         Source::Raster { w, h, alpha, .. } => (*w, *h, *alpha),
         Source::Svg(t) => (t.size().width().ceil() as u32, t.size().height().ceil() as u32, true),
@@ -497,14 +505,14 @@ fn pixels(src: &Source, out: &Out) -> Result<(u32, u32, Vec<u8>, bool), String> 
     };
     let render = |dw, dh, cover| match src {
         Source::Raster { rgba, .. } => resize(rgba, sw, sh, dw, dh, cover),
-        Source::Svg(t) => svg_pixels(t, dw, dh, cover),
+        Source::Svg(t) => svg_pixels(t, dw, dh, cover).map(Cow::Owned),
     };
     if out.fit == Fit::Pad {
         let inset = out.inset.clamp(0.1, 1.0) as f64;
         let k = (w as f64 * inset / sw as f64).min(h as f64 * inset / sh as f64);
         let (iw, ih) = (round_dim(sw as f64 * k).min(w), round_dim(sh as f64 * k).min(h));
         let bg = out.background.unwrap_or([0, 0, 0, 0]);
-        return Ok((w, h, place(&render(iw, ih, false)?, iw, ih, w, h, bg), alpha && bg[3] < 255));
+        return Ok((w, h, Cow::Owned(place(&render(iw, ih, false)?, iw, ih, w, h, bg)), alpha && bg[3] < 255));
     }
     Ok((w, h, render(w, h, out.fit == Fit::Cover)?, alpha))
 }
@@ -542,7 +550,7 @@ fn encode_out(src: &Source, out: &Out) -> Result<Vec<u8>, String> {
             mem.map_err(|e| format!("WebP: {e:?}"))?.to_vec()
         }
         Kind::Jpeg => {
-            if alpha { flatten(&mut px, out.background.unwrap_or([255, 255, 255, 255])); }
+            if alpha { flatten(px.to_mut(), out.background.unwrap_or([255, 255, 255, 255])); }
             // mozjpeg reads RGBA directly and ignores the fourth byte.
             let mut c = mozjpeg::Compress::new(mozjpeg::ColorSpace::JCS_EXT_RGBA);
             c.set_size(w as usize, h as usize);
@@ -555,7 +563,7 @@ fn encode_out(src: &Source, out: &Out) -> Result<Vec<u8>, String> {
         }
         Kind::Png => {
             let opaque_bg = out.background.filter(|b| b[3] == 255);
-            if let Some(bg) = opaque_bg { flatten(&mut px, bg); }
+            if let Some(bg) = opaque_bg { flatten(px.to_mut(), bg); }
             png(w, h, &px, alpha && opaque_bg.is_none())?
         }
         Kind::Ico => {
@@ -626,8 +634,15 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
             }
             Task::Encode(j, o, src) => {
                 let out = &req.jobs[j].outs[o];
-                let w = encode_out(&src, out).and_then(|b| write_atomic(&out.path, &b));
-                if let Err(e) = w { lock(&results[j]).outs[o].error = Some(e); }
+                let failed = match encode_out(&src, out) {
+                    Err(e) => Some((e, false)),
+                    Ok(b) => write_atomic(&out.path, &b).err().map(|e| (e, true)),
+                };
+                if let Some((e, write)) = failed {
+                    let mut r = lock(&results[j]);
+                    r.outs[o].error = Some(e);
+                    r.outs[o].write = write;
+                }
                 1
             }
         }

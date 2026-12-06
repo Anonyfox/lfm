@@ -6,8 +6,9 @@
 #   release/build.sh darwin linux-arm64 linux-amd64
 #
 # macOS builds natively and may link only libSystem and system frameworks. Linux builds in Docker on
-# Debian and must be fully static; each Linux binary is then run on a plain Debian, where it
-# creates and compiles a page with every engine. Publishing is release/publish.sh.
+# Debian and must be fully static; each Linux binary is then run on a plain Debian and on Alpine
+# (no glibc at all), where it creates and compiles a page with every engine. Publishing is
+# release/publish.sh.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 dist="$root/dist"
@@ -18,17 +19,28 @@ host_arch="$(uname -m)"; [ "$host_arch" = aarch64 ] && host_arch=arm64; [ "$host
 say() { printf '%s\n' "$*" >&2; }
 die() { say "release: $*"; exit 1; }
 
+# Temporary files and folders, removed however the script ends.
+cleanup=()
+trap 'rm -rf ${cleanup[@]+"${cleanup[@]}"}' EXIT
+
+# One line of output, or the release dies with [why]: under pipefail a failed command inside $( )
+# would otherwise end the script through set -e before any message.
+capture() { # <why> <command…>
+  local why="$1" out; shift
+  if ! out="$("$@")" || [ -z "$out" ]; then die "$why"; fi
+  printf '%s' "$out"
+}
+
 # dist/<name>.tar.gz holding one file, lfm, and dist/<name>.tar.gz.sha256 in sha256sum's format.
 # Reproducible: owner, group and time are fixed, and gzip records no name or time.
 pack() { # <binary> <name>
-  local stage; stage="$(mktemp -d)"
+  local stage; stage="$(mktemp -d)"; cleanup+=("$stage")
   cp "$1" "$stage/lfm"
   chmod 755 "$stage/lfm"
   touch -t 198001010000 "$stage/lfm"
   local owner=(--uid 0 --gid 0 --uname root --gname root)  # bsdtar (macOS)
   if tar --version 2>/dev/null | grep -q GNU; then owner=(--owner=0 --group=0 --numeric-owner); fi
   tar -cf - "${owner[@]}" -C "$stage" lfm | gzip -n -9 > "$dist/$2.tar.gz"
-  rm -rf "$stage"
   (cd "$dist" && "${sha[@]}" "$2.tar.gz" > "$2.tar.gz.sha256")
   say "release: dist/$2.tar.gz"
 }
@@ -53,9 +65,12 @@ darwin() {
   [ -z "$extra" ] || die "the macOS binary links more than the system: $extra"
   # It must start on macOS 13, whatever this machine runs.
   local minos
-  minos="$(otool -l "$bin" | awk '/LC_BUILD_VERSION/ {b=1} b && $1 == "minos" {print $2; exit}')"
+  minos="$(capture "otool could not read the macOS binary's minimum version" \
+           sh -c 'otool -l "$1" | awk '"'"'/LC_BUILD_VERSION/ {b=1} b && $1 == "minos" {print $2; exit}'"'"'' _ "$bin")"
   [ "$minos" = 13.0 ] || die "the macOS binary needs macOS $minos, not 13.0"
-  local version; version="$("$bin" version --json | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
+  local version
+  version="$(capture "the macOS binary did not report its version" \
+             sh -c '"$1" version --json | sed -n '"'"'s/.*"version":"\([^"]*\)".*/\1/p'"'"'' _ "$bin")"
   pack "$bin" "lfm-$version-darwin-$host_arch"
 }
 
@@ -65,7 +80,7 @@ linux() { # <arm64|amd64>
   (cd "$root" && tar -cf - lfm.opam release/linux.Dockerfile) \
     | docker build --quiet --platform "linux/$arch" -t "$image" -f release/linux.Dockerfile - >/dev/null
   local bin="$dist/.lfm-linux-$arch"
-  rm -f "$bin"
+  rm -f "$bin"; cleanup+=("$bin")
   # The binary leaves the container on stdout (build output goes to stderr): no bind mount to write
   # into, so the container's user never needs the host's ownership.
   docker run --rm --platform "linux/$arch" \
@@ -88,11 +103,11 @@ linux() { # <arm64|amd64>
   for distro in \
       debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab \
       alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f; do
-    v="$(docker run --rm --platform "linux/$arch" -v "$dist:/d:ro" "$distro" sh -euc '
-        cp /d/.lfm-linux-'"$arch"' /usr/local/bin/lfm
-        mkdir /p && cd /p && lfm init >/dev/null && lfm compile >/dev/null
-        lfm version --json' | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
-    [ -n "$v" ] || die "the Linux $arch binary did not run on $distro"
+    v="$(capture "the Linux $arch binary did not run on $distro" \
+         docker run --rm --platform "linux/$arch" -v "$dist:/d:ro" "$distro" sh -euc '
+           cp /d/.lfm-linux-'"$arch"' /usr/local/bin/lfm
+           mkdir /p && cd /p && lfm init >/dev/null && lfm compile >/dev/null
+           lfm version --json | sed -n '"'"'s/.*"version":"\([^"]*\)".*/\1/p'"'"'')"
     version="$v"
   done
   pack "$bin" "lfm-$version-linux-$arch"

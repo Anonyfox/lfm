@@ -1,5 +1,6 @@
 open Lfm_base
 module H = Lfm_tmpl.Html
+module Url = Lfm_site.Url
 
 type page = { path : string; file : string; html : H.node list }
 
@@ -72,6 +73,16 @@ let resolve ~from rel =
 let finding rule file message fix = Rule.at rule file message ~fix
 
 let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
+  (* Page paths are where pages are served (Model.served): under the base URL's path, if it has one.
+     A root path outside it belongs to another site on the same host. *)
+  let origin, prefix = Url.split base in
+  let inside href =
+    prefix = ""
+    || String.starts_with ~prefix:(prefix ^ "/") href
+    || href = prefix
+    || String.starts_with ~prefix:(prefix ^ "#") href
+    || String.starts_with ~prefix:(prefix ^ "?") href
+  in
   (* Every page with its ids, computed once in parallel; read-only while the pages are checked. *)
   let by_path = Hashtbl.create (List.length pages) in
   List.iter
@@ -107,16 +118,16 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                           target.path))
               | _ -> ()
             in
-            (* A link to the site's own origin is an internal link: checked like its root path. *)
+            (* A link to the site's own origin is a root path, checked like one. *)
             let href =
-              let b = String.length base in
+              let b = String.length origin in
               if
                 b > 0
                 && String.length href > b
-                && String.starts_with ~prefix:base href
-                && (href.[b] = '/' || href.[b] = '#')
+                && String.starts_with ~prefix:origin href
+                && (href.[b] = '/' || href.[b] = '#' || href.[b] = '?')
               then String.sub href b (String.length href - b)
-              else if b > 0 && href = base then "/"
+              else if b > 0 && href = origin then "/"
               else href
             in
             match scheme href with
@@ -142,6 +153,18 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                   (fun self ->
                     target_fragment self (Some (String.sub href 1 (String.length href - 1))))
                   (Hashtbl.find_opt by_path p.path)
+            | None when href.[0] = '/' && not (inside href) ->
+                (* Another site on the same host: as external as any other. *)
+                let url = origin ^ href in
+                if not (declared url) then
+                  add
+                    (err Compile_rules.links_declared p.file
+                       (Printf.sprintf "%s is outside this site, which is served under %s/." href
+                          prefix)
+                       (Printf.sprintf
+                          "Put %s in lfm.json (or lfm-root.json) and print it from there, or link \
+                           a page of this site."
+                          url))
             | None when href.[0] = '/' -> (
                 let path, frag = split_fragment href in
                 match Hashtbl.find_opt by_path path with
@@ -234,7 +257,8 @@ let sitemap ~base pages =
     List.iter
       (fun p ->
         if not (noindex p.html) then
-          Buffer.add_string b ("  <url><loc>" ^ H.escape_text (base ^ p.path) ^ "</loc></url>\n"))
+          Buffer.add_string b
+            ("  <url><loc>" ^ H.escape_text (Url.absolute base p.path) ^ "</loc></url>\n"))
       (List.sort (fun a b -> compare a.path b.path) pages);
     Buffer.add_string b "</urlset>\n";
     Some (Buffer.contents b)
@@ -333,3 +357,23 @@ let%test "sitemap leaves out noindex pages; robots only at the host's root" =
   && robots ~base:"https://x.dev" <> None
   && robots ~base:"https://x.dev/docs" = None
   && sitemap ~base:"" [] = None
+
+let%test "under a base path: page paths carry it, other paths on the host are external" =
+  check ~base:"https://x.dev/docs" ~slash:true
+    ~declared:(fun s -> s = "https://x.dev/shop/")
+    [
+      pg "/docs/" [ a "/docs/p/"; a "https://x.dev/docs/p/#top"; a "/shop/"; a "/blog/"; a "/docs" ];
+      pg "/docs/p/" [ el "i" [ ("id", "top") ] []; a "/docs/"; a "/docs/q/" ];
+    ]
+  |> List.map (fun (d : Diagnostic.t) -> d.message)
+  = [
+      "/blog/ is outside this site, which is served under /docs/.";
+      "/docs is written in the wrong form for this site.";
+      "/docs/q/ is not a page of this site.";
+    ]
+  && sitemap ~base:"https://x.dev/docs" [ pg "/docs/p/" [] ]
+     = Some
+         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+          <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n\
+         \  <url><loc>https://x.dev/docs/p/</loc></url>\n\
+          </urlset>\n"

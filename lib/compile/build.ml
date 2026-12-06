@@ -218,7 +218,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           (Result.map
              (fun html ->
                {
-                 Links.path = Model.canonical ~slash p.path;
+                 Links.path = Model.served ~base_url ~slash p.path;
                  file = Filename.concat p.dir "page.html";
                  html;
                })
@@ -460,4 +460,81 @@ let%test "CSS imported from JS is an error at the import [budget 400ms: one comp
         (fun (d : Lfm_base.Diagnostic.t) ->
           Lfm_base.Text.contains d.message "CSS cannot be imported from JavaScript")
         r.findings
+  | None -> false
+
+let%test
+    "pages whose slugs coincide (/a-b, /a/b) keep their own script, and share a stylesheet only \
+     when it is the same; under a base path every link checks [budget 400ms: one compile with \
+     esbuild]" =
+  (* esbuild's entry hash covers the entry's path, so equal code under one name stays two files;
+     equal CSS under one name is one file both pages load. *)
+  Lfm_testkit.with_temp_dir "lfm-slugs" @@ fun root ->
+  let write rel s = Fs.write_atomic (Filename.concat root rel) s in
+  write "lfm-root.json"
+    {|{"url":"https://x.dev/docs/","language":"en","description":"A test page.","assets":"efficient"}|};
+  write "_shared/w/w.html" "<i>w</i>";
+  write "_shared/w/w.js" "document.body.dataset.w = '1';";
+  let page =
+    {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title></head><body>{% for n in site.pages %}<a href="{{ n.path }}">{{ n.title }}</a>{% endfor %}{{ w() }}</body></html>|}
+  in
+  List.iter
+    (fun (d, t) ->
+      write (d ^ "/lfm.json") (Printf.sprintf {|{"title":"%s"}|} t);
+      write (d ^ "/page.css") "i{color:red}";
+      write (d ^ "/page.html") page)
+    [ ("index", "Home"); ("a-b", "AB"); ("a/b", "A B") ];
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let r = compile p in
+      let html path =
+        List.find_map
+          (fun (o : Output.t) ->
+            match o.body with Bytes b when o.path = path -> Some b | _ -> None)
+          r.outputs
+      in
+      let scripted path =
+        match html path with
+        | Some b ->
+            Lfm_base.Text.contains b "<script"
+            && Lfm_base.Text.contains b {|href="/docs/a/b/"|}
+            && Lfm_base.Text.contains b {|href="/docs/a-b/"|}
+        | None -> false
+      in
+      let paths = List.map (fun (o : Output.t) -> o.path) r.outputs in
+      let script path =
+        Option.bind (html path) (fun b ->
+            Option.map
+              (fun i ->
+                match String.index_from_opt b i '>' with
+                | Some j -> String.sub b i (j - i)
+                | None -> "")
+              (Lfm_base.Text.find b {|<script type="module" src=|}))
+      in
+      r.findings = []
+      && List.length (List.sort_uniq compare paths) = List.length paths
+      && scripted "a-b/index.html" && scripted "a/b/index.html"
+      && script "a-b/index.html" <> script "a/b/index.html"
+  | Error _ -> false
+
+let%test "page.jsx is a script entry [budget 400ms: one compile with esbuild]" =
+  match
+    compile_page
+      ~files:
+        [
+          ( "lfm.json",
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.test"}|} );
+          ("page.jsx", "/** @jsx h */\nconst h = (t) => t;\ndocument.body.dataset.jsx = <b />;");
+          ( "page.html",
+            {|<!doctype html><html lang="en"><head><title>T</title></head><body><p>x</p></body></html>|}
+          );
+        ]
+  with
+  | Some r ->
+      r.findings = []
+      && List.exists
+           (fun (o : Output.t) ->
+             match o.body with
+             | Bytes b -> Lfm_base.Text.contains b "dataset.jsx"
+             | Link _ | Copy _ -> false)
+           r.outputs
   | None -> false

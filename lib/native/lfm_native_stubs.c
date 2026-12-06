@@ -1,9 +1,10 @@
 /* The only C between OCaml and lfm's native archives. A request is copied out of the OCaml heap with
-   its length (the GC may move the OCaml string once the runtime lock is released), the engine works
-   while other domains keep running, and the answer, also passed with its length, is copied into an
-   OCaml string and returned to the allocator of the side that made it. No NUL terminators, no
-   strlen: any byte may cross. */
+   its length (the GC may move the OCaml string once the runtime lock is released), and the engine
+   works while other domains keep running. Its answer stays where the engine put it, in a custom
+   block that remembers how to give it back: OCaml copies out the header and each blob once, then
+   releases it (the finaliser is the backstop). No NUL terminators, no strlen: any byte may cross. */
 #include <caml/alloc.h>
+#include <caml/custom.h>
 #include <caml/fail.h>
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
@@ -48,8 +49,30 @@ static byte *js_bundle(const byte *req, size_t n, size_t *out) {
   return lfm_js_bundle((byte *)req, n, out);
 }
 
-/* An engine that answers nothing (it never should) gives an empty string, which the OCaml side
-   reports as an error like any unreadable answer: no exception escapes the result contract. */
+/* An engine's answer, owned by its side until [release] gives it back. */
+struct answer {
+  byte *p;
+  size_t n;
+  release_fn release;
+};
+
+#define Answer_val(v) ((struct answer *)Data_custom_val(v))
+
+static void answer_release(struct answer *a) {
+  if (a->p != NULL) a->release(a->p, a->n);
+  a->p = NULL;
+  a->n = 0;
+}
+
+static void answer_finalize(value v) { answer_release(Answer_val(v)); }
+
+static struct custom_operations answer_ops = {
+    "lfm.native.answer",       answer_finalize,          custom_compare_default,
+    custom_hash_default,       custom_serialize_default, custom_deserialize_default,
+    custom_compare_ext_default, custom_fixed_length_default};
+
+/* An engine that answers nothing (it never should) gives an empty answer, which the OCaml side
+   reports as an error like any unreadable one: no exception escapes the result contract. */
 static value call(value req, engine_fn engine, release_fn release) {
   CAMLparam1(req);
   CAMLlocal1(out);
@@ -61,10 +84,31 @@ static value call(value req, engine_fn engine, release_fn release) {
   byte *r = engine(c, n, &m);
   caml_acquire_runtime_system();
   free(c);
-  if (r == NULL) CAMLreturn(caml_alloc_string(0));
-  out = caml_alloc_initialized_string(m, (const char *)r);
-  release(r, m);
+  /* The answer's size counts toward the GC's pace, as if it were on the OCaml heap. */
+  out = caml_alloc_custom_mem(&answer_ops, sizeof(struct answer), r == NULL ? 0 : m);
+  *Answer_val(out) = (struct answer){r, r == NULL ? 0 : m, release};
   CAMLreturn(out);
+}
+
+value lfm_native_answer_length(value a) { return Val_long(Answer_val(a)->n); }
+
+/* [len] bytes at [off], copied into a new string; out of bounds (or released) is Invalid_argument. */
+value lfm_native_answer_sub(value a, value off, value len) {
+  CAMLparam3(a, off, len);
+  CAMLlocal1(s);
+  intnat o = Long_val(off), l = Long_val(len);
+  size_t n = Answer_val(a)->n;
+  if (o < 0 || l < 0 || (size_t)o > n || (size_t)l > n - (size_t)o)
+    caml_invalid_argument("Lfm_native: answer range");
+  s = caml_alloc_string(l);
+  /* Read after allocating: the allocation may have moved the custom block (not what it points to). */
+  memcpy(Bytes_val(s), Answer_val(a)->p + o, l);
+  CAMLreturn(s);
+}
+
+value lfm_native_answer_release(value a) {
+  answer_release(Answer_val(a));
+  return Val_unit;
 }
 
 value lfm_native_css_bundle(value req) {

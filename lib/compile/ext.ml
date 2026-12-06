@@ -49,6 +49,17 @@ let stem f =
   let s = if String.length s > 40 then String.sub s 0 40 else s in
   if s = "" then "file" else s
 
+(* An extension goes into a URL only as a real one: up to 10 letters and digits. Anything else
+   ("a.final version") is part of the name, not a type, and is left out. *)
+let suffix f =
+  let e = of_path f in
+  if
+    e <> ""
+    && String.length e <= 10
+    && String.for_all (function 'a' .. 'z' | '0' .. '9' -> true | _ -> false) e
+  then "." ^ e
+  else ""
+
 let%test "extensions, MIME types and stems" =
   of_path "a/B.JPG" = "jpg"
   && raster "x.webp" && image "x.avif"
@@ -56,3 +67,7 @@ let%test "extensions, MIME types and stems" =
   && mime "f.woff2" = "font/woff2"
   && stem "Hero Photo (1).JPG" = "hero-photo-1"
   && stem "___.png" = "file"
+  && suffix "Brochure.PDF" = ".pdf"
+  && suffix "a.final version" = ""
+  && suffix "notes" = ""
+  && suffix "x.verylongextension" = ""

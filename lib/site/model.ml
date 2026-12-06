@@ -30,6 +30,10 @@ let slash settings =
 
 let canonical ~slash p = if p = "/" || not slash then p else p ^ "/"
 
+(* Where a page is served: the base URL's path, then the page's path in the site's URL style. Every
+   path a template prints, the link checker reads and the sitemap lists is in this form. *)
+let served ~base_url ~slash p = snd (Url.split base_url) ^ canonical ~slash p
+
 let output_file ~slash p =
   if p = "/" then "index.html"
   else
@@ -96,13 +100,13 @@ let build ~root pages =
   let sl = slash settings and base = base_url settings in
   (* A page's own fields: its config without the base url, plus path and url. *)
   let own (p : page_in) =
-    let path = canonical ~slash:sl p.page.path in
+    let path = served ~base_url:base ~slash:sl p.page.path in
     let fields =
       match value p.config with
       | V.Map m -> List.filter (fun (k, _) -> k <> "url" && not (List.mem k Schema.derived)) m
       | _ -> []
     in
-    fields @ [ ("path", V.Str path); ("url", V.Str (base ^ path)) ]
+    fields @ [ ("path", V.Str path); ("url", V.Str (Url.absolute base path)) ]
   in
   let nodes = List.map (fun p -> (p, { own = own p; parent = None; kids = [] })) pages in
   let by_path = Hashtbl.create (List.length pages) in
@@ -259,3 +263,22 @@ let%test "a pages key in the site-wide config is an error at the key" =
 
 let%test "every trailing slash leaves the base URL" =
   base_url (Some (cfg "lfm-root.json" {|{"url":"https://x.dev//"}|})) = "https://x.dev"
+
+let%test "under a base path, page.path is where the page is served and page.url is its address" =
+  let root = cfg "lfm-root.json" {|{"url":"https://x.dev/docs/"}|} in
+  let m =
+    build ~root:(Some root)
+      [
+        { page = pg "/" "s/index"; config = Config.merge ~root ~page:(cfg "s/index/lfm.json" "{}") };
+        { page = pg "/a" "s/a"; config = Config.merge ~root ~page:(cfg "s/a/lfm.json" "{}") };
+      ]
+  in
+  let at path =
+    List.find_map (fun ((p : Discover.page), v) -> if p.path = path then Some v else None) m.pages
+    |> Option.value ~default:V.None_
+  in
+  str (at "/") "path" = "/docs/"
+  && str (at "/a") "path" = "/docs/a/"
+  && str (at "/a") "url" = "https://x.dev/docs/a/"
+  && served ~base_url:"" ~slash:false "/a" = "/a"
+  && served ~base_url:"https://x.dev/docs" ~slash:false "/" = "/docs/"

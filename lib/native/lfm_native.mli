@@ -19,16 +19,9 @@ module Css : sig
   (** A [url()] in the output code, written as [placeholder]; [url] is relative to [file], the
       stylesheet that wrote it, which may be an import. *)
 
-  type result = {
-    code : string;
-    errors : problem list;
-    warnings : problem list;
-    imports : string list;
-    urls : url list;
-  }
-  (** [warnings]: invalid declarations CSS would drop silently. [imports]: every file an [@import]
-      asked for, read or not, for the dependency graph. [urls]: every [url()], to be replaced by its
-      final address. *)
+  type result = { code : string; errors : problem list; warnings : problem list; urls : url list }
+  (** [warnings]: invalid declarations CSS would drop silently. [urls]: every [url()], to be
+      replaced by its final address. *)
 
   val bundle :
     minify:bool -> root:string -> ('k * sheet) list -> (('k * result) list, string) Stdlib.result
@@ -129,11 +122,16 @@ module Image : sig
   (** Each output under the caller's tag. [fonts]: font files for the text of an SVG source;
       [images]: where its image files may be read ([None]: none; [data:] URLs always work). *)
 
+  type failure =
+    | Bad_image of string  (** The image could not be made: the source's fault. *)
+    | Not_written of string  (** It was made but could not be written: the disk's fault. *)
+
   val encode :
     'o job list ->
-    ( ('o job * (('o * (unit, string) Stdlib.result) list, string) Stdlib.result) list,
+    ( ('o job * (('o * (unit, failure) Stdlib.result) list, string) Stdlib.result) list,
       string )
     Stdlib.result
   (** Each source decoded once (orientation applied, colour converted to sRGB, metadata dropped),
-      every variant written atomically, all jobs in parallel. One answer per job, in order. *)
+      every variant written atomically, all jobs in parallel. One answer per job, in order; a job's
+      own error means its source could not be read or decoded. *)
 end

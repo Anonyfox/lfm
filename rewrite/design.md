@@ -182,10 +182,10 @@ The full model is in sections 1–3.
   fennec-hunt's inline tests (vendored), ocamlformat as a tool; native engines chosen by result quality
   first, licence second (section 10).
 - Native archives build once per version set and are fetched, never rebuilt, in normal work and CI.
-- Binaries for Linux and macOS (x64, arm64) need nothing installed: static musl on Linux, only system
-  libraries on macOS.
-- Speed is watched: tests have a 50 ms default budget, product benchmarks fail on a 20 % regression,
-  and anything in the dev loop that takes seconds is a bug.
+- Binaries for Linux and macOS (x64, arm64) need nothing installed: fully static (glibc) on Linux, only
+  system libraries on macOS.
+- Speed is watched: tests have a 50 ms default budget, product benchmarks fail when they exceed their
+  absolute budgets, and anything in the dev loop that takes seconds is a bug.
 - The Go version's principles stay: report, never rewrite; nothing is written until verification passes;
   every finding has a rule ID, a message, a fix and the next step.
 
@@ -734,14 +734,16 @@ know from Jekyll, Eleventy and Hugo, and it matches the structure: `lfm-root.jso
 #### `page`
 
 - The current page's effective config (section 2) plus derived fields:
-  - `page.path`: the URL path, which is also the page's ID, for example `/blog/beating-the-average/`
-    (section 4)
+  - `page.path`: where the page is served, for example `/blog/beating-the-average/` (section 4). Under
+    a base URL with a path (`https://x.dev/docs`) it carries that path: `/docs/blog/beating-the-average/`.
+    Links, the link check and the sitemap all use this one form; a root path outside the base path is
+    another site on the same host and must come from the config like any external URL
   - `page.url`: the absolute URL, standalone or in a site
   - `page.parent` and `page.children`: from the folder structure
   - `page.ancestors`: for breadcrumbs
 - **Derived names are reserved** (`path`, `parent`, `children`, `ancestors`); setting one in config is an
   error at its key. `url` is the exception: in config it is the base URL (section 2), and `page.url` is
-  that base plus `page.path`.
+  the base URL's origin plus `page.path`.
 - A template written for a standalone page works unchanged inside a site, because `page` already holds
   the inherited values.
 
@@ -1010,7 +1012,7 @@ pricing/
   lfm.json      config; its presence makes the folder a page
   page.html     the template (required unless every deliverable sells only through shops, 6.6)
   page.css      CSS entry, through Lightning CSS (optional)
-  page.js       JS entry, through esbuild (optional; or page.ts / page.tsx)
+  page.js       JS entry, through esbuild (optional; or page.jsx / page.ts / page.tsx)
   public/       copied verbatim to the page's output folder (6.2, Fixed-URL files)
   concept.md  research/  deliverables/ …   phases and deliverables
   hero.jpg …    any file, shipped only when referenced
@@ -1175,7 +1177,7 @@ Carry over as they are:
 - The identicon favicon when no icon is given.
 - Authored `<script>` and `<link>` tags merged into the asset graph, scripts moved to the end of
   `<body>`, `data-lfm-classic` for UMD, `<template>` content bundled dormant, inline `style=""` minified,
-  `page.ts` and `page.tsx` entries, CSS modules.
+  `page.jsx`, `page.ts` and `page.tsx` entries, CSS modules.
 - HTML compaction verified by tree comparison and comment removal, in the one serialiser
   (`html.compaction` stays).
 - Sticker, Farcaster and player images keep their format and size (no crop, no WebP).
@@ -1313,12 +1315,12 @@ get a cache designed for it.
 - **Size is bounded by the site.** After every successful full build, entries the build did not use are
   deleted. The cache never holds more than the current site's encoded images, with no age limit and no
   size cap to tune. Partial builds only mark entries; they never sweep.
-- **No copies:**
+- **No copies of large files:**
   - publishing hard-links images from the cache into the new output folder;
-  - unchanged files are hard-linked from the old output, and only changed bytes are written;
-  - `_assets/` is content-addressed, so the previous one moves into the new output in one rename;
-    only new files are added, and a full build drops the ones nothing references. If publishing
-    fails, it moves back. Measured: 247 hard links cost about 47 ms on APFS, the move about 0;
+  - an asset of 64 KiB or more is hard-linked from the live output when its content-addressed name
+    is already there; smaller files are written, which measured faster than linking them on a warm
+    150-page site;
+  - the new output is complete on its own, so a failed publish leaves the live one untouched;
   - disk use stays about 1× the site.
 - **No `clean` command.** Deleting `.lfm/` is always safe; it costs one re-encode.
 
@@ -2187,8 +2189,9 @@ not hoped for:
 - every inline test has a default budget of 50 ms; a slower test fails unless it is annotated with a
   reason and its own budget;
 - the whole `dune test` stays ≤ 10 s warm (C2), and the runner prints the slowest tests;
-- benchmarks of the product budgets (one page ≤ 20 ms, a 150-page site ≤ 1 s, hook ≤ 100 ms) run in CI
-  and fail on a regression above 20 %;
+- benchmarks of the product budgets (one page ≤ 20 ms, a 150-page site ≤ 1 s cold, hook ≤ 100 ms) run
+  in CI and fail when the median exceeds its absolute budget (`bench/budgets.ml`); a warm rebuild has
+  a budget of its own, tight enough that losing the persistent index fails it;
 - a build or test step that starts taking seconds is treated as a bug: something is naive and gets
   optimised, never accepted.
 
@@ -2630,6 +2633,27 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - *Tests*: properties over generated template pieces for parser, structure, checker and
        renderer. Engine tests through the FFI: colour profiles, JPEG markers, malformed frames, random
        bytes. A warm budget. 255 tests.
+   - **Review round 3: 60 findings, all fixed.** Two fresh reviews; one finding (colliding script
+     names) proved not to happen, and a test now pins that.
+     - *Security*: the JS tracker knows condition parentheses and escapes in code; `tojson` is refused
+       inside literals; comments end where browsers end them; holes are refused in more framework
+       attributes.
+     - *Data safety*: an output folder that is a mount point is published inside it. An exchange that
+       worked but whose cleanup failed is a warning, not a lost publish. Unreadable or vanished files
+       are findings at their reference, never `lfm.internal`.
+     - *Correctness*: one rule for a base URL with a path: `page.path` is where the page is served
+       (`/docs/pricing/`), and links, the link check and the sitemap all use it; a root path outside
+       it is another site and must come from the config. `srcset` candidates are at least 10 % apart.
+       CSS `url()` findings carry line and column. `page.jsx` is an entry like the others.
+     - *Engines*: the image cache key is the native archive's key. Encode failures say whether the
+       disk or the image failed, from Rust, not from English text. An engine's answer stays in its
+       memory and each blob is copied out once. Same-size images are not copied before encoding.
+     - *Releases*: native archives are keyed and cached by `ensure.sh --key`, built without a token,
+       attested and verified against `Anonyfox/lfm`. Releases tag their own commit and upload only
+       their own version. Script failures inside `$( )` reach their message; temporary files go on
+       every exit.
+     - *Tests*: a warm compile probes and hashes nothing (the media test fails if the index stops
+       answering); the warm benchmark has its own 250 ms budget. 279 tests.
 
 3. **HTML parser and the rule catalogue**, ported family by family; `lfm check`.
 4. **`lfm dev`** and the agent hooks.
