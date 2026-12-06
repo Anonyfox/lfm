@@ -484,7 +484,8 @@ func sortDefaults(xml []byte) []byte {
 }
 
 // cacheValues writes the computed value of every formula cell into the
-// sheet XML excelize wrote, typed as the value is.
+// sheet XML excelize wrote, typed as the value is, and the used range into
+// its dimension.
 func cacheValues(xlsx []byte, cached map[int]map[string]formula.Value, key string) ([]byte, error) {
 	r, err := zip.NewReader(bytes.NewReader(xlsx), int64(len(xlsx)))
 	if err != nil {
@@ -499,7 +500,8 @@ func cacheValues(xlsx []byte, cached map[int]map[string]formula.Value, key strin
 		// excelize writes fonts and chart series out of schema order, which
 		// Excel refuses; those parts are put in order.
 		ordered := file.Name == "xl/styles.xml" || strings.HasPrefix(file.Name, "xl/charts/")
-		if file.Name != "[Content_Types].xml" && !ordered && (notSheet != nil || len(cached[index]) == 0) {
+		// Every sheet gets the dimension its cells use; excelize leaves A1.
+		if file.Name != "[Content_Types].xml" && !ordered && notSheet != nil {
 			// Unchanged parts keep their compressed bytes.
 			if err := w.Copy(file); err != nil {
 				return nil, err
@@ -521,7 +523,7 @@ func cacheValues(xlsx []byte, cached map[int]map[string]formula.Value, key strin
 		case notSheet != nil:
 			data = sortDefaults(data)
 		default:
-			data = withValues(data, cached[index])
+			data = ooxml.SetDimension(withValues(data, cached[index]))
 		}
 		if err := w.Deflate(file.Name, data); err != nil {
 			return nil, err

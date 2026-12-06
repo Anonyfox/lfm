@@ -1,6 +1,9 @@
 package ooxml
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestOrderPutsChildrenInSchemaOrder(t *testing.T) {
 	for in, want := range map[string]string{
@@ -20,5 +23,45 @@ func TestOrderPutsChildrenInSchemaOrder(t *testing.T) {
 	broken := []byte(`<a><b></a>`)
 	if got := Order(broken); string(got) != string(broken) {
 		t.Error("a part that is not well-formed must come back unchanged")
+	}
+}
+
+func sheet(dimension, cells string) []byte {
+	return []byte(`<worksheet><dimension ref="` + dimension + `"></dimension><sheetData><row r="1">` + cells + `</row></sheetData></worksheet>`)
+}
+
+func TestCheckDimensionReportsACellOutsideIt(t *testing.T) {
+	// The smallest case: excelize's A1 over a sheet whose cell is B1.
+	if err := CheckDimension(sheet("A1", `<c r="B1"><v>1</v></c>`)); err == nil || !strings.Contains(err.Error(), "B1") {
+		t.Fatalf("a cell outside the dimension passed: %v", err)
+	}
+	for _, quiet := range [][]byte{
+		sheet("A1:B1", `<c r="A1"><v>1</v></c><c r="B1"><v>2</v></c>`),
+		sheet("A1:C3", `<c r="B1"><v>1</v></c>`), // a range wider than its cells is valid
+		sheet("A1", ``),
+		[]byte(`<worksheet><sheetData><row r="1"><c r="Z9"/></row></sheetData></worksheet>`), // no dimension at all
+	} {
+		if err := CheckDimension(quiet); err != nil {
+			t.Errorf("%s: %v", quiet, err)
+		}
+	}
+	if err := CheckDimension(sheet("1A", ``)); err == nil {
+		t.Error("a dimension that is no range passed")
+	}
+}
+
+func TestSetDimensionIsTheUsedRange(t *testing.T) {
+	for _, c := range []struct{ in, want []byte }{
+		{sheet("A1", `<c r="C2"><v>1</v></c><c r="AB1"><v>1</v></c><c r="B40"/>`), sheet("A1:AB40", `<c r="C2"><v>1</v></c><c r="AB1"><v>1</v></c><c r="B40"/>`)},
+		{sheet("A1:Z9", ``), sheet("A1", ``)},
+		{sheet("A1", `<c r="A1"/>`), sheet("A1", `<c r="A1"/>`)},
+	} {
+		got := SetDimension(c.in)
+		if string(got) != string(c.want) {
+			t.Errorf("SetDimension(%s)\n got %s\nwant %s", c.in, got, c.want)
+		}
+		if err := CheckDimension(got); err != nil {
+			t.Error(err)
+		}
 	}
 }

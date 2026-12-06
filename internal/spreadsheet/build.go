@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/Anonyfox/lfm/internal/buildid"
+	"github.com/Anonyfox/lfm/internal/ooxml"
 )
 
 // Built is one file lfm built for an edition.
@@ -63,6 +64,10 @@ func (r Report) Build(previous func(key string) []byte) ([]Built, error) {
 				return
 			}
 			jobs[i].Data, errs[i] = writeXLSX(ed, r.Books[ed.Key][jobs[i].Dataset], pal, r.created(), key)
+			if errs[i] == nil {
+				// Strict readers refuse a cell outside its sheet's dimension.
+				errs[i] = ooxml.CheckDimensions(jobs[i].Data)
+			}
 		})
 	}
 	wg.Wait()

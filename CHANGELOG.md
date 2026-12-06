@@ -1,5 +1,10 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
+## Unreleased
+
+- Spreadsheet workbooks declare each sheet's real used range (`<dimension ref="A1:N41">` instead of `A1`), so strict readers such as Formualizer open them. A build whose sheet holds a cell outside its dimension now fails instead of shipping.
+- PMT, FV and NPER compute within an ulp or two of the exact value (through `log1p`/`expm1`), so cached loan payments match what other engines recalculate to the last digit.
+
 ## 0.2.11 (2026-12-05)
 
 - `lfm check` and `lfm compile` accept `--strict-warnings` to exit 1 on warnings. Compile still writes `output/` when only warnings remain.
