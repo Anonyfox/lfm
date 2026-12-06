@@ -118,6 +118,11 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
   let findings = ref [] in
   let add ds = findings := List.rev_append ds !findings in
   let asset_url name = base_path ^ "_assets/" ^ name in
+  (* Nothing outside the site is read for its CSS and JS: the site's root, or a standalone page's
+     own folder. *)
+  let bounds =
+    match (root, pages) with Some r, _ -> r | None, p :: _ -> p.page.dir | None, [] -> outdir
+  in
   let comp_dir n = Filename.concat (Filename.concat (Option.value root ~default:"") "_shared") n in
   (* ── Templates: components' CSS and JS see [site]; a page's see [page] and [site] ── *)
   let used_comps = List.sort_uniq compare (List.concat_map (fun p -> p.used) pages) in
@@ -204,7 +209,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         per_page
   in
   let css =
-    match Prof.stage "  css" (fun () -> N.Css.bundle ~minify:true sheets) with
+    match Prof.stage "  css" (fun () -> N.Css.bundle ~minify:true ~root:bounds sheets) with
     | Ok rs -> rs
     | Error e ->
         add
@@ -331,7 +336,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
       Prof.stage "  js" (fun () ->
           N.Js.bundle ~minify:true ~splitting:(mode <> Compact)
             ~outdir:(Filename.concat outdir "_assets")
-            ~modules entries)
+            ~root:bounds ~modules entries)
     with
     | Ok js -> js
     | Error e ->

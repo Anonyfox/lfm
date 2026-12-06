@@ -132,7 +132,7 @@ module Css = struct
     urls : url list;
   }
 
-  let bundle ~minify (sheets : ('k * sheet) list) =
+  let bundle ~minify ~root (sheets : ('k * sheet) list) =
     if sheets = [] then Ok []
     else
       let w = Frame.writer () in
@@ -141,16 +141,12 @@ module Css = struct
           (`Assoc
              [
                ("minify", `Bool minify);
+               ("root", `String root);
                ( "sheets",
                  `List
-                   (List.mapi
-                      (fun i (_, (s : sheet)) ->
-                        `Assoc
-                          [
-                            ("id", `String (string_of_int i));
-                            ("path", `String s.path);
-                            ("code_blob", Frame.blob w s.code);
-                          ])
+                   (List.map
+                      (fun (_, (s : sheet)) ->
+                        `Assoc [ ("path", `String s.path); ("code_blob", Frame.blob w s.code) ])
                       sheets) );
              ])
       in
@@ -203,7 +199,7 @@ module Js = struct
 
   let empty = { outputs = []; entries = []; imports = []; errors = []; warnings = [] }
 
-  let bundle ~minify ~splitting ~outdir ?(modules = []) (entries : entry list) =
+  let bundle ~minify ~splitting ~outdir ~root ?(modules = []) (entries : entry list) =
     if entries = [] then Ok empty
     else
       let w = Frame.writer () in
@@ -214,6 +210,7 @@ module Js = struct
                ("minify", `Bool minify);
                ("splitting", `Bool splitting);
                ("outdir", `String outdir);
+               ("root", `String root);
                ("entries", `List (List.map (enc w) entries));
                ("modules", `List (List.map (enc w) modules));
              ])
@@ -394,7 +391,7 @@ let%test
   write tmp "base.css" "body { margin: 0 }";
   match
     ok
-      (Css.bundle ~minify:true
+      (Css.bundle ~minify:true ~root:tmp
          [
            ( (),
              {
@@ -406,7 +403,7 @@ let%test
   | [ ((), r) ] ->
       r.errors = []
       && r.code = "body{margin:0}.a{color:red}.a .b{color:#00f}"
-      && r.imports = [ Filename.concat tmp "./base.css" ]
+      && r.imports = [ Filename.concat tmp "base.css" ]
   | _ -> false
 
 let%test "css: every url() is a placeholder, attributed to the file that wrote it" =
@@ -414,7 +411,7 @@ let%test "css: every url() is a placeholder, attributed to the file that wrote i
   write tmp "fonts.css" "@font-face { font-family: A; src: url(./a.woff2) }";
   match
     ok
-      (Css.bundle ~minify:true
+      (Css.bundle ~minify:true ~root:tmp
          [
            ( (),
              {
@@ -435,7 +432,7 @@ let%test "css: every url() is a placeholder, attributed to the file that wrote i
 let%test "css: a problem has the author's line and column; a root-absolute import is refused" =
   match
     ok
-      (Css.bundle ~minify:true
+      (Css.bundle ~minify:true ~root:"/x"
          [
            (1, { Css.path = "/x/page.css"; code = ".a { color: red }\n.b[ { color: blue }\n" });
            (2, { Css.path = "/x/other.css"; code = "@import \"/etc/x.css\";\u{0000}" });
@@ -456,7 +453,7 @@ let%test
   let e id code = { Js.id; path = Filename.concat tmp (id ^ ".js"); code; loader = Js } in
   let r =
     ok
-      (Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out")
+      (Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out") ~root:tmp
          [
            e "a" "import {greet} from './shared.js'; console.log(greet('a'));";
            e "b" "import {greet} from './shared.js'; console.log(greet('b'));";
@@ -464,7 +461,7 @@ let%test
   in
   let bad =
     ok
-      (Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out")
+      (Js.bundle ~minify:true ~splitting:true ~outdir:(Filename.concat tmp "out") ~root:tmp
          [ e "c" "const x = ;\nimport y from './nope.js';" ])
   in
   r.errors = []
@@ -636,3 +633,48 @@ let%test "frame bounds never overflow: huge lengths and offsets are errors" =
   && Result.is_error (blob_of (frame (`Assoc [ ("b", `List [ `Int max_int; `Int 2 ]) ]) "xy"))
   && Result.is_error (blob_of (frame (`Assoc [ ("b", `List [ `Int 1; `Int max_int ]) ]) "xy"))
   && blob_of (frame (`Assoc [ ("b", `List [ `Int 1; `Int 1 ]) ]) "xy") = Ok "y"
+
+let%test
+    "css and js imports stay inside the site; one file under two spellings is one [budget 300ms: \
+     esbuild]" =
+  Fs.with_temp_dir "lfm-bounds" @@ fun tmp ->
+  let site = Filename.concat tmp "site" in
+  write tmp "outside.css" ".o { color: red }";
+  write tmp "outside.js" "export const o = 1;";
+  write site "a.css" ".a { color: blue }";
+  let css code =
+    match
+      Css.bundle ~minify:true ~root:site
+        [ ((), { Css.path = Filename.concat site "page.css"; code }) ]
+    with
+    | Ok [ ((), r) ] -> Some r
+    | _ -> None
+  in
+  let escaped =
+    match css "@import \"../outside.css\";" with
+    | Some r ->
+        List.exists (fun (p : problem) -> Text.contains p.message "outside the site") r.errors
+    | None -> false
+  in
+  let once =
+    match css "@import \"./a.css\"; @import \"a.css\";" with
+    | Some r -> r.errors = [] && List.length r.imports = 1
+    | None -> false
+  in
+  let js =
+    match
+      Js.bundle ~minify:true ~splitting:false ~outdir:(Filename.concat site "out") ~root:site
+        [
+          {
+            id = "p";
+            path = Filename.concat site "page.js";
+            code = "import { o } from '../outside.js'; console.log(o);";
+            loader = Js;
+          };
+        ]
+    with
+    | Ok r -> List.exists (fun (p : problem) -> Text.contains p.message "outside the site") r.errors
+    | Error _ -> false
+  in
+  escaped && once && js
+

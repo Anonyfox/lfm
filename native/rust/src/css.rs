@@ -11,10 +11,10 @@ use crate::util::{lock, par_map, Blob, Frame, Writer};
 use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Deserialize)]
-pub struct SheetIn { id: String, path: String, code_blob: Blob }
-pub struct Sheet { id: String, path: String, code: String }
+pub struct SheetIn { path: String, code_blob: Blob }
+pub struct Sheet { path: String, code: String }
 #[derive(Deserialize)]
-pub struct Request { sheets: Vec<SheetIn>, minify: bool }
+pub struct Request { sheets: Vec<SheetIn>, minify: bool, root: String }
 
 #[derive(Serialize)]
 pub struct Problem { message: String, file: String, line: u32, column: u32 }
@@ -23,12 +23,27 @@ pub struct Problem { message: String, file: String, line: u32, column: u32 }
 #[derive(Serialize)]
 pub struct Url { placeholder: String, url: String, file: String, line: u32, column: u32 }
 #[derive(Serialize)]
-pub struct Out { id: String, #[serde(skip)] code: String, code_blob: Blob, errors: Vec<Problem>, warnings: Vec<Problem>, imports: Vec<String>, urls: Vec<Url> }
+pub struct Out { #[serde(skip)] code: String, code_blob: Blob, errors: Vec<Problem>, warnings: Vec<Problem>, imports: Vec<String>, urls: Vec<Url> }
 #[derive(Serialize)]
 pub struct Response { sheets: Vec<Out> }
 
-/// Serves the rendered entry from memory and everything it imports from disk.
-struct Provider { entry: PathBuf, code: String, files: Mutex<Vec<Box<str>>>, read: Mutex<Vec<String>> }
+/// Serves the rendered entry from memory and everything it imports from disk, inside `root` only.
+struct Provider { entry: PathBuf, code: String, root: PathBuf, files: Mutex<Vec<Box<str>>>, read: Mutex<Vec<String>> }
+
+/// `.` dropped and `..` resolved by the path alone: `a/./b.css` and `a/b.css` are one file to the
+/// bundler, so it is bundled once.
+fn normalize(p: &Path) -> PathBuf {
+    use std::path::Component::*;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            CurDir => {}
+            ParentDir => { out.pop(); }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
 impl SourceProvider for Provider {
     type Error = std::io::Error;
     fn read<'a>(&'a self, file: &Path) -> Result<&'a str, Self::Error> {
@@ -48,9 +63,18 @@ impl SourceProvider for Provider {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,
                 format!("@import \"{spec}\" starts at the filesystem root; write it relative to this file")));
         }
-        let p = from.with_file_name(spec);
+        let p = normalize(&from.with_file_name(spec));
         // Every import a sheet asks for is a dependency, read or not: creating it later must rebuild.
         lock(&self.read).push(p.display().to_string());
+        // Inside the site, by its path and, for a file that exists, by where its symlinks lead.
+        let real_inside = match (p.canonicalize(), self.root.canonicalize()) {
+            (Ok(real), Ok(root)) => real.starts_with(root),
+            _ => true,
+        };
+        if !p.starts_with(&self.root) || !real_inside {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,
+                format!("@import \"{spec}\" leads outside the site; keep stylesheets inside it")));
+        }
         Ok(p.into())
     }
 }
@@ -69,14 +93,14 @@ fn problem<T: std::fmt::Display>(e: &lightningcss::error::Error<T>, fallback: &s
     }
 }
 
-fn one(s: &Sheet, minify: bool) -> Out {
-    let entry = PathBuf::from(&s.path);
-    let provider = Provider { entry: entry.clone(), code: s.code.clone(), files: Mutex::new(vec![]), read: Mutex::new(vec![]) };
+fn one(s: &Sheet, minify: bool, root: &Path) -> Out {
+    let entry = normalize(Path::new(&s.path));
+    let provider = Provider { entry: entry.clone(), code: s.code.clone(), root: normalize(root), files: Mutex::new(vec![]), read: Mutex::new(vec![]) };
     // Invalid declarations are dropped by CSS; lfm reports each one instead of losing it silently.
     let warns = Arc::new(RwLock::new(Vec::new()));
     let opts = ParserOptions { filename: s.path.clone(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };
     let mut bundler = Bundler::new(&provider, None, opts);
-    let mut out = Out { id: s.id.clone(), code: String::new(), code_blob: [0, 0], errors: vec![], warnings: vec![], imports: vec![], urls: vec![] };
+    let mut out = Out { code: String::new(), code_blob: [0, 0], errors: vec![], warnings: vec![], imports: vec![], urls: vec![] };
     match bundler.bundle(&entry) {
         Err(e) => out.errors.push(problem(&e, &s.path)),
         Ok(mut sheet) => {
@@ -108,12 +132,13 @@ fn one(s: &Sheet, minify: bool) -> Out {
 pub fn bundle(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     let minify = req.minify;
+    let root = PathBuf::from(&req.root);
     let sheets = req.sheets.into_iter()
-        .map(|s| Ok(Sheet { code: frame.text(s.code_blob)?, id: s.id, path: s.path }))
+        .map(|s| Ok(Sheet { code: frame.text(s.code_blob)?, path: s.path }))
         .collect::<Result<Vec<_>, String>>()?;
     // Sheets are independent: as many at once as the machine has cores, answers in request order.
-    let mut sheets = par_map(&sheets, |s| one(s, minify), |s, m| Out {
-        id: s.id.clone(), code: String::new(), code_blob: [0, 0],
+    let mut sheets = par_map(&sheets, |s| one(s, minify, &root), |s, m| Out {
+        code: String::new(), code_blob: [0, 0],
         errors: vec![Problem { message: format!("Lightning CSS failed on this sheet: {m}"), file: s.path.clone(), line: 1, column: 1 }],
         warnings: vec![], imports: vec![], urls: vec![],
     });

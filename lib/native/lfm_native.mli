@@ -31,9 +31,10 @@ module Css : sig
       asked for, read or not, for the dependency graph. [urls]: every [url()], to be replaced by its
       final address. *)
 
-  val bundle : minify:bool -> ('k * sheet) list -> (('k * result) list, string) Stdlib.result
+  val bundle :
+    minify:bool -> root:string -> ('k * sheet) list -> (('k * result) list, string) Stdlib.result
   (** Lightning CSS: [@import]s inlined, lowered for modern browsers, minified. Each sheet comes
-      back with its own key, in order. *)
+      back with its own key, in order. An [@import] outside [root] (the site) is an error. *)
 end
 
 module Js : sig
@@ -59,12 +60,13 @@ module Js : sig
     minify:bool ->
     splitting:bool ->
     outdir:string ->
+    root:string ->
     ?modules:entry list ->
     entry list ->
     (result, string) Stdlib.result
   (** esbuild: every page's JS in one build. With [splitting], code shared by entries becomes chunks
       emitted once. [modules] are served from memory like entries (rendered templates) but are not
-      entry points. *)
+      entry points. A file outside [root] (the site), followed symlinks included, is not read. *)
 end
 
 module Image : sig

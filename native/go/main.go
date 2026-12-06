@@ -58,6 +58,7 @@ type request struct {
 	Minify    bool    `json:"minify"`
 	Splitting bool    `json:"splitting"`
 	Outdir    string  `json:"outdir"`
+	Root      string  `json:"root"` // no file outside it is read
 }
 
 type message struct {
@@ -177,6 +178,33 @@ func bundle(r request) response {
 					return api.OnResolveResult{Path: filepath.Clean(a.Path), Namespace: "file"}, nil
 				}
 				return api.OnResolveResult{}, nil
+			})
+			// Every file read from disk lies inside the site, where its symlinks lead included.
+			root := filepath.Clean(r.Root)
+			realRoot, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				realRoot = root
+			}
+			b.OnLoad(api.OnLoadOptions{Filter: ".*", Namespace: "file"}, func(a api.OnLoadArgs) (api.OnLoadResult, error) {
+				if _, ok := byPath[a.Path]; ok {
+					return api.OnLoadResult{}, nil
+				}
+				inside := func(p, base string) bool {
+					rel, err := filepath.Rel(base, p)
+					return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+				}
+				real, err := filepath.EvalSymlinks(a.Path)
+				if err != nil {
+					real = a.Path
+				}
+				// esbuild hands over paths with symlinks already followed, so both sides are compared
+				// resolved.
+				if !inside(real, realRoot) {
+					return api.OnLoadResult{Errors: []api.Message{{
+						Text: "this import leads outside the site; keep scripts and packages inside it",
+					}}}, nil
+				}
+				return api.OnLoadResult{}, nil
 			})
 			// CSS goes through lfm's own pipeline (page.css and component CSS): an import from JS
 			// would bundle it unprocessed, or not at all.
