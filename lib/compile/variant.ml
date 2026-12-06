@@ -32,31 +32,45 @@ type registry = {
 
 let registry ~root cache = { cache; root; table = Hashtbl.create 64; digests = Hashtbl.create 8 }
 
-(* The files an SVG's <image href="…"> attributes name, relative to the SVG's own folder: their bytes
+(* The files an SVG's <image> and <feImage> elements name (href or xlink:href, as the SVG is parsed:
+   any spacing, unquoted values, entities decoded), relative to the SVG's own folder: their bytes
    are inputs of every encode of it, so they join its cache key. data: URLs and anything with a
-   scheme are not files. *)
+   scheme are not files; links in <a href> are not images. *)
 let svg_images ~display src =
   if not (Ext.svg display) then []
   else
-    let s = Option.value ~default:"" (Fs.read src) in
-    let n = String.length s in
-    let rec go i acc =
-      match Text.find ~from:i s "href=" with
-      | Some j when j + 5 < n && (s.[j + 5] = '"' || s.[j + 5] = '\'') -> (
-          let q = s.[j + 5] in
-          match String.index_from_opt s (j + 6) q with
-          | Some k ->
-              let v = String.sub s (j + 6) (k - j - 6) in
-              let acc =
-                if v = "" || String.contains v ':' || v.[0] = '#' then acc
-                else Filename.concat (Filename.dirname display) v :: acc
-              in
-              go (k + 1) acc
-          | None -> acc)
-      | Some j -> go (j + 5) acc
-      | None -> acc
-    in
-    List.rev (go 0 [])
+    let module S = Lfm_tmpl.Structure in
+    let text = Option.value ~default:"" (Fs.read src) in
+    match Result.bind (Lfm_tmpl.Parser.parse ~file:display text) S.build with
+    | Error _ -> []
+    | Ok nodes ->
+        let found = ref [] in
+        let value parts =
+          Lfm_tmpl.Html.unescape
+            (String.concat ""
+               (List.filter_map (function S.Lit s -> Some s | S.Hole _ -> None) parts))
+        in
+        let rec walk = function
+          | S.Element { name; attrs; children; _ } ->
+              if String.lowercase_ascii name = "image" || String.lowercase_ascii name = "feimage"
+              then
+                List.iter
+                  (function
+                    | S.Attr { name = "href" | "xlink:href"; value = Some parts; _ } ->
+                        let v = String.trim (value parts) in
+                        if v <> "" && (not (String.contains v ':')) && v.[0] <> '#' then
+                          found := Filename.concat (Filename.dirname display) v :: !found
+                    | _ -> ())
+                  attrs;
+              List.iter walk children
+          | S.If { branches; else_; _ } ->
+              List.iter (fun (_, b) -> List.iter walk b) branches;
+              Option.iter (List.iter walk) else_
+          | S.For { body; _ } | S.Call_block { body; _ } -> List.iter walk body
+          | _ -> ()
+        in
+        List.iter walk nodes;
+        List.sort_uniq compare !found
 
 let spec = function
   | Webp w -> (Printf.sprintf "webp:%d:q%g" w webp_quality, "webp")
@@ -138,24 +152,27 @@ let encode r =
   let all = all r in
   (* A cache entry is whole or absent (written atomically); an empty one is not trusted. *)
   let todo = List.filter (fun v -> size v.cache_file = None) all in
-  let by_src = Hashtbl.create 16 in
+  (* One job per source as decoded: the same file with other fonts (an SVG as share card and as
+     icon) or from another folder (its images) decodes differently. *)
+  let key v = (v.src, v.fonts, Filename.dirname v.display) in
+  let by_key = Hashtbl.create 16 in
   List.iter
     (fun v ->
-      Hashtbl.replace by_src v.src (v :: Option.value ~default:[] (Hashtbl.find_opt by_src v.src)))
+      Hashtbl.replace by_key (key v)
+        (v :: Option.value ~default:[] (Hashtbl.find_opt by_key (key v))))
     todo;
   let groups =
-    Hashtbl.fold (fun src vs acc -> (src, List.rev vs) :: acc) by_src [] |> List.sort compare
+    Hashtbl.fold (fun k vs acc -> (k, List.rev vs) :: acc) by_key [] |> List.sort compare
   in
   let jobs =
     List.map
-      (fun (src, vs) ->
+      (fun ((src, fonts, dir), vs) ->
         {
           I.src;
-          fonts = (match vs with v :: _ -> v.fonts | [] -> []);
+          fonts;
           images =
             (match vs with
-            | v :: _ when Ext.svg v.display ->
-                Some { I.base = Filename.dirname v.display; root = r.root }
+            | v :: _ when Ext.svg v.display -> Some { I.base = dir; root = r.root }
             | _ -> None);
           outs = List.map (fun v -> (v, out v)) vs;
         })
@@ -165,7 +182,10 @@ let encode r =
   let answer = I.encode jobs in
   let seconds = Unix.gettimeofday () -. started in
   match answer with
-  | Error e -> Error e
+  | Error e ->
+      (* Nothing was encoded: every variant this run needed is failed, never left looking fine. *)
+      List.iter (fun v -> v.failed <- Some e) todo;
+      Error e
   | Ok results ->
       List.iter
         (fun ((job : t I.job), result) ->
@@ -211,7 +231,7 @@ let%test "an SVG's image files are inputs of its cache key" =
   Lfm_testkit.with_temp_dir "lfm-variant" @@ fun d ->
   let svg = Filename.concat d "card.svg" and img = Filename.concat d "photo.png" in
   Fs.write_atomic svg
-    {|<svg xmlns="http://www.w3.org/2000/svg"><image href="photo.png"/><image href="data:x"/><a href="#t"/></svg>|};
+    {|<svg xmlns="http://www.w3.org/2000/svg"><image href = "photo.png"/><image href="data:x"/><a href="other.png"></a><feImage xlink:href=photo.png /></svg>|};
   Fs.write_atomic img "one";
   let key () =
     (get (registry ~root:d (Filename.concat d "c")) ~digest:"s" ~display:svg svg Social).cache_file

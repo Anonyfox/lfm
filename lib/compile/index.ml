@@ -4,16 +4,30 @@
 open Lfm_base
 module I = Lfm_native.Image
 
-type stamp = { size : int; mtime : float; ino : int }
+type stamp = { size : int; mtime : float; ctime : float; ino : int; dev : int }
 type entry = { stamp : stamp; digest : string option; probed : I.info option }
 type t = { file : string; old : string; known : (string, string * entry) Hashtbl.t }
 
 let stamp abs =
   match Unix.stat abs with
-  | st -> Some { size = st.st_size; mtime = st.st_mtime; ino = st.st_ino }
+  | st ->
+      Some
+        {
+          size = st.st_size;
+          mtime = st.st_mtime;
+          ctime = st.st_ctime;
+          ino = st.st_ino;
+          dev = st.st_dev;
+        }
   | exception Unix.Unix_error _ -> None
 
-let stamp_text s = Printf.sprintf "%d:%h:%d" s.size s.mtime s.ino (* hex: exact round trip *)
+(* Hex floats: an exact round trip. ctime changes whenever the file does, even when a copy keeps its
+   mtime (cp -p, rsync -t). *)
+let stamp_text s = Printf.sprintf "%d:%h:%h:%d:%d" s.size s.mtime s.ctime s.ino s.dev
+
+(* The first line names the format: an index written by an older lfm is not trusted, so a fix to the
+   probe takes effect at once. *)
+let header = "lfm-index 2"
 
 (* A file changed within this many seconds of the save may change again within its mtime's
    granularity without its stamp showing it (git's "racily clean" files): it is not remembered. *)
@@ -41,15 +55,20 @@ let load file =
                 ( stamp_s,
                   { stamp = s; digest = (if digest = "-" then None else Some digest); probed } ))
             (match String.split_on_char ':' stamp_s with
-            | [ size; mtime; ino ] -> (
+            | [ size; mtime; ctime; ino; dev ] -> (
                 match
-                  (int_of_string_opt size, float_of_string_opt mtime, int_of_string_opt ino)
+                  ( int_of_string_opt size,
+                    float_of_string_opt mtime,
+                    float_of_string_opt ctime,
+                    int_of_string_opt ino,
+                    int_of_string_opt dev )
                 with
-                | Some size, Some mtime, Some ino -> Some { size; mtime; ino }
+                | Some size, Some mtime, Some ctime, Some ino, Some dev ->
+                    Some { size; mtime; ctime; ino; dev }
                 | _ -> None)
             | _ -> None)
       | _ -> ())
-    (String.split_on_char '\n' old);
+    (match String.split_on_char '\n' old with h :: lines when h = header -> lines | _ -> []);
   { file; old; known }
 
 let find t abs =
@@ -59,6 +78,8 @@ let find t abs =
 
 let save ?(now = Unix.gettimeofday ()) t entries =
   let b = Buffer.create 4096 in
+  Buffer.add_string b header;
+  Buffer.add_char b '\n';
   List.iter
     (fun (abs, e) ->
       (* Each entry keeps the stamp taken before its digest and probe were computed, so a file edited
@@ -115,3 +136,20 @@ let%test "a file changed just before the save is not remembered" =
   save ~now:(s.mtime +. 0.5) (load file)
     [ (img, { stamp = s; digest = Some "abc"; probed = None }) ];
   find (load file) img = None
+
+let%test "a copy that keeps size and mtime is still new; an index of another format is not read" =
+  Lfm_testkit.with_temp_dir "lfm-index" @@ fun d ->
+  let img = Filename.concat d "a.png" and file = Filename.concat d "index" in
+  Fs.write_atomic img "x";
+  let s = Option.get (stamp img) in
+  save ~now:(s.mtime +. 10.) (load file)
+    [ (img, { stamp = s; digest = Some "abc"; probed = None }) ];
+  let kept = find (load file) img <> None in
+  Unix.sleepf 0.01;
+  (* As cp -p or rsync -t: other bytes of the same size, the old mtime put back. *)
+  Out_channel.with_open_bin img (fun oc -> output_string oc "y");
+  Unix.utimes img s.mtime s.mtime;
+  let changed = find (load file) img = None in
+  Fs.write_atomic file
+    ("lfm-index 1\n" ^ String.concat "\t" [ img; "1:0x0p+0:1"; "abc"; "png"; "1"; "1"; "0"; "0" ]);
+  kept && changed && find (load file) img = None

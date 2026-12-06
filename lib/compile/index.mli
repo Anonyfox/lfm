@@ -1,7 +1,7 @@
 (** [.lfm/index] (6.3): each source's digest and probe result, valid while its size, mtime and inode
     hold, so an unchanged image is neither read nor probed again. *)
 
-type stamp = { size : int; mtime : float; ino : int }
+type stamp = { size : int; mtime : float; ctime : float; ino : int; dev : int }
 
 val stamp : string -> stamp option
 (** The file's size, mtime and inode now; [None] when it cannot be read. *)
