@@ -18,6 +18,7 @@ let checks =
       Jsonld_rules.checks;
       Sharing_rules.checks;
       Copy_rules.checks;
+      Concept_rules.checks;
     ]
 
 let engine = Engine.plan checks

@@ -567,6 +567,24 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         Hashtbl.replace copies (Filename.concat l.page.dir "page.html") copy)
       loaded;
     let offer_findings = offer_findings @ List.sort_uniq compare !copy_findings in
+    (* Each built page's concept: what concept.fidelity holds it to. The starter page lfm init wrote
+       has nothing to hold yet. *)
+    let concepts = Hashtbl.create 16 in
+    List.iter
+      (fun (b : Brief.page) ->
+        match b.concept with
+        | Some s when not b.starter ->
+            Hashtbl.replace concepts
+              (Filename.concat b.dir "page.html")
+              {
+                Lfm_check.Page.colors = s.colors;
+                families = s.families;
+                imagery = s.imagery;
+                use = s.use;
+                avoid = s.avoid;
+              }
+        | _ -> ())
+      briefs;
     (* Each page's own URL, when the site has one: what its canonical must say. *)
     let urls = Hashtbl.create 64 in
     List.iter
@@ -604,6 +622,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                    ?budget:(Hashtbl.find_opt budgets r.page.file)
                    ?offers:(Hashtbl.find_opt offers r.page.file)
                    ?copy:(Hashtbl.find_opt copies r.page.file)
+                   ?concept:(Hashtbl.find_opt concepts r.page.file)
                    ?styles:(Hashtbl.find_opt styles r.page.file)
                    ~asset ~shipped:shipped_file ~file:r.page.file ~bytes:r.page.bytes r.browser)
                reads)),

@@ -41,6 +41,15 @@ type copy = { allow : Copy_engine.allow list; bans : ban list; requires : requir
 
 val no_copy : copy
 
+type concept = {
+  colors : Color.t list;  (** The declared palette. *)
+  families : string list;  (** The declared typefaces, each a family or a stack as written. *)
+  imagery : int;  (** Planned images, rows waiting on the owner left out. *)
+  use : string list;  (** Exact phrases the Copy section requires. *)
+  avoid : string list;  (** And forbids. *)
+}
+(** The decisions of the page's concept.md the built page is held to (concept.fidelity). *)
+
 type shipped = {
   bytes : int;  (** Its size as it ships. *)
   pixels : (int * int) option;  (** A raster image's width and height. *)
@@ -73,6 +82,7 @@ type t = {
   shipped : string -> shipped option;
       (** A file the page loads, by its absolute URL: its size, and a raster's pixels. *)
   copy : copy;  (** A rule's configured level; [None]: its default. *)
+  concept : concept option;  (** Its concept's decisions, once the page is built from it. *)
 }
 
 val v :
@@ -87,6 +97,7 @@ val v :
   ?asset:(string -> string option) ->
   ?shipped:(string -> shipped option) ->
   ?copy:copy ->
+  ?concept:concept ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->

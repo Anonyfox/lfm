@@ -26,6 +26,15 @@ type copy = { allow : Copy_engine.allow list; bans : ban list; requires : requir
 
 let no_copy = { allow = []; bans = []; requires = [] }
 
+type concept = {
+  colors : Color.t list;  (** The declared palette. *)
+  families : string list;  (** The declared typefaces, each a family or a stack as written. *)
+  imagery : int;  (** Planned images, rows waiting on the owner left out. *)
+  use : string list;  (** Exact phrases the Copy section requires. *)
+  avoid : string list;  (** And forbids. *)
+}
+(** The decisions of the page's concept.md the built page is held to (concept.fidelity). *)
+
 type shipped = { bytes : int; pixels : (int * int) option }
 
 type t = {
@@ -43,11 +52,12 @@ type t = {
   level : Lfm_base.Rule_id.t -> level option;
   shipped : string -> shipped option;
   copy : copy;
+  concept : concept option;
 }
 
 let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget = fun _ -> None)
     ?(offers = []) ?styles ?(asset = fun _ -> None) ?(shipped = fun _ -> None) ?(copy = no_copy)
-    ~file ~bytes nodes =
+    ?concept ~file ~bytes nodes =
   {
     file;
     nodes;
@@ -63,6 +73,7 @@ let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget =
     level;
     shipped;
     copy;
+    concept;
   }
 
 let base p = match p.served with Some s -> Some s | None -> p.url

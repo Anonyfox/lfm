@@ -1232,11 +1232,19 @@ let code_context = [ "code"; "pre"; "kbd"; "samp"; "var"; "output"; "time"; "dat
 
 let mono_check a =
   let rows = Hashtbl.create 16 in
+  (* A monospace face the concept declares for a role is a decision, not a default. *)
+  let declared =
+    match (Ctx.page a.c).concept with
+    | Some c -> List.concat_map Concept_rules.families c.families
+    | None -> []
+  in
   let hits =
     List.filter
       (fun i ->
         a.shown.(i)
-        && by_row a rows phone i (fun () -> Stock.mono (family a phone i))
+        && by_row a rows phone i (fun () ->
+            let f = family a phone i in
+            Stock.mono f && not (List.mem (Stock.family f) declared))
         && (not (inside a i [ "footer" ]))
         && (not (inside a i code_context))
         && (let own =
@@ -1798,3 +1806,32 @@ let%test "pseudo-elements: orbs, glows and arrows drawn without markup count as 
   && quiet
        "<style>section::before{content:'§';color:#333}</style><section>a</section><section>b</section>"
        "design.glow"
+
+let%test
+    "a monospace face the concept declares is a decision, not a default [budget 300ms: two styled \
+     pages]" =
+  let labels =
+    String.concat "" (List.init 9 (fun k -> Printf.sprintf "<p class=\"m\">Label %d text</p>" k))
+  in
+  let html =
+    "<!doctype html><html lang=\"en\"><head><style>.m{font-family:\"JetBrains \
+     Mono\",monospace}</style></head><body><main>" ^ labels ^ "</main></body></html>"
+  in
+  let run concept =
+    let p = Probe.page ~styled:true html in
+    let p = { p with concept } in
+    List.exists
+      (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "design.mono")
+      (Engine.run (Engine.plan checks) p)
+  in
+  run None
+  && not
+       (run
+          (Some
+             {
+               Page.colors = [];
+               families = [ "JetBrains Mono, monospace" ];
+               imagery = 0;
+               use = [];
+               avoid = [];
+             }))
