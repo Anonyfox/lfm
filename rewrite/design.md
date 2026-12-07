@@ -2303,9 +2303,8 @@ depend on the 6.5 spike.
   `hype`, `food-filler`, `trailing-clause`, `triad`, `comma-chain`, `unsourced-number`, `emoji`,
   `internal-leak`, `german-dash`, `duplicate-sentence`, `rhythm`, `filler`, `vague-source`), the 51 tells
   with their thresholds, `copyBans`, `copyRequires` and `copyAllow`.
-- **Checker copy rules**: `copy.machine` (the AI-text estimate: 29 features, two models, 8 languages,
-  calibrated to about 1 % false alarms), `copy.placeholder`, `copy.actions`, `copy.triplets`,
-  `copy.cross-page`.
+- **Checker copy rules**: `copy.machine` (the AI-text estimate, redesigned and refit: see "copy.machine"
+  below), `copy.placeholder`, `copy.actions`, `copy.triplets`, `copy.cross-page`.
 - **All 22 design rules** with every stock list: 25 stock accents, the violet gradient, 28 shadcn
   tokens, 15 stock sans, 9 display faces, 21 mono families, traffic-light dots, eyebrows, icon-card grids,
   stat strips, stripes, glass, glow, surfaces, scroll reveal, arrows, chrome, proof furniture, stock
@@ -2376,6 +2375,74 @@ match, run by the tests. Language detection covers the same 8.
 All patterns of a language compile into one automaton that scans the text once. Design rules are facts
 of the one fused walk (6.1). `copy.machine` stays at about 2 ms a page; `design.machine` reads frames
 Blitz paints anyway.
+
+### copy.machine — Decided (2026-12-07)
+
+Go lfm's estimate (`internal/aitext`) is not ported number for number. Three of its 29 features are
+DEFLATE sizes from Go's own compressor, and its weights, human baselines and thresholds were fitted to
+exactly those numbers on a corpus that is not in the repository. Reproducing a compressor's quirks to
+keep weights nobody can refit is the wrong trade. The estimate is rebuilt from what each feature
+measures, on a corpus rebuilt from its documented sources, with training as a reproducible tool.
+
+**What it estimates.** Whether a text shares the measurable habits of generated prose, per window of
+about 500 words; a text of two windows or more is judged on the mean of its windows' log-odds against a
+threshold calibrated on whole human documents. Below 150 words there is no estimate. A flag names the
+strongest window, its three strongest signals in words, and the passages whose removal lowers its score
+most.
+
+**Features.** One pass over the window's words and sentences (OCaml), plus predictability (Rust):
+
+- *Rhythm*: sentence and paragraph length variation, mean sentence length, the shares of sentences
+  under 6, 8 to 20 and over 30 words, one-sentence and two-to-four-sentence paragraphs.
+- *Punctuation*: commas, semicolons, parentheses, colons, questions and dashes per sentence, asides
+  (semicolons, parentheses, dashes, questions, exclamations) per sentence, punctuation entropy.
+- *Vocabulary*: moving-average type-token ratio (100 words), word-length spread, sentence-opener
+  diversity, repeated trigrams, the share of the ten most common words.
+- *Language habits* (from the language pack, 8 languages): participle clauses after a comma, abstract
+  nouns, first- and second-person words, fillers and particles (evidence only when present), the
+  habits of current models (corrective framing, signposting, over-used vocabulary).
+- *Predictability*, replacing the three DEFLATE sizes: bits per byte of the window under an adaptive
+  order-5 byte context model (PPM with blending, no dependency), alone and primed with reference text
+  of the window's language. Priming adds a reference's counts, built once per process, to the
+  window's own; no reference is compressed again per window. Four numbers: bits alone (how much the
+  text repeats itself), and the bits saved by the stereotype of generated copy, by plain current model
+  output, and by human prose on other topics. The human reference turns "compresses well against model
+  text" into a likelihood ratio, so a topic or a register both share no longer counts as evidence.
+
+**Engine and orchestration.** `copy.machine` collects every window of every page and deliverable in a
+compile and sends them in one call to the Rust engine (`Lfm_native.Predict`), which scores them in
+parallel and returns four numbers per window; every other feature is counted in OCaml. Passage
+attribution recounts a window without one paragraph from per-paragraph counts instead of re-reading it.
+Budget: 2 ms for a page, 6 ms for a 2,400-word chapter, measured by the bench.
+
+**Model.** Two logistic profiles over features standardized against each language's human writing:
+`older` (the even, repetitive prose of older models) and `current` (polished prose that never repeats a
+phrase and drops asides). Shared weights are fitted on all languages; each language refines them, held
+close to the shared fit (L2 toward it). Languages without a pack use the language-agnostic features and
+an `other` baseline. Signals are the features that contribute most above a floor, described against the
+human median.
+
+**Corpus.** Kept outside the repository (licences, size); the repository holds the manifest (sources,
+revisions, licences, hashes), the fetchers, the generation prompts and the training tool, so anyone can
+rebuild it.
+
+- *Human*: the COLING 2025 multilingual MGT human texts, multilingual C4 crawled before 2022 (filtered
+  for boilerplate and spam), Wikipedia and Project Gutenberg in all 8 languages, essays and articles,
+  pre-2022 product pages; the genres lfm checks (books, essays, landing pages, web copy) are tagged.
+- *Generated*: texts written for this by current Claude and GPT models in lfm's genres (book chapters,
+  landing pages, posts, product copy, newsletters, columns) in all 8 languages, half of them asked to
+  sound human; older-model text from COLING for the `older` profile.
+- The reference texts for predictability are written and collected apart from the corpus, on topics it
+  does not use.
+- Texts are cut into 500-word windows; each source is a group, and no group is split across training
+  and evaluation.
+
+**Training and calibration** (`rewrite/train`, an OCaml tool, never shipped): features with the same
+code the rule runs, fits with every source group held out in turn, and writes `lib/lang/machine_model.ml`
+(weights, baselines, thresholds) with a report. Each language's window threshold keeps at most 1 % of
+unseen human windows above it and at most 2 % of unseen human windows in lfm's genres; document
+thresholds the same on whole documents. The report states, per language, the share of unseen generated
+windows and documents flagged at those thresholds; the README table is regenerated from it.
 
 ## 14. Intensity — Decided (2026-12-06)
 
