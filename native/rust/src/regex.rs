@@ -40,6 +40,9 @@ struct Compiled {
     each: Vec<OnceLock<Regex>>,
 }
 
+/// The text, in bytes, from which a scan is worth threads (each takes about 10 µs to start).
+const PARALLEL_BYTES: usize = 1 << 18;
+
 /// One limit for a set and its patterns: a set that compiles guarantees each of its patterns does.
 const SIZE_LIMIT: usize = 1 << 24;
 
@@ -102,7 +105,11 @@ pub fn scan(frame: &Frame) -> Result<Vec<u8>, String> {
         }
         out
     };
-    let matches = if texts.len() > 64 { par_map(&texts, one, |_, _| Vec::new()) } else { texts.iter().map(one).collect() };
+    // Threads by the work, not the number of texts: a page's copy is a few kilobytes in many short
+    // texts, scanned in less time than threads take to start, and pages are checked on several
+    // domains at once already. A corpus is scanned in parallel.
+    let bytes: usize = texts.iter().map(|t| t.len()).sum();
+    let matches = if bytes >= PARALLEL_BYTES { par_map(&texts, one, |_, _| Vec::new()) } else { texts.iter().map(one).collect() };
     let errors = c.errors.clone();
     crate::util::answer(&Response { errors, matches })
 }

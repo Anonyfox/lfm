@@ -198,6 +198,8 @@ let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
     match found.(i) with Ok per -> per | Error _ -> Array.make (Array.length texts) []
   in
   let source = matches (n_rules + n_tells) in
+  (* Each text's sentences, split once for every rule that reads them. *)
+  let sentences_of = Array.map sentences texts in
   let hits = ref [] in
   let add h = hits := h :: !hits in
   (* The rules. *)
@@ -262,7 +264,7 @@ let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
                               end
                           | _ -> ()
                         end)
-                    (sentences text)
+                    sentences_of.(i)
               | "duplicate" | "rhythm" -> lengths := []
               | "sentence" ->
                   List.iter
@@ -277,7 +279,7 @@ let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
                             phrase = "";
                             count = r.min;
                           })
-                    (sentences text)
+                    sentences_of.(i)
               | kind ->
                   if not (kind = "source" && source.(i) <> []) then
                     List.iter
@@ -301,7 +303,8 @@ let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
         let count = ref 0 and first = ref 0 and phrase = ref "" in
         Array.iteri
           (fun i text ->
-            if List.exists (fun key -> Text.contains text key) t.keys then
+            (* A tell counts where its pattern matched and one of its keys is in the text. *)
+            if per.(i) <> [] && List.exists (fun key -> Text.contains text key) t.keys then
               let spans = allowed allow "copy.tells" text in
               List.iter
                 (fun (a, b) ->

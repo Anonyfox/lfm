@@ -87,28 +87,33 @@ let capital cp = Lfm_base.Utf8.lower_cp cp <> cp
 
 type text = {
   ascii : string;
-  source : int array;  (** For each byte of [ascii] and its end, the byte offset in the original. *)
+  source : int array;
+      (** For each byte of [ascii] and its end, the byte offset in the original; empty when they are
+          the same (text all ASCII). *)
 }
 
 let text s =
   let n = String.length s in
-  let b = Buffer.create (n + (n / 4)) and src = ref [] in
-  let i = ref 0 in
-  while !i < n do
-    let d = String.get_utf_8_uchar s !i in
-    let len = Uchar.utf_decode_length d in
-    let f = fold_cp (Uchar.to_int (Uchar.utf_decode_uchar d)) in
-    String.iter
-      (fun c ->
-        Buffer.add_char b c;
-        src := !i :: !src)
-      f;
-    i := !i + len
-  done;
-  src := n :: !src;
-  { ascii = Buffer.contents b; source = Array.of_list (List.rev !src) }
+  if String.for_all (fun c -> Char.code c < 0x80) s then
+    { ascii = String.lowercase_ascii s; source = [||] }
+  else
+    (* A code point folds to at most half again its bytes: a two-byte letter to a three-byte token. *)
+    let out = Bytes.create ((2 * n) + 1) and src = Array.make ((2 * n) + 2) 0 in
+    let k = ref 0 and i = ref 0 in
+    while !i < n do
+      let d = String.get_utf_8_uchar s !i in
+      String.iter
+        (fun c ->
+          Bytes.unsafe_set out !k c;
+          src.(!k) <- !i;
+          incr k)
+        (fold_cp (Uchar.to_int (Uchar.utf_decode_uchar d)));
+      i := !i + Uchar.utf_decode_length d
+    done;
+    src.(!k) <- n;
+    { ascii = Bytes.sub_string out 0 !k; source = Array.sub src 0 (!k + 1) }
 
-let span t (a, b) = (t.source.(a), t.source.(b))
+let span t (a, b) = if t.source = [||] then (a, b) else (t.source.(a), t.source.(b))
 
 (* ── Patterns ── *)
 
