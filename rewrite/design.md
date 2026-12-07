@@ -3185,6 +3185,38 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - Across pages, `jsonld.graph` compares the first Organization and WebSite @id, and
        `jsonld.identity` compares an Organization's name, url and logo.
      - A site finding takes the level of the page that holds it.
+   - **`lfm check`** (section 7) for pages lfm did not build, and for lfm's own output.
+     - **Targets:**
+       - a folder: every `.html` page under it, served at the origin plus its path, with the
+         origin taken from `--origin` or the home page's canonical;
+       - an `.html` file, checked beside its folder's files;
+       - a URL, fetched through Go's `net/http` in the one Go archive (`lfm_fetch`). That covers
+         the page, then what it loads (stylesheets, scripts, images, share images, preloads), then
+         the imports and fonts its CSS names.
+       - Limits: 8 MiB a file, 32 MiB in all, 512 files, 5 redirects, 15 s a file, 8 at a time.
+       - The user agent is lfm's own.
+     - **Checks:**
+       - every page gets the whole catalogue, styled by Blitz, then the site rules;
+       - a folder's `sitemap.xml` is checked by `seo.sitemap` and `seo.lastmod`;
+       - parse errors are `html.syntax`;
+       - what cannot be read is `check.read`.
+     - **`Page.served`** separates where a page is served (its references resolve against it,
+       through `Page.base`) from `url`, the canonical lfm expects; that is `None` for pages lfm did
+       not build.
+     - **Pairing:**
+       - `output/` beside an lfm.json and `_output/` beside an lfm-root.json are paired with their
+         source automatically; `--source` pairs anything else, a URL included.
+       - The source is compiled in memory. Each page is checked with its own config's levels,
+         budgets and offers (`Build.result.configs`, by output path).
+       - The folder is compared with that build: `build.stale` lists the changed, added or removed
+         files.
+     - **Without a source**, the report lists the rules that did not run and why.
+     - Checked end to end: an output folder, a single file, a foreign folder with a sitemap, a
+       page served over HTTP (with `--origin` and `--source`), and a 404.
+     - **Still to do:**
+       - Text targets (`.txt`, `.md`, `--lang`) come with the copy family.
+       - Several fixes quote lfm's template syntax (`{{ page.url }}`), which says nothing on a
+         foreign site; the final audit words them for both.
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

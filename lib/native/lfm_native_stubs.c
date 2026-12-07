@@ -23,6 +23,7 @@ extern byte *lfm_image_encode(const byte *, size_t, size_t *);
 extern byte *lfm_html5_parse(const byte *, size_t, size_t *);
 extern byte *lfm_style_compute(const byte *, size_t, size_t *);
 extern byte *lfm_js_bundle(byte *, size_t, size_t *);
+extern byte *lfm_fetch(byte *, size_t, size_t *);
 
 value lfm_native_rs_version(value unit) {
   CAMLparam1(unit);
@@ -48,6 +49,10 @@ typedef void (*release_fn)(byte *, size_t);
 static void go_release(byte *p, size_t n) {
   (void)n;
   free(p);
+}
+
+static byte *fetch(const byte *req, size_t n, size_t *out) {
+  return lfm_fetch((byte *)req, n, out);
 }
 
 static byte *js_bundle(const byte *req, size_t n, size_t *out) {
@@ -141,4 +146,8 @@ value lfm_native_style_compute(value req) {
 
 value lfm_native_js_bundle(value req) {
   return call(req, js_bundle, go_release);
+}
+
+value lfm_native_fetch(value req) {
+  return call(req, fetch, go_release);
 }

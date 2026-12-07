@@ -144,7 +144,7 @@ let compute c =
   let base_url =
     match Styles.base c with
     | Some b -> b
-    | None -> Option.value ~default:"https://lfm.invalid/" page.url
+    | None -> Option.value ~default:"https://lfm.invalid/" (Page.base page)
   in
   let base = Result.to_option (Href.parse base_url) in
   let resolve u =

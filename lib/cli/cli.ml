@@ -222,6 +222,51 @@ let compile_cmd ~json (p : Args.parsed) =
   in
   print_report ~json ~strict:(Args.has p Spec.strict) { r with headline = Some headline; next }
 
+(* lfm check <target>: any built page or site, paired with its source when it has one. *)
+let check_cmd ~json (p : Args.parsed) =
+  Lfm_par.run @@ fun par ->
+  let t0 = Unix.gettimeofday () in
+  let target = match p.positionals with [ t ] -> t | _ -> "." in
+  let value (f : Spec.flag) = Option.join (List.assoc_opt f.long p.flags) in
+  let s =
+    Lfm_compile.Inspect.run ~par ?origin:(value Spec.origin) ?source:(value Spec.source) target
+  in
+  let r =
+    Report.make "check" ~findings:s.findings
+      ~data:
+        ([ ("target", `String s.target); ("pages", `Int s.pages) ]
+        @ (match s.source with Some src -> [ ("source", `String src) ] | None -> [])
+        @
+        if s.skipped = [] then []
+        else [ ("skipped", `Assoc (List.map (fun (rule, why) -> (rule, `String why)) s.skipped)) ])
+      ~next:""
+  in
+  let e = Report.errors r and w = Report.warnings r in
+  let headline =
+    Printf.sprintf "checked %s of %s in %.0f ms%s · %s · %s" (plural s.pages "page")
+      (Render.relative s.target)
+      ((Unix.gettimeofday () -. t0) *. 1000.)
+      (match s.source with Some src -> " against its source " ^ Render.relative src | None -> "")
+      (plural e "error") (plural w "warning")
+  in
+  let body =
+    if s.skipped = [] then None
+    else
+      Some
+        (fun _ ->
+          "  skipped without a source: "
+          ^ String.concat ", " (List.sort_uniq compare (List.map fst s.skipped))
+          ^ "\n")
+  in
+  let next =
+    if e > 0 then "fix the first error above and check again"
+    else if w > 0 then "resolve the warnings; a page is done at 0 errors and 0 warnings"
+    else if s.pages = 0 then "point lfm check at a built page, an output folder or a URL"
+    else "nothing left to fix"
+  in
+  print_report ?body ~json ~strict:(Args.has p Spec.strict)
+    { r with headline = Some headline; next }
+
 (* lfm init [path] [--site]: a page that compiles cleanly, or a site with its home page. *)
 let init_cmd ~json (p : Args.parsed) =
   let dir = match p.positionals with [ d ] -> d | _ -> "." in
@@ -276,7 +321,13 @@ let version_cmd ~json (_ : Args.parsed) =
 
 (* The commands the rewrite has; every other command in Spec answers that it is not here yet. *)
 let handlers =
-  [ ("version", version_cmd); ("config", config_cmd); ("init", init_cmd); ("compile", compile_cmd) ]
+  [
+    ("version", version_cmd);
+    ("config", config_cmd);
+    ("init", init_cmd);
+    ("compile", compile_cmd);
+    ("check", check_cmd);
+  ]
 
 let run (p : Args.parsed) =
   let json = Args.has p Spec.json in

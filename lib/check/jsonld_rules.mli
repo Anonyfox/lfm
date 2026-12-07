@@ -15,5 +15,11 @@ val identities : Ctx.t -> ([ `Organization | `Website ] * string * string list *
 (** Each Organization (with its name, url and logo) and WebSite the page describes with an @id, and
     the block it is in: what site rules compare across pages. *)
 
+val modified : Ctx.t -> (string * int) list
+(** Each dateModified of the page's WebPage, Article or kin, with its block. *)
+
+val calendar : string -> (string * float) option
+(** An ISO 8601 calendar date or date-time: its day and its instant. *)
+
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list

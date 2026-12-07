@@ -90,7 +90,7 @@ let scripts c =
   let d = Ctx.dom c in
   let base =
     Option.bind
-      (match (Ctx.page c).url with Some u -> Some u | None -> Some "https://lfm.invalid/")
+      (match Page.base (Ctx.page c) with Some u -> Some u | None -> Some "https://lfm.invalid/")
       (fun u -> Result.to_option (Href.parse u))
   in
   List.concat_map

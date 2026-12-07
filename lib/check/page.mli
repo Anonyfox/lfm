@@ -29,7 +29,12 @@ type t = {
   at : (int -> Lfm_html.Html.at) option;
       (** Where element [i] (pre-order) was written, when the page was built from templates. *)
   bytes : string;  (** The page as it ships, or as it was read. *)
-  url : string option;  (** The page's own URL, as configured: what its canonical must say. *)
+  url : string option;
+      (** The page's own URL, as configured: what its canonical must say. [None] for a page lfm did
+          not build, whose intended URL only its canonical knows. *)
+  served : string option;
+      (** Where the page is served, when that is not [url]: a page read from a folder or fetched.
+          Its references resolve against it (see {!base}). *)
   robots_header : string list;  (** The [X-Robots-Tag] headers it was served with. *)
   budget : string -> int option;  (** The page's [budgets] from config, by name ([cssKiB]). *)
   offers : offer list;
@@ -47,6 +52,7 @@ val v :
   ?at:(int -> Lfm_html.Html.at) ->
   ?level:(Lfm_base.Rule_id.t -> level option) ->
   ?url:string ->
+  ?served:string ->
   ?robots_header:string list ->
   ?budget:(string -> int option) ->
   ?offers:offer list ->
@@ -57,3 +63,6 @@ val v :
   bytes:string ->
   Lfm_html.Html.node list ->
   t
+
+val base : t -> string option
+(** What the page's references resolve against: where it is served, else its URL. *)

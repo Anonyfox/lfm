@@ -523,7 +523,7 @@ let discord_check p =
             None)
           else begin
             (match
-               ( Option.bind (Ctx.page p.c).url (fun u -> Result.to_option (Href.parse u)),
+               ( Option.bind (Page.base (Ctx.page p.c)) (fun u -> Result.to_option (Href.parse u)),
                  Href.parse href )
              with
             | Some base, Ok u when not (related (Href.host_string base) (Href.host_string u)) ->
@@ -796,7 +796,7 @@ let check =
       in
       let base =
         Option.bind
-          (match Styles.base c with Some b -> Some b | None -> (Ctx.page c).url)
+          (match Styles.base c with Some b -> Some b | None -> Page.base (Ctx.page c))
           (fun u -> Result.to_option (Href.parse u))
       in
       let p = { c; d; metas; base } in

@@ -1,0 +1,14 @@
+(** [lfm check] (section 7): any built page or site, however it was made. A folder, an [.html] file
+    or a URL is read within the limits, checked with the whole catalogue as browsers read it, and,
+    when it is the output of an lfm site or page (found beside it, or named with [--source]),
+    checked with that source's config and compared with what the source compiles to now. *)
+
+type summary = {
+  target : string;
+  pages : int;  (** Pages checked. *)
+  source : string option;  (** The source the target was paired with. *)
+  findings : Lfm_base.Diagnostic.t list;
+  skipped : (string * string) list;  (** Rules that did not run, and why. *)
+}
+
+val run : ?par:Lfm_par.t -> ?origin:string -> ?source:string -> string -> summary

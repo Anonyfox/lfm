@@ -23,6 +23,9 @@ let origin =
     doc = "judge a loopback URL as if served from this origin";
   }
 
+let source =
+  { long = "source"; value = Some "DIR"; doc = "pair a URL with the site or page that built it" }
+
 let pos ?(many = false) ?(optional = true) pname doc = { pname; doc; many; optional }
 
 let cmd ?(positionals = []) ?(actions = []) ?(flags = []) ~summary ~doc name =
@@ -50,11 +53,7 @@ let commands =
       ~flags:
         [
           origin;
-          {
-            long = "source";
-            value = Some "DIR";
-            doc = "pair a URL with the site or page that built it";
-          };
+          source;
           { long = "lang"; value = Some "TAG"; doc = "the language of a text file (BCP 47)" };
           strict;
         ]

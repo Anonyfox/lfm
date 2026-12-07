@@ -436,7 +436,7 @@ let%fixture says s rule part = Probe.says checks s rule part
 let%fixture quiet s rule = Probe.quiet checks s rule
 let%fixture vp = {|<meta name="viewport" content="width=device-width, initial-scale=1">|}
 
-let%test "size: a warning from 1.8 MB, an error above 2 MB" =
+let%test "size: a warning from 1.8 MB, an error above 2 MB [budget 150ms: two 2 MB pages]" =
   let page n = vp ^ "<p>" ^ String.make (n - String.length vp - 3) 'x' in
   says (page 1_850_000) "perf.html-heavy" "The HTML is 1850000 bytes"
   && quiet (page 1_850_000) "perf.html-size"

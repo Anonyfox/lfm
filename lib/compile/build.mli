@@ -4,11 +4,21 @@
 
 type output = Output.t
 
+type config = {
+  level : Lfm_base.Rule_id.t -> Lfm_check.Page.level option;
+  budget : string -> int option;
+  offers : Lfm_check.Page.offer list;
+}
+(** What a page's config sets for the checks. *)
+
 type result = {
   pages : int;  (** Pages compiled: the ones in scope. *)
   outputs : output list;
   findings : Lfm_base.Diagnostic.t list;
   partial : bool;  (** Only part of a site was compiled; the rest of its output is kept. *)
+  configs : (string * config) list;
+      (** Each page's config for the checks, by its output path ([blog/post/index.html]): what
+          [lfm check] applies to the same page as deployed. *)
   images : Media.stats;
       (** The image cache, the entries this build used (swept after a full publish, 6.3), and the
           encode work (6.4). *)

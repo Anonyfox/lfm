@@ -16,6 +16,7 @@ type t = {
   at : (int -> Lfm_html.Html.at) option;
   bytes : string;
   url : string option;
+  served : string option;
   robots_header : string list;
   budget : string -> int option;
   offers : offer list;
@@ -25,6 +26,22 @@ type t = {
   shipped : string -> shipped option;
 }
 
-let v ?at ?(level = fun _ -> None) ?url ?(robots_header = []) ?(budget = fun _ -> None)
+let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget = fun _ -> None)
     ?(offers = []) ?styles ?(asset = fun _ -> None) ?(shipped = fun _ -> None) ~file ~bytes nodes =
-  { file; nodes; at; bytes; url; robots_header; budget; offers; asset; styles; level; shipped }
+  {
+    file;
+    nodes;
+    at;
+    bytes;
+    url;
+    served;
+    robots_header;
+    budget;
+    offers;
+    asset;
+    styles;
+    level;
+    shipped;
+  }
+
+let base p = match p.served with Some s -> Some s | None -> p.url

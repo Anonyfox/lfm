@@ -22,8 +22,9 @@ type command = {
 val json : flag
 val strict : flag
 val site : flag
-
 val origin : flag
+
+val source : flag
 (** The flags code reads, so a lookup names a flag that exists. *)
 
 val commands : command list

@@ -98,7 +98,7 @@ let is_prop key names = List.exists (fun n -> List.mem key (schema n)) names
 
 let analyse c =
   let d = Ctx.dom c in
-  let base = match Styles.base c with Some b -> Some b | None -> (Ctx.page c).url in
+  let base = match Styles.base c with Some b -> Some b | None -> Page.base (Ctx.page c) in
   let blocks =
     List.filter_map
       (fun i ->
@@ -303,6 +303,24 @@ let identities c =
       | _ -> None)
     (Ctx.Fact.get c fact).nodes
 
+let page_types =
+  [ "AboutPage"; "CheckoutPage"; "CollectionPage"; "ContactPage"; "FAQPage"; "ImageGallery"; "ItemPage";
+    "MediaGallery"; "MedicalWebPage"; "ProfilePage"; "QAPage"; "RealEstateListing"; "SearchResultsPage";
+    "VideoGallery"; "WebPage"; "Article"; "BlogPosting" ]
+[@@ocamlformat "disable"]
+
+(* Each dateModified the page's own document states (WebPage, Article and kin): what sitemap lastmod
+   must agree with. *)
+let modified c =
+  List.concat_map
+    (fun n ->
+      if Ld.has_type n.value page_types then
+        List.map
+          (fun v -> (Option.value ~default:"" (Ld.text v), n.el))
+          (Ld.values n.value "dateModified")
+      else [])
+    (Ctx.Fact.get c fact).nodes
+
 (* ── The checks ── *)
 
 let structure_check =
@@ -372,7 +390,7 @@ let merged nodes =
 
 let canonical c =
   let d = Ctx.dom c in
-  let base = Option.bind (Ctx.page c).url (fun u -> Result.to_option (Href.parse u)) in
+  let base = Option.bind (Page.base (Ctx.page c)) (fun u -> Result.to_option (Href.parse u)) in
   List.find_map
     (fun i ->
       if

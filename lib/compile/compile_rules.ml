@@ -20,6 +20,22 @@ let html_syntax =
   Rule.define "html.syntax"
     "The page has markup the browser repairs, so visitors get another page than the one checked."
 
+let stale =
+  Rule.define "build.stale" ~severity:Severity.Warning
+    "The checked output is what its source builds now."
+    ~help:
+      "Warns when lfm check reads a site's output folder whose files differ from what its source \
+       compiles to now: changed, added or removed files. The checks then judged an older site than \
+       the one in the source. Run lfm compile, then check again."
+
+let check_read =
+  Rule.define "check.read" "lfm check reads the target within its limits."
+    ~help:
+      "Errors when lfm check cannot read its target: a folder or file that does not exist or \
+       cannot be opened, a URL that does not answer, or more than its limits (8 MiB a file, 32 MiB \
+       of pages, 512 pages). Nothing else was checked. Point lfm check at the built page or the \
+       site's output folder."
+
 let engine =
   Rule.define "build.engine" "A linked engine failed: an internal error, not a problem in the site."
 

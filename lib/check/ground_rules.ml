@@ -110,7 +110,7 @@ let texture c image size repeat =
            let name = String.lowercase_ascii (Filename.basename path) in
            List.exists (Text.contains name) paper_words
            ||
-           let base = Option.value ~default:"https://lfm.invalid/" (Ctx.page c).url in
+           let base = Option.value ~default:"https://lfm.invalid/" (Page.base (Ctx.page c)) in
            match Result.bind (Href.parse base) (fun b -> Href.parse ~base:b u) with
            | Ok h -> (
                match (Ctx.page c).asset (Href.href h) with

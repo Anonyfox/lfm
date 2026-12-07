@@ -14,6 +14,7 @@ type answer
 
 external css_bundle : string -> answer = "lfm_native_css_bundle"
 external js_bundle : string -> answer = "lfm_native_js_bundle"
+external fetch : string -> answer = "lfm_native_fetch"
 external image_probe : string -> answer = "lfm_native_image_probe"
 external image_encode : string -> answer = "lfm_native_image_encode"
 external html5_parse : string -> answer = "lfm_native_html5_parse"

@@ -12,7 +12,25 @@ let duplicates =
        description that say what only it offers, and its own canonical URL (a page that points its \
        canonical at another on purpose should say noindex or be that page)."
 
-let rules = [ duplicates ]
+let sitemap_rule =
+  Rule.define "seo.sitemap" ~severity:Severity.Warning
+    "The sitemap lists each indexable page once, by its canonical URL."
+    ~help:
+      "Warns, for sites lfm did not build, when a sitemap entry differs from the page's canonical \
+       URL, repeats a URL, omits an indexable page's canonical URL, or lists a noindex page. \
+       Conflicting signals hide the intended URL in search. List each indexable canonical URL \
+       exactly once. Sites lfm builds get their sitemap from the page graph."
+
+let lastmod =
+  Rule.define "seo.lastmod" ~severity:Severity.Warning
+    "Sitemap dates agree with the pages' own modification dates."
+    ~help:
+      "Warns, for sites lfm did not build, when a sitemap lastmod and the page's WebPage or \
+       Article dateModified name different days, or either is not an ISO 8601 date. An entry is \
+       matched to the one page with that canonical URL, else by its path. Search engines use the \
+       dates to decide what to crawl again. Publish one date in both places."
+
+let rules = [ duplicates; sitemap_rule; lastmod ]
 
 type item = {
   value : string;
@@ -29,6 +47,9 @@ type summary = {
   canonical : item option;
   identities : ([ `Organization | `Website ] * string * string list * Diagnostic.location) list;
   name : string;
+  noindex : bool;
+  canonical_at : Diagnostic.location;  (** The canonical link, else the page. *)
+  modified : (string * Diagnostic.location) list;
 }
 
 let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
@@ -55,7 +76,7 @@ let summarize c =
   in
   (* A page is named by its URL's path when it has one: /blog/post-1/, not a file path. *)
   let name =
-    match Option.bind page.url (fun u -> Result.to_option (Href.parse u)) with
+    match Option.bind (Page.base page) (fun u -> Result.to_option (Href.parse u)) with
     | Some u -> u.path
     | None -> page.file
   in
@@ -82,7 +103,7 @@ let summarize c =
                 (A11y.words (Option.value ~default:"" (Dom.attr d i "rel")))))
       (fun i ->
         let href = String.trim (Option.value ~default:"" (Dom.attr d i "href")) in
-        let base = Option.bind page.url (fun u -> Result.to_option (Href.parse u)) in
+        let base = Option.bind (Page.base page) (fun u -> Result.to_option (Href.parse u)) in
         match match base with Some b -> Href.parse ~base:b href | None -> Href.parse href with
         | Ok u -> Some (item i (Href.href (Href.without_fragment u)))
         | Error _ -> None)
@@ -119,6 +140,9 @@ let summarize c =
         (fun (k, id, f, el) -> (k, id, f, Ctx.location c (Some el)))
         (Jsonld_rules.identities c);
     name;
+    noindex = robots;
+    canonical_at = (match canonical with Some it -> it.at | None -> Ctx.location c None);
+    modified = List.map (fun (v, el) -> (v, Ctx.location c (Some el))) (Jsonld_rules.modified c);
   }
 
 let report (s : summary) rule at m ~fix =
@@ -264,3 +288,193 @@ let%test "one Organization and WebSite across pages" =
        (fun (r, m) ->
          r = "jsonld.graph" && Text.contains m "@id \"https://x.dev/#company\" differs")
        l
+
+(* ── Sitemaps of sites lfm did not build ── *)
+
+let decode s =
+  List.fold_left
+    (fun acc (e, c) -> Text.replace_all acc ~sub:e ~by:c)
+    (String.trim s)
+    [ ("&lt;", "<"); ("&gt;", ">"); ("&quot;", "\""); ("&apos;", "'"); ("&amp;", "&") ]
+
+(* The <url> entries of a urlset in the sitemap namespace: loc and lastmod, as written. *)
+let entries xml =
+  let tag_text block name =
+    match Text.find block ("<" ^ name ^ ">") with
+    | None -> None
+    | Some k -> (
+        let start = k + String.length name + 2 in
+        match Text.find ~from:start block ("</" ^ name ^ ">") with
+        | Some e -> Some (decode (String.sub block start (e - start)))
+        | None -> None)
+  in
+  match Text.find xml "<urlset" with
+  | Some k
+    when match String.index_from_opt xml k '>' with
+         | Some e ->
+             Text.contains (String.sub xml k (e - k)) "http://www.sitemaps.org/schemas/sitemap/0.9"
+         | None -> false ->
+      let rec go from acc =
+        match Text.find ~from xml "<url>" with
+        | None -> List.rev acc
+        | Some u -> (
+            match Text.find ~from:u xml "</url>" with
+            | None -> List.rev acc
+            | Some e ->
+                let block = String.sub xml u (e - u) in
+                let acc =
+                  match tag_text block "loc" with
+                  | Some loc when loc <> "" -> (loc, tag_text block "lastmod") :: acc
+                  | _ -> acc
+                in
+                go (e + 6) acc)
+      in
+      go k []
+  | _ -> []
+
+(* URLs compared as sitemaps mean them: lowercase host, with or without a trailing slash alike. *)
+let key u =
+  match Href.parse u with
+  | Ok h ->
+      let s = Href.href (Href.without_fragment h) in
+      if String.length s > 1 && String.ends_with ~suffix:"/" s then
+        String.sub s 0 (String.length s - 1)
+      else s
+  | Error _ -> u
+
+let sitemap summaries xml =
+  let out = ref [] in
+  let add = function Some d -> out := d :: !out | None -> () in
+  let es = entries xml in
+  let counts = Hashtbl.create 64 in
+  List.iter
+    (fun (loc, _) ->
+      Hashtbl.replace counts (key loc)
+        (1 + Option.value ~default:0 (Hashtbl.find_opt counts (key loc))))
+    es;
+  let origin u =
+    match Href.parse u with Ok h -> h.scheme ^ "://" ^ Href.host_string h | Error _ -> ""
+  in
+  let origins = List.sort_uniq compare (List.map (fun (l, _) -> origin l) es) in
+  let by_canonical = Hashtbl.create 64 in
+  List.iter
+    (fun s -> Option.iter (fun (c : item) -> Hashtbl.add by_canonical (key c.value) s) s.canonical)
+    summaries;
+  (* An entry's page: the one page with that canonical, else the page at the path it names. *)
+  let page_of loc =
+    match Hashtbl.find_all by_canonical (key loc) with
+    | [ s ] -> Some s
+    | _ ->
+        let path = match Href.parse loc with Ok h -> h.path | Error _ -> loc in
+        List.find_opt (fun s -> key s.name = key path || s.name = path) summaries
+  in
+  let reported = Hashtbl.create 8 in
+  List.iter
+    (fun (loc, last) ->
+      match page_of loc with
+      | None -> ()
+      | Some s ->
+          if Hashtbl.find counts (key loc) > 1 && not (Hashtbl.mem reported (key loc)) then begin
+            Hashtbl.replace reported (key loc) ();
+            add
+              (report s sitemap_rule s.canonical_at
+                 (Printf.sprintf "The sitemap lists %s more than once." loc)
+                 ~fix:"Remove the repeated entry.")
+          end;
+          (match s.canonical with
+          | Some c when key c.value <> key loc && Hashtbl.find_all by_canonical (key loc) = [] ->
+              add
+                (report s sitemap_rule c.at
+                   (Printf.sprintf "The sitemap lists %s, but the page's canonical URL is %s." loc
+                      c.value)
+                   ~fix:"Use the page's exact canonical URL in sitemap.xml.")
+          | _ -> ());
+          if s.noindex && not (Hashtbl.mem reported ("noindex " ^ key loc)) then begin
+            Hashtbl.replace reported ("noindex " ^ key loc) ();
+            add
+              (report s sitemap_rule s.canonical_at
+                 (Printf.sprintf "The sitemap lists %s, a page marked noindex." loc)
+                 ~fix:"Remove it from sitemap.xml, or allow indexing.")
+          end;
+          List.iter
+            (fun (m, at) ->
+              let day v = Option.map fst (Jsonld_rules.calendar (String.trim v)) in
+              match (Option.map String.trim last, day m) with
+              | None, Some _ -> ()
+              | Some l, Some d when day l = Some d -> ()
+              | Some l, Some _ when day l = None ->
+                  add
+                    (report s lastmod at
+                       (Printf.sprintf "The sitemap's lastmod %S is not an ISO 8601 date." l)
+                       ~fix:"Write lastmod as YYYY-MM-DD.")
+              | Some l, Some d ->
+                  add
+                    (report s lastmod at
+                       (Printf.sprintf
+                          "The sitemap's lastmod %s and the page's dateModified %s are different \
+                           days."
+                          l d)
+                       ~fix:"Publish one modification date in both places.")
+              | _, None ->
+                  add
+                    (report s lastmod at
+                       (Printf.sprintf "The page's dateModified %S is not an ISO 8601 date." m)
+                       ~fix:"Write it as an ISO 8601 date or date-time."))
+            s.modified)
+    es;
+  (* Indexable pages on the sitemap's origin that it does not list. *)
+  List.iter
+    (fun s ->
+      match s.canonical with
+      | Some c
+        when s.indexable
+             && List.mem (origin c.value) origins
+             && not (Hashtbl.mem counts (key c.value)) ->
+          add
+            (report s sitemap_rule c.at
+               (Printf.sprintf "The sitemap does not list this page's canonical URL %s." c.value)
+               ~fix:"Add it to sitemap.xml.")
+      | _ -> ())
+    summaries;
+  List.rev !out
+
+let%test "sitemaps: listed once, by canonical, indexable, with agreeing dates" =
+  let xml =
+    {|<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://x.dev/a/</loc><lastmod>2026-05-01</lastmod></url><url><loc>https://x.dev/a</loc></url><url><loc>https://x.dev/n/</loc></url></urlset>|}
+  in
+  let ld d =
+    Printf.sprintf {|{"@context":"https://schema.org","@type":"WebPage","dateModified":"%s"}|} d
+  in
+  let parsed =
+    List.map
+      (fun (file, s) ->
+        match
+          Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ]
+        with
+        | Ok [ ((), Ok d) ] ->
+            summarize
+              (snd
+                 (Engine.run_ctx (Engine.plan [])
+                    (Page.v ~url:("https://x.dev/" ^ file) ~file ~bytes:s d.nodes)))
+        | _ -> failwith "parse")
+      [
+        ("a/", head ~ld:(ld "2026-05-02") "A" "a" "https://x.dev/a/");
+        ("n/", head ~robots:"noindex" "N" "n" "https://x.dev/n/");
+        ("b/", head "B" "b" "https://x.dev/b/");
+      ]
+  in
+  let msgs =
+    List.map (fun (d : Diagnostic.t) -> (Rule_id.to_string d.rule, d.message)) (sitemap parsed xml)
+  in
+  List.exists (fun (r, m) -> r = "seo.sitemap" && Text.contains m "more than once") msgs
+  && List.exists (fun (r, m) -> r = "seo.sitemap" && Text.contains m "a page marked noindex") msgs
+  && List.exists
+       (fun (r, m) ->
+         r = "seo.sitemap"
+         && Text.contains m "does not list this page's canonical URL https://x.dev/b/")
+       msgs
+  && List.exists
+       (fun (r, m) ->
+         r = "seo.lastmod" && Text.contains m "2026-05-01 and the page's dateModified 2026-05-02")
+       msgs
+  && entries "<urlset><url><loc>x</loc></url></urlset>" = []

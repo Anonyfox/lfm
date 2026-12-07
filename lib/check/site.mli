@@ -10,5 +10,9 @@ val summarize : Ctx.t -> summary
 val check : summary list -> Lfm_base.Diagnostic.t list
 (** In page order; each finding at the level the page that holds it sets. *)
 
+val sitemap : summary list -> string -> Lfm_base.Diagnostic.t list
+(** A sitemap.xml of a site lfm did not build, against its pages: [seo.sitemap] and [seo.lastmod].
+*)
+
 val duplicates : Lfm_base.Rule.t
 val rules : Lfm_base.Rule.t list

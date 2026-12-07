@@ -5,11 +5,18 @@ open Lfm_site
 
 type output = Output.t
 
+type config = {
+  level : Lfm_base.Rule_id.t -> Lfm_check.Page.level option;
+  budget : string -> int option;
+  offers : Lfm_check.Page.offer list;
+}
+
 type result = {
   pages : int;
   outputs : output list;
   findings : Diagnostic.t list;
   partial : bool;
+  configs : (string * config) list;
   images : Media.stats;
 }
 
@@ -405,7 +412,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       assets.files;
     Hashtbl.find_opt t
   in
-  let checked =
+  let checked, configs =
     let levels = Hashtbl.create 64 in
     List.iter
       (fun (l : Model.page_in) ->
@@ -449,19 +456,33 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             | _ -> ())
         | _ -> ())
       model.pages;
-    offer_findings
-    @ Prof.stage "check" (fun () ->
-        Lfm_check.Catalogue.run_site ~par
-          (List.map
-             (fun (r : Oracle.read) ->
-               Lfm_check.Page.v ?at:r.at
-                 ?level:(Hashtbl.find_opt levels r.page.file)
-                 ?url:(Hashtbl.find_opt urls r.page.file)
-                 ?budget:(Hashtbl.find_opt budgets r.page.file)
-                 ?offers:(Hashtbl.find_opt offers r.page.file)
-                 ?styles:(Hashtbl.find_opt styles r.page.file)
-                 ~asset ~shipped:shipped_file ~file:r.page.file ~bytes:r.page.bytes r.browser)
-             reads))
+    (* What each output page's config sets, for lfm check of this site's output. *)
+    let configs =
+      List.map
+        (fun (l : Model.page_in) ->
+          let f = Filename.concat l.page.dir "page.html" in
+          ( Model.output_file ~slash l.page.path,
+            {
+              level = Option.value ~default:(fun _ -> None) (Hashtbl.find_opt levels f);
+              budget = Option.value ~default:(fun _ -> None) (Hashtbl.find_opt budgets f);
+              offers = Option.value ~default:[] (Hashtbl.find_opt offers f);
+            } ))
+        loaded
+    in
+    ( offer_findings
+      @ Prof.stage "check" (fun () ->
+          Lfm_check.Catalogue.run_site ~par
+            (List.map
+               (fun (r : Oracle.read) ->
+                 Lfm_check.Page.v ?at:r.at
+                   ?level:(Hashtbl.find_opt levels r.page.file)
+                   ?url:(Hashtbl.find_opt urls r.page.file)
+                   ?budget:(Hashtbl.find_opt budgets r.page.file)
+                   ?offers:(Hashtbl.find_opt offers r.page.file)
+                   ?styles:(Hashtbl.find_opt styles r.page.file)
+                   ~asset ~shipped:shipped_file ~file:r.page.file ~bytes:r.page.bytes r.browser)
+               reads)),
+      configs )
   in
   let outputs =
     List.map
@@ -558,6 +579,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           public_findings;
         ];
     partial = not whole_site;
+    configs;
     images = assets.images;
   }
 
