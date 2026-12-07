@@ -3318,8 +3318,20 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        rules could not run.
      - **`jsonld.faq` reads collapsed `<details>`** as Go did; an answer in a closed `<details>`
        is visible to readers and accepted by search engines.
+     - **The copy family** (2026-12-07): the shared engine's rules over the page's copy, block by
+       block, through Rust's regex; `copy.tells`, `copy.placeholder`, `copy.actions`; `copyBans`,
+       `copyRequires` and `copyAllow` read with one `copy.config` finding per mistake; pages only
+       add to the site's bans and requirements; `copy.triplets` and `copy.cross-page` across a site.
+     - **`copy.machine`**, redesigned and refit (section 13): features in OCaml, predictability in
+       Rust, a corpus rebuilt from public sources and 600 generated texts, a reproducible trainer.
+     - **Text targets**: `lfm check` on `.txt` and `.md` (`Prose` reads Markdown as a page's blocks)
+       runs the copy rules at the lines of their blocks; `--lang` names the language.
+     - **`template.empty` and `template.unused`**; `template.inactive` is retired (section 6.1).
+     - **HTML compaction** in the serialiser, proven by the oracle (`html.compaction`).
+     - **`links.declared`** also reads URLs typed into visible copy.
+     - **`concept.fidelity` moves to step 5**: it compares a page with its `concept.md`, which the
+       concept checks of step 5 read first.
      - **Still to do:**
-       - Text targets (`.txt`, `.md`, `--lang`) come with the copy family.
        - Several fixes quote lfm's template syntax (`{{ page.url }}`), which says nothing on a
          foreign site; the final audit words them for both.
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
