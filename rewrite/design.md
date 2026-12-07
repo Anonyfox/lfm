@@ -3489,8 +3489,13 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - Cursor's hook covers `Write`, `Delete` and `Shell`, reads the CLI's `workspace_roots`, refuses
        a hooks file that is not JSON instead of replacing it, and gets the Stop gate through
        `followup_message`.
-     - Re-verified on Codex 0.174 and Claude Code 2.1.332: edits, a shell `rm`, and the Stop gate.
-       Cursor's CLI was not logged in, so its payloads were replayed through the real binary.
+     - A site lfm cannot read as a site (a page's `lfm.json` deleted, a file where only pages
+       belong) used to make the hook silent and the Stop gate blind. Its discovery findings are now
+       the verdict, under a digest of them: told once, and blocking the end of the turn.
+     - Re-verified on Codex 0.174 and Claude Code 2.1.332 (edits, a shell `rm`, the Stop gate) and
+       on the Cursor CLI 2026.12.04 with a global attach (an edit, a `Delete` that breaks the
+       structure). Cursor shows `additional_context` to the model. Its stop event did not fire in
+       `-p` mode, so its Stop gate is checked only with replayed payloads.
    - **The watcher**: `notify` through kqueue (macOS) and inotify (Linux). FSEvents is left out: it
      links CoreServices, which macOS would load into every lfm process. A watch raises the open-file
      limit (kqueue holds a descriptor per file); changes coalesce until 20 ms pass without one.

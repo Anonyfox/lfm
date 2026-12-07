@@ -46,8 +46,8 @@ let cwd j =
 
 (* ── The site ── *)
 
-(* The site above a folder: the nearest lfm-root.json, else the page's own lfm.json. *)
-let project_of dir =
+(* The folder of the site above a folder: the nearest lfm-root.json, else the page's own lfm.json. *)
+let root_of dir =
   let rec up d f =
     if f d then Some d
     else
@@ -55,10 +55,10 @@ let project_of dir =
       if p = d then None else up p f
   in
   let has name d = Sys.file_exists (Filename.concat d name) in
-  let target =
-    match up dir (has "lfm-root.json") with Some r -> Some r | None -> up dir (has "lfm.json")
-  in
-  Option.bind target (fun t ->
+  match up dir (has "lfm-root.json") with Some r -> Some r | None -> up dir (has "lfm.json")
+
+let project_of dir =
+  Option.bind (root_of dir) (fun t ->
       match D.discover Lfm_compile.Project.fs t with Ok p -> Some p | Error _ -> None)
 
 let start_dir file cwd =
@@ -69,11 +69,10 @@ let start_dir file cwd =
 [@@ocamlformat "disable"]
 
 (* How the agent calls the place: the page it edited, else the site's folder. *)
-let place project file =
-  let root = State.root project in
+let place root project file =
   let base = Filename.basename root in
   match (project, file) with
-  | D.Site { pages; _ }, Some f -> (
+  | Some (D.Site { pages; _ }), Some f -> (
       let f = if Filename.is_relative f then Filename.concat root f else f in
       match List.find_opt (fun (p : D.page) -> Fs.is_under ~dir:p.dir f) pages with
       | Some p when p.path <> "/" -> String.sub p.path 1 (String.length p.path - 1)
@@ -195,24 +194,42 @@ let feedback ~root ~name ~(cursor : cursor option) (v : Verdict.t) =
 
 (* ── The two events ── *)
 
+(* The verdict of the site at [root]. A site lfm cannot read as a site (a file where only pages
+   belong, a page without its template) has nothing to compile: its verdict is those findings, under
+   a digest of them, so it is told once and gates the end of the turn like any error. *)
+let judge ~verdict root =
+  match D.discover Lfm_compile.Project.fs root with
+  | Ok project -> Result.map (fun (v, _) -> (Some project, v)) (verdict project)
+  | Error ds ->
+      Ok
+        ( None,
+          {
+            Verdict.digest =
+              "structure-" ^ Digest.to_hex (Digest.string (String.concat "\n" (List.map key ds)));
+            pages = 0;
+            ms = 0.;
+            findings = ds;
+            published = false;
+            time = Unix.gettimeofday ();
+          } )
+
 let after_tool ~verdict ~(harness : Harness.t) json =
   let file = edited json in
-  match project_of (start_dir file (cwd json)) with
+  match root_of (start_dir file (cwd json)) with
   | None -> ""
-  | Some project ->
-      let root = State.root project in
+  | Some root ->
       let s = session json in
       let cf = cursor_file root harness.id s in
       let cursor = read_cursor cf in
       touch harness.id s root;
-      (match verdict project with
-      | Ok ((v : Verdict.t), _) ->
+      (match judge ~verdict root with
+      | Ok (project, (v : Verdict.t)) ->
           write_cursor cf
             { digest = v.digest; seen = List.map key v.findings; blocked = (match cursor with Some c -> c.blocked | None -> "") };
-          feedback ~root ~name:(place project file) ~cursor v
+          feedback ~root ~name:(place root project file) ~cursor v
       | Error why ->
           (* The cursor stays: what this tool changed is told with the next one. *)
-          Printf.sprintf "lfm %s · not checked: %s The next tool's answer includes this change; lfm agent wait shows the verdict." (place project file) why)
+          Printf.sprintf "lfm %s · not checked: %s The next tool's answer includes this change; lfm agent wait shows the verdict." (place root None file) why)
 [@@ocamlformat "disable"]
 
 (* At the end of a turn: the first touched site with errors, once per verdict. *)
@@ -220,12 +237,9 @@ let at_stop ~verdict ~(harness : Harness.t) json =
   let s = session json in
   List.find_map
     (fun root ->
-      match D.discover Lfm_compile.Project.fs root with
+      match judge ~verdict root with
       | Error _ -> None
-      | Ok project ->
-          match verdict project with
-          | Error _ -> None
-          | Ok ((v : Verdict.t), _) ->
+      | Ok (project, (v : Verdict.t)) ->
           let cf = cursor_file root harness.id s in
           let cursor = read_cursor cf in
           let blocked = match cursor with Some c -> c.blocked | None -> "" in
@@ -237,7 +251,7 @@ let at_stop ~verdict ~(harness : Harness.t) json =
             Some
               (cap
                  (Printf.sprintf "%s has %s: %s %s %s Fix it before finishing; lfm compile shows all."
-                    (place project None) (plural (Verdict.errors v) "error") (Rule_id.to_string first.rule)
+                    (place root project None) (plural (Verdict.errors v) "error") (Rule_id.to_string first.rule)
                     (where root first) first.message))))
     (touched harness.id s)
 [@@ocamlformat "disable"]
@@ -319,3 +333,28 @@ let%test "a site locked past the hook's wait: told it was not checked, then told
   let next = run ~harness ~stop:false ~input:payload () in
   (match busy with Ok t -> Text.contains t "not checked" | Error _ -> false)
   && Text.contains next "page.nope"
+
+let%test "a site lfm cannot read as a site: its structure told once, and the turn's end blocked" =
+  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
+  let old = Sys.getenv_opt "XDG_STATE_HOME" in
+  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
+  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old))
+  @@ fun () ->
+  let root = Filename.concat d "site" in
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
+  (* A page's template in a folder with no lfm.json: the page's config was deleted. *)
+  w "pricing/page.html" "<h1>Pricing</h1>";
+  let harness = Option.get (Registry.find "cursor") in
+  let payload =
+    Printf.sprintf {|{"conversation_id":"c3","workspace_roots":[%s]}|} (Harness.json_string root)
+  in
+  let hook ?(stop = false) () = run ~harness ~stop ~input:payload () in
+  let first = hook () in
+  let again = hook () in
+  let block = hook ~stop:true () in
+  Text.contains first "site.structure"
+  && Text.contains first "pricing/page.html"
+  && again = ""
+  && Text.contains block "followup_message"
+  && Text.contains block "site.structure"
