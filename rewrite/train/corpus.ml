@@ -360,7 +360,7 @@ let corpus_rows ~out lang =
     (Fs.read (Filename.concat out (Printf.sprintf "human/wikipedia-%s.jsonl" lang)));
   rows
 
-(* Human reference texts for the predictability features (lib/lang/references/human-<lang>.txt):
+(* Human reference texts for the predictability features (native/rust/assets/references/human-<lang>.txt):
    about [size] bytes of running prose per language from Wikipedia articles the corpus does not
    hold (its rows are read from the corpus and skipped), with their attribution. *)
 let references ~out ~size =
@@ -411,11 +411,11 @@ let references ~out ~size =
             | _ -> ()
           done;
           Fs.write_atomic
-            (Printf.sprintf "lib/lang/references/human-%s.txt" lang)
+            (Printf.sprintf "native/rust/assets/references/human-%s.txt" lang)
             (Buffer.contents b);
           Printf.printf "human-%s: %d bytes\n%!" lang (Buffer.length b))
     langs;
-  Fs.write_atomic "lib/lang/references/SOURCES.md" (Buffer.contents sources)
+  Fs.write_atomic "native/rust/assets/references/SOURCES.md" (Buffer.contents sources)
 
 let () =
   let args = List.tl (Array.to_list Sys.argv) in

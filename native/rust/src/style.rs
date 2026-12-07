@@ -77,9 +77,11 @@ impl NetProvider for MemNet {
 }
 
 /// Stylo's preferences as Blitz sets them (the properties browsers have that Servo keeps behind
-/// preferences: backdrop-filter, masks, scroll-behavior and more), before any property name is read.
+/// preferences: backdrop-filter, masks, scroll-behavior and more), before any property name is read;
+/// and SVG text drawn with the fallback, as every other text is, never with the system's fonts.
 fn prefs() {
     let _ = blitz_dom::UserAgentStylesheet::default_sheet();
+    blitz_dom::util::set_svg_fonts(vec![Arc::new(FALLBACK)]);
 }
 
 /// One font context for every document: the fallback registered once, never system fonts.
@@ -435,6 +437,34 @@ mod tests {
         super::prefs();
         for p in ["backdrop-filter", "-webkit-text-fill-color", "mask-image", "filter", "background-clip", "scroll-behavior"] {
             assert!(blitz_dom::css_property_is_supported(p), "{p}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod speed {
+    use super::*;
+
+    /// cargo test --release style::speed -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn first_and_later_pages() {
+        let t = std::time::Instant::now();
+        prefs();
+        eprintln!("prefs (default stylesheet, Stylo preferences): {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
+        let t = std::time::Instant::now();
+        let _ = font_context();
+        eprintln!("font context: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
+        let props: Vec<LonghandId> = ["color", "display", "font-family", "background-image", "box-shadow"]
+            .iter().filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id())).collect();
+        let net = Arc::new(MemNet { files: HashMap::new(), scheme: false, reduce: false });
+        // An inline SVG: its first one in a process once cost tens of milliseconds (system fonts).
+        let page = (r#"<!doctype html><html lang="en"><head><style>.card{padding:1rem;border:1px solid #ddd;display:grid}</style></head><body><main><h1>T</h1><div class="card"><svg viewBox="0 0 1 1"><text>A</text></svg><p>One</p></div><div class="card"><p>Two</p></div><div class="card"><p>Three</p></div></main></body></html>"#.to_string(), "https://x.dev/".to_string());
+        let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];
+        for i in 0..5 {
+            let t = std::time::Instant::now();
+            std::hint::black_box(one(&page, &net, &props, &viewports));
+            eprintln!("page {i}: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         }
     }
 }

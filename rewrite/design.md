@@ -2417,7 +2417,8 @@ predictability from Rust.
 - *Predictability* (`native/rust/src/predict.rs`): bits per byte under an adaptive byte context model,
   orders 0 to 5 interpolated with Witten-Bell weights, alone and primed with three reference texts of
   the window's language: stock generated copy and plain current-model output (both written for lfm), and
-  human prose (Wikipedia, CC BY-SA, from articles the corpus does not hold; `lib/lang/references`).
+  human prose (Wikipedia, CC BY-SA, from articles the corpus does not hold), in
+  `native/rust/assets/references`.
   Priming adds a reference's counts, built once per process, to the window's growing counts, so one
   pass scores the window alone and after each reference. Four features: bits alone, and the bits each
   reference saves.

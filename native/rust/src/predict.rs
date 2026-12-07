@@ -1,23 +1,20 @@
 //! Predictability for copy.machine (design section 13): how many bits each paragraph of a window costs
-//! under an adaptive byte context model, alone and primed with reference texts.
+//! under an adaptive byte context model, alone and primed with its language's reference texts.
 //!
 //! The model interpolates orders 0 to 5 with Witten-Bell weights: a context that has seen `t` bytes,
 //! `u` of them distinct, gives a byte it has seen `n` times the probability `(n + u·p') / (t + u)`,
 //! where `p'` is the next shorter context's estimate and 1/256 lies below order 0. Counts grow as the
-//! window is read, so the window predicts itself. A reference's counts are built once per process and
-//! added to the window's: the window is read once, and every byte is scored alone and after each
-//! reference in the same pass. No reference is ever read again for a window.
-use crate::util::{lock, par_map, Frame};
+//! window is read, so the window predicts itself. The references' counts are made when lfm is built
+//! (`build.rs`) and added to the window's: the window is read once, and every byte is scored alone and
+//! after each reference in the same pass.
+use crate::predict_counts::{self, context, symbol, Each, Seen, ORDER, REFS};
+use crate::util::{par_map, Frame};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::OnceLock;
 
-/// The longest context, in bytes.
-const ORDER: usize = 5;
-
-/// The most references a window is scored after.
-pub const REFS: usize = 3;
+include!(concat!(env!("OUT_DIR"), "/references.rs"));
 
 /// Keys are exact packings, so one multiplication spreads them over the table.
 #[derive(Default)]
@@ -31,51 +28,32 @@ impl Hasher for Mix {
 
 type Map<V> = HashMap<u64, V, BuildHasherDefault<Mix>>;
 
-/// The context of `order` bytes, from the last bytes read (`last`, newest lowest): the bytes and the
-/// order, packed exactly.
-fn context(last: u64, order: usize) -> u64 {
-    let bytes = if order == 0 { 0 } else { last & (u64::MAX >> (64 - 8 * order)) };
-    ((order as u64) << 40) | bytes
-}
-
-fn symbol(ctx: u64, b: u8) -> u64 { (ctx << 8) | b as u64 }
-
-/// The frozen counts of up to `REFS` reference texts, side by side, so one lookup serves them all.
+/// The frozen counts of a language's reference texts, side by side, so one lookup serves them all.
 #[derive(Default)]
 struct Set {
-    /// Context → per reference: bytes seen, distinct bytes seen.
-    seen: Map<[(u32, u32); REFS]>,
-    /// Context and byte → per reference: times seen.
-    each: Map<[u32; REFS]>,
+    seen: Map<Seen>,
+    each: Map<Each>,
+    /// How many reference texts it holds.
+    refs: usize,
 }
 
 impl Set {
-    fn of(texts: &[&[u8]]) -> Set {
-        assert!(texts.len() <= REFS);
-        // Prose has about one distinct context and 1.5 context-byte pairs per byte over orders 0 to 5
-        // (42,585 and 73,405 for the 49 KB of the English references): room for that, so the tables
-        // rarely grow and never reserve memory they do not fill.
-        let n: usize = texts.iter().map(|t| t.len()).sum();
-        let mut c = Set { seen: Map::with_capacity_and_hasher(n, Default::default()), each: Map::with_capacity_and_hasher(n * 3 / 2, Default::default()) };
-        for (r, text) in texts.iter().enumerate() {
-            let mut last = 0u64;
-            for (i, &b) in text.iter().enumerate() {
-                for order in 0..=ORDER.min(i) {
-                    let ctx = context(last, order);
-                    let n = &mut c.each.entry(symbol(ctx, b)).or_default()[r];
-                    *n += 1;
-                    let first = *n == 1;
-                    let s = &mut c.seen.entry(ctx).or_default()[r];
-                    s.0 += 1;
-                    if first {
-                        s.1 += 1;
-                    }
-                }
-                last = (last << 8) | b as u64;
-            }
-        }
-        c
+    /// Counts encoded by `predict_counts::encode`, in tables sized exactly.
+    fn decode(data: &[u8]) -> Set {
+        let (contexts, pairs) = predict_counts::sizes(data);
+        let mut seen = Map::with_capacity_and_hasher(contexts, Default::default());
+        let mut each = Map::with_capacity_and_hasher(pairs, Default::default());
+        let refs = predict_counts::decode(data, |k, v| { seen.insert(k, v); }, |k, v| { each.insert(k, v); });
+        Set { seen, each, refs }
     }
+}
+
+/// A language's reference counts, decoded on its first use in a process.
+fn references(lang: &str) -> Option<&'static Set> {
+    static SETS: OnceLock<Vec<OnceLock<Set>>> = OnceLock::new();
+    let sets = SETS.get_or_init(|| REFERENCES.iter().map(|_| OnceLock::new()).collect());
+    let i = REFERENCES.iter().position(|(l, _)| *l == lang)?;
+    Some(sets[i].get_or_init(|| Set::decode(REFERENCES[i].1)))
 }
 
 /// The cost in bits of every byte of `text`: `[model][byte]`, model 0 alone, then each of the `refs`
@@ -168,73 +146,36 @@ fn bits(paragraphs: &[&[u8]], set: &Set, refs: usize) -> Vec<Vec<f64>> {
         .collect()
 }
 
-/// A set's counts, built once per process for its key and texts.
-fn set(key: &str, texts: Vec<&[u8]>) -> Arc<Set> {
-    /// A set's texts, kept to tell a changed set from the cached one, and its counts.
-    type Cached = (Vec<Vec<u8>>, Arc<Set>);
-    static CACHE: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    if let Some((_, c)) = lock(cache).get(key).filter(|(same, _)| same.iter().map(|v| &v[..]).eq(texts.iter().copied())) {
-        return c.clone();
-    }
-    let c = Arc::new(Set::of(&texts));
-    lock(cache).insert(key.to_string(), (texts.iter().map(|t| t.to_vec()).collect(), c.clone()));
-    c
-}
-
-#[derive(Deserialize)]
-struct References {
-    /// Names the texts for the cache, such as "en".
-    key: String,
-    texts: Vec<[u64; 2]>,
-}
-
 #[derive(Deserialize)]
 struct Window {
     paragraphs: Vec<[u64; 2]>,
-    /// The index of its references in the request, or none.
-    set: Option<usize>,
+    /// The language whose references score it too; none, or one without references, scores it alone.
+    lang: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Request {
-    sets: Vec<References>,
     windows: Vec<Window>,
 }
 
 #[derive(Serialize)]
 struct Response {
-    /// Per window, per model (alone, then each text of its set), per paragraph: bits.
+    /// Per window, per model (alone, then each reference of its language), per paragraph: bits.
     bits: Vec<Vec<Vec<f64>>>,
 }
 
 pub fn measure(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
-    let sets = req
-        .sets
-        .iter()
-        .map(|r| {
-            if r.texts.len() > REFS {
-                return Err(format!("{} references in {}, more than {REFS}", r.texts.len(), r.key));
-            }
-            let texts = r.texts.iter().map(|&b| frame.blob(b)).collect::<Result<Vec<_>, _>>()?;
-            Ok((set(&r.key, texts), r.texts.len()))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let none = (Arc::new(Set::default()), 0);
+    let none = Set::default();
     let windows = req
         .windows
         .iter()
         .map(|w| {
             let paragraphs = w.paragraphs.iter().map(|&b| frame.blob(b)).collect::<Result<Vec<_>, _>>()?;
-            let s = match w.set {
-                Some(k) => sets.get(k).ok_or_else(|| format!("no reference set {k}"))?,
-                None => &none,
-            };
-            Ok((paragraphs, s))
+            Ok((paragraphs, w.lang.as_deref().and_then(references).unwrap_or(&none)))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let one = |(paragraphs, (set, n)): &(Vec<&[u8]>, &(Arc<Set>, usize))| bits(paragraphs, set, *n);
+    let one = |(paragraphs, set): &(Vec<&[u8]>, &Set)| bits(paragraphs, set, set.refs);
     let bits = if windows.len() > 1 { par_map(&windows, one, |_, _| Vec::new()) } else { windows.iter().map(one).collect() };
     crate::util::answer(&Response { bits })
 }
@@ -243,8 +184,10 @@ pub fn measure(frame: &Frame) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    fn per_byte(text: &str, set: &Set, n: usize) -> Vec<f64> {
-        bits(&[text.as_bytes()], set, n).iter().map(|m| m[0] / (text.len() + 2) as f64).collect()
+    fn set_of(texts: &[&[u8]]) -> Set { Set::decode(&predict_counts::encode(texts)) }
+
+    fn per_byte(text: &str, set: &Set) -> Vec<f64> {
+        bits(&[text.as_bytes()], set, set.refs).iter().map(|m| m[0] / (text.len() + 2) as f64).collect()
     }
 
     #[test]
@@ -252,9 +195,9 @@ mod tests {
         let varied = "The quick brown fox jumps over the lazy dog while seven wizards hex jolly bakers.";
         let repeated = "the cat sat. the cat sat. the cat sat. the cat sat. the cat sat. the cat sat.";
         let empty = Set::default();
-        assert!(per_byte(repeated, &empty, 0)[0] < per_byte(varied, &empty, 0)[0]);
-        let r = Set::of(&[varied.as_bytes(), b"nothing alike at all"]);
-        let [alone, primed, other] = per_byte(varied, &r, 2)[..] else { panic!() };
+        assert!(per_byte(repeated, &empty)[0] < per_byte(varied, &empty)[0]);
+        let r = set_of(&[varied.as_bytes(), b"nothing alike at all"]);
+        let [alone, primed, other] = per_byte(varied, &r)[..] else { panic!() };
         assert!(primed < alone / 2.0, "{primed} {alone}");
         assert!(other > primed && other < alone, "{other}");
     }
@@ -263,7 +206,7 @@ mod tests {
     fn probabilities_sum_to_one() {
         // Each byte's estimate is a distribution over all 256 bytes, alone and after each reference.
         let text = b"abracadabra abracadabra";
-        let r = Set::of(&[b"cadabra alakazam", b"zzz"]);
+        let r = set_of(&[b"cadabra alakazam", b"zzz"]);
         for split in [0, 1, 3, 11, text.len()] {
             for m in 0..3 {
                 let sum: f64 = (0..=255u8)
@@ -285,6 +228,18 @@ mod tests {
         let b = bits(&[b"One paragraph here.\n\nAnd another one."], &empty, 0);
         assert!(((a[0][0] + a[0][1]) - b[0][0]).abs() < 1e-9);
     }
+
+    #[test]
+    fn the_built_references_decode_to_what_their_texts_count() {
+        // The counts lfm was built with are the counts of the texts in assets/references.
+        let kinds = ["generic", "current", "human"];
+        let texts: Vec<Vec<u8>> = kinds.iter().map(|k| std::fs::read(format!("assets/references/{k}-en.txt")).unwrap()).collect();
+        let fresh = set_of(&texts.iter().map(|t| t.as_slice()).collect::<Vec<_>>());
+        let built = references("en").expect("English has references");
+        assert_eq!((built.refs, built.seen.len(), built.each.len()), (3, fresh.seen.len(), fresh.each.len()));
+        assert!(fresh.each.iter().all(|(k, v)| built.each.get(k) == Some(v)));
+        assert!(references("xx").is_none());
+    }
 }
 
 #[cfg(test)]
@@ -294,20 +249,19 @@ mod speed {
     /// cargo test --release predict::speed -- --ignored --nocapture
     #[test]
     #[ignore]
-    fn a_window_against_three_references() {
-        let reference = |k: &str| std::fs::read(format!("../../lib/lang/references/{k}-en.txt")).unwrap();
-        let (g, c, h) = (reference("generic"), reference("current"), reference("human"));
-        let t = std::time::Instant::now();
-        let set = Set::of(&[&g, &c, &h]);
-        eprintln!("{:.3} ms to build the English references ({} KB)", t.elapsed().as_secs_f64() * 1000.0, (g.len() + c.len() + h.len()) / 1024);
-        eprintln!("{} contexts, {} context-byte pairs", set.seen.len(), set.each.len());
-        let text = std::fs::read("../../lib/lang/references/human-de.txt").unwrap();
-        let window: Vec<&[u8]> = text[..3200].split(|&b| b == b'\n').filter(|p| !p.is_empty()).collect();
-        let t = std::time::Instant::now();
-        let n = 100;
-        for _ in 0..n {
-            std::hint::black_box(bits(&window, &set, 3));
+    fn first_use_and_a_window() {
+        for lang in ["en", "de", "fr", "es", "it", "pt", "nl", "pl"] {
+            let t = std::time::Instant::now();
+            let s = references(lang).unwrap();
+            eprintln!("{lang}: decoded in {:.2} ms ({} contexts, {} pairs)", t.elapsed().as_secs_f64() * 1e3, s.seen.len(), s.each.len());
         }
-        eprintln!("{:.3} ms per 3.2 KB window, 4 models", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
+        let text = std::fs::read("assets/references/human-de.txt").unwrap();
+        let window: Vec<&[u8]> = text[..3200].split(|&b| b == b'\n').filter(|p| !p.is_empty()).collect();
+        let set = references("en").unwrap();
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            std::hint::black_box(bits(&window, set, set.refs));
+        }
+        eprintln!("{:.3} ms per 3.2 KB window, 4 models", t.elapsed().as_secs_f64() * 1e3 / 100.0);
     }
 }

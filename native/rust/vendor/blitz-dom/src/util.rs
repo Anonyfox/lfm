@@ -43,10 +43,24 @@ pub fn decode_font_bytes(bytes: &[u8]) -> Cow<'_, [u8]> {
 use std::sync::{Arc, LazyLock};
 #[cfg(feature = "svg")]
 use usvg::fontdb;
+/// lfm: the fonts SVG text is drawn with, given once by the embedder before the first document.
+/// Never the system's: styling must not depend on the machine it runs on, and scanning the system's
+/// fonts cost tens of milliseconds on the first page with an inline SVG.
+#[cfg(feature = "svg")]
+static SVG_FONTS: std::sync::OnceLock<Vec<Arc<dyn AsRef<[u8]> + Send + Sync>>> = std::sync::OnceLock::new();
+
+/// lfm: sets the fonts SVG text is drawn with; only the first call counts.
+#[cfg(feature = "svg")]
+pub fn set_svg_fonts(fonts: Vec<Arc<dyn AsRef<[u8]> + Send + Sync>>) {
+    let _ = SVG_FONTS.set(fonts);
+}
+
 #[cfg(feature = "svg")]
 pub(crate) static FONT_DB: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
     let mut db = fontdb::Database::new();
-    db.load_system_fonts();
+    for font in SVG_FONTS.get().into_iter().flatten() {
+        db.load_font_source(fontdb::Source::Binary(Arc::clone(font)));
+    }
     Arc::new(db)
 });
 

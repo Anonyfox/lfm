@@ -1,5 +1,4 @@
-; Languages (section 13): the AI-text estimate (copy.machine), its language data and the reference
-; texts its predictability features read.
+; Languages (section 13): the AI-text estimate (copy.machine) and its language data.
 
 (library
  (name lfm_lang)
@@ -8,12 +7,3 @@
   (backend fennec_hunt_runner))
  (preprocess
   (pps fennec_hunt_ppx)))
-
-(rule
- (targets references.ml)
- (deps
-  (glob_files references/*.txt))
- (action
-  (with-stdout-to
-   %{targets}
-   (run gen/embed.exe %{deps}))))

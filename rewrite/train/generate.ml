@@ -7,7 +7,7 @@
 
    480 prompts: 8 languages x the 6 genres lfm checks x 5 topics x 2 styles (plain, or asked to sound
    like a person), each sent to one model in turn: Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and two GPT
-   models. Topics avoid those of the reference texts in lib/lang/references. Keys come from
+   models. Topics avoid those of the reference texts in native/rust/assets/references. Keys come from
    ANTHROPIC_API_KEY and OPENAI_API_KEY. Texts go to ~/.cache/lfm-corpus/generated/<model>.jsonl in
    corpus.ml's format. *)
 open Lfm_base

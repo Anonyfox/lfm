@@ -14,9 +14,27 @@ type t = {
   person : string list;
 }
 
-(* Whole words or phrases in any script, case-insensitive: the boundaries take no characters, so
-   neighbouring matches all count. *)
-let words alternation = {|(?i)\b{start-half}(?:|} ^ alternation ^ {|)\b{end-half}|}
+(* Whole words or phrases in any script, matched in lowercased text: the boundaries take no
+   characters, so neighbouring matches all count. *)
+let words alternation = {|\b{start-half}(?:|} ^ alternation ^ {|)\b{end-half}|}
+
+(* A pattern's literal letters, escapes (\S, \p{L}, \x{1F300}) left out: what must be lowercase. *)
+let literal_letters p =
+  let n = String.length p and b = Buffer.create (String.length p) in
+  let rec go i =
+    if i >= n then ()
+    else if p.[i] = '\\' && i + 1 < n then
+      let j = i + 2 in
+      if j < n && p.[j] = '{' then
+        match String.index_from_opt p j '}' with Some k -> go (k + 1) | None -> go j
+      else go j
+    else (
+      Buffer.add_char b p.[i];
+      go (i + 1))
+  in
+  go 0;
+  Buffer.contents b
+
 let suffixes stems plurals = List.concat_map (fun s -> List.map (fun p -> s ^ p) plurals) stems
 
 let all =
@@ -28,7 +46,7 @@ let all =
         gaps = words {|it(?:'|’)s not (?:just |only |about )?[^.!?]{1,40}[,;—–-] ?it(?:'|’)s|isn(?:'|’)t (?:just|about) [^.!?]{1,40}[.,;] ?it(?:'|’)s|more than (?:a|an|just) [^.!?]{1,30}[,;—–] ?it(?:'|’)s|not because [^.!?]{1,60} but because|};
         negation = [ "not"; "never"; "no"; "isn't"; "isn’t"; "aren't"; "aren’t"; "don't"; "don’t"; "doesn't"; "doesn’t"; "won't"; "won’t" ];
         correction = [ "It's"; "It’s"; "It is"; "That's"; "That’s"; "This is"; "Instead"; "Rather"; "What matters"; "The real" ];
-        participle = {|(?i),\s+\p{L}+ing\b{end-half}|};
+        participle = {|,\s+\p{L}+ing\b{end-half}|};
         nominal = suffixes [ "tion"; "sion"; "ment"; "ness"; "ity"; "ance"; "ence"; "ism" ] [ ""; "s" ];
         person = [ "i"; "me"; "my"; "mine"; "we"; "us"; "our"; "you"; "your"; "yours"; "i'm"; "i’m"; "we're"; "we’re"; "you're"; "you’re"; "i've"; "i’ve" ];
       } );
@@ -39,7 +57,7 @@ let all =
         gaps = words {|es geht nicht (?:nur |darum |um )[^.!?]{1,60}(?:es geht|sondern)|mehr als (?:ein|eine|nur) [^.!?]{1,30}[,;—–] ?(?:es|das) ist|};
         negation = [ "nicht"; "kein"; "keine"; "keinen"; "keinem"; "keiner"; "nie"; "niemals" ];
         correction = [ "Es ist"; "Das ist"; "Sondern"; "Es geht"; "Entscheidend ist"; "Was zählt"; "Stattdessen" ];
-        participle = {|(?i),\s+(?:wobei|womit|wodurch|was (?:zeigt|bedeutet|unterstreicht))\b{end-half}|};
+        participle = {|,\s+(?:wobei|womit|wodurch|was (?:zeigt|bedeutet|unterstreicht))\b{end-half}|};
         nominal = suffixes [ "ung"; "heit"; "keit"; "ität"; "ismus"; "schaft" ] [ ""; "en" ];
         person = [ "ich"; "mir"; "mich"; "mein"; "meine"; "meinen"; "meinem"; "meiner"; "wir"; "uns"; "unser"; "unsere"; "du"; "dir"; "dich"; "dein"; "deine"; "deinen"; "ihr"; "euch"; "euer"; "sie" ];
       } );
@@ -50,7 +68,7 @@ let all =
         gaps = words {|il ne s'agit pas (?:seulement |simplement )?d[e'][^.!?]{1,60}mais d[e']|ce n'est pas (?:seulement |juste |qu')?[^.!?]{1,40}[,;—–] ?c'est|bien plus qu['e] [^.!?]{1,40}[,;—–] ?c'est|};
         negation = [ "pas"; "jamais"; "aucun"; "aucune"; "ne"; "n'"; "plus" ];
         correction = [ "C'est"; "C’est"; "Il s'agit"; "Il s’agit"; "Ce qui compte"; "En réalité"; "Au contraire"; "Plutôt" ];
-        participle = {|(?i),\s+(?:en )?\p{L}+ant\b{end-half}|};
+        participle = {|,\s+(?:en )?\p{L}+ant\b{end-half}|};
         nominal = suffixes [ "tion"; "sion"; "ment"; "ité"; "ance"; "ence"; "isme" ] [ ""; "s" ];
         person = [ "je"; "j'"; "me"; "m'"; "moi"; "mon"; "ma"; "mes"; "nous"; "notre"; "nos"; "vous"; "votre"; "vos"; "tu"; "te"; "toi"; "ton"; "ta"; "tes" ];
       } );
@@ -61,7 +79,7 @@ let all =
         gaps = words {|no se trata (?:solo |sólo )?de [^.!?]{1,60}sino de|no es (?:solo |sólo )?[^.!?]{1,40}[,;—–] ?es|más que un[a]? [^.!?]{1,40}[,;—–] ?es|};
         negation = [ "no"; "nunca"; "jamás"; "ni"; "tampoco" ];
         correction = [ "Es "; "Se trata"; "Lo que importa"; "En realidad"; "Sino"; "Al contrario" ];
-        participle = {|(?i),\s+\p{L}+(?:ando|iendo)\b{end-half}|};
+        participle = {|,\s+\p{L}+(?:ando|iendo)\b{end-half}|};
         nominal = suffixes [ "ción"; "sión"; "miento"; "dad"; "ancia"; "encia"; "ismo" ] [ ""; "es"; "s" ];
         person = [ "yo"; "me"; "mi"; "mis"; "conmigo"; "nosotros"; "nosotras"; "nos"; "nuestro"; "nuestra"; "tú"; "te"; "ti"; "tu"; "tus"; "vosotros"; "usted"; "ustedes" ];
       } );
@@ -72,7 +90,7 @@ let all =
         gaps = words {|non si tratta (?:solo )?di [^.!?]{1,60}ma di|non è (?:solo |soltanto )?[^.!?]{1,40}[,;—–] ?è|più di un[ao]? [^.!?]{1,40}[,;—–] ?è|};
         negation = [ "non"; "mai"; "né"; "nessun"; "nessuna" ];
         correction = [ "È "; "Si tratta"; "Quello che conta"; "In realtà"; "Piuttosto"; "Anzi" ];
-        participle = {|(?i),\s+\p{L}+(?:ando|endo)\b{end-half}|};
+        participle = {|,\s+\p{L}+(?:ando|endo)\b{end-half}|};
         nominal = suffixes [ "zione"; "zioni"; "sione"; "mento"; "menti"; "ità"; "anza"; "enza"; "ismo" ] [ "" ];
         person = [ "io"; "me"; "mi"; "mio"; "mia"; "miei"; "mie"; "noi"; "ci"; "nostro"; "nostra"; "tu"; "te"; "ti"; "tuo"; "tua"; "tuoi"; "voi"; "vi"; "vostro" ];
       } );
@@ -83,7 +101,7 @@ let all =
         gaps = words {|não se trata (?:apenas |só )?de [^.!?]{1,60}mas (?:sim )?de|não é (?:só |apenas )?[^.!?]{1,40}[,;—–] ?é|mais do que um[a]? [^.!?]{1,40}[,;—–] ?é|};
         negation = [ "não"; "nunca"; "nem"; "jamais"; "nenhum"; "nenhuma" ];
         correction = [ "É "; "Trata-se"; "O que importa"; "Na verdade"; "Mas sim"; "Pelo contrário" ];
-        participle = {|(?i),\s+\p{L}+(?:ando|endo|indo)\b{end-half}|};
+        participle = {|,\s+\p{L}+(?:ando|endo|indo)\b{end-half}|};
         nominal = suffixes [ "ção"; "ções"; "são"; "mento"; "mentos"; "dade"; "dades"; "ância"; "ência"; "ismo" ] [ "" ];
         person = [ "eu"; "me"; "mim"; "meu"; "minha"; "meus"; "minhas"; "nós"; "nos"; "nosso"; "nossa"; "tu"; "te"; "ti"; "teu"; "tua"; "você"; "vocês" ];
       } );
@@ -94,7 +112,7 @@ let all =
         gaps = words {|het gaat niet (?:alleen |enkel )?om [^.!?]{1,60}maar om|het is niet (?:alleen |zomaar )?[^.!?]{1,40}[,;—–] ?het is|meer dan een [^.!?]{1,40}[,;—–] ?het is|};
         negation = [ "niet"; "geen"; "nooit"; "niemand" ];
         correction = [ "Het is"; "Het gaat"; "Wat telt"; "In werkelijkheid"; "Integendeel" ];
-        participle = {|(?i),\s+\p{L}+ende?\b{end-half}|};
+        participle = {|,\s+\p{L}+ende?\b{end-half}|};
         nominal = suffixes [ "ing"; "ingen"; "heid"; "heden"; "tie"; "ties"; "iteit"; "isme" ] [ "" ];
         person = [ "ik"; "me"; "mij"; "mijn"; "wij"; "we"; "ons"; "onze"; "jij"; "je"; "jou"; "jouw"; "jullie"; "u"; "uw" ];
       } );
@@ -105,7 +123,7 @@ let all =
         gaps = words {|nie chodzi (?:tylko |wyłącznie )?o [^.!?]{1,60}(?:ale|lecz) o|to nie (?:tylko |jedynie )?[^.!?]{1,40}[,;—–] ?to|to coś więcej niż|};
         negation = [ "nie"; "nigdy"; "ani"; "żaden"; "żadna" ];
         correction = [ "To jest"; "Chodzi"; "Liczy się"; "W rzeczywistości"; "Wręcz przeciwnie"; "Lecz" ];
-        participle = {|(?i),\s+\p{L}+(?:ąc|wszy)\b{end-half}|};
+        participle = {|,\s+\p{L}+(?:ąc|wszy)\b{end-half}|};
         nominal = suffixes [ "anie"; "enie"; "ość"; "ości"; "acja"; "acje"; "izm" ] [ "" ];
         person = [ "ja"; "mnie"; "mi"; "mój"; "moja"; "moje"; "my"; "nas"; "nam"; "nasz"; "nasza"; "ty"; "ciebie"; "cię"; "ci"; "twój"; "twoja"; "wy"; "was"; "wasz" ];
       } );
@@ -113,3 +131,13 @@ let all =
 [@@ocamlformat "disable"]
 
 let find lang = List.assoc_opt lang all
+
+let%test "every pattern is lowercase, as the lowercased text it reads" =
+  List.for_all
+    (fun (_, l) ->
+      List.for_all
+        (fun p ->
+          let x = literal_letters p in
+          Lfm_base.Utf8.lowercase x = x)
+        [ l.habits; l.gaps; l.participle ])
+    all

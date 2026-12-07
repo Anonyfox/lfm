@@ -44,3 +44,6 @@ val validate_regex : string -> (unit, string) result
 
 val bans : ban list -> string array -> (int * int * string) list
 (** Every match: the ban's index, the block, the matched (normalised) text. *)
+
+val patterns : string list
+(** Every built-in pattern, for measurements. *)

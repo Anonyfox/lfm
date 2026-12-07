@@ -127,14 +127,16 @@ let language explicit text =
 (* ── Patterns ── *)
 
 let source_pattern =
-  {|(?i)quelle|laut |nach angaben|studie von|studie:|(?:report|bericht) [0-9]{4} (?:von|by) |umfrage von|umfrage:|source|according to|https?://|\[[0-9]+\]|}
+  {|quelle|laut |nach angaben|studie von|studie:|(?:report|bericht) [0-9]{4} (?:von|by) |umfrage von|umfrage:|source|according to|https?://|\[[0-9]+\]|}
 
-(* Every built-in pattern, in one list: the rules', the tells', the source test. *)
+(* Every built-in pattern, in one list: the rules', the tells', the source test. Texts are
+   normalised to lowercase first, so the patterns are lowercase and case-sensitive: case-insensitive
+   Unicode matching would only make every pattern costlier to compile. *)
 let rule_patterns = List.filter (fun (r : Copy_data.rule) -> r.pattern <> "") Copy_data.rules
 
 let patterns =
-  List.map (fun (r : Copy_data.rule) -> "(?i)" ^ r.pattern) rule_patterns
-  @ List.map (fun (t : Copy_data.tell) -> {|(?i)\b(?:|} ^ t.pattern ^ {|)\b|}) Copy_data.tells
+  List.map (fun (r : Copy_data.rule) -> r.pattern) rule_patterns
+  @ List.map (fun (t : Copy_data.tell) -> {|\b(?:|} ^ t.pattern ^ {|)\b|}) Copy_data.tells
   @ [ source_pattern ]
 
 let n_rules = List.length rule_patterns
@@ -398,9 +400,7 @@ let bans (bs : ban list) (blocks : string array) =
 
 let%fixture rules_in lang text = List.map (fun h -> h.rule) (analyze ~lang [| text |])
 
-let%test
-    "every rule reports its example and stays quiet on its quiet text [budget 150ms: the first \
-     call compiles every pattern]" =
+let%test "every rule reports its example and stays quiet on its quiet text" =
   List.for_all
     (fun (r : Copy_data.rule) ->
       let lang = if r.language = "any" then "en" else r.language in
@@ -449,3 +449,11 @@ let%test "allowances, language detection and bans" =
        [| "The Best in town!"; "Cheapest deals" |]
      = [ (0, 0, "best in town"); (1, 1, "cheapest") ]
   && Result.is_error (validate_regex "(")
+
+let%test "every built-in pattern is lowercase, as the texts it reads" =
+  List.for_all
+    (fun p ->
+      let l = Lfm_lang.Machine_lang.literal_letters p in
+      Utf8.lowercase l = l)
+    patterns
+  && Lfm_lang.Machine_lang.literal_letters {|\P{L}\S[A-Z]\x{1F300}|} = "[A-Z]"

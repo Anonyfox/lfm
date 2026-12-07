@@ -444,21 +444,6 @@ let vector ~known (ps : para array) (bits : float array array) =
     end;
     (f, n)
 
-(* ── References ── *)
-
-let reference kind lang = List.assoc_opt (kind ^ "-" ^ lang ^ ".txt") References.files
-
-(* Generic, current and human, in that order, as long as each exists: a missing one ends the list,
-   so a model index always names the same reference. *)
-let references lang =
-  let rec take = function
-    | [] -> []
-    | k :: rest -> ( match reference k lang with Some t -> t :: take rest | None -> [])
-  in
-  match take [ "generic"; "current"; "human" ] with
-  | [] -> None
-  | texts -> Some { Lfm_native.Predict.key = lang; texts }
-
 (* ── Windows ── *)
 
 let lang_of language =
@@ -529,7 +514,8 @@ let prepare texts =
     (fun lang ps ->
       let l = Option.get (Machine_lang.find lang) in
       let ps = List.sort_uniq compare ps in
-      match Lfm_native.Regex.scan [ l.habits; l.gaps; l.participle ] ps with
+      (* The patterns are lowercase; so is what they read. Only counts are taken. *)
+      match Lfm_native.Regex.scan [ l.habits; l.gaps; l.participle ] (List.map lower ps) with
       | Ok [| Ok h; Ok g; Ok p |] ->
           List.iteri
             (fun k para ->
@@ -561,10 +547,7 @@ let prepare texts =
       (fun (lang, _, strs, ws, _) ->
         List.map
           (fun idx ->
-            {
-              Lfm_native.Predict.paragraphs = List.map (fun i -> strs.(i)) idx;
-              references = references lang;
-            })
+            { Lfm_native.Predict.paragraphs = List.map (fun i -> strs.(i)) idx; lang = Some lang })
           ws)
       texts
   in
@@ -815,9 +798,7 @@ let%fixture text n =
          maybe a longer proof (if the dough lets us)."
         i)
 
-let%test
-    "features are finite; the language's habits and references count [budget 150ms: the first \
-     engine calls compile the patterns and build the references]" =
+let%test "features are finite; the language's habits and references count" =
   match
     measure
       [

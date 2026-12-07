@@ -7,6 +7,7 @@ mod css;
 mod html5;
 mod image;
 mod predict;
+mod predict_counts;
 mod regex;
 mod style;
 mod util;
