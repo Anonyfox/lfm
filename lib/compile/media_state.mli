@@ -53,6 +53,9 @@ val write_cached : t -> file:string -> string -> string -> string option
     under its content-addressed [name], written only when absent; [None], reported at [file], when
     [.lfm/] cannot take it. *)
 
+val all : t -> source list
+(** Every source registered, by path. Not locked: for the sequential stages. *)
+
 val probe : t -> unit
 (** Every image source's format and size, in one native call; unchanged files from the index. CMYK
     JPEGs are reported. *)

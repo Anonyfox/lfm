@@ -371,6 +371,30 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           | Some (Copy f | Link f) -> Fs.read f
           | None -> None)
   in
+  (* Every file the pages load, as it ships: its size, and a raster's pixels (from the media
+     stage, which probed and encoded them). *)
+  let shipped_file =
+    let base = if base_url = "" then "https://lfm.invalid" else base_url in
+    let known = Hashtbl.create 64 in
+    List.iter (fun (path, f) -> Hashtbl.replace known path f) assets.shipped;
+    let t = Hashtbl.create 64 in
+    List.iter
+      (fun (o : Output.t) ->
+        let f =
+          match Hashtbl.find_opt known o.path with
+          | Some f -> Some f
+          | None -> (
+              match o.body with
+              | Bytes b -> Some { Lfm_check.Page.bytes = String.length b; pixels = None }
+              | Copy f | Link f -> (
+                  match Unix.stat f with
+                  | st -> Some { Lfm_check.Page.bytes = st.st_size; pixels = None }
+                  | exception Unix.Unix_error _ -> None))
+        in
+        Option.iter (Hashtbl.replace t (base ^ "/" ^ o.path)) f)
+      assets.files;
+    Hashtbl.find_opt t
+  in
   let checked =
     let levels = Hashtbl.create 64 in
     List.iter
@@ -444,7 +468,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                  ?budget:(Hashtbl.find_opt budgets r.page.file)
                  ?offers:(Hashtbl.find_opt offers r.page.file)
                  ?styles:(Hashtbl.find_opt styles r.page.file)
-                 ~asset ~file:r.page.file ~bytes:r.page.bytes r.browser)
+                 ~asset ~shipped:shipped_file ~file:r.page.file ~bytes:r.page.bytes r.browser)
              reads))
   in
   let outputs =

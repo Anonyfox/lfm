@@ -48,11 +48,27 @@ let viewport =
 
 let budgets =
   Rule.define "perf.budgets" ~severity:Severity.Warning
-    "The DOM stays within its element and depth budgets."
+    "What a phone downloads, and the DOM, stay within the page's budgets."
     ~help:
-      "Warns when the page has more than 1,500 elements or nests deeper than 32 levels, or what \
-       budgets.elements and budgets.depth in lfm.json set. Each element costs memory, style and \
-       layout time on a phone. Remove repeated markup and needless wrappers."
+      "Warns when what a phone downloads for the page exceeds its budget: CSS 20 KiB and \
+       JavaScript 50 KiB (inline and files), images 3,000 KiB, video 8,000 KiB, and 400 KiB of \
+       images and video for the first screen; or when the page has more than 1,500 elements or \
+       nests deeper than 32 levels. Images count as the srcset candidate a 390 px phone picks for \
+       each image's laid-out width; each file counts once, and files on other origins are not \
+       known. Each byte and element costs download, parse and layout time on the phones many \
+       visitors use. Remove what the page does without, compress and resize media; a page with a \
+       reason to be larger raises its own in budgets (cssKiB, jsKiB, imageKiB, videoKiB, \
+       firstScreenKiB, elements, depth) in lfm.json."
+
+let image_assets =
+  Rule.define "perf.image-assets" ~severity:Severity.Warning
+    "Image files stay within 512 KiB, 4,096 px on an edge and 12 megapixels."
+    ~help:
+      "Warns for an image file the page loads (any srcset candidate, poster or CSS background) \
+       over 512 KiB, a raster over 4,096 px on an edge or 12 megapixels, and an img source more \
+       than twice its width and height attributes on both axes. Oversized images waste mobile data \
+       and memory and slow the largest paint. Resize and re-export each source for its largest \
+       real display size and pixel density, or add responsive candidates."
 
 let video =
   Rule.define "perf.video" ~severity:Severity.Warning
@@ -63,7 +79,7 @@ let video =
        autoplay video full screen without playsinline. Use a poster, preload=\"none\" and start \
        playback when it scrolls into view; set muted and playsinline."
 
-let rules = [ html_size; html_heavy; inline_assets; images; viewport; budgets; video ]
+let rules = [ html_size; html_heavy; inline_assets; images; viewport; budgets; image_assets; video ]
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
 let ci = Text.equal_ci
 
@@ -259,6 +275,53 @@ let budgets_check =
       let limit name default =
         match page.budget name with Some v when v > 0 -> v | _ -> default
       in
+      let t = Ctx.Fact.get c Transfer.fact in
+      let kib n = Printf.sprintf "%.1f KiB" (float n /. 1024.) in
+      List.iter
+        (fun (what, verb, field, value, default, fix) ->
+          let limit = limit field default * 1024 in
+          if value > limit then
+            Ctx.report c budgets
+              (Printf.sprintf "%s %s %s, over this page's budget of %s." what verb (kib value)
+                 (kib limit))
+              ~fix:
+                (fix
+                ^ Printf.sprintf " When the page needs more, raise budgets.%s in its lfm.json."
+                    field))
+        [
+          ( "Its CSS",
+            "is",
+            "cssKiB",
+            Transfer.total t Css (),
+            20,
+            "Remove unused styles and dependencies; moving CSS to a file changes caching, not its \
+             size." );
+          ( "Its JavaScript",
+            "is",
+            "jsKiB",
+            Transfer.total t Js (),
+            50,
+            "Remove dependencies and startup work; moving code to a file does not remove its cost."
+          );
+          ( "The images a phone downloads",
+            "are",
+            "imageKiB",
+            Transfer.total t Image (),
+            3000,
+            "Compress and resize images, and give large ones responsive candidates." );
+          ( "Its video",
+            "is",
+            "videoKiB",
+            Transfer.total t Video (),
+            8000,
+            "Shorten and re-encode video loops." );
+          ( "The first screen's images and video",
+            "are",
+            "firstScreenKiB",
+            Transfer.first_screen t,
+            400,
+            "Use a smaller first image or poster, and start video only when it is seen." );
+        ];
       let n = Dom.length d in
       let depth = ref 0 in
       for i = 0 to n - 1 do
@@ -278,6 +341,66 @@ let budgets_check =
           ("DOM's depth", "depth", !depth, limit "depth" 32, "Remove wrappers that do nothing.");
         ])
 
+(* ── perf.image-assets ── *)
+
+let image_assets_check =
+  Check.page "perf.image-assets" [ image_assets ] (fun c ->
+      let d = Ctx.dom c in
+      let page = Ctx.page c in
+      let t = Ctx.Fact.get c Transfer.fact in
+      let seen = Hashtbl.create 16 in
+      let judge el ?authored url =
+        match page.shipped url with
+        | None -> ()
+        | Some f ->
+            let problems =
+              List.filter_map Fun.id
+                [
+                  (if f.bytes > 512 * 1024 then
+                     Some
+                       (Printf.sprintf "%.0f KiB, over the 512 KiB an image may take"
+                          (float f.bytes /. 1024.))
+                   else None);
+                  (match f.pixels with
+                  | Some (w, h) when w > 4096 || h > 4096 || w * h > 12_000_000 ->
+                      Some
+                        (Printf.sprintf "%d×%d pixels, about %.0f MiB of memory decoded" w h
+                           (float (w * h * 4) /. 1048576.))
+                  | _ -> None);
+                  (match (f.pixels, authored) with
+                  | Some (w, h), Some (aw, ah) when f.bytes > 4096 && w > 2 * aw && h > 2 * ah ->
+                      Some (Printf.sprintf "%d×%d, over twice the %d×%d it is shown at" w h aw ah)
+                  | _ -> None);
+                ]
+            in
+            let key = url ^ String.concat ";" problems in
+            if problems <> [] && not (Hashtbl.mem seen key) then begin
+              Hashtbl.replace seen key ();
+              Ctx.report c image_assets ~el
+                (Printf.sprintf "%s: %s." (Filename.basename url) (String.concat "; " problems))
+                ~fix:
+                  "Resize and re-export it for its largest real display size and pixel density, or \
+                   add responsive candidates."
+            end
+      in
+      List.iter
+        (fun (i, urls) ->
+          let authored =
+            match (Dom.attr d i "width", Dom.attr d i "height") with
+            | Some w, Some h -> (
+                match (int_of_string_opt (String.trim w), int_of_string_opt (String.trim h)) with
+                | Some w, Some h when w > 0 && h > 0 -> Some (w, h)
+                | _ -> None)
+            | _ -> None
+          in
+          List.iteri
+            (fun k u -> if k = List.length urls - 1 then judge i ?authored u else judge i u)
+            urls)
+        t.candidates;
+      List.iter
+        (fun (it : Transfer.item) -> if it.kind = Image && it.url <> "" then judge it.el it.url)
+        t.items)
+
 (* ── perf.video ── *)
 
 let video_check =
@@ -296,7 +419,16 @@ let video_check =
             ~fix:"Set playsinline, so phones play it in the page."
       end)
 
-let checks = [ size_check; inline_check; images_check; viewport_check; budgets_check; video_check ]
+let checks =
+  [
+    size_check;
+    inline_check;
+    images_check;
+    viewport_check;
+    budgets_check;
+    image_assets_check;
+    video_check;
+  ]
 
 (* ── Tests ── *)
 
@@ -373,3 +505,72 @@ let%test "video: eager below the first section; autoplay inline" =
       ^ "<main><section><video autoplay muted playsinline></video></section><section><video \
          preload=none></video></section></main>")
        "perf.video"
+
+(* What ships, for the asset tests: file name to size and pixels. *)
+let%fixture shipping ?(styled = false) ?(budget = fun _ -> None) files s =
+  let page = Probe.page ~styled s in
+  let shipped u =
+    List.find_map
+      (fun (name, bytes, pixels) ->
+        if String.ends_with ~suffix:("/" ^ name) u then Some { Page.bytes; pixels } else None)
+      files
+  in
+  Engine.run (Engine.plan checks) { page with shipped; budget }
+  |> List.map (fun (f : Diagnostic.t) -> (Rule_id.to_string f.rule, f.message))
+
+let%fixture has l rule part = List.exists (fun (r, m) -> r = rule && Text.contains m part) l
+let%fixture none l rule = not (List.exists (fun (r, _) -> r = rule) l)
+
+let%test "byte budgets: CSS, JS, images, video and the first screen, from config when set" =
+  let vp = "<meta name=viewport content=\"width=device-width, initial-scale=1\">" in
+  let big_css = "<style>" ^ String.make (21 * 1024) ' ' ^ "</style>" in
+  has (shipping [] (vp ^ big_css ^ "<p>x")) "perf.budgets" "Its CSS is 21.0 KiB"
+  && has
+       (shipping [ ("app.js", 60 * 1024, None) ] (vp ^ "<script src=/app.js></script><p>x"))
+       "perf.budgets" "Its JavaScript is 60.0 KiB"
+  && has
+       (shipping
+          [ ("hero.webp", 500 * 1024, Some (800, 600)) ]
+          (vp ^ "<main><section><img src=/hero.webp alt=a width=400 height=300></section></main>"))
+       "perf.budgets" "first screen's images and video are 500.0 KiB"
+  && none
+       (shipping
+          ~budget:(fun k -> if k = "firstScreenKiB" then Some 600 else None)
+          [ ("hero.webp", 500 * 1024, Some (800, 600)) ]
+          (vp ^ "<main><section><img src=/hero.webp alt=a width=400 height=300></section></main>"))
+       "perf.budgets"
+  && has
+       (shipping [ ("v.mp4", 9000 * 1024, None) ] (vp ^ "<video src=/v.mp4 preload=none></video>"))
+       "perf.budgets" "Its video is"
+
+let%test "the phone downloads the candidate its sizes ask for" =
+  let vp = "<meta name=viewport content=\"width=device-width, initial-scale=1\">" in
+  let files =
+    [ ("s.webp", 100 * 1024, Some (400, 300)); ("l.webp", 3500 * 1024, Some (1600, 1200)) ]
+  in
+  let page w =
+    vp
+    ^ Printf.sprintf "<img src=/s.webp srcset=\"/s.webp 400w, /l.webp 1600w\" sizes=%dpx alt=a>" w
+  in
+  none (shipping files (page 150)) "perf.budgets"
+  && has (shipping files (page 390)) "perf.budgets" "images a phone downloads are 3500.0 KiB"
+
+let%test "image assets: bytes, pixels and sources twice their box" =
+  let l =
+    shipping
+      [
+        ("big.jpg", 600 * 1024, Some (1200, 800));
+        ("huge.png", 100 * 1024, Some (5000, 3000));
+        ("x.webp", 9000, Some (400, 400));
+      ]
+      "<img src=/big.jpg alt=a><img src=/s.webp srcset=\"/huge.png 2x\" alt=b><img src=/x.webp \
+       width=100 height=100 alt=c>"
+  in
+  has l "perf.image-assets" "big.jpg: 600 KiB, over the 512 KiB"
+  && has l "perf.image-assets" "huge.png: 5000×3000 pixels"
+  && has l "perf.image-assets" "x.webp: 400×400, over twice the 100×100"
+  && none
+       (shipping
+          [ ("ok.webp", 40 * 1024, Some (800, 600)) ]
+          "<img src=/ok.webp width=400 height=300 alt=a>")
+       "perf.image-assets"

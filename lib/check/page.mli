@@ -15,6 +15,12 @@ type offer = {
 }
 (** An offer the page sells, from [offers] in its config (inherited from the root). *)
 
+type shipped = {
+  bytes : int;  (** Its size as it ships. *)
+  pixels : (int * int) option;  (** A raster image's width and height. *)
+}
+(** A file the page loads, as it ships. *)
+
 type t = {
   file : string;
       (** The page's template, or the file [lfm check] reads: where a finding goes when its element
@@ -32,7 +38,9 @@ type t = {
   styles : Lfm_native.Style.doc option;
       (** The page styled by Blitz, when it was: element [i] of the styles is element [i] of the
           page. *)
-  level : Lfm_base.Rule_id.t -> level option;  (** A rule's configured level; [None]: its default. *)
+  level : Lfm_base.Rule_id.t -> level option;
+  shipped : string -> shipped option;
+      (** A file the page loads, by its absolute URL: its size, and a raster's pixels. *)  (** A rule's configured level; [None]: its default. *)
 }
 
 val v :
@@ -44,6 +52,7 @@ val v :
   ?offers:offer list ->
   ?styles:Lfm_native.Style.doc ->
   ?asset:(string -> string option) ->
+  ?shipped:(string -> shipped option) ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->

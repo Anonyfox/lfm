@@ -17,6 +17,7 @@ type page_in = {
 type result = {
   pages : (string * H.node list) list;
   files : Output.t list;
+  shipped : (string * Lfm_check.Page.shipped) list;
   findings : Diagnostic.t list;
   images : Media.stats;
 }
@@ -530,6 +531,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
       |> List.sort compare;
     findings = List.rev !findings;
     images = media.stats;
+    shipped = media.shipped;
   }
 
 let%test "inline code never closes its element, in any case" =

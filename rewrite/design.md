@@ -3059,6 +3059,40 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        implements it, and Stylo does not parse it.
      - `perf.font-assets` (file sizes, container inspection) comes with the asset facts.
      - `stylo_traits` is named as a direct crate. It was already in the build, at the same version.
+   - **Asset facts: what a phone downloads.**
+     - **`Page.shipped`**: each file the page loads, by absolute URL, with its bytes and a raster's
+       pixels.
+       - Media placement records every encoded variant (width from the variant, height from its
+         source's aspect) and every copied source (its probe).
+       - The build adds every other output: CSS and JS by their length, other files by a single
+         stat.
+     - **The `Transfer` fact** is what a 390 px phone at density 2 downloads, each file once:
+       - for each `<img>`, the candidate the browser picks;
+       - `<picture>` sources with a simple width condition;
+       - posters, CSS backgrounds the phone paints, videos, scripts and stylesheets.
+       - Whether an item is on the first screen comes from its phone box (above 844 px); without
+         styles, from the first content section.
+       - A `w` candidate is chosen from `sizes` (default `100vw`) as browsers do, because they
+         fetch before layout. Only `sizes="auto"` uses the laid-out width. My first version used
+         layout, which is not how browsers choose.
+       - Go summed every candidate. This counts the one a phone fetches, so a page with
+         responsive images is no longer charged for its desktop files.
+     - **`perf.budgets`** now covers CSS, JS, images, video and first-screen bytes against the
+       page's `budgets`, next to the DOM. Checked end to end: an image with eight variants counts
+       as the 960w one a phone fetches (6.3 KiB).
+     - **`perf.image-assets`** judges every image file the page can load: each candidate, poster
+       and CSS background.
+       - It reports files over 512 KiB, rasters over 4,096 px or 12 MP, and an img source more
+         than twice its width and height attributes.
+       - Unreadable sources stay with the media stage.
+     - **`perf.font-assets`**:
+       - files over 128 KiB, a page total over 256 KiB, and over 8 MiB of declared font data;
+       - container checks ported from Go's `fontcheck` as `Font_file`: bounded header and
+         directory reads, nothing decompressed, and a property test that random bytes never
+         raise.
+     - Fixed along the way: the placement must not register a source under the state's lock
+       (it deadlocked). A read-only pixel table is built before the rewrite.
+     - Budget defaults stay Go's until intensity lands (section 14).
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

@@ -13,6 +13,7 @@ type t = {
   pages : (string * H.node list) list;
   css : (string * string) list;
   files : Output.t list;
+  shipped : (string * Lfm_check.Page.shipped) list;
 }
 
 let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundling.mode) ~base_path
@@ -23,8 +24,28 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
      the sharing checks report it. *)
   let absolute_url = Url.absolute site_url in
   let files = Hashtbl.create 32 in
+  (* What each image file is as it ships, for the checks: its size and pixels. *)
+  let shipped = Hashtbl.create 32 in
+  let pixels (s : S.source) =
+    match s.info with
+    | Some (Ok i) when i.format <> Lfm_native.Image.Svg -> Some (i.width, i.height)
+    | _ -> None
+  in
+  (* Built before the rewrite, read only by it: [ship] runs under the state's lock. *)
+  let source_pixels = Hashtbl.create 32 in
+  List.iter (fun (s : S.source) -> Hashtbl.replace source_pixels s.abs (pixels s)) (S.all st);
   let ship (v : Variant.t) =
     Hashtbl.replace files ("_assets/" ^ v.name) (Output.Link v.cache_file);
+    let px =
+      match Variant.box v with
+      | Some box -> Some box
+      | None ->
+          Option.map
+            (fun (w, h) ->
+              (v.width, Float.to_int (Float.round (float v.width *. float h /. float (max 1 w)))))
+            (Option.join (Hashtbl.find_opt source_pixels v.src))
+    in
+    Hashtbl.replace shipped ("_assets/" ^ v.name) { Lfm_check.Page.bytes = v.bytes; pixels = px };
     asset_url v.name
   in
   let as_file v = locked (fun () -> ship v) in
@@ -39,6 +60,11 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
           Printf.sprintf "%s-%s%s" (Ext.stem s.display) (String.sub d 0 10) (Ext.suffix s.display)
         in
         Hashtbl.replace files ("_assets/" ^ name) (Output.Copy s.abs);
+        (match Unix.stat s.abs with
+        | st ->
+            Hashtbl.replace shipped ("_assets/" ^ name)
+              { Lfm_check.Page.bytes = st.st_size; pixels = pixels s }
+        | exception Unix.Unix_error _ -> ());
         let url = asset_url name in
         Hashtbl.replace copied s.abs url;
         url
@@ -257,4 +283,5 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
     css;
     files =
       Hashtbl.fold (fun path body acc -> { Output.path; body } :: acc) files [] |> List.sort compare;
+    shipped = Hashtbl.fold (fun k v acc -> (k, v) :: acc) shipped [];
   }

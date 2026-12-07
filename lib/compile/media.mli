@@ -24,6 +24,8 @@ type result = {
       (** Each page's tree with its references placed and its origin marks removed. *)
   css : (string * string) list;  (** Each CSS [url()] placeholder and the URL that replaces it. *)
   files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)
+  shipped : (string * Lfm_check.Page.shipped) list;
+      (** Each image file placed, by its path in the output: its size and pixels. *)
   findings : Lfm_base.Diagnostic.t list;
   stats : stats;
 }

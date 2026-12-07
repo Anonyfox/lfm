@@ -16,29 +16,25 @@ let fonts =
        font-display deliberately, preload only the faces needed immediately with as=font \
        crossorigin, and match the exact URL used in CSS."
 
-let rules = [ fonts ]
+let font_assets =
+  Rule.define "perf.font-assets" ~severity:Severity.Warning
+    "Font files stay within 128 KiB each and 256 KiB in total, and browsers can read them."
+    ~help:
+      "Warns when a font file the page's @font-face rules load exceeds 128 KiB, when all of them \
+       together exceed 256 KiB, when a file declares more than 8 MiB of uncompressed font data, \
+       and when its container is broken (tables outside the file, wrong lengths, an unknown \
+       signature). Text waits for these downloads or reflows after them on slow connections, and a \
+       broken font falls back silently. Drop unused families and weights, or use WOFF2 language \
+       subsets where the licence allows."
+
+let rules = [ fonts; font_assets ]
 
 (* ── Font files, by their first bytes ── *)
 
-type kind = Woff2 | Woff | Truetype | Opentype | Collection
+open Font_file
 
-let kind_name = function
-  | Woff2 -> "woff2"
-  | Woff -> "woff"
-  | Truetype -> "truetype"
-  | Opentype -> "opentype"
-  | Collection -> "collection"
-
-let sniff b =
-  if String.length b < 4 then None
-  else
-    match String.sub b 0 4 with
-    | "wOF2" -> Some Woff2
-    | "wOFF" -> Some Woff
-    | "\x00\x01\x00\x00" | "true" -> Some Truetype
-    | "OTTO" -> Some Opentype
-    | "ttcf" -> Some Collection
-    | _ -> None
+let kind_name = Font_file.name
+let sniff = Font_file.kind
 
 (* A format() hint names these bytes: TrueType and OpenType hints are interchangeable. *)
 let matches hint k =
@@ -246,15 +242,82 @@ let check =
                  !preloads)
               ~fix:"Keep at most two: the faces the first screen shows.")
 
-let checks = [ check ]
+(* ── perf.font-assets: the files themselves ── *)
+
+let assets_check =
+  Check.page "perf.font-assets" [ font_assets ] (fun c ->
+      let seen = Hashtbl.create 4 in
+      let files =
+        List.concat_map
+          (fun (f : Lfm_native.Style.face) ->
+            List.filter_map
+              (function
+                | Lfm_native.Style.Url { url; _ } ->
+                    let url = without_fragment url in
+                    if Hashtbl.mem seen url then None
+                    else begin
+                      Hashtbl.replace seen url ();
+                      let bytes =
+                        if String.starts_with ~prefix:"data:" (String.lowercase_ascii url) then
+                          Value.data_payload url
+                        else (Ctx.page c).asset url
+                      in
+                      Option.map (fun b -> (url, f.owner, b)) bytes
+                    end
+                | Local _ -> None)
+              f.sources)
+          (Styles.faces c)
+      in
+      let label url =
+        if String.starts_with ~prefix:"data:" (String.lowercase_ascii url) then "An embedded font"
+        else Filename.basename url
+      in
+      let total = ref 0 in
+      List.iter
+        (fun (url, owner, b) ->
+          let n = String.length b in
+          total := !total + n;
+          let i = Font_file.inspect b in
+          let problems =
+            List.filter_map Fun.id
+              [
+                Option.map (fun s -> "browsers may refuse it: " ^ s) i.issue;
+                (if n > 128 * 1024 then
+                   Some
+                     (Printf.sprintf "%.1f KiB, over the 128 KiB a font may take"
+                        (float n /. 1024.))
+                 else None);
+                (if i.sfnt_bytes > 8 * 1024 * 1024 then
+                   Some
+                     (Printf.sprintf "it unpacks to %.1f MiB of font data"
+                        (float i.sfnt_bytes /. 1048576.))
+                 else None);
+              ]
+          in
+          if problems <> [] then
+            Ctx.report c font_assets
+              ?el:(if owner >= 0 then Some owner else None)
+              (Printf.sprintf "%s: %s." (label url) (String.concat "; " problems))
+              ~fix:
+                "Re-export it as WOFF2 from a source browsers read, keep only the weights and \
+                 scripts the page uses, and subset it where the licence allows.")
+        files;
+      if !total > 256 * 1024 then
+        Ctx.report c font_assets
+          (Printf.sprintf "The page's fonts total %.1f KiB, over the 256 KiB budget for fonts."
+             (float !total /. 1024.))
+          ~fix:"Drop families and weights the page can do without, or use language subsets.")
+
+let checks = [ check; assets_check ]
 
 (* ── Tests: through the parser and the style engine, with fonts that ship ── *)
 
-let%fixture found ?(files = []) s =
+let%fixture found ?(rule = "perf.fonts") ?(files = []) s =
   let page = Probe.page ~styled:true ~files s in
   let assets = List.map (fun (f : Lfm_native.Style.file) -> (f.url, f.data)) files in
   Engine.run (Engine.plan checks) { page with asset = (fun u -> List.assoc_opt u assets) }
-  |> List.map (fun (f : Diagnostic.t) -> f.message)
+  |> List.filter_map (fun (f : Diagnostic.t) ->
+      if Rule_id.to_string f.rule = rule then Some f.message else None)
 
 let%fixture says ?files s part = List.exists (fun m -> Text.contains m part) (found ?files s)
 let%fixture quiet ?files s = found ?files s = []
@@ -287,6 +350,26 @@ let%test "faces: family, source, display, format and WOFF2" =
        "font-display is auto"
   && quiet
        "<style>@font-face{font-family:A;src:url(https://fonts.other.dev/a.ttf);font-display:swap}</style><p>x"
+
+let%test "font files: size, total and broken containers" =
+  let big = "wOF2" ^ String.make (130 * 1024) '\000' in
+  let files =
+    [
+      { Lfm_native.Style.url = "https://x.dev/p/big.woff2"; data = big };
+      { url = "https://x.dev/p/b.woff2"; data = "wOF2" ^ String.make (200 * 1024) '\000' };
+    ]
+  in
+  let msgs =
+    found ~rule:"perf.font-assets" ~files
+      "<style>@font-face{font-family:A;src:url(big.woff2) format('woff2');font-display:swap} \
+       @font-face{font-family:B;src:url(b.woff2) format('woff2');font-display:swap}</style><p>x"
+  in
+  List.exists (fun m -> Text.contains m "big.woff2: browsers may refuse it") msgs
+  && List.exists (fun m -> Text.contains m "130.0 KiB, over the 128 KiB") msgs
+  && List.exists (fun m -> Text.contains m "fonts total 330") msgs
+  && found ~rule:"perf.font-assets"
+       "<style>@font-face{font-family:A;src:url(https://fonts.other.dev/a.woff2);font-display:swap}</style><p>x"
+     = []
 
 let%test "preloads: as, crossorigin, type, use and count" =
   let face = "<style>@font-face{font-family:A;src:url(a.woff2);font-display:swap}</style>" in

@@ -6,6 +6,8 @@ type t = {
   pages : (string * Lfm_html.Html.node list) list;
   css : (string * string) list;  (** Each CSS [url()] placeholder and the URL that replaces it. *)
   files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)
+  shipped : (string * Lfm_check.Page.shipped) list;
+      (** Each image file placed, by its path in the output: its size and pixels. *)
 }
 
 val run :

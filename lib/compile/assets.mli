@@ -15,6 +15,8 @@ type result = {
   pages : (string * Lfm_html.Html.node list) list;
       (** Page path to its tree, with its CSS, JS and files placed. *)
   files : Output.t list;  (** What ships under [_assets/]. *)
+  shipped : (string * Lfm_check.Page.shipped) list;
+      (** Each image file placed: its size and pixels, by its path in the output. *)
   findings : Lfm_base.Diagnostic.t list;
   images : Media.stats;
 }
