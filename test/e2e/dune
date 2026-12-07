@@ -1,0 +1,10 @@
+; End to end: the built binary in fresh processes, for what only a real process shows (the
+; working folder as the shell spells it, the environment a harness passes).
+
+(rule
+ (alias runtest)
+ (deps
+  %{exe:../../bin/main.exe}
+  (glob_files *.sh))
+ (action
+  (run bash %{dep:run.sh} %{exe:../../bin/main.exe})))

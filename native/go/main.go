@@ -153,15 +153,19 @@ func bundle(r request) response {
 		resp.Error = "no working folder: " + err.Error()
 		return resp
 	}
+	// One spelling for every path: a folder reached through a link (macOS's /var is /private/var)
+	// would otherwise name the same file twice, and esbuild's metafile, relative to the working folder,
+	// would no longer match the entries.
+	cwd = canonical(cwd)
 	byPath := map[string]entry{}
 	paths := []string{}
 	for _, e := range r.Entries {
-		e.Path = filepath.Clean(e.Path)
+		e.Path = canonical(e.Path)
 		byPath[e.Path] = e
 		paths = append(paths, e.Path)
 	}
 	for _, m := range r.Modules {
-		m.Path = filepath.Clean(m.Path)
+		m.Path = canonical(m.Path)
 		byPath[m.Path] = m
 	}
 	if len(paths) == 0 {
@@ -173,8 +177,10 @@ func bundle(r request) response {
 		Name: "lfm-rendered-entries",
 		Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: ".*"}, func(a api.OnResolveArgs) (api.OnResolveResult, error) {
-				if _, ok := byPath[filepath.Clean(a.Path)]; ok && filepath.IsAbs(a.Path) {
-					return api.OnResolveResult{Path: filepath.Clean(a.Path), Namespace: "file"}, nil
+				if p := canonical(a.Path); filepath.IsAbs(a.Path) {
+					if _, ok := byPath[p]; ok {
+						return api.OnResolveResult{Path: p, Namespace: "file"}, nil
+					}
 				}
 				return api.OnResolveResult{}, nil
 			})
@@ -327,3 +333,24 @@ func init() {
 }
 
 func main() {}
+
+// canonical is a path with the links of its nearest existing folder resolved: rendered entries and
+// modules need not exist on disk, but the folder they sit in does.
+func canonical(p string) string {
+	p = filepath.Clean(p)
+	if !filepath.IsAbs(p) {
+		return p
+	}
+	rest := ""
+	for dir := p; ; {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+		dir = parent
+	}
+}
