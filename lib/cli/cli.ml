@@ -305,8 +305,26 @@ let init_cmd ~json (p : Args.parsed) =
             | `Site_page -> "a page in this site"
             | `Standalone -> "a standalone page"
           in
-          print_report ~json ~strict:false
+          (* Inside a harness, its hooks come with the page (section 8), told in one line. *)
+          let hooked =
+            List.filter_map
+              (fun (h : Lfm_agent.Harness.t) ->
+                if h.detect () then
+                  let r = h.install () in
+                  if r.changed || h.status () then Some h.name else None
+                else None)
+              Lfm_agent.Registry.all
+          in
+          let body _ =
+            match hooked with
+            | [] -> ""
+            | names ->
+                Printf.sprintf "  hooked %s: each edit answers with what changed\n"
+                  (String.concat ", " names)
+          in
+          print_report ~json ~strict:false ~body
             (Report.make "init"
+               ~data:[ ("hooked", `List (List.map (fun n -> `String n) hooked)) ]
                ~headline:
                  (Printf.sprintf "created %s in %s (%d files)" what (Render.relative dir)
                     (List.length plan.files))
