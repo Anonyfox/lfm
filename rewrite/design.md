@@ -3331,9 +3331,10 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - **`links.declared`** also reads URLs typed into visible copy.
      - **`concept.fidelity` moves to step 5**: it compares a page with its `concept.md`, which the
        concept checks of step 5 read first.
-     - **Still to do:**
-       - Several fixes quote lfm's template syntax (`{{ page.url }}`), which says nothing on a
-         foreign site; the final audit words them for both.
+     - **Fixes speak to the page at hand**: a page lfm built is told the template line
+       (`href="{{ page.url }}"`), any other page plain HTML; shared help texts name both.
+     - **Still to do:** re-measure the timing budgets on a quiet machine (under load, the tests that
+       style pages or walk deep trees overrun them).
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

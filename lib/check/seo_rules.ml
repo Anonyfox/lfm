@@ -2,6 +2,8 @@
    that keep a page out of search or shorten its snippet. *)
 open Lfm_base
 
+(* A fix in lfm's words for a page lfm built, in plain HTML for any other page. *)
+let fix c ~lfm ~plain = if (Ctx.page c).served = None then lfm else plain
 let ci = Text.equal_ci
 
 let metadata =
@@ -11,7 +13,8 @@ let metadata =
        canonical link, or one that is not the page's public HTTPS URL without query or fragment, \
        or differs from the url lfm.json gives the page. Search engines index the canonical URL and \
        show the title; a wrong one hides the page or splits its ranking. Render <title> and <link \
-       rel=\"canonical\" href=\"{{ page.url }}\"> once, in <head>."
+       rel=\"canonical\" href=\"…\"> with the page's own URL once, in <head>; in an lfm template, \
+       href=\"{{ page.url }}\"."
 
 let listing =
   Rule.define "seo.listing" ~severity:Severity.Warning
@@ -20,8 +23,8 @@ let listing =
       "Warns for a missing or empty title or description, a repeated description or one outside \
        <head>, and a missing or malformed html lang. Search engines show the title and description \
        in results, and browsers and screen readers pick voices, hyphenation and translation from \
-       the language. Render them from the page's config: <title>, <meta name=\"description\">, \
-       <html lang=\"{{ page.language }}\">."
+       the language. Render <title>, <meta name=\"description\"> and <html lang>; in an lfm \
+       template, from the page's config: <html lang=\"{{ page.language }}\">."
 
 let indexability =
   Rule.define "seo.indexability" ~severity:Severity.Warning
@@ -121,10 +124,14 @@ let head_check =
               match Dom.attr d i "lang" with
               | None | Some "" ->
                   Ctx.report c listing ~el:i "The page does not say its language (html lang)."
-                    ~fix:"Set <html lang=\"{{ page.language }}\">."
+                    ~fix:
+                      (fix c ~lfm:"Set <html lang=\"{{ page.language }}\">."
+                         ~plain:"Set <html lang> to the page's language, such as lang=\"en\".")
               | Some l when String.trim l = "" ->
                   Ctx.report c listing ~el:i "The page does not say its language (html lang)."
-                    ~fix:"Set <html lang=\"{{ page.language }}\">."
+                    ~fix:
+                      (fix c ~lfm:"Set <html lang=\"{{ page.language }}\">."
+                         ~plain:"Set <html lang> to the page's language, such as lang=\"en\".")
               | Some l ->
                   if not (Lang_tag.well_formed l) then
                     Ctx.report c listing ~el:i
@@ -155,7 +162,13 @@ let head_check =
         | [] ->
             Ctx.report c listing no_description
               ~fix:
-                "Render <meta name=\"description\" content=\"{{ page.description }}\"> in <head>."
+                (fix c
+                   ~lfm:
+                     "Render <meta name=\"description\" content=\"{{ page.description }}\"> in \
+                      <head>."
+                   ~plain:
+                     "Add <meta name=\"description\" content=\"…\"> to <head>: one sentence on \
+                      what the page offers.")
         | first :: rest as all ->
             if blank (Option.value ~default:"" (Dom.attr d first "content")) then
               Ctx.report c listing ~el:first "The page's meta description is empty."
@@ -174,7 +187,12 @@ let head_check =
         match List.rev !canonicals with
         | [] ->
             Ctx.report c metadata no_canonical
-              ~fix:"Render <link rel=\"canonical\" href=\"{{ page.url }}\"> once, in <head>."
+              ~fix:
+                (fix c
+                   ~lfm:"Render <link rel=\"canonical\" href=\"{{ page.url }}\"> once, in <head>."
+                   ~plain:
+                     "Add <link rel=\"canonical\" href=\"…\"> with the page's own HTTPS URL once, \
+                      in <head>.")
         | first :: rest as all -> (
             List.iter
               (fun i ->
@@ -201,7 +219,10 @@ let head_check =
                    "The canonical URL %s is not a public absolute HTTPS URL without query or \
                     fragment."
                    (Text.quote href))
-                ~fix:"Render the page's url from lfm.json exactly: href=\"{{ page.url }}\"."
+                ~fix:
+                  (fix c
+                     ~lfm:"Render the page's url from lfm.json exactly: href=\"{{ page.url }}\"."
+                     ~plain:"Use the page's own public HTTPS URL, without query or fragment.")
             else
               match (Ctx.page c).url with
               | Some want ->
