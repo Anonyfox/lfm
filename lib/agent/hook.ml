@@ -127,10 +127,17 @@ let key (d : Diagnostic.t) =
     | None -> "")
     d.message
 
+(* A path relative to the site, however its folder is spelled (through a symlink or not). *)
+let relative root file =
+  let real = try Unix.realpath root with Unix.Unix_error _ -> root in
+  if Fs.is_under ~dir:root file then Fs.relative ~base:root file
+  else if Fs.is_under ~dir:real file then Fs.relative ~base:real file
+  else file
+
 let where root (d : Diagnostic.t) =
   match d.location with
   | Some { file; at } -> (
-      let f = Fs.relative ~base:root file in
+      let f = relative root file in
       match at with Some p -> Printf.sprintf "%s:%d" f p.line | None -> f)
   | None -> ""
 

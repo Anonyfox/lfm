@@ -47,7 +47,26 @@ module Codex = struct
   let hash ~event ~matcher ~command =
     "sha256:" ^ Digestif.SHA256.(to_hex (digest_string (identity ~event ~matcher ~command ())))
 
-  let table ~event = Printf.sprintf "[hooks.state.\"%s:%s:0:0\"]" (hooks ()) event
+  (* Codex keys a hook's trust by its place: the group's index in the event's list, the handler's in
+     the group (ours is always the group's only handler). *)
+  let table ~event ~group = Printf.sprintf "[hooks.state.\"%s:%s:%d:0\"]" (hooks ()) event group
+
+  (* Where our entry sits in hooks.json's list for this event. *)
+  let group ~event_key =
+    match Option.map Lfm_base.Json.of_string (read_file (hooks ())) with
+    | Some (Ok (`Assoc l)) -> (
+        match List.assoc_opt "hooks" l with
+        | Some (`Assoc h) -> (
+            match List.assoc_opt event_key h with
+            | Some (`List entries) ->
+                let rec find i = function
+                  | [] -> None
+                  | e :: rest -> if contains (Lfm_base.Json.to_string e) marker then Some i else find (i + 1) rest
+                in
+                find 0 entries
+            | _ -> None)
+        | _ -> None)
+    | _ -> None
 
   (* [trusted_hash = h] under [table] in a TOML text, the table appended when missing. *)
   let upsert text ~table ~hash =
@@ -64,10 +83,50 @@ module Codex = struct
         | Some k when k < next -> String.sub text 0 k ^ line ^ String.sub text (eol k) (String.length text - eol k)
         | _ -> String.sub text 0 body ^ line ^ "\n" ^ String.sub text body (String.length text - body))
 
-  let trust ~event ~matcher ~command =
-    let old = Option.value (read_file (config ())) ~default:"" in
-    let next = upsert old ~table:(table ~event) ~hash:(hash ~event ~matcher ~command) in
-    if next <> old then write_file (config ()) next
+  (* The trust tables holding one of these hashes, removed: detaching leaves what was there. A
+     table runs from its [header] line to the next header; the blank line before it goes with it. *)
+  let untrust hashes =
+    match read_file (config ()) with
+    | None -> ()
+    | Some text ->
+        let lines = String.split_on_char '\n' text in
+        let rec tables acc cur = function
+          | [] -> List.rev (List.rev cur :: acc)
+          | l :: rest when String.length l > 0 && l.[0] = '[' -> tables (List.rev cur :: acc) [ l ] rest
+          | l :: rest -> tables acc (l :: cur) rest
+        in
+        let ours = function
+          | h :: body ->
+              Lfm_base.Text.contains h "[hooks.state."
+              && List.exists (fun l -> List.exists (Lfm_base.Text.contains l) hashes) body
+          | [] -> false
+        in
+        let ts = tables [] [] lines in
+        (* The blank line that sets a removed table apart ends the table before it. *)
+        let rec drop = function
+          | prev :: t :: rest when ours t ->
+              let prev = match List.rev prev with "" :: r -> List.rev r | _ -> prev in
+              drop (prev :: rest)
+          | [ t ] when ours t -> []
+          | t :: rest -> t :: drop rest
+          | [] -> []
+        in
+        let ts = match ts with t :: _ when ours t -> drop ([] :: ts) | _ -> drop ts in
+        let next = String.concat "\n" (List.concat ts) in
+        (* The file's last line break stays, whichever table held it. *)
+        let next =
+          if String.ends_with ~suffix:"\n" text && not (String.ends_with ~suffix:"\n" next) then next ^ "\n"
+          else next
+        in
+        if next <> text then write_file (config ()) next
+
+  let trust ~event ~event_key ~matcher ~command =
+    match group ~event_key with
+    | None -> ()
+    | Some group ->
+        let old = Option.value (read_file (config ())) ~default:"" in
+        let next = upsert old ~table:(table ~event ~group) ~hash:(hash ~event ~matcher ~command) in
+        if next <> old then write_file (config ()) next
 end
 [@@ocamlformat "disable"]
 
@@ -84,10 +143,15 @@ let codex =
           install_json ~harness_id:"codex" ~path:(Codex.hooks ())
             [ ("PostToolUse", Some Codex.matcher, post); ("Stop", None, stop) ]
         in
-        Codex.trust ~event:"post_tool_use" ~matcher:(Some Codex.matcher) ~command:post;
-        Codex.trust ~event:"stop" ~matcher:None ~command:stop;
+        Codex.trust ~event:"post_tool_use" ~event_key:"PostToolUse" ~matcher:(Some Codex.matcher) ~command:post;
+        Codex.trust ~event:"stop" ~event_key:"Stop" ~matcher:None ~command:stop;
         r);
-    uninstall = (fun () -> uninstall_json ~harness_id:"codex" ~path:(Codex.hooks ()));
+    uninstall =
+      (fun () ->
+        Codex.untrust
+          [ Codex.hash ~event:"post_tool_use" ~matcher:(Some Codex.matcher) ~command:(command ~harness_id:"codex" ());
+            Codex.hash ~event:"stop" ~matcher:None ~command:(command ~stop:true ~harness_id:"codex" ()) ];
+        uninstall_json ~harness_id:"codex" ~path:(Codex.hooks ()));
     status = (fun () -> has_marker (Codex.hooks ()));
     render_feedback = render_camel ~event:"PostToolUse";
     render_block = Some render_stop_block;

@@ -36,6 +36,10 @@ let round_trip (h : Harness.t) =
       let user = [ ".claude/settings.json"; ".codex/hooks.json"; ".gemini/settings.json"; ".cursor/hooks.json" ] in
       List.iter (fun rel -> Harness.write_file (Filename.concat home rel) "{\"theirs\": 1}\n") user;
       Harness.write_file (Filename.concat home ".vibe/hooks.toml") "[[hooks]]\nname = \"theirs\"\n";
+      let codex_config =
+        "model = \"theirs\"\n\n[hooks.state]\n\n[hooks.state.\"elsewhere:post_tool_use:0:0\"]\ntrusted_hash = \"sha256:theirs\"\n"
+      in
+      Harness.write_file (Filename.concat home ".codex/config.toml") codex_config;
       let first = h.install () in
       let second = h.install () in
       let on = h.status () in
@@ -43,7 +47,9 @@ let round_trip (h : Harness.t) =
       let kept =
         List.for_all (fun rel -> match Fs.read (Filename.concat home rel) with Some t -> Text.contains t "theirs" | None -> true) (user @ [ ".vibe/hooks.toml" ])
       in
-      first.changed && (not second.changed) && on && removed.changed && (not (h.status ())) && kept)
+      (* Codex's trust lines go with the hooks: its config is as it was, byte for byte. *)
+      let config_back = Fs.read (Filename.concat home ".codex/config.toml") = Some codex_config in
+      first.changed && (not second.changed) && on && removed.changed && (not (h.status ())) && kept && config_back)
 [@@ocamlformat "disable"]
 
 let selftest (h : Harness.t) =
