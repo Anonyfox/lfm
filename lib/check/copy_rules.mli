@@ -23,5 +23,8 @@ val config : Lfm_base.Rule.t
 val allowable : string list
 (** The rules [copyAllow] can name: the shared engine's. *)
 
+val page_language : Ctx.t -> string
+(** The page's [lang], or [""]. *)
+
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list

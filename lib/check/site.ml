@@ -50,7 +50,20 @@ let cross_page =
        is true of each page alone. Shared components (_shared/) and, in pages lfm did not build, \
        header, footer and navigation landmarks are left out."
 
-let rules = [ duplicates; sitemap_rule; lastmod; triplets; cross_page ]
+let machine =
+  Rule.define "copy.machine" "The copy does not read as generated prose."
+    ~help:
+      "Errors when a page's own copy shares the measurable habits of text language models write: \
+       an estimate over windows of about 500 words from 30 features (sentence and paragraph \
+       rhythm, punctuation, vocabulary, the habits of current models in 8 languages, and how \
+       predictable the text is from generated and from human prose), calibrated so that about 1 % \
+       of human writing from sources it never saw is flagged. Visitors and search engines \
+       increasingly discount such copy, and the people the page sells to recognise it. Rewrite the \
+       passages it names in your own words, with the facts only you know; quotations, code, shared \
+       components and copy under data-reason are not read. A flag is an estimate, not proof; \
+       justify copy that is yours with data-reason."
+
+let rules = [ duplicates; sitemap_rule; lastmod; triplets; cross_page; machine ]
 
 type item = {
   value : string;
@@ -73,6 +86,8 @@ type summary = {
   long : (string * string * Diagnostic.location) list;
       (** Sentences of nine words or more: the comparison key, the text, where. *)
   triplet : (string * Diagnostic.location) list;  (** Sentences ending in X, Y and Z. *)
+  prose : string * (string * Diagnostic.location) list;
+      (** The page's language and its own copy, block by block: what copy.machine reads. *)
 }
 
 (* Sentences as Go lfm split them for the site: runs up to . ! ? or a line break. *)
@@ -106,12 +121,15 @@ let sentence_key s =
 
 let copy_summary c =
   let d = Ctx.dom c in
+  let segs = Copy_rules.segments ~furniture:false d in
+  let blocks =
+    List.map (fun (s : Copy_rules.segment) -> (s.text, Ctx.location c (Some s.el))) segs
+  in
+  let lang =
+    Copy_engine.language (Copy_rules.page_language c) (String.concat " " (List.map fst blocks))
+  in
   let sentences =
-    List.concat_map
-      (fun (s : Copy_rules.segment) ->
-        let at = Ctx.location c (Some s.el) in
-        List.map (fun t -> (t, at)) (site_sentences s.text))
-      (Copy_rules.segments ~furniture:false d)
+    List.concat_map (fun (text, at) -> List.map (fun t -> (t, at)) (site_sentences text)) blocks
   in
   let long =
     List.filter_map (fun (t, at) -> Option.map (fun k -> (k, t, at)) (sentence_key t)) sentences
@@ -124,7 +142,7 @@ let copy_summary c =
         | Ok [| Ok per |] -> List.filteri (fun k _ -> per.(k) <> []) sentences
         | _ -> [])
   in
-  (long, triplet)
+  (long, triplet, (lang, blocks))
 
 let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
 let rec in_head d i = i >= 0 && (html d i "head" || in_head d (Dom.parent d i))
@@ -143,7 +161,7 @@ let error_page file =
 
 let summarize c =
   let d = Ctx.dom c and page = Ctx.page c in
-  let long, triplet = copy_summary c in
+  let long, triplet, prose = copy_summary c in
   let n = Dom.length d in
   let first p =
     let rec go i = if i >= n then None else if p i then Some i else go (i + 1) in
@@ -220,6 +238,7 @@ let summarize c =
     modified = List.map (fun (v, el) -> (v, Ctx.location c (Some el))) (Jsonld_rules.modified c);
     long;
     triplet;
+    prose;
   }
 
 let report (s : summary) rule at m ~fix =
@@ -228,7 +247,7 @@ let report (s : summary) rule at m ~fix =
   | Some (Page.On severity) -> Some (Rule.report rule ~severity ~at m ~fix)
   | None -> Some (Rule.report rule ~at m ~fix)
 
-let check summaries =
+let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
   let out = ref [] in
   let add = function Some d -> out := d :: !out | None -> () in
   (* Duplicates among indexable pages: the first holder of each value, and each later one. *)
@@ -302,6 +321,55 @@ let check summaries =
                     (List.map2 (fun a b -> if a = "" then b else a) f0 fields, page0, file0))
         s.identities)
     summaries;
+  (* copy.machine: every page's windows in one call to each engine. *)
+  (let pages = List.filter (fun s -> snd s.prose <> []) summaries in
+   match
+     Lfm_lang.Machine.analyze ~model
+       (List.map (fun s -> (fst s.prose, List.map fst (snd s.prose))) pages)
+   with
+   | Error e ->
+       add
+         (Some
+            (Rule.report Base_rules.internal
+               ("copy.machine could not read the copy: " ^ e)
+               ~fix:"Report this to lfm with the page that caused it."))
+   | Ok results ->
+       List.iter2
+         (fun s (r : Lfm_lang.Machine.analysis) ->
+           let e = r.estimate in
+           if e.scored && e.likely then
+             let blocks = Array.of_list (snd s.prose) in
+             let at k = snd blocks.(min k (Array.length blocks - 1)) in
+             let where = match r.passages with p :: _ -> at p.paragraph | [] -> at e.strongest in
+             let quote k =
+               let t = fst blocks.(k) in
+               Text.quote (if Utf8.length t > 60 then Utf8.sub t 0 57 ^ "…" else t)
+             in
+             let line (l : Diagnostic.location) =
+               match l.at with Some p -> Printf.sprintf " (line %d)" p.line | None -> ""
+             in
+             add
+               (report s machine where
+                  (Printf.sprintf "The copy reads as generated (%.0f%% match over %d words)%s."
+                     (e.score *. 100.) e.words
+                     (match e.signals with
+                     | [] -> ""
+                     | l ->
+                         ": "
+                         ^ String.concat "; "
+                             (List.map (fun (g : Lfm_lang.Machine.signal) -> g.detail) l)))
+                  ~fix:
+                    (match r.passages with
+                    | [] -> "Rewrite the copy in your own words, with facts only you know."
+                    | ps ->
+                        "Rewrite these passages first, in your own words with facts only you know: "
+                        ^ String.concat ", "
+                            (List.map
+                               (fun (p : Lfm_lang.Machine.passage) ->
+                                 quote p.paragraph ^ line (at p.paragraph))
+                               ps)
+                        ^ ". Copy that is yours can be justified with data-reason.")))
+         pages results);
   (* Triplet endings past ten per page, each occurrence where it is. *)
   let pages = List.length summaries in
   let total = List.fold_left (fun n s -> n + List.length s.triplet) 0 summaries in
@@ -663,3 +731,68 @@ let%test "triplet endings past ten per page, each reported" =
          ("a/page.html", String.concat "" (List.init 10 (fun _ -> "<p>Fast, simple and cheap.</p>")));
        ]
      = []
+
+let%test "copy.machine: one finding per flagged page, at its strongest passage" =
+  let names = Lfm_lang.Machine.names in
+  let n = Array.length names in
+  let w = Array.init n (fun i -> if names.(i) = "habits" then 2. else 0.) in
+  let zero = Array.make n 0. and one = Array.make n 1. in
+  let base =
+    {
+      Lfm_lang.Machine_model.mean = zero;
+      scale = one;
+      human = zero;
+      threshold = [| 0.9; 0.9 |];
+      document = [| 0.; 0. |];
+      refine = [| None; None |];
+    }
+  in
+  let toy =
+    {
+      Lfm_lang.Machine_model.features = names;
+      full = [| { weights = w; bias = -3. }; { weights = zero; bias = -9. } |];
+      agnostic = [| { weights = zero; bias = -9. }; { weights = zero; bias = -9. } |];
+      langs = [ ("en", base); ("other", base) ];
+    }
+  in
+  let para i =
+    Printf.sprintf
+      "<p>We tested the oven on day %d and it ran hot again. The bread came out dark, so we \
+       lowered it by ten degrees. Nobody liked the crust. Next time we try the stone.</p>"
+      i
+  in
+  let body extra = String.concat "" (List.init 9 para) ^ extra in
+  let pages =
+    [
+      ( "a/page.html",
+        {|<html lang="en"><body>|}
+        ^ body
+            "<p>Let's dive in: we leverage seamless, robust and pivotal tools to unlock \
+             it.</p></body></html>" );
+      ("b/page.html", {|<html lang="en"><body>|} ^ body "" ^ "</body></html>");
+    ]
+  in
+  let summaries =
+    List.map
+      (fun (file, s) ->
+        match
+          Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ]
+        with
+        | Ok [ ((), Ok d) ] ->
+            summarize (snd (Engine.run_ctx (Engine.plan []) (Page.v ~file ~bytes:s d.nodes)))
+        | _ -> failwith "parse")
+      pages
+  in
+  match
+    List.filter
+      (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "copy.machine")
+      (check ~model:(Some toy) summaries)
+  with
+  | [ d ] ->
+      Text.contains d.message "reads as generated"
+      && Text.contains d.fix "Let's dive in"
+      && (match d.location with Some l -> l.file = "a/page.html" | None -> false)
+      && List.for_all
+           (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule <> "copy.machine")
+           (check ~model:None summaries)
+  | _ -> false

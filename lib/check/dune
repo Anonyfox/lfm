@@ -7,6 +7,7 @@
   lfm_base
   lfm_html
   lfm_native
+  lfm_lang
   lfm_par
   fennec_hunt_prop
   lfm_testkit)
