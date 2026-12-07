@@ -3210,11 +3210,9 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - **Rules ported on the expanded graph**: `jsonld.block`, `structure`, `context`,
        `dropped`, `graph`, `identity` and `faq`.
        - FAQ answers that hold HTML are compared by their text, parsed by html5ever.
-     - **Not yet built:**
-       - Comparing Organization and WebSite `@id`s across a site's pages waits for site-level
-         rules, with the duplicate title and description checks.
-       - `commerce.structured-data` (Offer prices against offers) comes with the commerce
-         batch.
+     - **Built since:** Organization and WebSite `@id`s are compared across a site's pages
+       (`jsonld.identity`, with the site rules), and `commerce.structured-data` checks Offer
+       prices against offers (the commerce batch below).
    - **Commerce, complete.** Offers agree across config, visible page and JSON-LD.
      - **The rules are split as the severity principle asks** (one concern's error and warning are
        two rules):
@@ -3441,7 +3439,12 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
          counts orbs and glows they draw, `design.arrows` an arrow they add through `content`.
          Style rows are now keyed on every style struct, not ten of them: two styles that differed
          only in `content` (or `padding`) had shared a row.
-       - Hover lift needs a hover state.
+       - Hover lift: closed (2026-12-07). The style engine walks the author rules (imports and
+         conditional blocks included), keeps the `:hover` rules whose `transform` or `translate`
+         moves the element up, and counts the elements their selectors match with `:hover` taken
+         out (a `:hover` inside a function such as `:is()` cannot be taken out exactly and is
+         skipped). Six or more is the weak `design.motion` signal "hover lift everywhere", as in
+         Go; restyling each element in a hover state would cost a restyle per element.
        - `design.mono` does not yet read the concept's declared faces.
        - Proof claims and section headings are English and German until the language packs.
 4. **`lfm dev`** and the agent hooks.

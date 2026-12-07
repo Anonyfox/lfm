@@ -1100,6 +1100,11 @@ let motion_check a =
                        (String.split_on_char ',' (get a phone i Styles.Animation_name))))))
       (range a.n)
   in
+  (* Cards and buttons that rise on hover, six or more: weak alone, part of the combination. *)
+  (match Styles.hover_lifted a.c with
+  | n, Some first when n >= 6 && not (exempted a "hover lift" first) ->
+      add a ~el:first motion "hover lift everywhere"
+  | _ -> ());
   match reveal with
   | first :: _ :: _ :: _ :: _ ->
       add a ~el:first ~strong:true motion "uniform reveal"

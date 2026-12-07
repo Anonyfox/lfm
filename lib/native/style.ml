@@ -29,6 +29,8 @@ type doc = {
       (** Each animation used: 1 moves things, 2 starts invisible. *)
   custom : (string * string) list;  (** The root's and body's custom properties, any variant. *)
   faces : face list;
+  lifted : int;  (** Elements a [:hover] rule moves up. *)
+  lifted_first : int;  (** The first of them in document order, [-1] for none. *)
   pseudos : (int, int) Hashtbl.t;  (** Owner * 2 + kind (0 ::before, 1 ::after) to its index. *)
   pseudo_rows : int array;  (** [pseudo_rows.(p * variants + v)], [-1] without a box. *)
   pseudo_boxes : float array;  (** Four per pseudo-element and variant. *)
@@ -120,6 +122,13 @@ let read s =
         in
         { owner; sheet; line; conditional; family; display; unicode_range; sources })
   in
+  let lifted = u32 () in
+  let lifted_first =
+    match u32 () with
+    | 0xFFFF_FFFF -> -1
+    | x when x < elements -> x
+    | _ -> malformed "a lifted element outside the page"
+  in
   let pseudos = Hashtbl.create 8 in
   let np = count 8 in
   if np > (n - !pos) / (8 + (20 * variants)) then
@@ -155,6 +164,8 @@ let read s =
     animations;
     custom;
     faces;
+    lifted;
+    lifted_first;
     pseudos;
     pseudo_rows;
     pseudo_boxes;
@@ -223,6 +234,7 @@ let animation d name =
 let custom d = d.custom
 let faces d = d.faces
 let base d = d.base
+let hover_lifted d = (d.lifted, if d.lifted_first < 0 then None else Some d.lifted_first)
 
 type pseudo = Before | After
 

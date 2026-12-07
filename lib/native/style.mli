@@ -85,6 +85,10 @@ val base : doc -> string
 val box : doc -> variant:int -> int -> float * float * float * float
 (** The border box: x, y from the page's top left, width, height, in CSS pixels. *)
 
+val hover_lifted : doc -> int * int option
+(** How many elements a [:hover] rule moves up (a [transform] or [translate] that lifts it), and the
+    first of them: each element once, whichever rules lift it. *)
+
 type pseudo = Before | After
 
 val pseudo_row : doc -> variant:int -> int -> pseudo -> int

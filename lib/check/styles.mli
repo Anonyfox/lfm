@@ -96,6 +96,9 @@ val custom : Ctx.t -> (string * string) list
 val available : Ctx.t -> bool
 (** The page was styled: rules that need styles say nothing without them. *)
 
+val hover_lifted : Ctx.t -> int * int option
+(** How many elements [:hover] rules move up, and the first of them. *)
+
 type pseudo = Lfm_native.Style.pseudo = Before | After
 
 val pseudo_rendered : Ctx.t -> variant -> int -> pseudo -> bool

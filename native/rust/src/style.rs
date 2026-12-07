@@ -240,6 +240,100 @@ fn faces(doc: &BaseDocument, index: &HashMap<NodeId, u32>) -> Vec<Face> {
     })
 }
 
+/// A `transform` or `translate` value that moves its element up: what a hover lift writes.
+fn lifts(prop: &str, value: &str) -> bool {
+    static UP: OnceLock<regex::Regex> = OnceLock::new();
+    let up = UP.get_or_init(|| {
+        regex::Regex::new(r"translatey\(\s*-[0-9.]+px|translate\(\s*0(px)?\s*,\s*-[0-9.]+px|translate3d\(\s*0(px)?\s*,\s*-[0-9.]+px")
+            .expect("the lift pattern compiles")
+    });
+    let v = value.to_ascii_lowercase();
+    match prop {
+        "transform" => up.is_match(&v),
+        // translate: x y [z]; the element rises when y is negative.
+        "translate" => v.split_whitespace().nth(1).is_some_and(|y| y.starts_with('-')),
+        _ => false,
+    }
+}
+
+/// A selector with its `:hover` taken out, matching what the hover state would lift; `None` when
+/// it has no `:hover`, or one inside a function (`:is(:hover)`), which cannot be taken out exactly.
+fn unhovered(selector: &str) -> Option<String> {
+    let (mut out, mut depth, mut found) = (String::with_capacity(selector.len()), 0usize, false);
+    let mut rest = selector;
+    while let Some(c) = rest.chars().next() {
+        if depth == 0 && rest.starts_with(":hover") && !rest[6..].starts_with(|c: char| c.is_alphanumeric() || c == '-') {
+            found = true;
+            rest = &rest[6..];
+            continue;
+        }
+        if rest.starts_with(":hover") { return None; }
+        match c { '(' => depth += 1, ')' => depth = depth.saturating_sub(1), _ => {} }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    // A compound that was only :hover leaves nothing to match on its own.
+    let out = out.trim().to_string();
+    (found && !out.is_empty() && !out.ends_with(['>', '+', '~'])).then_some(out)
+}
+
+/// The elements `:hover` rules lift (move up with `transform` or `translate`), each once, in
+/// document order: every author rule, imports and conditional blocks included.
+fn hover_lifted(doc: &BaseDocument) -> Vec<NodeId> {
+    use style::stylesheets::CssRule;
+    fn walk(rules: &[CssRule], g: &style::shared_lock::SharedRwLockReadGuard, out: &mut Vec<String>) {
+        for r in rules {
+            match r {
+                CssRule::Style(st) => {
+                    let st = st.read_with(g);
+                    let block = st.block.read_with(g);
+                    let lifting = ["transform", "translate"].iter().any(|p| {
+                        let mut v = String::new();
+                        PropertyId::parse_enabled_for_all_content(p).ok()
+                            .map(|id| { let _ = block.property_value_to_css(&id, &mut v); lifts(p, &v) })
+                            .unwrap_or(false)
+                    });
+                    if lifting {
+                        // The rule as Stylo writes it: its selectors, then its block.
+                        let rule = style::shared_lock::ToCssWithGuard::to_css_string(&*st, g);
+                        let list = rule.split('{').next().unwrap_or("").trim().to_string();
+                        // Top-level commas only: :is(a, b) stays one selector.
+                        let (mut depth, mut start) = (0usize, 0usize);
+                        for (i, c) in list.char_indices() {
+                            match c {
+                                '(' => depth += 1,
+                                ')' => depth = depth.saturating_sub(1),
+                                ',' if depth == 0 => { out.extend(unhovered(&list[start..i])); start = i + 1; }
+                                _ => {}
+                            }
+                        }
+                        out.extend(unhovered(&list[start..]));
+                    }
+                }
+                CssRule::Import(i) => walk(i.read_with(g).stylesheet.rules(g), g, out),
+                CssRule::Media(m) => walk(&m.rules.read_with(g).0, g, out),
+                CssRule::Supports(m) => walk(&m.rules.read_with(g).0, g, out),
+                CssRule::Container(m) => walk(&m.rules.read_with(g).0, g, out),
+                CssRule::Document(m) => walk(&m.rules.read_with(g).0, g, out),
+                CssRule::LayerBlock(m) => walk(&m.rules.read_with(g).0, g, out),
+                _ => {}
+            }
+        }
+    }
+    let selectors = doc.with_author_sheets(|sheets, g| {
+        let mut out = Vec::new();
+        for (_, s) in sheets { walk(s.0.contents.read_with(g).rules(g), g, &mut out); }
+        out
+    });
+    let mut found: Vec<NodeId> = selectors.iter()
+        .filter_map(|sel| doc.query_selector_all(sel).ok())
+        .flatten()
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 fn variants(viewports: usize) -> usize { 2 * viewports + 1 }
 
 /// Whether anything can make reduced motion differ.
@@ -434,6 +528,14 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
         for v in [owner, sheet, line, cond, family, display, range, sources.len() as u32] { u32s(&mut out, v); }
         for (l, u, h) in sources { for v in [l, u, h] { u32s(&mut out, v); } }
     }
+    // The elements :hover rules lift: how many, and the first in document order.
+    let lifted: Vec<u32> = {
+        let mut l: Vec<u32> = hover_lifted(&doc).iter().filter_map(|id| index.get(id).copied()).collect();
+        l.sort_unstable();
+        l
+    };
+    u32s(&mut out, lifted.len() as u32);
+    u32s(&mut out, lifted.first().copied().unwrap_or(u32::MAX));
     // Pseudo-elements: owner, kind (0 ::before, 1 ::after), a row per variant, a box per variant.
     u32s(&mut out, pseudos.len() as u32);
     for ((owner, kind), per) in &pseudos {
@@ -472,6 +574,23 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hover_selectors_and_lifts() {
+        use super::{lifts, unhovered};
+        assert_eq!(unhovered(".card:hover").as_deref(), Some(".card"));
+        assert_eq!(unhovered(".grid .card:hover .icon").as_deref(), Some(".grid .card .icon"));
+        assert_eq!(unhovered(":is(.a:hover) .b"), None);
+        assert_eq!(unhovered(".a:hovered"), None);
+        assert_eq!(unhovered(".a"), None);
+        assert_eq!(unhovered(":hover"), None);
+        assert!(lifts("transform", "translateY(-4px)"));
+        assert!(lifts("transform", "translate(0, -2px) scale(1.02)"));
+        assert!(lifts("translate", "0px -3px"));
+        assert!(!lifts("transform", "translateY(4px)"));
+        assert!(!lifts("transform", "scale(1.05)"));
+        assert!(!lifts("translate", "4px"));
+    }
+
     #[test]
     fn every_property_the_rules_read_is_known_with_the_prefs_on() {
         super::prefs();

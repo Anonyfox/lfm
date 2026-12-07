@@ -184,6 +184,8 @@ let custom c = match Ctx.styles c with Some d -> S.custom d | None -> []
 let box c v i =
   match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
 
+let hover_lifted c = match Ctx.styles c with Some d -> S.hover_lifted d | None -> (0, None)
+
 type pseudo = S.pseudo = Before | After
 
 let pseudo_get c v i k p =
@@ -229,3 +231,15 @@ let%test "rules read each element's resolved values and boxes, per viewport and 
   && (not (rendered c phone p))
   && get c phone p Color = ""
   && w > 300.
+
+let%test "elements a :hover rule lifts are counted once, from every rule that lifts them" =
+  let html =
+    "<style>.c:hover{transform:translateY(-4px)} .c:hover{translate:0 -2px} .b:hover{color:red} \
+     .d:hover{transform:translateY(4px)} @media \
+     (min-width:1px){.e:hover{transform:translate(0,-1px)}}</style><p class=c>1</p><p \
+     class=c>2</p><p class=b>3</p><p class=d>4</p><p class=e>5</p>"
+  in
+  match S.compute ~props:names [ ((), { S.html; base = "https://x.dev/" }) ] with
+  | Ok [ ((), Ok d) ] -> (
+      match S.hover_lifted d with 3, Some first -> S.name d first = "p" | _ -> false)
+  | _ -> false
