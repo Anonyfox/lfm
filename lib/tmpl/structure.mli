@@ -55,6 +55,10 @@ type node =
 
 val build : Ast.template -> (node list, Lfm_base.Diagnostic.t) result
 
+val build_text : Ast.template -> (part list, Lfm_base.Diagnostic.t) result
+(** A config string that is a template (the strings of [jsonld], 5.7): text and values; blocks and
+    component HTML are refused. *)
+
 val build_raw : lang:Lit.lang -> Ast.template -> (part list, Lfm_base.Diagnostic.t) result
 (** A [.js] or [.css] file as a template: literal text and values. A value inside a string or
     comment is an error, and blocks belong to HTML. *)

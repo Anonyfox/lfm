@@ -720,6 +720,34 @@ let render env ~file ns =
   | html -> Ok html
   | exception Fail f -> Error (finding_of file f)
 
+let json env ~file (parts : Structure.part list) =
+  let sc = { vars = Hashtbl.create 4; parent = None } in
+  let value e =
+    match V.to_json (eval env sc e) with
+    | Some j -> j
+    | None ->
+        fail Tmpl_rules.value e.loc "A component's HTML cannot go into structured data."
+          "Pass the value itself."
+  in
+  match
+    match
+      List.filter (function Structure.Lit s -> String.trim s <> "" | Hole _ -> true) parts
+    with
+    (* Exactly one value: it keeps its JSON type. *)
+    | [ Structure.Hole e ] -> value e
+    | _ ->
+        `String
+          (String.concat ""
+             (List.map
+                (function
+                  | Structure.Lit s -> s
+                  | Structure.Hole e ->
+                      scalar e.loc ~where:"a text in structured data" (eval env sc e))
+                parts))
+  with
+  | j -> Ok j
+  | exception Fail f -> Error (finding_of file f)
+
 let raw env ~file ~(lang : Lit.lang) (parts : Structure.part list) =
   let sc = { vars = Hashtbl.create 4; parent = None } in
   match

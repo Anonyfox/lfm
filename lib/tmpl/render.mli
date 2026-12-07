@@ -29,6 +29,11 @@ val make_env :
 val render :
   env -> file:string -> Structure.node list -> (Html.node list, Lfm_base.Diagnostic.t) result
 
+val json :
+  env -> file:string -> Structure.part list -> (Lfm_base.Json.t, Lfm_base.Diagnostic.t) result
+(** A config string that is a template ([jsonld], 5.7): a string that is exactly one value becomes
+    that value with its JSON type; anything else becomes the text with the values spliced in. *)
+
 val raw :
   env ->
   file:string ->

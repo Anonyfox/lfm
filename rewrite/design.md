@@ -3093,6 +3093,37 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - Fixed along the way: the placement must not register a source under the state's lock
        (it deadlocked). A read-only pixel table is built before the rewrite.
      - Budget defaults stay Go's until intensity lands (section 14).
+   - **JSON-LD, emitted from config and expanded offline (5.7).**
+     - **Emission:**
+       - The page's `jsonld` is rendered while the page renders. Each string is a template,
+         parsed text-only (`Structure.build_text`: values, no blocks) and rendered by
+         `Render.json`.
+       - A string that is exactly one value keeps its JSON type (`"{{ page.price }}"` gives
+         `990`). Any other string gets the values spliced in as text.
+       - Missing paths are `template.bindings` errors naming the `jsonld` path. A value that
+         selects null or `""` is `jsonld.empty`, a warning.
+       - The block goes at the end of `<head>`, with `<` written as `<`.
+       - A handwritten block in a page or component template is `jsonld.block`, reported at its
+         line.
+     - **`Ld`: expansion of the subset pages use.**
+       - The pinned Schema.org context (30.1) coerces no value types. Every term but `HTML` maps
+         to its own name under the vocabulary. So the context reduces to the vocabulary, 73
+         prefixes, the `id`/`type` aliases and one term, generated into `Schema_org`, and
+         expansion against it is exact without the 210 KB file.
+       - Inline contexts are covered: `@vocab`, `@base`, `@language`, prefixes, and terms with
+         `@id`, `@type` coercion and `@set`/`@list` containers, defined in any order.
+       - Also covered: `@graph`, node and value objects, lists and sets.
+       - Beyond that (remote contexts, scoped contexts, `@reverse`, `@nest`, `@included`, maps) is
+         `jsonld.context`: not verified, never guessed at.
+       - A property test feeds it random documents.
+     - **Rules ported on the expanded graph**: `jsonld.block`, `structure`, `context`,
+       `dropped`, `graph`, `identity` and `faq`.
+       - FAQ answers that hold HTML are compared by their text, parsed by html5ever.
+     - **Not yet built:**
+       - Comparing Organization and WebSite `@id`s across a site's pages waits for site-level
+         rules, with the duplicate title and description checks.
+       - `commerce.structured-data` (Offer prices against offers) comes with the commerce
+         batch.
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

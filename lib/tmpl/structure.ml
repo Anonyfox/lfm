@@ -921,6 +921,32 @@ let build_raw ~lang (t : A.template) =
   | exception A.Problem (l, what, fix) ->
       Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
 
+(* A config string that is a template (the strings of jsonld, 5.7): text and values, no blocks. *)
+let build_text (t : A.template) =
+  match
+    List.map
+      (function
+        | A.Text (s, _) -> Lit s
+        | A.Print e ->
+            if expr_is_markup e then
+              raise
+                (A.Problem
+                   ( e.loc,
+                     "A component's HTML cannot go into structured data.",
+                     "Pass the value itself." ));
+            Hole e
+        | A.If { loc; _ } | A.For { loc; _ } | A.Set { loc; _ } | A.Call_block { loc; _ } ->
+            raise
+              (A.Problem
+                 ( loc,
+                   "A jsonld string only prints values; blocks are for HTML.",
+                   "Print one value per string, or choose the value in the page's config." )))
+      t.nodes
+  with
+  | parts -> Ok parts
+  | exception A.Problem (l, what, fix) ->
+      Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
+
 (* ── Tests ── *)
 
 let%fixture st s = match Parser.parse ~file:"t.html" s with Ok t -> build t | Error d -> Error d

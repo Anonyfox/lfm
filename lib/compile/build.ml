@@ -76,6 +76,7 @@ let config_strings (loaded : Model.page_in list) =
 (* ── Rendering one page: the fields it reads, the components it used, its tree or findings ── *)
 
 let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
+  let warnings = ref [] in
   let used = ref [] and fields = ref [] in
   let file = Filename.concat p.dir "page.html" in
   let result =
@@ -108,10 +109,16 @@ let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
                     ()
                 in
                 match Lfm_tmpl.Render.render env ~file nodes with
-                | Ok html -> Ok (html, !used)
+                | Ok html -> (
+                    (* Structured data from config, into the head (5.7). *)
+                    match Jsonld.place env ~file:(Filename.concat p.dir "lfm.json") page_v html with
+                    | Ok (html, w) ->
+                        warnings := w;
+                        Ok (html, !used)
+                    | Error ds -> Error ds)
                 | Error d -> Error [ d ])))
   in
-  (!fields, result)
+  (!fields, result, !warnings)
 
 (* public/ in each page and _public/ at a site's root, with the folder each ships to. *)
 let public_folders : Discover.project -> (string * string) list = function
@@ -178,8 +185,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         else
           Lfm_par.map par
             (fun ((p : Discover.page), v) ->
-              let fields, r = render_page ~site:model.site ~site_shape ~comps p v in
-              (p, v, fields, r))
+              let fields, r, w = render_page ~site:model.site ~site_shape ~comps p v in
+              (p, v, fields, r, w))
             model.pages)
   in
   let read_fields = Hashtbl.create 128 in
@@ -187,7 +194,10 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   List.iter
     (fun (c : Lfm_tmpl.Check.component) -> List.iter note (Lfm_tmpl.Check.fields c.nodes))
     comps;
-  List.iter (fun (_, _, fields, _) -> List.iter note fields) rendered;
+  List.iter (fun (_, _, fields, _, _) -> List.iter note fields) rendered;
+  let render_warnings =
+    List.concat_map (fun ((p : Discover.page), _, _, _, w) -> if in_scope p then w else []) rendered
+  in
   (* ── Assemble: CSS, JS and every referenced file ── *)
   let assets =
     Prof.stage "assets" (fun () ->
@@ -195,7 +205,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           ~base_path:(Url.base_path base_url) ~site_url:base_url ~site:model.site ~site_shape
           ~read:note
           (List.filter_map
-             (fun ((p : Discover.page), v, _, r) ->
+             (fun ((p : Discover.page), v, _, r, _) ->
                match r with
                | Ok (html, used) ->
                    Some { Assets.page = p; config_dirs = config_dirs p.path; html; value = v; used }
@@ -206,7 +216,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   List.iter (fun (path, html) -> Hashtbl.replace assembled path html) assets.pages;
   let rendered =
     List.map
-      (fun ((p : Discover.page), _, _, r) ->
+      (fun ((p : Discover.page), _, _, r, _) ->
         (p, Result.map (fun _ -> Option.value ~default:[] (Hashtbl.find_opt assembled p.path)) r))
       rendered
   in
@@ -556,6 +566,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             (fun ((p : Discover.page), r) ->
               match r with Error ds when in_scope p -> ds | _ -> [])
             rendered;
+          render_warnings;
           link_findings;
           repairs;
           checked;
