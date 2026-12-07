@@ -201,7 +201,8 @@ let baseline (human : window array) =
   }
 
 (* How closely a language's refinement keeps to the shared weights (LFM_REFINE, for experiments). *)
-let refine_lambda () = match Sys.getenv_opt "LFM_REFINE" with Some v -> float_of_string v | None -> 0.5
+let refine_lambda () =
+  match Sys.getenv_opt "LFM_REFINE" with Some v -> float_of_string v | None -> 0.5
 
 let langs = [ "en"; "de"; "fr"; "es"; "it"; "pt"; "nl"; "pl" ]
 let profile_kind = [| Older; Current |]
@@ -231,7 +232,10 @@ let rows_for ws ~st ~agnostic kind =
    every window, so a held-out source still shapes its language's mean and spread (no labels, two
    moments a feature) while the weights and thresholds never see it. *)
 let fit ?norm (ws : window array) =
-  let human = Array.of_list (List.filter (fun w -> w.kind = Human) (Array.to_list (Option.value ~default:ws norm))) in
+  let human =
+    Array.of_list
+      (List.filter (fun w -> w.kind = Human) (Array.to_list (Option.value ~default:ws norm)))
+  in
   let by_lang l = Array.of_list (List.filter (fun w -> w.lang = l) (Array.to_list human)) in
   let bases =
     List.filter_map
@@ -360,7 +364,9 @@ let pct1 a b = if b = 0 then "–" else Printf.sprintf "%.1f%%" (100. *. float a
 
 let () =
   let home = Option.value ~default:"." (Sys.getenv_opt "HOME") in
-  let corpus = ref (Filename.concat home ".cache/lfm-corpus") and write = ref false and diagnose = ref [] in
+  let corpus = ref (Filename.concat home ".cache/lfm-corpus")
+  and write = ref false
+  and diagnose = ref [] in
   let rec parse = function
     | "--corpus" :: d :: r ->
         corpus := d;
@@ -403,12 +409,42 @@ let () =
     let m = fit ws in
     List.iter
       (fun lang ->
-        let groups = List.sort_uniq compare (List.filter_map (fun w -> if w.lang = lang then Some w.group else None) (Array.to_list ws)) in
+        let groups =
+          List.sort_uniq compare
+            (List.filter_map
+               (fun w -> if w.lang = lang then Some w.group else None)
+               (Array.to_list ws))
+        in
         List.iter
           (fun g ->
-            let ls = Array.of_list (List.filter_map (fun w -> if w.lang = lang && w.group = g then Some (M.logits m ~lang w.f).(1) else None) (Array.to_list ws)) in
-            Printf.printf "  %-34s n=%4d  median %+6.2f  p90 %+6.2f  p99 %+6.2f\n" g (Array.length ls) (quantile 0.5 ls) (quantile 0.9 ls) (quantile 0.99 ls))
+            let ls =
+              Array.of_list
+                (List.filter_map
+                   (fun w ->
+                     if w.lang = lang && w.group = g then Some (M.logits m ~lang w.f).(1) else None)
+                   (Array.to_list ws))
+            in
+            Printf.printf "  %-34s n=%4d  median %+6.2f  p90 %+6.2f  p99 %+6.2f\n" g
+              (Array.length ls) (quantile 0.5 ls) (quantile 0.9 ls) (quantile 0.99 ls))
           groups)
+      (List.rev !diagnose);
+    (* The human windows that score highest: what the threshold has to clear. *)
+    let docs = Array.of_list docs in
+    List.iter
+      (fun lang ->
+        let top =
+          List.filter_map
+            (fun w -> if w.lang = lang && w.kind = Human then Some ((M.logits m ~lang w.f).(1), w) else None)
+            (Array.to_list ws)
+          |> List.sort (fun (a, _) (b, _) -> compare b a)
+          |> List.filteri (fun i _ -> i < 8)
+        in
+        List.iter
+          (fun (l, w) ->
+            let _, _, _, _, ps = docs.(w.doc) in
+            let text = String.concat " " ps in
+            Printf.printf "  %+5.2f %-12s %s\n" l w.group (if String.length text > 160 then String.sub text 0 160 else text))
+          top)
       (List.rev !diagnose)
   end;
   if !diagnose <> [] then exit 0;
