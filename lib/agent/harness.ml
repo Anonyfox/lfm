@@ -54,10 +54,15 @@ let command ?(stop = false) ~harness_id () =
 
 let status_message = "lfm checks the site"
 
+(* Seconds a harness gives the hook. A cold compile with new images can take seconds; a hook the
+   harness kills tells the agent nothing, so the bound is generous and the hook's own waits stay
+   inside it. *)
+let timeout = 60
+
 (* Claude Code, Codex and Gemini share a nested hooks file: hooks.<event>[] of
    {matcher, hooks:[{type, command, timeout, statusMessage}]}. [timeout] is seconds for Claude and
    Codex, milliseconds for Gemini. *)
-let entry ?(timeout = 15) ~matcher ~command () : Json.t =
+let entry ?(timeout = timeout) ~matcher ~command () : Json.t =
   `Assoc
     ((match matcher with Some m -> [ ("matcher", `String m) ] | None -> [])
     @ [ ( "hooks",
@@ -182,19 +187,33 @@ let uninstall_script ~harness_id ~path =
   | Some _ -> result harness_id path false "left your own hook there"
   | None -> result harness_id path false "no lfm hook"
 
-(* Cursor: {version: 1, hooks: {<event>: [{command, matcher}]}}. *)
-let install_cursor ~harness_id ~path ~event ~matcher ~command =
+(* Cursor: {version: 1, hooks: {<event>: [{command, matcher?, timeout}]}}. *)
+let install_cursor ~harness_id ~path entries =
   let old = Option.value (read_file path) ~default:"" in
-  let base = match Json.of_string old with Ok (`Assoc f) -> f | _ -> [] in
-  let hooks = match List.assoc_opt "hooks" base with Some (`Assoc h) -> h | _ -> [] in
-  let current = match List.assoc_opt event hooks with Some (`List l) -> l | _ -> [] in
-  let e = `Assoc [ ("command", `String command); ("matcher", `String matcher) ] in
-  let hooks = replace event (`List (List.filter (fun x -> not (ours x)) current @ [ e ])) hooks in
-  let next = pretty (`Assoc (replace "version" (`Int 1) (replace "hooks" (`Assoc hooks) base))) in
-  let changed = String.trim old <> String.trim next in
-  if changed then write_file path next;
-  result harness_id path changed
-    (if changed then "hooks installed; other settings kept" else "hooks already installed")
+  match if String.trim old = "" then Ok (`Assoc []) else Json.of_string old with
+  | Error why -> result harness_id path false ("the config is not valid JSON (" ^ why ^ "); left unchanged")
+  | Ok (`Assoc base) ->
+      let hooks = match List.assoc_opt "hooks" base with Some (`Assoc h) -> h | _ -> [] in
+      let hooks =
+        List.fold_left
+          (fun hooks (event, matcher, command) ->
+            let current = match List.assoc_opt event hooks with Some (`List l) -> l | _ -> [] in
+            let e =
+              `Assoc
+                ([ ("command", `String command) ]
+                @ (match matcher with Some m -> [ ("matcher", `String m) ] | None -> [])
+                @ [ ("timeout", `Int timeout) ])
+            in
+            replace event (`List (List.filter (fun x -> not (ours x)) current @ [ e ])) hooks)
+          hooks entries
+      in
+      let next = pretty (`Assoc (replace "version" (`Int 1) (replace "hooks" (`Assoc hooks) base))) in
+      let changed = String.trim old <> String.trim next in
+      if changed then write_file path next;
+      result harness_id path changed
+        (if changed then "hooks installed; other settings kept" else "hooks already installed")
+  | Ok _ -> result harness_id path false "the config is not a JSON object; left unchanged"
+[@@ocamlformat "disable"]
 
 (* ── Feedback shapes ── *)
 
@@ -214,6 +233,9 @@ let render_cline ~text =
 let render_cursor ~text =
   if String.trim text = "" then ""
   else Printf.sprintf {|{"additional_context":%s}|} (json_string text)
+
+(* Cursor ends a turn by sending the reason on as the next message. *)
+let render_cursor_block ~reason = Printf.sprintf {|{"followup_message":%s}|} (json_string reason)
 
 (* Claude Code and Codex end a turn with {"decision": "block", "reason": …}. *)
 let render_stop_block ~reason =

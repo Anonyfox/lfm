@@ -38,7 +38,8 @@ let cwd j =
   match str [ "cwd" ] j with
   | Some d -> d
   | None -> (
-      match field [ "workspaceRoots" ] j with
+      (* Cursor's CLI says workspace_roots, its editor workspaceRoots. *)
+      match List.find_map (fun k -> field [ k ] j) [ "workspace_roots"; "workspaceRoots" ] with
       | Some (`List (`String d :: _)) -> d
       | _ -> Sys.getcwd ())
 [@@ocamlformat "disable"]
@@ -103,9 +104,7 @@ let write_cursor file c =
 
 (* The sites a session touched, for the gate at the end of its turn. *)
 let sessions_file harness session =
-  Filename.concat
-    (Filename.dirname (State.dir "/"))
-    (Printf.sprintf "sessions/%s-%s" harness (Digest.to_hex (Digest.string session)))
+  State.shared (Printf.sprintf "sessions/%s-%s" harness (Digest.to_hex (Digest.string session)))
 
 let touched harness session =
   match Fs.read (sessions_file harness session) with
@@ -205,12 +204,15 @@ let after_tool ~verdict ~(harness : Harness.t) json =
       let s = session json in
       let cf = cursor_file root harness.id s in
       let cursor = read_cursor cf in
-      let v, _ = verdict project in
-      let text = feedback ~root ~name:(place project file) ~cursor v in
       touch harness.id s root;
-      write_cursor cf
-        { digest = v.digest; seen = List.map key v.findings; blocked = (match cursor with Some c -> c.blocked | None -> "") };
-      text
+      (match verdict project with
+      | Ok ((v : Verdict.t), _) ->
+          write_cursor cf
+            { digest = v.digest; seen = List.map key v.findings; blocked = (match cursor with Some c -> c.blocked | None -> "") };
+          feedback ~root ~name:(place project file) ~cursor v
+      | Error why ->
+          (* The cursor stays: what this tool changed is told with the next one. *)
+          Printf.sprintf "lfm %s · not checked: %s The next tool's answer includes this change; lfm agent wait shows the verdict." (place project file) why)
 [@@ocamlformat "disable"]
 
 (* At the end of a turn: the first touched site with errors, once per verdict. *)
@@ -221,7 +223,9 @@ let at_stop ~verdict ~(harness : Harness.t) json =
       match D.discover Lfm_compile.Project.fs root with
       | Error _ -> None
       | Ok project ->
-          let v, _ = verdict project in
+          match verdict project with
+          | Error _ -> None
+          | Ok ((v : Verdict.t), _) ->
           let cf = cursor_file root harness.id s in
           let cursor = read_cursor cf in
           let blocked = match cursor with Some c -> c.blocked | None -> "" in
@@ -238,10 +242,15 @@ let at_stop ~verdict ~(harness : Harness.t) json =
     (touched harness.id s)
 [@@ocamlformat "disable"]
 
+(* How long a hook waits for another compile of its site (lfm dev, a parallel tool's hook): well
+   inside the harness's own timeout ({!Harness.timeout}), so the hook always answers itself and is
+   never killed mid-compile. *)
+let wait = 0.6 *. float_of_int Harness.timeout
+
 (* The hook's whole answer, as the harness wants it on stdout. Never fails the harness: a problem
    here answers nothing. *)
-let run ?(par = Lfm_par.sequential) ~(harness : Harness.t) ~stop ~input () =
-  let verdict project = Service.verdict ~par project in
+let run ?(par = Lfm_par.sequential) ?(wait = wait) ~(harness : Harness.t) ~stop ~input () =
+  let verdict project = Service.verdict ~par ~wait project in
   let json = match Json.of_string input with Ok j -> j | Error _ -> `Assoc [] in
   try
     if stop then
@@ -289,3 +298,24 @@ let%test
   && Text.contains third "page.nope"
   && Text.contains block "\"decision\":\"block\""
   && again = ""
+
+let%test "a site locked past the hook's wait: told it was not checked, then told on the next tool" =
+  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
+  let old = Sys.getenv_opt "XDG_STATE_HOME" in
+  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
+  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old))
+  @@ fun () ->
+  let root = Filename.concat d "site" in
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
+  w "index/lfm.json" {|{"title":"Home"}|};
+  w "index/page.html" "<h1>{{ page.nope }}</h1>";
+  let harness = Option.get (Registry.find "claude") in
+  let payload = Printf.sprintf {|{"session_id":"s2","cwd":%s}|} (Harness.json_string root) in
+  let busy =
+    Lfm_compile.Lock.with_lock ~root (fun () ->
+        run ~wait:0.01 ~harness ~stop:false ~input:payload ())
+  in
+  let next = run ~harness ~stop:false ~input:payload () in
+  (match busy with Ok t -> Text.contains t "not checked" | Error _ -> false)
+  && Text.contains next "page.nope"

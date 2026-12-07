@@ -12,6 +12,9 @@ let base () =
       | Some h when h <> "" -> Filename.concat h ".local/state"
       | _ -> Filename.concat (Filename.get_temp_dir_name ()) "lfm-state")
 
+(* State shared by every site: lfm's own folder in the base. *)
+let shared name = Filename.concat (Filename.concat (base ()) "lfm") name
+
 let root (p : Lfm_site.Discover.project) =
   match p with Standalone pg -> pg.dir | Site { root; _ } -> root
 

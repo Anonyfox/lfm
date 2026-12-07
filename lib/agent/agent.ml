@@ -17,7 +17,7 @@ let shapes (h : Harness.t) =
   obj out && Text.contains out "lfm ✓ selftest"
   && (empty = "" || empty = "{}")
   && match h.render_block with
-     | Some b -> let s = b ~reason:"selftest has 1 error" in obj s && Text.contains s "\"block\""
+     | Some b -> let s = b ~reason:"selftest has 1 error" in obj s && Text.contains s "selftest has 1 error"
      | None -> true
 [@@ocamlformat "disable"]
 

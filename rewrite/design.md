@@ -1935,6 +1935,10 @@ The post-tool hook:
 
 - **No daemon, no mark, no socket.** Whoever holds `.lfm/lock` compiles; everyone else reuses the
   stored verdict. `lfm dev` reloads browsers whenever the output changes, whoever compiled it.
+- **Every tool call is one step.** A harness waits for the hook (60 s at most). The hook waits for
+  another compile of the site well inside that, then answers either way: the verdict, or why it is not
+  checked yet, which the next tool's answer then includes. A compile that could not lock or publish is
+  never stored as a verdict.
 - **Shell tools are covered.** The hook also runs after shell commands, since agents write files with
   `sed`, scripts and image tools. An unchanged digest is silent, so harmless commands cost nothing.
 - **Image encodes never hold the verdict.** Checks need dimensions, not encoded bytes. The hook answers
@@ -1960,7 +1964,8 @@ The post-tool hook:
 
 When an agent ends its turn with **errors** in a site it touched this session, the Stop hook blocks once:
 `pricing has 1 error: intensity.section … fix it before finishing`. Warnings never block, as they never
-block output. Once per verdict, so it cannot loop. For harnesses with a stop event (Claude Code, Codex).
+block output. Once per verdict, so it cannot loop. For harnesses with a stop event: Claude Code and Codex
+(`decision: block`), Cursor (`followup_message`).
 
 ### Installing itself
 
@@ -3467,6 +3472,25 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      adapter offline in a throwaway home. Verified end to end with `codex exec`: feedback after a
      shell command and after `apply_patch`, and the Stop hook blocking once. `lfm init` inside a
      harness hooks it and says so in one line.
+   - **The hook as one atomic step**: every edit, delete or shell command returns with its result, or
+     with a plain reason it was not checked; nothing hangs and nothing is half-written.
+     - Harnesses give it 60 s, Cursor included.
+     - The compile and its verdict happen under `.lfm/lock`. After waiting for another compile, the
+       hook takes the digest again and reuses a verdict that compile stored, so parallel tool calls
+       on one edit compile once (six racing hook processes: one compile, six answers).
+     - A hook waits at most 36 s for the lock. Past that it answers `not checked: …` and keeps its
+       cursor, so the next tool reports the change. `lfm dev` prints the same reason and keeps
+       serving.
+     - A compile that could not take the lock or write its output (`build.failed`) is never stored
+       as a verdict, so it cannot stand in for the sources.
+     - A hook killed anyway leaves nothing to clean up: the kernel releases the lock, publish
+       renames, state files are written atomically.
+     - A terminal on stdin answers nothing at once instead of waiting.
+     - Cursor's hook covers `Write`, `Delete` and `Shell`, reads the CLI's `workspace_roots`, refuses
+       a hooks file that is not JSON instead of replacing it, and gets the Stop gate through
+       `followup_message`.
+     - Re-verified on Codex 0.174 and Claude Code 2.1.332: edits, a shell `rm`, and the Stop gate.
+       Cursor's CLI was not logged in, so its payloads were replayed through the real binary.
    - **The watcher**: `notify` through kqueue (macOS) and inotify (Linux). FSEvents is left out: it
      links CoreServices, which macOS would load into every lfm process. A watch raises the open-file
      limit (kqueue holds a descriptor per file); changes coalesce until 20 ms pass without one.

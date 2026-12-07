@@ -349,65 +349,71 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~print proje
                  cleanup ();
                  Unix._exit 0));
           Fun.protect ~finally:cleanup @@ fun () ->
-          let v, _ = Lfm_agent.Service.verdict ~par project in
-          t.verdict <- Some v;
-          t.compiling <- false;
-          t.served <- pages_of t.output;
-          let pages =
-            match project with D.Standalone _ -> 1 | D.Site { pages; _ } -> List.length pages
-          in
-          print
-            (Printf.sprintf "lfm dev  %s  ·  %d page%s  ·  compiled in %.0f ms%s" url pages
-               (if pages = 1 then "" else "s")
-               v.ms
-               (match Verdict.errors v with
-               | 0 -> ""
-               | n -> Printf.sprintf "  ·  %d error%s" n (if n = 1 then "" else "s")));
-          (if open_ then
-             let opener = if Sys.file_exists "/usr/bin/open" then "open" else "xdg-open" in
-             try
-               ignore
-                 (Unix.create_process opener [| opener; url |] Unix.stdin Unix.stdout Unix.stderr)
-             with Unix.Unix_error _ -> ());
-          Eio.Fiber.fork_daemon ~sw (fun () ->
-              Eio.Net.run_server listening ~on_error:ignore (fun flow _ ->
-                  try connection t flow with _ -> ()));
-          (* A comment line every few seconds: a browser gone (a reload, a closed tab) is noticed and
+          match Lfm_agent.Service.verdict ~par project with
+          | Error why -> Failed ("cannot compile the site: " ^ why)
+          | Ok (v, _) -> (
+              t.verdict <- Some v;
+              t.compiling <- false;
+              t.served <- pages_of t.output;
+              let pages =
+                match project with D.Standalone _ -> 1 | D.Site { pages; _ } -> List.length pages
+              in
+              print
+                (Printf.sprintf "lfm dev  %s  ·  %d page%s  ·  compiled in %.0f ms%s" url pages
+                   (if pages = 1 then "" else "s")
+                   v.ms
+                   (match Verdict.errors v with
+                   | 0 -> ""
+                   | n -> Printf.sprintf "  ·  %d error%s" n (if n = 1 then "" else "s")));
+              (if open_ then
+                 let opener = if Sys.file_exists "/usr/bin/open" then "open" else "xdg-open" in
+                 try
+                   ignore
+                     (Unix.create_process opener [| opener; url |] Unix.stdin Unix.stdout
+                        Unix.stderr)
+                 with Unix.Unix_error _ -> ());
+              Eio.Fiber.fork_daemon ~sw (fun () ->
+                  Eio.Net.run_server listening ~on_error:ignore (fun flow _ ->
+                      try connection t flow with _ -> ()));
+              (* A comment line every few seconds: a browser gone (a reload, a closed tab) is noticed and
              dropped, so the count of browsers is the count of pages open. *)
-          Eio.Fiber.fork_daemon ~sw (fun () ->
-              let rec ping () =
-                Eio.Time.sleep (Eio.Stdenv.clock env) 5.;
-                List.iter
-                  (fun s -> if Eio.Stream.length s < 16 then Eio.Stream.add s ": ping\n\n")
-                  t.listeners;
-                ping ()
-              in
-              ping ());
-          match Lfm_native.Watch.start ~root:(real root) ~skip:(skipped project) with
-          | Error e -> Failed ("cannot watch the site: " ^ e)
-          | Ok w ->
-              let rec loop () =
-                match
-                  Eio_unix.run_in_systhread (fun () -> Lfm_native.Watch.next ~timeout:1.0 w)
-                with
-                | Ok [] -> loop ()
-                | Error e -> Failed ("the watch ended: " ^ e)
-                | Ok paths ->
-                    t.compiling <- true;
-                    let v, how = Lfm_agent.Service.verdict ~par project in
-                    t.verdict <- Some v;
-                    t.compiling <- false;
-                    let after = pages_of t.output in
-                    let c = diff t.served after in
-                    t.served <- after;
-                    (* The same sources as before (a folder touched, a file saved unchanged): nothing
+              Eio.Fiber.fork_daemon ~sw (fun () ->
+                  let rec ping () =
+                    Eio.Time.sleep (Eio.Stdenv.clock env) 5.;
+                    List.iter
+                      (fun s -> if Eio.Stream.length s < 16 then Eio.Stream.add s ": ping\n\n")
+                      t.listeners;
+                    ping ()
+                  in
+                  ping ());
+              match Lfm_native.Watch.start ~root:(real root) ~skip:(skipped project) with
+              | Error e -> Failed ("cannot watch the site: " ^ e)
+              | Ok w ->
+                  let rec loop () =
+                    match
+                      Eio_unix.run_in_systhread (fun () -> Lfm_native.Watch.next ~timeout:1.0 w)
+                    with
+                    | Ok [] -> loop ()
+                    | Error e -> Failed ("the watch ended: " ^ e)
+                    | Ok paths ->
+                        t.compiling <- true;
+                        let result = Lfm_agent.Service.verdict ~par project in
+                        t.compiling <- false;
+                        (match result with
+                        | Error why -> print ("not compiled: " ^ why)
+                        | Ok (v, how) ->
+                            t.verdict <- Some v;
+                            let after = pages_of t.output in
+                            let c = diff t.served after in
+                            t.served <- after;
+                            (* The same sources as before (a folder touched, a file saved unchanged): nothing
                        to tell anyone. *)
-                    if not (how = `Stored && c.reload = [] && c.css = []) then (
-                      broadcast t c;
-                      print (line t ~root:(real root) ~paths:(files paths) c v how));
-                    loop ()
-              in
-              loop ()))
+                            if not (how = `Stored && c.reload = [] && c.css = []) then (
+                              broadcast t c;
+                              print (line t ~root:(real root) ~paths:(files paths) c v how)));
+                        loop ()
+                  in
+                  loop ())))
 
 (* ── Tests ── *)
 

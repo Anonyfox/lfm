@@ -36,6 +36,9 @@ val command : ?stop:bool -> harness_id:string -> unit -> string
 
 val status_message : string
 
+val timeout : int
+(** Seconds a harness gives the hook; the hook's own waits stay inside it. *)
+
 val install_json :
   ?timeout:int ->
   harness_id:string ->
@@ -52,7 +55,9 @@ val install_script : harness_id:string -> path:string -> command:string -> resul
 val uninstall_script : harness_id:string -> path:string -> result
 
 val install_cursor :
-  harness_id:string -> path:string -> event:string -> matcher:string -> command:string -> result
+  harness_id:string -> path:string -> (string * string option * string) list -> result
+(** Our entries [(event, matcher, command)] in Cursor's flat hooks file. A file that is not a JSON
+    object is left alone. *)
 
 val result : string -> string -> bool -> string -> result
 
@@ -62,3 +67,4 @@ val render_camel : event:string -> text:string -> string
 val render_cline : text:string -> string
 val render_cursor : text:string -> string
 val render_stop_block : reason:string -> string
+val render_cursor_block : reason:string -> string

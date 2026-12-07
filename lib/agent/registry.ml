@@ -37,10 +37,10 @@ module Codex = struct
 
   (* Codex trusts a command hook by the SHA-256 of its entry as Codex serialises it, with the event's
      snake_case name; verified against a hash Codex wrote itself. *)
-  let identity ?(status = status_message) ~event ~matcher ~command () =
+  let identity ?(status = status_message) ?(timeout = timeout) ~event ~matcher ~command () =
     "{\"event_name\":" ^ json_string event ^ ",\"hooks\":[{\"async\":false,\"command\":"
     ^ json_string command ^ ",\"statusMessage\":" ^ json_string status
-    ^ ",\"timeout\":15,\"type\":\"command\"}]"
+    ^ ",\"timeout\":" ^ string_of_int timeout ^ ",\"type\":\"command\"}]"
     ^ (match matcher with Some m -> ",\"matcher\":" ^ json_string m | None -> "")
     ^ "}"
 
@@ -169,7 +169,7 @@ let gemini =
     installed = (fun () -> Sys.file_exists (in_home ".gemini"));
     install =
       (fun () ->
-        install_json ~timeout:15000 ~harness_id:"gemini" ~path:(path ())
+        install_json ~timeout:(timeout * 1000) ~harness_id:"gemini" ~path:(path ())
           [ ("AfterTool", Some "write_file|replace|run_shell_command", command ~harness_id:"gemini" ()) ]);
     uninstall = (fun () -> uninstall_json ~harness_id:"gemini" ~path:(path ()));
     status = (fun () -> has_marker (path ()));
@@ -195,7 +195,7 @@ let cline =
   }
 [@@ocamlformat "disable"]
 
-(* ── Cursor: ~/.cursor/hooks.json, postToolUse on writes and shell ── *)
+(* ── Cursor: ~/.cursor/hooks.json, postToolUse on writes, deletes and shell, and stop ── *)
 
 let cursor =
   let path () = in_home ".cursor/hooks.json" in
@@ -206,12 +206,13 @@ let cursor =
     installed = (fun () -> Sys.file_exists (in_home ".cursor"));
     install =
       (fun () ->
-        install_cursor ~harness_id:"cursor" ~path:(path ()) ~event:"postToolUse" ~matcher:"Write|Shell"
-          ~command:(command ~harness_id:"cursor" ()));
+        install_cursor ~harness_id:"cursor" ~path:(path ())
+          [ ("postToolUse", Some "Write|Delete|Shell", command ~harness_id:"cursor" ());
+            ("stop", None, command ~stop:true ~harness_id:"cursor" ()) ]);
     uninstall = (fun () -> uninstall_json ~harness_id:"cursor" ~path:(path ()));
     status = (fun () -> has_marker (path ()));
     render_feedback = render_cursor;
-    render_block = None;
+    render_block = Some render_cursor_block;
   }
 [@@ocamlformat "disable"]
 
@@ -228,8 +229,8 @@ module Vibe = struct
 
   let block ~command =
     Printf.sprintf
-      "[[hooks]]\nname = \"lfm\"\ntype = \"after_tool\"\nmatch = %s\ncommand = %s\ntimeout = 15.0\ndescription = %s\n"
-      (json_string "re:^(edit|write_file|bash)$") (json_string command) (json_string status_message)
+      "[[hooks]]\nname = \"lfm\"\ntype = \"after_tool\"\nmatch = %s\ncommand = %s\ntimeout = %d.0\ndescription = %s\n"
+      (json_string "re:^(edit|write_file|bash)$") (json_string command) timeout (json_string status_message)
 
   (* Every [[hooks]] block that holds our marker removed, the others kept. *)
   let rec strip text =
@@ -317,7 +318,7 @@ let%test "Codex's trust hash is the one Codex computes (pinned to a hash Codex w
   Digestif.SHA256.(
     to_hex
       (digest_string
-         (Codex.identity ~status:"Fennec feedback..." ~event:"post_tool_use"
+         (Codex.identity ~status:"Fennec feedback..." ~timeout:15 ~event:"post_tool_use"
             ~matcher:(Some "^Edit$|^Write$|^apply_patch$") ~command ())))
   = "00358fbb92ba9c574788608bddb0ce233e2baad1b2423686824845f1bdab1e5a"
   && not (Text.contains (Codex.identity ~event:"stop" ~matcher:None ~command:"x" ()) "matcher")

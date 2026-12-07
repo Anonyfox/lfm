@@ -45,64 +45,70 @@ let projects targets =
   in
   List.rev (List.fold_left add [] targets)
 
-let one ~par ~on_wait project =
-  let root = match project with Discover.Site { root; _ } -> root | Standalone p -> p.dir in
-  let run () =
-    let r = Build.compile ~par project in
-    Prof.count "files probed or hashed" r.images.read;
-    let summary =
-      {
-        pages = r.pages;
-        findings = r.findings;
-        published = [];
-        encoded = r.images.encoded;
-        encode_seconds = r.images.seconds;
-      }
-    in
-    if List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings then summary
-    else
-      let dir = Build.output_dir project in
-      match
-        Prof.stage "publish" (fun () ->
-            Publish.publish ~par ~keep_rest:r.partial
-              ~spare:(Filename.concat root ".lfm/output")
-              ~dir r.outputs)
-      with
-      | Ok warnings ->
-          (* After a full build, the cache keeps only what this site uses (6.3). *)
-          if not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
-          {
-            summary with
-            published = [ dir ];
-            findings =
-              summary.findings
-              @ List.map
-                  (fun w ->
-                    Rule.report Compile_rules.leftover w
-                      ~fix:"Remove it by hand; the next compile also tries again.")
-                  warnings;
-          }
-      | Error e ->
-          {
-            summary with
-            findings =
-              summary.findings
-              @ [
-                  Rule.report Compile_rules.failed
-                    ("Could not write the output: " ^ e)
-                    ~fix:"Check that the folder is writable.";
-                ];
-          }
+let root_of = function Discover.Site { root; _ } -> root | Discover.Standalone p -> p.dir
+
+(* The compile itself, for a caller that holds the site's lock. *)
+let held ~par project =
+  let root = root_of project in
+  let r = Build.compile ~par project in
+  Prof.count "files probed or hashed" r.images.read;
+  let summary =
+    {
+      pages = r.pages;
+      findings = r.findings;
+      published = [];
+      encoded = r.images.encoded;
+      encode_seconds = r.images.seconds;
+    }
   in
-  match Lock.with_lock ~root ~on_wait run with
+  if List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings then summary
+  else
+    let dir = Build.output_dir project in
+    match
+      Prof.stage "publish" (fun () ->
+          Publish.publish ~par ~keep_rest:r.partial
+            ~spare:(Filename.concat root ".lfm/output")
+            ~dir r.outputs)
+    with
+    | Ok warnings ->
+        (* After a full build, the cache keeps only what this site uses (6.3). *)
+        if not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
+        {
+          summary with
+          published = [ dir ];
+          findings =
+            summary.findings
+            @ List.map
+                (fun w ->
+                  Rule.report Compile_rules.leftover w
+                    ~fix:"Remove it by hand; the next compile also tries again.")
+                warnings;
+        }
+    | Error e ->
+        {
+          summary with
+          findings =
+            summary.findings
+            @ [
+                Rule.report Compile_rules.failed
+                  ("Could not write the output: " ^ e)
+                  ~fix:"Check that the folder is writable.";
+              ];
+        }
+
+(* A lock that could not be taken, as the finding lfm compile reports. *)
+let locked_out failure =
+  let message, fix =
+    match failure with
+    | Lock.Busy m -> (m, "Wait for that compile to finish, or stop it, then run lfm again.")
+    | Lock.Cannot_open m -> (m, "Check that the site's .lfm/ folder can be written.")
+  in
+  { no_work with findings = [ Rule.report Compile_rules.failed message ~fix ] }
+
+let one ~par ~on_wait project =
+  match Lock.with_lock ~root:(root_of project) ~on_wait (fun () -> held ~par project) with
   | Ok s -> s
-  | Error failure ->
-      let message, fix =
-        match failure with
-        | Lock.Busy m -> (m, "Wait for that compile to finish, or stop it, then run lfm again.")
-        | Lock.Cannot_open m -> (m, "Check that the site's .lfm/ folder can be written.")
-      in
-      { no_work with findings = [ Rule.report Compile_rules.failed message ~fix ] }
+  | Error failure -> locked_out failure
 
 let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(around = fun _ run -> run ()) targets
     =

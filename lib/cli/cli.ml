@@ -469,7 +469,11 @@ let agent_cmd ~json (p : Args.parsed) =
       match Option.bind (value Spec.harness) A.Registry.find with
       | None -> 0
       | Some harness ->
-          let input = try In_channel.input_all stdin with Sys_error _ -> "" in
+          (* A harness pipes its payload; a terminal has none to give, and reading it would wait. *)
+          let input =
+            if Unix.isatty Unix.stdin then ""
+            else try In_channel.input_all stdin with Sys_error _ -> ""
+          in
           let out =
             Lfm_par.run (fun par -> A.Hook.run ~par ~harness ~stop:(Args.has p Spec.stop) ~input ())
           in

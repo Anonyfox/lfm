@@ -24,3 +24,12 @@ val projects : string list -> (Lfm_site.Discover.project, Lfm_base.Diagnostic.t 
 
 val one : par:Lfm_par.t -> on_wait:(unit -> unit) -> Lfm_site.Discover.project -> summary
 (** One project compiled under its lock, published when it has no errors. *)
+
+val held : par:Lfm_par.t -> Lfm_site.Discover.project -> summary
+(** [one] for a caller that already holds the project's {!Lock}. *)
+
+val root_of : Lfm_site.Discover.project -> string
+(** The folder a project's lock, state and output belong to. *)
+
+val locked_out : Lock.failure -> summary
+(** A lock that could not be taken, as the finding [lfm compile] reports. *)

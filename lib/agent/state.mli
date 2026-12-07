@@ -9,3 +9,6 @@ val dir : string -> string
 
 val file : string -> string -> string
 (** A file in it. *)
+
+val shared : string -> string
+(** A path in the state shared by every site ([$XDG_STATE_HOME/lfm/<name>]); nothing is made. *)

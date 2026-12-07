@@ -10,7 +10,13 @@ val active : unit -> Harness.t list
 
 module Codex : sig
   val identity :
-    ?status:string -> event:string -> matcher:string option -> command:string -> unit -> string
+    ?status:string ->
+    ?timeout:int ->
+    event:string ->
+    matcher:string option ->
+    command:string ->
+    unit ->
+    string
   (** The hook entry as Codex serialises it for its trust hash (keys sorted, no matcher for events
       without one). *)
 
