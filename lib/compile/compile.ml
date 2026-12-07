@@ -63,7 +63,10 @@ let one ~par ~on_wait project =
     else
       let dir = Build.output_dir project in
       match
-        Prof.stage "publish" (fun () -> Publish.publish ~par ~keep_rest:r.partial ~dir r.outputs)
+        Prof.stage "publish" (fun () ->
+            Publish.publish ~par ~keep_rest:r.partial
+              ~spare:(Filename.concat root ".lfm/output")
+              ~dir r.outputs)
       with
       | Ok warnings ->
           (* After a full build, the cache keeps only what this site uses (6.3). *)

@@ -166,9 +166,261 @@ let message = function
   | Unix.Unix_error (e, _, p) -> p ^ ": " ^ Unix.error_message e
   | e -> Printexc.to_string e
 
+(* One file into a folder being built, beside or in place of the live output [dir]. A large file
+   the live output already has is linked from there, not written again (C3): an asset at the size
+   this run expects (its name is its content), any other with the same bytes. Small files are
+   cheaper to write than to link (measured: a 150-page site's writes take 15 ms written, 45 ms
+   linked). *)
+let put ~dir ~into (o : Build.output) =
+  let f = Filename.concat into o.path and prev = Filename.concat dir o.path in
+  let expected = match o.body with Bytes b -> Some (String.length b) | Link src | Copy src -> size src in
+  if in_assets o.path && (match expected with Some n -> n >= 65536 | None -> false) && size prev = expected
+  then link_or_copy prev f
+  else
+    match o.body with
+    | Bytes b ->
+        let n = String.length b in
+        if n >= 65536 && size prev = Some n && Fs.read prev = Some b then link_or_copy prev f
+        else write f b
+    | Link src -> link_or_copy src f
+    | Copy src -> copy src f
+[@@ocamlformat "disable"]
+
+(* A targeted run keeps the rest of the site's output (6.3): every live file this run did not
+   produce, linked from the live output. *)
+let rest ~dir outputs =
+  if not (Sys.file_exists dir) then []
+  else
+    let fresh = Hashtbl.create 64 in
+    List.iter (fun (o : Build.output) -> Hashtbl.replace fresh o.path ()) outputs;
+    List.filter_map
+      (fun rel ->
+        let top =
+          match String.index_opt rel '/' with Some i -> String.sub rel 0 i | None -> rel
+        in
+        if Hashtbl.mem fresh rel || ours top then None
+        else Some { Output.path = rel; body = Link (Filename.concat dir rel) })
+      (Fs.files_under dir)
+
+(* ── The spare: the previous output, updated in place ── *)
+
+(* A compile in a project with a .lfm/ folder keeps the output it replaces there, as the spare, and
+   builds the next output in it: only the files that changed are written, those no longer produced
+   are removed, and the spare then takes the live output's place in one exchange, the replaced
+   output becoming the spare. Nothing is deleted wholesale and nothing unchanged is written again.
+
+   What the spare holds is known from a manifest written when it was last published: each file's
+   content key and its size, modification time, inode and device as it was written. A file is kept
+   only when its key is this run's and the file on disk is still exactly the one recorded; anything
+   else (a file edited, replaced, added or removed since, by anyone) is written again or removed. *)
+
+type record = { key : string; size : int; mtime : float; ino : int; dev : int }
+
+(* What a file's content is, without reading a file this run did not write: bytes by their digest,
+   a linked or copied file by its identity and state. *)
+let key (o : Build.output) =
+  let file c src =
+    match Unix.stat src with
+    | st -> Printf.sprintf "%c%d:%d:%d:%h" c st.st_dev st.st_ino st.st_size st.st_mtime
+    | exception Unix.Unix_error _ -> ""
+  in
+  match o.body with
+  | Bytes b -> "B" ^ Digest.to_hex (Digest.string b)
+  | Link src -> file 'L' src
+  | Copy src -> file 'C' src
+
+let recorded key f =
+  match Unix.lstat f with
+  | { st_kind = S_REG; st_size; st_mtime; st_ino; st_dev; _ } ->
+      Some { key; size = st_size; mtime = st_mtime; ino = st_ino; dev = st_dev }
+  | _ | (exception Unix.Unix_error _) -> None
+
+let unchanged (r : record) f = match recorded r.key f with Some now -> now = r | None -> false
+
+let manifest_read file =
+  let t = Hashtbl.create 256 in
+  (match Fs.read file with
+  | None -> ()
+  | Some text ->
+      List.iter
+        (fun line ->
+          match String.split_on_char '\t' line with
+          | [ path; key; size; mtime; ino; dev ] -> (
+              match
+                ( int_of_string_opt size,
+                  float_of_string_opt mtime,
+                  int_of_string_opt ino,
+                  int_of_string_opt dev )
+              with
+              | Some size, Some mtime, Some ino, Some dev ->
+                  Hashtbl.replace t path { key; size; mtime; ino; dev }
+              | _ -> ())
+          | _ -> ())
+        (String.split_on_char '\n' text));
+  t
+
+(* A path that holds a tab or a line break is left out: its file is written again next time. *)
+let manifest_write file records =
+  let b = Buffer.create 16384 in
+  List.iter
+    (fun (path, r) ->
+      if not (String.exists (fun c -> c = '\t' || c = '\n') path) then
+        Printf.bprintf b "%s\t%s\t%d\t%h\t%d\t%d\n" path r.key r.size r.mtime r.ino r.dev)
+    records;
+  Fs.write_atomic file (Buffer.contents b)
+[@@ocamlformat "disable"]
+
+(* Everything under [root] that neither is a wanted file nor leads to one goes, read from folder
+   listings: a wanted name is checked file by file afterwards, and a name that leads to one but is
+   no folder (a file, a symlink) is removed for the folder to be made. *)
+let prune root ~wanted =
+  let leads = Hashtbl.create 64 in
+  Hashtbl.iter
+    (fun path () ->
+      let rec up p =
+        let d = Filename.dirname p in
+        if d <> "." && d <> p && not (Hashtbl.mem leads d) then (
+          Hashtbl.replace leads d ();
+          up d)
+      in
+      up path)
+    wanted;
+  let rec go rel =
+    let at = if rel = "" then root else Filename.concat root rel in
+    match Sys.readdir at with
+    | names ->
+        Array.iter
+          (fun n ->
+            let r = if rel = "" then n else Filename.concat rel n in
+            if Hashtbl.mem wanted r then ()
+            else if Hashtbl.mem leads r then
+              (* Entered only as a real folder: a symlink there could lead out of the spare. *)
+              match Unix.lstat (Filename.concat root r) with
+              | { st_kind = S_DIR; _ } -> go r
+              | _ | (exception Unix.Unix_error _) -> Fs.rm_rf (Filename.concat root r)
+            else Fs.rm_rf (Filename.concat root r))
+          names
+    | exception Sys_error _ -> if rel <> "" then Fs.rm_rf at
+  in
+  go ""
+
+(* The spare made to hold [outputs] exactly: what it lacks or holds differently written, what it
+   holds beyond them removed. Answers each file's record as written. *)
+let refresh ~par ~dir ~spare ~records outputs =
+  let keys = Lfm_par.map par key outputs in
+  let wanted = Hashtbl.create 256 in
+  List.iter (fun (o : Build.output) -> Hashtbl.replace wanted o.path ()) outputs;
+  prune spare ~wanted;
+  let made = Hashtbl.create 64 in
+  List.iter
+    (fun (o : Build.output) ->
+      let d = Filename.dirname (Filename.concat spare o.path) in
+      if not (Hashtbl.mem made d) then (
+        Fs.mkdir_p d;
+        Hashtbl.replace made d ()))
+    outputs;
+  Prof.stage "  writes" (fun () ->
+      Lfm_par.map par
+        (fun ((o : Build.output), key) ->
+          let f = Filename.concat spare o.path in
+          match Hashtbl.find_opt records o.path with
+          | Some r when r.key = key && key <> "" && unchanged r f -> (o.path, r)
+          | _ -> (
+              (* Never written over: the old file may be a link shared with the live output or the
+                 image cache. *)
+              Fs.rm_rf f;
+              put ~dir ~into:spare o;
+              ( o.path,
+                match recorded key f with
+                | Some r -> r
+                | None -> { key = ""; size = -1; mtime = 0.; ino = 0; dev = 0 } )))
+        (List.combine outputs keys))
+
+let same_device a b =
+  match (Unix.stat a, Unix.stat b) with
+  | x, y -> x.st_dev = y.st_dev
+  | exception Unix.Unix_error _ -> false
+
+(* Without a spare: everything into a fresh folder beside the output, the replaced one deleted. *)
+let run_fresh ~layout ~exchange ?rename ~par ~dir (outputs : Build.output list) =
+  let next, old = places layout dir in
+  match
+    Prof.stage "  clear" (fun () ->
+        recover layout ~dir ~old;
+        Fs.rm_rf next;
+        Fs.rm_rf old);
+    Fs.mkdir_p next;
+    let made = Hashtbl.create 16 in
+    List.iter
+      (fun (o : Build.output) ->
+        let d = Filename.dirname (Filename.concat next o.path) in
+        if not (Hashtbl.mem made d) then (
+          Fs.mkdir_p d;
+          Hashtbl.replace made d ()))
+      outputs;
+    (* Every file into the new folder, in parallel; the live output is not touched until the swap.
+       A full run brings only what it references, so the rest drops out with the old output. *)
+    Prof.stage "  writes" (fun () -> Lfm_par.iter par (put ~dir ~into:next) outputs);
+    swap ?rename ~exchange layout ~dir ~next ~old
+  with
+  | exception ((Sys_error _ | Unix.Unix_error _) as e) ->
+      (* Nothing is published: the live output stays as it was. *)
+      (try
+         recover layout ~dir ~old;
+         Fs.rm_rf next
+       with Sys_error _ | Unix.Unix_error _ -> ());
+      Error (message e)
+  | dropped -> (
+      (* The new output is live; the old one going is cleanup, and its failure only a warning. *)
+      match Prof.stage "  drop old" (fun () -> rm_rf_par par dropped) with
+      | () -> Ok []
+      | exception ((Sys_error _ | Unix.Unix_error _) as e) ->
+          Ok [ Printf.sprintf "The previous output stays at %s: %s." dropped (message e) ])
+
+(* With a spare: it is brought to this run's output and exchanged with the live one. *)
+let run_spare ~exchange ?rename ~par ~dir ~spare (outputs : Build.output list) =
+  let live_manifest = spare ^ ".live" and spare_manifest = spare ^ ".spare" in
+  let next, old = places Beside dir in
+  match
+    Prof.stage "  clear" (fun () ->
+        recover Beside ~dir ~old;
+        (* Left by a run without a spare. *)
+        Fs.rm_rf next;
+        Fs.rm_rf old);
+    (match Unix.lstat spare with
+    | { st_kind = S_DIR; _ } -> ()
+    | _ -> Fs.rm_rf spare
+    | exception Unix.Unix_error _ -> ());
+    Fs.mkdir_p spare;
+    let records = manifest_read spare_manifest and live = manifest_read live_manifest in
+    let written = refresh ~par ~dir ~spare ~records outputs in
+    let dropped = swap ?rename ~exchange Beside ~dir ~next:spare ~old in
+    (written, live, dropped)
+  with
+  | exception ((Sys_error _ | Unix.Unix_error _) as e) ->
+      (* Nothing is published: the live output stays as it was, the spare as far as it got (its
+         manifest still says what it held, and what changed since is told by the files). *)
+      (try recover Beside ~dir ~old with Sys_error _ | Unix.Unix_error _ -> ());
+      Error (message e)
+  | written, live, dropped -> (
+      (* The replaced output becomes the spare: in place already after an exchange, moved there
+         after two renames; a first publish leaves none. *)
+      match
+        if dropped <> spare && Sys.file_exists dropped then Sys.rename dropped spare;
+        manifest_write live_manifest written;
+        if Sys.file_exists spare then
+          manifest_write spare_manifest (Hashtbl.fold (fun p r acc -> (p, r) :: acc) live [])
+        else Fs.rm_rf spare_manifest
+      with
+      | () -> Ok []
+      | exception ((Sys_error _ | Unix.Unix_error _) as e) ->
+          (* The spare is written in full next time. *)
+          (try Fs.rm_rf spare_manifest with Sys_error _ | Unix.Unix_error _ -> ());
+          Ok [ Printf.sprintf "The previous output stays at %s: %s." dropped (message e) ])
+
 (* [layout], [exchange] and [rename] are the machine's, except in tests, which force each path. *)
 let run ?layout ?(exchange = Fs.exchange) ?rename ?(par = Lfm_par.sequential) ?(keep_rest = false)
-    ~dir (outputs : Build.output list) =
+    ?spare ~dir (outputs : Build.output list) =
   (* An output folder that is a symlink (to a deploy folder) is published where it points: the
      link stays, and nothing is ever deleted through it. A link to a folder not made yet gets that
      folder. *)
@@ -194,85 +446,34 @@ let run ?layout ?(exchange = Fs.exchange) ?rename ?(par = Lfm_par.sequential) ?(
   let layout =
     match layout with Some l -> l | None -> if mount_point dir then Inside else Beside
   in
-  let next, old = places layout dir in
-  match
-    Prof.stage "  clear" (fun () ->
-        recover layout ~dir ~old;
-        Fs.rm_rf next;
-        Fs.rm_rf old);
-    Fs.mkdir_p next;
-    let made = Hashtbl.create 16 in
-    let ensure d =
-      if not (Hashtbl.mem made d) then (
-        Fs.mkdir_p d;
-        Hashtbl.replace made d ())
-    in
-    (* A targeted run keeps the rest of the site's output (6.3), linked from the live one. *)
-    if keep_rest && Sys.file_exists dir then (
-      let fresh = Hashtbl.create 64 in
-      List.iter (fun (o : Build.output) -> Hashtbl.replace fresh o.path ()) outputs;
-      List.iter
-        (fun rel ->
-          if not (Hashtbl.mem fresh rel) then (
-            let dst = Filename.concat next rel in
-            ensure (Filename.dirname dst);
-            link_or_copy (Filename.concat dir rel) dst))
-        (List.filter
-           (fun rel ->
-             match String.index_opt rel '/' with
-             | Some i -> not (ours (String.sub rel 0 i))
-             | None -> not (ours rel))
-           (Fs.files_under dir)));
-    List.iter
-      (fun (o : Build.output) -> ensure (Filename.dirname (Filename.concat next o.path)))
-      outputs;
-    (* Every file into the new folder, in parallel; the live output is not touched until the swap.
-       A large file the live output already has is linked from there, not written again (C3): an
-       asset at the size this run expects (its name is its content), any other with the same bytes.
-       Small files are cheaper to write than to link (measured: a 150-page site's writes take 15 ms
-       written, 45 ms linked). A full run brings only what it references, so the rest drops out with
-       the old output. *)
-    Prof.stage "  writes" (fun () ->
-        Lfm_par.iter par
-          (fun (o : Build.output) ->
-            let f = Filename.concat next o.path and prev = Filename.concat dir o.path in
-            let expected =
-              match o.body with
-              | Bytes b -> Some (String.length b)
-              | Link src | Copy src -> size src
-            in
-            if
-              in_assets o.path
-              && (match expected with Some n -> n >= 65536 | None -> false)
-              && size prev = expected
-            then link_or_copy prev f
-            else
-              match o.body with
-              | Bytes b ->
-                  let n = String.length b in
-                  if n >= 65536 && size prev = Some n && Fs.read prev = Some b then
-                    link_or_copy prev f
-                  else write f b
-              | Link src -> link_or_copy src f
-              | Copy src -> copy src f)
-          outputs);
-    swap ?rename ~exchange layout ~dir ~next ~old
-  with
-  | exception ((Sys_error _ | Unix.Unix_error _) as e) ->
-      (* Nothing is published: the live output stays as it was. *)
-      (try
-         recover layout ~dir ~old;
-         Fs.rm_rf next
-       with Sys_error _ | Unix.Unix_error _ -> ());
-      Error (message e)
-  | dropped -> (
-      (* The new output is live; the old one going is cleanup, and its failure only a warning. *)
-      match Prof.stage "  drop old" (fun () -> rm_rf_par par dropped) with
-      | () -> Ok []
-      | exception ((Sys_error _ | Unix.Unix_error _) as e) ->
-          Ok [ Printf.sprintf "The previous output stays at %s: %s." dropped (message e) ])
+  (* An interrupted run is put back first: the rest a targeted run keeps is read from the output. *)
+  let recovered =
+    match recover layout ~dir ~old:(snd (places layout dir)) with
+    | () -> Ok ()
+    | exception ((Sys_error _ | Unix.Unix_error _) as e) -> Error (message e)
+  in
+  match recovered with
+  | Error e -> Error e
+  | Ok () ->
+  let outputs = if keep_rest then outputs @ rest ~dir outputs else outputs in
+  (* The spare serves only where it can be exchanged with the output: beside it, on its device. *)
+  let spare =
+    match (spare, layout) with
+    | Some s, Beside -> (
+        match Fs.mkdir_p (Filename.dirname s) with
+        | () ->
+            if Sys.file_exists (Filename.dirname dir) && same_device (Filename.dirname s) (Filename.dirname dir)
+            then Some s
+            else None
+        | exception (Sys_error _ | Unix.Unix_error _) -> None)
+    | _ -> None
+  in
+  match spare with
+  | Some spare -> run_spare ~exchange ?rename ~par ~dir ~spare outputs
+  | None -> run_fresh ~layout ~exchange ?rename ~par ~dir outputs
+[@@ocamlformat "disable"]
 
-let publish ?par ?keep_rest ~dir outputs = run ?par ?keep_rest ~dir outputs
+let publish ?par ?keep_rest ?spare ~dir outputs = run ?par ?keep_rest ?spare ~dir outputs
 
 (* ── Tests ── *)
 
@@ -424,3 +625,109 @@ let%test "inside a mount point, a swap that fails midway leaves the old output w
   in
   Result.is_error (run ~layout:Inside ~rename ~dir [ bytes "a.html" "a2"; bytes "b.html" "b2" ])
   && tree dir = [ ("a.html", "a1"); ("b.html", "b1") ]
+
+(* ── The spare ── *)
+
+let%fixture ino f = (Unix.lstat f).st_ino
+
+let%test "with a spare, a publish writes only what changed and deletes nothing wholesale" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
+  let pub l = publish ~spare ~dir l = Ok [] in
+  let site v = [ bytes "index.html" ("home" ^ v); bytes "a/index.html" "a"; bytes "_assets/s.css" "s" ] in
+  pub (site "1") && pub (site "1")
+  &&
+  (* The spare holds the first output now; a third publish brings it to the new one. *)
+  let a = ino (Filename.concat spare "a/index.html") in
+  pub (site "2")
+  && tree dir = [ ("_assets/s.css", "s"); ("a/index.html", "a"); ("index.html", "home2") ]
+  && ino (Filename.concat dir "a/index.html") = a
+  && tree spare = [ ("_assets/s.css", "s"); ("a/index.html", "a"); ("index.html", "home1") ]
+  && (not (Sys.file_exists (dir ^ ".next")))
+  && not (Sys.file_exists (dir ^ ".old"))
+[@@ocamlformat "disable"]
+
+let%test "with a spare, files edited, added or removed by anything else are put right" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
+  let site = [ bytes "index.html" "home"; bytes "a/b.html" "b"; bytes "c.html" "c" ] in
+  ignore (publish ~spare ~dir site);
+  ignore (publish ~spare ~dir site);
+  (* The spare, edited in place keeping its size, one file gone, one added, a folder where a file
+     was; the live output edited too. *)
+  Fs.write_atomic (Filename.concat spare "index.html") "HOME";
+  Sys.remove (Filename.concat spare "c.html");
+  Fs.write_atomic (Filename.concat spare "extra.html") "x";
+  Fs.rm_rf (Filename.concat spare "a");
+  Fs.write_atomic (Filename.concat spare "a") "file";
+  Fs.write_atomic (Filename.concat dir "c.html") "C";
+  publish ~spare ~dir site = Ok []
+  && tree dir = [ ("a/b.html", "b"); ("c.html", "c"); ("index.html", "home") ]
+  && publish ~spare ~dir site = Ok []
+  && tree dir = [ ("a/b.html", "b"); ("c.html", "c"); ("index.html", "home") ]
+  && publish ~spare ~dir [ bytes "a" "now a file"; bytes "index.html" "home" ] = Ok []
+  && tree dir = [ ("a", "now a file"); ("index.html", "home") ]
+
+let%test "with a spare, a linked file is kept while it is the same file, linked again when not" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
+  let cache = Filename.concat d "cache.png" in
+  Fs.write_atomic cache "png1";
+  let site = [ { Output.path = "_assets/i.png"; body = Link cache } ] in
+  ignore (publish ~spare ~dir site);
+  ignore (publish ~spare ~dir site);
+  publish ~spare ~dir site = Ok []
+  && ino (Filename.concat dir "_assets/i.png") = ino cache
+  && (Fs.write_atomic cache "png2";
+      publish ~spare ~dir site = Ok [])
+  && tree dir = [ ("_assets/i.png", "png2") ]
+  && ino (Filename.concat dir "_assets/i.png") = ino cache
+
+let%test "with a spare and no atomic exchange, two renames publish and keep the spare" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
+  let exchange _ _ = Error "not here" in
+  ignore (run ~exchange ~spare ~dir [ bytes "index.html" "one" ]);
+  run ~exchange ~spare ~dir [ bytes "index.html" "two" ] = Ok []
+  && run ~exchange ~spare ~dir [ bytes "index.html" "three" ] = Ok []
+  && tree dir = [ ("index.html", "three") ]
+  && tree spare = [ ("index.html", "two") ]
+  && not (Sys.file_exists (dir ^ ".old"))
+
+let%test "with a spare, a targeted publish keeps the rest and a failed one changes nothing live" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
+  ignore (publish ~spare ~dir [ bytes "a/index.html" "a1"; bytes "b/index.html" "b1" ]);
+  ignore (publish ~spare ~dir [ bytes "a/index.html" "a1"; bytes "b/index.html" "b1" ]);
+  publish ~spare ~keep_rest:true ~dir [ bytes "a/index.html" "a2" ] = Ok []
+  && tree dir = [ ("a/index.html", "a2"); ("b/index.html", "b1") ]
+  && Result.is_error (publish ~spare ~dir [ bytes "x" "file"; bytes "x/y" "under it" ])
+  && tree dir = [ ("a/index.html", "a2"); ("b/index.html", "b1") ]
+  && publish ~spare ~dir [ bytes "a/index.html" "a3" ] = Ok []
+  && tree dir = [ ("a/index.html", "a3") ]
+
+let%test "with a spare, a symlink put in the output is removed, never followed" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
+  let theirs = Filename.concat d "theirs" in
+  Fs.write_atomic (Filename.concat theirs "keep.txt") "mine";
+  let site = [ bytes "a/index.html" "a"; bytes "b.html" "b" ] in
+  ignore (publish ~spare ~dir site);
+  ignore (publish ~spare ~dir site);
+  (* Links in the spare where a folder and a file are wanted. *)
+  Fs.rm_rf (Filename.concat spare "a");
+  Unix.symlink theirs (Filename.concat spare "a");
+  Sys.remove (Filename.concat spare "b.html");
+  Unix.symlink (Filename.concat theirs "keep.txt") (Filename.concat spare "b.html");
+  publish ~spare ~dir site = Ok []
+  && tree dir = [ ("a/index.html", "a"); ("b.html", "b") ]
+  && tree theirs = [ ("keep.txt", "mine") ]
+  && (Unix.lstat (Filename.concat dir "a")).st_kind = S_DIR
+
+let%test "inside a mount point the spare is not used" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
+  ignore (run ~layout:Inside ~spare ~dir [ bytes "index.html" "one" ]);
+  run ~layout:Inside ~spare ~dir [ bytes "index.html" "two" ] = Ok []
+  && tree dir = [ ("index.html", "two") ]
+  && not (Sys.file_exists spare)

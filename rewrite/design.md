@@ -3341,6 +3341,18 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        stays in its word. `copy.placeholder` and the triplet endings run folded too: placeholders
        match in any case, TODO, TBD and FIXME only in capitals as before (checked in the text);
        a triplet's "and"/"und" now counts in any case, like every other copy rule.
+     - **Publish keeps a spare**: the output a compile replaces stays in `.lfm/output`, and the next
+       output is built in it: only files that changed are written and files no longer produced
+       removed, then it is exchanged with the live output, which becomes the spare. Manifests
+       (`.lfm/output.live`, `.lfm/output.spare`) record each file's content key with its size,
+       modification time, inode and device as written; a file is kept only when both still match,
+       so anything changed by something else is written again, and a symlink is removed, never
+       followed. A mount point, an output on another device, or no `.lfm/` builds fresh as before. A
+       warm publish of 150 pages: about 30 ms to 5 ms. The cost is one more copy of the output's
+       small files on disk; large assets are links.
+     - **Less work per page**: the copy engine splits each text into sentences once and searches a
+       tell's keys only where its pattern matched; folding all-ASCII text is a lowercase copy; a
+       regex scan starts threads by its bytes (256 KB), not by its number of texts.
      - **Start-up and icons**: the macOS executable no longer links CoreFoundation, Security and
        libresolv, which nothing used and which cost 0.65 ms of every start; PNG icons go to oxipng as
        pixels, not as a PNG it inflates again (byte-identical files, a cold page about 1 ms faster).
