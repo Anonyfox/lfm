@@ -20,6 +20,15 @@ let html_syntax =
   Rule.define "html.syntax"
     "The page has markup the browser repairs, so visitors get another page than the one checked."
 
+let compaction =
+  Rule.define "html.compaction" ~severity:Severity.Warning
+    "The page ships compact: comments out, attribute quotes only where needed."
+    ~help:
+      "Warns when lfm's compact form of a page would have been read differently by a browser, so \
+       the page ships uncompacted instead: still correct and fully checked, only slightly larger. \
+       Compaction never touches text or white space and is proven on every page by parsing what \
+       ships, so this points at an lfm bug. Report the page to lfm."
+
 let stale =
   Rule.define "build.stale" ~severity:Severity.Warning
     "The checked output is what its source builds now."

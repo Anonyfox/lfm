@@ -1186,8 +1186,11 @@ Carry over as they are:
 - Authored `<script>` and `<link>` tags merged into the asset graph, scripts moved to the end of
   `<body>`, `data-lfm-classic` for UMD, `<template>` content bundled dormant, inline `style=""` minified,
   `page.jsx`, `page.ts` and `page.tsx` entries, CSS modules.
-- HTML compaction verified by tree comparison and comment removal, in the one serialiser
-  (`html.compaction` stays).
+- HTML compaction in the one serialiser: comments leave the tree before the checks, and attribute
+  values lose their quotes where HTML reads them the same (never on an element written with `/>`).
+  Text and white space are never touched: CSS `white-space` can make indentation visible. The oracle
+  proves every page by parsing what ships; a page whose compact form would read differently ships
+  plain with `html.compaction`, an lfm bug to report.
 - Sticker, Farcaster and player images keep their format and size (no crop, no WebP).
 - The source boundary: no symlinks out of the site, `<base>` forbidden, reserved IDs.
 - The deployment manifest in `--json` (`files` with name, bytes and SHA-256).

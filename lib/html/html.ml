@@ -317,7 +317,17 @@ let element name attrs =
       at = nowhere;
     }
 
-let rec write b = function
+(* An attribute value that HTML reads the same without quotes: not empty, and none of white space,
+   quotes, =, <, > or a backtick (the values are already escaped, so & is safe). *)
+let unquotable v =
+  v <> ""
+  && String.for_all
+       (function
+         | ' ' | '\t' | '\n' | '\012' | '\r' | '"' | '\'' | '=' | '<' | '>' | '`' -> false
+         | _ -> true)
+       v
+
+let rec write ~compact b = function
   | Text s | Raw s -> Buffer.add_string b s
   | Comment s ->
       Buffer.add_string b "<!--";
@@ -327,7 +337,7 @@ let rec write b = function
       Buffer.add_string b "<!";
       Buffer.add_string b s;
       Buffer.add_char b '>'
-  | Origin (_, children) -> List.iter (write b) children
+  | Origin (_, children) -> List.iter (write ~compact b) children
   | Element { name; attrs; children; self_closing; _ } ->
       Buffer.add_char b '<';
       Buffer.add_string b name;
@@ -337,6 +347,10 @@ let rec write b = function
           Buffer.add_string b k;
           match v with
           | None -> ()
+          | Some v when compact && (not self_closing) && unquotable v ->
+              (* Unquoted, unless a closing "/>" would run into the value. *)
+              Buffer.add_char b '=';
+              Buffer.add_string b v
           | Some v ->
               Buffer.add_string b "=\"";
               Buffer.add_string b v;
@@ -346,7 +360,7 @@ let rec write b = function
       else (
         Buffer.add_char b '>';
         if not (void name) then (
-          List.iter (write b) children;
+          List.iter (write ~compact b) children;
           Buffer.add_string b "</";
           Buffer.add_string b name;
           Buffer.add_char b '>'))
@@ -373,10 +387,29 @@ let rec size_of = function
 
 let size nodes = List.fold_left (fun n c -> n + size_of c) 0 nodes
 
-let to_string nodes =
+let serialise ~compact nodes =
   let b = Buffer.create 16384 in
-  List.iter (write b) nodes;
+  List.iter (write ~compact b) nodes;
   Buffer.contents b
+
+let to_string nodes = serialise ~compact:false nodes
+let compact nodes = serialise ~compact:true nodes
+
+(* Comments out, and the text on either side of one joined, as a browser's tree would have it. *)
+let rec without_comments nodes =
+  let rec go acc = function
+    | [] -> List.rev acc
+    | Comment _ :: rest -> go acc rest
+    | Text a :: rest -> (
+        match acc with
+        | Text b :: acc' -> go (Text (b ^ a) :: acc') rest
+        | _ -> go (Text a :: acc) rest)
+    | Element e :: rest ->
+        go (Element { e with children = without_comments e.children } :: acc) rest
+    | Origin (o, kids) :: rest -> go (Origin (o, without_comments kids) :: acc) rest
+    | n :: rest -> go (n :: acc) rest
+  in
+  go [] nodes
 
 let%test "serialises elements, void elements and boolean attributes" =
   to_string
@@ -467,3 +500,33 @@ let%prop "escape_text writes the five references and nothing else; unescape read
              (List.of_seq (String.to_seq s)))
       in
       escape_text s = reference && unescape (escape_text s) = s)
+
+let%test "compact: quotes only where needed, comments out, text untouched" =
+  let tree =
+    [
+      Element
+        {
+          name = "a";
+          attrs =
+            [
+              ("href", Some "/x/");
+              ("title", Some "two words");
+              ("hidden", None);
+              ("data-x", Some "");
+            ];
+          children = [ Text "a  b"; Comment " c "; Text " d" ];
+          self_closing = false;
+          at = nowhere;
+        };
+      Element
+        {
+          name = "path";
+          attrs = [ ("d", Some "M0") ];
+          children = [];
+          self_closing = true;
+          at = nowhere;
+        };
+    ]
+  in
+  compact (without_comments tree)
+  = {|<a href=/x/ title="two words" hidden data-x="">a  b d</a><path d="M0"/>|}

@@ -76,3 +76,11 @@ val size : node list -> int
 (** [String.length (to_string nodes)], without building the string. *)
 
 val to_string : node list -> string
+(** The HTML, every attribute value quoted. *)
+
+val compact : node list -> string
+(** The HTML lfm ships: attribute values without quotes where HTML reads them the same (never on an
+    element written with [/>]). Text, white space and raw content are written as they are. *)
+
+val without_comments : node list -> node list
+(** The tree without comments, the text around each joined as a browser's tree has it. *)

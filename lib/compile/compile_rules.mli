@@ -6,6 +6,7 @@ val component_name : Lfm_base.Rule.t
 val site_empty : Lfm_base.Rule.t
 val init : Lfm_base.Rule.t
 val html_syntax : Lfm_base.Rule.t
+val compaction : Lfm_base.Rule.t
 val stale : Lfm_base.Rule.t
 val check_read : Lfm_base.Rule.t
 val engine : Lfm_base.Rule.t

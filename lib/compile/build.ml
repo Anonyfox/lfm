@@ -340,16 +340,72 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             match r with Ok html when in_scope p -> Some (p, html) | _ -> None)
           rendered
         |> Lfm_par.map par (fun ((p : Discover.page), html) ->
-            (p, html, Lfm_html.Html.to_string html)))
+            (* Comments never ship; the rules check the tree as it ships. *)
+            let html = Lfm_html.Html.without_comments html in
+            (p, html, Lfm_html.Html.compact html)))
   in
   (* ── The oracle: the shipped bytes as a browser parses them ── *)
-  let repairs, reads =
+  let oracle pages =
+    Oracle.check ~par
+      (List.map
+         (fun ((p : Discover.page), tree, bytes) ->
+           { Oracle.file = Filename.concat p.dir "page.html"; tree; bytes })
+         pages)
+  in
+  let shipped, repairs, reads, compaction =
     Prof.stage "oracle" (fun () ->
-        Oracle.check ~par
-          (List.map
-             (fun ((p : Discover.page), tree, bytes) ->
-               { Oracle.file = Filename.concat p.dir "page.html"; tree; bytes })
-             shipped))
+        let repairs, reads = oracle shipped in
+        (* A page the browser reads differently: if its plain form reads right, compaction was at
+           fault (an lfm bug), and the page ships plain. Rare, so checked only then. *)
+        let repaired (p : Discover.page) =
+          let file = Filename.concat p.dir "page.html" in
+          List.exists
+            (fun (d : Diagnostic.t) ->
+              match d.location with Some l -> l.file = file | None -> false)
+            repairs
+        in
+        let suspects = List.filter (fun ((p : Discover.page), _, _) -> repaired p) shipped in
+        if suspects = [] then (shipped, repairs, reads, [])
+        else
+          let plain =
+            List.map (fun (p, tree, _) -> (p, tree, Lfm_html.Html.to_string tree)) suspects
+          in
+          let plain_repairs, plain_reads = oracle plain in
+          let fine =
+            List.filter_map
+              (fun (((p : Discover.page), tree, bytes), (r : Oracle.read)) ->
+                let file = Filename.concat p.dir "page.html" in
+                if
+                  List.exists
+                    (fun (d : Diagnostic.t) ->
+                      match d.location with Some l -> l.file = file | None -> false)
+                    plain_repairs
+                then None
+                else Some (file, ((p, tree, bytes), r)))
+              (List.combine plain plain_reads)
+          in
+          let fixed file = List.assoc_opt file fine in
+          ( List.map
+              (fun (((p : Discover.page), _, _) as s) ->
+                match fixed (Filename.concat p.dir "page.html") with
+                | Some (s', _) -> s'
+                | None -> s)
+              shipped,
+            List.filter
+              (fun (d : Diagnostic.t) ->
+                match d.location with Some l -> fixed l.file = None | None -> true)
+              repairs,
+            List.map
+              (fun (r : Oracle.read) ->
+                match fixed r.page.file with Some (_, r') -> r' | None -> r)
+              reads,
+            List.map
+              (fun (file, _) ->
+                Rule.at Compile_rules.compaction file
+                  "The compact form of this page would be read differently, so it ships \
+                   uncompacted."
+                  ~fix:"Report this page to lfm: compaction must never change a page.")
+              fine ))
   in
   (* ── Check: the rule catalogue on the browser's tree of every page, at its config's levels ── *)
   (* ── Styles: every page styled by Blitz at each viewport, light and dark, with the stylesheets and
@@ -620,6 +676,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           render_warnings;
           link_findings;
           repairs;
+          compaction;
           checked;
           style_errors;
           secrets;
@@ -901,8 +958,8 @@ let%test
         match html path with
         | Some b ->
             Lfm_base.Text.contains b "<script"
-            && Lfm_base.Text.contains b {|href="/docs/a/b/"|}
-            && Lfm_base.Text.contains b {|href="/docs/a-b/"|}
+            && Lfm_base.Text.contains b {|href=/docs/a/b/|}
+            && Lfm_base.Text.contains b {|href=/docs/a-b/|}
         | None -> false
       in
       let paths = List.map (fun (o : Output.t) -> o.path) r.outputs in
@@ -913,7 +970,7 @@ let%test
                 match String.index_from_opt b i '>' with
                 | Some j -> String.sub b i (j - i)
                 | None -> "")
-              (Lfm_base.Text.find b {|<script type="module" src=|}))
+              (Lfm_base.Text.find b {|<script type=module src=|}))
       in
       r.findings = []
       && List.length (List.sort_uniq compare paths) = List.length paths
