@@ -35,6 +35,7 @@ The work itself must be fast. A cache is a last resort and needs a measurement t
 | --- | --- | --- |
 | Compile one page, every check included | ≤ 50 ms wall, end to end (process start to exit, cold) | tens of ms on an ordinary compile; `--release` takes seconds to minutes |
 | Compile a 150-page site, all pages, cold | ≤ 1 s wall on a laptop | each page is its own process; sync scripts on top |
+| Compile a 150-page site again, unchanged (warm) | ≤ 500 ms wall | |
 | Dev server: save → browser reloaded | ≤ 50 ms for the affected pages | full recompile of one project per save |
 | Agent hook: edit → verdict in its context | ≤ 100 ms plus the build | not available |
 | `lfm check <file>` | ≤ 50 ms plus network | similar, minus Chrome |
@@ -2204,7 +2205,7 @@ not hoped for:
 - every inline test has a default budget of 50 ms; a slower test fails unless it is annotated with a
   reason and its own budget;
 - the whole `dune test` stays ≤ 10 s warm (C2), and the runner prints the slowest tests;
-- benchmarks of the product budgets (one page ≤ 20 ms, a 150-page site ≤ 1 s cold, hook ≤ 100 ms) run
+- benchmarks of the product budgets (one page ≤ 50 ms, a 150-page site ≤ 1 s cold and ≤ 500 ms warm, hook ≤ 100 ms) run
   in CI and fail when the median exceeds its absolute budget (`bench/budgets.ml`); a warm rebuild has
   a budget of its own, tight enough that losing the persistent index fails it;
 - a build or test step that starts taking seconds is treated as a bug: something is naive and gets
