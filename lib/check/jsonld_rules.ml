@@ -82,7 +82,7 @@ type node = {
   el : int;  (** The block it is in. *)
   publisher : bool;
   related : bool;  (** Reached through parentOrganization, brand, member and the like. *)
-  standalone : bool;  (** Top-level in the block, or in its top @graph. *)
+  standalone : bool;  (** Top-level in the block, or in its top [@graph]. *)
   linked_page : bool;  (** Reached through hasPart or itemListElement. *)
 }
 
