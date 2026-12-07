@@ -1,0 +1,56 @@
+(* native/rust/src/watch.rs. *)
+open Engine
+
+type t = int
+
+let start ~root ~skip =
+  let w = Frame.writer () in
+  let request =
+    Frame.encode w
+      (`Assoc [ ("root", `String root); ("skip", `List (List.map (fun s -> `String s) skip)) ])
+  in
+  call "the file watcher" watch_start request (fun v _ -> int "id" v)
+
+let next ?(timeout = 1.0) ?(quiet = 0.02) t =
+  let w = Frame.writer () in
+  let request =
+    Frame.encode w
+      (`Assoc
+        [ ("id", `Int t); ("timeout_ms", `Int (int_of_float (timeout *. 1000.)));
+          ("quiet_ms", `Int (int_of_float (quiet *. 1000.))) ])
+  in
+  call "the file watcher" watch_next request (fun v _ ->
+      List.map (function `String s -> s | _ -> malformed "path") (list "paths" v))
+[@@ocamlformat "disable"]
+
+let stop t =
+  let w = Frame.writer () in
+  ignore
+    (call "the file watcher" watch_stop
+       (Frame.encode w (`Assoc [ ("id", `Int t) ]))
+       (fun _ _ -> ()))
+
+(* ── Tests: through the real archive ── *)
+
+let%test "a change under the site is seen once, coalesced; the skipped folder is not [budget 1500ms: \
+           file events]" =
+  Lfm_testkit.with_temp_dir "lfm-watch" @@ fun d ->
+  let d = Unix.realpath d in
+  let out = Filename.concat d "output" in
+  Lfm_base.Fs.mkdir_p out;
+  Lfm_base.Fs.write_atomic (Filename.concat d "a.html") "1";
+  match start ~root:d ~skip:[ out ] with
+  | Error _ -> false
+  | Ok t ->
+      Unix.sleepf 0.1;
+      Lfm_base.Fs.write_atomic (Filename.concat out "x.html") "skipped";
+      Lfm_base.Fs.write_atomic (Filename.concat d "a.html") "2";
+      Lfm_base.Fs.write_atomic (Filename.concat d "b.css") "3";
+      let first = next ~timeout:1.0 t in
+      let quiet = next ~timeout:0.1 t in
+      stop t;
+      let has f = match first with Ok l -> List.exists (fun p -> Filename.basename p = f) l | Error _ -> false in
+      has "a.html" && has "b.css"
+      && (match first with Ok l -> not (List.exists (fun p -> Lfm_base.Fs.is_under ~dir:out p) l) | Error _ -> false)
+      && quiet = Ok []
+[@@ocamlformat "disable"]

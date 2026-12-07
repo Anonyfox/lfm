@@ -9,6 +9,7 @@ mod image;
 mod predict;
 mod predict_counts;
 mod regex;
+mod watch;
 mod style;
 mod util;
 
@@ -67,6 +68,18 @@ pub extern "C" fn lfm_regex_scan(req: *const u8, len: usize, out_len: *mut usize
 /// `predict.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_predict_measure(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, predict::measure) }
+
+/// Start watching a site for changes (see `watch.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_watch_start(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, watch::start) }
+
+/// The next change under a watched site, coalesced (see `watch.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_watch_next(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, watch::next) }
+
+/// Stop a watch (see `watch.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_watch_stop(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, watch::stop) }
 
 /// Return an answer to Rust's allocator, with the length it was returned with.
 #[unsafe(no_mangle)]

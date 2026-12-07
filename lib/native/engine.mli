@@ -20,6 +20,9 @@ external html5_parse : string -> answer = "lfm_native_html5_parse"
 external style_compute : string -> answer = "lfm_native_style_compute"
 external regex_scan : string -> answer = "lfm_native_regex_scan"
 external predict_measure : string -> answer = "lfm_native_predict_measure"
+external watch_start : string -> answer = "lfm_native_watch_start"
+external watch_next : string -> answer = "lfm_native_watch_next"
+external watch_stop : string -> answer = "lfm_native_watch_stop"
 external answer_length : answer -> int = "lfm_native_answer_length" [@@noalloc]
 
 external answer_sub : answer -> int -> int -> string = "lfm_native_answer_sub"
