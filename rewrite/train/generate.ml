@@ -133,7 +133,9 @@ let prompt_json p =
       ("prompt", `String p.text);
     ]
 
-let paragraphs = Lfm_train.Markdown.paragraphs
+(* Generated Markdown read exactly as lfm check reads a .md file. *)
+let paragraphs text =
+  List.map (fun (b : Lfm_lang.Prose.block) -> b.text) (Lfm_lang.Prose.of_markdown text)
 
 let record p model text =
   let family = if String.starts_with ~prefix:"claude" model then "claude" else "gpt" in
