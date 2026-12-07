@@ -271,9 +271,56 @@ let url_site ~par ?origin target =
             })
   | _ -> fail "The fetcher answered another number of files than asked."
 
-let run ?(par = Lfm_par.sequential) ?origin ?source target =
+(* A text file: its prose through the copy rules. Without an lfm.json, the project's copy config and
+   every page rule do not apply. *)
+let text_file ?lang target =
   let fail ds = { target; pages = 0; source = None; findings = ds; skipped = [] } in
-  if is_url target then
+  let size = try (Unix.stat target).st_size with Unix.Unix_error _ -> 0 in
+  if size > Foreign.limits.per_file then
+    fail
+      [
+        Rule.report Compile_rules.check_read
+          (target ^ " is larger than the 8 MiB lfm check reads per file.")
+          ~fix:"Check a smaller file, or split it.";
+      ]
+  else
+    match Fs.read target with
+    | None ->
+        fail
+          [
+            Rule.report Compile_rules.check_read (target ^ " cannot be read.")
+              ~fix:"Check its permissions.";
+          ]
+    | Some text ->
+        let blocks =
+          if Filename.check_suffix (String.lowercase_ascii target) ".md" then
+            Lfm_lang.Prose.of_markdown text
+          else Lfm_lang.Prose.of_text text
+        in
+        {
+          target;
+          pages = 1;
+          source = None;
+          findings = Lfm_check.Text_check.check ~file:target ?lang blocks;
+          skipped =
+            [
+              ( "copy.banned, copy.required, copy.config",
+                "a text file has no lfm.json with copyBans, copyRequires or copyAllow" );
+            ];
+        }
+
+let text_target t =
+  let t = String.lowercase_ascii t in
+  Filename.check_suffix t ".txt" || Filename.check_suffix t ".md"
+
+let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
+  let fail ds = { target; pages = 0; source = None; findings = ds; skipped = [] } in
+  if
+    (not (is_url target))
+    && text_target target && Sys.file_exists target
+    && not (Sys.is_directory target)
+  then text_file ?lang target
+  else if is_url target then
     match url_site ~par ?origin target with
     | Error ds -> fail ds
     | Ok site -> (

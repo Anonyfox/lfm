@@ -14,6 +14,24 @@ val sitemap : summary list -> string -> Lfm_base.Diagnostic.t list
 (** A sitemap.xml of a site lfm did not build, against its pages: [seo.sitemap] and [seo.lastmod].
 *)
 
+val machine_finding :
+  justify:bool ->
+  Lfm_lang.Machine.analysis ->
+  (string * Lfm_base.Diagnostic.location) array ->
+  (Lfm_base.Diagnostic.location * string * string) option
+(** A likely estimate as a finding: its location (the strongest passage), message and fix, for a
+    text whose blocks are given with their locations. [justify] adds the data-reason hint, for
+    pages. *)
+
+val site_sentences : string -> string list
+(** Sentences as the site rules split them. *)
+
+val triplet_endings : string list -> bool list
+(** Which sentences end in three listed items ("X, Y and Z"). *)
+
+val triplet_message : total:int -> scope:string -> limit:int -> string -> string
+val triplet_fix : string
+val triplets : Lfm_base.Rule.t
 val duplicates : Lfm_base.Rule.t
 val machine : Lfm_base.Rule.t
 val rules : Lfm_base.Rule.t list

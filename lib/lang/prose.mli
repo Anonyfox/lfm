@@ -1,0 +1,12 @@
+(** Text files read as the blocks a page would show (section 13), each with the line it starts on:
+    what the copy rules and copy.machine check in a [.txt] or [.md] file. *)
+
+type block = { text : string; line : int }
+
+val of_text : string -> block list
+(** Blocks between blank lines, hard-wrapped lines joined. *)
+
+val of_markdown : string -> block list
+(** Markdown's prose: headings and list items as blocks of their own, links as their text; front
+    matter, code (fenced, indented, inline), quotations, tables, link definitions, images and HTML
+    comments left out, as a page's would be. *)

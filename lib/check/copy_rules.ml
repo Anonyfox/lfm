@@ -231,6 +231,12 @@ let page_language c =
   | Some i -> Option.value ~default:"" (Dom.attr d i "lang")
   | None -> ""
 
+(* A hit of the shared engine as a finding: its rule, message and fix. *)
+let engine_finding (h : Copy_engine.hit) =
+  match List.assoc_opt h.rule engine_rules with
+  | Some (r, data) -> (r, Printf.sprintf "%s: %s." data.reason (Text.quote h.text), data.fix)
+  | None -> (tells, h.text, "Say the concrete fact, capability or situation instead.")
+
 let engine_check =
   Check.page "copy"
     (rules |> List.filter (fun r -> r != placeholder && r != actions && r != config))
@@ -270,15 +276,8 @@ let engine_check =
       let lang = Copy_engine.language (page_language c) (String.concat " " (Array.to_list texts)) in
       List.iter
         (fun (h : Copy_engine.hit) ->
-          let el = all.(h.block).el in
-          match List.assoc_opt h.rule engine_rules with
-          | Some (r, data) ->
-              Ctx.report c r ~el
-                (Printf.sprintf "%s: %s." data.reason (Text.quote h.text))
-                ~fix:data.fix
-          | None ->
-              Ctx.report c tells ~el h.text
-                ~fix:"Say the concrete fact, capability or situation instead.")
+          let r, message, fix = engine_finding h in
+          Ctx.report c r ~el:all.(h.block).el message ~fix)
         (Copy_engine.analyze ~allow:copy.allow ~sentence_blocks ~lang texts);
       (* data-reason cannot excuse a leaked prompt or model disclaimer. *)
       let justified = Array.of_list (segments ~reasoned:true d @ metas ~reasoned:true) in
@@ -405,6 +404,36 @@ let placeholder_patterns =
     {|(?i)\[(?:insert|add|your|placeholder)[^\]]{0,40}\]|} ]
 [@@ocamlformat "disable"]
 
+let placeholder_fix =
+  "Replace it with the real content; filler reads as an unfinished page, and search and share \
+   previews show it."
+
+(* Each text's first placeholder, by index; a placeholder already found in an earlier text is not
+   told again. *)
+let placeholders (texts : string array) =
+  let texts = Array.map without_file_names texts in
+  match Lfm_native.Regex.scan placeholder_patterns (Array.to_list texts) with
+  | Error _ -> []
+  | Ok found ->
+      let seen = Hashtbl.create 4 in
+      List.filter_map
+        (fun k ->
+          match
+            Array.find_map
+              (function
+                | Ok per -> (
+                    match per.(k) with
+                    | (a, b) :: _ -> Some (String.sub texts.(k) a (b - a))
+                    | [] -> None)
+                | Error _ -> None)
+              found
+          with
+          | Some m when not (Hashtbl.mem seen m) ->
+              Hashtbl.replace seen m ();
+              Some (k, m)
+          | _ -> None)
+        (List.init (Array.length texts) Fun.id)
+
 let placeholder_check =
   Check.page "copy.placeholder" [ placeholder ] (fun c ->
       let d = Ctx.dom c in
@@ -437,34 +466,14 @@ let placeholder_check =
                 | _ -> None)
             (List.init (Dom.length d) Fun.id)
       in
-      let texts = List.map (fun (_, _, t) -> without_file_names t) places in
-      match Lfm_native.Regex.scan placeholder_patterns texts with
-      | Error _ -> ()
-      | Ok found ->
-          let seen = Hashtbl.create 4 in
-          List.iteri
-            (fun k (el, what, _) ->
-              let text = List.nth texts k in
-              match
-                List.find_map
-                  (fun r ->
-                    match r with
-                    | Ok per -> (
-                        match per.(k) with
-                        | (a, b) :: _ -> Some (String.sub text a (b - a))
-                        | [] -> None)
-                    | Error _ -> None)
-                  (Array.to_list found)
-              with
-              | Some m when not (Hashtbl.mem seen m) ->
-                  Hashtbl.replace seen m ();
-                  Ctx.report c placeholder ~el
-                    (Printf.sprintf "Placeholder %s left in the page: %s." what (Text.quote m))
-                    ~fix:
-                      "Replace it with the real content; filler reads as an unfinished page, and \
-                       search and share previews show it."
-              | _ -> ())
-            places)
+      let places = Array.of_list places in
+      List.iter
+        (fun (k, m) ->
+          let el, what, _ = places.(k) in
+          Ctx.report c placeholder ~el
+            (Printf.sprintf "Placeholder %s left in the page: %s." what (Text.quote m))
+            ~fix:placeholder_fix)
+        (placeholders (Array.map (fun (_, _, t) -> t) places)))
 
 (* ── copy.actions ── *)
 

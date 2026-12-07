@@ -23,6 +23,16 @@ val config : Lfm_base.Rule.t
 val allowable : string list
 (** The rules [copyAllow] can name: the shared engine's. *)
 
+val engine_finding : Copy_engine.hit -> Lfm_base.Rule.t * string * string
+(** A hit of the shared copy engine as a finding: its rule, message and fix. *)
+
+val placeholders : string array -> (int * string) list
+(** Each text's first placeholder (lorem ipsum, TODO, "your headline here"), by index; one already
+    found in an earlier text is not told again. File names are not read as placeholders. *)
+
+val placeholder : Lfm_base.Rule.t
+val placeholder_fix : string
+
 val page_language : Ctx.t -> string
 (** The page's [lang], or [""]. *)
 

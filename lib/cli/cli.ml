@@ -229,7 +229,9 @@ let check_cmd ~json (p : Args.parsed) =
   let target = match p.positionals with [ t ] -> t | _ -> "." in
   let value (f : Spec.flag) = Option.join (List.assoc_opt f.long p.flags) in
   let s =
-    Lfm_compile.Inspect.run ~par ?origin:(value Spec.origin) ?source:(value Spec.source) target
+    Lfm_compile.Inspect.run ~par ?origin:(value Spec.origin) ?source:(value Spec.source)
+      ?lang:(Option.join (List.assoc_opt "lang" p.flags))
+      target
   in
   let r =
     Report.make "check" ~findings:s.findings

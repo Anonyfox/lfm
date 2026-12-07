@@ -11,4 +11,6 @@ type summary = {
   skipped : (string * string) list;  (** Rules that did not run, and why. *)
 }
 
-val run : ?par:Lfm_par.t -> ?origin:string -> ?source:string -> string -> summary
+val run : ?par:Lfm_par.t -> ?origin:string -> ?source:string -> ?lang:string -> string -> summary
+(** A [.txt] or [.md] file is read as prose and checked with the copy rules
+    ({!Lfm_check.Text_check}), in the language [lang] when given. *)

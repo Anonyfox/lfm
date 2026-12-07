@@ -109,6 +109,15 @@ let site_sentences text =
 let triplet_ending =
   {|(?:^|[^\pL\pN_-])[\pL\pN_-]+,\s+[\pL\pN_-]+,?\s+(?:and|und)\s+[\pL\pN_-]+[.!?]?$|}
 
+(* Which sentences end in three listed items. *)
+let triplet_endings sentences =
+  match sentences with
+  | [] -> []
+  | _ -> (
+      match Lfm_native.Regex.scan [ triplet_ending ] sentences with
+      | Ok [| Ok per |] -> Array.to_list (Array.map (fun m -> m <> []) per)
+      | _ -> List.map (fun _ -> false) sentences)
+
 (* The comparison key: lowercase words, numbers as #, or None below nine words. *)
 let sentence_key s =
   let words = Copy_engine.words (Utf8.lowercase s) in
@@ -136,12 +145,9 @@ let copy_summary c =
     List.filter_map (fun (t, at) -> Option.map (fun k -> (k, t, at)) (sentence_key t)) sentences
   in
   let triplet =
-    match sentences with
-    | [] -> []
-    | _ -> (
-        match Lfm_native.Regex.scan [ triplet_ending ] (List.map fst sentences) with
-        | Ok [| Ok per |] -> List.filteri (fun k _ -> per.(k) <> []) sentences
-        | _ -> [])
+    List.filter_map
+      (fun (s, ends) -> if ends then Some s else None)
+      (List.combine sentences (triplet_endings (List.map fst sentences)))
   in
   (long, triplet, (lang, blocks))
 
@@ -242,6 +248,49 @@ let summarize c =
     prose;
   }
 
+(* A likely estimate as a finding: where its strongest passage is, the message with its signals, and
+   the fix naming the passages to rewrite. [blocks]: the text's blocks with their locations. *)
+let machine_finding ~justify (r : Lfm_lang.Machine.analysis)
+    (blocks : (string * Diagnostic.location) array) =
+  let e = r.estimate in
+  if (not (e.scored && e.likely)) || blocks = [||] then None
+  else
+    let at k = snd blocks.(min k (Array.length blocks - 1)) in
+    let quote k =
+      let t = fst blocks.(min k (Array.length blocks - 1)) in
+      Text.quote (if Utf8.length t > 60 then Utf8.sub t 0 57 ^ "…" else t)
+    in
+    let line (l : Diagnostic.location) =
+      match l.at with Some p -> Printf.sprintf " (line %d)" p.line | None -> ""
+    in
+    Some
+      ( (match r.passages with p :: _ -> at p.paragraph | [] -> at e.strongest),
+        Printf.sprintf
+          "The copy reads as generated, %.0f on a scale where 50 is the threshold, over %d words \
+           of prose%s."
+          (e.score *. 100.) e.words
+          (match e.signals with
+          | [] -> ""
+          | l ->
+              ": " ^ String.concat "; " (List.map (fun (g : Lfm_lang.Machine.signal) -> g.detail) l)),
+        (match r.passages with
+          | [] -> "Rewrite the copy in your own words, with facts only you know."
+          | ps ->
+              "Rewrite these passages first, in your own words with facts only you know: "
+              ^ String.concat ", "
+                  (List.map
+                     (fun (p : Lfm_lang.Machine.passage) ->
+                       quote p.paragraph ^ line (at p.paragraph))
+                     ps)
+              ^ ".")
+        ^ if justify then " Copy that is yours can be justified with data-reason." else "" )
+
+let triplet_message ~total ~scope ~limit t =
+  Printf.sprintf "%d sentences end in three listed items across %s, more than %d: %s." total scope
+    limit (Text.quote t)
+
+let triplet_fix = "Rewrite the ending as one specific claim, or vary the sentence structure."
+
 let report (s : summary) rule at m ~fix =
   match s.level (Rule.id rule) with
   | Some Page.Off -> None
@@ -341,42 +390,10 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
                ~fix:"Report this to lfm with the page that caused it."))
    | Ok results ->
        List.iter2
-         (fun s (r : Lfm_lang.Machine.analysis) ->
-           let e = r.estimate in
-           if e.scored && e.likely then
-             let blocks = Array.of_list (snd s.prose) in
-             let at k = snd blocks.(min k (Array.length blocks - 1)) in
-             let where = match r.passages with p :: _ -> at p.paragraph | [] -> at e.strongest in
-             let quote k =
-               let t = fst blocks.(k) in
-               Text.quote (if Utf8.length t > 60 then Utf8.sub t 0 57 ^ "…" else t)
-             in
-             let line (l : Diagnostic.location) =
-               match l.at with Some p -> Printf.sprintf " (line %d)" p.line | None -> ""
-             in
-             add
-               (report s machine where
-                  (Printf.sprintf
-                     "The copy reads as generated, %.0f on a scale where 50 is the threshold, over \
-                      %d words of prose%s."
-                     (e.score *. 100.) e.words
-                     (match e.signals with
-                     | [] -> ""
-                     | l ->
-                         ": "
-                         ^ String.concat "; "
-                             (List.map (fun (g : Lfm_lang.Machine.signal) -> g.detail) l)))
-                  ~fix:
-                    (match r.passages with
-                    | [] -> "Rewrite the copy in your own words, with facts only you know."
-                    | ps ->
-                        "Rewrite these passages first, in your own words with facts only you know: "
-                        ^ String.concat ", "
-                            (List.map
-                               (fun (p : Lfm_lang.Machine.passage) ->
-                                 quote p.paragraph ^ line (at p.paragraph))
-                               ps)
-                        ^ ". Copy that is yours can be justified with data-reason.")))
+         (fun s r ->
+           Option.iter
+             (fun (where, message, fix) -> add (report s machine where message ~fix))
+             (machine_finding ~justify:true r (Array.of_list (snd s.prose))))
          pages results);
   (* Triplet endings past ten per page, each occurrence where it is. *)
   let pages = List.length summaries in
@@ -388,11 +405,10 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
           (fun (t, at) ->
             add
               (report s triplets at
-                 (Printf.sprintf
-                    "%d sentences end in three listed items across %s, more than %d: %s." total
-                    (if pages = 1 then "this page" else Printf.sprintf "%d pages" pages)
-                    (10 * pages) (Text.quote t))
-                 ~fix:"Rewrite the ending as one specific claim, or vary the sentence structure."))
+                 (triplet_message ~total
+                    ~scope:(if pages = 1 then "this page" else Printf.sprintf "%d pages" pages)
+                    ~limit:(10 * pages) t)
+                 ~fix:triplet_fix))
           s.triplet)
       summaries;
   (* The same long sentence on two or more pages: one finding, on the second page it shows on. *)
