@@ -24,6 +24,8 @@ extern byte *lfm_html5_parse(const byte *, size_t, size_t *);
 extern byte *lfm_style_compute(const byte *, size_t, size_t *);
 extern byte *lfm_js_bundle(byte *, size_t, size_t *);
 extern byte *lfm_fetch(byte *, size_t, size_t *);
+extern byte *lfm_regex_scan(byte *, size_t, size_t *);
+extern byte *lfm_aitext(byte *, size_t, size_t *);
 
 value lfm_native_rs_version(value unit) {
   CAMLparam1(unit);
@@ -49,6 +51,14 @@ typedef void (*release_fn)(byte *, size_t);
 static void go_release(byte *p, size_t n) {
   (void)n;
   free(p);
+}
+
+static byte *regex_scan(const byte *req, size_t n, size_t *out) {
+  return lfm_regex_scan((byte *)req, n, out);
+}
+
+static byte *aitext(const byte *req, size_t n, size_t *out) {
+  return lfm_aitext((byte *)req, n, out);
 }
 
 static byte *fetch(const byte *req, size_t n, size_t *out) {
@@ -146,6 +156,14 @@ value lfm_native_style_compute(value req) {
 
 value lfm_native_js_bundle(value req) {
   return call(req, js_bundle, go_release);
+}
+
+value lfm_native_regex_scan(value req) {
+  return call(req, regex_scan, go_release);
+}
+
+value lfm_native_aitext(value req) {
+  return call(req, aitext, go_release);
 }
 
 value lfm_native_fetch(value req) {
