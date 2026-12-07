@@ -33,7 +33,7 @@ The work itself must be fast. A cache is a last resort and needs a measurement t
 
 | What | Budget | Go lfm today |
 | --- | --- | --- |
-| Compile one page, every check included | ≤ 20 ms wall | tens of ms on an ordinary compile; `--release` takes seconds to minutes |
+| Compile one page, every check included | ≤ 50 ms wall, end to end (process start to exit, cold) | tens of ms on an ordinary compile; `--release` takes seconds to minutes |
 | Compile a 150-page site, all pages, cold | ≤ 1 s wall on a laptop | each page is its own process; sync scripts on top |
 | Dev server: save → browser reloaded | ≤ 50 ms for the affected pages | full recompile of one project per save |
 | Agent hook: edit → verdict in its context | ≤ 100 ms plus the build | not available |

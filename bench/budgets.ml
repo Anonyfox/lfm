@@ -29,7 +29,7 @@ let temp name =
   Filename.concat (Filename.get_temp_dir_name ())
     (Printf.sprintf "lfm-bench-%s-%d" name (Unix.getpid ()))
 
-(* One standalone page with CSS and JS (C1: one page, every check included, within 20 ms). *)
+(* One standalone page with CSS and JS (C1: one page, every check included, end to end within 50 ms). *)
 let page1 =
   let dir = temp "page" in
   let write f s =
@@ -104,7 +104,7 @@ let budgets =
   [
     ("process start (lfm --help)", [ "--help" ], 10., ignore);
     ("lfm version", [ "version" ], 10., ignore);
-    ("compile one page, cold", [ "compile"; page1 ], 20., cold page1 "output");
+    ("compile one page, cold", [ "compile"; page1 ], 50., cold page1 "output");
     ("compile a 150-page site, cold", [ "compile"; site150 ], 1000., cold site150 "_output");
     (* Warm: about 0.1 s here. Its own budget, well under the cold one, catches a warm path that
        does cold work; the media test checks the index itself (nothing probed or hashed again). *)

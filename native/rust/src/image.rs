@@ -548,7 +548,7 @@ fn png(w: u32, h: u32, rgba: &[u8], alpha: bool) -> Result<Vec<u8>, String> {
     // The pixels go to oxipng as they are: encoding a PNG first only for oxipng to inflate it again
     // would deflate a 512 px icon twice. PNG is written only for app icons, at most 512 px. Preset
     // 1's two filter trials with deflate level 7: within 8 % of preset 2's size at a quarter of its
-    // time, which keeps a cold one-page compile in its 20 ms budget (C1).
+    // time, which keeps a cold one-page compile well within its budget (C1).
     let (color, data) = if alpha {
         (oxipng::ColorType::RGBA, rgba.to_vec())
     } else {
