@@ -382,7 +382,7 @@ let references ~out ~size =
       | Ok (total, _) ->
           let taken = corpus_rows ~out lang in
           if Hashtbl.length taken = 0 then failwith ("no corpus for " ^ lang ^ ": fetch it first");
-          let places = 60 and b = Buffer.create size in
+          let places = 400 and b = Buffer.create size in
           let step = total / places in
           Buffer.add_string sources (Printf.sprintf "\n## %s\n\n" lang);
           let k = ref 0 in
