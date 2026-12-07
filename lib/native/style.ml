@@ -4,6 +4,18 @@ open Engine
 
 type file = { url : string; data : string }
 type input = { html : string; base : string }
+type source = Url of { url : string; format : string } | Local of string
+
+type face = {
+  owner : int;
+  sheet : string;
+  line : int;
+  conditional : bool;
+  family : string;
+  display : string;
+  unicode_range : string;
+  sources : source list;
+}
 
 type doc = {
   elements : int;
@@ -16,6 +28,8 @@ type doc = {
   animations : (string, int) Hashtbl.t;
       (** Each animation used: 1 moves things, 2 starts invisible. *)
   custom : (string * string) list;  (** The root's and body's custom properties, any variant. *)
+  faces : face list;
+  base : string;  (** The URL the page was styled at. *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
@@ -80,8 +94,31 @@ let read s =
         let name = strings.(id ()) in
         (name, strings.(id ())))
   in
+  let faces =
+    List.init (count 32) (fun _ ->
+        let owner = u32 () in
+        let owner = if owner = 0xFFFF_FFFF || owner >= elements then -1 else owner in
+        let sheet = strings.(id ()) in
+        let line = u32 () in
+        let conditional = u32 () <> 0 in
+        let family = strings.(id ()) in
+        let display = strings.(id ()) in
+        let unicode_range = strings.(id ()) in
+        let sources =
+          List.init (count 12) (fun _ ->
+              let local = u32 () <> 0 in
+              let v = strings.(id ()) in
+              let format = strings.(id ()) in
+              let unquote v =
+                let n = String.length v in
+                if n >= 2 && v.[0] = '"' && v.[n - 1] = '"' then String.sub v 1 (n - 2) else v
+              in
+              if local then Local (unquote v) else Url { url = v; format = unquote format })
+        in
+        { owner; sheet; line; conditional; family; display; unicode_range; sources })
+  in
   if !pos <> n then malformed "bytes after the styles";
-  { elements; props; strings; names; rows; row_of; boxes; animations; custom }
+  { elements; props; strings; names; rows; row_of; boxes; animations; custom; faces; base = "" }
 
 let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
   if docs = [] then Ok []
@@ -113,14 +150,15 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
     call "the style engine" style_compute request (fun v blob ->
         if int "variants" v <> variants then malformed "another number of variants than asked";
         paired "docs" docs (list "docs" v)
-        |> List.map (fun ((k, _), x) ->
-            (k, match opt_str "error" x with Some e -> Error e | None -> Ok (blob x "styles_blob"))))
+        |> List.map (fun ((k, (d : input)), x) ->
+            ( (k, d.base),
+              match opt_str "error" x with Some e -> Error e | None -> Ok (blob x "styles_blob") )))
     |> Result.map
-         (Lfm_par.map par (fun (k, r) ->
+         (Lfm_par.map par (fun ((k, base), r) ->
               ( k,
                 Result.bind r (fun s ->
                     match read s with
-                    | d -> Ok d
+                    | d -> Ok { d with base }
                     | exception Malformed what ->
                         Error ("the style engine answered malformed styles: " ^ what)) )))
 
@@ -142,6 +180,8 @@ let animation d name =
     (Hashtbl.find_opt d.animations name)
 
 let custom d = d.custom
+let faces d = d.faces
+let base d = d.base
 
 let box d ~variant i =
   let k = 4 * ((variant * d.elements) + i) in
@@ -192,7 +232,30 @@ let%test
   && animation d "slide" = Some { moves = true; starts_hidden = true }
   && animation d "nope" = None
   && List.assoc_opt "--ink" (custom d) = Some "#123456"
+  && faces d = []
   && List.assoc_opt "--ink" (List.rev (custom d)) = Some "white"
+
+let%test "font faces as Stylo reads them: imports, conditions, resolved sources" =
+  let d =
+    styled
+      ~files:[ { url = "https://x.dev/f.css"; data = "@font-face{font-family:B;src:url(b.woff)}" } ]
+      ~props:[ "color" ]
+      {|<style>@import "/f.css"; @font-face{font-family:"A Serif";src:local(A),url(fonts/a.woff2) format("woff2");font-display:swap;unicode-range:U+0-FF} @media (min-width:1px){@font-face{font-family:C;src:url(c.ttf);font-display:bogus}}</style><p>x|}
+  in
+  match List.sort (fun a b -> compare a.family b.family) (faces d) with
+  | [ a; b; c ] ->
+      a.family = "A Serif" && a.display = "swap" && a.unicode_range <> ""
+      && a.sources = [ Local "A"; Url { url = "https://x.dev/p/fonts/a.woff2"; format = "woff2" } ]
+      && name_of d a.owner = "style"
+      && (not a.conditional)
+      && b.sources = [ Url { url = "https://x.dev/b.woff"; format = "" } ]
+      && b.sheet = "https://x.dev/f.css"
+      && name_of d b.owner = "style"
+      && c.conditional && c.display = ""
+      && base d = "https://x.dev/p/"
+  | l ->
+      List.iter (fun f -> prerr_endline (f.family ^ " " ^ f.display ^ " " ^ f.sheet)) l;
+      false
 
 let%test "boxes follow each viewport; elements are in lfm's order" =
   let d =

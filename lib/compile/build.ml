@@ -300,7 +300,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* ── Check: the rule catalogue on the browser's tree of every page, at its config's levels ── *)
   (* ── Styles: every page styled by Blitz at each viewport, light and dark, with the stylesheets and
      fonts it ships ── *)
-  let styles, style_errors =
+  let styles, style_errors, fetched =
     Prof.stage "styles" @@ fun () ->
     (* The URL everything is served at; a site without one gets a stand-in origin, the same for
        pages and files, so references resolve as they will on the real one. *)
@@ -352,18 +352,24 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               ~fix:"Report this to lfm.";
           ]
     in
-    (t, errors)
+    let fetched = Hashtbl.create 64 in
+    List.iter (fun (f : Lfm_native.Style.file) -> Hashtbl.replace fetched f.url f.data) files;
+    (t, errors, fetched)
   in
   (* What ships, by the absolute URL pages load it at: rules read scripts and stylesheets. *)
   let asset =
     let base = if base_url = "" then "https://lfm.invalid" else base_url in
     let t = Hashtbl.create 64 in
     List.iter (fun (o : Output.t) -> Hashtbl.replace t (base ^ "/" ^ o.path) o.body) assets.files;
+    (* Stylesheets and fonts are in memory already: the style stage read them. *)
     fun url ->
-      match Hashtbl.find_opt t url with
-      | Some (Output.Bytes b) -> Some b
-      | Some (Copy f | Link f) -> Fs.read f
-      | None -> None
+      match Hashtbl.find_opt fetched url with
+      | Some data -> Some data
+      | None -> (
+          match Hashtbl.find_opt t url with
+          | Some (Output.Bytes b) -> Some b
+          | Some (Copy f | Link f) -> Fs.read f
+          | None -> None)
   in
   let checked =
     let levels = Hashtbl.create 64 in

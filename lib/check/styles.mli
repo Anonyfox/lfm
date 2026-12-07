@@ -83,6 +83,12 @@ val box : Ctx.t -> variant -> int -> float * float * float * float
 val animation : Ctx.t -> string -> Lfm_native.Style.animation option
 (** An [@keyframes] animation the page runs, by name. *)
 
+val faces : Ctx.t -> Lfm_native.Style.face list
+(** The page's [@font-face] rules as the browser parsed them. *)
+
+val base : Ctx.t -> string option
+(** The URL the page was styled at: [@font-face] sources are resolved against it. *)
+
 val custom : Ctx.t -> (string * string) list
 (** The custom properties the root and body hold, in any variant: a theme's tokens. *)
 

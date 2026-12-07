@@ -36,33 +36,6 @@ let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
 
 (* ── Values ── *)
 
-let percent_decode s =
-  let b = Buffer.create (String.length s) in
-  let hex c =
-    match c with
-    | '0' .. '9' -> Some (Char.code c - 48)
-    | 'a' .. 'f' -> Some (Char.code c - 87)
-    | 'A' .. 'F' -> Some (Char.code c - 55)
-    | _ -> None
-  in
-  let n = String.length s in
-  let rec go i =
-    if i < n then
-      if s.[i] = '%' && i + 2 < n then (
-        match (hex s.[i + 1], hex s.[i + 2]) with
-        | Some x, Some y ->
-            Buffer.add_char b (Char.chr ((x * 16) + y));
-            go (i + 3)
-        | _ ->
-            Buffer.add_char b '%';
-            go (i + 1))
-      else (
-        Buffer.add_char b s.[i];
-        go (i + 1))
-  in
-  go 0;
-  Buffer.contents b
-
 (* The URLs of a computed image value: [url("…")]. *)
 let urls v =
   let rec from k acc =
@@ -83,16 +56,6 @@ let urls v =
             from (e + 1) (u :: acc))
   in
   from 0 []
-
-(* What a data: URL holds. *)
-let data_payload u =
-  match String.index_opt u ',' with
-  | None -> None
-  | Some k ->
-      let meta = String.lowercase_ascii (String.sub u 5 (k - 5)) in
-      let body = String.sub u (k + 1) (String.length u - k - 1) in
-      if String.ends_with ~suffix:";base64" meta then Base64.decode (percent_decode body)
-      else Some (percent_decode body)
 
 (* Lines of 2 px or thinner: a stop that thin, or two stops that close. *)
 let thin_lines v =
@@ -130,7 +93,7 @@ let paper_words = [ "paper"; "parchment"; "grain"; "noise"; "notebook" ]
 
 let texture c image size repeat =
   let lower = String.lowercase_ascii image in
-  Text.contains (percent_decode lower) "feturbulence"
+  Text.contains (Value.percent_decode lower) "feturbulence"
   || (Text.contains lower "repeating-linear-gradient("
      || Text.contains lower "linear-gradient("
         && (not (Value.none size))
@@ -139,7 +102,7 @@ let texture c image size repeat =
   || List.exists
        (fun u ->
          if String.starts_with ~prefix:"data:" (String.lowercase_ascii u) then
-           match data_payload u with
+           match Value.data_payload u with
            | Some p -> Text.contains (String.lowercase_ascii p) "feturbulence"
            | None -> false
          else

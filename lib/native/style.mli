@@ -61,5 +61,26 @@ val custom : doc -> (string * string) list
 (** The custom properties the root and the body hold in any variant, each name and value once, in
     the order first seen: a theme's tokens ([--primary], [210 40% 98%]). *)
 
+type source =
+  | Url of { url : string; format : string }  (** Resolved; [format] as written, [""] without. *)
+  | Local of string
+
+type face = {
+  owner : int;  (** The [<style>] or [<link>] the rule came from, imports included; [-1] if none. *)
+  sheet : string;  (** The URL of the stylesheet that holds it: an import, or the page itself. *)
+  line : int;  (** In that sheet, from 1. *)
+  conditional : bool;  (** Inside [@media], [@supports] or [@container], or a sheet with media. *)
+  family : string;  (** As Stylo serialises it; [""] when missing or invalid. *)
+  display : string;  (** [""] when missing or invalid. *)
+  unicode_range : string;
+  sources : source list;  (** Valid sources in order; invalid ones dropped, as browsers do. *)
+}
+(** An [@font-face] rule of the page's author stylesheets, as the browser parsed it. *)
+
+val faces : doc -> face list
+
+val base : doc -> string
+(** The URL the page was styled at: what its references resolve against. *)
+
 val box : doc -> variant:int -> int -> float * float * float * float
 (** The border box: x, y from the page's top left, width, height, in CSS pixels. *)

@@ -1194,6 +1194,7 @@ dependencies = [
  "serde",
  "serde_json",
  "stylo",
+ "stylo_traits",
  "url",
  "webp",
 ]

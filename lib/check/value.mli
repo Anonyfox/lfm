@@ -27,3 +27,9 @@ val none : string -> bool
 
 val clear : string -> bool
 (** A colour value that paints nothing: transparent or alpha 0, or not a colour. *)
+
+val percent_decode : string -> string
+(** [%xx] escapes decoded; a malformed escape stays as written. *)
+
+val data_payload : string -> string option
+(** What a [data:] URL holds, Base64 or percent-encoded; [None] when unreadable. *)

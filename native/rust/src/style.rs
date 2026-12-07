@@ -169,6 +169,70 @@ const MOTION: &[&str] = &[
 ];
 
 /// Each viewport in light, then in dark, then the phone in light with reduced motion.
+/// One `@font-face` rule as Stylo parsed it: what the browser would use, invalid descriptors
+/// dropped. Sources are `(local, url or name, format hint)`; URLs resolved.
+struct Face {
+    owner: u32,
+    sheet: String,
+    line: u32,
+    conditional: bool,
+    family: String,
+    display: String,
+    range: String,
+    sources: Vec<(bool, String, String)>,
+}
+
+fn css<T: style_traits::ToCss>(v: &T) -> String { v.to_css_string() }
+
+/// Every `@font-face` of the document's author sheets, imports and conditional blocks included.
+fn faces(doc: &BaseDocument, index: &HashMap<NodeId, u32>) -> Vec<Face> {
+    use style::stylesheets::CssRule;
+    fn walk(rules: &[CssRule], g: &style::shared_lock::SharedRwLockReadGuard, owner: u32, sheet: &str, cond: bool, out: &mut Vec<Face>) {
+        for r in rules {
+            match r {
+                CssRule::FontFace(f) => {
+                    let f = f.read_with(g);
+                    let d = &f.descriptors;
+                    let sources = d.src.as_ref().map(|l| l.0.iter().map(|s| match s {
+                        style::font_face::Source::Url(u) => (false,
+                            u.url.url().map(|x| x.as_str().to_string()).unwrap_or_else(|| u.url.as_str().to_string()),
+                            u.format_hint.as_ref().map(|h| css(h)).unwrap_or_default()),
+                        style::font_face::Source::Local(n) => (true, css(n), String::new()),
+                    }).collect()).unwrap_or_default();
+                    out.push(Face {
+                        owner, sheet: sheet.to_string(), line: f.source_location.line + 1, conditional: cond,
+                        family: d.font_family.as_ref().map(css).unwrap_or_default(),
+                        display: d.font_display.as_ref().map(css).unwrap_or_default(),
+                        range: d.unicode_range.as_ref().map(|v| v.iter().map(css).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
+                        sources,
+                    });
+                }
+                CssRule::Import(i) => {
+                    let i = i.read_with(g);
+                    let url = i.url.url().map(|x| x.as_str().to_string()).unwrap_or_default();
+                    walk(i.stylesheet.rules(g), g, owner, &url, cond, out);
+                }
+                CssRule::Media(m) => walk(&m.rules.read_with(g).0, g, owner, sheet, true, out),
+                CssRule::Supports(m) => walk(&m.rules.read_with(g).0, g, owner, sheet, true, out),
+                CssRule::Container(m) => walk(&m.rules.read_with(g).0, g, owner, sheet, true, out),
+                CssRule::Document(m) => walk(&m.rules.read_with(g).0, g, owner, sheet, true, out),
+                CssRule::LayerBlock(m) => walk(&m.rules.read_with(g).0, g, owner, sheet, cond, out),
+                _ => {}
+            }
+        }
+    }
+    doc.with_author_sheets(|sheets, g| {
+        let mut out = Vec::new();
+        for (id, s) in sheets {
+            let owner = index.get(&id).copied().unwrap_or(u32::MAX);
+            let media = !s.0.media.read_with(g).media_queries.is_empty();
+            let url = s.0.contents.read_with(g).url_data.as_str().to_string();
+            walk(s.0.contents.read_with(g).rules(g), g, owner, &url, media, &mut out);
+        }
+        out
+    })
+}
+
 fn variants(viewports: usize) -> usize { 2 * viewports + 1 }
 
 /// Whether anything can make reduced motion differ.
@@ -309,6 +373,12 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
         }).map(|flags| (t.string(name.clone()), flags))
     }).collect();
     anims.sort_unstable();
+    let index: HashMap<NodeId, u32> = ids.iter().enumerate().map(|(k, &id)| (id, k as u32)).collect();
+    let faces = faces(&doc, &index);
+    let faces: Vec<_> = faces.into_iter().map(|f| {
+        let sources: Vec<(u32, u32, u32)> = f.sources.into_iter().map(|(l, u, h)| (l as u32, t.string(u), t.string(h))).collect();
+        (f.owner, t.string(f.sheet), f.line, f.conditional as u32, t.string(f.family), t.string(f.display), t.string(f.range), sources)
+    }).collect();
     let mut out = Vec::with_capacity(64 + 4 * (rows.len() * 5 + t.rows.len() * props.len()));
     let u32s = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
     u32s(&mut out, ids.len() as u32);
@@ -325,6 +395,11 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     for (name, flags) in anims { u32s(&mut out, name); u32s(&mut out, flags); }
     u32s(&mut out, custom.len() as u32);
     for (name, value) in custom { u32s(&mut out, name); u32s(&mut out, value); }
+    u32s(&mut out, faces.len() as u32);
+    for (owner, sheet, line, cond, family, display, range, sources) in faces {
+        for v in [owner, sheet, line, cond, family, display, range, sources.len() as u32] { u32s(&mut out, v); }
+        for (l, u, h) in sources { for v in [l, u, h] { u32s(&mut out, v); } }
+    }
     DocOut { elements: ids.len(), data: out, ..Default::default() }
 }
 

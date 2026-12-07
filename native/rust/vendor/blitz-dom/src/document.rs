@@ -2450,6 +2450,20 @@ impl BaseDocument {
 
 /// Reads the `@keyframes` rule an element's `animation-name` resolves to, with the lock its
     /// declarations live under (lfm).
+    /// Each author stylesheet with the element that owns it (`<style>` or `<link>`), read under
+    /// the style lock (lfm).
+    pub fn with_author_sheets<R>(
+        &self,
+        f: impl FnOnce(
+            &mut dyn Iterator<Item = (NodeId, &DocumentStyleSheet)>,
+            &style::shared_lock::SharedRwLockReadGuard,
+        ) -> R,
+    ) -> R {
+        let guard = self.guard.read();
+        let mut sheets = self.nodes_to_stylesheet.iter().map(|(&id, s)| (id, s));
+        f(&mut sheets, &guard)
+    }
+
     pub fn with_keyframes<R>(
         &self,
         node_id: NodeId,

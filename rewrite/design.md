@@ -3036,6 +3036,29 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - **`design.media`** finds text walls over 300 words per content section, from `Sections`.
        - The immersive-media half waits for the concept input.
      - `Base64.decode` joins the base library, for data URLs.
+   - **`perf.fonts` reads `@font-face` as the browser parsed it.**
+     - The style call walks each page's author sheets in Stylo and answers every `@font-face` rule:
+       - its owning `<style>` or `<link>`, its sheet and line;
+       - whether it sits under `@media`, `@supports` or `@container`;
+       - its family, display and unicode-range;
+       - its sources, resolved to absolute URLs.
+       Imports are followed. Blitz gains `with_author_sheets`.
+     - Go tokenised CSS by hand for this. A descriptor Stylo drops (an invalid `font-display`, a
+       bad `src`) now counts as missing, because that is what the browser does.
+     - **Sources are identified by their bytes**, as shipped or as a data URL holds them, never by
+       name. A `.ttf` marked `format("woff2")` is caught under its hashed name.
+     - **Preloads** are checked for:
+       - `as=font`, `crossorigin` and `type` against the bytes;
+       - whether any face loads the URL;
+       - faces chosen by `unicode-range`, `local()` or a condition;
+       - more than two preloads.
+     - `Page.asset` answers stylesheets and fonts from the bytes the style stage already holds, so
+       no page reads a font from disk again. `Style.base` keeps the URL each page was styled at,
+       so preload links resolve exactly as Stylo resolved the faces.
+     - Go's `@font-feature-values { font-display }` default is not carried over: no browser
+       implements it, and Stylo does not parse it.
+     - `perf.font-assets` (file sizes, container inspection) comes with the asset facts.
+     - `stylo_traits` is named as a direct crate. It was already in the build, at the same version.
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

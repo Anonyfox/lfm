@@ -174,6 +174,8 @@ let row c v i = match Ctx.styles c with Some d -> S.row d ~variant:(variant v) i
 let rendered c v i =
   match Ctx.styles c with Some d -> S.rendered d ~variant:(variant v) i | None -> true
 
+let faces c = match Ctx.styles c with Some d -> S.faces d | None -> []
+let base c = Option.map S.base (Ctx.styles c)
 let custom c = match Ctx.styles c with Some d -> S.custom d | None -> []
 
 let box c v i =
