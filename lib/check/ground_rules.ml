@@ -330,8 +330,8 @@ let media_check =
             match s.list.(!section).heading with "" -> "Untitled section" | h -> A11y.squash h
           in
           Ctx.report c media ~el:!first
-            (Printf.sprintf "Section %S has a text wall of %d words in consecutive paragraphs." name
-               !words)
+            (Printf.sprintf "Section %s has a text wall of %d words in consecutive paragraphs."
+               (Text.quote name) !words)
             ~fix:"Break it with a subheading, list, table or a visual, or cut it."
         end;
         words := 0;

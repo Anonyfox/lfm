@@ -128,7 +128,7 @@ let head_check =
               | Some l ->
                   if not (Lang_tag.well_formed l) then
                     Ctx.report c listing ~el:i
-                      (Printf.sprintf "html lang=%S is not a BCP 47 language tag." l)
+                      (Printf.sprintf "html lang=%s is not a BCP 47 language tag." (Text.quote l))
                       ~fix:
                         "Use a tag such as en, de-AT or zh-Hant; not a language's name, no \
                          underscores.")
@@ -198,9 +198,9 @@ let head_check =
             if bad then
               Ctx.report c metadata ~el:first
                 (Printf.sprintf
-                   "The canonical URL %S is not a public absolute HTTPS URL without query or \
+                   "The canonical URL %s is not a public absolute HTTPS URL without query or \
                     fragment."
-                   href)
+                   (Text.quote href))
                 ~fix:"Render the page's url from lfm.json exactly: href=\"{{ page.url }}\"."
             else
               match (Ctx.page c).url with
@@ -208,7 +208,8 @@ let head_check =
                   let norm s = match Href.parse s with Ok u -> Href.href u | Error _ -> s in
                   if norm href <> norm want then
                     Ctx.report c metadata ~el:first
-                      (Printf.sprintf "The canonical URL %S is not the page's url %S." href want)
+                      (Printf.sprintf "The canonical URL %s is not the page's url %s."
+                         (Text.quote href) (Text.quote want))
                       ~fix:"Use href=\"{{ page.url }}\"."
               | None -> ())
       in
@@ -546,7 +547,7 @@ let social_check =
                 let v = content i in
                 if not (Web.public v) then
                   Ctx.report c social_url ~el:i
-                    (Printf.sprintf "%s=%S is not a public absolute http(s) URL." k v)
+                    (Printf.sprintf "%s=%s is not a public absolute http(s) URL." k (Text.quote v))
                     ~fix:
                       "Use the page's public URL, and a deployed image file rather than a data: \
                        URL."
@@ -558,7 +559,8 @@ let social_check =
                       in
                       if key identity <> key can then
                         Ctx.report c social ~el:i
-                          (Printf.sprintf "%s is %S, not the page's canonical %S." k v can)
+                          (Printf.sprintf "%s is %s, not the page's canonical %s." k (Text.quote v)
+                             (Text.quote can))
                           ~fix:
                             "Point it at this page's canonical URL; a deliberate query variant is \
                              fine."

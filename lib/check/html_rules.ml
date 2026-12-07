@@ -259,7 +259,8 @@ let encoding_check =
                   (fun (i, v) ->
                     if not (ci v "utf-8" || ci v "utf8") then
                       Ctx.report c document ~el:i
-                        (Printf.sprintf "The page declares the encoding %S; lfm pages are UTF-8." v)
+                        (Printf.sprintf "The page declares the encoding %s; lfm pages are UTF-8."
+                           (Text.quote v))
                         ~fix:"Use <meta charset=\"utf-8\">.")
                   all;
                 List.iter
@@ -383,11 +384,12 @@ let ids_check =
               | Some id ->
                   if id = "" || String.exists space id then
                     Ctx.report c ids ~el:i
-                      (Printf.sprintf "The id %S is empty or contains spaces." (short id))
+                      (Printf.sprintf "The id %s is empty or contains spaces."
+                         (Text.quote (short id)))
                       ~fix:"Use a non-empty id without spaces."
                   else if Hashtbl.mem seen id then
                     Ctx.report c ids ~el:i
-                      (Printf.sprintf "The id %S is used more than once." (short id))
+                      (Printf.sprintf "The id %s is used more than once." (Text.quote (short id)))
                       ~fix:"Give each element its own id, and update the references to it."
                   else Hashtbl.replace seen id ());
         finish = ignore;
@@ -458,8 +460,8 @@ let references_check =
               (fun (i, key, id) ->
                 if not (Hashtbl.mem ids id) then
                   Ctx.report c references ~el:i
-                    (Printf.sprintf "%s names the id %S, which no element on the page has." key
-                       (short id))
+                    (Printf.sprintf "%s names the id %s, which no element on the page has." key
+                       (Text.quote (short id)))
                     ~fix:"Add the target element, or fix or remove the reference.")
               (List.rev !refs));
       })

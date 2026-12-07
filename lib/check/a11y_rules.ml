@@ -115,7 +115,8 @@ let images_check =
               if alt = "" then ()
               else if file_like alt || List.mem bare generic_alt then
                 Ctx.report c images ~el:i
-                  (Printf.sprintf "The alt text %S says nothing about what the image shows." alt)
+                  (Printf.sprintf "The alt text %s says nothing about what the image shows."
+                     (Text.quote alt))
                   ~fix:
                     "Describe what a visitor would miss without it, in a short phrase; alt=\"\" \
                      for a decorative image."
@@ -141,8 +142,8 @@ let images_check =
             if Hashtbl.length srcs >= 2 then
               let first = Hashtbl.fold (fun _ i acc -> min i acc) srcs max_int in
               Ctx.report c images ~el:first
-                (Printf.sprintf "%d different images share the alt text %S." (Hashtbl.length srcs)
-                   alt)
+                (Printf.sprintf "%d different images share the alt text %s." (Hashtbl.length srcs)
+                   (Text.quote alt))
                 ~fix:"Describe what each image shows; a repeated description hides what differs.")
           (List.rev !order)
       in
@@ -304,7 +305,7 @@ let aria_check =
                   (match tokens k with
                   | Some allowed when not (List.mem (String.lowercase_ascii v) allowed) ->
                       report
-                        (Printf.sprintf "%s=%S is not one of its tokens." k v)
+                        (Printf.sprintf "%s=%s is not one of its tokens." k (Text.quote v))
                         (Printf.sprintf "Use one of: %s; or leave the state out."
                            (String.concat ", " allowed))
                   | _ -> ());
@@ -316,7 +317,7 @@ let aria_check =
                     && number v = None
                   then
                     report
-                      (Printf.sprintf "%s=%S is not a plain number." k v)
+                      (Printf.sprintf "%s=%s is not a plain number." k (Text.quote v))
                       "Use an unformatted number; put units or a description in aria-valuetext."
                 end
             | _ -> ())
@@ -501,8 +502,8 @@ let link_purpose_check =
             match g.more with
             | Some t ->
                 Ctx.report c link_purpose ~el:g.first
-                  (Printf.sprintf "%d links named %S lead to %d different places." g.count
-                     (A11y.squash (A11y.control_name c g.first))
+                  (Printf.sprintf "%d links named %s lead to %d different places." g.count
+                     (Text.quote (A11y.squash (A11y.control_name c g.first)))
                      (Hashtbl.length t))
                   ~fix:
                     "Name each link by where it goes or what it does; aria-label can carry a \

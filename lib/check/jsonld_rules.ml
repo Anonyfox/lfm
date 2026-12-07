@@ -523,7 +523,7 @@ let graph_check =
                   | Some x -> Some (s, x)
                   | None ->
                       warn graph n
-                        (Printf.sprintf "%s %S is not an ISO 8601 date." key s)
+                        (Printf.sprintf "%s %s is not an ISO 8601 date." key (Text.quote s))
                         "Write a calendar date (2026-12-07) or a date-time with its zone.";
                       None)
                 (Ld.values n.value key)
@@ -610,9 +610,9 @@ let graph_check =
                     if List.exists2 (fun a b -> a <> "" && b <> "" && a <> b) first mine then
                       warn identity n
                         (Printf.sprintf
-                           "The Organization %S has conflicting name, url, logo or sameAs on this \
+                           "The Organization %s has conflicting name, url, logo or sameAs on this \
                             page."
-                           id)
+                           (Text.quote id))
                         "Give this @id the same name, url, logo and sameAs everywhere.";
                     Hashtbl.replace described id
                       (List.map2 (fun a b -> if a = "" then b else a) first mine)
@@ -628,7 +628,8 @@ let graph_check =
                     (match reference r with
                     | Some id when not (Hashtbl.mem ids id) ->
                         warn identity n
-                          (Printf.sprintf "%s references %S, which the page does not define." key id)
+                          (Printf.sprintf "%s references %s, which the page does not define." key
+                             (Text.quote id))
                           "Define the referenced node in this page's JSON-LD."
                     | _ -> ());
                     if
@@ -722,7 +723,8 @@ let faq_check =
                   in
                   if not (matches visible (tokens name) 0) then
                     Ctx.report c faq ~el:page.el
-                      (Printf.sprintf "The FAQ question %S is not visible on the page." name)
+                      (Printf.sprintf "The FAQ question %s is not visible on the page."
+                         (Text.quote name))
                       ~fix:"Show the same question on the page and in the FAQPage's mainEntity.";
                   List.iter
                     (fun a ->
@@ -733,8 +735,8 @@ let faq_check =
                       let want = tokens (if String.contains text '<' then plain text else text) in
                       if not (matches visible want 12) then
                         Ctx.report c faq ~el:page.el
-                          (Printf.sprintf "The accepted answer to %S is not visible on the page."
-                             name)
+                          (Printf.sprintf "The accepted answer to %s is not visible on the page."
+                             (Text.quote name))
                           ~fix:"Render the same answer text on the page and in acceptedAnswer.text.")
                     (Ld.values q "acceptedAnswer")
                 end)

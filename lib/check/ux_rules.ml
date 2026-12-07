@@ -92,7 +92,8 @@ let forms_check =
         if Dom.name d i = "button" then
           begin if Dom.has d i "type" && not (List.mem kind [ "button"; "submit"; "reset" ]) then
             report
-              (Printf.sprintf "The button type %S is not one browsers know." (attr d i "type"))
+              (Printf.sprintf "The button type %s is not one browsers know."
+                 (Text.quote (attr d i "type")))
               "Use type=\"button\" for actions, \"submit\" to send the form, \"reset\" to clear it."
           else if
             (not (Dom.has d i "type"))
@@ -115,7 +116,7 @@ let forms_check =
                 | Some f when k <> "step" || f > 0. -> Some f
                 | _ ->
                     report
-                      (Printf.sprintf "%s=%S is not a valid %s." k v
+                      (Printf.sprintf "%s=%s is not a valid %s." k (Text.quote v)
                          (if k = "step" then "positive step" else "HTML number"))
                       "Write plain numbers; step is positive or any. Keep units in the label.";
                     None)
@@ -185,8 +186,8 @@ let commands_check =
             Option.iter
               (fun want ->
                 Ctx.report c disclosures ~el:i
-                  (Printf.sprintf "command=%S targets %s, which is not %s." command (Dom.label d t)
-                     want)
+                  (Printf.sprintf "command=%s targets %s, which is not %s." (Text.quote command)
+                     (Dom.label d t) want)
                   ~fix:(Printf.sprintf "Point commandfor at %s." want))
               want)
 

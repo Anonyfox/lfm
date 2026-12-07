@@ -69,8 +69,8 @@ let read_response r ~per_file =
     | v :: code :: _ when String.starts_with ~prefix:"HTTP/1." v -> (
         match int_of_string_opt code with
         | Some c -> c
-        | None -> fail "the server answered %S, not HTTP" status_line)
-    | _ -> fail "the server answered %S, not HTTP" status_line
+        | None -> fail "the server answered %s, not HTTP" (Text.quote status_line))
+    | _ -> fail "the server answered %s, not HTTP" (Text.quote status_line)
   in
   let rec headers acc =
     match Eio.Buf_read.line r with
@@ -99,7 +99,7 @@ let read_response r ~per_file =
           match String.index_opt line ';' with Some k -> String.sub line 0 k | None -> line
         in
         match int_of_string_opt ("0x" ^ String.trim size) with
-        | None -> fail "the server sent a malformed chunk size %S" line
+        | None -> fail "the server sent a malformed chunk size %s" (Text.quote line)
         | Some 0 ->
             let rec trailers () = if Eio.Buf_read.line r <> "" then trailers () in
             trailers ()
@@ -195,7 +195,7 @@ let fetch io ~per_file ~timeout url =
         else
           match Href.parse ~base:u loc with
           | Ok next when next.scheme = "http" || next.scheme = "https" -> go next (hops + 1)
-          | _ -> fail "it redirects to %S, which is not an http(s) URL" loc)
+          | _ -> fail "it redirects to %s, which is not an http(s) URL" (Text.quote loc))
     | _ ->
         {
           base with

@@ -693,7 +693,8 @@ let type_check a =
         add a ~el:h1 ~strong:true type_ "one stock sans"
           ~message:
             (Printf.sprintf
-               "%S sets both the display headline and the body: the one-sans generator default." fb)
+               "%s sets both the display headline and the body: the one-sans generator default."
+               (Text.quote fb))
           ~fix:
             "Give display a typeface chosen for this subject; keep a readable text face for copy.";
       if Stock.display fh then add a ~el:h1 type_ "display roster face";

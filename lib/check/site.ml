@@ -264,8 +264,8 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
                 | Some (first : item) ->
                     add
                       (report s duplicates at
-                         (Printf.sprintf "This page has the same %s as %s: %S." what first.page
-                            value)
+                         (Printf.sprintf "This page has the same %s as %s: %s." what first.page
+                            (Text.quote value))
                          ~fix)
                 | None -> Hashtbl.replace seen value it)
             | _ -> ())
@@ -293,8 +293,8 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
                 Hashtbl.replace reported kind ();
                 add
                   (report s Jsonld_rules.graph at
-                     (Printf.sprintf "This page's %s @id %S differs from %S on %s." name id id0
-                        page0)
+                     (Printf.sprintf "This page's %s @id %s differs from %s on %s." name
+                        (Text.quote id) (Text.quote id0) page0)
                      ~fix:
                        (Printf.sprintf
                           "Use one absolute %s @id on every page, best from lfm-root.json's jsonld."
@@ -312,8 +312,8 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
                   add
                     (report s Jsonld_rules.identity at
                        (Printf.sprintf
-                          "The Organization %S has another name, url or logo here than on %s." id
-                          page0)
+                          "The Organization %s has another name, url or logo here than on %s."
+                          (Text.quote id) page0)
                        ~fix:
                          "Describe it the same way on every page, best once in lfm-root.json's \
                           jsonld.")
@@ -618,7 +618,8 @@ let sitemap summaries xml =
               | Some l, Some _ when day l = None ->
                   add
                     (report s lastmod at
-                       (Printf.sprintf "The sitemap's lastmod %S is not an ISO 8601 date." l)
+                       (Printf.sprintf "The sitemap's lastmod %s is not an ISO 8601 date."
+                          (Text.quote l))
                        ~fix:"Write lastmod as YYYY-MM-DD.")
               | Some l, Some d ->
                   add
@@ -631,7 +632,8 @@ let sitemap summaries xml =
               | _, None ->
                   add
                     (report s lastmod at
-                       (Printf.sprintf "The page's dateModified %S is not an ISO 8601 date." m)
+                       (Printf.sprintf "The page's dateModified %s is not an ISO 8601 date."
+                          (Text.quote m))
                        ~fix:"Write it as an ISO 8601 date or date-time."))
             s.modified)
     es;

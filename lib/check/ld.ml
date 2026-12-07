@@ -163,7 +163,9 @@ let rec context ctx (local : Json.t) =
             | None -> None
             | Some v ->
                 if Hashtbl.mem busy k then
-                  raise (Invalid (Printf.sprintf "The term %S is defined through itself." k));
+                  raise
+                    (Invalid
+                       (Printf.sprintf "The term %s is defined through itself." (Text.quote k)));
                 Hashtbl.replace busy k ();
                 if k = "" then raise (Invalid "A term has an empty name.");
                 if keyword k then
@@ -197,7 +199,8 @@ let rec context ctx (local : Json.t) =
                     | None ->
                         raise
                           (Invalid
-                             (Printf.sprintf "The term %S has no IRI and no @vocab applies." k))
+                             (Printf.sprintf "The term %s has no IRI and no @vocab applies."
+                                (Text.quote k)))
                 in
                 let t =
                   match v with
@@ -213,7 +216,9 @@ let rec context ctx (local : Json.t) =
                               raise (Unsupported (dk ^ " in a term definition"))
                           | _ ->
                               raise
-                                (Invalid (Printf.sprintf "The term %S has the unknown key %s." k dk)))
+                                (Invalid
+                                   (Printf.sprintf "The term %s has the unknown key %s."
+                                      (Text.quote k) dk)))
                         d;
                       let iri =
                         match List.assoc_opt "@id" d with
@@ -221,7 +226,9 @@ let rec context ctx (local : Json.t) =
                         | Some (`String s) -> iri_of s
                         | Some _ ->
                             raise
-                              (Invalid (Printf.sprintf "The @id of the term %S is not a string." k))
+                              (Invalid
+                                 (Printf.sprintf "The @id of the term %s is not a string."
+                                    (Text.quote k)))
                         | None -> default ()
                       in
                       let coerce =
@@ -237,11 +244,13 @@ let rec context ctx (local : Json.t) =
                             | None ->
                                 raise
                                   (Invalid
-                                     (Printf.sprintf "The @type of the term %S is not an IRI." k)))
+                                     (Printf.sprintf "The @type of the term %s is not an IRI."
+                                        (Text.quote k))))
                         | Some _ ->
                             raise
                               (Invalid
-                                 (Printf.sprintf "The @type of the term %S is not a string." k))
+                                 (Printf.sprintf "The @type of the term %s is not a string."
+                                    (Text.quote k)))
                       in
                       let list =
                         match List.assoc_opt "@container" d with
@@ -253,7 +262,8 @@ let rec context ctx (local : Json.t) =
                         | Some _ ->
                             raise
                               (Invalid
-                                 (Printf.sprintf "The @container of the term %S is malformed." k))
+                                 (Printf.sprintf "The @container of the term %s is malformed."
+                                    (Text.quote k)))
                       in
                       let language =
                         match List.assoc_opt "@language" d with
@@ -263,14 +273,16 @@ let rec context ctx (local : Json.t) =
                         | Some _ ->
                             raise
                               (Invalid
-                                 (Printf.sprintf "The @language of the term %S is not a string." k))
+                                 (Printf.sprintf "The @language of the term %s is not a string."
+                                    (Text.quote k)))
                       in
                       { iri; coerce; list; language }
                   | _ ->
                       raise
                         (Invalid
                            (Printf.sprintf
-                              "The definition of the term %S is not a string or object." k))
+                              "The definition of the term %s is not a string or object."
+                              (Text.quote k)))
                 in
                 Hashtbl.remove busy k;
                 Hashtbl.replace defined k t;
@@ -393,7 +405,9 @@ let rec expand ctx (prop : term option) dropped (v : Json.t) : Json.t list =
                   | `String s -> (
                       match expand_iri ctx ~vocab:true ~doc:true s with
                       | Some i -> `String i
-                      | None -> raise (Invalid (Printf.sprintf "The @type %S is not an IRI." s)))
+                      | None ->
+                          raise
+                            (Invalid (Printf.sprintf "The @type %s is not an IRI." (Text.quote s))))
                   | _ -> raise (Invalid "An @type is not a string or array of strings.")
                 in
                 put "@type" (match v with `List l -> List.map one l | v -> [ one v ])
@@ -460,7 +474,7 @@ let run ~base (doc : Json.t) =
                       Dropped
                         (Printf.sprintf
                            "JSON-LD processors drop %s: no @context or @vocab defines %s."
-                           (String.concat ", " (List.map (Printf.sprintf "%S") l))
+                           (String.concat ", " (List.map Text.quote l))
                            (if List.length l = 1 then "it" else "them"));
                     ])
               @ if nodes = [] then [ Dropped "The JSON-LD expands to no node data." ] else []

@@ -146,7 +146,8 @@ let read (cfg : C.t) =
                 | Some other ->
                     report
                       (Rule.report R.sku ~at:where
-                         (Printf.sprintf "The offers %s and %s share the sku %S." other key s)
+                         (Printf.sprintf "The offers %s and %s share the sku %s." other key
+                            (Text.quote s))
                          ~fix:
                            "Give each sellable unit its own sku; make bundles and variants offers \
                             of their own.")

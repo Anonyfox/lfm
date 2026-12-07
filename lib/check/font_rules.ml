@@ -134,8 +134,8 @@ let check =
                       if format <> "" && not (matches format k) then
                         say
                           (Printf.sprintf
-                             "format(%S) disagrees with the %s bytes of %s, so browsers may skip it"
-                             format (kind_name k) (Filename.basename url))
+                             "format(%s) disagrees with the %s bytes of %s, so browsers may skip it"
+                             (Text.quote format) (kind_name k) (Filename.basename url))
                   | Some None ->
                       say
                         (Printf.sprintf "%s is not a font file browsers read"
@@ -191,7 +191,8 @@ let check =
                 begin if faces <> [] then
                   Ctx.report c fonts ~el:i
                     (Printf.sprintf
-                       "This preload of a font the CSS uses has as=%S; CSS reuses only as=font." as_)
+                       "This preload of a font the CSS uses has as=%s; CSS reuses only as=font."
+                       (Text.quote as_))
                     ~fix:"Set as=\"font\" with crossorigin, or drop the preload."
                 end
               else begin
@@ -207,8 +208,8 @@ let check =
                 (match (Dom.attr d i "type", kind_of url) with
                 | Some t, Some (Some k) when not (mime_matches t k) ->
                     say
-                      (Printf.sprintf "type=%S disagrees with its %s bytes, so browsers may skip it"
-                         t (kind_name k))
+                      (Printf.sprintf "type=%s disagrees with its %s bytes, so browsers may skip it"
+                         (Text.quote t) (kind_name k))
                 | _ -> ());
                 if faces = [] then
                   begin if not !unknown_css then

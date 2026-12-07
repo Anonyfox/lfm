@@ -73,7 +73,8 @@ let check =
               (fun u ->
                 if scheme u = "http" then
                   report
-                    (Printf.sprintf "%s loads %S over HTTP on an HTTPS page." (Dom.label d i) u)
+                    (Printf.sprintf "%s loads %s over HTTP on an HTTPS page." (Dom.label d i)
+                       (Text.quote u))
                     "Use the HTTPS address: browsers block or upgrade mixed content.")
               (resources d i);
           let link = html d i "a" || html d i "area" in

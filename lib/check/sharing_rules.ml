@@ -153,9 +153,9 @@ let shipped p v =
 
 let url_error p el rule v what ~https =
   Ctx.report p.c rule ~el
-    (Printf.sprintf "%s needs a public absolute %s URL, not %S." what
+    (Printf.sprintf "%s needs a public absolute %s URL, not %s." what
        (if https then "https" else "http(s)")
-       v)
+       (Text.quote v))
     ~fix:
       "Point it at the deployed public file or page: no relative path, data:, local host or \
        credentials."
@@ -322,7 +322,7 @@ let discovery_check p =
       | "" | "summary" | "summary_large_image" | "player" | "app" -> ()
       | v ->
           report placement ~el:i
-            (Printf.sprintf "twitter:card %S is not a current X card type." v)
+            (Printf.sprintf "twitter:card %s is not a current X card type." (Text.quote v))
             ~fix:"Use summary, summary_large_image, player or app.")
     (meta p "twitter:card")
 
