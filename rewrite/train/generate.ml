@@ -53,6 +53,25 @@ let genres =
        "learning a second language late in life" ]) ]
 [@@ocamlformat "disable"]
 
+(* A second round for the languages the first fit caught least (Portuguese, Italian), on new topics
+   that the references and the first round do not use. *)
+let more_topics =
+  [ ("chapter", [ "restoring a wooden boat"; "keeping chickens in a garden"; "learning to swim as an adult";
+                  "writing a family history"; "building a simple bookshelf" ]);
+    ("landing", [ "a solar panel cleaning service"; "an online drawing course for children"; "a mountain hut booking";
+                  "a bicycle courier service"; "a language exchange app" ]);
+    ("post", [ "my first year of beekeeping"; "choosing running shoes"; "cooking for a large family";
+               "learning to sail"; "repainting a small flat" ]);
+    ("product", [ "a cast aluminium camping stove"; "a linen tablecloth"; "a wooden puzzle for toddlers";
+                  "a refurbished laptop"; "a printable meal planner" ]);
+    ("newsletter", [ "a city botanical garden"; "a rowing club"; "an independent bookshop"; "a choir";
+                     "a neighbourhood tool library" ]);
+    ("column", [ "tourism in old town centres"; "school meals"; "cycling lanes"; "working from cafés";
+                 "the return of vinyl records" ]) ]
+[@@ocamlformat "disable"]
+
+let second_round = [ "pt"; "it" ]
+
 let styles =
   [
     ("plain", "");
@@ -68,32 +87,41 @@ type prompt = { id : string; lang : string; genre : string; model : string; text
 
 let all_prompts () =
   let k = ref 0 in
-  List.concat_map
-    (fun (lang, language) ->
-      List.concat_map
-        (fun (genre, what, topics) ->
-          List.concat
-            (List.mapi
-               (fun t topic ->
-                 List.map
-                   (fun (style, extra) ->
-                     let model = List.nth models (!k mod List.length models) in
-                     incr k;
-                     {
-                       id = Printf.sprintf "%s-%s-%d-%s" lang genre t style;
-                       lang;
-                       genre;
-                       model;
-                       text =
-                         Printf.sprintf
-                           "Write %s about %s, in %s. About 1,200 to 1,500 words. Output only the \
-                            text itself, in Markdown.%s"
-                           what topic language extra;
-                     })
-                   styles)
-               topics))
-        genres)
-    languages
+  let round ~tag langs topics_of =
+    List.concat_map
+      (fun (lang, language) ->
+        List.concat_map
+          (fun (genre, what, topics) ->
+            let topics = topics_of genre topics in
+            List.concat
+              (List.mapi
+                 (fun t topic ->
+                   List.map
+                     (fun (style, extra) ->
+                       let model = List.nth models (!k mod List.length models) in
+                       incr k;
+                       {
+                         id = Printf.sprintf "%s-%s-%s%d-%s" lang genre tag t style;
+                         lang;
+                         genre;
+                         model;
+                         text =
+                           Printf.sprintf
+                             "Write %s about %s, in %s. About 1,200 to 1,500 words. Output only \
+                              the text itself, in Markdown.%s"
+                             what topic language extra;
+                       })
+                     styles)
+                 topics))
+          genres)
+      langs
+  in
+  (* The first round keeps its ids and models; the second continues the rotation. *)
+  let first = round ~tag:"" languages (fun _ topics -> topics) in
+  first
+  @ round ~tag:"r2-"
+      (List.filter (fun (l, _) -> List.mem l second_round) languages)
+      (fun genre _ -> List.assoc genre more_topics)
 
 let prompt_json p =
   `Assoc
@@ -157,6 +185,19 @@ let key name =
       prerr_endline (name ^ " is not set in this shell.");
       exit 2
 
+(* Done already: the prompts whose text a model's file holds, so a run resumes where it stopped. *)
+let done_refs model =
+  match Fs.read (Filename.concat out (model ^ ".jsonl")) with
+  | None -> []
+  | Some s ->
+      List.filter_map
+        (fun line ->
+          match Json.of_string line with
+          | Ok (`Assoc l) -> (
+              match List.assoc_opt "ref" l with Some (`String r) -> Some r | _ -> None)
+          | _ -> None)
+        (String.split_on_char '\n' s)
+
 (* ── Claude, through one Message Batch ── *)
 
 module A = Chatoyant.Provider.Anthropic
@@ -199,7 +240,20 @@ let request p =
   }
 
 let claude_submit () =
-  let todo = List.filter (fun p -> String.starts_with ~prefix:"claude" p.model) (load_prompts ()) in
+  (* Only what no earlier batch delivered: a prompt is paid for once. *)
+  let have = Hashtbl.create 512 in
+  List.iter
+    (fun m -> List.iter (fun r -> Hashtbl.replace have r ()) (done_refs m))
+    [ "claude-opus-5-5"; "claude-sonnet-5-5"; "claude-haiku-5-5" ];
+  let todo =
+    List.filter
+      (fun p ->
+        String.starts_with ~prefix:"claude" p.model && not (Hashtbl.mem have (p.model ^ " " ^ p.id)))
+      (load_prompts ())
+  in
+  if todo = [] then (
+    print_endline "every Claude prompt has its text already";
+    exit 0);
   claude @@ fun ~submit ~status:_ ~results:_ ~sleep:_ ->
   match submit (List.map (fun p -> { A.custom_id = p.id; params = request p }) todo) with
   | Error e ->
@@ -260,19 +314,6 @@ let claude_collect () =
         Printf.eprintf "%d not used: %s\n" (List.length !failed) (String.concat ", " !failed)
 
 (* ── GPT, eight at a time ── *)
-
-(* Done already: the prompts whose text a model's file holds, so a run resumes where it stopped. *)
-let done_refs model =
-  match Fs.read (Filename.concat out (model ^ ".jsonl")) with
-  | None -> []
-  | Some s ->
-      List.filter_map
-        (fun line ->
-          match Json.of_string line with
-          | Ok (`Assoc l) -> (
-              match List.assoc_opt "ref" l with Some (`String r) -> Some r | _ -> None)
-          | _ -> None)
-        (String.split_on_char '\n' s)
 
 (* A finished answer: OpenAI's chat API says stop, its Responses API completed. *)
 let finished = function None | Some ("stop" | "completed" | "end_turn") -> true | Some _ -> false
