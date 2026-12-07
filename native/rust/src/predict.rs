@@ -52,9 +52,11 @@ struct Set {
 impl Set {
     fn of(texts: &[&[u8]]) -> Set {
         assert!(texts.len() <= REFS);
-        // Room for every context and every byte after it, so the tables never grow while filling.
-        let n: usize = texts.iter().map(|t| t.len()).sum::<usize>() * (ORDER + 1);
-        let mut c = Set { seen: Map::with_capacity_and_hasher(n / 2, Default::default()), each: Map::with_capacity_and_hasher(n, Default::default()) };
+        // Prose has about one distinct context and 1.5 context-byte pairs per byte over orders 0 to 5
+        // (42,585 and 73,405 for the 49 KB of the English references): room for that, so the tables
+        // rarely grow and never reserve memory they do not fill.
+        let n: usize = texts.iter().map(|t| t.len()).sum();
+        let mut c = Set { seen: Map::with_capacity_and_hasher(n, Default::default()), each: Map::with_capacity_and_hasher(n * 3 / 2, Default::default()) };
         for (r, text) in texts.iter().enumerate() {
             let mut last = 0u64;
             for (i, &b) in text.iter().enumerate() {
@@ -293,13 +295,14 @@ mod speed {
     #[test]
     #[ignore]
     fn a_window_against_three_references() {
-        let prelude = |k: &str| std::fs::read(format!("../../../lfm/internal/aitext/preludes/{k}-{}.txt", if k == "generic" { "en" } else { "en" })).unwrap();
-        let (g, c, d) = (prelude("generic"), prelude("current"), std::fs::read("../../../lfm/internal/aitext/preludes/current-de.txt").unwrap());
+        let reference = |k: &str| std::fs::read(format!("../../lib/lang/references/{k}-en.txt")).unwrap();
+        let (g, c, h) = (reference("generic"), reference("current"), reference("human"));
         let t = std::time::Instant::now();
-        let set = Set::of(&[&g, &c, &d]);
-        eprintln!("{:.3} ms to build three references ({} KB)", t.elapsed().as_secs_f64() * 1000.0, (g.len() + c.len() + d.len()) / 1024);
-        let text = std::fs::read("../../../lfm/internal/aitext/testdata/human/en-gutenberg-bennett-1.txt").unwrap();
-        let window: Vec<&[u8]> = text[..3200.min(text.len())].split(|&b| b == b'\n').filter(|p| !p.is_empty()).collect();
+        let set = Set::of(&[&g, &c, &h]);
+        eprintln!("{:.3} ms to build the English references ({} KB)", t.elapsed().as_secs_f64() * 1000.0, (g.len() + c.len() + h.len()) / 1024);
+        eprintln!("{} contexts, {} context-byte pairs", set.seen.len(), set.each.len());
+        let text = std::fs::read("../../lib/lang/references/human-de.txt").unwrap();
+        let window: Vec<&[u8]> = text[..3200].split(|&b| b == b'\n').filter(|p| !p.is_empty()).collect();
         let t = std::time::Instant::now();
         let n = 100;
         for _ in 0..n {

@@ -72,7 +72,21 @@ let words s =
   List.rev !out
 
 let ender c = c = 0x2e || c = 0x21 || c = 0x3f || c = 0x2026
-let closer c = c = 0x22 || c = 0x201d || c = 0x2019 || c = 0xbb || c = 0x29
+
+(* Closing quotes and brackets after a sentence's end: straight and curly double quotes, ’ » ),
+   and the German “ ‘ › . *)
+let closer c =
+  c = 0x22 || c = 0x29 || c = 0xbb || c = 0x201d || c = 0x2019 || c = 0x201c || c = 0x2018
+  || c = 0x203a
+
+(* The start of the code point before byte [i]. *)
+let before s i =
+  let j = ref (i - 1) in
+  while !j > 0 && Char.code s.[!j] land 0xc0 = 0x80 do
+    decr j
+  done;
+  !j
+
 let space c = c = 0x20 || c = 0x09 || c = 0x0a || c = 0x0d || c = 0xa0 || c = 0x2009 || c = 0x202f
 
 (* Sentences: up to a run of . ! ? …, closing quotes and brackets, then white space or the end. *)
@@ -114,11 +128,73 @@ let lower = Utf8.lowercase
 
 (* ── Paragraphs, counted once ── *)
 
+(* A language's word lists as sets, built once. Entries ending in an apostrophe are elisions (j', m',
+   n') and match as prefixes: "j'ai" is one word. *)
+type lists = {
+  pack : Machine_lang.t;
+  fillers : (string, unit) Hashtbl.t;
+  person : (string, unit) Hashtbl.t;
+  negation : (string, unit) Hashtbl.t;
+  elisions : (string * [ `Person | `Negation | `Filler ]) list;
+}
+
+let lists =
+  let cache = Hashtbl.create 8 and lock = Mutex.create () in
+  fun lang ->
+    Mutex.protect lock @@ fun () ->
+    match Hashtbl.find_opt cache lang with
+    | Some l -> l
+    | None ->
+        let l =
+          Option.map
+            (fun (pack : Machine_lang.t) ->
+              let set l =
+                let t = Hashtbl.create 64 in
+                List.iter (fun w -> Hashtbl.replace t w ()) l;
+                t
+              in
+              let elided l =
+                String.ends_with ~suffix:"'" l || String.ends_with ~suffix:"\xe2\x80\x99" l
+              in
+              let el kind l =
+                List.filter_map (fun w -> if elided w then Some (w, kind) else None) l
+              in
+              {
+                pack;
+                fillers = set pack.fillers;
+                person = set pack.person;
+                negation = set pack.negation;
+                elisions =
+                  el `Person pack.person @ el `Negation pack.negation @ el `Filler pack.fillers;
+              })
+            (Machine_lang.find lang)
+        in
+        Hashtbl.replace cache lang l;
+        l
+
+let member (l : lists) kind table w =
+  Hashtbl.mem table w
+  || List.exists
+       (fun (p, k) ->
+         k = kind && String.length w > String.length p && String.starts_with ~prefix:p w)
+       l.elisions
+
+(* Words as integers, shared by every text of one call: windows count with integer keys. *)
+type vocabulary = (string, int) Hashtbl.t
+
+let id (v : vocabulary) w =
+  match Hashtbl.find_opt v w with
+  | Some i -> i
+  | None ->
+      let i = Hashtbl.length v in
+      Hashtbl.replace v w i;
+      i
+
 type para = {
-  tokens : string array;  (** Lowercased words. *)
+  tokens : int array;  (** Lowercased words, as vocabulary ids. *)
   lengths : int array;  (** Each word's length in characters. *)
   sentence_words : int array;  (** Words per sentence, for sentences that have words. *)
-  openers : string array;  (** Each sentence's first word, lowercased. *)
+  openers : int array;  (** Each sentence's first word, lowercased, as a vocabulary id. *)
   questions : int;
   commas : int;
   semis : int;
@@ -128,11 +204,15 @@ type para = {
   exclaims : int;
   habits : int;  (** Habit words and phrases, gap constructions and corrective framing. *)
   participles : int;
+  nominals : int;  (** Abstract nouns: words of 7+ letters with one of the pack's suffixes. *)
+  persons : int;  (** First- and second-person words. *)
+  fillers : int;  (** Hedges, fillers and particles. *)
   bytes : int;  (** With the blank line after it, as the engine reads it. *)
 }
 
-let read_para (l : Machine_lang.t option) ~matches p =
+let read_para (l : lists option) (v : vocabulary) ~matches p =
   let ws = Array.of_list (words p) in
+  let lowered = Array.map lower ws in
   let ss = sentences p in
   let per =
     List.filter_map (fun s -> match words s with [] -> None | w :: _ as l -> Some (s, w, l)) ss
@@ -151,9 +231,10 @@ let read_para (l : Machine_lang.t option) ~matches p =
     done;
     !n
   in
-  let corrections =
+  let tally pred = Array.fold_left (fun a w -> if pred w then a + 1 else a) 0 lowered in
+  let corrections, nominals, persons, fillers =
     match l with
-    | None -> 0
+    | None -> (0, 0, 0, 0)
     | Some l ->
         let starts s pre =
           String.starts_with ~prefix:pre s
@@ -164,26 +245,35 @@ let read_para (l : Machine_lang.t option) ~matches p =
         let rec go n = function
           | prev :: (cur :: _ as rest) ->
               let hit =
-                List.exists (starts cur) l.correction
+                List.exists (starts cur) l.pack.correction
                 &&
                 let w = words prev in
-                List.length w <= 20 && List.exists (fun x -> List.mem (lower x) l.negation) w
+                List.length w <= 20
+                && List.exists (fun x -> member l `Negation l.negation (lower x)) w
               in
               go (if hit then n + 1 else n) rest
           | _ -> n
         in
-        go 0 ss
+        ( go 0 ss,
+          tally (fun t ->
+              Utf8.length t >= 7
+              && String.for_all (fun c -> not (c >= '0' && c <= '9')) t
+              && List.exists (fun s -> String.ends_with ~suffix:s t) l.pack.nominal),
+          tally (member l `Person l.person),
+          tally (member l `Filler l.fillers) )
   in
   {
-    tokens = Array.map lower ws;
+    tokens = Array.map (id v) lowered;
     lengths = Array.map Utf8.length ws;
     sentence_words = Array.of_list (List.map (fun (_, _, l) -> List.length l) per);
-    openers = Array.of_list (List.map (fun (_, w, _) -> lower w) per);
+    openers = Array.of_list (List.map (fun (_, w, _) -> id v (lower w)) per);
     questions =
       List.length
         (List.filter
            (fun (s, _, _) ->
-             let rec strip i = if i > 0 && closer (cp s (i - 1)) then strip (i - 1) else i in
+             let rec strip i =
+               if i > 0 && closer (cp s (before s i)) then strip (before s i) else i
+             in
              let e = strip (String.length s) in
              e > 0 && s.[e - 1] = '?')
            per);
@@ -195,6 +285,9 @@ let read_para (l : Machine_lang.t option) ~matches p =
     exclaims = count '!';
     habits = fst matches + corrections;
     participles = snd matches;
+    nominals;
+    persons;
+    fillers;
     bytes = String.length p + 2;
   }
 
@@ -210,21 +303,25 @@ let mean_cv (v : float array) =
       let sq = Array.fold_left (fun a x -> a +. ((x -. mean) *. (x -. mean))) 0. v in
       (mean, sqrt (sq /. float n) /. mean)
 
+(* Counting integer keys. *)
+module Counts = Hashtbl.Make (Int)
+
 (* The moving-average type-token ratio over windows of [n] words. *)
-let mattr (tokens : string array) n =
+let mattr (tokens : int array) n =
   let len = Array.length tokens in
   let n = min n len in
   if n = 0 then 0.
   else
-    let counts = Hashtbl.create 128 and distinct = ref 0 in
+    let counts = Counts.create 256 and distinct = ref 0 in
+    let get t = Option.value ~default:0 (Counts.find_opt counts t) in
     let add t =
-      let c = Option.value ~default:0 (Hashtbl.find_opt counts t) in
+      let c = get t in
       if c = 0 then incr distinct;
-      Hashtbl.replace counts t (c + 1)
+      Counts.replace counts t (c + 1)
     and drop t =
-      let c = Hashtbl.find counts t in
+      let c = get t in
       if c = 1 then decr distinct;
-      Hashtbl.replace counts t (c - 1)
+      Counts.replace counts t (c - 1)
     in
     for i = 0 to n - 1 do
       add tokens.(i)
@@ -238,29 +335,31 @@ let mattr (tokens : string array) n =
     done;
     !sum /. float !windows
 
-let repeated_trigrams (t : string array) =
+(* Three word ids packed into one key; ids beyond 2^20 (a vocabulary of a million words) share a
+   slot, which only a training run of that size could reach. *)
+let repeated_trigrams (t : int array) =
   let n = Array.length t in
   if n < 3 then 0.
   else
-    let seen = Hashtbl.create n and repeats = ref 0 in
+    let seen = Counts.create n and repeats = ref 0 and m = 0xfffff in
     for i = 0 to n - 3 do
-      let k = (t.(i), t.(i + 1), t.(i + 2)) in
-      if Hashtbl.mem seen k then incr repeats else Hashtbl.replace seen k ()
+      let k = ((t.(i) land m) lsl 40) lor ((t.(i + 1) land m) lsl 20) lor (t.(i + 2) land m) in
+      if Counts.mem seen k then incr repeats else Counts.replace seen k 0
     done;
     float !repeats /. float (n - 2)
 
-let top_share (t : string array) k =
-  let counts = Hashtbl.create 256 in
+let top_share (t : int array) k =
+  let counts = Counts.create 256 in
   Array.iter
-    (fun w -> Hashtbl.replace counts w (1 + Option.value ~default:0 (Hashtbl.find_opt counts w)))
+    (fun w -> Counts.replace counts w (1 + Option.value ~default:0 (Counts.find_opt counts w)))
     t;
-  let v = List.sort (fun a b -> compare b a) (Hashtbl.fold (fun _ c l -> c :: l) counts []) in
+  let v = List.sort (fun a b -> compare b a) (Counts.fold (fun _ c l -> c :: l) counts []) in
   let rec take i acc = function x :: r when i < k -> take (i + 1) (acc + x) r | _ -> acc in
   float (take 0 0 v) /. float (Array.length t)
 
 (* [bits.(m)] for each paragraph: model 0 alone, then the language's references (generic, current,
    human) where it has them. *)
-let vector (l : Machine_lang.t option) (ps : para array) (bits : float array array) =
+let vector ~known (ps : para array) (bits : float array array) =
   let f = Array.make (Array.length names) 0. in
   let tokens = Array.concat (Array.to_list (Array.map (fun p -> p.tokens) ps)) in
   let n = Array.length tokens in
@@ -321,33 +420,18 @@ let vector (l : Machine_lang.t option) (ps : para array) (bits : float array arr
       (snd
          (mean_cv
             (Array.map float (Array.concat (Array.to_list (Array.map (fun p -> p.lengths) ps))))));
-    (let openers = Hashtbl.create 64 in
-     Array.iter (fun p -> Array.iter (fun o -> Hashtbl.replace openers o ()) p.openers) ps;
-     set "opener-diversity" (float (Hashtbl.length openers) /. float ns));
+    (let openers = Counts.create 64 in
+     Array.iter (fun p -> Array.iter (fun o -> Counts.replace openers o 0) p.openers) ps;
+     set "opener-diversity" (float (Counts.length openers) /. float ns));
     set "repeated-trigrams" (repeated_trigrams tokens);
     set "top-word-share" (top_share tokens 10);
-    (match l with
-    | None -> ()
-    | Some (l : Machine_lang.t) ->
-        let count list =
-          Array.fold_left (fun a t -> if List.mem t list then a + 1 else a) 0 tokens
-        in
-        set "participles" (per (sum (fun p -> p.participles)));
-        set "nominals"
-          (float
-             (Array.fold_left
-                (fun a t ->
-                  if
-                    Utf8.length t >= 7
-                    && String.for_all (fun c -> not (c >= '0' && c <= '9')) t
-                    && List.exists (fun s -> String.ends_with ~suffix:s t) l.nominal
-                  then a + 1
-                  else a)
-                0 tokens)
-          /. float n);
-        set "person" (float (count l.person) *. 1000. /. float n);
-        set "fillers" (float (count l.fillers) *. 1000. /. float n);
-        set "habits" (float (sum (fun p -> p.habits)) *. 1000. /. float n));
+    if known then begin
+      set "participles" (per (sum (fun p -> p.participles)));
+      set "nominals" (float (sum (fun p -> p.nominals)) /. float n);
+      set "person" (float (sum (fun p -> p.persons)) *. 1000. /. float n);
+      set "fillers" (float (sum (fun p -> p.fillers)) *. 1000. /. float n);
+      set "habits" (float (sum (fun p -> p.habits)) *. 1000. /. float n)
+    end;
     (* Bits per byte alone, and the bits per byte each reference saves. *)
     let bytes = float (sum (fun p -> p.bytes)) in
     let total m = Array.fold_left ( +. ) 0. bits.(m) /. bytes in
@@ -428,9 +512,8 @@ let prepare texts =
     List.map
       (fun (language, paragraphs) ->
         ( lang_of language,
-          List.filteri
-            (fun _ (_, p) -> prose p)
-            (List.mapi (fun i p -> (i, String.trim p)) paragraphs) ))
+          List.filter (fun (_, p) -> prose p) (List.mapi (fun i p -> (i, String.trim p)) paragraphs)
+        ))
       texts
   in
   (* Pattern counts, one scan per language. *)
@@ -455,8 +538,9 @@ let prepare texts =
             ps
       | _ -> failwith ("copy.machine: the " ^ lang ^ " patterns do not compile"))
     by_lang;
+  let vocabulary = Hashtbl.create 4096 in
   let read lang p =
-    read_para (Machine_lang.find lang)
+    read_para (lists lang) vocabulary
       ~matches:(Option.value ~default:(0, 0) (Hashtbl.find_opt counts (lang, p)))
       p
   in
@@ -466,7 +550,9 @@ let prepare texts =
         let paras = Array.of_list (List.map (fun (_, p) -> read lang p) ps) in
         let strs = Array.of_list (List.map snd ps) in
         let orig = Array.of_list (List.map fst ps) in
-        let ws = windows (Array.map (fun p -> Array.length p.tokens) paras) in
+        let counts = Array.map (fun p -> Array.length p.tokens) paras in
+        (* Too little prose for an estimate: no windows, so no engine call and no reference tables. *)
+        let ws = if Array.fold_left ( + ) 0 counts < min_words then [] else windows counts in
         (lang, paras, strs, ws, orig))
       texts
   in
@@ -503,7 +589,7 @@ let prepare texts =
                ws)
            texts)
 
-let features (w : window) = vector (Machine_lang.find w.lang) w.paras w.bits
+let features (w : window) = vector ~known:(Machine_lang.find w.lang <> None) w.paras w.bits
 
 (* The window without paragraph [k]: recounted, its bits less that paragraph's. *)
 let without (w : window) k =
@@ -742,8 +828,10 @@ let%test "features are finite; the language's habits and references count" =
     measure
       [
         ("en", text 12);
-        ("de", [ "Ein kurzer Text über Brot, den wir für diesen Test geschrieben haben." ]);
-        ("xx", text 3);
+        ( "de",
+          List.init 14 (fun _ ->
+              "Ein kurzer Text über Brot, den wir für diesen Test geschrieben haben.") );
+        ("xx", text 4);
       ]
   with
   | Ok [ [ ("en", f, _) ]; [ ("de", g, _) ]; [ ("xx", h, _) ] ] ->
@@ -757,9 +845,13 @@ let%test "features are finite; the language's habits and references count" =
       && h.(index "generic-gain") = 0.
   | _ -> false
 
+let%test "too little prose for an estimate: no window, no engine call" =
+  match measure [ ("en", text 2); ("en", []) ] with Ok [ []; [] ] -> true | _ -> false
+
 let%test "habits: phrases, gaps and corrective framing" =
+  (* The paragraph after enough neutral prose for a window. *)
   let habits p =
-    match prepare [ ("en", [ p ]) ] with Ok [ [ w ] ] -> w.paras.(0).habits | _ -> -1
+    match prepare [ ("en", text 4 @ [ p ]) ] with Ok [ [ w ] ] -> w.paras.(4).habits | _ -> -1
   in
   habits "Let's dive in. We leverage seamless tools. We bake bread every morning in the old shop."
   = 3
@@ -768,9 +860,9 @@ let%test "habits: phrases, gaps and corrective framing" =
 
 let%test "only running prose is read; passages keep the text's paragraph numbers" =
   match
-    prepare [ ("en", ("Our bakery" :: "Opening hours" :: text 2) @ [ "Contact us"; "Buy now" ]) ]
+    prepare [ ("en", ("Our bakery" :: "Opening hours" :: text 4) @ [ "Contact us"; "Buy now" ]) ]
   with
-  | Ok [ [ w ] ] -> w.index = [| 2; 3 |] && w.first = 2
+  | Ok [ [ w ] ] -> w.index = [| 2; 3; 4; 5 |] && w.first = 2
   | _ -> false
 
 let%fixture toy () =
@@ -814,3 +906,15 @@ let%test "scoring, signals and the passages that carry them" =
 
 let%test "silent without a fitted model" =
   match analyze ~model:None [ ("en", text 8) ] with Ok [ a ] -> not a.estimate.scored | _ -> false
+
+let%test "questions behind closing quotes; German quotes end sentences; French elisions count" =
+  let p = read_para (lists "fr") (Hashtbl.create 16) ~matches:(0, 0) in
+  (p "Il a demandé : « Vraiment ? » Puis il est parti, et j'ai attendu sans rien dire du tout.")
+    .questions = 1
+  && (p "Il a demandé : « Vraiment ? » Puis il est parti, et j'ai attendu sans rien dire du tout.")
+       .persons = 1
+  && (read_para (lists "en") (Hashtbl.create 16) ~matches:(0, 0)
+        "She asked, \"Is it ready?\u{201D} Nobody knew.")
+       .questions = 1
+  && sentences "Sie fragte: \u{201E}Kommt er?\u{201C} Dann ging sie."
+     = [ "Sie fragte: \u{201E}Kommt er?\u{201C}"; "Dann ging sie." ]

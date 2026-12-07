@@ -17,3 +17,10 @@
  (name compile_loop)
  (modules compile_loop)
  (libraries lfm_site lfm_compile lfm_par unix))
+
+; copy.machine in process: the cost of a page, a chapter and the first call.
+
+(executable
+ (name machine_loop)
+ (modules machine_loop)
+ (libraries lfm_lang lfm_native unix))
