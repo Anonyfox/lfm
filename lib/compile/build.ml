@@ -682,6 +682,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           secrets;
           assets.findings;
           public_findings;
+          Prof.stage "formatting" (fun () -> Fmt.unformatted ~par project);
         ];
     partial = not whole_site;
     configs;
@@ -872,9 +873,15 @@ let%test "template.unused and template.empty in a whole-site compile [budget 400
       && List.length (found "template.empty") = 2
   | Error _ -> false
 
+(* Config as lfm fmt writes it, so a clean page has no findings at all. *)
+let%fixture canonical rel s =
+  if Filename.check_suffix rel ".json" then
+    match Json_src.canonical ~file:rel s with Ok c -> c | Error _ -> s
+  else s
+
 let%fixture compile_page ~files =
   Lfm_testkit.with_temp_dir "lfm-js" @@ fun root ->
-  List.iter (fun (rel, s) -> Fs.write_atomic (Filename.concat root rel) s) files;
+  List.iter (fun (rel, s) -> Fs.write_atomic (Filename.concat root rel) (canonical rel s)) files;
   match Lfm_site.Discover.discover Project.fs root with Ok p -> Some (compile p) | Error _ -> None
 
 let%test "a lazily imported script ships with the page [budget 400ms: one compile with esbuild]" =
@@ -929,7 +936,7 @@ let%test
   (* esbuild's entry hash covers the entry's path, so equal code under one name stays two files;
      equal CSS under one name is one file both pages load. *)
   Lfm_testkit.with_temp_dir "lfm-slugs" @@ fun root ->
-  let write rel s = Fs.write_atomic (Filename.concat root rel) s in
+  let write rel s = Fs.write_atomic (Filename.concat root rel) (canonical rel s) in
   write "lfm-root.json"
     {|{"url":"https://x.dev/docs/","language":"en","description":"A test page.","assets":"efficient","socialImage":{"src":"_shared/share.svg","alt":"A card."}}|};
   write "_shared/share.svg"
@@ -1072,7 +1079,7 @@ let%test
         in
         match d.location with Some { file; at } -> Filename.extension file ^ line at | None -> "-"
       in
-      List.sort compare (List.map where secrets) = [ ".html"; ".js:1"; ".json:1" ]
+      List.sort compare (List.map where secrets) = [ ".html"; ".js:1"; ".json:7" ]
       && not
            (List.exists
               (fun (d : Diagnostic.t) -> Text.contains (d.message ^ d.fix) key)

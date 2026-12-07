@@ -26,3 +26,8 @@ val parse : file:string -> string -> (t, Diagnostic.t list) result
     any of them is not returned. *)
 
 val location : file:string -> span -> Diagnostic.location
+
+val canonical : file:string -> string -> (string, Diagnostic.t list) result
+(** The document in its canonical form, for lfm fmt: two spaces a level, one key a line, an array of
+    plain values on one line where it fits in 100 columns; keys keep their order and numbers their
+    spelling. *)

@@ -332,6 +332,46 @@ let version_cmd ~json (_ : Args.parsed) =
          ]
        ~next:"run lfm for the guide")
 
+(* lfm fmt [target…]: every template and config file under the targets in canonical form. *)
+let fmt_cmd ~json (p : Args.parsed) =
+  let targets = match p.positionals with [] -> [ "." ] | l -> l in
+  let changed = ref [] and unchanged = ref 0 and findings = ref [] in
+  List.iter
+    (fun t ->
+      match Lfm_site.Discover.discover Lfm_compile.Project.fs t with
+      | Error ds -> findings := !findings @ ds
+      | Ok project ->
+          let r = Lfm_compile.Fmt.run project in
+          changed := !changed @ r.changed;
+          unchanged := !unchanged + r.unchanged;
+          findings := !findings @ r.findings)
+    targets;
+  let changed = List.sort_uniq compare !changed in
+  let body caps =
+    String.concat ""
+      (List.map
+         (fun f ->
+           "  " ^ T.styled caps T.Dim "formatted" ^ "  "
+           ^ Render.printable (Render.relative f)
+           ^ "\n")
+         changed)
+  in
+  print_report ~json ~strict:false
+    ?body:(if changed = [] then None else Some body)
+    (Report.make "fmt" ~findings:!findings
+       ~headline:
+         (Printf.sprintf "formatted %s · %d already in form"
+            (plural (List.length changed) "file")
+            !unchanged)
+       ~data:
+         [
+           ("formatted", `List (List.map (fun f -> `String f) changed));
+           ("unchanged", `Int !unchanged);
+         ]
+       ~next:
+         (if !findings <> [] then "fix the files above, then run lfm fmt again"
+          else "run lfm compile"))
+
 (* Words of [s] in lines of at most [width] characters (a word longer stands alone). *)
 let wrap width s =
   let words = List.filter (( <> ) "") (String.split_on_char ' ' s) in
@@ -478,6 +518,7 @@ let handlers =
     ("compile", compile_cmd);
     ("check", check_cmd);
     ("rules", rules_cmd);
+    ("fmt", fmt_cmd);
   ]
 
 let run (p : Args.parsed) =

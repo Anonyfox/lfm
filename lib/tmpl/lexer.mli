@@ -12,3 +12,7 @@ type token =
 
 val tokens : string -> token list
 (** Raises [Ast.Problem] for a tag that is never closed. *)
+
+val find_close : string -> int -> string -> int option
+(** [find_close src from "}}"]: where the closer of a tag whose body starts at [from] is, past
+    string literals and nested braces. *)

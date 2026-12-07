@@ -3343,6 +3343,28 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        stays in its word. `copy.placeholder` and the triplet endings run folded too: placeholders
        match in any case, TODO, TBD and FIXME only in capitals as before (checked in the text);
        a triplet's "and"/"und" now counts in any case, like every other copy rule.
+     - **`lfm fmt [target…]`** (2026-12-07): the templates and config of a site or page in
+       canonical form.
+       - Templates (`page.html`, `page.css`, the page's script entry, components' `.html`, `.css`,
+         `.js`): every tag written one way, everything else byte for byte. `{{ expr }}` with one
+         space inside and the expression printed from its parse (double quotes, spaced operators
+         and pipes, parentheses only where precedence needs them); `{% if %}`, `{% for a, b in %}`,
+         `{% set x = %}`, `{% call c(k=v) %}` and their end tags; `{# text #}`; trim markers kept;
+         `{% raw %}` blocks as written; Python's `True`, `False`, `None` lowercased, as the parser
+         asks. Text, HTML and white space are the author's: in inline content white space shows,
+         so reflowing it could change the page. The lexer drops comments and applies trimming, so
+         the formatter is a lossless pass over the source, not an AST printer.
+       - Proven, not trusted: a file is written only when its canonical form parses to the tree the
+         original parses to (locations aside). Properties hold it: any generated template that
+         parses formats to a fixed point; 1,000 random expressions over every precedence level
+         print and parse back to themselves (six deliberate precedence mutations of the printer are
+         each caught).
+       - Config (`lfm.json`, `lfm-root.json`): two spaces a level, one key a line, an array of plain
+         values on one line where it fits in 100 columns, keys in order, numbers as written; also
+         proven by reading the result back.
+       - A file that does not parse is left as it is and reported. `compile` warns
+         `fmt.unformatted` for every file fmt would change (6 to 7 ms on 150 pages, light work on
+         the pool). `lfm init` writes canonical files.
      - **`lfm rules [id|family]`** lists the catalogue by family (warnings marked), one family, or
        one rule explained: its summary, its help, its default level and the `rules` entry that
        changes it; an unknown name is `lfm.usage` with the nearest rule or family. `--json` carries

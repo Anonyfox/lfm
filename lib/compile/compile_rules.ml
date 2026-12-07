@@ -55,6 +55,16 @@ let failed =
        lock. Nothing was published: the last good output stays live. Check that the output folder \
        is writable and has space, or wait for the other compile to finish."
 
+let unformatted =
+  Rule.define "fmt.unformatted" ~severity:warn
+    "Templates and config are in the canonical form lfm fmt writes."
+    ~help:
+      "Warns for a template or config file that lfm fmt would change: tags not written one way \
+       (spaces inside {{ }} and {% %}, operators and filters spaced, double quotes, lowercase \
+       true, false and none), or JSON not indented two spaces a level. Files every author and \
+       agent writes the same way read and compare the same way. Run lfm fmt on the site or page; \
+       it changes only how tags and config are written, never text, HTML or white space."
+
 (* The oracle *)
 let html_syntax =
   Rule.define "html.syntax" "The page parses as written, without the browser repairing it."

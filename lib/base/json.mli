@@ -14,6 +14,10 @@ type t =
 val shortest_float : float -> string
 (** The shortest decimal that reads back as the same float: [0.1], not [0.10000000000000001]. *)
 
+val escape : Buffer.t -> string -> unit
+(** A string as a JSON string literal, quotes included: control characters escaped, the rest as is.
+*)
+
 val to_string : t -> string
 
 val of_string : string -> (t, string) result

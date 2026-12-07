@@ -397,3 +397,135 @@ let%test "a number beyond the float range is an error, never infinity" =
     | None -> false)
   && (match err "[-1e999]" with Some _ -> true | None -> false)
   && ok "[1e308, 123456789012345678901234567890]" <> None
+
+(* ── The canonical form (lfm fmt) ── *)
+
+(* Two spaces a level; an object holds one key a line; an array of plain values stays on one line
+   where that fits in 100 columns, else one value a line. Keys keep their order and numbers their
+   spelling. *)
+let canonical ~file src =
+  match parse ~file src with
+  | Error ds -> Error ds
+  | Ok doc ->
+      let b = Buffer.create (String.length src + 64) in
+      let str s =
+        let t = Buffer.create (String.length s + 2) in
+        Json.escape t s;
+        Buffer.contents t
+      in
+      let rec flat (v : t) =
+        match v.value with
+        | Null -> Some "null"
+        | Bool x -> Some (if x then "true" else "false")
+        | Int _ | Float _ -> Some (String.sub src v.span.start.offset (v.span.stop.offset - v.span.start.offset))
+        | String s -> Some (str s)
+        | Array [] -> Some "[]"
+        | Object [] -> Some "{}"
+        | Array l ->
+            let parts = List.map (fun x -> match x.value with Array _ | Object _ -> None | _ -> flat x) l in
+            if List.mem None parts then None
+            else Some ("[" ^ String.concat ", " (List.filter_map Fun.id parts) ^ "]")
+        | Object _ -> None
+      in
+      let rec write indent ~used (v : t) =
+        let pad n = String.make n ' ' in
+        match flat v with
+        | Some s when used + String.length s <= 100 || (match v.value with Array _ -> false | _ -> true) ->
+            Buffer.add_string b s
+        | _ -> (
+            match v.value with
+            | Array l ->
+                Buffer.add_string b "[\n";
+                let last = List.length l - 1 in
+                List.iteri
+                  (fun i x ->
+                    Buffer.add_string b (pad (indent + 2));
+                    write (indent + 2) ~used:(indent + 2) x;
+                    Buffer.add_string b (if i < last then ",\n" else "\n"))
+                  l;
+                Buffer.add_string b (pad indent ^ "]")
+            | Object l ->
+                Buffer.add_string b "{\n";
+                let last = List.length l - 1 in
+                List.iteri
+                  (fun i (k, x) ->
+                    let head = pad (indent + 2) ^ str k.name ^ ": " in
+                    Buffer.add_string b head;
+                    write (indent + 2) ~used:(String.length head) x;
+                    Buffer.add_string b (if i < last then ",\n" else "\n"))
+                  l;
+                Buffer.add_string b (pad indent ^ "}")
+            | _ -> ())
+      in
+      write 0 ~used:0 doc;
+      Buffer.add_char b '\n';
+      let out = Buffer.contents b in
+      (* Proven: the written document holds exactly the values, keys and number spellings. *)
+      let rec plain text (v : t) =
+        match v.value with
+        | Array l -> `A (List.map (plain text) l)
+        | Object l -> `O (List.map (fun (k, x) -> (k.name, plain text x)) l)
+        | Int _ | Float _ -> `N (String.sub text v.span.start.offset (v.span.stop.offset - v.span.start.offset))
+        | Null -> `Null
+        | Bool x -> `B x
+        | String s -> `S s
+      in
+      (match parse ~file out with
+      | Ok back when plain out back = plain src doc -> ()
+      | _ -> invalid_arg "Json_src.canonical: the canonical form differs from the document");
+      Ok out
+[@@ocamlformat "disable"]
+
+let%test "canonical JSON: two-space objects, short plain arrays inline, numbers as written" =
+  canonical ~file:"f" {|{"a":1.50,"b":[1,2,"x"],"c":{"d":[],"e":{}},"f":[{"g":true}],"u":"ü\n"}|}
+  = Ok
+      "{\n\
+      \  \"a\": 1.50,\n\
+      \  \"b\": [1, 2, \"x\"],\n\
+      \  \"c\": {\n\
+      \    \"d\": [],\n\
+      \    \"e\": {}\n\
+      \  },\n\
+      \  \"f\": [\n\
+      \    {\n\
+      \      \"g\": true\n\
+      \    }\n\
+      \  ],\n\
+      \  \"u\": \"ü\\n\"\n\
+       }\n"
+  && Result.is_error (canonical ~file:"f" {|{"a":1,"a":2}|})
+  &&
+  let long = "[" ^ String.concat "," (List.init 40 (fun i -> string_of_int (1000 + i))) ^ "]" in
+  match canonical ~file:"f" ("{\"l\":" ^ long ^ "}") with
+  | Ok s -> Text.contains s "\"l\": [\n    1000,\n"
+  | Error _ -> false
+
+let%prop "canonical never raises, and is a fixed point [budget 200ms: 100 random inputs]" =
+ fun (s : string) ->
+  match canonical ~file:"f" s with Ok c -> canonical ~file:"f" c = Ok c | Error _ -> true
+
+let%fixture doc_gen () =
+  let open Fennec_hunt_prop.Gen in
+  fix
+    (fun self depth ->
+      let scalar =
+        oneof
+          [ return `Null; map (fun b -> `Bool b) bool; map (fun i -> `Int i) (int_range (-1000) 100000);
+            map (fun f -> `Float (float_of_int f /. 16.)) (int_range (-999) 999);
+            map (fun s -> `String s) (oneof_list [ ""; "a"; "a \"q\" \\ b"; "line\nbreak"; "ü€😀"; "\x01" ]) ]
+      in
+      if depth = 0 then scalar
+      else
+        let sub = self (depth - 1) in
+        oneof
+          [ scalar;
+            map (fun l -> `List l) (list_size (int_range 0 8) sub);
+            map (fun l -> `Assoc (List.mapi (fun i v -> (Printf.sprintf "k%d" i, v)) l)) (list_size (int_range 0 6) sub) ])
+    4
+[@@ocamlformat "disable"]
+
+let%prop "any document formats, to a fixed point [budget 300ms: 300 random documents]" =
+  Fennec_hunt_prop.forall ~count:300 (doc_gen ()) (fun (j : Json.t) ->
+      match canonical ~file:"f" (Json.to_string j) with
+      | Ok c -> canonical ~file:"f" c = Ok c
+      | Error _ -> false)

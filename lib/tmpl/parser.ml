@@ -707,13 +707,24 @@ let rec check_values ~cond (e : expr) =
   | Call { kwargs; _ } -> List.iter (fun (_, x) -> v x) kwargs
   | Str _ | Int _ | Float _ | Bool _ | None_ | Var _ | Caller -> ()
 
-let parse_expr ~cond loc body =
+let parse_expr_unchecked loc body =
   let p = { toks = lex_expr loc body; k = 0; depth = 0 } in
   let e = expr p in
   if peek p <> Eof then
     fail p "Unexpected text after the expression." "Remove it, or close the tag.";
+  e
+
+let parse_expr ~cond loc body =
+  let e = parse_expr_unchecked loc body in
   check_values ~cond e;
   e
+
+(* One expression on its own, as a tag would hold it, without the checks of where it is used: for
+   the formatter, which proves its output by parsing whole templates. *)
+let expression body =
+  match parse_expr_unchecked { line = 1; column = 1 } body with
+  | e -> Ok e
+  | exception Problem (_, w, _) -> Error w
 
 (* ── Statements ── *)
 
