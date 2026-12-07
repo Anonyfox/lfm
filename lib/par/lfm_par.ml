@@ -1,12 +1,24 @@
-type t =
-  | Sequential
-  | Pool of { pool : Eio.Executor_pool.t Lazy.t; sw : Eio.Switch.t; workers : int }
+type io = {
+  net : [ `Generic ] Eio.Net.ty Eio.Resource.t;
+  clock : float Eio.Time.clock_ty Eio.Resource.t;
+}
 
-let sequential = Sequential
+type t =
+  | Sequential of io option
+  | Pool of { pool : Eio.Executor_pool.t Lazy.t; sw : Eio.Switch.t; workers : int; io : io }
+
+let sequential = Sequential None
+let io = function Sequential io -> io | Pool { io; _ } -> Some io
 
 let run ?domains f =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
+  let io =
+    {
+      net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
+      clock = Eio.Stdenv.clock env;
+    }
+  in
   (* The main domain works too: it takes the first chunk of every map. *)
   (* LFM_DOMAINS caps the domains, for measuring and for checking that output never depends on
      scheduling; by default every core works. *)
@@ -23,24 +35,24 @@ let run ?domains f =
   (* Rendering allocates many short-lived nodes, and every minor collection pauses all domains: a
      1M-word minor heap (8 MB per domain) measured about 10 % faster on 1,000 pages, larger worse. *)
   Gc.set { (Gc.get ()) with minor_heap_size = 1 lsl 20 };
-  if workers = 0 then f Sequential
+  if workers = 0 then f (Sequential (Some io))
   else
     (* Domains start on the first map that needs them: a run that never does pays nothing. Maps
        are only called from the main domain, so forcing the lazy value is never contended. *)
     let pool =
       lazy (Eio.Executor_pool.create ~sw (Eio.Stdenv.domain_mgr env) ~domain_count:workers)
     in
-    f (Pool { pool; sw; workers })
+    f (Pool { pool; sw; workers; io })
 
 (* Small work is not worth a hand-off: a chunk is at least this many elements. *)
 let min_chunk = 4
 
 let map t f l =
   match t with
-  | Sequential -> List.map f l
+  | Sequential _ -> List.map f l
   (* A map from inside a worker runs where it is: the pool never waits on itself. *)
   | Pool _ when not (Domain.is_main_domain ()) -> List.map f l
-  | Pool { pool; sw; workers } ->
+  | Pool { pool; sw; workers; _ } ->
       let a = Array.of_list l in
       let n = Array.length a in
       if n < 2 * min_chunk then List.map f l

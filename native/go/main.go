@@ -1,4 +1,4 @@
-// Package main is lfm's Go c-archive: esbuild (and later net/http) behind a C ABI (design section 10).
+// Package main is lfm's Go c-archive: esbuild behind a C ABI (design section 10).
 // Only one Go c-archive may live in a process, so every Go engine joins this one. Requests and answers
 // are framed messages passed with their length (see frame.go); an answer is malloc'd here (C.malloc) and
 // the C side gives it back with free.

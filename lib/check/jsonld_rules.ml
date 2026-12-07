@@ -647,6 +647,30 @@ let graph_check =
 
 (* ── FAQ answers visitors can read ── *)
 
+(* The text a FAQ answer may be read from: everything a visitor can open, collapsed <details>
+   included (search engines accept them), but not hidden, aria-hidden, scripts, styles,
+   templates or noscript. Blocks are kept apart, so words never join across them. *)
+let faq_text nodes =
+  let module H = Lfm_html.Html in
+  let b = Buffer.create 4096 in
+  let rec go = function
+    | H.Text s -> Buffer.add_string b (H.unescape s)
+    | H.Element { name; attrs; children; _ } ->
+        let hidden =
+          H.Attr.mem attrs "hidden"
+          || Text.equal_ci (Option.value ~default:"" (H.Attr.get attrs "aria-hidden")) "true"
+        in
+        if not (hidden || List.mem name [ "script"; "style"; "template"; "noscript"; "head" ]) then begin
+          Buffer.add_char b ' ';
+          List.iter go children;
+          Buffer.add_char b ' '
+        end
+    | H.Origin (_, kids) -> List.iter go kids
+    | _ -> ()
+  in
+  List.iter go nodes;
+  Buffer.contents b
+
 let faq_check =
   Check.page "jsonld.faq" [ faq ] (fun c ->
       let f = Ctx.Fact.get c fact in
@@ -668,7 +692,9 @@ let faq_check =
         let body =
           List.find_opt (fun i -> Dom.name d i = "body") (List.init (Dom.length d) Fun.id)
         in
-        let visible = tokens (match body with Some b -> A11y.visible_text d b | None -> "") in
+        let visible =
+          tokens (match body with Some b -> faq_text (Dom.children d b) | None -> "")
+        in
         let plain s =
           (* An answer may hold HTML: compare its text. *)
           match

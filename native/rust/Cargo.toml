@@ -45,6 +45,8 @@ opt-level = 3
 
 [patch.crates-io]
 blitz-dom = { path = "vendor/blitz-dom" }
+# Parses with scripting on, as browsers do, so its tree is html5ever's in lfm (lfm's patch).
+blitz-html = { path = "vendor/blitz-html" }
 # Stylo with prefers-reduced-motion for Servo builds (lfm's patch, to be offered upstream).
 stylo = { path = "vendor/stylo" }
 stylo_atoms = { path = "vendor/stylo_atoms" }

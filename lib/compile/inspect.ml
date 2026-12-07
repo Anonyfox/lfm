@@ -140,7 +140,21 @@ let charset_of content_type =
       Some (String.trim (String.sub content_type (k + 8) (String.length content_type - k - 8)))
   | None -> None
 
-let url_site ?origin target =
+(* The network: the run's, or a run of its own when the caller has none. *)
+let with_io par f =
+  match Lfm_par.io par with
+  | Some io -> f io
+  | None ->
+      Eio_main.run @@ fun env ->
+      f
+        {
+          Lfm_par.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
+          clock = Eio.Stdenv.clock env;
+        }
+
+let url_site ~par ?origin target =
+  with_io par @@ fun io ->
+  let fetch urls = Lfm_net.Http.get io urls in
   let fail m =
     Error
       [
@@ -148,12 +162,11 @@ let url_site ?origin target =
           ~fix:"Check that the URL answers with an HTML page, within lfm check's limits.";
       ]
   in
-  match Lfm_native.Fetch.get [ target ] with
-  | Error e -> fail ("lfm check cannot fetch " ^ target ^ ": " ^ e ^ ".")
-  | Ok [ { body = Error e; _ } ] -> fail (Printf.sprintf "%s did not answer: %s." target e)
-  | Ok [ { status; _ } ] when status < 200 || status >= 300 ->
+  match fetch [ target ] with
+  | [ { body = Error e; _ } ] -> fail (Printf.sprintf "%s did not answer: %s." target e)
+  | [ { status; _ } ] when status < 200 || status >= 300 ->
       fail (Printf.sprintf "%s answered HTTP %d." target status)
-  | Ok [ ({ body = Ok bytes; _ } as page) ] -> (
+  | [ ({ body = Ok bytes; _ } as page) ] -> (
       match Href.parse page.final with
       | Error _ -> fail (target ^ " is not a URL lfm check can read.")
       | Ok final ->
@@ -175,10 +188,10 @@ let url_site ?origin target =
           in
           let first = List.sort_uniq compare (references bytes final) in
           let first = List.filteri (fun k _ -> k < Foreign.limits.files - 1) first in
-          let got = match Lfm_native.Fetch.get first with Ok l -> l | Error _ -> [] in
+          let got = fetch first in
           let css =
             List.filter
-              (fun (f : Lfm_native.Fetch.file) ->
+              (fun (f : Lfm_net.Http.response) ->
                 Text.contains (String.lowercase_ascii f.content_type) "css"
                 || String.ends_with ~suffix:".css" f.url)
               got
@@ -186,7 +199,7 @@ let url_site ?origin target =
           let second =
             List.sort_uniq compare
               (List.concat_map
-                 (fun (f : Lfm_native.Fetch.file) ->
+                 (fun (f : Lfm_net.Http.response) ->
                    match (f.body, Href.parse f.final) with
                    | Ok b, Ok base -> css_references b base
                    | _ -> [])
@@ -196,10 +209,10 @@ let url_site ?origin target =
           let second =
             List.filteri (fun k _ -> k < Foreign.limits.files - 1 - List.length first) second
           in
-          let more = match Lfm_native.Fetch.get second with Ok l -> l | Error _ -> [] in
+          let more = fetch second in
           let table = Hashtbl.create 64 and total = ref (String.length bytes) in
           List.iter
-            (fun (f : Lfm_native.Fetch.file) ->
+            (fun (f : Lfm_net.Http.response) ->
               match f.body with
               | Ok b
                 when f.status >= 200 && f.status < 300
@@ -256,12 +269,12 @@ let url_site ?origin target =
               styles;
               sitemap = None;
             })
-  | Ok _ -> fail "The fetcher answered another number of files than asked."
+  | _ -> fail "The fetcher answered another number of files than asked."
 
 let run ?(par = Lfm_par.sequential) ?origin ?source target =
   let fail ds = { target; pages = 0; source = None; findings = ds; skipped = [] } in
   if is_url target then
-    match url_site ?origin target with
+    match url_site ~par ?origin target with
     | Error ds -> fail ds
     | Ok site -> (
         match source with

@@ -4,6 +4,16 @@
 
 type t
 
+type io = {
+  net : [ `Generic ] Eio.Net.ty Eio.Resource.t;
+  clock : float Eio.Time.clock_ty Eio.Resource.t;
+}
+(** The network and the clock of the run, for the few things lfm does over the network
+    ([lfm check <url>]). *)
+
+val io : t -> io option
+(** [None] for {!sequential}: work that needs the network asks {!run} for it. *)
+
 val sequential : t
 (** Everything on the calling domain: for tests and tiny inputs. *)
 

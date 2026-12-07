@@ -8,6 +8,9 @@
   lfm_native
   lfm_check
   lfm_par
+  lfm_net
+  eio
+  eio_main
   unix
   lfm_testkit)
  (inline_tests

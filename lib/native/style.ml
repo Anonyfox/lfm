@@ -268,6 +268,13 @@ let%test "boxes follow each viewport; elements are in lfm's order" =
   w0 = 390. && w2 = 1440. && y > 0. && h > 0.
   && List.init (elements d) (name_of d) = [ "html"; "head"; "body"; "main"; "p"; "section"; "h1" ]
 
+let%test "scripting is on, as in browsers: noscript in head holds text, so the trees align" =
+  let d =
+    styled ~props:[ "color" ]
+      {|<head><noscript><link rel="stylesheet" href="a.css"></noscript><title>t</title></head><p>x|}
+  in
+  List.init (elements d) (name_of d) = [ "html"; "head"; "noscript"; "title"; "body"; "p" ]
+
 let%test "an unknown property is refused by name" =
   match compute ~props:[ "colour" ] [ ((), { html = "<p>"; base = "https://x.dev/" }) ] with
   | Error e -> Lfm_base.Text.contains e "colour"

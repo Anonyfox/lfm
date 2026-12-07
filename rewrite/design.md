@@ -2147,7 +2147,7 @@ unavailable.
 
 | Archive | Holds |
 | --- | --- |
-| Go c-archive | esbuild; `net/http` for `lfm check <url>` (TLS, HTTP/2, proxies, with the Go runtime already linked) |
+| Go c-archive | esbuild, and nothing else. (`lfm check <url>` fetches in OCaml, see below: amended 2026-12-07 with the owner.) |
 | Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu); Krilla, lopdf, hayro; hypher, harfrust, ICU4X (segmenter, normaliser, case mapping); Formualizer, rdocx; `regex-automata` (Go-compatible syntax, one automaton per language pack); BLAKE3; zlib-rs; `notify`; `subsetter`; the oxc parser (candidate, 6.5) |
 | C, built with the archives | quickjs-ng, libxml2 |
 
@@ -3190,9 +3190,9 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - a folder: every `.html` page under it, served at the origin plus its path, with the
          origin taken from `--origin` or the home page's canonical;
        - an `.html` file, checked beside its folder's files;
-       - a URL, fetched through Go's `net/http` in the one Go archive (`lfm_fetch`). That covers
-         the page, then what it loads (stylesheets, scripts, images, share images, preloads), then
-         the imports and fonts its CSS names.
+       - a URL, fetched in OCaml (`lfm_net`, below). That covers the page, then what it loads
+         (stylesheets, scripts, images, share images, preloads), then the imports and fonts its CSS
+         names.
        - Limits: 8 MiB a file, 32 MiB in all, 512 files, 5 redirects, 15 s a file, 8 at a time.
        - The user agent is lfm's own.
      - **Checks:**
@@ -3213,6 +3213,23 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - **Without a source**, the report lists the rules that did not run and why.
      - Checked end to end: an output folder, a single file, a foreign folder with a sitemap, a
        page served over HTTP (with `--origin` and `--source`), and a 404.
+     - **The fetcher is OCaml (amended with the owner, 2026-12-07)**: Go is esbuild only.
+       - `lfm_net` is our own HTTP/1.1 GET client over Eio. `Lfm_par.t` now carries the run's
+         network and clock.
+       - It handles sized, chunked and to-the-end bodies; at most 5 redirects; 8 MiB a file; a
+         timeout a file; 8 fibers at a time; and proxies from `HTTPS_PROXY`/`HTTP_PROXY` through
+         CONNECT, honouring `NO_PROXY`.
+       - TLS is `tls-eio` (ocaml-tls, 1.2 and 1.3) with the system's roots from `ca-certs` and
+         `mirage-crypto-rng` for randomness: the three dependencies the owner approved.
+       - No HTTP/2: every server answers HTTP/1.1.
+       - Tested against a real local server: sized and chunked bodies, a redirect and a redirect
+         loop, the size cap, a body to EOF, a 404, a timeout and a non-HTTP URL. Real HTTPS sites
+         check, and an expired certificate is refused.
+     - **`blitz-html` vendored with scripting on**, as browsers parse. Its `<noscript>` held
+       elements while html5ever's held text, so on lfm.cash the trees did not align and the style
+       rules could not run.
+     - **`jsonld.faq` reads collapsed `<details>`** as Go did; an answer in a closed `<details>`
+       is visible to readers and accepted by search engines.
      - **Still to do:**
        - Text targets (`.txt`, `.md`, `--lang`) come with the copy family.
        - Several fixes quote lfm's template syntax (`{{ page.url }}`), which says nothing on a

@@ -1,0 +1,22 @@
+; lfm's network client (section 7, lfm check <url>): HTTP/1.1 over Eio, TLS through ocaml-tls with
+; the operating system's root certificates.
+
+(library
+ (name lfm_net)
+ (libraries
+  lfm_base
+  lfm_par
+  eio
+  tls
+  tls-eio
+  ca-certs
+  x509
+  domain-name
+  mirage-crypto-rng
+  mirage-crypto-rng.unix
+  fennec_hunt_prop
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

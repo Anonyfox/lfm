@@ -25,6 +25,13 @@
    (>= 1.3))
   (eio_main
    (>= 1.3))
+  ; lfm check <url>: TLS in OCaml, with the operating system's root certificates.
+  (tls-eio
+   (>= 2.1))
+  (ca-certs
+   (>= 1.0))
+  (mirage-crypto-rng
+   (>= 2.1))
   ; The test ppx preprocesses every library (tests are stripped in release builds), so these are
   ; build dependencies, not test-only ones.
   (ppxlib
