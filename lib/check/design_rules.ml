@@ -1665,7 +1665,9 @@ let%test "emoji, hero badge and formula" =
        "design.hero" "Centred hero formula"
   && quiet "<section><h1>Ship faster</h1><p>Sub</p><a href=/a>Start</a></section>" "design.hero"
 
-let%test "icon cards, stat strips and their quiet neighbours [budget 150ms: four styled pages]" =
+let%test
+    "icon cards, stat strips and their quiet neighbours [budget 400ms: four styled pages; the \
+     first styling of the process sets up Blitz and Stylo]" =
   let card = "<div class=f><svg viewBox=\"0 0 1 1\"></svg><h3>T</h3><p>x</p></div>" in
   says
     ("<div class=g>" ^ card ^ card ^ card ^ "</div>")

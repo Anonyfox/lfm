@@ -72,6 +72,42 @@ let resolve ~from rel =
 
 let finding rule file message fix = Rule.at rule file message ~fix
 
+(* URLs typed into visible copy: http(s) URLs in text, with the line of the element that holds
+   them. Code, preformatted text, scripts, styles and templates are not copy. Punctuation that ends
+   a sentence is not part of the URL. *)
+let visible_urls html =
+  let out = ref [] in
+  let skip = [ "code"; "pre"; "kbd"; "samp"; "script"; "style"; "template"; "noscript"; "textarea" ] in
+  let scan line text =
+    let text = H.unescape text in
+    let n = String.length text in
+    let rec from i =
+      match Text.find ~from:i text "http" with
+      | None -> ()
+      | Some k ->
+          let rest = String.sub text k (min 8 (n - k)) in
+          if String.starts_with ~prefix:"https://" rest || String.starts_with ~prefix:"http://" rest then begin
+            let e = ref k in
+            while !e < n && not (List.mem text.[!e] [ ' '; '\t'; '\n'; '\r'; '<'; '>'; '"' ]) do incr e done;
+            let rec trim e = if e > k && String.contains ".,;:!?)]'" text.[e - 1] then trim (e - 1) else e in
+            let e' = trim !e in
+            out := (String.sub text k (e' - k), line) :: !out;
+            from !e
+          end
+          else from (k + 4)
+    in
+    from 0
+  in
+  let rec walk line = function
+    | H.Text t -> scan line t
+    | H.Element { name; children; at; _ } when not (List.mem name skip) -> List.iter (walk at.line) children
+    | H.Origin (_, kids) -> List.iter (walk line) kids
+    | _ -> ()
+  in
+  List.iter (walk 0) html;
+  List.rev !out
+[@@ocamlformat "disable"]
+
 let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
   (* Page paths are where pages are served (Model.served): under the base URL's path, if it has one.
      A root path outside it belongs to another site on the same host. *)
@@ -221,6 +257,20 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
       List.iter add fs;
       List.iter (fun l -> Hashtbl.replace linked l ()) ls)
     per_page;
+  (* URLs typed into the copy: one the config does not declare is as invented as a link to it. *)
+  List.iter
+    (fun p ->
+      List.iter
+        (fun (url, line) ->
+          if not (declared url) then
+            add
+              (Rule.at Compile_rules.links_declared p.file ~line
+                 (Printf.sprintf "The URL %s is typed into the copy and not in the config." url)
+                 ~fix:
+                   "Put the URL in lfm.json (or lfm-root.json) and print it from there, as a link \
+                    where visitors should follow it."))
+        (visible_urls p.html))
+    pages;
   (* Orphans: pages no other page links to; the home page is exempt. *)
   if List.length pages > 1 then
     List.iter
@@ -400,3 +450,16 @@ let%test "a percent-encoded fragment finds its id" =
     ]
   |> List.map (fun (d : Diagnostic.t) -> d.message)
   = [ "/ links to #caf%C3%A8, but /p/ has no element with id=\"caf%C3%A8\"." ]
+
+let%test "a URL typed into the copy is checked like a link; code is not copy" =
+  let page =
+    pg "/"
+      [
+        el "p" [] [ H.Text "Visit https://example.org/a, or https://github.com/x." ];
+        el "code" [] [ H.Text "https://code.example/" ];
+      ]
+  in
+  match check ~slash:true ~declared:(fun s -> s = "https://github.com/x") [ page ] with
+  | [ d ] ->
+      Text.contains d.message "https://example.org/a" && Rule_id.to_string d.rule = "links.declared"
+  | _ -> false
