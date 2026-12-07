@@ -427,35 +427,16 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             Hashtbl.replace budgets (Filename.concat l.page.dir "page.html") (Hashtbl.find_opt t)
         | _ -> ())
       loaded;
-    (* Each page's offers, as its config declares them (inherited from the root). *)
-    let offers = Hashtbl.create 64 in
+    (* Each page's offers, as its config declares them (inherited from the root), checked as config:
+       an offer the root declares is reported once. *)
+    let offers = Hashtbl.create 64 and offer_findings = ref [] in
     List.iter
       (fun (l : Model.page_in) ->
-        match Config.get l.config [ "offers" ] with
-        | Some { value = Object members; _ } ->
-            let str (o : Config.t) k =
-              match Config.get o [ k ] with Some { value = String s; _ } -> Some s | _ -> None
-            in
-            Hashtbl.replace offers
-              (Filename.concat l.page.dir "page.html")
-              (List.map
-                 (fun (key, (m : Config.member)) ->
-                   {
-                     Lfm_check.Page.key;
-                     sku = Option.value ~default:key (str m.v "sku");
-                     name = Option.value ~default:"" (str m.v "name");
-                     checkout = str m.v "checkout";
-                     price =
-                       (match
-                          ( Config.get m.v [ "price"; "amountMinor" ],
-                            Config.get m.v [ "price"; "currency" ] )
-                        with
-                       | Some { value = Int a; _ }, Some { value = String cur; _ } -> Some (a, cur)
-                       | _ -> None);
-                   })
-                 members)
-        | _ -> ())
+        let list, findings = Offers.read l.config in
+        offer_findings := List.rev_append findings !offer_findings;
+        Hashtbl.replace offers (Filename.concat l.page.dir "page.html") list)
       loaded;
+    let offer_findings = List.sort_uniq compare !offer_findings in
     (* Each page's own URL, when the site has one: what its canonical must say. *)
     let urls = Hashtbl.create 64 in
     List.iter
@@ -468,7 +449,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             | _ -> ())
         | _ -> ())
       model.pages;
-    Prof.stage "check" (fun () ->
+    offer_findings
+    @ Prof.stage "check" (fun () ->
         Lfm_check.Engine.run_all ~par Lfm_check.Catalogue.engine
           (List.map
              (fun (r : Oracle.read) ->

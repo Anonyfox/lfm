@@ -12,6 +12,41 @@ type t = {
   base_url : string;
 }
 
+(* Each offer's price as JSON-LD and text want it: price.decimal ("12.90"), from amountMinor in the
+   currency's minor units (5.4: prices are derived from the offer's price). *)
+let derive_prices = function
+  | V.Map offers ->
+      V.Map
+        (List.map
+           (fun (key, o) ->
+             match o with
+             | V.Map fields -> (
+                 match List.assoc_opt "price" fields with
+                 | Some (V.Map p) -> (
+                     match (List.assoc_opt "amountMinor" p, List.assoc_opt "currency" p) with
+                     | Some (V.Int a), Some (V.Str cur) -> (
+                         match Lfm_base.Money.scale cur with
+                         | Some scale ->
+                             let places = String.length (string_of_int scale) - 1 in
+                             let decimal =
+                               if places = 0 then string_of_int a
+                               else Printf.sprintf "%d.%0*d" (a / scale) places (a mod scale)
+                             in
+                             ( key,
+                               V.Map
+                                 (List.map
+                                    (fun (k, v) ->
+                                      if k = "price" then
+                                        (k, V.Map (p @ [ ("decimal", V.Str decimal) ]))
+                                      else (k, v))
+                                    fields) )
+                         | None -> (key, o))
+                     | _ -> (key, o))
+                 | _ -> (key, o))
+             | _ -> (key, o))
+           offers)
+  | v -> v
+
 let rec value (c : Config.t) : V.t =
   match c.value with
   | Null -> V.None_
@@ -108,6 +143,7 @@ let build ~root pages =
       | _ -> []
     in
     fields @ [ ("path", V.Str path); ("url", V.Str (Url.absolute base path)) ]
+    |> List.map (fun (k, v) -> if k = "offers" then (k, derive_prices v) else (k, v))
   in
   let nodes = List.map (fun p -> (p, { own = own p; parent = None; kids = [] })) pages in
   let by_path = Hashtbl.create (List.length pages) in

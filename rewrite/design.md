@@ -3124,6 +3124,38 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
          rules, with the duplicate title and description checks.
        - `commerce.structured-data` (Offer prices against offers) comes with the commerce
          batch.
+   - **Commerce, complete.** Offers agree across config, visible page and JSON-LD.
+     - **The rules are split as the severity principle asks** (one concern's error and warning are
+       two rules):
+       - `commerce.checkout` (the link cannot work) and `commerce.payment-link` (test mode,
+         Session URLs, parameters Stripe drops, form targets);
+       - `commerce.structured-data` (negative or different price, non-https BuyAction target) and
+         `commerce.offer-data` (incomplete or other-currency facts);
+       - `commerce.sku` (two offers share one) and `commerce.config` (missing facts, ID shapes,
+         shared links);
+       - `commerce.price` (not a currency code, ISK/UGX not in hundredths) and
+         `commerce.price-unchecked` (half a price, or a currency lfm does not know);
+       - `commerce.fields` (Stripe's custom_fields bounds).
+     - **Config-time checks** (`Offers`) run once per offer however many pages inherit it, at the
+       key's own line.
+     - **`Checkout`**: the Payment Link rules ported from Go, with values never printed.
+     - **`Money`** (base library):
+       - ISO 4217 exponents with Stripe's charge units on top (MGA zero-decimal, ISK and UGX in
+         hundredths);
+       - exact decimal agreement as canonical text, so no floats;
+       - amounts as people write them (`1.200,50 €`).
+     - **Page checks**:
+       - checkout anchors (usable as the page loads, no download, no form target);
+       - the price written with its currency in the visible text;
+       - an Offer in the expanded JSON-LD, matched by sku (inherited through offers,
+         potentialAction and itemOffered, and through @id references) or by checkout link;
+       - prices compared exactly in minor units; BuyAction targets.
+     - **Price derivation (5.4's open point, decided in its own direction):** each offer's
+       template value gains `price.decimal` (`"12.90"`, in the currency's minor units), so
+       `"price": "{{ page.offers.kit.price.decimal }}"` in `jsonld` and the visible text both come
+       from `amountMinor`. Locale formatting stays open.
+     - Checked end to end: a page selling one kit compiles with its link, price and Offer in
+       agreement; only `commerce.legal` asks for the privacy link.
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

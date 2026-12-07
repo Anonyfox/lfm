@@ -11,3 +11,12 @@ val secret_at : string -> int option
 
 val secret_message : string
 val secret_fix : string
+val checkout : Lfm_base.Rule.t
+val payment_link : Lfm_base.Rule.t
+val config : Lfm_base.Rule.t
+val sku : Lfm_base.Rule.t
+val price : Lfm_base.Rule.t
+val price_unchecked : Lfm_base.Rule.t
+
+val fields : Lfm_base.Rule.t
+(** Also reported where lfm reads the offers' config. *)

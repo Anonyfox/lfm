@@ -136,6 +136,17 @@ let analyse c =
 
 let fact = Ctx.Fact.v "jsonld" analyse
 
+let expanded c =
+  List.map
+    (fun (el, nodes, findings) ->
+      ( el,
+        nodes,
+        not
+          (List.exists
+             (function Ld.Context _ | Ld.Structure _ -> true | Ld.Dropped _ -> false)
+             findings) ))
+    (Ctx.Fact.get c fact).blocks
+
 (* ── Helpers over expanded nodes ── *)
 
 let organization_types =
