@@ -15,11 +15,15 @@ type hit = {
 
 (* ── Text ── *)
 
+(* Curly and modifier apostrophes straight, no-break spaces plain: all four are non-ASCII, so ASCII
+   text is already straight. *)
 let straight s =
-  List.fold_left
-    (fun acc (a, b) -> Text.replace_all acc ~sub:a ~by:b)
-    s
-    [ ("\xe2\x80\x99", "'"); ("\xe2\x80\x98", "'"); ("\xca\xbc", "'"); ("\xc2\xa0", " ") ]
+  if String.for_all (fun c -> Char.code c < 0x80) s then s
+  else
+    List.fold_left
+      (fun acc (a, b) -> Text.replace_all acc ~sub:a ~by:b)
+      s
+      [ ("\xe2\x80\x99", "'"); ("\xe2\x80\x98", "'"); ("\xca\xbc", "'"); ("\xc2\xa0", " ") ]
 
 let normalize s = Utf8.lowercase (straight s)
 let word_cp = Utf8.word

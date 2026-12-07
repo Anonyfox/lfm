@@ -215,6 +215,15 @@ let segments ?(quotes = false) ?(tables = false) ?(furniture = true) ?(reasoned 
       flush ();
       List.rev !out
 
+(* The page's own copy as the copy rules read it, walked once per page for every rule that needs it. *)
+let page_segments = Ctx.Fact.v "copy.segments" (fun c -> segments (Ctx.dom c))
+
+(* Whether any element is under data-reason: justified copy is walked for only where there is some. *)
+let any_reasoned d =
+  let n = Dom.length d in
+  let rec go i = i < n && (Dom.reasoned d i || go (i + 1)) in
+  go 0
+
 (* ── The engine's rules, bans and requirements ── *)
 
 let times = function
@@ -243,7 +252,7 @@ let engine_check =
     (fun c ->
       let d = Ctx.dom c in
       let copy = (Ctx.page c).copy in
-      let segs = segments d in
+      let segs = Ctx.Fact.get c page_segments in
       (* The title and description metadata are copy too, but not prose for rhythm and repeats. *)
       let metas ~reasoned =
         let seen = Hashtbl.create 4 in
@@ -280,7 +289,10 @@ let engine_check =
           Ctx.report c r ~el:all.(h.block).el message ~fix)
         (Copy_engine.analyze ~allow:copy.allow ~sentence_blocks ~lang texts);
       (* data-reason cannot excuse a leaked prompt or model disclaimer. *)
-      let justified = Array.of_list (segments ~reasoned:true d @ metas ~reasoned:true) in
+      let justified =
+        if any_reasoned d then Array.of_list (segments ~reasoned:true d @ metas ~reasoned:true)
+        else [||]
+      in
       if justified <> [||] then
         List.iter
           (fun (h : Copy_engine.hit) ->
@@ -456,7 +468,7 @@ let placeholder_check =
   Check.page "copy.placeholder" [ placeholder ] (fun c ->
       let d = Ctx.dom c in
       let places =
-        List.map (fun s -> (s.el, "text", s.text)) (segments d)
+        List.map (fun s -> (s.el, "text", s.text)) (Ctx.Fact.get c page_segments)
         @ List.filter_map
             (fun i ->
               if Dom.in_template d i || Dom.foreign d i then None
@@ -502,6 +514,24 @@ let generic =
     "absenden"; "senden"; "jetzt starten"; "los geht's"; "loslegen"; "mehr entdecken"; "zum angebot" ]
 [@@ocamlformat "disable"]
 
+(* A label without what may follow it: spaces, full stops, exclamation marks and arrows. *)
+let rec trim_label s =
+  let n = String.length s in
+  if n = 0 then s
+  else
+    match s.[n - 1] with
+    | ' ' | '.' | '!' | '>' -> trim_label (String.sub s 0 (n - 1))
+    | _ -> (
+        match
+          List.find_opt
+            (fun suffix -> String.ends_with ~suffix s)
+            [ "\xe2\x86\x92"; "\xe2\x80\xba"; "\xc2\xbb"; "\xc2\xa0" ]
+        with
+        | Some suffix -> trim_label (String.sub s 0 (n - String.length suffix))
+        | None -> s)
+
+let longest_generic = 3 * List.fold_left (fun m g -> max m (String.length g)) 0 generic
+
 let actions_check =
   Check.elements "copy.actions" [ actions ] ~tags:[ "a"; "button"; "input"; "summary" ] (fun c ->
       let d = Ctx.dom c in
@@ -524,25 +554,11 @@ let actions_check =
             if Dom.name d i = "input" then
               String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "value")))
             else
-              let n =
-                Utf8.lowercase (Copy_engine.normalize (A11y.squash (A11y.control_name c i)))
-              in
-              let rec trim s =
-                let n = String.length s in
-                if n = 0 then s
-                else
-                  match s.[n - 1] with
-                  | ' ' | '.' | '!' | '>' -> trim (String.sub s 0 (n - 1))
-                  | _ ->
-                      List.fold_left
-                        (fun s arrow ->
-                          if String.ends_with ~suffix:arrow s then
-                            trim (String.sub s 0 (String.length s - String.length arrow))
-                          else s)
-                        s
-                        [ "\xe2\x86\x92"; "\xe2\x80\xba"; "\xc2\xbb" ]
-              in
-              trim n
+              let raw = A11y.squash (A11y.control_name c i) in
+              (* Normalising shortens a character to no less than a third of its bytes: a name
+                 longer than that past its trimmed end cannot be a generic label. *)
+              if String.length (trim_label raw) > longest_generic then raw
+              else trim_label (Copy_engine.normalize raw)
           in
           if List.mem name generic && not (Hashtbl.mem seen name) then begin
             Hashtbl.replace seen name ();
@@ -647,6 +663,17 @@ let%test "bans and requirements, with scopes and severities" =
           page)
        "copy.wanted"
        "asks for the phrase \"tricks\" at least twice on each page; this page has it once"
+
+let%test "a generic action is found past any trailing marks, however many" =
+  has
+    (found
+       ("<body><a href=/a>Learn more"
+       ^ String.concat "" (List.init 60 (fun _ -> " →"))
+       ^ "</a></body>"))
+    "copy.actions" "\"learn more\""
+  && none
+       (found "<body><a href=/a>Learn more about the shelter and its rota</a></body>")
+       "copy.actions"
 
 let%test "placeholders and generic actions" =
   has

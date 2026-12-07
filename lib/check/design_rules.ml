@@ -978,53 +978,57 @@ let grids_check a =
                     "Lay out by content weight: a lead item, a comparison table, a sequence or a \
                      list. Equal cards only for true peers."
               else
-                let figures =
-                  List.filter_map
-                    (fun k ->
-                      List.find_map
-                        (fun e ->
-                          let t = text a e in
-                          if
-                            Dom.first_child a.d e < 0
-                            && String.length t <= 12
-                            && stat_number t
-                            && (not (html a e "output"))
-                            && (not (html a e "time"))
-                            && text a k <> t
-                          then Some t
-                          else None)
-                        (List.init (Dom.last a.d k - k + 1) (fun j -> k + j)))
-                    g
+                (* Every card's figure, or none as soon as one card has none. *)
+                let figure k =
+                  List.find_map
+                    (fun e ->
+                      let t = text a e in
+                      if
+                        Dom.first_child a.d e < 0
+                        && String.length t <= 12
+                        && stat_number t
+                        && (not (html a e "output"))
+                        && (not (html a e "time"))
+                        && text a k <> t
+                      then Some t
+                      else None)
+                    (List.init (Dom.last a.d k - k + 1) (fun j -> k + j))
                 in
-                if
-                  List.length figures = size
-                  && not (inside a p [ "form"; "fieldset"; "output"; "table"; "dl" ])
-                then begin
-                  let round =
-                    List.length
-                      (List.filter
-                         (fun t ->
-                           String.exists (fun c -> String.contains "+%kKMB" c) t
-                           || String.ends_with ~suffix:"000" (Text.replace_all t ~sub:"," ~by:"")
-                           || String.starts_with ~prefix:"99.9" t)
-                         figures)
-                  in
-                  if round >= 2 then
-                    add a ~el:p ~strong:true stats "stat strip"
-                      ~message:
-                        (Printf.sprintf "Stat strip of %d big round numbers with small labels." size)
-                      ~fix:
-                        "Show sourced numbers where they prove a specific claim, next to their \
-                         source."
-                  else add a ~el:p stats "number strip"
-                end
-                else if
-                  List.for_all2
-                    (fun k j ->
-                      String.starts_with ~prefix:(Printf.sprintf "0%d" (j + 1)) (text a k))
-                    g (List.init size Fun.id)
-                then add a ~el:p cards "01, 02, 03 markers"
-                else if card_like a g then add a ~el:p cards "equal card grid")
+                let rec all acc = function
+                  | [] -> Some (List.rev acc)
+                  | k :: rest -> (
+                      match figure k with Some t -> all (t :: acc) rest | None -> None)
+                in
+                match all [] g with
+                | Some figures when not (inside a p [ "form"; "fieldset"; "output"; "table"; "dl" ])
+                  -> begin
+                    let round =
+                      List.length
+                        (List.filter
+                           (fun t ->
+                             String.exists (fun c -> String.contains "+%kKMB" c) t
+                             || String.ends_with ~suffix:"000" (Text.replace_all t ~sub:"," ~by:"")
+                             || String.starts_with ~prefix:"99.9" t)
+                           figures)
+                    in
+                    if round >= 2 then
+                      add a ~el:p ~strong:true stats "stat strip"
+                        ~message:
+                          (Printf.sprintf "Stat strip of %d big round numbers with small labels."
+                             size)
+                        ~fix:
+                          "Show sourced numbers where they prove a specific claim, next to their \
+                           source."
+                    else add a ~el:p stats "number strip"
+                  end
+                | _ ->
+                    if
+                      List.for_all2
+                        (fun k j ->
+                          String.starts_with ~prefix:(Printf.sprintf "0%d" (j + 1)) (text a k))
+                        g (List.init size Fun.id)
+                    then add a ~el:p cards "01, 02, 03 markers"
+                    else if card_like a g then add a ~el:p cards "equal card grid")
           (List.rev !order)
       end
     end
