@@ -1,50 +1,18 @@
-Bomba de vácuo é um aparelho destinado a retirar o gás de um determinado volume, de forma que a pressão seja baixada a valores adequados ao propósito desejado.
-
-A variedade de aplicações da tecnologia do vácuo é tamanha, que para determinados propósitos pressões da ordem de 100 mbar podem ser suficientes, enquanto para outros propósitos são necessárias pressões da ordem de 10-10 mbar.
-
-Por volta de 1641, na Itália, Gasparo Berti realizou os primeiros experimentos para produzir vácuo, usando tubos de barômetro preenchidos com água, porém os resultados não foram muito convincentes.
-
-Posteriormente, em 1644, Vincenzo Viviani, realizou um experimento planejado por Evangelista Torricelli, no qual o experimento de Berti foi repetido, usando-se um tubo preenchido com mercúrio. Os experimentos torricelianos convenceram a maioria dos intelectuais que o vácuo fora criado.
-
-Porém a primeira bomba de vácuo, no sentido de uma máquina capaz de remover progressivamente o ar de um recipiente fechado, foi inventada pelo prefeito da cidade de Magdeburgo, Alemanha, Otto von Guericke (1602-1686) por volta do ano de 1650.
-
-A bomba de Guericke, foi primeiramente descrita no livro de Kaspar Schott, Mechanica Hydraulica-Pneumatica em 1957. Ela consistia simplesmente de um tubo cilíndrico com duas válvulas e um pistão. Água era usada para fazer as com que as junções fossem estanques. O pistão necessitava de muita força para ser movido, sendo necessário a ajuda de três homens..
-
-As bombas de vácuo podem ser classificadas em três categorias: bombas de deslocamento positivo; bombas de transferência de momento e bombas de captura.
-
-Neste tipo de bomba, o gás é manipulado usando-se movimentos repetitivos de peças mecânicas, sincronizados com a abertura e fechamento de válvulas, que deslocam o gás da entrada até a saída em pequenas e discretas quantidades, com uma alta taxa de repetição e com alguma compressão.
-
-Nessa bomba, as moléculas do gás interagem com um jato de alta velocidade de um fluido ou com uma superfície sólida com movimentação muito rápida.
-
-Esta interação altera a direção do movimento da molécula, e a empurra continuamente até a saída, que está, usualmente, a uma pressão muito menor que a atmosférica.
-
-Neste tipo de bomba, as moléculas são removidas da fase gasosa por meio de uma captura realizada em superfícies, por processos físicos ou químicos de condensação ou adsorção.
-
-Este tipo de bomba não apresenta uma saída para o gás bombeado, pois o mesmo fica armazenado num estado condensado.
-
 Ferenc Mádl GColIH (Bánd, 29 de janeiro de 1931 - Budapeste, 29 de maio de 2011) foi um político húngaro, tendo sido presidente da República entre 6 de junho de 2000 e 5 de agosto de 2005.
 
 Era licenciado em Direito pela Universidade de Pécs e pela Universidade de Eötvös Lóránt e depois pela Universidade de Estrasburgo (Direito comparado).
 
+Faz parte da Academia de Ciências de Hungria desde 1993.
+
+Foi também ministro para Ciências do governo de József Antall (1990 - 1993). Depois, ministro para Educação (1993 - 1994).
+
 A 7 de Outubro de 2002 foi agraciado com o Grande-Colar da Ordem do Infante D. Henrique de Portugal.
 
-O tigre-de-java (Panthera tigris sondaica) é uma população extinta de tigres que viveu na ilha indonésia de Java até meados dos anos 70. Foi uma das três populações de tigres limitadas às Ilhas Sunda.
+A deliktuális felelősség a társadalom és a jog fejlődésének történetében (1964)
 
-Os resultados da análise do DNA mitocondrial de 23 amostras de tigres de colecções de museus indicam que os tigres colonizaram as Ilhas Sunda durante o último período glaciário, 110.000 a 120.000 anos atrás.
+Magyar nemzetközi magánjog és a nemzetközi gazdasági kapcsolatok joga (with Lajos Vékás, 1985–2004, 8 edition)
 
-Embora essa espécie de tigre esteja listada como extinta há 70 anos, um Tigre de Java foi fotografado andando a floresta ao redor do Monte Arjuno, Java Oriental.
-
-O tigre-de-java era muito pequeno em comparação com outras subespécies de tigres, mas era maior que o tigre-de-bali, e de tamanho comparável ao de um tigre-de-sumatra. geralmente tinham listras longas e finas, que eram ligeiramente mais numerosas do que as dos tigres de sumatra. Seu nariz era longo e estreito, plano occipital e notavelmente estreito. Com base nestas diferenças cranianas, o tigre de java foi proposto como sendo uma espécie distinta sobe a taxomia de Panthera sondaica.
-
-Os machos tinham um comprimento médio de 2,48 m e pesavam entre 100 e 141 kg, as fêmeas relativamente menores tinham entre 75 e 115 kg de peso. O tamanho menor do tigre-de-java foi atribuído principalmente à regra de bergmann e ao tamanho das presas relativamente menores disponíveis na ilha.
-
-Charles Frederick Partington descreveu que os tigres de Java e de Sumatra eram fortes o suficiente para quebrar as pernas de um cavalo ou um boi com as patas, mesmo que não fossem tão pesados e poderosos quanto os tigres-de-bengala.
-
-No fim do seculo XIX, os tigres-de-java habitavam a maior parte da ilha. Por volta de 1850, as pessoas que viviam nas zonas rurais passaram a considerar o tigre uma praga. Em 1940, os tigres recuaram para as áreas montanhosas e remotas de Java, e em 1970, os únicos tigres conhecidos viviam na região do Monte Betiri, com uma altitude de 1.192 m, a montanha mais alta da ilha, que não havia sido muito explorada devido a seu terreno inclinado e acidentado. Em 1972, a área de 500 km² foi catalogada como reserva da vida selvagem, e os últimos tigres foram avistados lá em 1976.
-
-Os tigres-de-java caçavam principalmente ungulados como o cervo, o javali, o banteg e, com menos frequência, aves aquáticas e répteis. Nada se sabe sobre o seu período de gestação, nem como era sua vida na natureza ou em cativeiro. Até a Segunda Guerra Mundial, os tigres-de-java eram mantidos em alguns poucos zoológicos indonésios, mas estes foram fechados durante a guerra. Após esse período, eles eram tão raros, que era mais fácil encontrar tigres-de-sumatra.
-
-No inicio do seculo XX, 28 milhões de pessoas viviam em Java. A produção anual de arroz foi insuficiente para fornecer adequadamente a crescente população humana de modo que, nos 15 anos seguintes, 150% mais de terras foram desmatadas e convertidas em campos cultivados. Em 1938, a floresta original da ilha de Java abrangia apenas 23% da superfície da ilha. Em 1975, apenas 8% da cobertura florestal original permanecia e a população humana aumentou para 85 milhões de pessoas. Nesta paisagem dominada pelo homem, a extinção do tigre-de-java foi intensificada pela conjunção de varias circunstâncias e eventos como: o envenenamento do tigre e suas presas, a maior fragmentação das florestas após a segunda guerra mundial para plantações de café, borracha, entre outros, a extinção das principais presas consumidas pelos tigres etc.
+Állam és gazdaság – Forradalom a jog útján a közép- és kelet-európai országokban (1997)
 
 Alex Skolnick (29 de setembro de 1968) é um guitarrista de jazz e rock estadunidense, conhecido como membro da banda de thrash metal Testament, formada em São Francisco em 1983.
 
@@ -53,32 +21,6 @@ Skolnick deixou a banda em 1992, mas voltou a tocar brevemente com ela para a re
 Em 2005, o guitarrista retornou oficialmente ao Testament para uma turnê na Europa, gravando inclusive o álbum ao vivo Live in London. Ao término da turnê, a banda entrou em estúdio, onde Alex compôs e gravou os solos do disco Formation of Damnation, lançado em 2008. Segundo ele, por causa de sua ausência durante tantos anos, preferiu abster-se de escrever riffs e arranjos, deixando Eric Peterson livre para fazer o disco no estilo Testament (com a exceção de F.E.A.R. (False Evidence Appering Real), que escreveu inteira).
 
 No período em que esteve fora do Testament ele se juntou à banda Savatage para a gravação do álbum Handful of Rain, além de criar a banda de Jazz "Alex Skolnick Trio".
-
-King Solomon's Mines (em português As Minas do Rei Salomão, traduzido para português por Eça de Queirós) publicado originalmente em 1885, é um best-seller escrito por Henry Rider Haggard, escritor vitoriano de aventuras e fabulista. O livro narra uma jornada ao coração da África feita por um grupo de aventureiros liderados por Allan Quatermain em busca de lendária riqueza que diz-se estar oculta nas minas que dão nome ao romance. É considerado o primeiro romance de aventura a se passar na África e é considerado o precursor do gênero literário "mundo perdido", em que se descobre um novo mundo, daí sua importância.
-
-Tornou-se um imediato best-seller. No final do século XIX, exploradores estavam descobrindo civilizações perdidas em volta do mundo, como o Vale dos Reis no Egipto, a cidade de Troia, o Império Assírio. A África ainda era largamente inexplorada e "As minas de Salomão" foi o segundo romance de aventura africana publicado em inglês, capturando a imaginação do público. O primeiro foi Cinco Semanas em Um Balão, publicado em 1863 pelo escritor francês Júlio Verne.
-
-O "Salomão" do título do livro, claro, é o rei bíblico renomado tanto por sua sabedoria quanto por sua riqueza. Um número de locais foi identificado como sendo o lugar onde estariam localizadas as minas de Salomão, incluindo o Parque Timna em Israel, proximo a cidade de Éilat, e muitos lugares "fictícios".
-
-Haggard conhecia bem a África, pois havia penetrado no continente como um jovem de dezenove anos envolvido com a guerra Anglo-Zulu e a Primeira Guerra Bôer, as quais forneceram sua base e inspiração para esta e muitas outras histórias.
-
-Conta-se que o livro surgiu como resultado de uma aposta de Haggard com o seu irmão, segundo a qual ele não conseguiria escrever um romance com metade da qualidade de "A Ilha do Tesouro" (1883) de Robert Louis Stevenson.
-
-Como "A Ilha do Tesouro", a maior parte do livro foi escrita com a perspectiva em primeira pessoa como em um diário de viagens, relatando a aventura, em contraste com a maioria das ficções vitorianas que tinha adotado a perspectiva em terceira pessoa, onisciente, favorecida por escritores influentes como Charles Dickens, Wilkie Collins e Anthony Trollope.
-
-"As Minas de Salomão" foi bastante influente, originando o género "mundo perdido", seguido depois por Edgar Rice Burroughs em "A terra que o tempo esqueceu", "O Mundo Perdido" de Arthur Conan Doyle, "King Kong" de Edgar Wallace e "O homem que queria ser rei" de Rudyard Kipling.
-
-O livro ganhou pelo menos quatro adaptações para o cinema. O livro foi traduzido para a língua portuguesa pelo escritor Eça de Queirós, mais que uma mera tradução, constitui uma obra com valor próprio.
-
-Allan Quatermain, um caçador de elefantes e aventureiro inglês, que mora em Durban, África do Sul, é abordado por um barão inglês, Curtis, e seu amigo, Capitão Good, buscando a ajuda de Quatermain para encontrar o irmão perdido de Curtis, visto pela última vez viajando pelo interior em direção ao norte, em uma busca das lendárias minas do rei Salomão. Quatermain havia obtido, anos antes, um mapa que o levava às minas, sem nunca tomá-lo a sério, mas concorda em liderar uma expedição em troca de parte do tesouro,ou uma pensão para seu filho, se ele for morto no caminho, tem poucas esperanças de retornar vivo. Eles também levam um misterioso nativo, Umbopa, que parece ter uma maneira de falar mais educada e ser mais majestoso e bonito que a maioria dos carregadores, mas que está muito ansioso para juntar-se ao grupo.
-
-Viajando em bois e em carruagens, eles chegam aos limites de um deserto. O mapa de Quatermain mostra um oásis a aproximadamente 96 quilômetros de distância, ou a metade do caminho, e eles continuam a pé, quase morrendo de sede, antes de chegar até ele. Eles completam a segunda metade do deserto sem incidentes e chegam ao sopé de uma cordilheira. Eles sobem até o topo e entram em uma caverna aonde encontram o corpo seco e congelado de José Silvestra, o explorador português do século XVI que havia desenhado o mapa de Quatermain. Eles cruzam as montanhas em direção a um vale cultivado e exuberante, habitado por uma tribo de nativos conhecida como Kukuanas, que são militarmente bem organizados e falam um antigo dialeto Zulu.
-
-Eles são levados para ver o rei Twala, que comanda seu povo com implacável violência. Ele assumiu o poder anos antes quando assassinou seu irmão, que seria rei, e exilou a esposa e o filho de seu irmão, supostamente mortos no deserto. O rei Twala é apenas um rei de fachada, pois o verdadeiro cérebro por trás dele é uma velha embusteira chamada Gagool.
-
-Secretamente é revelado que o majestoso servente que veio com os ingleses é, na verdade, o filho exilado do rei assassinado. Uma rebelião tem início e em maior número, os rebeldes obtêm sucesso em derrubar Twala e, de acordo com a tradição Kukana, Curtis mata Twala em um duelo. Os ingleses capturam a malvada Gagool e ela promete guiá-los para a montanha onde estão localizadas as minas de Salomão. Ao achar o tesouro, Gagool engana os ingleses e uma pedra gigante os prende dentro da montanha. Sem luz e com pouca água, eles preparam-se para morrer. Com sorte, encontram uma rota de fuga, trazendo consigo, do enorme tesouro, apenas uns poucos bolsos cheios de diamantes, mas ainda o suficiente para fazê-los ricos.
-
-O grupo deixa o vale e retorna ao deserto, tomando agora uma rota diferente, na qual acham o irmão de Sir Henry "encalhado" em um oásis com uma perna quebrada, incapaz de ir em frente ou de voltar. Todos voltam para Durban e, por fim, para a Inglaterra, ricos o suficiente para viver e serem felizes vivendo confortavelmente.
 
 Solange Couto dos Santos (Rio de Janeiro, 1 de julho de 1956) é uma atriz e apresentadora brasileira. Ela, que foi uma das mulatas dançarinas de Osvaldo Sargentelli, consagrou-se na televisão em 2001 ao interpretar a personagem Dona Jura, na telenovela O Clone.
 
@@ -96,5 +38,117 @@ Ainda em 1974 começou a namorar o cantor Sidney Magal, casando-se com ele no fi
 
 Em 1991, nasceu Morena Mariah Couto, sua segunda filha, de um namoro com um escritor de fora do meio artístico, com quem não chegou a casar-se.
 
+Em 2002, apareceu em diversas propagandas do então candidato à presidência da República José Serra do PSDB.
+
 Em 2004, começou a namorar o massoterapeuta Widson Cordeiro. Os dois se casaram em 29 de maio de 2005 e se separaram em janeiro de 2009.
+
+Ainda em 2009, começou a namorar o engenheiro Jamerson Andrade, trinta anos mais novo que ela, se casando com ele em 19 de dezembro de 2009. Em 2011, foi pega de surpresa ao descobrir estar grávida, uma vez que já tinha 55 anos e não planejava mais ter filhos. Uma gravidez natural é algo considerado raríssimo, por causa da baixa contagem dos óvulos.
+
+No dia 15 de agosto de 2011, uma semana antes de completar os nove meses de gestação, nasceu o seu terceiro filho, Benjamim Couto Andrade, vindo ao mundo de parto cesariana, na cidade do Rio de Janeiro. Em 2018, Solange e Jamerson terminaram o casamento após quase nove anos juntos, mas após um mês separados, retomaram a união.
+
+Em dezembro de 2009, sofreu uma isquemia cerebral, permanecendo dois meses em repouso.
+
+Em 2015, teve que passar por uma angioplastia por ter sofrido um infarto.
+
+Orfeu da Conceição, de Vinícius de Moraes e Haroldo Costa (Teatro Municipal, RJ)
+
+Oito Mulheres, de Robert Thomas e direção de Kiko Jaez (Teatro Hilton, SP)
+
+Ferias extra conjugais, de Marcos Caruso e direção de Atílio Riccó (Teatro da Praia, RJ)
+
+Orfeu da Conceição, de Vinícius de Moraes (leitura dramatizada, Espaço Cultural BB)
+
+Sua Excelência o Candidato, de Marcos Caruso e direção de Atílio Riccó (Teatro da Praia)
+
+Greta Garbo quem diria acabou no Irajá (Teatro Brigite Blair)
+
+Tango, Bolero, Tcha Tcha Tcha, de Miguel Falabella e direção de Bibi Ferreira
+
+Unidos da Mangueira foi uma escola de samba da Mangueira, na cidade do Rio de Janeiro, localizada no alto do morro, e que tinha por cores o azul e o rosa.
+
+Não se sabe exatamente quando foi fundada, porém os primeiros registros sobre ela datam do carnaval de 1937, quando terminou em 4º lugar, e a Mangueira não desfilou, pois o desfile naquele ano foi interrompido pelo delegado Dulcídio Gonçalves.
+
+Em 1939, terminou em 5º lugar, e em 1940, terminou na 11ª colocação. Após isso, não participou de mais nenhum desfile, e é provável que a partir daí tenha se extinguido. Foi a primeira escola do sambista Nélson Sargento, antes dele ir para a Estação Primeira.
+
+Entre os grandes sambistas da Unidos de Mangueira, destaca-se Geraldo Pereira.
+
+Escolas de samba extintas da cidade do Rio de Janeiro
+
+Nanakuli é uma Região censo-designada localizada no estado americano do Havaí, no Condado de Honolulu.
+
+Segundo o censo americano de 2000, a sua população era de 10.814 habitantes.
+
+De acordo com o United States Census Bureau tem uma área de 14,9 km², dos quais 6,5 km² cobertos por terra e 8,4 km² cobertos por água.
+
+O diagrama seguinte representa as localidades num raio de 12 km ao redor de Nanakuli.
+
+Trithemis arteriosa é uma espécie de libelinha da família Libellulidae.
+
+Pode ser encontrada nos seguintes países: Argélia, Angola, Benin, Botswana, Burkina Faso, Camarões, República Centro-Africana, Chade, Comores, Costa do Marfim, Egipto, Guiné Equatorial, Etiópia, Gabão, Gâmbia, Gana, Guiné, Quénia, Libéria, Líbia, Madagáscar, Malawi, Mali, Mauritânia, Marrocos, Moçambique, Namíbia, Níger, Nigéria, Serra Leoa, Somália, África do Sul, Sudão, Tanzânia, Togo, Uganda, Zâmbia, Zimbabwe e possivelmente em Burundi.
+
+Os seus habitats naturais são: rios, rios intermitentes, lagos de água doce, lagos intermitentes de água doce, marismas de água doce e marismas intermitentes de água doce.
+
+Cophixalus exiguus é uma espécie de anfíbio, da família Microhylidae. Apenas pode ser encontrada numa área restrita a nordeste de Queensland, na Austrália. É a espécie de anuro de menores dimensões na Austrália.
+
+É uma espécie de dimensões muito reduzidas, atingindo um tamanho de 16-19 milímetros. A superfície dorsal é cinzenta e castanha, com algumas secções pálidas. Nalguns indivíduos, uma larga linha vertical está presente, que se alarga em direcção aos olhos. Os dedos são almofadados e não possuem membranas interdigitais.
+
+É uma espécie semi-arbórea, mas normalmente encontrada junto ao solo, entre troncos de árvores e folhas caídas de árvores. Produz vocalizações durante a época de acasalamento, a partir de árvores, a alturas até 1,5 metros. A vocalização de chamamento consiste numa série rápida de cliques. O seu habitat é a floresta húmida, que pode incluir árvores do género Acacia. Apenas pode ser encontrada a norte de Queensland, a Sul de Cooktown. Está isolada geograficamente da maioria das espécie do género onde está incluída.
+
+Michael Jared Followill (Tennessee, 20 de novembro de 1986) é um músico estado-unidense, baixista da banda Kings of Leon.
+
+Seu pai Ivan Leon Followill, tem origem de imigrantes do País de Gales que chegaram aos Estados Unidos após 1600, de sobrenome Followell, que com o passar do tempo mudou até chegar na grafia atual Followill. Em seu lado materno (Betty Ann Murphy), há indícios de que eles sejam descendentes de George Washington, o primeiro presidente do país norte-americano, embora não comprovado.
+
+Os Followill afirmaram também possuir em menor grau, ascendência de povos nativos americanos.
+
+Reconhecido como um dos melhores baixistas do rock atual, em sua técnica autodidata é notável o uso constante de slides e o uso de pedais de efeito para incrementar suas linhas de baixo que variam em grooves oitentistas mesclados a influências de walking bass presentes no Blues e no Country, criando assim melodias marcantes fazendo também o uso contínuo de equalizações médio-agudo, frequentemente combinados com efeitos fuzz, delay, pitch shifter entre outros, para dar ao baixo um destaque natural e presença como backbone nas músicas do Kings of Leon.
+
+Entre suas influências estão Phill Lynott, falecido vocalista e baixista do Thin Lizzy, idem Paul Simonon do The Clash, Peter Hook do Joy Division e New Order, Kim Deal dos Pixies e Nikolai Fraiture do The Strokes.
+
+Smoke & Jackal é um projeto paralelo do Jared e do guitarrista e vocalista da banda Mona, Nick Brown. Em junho de 2002 Brown postou uma foto de si mesmo juntamente com Followill no Instagram e no Tumblr insinuando uma parceria dos dois. O duo ja lançou um ep intitulado EP1 (2012). O primeiro single do grupo No Tell, foi lançado na página do Soundcloud da banda em 21 de agosto de 2012, e o ep foi lançado dia 28 de agosto de 2012.
+
+Baixos: Estão presentes em seu set o Fender Precision Bass e o Gibson SG Bass, ambos utilizados em estúdio e divulgação do álbum debut da banda de 2003, Youth and Young Manhood, em que a tour durou até o final de 2004.
+
+Para a gravação do Aha Shake Heartbreak, foi utilizado exclusivamente o modelo Gibson mencionado.
+
+Desde a tour deste álbum, iniciada em 2005, ele utiliza oficialmente o Gibson Thunderbir IV, geralmente variando entre o Alpine White e o Ebony, tendo utilizado o modelo pela primeira vez ao final de 2004, após ter sido presenteado pela Gibson.
+
+A partir de então, Jared adotou o modelo como seu baixo principal para apresentações ao vivo como também em estúdio, sendo utilizado exclusivamente nas gravações do Because of The Times, Only By The Night, Come Around Sundown e no mais recente Mechanical Bull.
+
+Quando criança, Jared era conhecido pela vizinhança por dirigir sua scooter pelado. "Eu usava uma camiseta, então não estava completamente pelado," Jared diz. "Era casual, mas pelado do meio para baixo".
+
+Ele foi convidado para entrar na banda quando tinha 15 anos, embora nunca houvesse tocado baixo antes, e, inicialmente não quisesse ser o baixista. Ele aprendeu sozinho dois meses antes da gravação de Youth and Young Manhood, quando tinha 16 anos.
+
+Já namorou a modelo Alisa Torres e a atriz Ashley Greene.
+
+Em 2012 Jared se casou com a modelo Martha Patterson, o casal possui uma filha.
+
+Nikolaï Mikhaïlovitch Prjevalsk (Przewalski, Przhevalsky ou Prjevalsky), , (Kimborovo, perto de Smolensk, 31 de março jul. / 12 de abril de 1839 greg. – Karakol, 20 de outubro jul. / 1 de novembro de 1888 greg.) foi um militar, geógrafo, naturalista e explorador russo.
+
+Explorou a Ásia Central e a Ásia Oriental. Embora nunca tenha alcançado seu objetivo final, Lhasa no Tibete, viajou pelas regiões desconhecidas ao oeste, assim como ao norte do Tibete, atual Chingai e Zungária, na China.
+
+Contribuiu de forma significativa para o conhecimento europeu sobre a Ásia Central, e foi o primeiro europeu conhecido a descrever o cavalo Equus przewalski (cavalo-de-Przewalski), nomeado em sua honra.
+
+Nikolaï Prjevalski (2007). Voyage en Mongolie et au pays des Tangoutes (1870-1873). Une expédition russe aux confins de l'Empire céleste, Transboréal (Paris), collection Le Génie des lieux : 317 p. (ISBN 978-2-913955-54-7)
+
+The dream of Lhasa - The life of Nikolay Przhevalsky (1839-88) - Explorer of Central Asia po Donald Rayfield - 1976 (ISBN 0 236 40015 0)
+
+Kyrill Kunakhovich, "Nikolai Mikhailovich Przhevalsky and the Politics of Russian Imperialism", in "IDP News", Issue No. 27
+
+A Aldeia típica de José Franco, também conhecida como Aldeia Saloia localiza-se em Sobreiro, no concelho de Mafra, distrito de Lisboa, em Portugal.
+
+Construída pelo escultor e oleiro José Franco, representa as ocupações típicas do Portugal de antigamente em cenários em miniatura, com os respectivos instrumentos de trabalho, constituindo-se em um verdadeiro museu etnográfico. O espaço conta ainda com uma réplica de uma aldeia em tamanho natural, com miniaturas funcionais da região, área de lazer para as crianças com brinquedos, espaço de restauração e loja de artesanato em cerâmica.
+
+A ideia da obra surgiu por volta de 1945, quando o artista imaginou construir, nas horas vagas, ao pé da casa em que vivia e trabalhava, um museu vivo de sua terra e costumes. Assim, como numa espécie de presépio, dedicou-se a reproduzir os costumes e as atividades laborais do seu tempo de infância e da vida do campo.
+
+Desse modo, num espaço que hoje compreende cerca de 2.500m² apresenta:
+
+a cozinha saloia, onde todos os dias se coze o pão da região em forno a lenha, pão que pode ser adquirido no local;
+
+a casa do lavrador com o quarto e a salinha de estar e, à porta, o banco de pedra onde se sentam os namorados;
+
+Manuel Mujica Láinez (Buenos Aires, 11 de setembro de 1910 — Cruz Chica, Córdova, 21 de abril de 1984) foi um escritor de ficção, jornalista e crítico de arte argentino.
+
+Manuel Mujica Láinez nasceu na capital argentina, em uma família aristocrática, descendente de Juan de Garay, fundador da cidade, bem como de notáveis homens letrados do século XIX, tais como Florencio Varela e Miguel Cané. Como era tradição da época, sua família passou longos períodos em Paris e Londres, para que Manuel, chamado de Manucho, pudesse falar fluentemente francês e inglês. Em 1928, depois de completar sua educação secundária no Colégio Nacional de San Isidro, ingressou na Faculdade de Direito, mas a abandonou dois anos depois.
+
+Mujica Láinez foi então trabalhar para o grande jornal argentino La Nación, como crítico literário e artístico. Em 1936, ele se casou com Ana de Alvear, uma descendente de Carlos María de Alvear, e tiveram dois filhos. Naquele mesmo ano publicou seu primeiro livro, Glosas Castellanas.
 

@@ -4,7 +4,6 @@ human-<lang>.txt are excerpts of Wikipedia articles (dump 2023-11-01, via the wi
 
 ## en
 
-- Miss Louisiana Teen USA, https://en.wikipedia.org/wiki/Miss%20Louisiana%20Teen%20USA
 - Faqqua, https://en.wikipedia.org/wiki/Faqqua
 - Pejićevi Salaši, https://en.wikipedia.org/wiki/Peji%C4%87evi%20Sala%C5%A1i
 - National League of Families POW/MIA flag, https://en.wikipedia.org/wiki/National%20League%20of%20Families%20POW/MIA%20flag
@@ -17,13 +16,9 @@ human-<lang>.txt are excerpts of Wikipedia articles (dump 2023-11-01, via the wi
 
 ## fr
 
-- José María Morelos, https://fr.wikipedia.org/wiki/Jos%C3%A9%20Mar%C3%ADa%20Morelos
 - Alexander Sanders, https://fr.wikipedia.org/wiki/Alexander%20Sanders
-- Duché de Candie, https://fr.wikipedia.org/wiki/Duch%C3%A9%20de%20Candie
 - Prêt locatif intermédiaire, https://fr.wikipedia.org/wiki/Pr%C3%AAt%20locatif%20interm%C3%A9diaire
-- De viris illustribus urbis Romae, https://fr.wikipedia.org/wiki/De%20viris%20illustribus%20urbis%20Romae
-- Louis de Guise, baron d'Ancerville, https://fr.wikipedia.org/wiki/Louis%20de%20Guise%2C%20baron%20d%27Ancerville
-- Les Énigmes de l'Atlantide, https://fr.wikipedia.org/wiki/Les%20%C3%89nigmes%20de%20l%27Atlantide
+- Mars 2007 en sport, https://fr.wikipedia.org/wiki/Mars%202007%20en%20sport
 
 ## es
 
@@ -37,27 +32,36 @@ human-<lang>.txt are excerpts of Wikipedia articles (dump 2023-11-01, via the wi
 
 ## pt
 
-- Bomba de vácuo, https://pt.wikipedia.org/wiki/Bomba%20de%20v%C3%A1cuo
 - Ferenc Mádl, https://pt.wikipedia.org/wiki/Ferenc%20M%C3%A1dl
-- Tigre-de-java, https://pt.wikipedia.org/wiki/Tigre-de-java
 - Alex Skolnick, https://pt.wikipedia.org/wiki/Alex%20Skolnick
-- As Minas de Salomão, https://pt.wikipedia.org/wiki/As%20Minas%20de%20Salom%C3%A3o
 - Solange Couto, https://pt.wikipedia.org/wiki/Solange%20Couto
+- Unidos de Mangueira, https://pt.wikipedia.org/wiki/Unidos%20de%20Mangueira
+- Nanakuli, https://pt.wikipedia.org/wiki/Nanakuli
+- Trithemis arteriosa, https://pt.wikipedia.org/wiki/Trithemis%20arteriosa
+- Cophixalus exiguus, https://pt.wikipedia.org/wiki/Cophixalus%20exiguus
+- Jared Followill, https://pt.wikipedia.org/wiki/Jared%20Followill
+- Nikolaï Mikhaïlovitch Prjevalski, https://pt.wikipedia.org/wiki/Nikola%C3%AF%20Mikha%C3%AFlovitch%20Prjevalski
+- Aldeia típica de José Franco, https://pt.wikipedia.org/wiki/Aldeia%20t%C3%ADpica%20de%20Jos%C3%A9%20Franco
+- Manuel Mujica Láinez, https://pt.wikipedia.org/wiki/Manuel%20Mujica%20L%C3%A1inez
 
 ## nl
 
 - Motie, https://nl.wikipedia.org/wiki/Motie
 - Humansdorp, https://nl.wikipedia.org/wiki/Humansdorp
 - Dabbs Greer, https://nl.wikipedia.org/wiki/Dabbs%20Greer
+- Appilly, https://nl.wikipedia.org/wiki/Appilly
 - Formule 1 in 1956, https://nl.wikipedia.org/wiki/Formule%201%20in%201956
-- Packard, https://nl.wikipedia.org/wiki/Packard
 
 ## pl
 
-- Marceli Guyski, https://pl.wikipedia.org/wiki/Marceli%20Guyski
 - Władcy Inków, https://pl.wikipedia.org/wiki/W%C5%82adcy%20Ink%C3%B3w
-- Pascal Boyer, https://pl.wikipedia.org/wiki/Pascal%20Boyer
+- Trakt Królewski w Warszawie, https://pl.wikipedia.org/wiki/Trakt%20Kr%C3%B3lewski%20w%20Warszawie
+- Adamowo (gmina Joniec), https://pl.wikipedia.org/wiki/Adamowo%20%28gmina%20Joniec%29
 - Most Apollo, https://pl.wikipedia.org/wiki/Most%20Apollo
+- Synagoga w Endingen, https://pl.wikipedia.org/wiki/Synagoga%20w%20Endingen
 - 462 Dywizja Piechoty (III Rzesza), https://pl.wikipedia.org/wiki/462%20Dywizja%20Piechoty%20%28III%20Rzesza%29
-- Ciekły hel, https://pl.wikipedia.org/wiki/Ciek%C5%82y%20hel
+- Koszmar z ulicy Wiązów III: Wojownicy snów, https://pl.wikipedia.org/wiki/Koszmar%20z%20ulicy%20Wi%C4%85z%C3%B3w%20III%3A%20Wojownicy%20sn%C3%B3w
 - Merchawja (kibuc), https://pl.wikipedia.org/wiki/Merchawja%20%28kibuc%29
+- Metamorfizm dynamiczny, https://pl.wikipedia.org/wiki/Metamorfizm%20dynamiczny
+- Suicide Season, https://pl.wikipedia.org/wiki/Suicide%20Season
+- Socjaldemokraci (Słowenia), https://pl.wikipedia.org/wiki/Socjaldemokraci%20%28S%C5%82owenia%29
