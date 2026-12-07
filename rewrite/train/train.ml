@@ -299,30 +299,51 @@ let quantile q a =
 
 let lfm_genre g = g = "web" || g = "book"
 
-(* Thresholds per profile on the log-odds scale, for one common share [q] of human windows above
-   each: the largest share whose union stays within [rate] overall and [genre_rate] in lfm's genres. *)
-let calibrate ~rate ~genre_rate (human : (float array * string) list) =
+(* Thresholds per profile on the log-odds scale. Each profile gets a share of the false-alarm
+   budget ([a] for older, [1 - a] for current, in tenths); for each split, the largest budget whose
+   union stays within [rate] of human windows overall and [genre_rate] in lfm's genres. The split
+   that catches the most generated windows wins: a weak profile spends no budget it cannot use. *)
+let calibrate ~rate ~genre_rate (human : (float array * string) list) (generated : float array list)
+    =
   if List.length human < 50 then None
   else
     let col k = Array.of_list (List.map (fun (l, _) -> l.(k)) human) in
-    let at q = Array.init 2 (fun k -> quantile (1. -. q) (col k)) in
+    let cols = [| col 0; col 1 |] in
+    let at a q =
+      [| quantile (1. -. (a *. q)) cols.(0); quantile (1. -. ((1. -. a) *. q)) cols.(1) |]
+    in
     let flags t (l : float array) = l.(0) > t.(0) || l.(1) > t.(1) in
     let share t pred =
       let xs = List.filter (fun (_, g) -> pred g) human in
       if xs = [] then 0.
       else float (List.length (List.filter (fun (l, _) -> flags t l) xs)) /. float (List.length xs)
     in
-    let ok q =
-      let t = at q in
+    let ok a q =
+      let t = at a q in
       share t (fun _ -> true) <= rate && share t lfm_genre <= genre_rate
     in
-    let rec search lo hi k =
+    let rec search a lo hi k =
       if k = 0 then lo
       else
         let mid = (lo +. hi) /. 2. in
-        if ok mid then search mid hi (k - 1) else search lo mid (k - 1)
+        if ok a mid then search a mid hi (k - 1) else search a lo mid (k - 1)
     in
-    Some (at (search 0. rate 30))
+    let candidates =
+      List.map
+        (fun a ->
+          let t = at a (search a 0. (2. *. rate) 30) in
+          (List.length (List.filter (flags t) generated), Float.abs (a -. 0.5), t))
+        (List.init 11 (fun i -> float i /. 10.))
+    in
+    (* Most caught; on a tie, the split nearest the middle. *)
+    let best =
+      List.fold_left
+        (fun (bc, bd, bt) (c, d, t) ->
+          if c > bc || (c = bc && d < bd) then (c, d, t) else (bc, bd, bt))
+        (List.hd candidates) (List.tl candidates)
+    in
+    let _, _, t = best in
+    Some t
 
 let to_prob t = Array.map (fun x -> if x = infinity then 1.01 else sigmoid x) t
 
@@ -387,11 +408,19 @@ let () =
     List.map
       (fun lang ->
         let pick s = if lang = "other" then s.other else s.logit in
-        let win = calibrate ~rate:0.01 ~genre_rate:0.02 (human_of pick lang) in
+        let generated =
+          List.filter_map
+            (fun s ->
+              if s.w.kind <> Human && (lang = "other" || s.w.lang = lang) then Some (pick s)
+              else None)
+            unseen
+        in
+        let win = calibrate ~rate:0.01 ~genre_rate:0.02 (human_of pick lang) generated in
         let ds = docs_of pick lang in
         let doc =
           calibrate ~rate:0.01 ~genre_rate:0.02
             (List.filter_map (fun (m, k, g) -> if k = Human then Some (m, g) else None) ds)
+            (List.filter_map (fun (m, k, _) -> if k <> Human then Some m else None) ds)
         in
         (lang, pick, win, doc, ds))
       langs_and_other
