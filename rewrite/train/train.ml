@@ -1,0 +1,472 @@
+(* copy.machine's fit (design section 13). Never shipped.
+
+     dune exec rewrite/train/train.exe -- [--corpus DIR] [--write]
+
+   Reads the corpus (corpus.exe, generate.exe), measures every 500-word window with the code the rule
+   runs (Machine.measure), and fits two logistic profiles over features standardized against each
+   language's human writing: older (COLING's older models) and current (Claude and GPT). Shared
+   weights are fitted on all languages; each language refines them, held close by an L2 penalty
+   toward the shared fit. Every source group is held out in turn and scored by a model fitted without
+   it; the thresholds come from those unseen scores: per language, at most 1 % of human windows and
+   2 % of human windows in lfm's genres (web copy and books) above them, the same for whole
+   documents. --write replaces lib/lang/machine_model.ml with the fit on everything and
+   rewrite/train/report.md with the measured rates. *)
+open Lfm_base
+module M = Lfm_lang.Machine
+module MM = Lfm_lang.Machine_model
+
+type kind = Human | Older | Current
+
+type window = {
+  doc : int;
+  lang : string;
+  group : string;
+  genre : string;
+  kind : kind;
+  f : float array;
+}
+
+let nf = Array.length M.names
+
+(* ── The corpus ── *)
+
+let load dir =
+  let files sub =
+    let d = Filename.concat dir sub in
+    if Sys.file_exists d then
+      List.map (Filename.concat d)
+        (List.filter (fun f -> Filename.check_suffix f ".jsonl") (Array.to_list (Sys.readdir d)))
+    else []
+  in
+  List.concat_map
+    (fun path ->
+      List.filter_map
+        (fun line ->
+          match Json.of_string line with
+          | Ok (`Assoc l) ->
+              let s k = match List.assoc_opt k l with Some (`String v) -> v | _ -> "" in
+              let label = match List.assoc_opt "label" l with Some (`Int i) -> i | _ -> 0 in
+              let ps =
+                match List.assoc_opt "paragraphs" l with
+                | Some (`List ps) -> List.filter_map (function `String p -> Some p | _ -> None) ps
+                | _ -> []
+              in
+              let kind =
+                if label = 0 then Human else if s "source" = "generated" then Current else Older
+              in
+              Some (s "lang", s "group", s "genre", kind, ps)
+          | _ -> None)
+        (String.split_on_char '\n' (Option.value ~default:"" (Fs.read path))))
+    (List.sort compare (files "human" @ files "generated"))
+
+(* Every window of every document, in batches the engines take at once. *)
+let measure docs =
+  let docs = Array.of_list docs in
+  let out = ref [] in
+  let batch = 300 in
+  let n = Array.length docs in
+  let k = ref 0 in
+  while !k < n do
+    let chunk = Array.sub docs !k (min batch (n - !k)) in
+    (match M.measure (Array.to_list (Array.map (fun (lang, _, _, _, ps) -> (lang, ps)) chunk)) with
+    | Error e -> failwith e
+    | Ok per ->
+        List.iteri
+          (fun j ws ->
+            let lang, group, genre, kind, _ = chunk.(j) in
+            List.iter
+              (fun (_, f, words) ->
+                if words >= M.min_words then
+                  out := { doc = !k + j; lang; group; genre; kind; f } :: !out)
+              ws)
+          per);
+    k := !k + batch;
+    Printf.eprintf "\rmeasured %d of %d documents%!" (min !k n) n
+  done;
+  prerr_newline ();
+  Array.of_list (List.rev !out)
+
+(* ── Linear algebra for 31 parameters ── *)
+
+(* Solve A x = b for a symmetric positive definite A, by Cholesky. *)
+let solve a b =
+  let n = Array.length b in
+  let l = Array.make_matrix n n 0. in
+  for i = 0 to n - 1 do
+    for j = 0 to i do
+      let s = ref a.(i).(j) in
+      for k = 0 to j - 1 do
+        s := !s -. (l.(i).(k) *. l.(j).(k))
+      done;
+      if i = j then l.(i).(i) <- sqrt (Float.max !s 1e-12) else l.(i).(j) <- !s /. l.(j).(j)
+    done
+  done;
+  let y = Array.make n 0. in
+  for i = 0 to n - 1 do
+    let s = ref b.(i) in
+    for k = 0 to i - 1 do
+      s := !s -. (l.(i).(k) *. y.(k))
+    done;
+    y.(i) <- !s /. l.(i).(i)
+  done;
+  let x = Array.make n 0. in
+  for i = n - 1 downto 0 do
+    let s = ref y.(i) in
+    for k = i + 1 to n - 1 do
+      s := !s -. (l.(k).(i) *. x.(k))
+    done;
+    x.(i) <- !s /. l.(i).(i)
+  done;
+  x
+
+let sigmoid x = 1. /. (1. +. exp (-.x))
+
+(* Weighted logistic regression by Newton's method; weights (not the bias) are pulled toward [prior]
+   with strength [lambda]. Rows are (z, label, weight). *)
+let logistic ?(prior = Array.make nf 0.) ~lambda rows =
+  let p = nf + 1 in
+  let beta = Array.make p 0. in
+  Array.blit prior 0 beta 0 nf;
+  let iterate () =
+    let h = Array.make_matrix p p 0. and g = Array.make p 0. in
+    List.iter
+      (fun ((z : float array), y, w) ->
+        let eta = ref beta.(nf) in
+        for i = 0 to nf - 1 do
+          eta := !eta +. (beta.(i) *. z.(i))
+        done;
+        let mu = sigmoid !eta in
+        let r = w *. (mu -. y) and v = w *. Float.max (mu *. (1. -. mu)) 1e-9 in
+        let x i = if i = nf then 1. else z.(i) in
+        for i = 0 to p - 1 do
+          let xi = x i in
+          g.(i) <- g.(i) +. (r *. xi);
+          for j = 0 to i do
+            h.(i).(j) <- h.(i).(j) +. (v *. xi *. x j)
+          done
+        done)
+      rows;
+    for i = 0 to p - 1 do
+      for j = i + 1 to p - 1 do
+        h.(i).(j) <- h.(j).(i)
+      done
+    done;
+    for i = 0 to nf - 1 do
+      g.(i) <- g.(i) +. (lambda *. (beta.(i) -. prior.(i)));
+      h.(i).(i) <- h.(i).(i) +. lambda
+    done;
+    let step = solve h g in
+    let change = ref 0. in
+    Array.iteri
+      (fun i s ->
+        beta.(i) <- beta.(i) -. s;
+        change := Float.max !change (Float.abs s))
+      step;
+    !change
+  in
+  let rec go k = if k < 30 && iterate () > 1e-7 then go (k + 1) in
+  go 0;
+  { MM.weights = Array.sub beta 0 nf; bias = beta.(nf) }
+
+(* ── Fitting ── *)
+
+let median a =
+  let a = Array.copy a in
+  Array.sort compare a;
+  let n = Array.length a in
+  if n = 0 then 0. else if n mod 2 = 1 then a.(n / 2) else (a.((n / 2) - 1) +. a.(n / 2)) /. 2.
+
+let column ws i = Array.map (fun w -> w.f.(i)) ws
+
+let baseline (human : window array) =
+  let mean =
+    Array.init nf (fun i ->
+        let c = column human i in
+        Array.fold_left ( +. ) 0. c /. float (max 1 (Array.length c)))
+  in
+  let scale =
+    Array.init nf (fun i ->
+        let c = column human i in
+        let n = float (max 1 (Array.length c)) in
+        let sd = sqrt (Array.fold_left (fun a x -> a +. ((x -. mean.(i)) ** 2.)) 0. c /. n) in
+        if sd < 1e-9 then 1. else sd)
+  in
+  {
+    MM.mean;
+    scale;
+    human = Array.init nf (fun i -> median (column human i));
+    threshold = [| 1.; 1. |];
+    document = [| 0.; 0. |];
+    refine = [| None; None |];
+  }
+
+let langs = [ "en"; "de"; "fr"; "es"; "it"; "pt"; "nl"; "pl" ]
+let profile_kind = [| Older; Current |]
+
+(* Standardized as the rule does: against the language's baseline, or for the agnostic weights
+   against "other" with the language-specific features left out. *)
+let z (st : MM.baseline) ~agnostic (f : float array) =
+  Array.mapi
+    (fun i v ->
+      if agnostic && M.language_specific.(i) then 0.
+      else
+        let z = (v -. st.mean.(i)) /. st.scale.(i) in
+        if M.capped.(i) && z < 0. then 0. else z)
+    f
+
+(* Each class weighs the same in total. *)
+let rows_for ws ~st ~agnostic kind =
+  let pos = List.filter (fun w -> w.kind = kind) ws
+  and neg = List.filter (fun w -> w.kind = Human) ws in
+  let np = List.length pos and nn = List.length neg in
+  if np < 20 || nn < 20 then None
+  else
+    let row y w' w = (z (st w.lang) ~agnostic w.f, y, w') in
+    Some (List.map (row 1. (0.5 /. float np)) pos @ List.map (row 0. (0.5 /. float nn)) neg)
+
+let fit (ws : window array) =
+  let human = Array.of_list (List.filter (fun w -> w.kind = Human) (Array.to_list ws)) in
+  let by_lang l = Array.of_list (List.filter (fun w -> w.lang = l) (Array.to_list human)) in
+  let bases =
+    List.filter_map
+      (fun l ->
+        let h = by_lang l in
+        if Array.length h >= 30 then Some (l, baseline h) else None)
+      langs
+  in
+  let other = baseline human in
+  let st l = Option.value ~default:other (List.assoc_opt l bases) in
+  let all = Array.to_list ws in
+  let unfitted = { MM.weights = Array.make nf 0.; bias = -20. } in
+  let shared agnostic =
+    Array.map
+      (fun kind ->
+        match rows_for all ~st:(if agnostic then fun _ -> other else st) ~agnostic kind with
+        | Some rows -> logistic ~lambda:1e-3 rows
+        | None -> unfitted)
+      profile_kind
+  in
+  let full = shared false and agnostic = shared true in
+  let bases =
+    List.map
+      (fun (l, b) ->
+        let mine = List.filter (fun w -> w.lang = l) all in
+        ( l,
+          {
+            b with
+            MM.refine =
+              Array.mapi
+                (fun k kind ->
+                  Option.map
+                    (fun rows -> logistic ~prior:full.(k).weights ~lambda:0.5 rows)
+                    (rows_for mine ~st ~agnostic:false kind))
+                profile_kind;
+          } ))
+      bases
+  in
+  { MM.features = M.names; full; agnostic; langs = bases @ [ ("other", other) ] }
+
+(* ── Calibration on unseen groups ── *)
+
+type scored = {
+  w : window;
+  logit : float array;
+  other : float array;  (** As a language lfm does not know. *)
+}
+
+let held_out ws =
+  let groups = List.sort_uniq compare (Array.to_list (Array.map (fun w -> w.group) ws)) in
+  List.concat_map
+    (fun g ->
+      Printf.eprintf "\rholding out %-40s%!" g;
+      let train = Array.of_list (List.filter (fun w -> w.group <> g) (Array.to_list ws)) in
+      let m = fit train in
+      List.filter_map
+        (fun w ->
+          if w.group <> g then None
+          else Some { w; logit = M.logits m ~lang:w.lang w.f; other = M.logits m ~lang:"xx" w.f })
+        (Array.to_list ws))
+    groups
+  |> fun r ->
+  prerr_newline ();
+  r
+
+let quantile q a =
+  let a = Array.copy a in
+  Array.sort compare a;
+  let n = Array.length a in
+  if n = 0 then infinity else a.(min (n - 1) (int_of_float (Float.round (q *. float (n - 1)))))
+
+let lfm_genre g = g = "web" || g = "book"
+
+(* Thresholds per profile on the log-odds scale, for one common share [q] of human windows above
+   each: the largest share whose union stays within [rate] overall and [genre_rate] in lfm's genres. *)
+let calibrate ~rate ~genre_rate (human : (float array * string) list) =
+  if List.length human < 50 then None
+  else
+    let col k = Array.of_list (List.map (fun (l, _) -> l.(k)) human) in
+    let at q = Array.init 2 (fun k -> quantile (1. -. q) (col k)) in
+    let flags t (l : float array) = l.(0) > t.(0) || l.(1) > t.(1) in
+    let share t pred =
+      let xs = List.filter (fun (_, g) -> pred g) human in
+      if xs = [] then 0.
+      else float (List.length (List.filter (fun (l, _) -> flags t l) xs)) /. float (List.length xs)
+    in
+    let ok q =
+      let t = at q in
+      share t (fun _ -> true) <= rate && share t lfm_genre <= genre_rate
+    in
+    let rec search lo hi k =
+      if k = 0 then lo
+      else
+        let mid = (lo +. hi) /. 2. in
+        if ok mid then search mid hi (k - 1) else search lo mid (k - 1)
+    in
+    Some (at (search 0. rate 30))
+
+let to_prob t = Array.map (fun x -> if x = infinity then 1.01 else sigmoid x) t
+
+(* ── Report ── *)
+
+let pct a b = if b = 0 then "–" else Printf.sprintf "%.0f%%" (100. *. float a /. float b)
+let pct1 a b = if b = 0 then "–" else Printf.sprintf "%.1f%%" (100. *. float a /. float b)
+
+let () =
+  let home = Option.value ~default:"." (Sys.getenv_opt "HOME") in
+  let corpus = ref (Filename.concat home ".cache/lfm-corpus") and write = ref false in
+  let rec parse = function
+    | "--corpus" :: d :: r ->
+        corpus := d;
+        parse r
+    | "--write" :: r ->
+        write := true;
+        parse r
+    | [] -> ()
+    | a :: _ ->
+        prerr_endline ("unknown argument " ^ a);
+        exit 2
+  in
+  parse (List.tl (Array.to_list Sys.argv));
+  let docs = load !corpus in
+  Printf.eprintf "%d documents\n%!" (List.length docs);
+  let ws = Lfm_par.run (fun _ -> measure docs) in
+  Printf.eprintf "%d windows\n%!" (Array.length ws);
+  let unseen = held_out ws in
+  let model = fit ws in
+  (* Window thresholds per language, and "other" from every language read as an unknown one. *)
+  let human_of pick lang =
+    List.filter_map
+      (fun s ->
+        if s.w.kind = Human && (lang = "other" || s.w.lang = lang) then Some (pick s, s.w.genre)
+        else None)
+      unseen
+  in
+  (* Document thresholds on the mean log-odds of documents with two windows or more. *)
+  let docs_of pick lang =
+    let tbl = Hashtbl.create 256 in
+    List.iter
+      (fun s ->
+        if lang = "other" || s.w.lang = lang then
+          Hashtbl.replace tbl s.w.doc (s :: Option.value ~default:[] (Hashtbl.find_opt tbl s.w.doc)))
+      unseen;
+    Hashtbl.fold
+      (fun _ ss acc ->
+        match ss with
+        | _ :: _ :: _ ->
+            let n = float (List.length ss) in
+            let mean =
+              Array.init 2 (fun k -> List.fold_left (fun a s -> a +. (pick s).(k)) 0. ss /. n)
+            in
+            let s = List.hd ss in
+            (mean, s.w.kind, s.w.genre) :: acc
+        | _ -> acc)
+      tbl []
+  in
+  let langs_and_other = langs @ [ "other" ] in
+  let cal =
+    List.map
+      (fun lang ->
+        let pick s = if lang = "other" then s.other else s.logit in
+        let win = calibrate ~rate:0.01 ~genre_rate:0.02 (human_of pick lang) in
+        let ds = docs_of pick lang in
+        let doc =
+          calibrate ~rate:0.01 ~genre_rate:0.02
+            (List.filter_map (fun (m, k, g) -> if k = Human then Some (m, g) else None) ds)
+        in
+        (lang, pick, win, doc, ds))
+      langs_and_other
+  in
+  let model =
+    {
+      model with
+      langs =
+        List.map
+          (fun (l, (b : MM.baseline)) ->
+            match List.find_opt (fun (lang, _, _, _, _) -> lang = l) cal with
+            | Some (_, _, win, doc, _) ->
+                ( l,
+                  {
+                    b with
+                    threshold = (match win with Some t -> to_prob t | None -> [| 1.01; 1.01 |]);
+                    document =
+                      (match doc with
+                      | Some t -> Array.map (fun x -> if x = infinity then 0. else x) t
+                      | None -> [| 0.; 0. |]);
+                  } )
+            | None -> (l, b))
+          model.langs;
+    }
+  in
+  (* The measured rates, on unseen groups, at those thresholds. *)
+  let b = Buffer.create 4096 in
+  Buffer.add_string b
+    (Printf.sprintf
+       "# copy.machine: measured on unseen sources\n\n\
+        %d documents, %d windows of %d+ words. Every source group is scored by a model fitted \
+        without it.\n\n\
+        | | windows flagged: human | lfm genres | current models | older models | documents \
+        flagged: human | current models |\n\
+        |---|---|---|---|---|---|---|\n"
+       (List.length docs) (Array.length ws) M.min_words);
+  List.iter
+    (fun (lang, pick, win, doc, ds) ->
+      let mine = List.filter (fun s -> lang = "other" || s.w.lang = lang) unseen in
+      let flagged t s =
+        let l = pick s in
+        l.(0) > t.(0) || l.(1) > t.(1)
+      in
+      let count pred t =
+        ( List.length (List.filter (fun s -> pred s && flagged t s) mine),
+          List.length (List.filter pred mine) )
+      in
+      let cell = function
+        | Some t ->
+            fun pred ->
+              let a, n = count pred t in
+              (a, n)
+        | None -> fun pred -> (0, List.length (List.filter pred mine))
+      in
+      let h, hn = cell win (fun s -> s.w.kind = Human) in
+      let g, gn = cell win (fun s -> s.w.kind = Human && lfm_genre s.w.genre) in
+      let c, cn = cell win (fun s -> s.w.kind = Current) in
+      let o, on = cell win (fun s -> s.w.kind = Older) in
+      let dflag t (m, _, _) = m.(0) > t.(0) || m.(1) > t.(1) in
+      let dcount kind =
+        match doc with
+        | Some t ->
+            let xs = List.filter (fun (_, k, _) -> k = kind) ds in
+            (List.length (List.filter (dflag t) xs), List.length xs)
+        | None -> (0, 0)
+      in
+      let dh, dhn = dcount Human and dc, dcn = dcount Current in
+      Buffer.add_string b
+        (Printf.sprintf "| %s | %s of %d | %s of %d | %s of %d | %s of %d | %s of %d | %s of %d |\n"
+           lang (pct1 h hn) hn (pct1 g gn) gn (pct c cn) cn (pct o on) on (pct1 dh dhn) dhn
+           (pct dc dcn) dcn))
+    cal;
+  print_string (Buffer.contents b);
+  if !write then begin
+    Fs.write_atomic "rewrite/train/report.md" (Buffer.contents b);
+    Fs.write_atomic "lib/lang/machine_model.ml" (Lfm_train.Model_source.render model);
+    print_endline "wrote lib/lang/machine_model.ml and rewrite/train/report.md"
+  end

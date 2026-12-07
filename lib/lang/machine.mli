@@ -17,9 +17,16 @@ val language_specific : bool array
 val words : string -> string list
 val sentences : string -> string list
 
-val measure : (string * string list) list -> ((string * float array) list list, string) result
-(** For each text (its language, its paragraphs), each window's language and features: what the
-    training tool fits on, with the code the rule runs. *)
+val measure : (string * string list) list -> ((string * float array * int) list list, string) result
+(** For each text (its language, its paragraphs), each window's language, features and words: what
+    the training tool fits on, with the code the rule runs. *)
+
+val logits : Machine_model.t -> lang:string -> float array -> float array
+(** A window's log-odds per profile, from its features: what the rule compares with the thresholds,
+    and what the training tool calibrates them on. *)
+
+val capped : bool array
+(** Features that count only above the human mean (fillers). *)
 
 type signal = { feature : string; detail : string; weight : float }
 

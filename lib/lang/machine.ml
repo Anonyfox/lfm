@@ -493,7 +493,12 @@ let without (w : window) k =
   { w with paras = drop w.paras; bits = Array.map drop w.bits }
 
 let measure texts =
-  Result.map (List.map (List.map (fun w -> (w.lang, fst (features w))))) (prepare texts)
+  Result.map
+    (List.map
+       (List.map (fun w ->
+            let f, n = features w in
+            (w.lang, f, n))))
+    (prepare texts)
 
 (* ── Scoring ── *)
 
@@ -549,32 +554,42 @@ let describe name v human =
   | n -> n
 [@@ocamlformat "disable"]
 
+(* A window's standardized features and, per profile, each feature's contribution and the log-odds:
+   the one computation the rule runs and the training tool calibrates. *)
+let contributions (m : Machine_model.t) lang f =
+  let known, st, profiles =
+    match List.assoc_opt lang m.langs with
+    | Some st -> (true, st, m.full)
+    | None -> (false, List.assoc "other" m.langs, m.agnostic)
+  in
+  let z =
+    Array.mapi
+      (fun i v ->
+        if (not known) && language_specific.(i) then 0.
+        else
+          let z = (v -. st.mean.(i)) /. st.scale.(i) in
+          if capped.(i) && z < 0. then 0. else z)
+      f
+  in
+  ( st,
+    Array.mapi
+      (fun k (p : Machine_model.profile) ->
+        let p = match (known, st.refine.(k)) with true, Some r -> r | _ -> p in
+        let contrib = Array.mapi (fun i z -> p.weights.(i) *. z) z in
+        (contrib, Array.fold_left ( +. ) p.bias contrib))
+      profiles )
+
+let logits m ~lang f = Array.map snd (snd (contributions m lang f))
+
 let score (m : Machine_model.t) (w : window) =
   let f, n = features w in
   if n < min_words || m.features <> names then unscored n
   else
-    let known, st, profiles =
-      match List.assoc_opt w.lang m.langs with
-      | Some st -> (true, st, m.full)
-      | None -> (false, List.assoc "other" m.langs, m.agnostic)
-    in
-    let z =
-      Array.mapi
-        (fun i v ->
-          if (not known) && language_specific.(i) then 0.
-          else
-            let z = (v -. st.mean.(i)) /. st.scale.(i) in
-            if capped.(i) && z < 0. then 0. else z)
-        f
-    in
+    let st, per = contributions m w.lang f in
     let best = ref neg_infinity and parts = ref [||] and result = ref (unscored n) in
-    let logits = Array.make (Array.length profiles) 0. in
+    let logits = Array.map snd per in
     Array.iteri
-      (fun k (p : Machine_model.profile) ->
-        let p = match (known, st.refine.(k)) with true, Some r -> r | _ -> p in
-        let contrib = Array.mapi (fun i z -> p.weights.(i) *. z) z in
-        let logit = Array.fold_left ( +. ) p.bias contrib in
-        logits.(k) <- logit;
+      (fun k (contrib, logit) ->
         let s = 1. /. (1. +. exp (-.logit)) in
         let rel = 0.5 +. ((s -. st.threshold.(k)) /. 2.) in
         if rel > !best then begin
@@ -583,7 +598,7 @@ let score (m : Machine_model.t) (w : window) =
           result :=
             { !result with score = Float.max 0. (Float.min 1. rel); likely = s >= st.threshold.(k) }
         end)
-      profiles;
+      per;
     let ranked =
       List.sort
         (fun (_, a) (_, b) -> compare b a)
@@ -706,7 +721,7 @@ let%fixture text n =
 
 let%test "features are finite; the language's habits and references count" =
   match measure [ ("en", text 12); ("de", [ "Ein kurzer Text." ]); ("xx", text 3) ] with
-  | Ok [ [ ("en", f) ]; [ ("de", g) ]; [ ("xx", h) ] ] ->
+  | Ok [ [ ("en", f, _) ]; [ ("de", g, _) ]; [ ("xx", h, _) ] ] ->
       Array.for_all Float.is_finite f
       && f.(index "bits") > 0.
       && f.(index "generic-gain") <> 0.

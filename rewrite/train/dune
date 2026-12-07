@@ -2,8 +2,8 @@
 
 (library
  (name lfm_train)
- (modules markdown)
- (libraries fennec_hunt_prop lfm_testkit)
+ (modules markdown model_source)
+ (libraries lfm_base lfm_lang fennec_hunt_prop lfm_testkit)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess
@@ -18,3 +18,8 @@
  (name generate)
  (modules generate)
  (libraries lfm_base lfm_train chatoyant eio_main))
+
+(executable
+ (name train)
+ (modules train)
+ (libraries lfm_base lfm_lang lfm_par lfm_train))
