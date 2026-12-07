@@ -1,10 +1,26 @@
 (* The rules the command line reports (section 7). *)
 open Lfm_base
 
-let usage = Rule.define "lfm.usage" "The command line cannot be understood."
-let not_implemented = Rule.define "lfm.not-implemented" "A command the rewrite does not have yet."
+let usage =
+  Rule.define "lfm.usage" "The command line is one lfm understands."
+    ~help:
+      "Errors for a command line lfm cannot understand: an unknown command or flag, a missing or \
+       extra argument, a value of the wrong kind. Nothing was done. Fix the command as the message \
+       suggests; lfm <command> --help shows its usage."
+
+let not_implemented =
+  Rule.define "lfm.not-implemented" "Every command of the rewrite is implemented."
+    ~help:
+      "Errors when a command is not built yet in the OCaml rewrite of lfm. Nothing was done. Use \
+       Go lfm for this command until it lands."
+
 let internal = Base_rules.internal
-let unknown_key = Rule.define "config.unknown-key" "lfm config was asked for a key the page lacks."
+
+let unknown_key =
+  Rule.define "config.unknown-key" "lfm config is asked for a key the page has."
+    ~help:
+      "Errors when lfm config is asked for a key the page's effective config does not have. Check \
+       the key's spelling; lfm config without a key lists every key the page has."
 
 (* Linking the libraries defines their rules. *)
 let () =
@@ -28,3 +44,17 @@ let%test "the catalogue: every family linked, every rule a one-sentence summary"
          let s = Rule.summary r in
          String.length s > 10 && s.[String.length s - 1] = '.')
        all
+
+(* What lfm rules <id> explains: every rule has help, opening with what it does at its default
+   level, as one paragraph. *)
+let%test "every rule has help that opens with Errors or Warns, as its severity says" =
+  List.for_all
+    (fun r ->
+      match Rule.help r with
+      | None -> false
+      | Some h ->
+          let opening = if Rule.severity r = Severity.Error then "Errors" else "Warns" in
+          String.starts_with ~prefix:opening h
+          && (not (Text.contains h "  "))
+          && not (String.contains h '\n'))
+    (Rule.catalogue ())

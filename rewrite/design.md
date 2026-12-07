@@ -3343,6 +3343,12 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        stays in its word. `copy.placeholder` and the triplet endings run folded too: placeholders
        match in any case, TODO, TBD and FIXME only in capitals as before (checked in the text);
        a triplet's "and"/"und" now counts in any case, like every other copy rule.
+     - **`lfm rules [id|family]`** lists the catalogue by family (warnings marked), one family, or
+       one rule explained: its summary, its help, its default level and the `rules` entry that
+       changes it; an unknown name is `lfm.usage` with the nearest rule or family. `--json` carries
+       every rule's ID, family, level, summary and help. Every rule now has help that opens with
+       what it does at its default level ("Errors when", "Warns when"), which a test holds; the 44
+       rules that had none got it, and their summaries say the state a check wants, like the rest.
      - **`assets.hint`, ported**: a `<link rel=preload>`, `prefetch` or `modulepreload` to a local
        file makes nothing ship. One whose file ships at an address of its own (something else uses
        it) is pointed there; any other (the page's bundled or inlined CSS and JavaScript, an image

@@ -52,9 +52,9 @@ let json =
   Rule.define "html.json"
     "Embedded JSON, JSON-LD, import maps and speculation rules are valid JSON."
     ~help:
-      "An inline JSON script does not parse. Browsers, crawlers and scripts discard invalid JSON \
-       entirely, so structured data, import maps or prefetch rules silently stop working. Write \
-       strict JSON: no comments, no trailing commas."
+      "Errors when an inline JSON script does not parse. Browsers, crawlers and scripts discard \
+       invalid JSON entirely, so structured data, import maps or prefetch rules silently stop \
+       working. Write strict JSON: no comments, no trailing commas."
 
 let rules = [ document; charset; content_model; ids; references; json ]
 
