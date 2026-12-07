@@ -19,7 +19,34 @@ let median l =
   Array.sort compare a;
   a.(Array.length a / 2)
 
+(* A fresh process per cold measurement: [cold regex] compiles the English patterns, [cold
+   references] builds the English reference tables, [cold all] does both through one estimate. *)
+let cold what =
+  let paras = text 700 in
+  let l = Option.get (Lfm_lang.Machine_lang.find "en") in
+  let refs =
+    Some
+      {
+        Lfm_native.Predict.key = "en";
+        texts =
+          List.filter_map
+            (fun k -> List.assoc_opt (k ^ "-en.txt") Lfm_lang.References.files)
+            [ "generic"; "current"; "human" ];
+      }
+  in
+  let ms =
+    match what with
+    | "regex" -> time (fun () -> Lfm_native.Regex.scan [ l.habits; l.gaps; l.participle ] paras)
+    | "references" ->
+        time (fun () -> Lfm_native.Predict.measure [ { paragraphs = paras; references = refs } ])
+    | _ -> time (fun () -> Lfm_lang.Machine.analyze [ ("en", paras) ])
+  in
+  Printf.printf "cold %s: %.2f ms\n" what ms
+
 let () =
+  if Array.length Sys.argv = 3 && Sys.argv.(1) = "cold" then (
+    cold Sys.argv.(2);
+    exit 0);
   let page = [ ("en", text 700) ] and chapter = [ ("en", text 2400) ] in
   let cold = time (fun () -> Lfm_lang.Machine.analyze page) in
   let runs f = median (List.init 30 (fun _ -> time f)) in

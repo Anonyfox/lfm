@@ -331,10 +331,10 @@ let fetch ~small ~out =
                  docs)
               !manifest)
         [
-          ("wikipedia", wikipedia, 300);
-          ("c4", c4, 400);
-          ("gutenberg", gutenberg, 15);
-          ("coling", (fun io ~n lang -> Ok (coling io ~n lang)), 300);
+          ("wikipedia", wikipedia, 1200);
+          ("c4", c4, 800);
+          ("gutenberg", gutenberg, 30);
+          ("coling", (fun io ~n lang -> Ok (coling io ~n lang)), 600);
         ])
     langs;
   Fs.write_atomic "rewrite/train/manifest-human.jsonl"
