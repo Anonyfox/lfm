@@ -50,6 +50,7 @@ type prop =
   | Padding_left
   | Mask_size
   | Mask_repeat
+  | Content
 
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)
@@ -94,3 +95,14 @@ val custom : Ctx.t -> (string * string) list
 
 val available : Ctx.t -> bool
 (** The page was styled: rules that need styles say nothing without them. *)
+
+type pseudo = Lfm_native.Style.pseudo = Before | After
+
+val pseudo_rendered : Ctx.t -> variant -> int -> pseudo -> bool
+(** The element's [::before] or [::after] has a box in this variant. Without styles, none has. *)
+
+val pseudo_get : Ctx.t -> variant -> int -> pseudo -> prop -> string
+(** A resolved value of the element's pseudo-element; [""] when it has none in that variant. *)
+
+val pseudo_box : Ctx.t -> variant -> int -> pseudo -> float * float * float * float
+(** The pseudo-element's border box, as {!box}. *)

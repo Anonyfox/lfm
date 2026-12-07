@@ -29,6 +29,9 @@ type doc = {
       (** Each animation used: 1 moves things, 2 starts invisible. *)
   custom : (string * string) list;  (** The root's and body's custom properties, any variant. *)
   faces : face list;
+  pseudos : (int, int) Hashtbl.t;  (** Owner * 2 + kind (0 ::before, 1 ::after) to its index. *)
+  pseudo_rows : int array;  (** [pseudo_rows.(p * variants + v)], [-1] without a box. *)
+  pseudo_boxes : float array;  (** Four per pseudo-element and variant. *)
   base : string;  (** The URL the page was styled at. *)
 }
 
@@ -117,8 +120,46 @@ let read s =
         in
         { owner; sheet; line; conditional; family; display; unicode_range; sources })
   in
+  let pseudos = Hashtbl.create 8 in
+  let np = count 8 in
+  if np > (n - !pos) / (8 + (20 * variants)) then
+    malformed "more pseudo-elements than the styles hold";
+  let pseudo_rows = Array.make (np * variants) (-1)
+  and pseudo_boxes = Array.make (np * variants * 4) 0. in
+  for p = 0 to np - 1 do
+    let owner = u32 () in
+    let kind = u32 () in
+    if owner >= elements || kind > 1 then malformed "a pseudo-element of no element";
+    Hashtbl.replace pseudos ((owner * 2) + kind) p;
+    for v = 0 to variants - 1 do
+      let x = u32 () in
+      pseudo_rows.((p * variants) + v) <-
+        (if x = 0xFFFF_FFFF then -1
+         else if x >= r then malformed "a row id outside the table"
+         else x)
+    done;
+    for k = 0 to (4 * variants) - 1 do
+      pseudo_boxes.((p * variants * 4) + k) <- Int32.float_of_bits (String.get_int32_le s !pos);
+      pos := !pos + 4
+    done
+  done;
   if !pos <> n then malformed "bytes after the styles";
-  { elements; props; strings; names; rows; row_of; boxes; animations; custom; faces; base = "" }
+  {
+    elements;
+    props;
+    strings;
+    names;
+    rows;
+    row_of;
+    boxes;
+    animations;
+    custom;
+    faces;
+    pseudos;
+    pseudo_rows;
+    pseudo_boxes;
+    base = "";
+  }
 
 let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
   if docs = [] then Ok []
@@ -182,6 +223,24 @@ let animation d name =
 let custom d = d.custom
 let faces d = d.faces
 let base d = d.base
+
+type pseudo = Before | After
+
+let pseudo_row d ~variant i kind =
+  match Hashtbl.find_opt d.pseudos ((i * 2) + match kind with Before -> 0 | After -> 1) with
+  | Some p -> d.pseudo_rows.((p * variants) + variant)
+  | None -> -1
+
+let pseudo_value d ~variant i kind p =
+  let r = pseudo_row d ~variant i kind in
+  if r < 0 then "" else d.strings.(d.rows.((r * d.props) + p))
+
+let pseudo_box d ~variant i kind =
+  match Hashtbl.find_opt d.pseudos ((i * 2) + match kind with Before -> 0 | After -> 1) with
+  | Some p ->
+      let k = 4 * ((p * variants) + variant) in
+      (d.pseudo_boxes.(k), d.pseudo_boxes.(k + 1), d.pseudo_boxes.(k + 2), d.pseudo_boxes.(k + 3))
+  | None -> (0., 0., 0., 0.)
 
 let box d ~variant i =
   let k = 4 * ((variant * d.elements) + i) in

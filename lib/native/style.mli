@@ -84,3 +84,15 @@ val base : doc -> string
 
 val box : doc -> variant:int -> int -> float * float * float * float
 (** The border box: x, y from the page's top left, width, height, in CSS pixels. *)
+
+type pseudo = Before | After
+
+val pseudo_row : doc -> variant:int -> int -> pseudo -> int
+(** The element's [::before] or [::after] style row in this variant; [-1] when it has none, or no
+    box. *)
+
+val pseudo_value : doc -> variant:int -> int -> pseudo -> int -> string
+(** A property of the element's pseudo-element; [""] when it has none in this variant. *)
+
+val pseudo_box : doc -> variant:int -> int -> pseudo -> float * float * float * float
+(** The pseudo-element's border box from the page's top left, as {!box}. *)

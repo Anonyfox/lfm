@@ -48,6 +48,7 @@ type prop =
   | Padding_left
   | Mask_size
   | Mask_repeat
+  | Content
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -98,6 +99,7 @@ let index = function
   | Padding_left -> 44
   | Mask_size -> 45
   | Mask_repeat -> 46
+  | Content -> 47
 
 let names =
   [
@@ -148,6 +150,7 @@ let names =
     "padding-left";
     "mask-size";
     "mask-repeat";
+    "content";
   ]
 
 type variant = { viewport : int; dark : bool; reduced_motion : bool }
@@ -181,8 +184,23 @@ let custom c = match Ctx.styles c with Some d -> S.custom d | None -> []
 let box c v i =
   match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
 
+type pseudo = S.pseudo = Before | After
+
+let pseudo_get c v i k p =
+  match Ctx.styles c with
+  | Some d -> S.pseudo_value d ~variant:(variant v) i k (index p)
+  | None -> ""
+
+let pseudo_rendered c v i k =
+  match Ctx.styles c with Some d -> S.pseudo_row d ~variant:(variant v) i k >= 0 | None -> false
+
+let pseudo_box c v i k =
+  match Ctx.styles c with
+  | Some d -> S.pseudo_box d ~variant:(variant v) i k
+  | None -> (0., 0., 0., 0.)
+
 let%test "the names are the props, one each, in order" =
-  List.length names = index Mask_repeat + 1 && List.nth names (index Color) = "color"
+  List.length names = index Content + 1 && List.nth names (index Color) = "color"
 
 let%test "rules read each element's resolved values and boxes, per viewport and scheme" =
   let html =

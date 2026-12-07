@@ -3436,7 +3436,11 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - The bench's generated heading colours had hit Bootstrap's blue on two pages; they now sit
          in a band no stock accent uses.
      - **Gaps:**
-       - Pseudo-elements (`::before` orbs, CSS arrows) are not elements in the style answer yet.
+       - Pseudo-elements: closed (2026-12-07). The style answer carries each `::before` and
+         `::after` that exists in any variant, with its row and box per variant; `design.glow`
+         counts orbs and glows they draw, `design.arrows` an arrow they add through `content`.
+         Style rows are now keyed on every style struct, not ten of them: two styles that differed
+         only in `content` (or `padding`) had shared a row.
        - Hover lift needs a hover state.
        - `design.mono` does not yet read the concept's declared faces.
        - Proof claims and section headings are English and German until the language packs.

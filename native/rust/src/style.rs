@@ -28,7 +28,7 @@ use blitz_traits::net::{NetHandler, NetProvider, Request as NetRequest};
 use blitz_traits::shell::{ColorScheme, Viewport};
 use parley::fontique::{Blob as FontBlob, Collection, CollectionOptions, SourceCache};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 use style::properties::{LonghandId, PropertyDeclarationId, PropertyId};
 
@@ -140,13 +140,18 @@ fn elements(doc: &BaseDocument) -> Vec<NodeId> {
     out
 }
 
-/// What a row's values depend on: the addresses of the style structs holding the properties read.
-fn key(s: &style::properties::ComputedValues) -> [usize; 10] {
+/// What a row's values depend on: the addresses of every style struct. Stylo shares a struct among
+/// elements styled alike, so equal keys are equal values; every struct is in the key, so a property
+/// a rule reads can never be missed (the counters struct, which holds `content`, once was).
+fn key(s: &style::properties::ComputedValues) -> [usize; 21] {
     fn at<T>(r: &T) -> usize { r as *const T as usize }
     [
-        at(s.get_box()), at(s.get_inherited_box()), at(s.get_effects()), at(s.get_position()),
-        at(s.get_inherited_text()), at(s.get_background()), at(s.get_font()), at(s.get_border()),
-        at(s.get_svg()), at(s.get_ui()),
+        at(s.get_background()), at(s.get_border()), at(s.get_box()), at(s.get_column()),
+        at(s.get_counters()), at(s.get_effects()), at(s.get_font()), at(s.get_inherited_box()),
+        at(s.get_inherited_svg()), at(s.get_inherited_table()), at(s.get_inherited_text()),
+        at(s.get_inherited_ui()), at(s.get_list()), at(s.get_margin()), at(s.get_outline()),
+        at(s.get_padding()), at(s.get_position()), at(s.get_svg()), at(s.get_table()),
+        at(s.get_text()), at(s.get_ui()),
     ]
 }
 
@@ -273,17 +278,38 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     // styled alike and keeps it across restyles that do not change it, so each distinct style is
     // serialised once per page, not once per element and variant.
     // Each entry keeps its style alive, so no struct it names is freed and its address reused.
-    let mut seen: HashMap<[usize; 10], (u32, style::servo_arc::Arc<style::properties::ComputedValues>)> = HashMap::new();
+    let mut seen: HashMap<[usize; 21], (u32, style::servo_arc::Arc<style::properties::ComputedValues>)> = HashMap::new();
     let mut animations: HashMap<String, NodeId> = HashMap::new();
     // The custom properties the root and body hold, in any variant: a theme's tokens.
     let roots: Vec<NodeId> = ["html", "body"].iter()
         .filter_map(|r| ids.iter().zip(&names).find(|&(_, &n)| t.strings[n as usize] == *r).map(|(&id, _)| id))
         .collect();
     let mut custom: Vec<(u32, u32)> = Vec::new();
+    let nv = variants(viewports.len());
+    // Each element's ::before (0) and ::after (1) that exists in some variant: its row and box in
+    // every variant, none where it does not exist or has no box.
+    let mut pseudos: BTreeMap<(u32, u32), Vec<(u32, [f32; 4])>> = BTreeMap::new();
     // One variant's rows and boxes, as the document is styled now.
-    let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>| {
+    let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, variant: usize| {
         let mut memo = HashMap::with_capacity(ids.len());
-        for &id in &ids {
+        // A style's row, serialised the first time it is seen.
+        let mut row_of = |styles: &style::servo_arc::Arc<style::properties::ComputedValues>, id: NodeId| match seen.get(&key(styles)) {
+            Some(&(r, _)) => r,
+            None => {
+                // The animations this style runs, looked up once each after styling.
+                let names = styles.computed_value_to_string(PropertyDeclarationId::Longhand(LonghandId::AnimationName));
+                for n in names.split(',').map(str::trim).filter(|n| !n.is_empty() && *n != "none") {
+                    animations.entry(n.to_string()).or_insert(id);
+                }
+                let values: Vec<u32> = props.iter()
+                    .map(|&p| t.string(styles.computed_value_to_string(PropertyDeclarationId::Longhand(p))))
+                    .collect();
+                let r = t.row(values);
+                seen.insert(key(styles), (r, styles.clone()));
+                r
+            }
+        };
+        for (k, &id) in ids.iter().enumerate() {
             let node = doc.get_node(id).expect("an element of this document");
             // No box: inside `display: none` (unstyled), or `display: none` itself.
             let Some(styles) = node.primary_styles().filter(|s| !s.get_box().display.is_none()) else {
@@ -291,27 +317,23 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
                 boxes.extend([0f32; 4]);
                 continue;
             };
-            let row = match seen.get(&key(&styles)) {
-                Some(&(r, _)) => r,
-                None => {
-                    // The animations this style runs, looked up once each after styling.
-                    let names = styles.computed_value_to_string(PropertyDeclarationId::Longhand(LonghandId::AnimationName));
-                    for n in names.split(',').map(str::trim).filter(|n| !n.is_empty() && *n != "none") {
-                        animations.entry(n.to_string()).or_insert(id);
-                    }
-                    let values: Vec<u32> = props.iter()
-                        .map(|&p| t.string(styles.computed_value_to_string(PropertyDeclarationId::Longhand(p))))
-                        .collect();
-                    let r = t.row(values);
-                    seen.insert(key(&styles), (r, (*styles).clone()));
-                    r
-                }
-            };
+            let row = row_of(&styles, id);
             drop(styles);
             rows.push(row);
             let (x, y) = origin(doc, id, &mut memo);
             let size = node.final_layout().size;
             boxes.extend([x, y, size.width, size.height]);
+            for (kind, pseudo) in [(0u32, node.before()), (1u32, node.after())] {
+                let Some(pid) = pseudo else { continue };
+                let Some(p) = doc.get_node(pid) else { continue };
+                let Some(styles) = p.primary_styles().filter(|s| !s.get_box().display.is_none()) else { continue };
+                let row = row_of(&styles, pid);
+                drop(styles);
+                let (x, y) = origin(doc, pid, &mut memo);
+                let size = p.final_layout().size;
+                pseudos.entry((k as u32, kind)).or_insert_with(|| vec![(u32::MAX, [0f32; 4]); nv])[variant] =
+                    (row, [x, y, size.width, size.height]);
+            }
         }
         for &id in &roots {
             let Some(styles) = doc.get_node(id).and_then(|n| n.primary_styles()) else { continue };
@@ -325,17 +347,21 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     };
     let dark = scheme || names_scheme(html.as_bytes());
     let motion = reduce || names_motion(html.as_bytes());
+    let mut variant = 0;
+    let mut dark_is_light = false;
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         if scheme == ColorScheme::Dark && !dark {
             // Dark is light: the same rows and boxes, without styling again.
             rows.extend_from_within(..);
             boxes.extend_from_within(..);
+            dark_is_light = true;
             break;
         }
         for &[w, h] in viewports {
             doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
             doc.resolve(0.0);
-            capture(&doc, &mut rows, &mut boxes);
+            capture(&doc, &mut rows, &mut boxes, variant);
+            variant += 1;
         }
     }
     // The last variant: the phone, light, asking for reduced motion; the first one where nothing
@@ -344,10 +370,16 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
         doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
         doc.set_prefers_reduced_motion(true);
         doc.resolve(0.0);
-        capture(&doc, &mut rows, &mut boxes);
+        capture(&doc, &mut rows, &mut boxes, nv - 1);
     } else {
         rows.extend_from_within(..ids.len());
         boxes.extend_from_within(..4 * ids.len());
+    }
+    // The variants copied above copy their pseudo-elements too.
+    let vp = viewports.len();
+    for per in pseudos.values_mut() {
+        if dark_is_light { for v in 0..vp { per[vp + v] = per[v]; } }
+        if !motion { per[nv - 1] = per[0]; }
     }
     // Each animation used: whether it moves things, whether its first frame is invisible.
     let motion_props: Vec<PropertyDeclarationId> = MOTION.iter()
@@ -401,6 +433,14 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     for (owner, sheet, line, cond, family, display, range, sources) in faces {
         for v in [owner, sheet, line, cond, family, display, range, sources.len() as u32] { u32s(&mut out, v); }
         for (l, u, h) in sources { for v in [l, u, h] { u32s(&mut out, v); } }
+    }
+    // Pseudo-elements: owner, kind (0 ::before, 1 ::after), a row per variant, a box per variant.
+    u32s(&mut out, pseudos.len() as u32);
+    for ((owner, kind), per) in &pseudos {
+        u32s(&mut out, *owner);
+        u32s(&mut out, *kind);
+        for (r, _) in per { u32s(&mut out, *r); }
+        for (_, b) in per { for f in b { out.extend_from_slice(&f.to_le_bytes()); } }
     }
     DocOut { elements: ids.len(), data: out, ..Default::default() }
 }

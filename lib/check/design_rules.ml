@@ -419,7 +419,9 @@ let gradient_text_check a =
 
 (* Elements showing a pattern in the variant with the most of them, in document order: [pred] reads
    the element's values only (judged once per distinct style), [also] anything else. *)
-let most a kind ?(also = fun _ _ -> true) pred =
+(* [extra]: a hit [pred] cannot see from the element's own row, judged for each element (its
+   pseudo-elements: two elements styled alike may draw different ones). *)
+let most a kind ?(also = fun _ _ -> true) ?(extra = fun _ _ -> false) pred =
   let rows = Hashtbl.create 16 in
   List.fold_left
     (fun best v ->
@@ -427,8 +429,7 @@ let most a kind ?(also = fun _ _ -> true) pred =
       for i = a.n - 1 downto 0 do
         if
           a.shown.(i)
-          && by_row a rows v i (fun () -> pred v i)
-          && also v i
+          && ((by_row a rows v i (fun () -> pred v i) && also v i) || extra v i)
           && not (exempted a kind i)
         then hits := i :: !hits
       done;
@@ -443,13 +444,34 @@ let round a v i =
   | _, Some px -> px >= 300. || (w > 0. && h > 0. && px >= 0.4 *. Float.min w h)
   | _ -> false
 
+(* An element's ::before and ::after, where they have a box: decoration drawn without markup. *)
+let pseudos a v i =
+  List.filter (fun k -> Styles.pseudo_rendered a.c v i k) [ Styles.Before; Styles.After ]
+
+let pseudo_round a v i k =
+  let r = Styles.pseudo_get a.c v i k Styles.Border_radius_top_left in
+  let _, _, w, h = Styles.pseudo_box a.c v i k in
+  match (Value.percent r, Value.px r) with
+  | Some p, _ -> p >= 40.
+  | _, Some px -> px >= 300. || (w > 0. && h > 0. && px >= 0.4 *. Float.min w h)
+  | _ -> false
+
 let glow_check a =
+  let blurred b = match Value.blur b with Some b -> b >= 24. | None -> false in
   let v, orbs =
     most a "blur orbs"
       ~also:(fun v i ->
         round a v i || Text.contains (get a v i Styles.Background_image) "radial-gradient")
-      (fun v i ->
-        match Value.blur (get a v i Styles.Filter) with Some b -> b >= 24. | None -> false)
+      ~extra:(fun v i ->
+        List.exists
+          (fun k ->
+            blurred (Styles.pseudo_get a.c v i k Styles.Filter)
+            && (pseudo_round a v i k
+               || Text.contains
+                    (Styles.pseudo_get a.c v i k Styles.Background_image)
+                    "radial-gradient"))
+          (pseudos a v i))
+      (fun v i -> blurred (get a v i Styles.Filter))
   in
   (match orbs with
   | first :: _ :: _ ->
@@ -479,6 +501,10 @@ let glow_check a =
         (* Text shadows inherit: the element that sets one, not every child of it. *)
         let p = Dom.parent a.d i in
         p < 0 || not (String.equal (get a v i Styles.Text_shadow) (get a v p Styles.Text_shadow)))
+      ~extra:(fun v i ->
+        List.exists
+          (fun k -> glowing (Styles.pseudo_get a.c v i k Styles.Box_shadow))
+          (pseudos a v i))
       (fun v i -> glowing (get a v i Styles.Box_shadow) || glowing (get a v i Styles.Text_shadow))
   in
   match glows with
@@ -1101,7 +1127,14 @@ let arrows_check a =
       let t = text a i in
       if (not prose) && t <> "" then begin
         incr total;
-        match List.rev (codepoints t) with
+        (* An arrow drawn by ::after counts as one typed at the end. *)
+        let drawn =
+          match Styles.pseudo_get a.c phone i Styles.After Styles.Content with
+          | c when String.length c >= 2 && c.[0] = '"' && c.[String.length c - 1] = '"' ->
+              String.trim (String.sub c 1 (String.length c - 2))
+          | _ -> ""
+        in
+        match List.rev (codepoints (t ^ drawn)) with
         | last :: _ when List.mem last arrow_cps ->
             let outside =
               Dom.attr a.d i "target" = Some "_blank"
@@ -1740,3 +1773,23 @@ let%test "defaults: weak signals add up; reasons are counted; turned-off rules d
   says weak "design.defaults" "generator-default signals combine"
   && says weak "design.defaults" "weaker, review in context"
   && quiet "<h1>Title</h1><p>Plain words." "design.defaults"
+
+let%test "pseudo-elements: orbs, glows and arrows drawn without markup count as markup's" =
+  says
+    "<style>section::before{content:'';display:block;width:300px;height:300px;border-radius:50%;filter:blur(80px);background:#7c3aed}</style><section>a</section><section>b</section>"
+    "design.glow" "2 heavily blurred"
+  && says
+       "<style>p::after{content:'';display:block;width:10px;height:10px;box-shadow:0 0 40px \
+        #22d3ee}</style><p>a<p>b<p>c"
+       "design.glow" "glows on 3 elements"
+  && says
+       "<style>a::after{content:' →'}</style><a href=/a>A</a><a href=/b>B</a><a href=/c>C</a><a \
+        href=/d>D</a>"
+       "design.arrows" "4 of 4"
+  && quiet
+       "<style>a::after{content:'';display:block;height:1px;background:#333}section::before{content:'§'}</style><a \
+        href=/a>A</a><a href=/b>B</a><a href=/c>C</a><a href=/d>D</a><section>x</section>"
+       "design.arrows"
+  && quiet
+       "<style>section::before{content:'§';color:#333}</style><section>a</section><section>b</section>"
+       "design.glow"
