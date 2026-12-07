@@ -16,6 +16,7 @@ module Image = Image
 module Html5 = Html5
 module Style = Style
 module Regex = Regex
+module Predict = Predict
 
 (* ── Tests across engines ── *)
 
@@ -81,7 +82,18 @@ let%test
 
 let%test "every engine answers a malformed request with an error frame, never a crash" =
   let open Engine in
-  let engines = [ css_bundle; js_bundle; image_probe; image_encode; html5_parse; style_compute ] in
+  let engines =
+    [
+      css_bundle;
+      js_bundle;
+      image_probe;
+      image_encode;
+      html5_parse;
+      style_compute;
+      regex_scan;
+      predict_measure;
+    ]
+  in
   let answer engine req =
     let a = engine req in
     Fun.protect ~finally:(fun () -> answer_release a) (fun () -> Frame.decode (Frame.of_answer a))

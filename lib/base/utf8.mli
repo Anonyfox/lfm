@@ -20,3 +20,7 @@ val trim : string -> string
 
 val begins : char -> bool
 (** Whether a byte begins a code point (is not a UTF-8 continuation byte): a column counts these. *)
+
+val word : int -> bool
+(** A letter or digit at a code point, for the copy rules: ASCII letters and digits, and every code
+    point from Latin-1's letters on that is not punctuation, a symbol, an arrow or a pictograph. *)

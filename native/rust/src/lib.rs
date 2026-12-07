@@ -6,6 +6,7 @@ use std::ffi::c_char;
 mod css;
 mod html5;
 mod image;
+mod predict;
 mod regex;
 mod style;
 mod util;
@@ -60,6 +61,11 @@ pub extern "C" fn lfm_style_compute(req: *const u8, len: usize, out_len: *mut us
 /// Every pattern's matches in every text, for the copy rules (see `regex.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_regex_scan(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, regex::scan) }
+
+/// Bits per paragraph of each window, alone and after reference texts, for copy.machine (see
+/// `predict.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_predict_measure(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, predict::measure) }
 
 /// Return an answer to Rust's allocator, with the length it was returned with.
 #[unsafe(no_mangle)]

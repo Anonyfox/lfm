@@ -160,3 +160,17 @@ let%test "slices walk only as far as they need, and clamp" =
 let%test "Greek with accents maps both ways" =
   uppercase "\xce\xac\xce\xbb\xcf\x86\xce\xb1" = "\xce\x86\xce\x9b\xce\xa6\xce\x91"
   && lowercase "\xce\x8f\xce\x8c" = "\xcf\x8e\xcf\x8c"
+
+(* A letter or digit at a code point: ASCII ones, and every code point from Latin-1's letters on
+   that is not punctuation, a symbol, an arrow or a pictograph. *)
+let word c =
+  (c >= 0x30 && c <= 0x39)
+  || (c >= 0x41 && c <= 0x5a)
+  || (c >= 0x61 && c <= 0x7a)
+  || c >= 0xc0 && c <> 0xd7 && c <> 0xf7
+     && not
+          ((c >= 0x2000 && c <= 0x2bff)
+          || (c >= 0x3000 && c <= 0x303f)
+          || (c >= 0xfe00 && c <= 0xfe0f)
+          || (c >= 0x1f000 && c <= 0x1faff)
+          || (c >= 0xe000 && c <= 0xf8ff))

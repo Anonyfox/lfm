@@ -22,21 +22,7 @@ let straight s =
     [ ("\xe2\x80\x99", "'"); ("\xe2\x80\x98", "'"); ("\xca\xbc", "'"); ("\xc2\xa0", " ") ]
 
 let normalize s = Utf8.lowercase (straight s)
-
-(* A letter or digit at a code point: ASCII ones, and every code point from Latin-1's letters on
-   that is not punctuation, a symbol, an arrow or a pictograph. *)
-let word_cp c =
-  (c >= 0x30 && c <= 0x39)
-  || (c >= 0x41 && c <= 0x5a)
-  || (c >= 0x61 && c <= 0x7a)
-  || c >= 0xc0 && c <> 0xd7 && c <> 0xf7
-     && not
-          ((c >= 0x2000 && c <= 0x2bff)
-          || (c >= 0x3000 && c <= 0x303f)
-          || (c >= 0xfe00 && c <= 0xfe0f)
-          || (c >= 0x1f000 && c <= 0x1faff)
-          || (c >= 0xe000 && c <= 0xf8ff))
-
+let word_cp = Utf8.word
 let cp_at s i = Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s i))
 
 (* The code point ending just before byte i. *)
