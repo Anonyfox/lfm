@@ -245,7 +245,8 @@ let check_cmd ~json (p : Args.parsed) =
   in
   let e = Report.errors r and w = Report.warnings r in
   let headline =
-    Printf.sprintf "checked %s of %s in %.0f ms%s · %s · %s" (plural s.pages "page")
+    Printf.sprintf "checked %s of %s in %.0f ms%s · %s · %s"
+      (if Lfm_compile.Inspect.text_target s.target then "the text" else plural s.pages "page")
       (Render.relative s.target)
       ((Unix.gettimeofday () -. t0) *. 1000.)
       (match s.source with Some src -> " against its source " ^ Render.relative src | None -> "")
@@ -256,9 +257,19 @@ let check_cmd ~json (p : Args.parsed) =
     else
       Some
         (fun _ ->
-          "  skipped without a source: "
-          ^ String.concat ", " (List.sort_uniq compare (List.map fst s.skipped))
-          ^ "\n")
+          (* One line per reason, its rules first. *)
+          let reasons = List.sort_uniq compare (List.map snd s.skipped) in
+          String.concat ""
+            (List.map
+               (fun why ->
+                 Printf.sprintf "  skipped %s: %s\n"
+                   (String.concat ", "
+                      (List.sort_uniq compare
+                         (List.filter_map
+                            (fun (r, w) -> if w = why then Some r else None)
+                            s.skipped)))
+                   why)
+               reasons))
   in
   let next =
     if e > 0 then "fix the first error above and check again"

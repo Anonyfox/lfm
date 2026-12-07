@@ -303,10 +303,9 @@ let text_file ?lang target =
           source = None;
           findings = Lfm_check.Text_check.check ~file:target ?lang blocks;
           skipped =
-            [
-              ( "copy.banned, copy.required, copy.config",
-                "a text file has no lfm.json with copyBans, copyRequires or copyAllow" );
-            ];
+            List.map
+              (fun r -> (r, "a text file has no lfm.json for copyBans, copyRequires and copyAllow"))
+              [ "copy.banned"; "copy.avoided"; "copy.required"; "copy.wanted"; "copy.config" ];
         }
 
 let text_target t =
@@ -452,6 +451,16 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
                   }))
 
 (* ── Tests ── *)
+
+let%test "a text file is checked with the copy rules; its skipped rules are named one by one" =
+  Lfm_testkit.with_temp_dir "lfm-text" @@ fun dir ->
+  let f = Filename.concat dir "notes.md" in
+  Fs.write_atomic f "# Notes\n\nUnlock your full potential with our course today.\n";
+  let s = run ~lang:"en" f in
+  s.pages = 1
+  && List.exists (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "copy.tells") s.findings
+  && List.mem_assoc "copy.banned" s.skipped
+  && List.mem_assoc "copy.config" s.skipped
 
 let%test
     "an output folder is paired with its source: its config, and what it compiles to now [budget \
