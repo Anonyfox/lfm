@@ -286,6 +286,23 @@ let matches page want extras =
   done;
   !found
 
+(* What the site rules compare across pages: each Organization and WebSite with an @id, in order. *)
+let identities c =
+  List.filter_map
+    (fun n ->
+      match Ld.id n.value with
+      | Some id when not (String.starts_with ~prefix:"_:" id) ->
+          let field k =
+            String.concat "\n"
+              (List.sort_uniq compare (List.map Json.to_string (Ld.values n.value k)))
+          in
+          if is_org n.value then
+            Some (`Organization, id, [ field "name"; field "url"; field "logo" ], n.el)
+          else if Ld.has_type n.value [ "WebSite" ] then Some (`Website, id, [], n.el)
+          else None
+      | _ -> None)
+    (Ctx.Fact.get c fact).nodes
+
 (* ── The checks ── *)
 
 let structure_check =

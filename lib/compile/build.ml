@@ -451,7 +451,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       model.pages;
     offer_findings
     @ Prof.stage "check" (fun () ->
-        Lfm_check.Engine.run_all ~par Lfm_check.Catalogue.engine
+        Lfm_check.Catalogue.run_site ~par
           (List.map
              (fun (r : Oracle.read) ->
                Lfm_check.Page.v ?at:r.at
@@ -721,7 +721,7 @@ let%test
   in
   List.iter
     (fun (d, t) ->
-      write (d ^ "/lfm.json") (Printf.sprintf {|{"title":"%s"}|} t);
+      write (d ^ "/lfm.json") (Printf.sprintf {|{"title":"%s","description":"About %s."}|} t t);
       write (d ^ "/page.css") "i{color:red}";
       write (d ^ "/page.html") page)
     [ ("index", "Home"); ("a-b", "AB"); ("a/b", "A B") ];

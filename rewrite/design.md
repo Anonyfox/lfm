@@ -3173,6 +3173,18 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - `Image_head` reads format and size from PNG, JPEG, GIF and WebP headers (and spots SVG),
        with a property test over random bytes.
      - Late share tags are found by their first byte offset in what ships (32 KiB).
+   - **Site rules over summaries (`Site`).**
+     - `Engine.run_ctx` hands back each page's context. `Catalogue.run_site` turns it into a small
+       summary on the page's own domain and drops the tree, then runs the site rules. Compile
+       uses it.
+     - **`seo.duplicates`** (new, design §2's warnings): a title, description or canonical shared
+       by indexable pages; noindex and error pages are left out. The message names the other page
+       by its URL path.
+       - The bench's 150 pages all inherit one root description and are reported. The finding is
+         right; the bench is unchanged.
+     - Across pages, `jsonld.graph` compares the first Organization and WebSite @id, and
+       `jsonld.identity` compares an Organization's name, url and logo.
+     - A site finding takes the level of the page that holds it.
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

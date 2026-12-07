@@ -19,6 +19,9 @@ val report : t -> Lfm_base.Rule.t -> ?el:int -> string -> fix:string -> unit
     given: in the file and on the line the element was written, else in the page's file. A rule
     never chooses its severity: the catalogue and the config do. *)
 
+val location : t -> int option -> Lfm_base.Diagnostic.location
+(** Where a finding at this element goes (see {!report}); the page's file without one. *)
+
 val findings : t -> Lfm_base.Diagnostic.t list
 (** In the order reported. *)
 

@@ -44,20 +44,20 @@ let styles c = c.styles
 let level c r = c.page.level (Rule.id r)
 let enabled c r = level c r <> Some Page.Off
 
+let location c el =
+  match el with
+  | None -> Diagnostic.file c.page.file
+  | Some i ->
+      let (a : Lfm_html.Html.at) = Dom.at c.dom i in
+      let file = if a.file = "" then c.page.file else a.file in
+      if a.line > 0 then Diagnostic.file ~line:a.line file else Diagnostic.file file
+
 let report c r ?el what ~fix =
   match level c r with
   | Some Page.Off -> ()
   | l ->
       let severity = match l with Some (Page.On s) -> Some s | _ -> None in
-      let at =
-        match el with
-        | None -> Diagnostic.file c.page.file
-        | Some i ->
-            let (a : Lfm_html.Html.at) = Dom.at c.dom i in
-            let file = if a.file = "" then c.page.file else a.file in
-            if a.line > 0 then Diagnostic.file ~line:a.line file else Diagnostic.file file
-      in
-      c.found <- Rule.report r ?severity ~at what ~fix :: c.found
+      c.found <- Rule.report r ?severity ~at:(location c el) what ~fix :: c.found
 
 let findings c = List.rev c.found
 

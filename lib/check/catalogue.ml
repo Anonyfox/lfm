@@ -21,6 +21,16 @@ let checks =
 
 let engine = Engine.plan checks
 
+let run_site ?(par = Lfm_par.sequential) pages =
+  let per =
+    Lfm_par.map par
+      (fun p ->
+        let findings, ctx = Engine.run_ctx engine p in
+        (findings, Site.summarize ctx))
+      pages
+  in
+  List.concat_map fst per @ Site.check (List.map snd per)
+
 let levels config =
   let t = Hashtbl.create 8 in
   (match config with

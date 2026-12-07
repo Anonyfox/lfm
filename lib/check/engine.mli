@@ -11,5 +11,8 @@ val plan : Check.t list -> t
 val run : t -> Page.t -> Lfm_base.Diagnostic.t list
 (** The findings for one page, in the order checks report them. *)
 
+val run_ctx : t -> Page.t -> Lfm_base.Diagnostic.t list * Ctx.t
+(** {!run}, and the page's context: what site rules summarise before the tree is dropped. *)
+
 val run_all : ?par:Lfm_par.t -> t -> Page.t list -> Lfm_base.Diagnostic.t list
 (** Every page's findings, pages in parallel on [par], in page order. *)

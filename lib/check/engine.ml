@@ -77,7 +77,7 @@ let fold e findings =
             | None -> Some d)
         findings
 
-let run e (page : Page.t) =
+let run_ctx e (page : Page.t) =
   let ctx = Ctx.make page in
   let dom = Ctx.dom ctx in
   let n = Array.length e.checks in
@@ -116,8 +116,9 @@ let run e (page : Page.t) =
       | Some (v : Check.visitor) when not failed.(i) -> ( try v.finish () with ex -> fail i ex)
       | _ -> ())
     visitors;
-  fold e (Ctx.findings ctx)
+  (fold e (Ctx.findings ctx), ctx)
 
+let run e page = fst (run_ctx e page)
 let run_all ?(par = Lfm_par.sequential) e pages = List.concat (Lfm_par.map par (run e) pages)
 
 (* ── Tests ── *)
