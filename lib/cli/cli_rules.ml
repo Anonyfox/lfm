@@ -66,3 +66,11 @@ let%test "every rule has help that opens with Errors or Warns, as its severity s
           && (not (Text.contains h "  "))
           && not (String.contains h '\n'))
     (Rule.catalogue ())
+
+let skills_install =
+  Rule.define "skills.install"
+    ~help:
+      "Errors when lfm skills install cannot write a skill where agents load them: a folder it may \
+       not write (a sandbox, a read-only checkout) or a copy it cannot read. Nothing is replaced \
+       half-way. Run it where the folder is writable, or install into another folder."
+    "The skills are installed where agents load them."

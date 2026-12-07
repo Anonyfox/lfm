@@ -3476,7 +3476,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
          out (a `:hover` inside a function such as `:is()` cannot be taken out exactly and is
          skipped). Six or more is the weak `design.motion` signal "hover lift everywhere", as in
          Go; restyling each element in a hover state would cost a restyle per element.
-       - `design.mono` does not yet read the concept's declared faces.
+       - `design.mono` reads the concept's declared faces since step 5.
        - Proof claims and section headings are English and German until the language packs.
 4. **`lfm dev`** and the agent hooks.
    **Progress (2026-12-07):**
@@ -3540,6 +3540,55 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      them; the pinned list of open problems in the terminal. `/_dev/`'s frames, Lighthouse-like
      scores and intensity wait for steps 6 and 8, deliverable previews for step 7.
 5. **Skills, research and concept checks**, site-level concept included.
+   **Progress (2026-12-07):**
+   - **Research** (`lfm_research`): the grammar, `research.format`, `.substance` and `.balance`, every
+     number of section 12, and the summary. All of Go's test cases carry over, plus two fuzzed
+     properties (the blockquote round trip; parsing never raises, with problems inside the file).
+     - A site's `_research/` uses `SV`/`SP` IDs. Each layer's files are checked where they are.
+     - The minimums, balance and the cross-file rule judge the research a page stands on: its site's
+       plus its own, reported in the nearest file with a batch. A page repeating its site's research is
+       named.
+   - **Concept** (`lfm_concept`): format, evidence, open, defaults and ground, ported with Go's tests.
+     - A site's concept.md is inherited by section; findings name the file a section came from, and a
+       site section citing one page's research is named.
+     - The intensity level lives in config: an `Intensity:` line points there, and a raised level needs
+       an `Intensity reason:` that cites.
+     - Balanced and immersive Spine items plan `media · moment · interaction`, with images to match.
+     - Links in Facts and in the Source cells of Palette, Type and Imagery must name files inside the
+       site, links resolved.
+   - **concept.fidelity** (`lfm_check`) holds a built page (not init's starter) to its concept,
+     through computed styles of every variant:
+     - the typefaces setting its text, both ways;
+     - the colours shown (text where there is text, backgrounds, borders, shadows, SVG paint), tints
+       of the palette and translucent black or white as shading passing;
+     - the planned images;
+     - Avoid phrases outside quotations, and Use phrases with their words in order and English
+       inflections.
+   - **The brief and the phases.** Every compile reads each page's brief, held to its `rules` levels,
+     with the site's files reported once (3 ms for 150 pages without research). The next step is:
+     - errors first;
+     - then the earliest phase, naming pages and skill: research while research is empty or has
+       findings, design without the page's own concept.md, implementation while page.html is init's
+       starter;
+     - then warnings, then deploy.
+
+     `--json` carries `step` and each page's brief. The hook says the next step once when it changes,
+     and the research progress when its numbers move. `lfm check` with a source reports research and
+     concept findings.
+   - **Skills.**
+     - `lfm skills` lists, prints a topic and installs: the folder choice, the stamps and the
+       created, updated, kept, replaced and removed actions as in Go, with atomic writes. Installing
+       hooks the agent it runs in.
+     - `lfm compile` notes outdated copies once per folder and version, and `--json` always lists the
+       copies.
+     - The skills are `files/<topic>/SKILL.md`, embedded at build time: research, design,
+       implementation and the new site skill, rewritten against what the rewrite builds and checked by
+       the ported tests.
+   - **The texts agents read.** The root SKILL.md, the `AGENTS.md` lfm init writes, the guide and init's
+     next line were rewritten.
+   - **Deliverable skills** land with their deliverables in step 7.
+   - **Open:** section 11 says lfm init writes `page.css` and `page.js`; it writes neither, and the
+     skills call both optional. Either init writes them or section 11 changes.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated

@@ -1,15 +1,15 @@
 ---
 name: lfm
-description: Makes landing pages and sales pages with lfm, a compiler that turns one agent-written template into a fast, checked, static page - from buyer research through design to a page with copy, imagery, motion and optional Stripe checkout. Use when asked to generate, create, build, design or redo a landing page, sales page, product page, launch page, waitlist page, one-pager or single-page site that presents or sells something, or when a folder holds lfm.json. Not for multi-page websites, blogs, documentation, web apps or dashboards.
+description: Makes landing pages, sales pages and small sites with lfm, a compiler that turns agent-written templates into fast, checked, static pages - from buyer research through design to pages with copy, imagery, motion and optional Stripe checkout. Use when asked to generate, create, build, design or redo a landing page, sales page, product page, launch page, waitlist page, one-pager or a small site of such pages, or when a folder holds lfm.json or lfm-root.json. Not for web apps, dashboards or documentation sites.
 license: MIT
 compatibility: Needs macOS or Linux, a shell and internet access to install lfm; uses web search, a browser and image generation when available.
 ---
 
-# lfm: landing pages
+# lfm: landing pages and sites
 
-lfm turns one page template, its config and assets into a static `output/` folder, and refuses to ship
-pages that are broken, slow, inaccessible or full of generated defaults. Its own skills carry the
-process; this one gets you there.
+lfm turns a page's template, config and files into a static output folder, and refuses to ship pages
+that are broken, slow, inaccessible, invisible to search or full of generated defaults. Its own skills
+carry the process; this one gets you there.
 
 ## 1. Have the binary
 
@@ -19,64 +19,51 @@ Run `lfm version`. If the command is missing, install it and run `lfm version` a
 curl -fsSL https://lfm.cash/install.sh | sh
 ```
 
-The same script is at https://raw.githubusercontent.com/Anonyfox/lfm/main/install.sh. With Go 1.26 or newer
-instead: `go install github.com/Anonyfox/lfm/cmd/lfm@latest`. The installer puts
-the binary in `~/.local/bin`; if that is not on `PATH`, call it as `~/.local/bin/lfm`. When neither
-works, tell the user what failed and stop: a page made without lfm is not this skill.
+The installer puts the binary in `~/.local/bin`; if that folder is not on `PATH`, call it as
+`~/.local/bin/lfm`. When nothing works, tell the user what failed and
+stop: a page made without lfm is not this skill.
 
 ## 2. Have a project
 
-- A folder with `lfm.json` is a project: work there.
-- Otherwise create one in a new folder named after the offer, `lfm init <offer-name>`, then
-  `cd` into it. Inside an unrelated repository, ask where the page should live; without anyone to ask,
-  use a new subfolder of the current folder. Never initialize into a folder holding other work.
-- Set `language` in `lfm.json` to the language the buyers speak (`de` for buyers in Germany).
-- Every compiled page includes the built-in footer (a crafted-with-lfm badge and the Anonyfox credit). Set branding and link groups in `footer`, or set `footer` to false to turn it off.
+- A folder with `lfm.json` is a page; a folder with `lfm-root.json` is a site of several pages. Work
+  there.
+- Otherwise create one in a new folder named after the offer: `lfm init <offer-name>` for one page,
+  `lfm init <name> --site` for a site, then `cd` into it. Inside an unrelated repository, ask where it
+  should live; without anyone to ask, use a new subfolder. Never initialize into a folder holding other
+  work.
+- Set `language` and `url` in the config: `language` is the language the buyers speak.
 
 ## 3. Install the process skills
 
-Run `lfm skills install` in the project. It installs `lfm-research`, `lfm-design`,
-`lfm-implementation`, `lfm-book`, `lfm-fiction`, `lfm-printable`, `lfm-spreadsheet`, `lfm-document` and `lfm-deck` where your agent
-loads skills and says where. If they do not appear in this session, read each one when its phase starts
-with `lfm skills research`, `lfm skills design`, `lfm skills implementation`, `lfm skills book`, `lfm skills fiction`, `lfm skills
-printable`, `lfm skills spreadsheet`, `lfm skills document` and `lfm skills deck`: they match the installed
-binary exactly. The last six are for what the page sells, in `deliverables/book/`, `deliverables/printable/`,
-`deliverables/spreadsheet/`, `deliverables/document/` and `deliverables/deck/`.
+Run `lfm skills install` in the project. It installs `lfm-research`, `lfm-design`, `lfm-implementation`
+and `lfm-site` where your agent loads skills, says where, and hooks the agent you run in. If they do not
+appear in this session, read each one when its phase starts with `lfm skills research`,
+`lfm skills design`, `lfm skills implementation` and `lfm skills site`: they match the installed binary
+exactly. After upgrading lfm, run `lfm skills install` again.
 
-Compile never writes skill files. After upgrading lfm, run the printed `lfm skills install` command
-for each folder with older copies. Edited copies require `--force` to replace.
+## 4. Follow lfm
 
-## 4. Follow the compiler
+With its hooks attached, every edit you make answers with what changed: the first error with its fix,
+new warnings, and the next step whenever it changes. Without hooks, run `lfm compile` after each change;
+its report ends with the same `next` line. Do that step, and repeat until it says deploy:
 
-Run `lfm compile`. The report ends with `Next (<phase>): …` and the skill for that phase. Do that step,
-compile again, and repeat until it says deploy:
+1. **research**: real buyer voices and competitor pages, verbatim, into `research/` (`lfm-research`).
+2. **design**: `concept.md`, every decision cited to the research (`lfm-design`).
+3. **implementation**: the page from `concept.md`, until it reports 0 errors and 0 warnings
+   (`lfm-implementation`).
+4. **deploy**: upload `output/` (a site's `_output/`) as it is. lfm does not host pages; ask the user
+   where it goes.
 
-1. **research**: real buyer voices and competitor pages, verbatim, into `research/`.
-2. **design**: `concept.md`, every decision cited to the research.
-3. **implementation**: the page from `concept.md`.
-4. **fix** and **review**: 0 errors, 0 warnings, then `lfm compile --release --validate` and every saved frame.
-5. **deploy**: upload `output/` as is. lfm does not host pages; ask the user where it goes.
-
-Use `lfm check output/ --strict-warnings` as a release gate for the built page.
-
-`lfm compile --json` gives the same result as one JSON object, with `next.phase` and `next.skill`.
-
-`lfm check <url> --json` checks any existing page, from any framework, with the same page rules.
-For a loopback dev server, add `--origin https://example.org` to judge its URLs on the intended origin.
-Add `--project <dir>` for project-only rules; omit the target to check output/ and detect stale files.
-Folder checks include recursive project copy bans and site copy: ten triplet endings per HTML page
-in the aggregate budget; mark intentional shared copy with `data-lfm-shared` (header/footer/nav excluded).
-Scope domain-only `copyBans` with a CSS `selector`; unscoped bans apply everywhere.
-Release checks require Chrome, Lighthouse and loopback sockets; run outside a sandbox that blocks them.
-Lighthouse serializes across processes sharing the user cache (lock wait capped at 10m, with holder PID).
-Each measurement defaults to 45s, scaled by Linux host load per CPU up to 5m;
-set `LFM_LIGHTHOUSE_TIMEOUT=3m` to override. Caller deadlines still win.
-Timing warnings use up to three measurements; informational diagnostics and third-party rows do not block release.
+- `lfm dev --open` serves the pages and reloads on every save, with lfm's findings over the page.
+- `lfm compile --json` gives the same report as one JSON object, its `step` naming phase and skill.
+- `lfm compile --strict-warnings` exits non-zero while any warning remains: the release gate.
+- `lfm check <url>` checks any page, built with lfm or not, with the same rules; `--source <folder>`
+  pairs a URL with its project.
 
 ## Rules
 
 - Do not skip research or design to save time: the page without them is the generic page lfm warns about.
-- Ask the user only what they decide: product, price, delivery, the page's language, legal pages and the
+- Ask the user only what they decide: product, price, delivery, the pages' language, legal pages and the
   payment link. Start research while waiting; the design skill records what is still open.
-- Edit the template, `lfm.json` and `assets/`; never edit `output/`.
+- Edit `page.html`, `page.css`, `page.js`, the config and your own files; never edit the output folder.
 - Each finding says how to fix it; `lfm rules <id>` explains one.

@@ -1,0 +1,27 @@
+; The skills (section 11): the process guides lfm hands to agents, embedded in the binary and
+; rendered with its facts, printed, and installed where agents load skills.
+
+(rule
+ (targets embedded.ml)
+ (deps
+  (glob_files_rec files/**)
+  %{project_root}/SKILL.md)
+ (action
+  (with-stdout-to
+   embedded.ml
+   (run gen/embed.exe files %{project_root}/SKILL.md))))
+
+(library
+ (name lfm_skills)
+ (libraries
+  lfm_base
+  lfm_research
+  lfm_concept
+  digestif
+  unix
+  fennec_hunt_prop
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

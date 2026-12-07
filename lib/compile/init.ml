@@ -53,13 +53,20 @@ let social_image src =
       ] )
 
 let agents =
-  {|# Working on this site with lfm
+  {|# Working on this project with lfm
 
-lfm compiles these pages and refuses broken, slow, inaccessible or generic ones.
+lfm compiles the pages here into static output and refuses broken, slow, inaccessible or generic ones.
 
-- Run `lfm compile` after every change; it reports each problem with its fix and the next step.
-- `lfm` prints the guide; `lfm skills` lists the process skills (research, design, implementation).
-- A page is a folder with `lfm.json` (its config and data) and `page.html` (its template).
+- Start with `lfm skills install`: it puts the research, design, implementation and site skills where
+  your agent loads them, and hooks your agent. `lfm skills <topic>` prints one without installing.
+- With hooks, every edit answers with what changed and the next step; without, run `lfm compile` after
+  each change. Its `next` line names the phase and its skill: research, design, implementation, deploy.
+- A page is a folder with `lfm.json` (its config and data), `page.html` (its template), optional
+  `page.css` and `page.js`, its `research/` and `concept.md`. A site root has `lfm-root.json`, which
+  every page inherits.
+- Never edit `output/` or `_output/`; deploy it as it is, at 0 errors and 0 warnings.
+- `lfm dev --open` previews with live reload, `lfm config <page>` shows what a page sees, and
+  `lfm rules <id>` explains a finding.
 |}
 
 let research name =

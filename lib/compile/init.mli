@@ -11,3 +11,6 @@ val apply : plan -> (unit, string) result
 
 val page_html : string
 (** The starter page.html: a page still holding it has not been built yet. *)
+
+val agents : string
+(** The AGENTS.md lfm init writes once per site root or standalone page. *)

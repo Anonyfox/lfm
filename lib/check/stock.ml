@@ -56,26 +56,29 @@ let set l =
   List.iter (fun k -> Hashtbl.replace t k ()) l;
   fun name -> Hashtbl.mem t (family name)
 
-let generic_sans =
-  set
+let generic_sans_list =
     [ "inter"; "roboto"; "arial"; "poppins"; "geist"; "system-ui"; "-apple-system";
       "blinkmacsystemfont"; "sans-serif"; "manrope"; "dm sans"; "plus jakarta sans"; "open sans";
       "montserrat"; "lato" ]
 [@@ocamlformat "disable"]
 
-let display =
-  set
+let generic_sans = set generic_sans_list
+
+let display_list =
     [ "space grotesk"; "instrument serif"; "fraunces"; "syne"; "geist"; "clash display";
       "cabinet grotesk"; "satoshi"; "general sans" ]
 [@@ocamlformat "disable"]
 
-let mono =
-  set
+let display = set display_list
+
+let mono_list =
     [ "monospace"; "ui-monospace"; "menlo"; "monaco"; "consolas"; "sf mono"; "jetbrains mono";
       "ibm plex mono"; "space mono"; "courier"; "courier new"; "roboto mono"; "fira code";
       "fira mono"; "dm mono"; "geist mono"; "chivo mono"; "source code pro"; "berkeley mono";
       "commit mono"; "martian mono" ]
 [@@ocamlformat "disable"]
+
+let mono = set mono_list
 
 (* shadcn/ui's untouched theme values. Plain white and black are left out: they say nothing. *)
 let kit_tokens =
@@ -128,3 +131,5 @@ let%test "families, kit tokens and stand-in hosts" =
   && stand_in_host "https://i.pravatar.cc/150?u=a" = Some "pravatar.cc"
   && stand_in_host "url(\"https://images.unsplash.com/photo-1\")" = Some "unsplash.com"
   && stand_in_host "/img/team.jpg" = None
+
+let families = generic_sans_list @ display_list @ mono_list

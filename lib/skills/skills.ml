@@ -1,0 +1,541 @@
+(* The skills (section 11): the process guides lfm hands to agents, as Agent Skills (agentskills.io)
+   SKILL.md files embedded in the binary. [[.Name]] placeholders are filled from code constants, so
+   a printed skill always matches the compiler that printed it; every printed or installed copy
+   carries its version and a digest of its own text, so an install can tell an untouched copy, safe
+   to replace, from one the project changed. *)
+open Lfm_base
+module R = Lfm_research.Research
+module CC = Lfm_concept.Concept_check
+
+(* The order a project uses them in; others follow by name. *)
+let lifecycle = [ "research"; "design"; "implementation"; "site" ]
+
+let rank t =
+  let rec go i = function
+    | [] -> List.length lifecycle
+    | x :: r -> if x = t then i else go (i + 1) r
+  in
+  go 0 lifecycle
+
+let topics () =
+  List.map fst Embedded.skills
+  |> List.sort (fun a b -> if rank a <> rank b then compare (rank a) (rank b) else compare a b)
+
+(* ── The facts a skill quotes ── *)
+
+let data ~version =
+  [
+    (".Version", version);
+    (".Voices", "research/" ^ R.voices_file);
+    (".Competitors", "research/" ^ R.competitors_file);
+    (".SiteVoices", "_research/" ^ R.voices_file);
+    (".SiteCompetitors", "_research/" ^ R.competitors_file);
+    (".MinVoices", string_of_int R.min_voices);
+    (".MinPlatforms", string_of_int R.min_platforms);
+    (".MinPeers", string_of_int R.min_peers);
+    (".Authors", String.concat " | " R.authors);
+    (".Methods", String.concat " | " R.methods);
+    (".PeerFacts", String.concat ", " R.peer_fields);
+    (".ConceptFile", Lfm_concept.Concept.file);
+    (".Design.MinVoiceNotes", string_of_int CC.min_voice_notes);
+    (".Design.MinPathSteps", string_of_int CC.min_path_steps);
+    (".Design.MinRejected", string_of_int CC.min_rejected);
+    (".Design.MinFacts", string_of_int CC.min_facts);
+    (".Design.MinAxes", string_of_int CC.min_axes);
+    (".Design.MinSparks", string_of_int CC.min_sparks);
+    (".Design.MaxSparks", string_of_int CC.max_sparks);
+    (".Design.MinDirections", string_of_int CC.min_directions);
+    (".Design.MinSpine", string_of_int CC.min_spine);
+    (".Design.MinColors", string_of_int CC.min_colors);
+    (".Design.MinCopy", string_of_int CC.min_copy);
+  ]
+
+(* Every [[key]] replaced by its value; an unknown key is an error, as a typo must never ship. *)
+let fill ~data text =
+  let b = Buffer.create (String.length text) in
+  let rec go i =
+    match Text.find ~from:i text "[[" with
+    | None ->
+        Buffer.add_string b (String.sub text i (String.length text - i));
+        Ok (Buffer.contents b)
+    | Some a -> (
+        Buffer.add_string b (String.sub text i (a - i));
+        match Text.find ~from:a text "]]" with
+        | None -> Error "an unclosed [["
+        | Some e -> (
+            let key = String.trim (String.sub text (a + 2) (e - a - 2)) in
+            match List.assoc_opt key data with
+            | Some v ->
+                Buffer.add_string b v;
+                go (e + 2)
+            | None -> Error ("no value for [[" ^ key ^ "]]")))
+  in
+  go 0
+
+(* ── Frontmatter and stamp ── *)
+
+let frontmatter text =
+  match Text.drop_prefix ~prefix:"---\n" text with
+  | None -> Error "missing --- frontmatter"
+  | Some rest -> (
+      match Text.find rest "\n---\n" with
+      | None -> Error "missing --- frontmatter"
+      | Some e ->
+          let field k =
+            List.find_map (fun l -> Text.drop_prefix ~prefix:(k ^ ": ") l) (String.split_on_char '\n' (String.sub rest 0 e))
+          in
+          match (field "name", field "description") with
+          | Some n, Some d when n <> "" && d <> "" -> Ok (n, d)
+          | _ -> Error "frontmatter needs name and description")
+[@@ocamlformat "disable"]
+
+let version_key = "lfm-version"
+let digest_key = "lfm-sha256"
+let digest s = Digestif.SHA256.(to_hex (digest_string s))
+
+(* The metadata block added to the frontmatter: the version, and the digest of the text with an
+   empty digest. *)
+let stamp text ~version =
+  let rest = Option.value (Text.drop_prefix ~prefix:"---\n" text) ~default:text in
+  let e = Option.value (Text.find rest "\n---\n") ~default:0 in
+  let head = String.sub rest 0 e and body = String.sub rest (e + 5) (String.length rest - e - 5) in
+  let unsigned =
+    Printf.sprintf "---\n%s\nmetadata:\n  %s: %S\n  %s: \"\"\n---\n%s" head version_key version
+      digest_key body
+  in
+  Text.replace_all unsigned ~sub:(digest_key ^ ": \"\"")
+    ~by:(digest_key ^ ": \"" ^ digest unsigned ^ "\"")
+
+type skill = { topic : string; name : string; description : string; text : string }
+
+let render ~version topic =
+  match List.assoc_opt topic Embedded.skills with
+  | None -> Error ("no skill " ^ topic)
+  | Some source -> (
+      match fill ~data:(data ~version) source with
+      | Error e -> Error ("skill " ^ topic ^ ": " ^ e)
+      | Ok text -> (
+          match frontmatter text with
+          | Error e -> Error ("skill " ^ topic ^ ": " ^ e)
+          | Ok (name, description) -> Ok { topic; name; description; text = stamp text ~version }))
+
+(* Every skill, in lifecycle order, rendered once per version. A skill that does not render is a bug
+   the tests catch. *)
+let rendered = Hashtbl.create 2
+let rendered_lock = Mutex.create ()
+
+let all ~version =
+  Mutex.protect rendered_lock (fun () ->
+      match Hashtbl.find_opt rendered version with
+      | Some l -> l
+      | None ->
+          let l = List.filter_map (fun t -> Result.to_option (render ~version t)) (topics ()) in
+          Hashtbl.replace rendered version l;
+          l)
+
+let get ~version topic =
+  if String.exists (fun c -> c = '/' || c = '.') topic || not (List.mem_assoc topic Embedded.skills)
+  then None
+  else Result.to_option (render ~version topic)
+
+let root = Embedded.root
+
+(* ── Copies on disk ── *)
+
+let agents_dir = ".agents/skills"
+let claude_dir = ".claude/skills"
+
+type state = Current | Outdated | Modified | Foreign
+type copy = { name : string; path : string; version : string; state : state }
+
+let state_name = function
+  | Current -> "current"
+  | Outdated -> "outdated"
+  | Modified -> "modified"
+  | Foreign -> "foreign"
+
+(* The value of a metadata line ("  lfm-version: \"0.3.0\""), and the line. *)
+let meta text key =
+  List.find_map
+    (fun l ->
+      match Text.drop_prefix ~prefix:("  " ^ key ^ ": \"") l with
+      | Some v when String.ends_with ~suffix:"\"" v -> Some (String.sub v 0 (String.length v - 1), l)
+      | _ -> None)
+    (String.split_on_char '\n' text)
+
+(* How a copy relates to this binary's rendering [want] ("" for a skill it no longer has). *)
+let inspect text ~want =
+  let version = match meta text version_key with Some (v, _) -> v | None -> "" in
+  match meta text digest_key with
+  | None -> (version, Foreign)
+  | Some _ when text = want -> (version, Current)
+  | Some (d, line) ->
+      let unsigned = Text.replace_all text ~sub:line ~by:("  " ^ digest_key ^ ": \"\"") in
+      if digest unsigned <> d then (version, Modified) else (version, Outdated)
+
+(* The lfm-* skills in one skills folder. An unreadable copy is an error, never a missing one: an
+   install would otherwise replace it. *)
+let scan ~version dir =
+  let current = List.map (fun (s : skill) -> (s.name, s.text)) (all ~version) in
+  match Sys.readdir dir with
+  | exception Sys_error _ -> Ok []
+  | names ->
+      List.fold_left
+        (fun acc n ->
+          Result.bind acc (fun copies ->
+              if not (String.starts_with ~prefix:"lfm-" n) then Ok copies
+              else
+                let file = Filename.concat (Filename.concat dir n) "SKILL.md" in
+                match Unix.stat file with
+                | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> Ok copies
+                | exception Unix.Unix_error (e, _, _) -> Error (file ^ ": " ^ Unix.error_message e)
+                | _ -> (
+                    match In_channel.with_open_bin file In_channel.input_all with
+                    | exception Sys_error m -> Error m
+                    | text ->
+                        let version, state = inspect text ~want:(Option.value ~default:"" (List.assoc_opt n current)) in
+                        Ok (copies @ [ { name = n; path = file; version; state } ]))))
+        (Ok []) (List.sort compare (Array.to_list names))
+[@@ocamlformat "disable"]
+
+(* The lfm skills an agent working in [dir] may load: the skill folders of [dir] and every folder
+   above it, the home folder included. A folder reached twice through links counts once. *)
+let find ~version dir =
+  let seen = Hashtbl.create 8 in
+  let rec up d acc =
+    let acc =
+      List.fold_left
+        (fun acc rel ->
+          let folder = Filename.concat d rel in
+          match Unix.realpath folder with
+          | exception Unix.Unix_error _ -> acc
+          | real when Hashtbl.mem seen real -> acc
+          | real -> (
+              Hashtbl.replace seen real ();
+              match scan ~version folder with Ok c -> acc @ c | Error _ -> acc))
+        acc [ agents_dir; claude_dir ]
+    in
+    let p = Filename.dirname d in
+    if p = d then acc else up p acc
+  in
+  up (Fs.absolute dir) []
+
+type change = { cname : string; cpath : string; action : string; reason : string }
+
+(* Replaces [file] atomically, creating its folders. *)
+let write file text =
+  Fs.mkdir_p (Filename.dirname file);
+  let tmp = Filename.temp_file ~temp_dir:(Filename.dirname file) ".SKILL.md." "" in
+  match
+    Out_channel.with_open_bin tmp (fun oc -> output_string oc text);
+    Unix.chmod tmp 0o644;
+    Sys.rename tmp file
+  with
+  | () -> ()
+  | exception e ->
+      (try Sys.remove tmp with Sys_error _ -> ());
+      raise e
+
+let describe = function Foreign -> "not written by lfm" | _ -> "changed in this project"
+
+(* Every skill into [dir] (a skills folder), each as <name>/SKILL.md. Copies the project changed, and
+   SKILL.md files lfm did not write, are kept unless [force]. Untouched copies of skills this binary
+   no longer has are removed. Other files in a skill folder are never touched. *)
+let install ~version ~force dir =
+  Result.bind (scan ~version dir) (fun existing ->
+      try
+        let changes =
+          List.map
+            (fun (s : skill) ->
+              let file = Filename.concat (Filename.concat dir s.name) "SKILL.md" in
+              let action, reason =
+                match List.find_opt (fun (c : copy) -> c.name = s.name) existing with
+                | None -> ("created", "")
+                | Some { state = Current; _ } -> ("unchanged", "")
+                | Some ({ state = Outdated; _ } as c) -> ("updated", if c.version <> version then "was lfm " ^ c.version else "")
+                | Some c when force -> ("replaced", describe c.state)
+                | Some c -> ("kept", describe c.state ^ "; --force replaces it")
+              in
+              if List.mem action [ "created"; "updated"; "replaced" ] then write file s.text;
+              { cname = s.name; cpath = file; action; reason })
+            (all ~version)
+        in
+        let names = List.map (fun (s : skill) -> s.name) (all ~version) in
+        let removed =
+          List.filter_map
+            (fun (c : copy) ->
+              if List.mem c.name names || c.state <> Outdated then None
+              else (
+                Sys.remove c.path;
+                (try Unix.rmdir (Filename.dirname c.path) with Unix.Unix_error _ -> ());
+                Some { cname = c.name; cpath = c.path; action = "removed"; reason = "no longer part of lfm" }))
+            existing
+        in
+        Ok (changes @ removed)
+      with Sys_error m | Failure m -> Error m | Unix.Unix_error (e, _, p) -> Error (p ^ ": " ^ Unix.error_message e))
+[@@ocamlformat "disable"]
+
+(* ── Where an install writes ── *)
+
+type folder = { rel : string; readers : string; why : string }
+
+let readers rel =
+  if rel = agents_dir then "Codex, Cursor, OpenCode, Gemini CLI and GitHub Copilot"
+  else "Claude Code"
+
+(* The folders [lfm skills install] writes to: as asked; else those that already hold lfm skills;
+   else .claude/skills when Claude Code runs this or the project has only a .claude folder; else
+   .agents/skills, the shared default. *)
+let choose ~version ~agents ~claude ~claude_code base =
+  let f rel why = { rel; readers = readers rel; why } in
+  let asked = (if agents then [ f agents_dir "as asked" ] else []) @ if claude then [ f claude_dir "as asked" ] else [] in
+  if asked <> [] then asked
+  else
+    let holding =
+      List.filter_map
+        (fun rel ->
+          match scan ~version (Filename.concat base rel) with
+          | Ok (_ :: _) -> Some (f rel "where lfm skills already were")
+          | _ -> None)
+        [ agents_dir; claude_dir ]
+    in
+    if holding <> [] then holding
+    else if claude_code then [ f claude_dir "since Claude Code runs this" ]
+    else if Sys.file_exists (Filename.concat base ".claude") && not (Sys.file_exists (Filename.concat base ".agents")) then
+      [ f claude_dir "since the project has a .claude folder" ]
+    else [ f agents_dir "the shared default" ]
+[@@ocamlformat "disable"]
+
+(* ── Tests ── *)
+
+let v = "1.2.3"
+let skills_of () = all ~version:v
+
+let frontmatter_values text =
+  match Text.find text "\n---\n" with
+  | Some e -> String.split_on_char '\n' (String.sub text 4 (e - 4))
+  | None -> []
+
+let body text =
+  match Text.find ~from:4 text "\n---\n" with
+  | Some e -> String.sub text (e + 5) (String.length text - e - 5)
+  | None -> text
+
+let%test "every skill follows the Agent Skills spec and lfm's own rules" =
+  let ss = skills_of () in
+  List.length ss = List.length (topics ())
+  && List.for_all
+       (fun (s : skill) ->
+         let name_ok =
+           s.name = "lfm-" ^ s.topic
+           && String.length s.name <= 64
+           && String.for_all (fun c -> (c >= 'a' && c <= 'z') || c = '-') s.name
+         in
+         let dl = Utf8.length s.description in
+         let desc_ok =
+           dl >= 200 && dl <= 1024
+           && Text.contains s.description "Use "
+           && Text.contains s.description "Not for"
+         in
+         (* YAML stays trivial: no value holds ": ", "<" or ">". *)
+         let values_ok =
+           List.for_all
+             (fun l ->
+               match Text.find l ": " with
+               | Some i when not (String.starts_with ~prefix:" " l) ->
+                   let value = String.sub l (i + 2) (String.length l - i - 2) in
+                   not
+                     (Text.contains value ": " || String.contains value '<'
+                    || String.contains value '>')
+               | _ -> true)
+             (frontmatter_values s.text)
+         in
+         let b = body s.text in
+         let lines = List.length (String.split_on_char '\n' b) in
+         let banned =
+           [ "[["; "]]"; "\xe2\x80\x94"; "TODO"; "MUST"; "NEVER"; "mcp__"; "WebSearch"; "WebFetch" ]
+         in
+         let ok =
+           name_ok && desc_ok && values_ok && lines <= 250
+           && String.length b / 4 <= 5000
+           && List.for_all (fun w -> not (Text.contains s.text w)) banned
+           && Text.contains s.text "metadata:\n  lfm-version: \"1.2.3\"\n  lfm-sha256: \""
+         in
+         if not ok then
+           prerr_endline
+             (Printf.sprintf "skill %s: name %b desc %b (%d) values %b lines %d tokens %d banned %s"
+                s.topic name_ok desc_ok dl values_ok lines
+                (String.length b / 4)
+                (String.concat "," (List.filter (Text.contains s.text) banned)));
+         ok)
+       ss
+
+let%test "a topic is a skill's name, nothing else" =
+  (match get ~version:v "research" with
+    | Some (s : skill) -> s.name = "lfm-research" && Text.contains s.text "research/human-voices.md"
+    | None -> false)
+  && List.for_all
+       (fun t -> get ~version:v t = None)
+       [ "nope"; "../research"; "research/SKILL.md"; "" ]
+
+let%test "an unknown placeholder never ships" =
+  fill ~data:(data ~version:v) "a [[.Nope]] b" = Error "no value for [[.Nope]]"
+  && fill ~data:(data ~version:v) "a [[.MinVoices]] b" = Ok "a 60 b"
+
+let%test "the research skill carries its non-negotiables early, and the real minimums" =
+  match get ~version:v "research" with
+  | None -> false
+  | Some (s : skill) ->
+      let first =
+        String.concat "\n" (List.filteri (fun i _ -> i < 44) (String.split_on_char '\n' s.text))
+      in
+      List.for_all (Text.contains first)
+        [ "Verbatim or nothing"; "Never write from memory"; "Read before write" ]
+      && List.for_all (Text.contains s.text)
+           [ "60 voices"; "5 platforms"; "12 peers"; "research/competitor-analysis.md"; "SV001" ]
+
+(* The text between <example> and </example>, each. *)
+let examples text =
+  let rec go i acc =
+    match Text.find ~from:i text "<example>\n" with
+    | None -> List.rev acc
+    | Some a -> (
+        match Text.find ~from:a text "</example>" with
+        | Some e -> go (e + 1) (String.sub text (a + 10) (e - a - 10) :: acc)
+        | None -> List.rev acc)
+  in
+  go 0 []
+
+let%test "the research skill's examples parse with the real parser" =
+  match get ~version:v "research" with
+  | None -> false
+  | Some (s : skill) ->
+      let ex = examples s.text in
+      let batch =
+        "## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n"
+      in
+      List.length ex >= 3
+      && List.for_all
+           (fun e ->
+             if String.starts_with ~prefix:"### V" e then
+               snd (R.parse_voices ("# Human voices: X\n\n" ^ batch ^ e)) = []
+             else if String.starts_with ~prefix:"### P" e then
+               let _, ps =
+                 R.parse_competitors
+                   ("# Competitor analysis: X\n\n## Batch 2026-10-17 \xc2\xb7 from zero\n\n" ^ e)
+               in
+               ps = []
+             else if String.starts_with ~prefix:"## Batch" e then
+               snd (R.parse_voices ("# Human voices: X\n\n" ^ e)) = []
+             else false)
+           ex
+
+let%test
+    "the design skill's concept template parses with the real parser, and quotes the real minimums"
+    =
+  match get ~version:v "design" with
+  | None -> false
+  | Some (s : skill) -> (
+      match Text.find s.text "```markdown\n# Concept:" with
+      | None -> false
+      | Some a ->
+          let start = a + 12 in
+          let e = Option.get (Text.find ~from:start s.text "\n```") in
+          let template = String.sub s.text start (e - start + 1) in
+          let _, problems, last = Lfm_concept.Concept.parse ~file:"concept.md" template in
+          let doc, _, _ = Lfm_concept.Concept.parse ~file:"concept.md" template in
+          problems = []
+          && Lfm_concept.Concept.missing doc ~file:"concept.md" ~last_line:last = []
+          && List.for_all (Text.contains s.text)
+               [
+                 "least 8 observations";
+                 "At least 10 checked facts";
+                 "3 to 5 details";
+                 "at least 8 directions";
+               ])
+
+(* ── Copies and installs ── *)
+
+let%fixture in_dir f = Lfm_testkit.with_temp_dir "lfm-skills" f
+
+let%test "a stamp tells current, outdated, modified and foreign copies apart" =
+  let (s : skill) = List.hd (skills_of ()) in
+  let older = Option.get (get ~version:"1.0.0" s.topic) in
+  inspect s.text ~want:s.text = ("1.2.3", Current)
+  && inspect older.text ~want:s.text = ("1.0.0", Outdated)
+  && snd (inspect (older.text ^ "edit") ~want:s.text) = Modified
+  && snd (inspect "---\nname: lfm-research\n---\n" ~want:s.text) = Foreign
+
+let actions r =
+  match r with
+  | Ok cs -> List.map (fun (c : change) -> (c.action, c.cname, c.reason)) cs
+  | Error _ -> []
+
+let%test "install updates untouched copies only, removes dropped ones, and keeps other files" =
+  in_dir @@ fun d ->
+  let dir = Filename.concat d agents_dir in
+  let names = List.map (fun (s : skill) -> s.name) (skills_of ()) in
+  let first = actions (install ~version:"1.0.0" ~force:false dir) in
+  let again = actions (install ~version:"1.0.0" ~force:false dir) in
+  (* The project edits one copy, replaces another, adds a file, and an old lfm left a skill behind. *)
+  let file n = Filename.concat (Filename.concat dir n) "SKILL.md" in
+  let edited = List.nth names 0 and foreign = List.nth names 1 in
+  Fs.write_atomic (file edited) (Option.get (Fs.read (file edited)) ^ "mine\n");
+  Fs.write_atomic (file foreign) "---\nname: mine\n---\n";
+  Fs.write_atomic (Filename.concat (Filename.concat dir (List.nth names 2)) "notes.md") "keep";
+  Fs.write_atomic (file "lfm-gone")
+    (stamp "---\nname: lfm-gone\ndescription: gone\n---\nx" ~version:"1.0.0");
+  let update = actions (install ~version:v ~force:false dir) in
+  let forced = actions (install ~version:v ~force:true dir) in
+  first = List.map (fun n -> ("created", n, "")) names
+  && again = List.map (fun n -> ("unchanged", n, "")) names
+  && List.mem ("kept", edited, "changed in this project; --force replaces it") update
+  && List.mem ("kept", foreign, "not written by lfm; --force replaces it") update
+  && List.mem ("updated", List.nth names 2, "was lfm 1.0.0") update
+  && List.mem ("removed", "lfm-gone", "no longer part of lfm") update
+  && List.mem ("replaced", edited, "changed in this project") forced
+  && List.mem ("replaced", foreign, "not written by lfm") forced
+  && Fs.read (Filename.concat (Filename.concat dir (List.nth names 2)) "notes.md") = Some "keep"
+  && (not (Sys.file_exists (Filename.concat dir "lfm-gone")))
+  && Array.for_all
+       (fun n -> not (String.starts_with ~prefix:".SKILL.md" n))
+       (Sys.readdir (Filename.concat dir edited))
+
+let%test "an unreadable copy fails the install and stays as it is" =
+  in_dir @@ fun d ->
+  let dir = Filename.concat d agents_dir in
+  ignore (install ~version:v ~force:false dir);
+  let f = Filename.concat (Filename.concat dir "lfm-research") "SKILL.md" in
+  Unix.chmod f 0;
+  let r = install ~version:"2.0.0" ~force:true dir in
+  Unix.chmod f 0o644;
+  Result.is_error r
+  && Fs.read f = Option.map (fun (s : skill) -> s.text) (get ~version:v "research")
+
+let%test "find walks up and counts a linked folder once" =
+  in_dir @@ fun d ->
+  let project = Filename.concat d "a/b" in
+  Fs.mkdir_p project;
+  ignore (install ~version:"1.0.0" ~force:false (Filename.concat d claude_dir));
+  Unix.symlink (Filename.concat d ".claude") (Filename.concat d "a/.claude");
+  let found = find ~version:v project in
+  List.length found = List.length (topics ())
+  && List.for_all (fun (c : copy) -> c.state = Outdated && c.version = "1.0.0") found
+
+let%test
+    "install chooses as asked, then where skills are, then the running agent, then the shared \
+     default" =
+  in_dir @@ fun d ->
+  let rels l = List.map (fun (f : folder) -> f.rel) l in
+  let pick ?(agents = false) ?(claude = false) ?(claude_code = false) () =
+    rels (choose ~version:v ~agents ~claude ~claude_code d)
+  in
+  let default = pick () in
+  let running = pick ~claude_code:true () in
+  Fs.mkdir_p (Filename.concat d ".claude");
+  let claude_only = pick () in
+  ignore (install ~version:v ~force:false (Filename.concat d agents_dir));
+  let existing = pick ~claude_code:true () in
+  default = [ agents_dir ] && running = [ claude_dir ] && claude_only = [ claude_dir ]
+  && existing = [ agents_dir ]
+  && pick ~agents:true ~claude:true () = [ agents_dir; claude_dir ]

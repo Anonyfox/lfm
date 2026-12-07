@@ -226,6 +226,71 @@ let compile_cmd ~json (p : Args.parsed) =
         else [ ("briefs", `List (List.map Lfm_compile.Brief.to_json s.briefs)) ]);
     }
   in
+  (* Skill copies an older lfm wrote: told once per folder and version, always in --json. *)
+  let copies = Lfm_skills.Skills.find ~version (Sys.getcwd ()) in
+  let outdated =
+    List.filter_map
+      (fun (c : Lfm_skills.Skills.copy) ->
+        if c.state = Lfm_skills.Skills.Outdated then
+          Some (Filename.dirname (Filename.dirname c.path))
+        else None)
+      copies
+    |> List.sort_uniq compare
+  in
+  let skill_notes =
+    List.map
+      (fun folder ->
+        ( folder,
+          Printf.sprintf "lfm skills in %s are outdated; lfm skills install %s updates them"
+            (Render.relative folder)
+            (Render.relative (Filename.dirname (Filename.dirname folder))) ))
+      outdated
+  in
+  let first_time folder =
+    let cache =
+      match Sys.getenv_opt "XDG_CACHE_HOME" with
+      | Some d when d <> "" && not (Filename.is_relative d) -> d
+      | _ -> Filename.concat (Lfm_agent.Harness.home ()) ".cache"
+    in
+    let real = try Unix.realpath folder with Unix.Unix_error _ -> folder in
+    let stamp =
+      Filename.concat
+        (Filename.concat cache "lfm/skill-notices")
+        (Digest.to_hex (Digest.string (real ^ "\000" ^ version)))
+    in
+    if Sys.file_exists stamp then false
+    else (
+      (try Fs.write_atomic stamp "" with Sys_error _ | Unix.Unix_error _ -> ());
+      true)
+  in
+  let shown_notes =
+    if json then []
+    else List.filter_map (fun (f, n) -> if first_time f then Some n else None) skill_notes
+  in
+  let r =
+    if copies = [] then r
+    else
+      {
+        r with
+        data =
+          r.data
+          @ [
+              ( "skills",
+                `List
+                  (List.map
+                     (fun (c : Lfm_skills.Skills.copy) ->
+                       `Assoc
+                         [
+                           ("name", `String c.name);
+                           ("path", `String c.path);
+                           ("version", `String c.version);
+                           ("state", `String (Lfm_skills.Skills.state_name c.state));
+                         ])
+                     copies) );
+              ("skillNotes", `List (List.map (fun (_, n) -> `String n) skill_notes));
+            ];
+      }
+  in
   (* Inside a harness without lfm's hooks, the agent learns it here, where it is already looking. *)
   let unhooked =
     List.map
@@ -236,7 +301,7 @@ let compile_cmd ~json (p : Args.parsed) =
           h.name)
       (Lfm_agent.Agent.unhooked ())
   in
-  let body _ = String.concat "" (List.map (fun l -> "  " ^ l ^ "\n") unhooked) in
+  let body _ = String.concat "" (List.map (fun l -> "  " ^ l ^ "\n") (unhooked @ shown_notes)) in
   let r =
     if unhooked = [] then r
     else { r with data = r.data @ [ ("hooks", `List (List.map (fun l -> `String l) unhooked)) ] }
@@ -340,10 +405,10 @@ let init_cmd ~json (p : Args.parsed) =
                     (List.length plan.files))
                ~next:
                  (match plan.kind with
-                 | `Site_page -> "run lfm compile, then start with research: lfm skills research"
+                 | `Site_page -> "follow lfm's next step for the page, which starts with research"
                  | _ ->
-                     "set url and language in the config, run lfm compile, then start with \
-                      research: lfm skills research")))
+                     "set url and language in the config, run lfm skills install, then follow \
+                      lfm's next step, which starts with research")))
 
 let version_cmd ~json (_ : Args.parsed) =
   let engines = Lfm_native.engines () in
@@ -706,6 +771,129 @@ let%test "lfm rules: the catalogue, a family, a rule explained, a near miss as a
   && exit_code ~strict:false miss = 2
   && List.exists (fun (d : Diagnostic.t) -> Text.contains d.fix "copy.tells") miss.findings
 
+(* lfm skills [topic] | install [dir] [--agents] [--claude] [--global] [--force] (section 11). *)
+let skills_cmd ~json (p : Args.parsed) =
+  let module S = Lfm_skills.Skills in
+  let flag f = List.mem_assoc f p.flags in
+  let usage message fix =
+    print_report ~json ~strict:false
+      (Report.make "skills" ~findings:[ Rule.report Cli_rules.usage message ~fix ] ~next:"run lfm skills for the list")
+  in
+  let outdated root =
+    (* One note per folder holding copies an older lfm wrote. *)
+    List.filter_map (fun (c : S.copy) -> if c.state = S.Outdated then Some (Filename.dirname (Filename.dirname c.path)) else None)
+      (S.find ~version root)
+    |> List.sort_uniq compare
+    |> List.map (fun folder ->
+           Printf.sprintf "lfm skills in %s are outdated; lfm skills install %s updates them" (Render.relative folder)
+             (Render.relative (Filename.dirname (Filename.dirname folder))))
+  in
+  match p.positionals with
+  | "install" :: rest -> (
+      match rest with
+      | _ :: _ :: _ -> usage "lfm skills install takes one directory." "Name one directory, or none for here."
+      | [ d ] when flag "global" -> usage (Printf.sprintf "--global installs into the home directory; leave out %s." (Text.quote d)) "Drop the directory, or drop --global."
+      | _ -> (
+          let base, shown =
+            match rest with
+            | [ d ] -> (d, d)
+            | _ -> if flag "global" then (Lfm_agent.Harness.home (), "~") else (".", ".")
+          in
+          if not (Sys.file_exists base && Sys.is_directory base) then usage (shown ^ " is no directory.") "Name an existing directory."
+          else
+            let claude_code = match Lfm_agent.Registry.find "claude" with Some h -> h.detect () | None -> false in
+            let folders = S.choose ~version ~agents:(flag "agents") ~claude:(flag "claude") ~claude_code base in
+            let results =
+              List.map
+                (fun (f : S.folder) ->
+                  let label = if shown = "." then f.rel else Filename.concat shown f.rel in
+                  (f, label, S.install ~version ~force:(flag "force") (Filename.concat base f.rel)))
+                folders
+            in
+            let failures =
+              List.filter_map
+                (fun (_, label, r) ->
+                  match r with
+                  | Error e -> Some (Rule.report Cli_rules.skills_install (Printf.sprintf "Could not install into %s: %s." label e) ~fix:"Run it where the folder is writable, or name another folder.")
+                  | Ok _ -> None)
+                results
+            in
+            (* Inside a harness, its hooks come with the skills (section 8). *)
+            let hooks = List.map (fun (h, s) -> Lfm_agent.Agent.here_message h s) (Lfm_agent.Agent.hook_here ()) in
+            let both =
+              List.for_all (fun rel -> match S.scan ~version (Filename.concat base rel) with Ok (_ :: _) -> true | _ -> false) [ S.agents_dir; S.claude_dir ]
+            in
+            let other, other_flag = if (List.hd folders).rel = S.claude_dir then (S.agents_dir, "--agents") else (S.claude_dir, "--claude") in
+            let notes =
+              (if both then [ "lfm skills are in both .agents/skills and .claude/skills; OpenCode and Cursor read both and list each skill twice. Keep both only when Claude Code and another agent share this project." ]
+               else [ Printf.sprintf "For %s, add %s (lfm skills install %s)." (S.readers other) other other_flag ])
+              @ hooks
+            in
+            let body caps =
+              String.concat ""
+                (List.map
+                   (fun ((f : S.folder), label, r) ->
+                     match r with
+                     | Error _ -> ""
+                     | Ok changes ->
+                         let head = Printf.sprintf "  %s %s %s\n" (T.styled caps T.Bold "\xe2\x9c\x93") label (T.styled caps T.Dim ("for " ^ f.readers ^ ", " ^ f.why)) in
+                         if changes <> [] && List.for_all (fun (c : S.change) -> c.action = "unchanged") changes then
+                           head ^ Printf.sprintf "    %s\n" (T.styled caps T.Dim (Printf.sprintf "all %d skills are current" (List.length changes)))
+                         else
+                           head
+                           ^ String.concat ""
+                               (List.map
+                                  (fun (c : S.change) ->
+                                    Printf.sprintf "    %-9s %s%s\n" c.action c.cname (if c.reason = "" then "" else "  " ^ T.styled caps T.Dim c.reason))
+                                  changes))
+                   results)
+              ^ "\n" ^ String.concat "" (List.map (fun n -> "  " ^ n ^ "\n") notes)
+            in
+            let installed =
+              List.concat_map
+                (fun (_, _, r) ->
+                  match r with
+                  | Ok changes -> List.map (fun (c : S.change) -> `Assoc [ ("name", `String c.cname); ("path", `String c.cpath); ("action", `String c.action); ("reason", `String c.reason) ]) changes
+                  | Error _ -> [])
+                results
+            in
+            print_report ~json ~strict:false ~body
+              (Report.make "skills" ~findings:failures
+                 ~headline:(Printf.sprintf "installed %d skills" (List.length (S.all ~version)))
+                 ~data:[ ("installed", `List installed); ("notes", `List (List.map (fun n -> `String n) notes)) ]
+                 ~next:"agents pick a skill by its description; one not loaded in this session reads the same text with lfm skills <topic>. A page starts with research")))
+  | _ when List.exists flag [ "agents"; "claude"; "global"; "force" ] ->
+      let f = List.find flag [ "agents"; "claude"; "global"; "force" ] in
+      usage ("--" ^ f ^ " belongs to lfm skills install.") ("Run lfm skills install --" ^ f ^ ".")
+  | [] ->
+      let all = S.all ~version in
+      let width = List.fold_left (fun m (s : S.skill) -> max m (String.length s.topic)) 0 all in
+      let first (s : S.skill) = match Text.find s.description ". " with Some i -> String.sub s.description 0 (i + 1) | None -> s.description in
+      let notes = outdated (Sys.getcwd ()) in
+      let body caps =
+        String.concat ""
+          (List.map (fun (s : S.skill) -> Printf.sprintf "  %s  %s\n" (T.styled caps T.Bold (Printf.sprintf "%-*s" width s.topic)) (first s)) all)
+        ^ String.concat "" (List.map (fun n -> "\n  " ^ T.styled caps T.Dim n ^ "\n") notes)
+      in
+      print_report ~json ~strict:false ~body
+        (Report.make "skills" ~headline:"skills for agents, in the order a page needs them"
+           ~data:
+             [ ("skills", `List (List.map (fun (s : S.skill) -> `Assoc [ ("topic", `String s.topic); ("name", `String s.name); ("description", `String s.description) ]) all));
+               ("notes", `List (List.map (fun n -> `String n) notes)) ]
+           ~next:"lfm skills <topic> prints one; lfm skills install puts all of them where your agent loads them")
+  | [ topic ] -> (
+      match S.get ~version topic with
+      | Some s ->
+          if json then print_report ~json ~strict:false (Report.make "skills" ~data:[ ("topic", `String s.topic); ("name", `String s.name); ("text", `String s.text) ] ~next:"follow it")
+          else (quietly (fun () -> print_string s.text); 0)
+      | None ->
+          usage
+            (Printf.sprintf "No skill named %s.%s" (Text.quote topic)
+               (match Fuzzy.closest topic (S.topics ()) with Some t -> Printf.sprintf " Did you mean %s?" t | None -> ""))
+            ("Run lfm skills for the list: " ^ String.concat ", " (S.topics ()) ^ "."))
+  | _ -> usage "lfm skills takes one topic, or install and a directory." "Name one topic, or use lfm skills install [directory]."
+[@@ocamlformat "disable"]
+
 (* The commands the rewrite has; every other command in Spec answers that it is not here yet. *)
 let handlers =
   [
@@ -718,6 +906,7 @@ let handlers =
     ("fmt", fmt_cmd);
     ("agent", agent_cmd);
     ("dev", dev_cmd);
+    ("skills", skills_cmd);
   ]
 
 let run (p : Args.parsed) =
@@ -820,3 +1009,228 @@ let%test "a command-line mistake exits 2, whichever command reports it" =
   exit_code ~strict:false (Report.make "config" ~findings:[ usage ] ~next:"n") = 2
   && exit_code ~strict:false (Report.make "config" ~next:"n") = 0
   && match Args.parse [ "bogus" ] with Args.Usage_error _ -> true | _ -> false
+
+(* ── The guidance agents read (section 11) ── *)
+
+let%test "the root SKILL.md names every skill, and only commands and topics lfm has" =
+  let module S = Lfm_skills.Skills in
+  let text = S.root in
+  let words_after prefix =
+    let rec go i acc =
+      match Text.find ~from:i text prefix with
+      | None -> acc
+      | Some a ->
+          let s = a + String.length prefix in
+          let e = ref s in
+          while !e < String.length text && ((text.[!e] >= 'a' && text.[!e] <= 'z') || text.[!e] = '-') do incr e done;
+          go !e (String.sub text s (!e - s) :: acc)
+    in
+    go 0 []
+  in
+  let commands = List.map (fun (c : Spec.command) -> c.name) Spec.commands in
+  (match S.frontmatter text with
+  | Ok (name, d) -> name = "lfm" && Utf8.length d >= 200 && Utf8.length d <= 1024 && Text.contains d "Use when" && Text.contains d "Not for"
+  | Error _ -> false)
+  && List.for_all (fun t -> Text.contains text ("lfm-" ^ t)) (S.topics ())
+  && List.for_all (fun w -> w = "" || List.mem w commands) (words_after "`lfm ")
+  && List.for_all (fun w -> w = "" || w = "install" || List.mem w (S.topics ())) (words_after "`lfm skills ")
+[@@ocamlformat "disable"]
+
+(* Any concrete look in guidance becomes what a generator makes: a font, a colour, a style word or an
+   example value is copied, not considered. Guidance names criteria, quantities and slots. *)
+let common_families =
+  [
+    "lora";
+    "literata";
+    "georgia";
+    "garamond";
+    "eb garamond";
+    "source serif";
+    "source sans";
+    "ibm plex";
+    "ibm plex sans";
+    "merriweather";
+    "playfair";
+    "playfair display";
+    "helvetica";
+    "verdana";
+    "times new roman";
+    "noto sans";
+    "noto serif";
+    "nunito";
+    "raleway";
+    "work sans";
+    "oswald";
+    "libre baskerville";
+    "crimson";
+  ]
+
+let registers =
+  [
+    "modern";
+    "premium";
+    "clean";
+    "minimal";
+    "minimalist";
+    "elegant";
+    "sleek";
+    "luxury";
+    "luxurious";
+    "bold";
+    "playful";
+    "warm";
+    "cozy";
+    "friendly";
+    "professional";
+    "sophisticated";
+    "vibrant";
+    "fresh";
+    "edgy";
+    "classic";
+    "timeless";
+    "editorial";
+    "technical";
+    "corporate";
+    "trendy";
+    "stylish";
+    "chic";
+    "rustic";
+    "whimsical";
+    "quirky";
+    "calm";
+    "airy";
+    "quiet";
+  ]
+
+(* The uses of those words that name no style, each with why. *)
+let allowed =
+  [
+    ("warm", "never cream, beige, ivory or other warm off-whites", "a prohibited colour range");
+    ("warm", "warm off-whites and", "a prohibited colour range");
+    ("professional", "a professional answering", "a research role of who wrote a voice");
+  ]
+
+let word_char c =
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_'
+
+(* [w] in [s] with neither a word character nor [extra] beside it. *)
+let whole ?(extra = "") s w =
+  let n = String.length s and m = String.length w in
+  let edge i = i < 0 || i >= n || not (word_char s.[i] || String.contains extra s.[i]) in
+  let rec go i =
+    match Text.find ~from:i s w with
+    | Some k -> (edge (k - 1) && edge (k + m)) || go (k + 1)
+    | None -> false
+  in
+  m > 0 && go 0
+
+let colour_value line =
+  let n = String.length line in
+  let hex i =
+    let rec count j =
+      if j < n && String.contains "0123456789abcdefABCDEF" line.[j] then count (j + 1) else j
+    in
+    let e = count (i + 1) in
+    let len = e - i - 1 in
+    len >= 3 && len <= 8
+    && (i = 0 || not (word_char line.[i - 1] || line.[i - 1] = '&'))
+    && (e >= n || not (word_char line.[e] || line.[e] = '-'))
+  in
+  let rec hashes i =
+    match String.index_from_opt line i '#' with Some k -> hex k || hashes (k + 1) | None -> false
+  in
+  hashes 0
+  || List.exists
+       (fun f ->
+         whole line (f ^ "(")
+         || Text.contains line (" " ^ f ^ "(")
+         || String.starts_with ~prefix:(f ^ "(") line)
+       [ "rgb"; "rgba"; "hsl"; "hsla"; "oklch"; "oklab"; "lab"; "lch" ]
+
+let example_value line =
+  List.exists
+    (fun lead ->
+      let rec go i =
+        match Text.find ~from:i line lead with
+        | None -> false
+        | Some k ->
+            let j = ref (k + String.length lead) in
+            while !j < String.length line && String.contains " :," line.[!j] do
+              incr j
+            done;
+            !j > k + String.length lead
+            && !j < String.length line
+            && (line.[!j] = '"'
+               || Text.at line !j "\xe2\x80\x9c"
+               || (line.[!j] >= 'A' && line.[!j] <= 'Z'))
+            || go (k + 1)
+      in
+      go 0)
+    [ "e.g."; "for example"; "such as" ]
+
+let plants ?(styles = true) text used =
+  List.concat
+    (List.mapi
+       (fun n line ->
+         let low = String.lowercase_ascii line in
+         let at kind what = Printf.sprintf "%s %S in line %d: %s" kind what (n + 1) (String.trim line) in
+         List.filter_map
+           (fun f ->
+             if (not (String.starts_with ~prefix:"-" f)) && f <> "sans-serif" && f <> "monospace" && whole ~extra:"-" low f then Some (at "font" f) else None)
+           (Lfm_check.Stock.families @ common_families)
+         @ (if colour_value line then [ at "colour" line ] else [])
+         @ (if example_value line then [ at "example value" line ] else [])
+         @
+         if not styles then []
+         else
+           List.filter_map
+             (fun w ->
+               if not (whole low w) then None
+               else
+                 match List.find_opt (fun (aw, phrase, _) -> aw = w && Text.contains low phrase) allowed with
+                 | Some ((_, phrase, _) as a) -> Hashtbl.replace used phrase (); ignore a; None
+                 | None -> Some (at "style word" w))
+             registers)
+       (String.split_on_char '\n' text))
+[@@ocamlformat "disable"]
+
+let%test "guidance plants no defaults: skills, the root SKILL.md and the AGENTS.md lfm init writes"
+    =
+  let used = Hashtbl.create 8 in
+  let texts =
+    ("SKILL.md", Lfm_skills.Skills.root)
+    :: ("AGENTS.md", Lfm_compile.Init.agents)
+    :: List.map
+         (fun (s : Lfm_skills.Skills.skill) -> ("skill " ^ s.topic, s.text))
+         (Lfm_skills.Skills.all ~version:"dev")
+  in
+  let found =
+    List.concat_map (fun (name, t) -> List.map (fun p -> name ^ ": " ^ p) (plants t used)) texts
+  in
+  List.iter prerr_endline found;
+  let unused = List.filter (fun (_, phrase, _) -> not (Hashtbl.mem used phrase)) allowed in
+  List.iter
+    (fun (w, p, _) -> prerr_endline (Printf.sprintf "allowed phrase never used: %s %S" w p))
+    unused;
+  found = [] && unused = []
+
+(* Example values in rule help that name what the rule detects, so an author recognises a finding. *)
+let allowed_hints = [ "such as \"trusted by\""; "such as \"Learn more\"" ]
+
+let%test "no rule's summary or help suggests a font, a colour or an example value" =
+  let used = Hashtbl.create 1 in
+  let found =
+    List.concat_map
+      (fun r ->
+        List.map
+          (fun p -> Rule_id.to_string (Rule.id r) ^ ": " ^ p)
+          (plants ~styles:false
+             (List.fold_left
+                (fun t h -> Text.replace_all t ~sub:h ~by:"")
+                (Rule.summary r ^ "\n" ^ Option.value ~default:"" (Rule.help r))
+                allowed_hints)
+             used))
+      (Rule.catalogue ())
+  in
+  List.iter prerr_endline found;
+  found = []

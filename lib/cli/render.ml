@@ -35,7 +35,14 @@ let printable s =
 let cwd = lazy (Sys.getcwd ())
 
 let relative f =
-  let f = Fs.relative ~base:(Lazy.force cwd) f in
+  (* The working folder as the shell spells it or through its links: macOS's /var is /private/var. *)
+  let base = Lazy.force cwd in
+  let real p = try Unix.realpath p with Unix.Unix_error _ -> p in
+  let f =
+    if Fs.is_under ~dir:base f || not (Fs.is_under ~dir:(real base) f) then f
+    else Filename.concat base (Fs.relative ~base:(real base) f)
+  in
+  let f = Fs.relative ~base f in
   match Text.drop_prefix ~prefix:"./" f with Some r when r <> "" -> r | _ -> f
 
 (* A file:// URL for a path: every byte outside the unreserved set and "/" percent-encoded, so spaces,
@@ -104,10 +111,14 @@ let finding caps { first = d; count = n } =
 let report ?body caps (r : Report.t) =
   let b = Buffer.create 512 in
   Option.iter (fun h -> Buffer.add_string b (printable h ^ "\n\n")) r.headline;
+  (* A body with nothing to say adds no blank line. *)
   Option.iter
     (fun f ->
-      Buffer.add_string b (f caps);
-      Buffer.add_char b '\n')
+      match f caps with
+      | "" -> ()
+      | text ->
+          Buffer.add_string b text;
+          Buffer.add_char b '\n')
     body;
   (* Errors first, then warnings; repeated findings collapse into one entry with a count. *)
   let errs, warns =
@@ -144,10 +155,13 @@ let guide caps =
      generic.\n\n";
   Printf.bprintf b "%s\n\n" (h "The process");
   Buffer.add_string b
-    "1. Research: real buyer voices and competitor pages into research/ (lfm skills research).\n\
-     2. Concept: concept.md, every decision cited to the research (lfm skills design).\n\
-     3. Implementation: page.html, page.css, page.js, until lfm compile is clean (lfm skills \
-     implementation).\n\n";
+    "1. Research: real buyer voices and competitor pages into research/, a site's shared ones into \
+     _research/ (lfm skills research).\n\
+     2. Design: concept.md, every decision cited to the research (lfm skills design).\n\
+     3. Implementation: page.html, page.css, page.js, until lfm reports 0 errors and 0 warnings \
+     (lfm skills implementation).\n\n\
+     Several pages make a site (lfm skills site). lfm skills install puts every skill where your \
+     agent loads them and hooks it, so each edit answers with what changed and the next step.\n\n";
   Printf.bprintf b "%s\n\n" (h "Commands");
   let w =
     List.fold_left (fun m (c : Spec.command) -> max m (String.length c.name)) 0 Spec.commands

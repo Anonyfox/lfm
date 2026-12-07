@@ -63,7 +63,7 @@ let commands =
           strict;
         ]
       ~doc:"A path inside a site's output is paired with its source automatically.";
-    cmd "dev" ~summary:"Serve a live preview of every page and rebuild only what changed"
+    cmd "dev" ~summary:"Serve a live preview of every page, rebuilt on every save"
       ~positionals:[ pos "path" "the site or page to serve (default: here)" ]
       ~flags:
         [
@@ -74,7 +74,7 @@ let commands =
           };
           { long = "open"; value = None; doc = "open the preview in the default browser" };
         ]
-      ~doc:"Listens on 127.0.0.1 only. /_dev/ shows every page with its findings and frames.";
+      ~doc:"Listens on 127.0.0.1 only. /_dev/ shows every page with its findings.";
     cmd "fmt" ~summary:"Format templates, components and config"
       ~positionals:[ pos ~many:true "target" "folders or files (default: here)" ]
       ~doc:"Compile reports unformatted files; fmt is the one command that rewrites them.";

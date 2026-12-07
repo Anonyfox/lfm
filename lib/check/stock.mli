@@ -23,6 +23,10 @@ val first_family : string -> string
 (** The first family of a [font-family] list, normalised. *)
 
 val generic_sans : string -> bool
+
+val families : string list
+(** Every family the stock lists name: the generic sans, the generator display roster and mono. *)
+
 val display : string -> bool
 val mono : string -> bool
 

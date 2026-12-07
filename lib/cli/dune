@@ -8,6 +8,7 @@
   lfm_tmpl
   lfm_compile
   lfm_agent
+  lfm_skills
   lfm_dev
   lfm_par
   unix)
