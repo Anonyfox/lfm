@@ -127,9 +127,12 @@ let skip ~quotes d i =
   || Dom.attr d i "aria-hidden" = Some "true"
   || List.mem "img" (roles d i)
 
-(* Furniture every page repeats: excluded from the site's cross-page rules. *)
+(* Furniture every page repeats, excluded from the site's cross-page rules: what a _shared component
+   wrote, and in pages lfm did not build, the landmarks that hold it. *)
 let shared d i =
-  List.mem (Dom.name d i) [ "header"; "footer"; "nav" ]
+  (let f = (Dom.at d i).file in
+   Text.contains f "/_shared/" || String.starts_with ~prefix:"_shared/" f)
+  || List.mem (Dom.name d i) [ "header"; "footer"; "nav" ]
   || Dom.has d i "data-lfm-shared"
   || List.exists (fun r -> List.mem r [ "banner"; "contentinfo"; "navigation" ]) (roles d i)
 

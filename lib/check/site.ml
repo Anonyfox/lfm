@@ -30,7 +30,27 @@ let lastmod =
        matched to the one page with that canonical URL, else by its path. Search engines use the \
        dates to decide what to crawl again. Publish one date in both places."
 
-let rules = [ duplicates; sitemap_rule; lastmod ]
+let triplets =
+  Rule.define "copy.triplets" ~severity:Severity.Warning
+    "Sentences ending in three listed items stay rare across the site."
+    ~help:
+      "Warns at every occurrence when sentences and headings ending in X, Y and Z (or und) number \
+       more than ten per checked page. The repeated three-item cadence is a signature of generated \
+       copy, and lists of three abstractions say less than one concrete claim. Rewrite the \
+       repeated endings as specific facts or vary the sentence structure. Quotations, hidden copy \
+       and shared furniture are left out."
+
+let cross_page =
+  Rule.define "copy.cross-page" ~severity:Severity.Warning
+    "Pages say their own sentences, not the same ones."
+    ~help:
+      "Warns when a sentence or heading of nine words or more appears on two or more pages; case, \
+       whitespace, punctuation and numbers are ignored. Repeated template copy hides what \
+       distinguishes each page, and search engines treat such pages as near duplicates. Write what \
+       is true of each page alone. Shared components (_shared/) and, in pages lfm did not build, \
+       header, footer and navigation landmarks are left out."
+
+let rules = [ duplicates; sitemap_rule; lastmod; triplets; cross_page ]
 
 type item = {
   value : string;
@@ -50,7 +70,61 @@ type summary = {
   noindex : bool;
   canonical_at : Diagnostic.location;  (** The canonical link, else the page. *)
   modified : (string * Diagnostic.location) list;
+  long : (string * string * Diagnostic.location) list;
+      (** Sentences of nine words or more: the comparison key, the text, where. *)
+  triplet : (string * Diagnostic.location) list;  (** Sentences ending in X, Y and Z. *)
 }
+
+(* Sentences as Go lfm split them for the site: runs up to . ! ? or a line break. *)
+let site_sentences text =
+  let n = String.length text in
+  let out = ref [] and i = ref 0 in
+  while !i < n do
+    let a = !i in
+    while !i < n && not (String.contains ".!?\n" text.[!i]) do
+      incr i
+    done;
+    if !i < n && text.[!i] <> '\n' then incr i;
+    if !i > a then out := A11y.squash (String.sub text a (!i - a)) :: !out;
+    if !i < n && text.[!i] = '\n' then incr i
+  done;
+  List.filter (( <> ) "") (List.rev !out)
+
+let triplet_ending =
+  {|(?:^|[^\pL\pN_-])[\pL\pN_-]+,\s+[\pL\pN_-]+,?\s+(?:and|und)\s+[\pL\pN_-]+[.!?]?$|}
+
+(* The comparison key: lowercase words, numbers as #, or None below nine words. *)
+let sentence_key s =
+  let words = Copy_engine.words (Utf8.lowercase s) in
+  if List.length words < 9 then None
+  else
+    Some
+      (String.concat " "
+         (List.map
+            (fun w -> if String.exists (fun c -> c >= '0' && c <= '9') w then "#" else w)
+            words))
+
+let copy_summary c =
+  let d = Ctx.dom c in
+  let sentences =
+    List.concat_map
+      (fun (s : Copy_rules.segment) ->
+        let at = Ctx.location c (Some s.el) in
+        List.map (fun t -> (t, at)) (site_sentences s.text))
+      (Copy_rules.segments ~furniture:false d)
+  in
+  let long =
+    List.filter_map (fun (t, at) -> Option.map (fun k -> (k, t, at)) (sentence_key t)) sentences
+  in
+  let triplet =
+    match sentences with
+    | [] -> []
+    | _ -> (
+        match Lfm_native.Regex.scan [ triplet_ending ] (List.map fst sentences) with
+        | Ok [| Ok per |] -> List.filteri (fun k _ -> per.(k) <> []) sentences
+        | _ -> [])
+  in
+  (long, triplet)
 
 let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
 let rec in_head d i = i >= 0 && (html d i "head" || in_head d (Dom.parent d i))
@@ -69,6 +143,7 @@ let error_page file =
 
 let summarize c =
   let d = Ctx.dom c and page = Ctx.page c in
+  let long, triplet = copy_summary c in
   let n = Dom.length d in
   let first p =
     let rec go i = if i >= n then None else if p i then Some i else go (i + 1) in
@@ -143,6 +218,8 @@ let summarize c =
     noindex = robots;
     canonical_at = (match canonical with Some it -> it.at | None -> Ctx.location c None);
     modified = List.map (fun (v, el) -> (v, Ctx.location c (Some el))) (Jsonld_rules.modified c);
+    long;
+    triplet;
   }
 
 let report (s : summary) rule at m ~fix =
@@ -225,6 +302,66 @@ let check summaries =
                     (List.map2 (fun a b -> if a = "" then b else a) f0 fields, page0, file0))
         s.identities)
     summaries;
+  (* Triplet endings past ten per page, each occurrence where it is. *)
+  let pages = List.length summaries in
+  let total = List.fold_left (fun n s -> n + List.length s.triplet) 0 summaries in
+  if total > 10 * pages then
+    List.iter
+      (fun s ->
+        List.iter
+          (fun (t, at) ->
+            add
+              (report s triplets at
+                 (Printf.sprintf
+                    "%d sentences end in three listed items across %s, more than %d: %s." total
+                    (if pages = 1 then "this page" else Printf.sprintf "%d pages" pages)
+                    (10 * pages) (Text.quote t))
+                 ~fix:"Rewrite the ending as one specific claim, or vary the sentence structure."))
+          s.triplet)
+      summaries;
+  (* The same long sentence on two or more pages: one finding, on the second page it shows on. *)
+  if pages >= 2 then begin
+    let groups = Hashtbl.create 256 and order = ref [] in
+    List.iter
+      (fun s ->
+        List.iter
+          (fun (k, t, at) ->
+            match Hashtbl.find_opt groups k with
+            | Some l -> Hashtbl.replace groups k ((s, t, at) :: l)
+            | None ->
+                order := k :: !order;
+                Hashtbl.replace groups k [ (s, t, at) ])
+          s.long)
+      summaries;
+    List.iter
+      (fun k ->
+        let occ = List.rev (Hashtbl.find groups k) in
+        let names =
+          List.fold_left
+            (fun acc (s, _, _) -> if List.mem s.name acc then acc else s.name :: acc)
+            [] occ
+          |> List.rev
+        in
+        match occ with
+        | (first, _, _) :: _ when List.length names >= 2 -> (
+            match List.find_opt (fun (s, _, _) -> s.name <> first.name) occ with
+            | Some (s, t, at) ->
+                add
+                  (report s cross_page at
+                     (Printf.sprintf "This sentence appears on %d pages (%s): %s."
+                        (List.length names)
+                        (match names with
+                        | a :: b :: c :: (_ :: _ as rest) ->
+                            Printf.sprintf "%s, %s, %s and %d more" a b c (List.length rest)
+                        | l -> String.concat ", " l)
+                        (Text.quote t))
+                     ~fix:
+                       "Write what is true of this page alone, or move shared copy into one \
+                        component.")
+            | None -> ())
+        | _ -> ())
+      (List.rev !order)
+  end;
   List.rev !out
 
 (* ── Tests ── *)
@@ -478,3 +615,51 @@ let%test "sitemaps: listed once, by canonical, indexable, with agreeing dates" =
          r = "seo.lastmod" && Text.contains m "2026-05-01 and the page's dateModified 2026-05-02")
        msgs
   && entries "<urlset><url><loc>x</loc></url></urlset>" = []
+
+let%fixture copy_site pages =
+  site (List.map (fun (f, body) -> (f, "<html><body>" ^ body ^ "</body></html>")) pages)
+  |> List.filter (fun (r, _) -> String.starts_with ~prefix:"copy." r)
+
+let%test "sentences split as Go lfm split them" =
+  site_sentences "One two. Three!\nFour?  five" = [ "One two."; "Three!"; "Four?"; "five" ]
+  && sentence_key "The 3 quick brown foxes jump over the 12 lazy dogs."
+     = Some "the # quick brown foxes jump over the # lazy dogs"
+  && sentence_key "Too short to count." = None
+
+let%test "a long sentence on two pages is one finding, on the second page; furniture is left out" =
+  let s = "<p>We bake every loaf by hand in our small shop in Kiel.</p>" in
+  let l =
+    copy_site
+      [
+        ( "a/page.html",
+          s
+          ^ "<footer><p>Every order ships within two working days from our bakery in \
+             Kiel.</p></footer>" );
+        ( "b/page.html",
+          "<p>We bake EVERY loaf by hand, in our small shop in Kiel!</p><footer><p>Every order \
+           ships within two working days from our bakery in Kiel.</p></footer>" );
+        ("c/page.html", s);
+      ]
+  in
+  l
+  = [
+      ( "copy.cross-page",
+        "This sentence appears on 3 pages (/a/page.html, /b/page.html, /c/page.html): \"We bake \
+         EVERY loaf by hand, in our small shop in Kiel!\"." );
+    ]
+  ||
+  (prerr_endline (String.concat "\n" (List.map snd l));
+   false)
+
+let%test "triplet endings past ten per page, each reported" =
+  let t =
+    String.concat "" (List.init 11 (fun k -> Printf.sprintf "<p>Fast, simple and cheap %d.</p>" k))
+  in
+  List.length (copy_site [ ("a/page.html", t) ]) = 0
+  && (let t = String.concat "" (List.init 11 (fun _ -> "<p>It is fast, simple and cheap.</p>")) in
+      List.length (copy_site [ ("a/page.html", t) ]) = 11)
+  && copy_site
+       [
+         ("a/page.html", String.concat "" (List.init 10 (fun _ -> "<p>Fast, simple and cheap.</p>")));
+       ]
+     = []

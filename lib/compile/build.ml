@@ -728,6 +728,34 @@ let%test
       && List.length (found "copy.avoided" "c/") = 1
   | Error _ -> false
 
+let%test "a shared component's copy repeats freely; a page's own does not [budget 400ms: a compile]"
+    =
+  Lfm_testkit.with_temp_dir "lfm-cross" @@ fun root ->
+  let write rel s =
+    Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
+    Fs.write_atomic (Filename.concat root rel) s
+  in
+  write "lfm-root.json"
+    {|{"url":"https://cross.test","language":"en","description":"A test page."}|};
+  write "_shared/promise/promise.html"
+    "<aside><p>Every order ships within two working days from our bakery in Kiel.</p></aside>";
+  List.iter
+    (fun d ->
+      write (d ^ "/lfm.json") (Printf.sprintf {|{"title":"%s"}|} d);
+      write (d ^ "/page.html")
+        {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1><p>We bake every loaf by hand in our small shop in Kiel.</p>{{ promise() }}</main></body></html>|})
+    [ "a"; "b" ];
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let cross =
+        List.filter
+          (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "copy.cross-page")
+          (compile p).findings
+      in
+      List.length cross = 1
+      && List.for_all (fun (d : Diagnostic.t) -> Text.contains d.message "We bake") cross
+  | Error _ -> false
+
 let%fixture compile_page ~files =
   Lfm_testkit.with_temp_dir "lfm-js" @@ fun root ->
   List.iter (fun (rel, s) -> Fs.write_atomic (Filename.concat root rel) s) files;
