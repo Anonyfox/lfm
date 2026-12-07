@@ -317,6 +317,44 @@ let fetch ~small ~out =
   Fs.write_atomic "rewrite/train/manifest-human.jsonl"
     (String.concat "" (List.rev_map (fun j -> Json.to_string j ^ "\n") !manifest))
 
+(* Human reference texts for the predictability features (lib/lang/references/human-<lang>.txt):
+   Wikipedia articles from places the corpus never samples (two thirds into each stretch it reads a
+   third into), about [size] bytes of running prose per language, with their attribution. *)
+let references ~size =
+  Lfm_par.run @@ fun par ->
+  let io = Option.get (Lfm_par.io par) in
+  let sources = Buffer.create 4096 in
+  Buffer.add_string sources
+    "# Human reference texts\n\nhuman-<lang>.txt are excerpts of Wikipedia articles (dump 2023-11-01, via the \
+     wikimedia/wikipedia dataset), licensed CC BY-SA 4.0; their authors are listed in each article's \
+     history. generic-<lang>.txt and current-<lang>.txt were written for lfm.\n";
+  List.iter
+    (fun lang ->
+      let config = "20231101." ^ lang in
+      match rows io ~dataset:"wikimedia/wikipedia" ~config ~split:"train" ~offset:0 ~length:1 () with
+      | Error e -> prerr_endline e
+      | Ok (total, _) ->
+          let places = 60 and b = Buffer.create size in
+          let step = total / places in
+          Buffer.add_string sources (Printf.sprintf "\n## %s\n\n" lang);
+          let k = ref 0 in
+          while Buffer.length b < size && !k < places do
+            let offset = (!k * step) + (2 * step / 3) in
+            incr k;
+            match rows io ~dataset:"wikimedia/wikipedia" ~config ~split:"train" ~offset ~length:1 () with
+            | Ok (_, [ (_, row) ]) ->
+                let ps = prose (lines_as_paragraphs (field row "text")) in
+                if List.length ps >= 3 then begin
+                  List.iter (fun p -> if Buffer.length b < size then (Buffer.add_string b p; Buffer.add_string b "\n\n")) ps;
+                  Buffer.add_string sources (Printf.sprintf "- %s, %s\n" (field row "title") (field row "url"))
+                end
+            | _ -> ()
+          done;
+          Fs.write_atomic (Printf.sprintf "lib/lang/references/human-%s.txt" lang) (Buffer.contents b);
+          Printf.printf "human-%s: %d bytes\n%!" lang (Buffer.length b))
+    langs;
+  Fs.write_atomic "lib/lang/references/SOURCES.md" (Buffer.contents sources)
+
 let () =
   let args = List.tl (Array.to_list Sys.argv) in
   let home = Sys.getenv_opt "HOME" |> Option.value ~default:"." in
@@ -337,6 +375,7 @@ let () =
   | "fetch" :: r ->
       parse r;
       fetch ~small:!small ~out:!out
+  | [ "references" ] -> references ~size:16_000
   | _ ->
-      prerr_endline "usage: corpus fetch [--small] [--out DIR]";
+      prerr_endline "usage: corpus (fetch [--small] [--out DIR] | references)";
       exit 2
