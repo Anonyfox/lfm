@@ -201,6 +201,7 @@ type config = {
   level : Rule_id.t -> Lfm_check.Page.level option;
   budget : string -> int option;
   offers : Lfm_check.Page.offer list;
+  copy : Lfm_check.Page.copy;
 }
 
 let only file site =
@@ -263,8 +264,9 @@ let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
             let c = config p.file in
             let level = Option.map (fun c -> c.level) c
             and budget = Option.map (fun c -> c.budget) c
-            and offers = Option.map (fun c -> c.offers) c in
-            Lfm_check.Page.v ~served:p.served ?level ?budget ?offers
+            and offers = Option.map (fun c -> c.offers) c
+            and copy = Option.map (fun c -> c.copy) c in
+            Lfm_check.Page.v ~served:p.served ?level ?budget ?offers ?copy
               ?styles:(List.assoc_opt p.file styles) ~robots_header:p.robots_header ~asset:site.file
               ~shipped:site.shipped ~file:p.file ~bytes:p.bytes d.nodes)
           docs

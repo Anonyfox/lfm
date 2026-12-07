@@ -259,7 +259,7 @@ let removed ~root ~own =
               if null m.v && List.mem_assoc k rs then Some (report m.v (key ^ "." ^ k)) else None)
             os
       | _ -> [])
-    [ "budgets"; "rules"; "intensity" ]
+    [ "budgets"; "rules"; "intensity"; "copyBans"; "copyRequires" ]
 
 let tighten ~root ~own ~page =
   removed ~root ~own
@@ -328,7 +328,33 @@ let tighten ~root ~own ~page =
         | _ -> [])
     | _ -> []
   in
-  budgets @ levels @ intensity
+  (* A page's list replaces the site's (Config.merge): it must keep every entry the site sets. *)
+  let lists =
+    List.concat_map
+      (fun (key, what) ->
+        match (Config.get root [ key ], Config.get page [ key ]) with
+        | Some { value = Array rs; _ }, Some ({ value = Array ps; _ } as pc) when from_page pc ->
+            let mine = List.map Config.to_json ps in
+            let missing = List.filter (fun r -> not (List.mem (Config.to_json r) mine)) rs in
+            if missing = [] then []
+            else
+              [
+                at pc Site_rules.config_loosened
+                  (Printf.sprintf
+                     "%s here leaves out %s of the site's %ss, such as %s; pages only add %ss." key
+                     (if List.length missing = 1 then "one" else string_of_int (List.length missing))
+                     what
+                     (Json.to_string (Config.to_json (List.hd missing)))
+                     what)
+                  (Printf.sprintf
+                     "Repeat the site's entries before this page's own, or change %s for every \
+                      page in lfm-root.json."
+                     key);
+              ]
+        | _ -> [])
+      [ ("copyBans", "ban"); ("copyRequires", "requirement") ]
+  in
+  budgets @ levels @ intensity @ lists
 
 let unused ~read (c : Config.t) =
   match c.value with
@@ -458,3 +484,24 @@ let%test "an invalid level is one finding; a base URL needs a host" =
   && validate ~site:true
        (cfg "lfm.json" {|{"title":"t","description":"d","language":"en","url":"https:///docs"}|})
      <> []
+
+let%test "a page's copyBans and copyRequires keep the site's entries" =
+  let root =
+    cfg "lfm-root.json"
+      {|{"copyBans":[{"phrase":"a","severity":"error"},{"phrase":"b","severity":"error"}],"copyRequires":[{"phrase":"c","severity":"error"}]}|}
+  in
+  let msgs own =
+    let own = cfg "a/lfm.json" own in
+    List.map
+      (fun (d : Diagnostic.t) -> d.message)
+      (tighten ~root ~own ~page:(Config.merge ~root ~page:own))
+  in
+  msgs
+    {|{"copyBans":[{"phrase":"a","severity":"error"},{"phrase":"b","severity":"error"},{"phrase":"d","severity":"warning"}]}|}
+  = []
+  && msgs {|{"copyBans":[{"phrase":"d","severity":"warning"}]}|}
+     = [
+         {|copyBans here leaves out 2 of the site's bans, such as {"phrase":"a","severity":"error"}; pages only add bans.|};
+       ]
+  && msgs {|{"copyRequires":null}|}
+     = [ "copyRequires is null here, which removes the site's limit; pages only tighten it." ]

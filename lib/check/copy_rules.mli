@@ -17,5 +17,11 @@ val segments :
     under [data-reason] instead of all copy outside it; [scope]: only text inside elements the
     selector matches. *)
 
+val config : Lfm_base.Rule.t
+(** [copy.config]: an entry of [copyBans], [copyRequires] or [copyAllow] lfm cannot apply. *)
+
+val allowable : string list
+(** The rules [copyAllow] can name: the shared engine's. *)
+
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list

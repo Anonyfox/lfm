@@ -33,13 +33,14 @@ type config = {
   level : Lfm_base.Rule_id.t -> Lfm_check.Page.level option;
   budget : string -> int option;
   offers : Lfm_check.Page.offer list;
+  copy : Lfm_check.Page.copy;
 }
 
 val check :
   ?par:Lfm_par.t -> ?config:(string -> config option) -> site -> Lfm_base.Diagnostic.t list
 (** Parse errors ([html.syntax]), every page rule, the site rules, and the sitemap when there is
-    one. [config] gives a page's levels, budgets and offers by its [file], when the site is paired
-    with its source. *)
+    one. [config] gives a page's levels, budgets, offers and copy config by its [file], when the
+    site is paired with its source. *)
 
 val only : string -> site -> site
 (** The site with one page: a single [.html] file checked beside its folder's files. *)

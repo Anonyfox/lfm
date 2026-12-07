@@ -9,6 +9,7 @@ type config = {
   level : Lfm_base.Rule_id.t -> Lfm_check.Page.level option;
   budget : string -> int option;
   offers : Lfm_check.Page.offer list;
+  copy : Lfm_check.Page.copy;
 }
 
 type result = {
@@ -444,6 +445,15 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         Hashtbl.replace offers (Filename.concat l.page.dir "page.html") list)
       loaded;
     let offer_findings = List.sort_uniq compare !offer_findings in
+    (* Each page's copy bans, requirements and allowances, read as offers are. *)
+    let copies = Hashtbl.create 64 and copy_findings = ref [] in
+    List.iter
+      (fun (l : Model.page_in) ->
+        let copy, findings = Copy_config.read l.config in
+        copy_findings := List.rev_append findings !copy_findings;
+        Hashtbl.replace copies (Filename.concat l.page.dir "page.html") copy)
+      loaded;
+    let offer_findings = offer_findings @ List.sort_uniq compare !copy_findings in
     (* Each page's own URL, when the site has one: what its canonical must say. *)
     let urls = Hashtbl.create 64 in
     List.iter
@@ -466,6 +476,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               level = Option.value ~default:(fun _ -> None) (Hashtbl.find_opt levels f);
               budget = Option.value ~default:(fun _ -> None) (Hashtbl.find_opt budgets f);
               offers = Option.value ~default:[] (Hashtbl.find_opt offers f);
+              copy = Option.value ~default:Lfm_check.Page.no_copy (Hashtbl.find_opt copies f);
             } ))
         loaded
     in
@@ -479,6 +490,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                    ?url:(Hashtbl.find_opt urls r.page.file)
                    ?budget:(Hashtbl.find_opt budgets r.page.file)
                    ?offers:(Hashtbl.find_opt offers r.page.file)
+                   ?copy:(Hashtbl.find_opt copies r.page.file)
                    ?styles:(Hashtbl.find_opt styles r.page.file)
                    ~asset ~shipped:shipped_file ~file:r.page.file ~bytes:r.page.bytes r.browser)
                reads)),
@@ -672,6 +684,48 @@ let%test
              | Bytes b -> o.path = "index.html" && Lfm_base.Text.contains b "dataset.ok"
              | Link _ | Copy _ -> false)
            r.outputs
+  | Error _ -> false
+
+let%test
+    "copy config reaches every page; a bad entry is one finding at its key [budget 400ms: a \
+     compile]" =
+  Lfm_testkit.with_temp_dir "lfm-copy" @@ fun root ->
+  let write rel s =
+    Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
+    Fs.write_atomic (Filename.concat root rel) s
+  in
+  write "lfm-root.json"
+    {|{"url":"https://copy.test","language":"en","description":"A test page.",
+       "copyBans":[{"phrase":"hidden gem","severity":"error","hint":"Name the place."},{"phrase":"x","severity":"fatal"}],
+       "copyRequires":[{"snippet":"beacon.js","scope":"html","before":"</body>","exactly":1,"severity":"error"}]}|};
+  let page body =
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1>|}
+    ^ body ^ {|</main></body></html>|}
+  in
+  let beacon = {|<script src="https://stats.copy.test/beacon.js" defer></script>|} in
+  write "a/lfm.json" {|{"title":"Alpha"}|};
+  write "a/page.html" (page ("<p>A hidden gem by the sea.</p>" ^ beacon));
+  write "b/lfm.json" {|{"title":"Beta"}|};
+  write "b/page.html" (page "<p>No beacon here.</p>");
+  write "c/lfm.json" {|{"title":"Gamma","copyBans":[{"phrase":"sea","severity":"warning"}]}|};
+  write "c/page.html" (page ("<p>By the sea.</p>" ^ beacon));
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let r = compile p in
+      let found rule file =
+        List.filter
+          (fun (d : Diagnostic.t) ->
+            Rule_id.to_string d.rule = rule
+            && match d.location with Some l -> Text.contains l.file file | None -> false)
+          r.findings
+      in
+      List.length (found "copy.banned" "a/") = 1
+      && found "copy.banned" "b/" = []
+      && List.length (found "copy.required" "b/") = 1
+      && found "copy.required" "a/" = []
+      && List.length (found "copy.config" "lfm-root.json") = 1
+      && List.length (found "config.loosened" "c/lfm.json") = 1
+      && List.length (found "copy.avoided" "c/") = 1
   | Error _ -> false
 
 let%fixture compile_page ~files =

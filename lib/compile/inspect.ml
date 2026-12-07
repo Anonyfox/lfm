@@ -308,7 +308,12 @@ let run ?(par = Lfm_par.sequential) ?origin ?source target =
                 List.iter
                   (fun (path, (c : Build.config)) ->
                     Hashtbl.replace configs path
-                      { Foreign.level = c.level; budget = c.budget; offers = c.offers })
+                      {
+                        Foreign.level = c.level;
+                        budget = c.budget;
+                        offers = c.offers;
+                        copy = c.copy;
+                      })
                   built.configs;
                 let served = (List.hd site.pages).served in
                 let config f =
@@ -367,7 +372,12 @@ let run ?(par = Lfm_par.sequential) ?origin ?source target =
                   List.iter
                     (fun (path, (c : Build.config)) ->
                       Hashtbl.replace configs path
-                        { Foreign.level = c.level; budget = c.budget; offers = c.offers })
+                        {
+                          Foreign.level = c.level;
+                          budget = c.budget;
+                          offers = c.offers;
+                          copy = c.copy;
+                        })
                     built.configs;
                   let findings = Foreign.check ~par ~config:(Hashtbl.find_opt configs) site in
                   let changed = if page = None then stale dir built else [] in

@@ -32,6 +32,17 @@ let tells =
        per hundred words outside German copy. Visitors recognise these as unedited machine text. \
        Say the concrete fact instead. copyAllow in lfm.json justifies a phrase with a reason."
 
+let config =
+  Rule.define "copy.config" "copyBans, copyRequires and copyAllow say what they mean."
+    ~help:
+      "Errors for a copyBans, copyRequires or copyAllow entry lfm cannot apply: a missing or \
+       doubled phrase, regex or snippet, a regex or selector lfm cannot read, a count that \
+       contradicts itself, an unknown severity or rule. An entry that cannot be applied would \
+       silently check nothing. Fix the entry at the key the finding names; docs/config.md lists \
+       every field."
+
+let allowable = "copy.tells" :: List.map (fun (r : Copy_data.rule) -> r.id) Copy_data.rules
+
 let banned =
   Rule.define "copy.banned" "Copy avoids the wording the project bans."
     ~help:
@@ -82,7 +93,7 @@ let actions =
        and say when it leads to payment."
 
 let rules =
-  (tells :: List.map (fun (_, (r, _)) -> r) engine_rules)
+  (config :: tells :: List.map (fun (_, (r, _)) -> r) engine_rules)
   @ [ banned; avoided; required; wanted; placeholder; actions ]
 
 (* ── Segments: the page's copy, block by block ── *)
@@ -201,6 +212,12 @@ let segments ?(quotes = false) ?(tables = false) ?(furniture = true) ?(reasoned 
 
 (* ── The engine's rules, bans and requirements ── *)
 
+let times = function
+  | 0 -> "0 times"
+  | 1 -> "once"
+  | 2 -> "twice"
+  | n -> Printf.sprintf "%d times" n
+
 let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
 
 let page_language c =
@@ -211,7 +228,7 @@ let page_language c =
 
 let engine_check =
   Check.page "copy"
-    (rules |> List.filter (fun r -> r != placeholder && r != actions))
+    (rules |> List.filter (fun r -> r != placeholder && r != actions && r != config))
     (fun c ->
       let d = Ctx.dom c in
       let copy = (Ctx.page c).copy in
@@ -281,7 +298,9 @@ let engine_check =
               Ctx.report c
                 (if b.error then banned else avoided)
                 ~el:segs.(block).el
-                (Printf.sprintf "The project bans this wording: %s." (Text.quote found))
+                (Printf.sprintf "The project %s this wording: %s."
+                   (if b.error then "bans" else "discourages")
+                   (Text.quote found))
                 ~fix:(if b.hint <> "" then b.hint else "Replace it with a concrete fact."))
             (Copy_engine.bans [ b.ban ] (Array.map (fun s -> s.text) segs)))
         copy.bans;
@@ -325,9 +344,10 @@ let engine_check =
           let lo = Option.value ~default:1 r.min in
           let ok, expected =
             match (r.exactly, r.max) with
-            | Some e, _ -> (count = e, Printf.sprintf "exactly %d" e)
-            | None, Some hi -> (count >= lo && count <= hi, Printf.sprintf "between %d and %d" lo hi)
-            | None, None -> (count >= lo, Printf.sprintf "at least %d" lo)
+            | Some e, _ -> (count = e, "exactly " ^ times e)
+            | None, Some hi ->
+                (count >= lo && count <= hi, Printf.sprintf "between %d and %d times" lo hi)
+            | None, None -> (count >= lo, "at least " ^ times lo)
           in
           if not ok then
             let kind, entry =
@@ -338,9 +358,9 @@ let engine_check =
             in
             Ctx.report c
               (if r.error then required else wanted)
-              (Printf.sprintf
-                 "The project requires the %s %s %s times on each page; this page has it %d times."
-                 kind (Text.quote entry) expected count)
+              (Printf.sprintf "The project %s the %s %s %s on each page; this page has it %s."
+                 (if r.error then "requires" else "asks for")
+                 kind (Text.quote entry) expected (times count))
               ~fix:
                 (if r.hint <> "" then r.hint
                  else "Add or remove occurrences, or change copyRequires in lfm.json."))
@@ -593,7 +613,8 @@ let%test "bans and requirements, with scopes and severities" =
        (found
           ~copy:{ Page.no_copy with requires = [ req ~min:2 (`Phrase "tricks") ~error:false ] }
           page)
-       "copy.wanted" "at least 2 times on each page; this page has it 1 times"
+       "copy.wanted"
+       "asks for the phrase \"tricks\" at least twice on each page; this page has it once"
 
 let%test "placeholders and generic actions" =
   has
