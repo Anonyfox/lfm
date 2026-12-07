@@ -173,7 +173,7 @@ let legal_check =
   Check.elements "commerce.legal" [ legal ] ~tags:[ "a"; "html" ] (fun c ->
       let d = Ctx.dom c in
       let sells = ref ((Ctx.page c).offers <> []) in
-      let privacy = ref false and imprint = ref false and lang = ref "" in
+      let privacy = ref false and imprint = ref false and lang = ref "" and links = ref [] in
       let visit i =
         if Dom.name d i = "html" then (
           if !lang = "" then
@@ -182,16 +182,23 @@ let legal_check =
           match Dom.attr d i "href" with
           | None -> ()
           | Some href ->
-              if stripe_checkout href then sells := true;
+              if Text.contains (String.lowercase_ascii href) "stripe.com" && stripe_checkout href
+              then sells := true;
+              links := (i, href) :: !links
+      in
+      let finish () =
+        (* Names are computed only for a page that sells. *)
+        if !sells then
+          List.iter
+            (fun (i, href) ->
               if not (A11y.unexposed d i) then begin
                 let about = String.lowercase_ascii (A11y.control_name c i ^ " " ^ href) in
                 if contains_any about [ "datenschutz"; "privacy"; "privacidad"; "confidentialit" ]
                 then privacy := true;
                 if contains_any about [ "impressum"; "imprint"; "legal notice"; "mentions légales" ]
                 then imprint := true
-              end
-      in
-      let finish () =
+              end)
+            !links;
         if !sells then begin
           if not !privacy then
             Ctx.report c legal "The page sells but links no privacy policy."
@@ -229,46 +236,51 @@ let checkout_check =
       let usable = Hashtbl.create 4 in
       let inspect el raw =
         let raw = String.trim raw in
-        let id = Checkout.identity raw in
-        let host = match Href.parse raw with Ok u -> Href.host_string u | Error _ -> "" in
-        let known = Checkout.stripe_host host in
-        let ours = match id with Some id -> Hashtbl.find_all by_identity id | None -> [] in
-        if known || ours <> [] then begin
-          if not (Hashtbl.mem checked raw) then begin
-            Hashtbl.replace checked raw ();
-            List.iter
-              (fun (f : Checkout.finding) ->
-                Ctx.report c (if f.error then checkout else payment_link) ~el f.message ~fix:f.fix)
-              (Checkout.check raw);
-            if
-              known
-              && Text.contains raw "prefilled_amount="
-              && List.exists (fun (o : Page.offer) -> o.price <> None) ours
-            then
-              Ctx.report c payment_link ~el
-                "This link prefills an amount, but its offer has a fixed price."
-                ~fix:
-                  "Link the fixed Price's Payment Link; prefilled_amount is for amounts the buyer \
-                   chooses."
-          end;
-          if el >= 0 && not (Dom.foreign d el) then
-            match Dom.name d el with
-            | "a" | "area" ->
-                if
-                  (not (Dom.inactive d el))
-                  && (not (Dom.hidden d el))
-                  && not
-                       (Text.equal_ci
-                          (Option.value ~default:"" (Dom.attr d el "aria-disabled"))
-                          "true")
-                then Option.iter (fun id -> Hashtbl.replace usable id ()) id;
-                if Dom.has d el "download" then
-                  Ctx.report c payment_link ~el "The checkout link asks to download the page."
-                    ~fix:"Remove download: buyers navigate to checkout."
-            | "form" | "button" | "input" ->
-                Ctx.report c payment_link ~el "A Payment Link is used as a form's target."
-                  ~fix:"Link it with a plain <a href>; form data does not prefill Stripe's fields."
-            | _ -> ()
+        (* Only Stripe's hosts and the offers' own links are checkout links: most links are
+           neither, and are not parsed at all. *)
+        if offers <> [] || Text.contains (String.lowercase_ascii raw) "stripe.com" then begin
+          let id = Checkout.identity raw in
+          let host = match Href.parse raw with Ok u -> Href.host_string u | Error _ -> "" in
+          let known = Checkout.stripe_host host in
+          let ours = match id with Some id -> Hashtbl.find_all by_identity id | None -> [] in
+          if known || ours <> [] then begin
+            if not (Hashtbl.mem checked raw) then begin
+              Hashtbl.replace checked raw ();
+              List.iter
+                (fun (f : Checkout.finding) ->
+                  Ctx.report c (if f.error then checkout else payment_link) ~el f.message ~fix:f.fix)
+                (Checkout.check raw);
+              if
+                known
+                && Text.contains raw "prefilled_amount="
+                && List.exists (fun (o : Page.offer) -> o.price <> None) ours
+              then
+                Ctx.report c payment_link ~el
+                  "This link prefills an amount, but its offer has a fixed price."
+                  ~fix:
+                    "Link the fixed Price's Payment Link; prefilled_amount is for amounts the \
+                     buyer chooses."
+            end;
+            if el >= 0 && not (Dom.foreign d el) then
+              match Dom.name d el with
+              | "a" | "area" ->
+                  if
+                    (not (Dom.inactive d el))
+                    && (not (Dom.hidden d el))
+                    && not
+                         (Text.equal_ci
+                            (Option.value ~default:"" (Dom.attr d el "aria-disabled"))
+                            "true")
+                  then Option.iter (fun id -> Hashtbl.replace usable id ()) id;
+                  if Dom.has d el "download" then
+                    Ctx.report c payment_link ~el "The checkout link asks to download the page."
+                      ~fix:"Remove download: buyers navigate to checkout."
+              | "form" | "button" | "input" ->
+                  Ctx.report c payment_link ~el "A Payment Link is used as a form's target."
+                    ~fix:
+                      "Link it with a plain <a href>; form data does not prefill Stripe's fields."
+              | _ -> ()
+          end
         end
       in
       for i = 0 to Dom.length d - 1 do

@@ -3156,6 +3156,23 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        from `amountMinor`. Locale formatting stays open.
      - Checked end to end: a page selling one kit compiles with its link, price and Offer in
        agreement; only `commerce.legal` asks for the privacy link.
+     - Pages that sell nothing pay nothing for this: only Stripe hosts and the offers' own links
+       are parsed, and `commerce.legal` names links only once the page is known to sell (the
+       family went from 0.15 to under 0.03 ms on a bench page with 150 links).
+   - **Sharing, complete**, split by severity:
+     - `sharing.discovery` (errors) and `sharing.placement` (warnings), for platform tags and
+       placement;
+     - `sharing.card` and `sharing.media`, the share image's size and alt text, judged on the
+       shipped file's real pixels;
+     - `sharing.x-player` and `sharing.x-player-fallback`;
+     - `sharing.discord` and `sharing.discord-return`, the component-embed schema with Discord's
+       limits;
+     - `sharing.farcaster` and `sharing.snapchat`, payloads and media limits;
+     - `sharing.unchecked`, for platform media this site does not ship: lfm never fetches.
+     - Platform JSON is read strictly: duplicate keys and depth over 64 are errors.
+     - `Image_head` reads format and size from PNG, JPEG, GIF and WebP headers (and spots SVG),
+       with a property test over random bytes.
+     - Late share tags are found by their first byte offset in what ships (32 KiB).
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

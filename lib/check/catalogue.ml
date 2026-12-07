@@ -16,6 +16,7 @@ let checks =
       Ground_rules.checks;
       Font_rules.checks;
       Jsonld_rules.checks;
+      Sharing_rules.checks;
     ]
 
 let engine = Engine.plan checks
@@ -62,6 +63,7 @@ let%test "every family's checks are in the catalogue" =
       Ground_rules.checks;
       Font_rules.checks;
       Jsonld_rules.checks;
+      Sharing_rules.checks;
     ]
   && List.length checks
      = List.length (List.sort_uniq compare (List.map (fun (c : Check.t) -> c.name) checks))
