@@ -1,0 +1,10 @@
+; Research and concept (section 12): the research files' grammar and checks, the research a page
+; stands on (its site's and its own), and its summary.
+
+(library
+ (name lfm_research)
+ (libraries lfm_base unix fennec_hunt_prop lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

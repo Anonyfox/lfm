@@ -1,0 +1,51 @@
+(** The concept checks (section 12), on the merged concept (a page's sections over its site's), each
+    finding at the file its section came from. *)
+
+val format : Lfm_base.Rule.t
+val evidence : Lfm_base.Rule.t
+val open_ : Lfm_base.Rule.t
+val defaults : Lfm_base.Rule.t
+val ground : Lfm_base.Rule.t
+val min_voice_notes : int
+val min_path_steps : int
+val min_rejected : int
+val min_facts : int
+val min_axes : int
+val min_sparks : int
+val max_sparks : int
+val min_directions : int
+val min_spine : int
+val min_colors : int
+val min_copy : int
+
+type summary = {
+  chosen : string;  (** The chosen direction. *)
+  voices : int;  (** Distinct voice IDs cited. *)
+  peers : int;
+  platforms : int;  (** Distinct platforms among the cited voices. *)
+  colors : Lfm_check.Color.t list;  (** The declared palette. *)
+  families : string list;  (** As written: a family or a stack. *)
+  imagery : int;  (** Planned images; rows waiting on an Open: line are left out. *)
+  open_questions : int;
+  use : string list;  (** Exact phrases the Copy section requires. *)
+  avoid : string list;  (** And forbids. *)
+}
+
+type source = file:string -> string -> bool
+(** Whether a relative link written in [file] names an existing file inside the site. *)
+
+val run :
+  research:Lfm_research.Research_check.layer list ->
+  intensity:string ->
+  ?source:source ->
+  page:string * string ->
+  ?site:string * string ->
+  unit ->
+  Lfm_base.Diagnostic.t list * summary
+(** A page's concept.md ([path, text]) over its site's: format, evidence, open questions, defaults
+    and ground, against the research the page stands on and its effective [intensity]. A balanced or
+    immersive page's Spine plans media, moment and interaction per section; a raised level needs a
+    cited [Intensity reason:]. Without [source], relative links are not checked. *)
+
+val quoted : string -> string list
+(** The phrases in straight or typographic double quotes at the start of a text. *)

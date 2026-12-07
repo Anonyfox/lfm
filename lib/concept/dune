@@ -1,0 +1,10 @@
+; concept.md (section 12): the design brief, its format and evidence checks, the site concept its
+; pages inherit by section, and the facts the built page is held to.
+
+(library
+ (name lfm_concept)
+ (libraries lfm_base lfm_research lfm_check fennec_hunt_prop lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))
