@@ -23,6 +23,11 @@ let origin =
     doc = "judge a loopback URL as if served from this origin";
   }
 
+let harness =
+  { long = "harness"; value = Some "ID"; doc = "the harness that runs the hook: claude, codex, …" }
+
+let stop = { long = "stop"; value = None; doc = "the end of the agent's turn, not a tool" }
+
 let source =
   { long = "source"; value = Some "DIR"; doc = "pair a URL with the site or page that built it" }
 
@@ -105,6 +110,7 @@ let commands =
           ("hook", "run as a harness hook (called by the harness)");
           ("wait", "block until the next verdict");
         ]
+      ~flags:[ harness; stop ]
       ~doc:"Hooks compile in process and report only what changed since the agent last looked.";
     version;
   ]

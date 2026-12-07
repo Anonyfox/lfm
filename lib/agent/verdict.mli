@@ -1,0 +1,31 @@
+(** A compile's verdict (section 8): what the sources with one digest compile to, stored per digest
+    in the state directory (the newest few) and announced on the event stream. *)
+
+type t = {
+  digest : string;  (** The sources it is the verdict of. *)
+  pages : int;
+  ms : float;  (** How long the compile took. *)
+  findings : Lfm_base.Diagnostic.t list;
+  published : bool;
+  time : float;  (** When it was made, seconds since the epoch. *)
+}
+
+val errors : t -> int
+val warnings : t -> int
+val to_json : t -> Lfm_base.Json.t
+val of_json : Lfm_base.Json.t -> t option
+
+val find : string -> string -> t option
+(** [find root digest]: the stored verdict of those sources, if any. *)
+
+val latest : string -> t option
+(** The newest verdict stored for the project at [root]. *)
+
+val store : string -> t -> unit
+(** Stores a verdict; only the newest few are kept. *)
+
+val events : string -> string
+(** The event stream's file: one JSON line per compile, rotated at a fixed size. *)
+
+val append : string -> t -> unit
+(** One line for this verdict on the event stream. *)

@@ -10,5 +10,17 @@ type summary = {
   encode_seconds : float;  (** Time spent encoding them. *)
 }
 
-val targets : ?par:Lfm_par.t -> ?on_wait:(unit -> unit) -> string list -> summary
-(** [on_wait] is called once when another compile holds a site's lock. *)
+val targets :
+  ?par:Lfm_par.t ->
+  ?on_wait:(unit -> unit) ->
+  ?around:(Lfm_site.Discover.project -> (unit -> summary) -> summary) ->
+  string list ->
+  summary
+(** [on_wait] is called once when another compile holds a site's lock; [around] wraps each project's
+    compile (the agent service records its verdict there). *)
+
+val projects : string list -> (Lfm_site.Discover.project, Lfm_base.Diagnostic.t list) result list
+(** The projects the targets name, targets in one site merged, in mention order. *)
+
+val one : par:Lfm_par.t -> on_wait:(unit -> unit) -> Lfm_site.Discover.project -> summary
+(** One project compiled under its lock, published when it has no errors. *)

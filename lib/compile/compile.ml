@@ -104,12 +104,13 @@ let one ~par ~on_wait project =
       in
       { no_work with findings = [ Rule.report Compile_rules.failed message ~fix ] }
 
-let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) targets =
+let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(around = fun _ run -> run ()) targets
+    =
   List.fold_left
     (fun acc p ->
       add acc
         (match p with
-        | Ok project -> one ~par ~on_wait project
+        | Ok project -> around project (fun () -> one ~par ~on_wait project)
         | Error ds -> { no_work with findings = ds }))
     no_work (projects targets)
 

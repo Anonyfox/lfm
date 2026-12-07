@@ -1,0 +1,220 @@
+(* A coding harness's adapter, and the kit adapters are built from (section 8, after fennec's
+   fastlane). One harness is one [t] in Registry; an adapter owns only what differs: where its hook
+   config lives, the events and tool matcher, extra steps (Codex's trust hash, Vibe's flag) and the
+   JSON shape its feedback is wrapped in. Installing writes exactly one marked entry per event into
+   the user's global config and keeps everything else; detaching removes exactly those. *)
+open Lfm_base
+
+type result = { harness : string; path : string; changed : bool; message : string }
+
+type t = {
+  id : string;
+  name : string;  (** As people call it. *)
+  detect : unit -> bool;  (** We run inside it (its environment says so). *)
+  installed : unit -> bool;  (** It is on this machine (its config folder exists). *)
+  install : unit -> result;
+  uninstall : unit -> result;
+  status : unit -> bool;  (** Our hook is in its config now. *)
+  render_feedback : text:string -> string;  (** After a tool: the text, in its injection shape. *)
+  render_block : (reason:string -> string) option;
+      (** At the end of a turn: a block, where it has one. *)
+}
+
+(* ── The kit ── *)
+
+let getenv name = match Sys.getenv_opt name with Some "" | None -> None | Some v -> Some v
+let home () = match getenv "HOME" with Some h -> h | None -> "."
+let in_home rel = Filename.concat (home ()) rel
+let read_file = Fs.read
+
+let write_file path s =
+  Fs.mkdir_p (Filename.dirname path);
+  Fs.write_atomic path s
+
+let json_string s =
+  let b = Buffer.create (String.length s + 2) in
+  Json.escape b s;
+  Buffer.contents b
+
+let contains = Text.contains
+
+(* The marker baked into every command we install, so installing is idempotent and detaching exact. *)
+let marker = "lfm-agent"
+
+let exe () =
+  let e = Sys.executable_name in
+  if Filename.is_relative e then Filename.concat (Sys.getcwd ()) e else e
+
+(* After a tool: [lfm agent hook --harness <id>]; at the end of a turn, with [--stop]. *)
+let command ?(stop = false) ~harness_id () =
+  Filename.quote (exe ())
+  ^ " agent hook --harness " ^ harness_id
+  ^ (if stop then " --stop" else "")
+  ^ " # " ^ marker
+
+let status_message = "lfm checks the site"
+
+(* Claude Code, Codex and Gemini share a nested hooks file: hooks.<event>[] of
+   {matcher, hooks:[{type, command, timeout, statusMessage}]}. [timeout] is seconds for Claude and
+   Codex, milliseconds for Gemini. *)
+let entry ?(timeout = 15) ~matcher ~command () : Json.t =
+  `Assoc
+    ((match matcher with Some m -> [ ("matcher", `String m) ] | None -> [])
+    @ [ ( "hooks",
+          `List
+            [ `Assoc
+                [ ("type", `String "command"); ("command", `String command); ("timeout", `Int timeout);
+                  ("statusMessage", `String status_message) ] ] ) ])
+[@@ocamlformat "disable"]
+
+let pretty (j : Json.t) =
+  match Json_src.canonical ~file:"hooks" (Json.to_string j) with
+  | Ok s -> s
+  | Error _ -> Json.to_string j ^ "\n"
+
+let ours (j : Json.t) = contains (Json.to_string j) marker
+
+let replace k v l =
+  if List.mem_assoc k l then List.map (fun (k', v') -> if k' = k then (k, v) else (k', v')) l
+  else l @ [ (k, v) ]
+
+(* The config with our entry for [event] replaced by [e], everything else kept; refused when the file
+   is not a JSON object. *)
+let merge text ~event (e : Json.t) =
+  match if String.trim text = "" then Ok (`Assoc []) else Json.of_string text with
+  | Error why -> Error ("the config is not valid JSON (" ^ why ^ "); left unchanged")
+  | Ok (`Assoc fields) ->
+      let hooks =
+        match List.assoc_opt "hooks" fields with
+        | None -> Ok []
+        | Some (`Assoc h) -> Ok h
+        | Some _ -> Error "hooks is not an object; left unchanged"
+      in
+      Result.bind hooks (fun hooks ->
+          let current =
+            match List.assoc_opt event hooks with
+            | None -> Ok []
+            | Some (`List c) -> Ok c
+            | Some _ -> Error ("hooks." ^ event ^ " is not a list; left unchanged")
+          in
+          Result.map
+            (fun current ->
+              let list = `List (List.filter (fun x -> not (ours x)) current @ [ e ]) in
+              pretty (`Assoc (replace "hooks" (`Assoc (replace event list hooks)) fields)))
+            current)
+  | Ok _ -> Error "the config is not a JSON object; left unchanged"
+
+(* The config without our entries, in every event; an emptied event, and emptied hooks, go too. *)
+let strip text =
+  match Json.of_string text with
+  | Ok (`Assoc fields) -> (
+      match List.assoc_opt "hooks" fields with
+      | Some (`Assoc hooks) ->
+          let changed = ref false in
+          let hooks =
+            List.filter_map
+              (fun (event, v) ->
+                match v with
+                | `List l ->
+                    let kept = List.filter (fun x -> not (ours x)) l in
+                    if List.length kept <> List.length l then changed := true;
+                    if kept = [] then None else Some (event, `List kept)
+                | v -> Some (event, v))
+              hooks
+          in
+          if not !changed then Ok None
+          else
+            Ok (Some (pretty (`Assoc (if hooks = [] then List.remove_assoc "hooks" fields else replace "hooks" (`Assoc hooks) fields))))
+      | _ -> Ok None)
+  | Ok _ -> Ok None
+  | Error why -> Error ("the config is not valid JSON (" ^ why ^ ")")
+[@@ocamlformat "disable"]
+
+let result harness_id path changed message = { harness = harness_id; path; changed; message }
+
+(* Our entries for these events in one nested-JSON hooks file, idempotently. *)
+let install_json ?timeout ~harness_id ~path entries =
+  let old = Option.value (read_file path) ~default:"" in
+  let next =
+    List.fold_left
+      (fun acc (event, matcher, command) ->
+        Result.bind acc (fun text -> merge text ~event (entry ?timeout ~matcher ~command ())))
+      (Ok old) entries
+  in
+  match next with
+  | Error m -> result harness_id path false m
+  | Ok next ->
+      let changed = String.trim old <> String.trim next in
+      if changed then write_file path next;
+      result harness_id path changed
+        (if changed then "hooks installed; other settings kept" else "hooks already installed")
+
+let uninstall_json ~harness_id ~path =
+  match read_file path with
+  | None -> result harness_id path false "no config"
+  | Some text -> (
+      match strip text with
+      | Error m -> result harness_id path false m
+      | Ok None -> result harness_id path false "no lfm hook"
+      | Ok (Some next) ->
+          write_file path next;
+          result harness_id path true "lfm hooks removed; other settings kept")
+
+let has_marker path = match read_file path with Some t -> contains t marker | None -> false
+
+(* Cline: one executable script per event in a hooks folder; a script that is not ours is left. *)
+let install_script ~harness_id ~path ~command =
+  let body = "#!/bin/sh\n# " ^ marker ^ "\nexec " ^ command ^ "\n" in
+  match read_file path with
+  | Some old when not (contains old marker) ->
+      result harness_id path false "left your own hook there"
+  | Some old when old = body -> result harness_id path false "hook already installed"
+  | _ ->
+      write_file path body;
+      (try Unix.chmod path 0o755 with Unix.Unix_error _ -> ());
+      result harness_id path true "hook installed"
+
+let uninstall_script ~harness_id ~path =
+  match read_file path with
+  | Some old when contains old marker ->
+      (try Sys.remove path with Sys_error _ -> ());
+      result harness_id path true "lfm hook removed"
+  | Some _ -> result harness_id path false "left your own hook there"
+  | None -> result harness_id path false "no lfm hook"
+
+(* Cursor: {version: 1, hooks: {<event>: [{command, matcher}]}}. *)
+let install_cursor ~harness_id ~path ~event ~matcher ~command =
+  let old = Option.value (read_file path) ~default:"" in
+  let base = match Json.of_string old with Ok (`Assoc f) -> f | _ -> [] in
+  let hooks = match List.assoc_opt "hooks" base with Some (`Assoc h) -> h | _ -> [] in
+  let current = match List.assoc_opt event hooks with Some (`List l) -> l | _ -> [] in
+  let e = `Assoc [ ("command", `String command); ("matcher", `String matcher) ] in
+  let hooks = replace event (`List (List.filter (fun x -> not (ours x)) current @ [ e ])) hooks in
+  let next = pretty (`Assoc (replace "version" (`Int 1) (replace "hooks" (`Assoc hooks) base))) in
+  let changed = String.trim old <> String.trim next in
+  if changed then write_file path next;
+  result harness_id path changed
+    (if changed then "hooks installed; other settings kept" else "hooks already installed")
+
+(* ── Feedback shapes ── *)
+
+(* Claude Code, Codex and Gemini: hookSpecificOutput.additionalContext; nothing for nothing. *)
+let render_camel ~event ~text =
+  if String.trim text = "" then ""
+  else
+    Printf.sprintf {|{"hookSpecificOutput":{"hookEventName":%s,"additionalContext":%s}}|}
+      (json_string event) (json_string text)
+
+(* Cline: {"contextModification": …}; {} is its no-op. *)
+let render_cline ~text =
+  if String.trim text = "" then "{}"
+  else Printf.sprintf {|{"contextModification":%s}|} (json_string text)
+
+(* Cursor and Vibe: snake_case. *)
+let render_cursor ~text =
+  if String.trim text = "" then ""
+  else Printf.sprintf {|{"additional_context":%s}|} (json_string text)
+
+(* Claude Code and Codex end a turn with {"decision": "block", "reason": …}. *)
+let render_stop_block ~reason =
+  Printf.sprintf {|{"decision":"block","reason":%s}|} (json_string reason)

@@ -22,6 +22,14 @@ let unknown_key =
       "Errors when lfm config is asked for a key the page's effective config does not have. Check \
        the key's spelling; lfm config without a key lists every key the page has."
 
+let agent_selftest =
+  Rule.define "agent.selftest" "Every harness adapter passes its offline self-test."
+    ~help:
+      "Errors when lfm agent status finds an adapter whose hooks do not install, reinstall, report \
+       and remove as they should in a throwaway home, or whose feedback is not the JSON its \
+       harness reads. The harness would then get no feedback, or a broken config. Report it to \
+       lfm; the harness has likely changed its hook format."
+
 (* Linking the libraries defines their rules. *)
 let () =
   ignore

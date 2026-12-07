@@ -191,7 +191,7 @@ let compile_cmd ~json (p : Args.parsed) =
   (* People see the wait as it happens; JSON says so in the one report. *)
   let waited = ref false in
   let s =
-    Lfm_compile.Compile.targets ~par
+    Lfm_compile.Compile.targets ~par ~around:Lfm_agent.Service.around
       ~on_wait:(fun () ->
         waited := true;
         if not json then
@@ -372,6 +372,124 @@ let fmt_cmd ~json (p : Args.parsed) =
          (if !findings <> [] then "fix the files above, then run lfm fmt again"
           else "run lfm compile"))
 
+(* lfm agent attach|detach|status|hook|wait (section 8). *)
+let agent_cmd ~json (p : Args.parsed) =
+  let module A = Lfm_agent in
+  let value (f : Spec.flag) = Option.join (List.assoc_opt f.long p.flags) in
+  let results rs =
+    `List
+      (List.map
+         (fun ((h : A.Harness.t), (r : A.Harness.result)) ->
+           `Assoc
+             [
+               ("harness", `String h.id);
+               ("path", `String r.path);
+               ("changed", `Bool r.changed);
+               ("message", `String r.message);
+             ])
+         rs)
+  in
+  let body rs caps =
+    String.concat ""
+      (List.map
+         (fun ((h : A.Harness.t), (r : A.Harness.result)) ->
+           Printf.sprintf "  %-13s %s  %s\n" h.name
+             (T.styled caps T.Dim (Render.printable r.path))
+             r.message)
+         rs)
+  in
+  match p.action with
+  | Some "hook" -> (
+      (* Called by a harness: its payload on stdin, its answer on stdout, never a failure. *)
+      match Option.bind (value Spec.harness) A.Registry.find with
+      | None -> 0
+      | Some harness ->
+          let input = try In_channel.input_all stdin with Sys_error _ -> "" in
+          let out =
+            Lfm_par.run (fun par -> A.Hook.run ~par ~harness ~stop:(Args.has p Spec.stop) ~input ())
+          in
+          if out <> "" then quietly (fun () -> print_string out);
+          0)
+  | Some "attach" ->
+      let rs = A.Agent.attach () in
+      print_report ~json ~strict:false ~body:(body rs)
+        (Report.make "agent"
+           ~headline:
+             (if rs = [] then "no harness found on this machine"
+              else Printf.sprintf "attached to %s" (plural (List.length rs) "harness"))
+           ~data:[ ("attached", results rs) ]
+           ~next:"edit pages as usual: each edit answers with what changed")
+  | Some "detach" ->
+      let rs = A.Agent.detach () in
+      print_report ~json ~strict:false ~body:(body rs)
+        (Report.make "agent" ~headline:"lfm's hooks removed"
+           ~data:[ ("detached", results rs) ]
+           ~next:"run lfm agent attach to install them again")
+  | Some "status" ->
+      let all = A.Agent.status () in
+      let broken = List.filter (fun (s : A.Agent.status) -> not s.works) all in
+      let body caps =
+        String.concat ""
+          (List.map
+             (fun (s : A.Agent.status) ->
+               Printf.sprintf "  %-13s %s · %s · %s\n" s.harness.name
+                 (if s.on_machine then "on this machine" else T.styled caps T.Dim "not installed")
+                 (if s.hooked then T.styled caps T.Green "hooked" else "not hooked")
+                 (if s.works then "self-test passed" else T.styled caps T.Red "self-test FAILED"))
+             all)
+      in
+      print_report ~json ~strict:false ~body
+        (Report.make "agent"
+           ~findings:
+             (List.map
+                (fun (s : A.Agent.status) ->
+                  Rule.report Cli_rules.agent_selftest
+                    (Printf.sprintf "The %s adapter fails its self-test." s.harness.name)
+                    ~fix:"Report this to lfm; the harness may have changed its hook format.")
+                broken)
+           ~headline:
+             (Printf.sprintf "%d of %d harnesses hooked"
+                (List.length (List.filter (fun (s : A.Agent.status) -> s.hooked) all))
+                (List.length all))
+           ~data:
+             [
+               ( "harnesses",
+                 `List
+                   (List.map
+                      (fun (s : A.Agent.status) ->
+                        `Assoc
+                          [
+                            ("id", `String s.harness.id);
+                            ("onMachine", `Bool s.on_machine);
+                            ("hooked", `Bool s.hooked);
+                            ("selftest", `Bool s.works);
+                          ])
+                      all) );
+             ]
+           ~next:"run lfm agent attach to hook the harnesses on this machine")
+  | Some "wait" -> (
+      let dir = match p.positionals with d :: _ -> d | [] -> Sys.getcwd () in
+      match A.Hook.project_of (Fs.absolute dir) with
+      | None ->
+          print_report ~json ~strict:false
+            (Report.make "agent"
+               ~findings:
+                 [
+                   Rule.report Cli_rules.usage
+                     (dir ^ " is in no lfm site or page.")
+                     ~fix:"Run it inside a site or page.";
+                 ]
+               ~next:"run lfm agent wait inside a site")
+      | Some project -> (
+          match A.Agent.wait (A.State.root project) with
+          | Some event ->
+              print_report ~json ~strict:false
+                (Report.make "agent" ~headline:"a new verdict"
+                   ~data:[ ("event", event) ]
+                   ~next:"run lfm compile for the findings")
+          | None -> 1))
+  | _ -> print_report ~json ~strict:false (not_yet p)
+
 (* Words of [s] in lines of at most [width] characters (a word longer stands alone). *)
 let wrap width s =
   let words = List.filter (( <> ) "") (String.split_on_char ' ' s) in
@@ -519,6 +637,7 @@ let handlers =
     ("check", check_cmd);
     ("rules", rules_cmd);
     ("fmt", fmt_cmd);
+    ("agent", agent_cmd);
   ]
 
 let run (p : Args.parsed) =

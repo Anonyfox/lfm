@@ -1,0 +1,10 @@
+; The agent loop and the compile service it shares with lfm dev (sections 8 and 9): the state lfm
+; keeps per site, the source digest, verdicts and their event stream, the harness hooks.
+
+(library
+ (name lfm_agent)
+ (libraries lfm_base lfm_site lfm_compile lfm_par digestif unix lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

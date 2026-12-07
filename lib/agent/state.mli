@@ -1,0 +1,11 @@
+(** The agent state directory of a site (section 8, C3):
+    [$XDG_STATE_HOME/lfm/<digest of its real path>/], a few hundred KB at most, never needed. *)
+
+val root : Lfm_site.Discover.project -> string
+(** The folder a project is: its site's root, or the standalone page's folder. *)
+
+val dir : string -> string
+(** The state directory of the project at this root, made when missing. *)
+
+val file : string -> string -> string
+(** A file in it. *)

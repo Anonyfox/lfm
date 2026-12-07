@@ -22,3 +22,6 @@ val file : ?line:int -> ?column:int -> string -> location
 *)
 
 val to_json : t -> Json.t
+
+val of_json : Json.t -> t option
+(** A finding as {!to_json} writes it; [None] for anything else. *)

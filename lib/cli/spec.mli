@@ -20,6 +20,8 @@ type command = {
 }
 
 val json : flag
+val harness : flag
+val stop : flag
 val strict : flag
 val site : flag
 val origin : flag
