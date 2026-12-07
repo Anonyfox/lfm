@@ -1,0 +1,20 @@
+; copy.machine's corpus and training (design section 13): tools, never shipped.
+
+(library
+ (name lfm_train)
+ (modules markdown)
+ (libraries fennec_hunt_prop lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))
+
+(executable
+ (name corpus)
+ (modules corpus)
+ (libraries lfm_base lfm_lang lfm_net lfm_par eio.unix))
+
+(executable
+ (name generate)
+ (modules generate)
+ (libraries lfm_base lfm_train chatoyant eio_main))
