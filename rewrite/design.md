@@ -3343,6 +3343,12 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        stays in its word. `copy.placeholder` and the triplet endings run folded too: placeholders
        match in any case, TODO, TBD and FIXME only in capitals as before (checked in the text);
        a triplet's "and"/"und" now counts in any case, like every other copy rule.
+     - **`assets.hint`, ported**: a `<link rel=preload>`, `prefetch` or `modulepreload` to a local
+       file makes nothing ship. One whose file ships at an address of its own (something else uses
+       it) is pointed there; any other (the page's bundled or inlined CSS and JavaScript, an image
+       in sized variants or inline, a file nothing uses) is removed in the assemble stage and
+       reported as a warning. Before, such hints shipped naming source paths that do not exist in
+       the output.
      - **Work by its cost** (one page, cold, about 3 ms less): the domain pool is plain domains
        with a job queue, not `Eio.Executor_pool`, so a compile no longer starts an Eio loop (0.6 to
        1.3 ms) it never used; a map of light work (files scanned, hashed, written) never starts the

@@ -1078,3 +1078,37 @@ let%test
               (fun (d : Diagnostic.t) -> Text.contains (d.message ^ d.fix) key)
               r.findings)
   | None -> false
+
+let%test
+    "a resource hint follows its file to where it ships, or goes with a warning [budget 400ms: a \
+     compile with esbuild]" =
+  match
+    compile_page
+      ~files:
+        [
+          ( "lfm.json",
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev"}|} );
+          ("page.css", "p{color:#123}");
+          ("guide.pdf", "%PDF-1.4");
+          ( "page.html",
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"><link rel="preload" href="page.css" as="style"><link rel="prefetch" href="guide.pdf"><link rel="preload" href="https://cdn.example.com/x.css" as="style"></head><body><main><h1>T</h1><p>x <a href="guide.pdf">Guide</a></p></main></body></html>|}
+          );
+        ]
+  with
+  | Some r ->
+      let page =
+        List.find_map
+          (fun (o : Output.t) ->
+            match o.body with Bytes b when o.path = "index.html" -> Some b | _ -> None)
+          r.outputs
+        |> Option.value ~default:""
+      in
+      let hints =
+        List.filter (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "assets.hint") r.findings
+      in
+      List.length hints = 1
+      && Lfm_base.Text.contains (List.hd hints).message "\"page.css\""
+      && (not (Lfm_base.Text.contains page "href=page.css"))
+      && Lfm_base.Text.contains page "rel=prefetch href=/_assets/guide-"
+      && Lfm_base.Text.contains page "https://cdn.example.com/x.css"
+  | None -> false

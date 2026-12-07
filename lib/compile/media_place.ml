@@ -150,6 +150,56 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
   | Some set when Variant.ok set.Icons.ico ->
       Hashtbl.replace files "favicon.ico" (Output.Link set.ico.cache_file)
   | _ -> ());
+  (* Resource hints: a hint makes nothing ship. One to a local file that ships at an address of its
+     own (something else uses it) is pointed there; any other is removed and reported. *)
+  let ships = Hashtbl.create 64 in
+  List.iter
+    (fun (abs, (kind : Refs.kind)) ->
+      match kind with
+      | Img | Candidates -> ()
+      | _ -> if not (Hashtbl.mem ships abs) then Hashtbl.replace ships abs kind)
+    (R.others res);
+  let hinted = [ "preload"; "prefetch"; "modulepreload" ] in
+  let hints (p : S.page) html =
+    let rec go ~dir nodes =
+      List.filter_map
+        (function
+          | H.Origin (o, kids) -> Some (H.Origin (o, go ~dir:(R.dir_of res p o) kids))
+          | H.Element e
+            when e.name = "link"
+                 && List.exists (fun r -> List.mem r hinted) (A.tokens e.attrs "rel") -> (
+              match Option.map H.unescape (A.get e.attrs "href") with
+              | Some raw when Refs.local raw -> (
+                  let path, frag = Refs.split raw in
+                  let abs = Fs.absolute (Filename.concat dir (Url.unpercent path)) in
+                  let url =
+                    match Hashtbl.find_opt ships abs with
+                    | Some kind -> place_other (abs, kind) frag
+                    | None -> None
+                  in
+                  match url with
+                  | Some u when not (String.starts_with ~prefix:"data:" u) ->
+                      Some (H.Element { e with attrs = A.set "href" (H.escape_text u) e.attrs })
+                  | _ ->
+                      locked (fun () ->
+                          S.report st
+                            (Rule.at Compile_rules.hint e.at.file ~line:e.at.line
+                               (Printf.sprintf
+                                  "The %s hint names %s, which ships at no address of its own; lfm \
+                                   removed it."
+                                  (String.concat " " (A.tokens e.attrs "rel"))
+                                  (Text.quote raw))
+                               ~fix:
+                                 "Delete the hint: lfm loads the page's CSS and JavaScript itself; \
+                                  for the first image, set fetchpriority=\"high\" on its <img>."));
+                      None)
+              | _ -> Some (H.Element e))
+          | H.Element e -> Some (H.Element { e with children = go ~dir e.children })
+          | n -> Some n)
+        nodes
+    in
+    go ~dir:p.dir html
+  in
   let rewrite (p : S.page) =
     let og_size = ref None in
     let img ~dir ~origin attrs =
@@ -226,6 +276,7 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
             match place_other (abs, kind) frag with Some url -> H.escape_text url | None -> u)
     in
     let html = Refs.walk ~dir_of:(R.dir_of res p) ~el ~f ~origin:"" p.html in
+    let html = hints p html in
     (* The share image's real size, so platforms lay out the preview before fetching it. *)
     let html =
       let metas = Head.metas html in

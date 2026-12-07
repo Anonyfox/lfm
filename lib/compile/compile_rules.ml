@@ -60,6 +60,18 @@ let missing = Rule.define "assets.missing" "A referenced file does not exist."
 let outside = Rule.define "assets.outside" "A reference leads outside the site."
 let image = Rule.define "assets.image" "An image cannot be read or encoded."
 
+let hint =
+  Rule.define "assets.hint" ~severity:warn
+    "A resource hint names a file that ships at an address of its own."
+    ~help:
+      "Warns for a <link rel=preload>, prefetch or modulepreload whose href names a local file \
+       that        ships at no address of its own: the page's CSS and JavaScript (bundled or \
+       inlined), an        image shipped in sized variants or inline, or a file nothing else uses. \
+       lfm removes such a        hint, since it would make visitors fetch a missing or unused \
+       file; a hint to a file that        ships is pointed at its address. Delete the hint: lfm \
+       loads the page's CSS and JavaScript        itself, and the first image of a page loads \
+       early with fetchpriority=\"high\" on its        <img>."
+
 let sizes =
   Rule.define "images.sizes" ~severity:warn "A fluid image without sizes loads more than it shows."
 
