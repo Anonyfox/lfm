@@ -16,6 +16,13 @@ val parse : string -> t list
     not colours ([currentcolor], [none]) and functions that are not ([url()], [var()]) are skipped;
     [transparent] is a colour with alpha 0. *)
 
+val to_hex : t -> string
+(** [#rrggbb] of the opaque colour, out-of-gamut channels clamped. *)
+
+val warm_light : t -> bool
+(** A warm off-white ground: OKLCH L at least 0.88, chroma 0.004 to 0.045, hue 45 to 115 degrees,
+    composited on white; a transparent colour never is. *)
+
 val chroma : t -> float
 
 val hue : t -> float

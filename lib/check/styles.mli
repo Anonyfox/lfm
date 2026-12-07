@@ -48,6 +48,8 @@ type prop =
   | Fill
   | Stroke
   | Padding_left
+  | Mask_size
+  | Mask_repeat
 
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)

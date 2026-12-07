@@ -30,6 +30,50 @@ let encode s =
   go 0 0;
   Bytes.unsafe_to_string out
 
+(* Forgiving, as browsers read data URLs: whitespace is skipped, padding is optional, anything else
+   outside the alphabet makes the text unreadable. *)
+let decode s =
+  let value c =
+    match c with
+    | 'A' .. 'Z' -> Char.code c - 65
+    | 'a' .. 'z' -> Char.code c - 71
+    | '0' .. '9' -> Char.code c + 4
+    | '+' | '-' -> 62
+    | '/' | '_' -> 63
+    | _ -> -1
+  in
+  let out = Buffer.create (String.length s * 3 / 4) in
+  let acc = ref 0 and bits = ref 0 in
+  let rec go i =
+    if i >= String.length s then Some (Buffer.contents out)
+    else
+      match s.[i] with
+      | ' ' | '\t' | '\n' | '\r' | '\x0c' -> go (i + 1)
+      | '=' -> go (i + 1)
+      | c ->
+          let v = value c in
+          if v < 0 then None
+          else begin
+            acc := (!acc lsl 6) lor v;
+            bits := !bits + 6;
+            if !bits >= 8 then begin
+              bits := !bits - 8;
+              Buffer.add_char out (Char.chr ((!acc lsr !bits) land 0xff))
+            end;
+            go (i + 1)
+          end
+  in
+  go 0
+
+let%test "decode reads what encode writes, and what browsers forgive" =
+  decode "Zm9vYmFy" = Some "foobar"
+  && decode "Zm9vYg" = Some "foob"
+  && decode "Zm9v\nYmE=" = Some "fooba"
+  && decode "Zm9v*" = None
+
+let%prop "decode undoes encode [budget 100ms: 100 random strings]" =
+ fun (s : string) -> decode (encode s) = Some s
+
 let%test "RFC 4648 vectors" =
   List.for_all
     (fun (a, b) -> encode a = b)

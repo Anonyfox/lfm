@@ -53,6 +53,21 @@ let contrast x y =
   let hi = Float.max x y and lo = Float.min x y in
   (hi +. 0.05) /. (lo +. 0.05)
 
+let to_hex c =
+  let r, g, b = linear c in
+  let byte v =
+    let v = if v <= 0.0031308 then v *. 12.92 else (1.055 *. Float.pow v (1. /. 2.4)) -. 0.055 in
+    Float.to_int (Float.round (Float.max 0. (Float.min 1. v) *. 255.))
+  in
+  Printf.sprintf "#%02x%02x%02x" (byte r) (byte g) (byte b)
+
+let warm_light c =
+  c.alpha > 0.
+  &&
+  let c = over c white in
+  let ch = chroma c and h = hue c in
+  c.l >= 0.88 && ch >= 0.004 && ch <= 0.045 && h >= 45. && h <= 115.
+
 let is_hex c = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 
 let hex h =
@@ -195,3 +210,5 @@ let%test "contrast is WCAG 2: black on white is 21" =
   near (contrast white (Option.get (hex "000"))) 21.
   && near (contrast white white) 1.
   && contrast (Option.get (hex "#767676")) white > 4.5
+  && to_hex (Option.get (hex "#fdf6e3")) = "#fdf6e3"
+  && to_hex white = "#ffffff"

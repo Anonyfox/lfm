@@ -13,6 +13,7 @@ let checks =
       Shell_rules.checks;
       Motion_rules.checks;
       Design_rules.checks;
+      Ground_rules.checks;
     ]
 
 let engine = Engine.plan checks
@@ -56,6 +57,7 @@ let%test "every family's checks are in the catalogue" =
       Shell_rules.checks;
       Motion_rules.checks;
       Design_rules.checks;
+      Ground_rules.checks;
     ]
   && List.length checks
      = List.length (List.sort_uniq compare (List.map (fun (c : Check.t) -> c.name) checks))

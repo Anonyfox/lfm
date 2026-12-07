@@ -3023,8 +3023,19 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **The catalogue had silently lost two families.** `Commerce_rules` and `Shell_rules` never
      reached it, because an edit missed its formatted list; a test now holds every family's
      checks in it. The 150-page budgets are 152 ms cold and 153 ms warm.
-   - **The design family on computed styles (section 13).** 20 of the 22 design rules are ported;
-     `design.ground` and `design.media` come next.
+   - **The design family on computed styles (section 13).** All 22 design rules are ported.
+     - **`design.ground` reads real boxes instead of Go's size guesses.**
+       - Warm off-white is checked on the page ground and on any visible surface of 256 px² or
+         more, at each light variant.
+       - Inline elements count, because their size is unknown.
+       - Paint at opacity 0, hidden, clipped to `inset(50%)` or off the page does not count.
+       - Textures count on a ground or a layer that fills the screen: feTurbulence (in data URLs,
+         in shipped SVGs through `Page.asset`, or in file names) and ruled lines.
+       - Torn edges are checked on any element's background or mask.
+       - `data-reason` does not exempt it.
+     - **`design.media`** finds text walls over 300 words per content section, from `Sections`.
+       - The immersive-media half waits for the concept input.
+     - `Base64.decode` joins the base library, for data URLs.
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:

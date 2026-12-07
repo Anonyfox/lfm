@@ -46,6 +46,8 @@ type prop =
   | Fill
   | Stroke
   | Padding_left
+  | Mask_size
+  | Mask_repeat
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -94,6 +96,8 @@ let index = function
   | Fill -> 42
   | Stroke -> 43
   | Padding_left -> 44
+  | Mask_size -> 45
+  | Mask_repeat -> 46
 
 let names =
   [
@@ -142,6 +146,8 @@ let names =
     "fill";
     "stroke";
     "padding-left";
+    "mask-size";
+    "mask-repeat";
   ]
 
 type variant = { viewport : int; dark : bool; reduced_motion : bool }
@@ -174,7 +180,7 @@ let box c v i =
   match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
 
 let%test "the names are the props, one each, in order" =
-  List.length names = index Padding_left + 1 && List.nth names (index Color) = "color"
+  List.length names = index Mask_repeat + 1 && List.nth names (index Color) = "color"
 
 let%test "rules read each element's resolved values and boxes, per viewport and scheme" =
   let html =
