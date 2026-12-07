@@ -138,19 +138,8 @@ let patterns =
   @ List.map (fun (t : Copy_data.tell) -> {|\b(?:|} ^ t.pattern ^ {|)\b|}) Copy_data.tells
   @ [ source_pattern ]
 
-(* Folded to ASCII when first needed, so they compile without Unicode classes (Lfm_lang.Fold). Pages
-   are checked on several domains at once, where a lazy value must not be forced; folding is pure, so
-   two domains that both fold store the same patterns. *)
-let folded =
-  let cell = Atomic.make None in
-  fun () ->
-    match Atomic.get cell with
-    | Some f -> f
-    | None ->
-        let f = Lfm_lang.Fold.patterns patterns in
-        Atomic.set cell (Some f);
-        f
-
+(* Folded to ASCII when first needed, so they compile without Unicode classes (Lfm_lang.Fold). *)
+let folded = Lfm_lang.Fold.once patterns
 let n_rules = List.length rule_patterns
 let n_tells = List.length Copy_data.tells
 

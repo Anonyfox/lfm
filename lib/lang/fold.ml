@@ -286,6 +286,17 @@ let patterns ps =
     (fun p -> try Ok (pattern p) with Refused why -> Error ("not foldable to ASCII: " ^ why))
     ps
 
+(* Folding is pure: two domains that both fold store the same patterns. *)
+let once ps =
+  let cell = Atomic.make None in
+  fun () ->
+    match Atomic.get cell with
+    | Some f -> f
+    | None ->
+        let f = patterns ps in
+        Atomic.set cell (Some f);
+        f
+
 let refused ps = List.filter_map (function Error why -> Some why | Ok _ -> None) ps
 
 (* As [Lfm_native.Regex.scan] with Unicode classes, offsets in the texts as given: the patterns run

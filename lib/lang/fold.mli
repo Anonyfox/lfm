@@ -11,6 +11,10 @@ val patterns : string list -> patterns
 (** Patterns in Rust regex syntax with Unicode classes ([\p{L}], [\w], [.]), lowercase, without
     inline flags. *)
 
+val once : string list -> unit -> patterns
+(** [once ps]: [ps] folded the first time it is called, the same patterns after; safe on several
+    domains at once, where a lazy value must not be forced. *)
+
 val refused : patterns -> string list
 (** Why the patterns that do not fold cannot: none when all do. *)
 

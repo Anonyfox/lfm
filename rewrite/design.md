@@ -3338,7 +3338,9 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        about 2 ms cold, from 5 to 7). A pattern that cannot be rewritten exactly is refused, never
        approximated. On the 270,504 paragraphs of copy.machine's corpus, folded and Unicode matching
        find the same matches at the same offsets; letters are lfm's (`Utf8.word`), so an accent mark
-       stays in its word.
+       stays in its word. `copy.placeholder` and the triplet endings run folded too: placeholders
+       match in any case, TODO, TBD and FIXME only in capitals as before (checked in the text);
+       a triplet's "and"/"und" now counts in any case, like every other copy rule.
      - **Start-up and icons**: the macOS executable no longer links CoreFoundation, Security and
        libresolv, which nothing used and which cost 0.65 ms of every start; PNG icons go to oxipng as
        pixels, not as a PNG it inflates again (byte-identical files, a cold page about 1 ms faster).

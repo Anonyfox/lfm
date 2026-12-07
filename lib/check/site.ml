@@ -106,15 +106,17 @@ let site_sentences text =
   done;
   List.filter (( <> ) "") (List.rev !out)
 
+(* Matched folded to ASCII (Lfm_lang.Fold): a word is lfm's letters and digits, "and" in any case. *)
 let triplet_ending =
-  {|(?:^|[^\pL\pN_-])[\pL\pN_-]+,\s+[\pL\pN_-]+,?\s+(?:and|und)\s+[\pL\pN_-]+[.!?]?$|}
+  Lfm_lang.Fold.once
+    [ {|(?:^|[^\p{L}0-9_-])[\p{L}0-9_-]+,\s+[\p{L}0-9_-]+,?\s+(?:and|und)\s+[\p{L}0-9_-]+[.!?]?$|} ]
 
 (* Which sentences end in three listed items. *)
 let triplet_endings sentences =
   match sentences with
   | [] -> []
   | _ -> (
-      match Lfm_native.Regex.scan [ triplet_ending ] sentences with
+      match Lfm_lang.Fold.scan (triplet_ending ()) sentences with
       | Ok [| Ok per |] -> Array.to_list (Array.map (fun m -> m <> []) per)
       | _ -> List.map (fun _ -> false) sentences)
 
@@ -744,6 +746,16 @@ let%test "a long sentence on two pages is one finding, on the second page; furni
   ||
   (prerr_endline (String.concat "\n" (List.map snd l));
    false)
+
+let%test "a triplet ending is three listed words, \"and\" in any case" =
+  triplet_endings
+    [
+      "Fast, simple and better.";
+      "Fast, Simple AND Better";
+      "Größe, Höhe und Weiß.";
+      "Fast and better.";
+    ]
+  = [ true; true; true; false ]
 
 let%test "triplet endings past ten per page, each reported" =
   let t =

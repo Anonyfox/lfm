@@ -398,11 +398,16 @@ let without_file_names s =
   done;
   Buffer.contents b
 
+(* Matched folded to ASCII, so in any case (Lfm_lang.Fold); TODO, TBD and FIXME count only in
+   capitals, which [placeholders] checks in the text itself. *)
 let placeholder_patterns =
-  [ {|(?i)\blorem ipsum\b|}; {|\b(?:TODO|TBD|FIXME)\b|};
-    {|(?i)\byour (?:headline|tagline|title|text|copy|name|company|product|description|logo) (?:goes )?here\b|};
-    {|(?i)\[(?:insert|add|your|placeholder)[^\]]{0,40}\]|} ]
+  [ {|\blorem ipsum\b|}; {|\b(?:todo|tbd|fixme)\b|};
+    {|\byour (?:headline|tagline|title|text|copy|name|company|product|description|logo) (?:goes )?here\b|};
+    {|\[(?:insert|add|your|placeholder)[^\]]{0,40}\]|} ]
 [@@ocamlformat "disable"]
+
+let folded_placeholders = Lfm_lang.Fold.once placeholder_patterns
+let marker = 1
 
 let placeholder_fix =
   "Replace it with the real content; filler reads as an unfinished page, and search and share \
@@ -412,9 +417,22 @@ let placeholder_fix =
    told again. *)
 let placeholders (texts : string array) =
   let texts = Array.map without_file_names texts in
-  match Lfm_native.Regex.scan placeholder_patterns (Array.to_list texts) with
+  match Lfm_lang.Fold.scan (folded_placeholders ()) (Array.to_list texts) with
   | Error _ -> []
   | Ok found ->
+      let found =
+        Array.mapi
+          (fun i r ->
+            if i <> marker then r
+            else
+              Result.map
+                (Array.mapi (fun k ->
+                     List.filter (fun (a, b) ->
+                         let m = String.sub texts.(k) a (b - a) in
+                         String.uppercase_ascii m = m)))
+                r)
+          found
+      in
       let seen = Hashtbl.create 4 in
       List.filter_map
         (fun k ->
@@ -636,6 +654,8 @@ let%test "placeholders and generic actions" =
     "copy.placeholder" "\"Lorem ipsum\""
   && has (found {|<body><img src=a.png alt="TODO"></body>|}) "copy.placeholder" "alternative text"
   && none (found {|<body><p>See todo.txt and notes/TODO.md.</p></body>|}) "copy.placeholder"
+  && placeholders [| "A todo list, still tbd."; "Your Headline Here"; "Ünd TODO: [Insert straße]" |]
+     = [ (1, "Your Headline Here"); (2, "TODO") ]
   && has (found {|<body><a href=/a>Learn more →</a></body>|}) "copy.actions" "\"learn more\""
   && none
        (found
