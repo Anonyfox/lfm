@@ -323,7 +323,12 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
         s.identities)
     summaries;
   (* copy.machine: every page's windows in one call to each engine. *)
-  (let pages = List.filter (fun s -> snd s.prose <> []) summaries in
+  (* Pages that turn the rule off are not estimated at all. *)
+  (let pages =
+     List.filter
+       (fun s -> snd s.prose <> [] && s.level (Rule.id machine) <> Some Page.Off)
+       summaries
+   in
    match
      Lfm_lang.Machine.analyze ~model
        (List.map (fun s -> (fst s.prose, List.map fst (snd s.prose))) pages)

@@ -2420,8 +2420,9 @@ call to the pattern engine and one to the predictability engine, which scores wi
 returns bits per paragraph; passage ranking recounts a window without one paragraph from the
 per-paragraph counts (later paragraphs keep the bits they cost with it, an approximation) instead of
 calling the engine again. Measured (`bench/machine_loop`): 1.9 ms for a 700-word page and 3.6 ms for a
-2,400-word chapter, passages included; the first call of a process also builds its language's
-reference tables (about 8 ms).
+2,400-word chapter, passages included. The first call of a process also compiles the language's
+patterns and builds its reference tables; in a one-page compile with 700 words of prose,
+copy.machine adds about 5 ms in all (35 ms against 30 ms for the same page without prose).
 
 **Model.** Two logistic profiles over features standardized against each language's human writing:
 `older` (the even, repetitive prose of older models) and `current` (polished prose that never repeats a
