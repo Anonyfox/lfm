@@ -47,8 +47,8 @@ let cross_page =
       "Warns when a sentence or heading of nine words or more appears on two or more pages; case, \
        whitespace, punctuation and numbers are ignored. Repeated template copy hides what \
        distinguishes each page, and search engines treat such pages as near duplicates. Write what \
-       is true of each page alone. Shared components (_shared/) and, in pages lfm did not build, \
-       header, footer and navigation landmarks are left out."
+       is true of each page alone. Shared components (_shared/) and header, footer and navigation \
+       landmarks are left out."
 
 let machine =
   Rule.define "copy.machine" "The copy does not read as generated prose."
@@ -56,12 +56,13 @@ let machine =
       "Errors when a page's own copy shares the measurable habits of text language models write: \
        an estimate over windows of about 500 words from 30 features (sentence and paragraph \
        rhythm, punctuation, vocabulary, the habits of current models in 8 languages, and how \
-       predictable the text is from generated and from human prose), calibrated so that about 1 % \
+       predictable the text is from generated and from human prose), calibrated so that about 1% \
        of human writing from sources it never saw is flagged. Visitors and search engines \
        increasingly discount such copy, and the people the page sells to recognise it. Rewrite the \
-       passages it names in your own words, with the facts only you know; quotations, code, shared \
-       components and copy under data-reason are not read. A flag is an estimate, not proof; \
-       justify copy that is yours with data-reason."
+       passages it names in your own words, with the facts only you know. It reads running prose \
+       (blocks of ten words or more that hold a sentence), not headings, labels or buttons; \
+       quotations, code, shared components and copy under data-reason are left out. A flag is an \
+       estimate, not proof; justify copy that is yours with data-reason."
 
 let rules = [ duplicates; sitemap_rule; lastmod; triplets; cross_page; machine ]
 
@@ -350,7 +351,9 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
              in
              add
                (report s machine where
-                  (Printf.sprintf "The copy reads as generated (%.0f%% match over %d words)%s."
+                  (Printf.sprintf
+                     "The copy reads as generated, %.0f on a scale where 50 is the threshold, over \
+                      %d words of prose%s."
                      (e.score *. 100.) e.words
                      (match e.signals with
                      | [] -> ""
@@ -742,8 +745,8 @@ let%test "copy.machine: one finding per flagged page, at its strongest passage" 
       Lfm_lang.Machine_model.mean = zero;
       scale = one;
       human = zero;
-      threshold = [| 0.9; 0.9 |];
-      document = [| 0.; 0. |];
+      threshold = [| 2.2; 2.2 |];
+      document = None;
       refine = [| None; None |];
     }
   in

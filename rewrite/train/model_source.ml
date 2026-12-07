@@ -23,7 +23,8 @@ let baseline (b : MM.baseline) =
     \        human = %s;\n\
     \        threshold = %s; document = %s;\n\
     \        refine = [| %s |] }"
-    (floats b.mean) (floats b.scale) (floats b.human) (floats b.threshold) (floats b.document)
+    (floats b.mean) (floats b.scale) (floats b.human) (floats b.threshold)
+    (option floats b.document)
     (String.concat "; " (Array.to_list (Array.map (option profile) b.refine)))
 
 let render (m : MM.t) =

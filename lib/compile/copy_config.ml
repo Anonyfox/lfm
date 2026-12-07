@@ -10,6 +10,7 @@ type entry = {
   path : string;  (** copyBans[2], for messages. *)
   obj : C.t;
   report : C.t -> string -> string -> unit;  (** Where, what, fix. *)
+  texts : (string, string option) Hashtbl.t;  (** Each key read once, so a mistake is told once. *)
 }
 
 (* Every key an entry may hold; another is a typo, named with the nearest real key. *)
@@ -30,12 +31,25 @@ let known e keys =
 let field e k = C.get e.obj [ k ]
 
 let text e k =
-  match field e k with
-  | None -> None
-  | Some { value = String s; _ } -> Some s
-  | Some v ->
-      e.report v (Printf.sprintf "%s.%s is not a string." e.path k) "Write it as a JSON string.";
-      None
+  match Hashtbl.find_opt e.texts k with
+  | Some t -> t
+  | None ->
+      let t =
+        match field e k with
+        | None -> None
+        | Some { value = String s; _ } -> Some s
+        | Some v ->
+            e.report v
+              (Printf.sprintf "%s.%s is not a string." e.path k)
+              "Write it as a JSON string.";
+            None
+      in
+      Hashtbl.replace e.texts k t;
+      t
+
+(* Present but not a string: already reported by [text], so no "has no …" on top of it. *)
+let mistyped e k =
+  match field e k with Some { value = String _; _ } | None -> false | Some _ -> true
 
 let count e k =
   match field e k with
@@ -98,6 +112,7 @@ let one e keys =
   let names = String.concat " or " keys in
   match set with
   | [ one ] -> Some one
+  | [] when List.exists (mistyped e) keys -> None
   | [] ->
       e.report e.obj
         (Printf.sprintf "%s has no %s." e.path names)
@@ -123,7 +138,7 @@ let read (cfg : C.t) =
   in
   let with_entry path (obj : C.t) f =
     match obj.value with
-    | Object _ -> f { path; obj; report }
+    | Object _ -> f { path; obj; report; texts = Hashtbl.create 8 }
     | _ ->
         report obj (path ^ " is not an object.")
           "Write each entry as an object, as docs/config.md shows.";
@@ -269,6 +284,7 @@ let read (cfg : C.t) =
                     | Some near -> Printf.sprintf "Did you mean %s?" (Text.quote near)
                     | None -> "Name one of the copy engine's rules, such as \"copy.superlative\".");
                   None
+              | None, Some _ -> None
               | _ ->
                   report e.obj (path ^ " has no rule.")
                     "Name the copy rule it exempts, such as \"copy.superlative\".";
@@ -277,6 +293,7 @@ let read (cfg : C.t) =
             let reason =
               match text e "reason" with
               | Some r when String.trim r <> "" -> true
+              | _ when mistyped e "reason" -> false
               | _ ->
                   report e.obj (path ^ " has no reason.")
                     "Say why this exception is right, such as \"Registered name\".";
@@ -341,3 +358,10 @@ let%test "every mistake is named at its key, and the entry is left out" =
   && has {|{"copyAllow":[{"rule":"copy.superlative"}]}|} "has no reason"
   && fst (read_json {|{"copyBans":[{"phrase":"a"}],"copyAllow":[{"rule":"copy.hype"}]}|})
      = Lfm_check.Page.no_copy
+
+let%test "a mistyped field is one finding, not three" =
+  messages {|{"copyBans":[{"regex":5,"severity":"error"}]}|}
+  = [ "copyBans[0].regex is not a string." ]
+  && messages {|{"copyAllow":[{"rule":5,"reason":"x"}]}|} = [ "copyAllow[0].rule is not a string." ]
+  && messages {|{"copyAllow":[{"rule":"copy.hype","reason":[]}]}|}
+     = [ "copyAllow[0].reason is not a string." ]

@@ -195,8 +195,8 @@ let baseline (human : window array) =
     MM.mean;
     scale;
     human = Array.init nf (fun i -> median (column human i));
-    threshold = [| 1.; 1. |];
-    document = [| 0.; 0. |];
+    threshold = [| infinity; infinity |];
+    document = None;
     refine = [| None; None |];
   }
 
@@ -278,6 +278,9 @@ let fit ?norm (ws : window array) =
 
 (* ── Calibration on unseen groups ── *)
 
+(* A held-out window, or a document as the mean of its windows, as calibration sees it. *)
+type item = { logits : float array; window : window }
+
 type scored = {
   w : window;
   logit : float array;
@@ -313,9 +316,9 @@ let lfm_genre g = g = "web" || g = "book"
    budget ([a] for older, [1 - a] for current, in tenths); for each split, the largest budget whose
    union stays within [rate] of human windows overall and [genre_rate] in lfm's genres. The split
    that catches the most generated windows wins: a weak profile spends no budget it cannot use. *)
-let calibrate ~rate ~genre_rate (human : (float array * string) list) (generated : float array list)
-    =
-  if List.length human < 50 then None
+let calibrate ?(min = 50) ~rate ~genre_rate (human : (float array * string) list)
+    (generated : float array list) =
+  if List.length human < min then None
   else
     let col k = Array.of_list (List.map (fun (l, _) -> l.(k)) human) in
     let cols = [| col 0; col 1 |] in
@@ -354,13 +357,6 @@ let calibrate ~rate ~genre_rate (human : (float array * string) list) (generated
     in
     let _, _, t = best in
     Some t
-
-let to_prob t = Array.map (fun x -> if x = infinity then 1.01 else sigmoid x) t
-
-(* ── Report ── *)
-
-let pct a b = if b = 0 then "–" else Printf.sprintf "%.0f%%" (100. *. float a /. float b)
-let pct1 a b = if b = 0 then "–" else Printf.sprintf "%.1f%%" (100. *. float a /. float b)
 
 let () =
   let home = Option.value ~default:"." (Sys.getenv_opt "HOME") in
@@ -434,7 +430,8 @@ let () =
       (fun lang ->
         let top =
           List.filter_map
-            (fun w -> if w.lang = lang && w.kind = Human then Some ((M.logits m ~lang w.f).(1), w) else None)
+            (fun w ->
+              if w.lang = lang && w.kind = Human then Some ((M.logits m ~lang w.f).(1), w) else None)
             (Array.to_list ws)
           |> List.sort (fun (a, _) (b, _) -> compare b a)
           |> List.filteri (fun i _ -> i < 8)
@@ -443,132 +440,144 @@ let () =
           (fun (l, w) ->
             let _, _, _, _, ps = docs.(w.doc) in
             let text = String.concat " " ps in
-            Printf.printf "  %+5.2f %-12s %s\n" l w.group (if String.length text > 160 then String.sub text 0 160 else text))
+            Printf.printf "  %+5.2f %-12s %s\n" l w.group
+              (if String.length text > 160 then String.sub text 0 160 else text))
           top)
       (List.rev !diagnose)
   end;
   if !diagnose <> [] then exit 0;
   let unseen = held_out ws in
   let model = fit ws in
-  (* Window thresholds per language, and "other" from every language read as an unknown one. *)
-  let human_of pick lang =
+  let langs_and_other = langs @ [ "other" ] in
+  (* Per language, and as "other" every language read as one lfm does not know: the held-out
+     windows, and the documents of two windows or more with their mean log-odds. *)
+  let windows_of lang =
     List.filter_map
       (fun s ->
-        if s.w.kind = Human && (lang = "other" || s.w.lang = lang) then Some (pick s, s.w.genre)
+        if lang = "other" || s.w.lang = lang then
+          Some { logits = (if lang = "other" then s.other else s.logit); window = s.w }
         else None)
       unseen
   in
-  (* Document thresholds on the mean log-odds of documents with two windows or more. *)
-  let docs_of pick lang =
+  let documents_of (items : item list) : item list =
     let tbl = Hashtbl.create 256 in
     List.iter
-      (fun s ->
-        if lang = "other" || s.w.lang = lang then
-          Hashtbl.replace tbl s.w.doc (s :: Option.value ~default:[] (Hashtbl.find_opt tbl s.w.doc)))
-      unseen;
+      (fun (i : item) ->
+        Hashtbl.replace tbl i.window.doc
+          (i :: Option.value ~default:[] (Hashtbl.find_opt tbl i.window.doc)))
+      items;
     Hashtbl.fold
-      (fun _ ss acc ->
-        match ss with
-        | _ :: _ :: _ ->
-            let n = float (List.length ss) in
-            let mean =
-              Array.init 2 (fun k -> List.fold_left (fun a s -> a +. (pick s).(k)) 0. ss /. n)
-            in
-            let s = List.hd ss in
-            (mean, s.w.kind, s.w.genre) :: acc
+      (fun _ (is : item list) acc ->
+        match is with
+        | first :: _ :: _ ->
+            let n = float (List.length is) in
+            {
+              first with
+              logits =
+                Array.init 2 (fun k ->
+                    List.fold_left (fun a (i : item) -> a +. i.logits.(k)) 0. is /. n);
+            }
+            :: acc
         | _ -> acc)
       tbl []
+    |> List.sort (fun (a : item) (b : item) -> compare a.window.doc b.window.doc)
   in
-  let langs_and_other = langs @ [ "other" ] in
-  let cal =
-    List.map
-      (fun lang ->
-        let pick s = if lang = "other" then s.other else s.logit in
-        let generated =
-          List.filter_map
-            (fun s ->
-              if s.w.kind <> Human && (lang = "other" || s.w.lang = lang) then Some (pick s)
-              else None)
-            unseen
-        in
-        let win = calibrate ~rate:0.01 ~genre_rate:0.02 (human_of pick lang) generated in
-        let ds = docs_of pick lang in
-        let doc =
-          calibrate ~rate:0.01 ~genre_rate:0.02
-            (List.filter_map (fun (m, k, g) -> if k = Human then Some (m, g) else None) ds)
-            (List.filter_map (fun (m, k, _) -> if k <> Human then Some m else None) ds)
-        in
-        (lang, pick, win, doc, ds))
-      langs_and_other
+  (* Thresholds from items: windows at 1% of human windows (2% in lfm's genres); documents the same
+     where at least 100 human documents make a 1% quantile mean something, else the window
+     thresholds judge a text's mean, as the rule does. *)
+  let window_thresholds ?min (items : item list) =
+    calibrate ?min ~rate:0.01 ~genre_rate:0.02
+      (List.filter_map
+         (fun i -> if i.window.kind = Human then Some (i.logits, i.window.genre) else None)
+         items)
+      (List.filter_map (fun i -> if i.window.kind <> Human then Some i.logits else None) items)
   in
+  let document_thresholds (items : item list) =
+    if List.length (List.filter (fun i -> i.window.kind = Human) items) < 100 then None
+    else window_thresholds ~min:100 items
+  in
+  let never = [| infinity; infinity |] in
   let model =
     {
       model with
       langs =
         List.map
           (fun (l, (b : MM.baseline)) ->
-            match List.find_opt (fun (lang, _, _, _, _) -> lang = l) cal with
-            | Some (_, _, win, doc, _) ->
-                ( l,
-                  {
-                    b with
-                    threshold = (match win with Some t -> to_prob t | None -> [| 1.01; 1.01 |]);
-                    document =
-                      (match doc with
-                      | Some t -> Array.map (fun x -> if x = infinity then 0. else x) t
-                      | None -> [| 0.; 0. |]);
-                  } )
-            | None -> (l, b))
+            let ws = windows_of l in
+            ( l,
+              {
+                b with
+                threshold = Option.value ~default:never (window_thresholds ws);
+                document = document_thresholds (documents_of ws);
+              } ))
           model.langs;
     }
   in
-  (* The measured rates, on unseen groups, at those thresholds. *)
+  (* The rates, measured where nothing that set them was seen: every source by a model fitted
+     without it, and every document by thresholds calibrated on the other half of the documents
+     (split by document, then swapped and pooled). *)
+  let flagged (t : float array) (i : item) = Array.exists2 (fun l t -> l > t) i.logits t in
+  let cross (items : item list) ~thresholds ~fallback =
+    let half p = List.filter (fun i -> p (i.window.doc mod 2 = 0)) items in
+    List.concat_map
+      (fun (fit_on, judge) ->
+        let t =
+          match thresholds fit_on with
+          | Some t -> t
+          | None -> Option.value ~default:never (fallback fit_on)
+        in
+        List.map (fun i -> (i, flagged t i)) judge)
+      [ (half Fun.id, half not); (half not, half Fun.id) ]
+  in
+  let rate (results : (item * bool) list) (pred : item -> bool) =
+    let xs = List.filter (fun (i, _) -> pred i) results in
+    (List.length (List.filter snd xs), List.length xs)
+  in
+  let cell (a, n) ~decimals =
+    if n = 0 then "–"
+    else
+      Printf.sprintf
+        (if decimals then "%.1f%% of %d" else "%.0f%% of %d")
+        (100. *. float a /. float n)
+        n
+  in
   let b = Buffer.create 4096 in
   Buffer.add_string b
     (Printf.sprintf
        "# copy.machine: measured on unseen sources\n\n\
-        %d documents, %d windows of %d+ words. Every source group is scored by a model fitted \
-        without it.\n\n\
+        %d documents, %d windows of %d+ words of running prose. Every source group is scored by a \
+        model fitted without it, and every document by thresholds calibrated on the other half of \
+        the documents. Thresholds aim at 1%% of human windows (2%% in lfm's genres, web copy and \
+        books); documents of two windows or more are judged on their mean log-odds, against \
+        document thresholds where a language has 100 human documents or more, else against the \
+        window thresholds.\n\n\
         | | windows flagged: human | lfm genres | current models | older models | documents \
         flagged: human | current models |\n\
         |---|---|---|---|---|---|---|\n"
        (List.length docs) (Array.length ws) M.min_words);
   List.iter
-    (fun (lang, pick, win, doc, ds) ->
-      let mine = List.filter (fun s -> lang = "other" || s.w.lang = lang) unseen in
-      let flagged t s =
-        let l = pick s in
-        l.(0) > t.(0) || l.(1) > t.(1)
+    (fun lang ->
+      let items = windows_of lang in
+      let win =
+        cross items ~thresholds:(fun x -> window_thresholds ~min:25 x) ~fallback:(fun _ -> None)
       in
-      let count pred t =
-        ( List.length (List.filter (fun s -> pred s && flagged t s) mine),
-          List.length (List.filter pred mine) )
+      let docs_items = documents_of items in
+      let doc =
+        cross docs_items ~thresholds:document_thresholds ~fallback:(fun half ->
+            window_thresholds ~min:25
+              (List.filter (fun i -> List.exists (fun d -> d.window.doc = i.window.doc) half) items))
       in
-      let cell = function
-        | Some t ->
-            fun pred ->
-              let a, n = count pred t in
-              (a, n)
-        | None -> fun pred -> (0, List.length (List.filter pred mine))
-      in
-      let h, hn = cell win (fun s -> s.w.kind = Human) in
-      let g, gn = cell win (fun s -> s.w.kind = Human && lfm_genre s.w.genre) in
-      let c, cn = cell win (fun s -> s.w.kind = Current) in
-      let o, on = cell win (fun s -> s.w.kind = Older) in
-      let dflag t (m, _, _) = m.(0) > t.(0) || m.(1) > t.(1) in
-      let dcount kind =
-        match doc with
-        | Some t ->
-            let xs = List.filter (fun (_, k, _) -> k = kind) ds in
-            (List.length (List.filter (dflag t) xs), List.length xs)
-        | None -> (0, 0)
-      in
-      let dh, dhn = dcount Human and dc, dcn = dcount Current in
       Buffer.add_string b
-        (Printf.sprintf "| %s | %s of %d | %s of %d | %s of %d | %s of %d | %s of %d | %s of %d |\n"
-           lang (pct1 h hn) hn (pct1 g gn) gn (pct c cn) cn (pct o on) on (pct1 dh dhn) dhn
-           (pct dc dcn) dcn))
-    cal;
+        (Printf.sprintf "| %s | %s | %s | %s | %s | %s | %s |\n" lang
+           (cell (rate win (fun i -> i.window.kind = Human)) ~decimals:true)
+           (cell
+              (rate win (fun i -> i.window.kind = Human && lfm_genre i.window.genre))
+              ~decimals:true)
+           (cell (rate win (fun i -> i.window.kind = Current)) ~decimals:false)
+           (cell (rate win (fun i -> i.window.kind = Older)) ~decimals:false)
+           (cell (rate doc (fun i -> i.window.kind = Human)) ~decimals:true)
+           (cell (rate doc (fun i -> i.window.kind = Current)) ~decimals:false)))
+    langs_and_other;
   print_string (Buffer.contents b);
   if !write then begin
     Fs.write_atomic "rewrite/train/report.md" (Buffer.contents b);

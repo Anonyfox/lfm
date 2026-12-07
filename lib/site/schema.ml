@@ -244,8 +244,14 @@ let validate ~site (c : Config.t) =
 let removed ~root ~own =
   let null (c : Config.t) = c.value = Null in
   let report (c : Config.t) path =
+    let what =
+      match path with
+      | "copyBans" -> "the site's bans; pages only add to them"
+      | "copyRequires" -> "the site's requirements; pages only add to them"
+      | _ -> "the site's limit; pages only tighten it"
+    in
     at c Site_rules.config_loosened
-      (Printf.sprintf "%s is null here, which removes the site's limit; pages only tighten it." path)
+      (Printf.sprintf "%s is null here, which removes %s." path what)
       (Printf.sprintf "Remove %s from this lfm.json, or change it for every page in lfm-root.json."
          path)
   in
@@ -334,8 +340,19 @@ let tighten ~root ~own ~page =
       (fun (key, what) ->
         match (Config.get root [ key ], Config.get page [ key ]) with
         | Some { value = Array rs; _ }, Some ({ value = Array ps; _ } as pc) when from_page pc ->
-            let mine = List.map Config.to_json ps in
-            let missing = List.filter (fun r -> not (List.mem (Config.to_json r) mine)) rs in
+            (* Entries compare as JSON values, whatever order their keys are written in. *)
+            let rec canonical : Json.t -> Json.t = function
+              | `Assoc l ->
+                  `Assoc
+                    (List.sort
+                       (fun (a, _) (b, _) -> compare a b)
+                       (List.map (fun (k, v) -> (k, canonical v)) l))
+              | `List l -> `List (List.map canonical l)
+              | v -> v
+            in
+            let entry c = canonical (Config.to_json c) in
+            let mine = List.map entry ps in
+            let missing = List.filter (fun r -> not (List.mem (entry r) mine)) rs in
             if missing = [] then []
             else
               [
@@ -499,9 +516,13 @@ let%test "a page's copyBans and copyRequires keep the site's entries" =
   msgs
     {|{"copyBans":[{"phrase":"a","severity":"error"},{"phrase":"b","severity":"error"},{"phrase":"d","severity":"warning"}]}|}
   = []
+  && msgs {|{"copyBans":[{"severity":"error","phrase":"a"},{"phrase":"b","severity":"error"}]}|}
+     = []
   && msgs {|{"copyBans":[{"phrase":"d","severity":"warning"}]}|}
      = [
          {|copyBans here leaves out 2 of the site's bans, such as {"phrase":"a","severity":"error"}; pages only add bans.|};
        ]
   && msgs {|{"copyRequires":null}|}
-     = [ "copyRequires is null here, which removes the site's limit; pages only tighten it." ]
+     = [
+         "copyRequires is null here, which removes the site's requirements; pages only add to them.";
+       ]

@@ -49,9 +49,11 @@ let parse src =
     | _ -> ident "a value"
   in
   let compound () =
-    let parts = ref [] in
+    let parts = ref [] and universal = ref false in
     (match peek () with
-    | Some '*' -> incr pos
+    | Some '*' ->
+        incr pos;
+        universal := true
     | Some c when ident_char c -> parts := [ Type (String.lowercase_ascii (ident "a type")) ]
     | _ -> ());
     let rec more () =
@@ -96,12 +98,8 @@ let parse src =
       | _ -> ()
     in
     more ();
-    if
-      !parts = []
-      && (match peek () with Some '*' -> false | _ -> true)
-      && !pos > 0
-      && s.[!pos - 1] <> '*'
-    then raise (Bad "a selector");
+    (* Nothing at all, as before a leading , or > or after a trailing one: not "every element". *)
+    if !parts = [] && not !universal then raise (Bad "an empty selector");
     List.rev !parts
   in
   let complex () =
@@ -150,11 +148,15 @@ let parse src =
   | exception Bad what ->
       Error
         (Printf.sprintf
-           "%S has %s; lfm's selectors take type, #id, .class and [attribute] with descendant and \
+           "%s has %s; lfm's selectors take type, #id, .class and [attribute] with descendant and \
             > combinators."
-           src what)
+           (Lfm_base.Text.quote src) what)
 
-let words v = List.filter (( <> ) "") (String.split_on_char ' ' v)
+(* Class lists and ~= split on HTML's white space: space, tab, line feed, form feed, return. *)
+let words v =
+  List.filter (( <> ) "")
+    (String.split_on_char ' '
+       (String.map (function '\t' | '\n' | '\012' | '\r' -> ' ' | c -> c) v))
 
 let simple d i = function
   | Type t -> (not (Dom.foreign d i)) && Dom.name d i = t
@@ -216,3 +218,11 @@ let%test "selectors: compounds, attributes, combinators, groups; others refused"
       && Result.is_error (parse "a + b")
       && Result.is_error (parse "")
   | _ -> false
+
+let%test "an empty compound is refused, not read as every element; classes split on any white space"
+    =
+  let bad s = Result.is_error (parse s) in
+  bad ", .x" && bad "> p" && bad "p >" && bad "p, " && bad ""
+  && Result.is_ok (parse "*")
+  && Result.is_ok (parse "* > p")
+  && words "hero\n  intro\tcard" = [ "hero"; "intro"; "card" ]

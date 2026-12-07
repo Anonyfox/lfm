@@ -591,7 +591,10 @@ let prepare texts =
 
 let features (w : window) = vector ~known:(Machine_lang.find w.lang <> None) w.paras w.bits
 
-(* The window without paragraph [k]: recounted, its bits less that paragraph's. *)
+(* The window without paragraph [k]: recounted, its bits less that paragraph's. Later paragraphs keep
+   the bits they cost with [k] read before them, an approximation that slightly undervalues a
+   paragraph that later ones repeat; reading the window again per paragraph would cost an engine
+   call each. *)
 let without (w : window) k =
   let drop a = Array.of_list (List.filteri (fun i _ -> i <> k) (Array.to_list a)) in
   { w with paras = drop w.paras; index = drop w.index; bits = Array.map drop w.bits }
@@ -643,17 +646,17 @@ let describe name v human =
   | "punctuation-entropy" -> pick "punctuation is unusually varied" "punctuation keeps to a few marks"
   | "lexical-diversity" -> Printf.sprintf "word choice is %s varied than in human writing (%.2f; human around %.2f)" (pick "more" "less") v human
   | "word-length-spread" -> pick "word lengths are more mixed than usual" "word lengths are unusually even"
-  | "opener-diversity" -> pick "sentences open more variedly than people's do" "sentences open with the same few words"
+  | "opener-diversity" -> pick "sentence openings vary more than in human writing" "sentences open with the same few words"
   | "repeated-trigrams" -> pick "the same three-word phrases return" "no phrase ever returns, where people repeat themselves"
   | "top-word-share" -> pick "a few words carry much of the text" "the most common words carry less of the text than usual"
   | "participles" -> Printf.sprintf "%.2f participle clauses after a comma per sentence (human around %.2f)" v human
   | "nominals" -> Printf.sprintf "%.1f%% abstract nouns (human around %.1f%%)" (v *. 100.) (human *. 100.)
   | "person" -> Printf.sprintf "%.0f first- and second-person words per 1000 (human around %.0f)" v human
   | "fillers" -> Printf.sprintf "%.0f hedges and fillers per 1000 words (human around %.0f)" v human
-  | "habits" -> "habits of current models: corrective framing (\"It isn't X. It's Y.\"), signposting, pet words"
+  | "habits" -> pick "habits of current models: corrective framing (\"It isn't X. It's Y.\"), signposting, pet words" "fewer of the habits of current models than people show"
   | "bits" -> pick "the text is less predictable than human prose" "the text is as predictable as repetitive prose"
-  | "generic-gain" -> "its phrasing is predictable from stock generated copy"
-  | "current-gain" -> "its phrasing is predictable from what current models write"
+  | "generic-gain" -> pick "its phrasing is predictable from stock generated copy" "its phrasing is less predictable from stock generated copy than people's is"
+  | "current-gain" -> pick "its phrasing is predictable from what current models write" "its phrasing is less predictable from what current models write than people's is"
   | "human-gain" -> pick "its phrasing is predictable from human prose" "its phrasing is less predictable from human prose than people's is"
   | n -> n
 [@@ocamlformat "disable"]
@@ -684,29 +687,27 @@ let contributions (m : Machine_model.t) lang f =
       profiles )
 
 let logits m ~lang f = Array.map snd (snd (contributions m lang f))
+let sigmoid x = 1. /. (1. +. exp (-.x))
 
+(* A window: per profile, how far its log-odds exceed the threshold; the profile that exceeds most
+   decides, gives the signals, and its margin through a sigmoid is the score (0.5 at the threshold,
+   so "likely" and "score above 0.5" are the same statement). *)
 let score (m : Machine_model.t) (w : window) =
   let f, n = features w in
   if n < min_words || m.features <> names then unscored n
   else
     let st, per = contributions m w.lang f in
-    let best = ref neg_infinity and parts = ref [||] and result = ref (unscored n) in
     let logits = Array.map snd per in
+    let best = ref 0 in
     Array.iteri
-      (fun k (contrib, logit) ->
-        let s = 1. /. (1. +. exp (-.logit)) in
-        let rel = 0.5 +. ((s -. st.threshold.(k)) /. 2.) in
-        if rel > !best then begin
-          best := rel;
-          parts := contrib;
-          result :=
-            { !result with score = Float.max 0. (Float.min 1. rel); likely = s >= st.threshold.(k) }
-        end)
+      (fun k (_, l) ->
+        if l -. st.threshold.(k) > logits.(!best) -. st.threshold.(!best) then best := k)
       per;
+    let margin = logits.(!best) -. st.threshold.(!best) in
     let ranked =
       List.sort
         (fun (_, a) (_, b) -> compare b a)
-        (List.mapi (fun i c -> (i, c)) (Array.to_list !parts))
+        (List.mapi (fun i c -> (i, c)) (Array.to_list (fst per.(!best))))
     in
     let rec take k = function
       | (i, c) :: rest when k < 3 && c >= 0.4 ->
@@ -714,53 +715,44 @@ let score (m : Machine_model.t) (w : window) =
           :: take (k + 1) rest
       | _ -> []
     in
-    { !result with words = n; signals = take 0 ranked; logits; scored = true; strongest = w.first }
+    {
+      words = n;
+      score = sigmoid margin;
+      likely = margin > 0.;
+      signals = take 0 ranked;
+      strongest = w.first;
+      logits;
+      scored = true;
+    }
 
-(* A text of several windows: judged on the mean of its windows' log-odds against the document
-   threshold, where calibrated; else likely when the mean score crosses and half the windows do. *)
+(* A text of several windows: the mean of its windows' log-odds per profile against the document
+   threshold (the window threshold where too few documents calibrate one). The signals and the
+   strongest paragraph come from the window that scores highest. *)
 let combine (m : Machine_model.t) lang (es : estimate list) =
-  match es with
-  | [ e ] -> e
-  | [] -> unscored 0
-  | _ ->
-      let words = List.fold_left (fun a e -> a + e.words) 0 es in
-      let scored = List.filter (fun e -> e.scored) es in
-      let strongest =
-        List.fold_left
-          (fun best e -> match best with Some b when b.score >= e.score -> best | _ -> Some e)
-          None scored
-      in
-      let mean_score =
-        List.fold_left (fun a e -> a +. e.score) 0. scored /. float (List.length es)
-      in
-      let base =
-        match strongest with
-        | Some s -> { s with words; score = mean_score }
-        | None -> unscored words
-      in
+  match List.filter (fun e -> e.scored) es with
+  | [] -> unscored (List.fold_left (fun a e -> a + e.words) 0 es)
+  | [ e ] -> { e with words = List.fold_left (fun a e -> a + e.words) 0 es }
+  | scored ->
       let st =
         match List.assoc_opt lang m.langs with Some st -> st | None -> List.assoc "other" m.langs
       in
-      let n = List.length scored in
-      if n >= 2 && Array.exists (fun d -> d <> 0.) st.document then (
-        let profiles = Array.length st.document in
-        let best = ref neg_infinity in
-        let r = ref { base with likely = false } in
-        for k = 0 to profiles - 1 do
-          let mean = List.fold_left (fun a e -> a +. e.logits.(k)) 0. scored /. float n in
-          if st.document.(k) <> 0. then begin
-            let margin = mean -. st.document.(k) in
-            if margin >= 0. then r := { !r with likely = true };
-            if margin > !best then begin
-              best := margin;
-              r := { !r with score = Float.max 0. (Float.min 1. (1. /. (1. +. exp (-.margin)))) }
-            end
-          end
-        done;
-        !r)
-      else
-        let likely = List.length (List.filter (fun e -> e.likely) scored) in
-        { base with likely = mean_score >= 0.5 && likely * 2 >= List.length es }
+      let thresholds = Option.value ~default:st.threshold st.document in
+      let n = float (List.length scored) in
+      let margin =
+        Array.fold_left Float.max neg_infinity
+          (Array.mapi
+             (fun k t -> (List.fold_left (fun a e -> a +. e.logits.(k)) 0. scored /. n) -. t)
+             thresholds)
+      in
+      let top =
+        List.fold_left (fun b e -> if e.score > b.score then e else b) (List.hd scored) scored
+      in
+      {
+        top with
+        words = List.fold_left (fun a e -> a + e.words) 0 es;
+        score = sigmoid margin;
+        likely = margin > 0.;
+      }
 
 type passage = { paragraph : int; contribution : float }
 type analysis = { estimate : estimate; passages : passage list }
@@ -874,8 +866,8 @@ let%fixture toy () =
       Machine_model.mean = zero;
       scale = one;
       human = zero;
-      threshold = [| 0.9; 0.9 |];
-      document = [| 0.; 0. |];
+      threshold = [| 2.2; 2.2 |];
+      document = None;
       refine = [| None; None |];
     }
   in

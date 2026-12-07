@@ -45,7 +45,7 @@ let collapse s =
 (* Blocks between blank lines (hard-wrapped lines joined), without lists, tables and boilerplate.
    Short blocks stay: copy.machine itself decides what is running prose (Machine.prose), the same
    way for human and generated text. *)
-let prose ?(min = 1) text =
+let prose text =
   let lines = String.split_on_char '\n' (String.concat "\n" (String.split_on_char '\r' text)) in
   let blocks = ref [] and cur = ref [] in
   let flush () =
@@ -56,8 +56,7 @@ let prose ?(min = 1) text =
   flush ();
   List.rev !blocks |> List.map collapse
   |> List.filter (fun p ->
-      let n = words p in
-      n >= min
+      words p > 0
       && (not
             (String.starts_with ~prefix:"*" p || String.starts_with ~prefix:"-" p
            || String.starts_with ~prefix:"|" p))
@@ -176,8 +175,13 @@ let c4 io ~n lang =
   sample io ~dataset:"allenai/c4" ~config ~split:"validation" ~n ~per:10 ()
   |> Result.map
        (List.filter_map (fun (i, row) ->
-            let ps = prose (lines_as_paragraphs (field row "text")) in
+            let text = field row "text" in
+            let lines =
+              List.filter (fun l -> String.trim l <> "") (String.split_on_char '\n' text)
+            in
+            let ps = prose (lines_as_paragraphs text) in
             if List.fold_left (fun a p -> a + words p) 0 ps < 150 then None
+            else if Lfm_train.Gopher.judge ~lines ~paragraphs:lines <> Keep then None
             else
               Some
                 {
@@ -252,6 +256,23 @@ let coling io ~n lang =
             rs)
     [ 0; 1 ]
 
+(* Template text: a paragraph two or more pages of one sample share is the site's, not its author's.
+   It leaves every page; a page left with under 150 words leaves the sample. *)
+let without_boilerplate docs =
+  let seen = Hashtbl.create 1024 in
+  List.iter
+    (fun d ->
+      List.iter
+        (fun p -> Hashtbl.replace seen p (1 + Option.value ~default:0 (Hashtbl.find_opt seen p)))
+        (List.sort_uniq compare d.paragraphs))
+    docs;
+  List.filter_map
+    (fun d ->
+      let ps = List.filter (fun p -> Hashtbl.find seen p < 2) d.paragraphs in
+      if List.fold_left (fun a p -> a + words p) 0 ps < 150 then None
+      else Some { d with paragraphs = ps })
+    docs
+
 (* ── Output ── *)
 
 let json d =
@@ -291,6 +312,7 @@ let fetch ~small ~out =
                 []
           in
           let docs = List.sort_uniq (fun a b -> compare (hash a) (hash b)) docs in
+          let docs = if name = "c4" then without_boilerplate docs else docs in
           Printf.printf "%d documents, %d words\n%!" (List.length docs)
             (List.fold_left
                (fun a d -> a + List.fold_left (fun a p -> a + words p) 0 d.paragraphs)
@@ -318,10 +340,30 @@ let fetch ~small ~out =
   Fs.write_atomic "rewrite/train/manifest-human.jsonl"
     (String.concat "" (List.rev_map (fun j -> Json.to_string j ^ "\n") !manifest))
 
+(* The Wikipedia rows the corpus holds for a language, read from its file: references never use them. *)
+let corpus_rows ~out lang =
+  let rows = Hashtbl.create 1024 in
+  Option.iter
+    (fun s ->
+      List.iter
+        (fun line ->
+          match Json.of_string line with
+          | Ok (`Assoc l) -> (
+              match List.assoc_opt "ref" l with
+              | Some (`String r) -> (
+                  match List.rev (String.split_on_char ' ' r) with
+                  | n :: _ -> Option.iter (fun i -> Hashtbl.replace rows i ()) (int_of_string_opt n)
+                  | [] -> ())
+              | _ -> ())
+          | _ -> ())
+        (String.split_on_char '\n' s))
+    (Fs.read (Filename.concat out (Printf.sprintf "human/wikipedia-%s.jsonl" lang)));
+  rows
+
 (* Human reference texts for the predictability features (lib/lang/references/human-<lang>.txt):
-   Wikipedia articles from places the corpus never samples (two thirds into each stretch it reads a
-   third into), about [size] bytes of running prose per language, with their attribution. *)
-let references ~size =
+   about [size] bytes of running prose per language from Wikipedia articles the corpus does not
+   hold (its rows are read from the corpus and skipped), with their attribution. *)
+let references ~out ~size =
   Lfm_par.run @@ fun par ->
   let io = Option.get (Lfm_par.io par) in
   let sources = Buffer.create 4096 in
@@ -338,6 +380,8 @@ let references ~size =
       with
       | Error e -> prerr_endline e
       | Ok (total, _) ->
+          let taken = corpus_rows ~out lang in
+          if Hashtbl.length taken = 0 then failwith ("no corpus for " ^ lang ^ ": fetch it first");
           let places = 60 and b = Buffer.create size in
           let step = total / places in
           Buffer.add_string sources (Printf.sprintf "\n## %s\n\n" lang);
@@ -348,8 +392,12 @@ let references ~size =
             match
               rows io ~dataset:"wikimedia/wikipedia" ~config ~split:"train" ~offset ~length:1 ()
             with
-            | Ok (_, [ (_, row) ]) ->
-                let ps = prose (lines_as_paragraphs (field row "text")) in
+            | Ok (_, [ (i, row) ]) when not (Hashtbl.mem taken i) ->
+                let ps =
+                  List.filter
+                    (fun p -> words p >= 10)
+                    (prose (lines_as_paragraphs (field row "text")))
+                in
                 if List.length ps >= 3 then begin
                   List.iter
                     (fun p ->
@@ -389,7 +437,7 @@ let () =
   | "fetch" :: r ->
       parse r;
       fetch ~small:!small ~out:!out
-  | [ "references" ] -> references ~size:16_000
+  | [ "references" ] -> references ~out:!out ~size:16_000
   | _ ->
       prerr_endline "usage: corpus (fetch [--small] [--out DIR] | references)";
       exit 2

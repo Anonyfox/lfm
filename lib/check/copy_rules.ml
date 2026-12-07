@@ -98,6 +98,12 @@ let rules =
 
 (* ── Segments: the page's copy, block by block ── *)
 
+(* The first element that satisfies [p], in document order. *)
+let first d p =
+  let n = Dom.length d in
+  let rec go i = if i >= n then None else if p i then Some i else go (i + 1) in
+  go 0
+
 type segment = {
   el : int;
   text : string;
@@ -127,8 +133,8 @@ let skip ~quotes d i =
   || Dom.attr d i "aria-hidden" = Some "true"
   || List.mem "img" (roles d i)
 
-(* Furniture every page repeats, excluded from the site's cross-page rules: what a _shared component
-   wrote, and in pages lfm did not build, the landmarks that hold it. *)
+(* Furniture every page repeats, left out of the site rules and copy.machine: what a _shared
+   component wrote, header, footer and navigation landmarks, and data-lfm-shared. *)
 let shared d i =
   (let f = (Dom.at d i).file in
    Text.contains f "/_shared/" || String.starts_with ~prefix:"_shared/" f)
@@ -137,11 +143,7 @@ let shared d i =
   || List.exists (fun r -> List.mem r [ "banner"; "contentinfo"; "navigation" ]) (roles d i)
 
 let segments ?(quotes = false) ?(tables = false) ?(furniture = true) ?(reasoned = false) ?scope d =
-  match
-    List.find_opt
-      (fun i -> Dom.name d i = "body" && not (Dom.foreign d i))
-      (List.init (Dom.length d) Fun.id)
-  with
+  match first d (fun i -> Dom.name d i = "body" && not (Dom.foreign d i)) with
   | None -> []
   | Some body ->
       let out = ref [] and b = Buffer.create 256 and owner = ref body and timed = ref false in
@@ -225,7 +227,7 @@ let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
 
 let page_language c =
   let d = Ctx.dom c in
-  match List.find_opt (fun i -> html d i "html") (List.init (Dom.length d) Fun.id) with
+  match first d (fun i -> html d i "html") with
   | Some i -> Option.value ~default:"" (Dom.attr d i "lang")
   | None -> ""
 

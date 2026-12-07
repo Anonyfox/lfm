@@ -16,7 +16,8 @@ let measure windows =
       let rec find k = function
         | [] -> None
         | (s : references) :: rest ->
-            if s.key = r.key && s.texts = r.texts then Some k else find (k - 1) rest
+            if s.key = r.key && (s.texts == r.texts || s.texts = r.texts) then Some k
+            else find (k - 1) rest
       in
       match find (List.length !sets - 1) !sets with
       | Some k -> k
