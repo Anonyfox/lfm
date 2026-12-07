@@ -405,9 +405,21 @@ let windows (counts : int array) =
 type window = {
   lang : string;
   paras : para array;
+  index : int array;  (** Each paragraph's index among the text's paragraphs. *)
   first : int;  (** Its first paragraph's index in the text. *)
   bits : float array array;  (** [model][paragraph of the window]. *)
 }
+
+let prose_words = 10
+
+(* Running prose: a block of [prose_words] words or more that holds a sentence. Headings, labels,
+   buttons and short list items are not what the estimate reads, in the corpus or on a page. *)
+let prose p =
+  List.length (words p) >= prose_words
+  &&
+  let n = String.length p in
+  let rec any i = i < n && (ender (cp p i) || any (i + len_at p i)) in
+  any 0
 
 (* Every text's paragraphs counted and windowed, and every window's bits, in one engine call each
    for patterns and predictability. *)
@@ -415,13 +427,17 @@ let prepare texts =
   let texts =
     List.map
       (fun (language, paragraphs) ->
-        (lang_of language, List.filter (( <> ) "") (List.map String.trim paragraphs)))
+        ( lang_of language,
+          List.filteri
+            (fun _ (_, p) -> prose p)
+            (List.mapi (fun i p -> (i, String.trim p)) paragraphs) ))
       texts
   in
   (* Pattern counts, one scan per language. *)
   let by_lang = Hashtbl.create 8 in
   List.iter
     (fun (lang, ps) ->
+      let ps = List.map snd ps in
       if Machine_lang.find lang <> None then
         Hashtbl.replace by_lang lang (ps @ Option.value ~default:[] (Hashtbl.find_opt by_lang lang)))
     texts;
@@ -447,15 +463,16 @@ let prepare texts =
   let texts =
     List.map
       (fun (lang, ps) ->
-        let paras = Array.of_list (List.map (read lang) ps) in
-        let strs = Array.of_list ps in
+        let paras = Array.of_list (List.map (fun (_, p) -> read lang p) ps) in
+        let strs = Array.of_list (List.map snd ps) in
+        let orig = Array.of_list (List.map fst ps) in
         let ws = windows (Array.map (fun p -> Array.length p.tokens) paras) in
-        (lang, paras, strs, ws))
+        (lang, paras, strs, ws, orig))
       texts
   in
   let requests =
     List.concat_map
-      (fun (lang, _, strs, ws) ->
+      (fun (lang, _, strs, ws, _) ->
         List.map
           (fun idx ->
             {
@@ -471,7 +488,7 @@ let prepare texts =
       let bits = ref bits in
       Ok
         (List.map
-           (fun (lang, paras, _, ws) ->
+           (fun (lang, paras, _, ws, orig) ->
              List.map
                (fun idx ->
                  let b = List.hd !bits in
@@ -479,7 +496,8 @@ let prepare texts =
                  {
                    lang;
                    paras = Array.of_list (List.map (fun i -> paras.(i)) idx);
-                   first = List.hd idx;
+                   index = Array.of_list (List.map (fun i -> orig.(i)) idx);
+                   first = orig.(List.hd idx);
                    bits = b;
                  })
                ws)
@@ -490,7 +508,7 @@ let features (w : window) = vector (Machine_lang.find w.lang) w.paras w.bits
 (* The window without paragraph [k]: recounted, its bits less that paragraph's. *)
 let without (w : window) k =
   let drop a = Array.of_list (List.filteri (fun i _ -> i <> k) (Array.to_list a)) in
-  { w with paras = drop w.paras; bits = Array.map drop w.bits }
+  { w with paras = drop w.paras; index = drop w.index; bits = Array.map drop w.bits }
 
 let measure texts =
   Result.map
@@ -684,7 +702,7 @@ let analyze ?(model = Machine_model.fitted) ?(limit = 3) texts =
                             (fun k ->
                               let r = score m (without w k) in
                               if r.scored then
-                                Some { paragraph = w.first + k; contribution = e.score -. r.score }
+                                Some { paragraph = w.index.(k); contribution = e.score -. r.score }
                               else None)
                             (List.init (Array.length w.paras) Fun.id))
                       ws es)
@@ -720,14 +738,21 @@ let%fixture text n =
         i)
 
 let%test "features are finite; the language's habits and references count" =
-  match measure [ ("en", text 12); ("de", [ "Ein kurzer Text." ]); ("xx", text 3) ] with
+  match
+    measure
+      [
+        ("en", text 12);
+        ("de", [ "Ein kurzer Text über Brot, den wir für diesen Test geschrieben haben." ]);
+        ("xx", text 3);
+      ]
+  with
   | Ok [ [ ("en", f, _) ]; [ ("de", g, _) ]; [ ("xx", h, _) ] ] ->
       Array.for_all Float.is_finite f
       && f.(index "bits") > 0.
       && f.(index "generic-gain") <> 0.
       && f.(index "person") > 0.
       && f.(index "fillers") > 0.
-      && g.(index "mean-sentence") = 3.
+      && g.(index "mean-sentence") = 12.
       && h.(index "person") = 0.
       && h.(index "generic-gain") = 0.
   | _ -> false
@@ -736,9 +761,17 @@ let%test "habits: phrases, gaps and corrective framing" =
   let habits p =
     match prepare [ ("en", [ p ]) ] with Ok [ [ w ] ] -> w.paras.(0).habits | _ -> -1
   in
-  habits "Let's dive in. We leverage seamless tools." = 3
-  && habits "This is not a course. It's a kit." = 1
-  && habits "A plain sentence about bread." = 0
+  habits "Let's dive in. We leverage seamless tools. We bake bread every morning in the old shop."
+  = 3
+  && habits "This is not a course. It's a kit for bakers who work alone at night." = 1
+  && habits "A plain sentence about the bread we bake every morning in the shop." = 0
+
+let%test "only running prose is read; passages keep the text's paragraph numbers" =
+  match
+    prepare [ ("en", ("Our bakery" :: "Opening hours" :: text 2) @ [ "Contact us"; "Buy now" ]) ]
+  with
+  | Ok [ [ w ] ] -> w.index = [| 2; 3 |] && w.first = 2
+  | _ -> false
 
 let%fixture toy () =
   let n = Array.length names in

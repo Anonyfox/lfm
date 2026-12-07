@@ -42,9 +42,10 @@ let collapse s =
     (List.filter (( <> ) "")
        (String.split_on_char ' ' (String.map (function '\n' | '\t' | '\r' -> ' ' | c -> c) s)))
 
-(* Paragraphs of running prose: blocks between blank lines (hard-wrapped lines joined), without
-   headings, lists, tables and boilerplate; at least [min] words each. *)
-let prose ?(min = 20) text =
+(* Blocks between blank lines (hard-wrapped lines joined), without lists, tables and boilerplate.
+   Short blocks stay: copy.machine itself decides what is running prose (Machine.prose), the same
+   way for human and generated text. *)
+let prose ?(min = 1) text =
   let lines = String.split_on_char '\n' (String.concat "\n" (String.split_on_char '\r' text)) in
   let blocks = ref [] and cur = ref [] in
   let flush () =
@@ -175,7 +176,7 @@ let c4 io ~n lang =
   sample io ~dataset:"allenai/c4" ~config ~split:"validation" ~n ~per:10 ()
   |> Result.map
        (List.filter_map (fun (i, row) ->
-            let ps = prose ~min:12 (lines_as_paragraphs (field row "text")) in
+            let ps = prose (lines_as_paragraphs (field row "text")) in
             if List.fold_left (fun a p -> a + words p) 0 ps < 150 then None
             else
               Some
@@ -233,7 +234,7 @@ let coling io ~n lang =
       | Ok rs ->
           List.filter_map
             (fun (i, row) ->
-              let ps = prose ~min:8 (field row "text") in
+              let ps = prose (field row "text") in
               if List.fold_left (fun a p -> a + words p) 0 ps < 150 then None
               else
                 let sub = field row "sub_source" in
