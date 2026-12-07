@@ -11,6 +11,9 @@ type t = {
   name : string;  (** As people call it. *)
   detect : unit -> bool;  (** We run inside it (its environment says so). *)
   installed : unit -> bool;  (** It is on this machine (its config folder exists). *)
+  live : bool;
+      (** Hooks attached during a session apply from its next tool call. Where false (Codex reads
+          them once, at the start), they apply from the next session. *)
   install : unit -> result;
   uninstall : unit -> result;
   status : unit -> bool;  (** Our hook is in its config now. *)

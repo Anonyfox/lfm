@@ -16,6 +16,7 @@ let claude =
       (fun () ->
         List.exists (fun v -> getenv v <> None) [ "CLAUDECODE"; "CLAUDE_CODE_ENTRYPOINT"; "CLAUDE_SESSION_ID" ]);
     installed = (fun () -> Sys.file_exists (in_home ".claude"));
+    live = true;
     install =
       (fun () ->
         install_json ~harness_id:"claude" ~path:(path ())
@@ -136,6 +137,7 @@ let codex =
     name = "Codex";
     detect = (fun () -> getenv "CODEX_THREAD_ID" <> None || getenv "CODEX_CI" <> None);
     installed = (fun () -> Sys.file_exists (in_home ".codex"));
+    live = false;
     install =
       (fun () ->
         let post = command ~harness_id:"codex" () and stop = command ~stop:true ~harness_id:"codex" () in
@@ -167,6 +169,7 @@ let gemini =
     name = "Gemini CLI";
     detect = (fun () -> getenv "GEMINI_CLI" <> None || getenv "GEMINI_CLI_VERSION" <> None);
     installed = (fun () -> Sys.file_exists (in_home ".gemini"));
+    live = false;
     install =
       (fun () ->
         install_json ~timeout:(timeout * 1000) ~harness_id:"gemini" ~path:(path ())
@@ -187,6 +190,7 @@ let cline =
     name = "Cline";
     detect = (fun () -> getenv "CLINE" <> None || getenv "CLINE_ACTIVE" <> None);
     installed = (fun () -> Sys.file_exists (in_home "Documents/Cline") || Sys.file_exists (in_home ".cline"));
+    live = false;
     install = (fun () -> install_script ~harness_id:"cline" ~path:(path ()) ~command:(command ~harness_id:"cline" ()));
     uninstall = (fun () -> uninstall_script ~harness_id:"cline" ~path:(path ()));
     status = (fun () -> has_marker (path ()));
@@ -202,8 +206,12 @@ let cursor =
   {
     id = "cursor";
     name = "Cursor";
-    detect = (fun () -> getenv "CURSOR_TRACE_ID" <> None || getenv "CURSOR" <> None);
+    (* The editor's agent and the CLI's (CURSOR_AGENT, CURSOR_CONVERSATION_ID) both say so. *)
+    detect =
+      (fun () ->
+        List.exists (fun v -> getenv v <> None) [ "CURSOR_AGENT"; "CURSOR_CONVERSATION_ID"; "CURSOR_TRACE_ID" ]);
     installed = (fun () -> Sys.file_exists (in_home ".cursor"));
+    live = true;
     install =
       (fun () ->
         install_cursor ~harness_id:"cursor" ~path:(path ())
@@ -288,6 +296,7 @@ let vibe =
     name = "Mistral Vibe";
     detect = (fun () -> getenv "VIBE_SESSION_ID" <> None || getenv "MISTRAL_VIBE" <> None);
     installed = (fun () -> Sys.file_exists (in_home ".vibe"));
+    live = false;
     install = Vibe.install;
     uninstall = Vibe.uninstall;
     status = (fun () -> has_marker (Vibe.hooks ()));

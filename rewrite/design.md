@@ -1973,7 +1973,31 @@ block output. Once per verdict, so it cannot loop. For harnesses with a stop eve
   Codex, Gemini, Cline, Cursor, Vibe. fennec's adapters carry over as they are (Codex's `trusted_hash`,
   each harness's output shape). `detach` removes exactly our marked entries; `status` shows them.
 - `lfm init` and `lfm skills install` attach automatically when run inside a recognised harness, and say
-  so in one line of their report.
+  in one line what that means for the running session:
+  - hooked now;
+  - hooked from the next session, so run `lfm compile` after each change until then;
+  - or refused (a sandbox), with the one command the user runs outside it.
+
+  `lfm compile` inside a harness without lfm's hooks says so in one line.
+- **Global hooks, measured (2026-12-07).** Project-level hook files were tried and dropped. A probe hook
+  in each place gave these results:
+
+  | | Project file at session start | Project file written mid-session | Global file written mid-session |
+  | --- | --- | --- | --- |
+  | Claude Code | runs | runs | runs |
+  | Codex | does not run | its sandbox forbids `.codex/` | next session |
+  | Cursor CLI | runs | does not run | runs |
+
+  Global hooks at session start run in all three. Only global hooks work everywhere, and Codex trusts
+  hooks only through the global config anyway. Adapters record `live`: whether hooks attached during a
+  session apply from its next tool call.
+- **Cursor also runs Claude Code's user hooks** (`~/.claude/settings.json`). With both attached, Claude's
+  entry stays silent when the payload is Cursor's (`cursor_version`), so each tool gets one answer.
+  Cursor's CLI is detected by `CURSOR_AGENT` or `CURSOR_CONVERSATION_ID`.
+- The installer will run `lfm agent attach` for every harness on the machine, so sessions started later
+  are hooked from their first tool call, in Codex too (section 11).
+- Every hook answer, silence included, is appended to `answers.jsonl` in the site's state directory
+  (rotated like the event stream): what each harness was told, after which tool and how fast.
 - An offline self-test of every adapter runs in lfm's test suite and in `lfm agent status`, so a
   harness changing its format fails lfm's CI, not a user's session.
 
@@ -2236,7 +2260,9 @@ not hoped for:
   deliverable, examples parsed by the real parsers.
 - `lfm init` writes `page.html`, `page.css`, `page.js`, `lfm.json`, `research/`, a share card template,
   `.gitignore` (`output/`, `distribution/`, `.lfm/`; at a site root `_output/`, `_distribution/`, `.lfm/`), and once per site root `AGENTS.md` and `CLAUDE.md`.
-- `install.sh` with checksums and the four platforms; a Homebrew tap; no `go install` fallback.
+- `install.sh` with checksums and the four platforms; a Homebrew tap; no `go install` fallback. After
+  installing, it runs `lfm agent attach`, outside any agent's sandbox, so every harness on the machine is
+  hooked before its next session starts.
 
 ## 12. Research and concept — Decided (2026-12-06)
 

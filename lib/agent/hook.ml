@@ -192,6 +192,22 @@ let feedback ~root ~name ~(cursor : cursor option) (v : Verdict.t) =
             ^ match fresh with d :: _ -> "\n" ^ finding root d | [] -> "")
 [@@ocamlformat "disable"]
 
+(* ── The answer log ── *)
+
+(* Every answer the hook gives at a site, silence included, so a session can be followed afterwards:
+   answers.jsonl in the site's state directory. *)
+let log root ~(harness : Harness.t) ~session ~event ~tool ~t0 text =
+  try
+    State.append root "answers.jsonl"
+      (Json.to_string
+         (`Assoc
+            [ ("time", `Float (Unix.gettimeofday ())); ("harness", `String harness.id);
+              ("session", `String session); ("event", `String event);
+              ("tool", match tool with Some t -> `String t | None -> `Null);
+              ("ms", `Float ((Unix.gettimeofday () -. t0) *. 1000.)); ("answer", `String text) ]))
+  with Sys_error _ | Unix.Unix_error _ -> ()
+[@@ocamlformat "disable"]
+
 (* ── The two events ── *)
 
 (* The verdict of the site at [root]. A site lfm cannot read as a site (a file where only pages
@@ -213,7 +229,7 @@ let judge ~verdict root =
             time = Unix.gettimeofday ();
           } )
 
-let after_tool ~verdict ~(harness : Harness.t) json =
+let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
   let file = edited json in
   match root_of (start_dir file (cwd json)) with
   | None -> ""
@@ -222,19 +238,24 @@ let after_tool ~verdict ~(harness : Harness.t) json =
       let cf = cursor_file root harness.id s in
       let cursor = read_cursor cf in
       touch harness.id s root;
-      (match judge ~verdict root with
+      let text =
+      match judge ~verdict root with
       | Ok (project, (v : Verdict.t)) ->
           write_cursor cf
             { digest = v.digest; seen = List.map key v.findings; blocked = (match cursor with Some c -> c.blocked | None -> "") };
           feedback ~root ~name:(place root project file) ~cursor v
       | Error why ->
           (* The cursor stays: what this tool changed is told with the next one. *)
-          Printf.sprintf "lfm %s · not checked: %s The next tool's answer includes this change; lfm agent wait shows the verdict." (place root None file) why)
+          Printf.sprintf "lfm %s · not checked: %s The next tool's answer includes this change; lfm agent wait shows the verdict." (place root None file) why
+      in
+      log root ~harness ~session:s ~event:"tool" ~tool:(str [ "tool_name" ] json) ~t0 text;
+      text
 [@@ocamlformat "disable"]
 
 (* At the end of a turn: the first touched site with errors, once per verdict. *)
-let at_stop ~verdict ~(harness : Harness.t) json =
+let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
   let s = session json in
+  let block =
   List.find_map
     (fun root ->
       match judge ~verdict root with
@@ -254,7 +275,19 @@ let at_stop ~verdict ~(harness : Harness.t) json =
                     (place root project None) (plural (Verdict.errors v) "error") (Rule_id.to_string first.rule)
                     (where root first) first.message))))
     (touched harness.id s)
+  in
+  List.iter
+    (fun root -> log root ~harness ~session:s ~event:"stop" ~tool:None ~t0 (Option.value block ~default:""))
+    (touched harness.id s);
+  block
 [@@ocamlformat "disable"]
+
+(* Cursor also runs Claude Code's user hooks. Inside Cursor (its payload names cursor_version) with
+   Cursor's own lfm hook in place, Claude's entry stays silent, so each tool gets one answer. *)
+let deferred ~(harness : Harness.t) json =
+  harness.id = "claude"
+  && str [ "cursor_version" ] json <> None
+  && match Registry.find "cursor" with Some c -> c.status () | None -> false
 
 (* How long a hook waits for another compile of its site (lfm dev, a parallel tool's hook): well
    inside the harness's own timeout ({!Harness.timeout}), so the hook always answers itself and is
@@ -264,14 +297,16 @@ let wait = 0.6 *. float_of_int Harness.timeout
 (* The hook's whole answer, as the harness wants it on stdout. Never fails the harness: a problem
    here answers nothing. *)
 let run ?(par = Lfm_par.sequential) ?(wait = wait) ~(harness : Harness.t) ~stop ~input () =
+  let t0 = Unix.gettimeofday () in
   let verdict project = Service.verdict ~par ~wait project in
   let json = match Json.of_string input with Ok j -> j | Error _ -> `Assoc [] in
   try
-    if stop then
-      match (at_stop ~verdict ~harness json, harness.render_block) with
+    if deferred ~harness json then ""
+    else if stop then
+      match (at_stop ~verdict ~harness ~t0 json, harness.render_block) with
       | Some reason, Some block -> block ~reason
       | _ -> ""
-    else harness.render_feedback ~text:(after_tool ~verdict ~harness json)
+    else harness.render_feedback ~text:(after_tool ~verdict ~harness ~t0 json)
   with _ -> ""
 
 (* ── Tests ── *)
@@ -312,6 +347,11 @@ let%test
   && Text.contains third "page.nope"
   && Text.contains block "\"decision\":\"block\""
   && again = ""
+  (* Every answer is in the log, silence and the stop gate included. *)
+  &&
+  match Fs.read (State.file root "answers.jsonl") with
+  | Some log -> List.length (List.filter (( <> ) "") (String.split_on_char '\n' log)) = 5
+  | None -> false
 
 let%test "a site locked past the hook's wait: told it was not checked, then told on the next tool" =
   Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
@@ -358,3 +398,32 @@ let%test "a site lfm cannot read as a site: its structure told once, and the tur
   && again = ""
   && Text.contains block "followup_message"
   && Text.contains block "site.structure"
+
+let%test
+    "inside Cursor, Claude Code's lfm hook stays silent when Cursor has its own; without it, it \
+     answers [budget 300ms: two compiles]" =
+  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
+  let set k v = Unix.putenv k v in
+  let old_home = Sys.getenv_opt "HOME" and old_state = Sys.getenv_opt "XDG_STATE_HOME" in
+  set "HOME" (Filename.concat d "home");
+  set "XDG_STATE_HOME" (Filename.concat d "state");
+  Fun.protect ~finally:(fun () ->
+      set "HOME" (Option.value ~default:"" old_home);
+      set "XDG_STATE_HOME" (Option.value ~default:"" old_state))
+  @@ fun () ->
+  let root = Filename.concat d "site" in
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
+  w "index/lfm.json" {|{"title":"Home"}|};
+  w "index/page.html" "<h1>{{ page.nope }}</h1>";
+  let claude = Option.get (Registry.find "claude")
+  and cursor = Option.get (Registry.find "cursor") in
+  let payload s =
+    Printf.sprintf {|{"conversation_id":"%s","cursor_version":"1","workspace_roots":[%s]}|} s
+      (Harness.json_string root)
+  in
+  let alone = run ~harness:claude ~stop:false ~input:(payload "a") () in
+  ignore (cursor.install ());
+  let beside = run ~harness:claude ~stop:false ~input:(payload "b") () in
+  let own = run ~harness:cursor ~stop:false ~input:(payload "b") () in
+  Text.contains alone "page.nope" && beside = "" && Text.contains own "page.nope"

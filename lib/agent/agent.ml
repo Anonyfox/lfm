@@ -3,8 +3,57 @@
    the next verdict, for harnesses without hooks. *)
 open Lfm_base
 
-let attach () = List.map (fun (h : Harness.t) -> (h, h.install ())) (Registry.active ())
-let detach () = List.map (fun (h : Harness.t) -> (h, h.uninstall ())) Registry.all
+(* A config lfm may not write (a harness's sandbox, a read-only home) is a result, never a crash. *)
+let guarded (h : Harness.t) f =
+  let refused why =
+    Harness.result h.id "" false (Printf.sprintf "its config cannot be written: %s" why)
+  in
+  try f () with
+  (* "<temporary file>: Permission denied": the reason is what matters. *)
+  | Sys_error m ->
+      refused
+        (match String.rindex_opt m ':' with
+        | Some i -> String.trim (String.sub m (i + 1) (String.length m - i - 1))
+        | None -> m)
+  | Unix.Unix_error (e, _, _) -> refused (Unix.error_message e)
+
+let install h = guarded h h.install
+let attach () = List.map (fun (h : Harness.t) -> (h, install h)) (Registry.active ())
+let detach () = List.map (fun (h : Harness.t) -> (h, guarded h h.uninstall)) Registry.all
+
+(* ── Inside a harness: hooked by lfm itself ── *)
+
+type here = Hooked_before | Hooked_now | Hooked_next_session | Refused of string
+
+let here_message (h : Harness.t) = function
+  | Hooked_before -> Printf.sprintf "%s is hooked: each edit answers with what changed" h.name
+  | Hooked_now -> Printf.sprintf "hooked %s: from now on each edit answers with what changed" h.name
+  | Hooked_next_session ->
+      Printf.sprintf
+        "hooked %s from its next session on; in this one, run lfm compile after each change" h.name
+  | Refused why ->
+      Printf.sprintf
+        "could not hook %s (%s); ask the user to run lfm agent attach once outside the sandbox, \
+         and until then run lfm compile after each change"
+        h.name why
+
+(* One harness hooked if it is not yet, with what that means for the session lfm runs in. *)
+let hook (h : Harness.t) =
+  if h.status () then Hooked_before
+  else
+    let r = install h in
+    if not (h.status ()) then Refused r.message
+    else if h.live then Hooked_now
+    else Hooked_next_session
+
+(* The harnesses lfm runs inside, each hooked. *)
+let hook_here () =
+  List.filter_map
+    (fun (h : Harness.t) -> if h.detect () then Some (h, hook h) else None)
+    Registry.all
+
+(* The harnesses lfm runs inside that have no lfm hooks. *)
+let unhooked () = List.filter (fun (h : Harness.t) -> h.detect () && not (h.status ())) Registry.all
 
 (* ── The self-test: each adapter, end to end, offline ── *)
 
@@ -23,6 +72,22 @@ let shapes (h : Harness.t) =
 
 (* Installs into a throwaway home holding a setting of the user's: installed, installed again with
    no change, then removed, leaving the user's setting and nothing of lfm. *)
+let in_home ?(prepare = ignore) id f =
+  let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-home-%d-%s" (Unix.getpid ()) id) in
+  let old = Sys.getenv_opt "HOME" in
+  Fun.protect
+    ~finally:(fun () ->
+      (match old with Some v -> Unix.putenv "HOME" v | None -> ());
+      (try Unix.chmod (Filename.concat home ".codex") 0o755 with Unix.Unix_error _ -> ());
+      Fs.rm_rf home)
+    (fun () ->
+      Fs.rm_rf home;
+      Fs.mkdir_p home;
+      Unix.putenv "HOME" home;
+      prepare home;
+      f home)
+[@@ocamlformat "disable"]
+
 let round_trip (h : Harness.t) =
   let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-selftest-%d-%s" (Unix.getpid ()) h.id) in
   let old = Sys.getenv_opt "HOME" in
@@ -90,3 +155,25 @@ let wait ?(timeout = infinity) root =
 
 let%test "every adapter passes its self-test [budget 300ms: six adapters, in throwaway homes]" =
   List.for_all selftest Registry.all
+
+let%test
+    "a harness lfm runs inside is hooked once: live ones from the next tool, Codex from its next \
+     session, and a config it may not write is refused, not raised [budget 300ms: throwaway homes]"
+    =
+  let get id = Option.get (Registry.find id) in
+  let claude =
+    in_home "claude" (fun _ ->
+        let first = hook (get "claude") in
+        (first, hook (get "claude")))
+  in
+  let codex = in_home "codex" (fun _ -> hook (get "codex")) in
+  let refused =
+    in_home "sandbox"
+      ~prepare:(fun home ->
+        Fs.mkdir_p (Filename.concat home ".codex");
+        Unix.chmod (Filename.concat home ".codex") 0o555)
+      (fun _ -> hook (get "codex"))
+  in
+  claude = (Hooked_now, Hooked_before)
+  && codex = Hooked_next_session
+  && match refused with Refused why -> Text.contains why "cannot be written" | _ -> false

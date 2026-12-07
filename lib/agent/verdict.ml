@@ -75,20 +75,12 @@ let store root v =
 (* ── The event stream: one line per compile, rotated at a fixed size ── *)
 
 let events root = State.file root "events.jsonl"
-let rotate_at = 256 * 1024
 
 let append root v =
-  let file = events root in
-  (match Unix.stat file with
-  | st when st.st_size >= rotate_at -> ( try Sys.rename file (file ^ ".1") with Sys_error _ -> ())
-  | _ | (exception Unix.Unix_error _) -> ());
-  let line =
-    Json.to_string
-      (`Assoc
-        [ ("time", `Float v.time); ("digest", `String v.digest); ("pages", `Int v.pages);
-          ("errors", `Int (errors v)); ("warnings", `Int (warnings v)); ("ms", `Float v.ms);
-          ("published", `Bool v.published) ])
-  in
-  Out_channel.with_open_gen [ Open_append; Open_creat; Open_binary ] 0o644 file (fun oc ->
-      output_string oc (line ^ "\n"))
+  State.append root "events.jsonl"
+    (Json.to_string
+       (`Assoc
+          [ ("time", `Float v.time); ("digest", `String v.digest); ("pages", `Int v.pages);
+            ("errors", `Int (errors v)); ("warnings", `Int (warnings v)); ("ms", `Float v.ms);
+            ("published", `Bool v.published) ]))
 [@@ocamlformat "disable"]

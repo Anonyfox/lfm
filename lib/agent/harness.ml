@@ -11,7 +11,8 @@ type t = {
   id : string;
   name : string;  (** As people call it. *)
   detect : unit -> bool;  (** We run inside it (its environment says so). *)
-  installed : unit -> bool;  (** It is on this machine (its config folder exists). *)
+  installed : unit -> bool;
+  live : bool;  (** It is on this machine (its config folder exists). *)
   install : unit -> result;
   uninstall : unit -> result;
   status : unit -> bool;  (** Our hook is in its config now. *)

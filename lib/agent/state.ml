@@ -29,3 +29,15 @@ let dir root =
 [@@ocamlformat "disable"]
 
 let file root name = Filename.concat (dir root) name
+
+(* One line appended to a log in the state directory, the log rotated once it reaches 256 KB: the
+   newest lines and one older file, never more. *)
+let rotate_at = 256 * 1024
+
+let append root name line =
+  let f = file root name in
+  (match Unix.stat f with
+  | st when st.st_size >= rotate_at -> ( try Sys.rename f (f ^ ".1") with Sys_error _ -> ())
+  | _ | (exception Unix.Unix_error _) -> ());
+  Out_channel.with_open_gen [ Open_append; Open_creat; Open_binary ] 0o644 f (fun oc ->
+      output_string oc (line ^ "\n"))

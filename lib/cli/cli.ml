@@ -220,7 +220,23 @@ let compile_cmd ~json (p : Args.parsed) =
       "nothing was published: create a page with lfm init <folder>, then compile again"
     else "deploy " ^ String.concat ", " (List.map Render.relative s.published)
   in
-  print_report ~json ~strict:(Args.has p Spec.strict) { r with headline = Some headline; next }
+  (* Inside a harness without lfm's hooks, the agent learns it here, where it is already looking. *)
+  let unhooked =
+    List.map
+      (fun (h : Lfm_agent.Harness.t) ->
+        Printf.sprintf
+          "%s has no lfm hooks: run lfm agent attach (outside any sandbox) so each edit answers by \
+           itself"
+          h.name)
+      (Lfm_agent.Agent.unhooked ())
+  in
+  let body _ = String.concat "" (List.map (fun l -> "  " ^ l ^ "\n") unhooked) in
+  let r =
+    if unhooked = [] then r
+    else { r with data = r.data @ [ ("hooks", `List (List.map (fun l -> `String l) unhooked)) ] }
+  in
+  print_report ~body ~json ~strict:(Args.has p Spec.strict)
+    { r with headline = Some headline; next }
 
 (* lfm check <target>: any built page or site, paired with its source when it has one. *)
 let check_cmd ~json (p : Args.parsed) =
@@ -305,26 +321,14 @@ let init_cmd ~json (p : Args.parsed) =
             | `Site_page -> "a page in this site"
             | `Standalone -> "a standalone page"
           in
-          (* Inside a harness, its hooks come with the page (section 8), told in one line. *)
-          let hooked =
-            List.filter_map
-              (fun (h : Lfm_agent.Harness.t) ->
-                if h.detect () then
-                  let r = h.install () in
-                  if r.changed || h.status () then Some h.name else None
-                else None)
-              Lfm_agent.Registry.all
-          in
-          let body _ =
-            match hooked with
-            | [] -> ""
-            | names ->
-                Printf.sprintf "  hooked %s: each edit answers with what changed\n"
-                  (String.concat ", " names)
-          in
+          (* Inside a harness, its hooks come with the page (section 8), told in one line each:
+             what they do in this session, or what to do instead. *)
+          let here = Lfm_agent.Agent.hook_here () in
+          let lines = List.map (fun (h, s) -> Lfm_agent.Agent.here_message h s) here in
+          let body _ = String.concat "" (List.map (fun l -> "  " ^ l ^ "\n") lines) in
           print_report ~json ~strict:false ~body
             (Report.make "init"
-               ~data:[ ("hooked", `List (List.map (fun n -> `String n) hooked)) ]
+               ~data:[ ("hooks", `List (List.map (fun l -> `String l) lines)) ]
                ~headline:
                  (Printf.sprintf "created %s in %s (%d files)" what (Render.relative dir)
                     (List.length plan.files))
