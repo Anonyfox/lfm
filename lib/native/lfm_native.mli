@@ -16,3 +16,4 @@ module Js = Js
 module Image = Image
 module Html5 = Html5
 module Style = Style
+module Regex = Regex

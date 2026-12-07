@@ -22,6 +22,7 @@ extern byte *lfm_image_probe(const byte *, size_t, size_t *);
 extern byte *lfm_image_encode(const byte *, size_t, size_t *);
 extern byte *lfm_html5_parse(const byte *, size_t, size_t *);
 extern byte *lfm_style_compute(const byte *, size_t, size_t *);
+extern byte *lfm_regex_scan(const byte *, size_t, size_t *);
 extern byte *lfm_js_bundle(byte *, size_t, size_t *);
 
 value lfm_native_rs_version(value unit) {
@@ -133,6 +134,10 @@ value lfm_native_image_encode(value req) {
 
 value lfm_native_html5_parse(value req) {
   return call(req, lfm_html5_parse, lfm_rs_free);
+}
+
+value lfm_native_regex_scan(value req) {
+  return call(req, lfm_regex_scan, lfm_rs_free);
 }
 
 value lfm_native_style_compute(value req) {

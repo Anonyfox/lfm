@@ -18,6 +18,7 @@ external image_probe : string -> answer = "lfm_native_image_probe"
 external image_encode : string -> answer = "lfm_native_image_encode"
 external html5_parse : string -> answer = "lfm_native_html5_parse"
 external style_compute : string -> answer = "lfm_native_style_compute"
+external regex_scan : string -> answer = "lfm_native_regex_scan"
 external answer_length : answer -> int = "lfm_native_answer_length" [@@noalloc]
 
 external answer_sub : answer -> int -> int -> string = "lfm_native_answer_sub"
