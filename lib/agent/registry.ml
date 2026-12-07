@@ -211,7 +211,7 @@ let cursor =
       (fun () ->
         List.exists (fun v -> getenv v <> None) [ "CURSOR_AGENT"; "CURSOR_CONVERSATION_ID"; "CURSOR_TRACE_ID" ]);
     installed = (fun () -> Sys.file_exists (in_home ".cursor"));
-    live = true;
+    live = false;
     install =
       (fun () ->
         install_cursor ~harness_id:"cursor" ~path:(path ())

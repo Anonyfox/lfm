@@ -106,6 +106,38 @@ let placeholders =
 
 let placeholder s = List.find_opt (Text.contains s) placeholders
 
+(* A source on a domain reserved for documentation and tests (RFC 2606 and 6761): no real post or
+   page lives there, so the entry was made up. *)
+let reserved_host url =
+  let rest =
+    match Text.find url "://" with
+    | Some i -> String.sub url (i + 3) (String.length url - i - 3)
+    | None -> url
+  in
+  let n = String.length rest in
+  let rec stop i = if i < n && not (String.contains "/?#:" rest.[i]) then stop (i + 1) else i in
+  let host = String.lowercase_ascii (String.sub rest 0 (stop 0)) in
+  let host = match Text.drop_prefix ~prefix:"www." host with Some h -> h | None -> host in
+  List.mem host [ "example.com"; "example.org"; "example.net"; "localhost" ]
+  || List.exists
+       (fun s -> String.ends_with ~suffix:s host)
+       [
+         ".example";
+         ".invalid";
+         ".test";
+         ".localhost";
+         ".example.com";
+         ".example.org";
+         ".example.net";
+       ]
+
+let made_up ~add ~line url =
+  if url <> "" && reserved_host url then
+    add substance line
+      ("Source " ^ url ^ " is on a domain reserved for examples; no real post lives there.")
+      "Link the page where the item can be reopened, or remove the entry: research is only what \
+       someone really wrote or a page really shows."
+
 let sequence ~add ~prefix entries =
   let seen = Hashtbl.create 64 in
   List.iteri
@@ -152,6 +184,7 @@ let own_voices ~add ~today ~layer (v : R.voices) =
       (match placeholder (String.concat " " [ e.quote; e.platform; e.place; e.url ]) with
       | Some p -> add substance e.line ("Template placeholder " ^ p ^ " left in an entry.") "Replace it with the real text or source, or remove the entry."
       | None -> ());
+      made_up ~add ~line:e.line e.url;
       let key = quote_key e.quote in
       if key <> "" then
         match Hashtbl.find_opt quotes key with
@@ -187,6 +220,7 @@ let own_competitors ~add ~today ~layer (c : R.competitors) =
       (match placeholder (String.concat " " (p.name :: p.url :: List.map snd p.facts)) with
       | Some ph -> add substance p.line ("Template placeholder " ^ ph ^ " left in an entry.") "Replace it with what the page shows."
       | None -> ());
+      made_up ~add ~line:p.line p.url;
       let key = url_key p.url in
       match Hashtbl.find_opt urls key with
       | Some first ->
@@ -244,6 +278,21 @@ let read ~today ~layer ~dir ?voices ?competitors () =
       competitors
   in
   ({ layer; dir; voices; competitors }, List.rev !findings)
+
+(* Anything in a research folder besides its two files: never read, so never evidence. *)
+let strays ~dir names =
+  List.filter_map
+    (fun n ->
+      if n = R.voices_file || n = R.competitors_file || (n <> "" && n.[0] = '.') then None
+      else
+        Some
+          (Rule.at format (Filename.concat dir n)
+             (Printf.sprintf "%s holds only %s and %s; %s is never read." (Filename.basename dir)
+                R.voices_file R.competitors_file n)
+             ~fix:
+               "Move it out: design decisions belong in concept.md, drafts and notes outside the \
+                research folder."))
+    (List.sort compare names)
 
 (* ── The research a page stands on ── *)
 
@@ -439,7 +488,7 @@ let good_voices =
 let good_competitors =
   "# Competitor analysis: Night shift sleep\n\n\
    ## Batch 2026-10-17 \xc2\xb7 from zero\n\n\
-   ### P001 \xc2\xb7 Sleep app \xc2\xb7 https://example.com/sleep \xc2\xb7 fetched 2026-10-17 \
+   ### P001 \xc2\xb7 Sleep app \xc2\xb7 https://www.sleepnights.app/ \xc2\xb7 fetched 2026-10-17 \
    \xc2\xb7 via browser\n\
    - Opening: \"Sleep better on nights\"; phone mockup; \"Download\"\n\
    - Palette: navy, white\n\
@@ -532,7 +581,7 @@ let%test "every format defect is named" =
          (replace c "- Palette: navy, white" "- Palette: navy \xc2\xb7 Type: sans", "also holds Type");
          (replace c "| Tone | calm | 1 |" "| Tone | calm | one |", "Grid row");
          (replace c "Navy app pages that promise better sleep.\n" "", "without a baseline");
-         (replace c "https://example.com/sleep" "example.com", "not an absolute web URL");
+         (replace c "https://www.sleepnights.app/" "example.com", "not an absolute web URL");
        ]
 [@@ocamlformat "disable"]
 
@@ -556,7 +605,7 @@ let voices_of ~platform ~posted n =
   let b = Buffer.create 4096 in
   Buffer.add_string b "# Human voices: X\n\n## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"x\" \xc2\xb7 unreachable: none\n\n";
   for i = 1 to n do
-    Printf.bprintf b "### V%03d \xc2\xb7 %s \xc2\xb7 buyer \xc2\xb7 posted %s \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n> voice number %d\n<https://example.com/%d>\n\n"
+    Printf.bprintf b "### V%03d \xc2\xb7 %s \xc2\xb7 buyer \xc2\xb7 posted %s \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n> voice number %d\n<https://www.forum-espresso.net/%d>\n\n"
       i (platform i) (posted i) i i
   done;
   Buffer.contents b
@@ -575,7 +624,7 @@ let%test "balance: minimums, a dominant platform and a dominant day, across all 
 let%test "both files are needed, and a fetch tomorrow in UTC is today somewhere" =
   let voices =
     "# Human voices: X\n\n## Batch 2026-10-18 \xc2\xb7 ongoing: launch \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n\
-     ### V001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted 2026-10-01 \xc2\xb7 fetched 2026-10-18 \xc2\xb7 via fetch\n> a voice\n<https://example.com/1>\n"
+     ### V001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted 2026-10-01 \xc2\xb7 fetched 2026-10-18 \xc2\xb7 via fetch\n> a voice\n<https://www.forum-espresso.net/1>\n"
   in
   let late = Option.get (Day.of_ymd 2026 10 17) in
   let r = check ~today:late ~voices ~competitors:"# Competitor analysis: X\n" () in
@@ -645,11 +694,11 @@ let%test "a refresh is judged on the totals of every batch" =
   Buffer.add_string c "# Competitor analysis: X\n## Batch 2026-10-17 \xc2\xb7 ongoing: imported sample\n";
   for i = 1 to 61 do
     if i = 61 then Buffer.add_string v "## Batch 2026-10-18 \xc2\xb7 ongoing: new question \xc2\xb7 queries: x \xc2\xb7 unreachable: none\n";
-    Printf.bprintf v "### V%03d \xc2\xb7 Platform%d \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n> unique %d\n<https://example.com/v%d>\n" i (i mod 5) i i
+    Printf.bprintf v "### V%03d \xc2\xb7 Platform%d \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n> unique %d\n<https://www.forum-espresso.net/v%d>\n" i (i mod 5) i i
   done;
   for i = 1 to 13 do
     if i = 13 then Buffer.add_string c "## Batch 2026-10-18 \xc2\xb7 ongoing: new comparison\n";
-    Printf.bprintf c "### P%03d \xc2\xb7 Peer \xc2\xb7 https://example.com/p%d \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n" i i;
+    Printf.bprintf c "### P%03d \xc2\xb7 Peer \xc2\xb7 https://www.forum-espresso.net/p%d \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n" i i;
     List.iter (fun f -> Printf.bprintf c "- %s: none\n" f) R.peer_fields
   done;
   not (found (check ~voices:(Buffer.contents v) ~competitors:(Buffer.contents c) ()) balance "")
@@ -664,7 +713,7 @@ let%test "an invalid or repeated import line, and a duplicate peer behind an imp
     ]
   && found
        (check ~competitors:(replace good_competitors "### Grid after this batch"
-                              "### P002 \xc2\xb7 Copy \xc2\xb7 https://example.com/sleep \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\nImported: 2026-10-17 from home P001\n\n### Grid after this batch") ())
+                              "### P002 \xc2\xb7 Copy \xc2\xb7 https://www.sleepnights.app/ \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\nImported: 2026-10-17 from home P001\n\n### Grid after this batch") ())
        substance "Same page as P001"
 [@@ocamlformat "disable"]
 
@@ -677,7 +726,7 @@ let%prop "verbatim text survives as a quote, whatever it holds [budget 200ms: 30
     "# Human voices: X\n\n\
      ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n\
      ### V001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched 2026-10-17 \
-     \xc2\xb7 via fetch\n" ^ R.blockquote text ^ "\n<https://example.com/a>\n"
+     \xc2\xb7 via fetch\n" ^ R.blockquote text ^ "\n<https://www.forum-espresso.net/a>\n"
   in
   match (fst (R.parse_voices file)).entries with [ e ] -> e.quote = text | _ -> false
 
@@ -721,7 +770,7 @@ let site_voices =
    ### SV001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched 2026-10-17 \
    \xc2\xb7 via fetch\n\
    > POV: you're asleep at 3pm and the doorbell rings\n\
-   <https://example.com/s1>\n"
+   <https://www.forum-espresso.net/s1>\n"
 
 let%test "site research uses SV and SP IDs; V001 there is a format finding" =
   let _, ok = read ~today ~layer:R.Site ~dir:"_research" ~voices:site_voices () in
@@ -768,3 +817,23 @@ let%test "a page without research of its own is judged at the site's files" =
           || l.file = "about/research/competitor-analysis.md"
       | None -> false)
     (stands_on [ site; page ])
+
+let%test "a made-up source and a stray file in research are named" =
+  let ds, _, _ =
+    check
+      ~voices:
+        (replace good_voices "https://www.tiktok.com/@nurse/video/123"
+           "https://example.com/notes/v002")
+      ()
+  in
+  List.exists
+    (fun (d : Diagnostic.t) ->
+      d.rule = Rule.id substance && Text.contains d.message "reserved for examples")
+    ds
+  && (not (reserved_host "https://www.reddit.com/r/x/"))
+  && reserved_host "http://notes.test/a"
+  && reserved_host "https://WWW.Example.org"
+  && List.length
+       (strays ~dir:"research"
+          [ R.voices_file; R.competitors_file; "design-notes.md"; ".DS_Store" ])
+     = 1

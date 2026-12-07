@@ -1986,13 +1986,18 @@ block output. Once per verdict, so it cannot loop. For harnesses with a stop eve
   | --- | --- | --- | --- |
   | Claude Code | runs | runs | runs |
   | Codex | does not run | its sandbox forbids `.codex/` | next session |
-  | Cursor CLI | runs | does not run | runs |
+  | Cursor CLI | runs | does not run | next session |
 
   Global hooks at session start run in all three. Only global hooks work everywhere, and Codex trusts
   hooks only through the global config anyway. Adapters record `live`: whether hooks attached during a
-  session apply from its next tool call.
-- **Cursor also runs Claude Code's user hooks** (`~/.claude/settings.json`). With both attached, Claude's
-  entry stays silent when the payload is Cursor's (`cursor_version`), so each tool gets one answer.
+  session apply from its next tool call (Claude Code only). A first reading credited Cursor with that;
+  its answer then came from Claude Code's hooks, attached before its session began, and the toy-page
+  runs confirmed Cursor reads its hooks once per session.
+- **Cursor also runs Claude Code's user hooks** (`~/.claude/settings.json`), from whichever files it read
+  when its session started. With lfm in both, the first lfm hook to claim a tool call answers and the
+  other stays silent: a claim is a file created exclusively, named after the call (Cursor's
+  `tool_use_id`, or the turn for its stop), swept after an hour. Guessing which entry Cursor loaded
+  silenced both in a session that began before Cursor's own entry existed.
   Cursor's CLI is detected by `CURSOR_AGENT` or `CURSOR_CONVERSATION_ID`.
 - The installer will run `lfm agent attach` for every harness on the machine, so sessions started later
   are hooked from their first tool call, in Codex too (section 11).
@@ -3587,6 +3592,11 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **The texts agents read.** The root SKILL.md, the `AGENTS.md` lfm init writes, the guide and init's
      next line were rewritten.
    - **Deliverable skills** land with their deliverables in step 7.
+   - **Fixed along the way: a page compiled from a linked folder lost its script.** Go's `os.Getwd`
+     answers the shell's spelling (`$PWD`, macOS's `/var`) and OCaml's `getcwd` the real one
+     (`/private/var`), so esbuild's entry points matched no entry. The bridge now gives every path one
+     spelling. `test/e2e/` runs the built binary in fresh processes for cases like this one, which
+     only a real process shows.
    - **Open:** section 11 says lfm init writes `page.css` and `page.js`; it writes neither, and the
      skills call both optional. Either init writes them or section 11 changes.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

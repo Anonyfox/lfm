@@ -303,12 +303,45 @@ let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
   block
 [@@ocamlformat "disable"]
 
-(* Cursor also runs Claude Code's user hooks. Inside Cursor (its payload names cursor_version) with
-   Cursor's own lfm hook in place, Claude's entry stays silent, so each tool gets one answer. *)
-let deferred ~(harness : Harness.t) json =
-  harness.id = "claude"
-  && str [ "cursor_version" ] json <> None
-  && match Registry.find "cursor" with Some c -> c.status () | None -> false
+(* Cursor runs its own hooks and Claude Code's user hooks, from whichever files it read when the
+   session started. With lfm in both, two hooks answer the same tool call; which of them Cursor
+   loaded is unknowable from here. The first to claim the call answers, the other stays silent: a
+   claim is a file created exclusively, named after the call (Cursor's tool_use_id, or the turn for
+   its stop). Claims older than an hour are swept now and then. *)
+let claimed json ~stop =
+  match str [ "cursor_version" ] json with
+  | None -> false
+  | Some _ -> (
+      let call =
+        if stop then Option.map (fun g -> "stop " ^ g) (str [ "generation_id" ] json)
+        else str [ "tool_use_id" ] json
+      in
+      match call with
+      | None -> false
+      | Some call -> (
+          let dir = State.shared "claims" in
+          let file = Filename.concat dir (Digest.to_hex (Digest.string (session json ^ "\000" ^ call))) in
+          match
+            Fs.mkdir_p dir;
+            Unix.openfile file [ Unix.O_CREAT; Unix.O_EXCL; Unix.O_WRONLY; Unix.O_CLOEXEC ] 0o644
+          with
+          | fd ->
+              Unix.close fd;
+              (* Every hook is a fresh process: the clock, not a seed, picks about one claim in 64. *)
+              let now = Unix.gettimeofday () in
+              if int_of_float (now *. 1e6) mod 64 = 0 then begin
+                Array.iter
+                  (fun n ->
+                    let f = Filename.concat dir n in
+                    match Unix.stat f with
+                    | st when now -. st.st_mtime > 3600. -> ( try Sys.remove f with Sys_error _ -> ())
+                    | _ | (exception Unix.Unix_error _) -> ())
+                  (try Sys.readdir dir with Sys_error _ -> [||])
+              end;
+              false
+          | exception Unix.Unix_error (Unix.EEXIST, _, _) -> true
+          | exception Unix.Unix_error _ -> false))
+[@@ocamlformat "disable"]
 
 (* How long a hook waits for another compile of its site (lfm dev, a parallel tool's hook): well
    inside the harness's own timeout ({!Harness.timeout}), so the hook always answers itself and is
@@ -322,7 +355,7 @@ let run ?(par = Lfm_par.sequential) ?(wait = wait) ~(harness : Harness.t) ~stop 
   let verdict project = Service.verdict ~par ~wait project in
   let json = match Json.of_string input with Ok j -> j | Error _ -> `Assoc [] in
   try
-    if deferred ~harness json then ""
+    if claimed json ~stop then ""
     else if stop then
       match (at_stop ~verdict ~harness ~t0 json, harness.render_block) with
       | Some reason, Some block -> block ~reason
@@ -424,30 +457,26 @@ let%test "a site lfm cannot read as a site: its structure told once, and the tur
   && Text.contains block "site.structure"
 
 let%test
-    "inside Cursor, Claude Code's lfm hook stays silent when Cursor has its own; without it, it \
-     answers [budget 300ms: two compiles]" =
+    "inside Cursor, lfm's Claude Code hook and its Cursor hook answer one tool call once [budget \
+     300ms: a compile]" =
   Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
-  let set k v = Unix.putenv k v in
-  let old_home = Sys.getenv_opt "HOME" and old_state = Sys.getenv_opt "XDG_STATE_HOME" in
-  set "HOME" (Filename.concat d "home");
-  set "XDG_STATE_HOME" (Filename.concat d "state");
-  Fun.protect ~finally:(fun () ->
-      set "HOME" (Option.value ~default:"" old_home);
-      set "XDG_STATE_HOME" (Option.value ~default:"" old_state))
+  let old_state = Sys.getenv_opt "XDG_STATE_HOME" in
+  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
+  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old_state))
   @@ fun () ->
   let root = Filename.concat d "site" in
   let w rel s = Fs.write_atomic (Filename.concat root rel) s in
   w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
   w "index/lfm.json" {|{"title":"Home"}|};
   w "index/page.html" "<h1>{{ page.nope }}</h1>";
-  let claude = Option.get (Registry.find "claude")
-  and cursor = Option.get (Registry.find "cursor") in
-  let payload s =
-    Printf.sprintf {|{"conversation_id":"%s","cursor_version":"1","workspace_roots":[%s]}|} s
+  let claude = Option.get (Registry.find "claude") and cursor = Option.get (Registry.find "cursor") in
+  let payload call =
+    Printf.sprintf {|{"conversation_id":"c9","tool_use_id":"%s","cursor_version":"1","workspace_roots":[%s]}|} call
       (Harness.json_string root)
   in
-  let alone = run ~harness:claude ~stop:false ~input:(payload "a") () in
-  ignore (cursor.install ());
-  let beside = run ~harness:claude ~stop:false ~input:(payload "b") () in
-  let own = run ~harness:cursor ~stop:false ~input:(payload "b") () in
-  Text.contains alone "page.nope" && beside = "" && Text.contains own "page.nope"
+  let first = run ~harness:claude ~stop:false ~input:(payload "t1") () in
+  let second = run ~harness:cursor ~stop:false ~input:(payload "t1") () in
+  (* Outside Cursor nothing is claimed: Claude Code alone runs its hook. *)
+  let plain = run ~harness:claude ~stop:false ~input:(Printf.sprintf {|{"session_id":"s9","cwd":%s}|} (Harness.json_string root)) () in
+  Text.contains first "page.nope" && second = "" && Text.contains plain "page.nope"
+[@@ocamlformat "disable"]

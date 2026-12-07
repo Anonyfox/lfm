@@ -24,6 +24,9 @@ val read :
   layer * Lfm_base.Diagnostic.t list
 (** A layer from the texts of its files: the parse, and the findings of the files themselves. *)
 
+val strays : dir:string -> string list -> Lfm_base.Diagnostic.t list
+(** Files in a research folder besides its two: never read, so a format finding each. *)
+
 val stands_on : layer list -> Lfm_base.Diagnostic.t list
 (** The research one page stands on, the site's layer first: its minimums and balance, reported in
     the nearest file that has a batch, and the page's repeats of its site's research. *)

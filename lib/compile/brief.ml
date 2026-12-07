@@ -28,7 +28,9 @@ let phase_name = function
 
 let read_layer ~today ~layer dir =
   let text name = Fs.read (Filename.concat dir name) in
-  RC.read ~today ~layer ~dir ?voices:(text R.voices_file) ?competitors:(text R.competitors_file) ()
+  let l, ds = RC.read ~today ~layer ~dir ?voices:(text R.voices_file) ?competitors:(text R.competitors_file) () in
+  let names = try Array.to_list (Sys.readdir dir) with Sys_error _ -> [] in
+  (l, ds @ RC.strays ~dir names)
 
 let starter dir =
   match Fs.read (Filename.concat dir "page.html") with

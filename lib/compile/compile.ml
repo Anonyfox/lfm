@@ -280,7 +280,7 @@ let%test
   w "research/competitor-analysis.md"
     ("# Competitor analysis: Brew\n\n\
       ## Batch 2026-10-17 \xc2\xb7 from zero\n\n\
-      ### P001 \xc2\xb7 Shot app \xc2\xb7 https://example.com/shots \xc2\xb7 fetched 2026-10-17 \
+      ### P001 \xc2\xb7 Shot app \xc2\xb7 https://www.shotlog.app/ \xc2\xb7 fetched 2026-10-17 \
       \xc2\xb7 via browser\n"
     ^ String.concat "" (List.map (fun f -> "- " ^ f ^ ": none\n") Lfm_research.Research.peer_fields)
     ^ "\n### Grid after this batch\n\n| Column | Value | Peers |\n| --- | --- | --- |\n"
