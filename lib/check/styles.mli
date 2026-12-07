@@ -45,6 +45,9 @@ type prop =
   | Text_fill_color
   | Mask_image
   | Scroll_behavior
+  | Fill
+  | Stroke
+  | Padding_left
 
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)
@@ -65,6 +68,10 @@ val get : Ctx.t -> variant -> int -> prop -> string
 (** The element's resolved value; [""] when it is not rendered in that variant, or the page has no
     styles. *)
 
+val row : Ctx.t -> variant -> int -> int
+(** The element's distinct style in this variant, [-1] when not rendered or without styles: the same
+    row means the same values. *)
+
 val rendered : Ctx.t -> variant -> int -> bool
 (** The element has a box in this variant. Without styles, every element counts as rendered. *)
 
@@ -73,6 +80,9 @@ val box : Ctx.t -> variant -> int -> float * float * float * float
 
 val animation : Ctx.t -> string -> Lfm_native.Style.animation option
 (** An [@keyframes] animation the page runs, by name. *)
+
+val custom : Ctx.t -> (string * string) list
+(** The custom properties the root and body hold, in any variant: a theme's tokens. *)
 
 val available : Ctx.t -> bool
 (** The page was styled: rules that need styles say nothing without them. *)

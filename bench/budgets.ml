@@ -81,7 +81,9 @@ let site150 =
     (* A picture in every page: cold, all are probed and encoded (the same bytes: one encode);
        warm, the index answers for them. *)
     write (d ^ "picture.png") png;
-    write (d ^ "page.css") (Printf.sprintf "h1{color:#%06x}" (i * 997));
+    write
+      (d ^ "page.css") (* Earthy reds, a band no stock accent is in. *)
+      (Printf.sprintf "h1{color:#%02x2a1c}" (90 + i));
     write (d ^ "page.js") (Printf.sprintf "console.log(%d, {{ page.title }});" i);
     write (d ^ "page.html")
       {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body>

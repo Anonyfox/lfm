@@ -15,6 +15,7 @@ type doc = {
   boxes : float array;  (** Four per element and variant. *)
   animations : (string, int) Hashtbl.t;
       (** Each animation used: 1 moves things, 2 starts invisible. *)
+  custom : (string * string) list;  (** The root's and body's custom properties, any variant. *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
@@ -74,8 +75,13 @@ let read s =
     let name = strings.(id ()) in
     Hashtbl.replace animations name (u32 ())
   done;
+  let custom =
+    List.init (count 8) (fun _ ->
+        let name = strings.(id ()) in
+        (name, strings.(id ())))
+  in
   if !pos <> n then malformed "bytes after the styles";
-  { elements; props; strings; names; rows; row_of; boxes; animations }
+  { elements; props; strings; names; rows; row_of; boxes; animations; custom }
 
 let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
   if docs = [] then Ok []
@@ -122,6 +128,7 @@ let elements d = d.elements
 let name_of d i = d.strings.(d.names.(i))
 let name = name_of
 let rendered d ~variant i = d.row_of.((variant * d.elements) + i) >= 0
+let row d ~variant i = d.row_of.((variant * d.elements) + i)
 
 let value d ~variant i p =
   let r = d.row_of.((variant * d.elements) + i) in
@@ -133,6 +140,8 @@ let animation d name =
   Option.map
     (fun f -> { moves = f land 1 <> 0; starts_hidden = f land 2 <> 0 })
     (Hashtbl.find_opt d.animations name)
+
+let custom d = d.custom
 
 let box d ~variant i =
   let k = 4 * ((variant * d.elements) + i) in
@@ -182,6 +191,8 @@ let%test
   && value d ~variant:6 (find d "s") 3 = "none"
   && animation d "slide" = Some { moves = true; starts_hidden = true }
   && animation d "nope" = None
+  && List.assoc_opt "--ink" (custom d) = Some "#123456"
+  && List.assoc_opt "--ink" (List.rev (custom d)) = Some "white"
 
 let%test "boxes follow each viewport; elements are in lfm's order" =
   let d =

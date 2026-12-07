@@ -3023,6 +3023,45 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **The catalogue had silently lost two families.** `Commerce_rules` and `Shell_rules` never
      reached it, because an edit missed its formatted list; a test now holds every family's
      checks in it. The 150-page budgets are 152 ms cold and 153 ms warm.
+   - **The design family on computed styles (section 13).** 20 of the 22 design rules are ported;
+     `design.ground` and `design.media` come next.
+     - **One analysis per page** (`Design_rules`, a fact) finds signals:
+       - A strong signal is an **error** of its own rule.
+       - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:
+         four kinds with one strong, or five weak.
+       - `data-reason` exempts an element and its subtree. The defaults finding counts the kinds
+         it justified. A rule turned off in config does not count.
+     - **Every visual signal reads Stylo's values at every variant**: accents in text, background,
+       border, shadow and SVG paint; gradients, glows, orbs, glass, shadows, stripes; dark-only
+       colours too.
+       - Go's raw-CSS and Tailwind-class matching is gone. A class that changes nothing on screen
+         changes nothing.
+       - Exceptions: reveal hooks (`data-aos`, reveal classes) stay, because a script acts on
+         them.
+       - Reveal now also counts any animation whose first frame is invisible.
+     - **The stock lists carry over**, in `Stock`: 25 accents, window dots, 15 sans, 9 display, 21
+       mono, 28 kit tokens. The stand-in hosts gain Unsplash, Pexels, Shutterstock and iStock, in
+       markup and in CSS backgrounds.
+     - **New helpers:**
+       - `Color`: OKLab, WCAG contrast, parsing of computed colours.
+       - `Value`: lengths, lists, shadow layers.
+       - `Styles.row` and `Styles.custom`.
+     - **The style call answers the root's and body's custom properties** in every variant. That
+       is how `design.kit` sees untouched shadcn tokens, light and dark.
+     - **Speed:**
+       - Each predicate is judged once per distinct style row.
+       - A variant whose rows all equal an earlier variant's is skipped; for most pages that
+         leaves the phone alone.
+       - Text is read only after the style test passes.
+       - Result: 0.17 ms a page (from 0.78 at first), and the 150-page budgets are 155 ms cold and
+         159 ms warm.
+       - The bench's generated heading colours had hit Bootstrap's blue on two pages; they now sit
+         in a band no stock accent uses.
+     - **Gaps:**
+       - Pseudo-elements (`::before` orbs, CSS arrows) are not elements in the style answer yet.
+       - Hover lift needs a hover state.
+       - `design.mono` does not yet read the concept's declared faces.
+       - Proof claims and section headings are English and German until the language packs.
 4. **`lfm dev`** and the agent hooks.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.

@@ -43,6 +43,9 @@ type prop =
   | Text_fill_color
   | Mask_image
   | Scroll_behavior
+  | Fill
+  | Stroke
+  | Padding_left
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -88,6 +91,9 @@ let index = function
   | Text_fill_color -> 39
   | Mask_image -> 40
   | Scroll_behavior -> 41
+  | Fill -> 42
+  | Stroke -> 43
+  | Padding_left -> 44
 
 let names =
   [
@@ -133,6 +139,9 @@ let names =
     "-webkit-text-fill-color";
     "mask-image";
     "scroll-behavior";
+    "fill";
+    "stroke";
+    "padding-left";
   ]
 
 type variant = { viewport : int; dark : bool; reduced_motion : bool }
@@ -154,14 +163,18 @@ let animation c name = Option.bind (Ctx.styles c) (fun d -> S.animation d name)
 let get c v i p =
   match Ctx.styles c with Some d -> S.value d ~variant:(variant v) i (index p) | None -> ""
 
+let row c v i = match Ctx.styles c with Some d -> S.row d ~variant:(variant v) i | None -> -1
+
 let rendered c v i =
   match Ctx.styles c with Some d -> S.rendered d ~variant:(variant v) i | None -> true
+
+let custom c = match Ctx.styles c with Some d -> S.custom d | None -> []
 
 let box c v i =
   match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
 
 let%test "the names are the props, one each, in order" =
-  List.length names = index Scroll_behavior + 1 && List.nth names (index Color) = "color"
+  List.length names = index Padding_left + 1 && List.nth names (index Color) = "color"
 
 let%test "rules read each element's resolved values and boxes, per viewport and scheme" =
   let html =

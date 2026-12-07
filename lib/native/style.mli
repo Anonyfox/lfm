@@ -45,6 +45,10 @@ val value : doc -> variant:int -> int -> int -> string
 (** [value doc ~variant el prop]: the resolved value of the [prop]-th property asked; [""] when the
     element is not rendered. *)
 
+val row : doc -> variant:int -> int -> int
+(** Which distinct style the element has in this variant, [-1] when it is not rendered: elements and
+    variants with the same row have the same values, so a reader judges each row once. *)
+
 type animation = { moves : bool; starts_hidden : bool }
 (** An [@keyframes] animation the page runs: whether it changes a position or transform, and whether
     its first frame has [opacity: 0] or [visibility: hidden]. *)
@@ -52,6 +56,10 @@ type animation = { moves : bool; starts_hidden : bool }
 val animation : doc -> string -> animation option
 (** An animation by the name [animation-name] gives; [None] when no element runs it or no
     [@keyframes] defines it. *)
+
+val custom : doc -> (string * string) list
+(** The custom properties the root and the body hold in any variant, each name and value once, in
+    the order first seen: a theme's tokens ([--primary], [210 40% 98%]). *)
 
 val box : doc -> variant:int -> int -> float * float * float * float
 (** The border box: x, y from the page's top left, width, height, in CSS pixels. *)

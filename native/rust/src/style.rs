@@ -209,6 +209,11 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     // Each entry keeps its style alive, so no struct it names is freed and its address reused.
     let mut seen: HashMap<[usize; 10], (u32, style::servo_arc::Arc<style::properties::ComputedValues>)> = HashMap::new();
     let mut animations: HashMap<String, NodeId> = HashMap::new();
+    // The custom properties the root and body hold, in any variant: a theme's tokens.
+    let roots: Vec<NodeId> = ["html", "body"].iter()
+        .filter_map(|r| ids.iter().zip(&names).find(|&(_, &n)| t.strings[n as usize] == *r).map(|(&id, _)| id))
+        .collect();
+    let mut custom: Vec<(u32, u32)> = Vec::new();
     // One variant's rows and boxes, as the document is styled now.
     let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>| {
         let mut memo = HashMap::with_capacity(ids.len());
@@ -241,6 +246,15 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
             let (x, y) = origin(doc, id, &mut memo);
             let size = node.final_layout().size;
             boxes.extend([x, y, size.width, size.height]);
+        }
+        for &id in &roots {
+            let Some(styles) = doc.get_node(id).and_then(|n| n.primary_styles()) else { continue };
+            let c = styles.custom_properties();
+            for (name, value) in c.inherited.iter().chain(c.non_inherited.iter()) {
+                let Some(value) = value else { continue };
+                let pair = (t.string(format!("--{name}")), t.string(value.to_variable_value().css.clone()));
+                if !custom.contains(&pair) { custom.push(pair); }
+            }
         }
     };
     let dark = scheme || names_scheme(html.as_bytes());
@@ -309,6 +323,8 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     for b in boxes { out.extend_from_slice(&b.to_le_bytes()); }
     u32s(&mut out, anims.len() as u32);
     for (name, flags) in anims { u32s(&mut out, name); u32s(&mut out, flags); }
+    u32s(&mut out, custom.len() as u32);
+    for (name, value) in custom { u32s(&mut out, name); u32s(&mut out, value); }
     DocOut { elements: ids.len(), data: out, ..Default::default() }
 }
 
