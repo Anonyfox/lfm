@@ -1,6 +1,15 @@
 (* lfm check: read the target, pair it with its source when there is one, check, compare. *)
 open Lfm_base
 
+(* The research and concept findings of a paired source (section 12): a check of the output reports
+   what its brief says, as lfm compile does. *)
+let brief (built : Build.result) =
+  List.filter
+    (fun (d : Diagnostic.t) ->
+      let id = Rule_id.to_string d.rule in
+      String.starts_with ~prefix:"research." id || String.starts_with ~prefix:"concept." id)
+    built.findings
+
 type summary = {
   target : string;
   pages : int;
@@ -366,7 +375,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
                   target;
                   pages = 1;
                   source = Some src;
-                  findings = Foreign.check ~par ~config site;
+                  findings = Foreign.check ~par ~config site @ brief built;
                   skipped = [];
                 }))
   else if not (Sys.file_exists target) then
@@ -443,7 +452,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
                     target;
                     pages = List.length site.pages;
                     source = Some src;
-                    findings = stale @ findings;
+                    findings = stale @ findings @ brief built;
                     skipped = [];
                   }))
 

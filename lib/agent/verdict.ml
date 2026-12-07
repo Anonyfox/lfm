@@ -10,6 +10,8 @@ type t = {
   findings : Diagnostic.t list;
   published : bool;
   time : float;  (** When it was made, seconds since the epoch. *)
+  next : string;  (** The next step, as lfm compile says it. *)
+  progress : string;  (** The research a page in the research phase has, or [""]. *)
 }
 
 let errors v =
@@ -21,6 +23,7 @@ let to_json v : Json.t =
   `Assoc
     [ ("digest", `String v.digest); ("pages", `Int v.pages); ("ms", `Float v.ms);
       ("published", `Bool v.published); ("time", `Float v.time);
+      ("next", `String v.next); ("progress", `String v.progress);
       ("findings", `List (List.map Diagnostic.to_json v.findings)) ]
 [@@ocamlformat "disable"]
 
@@ -30,11 +33,14 @@ let of_json (j : Json.t) =
   | `Assoc l -> (
       match
         ( List.assoc_opt "digest" l, List.assoc_opt "pages" l, Option.bind (List.assoc_opt "ms" l) num,
-          List.assoc_opt "published" l, Option.bind (List.assoc_opt "time" l) num, List.assoc_opt "findings" l )
+          List.assoc_opt "published" l, Option.bind (List.assoc_opt "time" l) num, List.assoc_opt "findings" l,
+          (List.assoc_opt "next" l, List.assoc_opt "progress" l) )
       with
-      | Some (`String digest), Some (`Int pages), Some ms, Some (`Bool published), Some time, Some (`List fs) ->
+      | Some (`String digest), Some (`Int pages), Some ms, Some (`Bool published), Some time, Some (`List fs),
+        (Some (`String next), Some (`String progress)) ->
+          (* A verdict from an lfm without these fields is not read: the sources compile again. *)
           let findings = List.filter_map Diagnostic.of_json fs in
-          if List.length findings = List.length fs then Some { digest; pages; ms; findings; published; time } else None
+          if List.length findings = List.length fs then Some { digest; pages; ms; findings; published; time; next; progress } else None
       | _ -> None)
   | _ -> None
 [@@ocamlformat "disable"]

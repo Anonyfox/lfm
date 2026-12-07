@@ -18,6 +18,7 @@ type result = {
   findings : Diagnostic.t list;
   partial : bool;
   configs : (string * config) list;
+  briefs : Brief.page list;
   images : Media.stats;
 }
 
@@ -189,6 +190,26 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
   let site_shape = Lfm_tmpl.Check.shape_of model.site in
   let config_dirs, declared = config_strings loaded in
+  (* ── The brief: the research and concept each page in scope stands on ── *)
+  let brief_findings, briefs =
+    Prof.stage "brief" (fun () ->
+        Brief.check ~today:(Lfm_research.Day.today ()) ~root
+          (List.filter_map
+             (fun (l : Model.page_in) ->
+               if not (in_scope l.page) then None
+               else
+                 let intensity =
+                   match Config.get l.config [ "intensity" ] with
+                   | Some { value = String s; _ } -> s
+                   | _ -> "restrained"
+                 in
+                 Some
+                   ( l.page,
+                     intensity,
+                     Lfm_check.Catalogue.levels
+                       (Option.map Config.to_json (Config.get l.config [ "rules" ])) ))
+             loaded))
+  in
   (* ── Render: every page, in parallel; only the scope reports and ships ── *)
   let rendered =
     Prof.stage "render" (fun () ->
@@ -683,7 +704,9 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           assets.findings;
           public_findings;
           Prof.stage "formatting" (fun () -> Fmt.unformatted ~par project);
+          brief_findings;
         ];
+    briefs;
     partial = not whole_site;
     configs;
     images = assets.images;

@@ -8,3 +8,6 @@ val plan : site:bool -> string -> (plan, Lfm_base.Diagnostic.t list) result
 (** What would be written, decided from the folder and what lies above it. *)
 
 val apply : plan -> (unit, string) result
+
+val page_html : string
+(** The starter page.html: a page still holding it has not been built yet. *)

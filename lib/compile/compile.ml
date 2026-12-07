@@ -10,9 +10,11 @@ type summary = {
   published : string list;
   encoded : int;
   encode_seconds : float;
+  briefs : Brief.page list;
 }
 
-let no_work = { pages = 0; findings = []; published = []; encoded = 0; encode_seconds = 0. }
+let no_work =
+  { pages = 0; findings = []; published = []; encoded = 0; encode_seconds = 0.; briefs = [] }
 
 let add a b =
   {
@@ -21,6 +23,7 @@ let add a b =
     published = a.published @ b.published;
     encoded = a.encoded + b.encoded;
     encode_seconds = a.encode_seconds +. b.encode_seconds;
+    briefs = a.briefs @ b.briefs;
   }
 
 (* Two targets in one site would compile it twice: each site, or standalone page, runs once, with the
@@ -59,6 +62,7 @@ let held ~par project =
       published = [];
       encoded = r.images.encoded;
       encode_seconds = r.images.seconds;
+      briefs = r.briefs;
     }
   in
   if List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings then summary
@@ -109,6 +113,82 @@ let one ~par ~on_wait project =
   match Lock.with_lock ~root:(root_of project) ~on_wait (fun () -> held ~par project) with
   | Ok s -> s
   | Error failure -> locked_out failure
+
+(* ── The next step (section 7): errors first, then the earliest phase a page is in, then warnings,
+   then deploying. Warnings on a page without research or a concept are the wrong work. ── *)
+
+type next = { phase : string; skill : string option; pages : string list; text : string }
+
+let rank = function Brief.Research -> 0 | Design -> 1 | Implementation -> 2 | Built -> 3
+
+let next (s : summary) =
+  let errors = List.length (List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings) in
+  let warnings = List.length s.findings - errors in
+  let earliest =
+    List.fold_left
+      (fun acc (b : Brief.page) ->
+        if b.phase = Brief.Built then acc
+        else match acc with Some (b' : Brief.page) when rank b'.phase <= rank b.phase -> acc | _ -> Some b)
+      None s.briefs
+  in
+  (* A standalone page, or a site's only page, is the page; in a site the pages are named. *)
+  let named phase =
+    let paths = List.filter_map (fun (b : Brief.page) -> if b.phase = phase then Some b.path else None) s.briefs in
+    let who =
+      if List.length s.briefs <= 1 then ""
+      else
+        let name p = if p = "/" then "home" else String.sub p 1 (String.length p - 1) in
+        String.concat ", " (List.map name (List.filteri (fun i _ -> i < 3) paths))
+        ^ (if List.length paths > 3 then Printf.sprintf " and %d more" (List.length paths - 3) else "")
+        ^ ": "
+    in
+    (paths, who)
+  in
+  let step phase skill text =
+    let paths, who = named phase in
+    { phase = Brief.phase_name phase; skill = Some skill; pages = paths; text = who ^ text ^ " (" ^ skill ^ ")" }
+  in
+  if errors > 0 then { phase = "fix"; skill = None; pages = []; text = "fix the first error above and compile again" }
+  else
+    match earliest with
+    | Some ({ phase = Brief.Research; _ } as b) ->
+        step Brief.Research "lfm-research"
+          (if Lfm_research.Research_check.empty b.research then
+             if b.in_site then "collect real buyer voices and competitor pages into research/, what every page shares into the site's _research/"
+             else "collect real buyer voices and competitor pages into research/"
+           else "complete the research: resolve its findings above")
+    | Some { phase = Brief.Design; _ } -> step Brief.Design "lfm-design" "write concept.md from the research"
+    | Some { phase = Brief.Implementation; _ } ->
+        step Brief.Implementation "lfm-implementation" "replace the starter page with the page concept.md describes"
+    | _ when warnings > 0 ->
+        { phase = "fix"; skill = None; pages = []; text = "resolve the warnings; a page is done at 0 errors and 0 warnings" }
+    | _ when s.published = [] ->
+        { phase = "init"; skill = None; pages = [];
+          text = "nothing was published: create a page with lfm init <folder>, then compile again" }
+    | _ ->
+        { phase = "deploy"; skill = None; pages = [];
+          text = "deploy " ^ String.concat ", " (List.map (fun p -> Fs.relative ~base:(Sys.getcwd ()) p) s.published) }
+[@@ocamlformat "disable"]
+
+(* Where the research of the first page still in the research phase stands, against its minimums:
+   "research 42/60 voices · 4/5 platforms · 8/12 peers". *)
+let progress (s : summary) =
+  match List.find_opt (fun (b : Brief.page) -> b.phase = Brief.Research) s.briefs with
+  | None -> ""
+  | Some b ->
+      let module R = Lfm_research.Research in
+      let r = b.research in
+      let who = if List.length s.briefs <= 1 then "" else (if b.path = "/" then "home" else String.sub b.path 1 (String.length b.path - 1)) ^ " " in
+      Printf.sprintf "%sresearch %d/%d voices \xc2\xb7 %d/%d platforms \xc2\xb7 %d/%d peers%s" who r.voices R.min_voices
+        (List.length r.platforms) R.min_platforms r.peers R.min_peers
+        (if r.shortfalls = [] then "" else " (shortfall named)")
+[@@ocamlformat "disable"]
+
+let next_json n =
+  `Assoc
+    ([ ("phase", `String n.phase); ("do", `String n.text) ]
+    @ (match n.skill with Some s -> [ ("skill", `String s) ] | None -> [])
+    @ if n.pages = [] then [] else [ ("pages", `List (List.map (fun p -> `String p) n.pages)) ])
 
 let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(around = fun _ run -> run ()) targets
     =
@@ -179,3 +259,40 @@ let%test
   let s = targets [ Filename.concat root "a" ] in
   Unix.chmod pdf 0o644;
   List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "cannot be read") s.findings
+
+let%test
+    "a page moves through research, design and implementation, then compiles to deploy [budget \
+     1500ms: four compiles]" =
+  Lfm_testkit.with_temp_dir "lfm-phases" @@ fun d ->
+  let dir = Filename.concat d "brew" in
+  (match Init.plan ~site:false dir with Ok p -> ignore (Init.apply p) | Error _ -> ());
+  let w rel s = Fs.write_atomic (Filename.concat dir rel) s in
+  let phase () = (next (targets [ dir ])).phase in
+  let fresh = phase () in
+  w "research/human-voices.md"
+    "# Human voices: Brew\n\n\
+     ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"espresso log\" \xc2\xb7 \
+     unreachable: none \xc2\xb7 shortfall: a niche with few public voices\n\n\
+     ### V001 \xc2\xb7 Reddit (r/espresso) \xc2\xb7 buyer \xc2\xb7 posted 2026-03-02 \xc2\xb7 \
+     fetched 2026-10-17 \xc2\xb7 via fetch\n\
+     > I log every shot in a notebook.\n\
+     <https://www.reddit.com/r/espresso/comments/a/>\n";
+  w "research/competitor-analysis.md"
+    ("# Competitor analysis: Brew\n\n\
+      ## Batch 2026-10-17 \xc2\xb7 from zero\n\n\
+      ### P001 \xc2\xb7 Shot app \xc2\xb7 https://example.com/shots \xc2\xb7 fetched 2026-10-17 \
+      \xc2\xb7 via browser\n"
+    ^ String.concat "" (List.map (fun f -> "- " ^ f ^ ": none\n") Lfm_research.Research.peer_fields)
+    ^ "\n### Grid after this batch\n\n| Column | Value | Peers |\n| --- | --- | --- |\n"
+    ^ String.concat ""
+        (List.map (fun f -> "| " ^ f ^ " | none | 1 |\n") Lfm_research.Research.peer_fields)
+    ^ "\n### Baseline\n\nNone shown.\n\n### Gaps\n\n- everything\n");
+  let researched = phase () in
+  w "concept.md" "# Concept: Brew\n";
+  let designed = phase () in
+  w "page.html"
+    (Text.replace_all Init.page_html ~sub:"<p>{{ page.description }}</p>"
+       ~by:"<p>Log every shot.</p>");
+  let built = phase () in
+  fresh = "research" && researched = "design" && designed = "implementation" && built <> "research"
+  && built <> "design" && built <> "implementation"

@@ -8,7 +8,26 @@ type summary = {
   published : string list;  (** The output folders written. *)
   encoded : int;  (** Image files encoded now (6.4). *)
   encode_seconds : float;  (** Time spent encoding them. *)
+  briefs : Brief.page list;  (** Each page's research, concept and phase (section 12). *)
 }
+
+type next = {
+  phase : string;  (** [fix], [research], [design], [implementation], [deploy] or [init]. *)
+  skill : string option;  (** The skill that covers the step. *)
+  pages : string list;  (** The pages it is about, by path; [[]] for all. *)
+  text : string;  (** The step, as the report's next line says it. *)
+}
+
+val next : summary -> next
+(** Errors first; then the earliest phase a page in scope is in (research while it has no research
+    or research findings, design without its own concept.md, implementation while page.html is the
+    starter); then warnings; then deploying. *)
+
+val next_json : next -> Lfm_base.Json.t
+
+val progress : summary -> string
+(** Where the research of the first page in the research phase stands against its minimums, or [""]:
+    ["research 42/60 voices · 4/5 platforms · 8/12 peers"]. *)
 
 val targets :
   ?par:Lfm_par.t ->

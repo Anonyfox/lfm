@@ -213,12 +213,18 @@ let compile_cmd ~json (p : Args.parsed) =
     if s.encoded = 0 then ""
     else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.encode_seconds
   in
-  let next =
-    if e > 0 then "fix the first error above and compile again"
-    else if w > 0 then "resolve the warnings; a page is done at 0 errors and 0 warnings"
-    else if s.published = [] then
-      "nothing was published: create a page with lfm init <folder>, then compile again"
-    else "deploy " ^ String.concat ", " (List.map Render.relative s.published)
+  let step = Lfm_compile.Compile.next s in
+  let next = step.text in
+  let r =
+    {
+      r with
+      data =
+        (r.data
+        @ [ ("step", Lfm_compile.Compile.next_json step) ]
+        @
+        if s.briefs = [] then []
+        else [ ("briefs", `List (List.map Lfm_compile.Brief.to_json s.briefs)) ]);
+    }
   in
   (* Inside a harness without lfm's hooks, the agent learns it here, where it is already looking. *)
   let unhooked =

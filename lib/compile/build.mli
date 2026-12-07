@@ -20,6 +20,8 @@ type result = {
   configs : (string * config) list;
       (** Each page's config for the checks, by its output path ([blog/post/index.html]): what
           [lfm check] applies to the same page as deployed. *)
+  briefs : Brief.page list;
+      (** Each page in scope: the research and concept it stands on, and its phase (section 12). *)
   images : Media.stats;
       (** The image cache, the entries this build used (swept after a full publish, 6.3), and the
           encode work (6.4). *)

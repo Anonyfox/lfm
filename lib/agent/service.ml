@@ -27,6 +27,8 @@ let record project ~digest ~ms (s : C.summary) =
       findings = s.findings;
       published = s.published <> [];
       time = Unix.gettimeofday ();
+      next = (C.next s).text;
+      progress = C.progress s;
     }
   in
   let root = State.root project in

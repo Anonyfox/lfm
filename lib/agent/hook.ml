@@ -81,7 +81,15 @@ let place root project file =
 
 (* ── What a session has seen ── *)
 
-type cursor = { digest : string; seen : string list; blocked : string }
+(* What a session last saw: the verdict's digest, the verdict it was blocked on, the next step and
+   the research progress it was told, and the findings it knows. *)
+type cursor = {
+  digest : string;
+  seen : string list;
+  blocked : string;
+  next : string;
+  progress : string;
+}
 
 let cursor_file root harness session =
   let safe =
@@ -94,11 +102,14 @@ let read_cursor file =
   | None -> None
   | Some text -> (
       match String.split_on_char '\n' text with
-      | digest :: blocked :: seen -> Some { digest; blocked; seen = List.filter (( <> ) "") seen }
+      | digest :: blocked :: next :: progress :: seen ->
+          Some { digest; blocked; next; progress; seen = List.filter (( <> ) "") seen }
       | _ -> None)
 
 let write_cursor file c =
-  try Fs.write_atomic file (String.concat "\n" (c.digest :: c.blocked :: c.seen) ^ "\n")
+  try
+    Fs.write_atomic file
+      (String.concat "\n" (c.digest :: c.blocked :: c.next :: c.progress :: c.seen) ^ "\n")
   with Sys_error _ | Unix.Unix_error _ -> ()
 
 (* The sites a session touched, for the gate at the end of its turn. *)
@@ -168,7 +179,8 @@ let finding root (d : Diagnostic.t) =
 let cap s = if String.length s <= 600 then s else Utf8.sub s 0 597 ^ "…"
 let plural n w = Printf.sprintf "%d %s%s" n w (if n = 1 then "" else "s")
 
-(* What changed since the cursor, as text; "" when nothing did. *)
+(* What changed since the cursor, as text; "" when nothing did. Besides the findings: where the
+   research stands when its numbers moved, and the next step when it changed (section 8). *)
 let feedback ~root ~name ~(cursor : cursor option) (v : Verdict.t) =
   let seen = match cursor with Some c -> c.seen | None -> [] in
   let keys = List.map key v.findings in
@@ -180,16 +192,22 @@ let feedback ~root ~name ~(cursor : cursor option) (v : Verdict.t) =
     | first :: rest ->
         cap
           (finding root first
-          ^ if rest = [] then "" else Printf.sprintf "\n+%s · lfm compile shows all" (plural (List.length rest) "more error"))
+          ^ if rest = [] then "" else Printf.sprintf "\n+%s \xc2\xb7 lfm compile shows all" (plural (List.length rest) "more error"))
     | [] ->
         let fresh = List.filter (fun d -> not (List.mem (key d) seen)) v.findings in
         let fixed = List.length (List.filter (fun k -> not (List.mem k keys)) seen) in
-        if fresh = [] && fixed = 0 then Printf.sprintf "lfm ✓ %s · %s" name ms
-        else
-          cap
-            (Printf.sprintf "lfm %s · 0 errors · %s (fixed %d, new %d) · %s" name
-               (plural (List.length v.findings) "warning") fixed (List.length fresh) ms
-            ^ match fresh with d :: _ -> "\n" ^ finding root d | [] -> "")
+        let head =
+          if fresh = [] && fixed = 0 then Printf.sprintf "lfm \xe2\x9c\x93 %s \xc2\xb7 %s" name ms
+          else
+            Printf.sprintf "lfm %s \xc2\xb7 0 errors \xc2\xb7 %s (fixed %d, new %d) \xc2\xb7 %s" name
+              (plural (List.length v.findings) "warning") fixed (List.length fresh) ms
+        in
+        let was f = match cursor with Some c -> f c | None -> "" in
+        let progress = if v.progress <> "" && v.progress <> was (fun c -> c.progress) then [ v.progress ] else [] in
+        let next = if v.next <> was (fun c -> c.next) then [ "next  " ^ v.next ] else [] in
+        let first_new = match fresh with d :: _ -> [ finding root d ] | [] -> [] in
+        (* The step and the progress first: the cap may cut the finding's fix, never the direction. *)
+        cap (String.concat "\n" ((head :: progress) @ next @ first_new))
 [@@ocamlformat "disable"]
 
 (* ── The answer log ── *)
@@ -227,6 +245,8 @@ let judge ~verdict root =
             findings = ds;
             published = false;
             time = Unix.gettimeofday ();
+            next = "fix the first error above and compile again";
+            progress = "";
           } )
 
 let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
@@ -242,7 +262,8 @@ let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
       match judge ~verdict root with
       | Ok (project, (v : Verdict.t)) ->
           write_cursor cf
-            { digest = v.digest; seen = List.map key v.findings; blocked = (match cursor with Some c -> c.blocked | None -> "") };
+            { digest = v.digest; seen = List.map key v.findings; blocked = (match cursor with Some c -> c.blocked | None -> "");
+              next = v.next; progress = v.progress };
           feedback ~root ~name:(place root project file) ~cursor v
       | Error why ->
           (* The cursor stays: what this tool changed is told with the next one. *)
@@ -267,7 +288,7 @@ let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
           if Verdict.errors v = 0 || blocked = v.digest then None
           else (
             write_cursor cf
-              { digest = v.digest; seen = List.map key v.findings; blocked = v.digest };
+              { digest = v.digest; seen = List.map key v.findings; blocked = v.digest; next = v.next; progress = v.progress };
             let first = List.find (fun (d : Diagnostic.t) -> d.severity = Severity.Error) v.findings in
             Some
               (cap
@@ -343,6 +364,9 @@ let%test
   let block = hook ~stop:true () in
   let again = hook ~stop:true () in
   Text.contains first "lfm" && second = ""
+  (* The first answer of a session gives the step and the research's progress, once. *)
+  && Text.contains first "next  collect real buyer voices"
+  && Text.contains first "research 0/60 voices"
   && Text.contains third "template.bindings"
   && Text.contains third "page.nope"
   && Text.contains block "\"decision\":\"block\""

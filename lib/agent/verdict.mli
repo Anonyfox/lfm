@@ -8,6 +8,8 @@ type t = {
   findings : Lfm_base.Diagnostic.t list;
   published : bool;
   time : float;  (** When it was made, seconds since the epoch. *)
+  next : string;  (** The next step, as lfm compile says it. *)
+  progress : string;  (** The research a page in the research phase has, or [""]. *)
 }
 
 val errors : t -> int
