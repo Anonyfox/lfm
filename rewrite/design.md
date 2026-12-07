@@ -3448,6 +3448,42 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - `design.mono` does not yet read the concept's declared faces.
        - Proof claims and section headings are English and German until the language packs.
 4. **`lfm dev`** and the agent hooks.
+   **Progress (2026-12-07):**
+   - **The compile service** (`lfm_agent`): the agent state directory per site (`$XDG_STATE_HOME/lfm/
+     <digest of its real path>/`); the source digest (one stat per file, only changed files hashed,
+     5 to 7 ms for 756 files); verdicts stored per digest (the newest eight) and the event stream
+     (rotated at 256 KB). `lfm compile`, the hook and `lfm dev` all record and reuse through it; a
+     verdict is stored only for a whole project, and only when the sources did not change while it
+     compiled.
+   - **The hook** finds the site from the edited file or the working folder, reuses or compiles, and
+     tells only what changed since the session's cursor: nothing, `lfm ✓ page · N ms`, counts with
+     the first new finding, or the first error with its line, an excerpt and the fix. The Stop hook
+     blocks a turn that ends with errors in a touched site, once per verdict.
+   - **Adapters** after fennec's fastlane for Claude Code, Codex, Gemini CLI, Cline, Cursor and
+     Mistral Vibe, on lfm's own JSON; the hook runs after edit tools and shell commands. Codex trusts
+     a hook by a SHA-256 of its entry, keyed by the entry's place in its event's list; the formula is
+     pinned to a hash Codex wrote, a Stop entry hashes without a matcher (Codex's source), and attach
+     then detach leaves `~/.codex` byte for byte as it was. `lfm agent status` self-tests every
+     adapter offline in a throwaway home. Verified end to end with `codex exec`: feedback after a
+     shell command and after `apply_patch`, and the Stop hook blocking once. `lfm init` inside a
+     harness hooks it and says so in one line.
+   - **The watcher**: `notify` through kqueue (macOS) and inotify (Linux). FSEvents is left out: it
+     links CoreServices, which macOS would load into every lfm process. A watch raises the open-file
+     limit (kqueue holds a descriptor per file); changes coalesce until 20 ms pass without one.
+   - **`lfm dev`**: Eio on 127.0.0.1 (first free port from 8080, `--port 0`, `--open`), a Host check,
+     GET and HEAD only, clean URLs, the client injected into served HTML only. After each compile,
+     every page's HTML is compared with what browsers last got: changed pages reload (scroll kept),
+     pages whose change is all in their stylesheets swap them in place, and a compile with errors
+     keeps the last good output under an overlay of the page's errors (`file:line`, fix,
+     `lfm rules <id>`); warnings are a count in a corner. `/_dev/` lists every page with its counts;
+     `/` redirects there when no page serves it. One terminal line per change; a second `lfm dev` on
+     the site prints the running URL; Ctrl-C leaves nothing behind. Checked in a browser: the overlay,
+     the reload when the error is fixed (10 ms), the stylesheet swap (5 ms).
+   - **Open in step 4**: recompiling only the pages a change affects, with templates, stylesheets
+     and layouts kept in memory (the whole site recompiles now; a small site takes 5 to 30 ms, the
+     150-page bench about 150); a child that finishes cold image encodes so the hook never waits on
+     them; the pinned list of open problems in the terminal. `/_dev/`'s frames, Lighthouse-like
+     scores and intensity wait for steps 6 and 8, deliverable previews for step 7.
 5. **Skills, research and concept checks**, site-level concept included.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.

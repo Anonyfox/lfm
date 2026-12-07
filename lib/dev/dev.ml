@@ -1,0 +1,433 @@
+(* lfm dev (section 9): the site compiled on every change through the compile service the agent hook
+   shares, served from its output on 127.0.0.1 with a reload client, an error overlay and /_dev/.
+   Browsers reload only when their page changed; a change to a page's stylesheets alone swaps them in
+   place. A failed compile publishes nothing, so pages keep their last good version, under the
+   overlay. *)
+open Lfm_base
+module D = Lfm_site.Discover
+module Verdict = Lfm_agent.Verdict
+module State = Lfm_agent.State
+
+(* ── What a change did to the pages ── *)
+
+(* Every page the output serves: its URL path and its HTML. *)
+let pages_of output =
+  List.filter_map
+    (fun rel ->
+      if Filename.basename rel = "index.html" then
+        let dir = Filename.dirname rel in
+        let path = if dir = "." then "/" else "/" ^ dir ^ "/" in
+        Option.map (fun html -> (path, html)) (Fs.read (Filename.concat output rel))
+      else None)
+    (Fs.files_under output)
+
+(* A page without its stylesheets: what must stay equal for a change to be a stylesheet swap. *)
+let without_styles html =
+  let lower = String.lowercase_ascii html in
+  let b = Buffer.create (String.length html) in
+  let n = String.length html in
+  let rec go i =
+    if i >= n then ()
+    else if Text.at lower i "<style" then (
+      match Text.find ~from:i lower "</style>" with Some j -> go (j + 8) | None -> Buffer.add_substring b html i (n - i))
+    else if Text.at lower i "<link" then (
+      match String.index_from_opt html i '>' with
+      | Some j ->
+          let tag = String.sub lower i (j - i) in
+          if Text.contains tag "stylesheet" then go (j + 1) else (Buffer.add_substring b html i (j + 1 - i); go (j + 1))
+      | None -> Buffer.add_substring b html i (n - i))
+    else (Buffer.add_char b html.[i]; go (i + 1))
+  in
+  go 0;
+  Buffer.contents b
+[@@ocamlformat "disable"]
+
+type change = { reload : string list; css : string list }
+
+(* Pages that are new, gone or changed reload; a page whose change is all in its stylesheets swaps
+   them. *)
+let diff before after =
+  let old = Hashtbl.create 64 in
+  List.iter (fun (p, h) -> Hashtbl.replace old p h) before;
+  let reload = ref [] and css = ref [] in
+  List.iter
+    (fun (p, h) ->
+      match Hashtbl.find_opt old p with
+      | Some h' when h' = h -> ()
+      | Some h' when without_styles h' = without_styles h -> css := p :: !css
+      | _ -> reload := p :: !reload)
+    after;
+  let now = Hashtbl.create 64 in
+  List.iter (fun (p, _) -> Hashtbl.replace now p ()) after;
+  List.iter (fun (p, _) -> if not (Hashtbl.mem now p) then reload := p :: !reload) before;
+  { reload = List.sort compare !reload; css = List.sort compare !css }
+
+(* ── Findings, by page, for the overlay and /_dev/ ── *)
+
+let finding_json root (d : Diagnostic.t) : Json.t =
+  `Assoc
+    [ ("rule", `String (Rule_id.to_string d.rule));
+      ( "where",
+        `String
+          (match d.location with
+          | Some { file; at } -> (
+              let f = if Fs.is_under ~dir:root file then Fs.relative ~base:root file else file in
+              match at with Some p -> Printf.sprintf "%s:%d" f p.line | None -> f)
+          | None -> "") );
+      ("message", `String d.message); ("fix", `String d.fix) ]
+[@@ocamlformat "disable"]
+
+(* Each page's findings (those in its folder), the rest the site's. *)
+let findings project (v : Verdict.t option) =
+  let root = State.root project in
+  let pages = match project with D.Standalone p -> [ p ] | D.Site { pages; _ } -> pages in
+  let page_of (d : Diagnostic.t) =
+    match d.location with
+    | Some { file; _ } ->
+        (* The deepest page folder that holds the file. *)
+        List.fold_left
+          (fun best (p : D.page) ->
+            if Fs.is_under ~dir:p.dir file then
+              match best with Some (b : D.page) when String.length b.dir >= String.length p.dir -> best | _ -> Some p
+            else best)
+          None pages
+    | None -> None
+  in
+  let all = match v with Some v -> v.findings | None -> [] in
+  let is_error (d : Diagnostic.t) = d.severity = Severity.Error in
+  let url (p : D.page) = if p.path = "/" then "/" else p.path ^ "/" in
+  let per =
+    List.map
+      (fun (p : D.page) ->
+        let mine = List.filter (fun d -> match page_of d with Some q -> q.dir = p.dir | None -> false) all in
+        ( url p,
+          `Assoc
+            [ ("errors", `List (List.map (finding_json root) (List.filter is_error mine)));
+              ("warnings", `List (List.map (finding_json root) (List.filter (fun d -> not (is_error d)) mine))) ] ))
+      pages
+  in
+  let site = List.filter (fun d -> page_of d = None) all in
+  `Assoc
+    [ ("pages", `Assoc per);
+      ("site", `Assoc [ ("errors", `List (List.map (finding_json root) (List.filter is_error site))) ]) ]
+[@@ocamlformat "disable"]
+
+(* ── /_dev/: every page with its findings ── *)
+
+let overview project (v : Verdict.t option) ~compiling =
+  let pages = match project with D.Standalone p -> [ p ] | D.Site { pages; _ } -> pages in
+  let f = findings project v in
+  let count url k =
+    match f with
+    | `Assoc [ ("pages", `Assoc per); _ ] -> (
+        match List.assoc_opt url per with
+        | Some (`Assoc l) -> (match List.assoc_opt k l with Some (`List x) -> List.length x | _ -> 0)
+        | _ -> 0)
+    | _ -> 0
+  in
+  let esc s = Lfm_html.Html.escape_text s in
+  let rows =
+    String.concat ""
+      (List.map
+         (fun (p : D.page) ->
+           let url = if p.path = "/" then "/" else p.path ^ "/" in
+           let e = count url "errors" and w = count url "warnings" in
+           Printf.sprintf
+             "<tr><td><a href=\"%s\">%s</a></td><td class=%s>%d</td><td class=%s>%d</td></tr>"
+             (esc url) (esc url) (if e > 0 then "e" else "z") e (if w > 0 then "w" else "z") w)
+         pages)
+  in
+  let status =
+    match v with
+    | None -> "not compiled yet"
+    | Some v ->
+        Printf.sprintf "%d pages · %d errors · %d warnings · compiled in %.0f ms%s" v.pages
+          (Verdict.errors v) (Verdict.warnings v) v.ms (if compiling then " · compiling…" else "")
+  in
+  Printf.sprintf
+    {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}</style><h1>lfm dev</h1><p>%s</p><table><tr><th>Page</th><th>Errors</th><th>Warnings</th></tr>%s</table>%s|}
+    (esc status) rows Client.script
+[@@ocamlformat "disable"]
+
+(* ── The server ── *)
+
+type t = {
+  project : D.project;
+  output : string;
+  port : int;
+  mutable verdict : Verdict.t option;
+  mutable compiling : bool;
+  mutable served : (string * string) list;  (** The pages as browsers last got them. *)
+  mutable listeners : string Eio.Stream.t list;
+}
+
+let answer t (r : Http.request) =
+  let path = Http.path_of r.target in
+  let json j = Http.respond ~headers:[ ("Content-Type", "application/json") ] 200 (Json.to_string j) in
+  if not (match r.host with Some h -> Http.local_host ~port:t.port h | None -> false) then
+    Http.text 403 "lfm dev answers requests for 127.0.0.1 and localhost only."
+  else if r.meth <> "GET" && r.meth <> "HEAD" then Http.text 405 "lfm dev serves GET and HEAD only."
+  else if path = "/_dev" then Http.respond ~headers:[ ("Location", "/_dev/") ] 301 ""
+  else if path = "/_dev/" then
+    Http.respond ~headers:[ ("Content-Type", "text/html; charset=utf-8") ] 200 (overview t.project t.verdict ~compiling:t.compiling)
+  else if path = "/_dev/findings.json" then json (findings t.project t.verdict)
+  else
+    match Http.resolve ~output:t.output path with
+    | Http.File f ->
+        let body = Option.value ~default:"" (Fs.read f) in
+        let mime = Http.mime f in
+        let body = if String.starts_with ~prefix:"text/html" mime then Http.inject body Client.script else body in
+        Http.respond ~headers:[ ("Content-Type", mime) ] 200 body
+    | Http.Redirect p -> Http.respond ~headers:[ ("Location", p) ] 301 ""
+    | Http.Missing when path = "/" -> Http.respond ~headers:[ ("Location", "/_dev/") ] 302 ""
+    | Http.Missing -> Http.text 404 (path ^ " is not in the site's output.")
+[@@ocamlformat "disable"]
+
+let write_head flow status headers =
+  Eio.Flow.copy_string
+    (Printf.sprintf "HTTP/1.1 %d %s\r\n%sConnection: close\r\n\r\n" status (Http.reason status)
+       (String.concat "" (List.map (fun (k, v) -> k ^ ": " ^ v ^ "\r\n") headers)))
+    flow
+
+(* One connection: one request, answered, closed; /_dev/events stays open for the change stream. *)
+let connection t flow =
+  let r = Eio.Buf_read.of_flow ~max_size:65536 flow in
+  let rec head acc = match Eio.Buf_read.line r with "" -> List.rev acc | l -> head (l :: acc) in
+  match Http.parse_head (head []) with
+  | None -> write_head flow 400 []
+  | Some req when Http.path_of req.target = "/_dev/events" && (match req.host with Some h -> Http.local_host ~port:t.port h | None -> false) ->
+      write_head flow 200 [ ("Content-Type", "text/event-stream"); ("Cache-Control", "no-store") ];
+      let s = Eio.Stream.create 16 in
+      t.listeners <- s :: t.listeners;
+      Fun.protect
+        ~finally:(fun () -> t.listeners <- List.filter (fun x -> x != s) t.listeners)
+        (fun () ->
+          Eio.Flow.copy_string ": lfm dev\n\n" flow;
+          let rec loop () = Eio.Flow.copy_string (Eio.Stream.take s) flow; loop () in
+          loop ())
+  | Some req ->
+      let resp = answer t req in
+      write_head flow resp.status (("Content-Length", string_of_int (String.length resp.body)) :: resp.headers);
+      if req.meth <> "HEAD" then Eio.Flow.copy_string resp.body flow
+[@@ocamlformat "disable"]
+
+let broadcast t (c : change) =
+  let data =
+    Json.to_string
+      (`Assoc [ ("reload", `List (List.map (fun p -> `String p) c.reload)); ("css", `List (List.map (fun p -> `String p) c.css)) ])
+  in
+  (* A browser that stopped reading keeps only the newest changes: its queue never blocks the others. *)
+  List.iter
+    (fun s ->
+      if Eio.Stream.length s >= 16 then ignore (Eio.Stream.take_nonblocking s);
+      Eio.Stream.add s ("data: " ^ data ^ "\n\n"))
+    t.listeners
+[@@ocamlformat "disable"]
+
+(* ── The terminal ── *)
+
+let clock () =
+  let tm = Unix.localtime (Unix.time ()) in
+  Printf.sprintf "%02d:%02d:%02d" tm.tm_hour tm.tm_min tm.tm_sec
+
+let what_changed root paths =
+  match
+    List.map (fun p -> if Fs.is_under ~dir:root p then Fs.relative ~base:root p else p) paths
+  with
+  | [] -> "nothing"
+  | [ one ] -> one
+  | first :: rest -> Printf.sprintf "%s and %d more" first (List.length rest)
+
+let line t ~root ~paths (c : change) (v : Verdict.t) how =
+  let result =
+    match (c.reload, c.css) with
+    | [], [] -> if how = `Stored then "unchanged" else "no page changed"
+    | r, css ->
+        String.concat " · "
+          (List.filter (( <> ) "")
+             [ (if r = [] then "" else Printf.sprintf "%d page%s reloaded" (List.length r) (if List.length r = 1 then "" else "s"));
+               (if css = [] then "" else Printf.sprintf "css swapped on %d" (List.length css)) ])
+  in
+  Printf.sprintf "%s  %s → %s · %d browser%s · %.0f ms%s" (clock ()) (what_changed root paths) result
+    (List.length t.listeners) (if List.length t.listeners = 1 then "" else "s") v.ms
+    (match Verdict.errors v with 0 -> "" | n -> Printf.sprintf " · %d error%s (pages keep their last good version)" n (if n = 1 then "" else "s"))
+[@@ocamlformat "disable"]
+
+(* ── The running server, for a second lfm dev ── *)
+
+let running_file root = State.file root "dev.json"
+
+let running root =
+  match
+    Option.bind (Fs.read (running_file root)) (fun s -> Result.to_option (Json.of_string s))
+  with
+  | Some (`Assoc l) -> (
+      match (List.assoc_opt "url" l, List.assoc_opt "pid" l) with
+      | Some (`String url), Some (`Int pid) when pid <> Unix.getpid () -> (
+          match Unix.kill pid 0 with () -> Some url | exception Unix.Unix_error _ -> None)
+      | _ -> None)
+  | _ -> None
+
+(* ── The loop ── *)
+
+(* Events name real paths (/private/var, not /var): the root and what is skipped are compared so. *)
+let real p = try Unix.realpath p with Unix.Unix_error _ -> p
+
+let skipped project =
+  let root = real (State.root project) and out = Lfm_compile.Build.output_dir project in
+  let out = Filename.concat root (Filename.basename out) in
+  [
+    out;
+    out ^ ".next";
+    out ^ ".old";
+    Filename.concat root ".lfm";
+    Filename.concat root ".git";
+    Filename.concat root "node_modules";
+    Filename.concat root "distribution";
+    Filename.concat root "_distribution";
+  ]
+
+(* A change is to files: a folder's own event and a file gone again (an editor's temporary) are not
+   worth naming. *)
+let files paths =
+  List.filter
+    (fun p ->
+      match Unix.stat p with
+      | { st_kind = S_REG; _ } -> true
+      | _ | (exception Unix.Unix_error _) -> false)
+    paths
+
+let listen ~sw net port =
+  let at p = `Tcp (Eio.Net.Ipaddr.V4.loopback, p) in
+  if port = 0 then Eio.Net.listen ~sw ~backlog:64 ~reuse_addr:true net (at 0)
+  else
+    (* The port asked for, else the next free one. *)
+    let rec try_ p =
+      match Eio.Net.listen ~sw ~backlog:64 ~reuse_addr:true net (at p) with
+      | l -> l
+      | exception (Eio.Io _ as e) -> if p < port + 20 then try_ (p + 1) else raise e
+    in
+    try_ port
+
+type outcome = Served | Already of string | Failed of string
+
+let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~print project =
+  let root = State.root project in
+  match running root with
+  | Some url -> Already url
+  | None -> (
+      Eio_main.run @@ fun env ->
+      Eio.Switch.run @@ fun sw ->
+      match listen ~sw (Eio.Stdenv.net env) port with
+      | exception Eio.Io (e, _) ->
+          Failed (Fmt.str "cannot listen on 127.0.0.1:%d: %a" port Eio.Exn.pp_err e)
+      | listening -> (
+          let port = match Eio.Net.listening_addr listening with `Tcp (_, p) -> p | _ -> port in
+          let url = Printf.sprintf "http://127.0.0.1:%d" port in
+          let t =
+            {
+              project;
+              output = Lfm_compile.Build.output_dir project;
+              port;
+              verdict = None;
+              compiling = true;
+              served = [];
+              listeners = [];
+            }
+          in
+          let cleanup () = try Sys.remove (running_file root) with Sys_error _ -> () in
+          Fs.write_atomic (running_file root)
+            (Json.to_string (`Assoc [ ("url", `String url); ("pid", `Int (Unix.getpid ())) ]));
+          Sys.set_signal Sys.sigint
+            (Sys.Signal_handle
+               (fun _ ->
+                 cleanup ();
+                 Unix._exit 0));
+          Sys.set_signal Sys.sigterm
+            (Sys.Signal_handle
+               (fun _ ->
+                 cleanup ();
+                 Unix._exit 0));
+          Fun.protect ~finally:cleanup @@ fun () ->
+          let v, _ = Lfm_agent.Service.verdict ~par project in
+          t.verdict <- Some v;
+          t.compiling <- false;
+          t.served <- pages_of t.output;
+          let pages =
+            match project with D.Standalone _ -> 1 | D.Site { pages; _ } -> List.length pages
+          in
+          print
+            (Printf.sprintf "lfm dev  %s  ·  %d page%s  ·  compiled in %.0f ms%s" url pages
+               (if pages = 1 then "" else "s")
+               v.ms
+               (match Verdict.errors v with
+               | 0 -> ""
+               | n -> Printf.sprintf "  ·  %d error%s" n (if n = 1 then "" else "s")));
+          (if open_ then
+             let opener = if Sys.file_exists "/usr/bin/open" then "open" else "xdg-open" in
+             try
+               ignore
+                 (Unix.create_process opener [| opener; url |] Unix.stdin Unix.stdout Unix.stderr)
+             with Unix.Unix_error _ -> ());
+          Eio.Fiber.fork_daemon ~sw (fun () ->
+              Eio.Net.run_server listening ~on_error:ignore (fun flow _ ->
+                  try connection t flow with _ -> ()));
+          (* A comment line every few seconds: a browser gone (a reload, a closed tab) is noticed and
+             dropped, so the count of browsers is the count of pages open. *)
+          Eio.Fiber.fork_daemon ~sw (fun () ->
+              let rec ping () =
+                Eio.Time.sleep (Eio.Stdenv.clock env) 5.;
+                List.iter
+                  (fun s -> if Eio.Stream.length s < 16 then Eio.Stream.add s ": ping\n\n")
+                  t.listeners;
+                ping ()
+              in
+              ping ());
+          match Lfm_native.Watch.start ~root:(real root) ~skip:(skipped project) with
+          | Error e -> Failed ("cannot watch the site: " ^ e)
+          | Ok w ->
+              let rec loop () =
+                match
+                  Eio_unix.run_in_systhread (fun () -> Lfm_native.Watch.next ~timeout:1.0 w)
+                with
+                | Ok [] -> loop ()
+                | Error e -> Failed ("the watch ended: " ^ e)
+                | Ok paths ->
+                    t.compiling <- true;
+                    let v, how = Lfm_agent.Service.verdict ~par project in
+                    t.verdict <- Some v;
+                    t.compiling <- false;
+                    let after = pages_of t.output in
+                    let c = diff t.served after in
+                    t.served <- after;
+                    (* The same sources as before (a folder touched, a file saved unchanged): nothing
+                       to tell anyone. *)
+                    if not (how = `Stored && c.reload = [] && c.css = []) then (
+                      broadcast t c;
+                      print (line t ~root:(real root) ~paths:(files paths) c v how));
+                    loop ()
+              in
+              loop ()))
+
+(* ── Tests ── *)
+
+let%test "a change reloads the pages it changed, swaps stylesheets where only they changed" =
+  let page css body = "<head>" ^ css ^ "</head><body>" ^ body ^ "</body>" in
+  let before =
+    [
+      ("/", page {|<link rel=stylesheet href=/_assets/a-1.css>|} "home");
+      ("/b/", page "<style>p{color:red}</style>" "b");
+      ("/c/", page "" "c");
+      ("/gone/", page "" "g");
+    ]
+  in
+  let after =
+    [
+      ("/", page {|<link rel=stylesheet href=/_assets/a-2.css>|} "home");
+      ("/b/", page "<style>p{color:blue}</style>" "b changed");
+      ("/c/", page "" "c");
+      ("/new/", page "" "n");
+    ]
+  in
+  diff before after = { reload = [ "/b/"; "/gone/"; "/new/" ]; css = [ "/" ] }
+  && diff after after = { reload = []; css = [] }

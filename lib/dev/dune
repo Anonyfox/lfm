@@ -1,0 +1,19 @@
+; lfm dev (section 9): the server, the watcher loop, reloads, the error overlay and /_dev/.
+
+(library
+ (name lfm_dev)
+ (libraries
+  lfm_base
+  lfm_site
+  lfm_compile
+  lfm_agent
+  lfm_native
+  lfm_par
+  eio
+  eio_main
+  unix
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))
