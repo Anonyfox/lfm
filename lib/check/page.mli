@@ -15,6 +15,32 @@ type offer = {
 }
 (** An offer the page sells, from [offers] in its config (inherited from the root). *)
 
+type ban = {
+  ban : Copy_engine.ban;
+  scope : Selector.t option;  (** Only text inside elements it matches. *)
+  error : bool;  (** [severity: "error"]; else a warning. *)
+  hint : string;
+}
+(** A [copyBans] entry: wording the project bans. *)
+
+type require = {
+  what : [ `Phrase of string | `Regex of string | `Snippet of string ];
+  html : bool;  (** [scope: "html"]: counted in the page's bytes, not its copy. *)
+  before : string option;  (** In the HTML before [</head>] or [</body>] only. *)
+  exactly : int option;
+  min : int option;
+  max : int option;
+  in_scope : Selector.t option;
+  error : bool;
+  hint : string;
+}
+(** A [copyRequires] entry: wording or markup each page must hold, a number of times. *)
+
+type copy = { allow : Copy_engine.allow list; bans : ban list; requires : require list }
+(** The page's copy policy from config ([copyAllow], [copyBans], [copyRequires]). *)
+
+val no_copy : copy
+
 type shipped = {
   bytes : int;  (** Its size as it ships. *)
   pixels : (int * int) option;  (** A raster image's width and height. *)
@@ -45,7 +71,8 @@ type t = {
           page. *)
   level : Lfm_base.Rule_id.t -> level option;
   shipped : string -> shipped option;
-      (** A file the page loads, by its absolute URL: its size, and a raster's pixels. *)  (** A rule's configured level; [None]: its default. *)
+      (** A file the page loads, by its absolute URL: its size, and a raster's pixels. *)
+  copy : copy;  (** A rule's configured level; [None]: its default. *)
 }
 
 val v :
@@ -59,6 +86,7 @@ val v :
   ?styles:Lfm_native.Style.doc ->
   ?asset:(string -> string option) ->
   ?shipped:(string -> shipped option) ->
+  ?copy:copy ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->

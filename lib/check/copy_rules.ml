@@ -1,0 +1,620 @@
+(* The copy family on pages (section 13): the shared engine's rules over the page's copy, read block
+   by block from the browser's tree; the project's bans and requirements; placeholders left in; and
+   actions named by a generic label. Quotations, code, hidden and inert content and everything under
+   data-reason are not the page's own copy. *)
+open Lfm_base
+
+(* ── Rules ── *)
+
+let engine_rules =
+  List.map
+    (fun (r : Copy_data.rule) ->
+      let help =
+        Printf.sprintf "%s when %scopy shows this: %s. %s"
+          (if r.error then "Errors" else "Warns")
+          (match r.language with "en" -> "English " | "de" -> "German " | _ -> "")
+          r.reason r.fix
+      in
+      let summary = r.reason ^ "." in
+      ( r.id,
+        ( (if r.error then Rule.define r.id summary ~help
+           else Rule.define r.id ~severity:Severity.Warning summary ~help),
+          r ) ))
+    Copy_data.rules
+
+let tells =
+  Rule.define "copy.tells" ~severity:Severity.Warning
+    "Copy avoids stock phrases and repeated sales constructions."
+    ~help:
+      "Warns for English and German stock phrases of generated copy (\"unlock your full \
+       potential\", \"in der heutigen schnelllebigen Welt\"), constructions it repeats (not just … \
+       but, nicht nur … sondern) from their second use, and four or more prose em dashes above one \
+       per hundred words outside German copy. Visitors recognise these as unedited machine text. \
+       Say the concrete fact instead. copyAllow in lfm.json justifies a phrase with a reason."
+
+let banned =
+  Rule.define "copy.banned" "Copy avoids the wording the project bans."
+    ~help:
+      "Errors for copy that matches a copyBans entry in lfm.json with severity error: a phrase \
+       (whole words) or a regex, optionally only inside a CSS selector. The project decided it \
+       never wants this wording. Replace it, using the entry's hint, or change copyBans."
+
+let avoided =
+  Rule.define "copy.avoided" ~severity:Severity.Warning
+    "Copy avoids the wording the project discourages."
+    ~help:
+      "Warns for copy that matches a copyBans entry in lfm.json with severity warning. The project \
+       prefers other wording here. Replace it, using the entry's hint, or change copyBans."
+
+let required =
+  Rule.define "copy.required" "Each page holds the copy and markup the project requires."
+    ~help:
+      "Errors when a page does not hold a copyRequires entry of lfm.json, with severity error, the \
+       number of times it asks for: a phrase or regex in the copy (optionally inside a selector), \
+       or a snippet or regex in the HTML (optionally before </head> or </body>). Required copy and \
+       integrations must survive every change to the page. Add or remove occurrences, or change \
+       copyRequires."
+
+let wanted =
+  Rule.define "copy.wanted" ~severity:Severity.Warning
+    "Each page holds the copy and markup the project asks for."
+    ~help:
+      "Warns when a page does not hold a copyRequires entry of lfm.json with severity warning the \
+       number of times it asks for. Add or remove occurrences, or change copyRequires."
+
+let placeholder =
+  Rule.define "copy.placeholder" ~severity:Severity.Warning
+    "No template filler is left in the page."
+    ~help:
+      "Warns for lorem ipsum, TODO, TBD and FIXME markers, \"your headline here\" and [insert …] \
+       filler in visible text, alternative text, the title and the description metadata. Filler \
+       that ships reads as an unfinished or generated page, and search and share previews show it \
+       first. Replace each with the real content; code and file names are left alone."
+
+let actions =
+  Rule.define "copy.actions" ~severity:Severity.Warning
+    "Links and buttons say what happens, not just \"Learn more\"."
+    ~help:
+      "Warns for links, buttons and summaries whose whole name is a generic label such as \"Learn \
+       more\", \"Click here\", \"Get started\", \"Submit\", \"Mehr erfahren\" or \"Absenden\"; \
+       longer names that include such words pass. Visitors scanning the page and assistants \
+       choosing an action cannot tell what these do or cost. Name the next step and its outcome, \
+       and say when it leads to payment."
+
+let rules =
+  (tells :: List.map (fun (_, (r, _)) -> r) engine_rules)
+  @ [ banned; avoided; required; wanted; placeholder; actions ]
+
+(* ── Segments: the page's copy, block by block ── *)
+
+type segment = {
+  el : int;
+  text : string;
+  timed : bool;  (** Holds a dated <time>: a record, not prose. *)
+}
+
+let blocks =
+  [ "address"; "article"; "aside"; "button"; "caption"; "dd"; "details"; "dialog"; "div"; "dl"; "dt";
+    "fieldset"; "figcaption"; "figure"; "footer"; "form"; "h1"; "h2"; "h3"; "h4"; "h5"; "h6";
+    "header"; "label"; "legend"; "li"; "main"; "nav"; "ol"; "option"; "p"; "section"; "summary";
+    "table"; "td"; "th"; "tr"; "ul" ]
+[@@ocamlformat "disable"]
+
+let roles d i = A11y.words (String.lowercase_ascii (Option.value ~default:"" (Dom.attr d i "role")))
+
+(* Not the page's own copy: hidden, inert, an image's presentational content, someone else's words
+   or code. Justified copy (data-reason) is read apart: some rules cannot be exempted. *)
+let skip ~quotes d i =
+  Dom.foreign d i
+  || (match Dom.name d i with
+    | "script" | "style" | "template" | "noscript" | "code" | "pre" | "kbd" | "samp" | "textarea"
+    | "select" ->
+        true
+    | "blockquote" | "q" -> not quotes
+    | _ -> false)
+  || Dom.has d i "hidden" || Dom.has d i "inert"
+  || Dom.attr d i "aria-hidden" = Some "true"
+  || List.mem "img" (roles d i)
+
+(* Furniture every page repeats: excluded from the site's cross-page rules. *)
+let shared d i =
+  List.mem (Dom.name d i) [ "header"; "footer"; "nav" ]
+  || Dom.has d i "data-lfm-shared"
+  || List.exists (fun r -> List.mem r [ "banner"; "contentinfo"; "navigation" ]) (roles d i)
+
+let segments ?(quotes = false) ?(tables = false) ?(furniture = true) ?(reasoned = false) ?scope d =
+  match
+    List.find_opt
+      (fun i -> Dom.name d i = "body" && not (Dom.foreign d i))
+      (List.init (Dom.length d) Fun.id)
+  with
+  | None -> []
+  | Some body ->
+      let out = ref [] and b = Buffer.create 256 and owner = ref body and timed = ref false in
+      let flush () =
+        let t = A11y.squash (Buffer.contents b) in
+        if t <> "" then out := { el = !owner; text = t; timed = !timed } :: !out;
+        Buffer.clear b;
+        timed := false
+      in
+      (* Text is kept where it is in scope and, by [reasoned], inside or outside data-reason. *)
+      let rec walk i included =
+        let keep = included && Dom.reasoned d i = reasoned in
+        let next = ref (Dom.first_child d i) in
+        let rec nodes = function
+          | [] -> ()
+          | n :: rest ->
+              (match n with
+              | Lfm_html.Html.Text s -> if keep then Buffer.add_string b (Lfm_html.Html.unescape s)
+              | Lfm_html.Html.Origin (_, kids) -> nodes kids
+              | Lfm_html.Html.Element _ ->
+                  let c = !next in
+                  if c >= 0 then begin
+                    next := Dom.next_sibling d c;
+                    let table =
+                      tables
+                      && (Dom.name d c = "table"
+                         || List.exists (fun r -> r = "table" || r = "grid") (roles d c))
+                    in
+                    if (not furniture) && shared d c then Buffer.add_char b ' '
+                    else if not (skip ~quotes d c || table) then begin
+                      let selected =
+                        included
+                        || match scope with Some s -> Selector.matches d s c | None -> false
+                      in
+                      if Dom.name d c = "time" && Dom.has d c "datetime" && selected then
+                        timed := true;
+                      if
+                        List.mem (Dom.name d c) blocks
+                        || selected <> included
+                        || Dom.reasoned d c <> Dom.reasoned d i
+                      then begin
+                        Buffer.add_char b ' ';
+                        flush ();
+                        let parent = !owner in
+                        owner := c;
+                        walk c selected;
+                        flush ();
+                        owner := parent
+                      end
+                      else begin
+                        if Dom.name d c = "br" && keep then Buffer.add_char b ' ';
+                        walk c selected
+                      end
+                    end
+                  end
+              | _ -> ());
+              nodes rest
+        in
+        nodes (Dom.children d i)
+      in
+      let included =
+        match scope with
+        | None -> true
+        | Some s ->
+            let rec up i = i >= 0 && (Selector.matches d s i || up (Dom.parent d i)) in
+            up body
+      in
+      if (not (skip ~quotes d body)) && (furniture || not (shared d body)) then walk body included;
+      flush ();
+      List.rev !out
+
+(* ── The engine's rules, bans and requirements ── *)
+
+let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+
+let page_language c =
+  let d = Ctx.dom c in
+  match List.find_opt (fun i -> html d i "html") (List.init (Dom.length d) Fun.id) with
+  | Some i -> Option.value ~default:"" (Dom.attr d i "lang")
+  | None -> ""
+
+let engine_check =
+  Check.page "copy"
+    (rules |> List.filter (fun r -> r != placeholder && r != actions))
+    (fun c ->
+      let d = Ctx.dom c in
+      let copy = (Ctx.page c).copy in
+      let segs = segments d in
+      (* The title and description metadata are copy too, but not prose for rhythm and repeats. *)
+      let metas ~reasoned =
+        let seen = Hashtbl.create 4 in
+        List.filter_map
+          (fun i ->
+            let text =
+              if html d i "title" then Some (Dom.text d i)
+              else if
+                html d i "meta"
+                && (Dom.attr d i "name" = Some "description"
+                   || List.mem
+                        (Option.value ~default:"" (Dom.attr d i "property"))
+                        [ "og:description"; "og:title" ])
+              then Dom.attr d i "content"
+              else None
+            in
+            match text with
+            | Some t
+              when String.trim t <> "" && (not (Hashtbl.mem seen t)) && Dom.reasoned d i = reasoned
+              ->
+                Hashtbl.replace seen t ();
+                Some { el = i; text = A11y.squash t; timed = false }
+            | _ -> None)
+          (List.init (Dom.length d) Fun.id)
+      in
+      let all = Array.of_list (segs @ metas ~reasoned:false) in
+      let texts = Array.map (fun s -> s.text) all in
+      let prose = List.length segs in
+      let sentence_blocks = Array.mapi (fun k s -> k < prose && not s.timed) all in
+      let lang = Copy_engine.language (page_language c) (String.concat " " (Array.to_list texts)) in
+      List.iter
+        (fun (h : Copy_engine.hit) ->
+          let el = all.(h.block).el in
+          match List.assoc_opt h.rule engine_rules with
+          | Some (r, data) ->
+              Ctx.report c r ~el
+                (Printf.sprintf "%s: %s." data.reason (Text.quote h.text))
+                ~fix:data.fix
+          | None ->
+              Ctx.report c tells ~el h.text
+                ~fix:"Say the concrete fact, capability or situation instead.")
+        (Copy_engine.analyze ~allow:copy.allow ~sentence_blocks ~lang texts);
+      (* data-reason cannot excuse a leaked prompt or model disclaimer. *)
+      let justified = Array.of_list (segments ~reasoned:true d @ metas ~reasoned:true) in
+      if justified <> [||] then
+        List.iter
+          (fun (h : Copy_engine.hit) ->
+            if h.rule = "copy.internal-leak" then
+              let r, data = List.assoc h.rule engine_rules in
+              Ctx.report c r ~el:justified.(h.block).el
+                (Printf.sprintf "%s, and data-reason cannot excuse it: %s." data.reason
+                   (Text.quote h.text))
+                ~fix:data.fix)
+          (Copy_engine.analyze ~lang (Array.map (fun s -> s.text) justified));
+      (* Bans: each over the copy, or over the copy inside its selector. *)
+      List.iter
+        (fun (b : Page.ban) ->
+          let segs =
+            match b.scope with Some s -> Array.of_list (segments ~scope:s d) | None -> all
+          in
+          List.iter
+            (fun (_, block, found) ->
+              Ctx.report c
+                (if b.error then banned else avoided)
+                ~el:segs.(block).el
+                (Printf.sprintf "The project bans this wording: %s." (Text.quote found))
+                ~fix:(if b.hint <> "" then b.hint else "Replace it with a concrete fact."))
+            (Copy_engine.bans [ b.ban ] (Array.map (fun s -> s.text) segs)))
+        copy.bans;
+      (* Requirements: counted in the copy, or in the page's bytes. *)
+      List.iter
+        (fun (r : Page.require) ->
+          let count =
+            if r.html then
+              let raw = (Ctx.page c).bytes in
+              let raw =
+                match r.before with
+                | Some tag -> (
+                    match Text.find (String.lowercase_ascii raw) tag with
+                    | Some k -> String.sub raw 0 k
+                    | None -> raw)
+                | None -> raw
+              in
+              match r.what with
+              | `Snippet s | `Phrase s ->
+                  let rec n k acc =
+                    match Text.find ~from:k raw s with
+                    | Some j -> n (j + String.length s) (acc + 1)
+                    | None -> acc
+                  in
+                  if s = "" then 0 else n 0 0
+              | `Regex re -> (
+                  match Lfm_native.Regex.scan [ re ] [ raw ] with
+                  | Ok [| Ok [| ms |] |] -> List.length ms
+                  | _ -> 0)
+            else
+              let segs =
+                match r.in_scope with Some s -> Array.of_list (segments ~scope:s d) | None -> all
+              in
+              let ban =
+                match r.what with
+                | `Regex re -> { Copy_engine.phrase = ""; regex = re }
+                | `Phrase p | `Snippet p -> { phrase = p; regex = "" }
+              in
+              List.length (Copy_engine.bans [ ban ] (Array.map (fun s -> s.text) segs))
+          in
+          let lo = Option.value ~default:1 r.min in
+          let ok, expected =
+            match (r.exactly, r.max) with
+            | Some e, _ -> (count = e, Printf.sprintf "exactly %d" e)
+            | None, Some hi -> (count >= lo && count <= hi, Printf.sprintf "between %d and %d" lo hi)
+            | None, None -> (count >= lo, Printf.sprintf "at least %d" lo)
+          in
+          if not ok then
+            let kind, entry =
+              match r.what with
+              | `Phrase p -> ("phrase", p)
+              | `Regex x -> ("regex", x)
+              | `Snippet s -> ("snippet", s)
+            in
+            Ctx.report c
+              (if r.error then required else wanted)
+              (Printf.sprintf
+                 "The project requires the %s %s %s times on each page; this page has it %d times."
+                 kind (Text.quote entry) expected count)
+              ~fix:
+                (if r.hint <> "" then r.hint
+                 else "Add or remove occurrences, or change copyRequires in lfm.json."))
+        copy.requires)
+
+(* ── copy.placeholder ── *)
+
+(* File names (hero.jpg, a/b.css) are no filler, whatever their letters spell. *)
+let without_file_names s =
+  let n = String.length s in
+  let b = Buffer.create n and i = ref 0 in
+  let word c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '_' || c = '-' || c = '/'
+    || Char.code c >= 128
+  in
+  while !i < n do
+    if word s.[!i] then begin
+      let a = !i in
+      while !i < n && (word s.[!i] || (s.[!i] = '.' && !i + 1 < n && word s.[!i + 1])) do
+        incr i
+      done;
+      let token = String.sub s a (!i - a) in
+      if not (String.contains token '.') then Buffer.add_string b token
+    end
+    else (
+      Buffer.add_char b s.[!i];
+      incr i)
+  done;
+  Buffer.contents b
+
+let placeholder_patterns =
+  [ {|(?i)\blorem ipsum\b|}; {|\b(?:TODO|TBD|FIXME)\b|};
+    {|(?i)\byour (?:headline|tagline|title|text|copy|name|company|product|description|logo) (?:goes )?here\b|};
+    {|(?i)\[(?:insert|add|your|placeholder)[^\]]{0,40}\]|} ]
+[@@ocamlformat "disable"]
+
+let placeholder_check =
+  Check.page "copy.placeholder" [ placeholder ] (fun c ->
+      let d = Ctx.dom c in
+      let places =
+        List.map (fun s -> (s.el, "text", s.text)) (segments d)
+        @ List.filter_map
+            (fun i ->
+              if Dom.in_template d i || Dom.foreign d i then None
+              else
+                match Dom.name d i with
+                | "img" | "area" ->
+                    Option.map (fun a -> (i, "alternative text", a)) (Dom.attr d i "alt")
+                | "input"
+                  when Text.equal_ci (Option.value ~default:"" (Dom.attr d i "type")) "image" ->
+                    Option.map (fun a -> (i, "alternative text", a)) (Dom.attr d i "alt")
+                | "title" -> Some (i, "title", Dom.text d i)
+                | "meta" ->
+                    let k =
+                      String.lowercase_ascii
+                        (Option.value ~default:"" (Dom.attr d i "name")
+                        ^ Option.value ~default:"" (Dom.attr d i "property"))
+                    in
+                    if
+                      k = "description"
+                      || String.ends_with ~suffix:":description" k
+                      || String.ends_with ~suffix:":title" k
+                      || String.ends_with ~suffix:":alt" k
+                    then Option.map (fun t -> (i, "metadata", t)) (Dom.attr d i "content")
+                    else None
+                | _ -> None)
+            (List.init (Dom.length d) Fun.id)
+      in
+      let texts = List.map (fun (_, _, t) -> without_file_names t) places in
+      match Lfm_native.Regex.scan placeholder_patterns texts with
+      | Error _ -> ()
+      | Ok found ->
+          let seen = Hashtbl.create 4 in
+          List.iteri
+            (fun k (el, what, _) ->
+              let text = List.nth texts k in
+              match
+                List.find_map
+                  (fun r ->
+                    match r with
+                    | Ok per -> (
+                        match per.(k) with
+                        | (a, b) :: _ -> Some (String.sub text a (b - a))
+                        | [] -> None)
+                    | Error _ -> None)
+                  (Array.to_list found)
+              with
+              | Some m when not (Hashtbl.mem seen m) ->
+                  Hashtbl.replace seen m ();
+                  Ctx.report c placeholder ~el
+                    (Printf.sprintf "Placeholder %s left in the page: %s." what (Text.quote m))
+                    ~fix:
+                      "Replace it with the real content; filler reads as an unfinished page, and \
+                       search and share previews show it."
+              | _ -> ())
+            places)
+
+(* ── copy.actions ── *)
+
+let generic =
+  [ "click here"; "here"; "learn more"; "read more"; "more"; "more…"; "submit"; "send"; "go";
+    "get started"; "start now"; "start here"; "details"; "more info"; "discover more"; "mehr";
+    "weiter"; "weiterlesen"; "mehr erfahren"; "hier"; "hier klicken"; "klicken sie hier";
+    "absenden"; "senden"; "jetzt starten"; "los geht's"; "loslegen"; "mehr entdecken"; "zum angebot" ]
+[@@ocamlformat "disable"]
+
+let actions_check =
+  Check.elements "copy.actions" [ actions ] ~tags:[ "a"; "button"; "input"; "summary" ] (fun c ->
+      let d = Ctx.dom c in
+      let seen = Hashtbl.create 4 in
+      let visit i =
+        let kind = String.lowercase_ascii (Option.value ~default:"" (Dom.attr d i "type")) in
+        let applies =
+          match Dom.name d i with
+          | "a" -> Dom.has d i "href"
+          | "input" -> kind = "submit" || kind = "button"
+          | _ -> true
+        in
+        if
+          applies
+          && (not (Dom.inactive d i))
+          && (not (Dom.reasoned d i))
+          && not (A11y.unexposed d i)
+        then begin
+          let name =
+            if Dom.name d i = "input" then
+              String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "value")))
+            else
+              let n =
+                Utf8.lowercase (Copy_engine.normalize (A11y.squash (A11y.control_name c i)))
+              in
+              let rec trim s =
+                let n = String.length s in
+                if n = 0 then s
+                else
+                  match s.[n - 1] with
+                  | ' ' | '.' | '!' | '>' -> trim (String.sub s 0 (n - 1))
+                  | _ ->
+                      List.fold_left
+                        (fun s arrow ->
+                          if String.ends_with ~suffix:arrow s then
+                            trim (String.sub s 0 (String.length s - String.length arrow))
+                          else s)
+                        s
+                        [ "\xe2\x86\x92"; "\xe2\x80\xba"; "\xc2\xbb" ]
+              in
+              trim n
+          in
+          if List.mem name generic && not (Hashtbl.mem seen name) then begin
+            Hashtbl.replace seen name ();
+            Ctx.report c actions ~el:i
+              (Printf.sprintf "The action %s says nothing about what happens." (Text.quote name))
+              ~fix:
+                "Name the next step and its outcome: \"See your sun plan\", \"Buy the guide for 12 \
+                 €\", \"Send the request\"."
+          end
+        end
+      in
+      { visit; finish = ignore })
+
+let checks = [ engine_check; placeholder_check; actions_check ]
+
+(* ── Tests ── *)
+
+let%fixture found ?(copy = Page.no_copy) s =
+  match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ] with
+  | Ok [ ((), Ok doc) ] ->
+      Engine.run (Engine.plan checks) (Page.v ~copy ~file:"p" ~bytes:s doc.nodes)
+      |> List.map (fun (f : Diagnostic.t) -> (Rule_id.to_string f.rule, f.message))
+  | _ -> []
+
+let%fixture has l rule part = List.exists (fun (r, m) -> r = rule && Text.contains m part) l
+let%fixture none l rule = not (List.exists (fun (r, _) -> r = rule) l)
+
+let%test "segments: blocks apart, quotations, code, hidden and justified copy left out" =
+  match
+    Lfm_native.Html5.parse
+      [
+        ( (),
+          {
+            Lfm_native.Html5.bytes =
+              {|<body><p>One <b>two</b><br>three</p><blockquote>quoted</blockquote><code>x()</code><p hidden>h</p><div data-reason="R1: kept">kept</div><ul><li>a</li><li>b</li></ul><footer>f</footer></body>|};
+            charset = Some "utf-8";
+          } );
+      ]
+  with
+  | Ok [ ((), Ok doc) ] ->
+      let d = Dom.build doc.nodes in
+      List.map (fun s -> s.text) (segments d) = [ "One two three"; "a"; "b"; "f" ]
+      && List.map (fun s -> s.text) (segments ~quotes:true d)
+         = [ "One two three"; "quoted"; "a"; "b"; "f" ]
+      && List.map (fun s -> s.text) (segments ~furniture:false d) = [ "One two three"; "a"; "b" ]
+  | _ -> false
+
+let%test "the engine on a page, with its language, title and metadata" =
+  has
+    (found
+       {|<html lang="en"><head><title>Unlock your full potential</title></head><body><p>Fine words.</p></body></html>|})
+    "copy.tells" "stock phrase"
+  && has
+       (found {|<html lang="de"><body><p>Ein atemberaubender Blick.</p></body></html>|})
+       "copy.superlative" "atemberaubend"
+  && none
+       (found
+          {|<html lang="en"><body><blockquote>Unlock your full potential</blockquote></body></html>|})
+       "copy.tells"
+  && has
+       (found {|<body><p>As an AI language model I cannot.</p></body>|})
+       "copy.internal-leak" "as an ai language model"
+
+let%test "bans and requirements, with scopes and severities" =
+  let ban ?scope ~error phrase =
+    { Page.ban = { Copy_engine.phrase; regex = "" }; scope; error; hint = "" }
+  in
+  let req ?(html = false) ?exactly ?min what ~error =
+    { Page.what; html; before = None; exactly; min; max = None; in_scope = None; error; hint = "" }
+  in
+  let sel s = match Selector.parse s with Ok t -> Some t | Error _ -> None in
+  let page =
+    {|<body><main><p>Cheap tricks here.</p></main><footer><p>cheap footer</p></footer><script src="https://plausible.io/js/script.js"></script></body>|}
+  in
+  let l =
+    found
+      ~copy:
+        {
+          Page.no_copy with
+          bans =
+            [
+              ban ~error:true "cheap"; ban ~scope:(Option.get (sel "footer")) ~error:false "footer";
+            ];
+        }
+      page
+  in
+  List.length (List.filter (fun (r, _) -> r = "copy.banned") l) = 2
+  && has l "copy.avoided" "\"footer\""
+  && none
+       (found
+          ~copy:
+            {
+              Page.no_copy with
+              requires =
+                [ req ~html:true ~exactly:1 (`Snippet "plausible.io/js/script.js") ~error:true ];
+            }
+          page)
+       "copy.required"
+  && has
+       (found
+          ~copy:{ Page.no_copy with requires = [ req ~min:2 (`Phrase "tricks") ~error:false ] }
+          page)
+       "copy.wanted" "at least 2 times on each page; this page has it 1 times"
+
+let%test "placeholders and generic actions" =
+  has
+    (found {|<body><p>Lorem ipsum dolor.</p><img src=a.png alt="TODO"></body>|})
+    "copy.placeholder" "\"Lorem ipsum\""
+  && has (found {|<body><img src=a.png alt="TODO"></body>|}) "copy.placeholder" "alternative text"
+  && none (found {|<body><p>See todo.txt and notes/TODO.md.</p></body>|}) "copy.placeholder"
+  && has (found {|<body><a href=/a>Learn more →</a></body>|}) "copy.actions" "\"learn more\""
+  && none
+       (found
+          {|<body><a href=/a>Learn more about the rota</a><button>Send the request</button></body>|})
+       "copy.actions"
+
+let%test "data-reason excuses copy, but never a leak; an image's content is no copy" =
+  none
+    (found {|<body><p data-reason="R2: the founder's words">World-class service.</p></body>|})
+    "copy.hype"
+  && has
+       (found {|<body><p data-reason="R2: kept">As an AI language model I cannot.</p></body>|})
+       "copy.internal-leak" "cannot excuse"
+  && none
+       (found {|<body><p>Made with <span role=img aria-label=love>♥</span> in Kiel.</p></body>|})
+       "copy.emoji"
+  && has (found {|<body><p>Made with ♥ in Kiel.</p></body>|}) "copy.emoji" "♥"

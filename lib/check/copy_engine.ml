@@ -327,11 +327,12 @@ let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
         if !count >= t.min then
           let message =
             if t.min > 1 then
-              Printf.sprintf "%S and %d more like it: a construction generated copy repeats."
-                !phrase (!count - 1)
+              Printf.sprintf "%s and %d more like it: a construction generated copy repeats."
+                (Text.quote !phrase) (!count - 1)
             else if !count > 1 then
-              Printf.sprintf "%S appears %d times: a stock phrase of generated copy." !phrase !count
-            else Printf.sprintf "%S is a stock phrase of generated copy." !phrase
+              Printf.sprintf "%s appears %d times: a stock phrase of generated copy."
+                (Text.quote !phrase) !count
+            else Printf.sprintf "%s is a stock phrase of generated copy." (Text.quote !phrase)
           in
           add
             {
