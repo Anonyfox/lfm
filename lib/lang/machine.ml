@@ -501,12 +501,12 @@ let prepare texts =
         ))
       texts
   in
-  (* Pattern counts, one scan per language. *)
+  (* Pattern counts, one scan per language that has prose: none is compiled for nothing. *)
   let by_lang = Hashtbl.create 8 in
   List.iter
     (fun (lang, ps) ->
       let ps = List.map snd ps in
-      if Machine_lang.find lang <> None then
+      if ps <> [] && Machine_lang.find lang <> None then
         Hashtbl.replace by_lang lang (ps @ Option.value ~default:[] (Hashtbl.find_opt by_lang lang)))
     texts;
   let counts = Hashtbl.create 256 in

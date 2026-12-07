@@ -5,8 +5,8 @@
  (name lfm_net)
  (libraries
   lfm_base
-  lfm_par
   eio
+  eio_main
   tls
   tls-eio
   ca-certs

@@ -1,6 +1,11 @@
 (* HTTP/1.1 GET: one request per connection (Connection: close), the response read strictly. *)
 open Lfm_base
 
+type io = {
+  net : [ `Generic ] Eio.Net.ty Eio.Resource.t;
+  clock : float Eio.Time.clock_ty Eio.Resource.t;
+}
+
 type response = {
   url : string;
   final : string;
@@ -123,7 +128,7 @@ let read_response r ~per_file =
 
 (* ── One request ── *)
 
-let request (io : Lfm_par.io) ~per_file (u : Href.t) =
+let request (io : io) ~per_file (u : Href.t) =
   Eio.Switch.run @@ fun sw ->
   let via = proxy u in
   let target_host = Href.host_string u in
@@ -250,9 +255,7 @@ let%fixture serve handler f =
           skip ();
           let path = match String.split_on_char ' ' line with _ :: p :: _ -> p | _ -> "/" in
           Eio.Flow.copy_string (handler (Eio.Stdenv.clock env) path) flow));
-  let io =
-    { Lfm_par.net :> [ `Generic ] Eio.Net.ty Eio.Resource.t; clock = Eio.Stdenv.clock env }
-  in
+  let io = { net :> [ `Generic ] Eio.Net.ty Eio.Resource.t; clock = Eio.Stdenv.clock env } in
   f io (Printf.sprintf "http://127.0.0.1:%d" port)
 
 let%test

@@ -16,7 +16,7 @@ let rm_rf_par par p =
   in
   let top = if is_dir p then entries p else [] in
   let jobs = List.concat_map (fun x -> if is_dir x then entries x else [ x ]) top in
-  Lfm_par.iter par Fs.rm_rf jobs;
+  Lfm_par.iter ~light:true par Fs.rm_rf jobs;
   Fs.rm_rf p
 
 let write f bytes = Out_channel.with_open_bin f (fun oc -> Out_channel.output_string oc bytes)
@@ -170,7 +170,7 @@ let message = function
    the live output already has is linked from there, not written again (C3): an asset at the size
    this run expects (its name is its content), any other with the same bytes. Small files are
    cheaper to write than to link (measured: a 150-page site's writes take 15 ms written, 45 ms
-   linked). *)
+   linked), a small cached file included: it is copied, a large one linked. *)
 let put ~dir ~into (o : Build.output) =
   let f = Filename.concat into o.path and prev = Filename.concat dir o.path in
   let expected = match o.body with Bytes b -> Some (String.length b) | Link src | Copy src -> size src in
@@ -182,7 +182,7 @@ let put ~dir ~into (o : Build.output) =
         let n = String.length b in
         if n >= 65536 && size prev = Some n && Fs.read prev = Some b then link_or_copy prev f
         else write f b
-    | Link src -> link_or_copy src f
+    | Link src -> (match expected with Some n when n < 65536 -> copy src f | _ -> link_or_copy src f)
     | Copy src -> copy src f
 [@@ocamlformat "disable"]
 
@@ -307,7 +307,7 @@ let prune root ~wanted =
 (* The spare made to hold [outputs] exactly: what it lacks or holds differently written, what it
    holds beyond them removed. Answers each file's record as written. *)
 let refresh ~par ~dir ~spare ~records outputs =
-  let keys = Lfm_par.map par key outputs in
+  let keys = Lfm_par.map ~light:true par key outputs in
   let wanted = Hashtbl.create 256 in
   List.iter (fun (o : Build.output) -> Hashtbl.replace wanted o.path ()) outputs;
   prune spare ~wanted;
@@ -320,7 +320,7 @@ let refresh ~par ~dir ~spare ~records outputs =
         Hashtbl.replace made d ()))
     outputs;
   Prof.stage "  writes" (fun () ->
-      Lfm_par.map par
+      Lfm_par.map ~light:true par
         (fun ((o : Build.output), key) ->
           let f = Filename.concat spare o.path in
           match Hashtbl.find_opt records o.path with
@@ -360,7 +360,7 @@ let run_fresh ~layout ~exchange ?rename ~par ~dir (outputs : Build.output list) 
       outputs;
     (* Every file into the new folder, in parallel; the live output is not touched until the swap.
        A full run brings only what it references, so the rest drops out with the old output. *)
-    Prof.stage "  writes" (fun () -> Lfm_par.iter par (put ~dir ~into:next) outputs);
+    Prof.stage "  writes" (fun () -> Lfm_par.iter ~light:true par (put ~dir ~into:next) outputs);
     swap ?rename ~exchange layout ~dir ~next ~old
   with
   | exception ((Sys_error _ | Unix.Unix_error _) as e) ->
@@ -668,20 +668,29 @@ let%test "with a spare, files edited, added or removed by anything else are put 
   && publish ~spare ~dir [ bytes "a" "now a file"; bytes "index.html" "home" ] = Ok []
   && tree dir = [ ("a", "now a file"); ("index.html", "home") ]
 
-let%test "with a spare, a linked file is kept while it is the same file, linked again when not" =
+let%test "with a spare, a cached file is kept while it is the same, brought again when not" =
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
-  let cache = Filename.concat d "cache.png" in
-  Fs.write_atomic cache "png1";
-  let site = [ { Output.path = "_assets/i.png"; body = Link cache } ] in
+  let small = Filename.concat d "small.png" and large = Filename.concat d "large.png" in
+  Fs.write_atomic small "png1";
+  Fs.write_atomic large (String.make 70_000 'x');
+  let site =
+    [ { Output.path = "_assets/s.png"; body = Link small };
+      { Output.path = "_assets/l.png"; body = Link large } ]
+  in
   ignore (publish ~spare ~dir site);
   ignore (publish ~spare ~dir site);
+  let kept = ino (Filename.concat spare "_assets/s.png") in
   publish ~spare ~dir site = Ok []
-  && ino (Filename.concat dir "_assets/i.png") = ino cache
-  && (Fs.write_atomic cache "png2";
-      publish ~spare ~dir site = Ok [])
-  && tree dir = [ ("_assets/i.png", "png2") ]
-  && ino (Filename.concat dir "_assets/i.png") = ino cache
+  (* A small file is copied, a large one linked; an unchanged one is not brought again. *)
+  && ino (Filename.concat dir "_assets/s.png") = kept
+  && ino (Filename.concat dir "_assets/s.png") <> ino small
+  && ino (Filename.concat dir "_assets/l.png") = ino large
+  &&
+  (Fs.write_atomic small "png2";
+   publish ~spare ~dir site = Ok [])
+  && Fs.read (Filename.concat dir "_assets/s.png") = Some "png2"
+[@@ocamlformat "disable"]
 
 let%test "with a spare and no atomic exchange, two renames publish and keep the spare" =
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->

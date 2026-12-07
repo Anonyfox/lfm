@@ -636,7 +636,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       shipped;
     (* Files are scanned on [par]; findings are made in order, each place once. *)
     let places =
-      Lfm_par.map par
+      Lfm_par.map ~light:true par
         (fun (o : Output.t) ->
           if not (List.mem (String.lowercase_ascii (Filename.extension o.path)) text) then None
           else

@@ -12,7 +12,7 @@
 (executable
  (name corpus)
  (modules corpus)
- (libraries lfm_base lfm_lang lfm_net lfm_par lfm_train eio.unix))
+ (libraries lfm_base lfm_lang lfm_net lfm_train eio eio_main))
 
 (executable
  (name generate)

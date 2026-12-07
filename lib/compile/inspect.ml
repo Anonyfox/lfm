@@ -140,20 +140,17 @@ let charset_of content_type =
       Some (String.trim (String.sub content_type (k + 8) (String.length content_type - k - 8)))
   | None -> None
 
-(* The network: the run's, or a run of its own when the caller has none. *)
-let with_io par f =
-  match Lfm_par.io par with
-  | Some io -> f io
-  | None ->
-      Eio_main.run @@ fun env ->
-      f
-        {
-          Lfm_par.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
-          clock = Eio.Stdenv.clock env;
-        }
+(* The network, in an Eio run of its own: only a check of a URL starts one. *)
+let with_io f =
+  Eio_main.run @@ fun env ->
+  f
+    {
+      Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
+      clock = Eio.Stdenv.clock env;
+    }
 
-let url_site ~par ?origin target =
-  with_io par @@ fun io ->
+let url_site ?origin target =
+  with_io @@ fun io ->
   let fetch urls = Lfm_net.Http.get io urls in
   let fail m =
     Error
@@ -320,7 +317,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
     && not (Sys.is_directory target)
   then text_file ?lang target
   else if is_url target then
-    match url_site ~par ?origin target with
+    match url_site ?origin target with
     | Error ds -> fail ds
     | Ok site -> (
         match source with

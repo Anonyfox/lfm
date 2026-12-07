@@ -4,6 +4,12 @@
     each (8 MiB), [timeout] seconds a file (15), 8 at a time. The user agent is lfm's own; nothing
     about the person running it is sent. *)
 
+type io = {
+  net : [ `Generic ] Eio.Net.ty Eio.Resource.t;
+  clock : float Eio.Time.clock_ty Eio.Resource.t;
+}
+(** The network and the clock of an Eio run. *)
+
 type response = {
   url : string;  (** As asked. *)
   final : string;  (** After redirects; [""] when nothing answered. *)
@@ -13,5 +19,5 @@ type response = {
   body : (string, string) result;  (** The bytes, or why there are none. *)
 }
 
-val get : Lfm_par.io -> ?per_file:int -> ?timeout:float -> string list -> response list
+val get : io -> ?per_file:int -> ?timeout:float -> string list -> response list
 (** Every URL, answered in order; a failure is that file's [Error], never an exception. *)

@@ -1105,7 +1105,7 @@ discover → load → analyse → render → bundle → assemble → check → p
 8. **Publish**: only if the whole run has no errors (6.3).
 
 **Parallelism and native calls:**
-- **Per-page stages run on Eio's executor pool across domains**, with parsed templates, config and page graph shared read-only.
+- **Per-page stages run on `lfm_par`'s pool of domains**, with parsed templates, config and page graph shared read-only.
   There are no locks in the hot path.
 - **One native call per tool per run, carrying every input.**
   - esbuild builds all pages in one call, served the rendered sources by a Go-side plugin, so it never
@@ -2110,7 +2110,7 @@ lfm_base → lfm_tty, lfm_native → lfm_html, lfm_tmpl, lfm_lang → lfm_site �
 - **Modules and functors** for the rule families, the harness registry and the deliverable pipelines, so
   a new kind is a new module, never a change to the core.
 - **Effects** for diagnostics collection and for Eio's direct-style concurrency.
-- **Domains through Eio's executor pool** for pages in parallel.
+- **Domains through `lfm_par`'s own pool** for pages in parallel; Eio only where there is I/O to wait on.
 - **Allocation discipline in hot paths**: bytes buffers reused per domain, no intermediate lists in the
   walk, `[@inline]` and unboxed floats where measurement says so. Release builds use flambda with `-O3`;
   the `fastdev` profile does not.
@@ -2122,7 +2122,8 @@ lfm_base → lfm_tty, lfm_native → lfm_html, lfm_tmpl, lfm_lang → lfm_site �
 ### Concurrency: Eio
 
 Eio is the concurrency baseline: direct-style IO for the dev server, the watcher, SSE, the agent hook and
-fetches, and `Eio.Executor_pool` for compiling pages across domains. Backend `eio_posix` on macOS and
+fetches. Compiling pages across domains needs no event loop: `lfm_par` is a pool of domains of its own,
+and a command starts Eio only when it does I/O that waits (a check of a URL). Backend `eio_posix` on macOS and
 `eio_linux` (io_uring, linked statically) on Linux, with `eio_posix` as fallback where io_uring is
 unavailable.
 
@@ -3341,6 +3342,13 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        stays in its word. `copy.placeholder` and the triplet endings run folded too: placeholders
        match in any case, TODO, TBD and FIXME only in capitals as before (checked in the text);
        a triplet's "and"/"und" now counts in any case, like every other copy rule.
+     - **Work by its cost** (one page, cold, about 3 ms less): the domain pool is plain domains
+       with a job queue, not `Eio.Executor_pool`, so a compile no longer starts an Eio loop (0.6 to
+       1.3 ms) it never used; a map of light work (files scanned, hashed, written) never starts the
+       domains and uses them once running only from 64 elements; copy.machine compiles a
+       language's habit patterns only for a page that has prose in it; files under 64 KB from the
+       image cache are copied into the output, not linked (cheaper, and an edit to the output can
+       never reach the cache).
      - **Publish keeps a spare**: the output a compile replaces stays in `.lfm/output`, and the next
        output is built in it: only files that changed are written and files no longer produced
        removed, then it is exchanged with the live output, which becomes the spare. Manifests

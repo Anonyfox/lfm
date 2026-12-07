@@ -1,25 +1,52 @@
-type io = {
-  net : [ `Generic ] Eio.Net.ty Eio.Resource.t;
-  clock : float Eio.Time.clock_ty Eio.Resource.t;
+(* Parallel work for a compile (section 10): a pool of domains, started the first time a map is
+   worth it, beside the main domain, which takes part in every map. *)
+
+(* The pool: workers wait for jobs on one queue; [stop] ends them once the queue is empty. *)
+type pool = {
+  jobs : (unit -> unit) Queue.t;
+  lock : Mutex.t;
+  ready : Condition.t;
+  mutable stop : bool;
+  mutable domains : unit Domain.t list;
 }
 
-type t =
-  | Sequential of io option
-  | Pool of { pool : Eio.Executor_pool.t Lazy.t; sw : Eio.Switch.t; workers : int; io : io }
+type t = Sequential | Pool of { pool : pool Lazy.t; workers : int }
 
-let sequential = Sequential None
-let io = function Sequential io -> io | Pool { io; _ } -> Some io
+let sequential = Sequential
+
+(* A job from the queue, if any: the main domain helps with these while it waits. *)
+let take p = Mutex.protect p.lock (fun () -> Queue.take_opt p.jobs)
+
+let rec work p =
+  let job =
+    Mutex.protect p.lock (fun () ->
+        while Queue.is_empty p.jobs && not p.stop do
+          Condition.wait p.ready p.lock
+        done;
+        Queue.take_opt p.jobs)
+  in
+  match job with
+  | Some j ->
+      j ();
+      work p
+  | None -> ()
+
+let start workers =
+  let p =
+    { jobs = Queue.create (); lock = Mutex.create (); ready = Condition.create (); stop = false;
+      domains = [] }
+  in
+  p.domains <- List.init workers (fun _ -> Domain.spawn (fun () -> work p));
+  p
+[@@ocamlformat "disable"]
+
+let finish p =
+  Mutex.protect p.lock (fun () ->
+      p.stop <- true;
+      Condition.broadcast p.ready);
+  List.iter Domain.join p.domains
 
 let run ?domains f =
-  Eio_main.run @@ fun env ->
-  Eio.Switch.run @@ fun sw ->
-  let io =
-    {
-      net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
-      clock = Eio.Stdenv.clock env;
-    }
-  in
-  (* The main domain works too: it takes the first chunk of every map. *)
   (* LFM_DOMAINS caps the domains, for measuring and for checking that output never depends on
      scheduling; by default every core works. *)
   let cores = Domain.recommended_domain_count () in
@@ -35,27 +62,32 @@ let run ?domains f =
   (* Rendering allocates many short-lived nodes, and every minor collection pauses all domains: a
      1M-word minor heap (8 MB per domain) measured about 10 % faster on 1,000 pages, larger worse. *)
   Gc.set { (Gc.get ()) with minor_heap_size = 1 lsl 20 };
-  if workers = 0 then f (Sequential (Some io))
+  if workers = 0 then f Sequential
   else
     (* Domains start on the first map that needs them: a run that never does pays nothing. Maps
        are only called from the main domain, so forcing the lazy value is never contended. *)
-    let pool =
-      lazy (Eio.Executor_pool.create ~sw (Eio.Stdenv.domain_mgr env) ~domain_count:workers)
-    in
-    f (Pool { pool; sw; workers; io })
+    let pool = lazy (start workers) in
+    Fun.protect
+      ~finally:(fun () -> if Lazy.is_val pool then finish (Lazy.force pool))
+      (fun () -> f (Pool { pool; workers }))
 
 (* Small work is not worth a hand-off: a chunk is at least this many elements. *)
 let min_chunk = 4
 
-let map t f l =
+(* Starting the domains costs about 0.7 ms: light work does not pay it, and below this many
+   elements is not worth handing off at all. *)
+let light_min = 64
+
+let map ?(light = false) t f l =
   match t with
-  | Sequential _ -> List.map f l
+  | Sequential -> List.map f l
   (* A map from inside a worker runs where it is: the pool never waits on itself. *)
   | Pool _ when not (Domain.is_main_domain ()) -> List.map f l
-  | Pool { pool; sw; workers; _ } ->
+  | Pool { pool; _ } when light && not (Lazy.is_val pool) -> List.map f l
+  | Pool { pool; workers } ->
       let a = Array.of_list l in
       let n = Array.length a in
-      if n < 2 * min_chunk then List.map f l
+      if n < if light then light_min else 2 * min_chunk then List.map f l
       else
         (* About four chunks per domain balances uneven pages without paying per element. *)
         let chunks = min ((workers + 1) * 4) ((n + min_chunk - 1) / min_chunk) in
@@ -63,36 +95,52 @@ let map t f l =
         (* Rounding the size up can leave the last chunks empty (50 elements in 12 chunks of 5):
            only as many chunks as the size needs. *)
         let chunks = (n + size - 1) / size in
-        (* Each chunk returns its own results, in order: nothing is shared, nothing is unfilled. *)
-        (* A failure keeps the backtrace of the domain it happened on. *)
-        let work c () =
+        (* Each chunk fills its own slot: nothing is shared between chunks. A failure keeps the
+           backtrace of the domain it happened on. *)
+        let results = Array.make chunks (Ok [||]) in
+        let work c =
           let lo = c * size in
-          match Array.init (min n (lo + size) - lo) (fun k -> f a.(lo + k)) with
-          | part -> Ok part
-          | exception e -> Error (e, Printexc.get_raw_backtrace ())
+          results.(c) <-
+            (match Array.init (min n (lo + size) - lo) (fun k -> f a.(lo + k)) with
+            | part -> Ok part
+            | exception e -> Error (e, Printexc.get_raw_backtrace ()))
         in
-        let pool = Lazy.force pool in
-        let promises =
-          List.init (chunks - 1) (fun c ->
-              Eio.Executor_pool.submit_fork ~sw pool ~weight:1.0 (work (c + 1)))
+        let p = Lazy.force pool in
+        let left = ref (chunks - 1) and m = Mutex.create () and all_done = Condition.create () in
+        Mutex.protect p.lock (fun () ->
+            for c = 1 to chunks - 1 do
+              Queue.add
+                (fun () ->
+                  work c;
+                  Mutex.protect m (fun () ->
+                      decr left;
+                      if !left = 0 then Condition.signal all_done))
+                p.jobs
+            done;
+            Condition.broadcast p.ready);
+        work 0;
+        (* The main domain helps with what is still queued, then waits for the rest. Only one map
+           runs at a time (maps are called from the main domain), so every queued job is this
+           map's. *)
+        let rec help () =
+          match take p with
+          | Some j ->
+              j ();
+              help ()
+          | None -> ()
         in
-        let first = work 0 () in
+        help ();
+        Mutex.protect m (fun () ->
+            while !left > 0 do
+              Condition.wait all_done m
+            done);
         (* Every chunk finishes before the first failure is raised: none outlives the map. *)
-        let results =
-          first
-          :: List.map
-               (fun p ->
-                 match Eio.Promise.await p with
-                 | Ok r -> r
-                 | Error e -> Error (e, Printexc.get_callstack 0))
-               promises
-        in
-        List.concat_map
-          (function
-            | Ok part -> Array.to_list part | Error (e, bt) -> Printexc.raise_with_backtrace e bt)
-          results
+        Array.to_list results
+        |> List.concat_map (function
+          | Ok part -> Array.to_list part
+          | Error (e, bt) -> Printexc.raise_with_backtrace e bt)
 
-let iter t f l = ignore (map t f l)
+let iter ?light t f l = ignore (map ?light t f l)
 
 let%test "map keeps order and matches List.map, sequential or pooled [budget 300ms: pool start]" =
   let l = List.init 1000 (fun i -> i) in
@@ -113,3 +161,14 @@ let%test "an exception in one element is raised [budget 300ms: pool start]" =
       match map p (fun i -> if i = 500 then failwith "boom" else i) (List.init 1000 Fun.id) with
       | _ -> false
       | exception Failure m -> m = "boom")
+
+let%test
+    "a light map never starts the domains, and uses them once running [budget 300ms: pool start]" =
+  run ~domains:4 (fun p ->
+      let started () = match p with Pool { pool; _ } -> Lazy.is_val pool | Sequential -> false in
+      let l = List.init 200 Fun.id in
+      map ~light:true p succ l = List.map succ l
+      && (not (started ()))
+      && map p succ l = List.map succ l
+      && started ()
+      && map ~light:true p succ l = List.map succ l)

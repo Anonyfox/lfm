@@ -296,8 +296,13 @@ let write out name docs =
 
 let fetch ~small ~out =
   let scale n = if small then max 2 (n / 15) else n in
-  Lfm_par.run @@ fun par ->
-  let io = Option.get (Lfm_par.io par) in
+  Eio_main.run @@ fun env ->
+  let io =
+    {
+      Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
+      clock = Eio.Stdenv.clock env;
+    }
+  in
   let manifest = ref [] in
   List.iter
     (fun lang ->
@@ -364,8 +369,13 @@ let corpus_rows ~out lang =
    about [size] bytes of running prose per language from Wikipedia articles the corpus does not
    hold (its rows are read from the corpus and skipped), with their attribution. *)
 let references ~out ~size =
-  Lfm_par.run @@ fun par ->
-  let io = Option.get (Lfm_par.io par) in
+  Eio_main.run @@ fun env ->
+  let io =
+    {
+      Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
+      clock = Eio.Stdenv.clock env;
+    }
+  in
   let sources = Buffer.create 4096 in
   Buffer.add_string sources
     "# Human reference texts\n\n\
