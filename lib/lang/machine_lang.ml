@@ -17,24 +17,6 @@ type t = {
 (* Whole words or phrases in any script, matched in lowercased text: the boundaries take no
    characters, so neighbouring matches all count. *)
 let words alternation = {|\b{start-half}(?:|} ^ alternation ^ {|)\b{end-half}|}
-
-(* A pattern's literal letters, escapes (\S, \p{L}, \x{1F300}) left out: what must be lowercase. *)
-let literal_letters p =
-  let n = String.length p and b = Buffer.create (String.length p) in
-  let rec go i =
-    if i >= n then ()
-    else if p.[i] = '\\' && i + 1 < n then
-      let j = i + 2 in
-      if j < n && p.[j] = '{' then
-        match String.index_from_opt p j '}' with Some k -> go (k + 1) | None -> go j
-      else go j
-    else (
-      Buffer.add_char b p.[i];
-      go (i + 1))
-  in
-  go 0;
-  Buffer.contents b
-
 let suffixes stems plurals = List.concat_map (fun s -> List.map (fun p -> s ^ p) plurals) stems
 
 let all =
@@ -132,12 +114,7 @@ let all =
 
 let find lang = List.assoc_opt lang all
 
-let%test "every pattern is lowercase, as the lowercased text it reads" =
+let%test "every pattern folds to ASCII, so names no capital letter" =
   List.for_all
-    (fun (_, l) ->
-      List.for_all
-        (fun p ->
-          let x = literal_letters p in
-          Lfm_base.Utf8.lowercase x = x)
-        [ l.habits; l.gaps; l.participle ])
+    (fun (_, l) -> Fold.refused (Fold.patterns [ l.habits; l.gaps; l.participle ]) = [])
     all

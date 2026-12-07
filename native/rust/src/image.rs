@@ -545,18 +545,20 @@ fn rgb_of(rgba: &[u8]) -> Vec<u8> {
 }
 
 fn png(w: u32, h: u32, rgba: &[u8], alpha: bool) -> Result<Vec<u8>, String> {
-    let mut raw = Vec::new();
-    let enc = image::codecs::png::PngEncoder::new(&mut raw);
-    let r = if alpha { image::ImageEncoder::write_image(enc, rgba, w, h, image::ExtendedColorType::Rgba8) }
-            else { image::ImageEncoder::write_image(enc, &rgb_of(rgba), w, h, image::ExtendedColorType::Rgb8) };
-    r.map_err(|e| e.to_string())?;
-    // PNG is written only for app icons, at most 512 px. Preset 1's two filter trials with deflate
-    // level 7: within 8 % of preset 2's size at a quarter of its time (a 512 px icon: 6 ms against
-    // 24 ms), which keeps a cold one-page compile in its 20 ms budget (C1).
+    // The pixels go to oxipng as they are: encoding a PNG first only for oxipng to inflate it again
+    // would deflate a 512 px icon twice. PNG is written only for app icons, at most 512 px. Preset
+    // 1's two filter trials with deflate level 7: within 8 % of preset 2's size at a quarter of its
+    // time, which keeps a cold one-page compile in its 20 ms budget (C1).
+    let (color, data) = if alpha {
+        (oxipng::ColorType::RGBA, rgba.to_vec())
+    } else {
+        (oxipng::ColorType::RGB { transparent_color: None }, rgb_of(rgba))
+    };
+    let raw = oxipng::RawImage::new(w, h, color, oxipng::BitDepth::Eight, data).map_err(|e| e.to_string())?;
     let mut opts = oxipng::Options::from_preset(1);
     opts.deflater = oxipng::Deflater::Libdeflater { compression: 7 };
     opts.strip = oxipng::StripChunks::All;
-    Ok(oxipng::optimize_from_memory(&raw, &opts).unwrap_or(raw))
+    raw.create_optimized_png(&opts).map_err(|e| e.to_string())
 }
 
 fn encode_out(src: &Source, out: &Out) -> Result<Vec<u8>, String> {

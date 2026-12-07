@@ -23,4 +23,4 @@
 (executable
  (name machine_loop)
  (modules machine_loop)
- (libraries lfm_lang lfm_native lfm_check str unix))
+ (libraries lfm_lang lfm_native lfm_check unix))

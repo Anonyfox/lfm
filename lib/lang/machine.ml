@@ -514,8 +514,8 @@ let prepare texts =
     (fun lang ps ->
       let l = Option.get (Machine_lang.find lang) in
       let ps = List.sort_uniq compare ps in
-      (* The patterns are lowercase; so is what they read. Only counts are taken. *)
-      match Lfm_native.Regex.scan [ l.habits; l.gaps; l.participle ] (List.map lower ps) with
+      (* Folded to ASCII, lowercase, as the patterns are. Only counts are taken. *)
+      match Fold.scan (Fold.patterns [ l.habits; l.gaps; l.participle ]) ps with
       | Ok [| Ok h; Ok g; Ok p |] ->
           List.iteri
             (fun k para ->

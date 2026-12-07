@@ -12,6 +12,9 @@ val lowercase : string -> string
 (** Simple case mapping for Latin (Basic, Latin-1, Extended-A), Greek and Cyrillic; other scripts
     unchanged. *)
 
+val lower_cp : int -> int
+(** One code point, as [lowercase] maps it. *)
+
 val uppercase : string -> string
 
 val trim : string -> string

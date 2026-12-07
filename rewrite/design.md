@@ -3332,6 +3332,16 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - **`links.declared`** also reads URLs typed into visible copy.
      - **`concept.fidelity` moves to step 5**: it compares a page with its `concept.md`, which the
        concept checks of step 5 read first.
+     - **Copy patterns run folded to ASCII** (`Lfm_lang.Fold`): text is lowercased, each non-ASCII
+       letter becomes a token of three capitals and each named mark a control byte, and the
+       patterns are rewritten to match, so the sets compile without Unicode classes (the copy set
+       about 2 ms cold, from 5 to 7). A pattern that cannot be rewritten exactly is refused, never
+       approximated. On the 270,504 paragraphs of copy.machine's corpus, folded and Unicode matching
+       find the same matches at the same offsets; letters are lfm's (`Utf8.word`), so an accent mark
+       stays in its word.
+     - **Start-up and icons**: the macOS executable no longer links CoreFoundation, Security and
+       libresolv, which nothing used and which cost 0.65 ms of every start; PNG icons go to oxipng as
+       pixels, not as a PNG it inflates again (byte-identical files, a cold page about 1 ms faster).
      - **Fixes speak to the page at hand**: a page lfm built is told the template line
        (`href="{{ page.url }}"`), any other page plain HTML; shared help texts name both.
      - **Still to do:** re-measure the timing budgets on a quiet machine (under load, the tests that

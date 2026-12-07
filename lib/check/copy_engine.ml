@@ -129,15 +129,27 @@ let language explicit text =
 let source_pattern =
   {|quelle|laut |nach angaben|studie von|studie:|(?:report|bericht) [0-9]{4} (?:von|by) |umfrage von|umfrage:|source|according to|https?://|\[[0-9]+\]|}
 
-(* Every built-in pattern, in one list: the rules', the tells', the source test. Texts are
-   normalised to lowercase first, so the patterns are lowercase and case-sensitive: case-insensitive
-   Unicode matching would only make every pattern costlier to compile. *)
+(* Every built-in pattern, in one list: the rules', the tells', the source test. They run folded to
+   ASCII on lowercased text (Lfm_lang.Fold), so they are lowercase and case-sensitive. *)
 let rule_patterns = List.filter (fun (r : Copy_data.rule) -> r.pattern <> "") Copy_data.rules
 
 let patterns =
   List.map (fun (r : Copy_data.rule) -> r.pattern) rule_patterns
   @ List.map (fun (t : Copy_data.tell) -> {|\b(?:|} ^ t.pattern ^ {|)\b|}) Copy_data.tells
   @ [ source_pattern ]
+
+(* Folded to ASCII when first needed, so they compile without Unicode classes (Lfm_lang.Fold). Pages
+   are checked on several domains at once, where a lazy value must not be forced; folding is pure, so
+   two domains that both fold store the same patterns. *)
+let folded =
+  let cell = Atomic.make None in
+  fun () ->
+    match Atomic.get cell with
+    | Some f -> f
+    | None ->
+        let f = Lfm_lang.Fold.patterns patterns in
+        Atomic.set cell (Some f);
+        f
 
 let n_rules = List.length rule_patterns
 let n_tells = List.length Copy_data.tells
@@ -189,7 +201,7 @@ let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
     match sentence_blocks with Some s -> s | None -> Array.make (Array.length texts) true
   in
   let found =
-    match Lfm_native.Regex.scan patterns (Array.to_list texts) with
+    match Lfm_lang.Fold.scan (folded ()) (Array.to_list texts) with
     | Ok a -> a
     | Error _ -> Array.make (List.length patterns) (Error "engine")
   in
@@ -450,10 +462,5 @@ let%test "allowances, language detection and bans" =
      = [ (0, 0, "best in town"); (1, 1, "cheapest") ]
   && Result.is_error (validate_regex "(")
 
-let%test "every built-in pattern is lowercase, as the texts it reads" =
-  List.for_all
-    (fun p ->
-      let l = Lfm_lang.Machine_lang.literal_letters p in
-      Utf8.lowercase l = l)
-    patterns
-  && Lfm_lang.Machine_lang.literal_letters {|\P{L}\S[A-Z]\x{1F300}|} = "[A-Z]"
+let%test "every built-in pattern folds to ASCII, so names no capital letter" =
+  Lfm_lang.Fold.refused (folded ()) = []

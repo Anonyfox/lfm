@@ -1,7 +1,7 @@
 (* native/rust/src/regex.rs. *)
 open Engine
 
-let scan patterns texts =
+let scan ?(ascii = false) patterns texts =
   if patterns = [] then Ok [||]
   else
     let w = Frame.writer ~size:(List.fold_left (fun n t -> n + String.length t) 0 texts) () in
@@ -10,6 +10,7 @@ let scan patterns texts =
         (`Assoc
            [
              ("patterns", `List (List.map (fun p -> `String p) patterns));
+             ("ascii", `Bool ascii);
              ("texts", `List (List.map (Frame.blob w) texts));
            ])
     in

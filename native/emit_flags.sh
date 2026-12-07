@@ -20,7 +20,9 @@ case "${1:-}" in
     fi ;;
   *)
     case "$os" in
-      Darwin) echo '(-framework CoreFoundation -framework Security -lresolv)' ;;
+      # libSystem, always linked, has all the archives call: a framework linked beside it would be
+      # loaded on every start for nothing (CoreFoundation alone costs 0.65 ms).
+      Darwin) echo '()' ;;
       *)      echo '(-lpthread -ldl -lm -lresolv)' ;;
     esac ;;
 esac

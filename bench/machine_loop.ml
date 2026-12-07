@@ -19,25 +19,18 @@ let median l =
   Array.sort compare a;
   a.(Array.length a / 2)
 
-(* A fresh process per cold measurement: [cold regex] compiles the English patterns, [cold
-   references] builds the English reference tables, [cold all] does both through one estimate. *)
+(* A fresh process per cold measurement: [cold regex] compiles the English habit patterns, [cold
+   copy] the copy rules' patterns, [cold references] builds the English reference tables, [cold all]
+   does the first and third through one estimate. *)
 let cold what =
   let paras = text 700 in
   let l = Option.get (Lfm_lang.Machine_lang.find "en") in
   let ms =
     match what with
-    | "regex" -> time (fun () -> Lfm_native.Regex.scan [ l.habits; l.gaps; l.participle ] paras)
-    | "copy" -> time (fun () -> Lfm_native.Regex.scan Lfm_check.Copy_engine.patterns [ "a text" ])
-    | "copy-plain" ->
-        let strip p =
-          if String.starts_with ~prefix:"(?i)" p then String.sub p 4 (String.length p - 4) else p
-        in
+    | "regex" ->
         time (fun () ->
-            Lfm_native.Regex.scan (List.map strip Lfm_check.Copy_engine.patterns) [ "a text" ])
-    | "habits-plain" ->
-        let strip p = Str.global_replace (Str.regexp_string "(?i)") "" p in
-        time (fun () ->
-            Lfm_native.Regex.scan (List.map strip [ l.habits; l.gaps; l.participle ]) paras)
+            Lfm_lang.Fold.scan (Lfm_lang.Fold.patterns [ l.habits; l.gaps; l.participle ]) paras)
+    | "copy" -> time (fun () -> Lfm_check.Copy_engine.analyze ~lang:"en" [| "a text" |])
     | "references" ->
         time (fun () -> Lfm_native.Predict.measure [ { paragraphs = paras; lang = Some "en" } ])
     | _ -> time (fun () -> Lfm_lang.Machine.analyze [ ("en", paras) ])
@@ -99,7 +92,7 @@ let () =
   Printf.printf "  regex scan only (page):       %.2f ms\n"
     (runs (fun () ->
          let l = Option.get (Lfm_lang.Machine_lang.find "en") in
-         Lfm_native.Regex.scan [ l.habits; l.gaps; l.participle ] paras));
+         Lfm_lang.Fold.scan (Lfm_lang.Fold.patterns [ l.habits; l.gaps; l.participle ]) paras));
   Printf.printf "  predict only, no refs (page): %.2f ms\n"
     (runs (fun () -> Lfm_native.Predict.measure [ { paragraphs = paras; lang = None } ]));
   Printf.printf "short page, 80 words:          %.2f ms\n"
