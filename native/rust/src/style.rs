@@ -196,7 +196,7 @@ fn faces(doc: &BaseDocument, index: &HashMap<NodeId, u32>) -> Vec<Face> {
                     let sources = d.src.as_ref().map(|l| l.0.iter().map(|s| match s {
                         style::font_face::Source::Url(u) => (false,
                             u.url.url().map(|x| x.as_str().to_string()).unwrap_or_else(|| u.url.as_str().to_string()),
-                            u.format_hint.as_ref().map(|h| css(h)).unwrap_or_default()),
+                            u.format_hint.as_ref().map(css).unwrap_or_default()),
                         style::font_face::Source::Local(n) => (true, css(n), String::new()),
                     }).collect()).unwrap_or_default();
                     out.push(Face {

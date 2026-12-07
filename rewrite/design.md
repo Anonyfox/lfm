@@ -2384,13 +2384,18 @@ exactly those numbers on a corpus that is not in the repository. Reproducing a c
 keep weights nobody can refit is the wrong trade. The estimate is rebuilt from what each feature
 measures, on a corpus rebuilt from its documented sources, with training as a reproducible tool.
 
-**What it estimates.** Whether a text shares the measurable habits of generated prose, per window of
-about 500 words; a text of two windows or more is judged on the mean of its windows' log-odds against a
-threshold calibrated on whole human documents. Below 150 words there is no estimate. A flag names the
-strongest window, its three strongest signals in words, and the passages whose removal lowers its score
-most.
+**What it estimates.** Whether a text shares the measurable habits of generated prose. It reads running
+prose only: blocks of ten words or more that hold a sentence, never headings, labels, buttons or short
+list items, the same in the corpus and on a page. Prose is cut into windows of about 500 words; below
+150 words there is no estimate. A window is likely when its log-odds exceed its language's threshold
+for either profile; a text of two windows or more is judged on the mean of its windows' log-odds,
+against a document threshold where the language has 100 human documents or more to calibrate one, else
+against the window threshold. The score shown is the sigmoid of that margin, so 50 is the threshold. A
+flag names up to three signals in words, from the window that scores highest, and up to three passages:
+the paragraphs whose removal lowers their window's score most, with their lines.
 
-**Features.** One pass over the window's words and sentences (OCaml), plus predictability (Rust):
+**Features.** 30 per window: counted in OCaml from each paragraph once (`lib/lang/machine.ml`), plus
+predictability from Rust.
 
 - *Rhythm*: sentence and paragraph length variation, mean sentence length, the shares of sentences
   under 6, 8 to 20 and over 30 words, one-sentence and two-to-four-sentence paragraphs.
@@ -2398,51 +2403,59 @@ most.
   (semicolons, parentheses, dashes, questions, exclamations) per sentence, punctuation entropy.
 - *Vocabulary*: moving-average type-token ratio (100 words), word-length spread, sentence-opener
   diversity, repeated trigrams, the share of the ten most common words.
-- *Language habits* (from the language pack, 8 languages): participle clauses after a comma, abstract
-  nouns, first- and second-person words, fillers and particles (evidence only when present), the
-  habits of current models (corrective framing, signposting, over-used vocabulary).
-- *Predictability*, replacing the three DEFLATE sizes: bits per byte of the window under an adaptive
-  order-5 byte context model (PPM with blending, no dependency), alone and primed with reference text
-  of the window's language. Priming adds a reference's counts, built once per process, to the
-  window's own; no reference is compressed again per window. Four numbers: bits alone (how much the
-  text repeats itself), and the bits saved by the stereotype of generated copy, by plain current model
-  output, and by human prose on other topics. The human reference turns "compresses well against model
-  text" into a likelihood ratio, so a topic or a register both share no longer counts as evidence.
+- *Language habits* (`lib/lang/machine_lang.ml`, 8 languages): participle clauses after a comma,
+  abstract nouns, first- and second-person words, fillers and particles (evidence only above the human
+  mean), the habits of current models (over-used words and phrases, gap constructions such as "it's not
+  X, it's Y", corrective framing across two sentences). Elisions (French j', m', n') match as prefixes.
+- *Predictability* (`native/rust/src/predict.rs`): bits per byte under an adaptive byte context model,
+  orders 0 to 5 interpolated with Witten-Bell weights, alone and primed with three reference texts of
+  the window's language: stock generated copy and plain current-model output (both written for lfm), and
+  human prose (Wikipedia, CC BY-SA, from articles the corpus does not hold; `lib/lang/references`).
+  Priming adds a reference's counts, built once per process, to the window's growing counts, so one
+  pass scores the window alone and after each reference. Four features: bits alone, and the bits each
+  reference saves.
 
-**Engine and orchestration.** `copy.machine` collects every window of every page and deliverable in a
-compile and sends them in one call to the Rust engine (`Lfm_native.Predict`), which scores them in
-parallel and returns four numbers per window; every other feature is counted in OCaml. Passage
-attribution recounts a window without one paragraph from per-paragraph counts instead of re-reading it.
-Budget: 2 ms for a page, 6 ms for a 2,400-word chapter, measured by the bench.
+**Engine and orchestration.** The site rules collect every page's prose and send all windows in one
+call to the pattern engine and one to the predictability engine, which scores windows in parallel and
+returns bits per paragraph; passage ranking recounts a window without one paragraph from the
+per-paragraph counts (later paragraphs keep the bits they cost with it, an approximation) instead of
+calling the engine again. Measured (`bench/machine_loop`): 1.9 ms for a 700-word page and 3.6 ms for a
+2,400-word chapter, passages included; the first call of a process also builds its language's
+reference tables (about 8 ms).
 
 **Model.** Two logistic profiles over features standardized against each language's human writing:
 `older` (the even, repetitive prose of older models) and `current` (polished prose that never repeats a
 phrase and drops asides). Shared weights are fitted on all languages; each language refines them, held
-close to the shared fit (L2 toward it). Languages without a pack use the language-agnostic features and
-an `other` baseline. Signals are the features that contribute most above a floor, described against the
-human median.
+close to the shared fit by an L2 penalty toward it. Languages without a pack are read against an
+`other` baseline with the language-specific features left out. Signals are the features that
+contribute most above a floor, each described in the direction it moved, against the human median.
 
-**Corpus.** Kept outside the repository (licences, size); the repository holds the manifest (sources,
-revisions, licences, hashes), the fetchers, the generation prompts and the training tool, so anyone can
-rebuild it.
+**Corpus.** Kept outside the repository (`~/.cache/lfm-corpus`); the repository holds the fetcher
+(`rewrite/train/corpus.ml`, sampling through Hugging Face's dataset API), the manifest of every human
+document with its hash, the prompts (`rewrite/train/prompts.jsonl`) and the generator.
 
-- *Human*: the COLING 2025 multilingual MGT human texts, multilingual C4 crawled before 2022 (filtered
-  for boilerplate and spam), Wikipedia and Project Gutenberg in all 8 languages, essays and articles,
-  pre-2022 product pages; the genres lfm checks (books, essays, landing pages, web copy) are tagged.
-- *Generated*: texts written for this by current Claude and GPT models in lfm's genres (book chapters,
-  landing pages, posts, product copy, newsletters, columns) in all 8 languages, half of them asked to
-  sound human; older-model text from COLING for the `older` profile.
-- The reference texts for predictability are written and collected apart from the corpus, on topics it
-  does not use.
-- Texts are cut into 500-word windows; each source is a group, and no group is split across training
-  and evaluation.
+- *Human*: Wikipedia (2023-11), Project Gutenberg and multilingual C4 (crawled 2019) in all 8 languages,
+  and the human texts of the COLING 2025 multilingual MGT set (English, German, Italian). C4 pages pass
+  the quality and repetition rules of Gopher's MassiveText (Rae et al. 2021, `rewrite/train/gopher.ml`),
+  and paragraphs two pages of a sample share are removed as template text. Web copy and books are
+  tagged as lfm's genres.
+- *Generated*: 600 texts in lfm's genres (book chapters, landing pages, blog posts, shop listings,
+  newsletters, columns), half of them asked to sound human: 480 across the 8 languages and a second
+  round of 120 in Portuguese and Italian on new topics, written by Claude Opus 5.5, Sonnet 5.5 and Haiku
+  5.5 (one Message Batch each round) and GPT (gpt-6-luna, gpt-6.2-sol) through chatoyant. The `older`
+  profile learns from COLING's older-model texts.
+- Each source is a group; no group is split across fitting and evaluation.
 
-**Training and calibration** (`rewrite/train`, an OCaml tool, never shipped): features with the same
-code the rule runs, fits with every source group held out in turn, and writes `lib/lang/machine_model.ml`
-(weights, baselines, thresholds) with a report. Each language's window threshold keeps at most 1 % of
-unseen human windows above it and at most 2 % of unseen human windows in lfm's genres; document
-thresholds the same on whole documents. The report states, per language, the share of unseen generated
-windows and documents flagged at those thresholds; the README table is regenerated from it.
+**Training and calibration** (`rewrite/train/train.ml`, never shipped): features with the code the rule
+runs, a fit with every source group held out in turn, and `--write` for `lib/lang/machine_model.ml` and
+`rewrite/train/report.md`. Baselines (two moments a feature) come from all human text, so holding out a
+large source does not move its language's baseline; weights and thresholds never see the held-out
+source. Thresholds keep at most 1% of unseen human windows above them (2% in lfm's genres), with the
+false-alarm budget split between the profiles where it catches the most generated text. The report's
+rates are cross-calibrated: thresholds from one half of the documents, measured on the other, both ways.
+`--diagnose LANG` prints how far generated windows sit from human ones per feature and the human windows
+that score highest. Known limits are the report's: Portuguese and Italian catch least, and the older
+profile has data in three languages only.
 
 ## 14. Intensity — Decided (2026-12-06)
 

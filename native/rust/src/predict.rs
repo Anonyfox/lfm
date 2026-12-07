@@ -96,7 +96,7 @@ fn costs(text: &[u8], set: &Set, refs: usize) -> Vec<Vec<f64>> {
         let mut known = [[0u32; REFS]; ORDER + 1];
         // From order 0 up, each order refines the shorter one's estimate, while any model has seen
         // the context: a longer one is then unseen too.
-        for order in 0..=top {
+        for (order, known) in known.iter_mut().enumerate().take(top + 1) {
             let ctx = context(last, order);
             let sym = symbol(ctx, b);
             let own = seen.get(&ctx);
@@ -106,7 +106,7 @@ fn costs(text: &[u8], set: &Set, refs: usize) -> Vec<Vec<f64>> {
             }
             let own_n = each.get(&sym).copied().unwrap_or(0);
             let rn = set.each.get(&sym).copied().unwrap_or_default();
-            known[order] = rn;
+            *known = rn;
             let (own_t, own_u) = own.map_or((0, [0; REFS + 1]), |&(t, u)| (t, u));
             let rs = r.copied().unwrap_or_default();
             for m in 0..models {
@@ -122,7 +122,7 @@ fn costs(text: &[u8], set: &Set, refs: usize) -> Vec<Vec<f64>> {
             out[m].push(-p[m].log2());
         }
         // Then the window learns the byte, in every context.
-        for order in 0..=top {
+        for (order, known) in known.iter().enumerate().take(top + 1) {
             let ctx = context(last, order);
             let n = each.entry(symbol(ctx, b)).or_insert(0);
             *n += 1;
@@ -132,7 +132,7 @@ fn costs(text: &[u8], set: &Set, refs: usize) -> Vec<Vec<f64>> {
             if first {
                 s.1[0] += 1;
                 for m in 1..models {
-                    if known[order][m - 1] == 0 {
+                    if known[m - 1] == 0 {
                         s.1[m] += 1;
                     }
                 }
@@ -170,12 +170,12 @@ fn bits(paragraphs: &[&[u8]], set: &Set, refs: usize) -> Vec<Vec<f64>> {
 
 /// A set's counts, built once per process for its key and texts.
 fn set(key: &str, texts: Vec<&[u8]>) -> Arc<Set> {
-    static CACHE: OnceLock<Mutex<HashMap<String, (Vec<Vec<u8>>, Arc<Set>)>>> = OnceLock::new();
+    /// A set's texts, kept to tell a changed set from the cached one, and its counts.
+    type Cached = (Vec<Vec<u8>>, Arc<Set>);
+    static CACHE: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    if let Some((same, c)) = lock(cache).get(key) {
-        if same.iter().map(|v| &v[..]).eq(texts.iter().copied()) {
-            return c.clone();
-        }
+    if let Some((_, c)) = lock(cache).get(key).filter(|(same, _)| same.iter().map(|v| &v[..]).eq(texts.iter().copied())) {
+        return c.clone();
     }
     let c = Arc::new(Set::of(&texts));
     lock(cache).insert(key.to_string(), (texts.iter().map(|t| t.to_vec()).collect(), c.clone()));
