@@ -200,6 +200,9 @@ let baseline (human : window array) =
     refine = [| None; None |];
   }
 
+(* How closely a language's refinement keeps to the shared weights (LFM_REFINE, for experiments). *)
+let refine_lambda () = match Sys.getenv_opt "LFM_REFINE" with Some v -> float_of_string v | None -> 0.5
+
 let langs = [ "en"; "de"; "fr"; "es"; "it"; "pt"; "nl"; "pl" ]
 let profile_kind = [| Older; Current |]
 
@@ -224,8 +227,11 @@ let rows_for ws ~st ~agnostic kind =
     let row y w' w = (z (st w.lang) ~agnostic w.f, y, w') in
     Some (List.map (row 1. (0.5 /. float np)) pos @ List.map (row 0. (0.5 /. float nn)) neg)
 
-let fit (ws : window array) =
-  let human = Array.of_list (List.filter (fun w -> w.kind = Human) (Array.to_list ws)) in
+(* [norm]: the windows whose human writing the baselines are taken from. Held-out evaluation passes
+   every window, so a held-out source still shapes its language's mean and spread (no labels, two
+   moments a feature) while the weights and thresholds never see it. *)
+let fit ?norm (ws : window array) =
+  let human = Array.of_list (List.filter (fun w -> w.kind = Human) (Array.to_list (Option.value ~default:ws norm))) in
   let by_lang l = Array.of_list (List.filter (fun w -> w.lang = l) (Array.to_list human)) in
   let bases =
     List.filter_map
@@ -258,7 +264,7 @@ let fit (ws : window array) =
               Array.mapi
                 (fun k kind ->
                   Option.map
-                    (fun rows -> logistic ~prior:full.(k).weights ~lambda:0.5 rows)
+                    (fun rows -> logistic ~prior:full.(k).weights ~lambda:(refine_lambda ()) rows)
                     (rows_for mine ~st ~agnostic:false kind))
                 profile_kind;
           } ))
@@ -280,7 +286,7 @@ let held_out ws =
     (fun g ->
       Printf.eprintf "\rholding out %-40s%!" g;
       let train = Array.of_list (List.filter (fun w -> w.group <> g) (Array.to_list ws)) in
-      let m = fit train in
+      let m = fit ~norm:ws train in
       List.filter_map
         (fun w ->
           if w.group <> g then None
@@ -354,10 +360,13 @@ let pct1 a b = if b = 0 then "–" else Printf.sprintf "%.1f%%" (100. *. float a
 
 let () =
   let home = Option.value ~default:"." (Sys.getenv_opt "HOME") in
-  let corpus = ref (Filename.concat home ".cache/lfm-corpus") and write = ref false in
+  let corpus = ref (Filename.concat home ".cache/lfm-corpus") and write = ref false and diagnose = ref [] in
   let rec parse = function
     | "--corpus" :: d :: r ->
         corpus := d;
+        parse r
+    | "--diagnose" :: l :: r ->
+        diagnose := l :: !diagnose;
         parse r
     | "--write" :: r ->
         write := true;
@@ -372,6 +381,37 @@ let () =
   Printf.eprintf "%d documents\n%!" (List.length docs);
   let ws = Lfm_par.run (fun _ -> measure docs) in
   Printf.eprintf "%d windows\n%!" (Array.length ws);
+  (* How far generated windows sit from human writing, per feature, in human standard deviations. *)
+  List.iter
+    (fun lang ->
+      let mine = List.filter (fun w -> w.lang = lang) (Array.to_list ws) in
+      let human = Array.of_list (List.filter (fun w -> w.kind = Human) mine) in
+      let gen = List.filter (fun w -> w.kind = Current) mine in
+      let b = baseline human in
+      Printf.printf "%s: %d human, %d current windows\n" lang (Array.length human) (List.length gen);
+      let rows =
+        List.init nf (fun i ->
+            let z = List.map (fun w -> (w.f.(i) -. b.mean.(i)) /. b.scale.(i)) gen in
+            (M.names.(i), List.fold_left ( +. ) 0. z /. float (max 1 (List.length z)), b.mean.(i)))
+      in
+      List.iter
+        (fun (n, z, m) -> Printf.printf "  %-26s %+6.2f  (human mean %.4g)\n" n z m)
+        (List.sort (fun (_, a, _) (_, b, _) -> compare (Float.abs b) (Float.abs a)) rows))
+    (List.rev !diagnose);
+  (* And each source's current-profile log-odds under a fit on everything: where the tail sits. *)
+  if !diagnose <> [] then begin
+    let m = fit ws in
+    List.iter
+      (fun lang ->
+        let groups = List.sort_uniq compare (List.filter_map (fun w -> if w.lang = lang then Some w.group else None) (Array.to_list ws)) in
+        List.iter
+          (fun g ->
+            let ls = Array.of_list (List.filter_map (fun w -> if w.lang = lang && w.group = g then Some (M.logits m ~lang w.f).(1) else None) (Array.to_list ws)) in
+            Printf.printf "  %-34s n=%4d  median %+6.2f  p90 %+6.2f  p99 %+6.2f\n" g (Array.length ls) (quantile 0.5 ls) (quantile 0.9 ls) (quantile 0.99 ls))
+          groups)
+      (List.rev !diagnose)
+  end;
+  if !diagnose <> [] then exit 0;
   let unseen = held_out ws in
   let model = fit ws in
   (* Window thresholds per language, and "other" from every language read as an unknown one. *)

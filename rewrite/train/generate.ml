@@ -261,31 +261,47 @@ let claude_collect () =
 
 (* ── GPT, eight at a time ── *)
 
+(* Done already: the prompts whose text a model's file holds, so a run resumes where it stopped. *)
+let done_refs model =
+  match Fs.read (Filename.concat out (model ^ ".jsonl")) with
+  | None -> []
+  | Some s ->
+      List.filter_map
+        (fun line ->
+          match Json.of_string line with
+          | Ok (`Assoc l) -> (
+              match List.assoc_opt "ref" l with Some (`String r) -> Some r | _ -> None)
+          | _ -> None)
+        (String.split_on_char '\n' s)
+
+(* A finished answer: OpenAI's chat API says stop, its Responses API completed. *)
+let finished = function None | Some ("stop" | "completed" | "end_turn") -> true | Some _ -> false
+
 let gpt names =
   let rename = List.combine [ "gpt-6-luna"; "gpt-6-sol" ] names in
-  let todo = List.filter (fun p -> String.starts_with ~prefix:"gpt" p.model) (load_prompts ()) in
-  ignore (key "OPENAI_API_KEY");
-  Eio_main.run @@ fun env ->
-  let done_ =
-    Eio.Fiber.List.filter_map ~max_fibers:8
+  let model_of p = Option.value ~default:p.model (List.assoc_opt p.model rename) in
+  let have = Hashtbl.create 256 in
+  List.iter (fun m -> List.iter (fun r -> Hashtbl.replace have r ()) (done_refs m)) names;
+  let todo =
+    List.filter
       (fun p ->
-        let model = Option.value ~default:p.model (List.assoc_opt p.model rename) in
-        let ai = Chatoyant.openai ~model ~timeout_ms:300_000 env in
-        match Chatoyant.gen_result ai p.text with
-        | Ok g when g.finish_reason = None || g.finish_reason = Some "stop" ->
-            Some (model, record p model g.content)
-        | Ok g ->
-            Printf.eprintf "%s: %s\n%!" p.id (Option.value ~default:"" g.finish_reason);
-            None
-        | Error e ->
-            Printf.eprintf "%s: %s\n%!" p.id (Chatoyant.Error.provider e);
-            None)
-      todo
+        String.starts_with ~prefix:"gpt" p.model && not (Hashtbl.mem have (model_of p ^ " " ^ p.id)))
+      (load_prompts ())
   in
-  List.iter
-    (fun model ->
-      save model (List.filter_map (fun (m, r) -> if m = model then Some r else None) done_))
-    names
+  ignore (key "OPENAI_API_KEY");
+  Printf.printf "%d prompts to run\n%!" (List.length todo);
+  Eio_main.run @@ fun env ->
+  Eio.Fiber.List.iter ~max_fibers:8
+    (fun p ->
+      let model = model_of p in
+      let ai = Chatoyant.openai ~model ~timeout_ms:300_000 env in
+      match Chatoyant.gen_result ai p.text with
+      | Ok g when finished g.finish_reason && String.trim g.content <> "" ->
+          (* Each text is kept the moment it arrives. *)
+          save model [ record p model g.content ]
+      | Ok g -> Printf.eprintf "%s: %s\n%!" p.id (Option.value ~default:"" g.finish_reason)
+      | Error e -> Printf.eprintf "%s: %s\n%!" p.id (Chatoyant.Error.provider e))
+    todo
 
 let () =
   match List.tl (Array.to_list Sys.argv) with
