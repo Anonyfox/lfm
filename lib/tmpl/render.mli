@@ -10,6 +10,9 @@ type env = {
   site : Value.t;
   record : string -> unit;
       (** Called with each component's name as it renders (5.3, what ships). *)
+  warn : Lfm_base.Diagnostic.t -> unit;
+      (** Called with each warning a render finds: [template.empty]. A component rendered many times
+          warns as often; the caller keeps each once. *)
   origin : string;  (** The component being rendered; [""] in the page. *)
   file : string;
       (** The template being rendered, set by {!render} and by each component call: every element
@@ -20,6 +23,7 @@ type env = {
 val make_env :
   ?components:Component.t list ->
   ?record:(string -> unit) ->
+  ?warn:(Lfm_base.Diagnostic.t -> unit) ->
   globals:(string * Value.t) list ->
   site:Value.t ->
   unit ->

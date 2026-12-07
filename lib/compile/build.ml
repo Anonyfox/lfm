@@ -85,7 +85,7 @@ let config_strings (loaded : Model.page_in list) =
 
 let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
   let warnings = ref [] in
-  let used = ref [] and fields = ref [] in
+  let used = ref [] and fields = ref [] and calls = ref None and empty = ref [] in
   let file = Filename.concat p.dir "page.html" in
   let result =
     match Fs.read file with
@@ -104,6 +104,7 @@ let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
         | Error d -> Error [ d ]
         | Ok nodes -> (
             fields := Lfm_tmpl.Check.fields nodes;
+            calls := Some (Lfm_tmpl.Check.calls nodes);
             match
               Lfm_tmpl.Check.page ~file ~page:page_v ~site:site_shape ~components:comps nodes
             with
@@ -114,6 +115,7 @@ let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
                     ~globals:[ ("page", page_v); ("site", site) ]
                     ~site ~components:comps
                     ~record:(fun n -> if not (List.mem n !used) then used := n :: !used)
+                    ~warn:(fun d -> empty := d :: !empty)
                     ()
                 in
                 match Lfm_tmpl.Render.render env ~file nodes with
@@ -121,12 +123,13 @@ let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
                     (* Structured data from config, into the head (5.7). *)
                     match Jsonld.place env ~file:(Filename.concat p.dir "lfm.json") page_v html with
                     | Ok (html, w) ->
-                        warnings := w;
+                        (* A component rendered many times warns as often: each once. *)
+                        warnings := w @ List.sort_uniq compare !empty;
                         Ok (html, !used)
                     | Error ds -> Error ds)
                 | Error d -> Error [ d ])))
   in
-  (!fields, result, !warnings)
+  (!fields, !calls, result, !warnings)
 
 (* public/ in each page and _public/ at a site's root, with the folder each ships to. *)
 let public_folders : Discover.project -> (string * string) list = function
@@ -193,8 +196,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         else
           Lfm_par.map par
             (fun ((p : Discover.page), v) ->
-              let fields, r, w = render_page ~site:model.site ~site_shape ~comps p v in
-              (p, v, fields, r, w))
+              let fields, calls, r, w = render_page ~site:model.site ~site_shape ~comps p v in
+              (p, v, (fields, calls), r, w))
             model.pages)
   in
   let read_fields = Hashtbl.create 128 in
@@ -202,9 +205,42 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   List.iter
     (fun (c : Lfm_tmpl.Check.component) -> List.iter note (Lfm_tmpl.Check.fields c.nodes))
     comps;
-  List.iter (fun (_, _, fields, _, _) -> List.iter note fields) rendered;
+  List.iter (fun (_, _, (fields, _), _, _) -> List.iter note fields) rendered;
+  (* template.unused: when the whole site compiles and every page parsed, a component no page and no
+     component calls, in any branch. *)
+  let unused_components =
+    let calls = List.map (fun (_, _, (_, c), _, _) -> c) rendered in
+    if
+      rendered = []
+      || (not (List.for_all (fun ((p : Discover.page), _) -> in_scope p) model.pages))
+      || List.exists Option.is_none calls
+    then []
+    else
+      let called = Hashtbl.create 32 in
+      List.iter (List.iter (fun n -> Hashtbl.replace called n ())) (List.filter_map Fun.id calls);
+      List.iter
+        (fun (c : Lfm_tmpl.Check.component) ->
+          List.iter
+            (fun n -> if n <> c.name then Hashtbl.replace called n ())
+            (Lfm_tmpl.Check.calls c.nodes))
+        comps;
+      List.filter_map
+        (fun (c : Lfm_tmpl.Check.component) ->
+          if Hashtbl.mem called c.name then None
+          else
+            Some
+              (Rule.at Lfm_tmpl.Tmpl_rules.unused c.file
+                 (Printf.sprintf "No page or component calls %s." c.name)
+                 ~fix:
+                   (Printf.sprintf "Call %s(…) where it belongs, or delete _shared/%s/." c.name
+                      c.name)))
+        comps
+  in
   let render_warnings =
-    List.concat_map (fun ((p : Discover.page), _, _, _, w) -> if in_scope p then w else []) rendered
+    unused_components
+    @ List.concat_map
+        (fun ((p : Discover.page), _, _, _, w) -> if in_scope p then w else [])
+        rendered
   in
   (* ── Assemble: CSS, JS and every referenced file ── *)
   let assets =
@@ -754,6 +790,29 @@ let%test "a shared component's copy repeats freely; a page's own does not [budge
       in
       List.length cross = 1
       && List.for_all (fun (d : Diagnostic.t) -> Text.contains d.message "We bake") cross
+  | Error _ -> false
+
+let%test "template.unused and template.empty in a whole-site compile [budget 400ms: a compile]" =
+  Lfm_testkit.with_temp_dir "lfm-tmpl" @@ fun root ->
+  let write rel s =
+    Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
+    Fs.write_atomic (Filename.concat root rel) s
+  in
+  write "lfm-root.json" {|{"url":"https://t.test","language":"en","description":"A test page."}|};
+  write "_shared/card/card.html" "<article>{{ title }}</article>";
+  write "_shared/badge/badge.html" "<span>{{ label }}</span>";
+  write "a/lfm.json" {|{"title":"Alpha","note":"","items":[]}|};
+  write "a/page.html"
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1><p>{{ page.note }}</p><ul>{% for i in page.items %}<li>{{ i }}</li>{% endfor %}</ul>{% if false %}{{ card(title="x") }}{% endif %}</main></body></html>|};
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let found rule =
+        List.filter (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = rule) (compile p).findings
+      in
+      let unused = found "template.unused" in
+      List.length unused = 1
+      && List.for_all (fun (d : Diagnostic.t) -> Text.contains d.message "badge") unused
+      && List.length (found "template.empty") = 2
   | Error _ -> false
 
 let%fixture compile_page ~files =

@@ -7,13 +7,18 @@ type env = {
   components : Component.t list;
   site : V.t;
   record : string -> unit;
+  warn : Diagnostic.t -> unit;
   origin : string;  (** The component being rendered, [""] in the page. *)
   file : string;
   depth : int;  (** How many components deep this render is. *)
 }
 
-let make_env ?(components = []) ?(record = ignore) ~globals ~site () =
-  { globals; components; site; record; origin = ""; file = ""; depth = 0 }
+let make_env ?(components = []) ?(record = ignore) ?(warn = ignore) ~globals ~site () =
+  { globals; components; site; record; warn; origin = ""; file = ""; depth = 0 }
+
+(* A value that prints nothing, or a loop over nothing without an else: the page shows a gap. *)
+let empty_warning env (loc : loc) what fix =
+  env.warn (Rule.at Tmpl_rules.empty env.file ~line:loc.line ~column:loc.column what ~fix)
 
 (* A render failure: its rule, where, what is wrong, the fix. [file] is set on the way out of a
    component, so a failure inside one is located in the component's own file. *)
@@ -633,7 +638,15 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
       | Structure.Text (s, _) -> out := Html.Text s :: !out
       | Structure.Comment s -> out := Html.Comment s :: !out
       | Structure.Doctype s -> out := Html.Doctype s :: !out
-      | Structure.Print e -> out := text_of e.loc !out (eval env sc e)
+      | Structure.Print e ->
+          let v = eval env sc e in
+          (match v with
+          | V.Str s when String.trim s = "" ->
+              empty_warning env e.loc
+                (Printf.sprintf "%s prints an empty value here." (path_text e))
+                "Supply the content, or guard an optional value with {% if %}."
+          | _ -> ());
+          out := text_of e.loc !out v
       | Structure.Element { name; attrs = a; children; self_closing; loc } ->
           out :=
             Html.Element
@@ -683,7 +696,14 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
                   "Loop over a list from config."
           in
           let n = List.length items in
-          if n = 0 then Option.iter (fun b -> out := nodes_into env sc !out b) empty
+          if n = 0 then
+            match empty with
+            | Some b -> out := nodes_into env sc !out b
+            | None ->
+                empty_warning env loc
+                  (Printf.sprintf "This loop over %s has nothing to loop over and no else."
+                     (path_text iter))
+                  "Add the items, or an {% else %} for the empty case."
           else
             List.iteri
               (fun i item ->
@@ -810,6 +830,7 @@ let%fixture env () =
     components = comps ();
     site;
     record = ignore;
+    warn = ignore;
     origin = "";
     file = "";
     depth = 0;
@@ -981,6 +1002,7 @@ let%test "JS files get JSON literals, CSS files plain values" =
       components = [];
       site = V.Map [];
       record = ignore;
+      warn = ignore;
       origin = "";
       file = "";
       depth = 0;
@@ -1249,3 +1271,19 @@ let%prop
               | Ok nodes -> shape nodes
               | Error _ -> false))
         contexts)
+
+let%test "template.empty: a blank value and a loop over nothing without else, each told" =
+  let found = ref [] in
+  let env =
+    {
+      (env ()) with
+      globals = [ ("page", V.Map [ ("t", V.Str " "); ("items", V.List []) ]); ("site", site) ];
+      warn = (fun d -> found := d :: !found);
+    }
+  in
+  let run s = ignore (render env ~file:"page.html" (tpl s)) in
+  run "<h1>{{ page.t }}</h1>{% for i in page.items %}<p>{{ i }}</p>{% endfor %}";
+  let two = List.length !found = 2 in
+  found := [];
+  run "{% for i in page.items %}<p>{{ i }}</p>{% else %}<p>None yet.</p>{% endfor %}";
+  two && !found = []

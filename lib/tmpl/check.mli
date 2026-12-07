@@ -34,6 +34,9 @@ val page :
 val component_name : string -> (unit, string * string) result
 (** A component folder name: [a-z][a-z0-9_]*, not a reserved name. [Error (what, fix)]. *)
 
+val calls : Structure.node list -> string list
+(** Every component a template calls, in any branch, taken or not. *)
+
 val fields : Structure.node list -> string list
 (** Every field name a template reads, by any path: what makes a config key used. *)
 

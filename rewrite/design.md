@@ -1163,8 +1163,12 @@ budget.
   still reported.
 - Renamed: `release.layout` → `layout.*` (one ID per finding kind), `release.runtime` → `script.*`,
   `release.critical` and `release.css` (required) → `critical.*`; the `template.*` IDs are reassigned to
-  the Jinja errors (syntax, bindings, render, empty, inactive, unused, value), required ones stay
-  required.
+  the Jinja errors (syntax, structure, bindings, render, value, empty, unused), required ones stay
+  required. `template.unused` is a component no template calls, in any branch, reported when the whole
+  site compiles; an argument a component never reads is `template.bindings`. `template.inactive` is
+  retired: Go lfm needed it because it skipped branches not taken, and here every branch is checked
+  against the real values (5.2), so the only meaning left, "a branch no page takes", would warn on the
+  `if` guards and loop `else` branches this design asks for.
 - `bundle.warning` (esbuild and Lightning CSS warnings) → `assets.warning`, so `bundle.*` means only the
   bundle deliverable.
 - `design.media` keeps its text-wall check; its immersive half becomes `intensity.section`.

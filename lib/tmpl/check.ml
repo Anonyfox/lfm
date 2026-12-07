@@ -973,3 +973,14 @@ let%prop "checks whatever structures without raising [budget 400ms: 500 generate
           ignore (fields nodes);
           true
       | Error _ -> true)
+
+(* Every component name a template calls, in any branch: what makes a component used. *)
+let calls nodes =
+  let out = ref [] in
+  let add n = if not (List.mem n !out) then out := n :: !out in
+  let rec expr (e : Ast.expr) =
+    (match e.e with Ast.Call { name; _ } -> add name | _ -> ());
+    List.iter expr (Ast.children e)
+  in
+  S.iter ~node:(function S.Call_block { name; _ } -> add name | _ -> ()) ~expr nodes;
+  List.rev !out

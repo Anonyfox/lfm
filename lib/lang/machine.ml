@@ -815,7 +815,9 @@ let%fixture text n =
          maybe a longer proof (if the dough lets us)."
         i)
 
-let%test "features are finite; the language's habits and references count" =
+let%test
+    "features are finite; the language's habits and references count [budget 150ms: the first \
+     engine calls compile the patterns and build the references]" =
   match
     measure
       [

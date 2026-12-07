@@ -398,7 +398,9 @@ let bans (bs : ban list) (blocks : string array) =
 
 let%fixture rules_in lang text = List.map (fun h -> h.rule) (analyze ~lang [| text |])
 
-let%test "every rule reports its example and stays quiet on its quiet text" =
+let%test
+    "every rule reports its example and stays quiet on its quiet text [budget 150ms: the first \
+     call compiles every pattern]" =
   List.for_all
     (fun (r : Copy_data.rule) ->
       let lang = if r.language = "any" then "en" else r.language in
