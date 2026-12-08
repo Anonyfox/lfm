@@ -72,7 +72,7 @@ let collect ~root ~folders (outputs : Output.t list) =
                   | Some generated ->
                       if generated = path && List.mem path replaceable then (
                         Hashtbl.replace replaced path ();
-                        add := { Output.path; body = Copy full } :: !add)
+                        add := { Output.path; body = Copy (Output.file full) } :: !add)
                       else
                         findings :=
                           finding Compile_rules.public_collision full
@@ -81,7 +81,7 @@ let collect ~root ~folders (outputs : Output.t list) =
                             "Rename or remove the file; only robots.txt, sitemap.xml and \
                              favicon.ico may be replaced, under exactly those names."
                           :: !findings
-                  | None -> add := { Output.path; body = Copy full } :: !add)))
+                  | None -> add := { Output.path; body = Copy (Output.file full) } :: !add)))
         (files ~real_root dir))
     folders;
   let outputs = List.filter (fun (o : Output.t) -> not (Hashtbl.mem replaced o.path)) outputs in

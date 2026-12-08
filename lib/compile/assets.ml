@@ -141,7 +141,7 @@ let bundle ~splitting ~outdir ~root ~modules entries =
   in
   let valid (_, stamps) = List.for_all (fun (f, s) -> Fs.stamp f = s) stamps in
   let r =
-    match Memo.find bundles key ~valid with
+    match Memo.find bundles ~scope:root key ~valid with
     | Some (r, _) -> Ok r
     | None ->
         let started = Unix.gettimeofday () in
@@ -154,13 +154,13 @@ let bundle ~splitting ~outdir ~root ~modules entries =
             let stamps = List.map (fun f -> (f, Fs.stamp f)) js.inputs in
             if
               List.for_all
-                (function _, Some (st : Fs.stamp) -> st.mtime < started -. 1. | _, None -> false)
+                (function _, Some st -> Fs.settled ~now:started st | _, None -> false)
                 stamps
-            then Memo.add bundles key (js, stamps)
+            then Memo.add bundles ~scope:root key (js, stamps)
         | _ -> ());
         r
   in
-  Memo.advance bundles;
+  Memo.advance bundles ~scope:root;
   r
 
 let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_path ~site_url

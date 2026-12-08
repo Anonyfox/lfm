@@ -14,6 +14,13 @@ val svg : string -> bool
 val font : string -> bool
 (** TrueType or OpenType, which share cards can set text in. *)
 
+val styling : string -> bool
+(** What the style engine loads: stylesheets and web fonts. *)
+
+val text : string -> bool
+(** A text format a browser reads (HTML, scripts, CSS, JSON, SVG, XML, plain text, manifests): what
+    can carry a leaked secret. *)
+
 val mime : string -> string
 
 val stem : string -> string

@@ -87,27 +87,28 @@ let run project =
 (* What compile tells about formatting: each file fmt would change, one finding each, the same
    message so the report collapses them. *)
 (* Whether each file was canonical, by its path and stamp: in lfm dev only a saved file is read and
-   judged again. A file stamped within a second of the run may still change under the same stamp, so
-   it is judged but not kept. *)
+   judged again. A file changed just before the run may still change under the same stamp
+   (Fs.settled), so it is judged but not kept. *)
 let known : bool Memo.t = Memo.create ()
 
 let unformatted ?(par = Lfm_par.sequential) project =
   let started = Unix.gettimeofday () in
-  Fun.protect ~finally:(fun () -> Memo.advance known) @@ fun () ->
+  let scope = match (project : D.project) with Standalone p -> p.dir | Site { root; _ } -> root in
+  Fun.protect ~finally:(fun () -> Memo.advance known ~scope) @@ fun () ->
   Lfm_par.map ~light:true par
     (fun file ->
       match Fs.stamp file with
       | None -> None
       | Some st -> (
-          let key = Printf.sprintf "%s\000%d\000%h\000%d" file st.size st.mtime st.ino in
+          let key = file ^ "\000" ^ Fs.stamp_text st in
           let ok =
-            match Memo.find known key ~valid:(fun _ -> true) with
+            match Memo.find known ~scope key ~valid:(fun _ -> true) with
             | Some ok -> Some ok
             | None ->
                 Option.map
                   (fun src ->
                     let ok = formatted file src in
-                    if st.mtime < started -. 1. then Memo.add known key ok;
+                    if Fs.settled ~now:started st then Memo.add known ~scope key ok;
                     ok)
                   (Fs.read file)
           in

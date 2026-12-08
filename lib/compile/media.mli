@@ -32,6 +32,7 @@ type result = {
 
 val run :
   ?par:Lfm_par.t ->
+  ?now:float ->
   mode:Bundling.mode ->
   root:string ->
   outdir:string ->
@@ -47,7 +48,8 @@ val run :
     absolute URLs from it. [root] is the boundary every reference stays inside and the home of
     [.lfm/]: the site's root, or a standalone page's folder. [comp_dir] gives a component's folder
     by name. [render_svg] renders an SVG template for a page ([owner] is its path) or for the site
-    alone ([None]). Per-page work runs on [par]. *)
+    alone ([None]). Per-page work runs on [par]. [now] is when the image index is saved
+    ({!Lfm_base.Fs.settled}); tests pass a later time. *)
 
 val sweep : cache:string -> used:string list -> unit
 (** Delete every cache entry not in [used]: after a full build, the cache holds only this site's

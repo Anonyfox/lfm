@@ -1,11 +1,39 @@
 let read f = try Some (In_channel.with_open_bin f In_channel.input_all) with Sys_error _ -> None
 
-type stamp = { size : int; mtime : float; ino : int }
+type stamp = { size : int; mtime : float; ctime : float; ino : int; dev : int }
+
+let stamp_of_stats (st : Unix.stats) =
+  { size = st.st_size; mtime = st.st_mtime; ctime = st.st_ctime; ino = st.st_ino; dev = st.st_dev }
 
 let stamp f =
-  match Unix.stat f with
-  | st -> Some { size = st.st_size; mtime = st.st_mtime; ino = st.st_ino }
-  | exception Unix.Unix_error _ -> None
+  match Unix.stat f with st -> Some (stamp_of_stats st) | exception Unix.Unix_error _ -> None
+
+let stamp_text s = Printf.sprintf "%d:%h:%h:%d:%d" s.size s.mtime s.ctime s.ino s.dev
+
+let stamp_of_text t =
+  match String.split_on_char ':' t with
+  | [ size; mtime; ctime; ino; dev ] -> (
+      match
+        ( int_of_string_opt size,
+          float_of_string_opt mtime,
+          float_of_string_opt ctime,
+          int_of_string_opt ino,
+          int_of_string_opt dev )
+      with
+      | Some size, Some mtime, Some ctime, Some ino, Some dev ->
+          Some { size; mtime; ctime; ino; dev }
+      | _ -> None)
+  | _ -> None
+
+let settled ~now s = s.mtime < now -. 2. && s.ctime < now -. 2.
+
+let%test "a stamp round-trips as text; a file changed just now is not settled" =
+  let s = { size = 3; mtime = 1.5; ctime = 1.75; ino = 7; dev = 1 } in
+  stamp_of_text (stamp_text s) = Some s
+  && stamp_of_text "1:2" = None
+  && settled ~now:10. s
+  && not (settled ~now:3. s)
+[@@ocamlformat "disable"]
 
 (* A component that exists as a file is an error here, where it is, not a confusing one later. *)
 let rec mkdir_p d =

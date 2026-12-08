@@ -17,7 +17,8 @@ type source = {
   mutable pages : string list;  (** The pages that use it, the latest first. *)
   mutable info : (Lfm_native.Image.info, string) Stdlib.result option;  (** After {!probe}. *)
   mutable digest : string option;
-  stamp : Index.stamp option;  (** Taken when the source is first seen, before any read of it. *)
+  stamp : Lfm_base.Fs.stamp option;
+      (** Taken when the source is first seen, before any read of it. *)
 }
 (** A file the pages reference. [display] is the path the author wrote; [abs] is what ships, which
     for a rendered SVG template is its render in the cache. *)
@@ -71,5 +72,6 @@ val read : t -> int
 val written : t -> string list
 (** Cache entries this run wrote or found in place. *)
 
-val save_index : t -> unit
-(** Keeps this run's sources only, so the index never outgrows the site. *)
+val save_index : ?now:float -> t -> unit
+(** Keeps this run's sources only, so the index never outgrows the site. [now]: when the save
+    happens, for {!Lfm_base.Fs.settled}; tests pass a later time. *)

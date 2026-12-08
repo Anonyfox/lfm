@@ -1,13 +1,8 @@
 (** [.lfm/index] (6.3): each source's digest and probe result, valid while its size, mtime and inode
     hold, so an unchanged image is neither read nor probed again. *)
 
-type stamp = { size : int; mtime : float; ctime : float; ino : int; dev : int }
-
-val stamp : string -> stamp option
-(** The file's size, mtime and inode now; [None] when it cannot be read. *)
-
 type entry = {
-  stamp : stamp;  (** Taken before [digest] and [probed] were computed from the file. *)
+  stamp : Lfm_base.Fs.stamp;  (** Taken before [digest] and [probed] were computed from the file. *)
   digest : string option;
   probed : Lfm_native.Image.info option;
 }

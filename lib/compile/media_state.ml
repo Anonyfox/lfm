@@ -17,7 +17,7 @@ type source = {
   mutable pages : string list;
   mutable info : (I.info, string) Stdlib.result option;
   mutable digest : string option;
-  stamp : Index.stamp option;
+  stamp : Fs.stamp option;
 }
 
 type t = {
@@ -77,7 +77,7 @@ let source t ?display abs =
           pages = [];
           info = None;
           digest = None;
-          stamp = Index.stamp abs;
+          stamp = Fs.stamp abs;
         }
       in
       Hashtbl.replace t.sources abs s;
@@ -147,8 +147,8 @@ let digest t (s : source) =
       locked t (fun () -> s.digest <- Some d);
       d
 
-let save_index t =
-  Index.save t.index
+let save_index ?now t =
+  Index.save ?now t.index
     (List.filter_map
        (fun (s : source) ->
          let probed = match s.info with Some (Ok i) -> Some i | _ -> None in

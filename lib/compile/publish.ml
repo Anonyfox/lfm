@@ -166,6 +166,15 @@ let message = function
   | Unix.Unix_error (e, _, p) -> p ^ ": " ^ Unix.error_message e
   | e -> Printexc.to_string e
 
+(* A file ships only as the compile took it: one written since (an agent's edit mid-compile) would
+   be bytes nothing checked, so the publish stops and the output stays the last good one. Checked
+   before and after the copy, so a write during it is caught too. *)
+let shipped ?linked (f : Output.file) ship =
+  let changed () = raise (Sys_error (f.src ^ " changed while lfm compiled it; compile again")) in
+  if not (Output.unchanged ?linked f) then changed ();
+  ship ();
+  if not (Output.unchanged ?linked f) then changed ()
+
 (* One file into a folder being built, beside or in place of the live output [dir]. A large file
    the live output already has is linked from there, not written again (C3): an asset at the size
    this run expects (its name is its content), any other with the same bytes. Small files are
@@ -173,7 +182,7 @@ let message = function
    linked), a small cached file included: it is copied, a large one linked. *)
 let put ~dir ~into (o : Build.output) =
   let f = Filename.concat into o.path and prev = Filename.concat dir o.path in
-  let expected = match o.body with Bytes b -> Some (String.length b) | Link src | Copy src -> size src in
+  let expected = match o.body with Bytes b -> Some (String.length b) | Link f | Copy f -> size f.src in
   if in_assets o.path && (match expected with Some n -> n >= 65536 | None -> false) && size prev = expected
   then link_or_copy prev f
   else
@@ -182,8 +191,8 @@ let put ~dir ~into (o : Build.output) =
         let n = String.length b in
         if n >= 65536 && size prev = Some n && Fs.read prev = Some b then link_or_copy prev f
         else write f b
-    | Link src -> (match expected with Some n when n < 65536 -> copy src f | _ -> link_or_copy src f)
-    | Copy src -> copy src f
+    | Link src -> shipped ~linked:true src (fun () -> match expected with Some n when n < 65536 -> copy src.src f | _ -> link_or_copy src.src f)
+    | Copy src -> shipped src (fun () -> copy src.src f)
 [@@ocamlformat "disable"]
 
 (* A targeted run keeps the rest of the site's output (6.3): every live file this run did not
@@ -199,7 +208,7 @@ let rest ~dir outputs =
           match String.index_opt rel '/' with Some i -> String.sub rel 0 i | None -> rel
         in
         if Hashtbl.mem fresh rel || ours top then None
-        else Some { Output.path = rel; body = Link (Filename.concat dir rel) })
+        else Some { Output.path = rel; body = Link (Output.file (Filename.concat dir rel)) })
       (Fs.files_under dir)
 
 (* ── The spare: the previous output, updated in place ── *)
@@ -219,15 +228,14 @@ type record = { key : string; size : int; mtime : float; ino : int; dev : int }
 (* What a file's content is, without reading a file this run did not write: bytes by their digest,
    a linked or copied file by its identity and state. *)
 let key (o : Build.output) =
-  let file c src =
-    match Unix.stat src with
-    | st -> Printf.sprintf "%c%d:%d:%d:%h" c st.st_dev st.st_ino st.st_size st.st_mtime
-    | exception Unix.Unix_error _ -> ""
+  (* A file by the stamp the compile took: the identity of what was checked. *)
+  let file c (f : Output.file) =
+    match f.stamp with Some st -> String.make 1 c ^ Fs.stamp_text st | None -> ""
   in
   match o.body with
   | Bytes b -> "B" ^ Digest.to_hex (Digest.string b)
-  | Link src -> file 'L' src
-  | Copy src -> file 'C' src
+  | Link f -> file 'L' f
+  | Copy f -> file 'C' f
 
 let recorded key f =
   match Unix.lstat f with
@@ -473,7 +481,19 @@ let run ?layout ?(exchange = Fs.exchange) ?rename ?(par = Lfm_par.sequential) ?(
   | None -> run_fresh ~layout ~exchange ?rename ~par ~dir outputs
 [@@ocamlformat "disable"]
 
-let publish ?par ?keep_rest ?spare ~dir outputs = run ?par ?keep_rest ?spare ~dir outputs
+type failure = Changed of string | Failed of string
+
+let publish ?par ?keep_rest ?spare ~dir outputs =
+  (* Every file taken from disk is still as the compile took it, before anything is touched. *)
+  let changed (o : Build.output) =
+    match o.body with
+    | Bytes _ -> None
+    | Copy f -> if Output.unchanged f then None else Some f.src
+    | Link f -> if Output.unchanged ~linked:true f then None else Some f.src
+  in
+  match List.find_map changed outputs with
+  | Some src -> Error (Changed src)
+  | None -> Result.map_error (fun m -> Failed m) (run ?par ?keep_rest ?spare ~dir outputs)
 
 (* ── Tests ── *)
 
@@ -551,7 +571,9 @@ let%test "the live output keeps its assets while the new one is written" =
   let dir = Filename.concat d "output" in
   ignore (publish ~dir [ bytes "_assets/a.css" "a"; bytes "index.html" "one" ]);
   (* The probe copies from the live _assets/ while the new output is written: it must be there. *)
-  let probe = { Output.path = "probe"; body = Copy (Filename.concat dir "_assets/a.css") } in
+  let probe =
+    { Output.path = "probe"; body = Copy (Output.file (Filename.concat dir "_assets/a.css")) }
+  in
   publish ~dir [ bytes "_assets/a.css" "a"; probe ] = Ok []
   && tree dir = [ ("_assets/a.css", "a"); ("probe", "a") ]
 
@@ -668,27 +690,44 @@ let%test "with a spare, files edited, added or removed by anything else are put 
   && publish ~spare ~dir [ bytes "a" "now a file"; bytes "index.html" "home" ] = Ok []
   && tree dir = [ ("a", "now a file"); ("index.html", "home") ]
 
+let%test "a file written after the compile took it is not shipped: the live output stays" =
+  Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
+  let dir = Filename.concat d "output" and src = Filename.concat d "robots.txt" in
+  Fs.write_atomic src "User-agent: *";
+  ignore (publish ~dir [ bytes "index.html" "one"; { Output.path = "robots.txt"; body = Copy (Output.file src) } ]);
+  let taken = { Output.path = "robots.txt"; body = Copy (Output.file src) } in
+  (* An agent's edit lands after the checks read the file, before publish copies it. *)
+  Unix.sleepf 0.01;
+  Fs.write_atomic src "User-agent: *\nDisallow: /";
+  match publish ~dir [ bytes "index.html" "two"; taken ] with
+  | Error (Changed f) ->
+      f = src
+      && tree dir = [ ("index.html", "one"); ("robots.txt", "User-agent: *") ]
+  | Error (Failed _) | Ok _ -> false
+[@@ocamlformat "disable"]
+
 let%test "with a spare, a cached file is kept while it is the same, brought again when not" =
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
   let small = Filename.concat d "small.png" and large = Filename.concat d "large.png" in
   Fs.write_atomic small "png1";
   Fs.write_atomic large (String.make 70_000 'x');
-  let site =
-    [ { Output.path = "_assets/s.png"; body = Link small };
-      { Output.path = "_assets/l.png"; body = Link large } ]
+  (* Each compile stamps the files it takes. *)
+  let site () =
+    [ { Output.path = "_assets/s.png"; body = Link (Output.file small) };
+      { Output.path = "_assets/l.png"; body = Link (Output.file large) } ]
   in
-  ignore (publish ~spare ~dir site);
-  ignore (publish ~spare ~dir site);
+  ignore (publish ~spare ~dir (site ()));
+  ignore (publish ~spare ~dir (site ()));
   let kept = ino (Filename.concat spare "_assets/s.png") in
-  publish ~spare ~dir site = Ok []
+  publish ~spare ~dir (site ()) = Ok []
   (* A small file is copied, a large one linked; an unchanged one is not brought again. *)
   && ino (Filename.concat dir "_assets/s.png") = kept
   && ino (Filename.concat dir "_assets/s.png") <> ino small
   && ino (Filename.concat dir "_assets/l.png") = ino large
   &&
   (Fs.write_atomic small "png2";
-   publish ~spare ~dir site = Ok [])
+   publish ~spare ~dir (site ()) = Ok [])
   && Fs.read (Filename.concat dir "_assets/s.png") = Some "png2"
 [@@ocamlformat "disable"]
 

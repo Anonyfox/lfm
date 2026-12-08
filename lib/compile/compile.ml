@@ -88,16 +88,18 @@ let held ~par project =
                     ~fix:"Remove it by hand; the next compile also tries again.")
                 warnings;
         }
-    | Error e ->
+    | Error failure ->
+        let message, fix =
+          match failure with
+          | Publish.Changed file ->
+              ( Printf.sprintf "%s changed while lfm compiled; the output is the last good one." file,
+                "Compile again: it ships what the checks then read." )
+          | Publish.Failed e ->
+              ("Could not write the output: " ^ e, "Check that the folder is writable.")
+        in
         {
           summary with
-          findings =
-            summary.findings
-            @ [
-                Rule.report Compile_rules.failed
-                  ("Could not write the output: " ^ e)
-                  ~fix:"Check that the folder is writable.";
-              ];
+          findings = summary.findings @ [ Rule.report Compile_rules.failed message ~fix ];
         }
 
 (* A lock that could not be taken, as the finding lfm compile reports. *)

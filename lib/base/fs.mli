@@ -3,12 +3,26 @@
 val read : string -> string option
 (** A whole file; [None] when it cannot be read. *)
 
-type stamp = { size : int; mtime : float; ino : int }
-(** What the filesystem says of a file without reading it: size, modification time and inode. The
-    trust lfm places in an unchanged file everywhere (the source digest, cached results). *)
+type stamp = { size : int; mtime : float; ctime : float; ino : int; dev : int }
+(** What the filesystem says of a file without reading it: the trust lfm places in an unchanged file
+    everywhere (the source digest, the image index, results kept between compiles). [ctime] changes
+    whenever the file does, even when a copy keeps its mtime ([cp -p], [rsync -t]). *)
 
 val stamp : string -> stamp option
 (** [None] when the file cannot be stat'ed. *)
+
+val stamp_of_stats : Unix.stats -> stamp
+(** For a caller that has stat'ed the file already. *)
+
+val stamp_text : stamp -> string
+(** An exact text of the stamp (hex floats), for comparing and saving. *)
+
+val stamp_of_text : string -> stamp option
+
+val settled : now:float -> stamp -> bool
+(** The file last changed more than two seconds before [now]. One changed since may change again
+    within its timestamps' granularity without its stamp showing it (git's "racily clean" files): a
+    result computed from it is used, never kept. *)
 
 val write_atomic : string -> string -> unit
 (** Write beside the target and rename over it: readers see the old file or the new, never half. The

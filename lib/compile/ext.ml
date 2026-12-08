@@ -71,3 +71,9 @@ let%test "extensions, MIME types and stems" =
   && suffix "a.final version" = ""
   && suffix "notes" = ""
   && suffix "x.verylongextension" = ""
+
+let styling f = List.mem (of_path f) [ "css"; "woff2"; "woff"; "ttf"; "otf" ]
+
+let text f =
+  List.mem (of_path f)
+    [ "html"; "htm"; "js"; "mjs"; "cjs"; "css"; "json"; "svg"; "txt"; "xml"; "webmanifest" ]

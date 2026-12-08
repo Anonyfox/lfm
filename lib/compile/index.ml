@@ -4,34 +4,15 @@
 open Lfm_base
 module I = Lfm_native.Image
 
-type stamp = { size : int; mtime : float; ctime : float; ino : int; dev : int }
-type entry = { stamp : stamp; digest : string option; probed : I.info option }
+type entry = { stamp : Fs.stamp; digest : string option; probed : I.info option }
 type t = { file : string; old : string; known : (string, string * entry) Hashtbl.t }
 
-let stamp abs =
-  match Unix.stat abs with
-  | st ->
-      Some
-        {
-          size = st.st_size;
-          mtime = st.st_mtime;
-          ctime = st.st_ctime;
-          ino = st.st_ino;
-          dev = st.st_dev;
-        }
-  | exception Unix.Unix_error _ -> None
-
-(* Hex floats: an exact round trip. ctime changes whenever the file does, even when a copy keeps its
-   mtime (cp -p, rsync -t). *)
-let stamp_text s = Printf.sprintf "%d:%h:%h:%d:%d" s.size s.mtime s.ctime s.ino s.dev
+let stamp = Fs.stamp
+let stamp_text = Fs.stamp_text
 
 (* The first line names the format: an index written by an older lfm is not trusted, so a fix to the
    probe takes effect at once. *)
 let header = "lfm-index 2"
-
-(* A file changed within this many seconds of the save may change again within its mtime's
-   granularity without its stamp showing it (git's "racily clean" files): it is not remembered. *)
-let racy = 2.
 let format_name = I.format_name
 let format_of = I.format_of_name
 
@@ -60,19 +41,7 @@ let load file =
                 ( stamp_s,
                   { stamp = s; digest = (if hex_digest digest then Some digest else None); probed }
                 ))
-            (match String.split_on_char ':' stamp_s with
-            | [ size; mtime; ctime; ino; dev ] -> (
-                match
-                  ( int_of_string_opt size,
-                    float_of_string_opt mtime,
-                    float_of_string_opt ctime,
-                    int_of_string_opt ino,
-                    int_of_string_opt dev )
-                with
-                | Some size, Some mtime, Some ctime, Some ino, Some dev ->
-                    Some { size; mtime; ctime; ino; dev }
-                | _ -> None)
-            | _ -> None)
+            (Fs.stamp_of_text stamp_s)
       | _ -> ())
     (match String.split_on_char '\n' old with h :: lines when h = header -> lines | _ -> []);
   { file; old; known }
@@ -91,8 +60,7 @@ let save ?(now = Unix.gettimeofday ()) t entries =
       (* Each entry keeps the stamp taken before its digest and probe were computed, so a file edited
          meanwhile is computed again next time. A path with a tab or a newline, or a file changed
          just now, is simply not remembered. *)
-      if e.stamp.mtime < now -. racy && not (String.contains abs '\t' || String.contains abs '\n')
-      then (
+      if Fs.settled ~now e.stamp && not (String.contains abs '\t' || String.contains abs '\n') then (
         let s = stamp_text e.stamp in
         let fields =
           match e.probed with

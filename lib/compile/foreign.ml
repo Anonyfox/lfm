@@ -31,7 +31,7 @@ let unreadable what =
 
 let ext f = String.lowercase_ascii (Filename.extension f)
 let is_page f = ext f = ".html" || ext f = ".htm"
-let style_file f = List.mem (ext f) [ ".css"; ".woff2"; ".woff"; ".ttf"; ".otf" ]
+let style_file = Ext.styling
 
 let image_file f =
   List.mem (ext f) [ ".png"; ".jpg"; ".jpeg"; ".gif"; ".webp"; ".avif"; ".svg"; ".ico" ]

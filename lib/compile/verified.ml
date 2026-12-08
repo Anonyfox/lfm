@@ -20,8 +20,8 @@ type t = {
 type run = { pages : (string * t) list; engine : Diagnostic.t list }
 
 let memo : t Memo.t = Memo.create ()
-let find key ~valid = Memo.find memo key ~valid
-let advance () = Memo.advance memo
+let find ~scope key ~valid = Memo.find memo ~scope key ~valid
+let advance ~scope = Memo.advance memo ~scope
 let digest v = Digest.string (Marshal.to_string v [])
 
 let fingerprint ~asset ~shipped = function
@@ -66,7 +66,7 @@ let read ~par (pages : Oracle.page list) =
             ~fix:"Report this page to lfm: compaction must never change a page.")
         fine )
 
-let run ?(par = Lfm_par.sequential) ~base ~files ~asset ~shipped ~page ~served misses =
+let run ?(par = Lfm_par.sequential) ~scope ~base ~files ~asset ~shipped ~page ~served misses =
   if misses = [] then { pages = []; engine = [] }
   else
     let repairs, reads, compaction = read ~par (List.map snd misses) in
@@ -135,7 +135,7 @@ let run ?(par = Lfm_par.sequential) ~base ~files ~asset ~shipped ~page ~served m
       List.map2
         (fun (key, _) ((r : Oracle.read), style, v) ->
           (* Only a complete answer is kept: the parser and the style engine both answered. *)
-          if r.at <> None && style <> None then Memo.add memo key v;
+          if r.at <> None && style <> None then Memo.add memo ~scope key v;
           (key, v))
         misses checked
     in

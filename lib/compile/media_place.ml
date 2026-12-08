@@ -35,7 +35,7 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
   let source_pixels = Hashtbl.create 32 in
   List.iter (fun (s : S.source) -> Hashtbl.replace source_pixels s.abs (pixels s)) (S.all st);
   let ship (v : Variant.t) =
-    Hashtbl.replace files (Output.asset v.name) (Output.Link v.cache_file);
+    Hashtbl.replace files (Output.asset v.name) (Output.Link (Output.file v.cache_file));
     let px =
       match Variant.box v with
       | Some box -> Some box
@@ -59,7 +59,7 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
         let name =
           Printf.sprintf "%s-%s%s" (Ext.stem s.display) (String.sub d 0 10) (Ext.suffix s.display)
         in
-        Hashtbl.replace files (Output.asset name) (Output.Copy s.abs);
+        Hashtbl.replace files (Output.asset name) (Output.Copy { src = s.abs; stamp = s.stamp });
         (match Unix.stat s.abs with
         | st ->
             Hashtbl.replace shipped (Output.asset name)
@@ -148,7 +148,7 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
   (* /favicon.ico at the output's root, where crawlers look: the site's icon. *)
   (match Option.bind (R.site_icon res) (P.icons plan) with
   | Some set when Variant.ok set.Icons.ico ->
-      Hashtbl.replace files "favicon.ico" (Output.Link set.ico.cache_file)
+      Hashtbl.replace files "favicon.ico" (Output.Link (Output.file set.ico.cache_file))
   | _ -> ());
   (* Resource hints: a hint makes nothing ship. One to a local file that ships at an address of its
      own (something else uses it) is pointed there; any other is removed and reported. *)

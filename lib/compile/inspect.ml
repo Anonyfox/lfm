@@ -47,7 +47,7 @@ let stale dir (r : Build.result) =
   let changed =
     List.filter_map
       (fun (o : Output.t) ->
-        let want = match o.body with Bytes b -> Some b | Copy f | Link f -> Fs.read f in
+        let want = Output.read o.body in
         let have = Fs.read (Filename.concat dir o.path) in
         if want = have then None else Some o.path)
       r.outputs
@@ -245,12 +245,7 @@ let url_site ?origin target =
               (file u)
           in
           let is_style u =
-            List.exists
-              (fun e ->
-                String.ends_with ~suffix:e
-                  (String.lowercase_ascii
-                     (match String.index_opt u '?' with Some k -> String.sub u 0 k | None -> u)))
-              [ ".css"; ".woff2"; ".woff"; ".ttf"; ".otf" ]
+            Ext.styling (match String.index_opt u '?' with Some k -> String.sub u 0 k | None -> u)
           in
           let styles =
             Hashtbl.fold
@@ -488,7 +483,7 @@ let%test
         (fun (o : Output.t) ->
           match o.body with
           | Bytes b -> write ("output/" ^ o.path) b
-          | Copy f | Link f -> write ("output/" ^ o.path) (Option.get (Fs.read f)))
+          | Copy f | Link f -> write ("output/" ^ o.path) (Option.get (Fs.read f.src)))
         r.outputs;
       let s = run (Filename.concat dir "output") in
       let fresh =

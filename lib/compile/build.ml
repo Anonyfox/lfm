@@ -234,6 +234,9 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     let calls = List.map (fun (_, _, (_, c), _, _) -> c) rendered in
     if
       rendered = []
+      (* Every page of the site rendered, none lost to its config: only then is a component that
+         no call reaches unused. *)
+      || List.length rendered <> List.length pages
       || (not (List.for_all (fun ((p : Discover.page), _) -> in_scope p) model.pages))
       || List.exists Option.is_none calls
     then []
@@ -310,12 +313,16 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     Prof.stage "links" (fun () ->
         Links.check ~par ~base:base_url ~slash ~declared
           ~unread:
-            (List.filter_map
-               (fun ((p : Discover.page), r) ->
-                 match r with
-                 | Error _ -> Some (Model.served ~base_url ~slash p.path)
-                 | Ok _ -> None)
-               rendered)
+            (* Pages that exist and did not render: a template error, or a config that did not
+               load. Their own findings say why. *)
+            (let ok = Hashtbl.create 64 in
+             List.iter
+               (fun ((p : Discover.page), r) -> if Result.is_ok r then Hashtbl.replace ok p.path ())
+               rendered;
+             List.filter_map
+               (fun (p : Discover.page) ->
+                 if Hashtbl.mem ok p.path then None else Some (Model.served ~base_url ~slash p.path))
+               pages)
           link_pages
         |> List.filter (fun (d : Diagnostic.t) ->
             (* Orphans are a whole-site question; a targeted run reports only its own pages' links. *)
@@ -495,12 +502,26 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       model.pages;
     Hashtbl.find_opt t
   in
-  let body (o : Output.t) = match o.body with Bytes b -> Some b | Copy f | Link f -> Fs.read f in
+  (* Every text file that ships besides the pages, read once in parallel: the style engine, the
+     checks and the secrets scan read the same bytes. Read-only from here, so any domain may ask. *)
+  let body =
+    let t = Hashtbl.create 64 in
+    List.iter
+      (fun (path, c) -> Option.iter (Hashtbl.replace t path) c)
+      (Lfm_par.map ~light:true par
+         (fun (o : Output.t) ->
+           (o.path, if Ext.styling o.path || Ext.text o.path then Output.read o.body else None))
+         files);
+    fun (o : Output.t) ->
+      match o.body with
+      | Bytes b -> Some b
+      | Copy _ | Link _ -> (
+          match Hashtbl.find_opt t o.path with Some c -> Some c | None -> Output.read o.body)
+  in
   let style_files =
-    let fetched = [ ".css"; ".woff2"; ".woff"; ".ttf"; ".otf" ] in
     List.filter_map
       (fun (o : Output.t) ->
-        if not (List.mem (String.lowercase_ascii (Filename.extension o.path)) fetched) then None
+        if not (Ext.styling o.path) then None
         else Option.map (fun data -> { Lfm_native.Style.url = base ^ "/" ^ o.path; data }) (body o))
       files
   in
@@ -528,10 +549,11 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           | None -> (
               match o.body with
               | Bytes b -> Some { Lfm_check.Page.bytes = String.length b; pixels = None }
-              | Copy f | Link f -> (
-                  match Unix.stat f with
-                  | st -> Some { Lfm_check.Page.bytes = st.st_size; pixels = None }
-                  | exception Unix.Unix_error _ -> None))
+              (* Its size when the compile took it: what publish ships, or refuses. *)
+              | Copy f | Link f ->
+                  Option.map
+                    (fun (st : Fs.stamp) -> { Lfm_check.Page.bytes = st.size; pixels = None })
+                    f.stamp)
         in
         Option.iter (Hashtbl.replace t (base ^ "/" ^ o.path)) f)
       files;
@@ -571,14 +593,17 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               ]))
   in
   let keyed = Prof.stage "keys" (fun () -> Lfm_par.map par (fun s -> (s, key s)) shipped) in
+  (* The memo's scope: this site, so compiling another in between drops nothing of it. *)
+  let site_root = match project with Standalone p -> p.dir | Site { root; _ } -> root in
   let known =
     List.map
-      (fun (s, k) -> (s, k, Verified.find k ~valid:(Verified.valid ~asset ~shipped:shipped_file)))
+      (fun (s, k) ->
+        (s, k, Verified.find ~scope:site_root k ~valid:(Verified.valid ~asset ~shipped:shipped_file)))
       keyed
   in
   let fresh =
     Prof.stage "verify" (fun () ->
-        Verified.run ~par ~base ~files:style_files ~asset ~shipped:shipped_file
+        Verified.run ~par ~scope:site_root ~base ~files:style_files ~asset ~shipped:shipped_file
           ~page:(fun (r : Oracle.read) styles ~asset ~shipped ->
             let f = r.page.file in
             Lfm_check.Page.v ?at:r.at ?level:(levels f) ?url:(urls f) ?budget:(budgets f)
@@ -592,10 +617,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                | None -> Some (k, { Oracle.file = template p; tree; bytes }))
              known))
   in
-  Verified.advance ();
+  Verified.advance ~scope:site_root;
+  (* Verified.run answers every page it was given, by its key. *)
+  let fresh_by = Hashtbl.create 64 in
+  List.iter (fun (k, v) -> Hashtbl.replace fresh_by k v) fresh.pages;
   let verified =
     List.map
-      (fun (s, k, v) -> (s, match v with Some v -> v | None -> List.assoc k fresh.pages))
+      (fun (s, k, v) -> (s, match v with Some v -> v | None -> Hashtbl.find fresh_by k))
       known
   in
   let shipped = List.map (fun ((p, tree, _), (v : Verified.t)) -> (p, tree, v.bytes)) verified in
@@ -640,9 +668,6 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             (Config.flatten l.config))
         loaded
     in
-    let text =
-      [ ".html"; ".js"; ".mjs"; ".cjs"; ".css"; ".json"; ".svg"; ".txt"; ".xml"; ".webmanifest" ]
-    in
     let page_files = Hashtbl.create 64 in
     List.iter
       (fun ((p : Discover.page), _, _) ->
@@ -653,9 +678,9 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     let places =
       Lfm_par.map ~light:true par
         (fun (o : Output.t) ->
-          if not (List.mem (String.lowercase_ascii (Filename.extension o.path)) text) then None
+          if not (Ext.text o.path) then None
           else
-            let content = match o.body with Bytes b -> Some b | Copy f | Link f -> Fs.read f in
+            let content = body o in
             match
               Option.bind content (fun b ->
                   Option.map (fun at -> (b, at)) (Lfm_check.Commerce_rules.secret_at b))
@@ -741,7 +766,9 @@ let%test
         ( List.map
             (fun (o : Output.t) ->
               ( o.path,
-                match o.body with Bytes b -> b | Link f | Copy f -> "file:" ^ Filename.basename f ))
+                match o.body with
+                | Bytes b -> b
+                | Link f | Copy f -> "file:" ^ Filename.basename f.src ))
             r.outputs,
           r.findings )
     | Error _ -> ([], [])
@@ -750,6 +777,25 @@ let%test
   (* A real pool, whatever the machine's core count. *)
   let all = Lfm_par.run ~domains:4 run in
   fst one <> [] && snd one <> [] && one = all
+
+let%test "a page whose lfm.json does not load is still a page: no false links or unused parts" =
+  Lfm_testkit.with_temp_dir "lfm-page-err" @@ fun root ->
+  let write rel s = Fs.write_atomic (Filename.concat root rel) s in
+  write "lfm-root.json" {|{"url":"https://x.test","language":"en","description":"A test page."}|};
+  write "_shared/badge/badge.html" "<b>badge</b>";
+  write "a/lfm.json" {|{"title":"A"}|};
+  write "a/page.html"
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title></head><body><a href="/b/">B</a></body></html>|};
+  write "b/lfm.json" {|{"title": }|};
+  write "b/page.html" "<!doctype html><html><body>{{ badge() }}</body></html>";
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let rules = List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) (compile p).findings in
+      List.mem "config.invalid" rules
+      && (not (List.mem "links.unknown" rules))
+      && not (List.mem "template.unused" rules)
+  | Error _ -> false
+[@@ocamlformat "disable"]
 
 let%test "a broken lfm-root.json is reported once, not once per page" =
   Lfm_testkit.with_temp_dir "lfm-root-err" @@ fun root ->
@@ -1163,7 +1209,7 @@ let%test
     match Discover.discover Project.fs root with Ok p -> compile p | Error _ -> failwith "no site"
   in
   let same (x : result) (y : result) = x.findings = y.findings && x.outputs = y.outputs in
-  let forget () = Verified.advance (); Verified.advance () in
+  let forget () = Verified.advance ~scope:root; Verified.advance ~scope:root in
   let first = compile () in
   let again = compile () in
   write "b/page.html" (page {|<meta name="robots" content="noindex">|});

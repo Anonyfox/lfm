@@ -28,14 +28,14 @@ type result = {
   stats : stats;
 }
 
-let run ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_path ~site_url
+let run ?(par = Lfm_par.sequential) ?now ~(mode : Bundling.mode) ~root ~outdir ~base_path ~site_url
     ~comp_dir ~render_svg (pages : page list) css_urls =
   let st = S.create ~root ~outdir in
   let res = Media_resolve.run ~par st ~site_url ~comp_dir ~render_svg pages css_urls in
   Prof.stage "    probe" (fun () -> S.probe st);
   let plan = Media_plan.run st res pages in
   let placed = Media_place.run ~par st res plan ~mode ~base_path ~site_url pages in
-  S.save_index st;
+  S.save_index ?now st;
   {
     pages = placed.pages;
     css = placed.css;
@@ -127,8 +127,11 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
   and css_missing : Lfm_native.Css.url =
     { placeholder = "PH2"; url = "gone.png"; file = p "page/page.css"; line = 3; column = 5 }
   in
+  (* Saved as a compile a few seconds later would save: every file settled (Fs.settled). *)
   let go mode =
-    run ~mode ~root ~outdir:(p "_output") ~base_path:"/" ~site_url:"https://x.test"
+    run
+      ~now:(Unix.gettimeofday () +. 60.)
+      ~mode ~root ~outdir:(p "_output") ~base_path:"/" ~site_url:"https://x.test"
       ~comp_dir:(fun n -> p ("_shared/" ^ n))
       ~render_svg:(fun ~owner:_ ~file:_ -> Error [])
       [ page ] [ css_url; css_missing ]
