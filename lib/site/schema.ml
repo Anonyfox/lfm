@@ -164,7 +164,11 @@ let rec check path kind (c : Config.t) =
         else if not path_ok then
           bad "a URL of URL characters only"
             "Percent-encode other characters (a space is %20), and write / rather than \\."
-        else []
+        else
+          (* Last, as a browser reads it: a port past 65535, a malformed host. *)
+          match Href.parse s with
+          | Ok _ -> []
+          | Error why -> bad ("a URL a browser reads: " ^ why) "Write it like https://example.com/."
   | (Base_url | Https_url), _ ->
       bad "an absolute https URL" "Write it like \"https://example.com/\"."
   | Count, Int n when n >= 0 -> []
@@ -519,7 +523,8 @@ let%test "rule levels name real rules; a base URL is scheme, host and path" =
   (* a host is a name and a port; a path is URL characters *)
   && List.for_all
        (fun u -> msgs ("{" ^ base ^ {|,"url":"|} ^ u ^ {|"}|}) <> [])
-       [ "https://:80"; "https://user@host.dev"; {|https://a.com\\b/docs|}; "https://a.com/<x>" ]
+       [ "https://:80"; "https://user@host.dev"; {|https://a.com\\b/docs|}; "https://a.com/<x>";
+         "https://x.dev:99999/"; "https://a..b/" ]
   && msgs ("{" ^ base ^ {|,"url":"https://a-b.example.com:8443/docs/v2"}|}) = []
 
 let%test "an invalid level is one finding; a base URL needs a host" =
