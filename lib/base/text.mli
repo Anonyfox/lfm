@@ -34,8 +34,9 @@ val starts_with_ci : prefix:string -> string -> bool
 (** [String.starts_with], ignoring ASCII case. *)
 
 val strip_bom : string -> string
+(** Without a leading UTF-8 byte order mark, which is not content. *)
 
 val natural : string -> int option
 (** HTML's valid non-negative integer, white space around it allowed: ASCII digits only, so not
-    [0x40], [+5], [1_0] or [-1] as OCaml's integer reading would take them; [None] past nine digits. *)
-(** Without a leading UTF-8 byte order mark, which is not content. *)
+    [0x40], [+5], [1_0] or [-1] as OCaml's integer reading would take them; [None] past nine digits.
+*)
