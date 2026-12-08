@@ -13,6 +13,10 @@ val decimal : string -> string option
 val of_minor : int -> int -> string
 (** [of_minor amount scale]: the canonical decimal of [amount / scale]. *)
 
+val decimal_of_minor : int -> int -> string
+(** [decimal_of_minor amount scale]: [amount / scale] with every decimal place of the currency
+    ([12.50], [-0.50], [1200]), as prices are shown. *)
+
 val show : int -> string -> int option -> string
 (** [show amount currency scale]: [12.50 EUR], [1200 JPY]. *)
 
