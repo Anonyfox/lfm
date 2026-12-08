@@ -233,15 +233,8 @@ let times = function
   | n -> Printf.sprintf "%d times" n
 
 (* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
-let t_html = Tag.v "html"
-let t_meta = Tag.v "meta"
 let t_title = Tag.v "title"
-
-let page_language c =
-  let d = Ctx.dom c in
-  match first d (fun i -> Dom.is d i t_html) with
-  | Some i -> Option.value ~default:"" (Dom.attr d i "lang")
-  | None -> ""
+let page_language = Head.lang
 
 (* A hit of the shared engine as a finding: its rule, message and fix. *)
 (* The copy engine's answer; one it could not give is a finding, never a clean page. *)
@@ -268,27 +261,26 @@ let engine_check =
       (* The title and description metadata are copy too, but not prose for rhythm and repeats. *)
       let metas ~reasoned =
         let seen = Hashtbl.create 4 in
+        (* The titles, then the metas that carry copy, in document order. *)
+        let carriers =
+          List.filter_map
+            (fun i -> if Dom.is d i t_title then Some (i, Dom.text d i) else None)
+            (List.init (Dom.length d) Fun.id)
+          @ List.filter_map
+              (fun (k, i) ->
+                if List.mem k [ "description"; "og:description"; "og:title" ] then
+                  Option.map (fun t -> (i, t)) (Dom.attr d i "content")
+                else None)
+              (Head.metas c)
+          |> List.sort (fun (a, _) (b, _) -> compare a b)
+        in
         List.filter_map
-          (fun i ->
-            let text =
-              if Dom.is d i t_title then Some (Dom.text d i)
-              else if
-                Dom.is d i t_meta
-                && (Dom.attr d i "name" = Some "description"
-                   || List.mem
-                        (Option.value ~default:"" (Dom.attr d i "property"))
-                        [ "og:description"; "og:title" ])
-              then Dom.attr d i "content"
-              else None
-            in
-            match text with
-            | Some t
-              when String.trim t <> "" && (not (Hashtbl.mem seen t)) && Dom.reasoned d i = reasoned
-              ->
-                Hashtbl.replace seen t ();
-                Some { el = i; text = A11y.squash t; timed = false }
-            | _ -> None)
-          (List.init (Dom.length d) Fun.id)
+          (fun (i, t) ->
+            if String.trim t <> "" && (not (Hashtbl.mem seen t)) && Dom.reasoned d i = reasoned then (
+              Hashtbl.replace seen t ();
+              Some { el = i; text = A11y.squash t; timed = false })
+            else None)
+          carriers
       in
       let all = Array.of_list (segs @ metas ~reasoned:false) in
       let texts = Array.map (fun s -> s.text) all in

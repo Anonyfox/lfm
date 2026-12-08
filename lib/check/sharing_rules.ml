@@ -119,12 +119,6 @@ let t_link = Tag.v "link"
 let t_meta = Tag.v "meta"
 let t_script = Tag.v "script"
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
-
-let key d i =
-  match String.lowercase_ascii (String.trim (attr d i "property")) with
-  | "" -> String.lowercase_ascii (String.trim (attr d i "name"))
-  | k -> k
-
 let rec in_head d i = i >= 0 && (Dom.is d i t_head || in_head d (Dom.parent d i))
 
 type page = {
@@ -776,13 +770,7 @@ let snapchat_check p =
 let check =
   Check.page "sharing" rules (fun c ->
       let d = Ctx.dom c in
-      let metas =
-        List.filter_map
-          (fun i ->
-            if Dom.is d i t_meta && not (Dom.in_template d i) then Some (key d i, i) else None)
-          (List.init (Dom.length d) Fun.id)
-      in
-      let p = { c; d; metas } in
+      let p = { c; d; metas = Head.metas c } in
       discovery_check p;
       media_check p;
       player_check p;

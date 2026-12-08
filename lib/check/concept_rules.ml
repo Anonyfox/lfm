@@ -205,12 +205,13 @@ let fidelity_check =
           end;
           (* ── Imagery: the distinct images a visitor sees ── *)
           let seen = Hashtbl.create 16 and canvases = ref 0 in
+          (* The share image counts as imagery the buyer sees. *)
+          List.iter
+            (fun k -> List.iter (fun i -> Hashtbl.replace seen (Option.value ~default:"" (Dom.attr d i "content")) ()) (Head.meta c k))
+            [ "og:image"; "twitter:image" ];
           for i = 0 to n - 1 do
             let name = Dom.name d i in
-            if name = "meta" then (
-              let key = String.lowercase_ascii (Option.value ~default:"" (Dom.attr d i "property") ^ Option.value ~default:"" (Dom.attr d i "name")) in
-              if key = "og:image" || key = "twitter:image" then
-                Hashtbl.replace seen (Option.value ~default:"" (Dom.attr d i "content")) ())
+            if name = "meta" then ()
             else if shown i then begin
               (match name with
               | ("img" | "video") when not (Dom.foreign d i) ->

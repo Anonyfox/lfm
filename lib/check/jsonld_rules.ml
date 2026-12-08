@@ -433,7 +433,6 @@ let graph_check =
   Check.page "jsonld.graph" [ graph; identity ] (fun c ->
       let f = Ctx.Fact.get c fact in
       if f.nodes <> [] then begin
-        let d = Ctx.dom c in
         let warn rule (n : node) m fix = Ctx.report c rule ~el:n.el m ~fix in
         let nodes = merged f.nodes in
         let ids = Hashtbl.create 8 in
@@ -549,13 +548,7 @@ let graph_check =
             | _ -> ())
           nodes;
         let canonical = canonical c in
-        let lang =
-          match
-            List.find_opt (fun i -> Dom.name d i = "html") (List.init (Dom.length d) Fun.id)
-          with
-          | Some i -> Option.value ~default:"" (Dom.attr d i "lang")
-          | None -> ""
-        in
+        let lang = Head.lang c in
         let site_has_id = List.exists (fun n -> Ld.id n.value <> None) sites in
         List.iter
           (fun n ->
@@ -690,9 +683,7 @@ let faq_check =
           | Some id -> Option.value ~default:r (Hashtbl.find_opt ids id)
           | None -> r
         in
-        let body =
-          List.find_opt (fun i -> Dom.name d i = "body") (List.init (Dom.length d) Fun.id)
-        in
+        let body = Head.body c in
         let visible =
           tokens (match body with Some b -> faq_text (Dom.children d b) | None -> "")
         in

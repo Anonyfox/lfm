@@ -170,15 +170,12 @@ let stripe_checkout href =
 let contains_any s words = List.exists (Text.contains s) words
 
 let legal_check =
-  Check.elements "commerce.legal" [ legal ] ~tags:[ "a"; "html" ] (fun c ->
+  Check.elements "commerce.legal" [ legal ] ~tags:[ "a" ] (fun c ->
       let d = Ctx.dom c in
       let sells = ref ((Ctx.page c).offers <> []) in
-      let privacy = ref false and imprint = ref false and lang = ref "" and links = ref [] in
+      let privacy = ref false and imprint = ref false and links = ref [] in
       let visit i =
-        if Dom.name d i = "html" then (
-          if !lang = "" then
-            lang := String.lowercase_ascii (Option.value ~default:"" (Dom.attr d i "lang")))
-        else if not (Dom.in_template d i) then
+        if not (Dom.in_template d i) then
           match Dom.attr d i "href" with
           | None -> ()
           | Some href ->
@@ -205,7 +202,8 @@ let legal_check =
               ~fix:
                 "Link the owner's privacy policy, a footer link is enough; never write legal text \
                  yourself.";
-          if String.starts_with ~prefix:"de" !lang && not !imprint then
+          if String.starts_with ~prefix:"de" (String.lowercase_ascii (Head.lang c)) && not !imprint
+          then
             Ctx.report c legal "A German page that sells links no Impressum."
               ~fix:
                 "Link the owner's Impressum; for digital goods also the Widerrufsbelehrung. Never \
@@ -478,9 +476,7 @@ let checkout_check =
       (* ── Discovery: each offer's link, price and Offer on the page ── *)
       let visible =
         lazy
-          (match
-             List.find_opt (fun i -> Dom.name d i = "body") (List.init (Dom.length d) Fun.id)
-           with
+          (match Head.body c with
           | Some b -> String.lowercase_ascii (A11y.visible_text d b)
           | None -> "")
       in
