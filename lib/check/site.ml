@@ -597,12 +597,17 @@ let sitemap summaries xml =
     (fun s -> Option.iter (fun (c : item) -> Hashtbl.add by_canonical (key c.value) s) s.canonical)
     summaries;
   (* An entry's page: the one page with that canonical, else the page at the path it names. *)
+  (* Pages by their path too, built once: an entry no canonical names is found by path, in page
+     order (the first page wins), without parsing every page's name for every entry. *)
+  let by_name = Hashtbl.create 64 in
+  List.iter
+    (fun s -> if not (Hashtbl.mem by_name (key s.name)) then Hashtbl.replace by_name (key s.name) s)
+    summaries;
   let page_of loc =
     match Hashtbl.find_all by_canonical (key loc) with
     | [ s ] -> Some s
     | _ ->
-        let path = match Href.parse loc with Ok h -> h.path | Error _ -> loc in
-        List.find_opt (fun s -> key s.name = key path || s.name = path) summaries
+        Hashtbl.find_opt by_name (key (match Href.parse loc with Ok h -> h.path | Error _ -> loc))
   in
   let reported = Hashtbl.create 8 in
   List.iter
