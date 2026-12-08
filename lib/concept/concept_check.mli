@@ -35,7 +35,7 @@ type source = file:string -> string -> bool
 (** Whether a relative link written in [file] names an existing file inside the site. *)
 
 val run :
-  research:Lfm_research.Research_check.layer list ->
+  research:Lfm_research.Research_check.stack ->
   intensity:string ->
   ?source:source ->
   page:string * string ->

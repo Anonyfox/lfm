@@ -445,7 +445,7 @@ let%test
           let _, problems, last = Lfm_concept.Concept.parse ~file:"concept.md" template in
           let doc, _, _ = Lfm_concept.Concept.parse ~file:"concept.md" template in
           problems = []
-          && Lfm_concept.Concept.missing doc ~file:"concept.md" ~last_line:last = []
+          && Lfm_concept.Concept.missing doc ~last_line:last = []
           && List.for_all (Text.contains s.text)
                [
                  "least 8 observations";

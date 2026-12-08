@@ -3,6 +3,8 @@
    and P003 for a page's research, SV012 and SP003 for its site's. A site root's concept.md holds the
    sections the whole site shares; a page's concept inherits each section it omits. *)
 open Lfm_base
+module Md = Lfm_research.Md
+module Id = Lfm_research.Research.Id
 
 let file = "concept.md"
 
@@ -28,7 +30,6 @@ type section = {
 }
 
 type t = { title : string; order : section list }
-type problem = { file : string; line : int; message : string; hint : string }
 
 let find t name = List.find_opt (fun (s : section) -> s.name = name) t.order
 
@@ -48,32 +49,20 @@ let citations text =
       if j < n && (text.[j] = 'V' || text.[j] = 'P') then (
         let k = ref (j + 1) in
         while !k < n && text.[!k] >= '0' && text.[!k] <= '9' do incr k done;
-        let digits = !k - j - 1 in
-        if digits >= 3 && digits <= 6 && (!k = n || not (word text.[!k])) then (
-          out := String.sub text start (!k - start) :: !out;
-          i := !k)
-        else incr i)
+        match Id.of_string (String.sub text start (!k - start)) with
+        | Some id when !k = n || not (word text.[!k]) -> out := id :: !out; i := !k
+        | _ -> incr i)
       else incr i
   done;
   List.rev !out
 [@@ocamlformat "disable"]
 
-(* A voice ID (V, SV) or a peer ID (P, SP). *)
-let is_voice id = id.[0] = 'V' || (id.[0] = 'S' && id.[1] = 'V')
-
 let ids text kind =
   List.fold_left
-    (fun acc id ->
-      if kind = `Voice = is_voice id && not (List.mem id acc) then acc @ [ id ] else acc)
+    (fun acc (id : Id.t) -> if id.kind = kind && not (List.mem id acc) then acc @ [ id ] else acc)
     [] (citations text)
 
 (* ── Parsing ── *)
-
-let preview s =
-  let s = String.trim s in
-  if Utf8.length s > 60 then Utf8.sub s 0 60 ^ "\xe2\x80\xa6" else s
-
-let quote s = "\"" ^ preview s ^ "\""
 
 let rstrip s =
   let n = ref (String.length s) in
@@ -82,18 +71,18 @@ let rstrip s =
   done;
   String.sub s 0 !n
 
-(* One concept.md: its sections in the format's order. [whole] says whether this file must hold every
-   required section itself: a page's concept merged with its site's is judged merged. *)
-let parse ~file:path ?(title = "# Concept: ") ?(placeholder = "<project>") ?(specs = sections) text =
+(* One concept.md: its sections in the format's order. Missing sections are judged on the merged
+   concept: a page's concept inherits what it omits from its site's. *)
+let parse ~file:path text =
   let problems = ref [] in
-  let add line message hint = problems := { file = path; line; message; hint } :: !problems in
-  let ls = Array.of_list (String.split_on_char '\n' (let t = Text.replace_all text ~sub:"\r\n" ~by:"\n" in if String.ends_with ~suffix:"\n" t then String.sub t 0 (String.length t - 1) else t)) in
+  let add line message hint = problems := { Md.line; message; hint } :: !problems in
+  let ls = Md.lines text in
   let doc_title =
-    match Text.drop_prefix ~prefix:title ls.(0) with
+    match Text.drop_prefix ~prefix:"# Concept: " ls.(0) with
     | Some name when String.trim name <> "" -> String.trim name
-    | _ -> add 1 ("The file must start with \"" ^ title ^ placeholder ^ "\".") "Restore the title line."; ""
+    | _ -> add 1 "The file must start with \"# Concept: <project>\"." "Restore the title line."; ""
   in
-  let index name = let rec go i = function [] -> None | (s : spec) :: r -> if s.name = name then Some i else go (i + 1) r in go 0 specs in
+  let index name = let rec go i = function [] -> None | (s : spec) :: r -> if s.name = name then Some i else go (i + 1) r in go 0 sections in
   let order = ref [] and current = ref None and last = ref (-1) in
   let close () = match !current with Some s -> order := { s with lines = List.rev s.lines } :: !order; current := None | None -> () in
   for i = 1 to Array.length ls - 1 do
@@ -103,7 +92,7 @@ let parse ~file:path ?(title = "# Concept: ") ?(placeholder = "<project>") ?(spe
         close ();
         let name = String.trim name in
         match index name with
-        | None -> add n ("Unknown section " ^ quote name ^ ".") "Use only the sections of the format, in order; put this content into the closest one."
+        | None -> add n ("Unknown section " ^ Md.quote name ^ ".") "Use only the sections of the format, in order; put this content into the closest one."
         | Some _ when List.exists (fun (s : section) -> s.name = name) !order ->
             add n ("Section " ^ name ^ " appears twice.") "Merge both into one section."
         | Some k ->
@@ -115,26 +104,25 @@ let parse ~file:path ?(title = "# Concept: ") ?(placeholder = "<project>") ?(spe
         else (
           match !current with
           | Some s -> current := Some { s with lines = { n; text = line } :: s.lines }
-          | None -> add n ("Text outside any section: " ^ preview line) "Move it under the section it belongs to.")
+          | None -> add n ("Text outside any section: " ^ Md.preview line) "Move it under the section it belongs to.")
   done;
   close ();
   ({ title = doc_title; order = List.rev !order }, List.rev !problems, Array.length ls)
 [@@ocamlformat "disable"]
 
 (* Every required section, in a concept judged whole. *)
-let missing ?(specs = sections) t ~file:path ~last_line =
+let missing t ~last_line =
   List.filter_map
     (fun (s : spec) ->
       if s.optional || find t s.name <> None then None
       else
         Some
           {
-            file = path;
-            line = last_line;
+            Md.line = last_line;
             message = "Missing section " ^ s.name ^ ".";
             hint = "Every decision needs its section; write it even if the answer is short.";
           })
-    specs
+    sections
 
 (* A page's concept over its site's: each section the page writes replaces the site's whole, each it
    omits is the site's, in the format's order. *)
@@ -190,14 +178,6 @@ let text (s : section) = String.concat "\n" (List.map (fun (l : line) -> l.text)
 
 type row = { rn : int; cells : string list }
 
-let cells line =
-  let inner =
-    let s = line in
-    let s = if String.starts_with ~prefix:"|" s then String.sub s 1 (String.length s - 1) else s in
-    if String.ends_with ~suffix:"|" s then String.sub s 0 (String.length s - 1) else s
-  in
-  List.map String.trim (String.split_on_char '|' inner)
-
 (* The data rows of the section's table, and whether its header is [columns]. *)
 let table (s : section) columns =
   let rows, header =
@@ -205,7 +185,7 @@ let table (s : section) columns =
       (fun (rows, header) (l : line) ->
         if not (String.starts_with ~prefix:"|" l.text) then (rows, header)
         else
-          let cs = cells l.text in
+          let cs = Md.cells l.text in
           if String.for_all (fun c -> c = '-' || c = ':' || c = ' ') (String.concat "" cs) then
             (rows, header)
           else if
@@ -226,3 +206,8 @@ let field (s : section) label =
       Option.map (fun v -> (String.trim v, l.n)) (Text.drop_prefix ~prefix:(label ^ ": ") t))
     s.lines
 [@@ocamlformat "disable"]
+
+let%test "citations are whole-word research IDs, by layer and kind" =
+  List.map Id.to_string (citations "V012, SP003 (SV0004) xV001 V12 V000 P1234567 P002.")
+  = [ "V012"; "SP003"; "SV004"; "P002" ]
+  && List.map Id.to_string (ids "V001 P001 V001 SV002" `Voice) = [ "V001"; "SV002" ]

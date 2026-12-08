@@ -87,7 +87,7 @@ let check ~today ~root (pages : (D.page * string * (Rule_id.t -> Lfm_check.Page.
     List.map
       (fun ((p : D.page), intensity, level) ->
         let own, own_findings = read_layer ~today ~layer:R.Page (Filename.concat p.dir "research") in
-        let layers = match site_layer with Some (l, _) -> [ l; own ] | None -> [ own ] in
+        let layers = { RC.site = Option.map fst site_layer; page = own } in
         let site_findings = match site_layer with Some (_, ds) -> ds | None -> [] in
         let research_ds = site_findings @ own_findings @ RC.stands_on layers in
         let concept_file = Filename.concat p.dir Lfm_concept.Concept.file in

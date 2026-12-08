@@ -27,6 +27,8 @@ let to_ymd z =
   let m = if mp < 10 then mp + 3 else mp - 9 in
   ((yoe + (era * 400) + if m <= 2 then 1 else 0), m, d)
 
+let add t n = t + n
+
 (* The same day a year later or earlier; 29 February becomes 1 March, as a calendar does. *)
 let add_years t n =
   let y, m, d = to_ymd t in
@@ -59,6 +61,8 @@ let%test "the epoch, a leap day and a non-day" =
   && parse "2026-02-30" = None
   && parse "2026-1-01" = None
   && parse "17.10.2026" = None
+  && Option.map (fun d -> to_string (add d 1)) (parse "2024-02-28") = Some "2024-02-29"
+  && Option.map (fun d -> to_string (add d (-1))) (parse "2026-01-01") = Some "2025-12-31"
 
 let%prop "every day of years 0 to 9999 round-trips through its text [budget 100ms: 1000 days]" =
   let first = Option.get (of_ymd 0 1 1) and last = Option.get (of_ymd 9999 12 31) in

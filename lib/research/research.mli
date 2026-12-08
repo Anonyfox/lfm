@@ -21,49 +21,65 @@ type layer = Page | Site
 val voice_prefix : layer -> string
 val peer_prefix : layer -> string
 
-type problem = { line : int; message : string; hint : string }
+(** A research ID: [V012] is a page's voice 12, [SP003] a site's peer 3. *)
+module Id : sig
+  type t = private { layer : layer; kind : [ `Voice | `Peer ]; n : int  (** Above zero. *) }
+
+  val of_string : string -> t option
+  (** The prefix, then three to six digits ([V012], [SV0012]), above zero. *)
+
+  val make : layer -> [ `Voice | `Peer ] -> int -> t
+  (** @raise Invalid_argument for a number below 1. *)
+
+  val to_string : t -> string
+  (** At least three digits: [V012]. *)
+end
+
+type problem = Md.problem = { line : int; message : string; hint : string }
+
+(** How a batch began: from zero, or ongoing for what triggered it. *)
+type mode = From_zero | Ongoing of string
 
 type batch = {
   line : int;
   date : Day.t;
-  trigger : string;  (** What triggered an ongoing batch; [""] from zero. *)
+  mode : mode;
   queries : string;
   unreachable : string;
   shortfall : string;  (** Why the minimums are not met, when they are not. *)
 }
 
 type import = { date : Day.t; origin : string }
-type precision = Unknown | Year | Month | Day
 
 type voice = {
   line : int;
-  id : int;
+  id : Id.t;
   platform : string;
   place : string;
   author : string;
-  posted : Day.t option;  (** The first day of the posted period. *)
-  precision : precision;
+  posted : (Day.t * [ `Year | `Month | `Day ]) option;
+      (** The first day of the posted period, and how precise it is; [None]: unknown. *)
   fetched : Day.t option;
   via : string;
   quote : string;
   url : string;
   observer : string;
   imported : import option;
-  batch : int;  (** Index into the file's batches; [-1] before the first heading. *)
+  batch : Day.t option;  (** The date of its batch; [None] before the first batch heading. *)
 }
 
 type voices = { title : string; batches : batch list; entries : voice list }
 
 type peer = {
   line : int;
-  id : int;
+  id : Id.t;
   name : string;
   url : string;
   fetched : Day.t option;
   via : string;
   facts : (string * string) list;
   imported : import option;
-  batch : int;
+  batch : Day.t option;
 }
 
 type grid_row = { line : int; column : string; value : string; peers : int }
@@ -78,12 +94,8 @@ type competitors = {
   gaps : string list;
 }
 
-val lines : string -> string array
-(** The file's lines without endings, CRLF read as LF; problems are numbered from 1 into this. *)
-
 val parse_voices : ?layer:layer -> string -> voices * problem list
-val parse_competitors : ?layer:layer -> string -> competitors * problem list
-val parse_import : string -> int -> (import, problem) result
+(** Entries without a valid ID of the layer are left out; their problem is reported. Problems are
+    numbered into {!Md.lines} of the text. *)
 
-val blockquote : string -> string
-(** Verbatim text as quote lines that parse back to exactly the same text. *)
+val parse_competitors : ?layer:layer -> string -> competitors * problem list

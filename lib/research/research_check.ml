@@ -52,7 +52,7 @@ let finding rule file line message hint = Rule.at rule file ~line message ~fix:h
 (* ── Dates ── *)
 
 (* Tomorrow in UTC may already be today somewhere. *)
-let calendar_limit today = today + 1
+let calendar_limit today = Day.add today 1
 
 let date_window ~add ~today ~label ~batch ~line day =
   let hint = "Use the actual " ^ String.lowercase_ascii label ^ " date during this batch." in
@@ -62,7 +62,7 @@ let date_window ~add ~today ~label ~batch ~line day =
       if d > calendar_limit today then
         add substance line (label ^ " date " ^ Day.to_string d ^ " is in the future.") hint;
       match batch with
-      | Some b when d < b - 1 || d > b + 7 ->
+      | Some b when d < Day.add b (-1) || d > Day.add b 7 ->
           add substance line
             (Printf.sprintf "%s %s, outside its batch of %s." label (Day.to_string d)
                (Day.to_string b))
@@ -138,16 +138,17 @@ let made_up ~add ~line url =
       "Link the page where the item can be reopened, or remove the entry: research is only what \
        someone really wrote or a page really shows."
 
-let sequence ~add ~prefix entries =
+(* One file's IDs, all of its layer and kind. *)
+let sequence ~add entries =
   let seen = Hashtbl.create 64 in
   List.iteri
-    (fun k (id, line) ->
+    (fun k ((id : R.Id.t), line) ->
       if Hashtbl.mem seen id then
-        add format line (Printf.sprintf "%s%03d is used twice." prefix id)
+        add format line (R.Id.to_string id ^ " is used twice.")
           "IDs are never reused; give the later entry the next free number."
-      else if id <> k + 1 then
+      else if id.n <> k + 1 then
         add format line
-          (Printf.sprintf "Expected %s%03d here, found %s%03d." prefix (k + 1) prefix id)
+          (Printf.sprintf "Expected %s here, found %s." (R.Id.to_string (R.Id.make id.layer id.kind (k + 1))) (R.Id.to_string id))
           "IDs continue without gaps across batches and are never renumbered once cited.";
       Hashtbl.replace seen id ())
     entries
@@ -165,22 +166,19 @@ let url_key u =
   let u = Utf8.lowercase u in
   if String.ends_with ~suffix:"/" u then String.sub u 0 (String.length u - 1) else u
 
-(* The day of an entry's batch; an entry before the first batch heading has none. *)
-let batch_day (batches : R.batch list) i =
-  if i < 0 then None else Option.map (fun (b : R.batch) -> b.date) (List.nth_opt batches i)
+let trigger (b : R.batch) = match b.mode with R.Ongoing t -> t | R.From_zero -> ""
 
-let own_voices ~add ~today ~layer (v : R.voices) =
+let own_voices ~add ~today (v : R.voices) =
   let quotes = Hashtbl.create 64 in
-  let prefix = R.voice_prefix layer in
   List.iter
     (fun (e : R.voice) ->
-      let batch = batch_day v.batches e.batch in
+      (* An import keeps its original fetch date, outside the batch that imported it. *)
       let batch =
         match e.imported with
-        | Some imp -> import ~add ~today ~batch ~line:e.line ~fetched:e.fetched imp; None
-        | None -> batch
+        | Some imp -> import ~add ~today ~batch:e.batch ~line:e.line ~fetched:e.fetched imp; None
+        | None -> e.batch
       in
-      dates ~add ~today ~batch ~line:e.line ~posted:e.posted ~fetched:e.fetched;
+      dates ~add ~today ~batch ~line:e.line ~posted:(Option.map fst e.posted) ~fetched:e.fetched;
       (match placeholder (String.concat " " [ e.quote; e.platform; e.place; e.url ]) with
       | Some p -> add substance e.line ("Template placeholder " ^ p ^ " left in an entry.") "Replace it with the real text or source, or remove the entry."
       | None -> ());
@@ -188,34 +186,32 @@ let own_voices ~add ~today ~layer (v : R.voices) =
       let key = quote_key e.quote in
       if key <> "" then
         match Hashtbl.find_opt quotes key with
-        | Some first -> add substance e.line (Printf.sprintf "Same quote as %s%03d." prefix first) "Keep the original source once; reposts are not new voices."
+        | Some first -> add substance e.line ("Same quote as " ^ R.Id.to_string first ^ ".") "Keep the original source once; reposts are not new voices."
         | None -> Hashtbl.replace quotes key e.id)
     v.entries;
-  sequence ~add ~prefix (List.map (fun (e : R.voice) -> (e.id, e.line)) v.entries);
+  sequence ~add (List.map (fun (e : R.voice) -> (e.id, e.line)) v.entries);
   List.iter
     (fun (b : R.batch) ->
-      match placeholder (String.concat " " [ b.queries; b.unreachable; b.trigger ]) with
+      match placeholder (String.concat " " [ b.queries; b.unreachable; trigger b ]) with
       | Some p -> add substance b.line ("Template placeholder " ^ p ^ " left in a batch heading.") "Write the actual queries and unreachable platforms."
       | None -> ())
     v.batches
 [@@ocamlformat "disable"]
 
-let own_competitors ~add ~today ~layer (c : R.competitors) =
+let own_competitors ~add ~today (c : R.competitors) =
   let urls = Hashtbl.create 32 in
-  let prefix = R.peer_prefix layer in
   List.iter
     (fun (p : R.peer) ->
-      let batch = batch_day c.batches p.batch in
       let batch =
         match p.imported with
-        | Some imp -> import ~add ~today ~batch ~line:p.line ~fetched:p.fetched imp; None
-        | None -> batch
+        | Some imp -> import ~add ~today ~batch:p.batch ~line:p.line ~fetched:p.fetched imp; None
+        | None -> p.batch
       in
       dates ~add ~today ~batch ~line:p.line ~posted:None ~fetched:p.fetched;
       (match List.filter (fun f -> not (List.mem_assoc f p.facts)) R.peer_fields with
       | [] -> ()
       | missing ->
-          add format p.line (Printf.sprintf "%s%03d lacks %s." prefix p.id (String.concat ", " missing))
+          add format p.line (Printf.sprintf "%s lacks %s." (R.Id.to_string p.id) (String.concat ", " missing))
             "Record every fact on its own \"- Fact: value\" line; write none when the page shows nothing.");
       (match placeholder (String.concat " " (p.name :: p.url :: List.map snd p.facts)) with
       | Some ph -> add substance p.line ("Template placeholder " ^ ph ^ " left in an entry.") "Replace it with what the page shows."
@@ -224,11 +220,11 @@ let own_competitors ~add ~today ~layer (c : R.competitors) =
       let key = url_key p.url in
       match Hashtbl.find_opt urls key with
       | Some first ->
-          add substance p.line (Printf.sprintf "Same page as %s%03d." prefix first)
+          add substance p.line ("Same page as " ^ R.Id.to_string first ^ ".")
             "Analyze each competitor once; later changes belong in an ongoing batch as a new entry only if the page changed."
       | None -> Hashtbl.replace urls key p.id)
     c.entries;
-  sequence ~add ~prefix (List.map (fun (p : R.peer) -> (p.id, p.line)) c.entries);
+  sequence ~add (List.map (fun (p : R.peer) -> (p.id, p.line)) c.entries);
   match List.rev c.entries with
   | [] -> ()
   | last :: _ ->
@@ -264,7 +260,7 @@ let read ~today ~layer ~dir ?voices ?competitors () =
       (fun text ->
         let v, ps = R.parse_voices ~layer text in
         List.iter (fun (p : R.problem) -> at vfile format p.line p.message p.hint) ps;
-        own_voices ~add:(at vfile) ~today ~layer v;
+        own_voices ~add:(at vfile) ~today v;
         v)
       voices
   in
@@ -273,7 +269,7 @@ let read ~today ~layer ~dir ?voices ?competitors () =
       (fun text ->
         let c, ps = R.parse_competitors ~layer text in
         List.iter (fun (p : R.problem) -> at cfile format p.line p.message p.hint) ps;
-        own_competitors ~add:(at cfile) ~today ~layer c;
+        own_competitors ~add:(at cfile) ~today c;
         c)
       competitors
   in
@@ -296,31 +292,35 @@ let strays ~dir names =
 
 (* ── The research a page stands on ── *)
 
-let shortfalls layers =
+type stack = { site : layer option; page : layer }
+
+let layers s = Option.to_list s.site @ [ s.page ]
+
+let shortfalls s =
   List.concat_map
     (fun (l : layer) ->
       List.filter_map
         (fun (b : R.batch) -> if b.shortfall = "" then None else Some b.shortfall)
         ((match l.voices with Some v -> v.batches | None -> [])
         @ match l.competitors with Some c -> c.batches | None -> []))
-    layers
+    (layers s)
   |> List.fold_left (fun acc s -> if List.mem s acc then acc else acc @ [ s ]) []
 
 (* The nearest layer (the page's before the site's) whose file has a batch: where a finding about the
    whole research is reported, so the agent finds it in the file it is adding to. *)
-let nearest layers has = List.find_opt has (List.rev layers)
+let nearest s has = List.find_opt has (s.page :: Option.to_list s.site)
 
-(* Balance, minimums and cross-layer duplicates of the research one page stands on. [layers] are the
-   site's layer, then the page's. *)
-let stands_on layers =
+(* Balance, minimums and cross-layer duplicates of the research one page stands on. *)
+let stands_on stack =
   let findings = ref [] in
   let add rule file line message hint = findings := finding rule file line message hint :: !findings in
-  let waived = shortfalls layers <> [] in
-  let voices = List.concat_map (fun l -> match l.voices with Some v -> v.entries | None -> []) layers in
-  let peers = List.concat_map (fun l -> match l.competitors with Some c -> c.entries | None -> []) layers in
+  let waived = shortfalls stack <> [] in
+  let voices = List.concat_map (fun l -> match l.voices with Some v -> v.entries | None -> []) (layers stack) in
+  let peers = List.concat_map (fun l -> match l.competitors with Some c -> c.entries | None -> []) (layers stack) in
+  let page = stack.page in
   (* A page repeating its site's research. *)
-  (match layers with
-  | [ site; page ] when site.layer = R.Site ->
+  (match stack.site with
+  | Some site ->
       let quotes = Hashtbl.create 64 and urls = Hashtbl.create 32 in
       Option.iter (fun (v : R.voices) -> List.iter (fun (e : R.voice) -> Hashtbl.replace quotes (quote_key e.quote) e.id) v.entries) site.voices;
       Option.iter (fun (c : R.competitors) -> List.iter (fun (p : R.peer) -> Hashtbl.replace urls (url_key p.url) p.id) c.entries) site.competitors;
@@ -330,7 +330,7 @@ let stands_on layers =
             (fun (e : R.voice) ->
               match Hashtbl.find_opt quotes (quote_key e.quote) with
               | Some id when quote_key e.quote <> "" ->
-                  add substance (voices_path page) e.line (Printf.sprintf "Same quote as SV%03d of the site." id)
+                  add substance (voices_path page) e.line ("Same quote as " ^ R.Id.to_string id ^ " of the site.")
                     "The site's research already holds it, and every page stands on it; remove it here."
               | _ -> ())
             v.entries)
@@ -341,16 +341,15 @@ let stands_on layers =
             (fun (p : R.peer) ->
               match Hashtbl.find_opt urls (url_key p.url) with
               | Some id ->
-                  add substance (competitors_path page) p.line (Printf.sprintf "Same page as SP%03d of the site." id)
+                  add substance (competitors_path page) p.line ("Same page as " ^ R.Id.to_string id ^ " of the site.")
                     "The site's research already analyzes it, and every page stands on it; remove it here."
               | None -> ())
             c.entries)
         page.competitors
-  | _ -> ());
-  let page = List.nth layers (List.length layers - 1) in
+  | None -> ());
   let vbatches l = match l.voices with Some v -> v.batches | None -> [] in
   let cbatches l = match l.competitors with Some c -> c.batches | None -> [] in
-  (match nearest layers (fun l -> vbatches l <> []) with
+  (match nearest stack (fun l -> vbatches l <> []) with
   | None -> ()
   | Some at ->
       let file = voices_path at and line = (List.hd (vbatches at)).line in
@@ -360,8 +359,8 @@ let stands_on layers =
         (fun (e : R.voice) ->
           let k = Utf8.lowercase e.platform in
           Hashtbl.replace platforms k (1 + Option.value ~default:0 (Hashtbl.find_opt platforms k));
-          match (e.precision, e.posted) with
-          | R.Day, Some d -> incr dated; Hashtbl.replace days d (1 + Option.value ~default:0 (Hashtbl.find_opt days d))
+          match e.posted with
+          | Some (d, `Day) -> incr dated; Hashtbl.replace days d (1 + Option.value ~default:0 (Hashtbl.find_opt days d))
           | _ -> ())
         voices;
       let total = List.length voices and np = Hashtbl.length platforms in
@@ -385,7 +384,7 @@ let stands_on layers =
                 (Printf.sprintf "%d of %d dated voices were posted on %s." n !dated (Day.to_string d))
                 "One thread or campaign dominates; spread across sources and time.")
           (List.sort compare (List.of_seq (Hashtbl.to_seq days))));
-  (match nearest layers (fun l -> cbatches l <> []) with
+  (match nearest stack (fun l -> cbatches l <> []) with
   | Some at when List.length peers < R.min_peers && not waived ->
       add balance (competitors_path at) (List.hd (cbatches at)).line
         (Printf.sprintf "%d peers; the research this page stands on needs %d." (List.length peers) R.min_peers)
@@ -424,7 +423,8 @@ let maxo l =
 let mino l =
   List.fold_left (fun acc d -> match acc with Some m when m <= d -> acc | _ -> Some d) None l
 
-let summary layers =
+let summary stack =
+  let layers = layers stack in
   let voices = List.concat_map (fun (l : layer) -> match l.voices with Some v -> v.entries | None -> []) layers in
   let peers = List.concat_map (fun (l : layer) -> match l.competitors with Some c -> c.entries | None -> []) layers in
   let batches =
@@ -445,11 +445,11 @@ let summary layers =
     Hashtbl.fold (fun k n acc -> (Hashtbl.find names k, n) :: acc) counts []
     |> List.sort (fun (a, n) (b, m) -> if n <> m then compare m n else compare a b)
   in
-  let posted = List.filter_map (fun (e : R.voice) -> e.posted) voices in
+  let posted = List.filter_map (fun (e : R.voice) -> Option.map fst e.posted) voices in
   let fetched = maxo (List.filter_map (fun (e : R.voice) -> e.fetched) voices) in
   let recent d = match fetched with Some f -> d >= Day.add_years f (-1) | None -> true in
   {
-    shortfalls = shortfalls layers;
+    shortfalls = shortfalls stack;
     voices = List.length voices;
     peers = List.length peers;
     batches = List.length batches;
@@ -521,7 +521,8 @@ let%fixture good_competitors =
 (* One standalone page's research, checked whole. *)
 let%fixture check ?(today = today ()) ?voices ?competitors () =
   let l, own = read ~today ~layer:R.Page ~dir:"research" ?voices ?competitors () in
-  (own @ stands_on [ l ], summary [ l ], l)
+  let stack = { site = None; page = l } in
+  (own @ stands_on stack, summary stack, l)
 
 let%fixture found (ds, _, _) rule text =
   List.exists
@@ -645,7 +646,7 @@ let%test "a year, an adjacent author and a named shortfall" =
   let t = replace t "\xc2\xb7 creator \xc2\xb7" "\xc2\xb7 adjacent \xc2\xb7" in
   let t = replace t "unreachable: Instagram (login wall)" "unreachable: Instagram (login wall) \xc2\xb7 shortfall: niche has few public voices" in
   let v, ps = R.parse_voices t in
-  ps = [] && (List.hd v.entries).precision = R.Year && (List.hd v.batches).shortfall = "niche has few public voices"
+  ps = [] && Option.map snd (List.hd v.entries).posted = Some `Year && (List.hd v.batches).shortfall = "niche has few public voices"
   && (not (found (check ~voices:t ()) balance "needs"))
   && not (found (check ~voices:(replace t "posted 2021" "posted 2026-10") ()) substance "")
 [@@ocamlformat "disable"]
@@ -678,7 +679,6 @@ let%test "imports keep their original fetch date and are counted" =
   (not (found r format "")) && (not (found r substance "outside its batch"))
   && s.voices = 2 && s.peers = 1
   && (match l.voices with Some vs -> (match (List.nth vs.entries 1).imported with Some i -> i.origin = "home V014" | None -> false) | None -> false)
-  && List.for_all (fun line -> Result.is_error (R.parse_import line 1)) [ "Imported: nonsense"; "Imported: 2026-10-17 from "; "Imported: 2026-02-30 from home V014" ]
   && List.for_all
        (fun (a, b, want) -> found (check ~voices:(replace v a b) ~competitors:c ()) substance want)
        [
@@ -719,17 +719,6 @@ let%test "an invalid or repeated import line, and a duplicate peer behind an imp
 
 (* ── Fuzzed: any text, and texts stitched from real research lines ── *)
 
-let%prop "verbatim text survives as a quote, whatever it holds [budget 200ms: 300 texts]" =
- fun (text : string) ->
-  let text = Text.replace_all text ~sub:"\r" ~by:"" in
-  let file =
-    "# Human voices: X\n\n\
-     ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n\
-     ### V001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched 2026-10-17 \
-     \xc2\xb7 via fetch\n" ^ R.blockquote text ^ "\n<https://www.forum-espresso.net/a>\n"
-  in
-  match (fst (R.parse_voices file)).entries with [ e ] -> e.quote = text | _ -> false
-
 (* Lines of both files, shuffled and cut: the shapes a confused writer produces. *)
 let%fixture stitched () =
   let pool =
@@ -751,7 +740,7 @@ let%prop
     "parsing and checking never raise, and every problem points inside the file [budget 400ms: 500 \
      texts]" =
   Fennec_hunt_prop.forall ~count:500 (stitched ()) (fun text ->
-      let n = Array.length (R.lines text) in
+      let n = Array.length (Md.lines text) in
       let inside (ps : R.problem list) =
         List.for_all (fun (p : R.problem) -> p.line >= 1 && p.line <= n) ps
       in
@@ -788,8 +777,8 @@ let%test "a page stands on its site's research: counted together, a repeat of it
     read ~today:(today ()) ~layer:R.Page ~dir:"pricing/research" ~voices:good_voices
       ~competitors:good_competitors ()
   in
-  let ds = stands_on [ site; page ] in
-  let s = summary [ site; page ] in
+  let ds = stands_on { site = Some site; page } in
+  let s = summary { site = Some site; page } in
   s.voices = 3 && s.peers = 1
   && List.exists
        (fun (d : Diagnostic.t) ->
@@ -816,7 +805,7 @@ let%test "a page without research of its own is judged at the site's files" =
           || l.file = "_research/human-voices.md"
           || l.file = "about/research/competitor-analysis.md"
       | None -> false)
-    (stands_on [ site; page ])
+    (stands_on { site = Some site; page })
 
 let%test "a made-up source and a stray file in research are named" =
   let ds, _, _ =
