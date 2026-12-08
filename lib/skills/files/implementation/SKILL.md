@@ -50,7 +50,8 @@ the whole page as a visitor does, on a phone and on a desktop.
 
 - `lfm.json`: the page's config and its data; in a site, merged over `lfm-root.json`.
 - `page.html`: the template, a strict Jinja subset. `page.css` and `page.js` (or `page.ts`, `page.jsx`,
-  `page.tsx`) are its style and script entries; npm imports resolve through a `package.json` at the root.
+  `page.tsx`) are its style and script entries; lfm init writes both with only a comment, and an entry
+  with no code ships nothing. npm imports resolve through a `package.json` at the root.
 - Any other file (images, fonts, video) ships only when referenced by a relative path from the file that
   names it; lfm hashes it under `/_assets/` or inlines it. `public/` ships verbatim.
 - `output/` (`_output/` in a site) is what lfm writes. Never edit it.

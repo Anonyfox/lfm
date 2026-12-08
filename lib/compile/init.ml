@@ -33,6 +33,18 @@ let page_html =
 </html>
 |}
 
+(* A page's stylesheet and script: comments only, so they ship nothing until written, and plant no
+   font, colour or layout for a generator to keep. *)
+let page_css =
+  {|/* The page's styles: type, palette, form and motion as concept.md decides them. lfm bundles and
+   minifies this file; a page with no styles here ships none. */
+|}
+
+let page_js =
+  {|// The page's script, for the interaction concept.md plans. lfm bundles it as a module; a page with
+// no code here ships no script. Delete the file if the page needs none.
+|}
+
 (* The share card: an SVG template lfm renders per page as the 1200×630 image platforms show.
    Shapes only, so it needs no font; text on it needs a .ttf or .otf beside it. *)
 let share_svg =
@@ -61,8 +73,8 @@ lfm compiles the pages here into static output and refuses broken, slow, inacces
   your agent loads them, and hooks your agent. `lfm skills <topic>` prints one without installing.
 - With hooks, every edit answers with what changed and the next step; without, run `lfm compile` after
   each change. Its `next` line names the phase and its skill: research, design, implementation, deploy.
-- A page is a folder with `lfm.json` (its config and data), `page.html` (its template), optional
-  `page.css` and `page.js`, its `research/` and `concept.md`. A site root has `lfm-root.json`, which
+- A page is a folder with `lfm.json` (its config and data), `page.html` (its template),
+  `page.css` and `page.js` (ship nothing while empty), its `research/` and `concept.md`. A site root has `lfm-root.json`, which
   every page inherits.
 - Never edit `output/` or `_output/`; deploy it as it is once the next step says deploy. 0 errors and
   0 warnings in an earlier phase is not done, and research and concept rules cannot be switched off.
@@ -127,6 +139,8 @@ let plan ~site dir =
                    ("title", title); ("description", "What " ^ title ^ " offers, in one sentence.");
                  ]) );
           ("index/page.html", page_html);
+          ("index/page.css", page_css);
+          ("index/page.js", page_js);
         ]
         @ List.map (fun (f, c) -> ("index/" ^ f, c)) (research title),
         `Site )
@@ -139,6 +153,8 @@ let plan ~site dir =
                    ("title", title); ("description", "What " ^ title ^ " offers, in one sentence.");
                  ]) );
           ("page.html", page_html);
+          ("page.css", page_css);
+          ("page.js", page_js);
         ]
         @ research title,
         `Site_page )
@@ -155,6 +171,8 @@ let plan ~site dir =
                  ]
               @ [ social_image "share.svg" ]) );
           ("page.html", page_html);
+          ("page.css", page_css);
+          ("page.js", page_js);
           ("share.svg", share_svg);
           ("AGENTS.md", agents);
           ("CLAUDE.md", "@AGENTS.md\n");
@@ -211,3 +229,32 @@ let%test "titles from folder names" =
   title_of "my-offer" = "My offer"
   && title_of "Blog_Posts" = "Blog posts"
   && title_of "___" = "New page"
+
+let%test "every page init makes has page.css and page.js, written as comments only" =
+  Lfm_testkit.with_temp_dir "lfm-init" @@ fun dir ->
+  let names p = List.map (fun (f, _) -> Filename.basename f) p.files in
+  let has p =
+    List.mem "page.css" (names p)
+    && List.mem "page.js" (names p)
+    && List.for_all
+         (fun (f, c) ->
+           match Filename.extension f with
+           | ".css" -> String.starts_with ~prefix:"/*" c && String.ends_with ~suffix:"*/\n" c
+           | ".js" ->
+               List.for_all
+                 (fun l -> l = "" || String.starts_with ~prefix:"//" l)
+                 (String.split_on_char '\n' c)
+           | _ -> true)
+         p.files
+  in
+  match
+    (plan ~site:false (Filename.concat dir "one"), plan ~site:true (Filename.concat dir "site"))
+  with
+  | Ok one, Ok site -> (
+      has one && has site
+      && Result.is_ok (apply site)
+      &&
+      match plan ~site:false (Filename.concat dir "site/pricing") with
+      | Ok p -> has p
+      | Error _ -> false)
+  | _ -> false

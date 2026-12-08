@@ -449,7 +449,8 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
               | Some code -> [ { shared = chunks <> []; code; kind = Script (out, chunks) } ]
               | None -> [])
         in
-        let items = styles @ scripts in
+        (* A stylesheet or script that compiles to nothing (only comments) ships nothing. *)
+        let items = List.filter (fun i -> String.trim i.code <> "") (styles @ scripts) in
         let html =
           Option.value ~default:p.html (Hashtbl.find_opt media_html p.page.path)
           |> Share.fill ~page:p.value

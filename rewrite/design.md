@@ -1018,8 +1018,8 @@ not ours.
 pricing/
   lfm.json      config; its presence makes the folder a page
   page.html     the template (required unless every deliverable sells only through shops, 6.6)
-  page.css      CSS entry, through Lightning CSS (optional)
-  page.js       JS entry, through esbuild (optional; or page.jsx / page.ts / page.tsx)
+  page.css      CSS entry, through Lightning CSS (init writes it; empty ships nothing)
+  page.js       JS entry, through esbuild (init writes it; or page.jsx / page.ts / page.tsx)
   public/       copied verbatim to the page's output folder (6.2, Fixed-URL files)
   concept.md  research/  deliverables/ …   phases and deliverables
   hero.jpg …    any file, shipped only when referenced
@@ -3609,8 +3609,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      (`/private/var`), so esbuild's entry points matched no entry. The bridge now gives every path one
      spelling. `test/e2e/` runs the built binary in fresh processes for cases like this one, which
      only a real process shows.
-   - **Open:** section 11 says lfm init writes `page.css` and `page.js`; it writes neither, and the
-     skills call both optional. Either init writes them or section 11 changes.
+   - **lfm init writes `page.css` and `page.js`** (decided 2026-12-08, section 11 stands): comments
+     only, planting no defaults, and a stylesheet or script that compiles to nothing ships no tag.
 6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
