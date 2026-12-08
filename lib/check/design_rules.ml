@@ -730,7 +730,7 @@ let family a v i = Stock.first_family (get a v i Styles.Font_family)
 let visually_hidden a i =
   List.exists (fun c -> c = "sr-only" || c = "visually-hidden") (classes a i)
   ||
-  (* Absolute and clipped to a pixel, as sr-only does; inline elements have no box of their own. *)
+  (* Absolute and clipped to a pixel, as sr-only does. *)
   let _, _, w, h = Styles.box a.c phone i in
   Styles.rendered a.c phone i && get a phone i Styles.Position = "absolute" && (w <= 1. || h <= 1.)
 
@@ -1523,12 +1523,13 @@ let imagery a =
       || a.shown.(i)
          && (Dom.is a.d i t_img || Dom.is a.d i t_video || Dom.is a.d i t_canvas
             || (Dom.foreign a.d i
-               && Dom.name a.d i = "svg"
-               && (let p = Dom.parent a.d i in
-                   p < 0 || not (Dom.foreign a.d p))
-               &&
+                && Dom.name a.d i = "svg"
+                && (let p = Dom.parent a.d i in
+                    p < 0 || not (Dom.foreign a.d p))
+                && not (Styles.available a.c)
+               ||
                let _, _, w, _ = Styles.box a.c phone i in
-               w = 0. || w >= 64.)
+               w >= 64.)
             || Text.contains (get a phone i Styles.Background_image) "url("))
     (range a.n)
 

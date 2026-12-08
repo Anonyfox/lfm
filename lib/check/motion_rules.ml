@@ -132,7 +132,7 @@ let reduced_check =
       end)
 
 let hidden_check =
-  Check.page "ux.hidden-start" [ hidden_start ] (fun c ->
+  Check.page ~explains:Layout_rules.headless "ux.hidden-start" [ hidden_start ] (fun c ->
       let d = Ctx.dom c in
       if Styles.available c then
         let rec first i =
@@ -211,6 +211,15 @@ let%test "hidden start: opacity, visibility or an invisible first frame, on the 
        "<style>h1{opacity:0}</style><h1 data-reason=\"R12: the hero fades in on purpose\">T</h1>"
        "ux.hidden-start"
   && quiet "<h1>T</h1>" "ux.hidden-start"
+
+let%test "a heading that starts hidden is one finding: the first screen's missing heading folds in"
+    =
+  let ids s = List.map fst (Probe.found ~styled:true (checks @ Layout_rules.checks) s) in
+  let hidden = ids "<style>h1{opacity:0}</style><h1>T</h1><a href=/x>x</a>" in
+  List.mem "ux.hidden-start" hidden
+  && (not (List.mem "layout.first-screen" hidden))
+  && List.mem "layout.first-screen"
+       (ids "<div style=\"height:2000px\"></div><h1>T</h1><a href=/x>x</a>")
 
 let%test "reduced motion: moving animations, slow transform transitions and smooth scrolling" =
   let moving =

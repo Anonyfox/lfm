@@ -55,3 +55,5 @@ blitz-html = { path = "vendor/blitz-html" }
 # Stylo with prefers-reduced-motion for Servo builds (lfm's patch, to be offered upstream).
 stylo = { path = "vendor/stylo" }
 stylo_atoms = { path = "vendor/stylo_atoms" }
+# Taffy with fit-content sizing for single-line flex containers (lfm's patch, to be offered upstream).
+taffy = { path = "vendor/taffy" }

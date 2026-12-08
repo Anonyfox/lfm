@@ -3685,7 +3685,65 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      only a real process shows.
    - **lfm init writes `page.css` and `page.js`** (decided 2026-12-08, section 11 stands): comments
      only, planting no defaults, and a stylesheet or script that compiles to nothing ships no tag.
-6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes.
+6. **The layout and script tiers** (Blitz, quickjs-ng), as soon as the spike passes. In slices, each
+   shipped with its rules, tests and a check against real pages and Chrome (decided 2026-12-08):
+   1. **Geometry and the first layout rules** (done, below).
+   2. **Line geometry**: where each text run breaks, from Parley's lines, for `layout.split` (a
+      number torn from its unit, a short compound torn at its hyphen).
+   3. **Paint order and frames of the page**: what paints over what, from Blitz's stacking contexts,
+      for `layout.covered` (text under a pinned layer in every frame) and `layout.empty` (a stretch
+      of the page with nothing legible).
+   4. **Contrast** on the ground the text really has: flat colours first, then the recorded paint
+      commands (gradients, images with their known pixels).
+   5. **Engine gaps reported as unverified**, under a rule that names the gap (sticky, scrolling
+      boxes, container queries, subgrid, 3D transforms, SVG internals), until each is closed.
+   6. **Image hints and critical CSS** from first-screen geometry, in the assemble stage.
+   7. **Frames** rendered on demand and served by `lfm dev` at `/_dev/frames/`.
+   8. **Scripts** (tier 3): quickjs-ng with a DOM bound to Blitz and a virtual clock; the runtime
+      probe, scripts on against off, script-driven motion. The engine crate is a new dependency and
+      waits for the owner's approval.
+   9. **Lantern metrics and the four Lighthouse scores** (`lighthouse.*`).
+   10. **CPU and animation rules**: the CSS ones first; the JS ones need a syntax tree (oxc, a new
+       dependency, approval first).
+
+   **Slice 1, geometry and the first layout rules** (2026-12-08):
+   - **Boxes are where things show.** The style model's box is now what `getBoundingClientRect`
+     answers on the unscrolled page:
+     - every 2D transform on the way applied (Blitz resolves them during layout);
+     - an inline element without a box of its own (a link in a paragraph) gets the union of its
+       line fragments, from one walk of each inline root's lines.
+   - **Engine gaps found by checking real pages against Chrome, and closed** (each a vendored patch,
+     to be offered upstream):
+     - The bundled fallback font was registered but answered no generic family, so text without a
+       shipped font had no glyphs and laid out at zero width. Every generic family is the fallback
+       now. Text measures as it should, and boxes are real.
+     - Blitz hid `<noscript>` only under `@media (scripting)`, which Stylo's servo mode never
+       matches; since lfm parses with scripting on, its markup showed as one long line of text. The
+       UA stylesheet hides it unconditionally.
+     - **Taffy 0.16.1 is vendored** with one patch: a single-line flex container sized against
+       definite space (a button in a column aligned to the start, an inline-flex box, an absolute
+       box) took its max-content width; it is fit-content now, as in browsers. Two false
+       overflow findings on horizon came from this.
+   - **Rules that guessed around the missing geometry dropped their guesses**: `design.ground`
+     counted every inline element as "size unknown", `design.media` and the text-wall check counted
+     every zero-sized SVG as media. Inline elements and SVGs have real sizes now; only a page without
+     styles is unknown.
+   - **The layout family** (`layout_rules.ml`), each a warning at phone, tablet and desktop width,
+     ported from Go's `release.layout` and split into one rule per defect:
+     - `layout.overflow`: the page scrolls sideways; names the outermost elements past the edge.
+       Fixed layers, clipped and scrolling content, and a root that clips are left out, as browsers
+       leave them out.
+     - `layout.first-screen`: no legible h1, or no link, button or field, before scrolling. A page
+       without any h1 is left to `seo.headings`; a heading that starts hidden folds in under
+       `ux.hidden-start`, and a script's empty shell folds both findings in under
+       `html.client-shell` (one root cause, one finding).
+     - `layout.small-text`: text rendering under 9 px, SVG text scaled by its viewBox and transform
+       attributes, text in `title`, `desc`, `defs` and other unpainted SVG elements left out.
+   - **Checked on horizon's 20 built pages**: one finding remains, SVG labels at 8.96 px, the size
+     Chrome measures. 137 → 145 check tests; budgets: one page 21 ms, 150 pages cold 254–280 ms, warm
+     207 ms.
+   - **Open in this slice's area**: the elements inside an inline SVG have no boxes yet (only the svg
+     itself); `transform: scale()` on HTML text is not yet applied to its font size.
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

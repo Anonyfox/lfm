@@ -28,7 +28,10 @@ let count nodes =
   (!words, !size)
 
 let check =
-  Check.page ~explains:Seo_rules.absent "html.client-shell" [ client_shell ] (fun c ->
+  Check.page
+    ~explains:(fun d -> Seo_rules.absent d || Layout_rules.blank_first_screen d)
+    "html.client-shell" [ client_shell ]
+    (fun c ->
       let d = Ctx.dom c in
       let module_ = ref false and mount = ref false and body = ref (-1) and heading = ref false in
       for i = 0 to Dom.length d - 1 do
@@ -69,11 +72,12 @@ let%test "a client-rendered shell is one finding, with what it leaves missing fo
   let shell =
     {|<!doctype html><meta charset=utf-8><body><div id="app"></div><script type="module" src="/a.js"></script>|}
   in
-  let all = Probe.found (checks @ Seo_rules.checks) shell in
+  let all = Probe.found ~styled:true (checks @ Seo_rules.checks @ Layout_rules.checks) shell in
   let msgs = List.map snd all and ids = List.map fst all in
   List.mem "html.client-shell" ids
   && (not (List.mem "seo.headings" ids))
   && (not (List.mem "seo.content" ids))
+  && (not (List.mem "layout.first-screen" ids))
   && List.mem "seo.metadata" ids (* no canonical is an error: never folded away *)
   && List.exists (fun m -> Text.contains m "empty shell") msgs
 

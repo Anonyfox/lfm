@@ -1130,11 +1130,11 @@ slot {
     }
 }
 
-/* Hide noscript elements if scripting is enabled */
-@media (scripting) {
-    noscript {
-        display: none !important;
-    }
+/* Hide noscript elements if scripting is enabled.
+ * lfm: always, unconditionally: pages are parsed with scripting on, as browsers parse them, so a
+ * noscript holds its markup as text, and Stylo's servo mode never matches the (scripting) query. */
+noscript {
+    display: none !important;
 }
 
 @media print {

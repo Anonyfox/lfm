@@ -83,7 +83,9 @@ val base : doc -> string
 (** The URL the page was styled at: what its references resolve against. *)
 
 val box : doc -> variant:int -> int -> float * float * float * float
-(** The border box: x, y from the page's top left, width, height, in CSS pixels. *)
+(** The border box where it shows, as [getBoundingClientRect] answers on the unscrolled page: x, y
+    from the page's top left, width, height, in CSS pixels, after every 2D transform; for an inline
+    element without a box of its own (a link in a paragraph), the union of its line fragments. *)
 
 val hover_lifted : doc -> int * int option
 (** How many elements a [:hover] rule moves up (a [transform] or [translate] that lifts it), and the

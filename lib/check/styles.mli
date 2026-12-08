@@ -86,7 +86,9 @@ val rendered : Ctx.t -> variant -> int -> bool
 (** The element has a box in this variant. Without styles, every element counts as rendered. *)
 
 val box : Ctx.t -> variant -> int -> float * float * float * float
-(** x, y, width, height of the border box from the page's top left; zeros without styles. *)
+(** x, y, width, height of the border box where it shows, from the page's top left: transforms
+    applied, an inline element's line fragments joined ({!Lfm_native.Style.box}); zeros without
+    styles. *)
 
 val animation : Ctx.t -> string -> Lfm_native.Style.animation option
 (** An [@keyframes] animation the page runs, by name. *)

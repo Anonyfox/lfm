@@ -776,7 +776,7 @@ let%test "page.jsx is a script entry [budget 400ms: one compile with esbuild]" =
           );
           ("page.jsx", "/** @jsx h */\nconst h = (t) => t;\ndocument.body.dataset.jsx = <b />;");
           ( "page.html",
-            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"><meta property="og:type" content="website"><meta property="og:url" content="{{ page.url }}"><meta property="og:title" content="{{ page.title }}"><meta property="og:image" content="{{ page.socialImage.src }}"></head><body><main><h1>T</h1><p>x</p></main></body></html>|}
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"><meta property="og:type" content="website"><meta property="og:url" content="{{ page.url }}"><meta property="og:title" content="{{ page.title }}"><meta property="og:image" content="{{ page.socialImage.src }}"></head><body><main><h1>T</h1><p>x</p><button type="button">Show the price</button></main></body></html>|}
           );
         ]
   with

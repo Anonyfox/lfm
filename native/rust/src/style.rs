@@ -15,8 +15,10 @@
 //! - V × E row ids, `u32::MAX` where the element has no box (`display: none` or inside it,
 //!   template content). The variants: each viewport in light, each in dark, then the first viewport
 //!   in light with reduced motion requested;
-//! - V × E boxes of four f32: x, y, width, height of the border box, in CSS pixels from the page's
-//!   top left;
+//! - V × E boxes of four f32: x, y, width, height of the border box where it shows, in CSS pixels
+//!   from the page's top left: after every 2D transform, and for an inline element without a box of
+//!   its own the union of its line fragments, as `getBoundingClientRect` answers on the unscrolled
+//!   page;
 //! - the animations the page runs: count A, then each as its name's string id and flags (1: it
 //!   moves things, changing a position or transform; 2: its first frame is invisible).
 //!
@@ -92,7 +94,14 @@ fn font_context() -> parley::FontContext {
             source_cache: SourceCache::new_shared(),
             collection: Collection::new(CollectionOptions { shared: true, system_fonts: false }),
         };
-        cx.collection.register_fonts(FontBlob::new(Arc::new(FALLBACK.to_vec())), None);
+        let fallback: Vec<_> = cx.collection.register_fonts(FontBlob::new(Arc::new(FALLBACK.to_vec())), None)
+            .into_iter().map(|(id, _)| id).collect();
+        // Every generic family is the fallback: a list that names no font the page ships ends in
+        // one (Blitz appends `serif`, as browsers use their default font), so text always has
+        // glyphs to measure, and the same ones on every machine.
+        for &generic in parley::fontique::GenericFamily::all() {
+            cx.collection.set_generic_families(generic, fallback.iter().copied());
+        }
         cx
     })
     .clone()
@@ -155,17 +164,117 @@ fn key(s: &style::properties::ComputedValues) -> [usize; 21] {
     ]
 }
 
-/// A node's border box origin from the page's top left: its offset in its containing block plus
-/// that block's origin, each block's computed once per variant.
-fn origin(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, (f32, f32)>) -> (f32, f32) {
-    if let Some(&p) = memo.get(&id) { return p; }
-    let Some(node) = doc.get_node(id) else { return (0.0, 0.0) };
+/// A 2D affine map as kurbo writes its coefficients: x' = a x + c y + e, y' = b x + d y + f.
+#[derive(Clone, Copy)]
+struct Affine([f64; 6]);
+
+impl Affine {
+    const IDENTITY: Affine = Affine([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+
+    fn then(self, o: Affine) -> Affine {
+        let [a, b, c, d, e, f] = self.0;
+        let [oa, ob, oc, od, oe, of] = o.0;
+        Affine([a * oa + c * ob, b * oa + d * ob, a * oc + c * od, b * oc + d * od, a * oe + c * of + e, b * oe + d * of + f])
+    }
+
+    fn translate(x: f64, y: f64) -> Affine { Affine([1.0, 0.0, 0.0, 1.0, x, y]) }
+
+    /// The bounding box of a rectangle after the map: x, y, width, height.
+    fn bbox(self, x0: f64, y0: f64, x1: f64, y1: f64) -> [f32; 4] {
+        let [a, b, c, d, e, f] = self.0;
+        let pts = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
+        let (mut l, mut t, mut r, mut bm) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for (x, y) in pts { l = l.min(x); t = t.min(y); r = r.max(x); bm = bm.max(y); }
+        [l as f32, t as f32, (r - l) as f32, (bm - t) as f32]
+    }
+}
+
+/// Where a node's border box sits on the page: the map from its own box to the page's top left,
+/// through every containing block's offset and scroll, and every 2D transform on the way, as
+/// `getBoundingClientRect` places it with the page unscrolled. Each block's map is computed once
+/// per variant.
+fn placed(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>) -> Affine {
+    if let Some(&a) = memo.get(&id) { return a; }
+    let Some(node) = doc.get_node(id) else { return Affine::IDENTITY };
     let loc = node.final_layout().location;
-    let scroll = node.scroll_offset();
-    let (bx, by) = match node.containing_block() { Some(cb) => origin(doc, cb, memo), None => (0.0, 0.0) };
-    let p = (bx + loc.x - scroll.x as f32, by + loc.y - scroll.y as f32);
-    memo.insert(id, p);
-    p
+    let outer = match node.containing_block().and_then(|cb| doc.get_node(cb)) {
+        Some(cb) => {
+            let s = cb.scroll_offset();
+            placed(doc, cb.id, memo).then(Affine::translate(-s.x, -s.y))
+        }
+        None => Affine::IDENTITY,
+    };
+    let mut a = outer.then(Affine::translate(loc.x as f64, loc.y as f64));
+    if let Some(t) = node.transform().as_deref() { a = a.then(Affine(t.as_coeffs())); }
+    memo.insert(id, a);
+    a
+}
+
+/// The boxes of inline elements that have none of their own (a link or a span in a paragraph): the
+/// union of their fragments on every line, in their inline root's box, as `getBoundingClientRect`
+/// answers for them. One walk of each inline root's lines serves every element inside it.
+fn inline_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affine>) -> HashMap<NodeId, [f32; 4]> {
+    use parley::PositionedLayoutItem;
+    let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::new();
+    let mut roots: Vec<NodeId> = Vec::new();
+    for &id in ids {
+        let Some(node) = doc.get_node(id) else { continue };
+        if node.is_non_atomic_inline() {
+            if let Some(root) = node.inline_root_ancestor() {
+                if !roots.contains(&root.id) { roots.push(root.id); }
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    for root_id in roots {
+        let Some(root) = doc.get_node(root_id) else { continue };
+        let Some(text) = root.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { continue };
+        let layout = &text.layout;
+        let scale = layout.scale() as f64;
+        let inset = root.unrounded_layout().padding + root.unrounded_layout().border;
+        let (ox, oy) = (inset.left as f64, inset.top as f64 + text.block_offset as f64);
+        spans.clear();
+        let mut add = |mut id: NodeId, l: f64, t: f64, r: f64, b: f64| {
+            while id != root_id {
+                let Some(n) = doc.get_node(id) else { break };
+                if n.is_non_atomic_inline() {
+                    let e = spans.entry(id).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
+                    *e = [e[0].min(l), e[1].min(t), e[2].max(r), e[3].max(b)];
+                }
+                match n.parent { Some(p) => id = p, None => break }
+            }
+        };
+        for line in layout.lines() {
+            let m = line.metrics();
+            let (t, b) = (m.block_min_coord as f64, m.block_max_coord as f64);
+            for item in line.items() {
+                match item {
+                    PositionedLayoutItem::GlyphRun(run) => {
+                        let x0 = run.offset() as f64;
+                        add(run.style().brush.id, x0, t, x0 + run.advance() as f64, b);
+                    }
+                    PositionedLayoutItem::InlineBox(ib) => {
+                        let (x0, y0) = (ib.x as f64, ib.y as f64);
+                        add(NodeId::from_u64(ib.id), x0, y0, x0 + ib.width as f64, y0 + ib.height as f64);
+                    }
+                }
+            }
+        }
+        let at = placed(doc, root_id, memo);
+        for (&id, r) in &spans {
+            let f = |v: f64| v / scale;
+            out.insert(id, at.bbox(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])));
+        }
+    }
+    out
+}
+
+/// A node's box on the page: its own border box where it has one, its line fragments' union where
+/// it is an inline element without one.
+fn place(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>, inline: &HashMap<NodeId, [f32; 4]>) -> [f32; 4] {
+    if let Some(&b) = inline.get(&id) { return b; }
+    let Some(size) = doc.get_node(id).map(|n| n.final_layout().size) else { return [0.0; 4] };
+    placed(doc, id, memo).bbox(0.0, 0.0, size.width as f64, size.height as f64)
 }
 
 /// What moves an element on screen: an animation changing one of these moves it.
@@ -386,6 +495,7 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     // One variant's rows and boxes, as the document is styled now.
     let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, variant: usize| {
         let mut memo = HashMap::with_capacity(ids.len());
+        let inline = inline_boxes(doc, &ids, &mut memo);
         // A style's row, serialised the first time it is seen.
         let mut row_of = |styles: &style::servo_arc::Arc<style::properties::ComputedValues>, id: NodeId| match seen.get(&key(styles)) {
             Some(&(r, _)) => r,
@@ -414,19 +524,15 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
             let row = row_of(&styles, id);
             drop(styles);
             rows.push(row);
-            let (x, y) = origin(doc, id, &mut memo);
-            let size = node.final_layout().size;
-            boxes.extend([x, y, size.width, size.height]);
+            boxes.extend(place(doc, id, &mut memo, &inline));
             for (kind, pseudo) in [(0u32, node.before()), (1u32, node.after())] {
                 let Some(pid) = pseudo else { continue };
                 let Some(p) = doc.get_node(pid) else { continue };
                 let Some(styles) = p.primary_styles().filter(|s| !s.get_box().display.is_none()) else { continue };
                 let row = row_of(&styles, pid);
                 drop(styles);
-                let (x, y) = origin(doc, pid, &mut memo);
-                let size = p.final_layout().size;
-                pseudos.entry((k as u32, kind)).or_insert_with(|| vec![(u32::MAX, [0f32; 4]); nv])[variant] =
-                    (row, [x, y, size.width, size.height]);
+                let b = place(doc, pid, &mut memo, &inline);
+                pseudos.entry((k as u32, kind)).or_insert_with(|| vec![(u32::MAX, [0f32; 4]); nv])[variant] = (row, b);
             }
         }
         for &id in &roots {

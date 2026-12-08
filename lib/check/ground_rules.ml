@@ -244,13 +244,9 @@ let ground_check =
                   in
                   faded i
                 in
-                (* Cards, bands and panels count; swatches and marker lines do not. Inline
-                   elements have no box of their own: their size is unknown, so they count. *)
-                let significant () =
-                  covers
-                  || (w = 0. && h = 0. && get Styles.Display = "inline")
-                  || (w *. h >= 256. && w > 4. && h > 4.)
-                in
+                (* Cards, bands, panels and highlighted phrases count; swatches and marker
+                   lines do not. *)
+                let significant () = covers || (w *. h >= 256. && w > 4. && h > 4.) in
                 (if
                    by_row warm v i (fun () ->
                        match Color.parse (get Styles.Background_color) with
@@ -317,9 +313,10 @@ let media_check =
           | "img" | "picture" | "video" | "canvas" -> not (Dom.foreign d i)
           | "svg" ->
               Dom.foreign d i
-              &&
-              let _, _, w, h = Styles.box c Styles.phone i in
-              w = 0. || h = 0. || w > 48. || h > 48.
+              && ((not (Styles.available c))
+                 ||
+                 let _, _, w, h = Styles.box c Styles.phone i in
+                 w > 48. || h > 48.)
           | _ -> false)
         || Text.contains (Styles.get c Styles.phone i Styles.Background_image) "url("
       in
@@ -371,7 +368,9 @@ let%test "ground: warm off-white surfaces and grounds; tiny, hidden and cool one
     "<body> has a prohibited warm-light background #fdf6e3"
   && says "<style>.card{background:#faf3e0;width:300px;height:100px}</style><div class=card>x</div>"
        "design.ground" "<div.card>"
-  && says "<style>mark{background:#fbf3df}</style><p>a <mark>b</mark>" "design.ground" "<mark>"
+  && says "<style>mark{background:#fbf3df}</style><p>a <mark>highlighted phrase</mark>"
+       "design.ground" "<mark>"
+  && quiet "<style>mark{background:#fbf3df}</style><p>a <mark>b</mark>" "design.ground"
   && quiet
        "<style>body{background:#f6f7f9} .sw{background:#faf3e0;width:12px;height:8px}</style><div \
         class=sw></div>"
