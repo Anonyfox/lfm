@@ -207,3 +207,21 @@ let%test "a natural number is digits only" =
   natural " 64 " = Some 64
   && natural "0" = Some 0
   && List.for_all (fun s -> natural s = None) [ "0x40"; "+5"; "1_0"; "-1"; ""; "1e3"; "1234567890" ]
+
+let%prop
+    "squash equals joining the words, and returns a clean string itself [budget 100ms: 500 strings]"
+    =
+  Fennec_hunt_prop.forall ~count:500
+    Fennec_hunt_prop.Gen.(
+      map
+        (String.map (fun c ->
+             if Char.code c mod 3 = 0 then ' ' else if Char.code c mod 7 = 0 then '\n' else c))
+        string)
+    (fun s ->
+      let r = squash s in
+      let joined = String.concat " " (words s) in
+      r = joined && if joined = s then r == s else true)
+
+let%test "a clean name is returned without a copy" =
+  let s = "Buy the kit" in
+  squash s == s && squash " a  b\n" = "a b" && squash "" = ""

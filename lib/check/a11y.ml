@@ -6,7 +6,6 @@ module H = Lfm_html.Html
 
 let ci = Text.equal_ci
 let words = Text.words
-let squash = Text.squash
 
 let set l =
   let t = Hashtbl.create 64 in
@@ -313,21 +312,3 @@ let tabbable d i =
            &&
            let rec up p = p < 0 || ((not (Dom.has d p "contenteditable")) && up (Dom.parent d p)) in
            up (Dom.parent d i)
-
-let%prop
-    "squash equals joining the words, and returns a clean string itself [budget 100ms: 500 strings]"
-    =
-  Fennec_hunt_prop.forall ~count:500
-    Fennec_hunt_prop.Gen.(
-      map
-        (String.map (fun c ->
-             if Char.code c mod 3 = 0 then ' ' else if Char.code c mod 7 = 0 then '\n' else c))
-        string)
-    (fun s ->
-      let r = squash s in
-      let joined = String.concat " " (words s) in
-      r = joined && if joined = s then r == s else true)
-
-let%test "a clean name is returned without a copy" =
-  let s = "Buy the kit" in
-  squash s == s && squash " a  b\n" = "a b" && squash "" = ""
