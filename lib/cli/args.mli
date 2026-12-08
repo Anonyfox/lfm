@@ -3,7 +3,7 @@
 
 type parsed = {
   command : Spec.command;
-  action : string option;  (** The fixed first word, for commands with [actions]. *)
+  verb : Spec.verb;  (** The command, and its action where it has some. *)
   positionals : string list;
   flags : (string * string option) list;  (** Each given flag with its value. *)
 }
@@ -21,3 +21,7 @@ val parse : string list -> t
 (** The arguments after the program name. *)
 
 val has : parsed -> Spec.flag -> bool
+(** Whether the flag was given. *)
+
+val value : parsed -> Spec.flag -> string option
+(** The value given with a flag that takes one. *)

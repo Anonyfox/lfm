@@ -8,12 +8,6 @@ let usage =
        extra argument, a value of the wrong kind. Nothing was done. Fix the command as the message \
        suggests; lfm <command> --help shows its usage."
 
-let not_implemented =
-  Rule.define "lfm.not-implemented" "Every command of the rewrite is implemented."
-    ~help:
-      "Errors when a command is not built yet in the OCaml rewrite of lfm. Nothing was done. Use \
-       Go lfm for this command until it lands."
-
 let internal = Base_rules.internal
 
 let unknown_key =
