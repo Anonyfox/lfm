@@ -3604,11 +3604,17 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - `Build.compile` composes stages with typed hand-offs: `Rendering`, `Assets`, links and
        schema, `Served`, `Verified.pages`, `Secrets`. 653 tests; A/B at load 6: 357.6 vs 354.6 ms
        warm on the 150-page bench.
-     - Open for the second pass: one readable-text walker for seo, shell, JSON-LD and copy (their
-       skip lists differ); ancestor walks through `Dom` flags; `Site` holds the copy site rules
-       too; the engine's per-element closures; the sitemap fallback's quadratic lookup; a `Layout`
-       module for page file names; `lfm check --source` without the site's lock; `Html.Safe` as a
-       private string; `plural` and places in `lfm_base`.
+     - Second pass, done: `Readable` (what a reader sees) for seo, shell, JSON-LD and copy (the
+       client-shell check skipped a closed `<details>` that seo, which it explains, read);
+       `lfm check --source` compiles under the site's lock; the sitemap finds pages by path in one
+       lookup; `Human` (plural, places) and `Discover.template` in one place each.
+     - Looked at and left: the design rules' ancestor walk runs only for monospace elements, so a
+       DOM pass would not pay; `Site` and `Text_check` already share the copy helpers, and what
+       differs is their context (summaries per page, one text file).
+     - Still open: `Html.Safe` as a private string (escaped by construction); the engine's
+       per-element closures (measure under flambda first); `Model.base_url` as `Href.t`;
+       `Config.value` beside `Json_src.value`; `fsync` in `Fs.write_atomic`; `Fs.exchange`'s C
+       stub into `lfm_native` and `Color`/`Stock` below `lfm_concept` (section 10's direction).
 5. **Skills, research and concept checks**, site-level concept included.
    **Progress (2026-12-07):**
    - **Research** (`lfm_research`): the grammar, `research.format`, `.substance` and `.balance`, every
