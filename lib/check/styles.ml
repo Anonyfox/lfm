@@ -204,7 +204,9 @@ let pseudo_box c v i k =
 let%test "the names are the props, one each, in order" =
   List.length names = index Content + 1 && List.nth names (index Color) = "color"
 
-let%test "rules read each element's resolved values and boxes, per viewport and scheme" =
+let%test
+    "rules read each element's resolved values and boxes, per viewport and scheme [budget 150ms: \
+     the style engine's first call sets up its fonts]" =
   let html =
     {|<style>h1{color:#c00;font-size:24px} @media (min-width:700px){h1{font-size:48px}} @media (prefers-color-scheme:dark){h1{color:#fff}}</style><h1>T</h1><p hidden>x</p>|}
   in

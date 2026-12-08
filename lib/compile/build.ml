@@ -308,7 +308,15 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     pages;
   let link_findings =
     Prof.stage "links" (fun () ->
-        Links.check ~par ~base:base_url ~slash ~declared link_pages
+        Links.check ~par ~base:base_url ~slash ~declared
+          ~unread:
+            (List.filter_map
+               (fun ((p : Discover.page), r) ->
+                 match r with
+                 | Error _ -> Some (Model.served ~base_url ~slash p.path)
+                 | Ok _ -> None)
+               rendered)
+          link_pages
         |> List.filter (fun (d : Diagnostic.t) ->
             (* Orphans are a whole-site question; a targeted run reports only its own pages' links. *)
             match d.location with

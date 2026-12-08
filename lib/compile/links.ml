@@ -108,7 +108,7 @@ let visible_urls html =
   List.rev !out
 [@@ocamlformat "disable"]
 
-let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
+let check ?(par = Lfm_par.sequential) ?(base = "") ?(unread = []) ~slash ~declared pages =
   (* Page paths are where pages are served (Model.served): under the base URL's path, if it has one.
      A root path outside it belongs to another site on the same host. *)
   let origin, prefix = Url.split base in
@@ -124,8 +124,13 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
   List.iter
     (fun ((p, _) as entry) -> Hashtbl.replace by_path p.path entry)
     (Lfm_par.map par (fun p -> (p, ids p.html)) pages);
+  (* Pages that exist but did not render: their own error says why, so links to them are fine and
+     only their fragments cannot be checked. *)
+  let unread_paths = Hashtbl.create 8 in
+  List.iter (fun u -> Hashtbl.replace unread_paths u ()) unread;
+  let exists path = Hashtbl.mem by_path path || Hashtbl.mem unread_paths path in
   (* Built before the parallel checks: a lazy value must not be forced from several domains. *)
-  let all_paths = Hashtbl.fold (fun k _ acc -> k :: acc) by_path [] in
+  let all_paths = Hashtbl.fold (fun k _ acc -> k :: acc) by_path unread in
   let other_form u =
     if u = "/" then u
     else if String.length u > 1 && u.[String.length u - 1] = '/' then
@@ -213,8 +218,9 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ~slash ~declared pages =
                     (* A page's links to itself do not keep it from being an orphan. *)
                     if target.path <> p.path then mark target.path;
                     target_fragment t frag
+                | None when Hashtbl.mem unread_paths path -> if path <> p.path then mark path
                 | None ->
-                    if Hashtbl.mem by_path (other_form path) then
+                    if exists (other_form path) then
                       add
                         (err Compile_rules.links_form p.file
                            (Printf.sprintf "%s is written in the wrong form for this site." path)
@@ -387,6 +393,17 @@ let%test "orphans are warned, the home page is exempt" =
       [ pg "/" []; pg "/lonely/" [ a "/lonely/#top"; el "p" [ ("id", "top") ] [] ] ]
   in
   List.map (fun (d : Diagnostic.t) -> d.message) ds = [ "No page links to /lonely/." ]
+
+let%test "a page that did not render is still a page: links to it are fine, its fragments unchecked"
+    =
+  check ~slash:true ~unread:[ "/broken/" ]
+    ~declared:(fun _ -> false)
+    [ pg "/" [ a "/broken/"; a "/broken/#top"; a "/broken"; a "/brokne/" ] ]
+  |> List.map (fun (d : Diagnostic.t) -> (Rule_id.to_string d.rule, d.message))
+  = [
+      ("links.form", "/broken is written in the wrong form for this site.");
+      ("links.unknown", "/brokne/ is not a page of this site.");
+    ]
 
 let%test "relative resolution" =
   resolve ~from:"/blog/a/" "../../pricing/" = "/pricing/"

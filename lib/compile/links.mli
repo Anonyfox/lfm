@@ -10,13 +10,16 @@ type page = {
 val check :
   ?par:Lfm_par.t ->
   ?base:string ->
+  ?unread:string list ->
   slash:bool ->
   declared:(string -> bool) ->
   page list ->
   Lfm_base.Diagnostic.t list
 (** [declared]: every string value in the site's config; an external URL must be one of them.
-    [base]: the site's base URL. Links to its origin are root paths; a root path outside its path is
-    another site on the same host, as external as any other. *)
+    [unread]: where pages are served that exist but did not render (their own error says why): links
+    to them are not unknown, and their fragments go unchecked. [base]: the site's base URL. Links to
+    its origin are root paths; a root path outside its path is another site on the same host, as
+    external as any other. *)
 
 val sitemap : base:string -> page list -> string option
 (** The sitemap of every indexable page; [None] without a base URL. *)

@@ -311,7 +311,45 @@ let listen ~sw net port =
 
 type outcome = Served | Already of string | Failed of string
 
-let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~print project =
+(* ── The terminal: what is open now, pinned below the log ── *)
+
+(* Each error on a line of its own, then how many there are and where all of them are listed. *)
+let pinned ~url caps root (v : Verdict.t) =
+  let module T = Lfm_tty.Tty in
+  let errors = List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) v.findings in
+  let e = List.length errors and w = Verdict.warnings v in
+  if e = 0 && w = 0 then []
+  else
+    let where (d : Diagnostic.t) =
+      match d.location with
+      | Some { file; at } -> (
+          let f = if Fs.is_under ~dir:root file then Fs.relative ~base:root file else file in
+          match at with Some p -> Printf.sprintf "%s:%d" f p.line | None -> f)
+      | None -> ""
+    in
+    let plural n what = Printf.sprintf "%d %s%s" n what (if n = 1 then "" else "s") in
+    T.styled caps T.Dim (String.concat "" (List.init 40 (fun _ -> "\xe2\x94\x80")))
+    :: List.map
+         (fun (d : Diagnostic.t) ->
+           String.concat "  "
+             (List.filter (( <> ) "")
+                [ T.styled caps T.Red "error"; Rule_id.to_string d.rule; where d; d.message ]))
+         (List.filteri (fun i _ -> i < 5) errors)
+    @ [
+        String.concat " \xc2\xb7 "
+          (List.filter (( <> ) "")
+             [
+               (if e > 5 then Printf.sprintf "+%d more" (e - 5) else "");
+               (if e > 0 then plural e "error" else "");
+               (if w > 0 then T.styled caps T.Yellow (plural w "warning") else "");
+               T.styled caps T.Dim (url ^ "/_dev/ lists them");
+             ]);
+      ]
+
+let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~log project =
+  let print = Lfm_tty.Log.line log in
+  let problems url v = pinned ~url (Lfm_tty.Log.caps log) (real (State.root project)) v in
+  let pin url v = Lfm_tty.Log.pin log (problems url v) in
   let root = State.root project in
   match running root with
   | Some url -> Already url
@@ -365,6 +403,7 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~print proje
                    (match Verdict.errors v with
                    | 0 -> ""
                    | n -> Printf.sprintf "  ·  %d error%s" n (if n = 1 then "" else "s")));
+              pin url v;
               (if open_ then
                  let opener = if Sys.file_exists "/usr/bin/open" then "open" else "xdg-open" in
                  try
@@ -402,15 +441,21 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~print proje
                         (match result with
                         | Error why -> print ("not compiled: " ^ why)
                         | Ok (v, how) ->
+                            (* The same sources as the verdict shown last (a folder touched, a file saved
+                               unchanged): nothing to tell anyone. A stored verdict of other sources (an
+                               edit undone, a known error again) is news. *)
+                            let same =
+                              match t.verdict with Some p -> p.digest = v.digest | None -> false
+                            in
                             t.verdict <- Some v;
                             let after = pages_of t.output in
                             let c = diff t.served after in
                             t.served <- after;
-                            (* The same sources as before (a folder touched, a file saved unchanged): nothing
-                       to tell anyone. *)
-                            if not (how = `Stored && c.reload = [] && c.css = []) then (
+                            if not (same && c.reload = [] && c.css = []) then (
                               broadcast t c;
-                              print (line t ~root:(real root) ~paths:(files paths) c v how)));
+                              Lfm_tty.Log.line log ~pin:(problems url v)
+                                (line t ~root:(real root) ~paths:(files paths) c v how))
+                            else pin url v);
                         loop ()
                   in
                   loop ())))
@@ -437,3 +482,29 @@ let%test "a change reloads the pages it changed, swaps stylesheets where only th
   in
   diff before after = { reload = [ "/b/"; "/gone/"; "/new/" ]; css = [ "/" ] }
   && diff after after = { reload = []; css = [] }
+
+let%test "the pinned lines: each error with its place, then the counts and where all are listed" =
+  let at file line = Some { Diagnostic.file; at = Some { line; column = 1 } } in
+  let finding severity rule location message =
+    { Diagnostic.rule = Rule_id.v rule; severity; location; message; fix = "f" }
+  in
+  let v findings =
+    { Verdict.digest = "d"; pages = 1; ms = 1.; findings; published = false; time = 0.; next = "";
+      progress = ""; unfinished = "" }
+  in
+  let caps = Lfm_tty.Tty.plain in
+  let lines =
+    pinned ~url:"http://127.0.0.1:8080" caps "/site"
+      (v
+         [
+           finding Severity.Error "html.syntax" (at "/site/pricing/page.html" 88) "A link holds a link.";
+           finding Severity.Warning "copy.machine" (at "/site/page.html" 3) "Reads as generated.";
+         ])
+  in
+  List.tl lines
+  = [
+      "error  html.syntax  pricing/page.html:88  A link holds a link.";
+      "1 error \xc2\xb7 1 warning \xc2\xb7 http://127.0.0.1:8080/_dev/ lists them";
+    ]
+  && pinned ~url:"u" caps "/site" (v []) = []
+[@@ocamlformat "disable"]

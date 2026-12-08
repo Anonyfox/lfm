@@ -506,10 +506,17 @@ let dev_cmd ~json (p : Args.parsed) =
       print_report ~json ~strict:false
         (failed "dev" ds "fix the folders above, then run lfm dev again")
   | Ok port, Ok project -> (
-      let print l = quietly (fun () -> print_endline l) in
+      let log =
+        Lfm_tty.Log.create
+          ~out:(fun s ->
+            quietly (fun () ->
+                print_string s;
+                flush stdout))
+          (T.detect Unix.stdout)
+      in
       match
         Lfm_par.run (fun par ->
-            Lfm_dev.Dev.run ~par ~port ~open_:(List.mem_assoc "open" p.flags) ~print project)
+            Lfm_dev.Dev.run ~par ~port ~open_:(List.mem_assoc "open" p.flags) ~log project)
       with
       | Lfm_dev.Dev.Already url ->
           print_report ~json ~strict:false
@@ -578,7 +585,10 @@ let agent_cmd ~json (p : Args.parsed) =
              (if rs = [] then "no harness found on this machine"
               else Printf.sprintf "attached to %s" (plural (List.length rs) "harness"))
            ~data:[ ("attached", results rs) ]
-           ~next:"edit pages as usual: each edit answers with what changed")
+           ~next:
+             (if rs = [] then
+                "run lfm compile after each edit; lfm agent attach hooks an agent installed later"
+              else "edit pages as usual: each edit answers with what changed"))
   | Some "detach" ->
       let rs = A.Agent.detach () in
       print_report ~json ~strict:false ~body:(body rs)

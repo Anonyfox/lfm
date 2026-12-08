@@ -5,6 +5,10 @@
  (alias runtest)
  (deps
   %{exe:../../bin/main.exe}
+  ../../install.sh
   (glob_files *.sh))
  (action
-  (run bash %{dep:run.sh} %{exe:../../bin/main.exe})))
+  (setenv
+   LFM_INSTALLER
+   %{dep:../../install.sh}
+   (run bash %{dep:run.sh} %{exe:../../bin/main.exe}))))

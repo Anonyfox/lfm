@@ -1948,6 +1948,8 @@ The post-tool hook:
   `sed`, scripts and image tools. An unchanged digest is silent, so harmless commands cost nothing.
 - **Image encodes never hold the verdict.** Checks need dimensions, not encoded bytes. The hook answers
   when the verdict is known; a child that keeps the lock finishes cold encodes and publishes.
+  (Superseded 2026-12-08: image weight budgets read encoded sizes, so encodes stay in the verdict;
+  see section 15, step 4.)
 
 ### Feedback: few tokens, only the difference
 
@@ -3561,8 +3563,24 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      from about 150 ms to 48–57 ms end to end in `lfm dev` (45 ms in process); a one-shot compile is
      unchanged (A/B 226 vs 221 ms). Public files now join the files pages load before verify, so a
      page's public stylesheet is styled and checked (it was not).
-   - **Open in step 4**: a child that finishes cold image encodes so the hook never waits on them;
-     the pinned list of open problems in the terminal. `/_dev/`'s frames, Lighthouse-like
+   - **The terminal (2026-12-08).** `Lfm_tty.Log` is lfm dev's one writer: the event log, and below it
+     the open problems pinned and repainted in place (each error with rule, place and message, at
+     most five, then the counts and `/_dev/`), every line cut to the terminal's width so none wraps;
+     piped, the log alone. A verdict of other sources than the one shown last is always told (an edit
+     undone to a known error used to be silent). A page that did not render no longer turns every
+     link to it into `links.unknown` (one template error was 150 errors on the bench).
+   - **Cold image encodes stay in the verdict (decided 2026-12-08).** Section 8 planned a child that
+     finishes them after the hook answers, on the premise that checks need only dimensions. They do
+     not: the image weight budgets (`perf.*` through `Transfer`) read encoded sizes, so a verdict
+     before the encode would be another verdict. Encodes already run one task per variant on every
+     core; a single 12-megapixel photo takes about 0.9 s, bound by libwebp's one-thread encode
+     (`thread_level` measured: same bytes, no gain). The hook's bounded wait and "not checked yet"
+     cover an unusually long batch.
+   - **The installer (2026-12-08).** `install.sh` fetches the rewrite's archives
+     (`lfm-<version>-<os>-<arch>.tar.gz` and its `.sha256`), resolving the latest tag through the
+     release redirect, with no `go install` fallback, and runs `lfm agent attach` afterwards
+     (`LFM_NO_ATTACH=1` skips it). An e2e case installs from a file:// mirror. The Homebrew tap waits
+     for the first release. `/_dev/`'s frames, Lighthouse-like
      scores and intensity wait for steps 6 and 8, deliverable previews for step 7.
 5. **Skills, research and concept checks**, site-level concept included.
    **Progress (2026-12-07):**

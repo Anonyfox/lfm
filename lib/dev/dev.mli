@@ -17,7 +17,7 @@ val run :
   ?par:Lfm_par.t ->
   ?port:int ->
   ?open_:bool ->
-  print:(string -> unit) ->
+  log:Lfm_tty.Log.t ->
   Lfm_site.Discover.project ->
   outcome
 (** Serves until interrupted; [port] (default 8080) or the next free one, [0] for any. *)
