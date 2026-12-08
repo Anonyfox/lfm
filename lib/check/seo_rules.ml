@@ -376,50 +376,10 @@ let nosnippet name attrs =
   Lfm_html.Html.Attr.mem attrs "data-nosnippet"
   && (name = "div" || name = "span" || name = "section")
 
-(* Text a reader sees as the page loads, without scripts: not in hidden or closed parts, not in
-   scripts, media, fields or templates; with [snippets], not in data-nosnippet parts either. *)
-let rec initial_text ~snippets = function
-  | [] -> false
-  | Lfm_html.Html.Text t :: rest -> (not (blank t)) || initial_text ~snippets rest
-  | Lfm_html.Html.Origin (_, kids) :: rest ->
-      initial_text ~snippets kids || initial_text ~snippets rest
-  | Lfm_html.Html.Element { name; attrs; children; _ } :: rest ->
-      let has = Lfm_html.Html.Attr.mem attrs in
-      let skip =
-        has "hidden"
-        || (match Lfm_html.Html.Attr.get attrs "aria-hidden" with
-          | Some v -> ci v "true"
-          | None -> false)
-        || List.mem name
-             [
-               "script";
-               "style";
-               "template";
-               "noscript";
-               "svg";
-               "canvas";
-               "iframe";
-               "object";
-               "textarea";
-               "select";
-             ]
-        || (name = "dialog" && not (has "open"))
-        || (snippets && nosnippet name attrs)
-      in
-      let inside =
-        if skip then false
-        else if name = "details" && not (has "open") then
-          let rec summary = function
-            | (Lfm_html.Html.Element { name = "summary"; _ } as s) :: _ ->
-                initial_text ~snippets [ s ]
-            | _ :: rest -> summary rest
-            | [] -> false
-          in
-          summary children
-        else initial_text ~snippets children
-      in
-      inside || initial_text ~snippets rest
-  | _ :: rest -> initial_text ~snippets rest
+(* Text a reader sees as the page loads, without scripts (Readable); for snippets, not in
+   data-nosnippet parts either. *)
+let initial_text ~snippets nodes =
+  Readable.has_initial ?skip:(if snippets then Some nosnippet else None) nodes
 
 let content_check =
   Check.elements "seo.content" [ content ] (fun c ->

@@ -129,8 +129,8 @@ let skip ~quotes d i =
         true
     | "blockquote" | "q" -> not quotes
     | _ -> false)
-  || Dom.has d i "hidden" || Dom.has d i "inert"
-  || Dom.attr d i "aria-hidden" = Some "true"
+  || Readable.never_shown (Dom.name d i) (Dom.attrs d i)
+  || Dom.has d i "inert"
   || List.mem "img" (roles d i)
 
 (* Furniture every page repeats, left out of the site rules and copy.machine: what a _shared

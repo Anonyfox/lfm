@@ -15,37 +15,17 @@ let client_shell =
 
 let rules = [ client_shell ]
 
-(* Text a reader sees without scripts, counted as words and characters. *)
-let rec count (words, size) = function
-  | [] -> (words, size)
-  | Lfm_html.Html.Text t :: rest ->
+(* Text a reader sees without scripts (Readable, as seo.absent reads it), counted as words and
+   characters. *)
+let count nodes =
+  let words = ref 0 and size = ref 0 in
+  Readable.initial
+    (fun t ->
       let t = Lfm_html.Html.unescape t in
-      count (words + List.length (Text.words t), size + String.length (String.trim t)) rest
-  | Lfm_html.Html.Origin (_, kids) :: rest -> count (count (words, size) kids) rest
-  | Lfm_html.Html.Element { name; attrs; children; _ } :: rest ->
-      let has = Lfm_html.Html.Attr.mem attrs in
-      let skip =
-        has "hidden"
-        || (match Lfm_html.Html.Attr.get attrs "aria-hidden" with
-          | Some v -> Text.equal_ci v "true"
-          | None -> false)
-        || ((name = "dialog" || name = "details") && not (has "open"))
-        || List.mem name
-             [
-               "script";
-               "style";
-               "template";
-               "noscript";
-               "svg";
-               "canvas";
-               "iframe";
-               "object";
-               "textarea";
-               "select";
-             ]
-      in
-      count (if skip then (words, size) else count (words, size) children) rest
-  | _ :: rest -> count (words, size) rest
+      words := !words + List.length (Text.words t);
+      size := !size + String.length (String.trim t))
+    nodes;
+  (!words, !size)
 
 let check =
   Check.page ~explains:Seo_rules.absent "html.client-shell" [ client_shell ] (fun c ->
@@ -75,7 +55,7 @@ let check =
           | _ -> ()
       done;
       if !module_ && !mount && not !heading then
-        let words, size = if !body >= 0 then count (0, 0) (Dom.children d !body) else (0, 0) in
+        let words, size = if !body >= 0 then count (Dom.children d !body) else (0, 0) in
         if words <= 3 && size <= 40 then
           Ctx.report c client_shell
             "The initial HTML is an empty shell: a script renders the page's content."

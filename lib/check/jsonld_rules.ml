@@ -664,11 +664,8 @@ let faq_text nodes =
   let rec go = function
     | H.Text s -> Buffer.add_string b (H.unescape s)
     | H.Element { name; attrs; children; _ } ->
-        let hidden =
-          H.Attr.mem attrs "hidden"
-          || Text.equal_ci (Option.value ~default:"" (H.Attr.get attrs "aria-hidden")) "true"
-        in
-        if not (hidden || List.mem name [ "script"; "style"; "template"; "noscript"; "head" ]) then begin
+        (* What a visitor can read, closed parts included: an answer in an accordion counts. *)
+        if not (Readable.never_shown name attrs || name = "head") then begin
           Buffer.add_char b ' ';
           List.iter go children;
           Buffer.add_char b ' '
