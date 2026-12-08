@@ -101,68 +101,139 @@ let index = function
   | Mask_repeat -> 46
   | Content -> 47
 
-let names =
+(* Each prop's CSS name. *)
+let name = function
+  | Display -> "display"
+  | Visibility -> "visibility"
+  | Opacity -> "opacity"
+  | Position -> "position"
+  | Z_index -> "z-index"
+  | Color -> "color"
+  | Background_color -> "background-color"
+  | Background_image -> "background-image"
+  | Background_clip -> "background-clip"
+  | Background_size -> "background-size"
+  | Background_repeat -> "background-repeat"
+  | Font_family -> "font-family"
+  | Font_size -> "font-size"
+  | Font_weight -> "font-weight"
+  | Font_style -> "font-style"
+  | Letter_spacing -> "letter-spacing"
+  | Text_transform -> "text-transform"
+  | Text_align -> "text-align"
+  | Text_shadow -> "text-shadow"
+  | Box_shadow -> "box-shadow"
+  | Border_radius_top_left -> "border-top-left-radius"
+  | Border_radius_bottom_right -> "border-bottom-right-radius"
+  | Border_left_width -> "border-left-width"
+  | Border_left_style -> "border-left-style"
+  | Border_left_color -> "border-left-color"
+  | Border_top_width -> "border-top-width"
+  | Border_right_width -> "border-right-width"
+  | Border_bottom_width -> "border-bottom-width"
+  | Backdrop_filter -> "backdrop-filter"
+  | Filter -> "filter"
+  | Transform -> "transform"
+  | Clip_path -> "clip-path"
+  | Overflow_x -> "overflow-x"
+  | Overflow_y -> "overflow-y"
+  | Animation_name -> "animation-name"
+  | Animation_duration -> "animation-duration"
+  | Animation_iteration_count -> "animation-iteration-count"
+  | Transition_property -> "transition-property"
+  | Transition_duration -> "transition-duration"
+  | Text_fill_color -> "-webkit-text-fill-color"
+  | Mask_image -> "mask-image"
+  | Scroll_behavior -> "scroll-behavior"
+  | Fill -> "fill"
+  | Stroke -> "stroke"
+  | Padding_left -> "padding-left"
+  | Mask_size -> "mask-size"
+  | Mask_repeat -> "mask-repeat"
+  | Content -> "content"
+
+(* Every prop, in the engine's order. *)
+let props =
   [
-    "display";
-    "visibility";
-    "opacity";
-    "position";
-    "z-index";
-    "color";
-    "background-color";
-    "background-image";
-    "background-clip";
-    "background-size";
-    "background-repeat";
-    "font-family";
-    "font-size";
-    "font-weight";
-    "font-style";
-    "letter-spacing";
-    "text-transform";
-    "text-align";
-    "text-shadow";
-    "box-shadow";
-    "border-top-left-radius";
-    "border-bottom-right-radius";
-    "border-left-width";
-    "border-left-style";
-    "border-left-color";
-    "border-top-width";
-    "border-right-width";
-    "border-bottom-width";
-    "backdrop-filter";
-    "filter";
-    "transform";
-    "clip-path";
-    "overflow-x";
-    "overflow-y";
-    "animation-name";
-    "animation-duration";
-    "animation-iteration-count";
-    "transition-property";
-    "transition-duration";
-    "-webkit-text-fill-color";
-    "mask-image";
-    "scroll-behavior";
-    "fill";
-    "stroke";
-    "padding-left";
-    "mask-size";
-    "mask-repeat";
-    "content";
+    Display;
+    Visibility;
+    Opacity;
+    Position;
+    Z_index;
+    Color;
+    Background_color;
+    Background_image;
+    Background_clip;
+    Background_size;
+    Background_repeat;
+    Font_family;
+    Font_size;
+    Font_weight;
+    Font_style;
+    Letter_spacing;
+    Text_transform;
+    Text_align;
+    Text_shadow;
+    Box_shadow;
+    Border_radius_top_left;
+    Border_radius_bottom_right;
+    Border_left_width;
+    Border_left_style;
+    Border_left_color;
+    Border_top_width;
+    Border_right_width;
+    Border_bottom_width;
+    Backdrop_filter;
+    Filter;
+    Transform;
+    Clip_path;
+    Overflow_x;
+    Overflow_y;
+    Animation_name;
+    Animation_duration;
+    Animation_iteration_count;
+    Transition_property;
+    Transition_duration;
+    Text_fill_color;
+    Mask_image;
+    Scroll_behavior;
+    Fill;
+    Stroke;
+    Padding_left;
+    Mask_size;
+    Mask_repeat;
+    Content;
   ]
 
-type variant = { viewport : int; dark : bool; reduced_motion : bool }
+let names = List.map name props
+
+type viewport = Phone | Tablet | Desktop
+type variant = Screen of { viewport : viewport; dark : bool } | Reduced
 
 let all =
   List.concat_map
-    (fun dark -> List.init 3 (fun viewport -> { viewport; dark; reduced_motion = false }))
+    (fun dark -> List.map (fun viewport -> Screen { viewport; dark }) [ Phone; Tablet; Desktop ])
     [ false; true ]
 
-let phone = { viewport = 0; dark = false; reduced_motion = false }
-let reduced = { phone with reduced_motion = true }
-let variant v = if v.reduced_motion then 6 else (if v.dark then 3 else 0) + v.viewport
+let phone = Screen { viewport = Phone; dark = false }
+let reduced = Reduced
+let dark = function Screen { dark; _ } -> dark | Reduced -> false
+let screen = function Screen { viewport; _ } -> viewport | Reduced -> Phone
+
+let size v =
+  match
+    List.nth_opt Lfm_native.Style.viewports
+      (match screen v with Phone -> 0 | Tablet -> 1 | Desktop -> 2)
+  with
+  | Some wh -> wh
+  | None -> (390, 844)
+
+(* The engine's variant index: each viewport in light (0 to 2), then in dark (3 to 5), then the
+   phone in light with reduced motion (6). *)
+let variant = function
+  | Reduced -> 6
+  | Screen { viewport; dark } -> (
+      (if dark then 3 else 0) + match viewport with Phone -> 0 | Tablet -> 1 | Desktop -> 2)
 
 module S = Lfm_native.Style
 
@@ -201,8 +272,11 @@ let pseudo_box c v i k =
   | Some d -> S.pseudo_box d ~variant:(variant v) i k
   | None -> (0., 0., 0., 0.)
 
-let%test "the names are the props, one each, in order" =
-  List.length names = index Content + 1 && List.nth names (index Color) = "color"
+let%test "every prop once, at its engine index, under its own name" =
+  List.mapi (fun i p -> index p = i) props |> List.for_all Fun.id
+  && List.length (List.sort_uniq compare names) = List.length props
+  && List.nth names (index Color) = "color"
+  && List.nth names (index Text_fill_color) = "-webkit-text-fill-color"
 
 let%test
     "rules read each element's resolved values and boxes, per viewport and scheme [budget 150ms: \
@@ -228,8 +302,8 @@ let%test
   available c
   && get c phone h1 Color = "rgb(204, 0, 0)"
   && get c phone h1 Font_size = "24px"
-  && get c { phone with viewport = 2 } h1 Font_size = "48px"
-  && get c { phone with dark = true } h1 Color = "rgb(255, 255, 255)"
+  && get c (Screen { viewport = Desktop; dark = false }) h1 Font_size = "48px"
+  && get c (Screen { viewport = Phone; dark = true }) h1 Color = "rgb(255, 255, 255)"
   && (not (rendered c phone p))
   && get c phone p Color = ""
   && w > 300.

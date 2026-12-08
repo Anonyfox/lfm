@@ -307,7 +307,7 @@ let quote a i =
   let t = text a i in
   "\"" ^ (if Utf8.length t > 40 then Utf8.sub t 0 39 ^ "…" else t) ^ "\""
 
-let scheme (v : Styles.variant) = if v.dark then " in the dark scheme" else ""
+let scheme v = if Styles.dark v then " in the dark scheme" else ""
 
 (* Code points, for emoji and arrows; invalid bytes pass as themselves. *)
 let codepoints s =
@@ -1465,7 +1465,7 @@ let sections_check a =
 let contrast_check a =
   List.iter
     (fun (v : Styles.variant) ->
-      if v.viewport = 0 && not v.reduced_motion then
+      if match v with Styles.Screen { viewport = Phone; _ } -> true | _ -> false then
         List.iter
           (fun p ->
             if a.shown.(p) && Dom.is a.d p t_p && Styles.rendered a.c v p && words (text a p) >= 8

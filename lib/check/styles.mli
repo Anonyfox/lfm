@@ -55,9 +55,16 @@ type prop =
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)
 
-type variant = { viewport : int; dark : bool; reduced_motion : bool }
-(** [viewport]: 0 phone (390), 1 tablet (768), 2 desktop (1440). Reduced motion is styled for the
-    phone in light only. *)
+type viewport = Phone | Tablet | Desktop
+
+type variant =
+  | Screen of { viewport : viewport; dark : bool }
+  | Reduced  (** The phone in light, asking for reduced motion: styled for no other screen. *)
+
+val dark : variant -> bool
+
+val size : variant -> int * int
+(** The viewport's width and height: 390×844, 768×1024, 1440×900. *)
 
 val all : variant list
 (** The six without reduced motion. *)

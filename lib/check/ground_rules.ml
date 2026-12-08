@@ -31,7 +31,7 @@ let fix =
   "Use white, a cool or neutral grey, dark, or a saturated colour from the subject; remove paper, \
    parchment and notebook decoration."
 
-let light = List.filter (fun (v : Styles.variant) -> not (v.dark || v.reduced_motion)) Styles.all
+let light = List.filter (fun v -> not (Styles.dark v)) Styles.all
 
 (* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
 let t_body = Tag.v "body"
@@ -223,8 +223,8 @@ let ground_check =
         in
         List.iter
           (fun (v : Styles.variant) ->
-            let vw = float_of_int (fst (List.nth Lfm_native.Style.viewports v.viewport))
-            and vh = float_of_int (snd (List.nth Lfm_native.Style.viewports v.viewport)) in
+            let w, h = Styles.size v in
+            let vw = float_of_int w and vh = float_of_int h in
             for i = 0 to n - 1 do
               if (not (Dom.foreign d i)) && (not (Dom.in_template d i)) && not (Dom.closed d i) then begin
                 let get = Styles.get c v i in
