@@ -294,15 +294,6 @@ let%test "positions come from the tree, or from [at] when given" =
      = { file = "t.html"; line = 9 }
 
 let%test "the flattening walks a deep page in linear time [budget 100ms: 100 000 elements]" =
-  let rec nest n acc =
-    if n = 0 then acc
-    else
-      nest (n - 1)
-        [
-          ( Lfm_html.Html.element "div" [] |> function
-            | Lfm_html.Html.Element e -> Lfm_html.Html.Element { e with children = acc }
-            | x -> x );
-        ]
-  in
+  let rec nest n acc = if n = 0 then acc else nest (n - 1) [ Lfm_html.Html.el "div" acc ] in
   let d = build (nest 100_000 []) in
   length d = 100_000 && depth d 99_999 = 99_999 && last d 0 = 99_999

@@ -164,8 +164,8 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
     let rec go ~dir nodes =
       List.filter_map
         (function
-          | H.Origin (o, kids) -> Some (H.Origin (o, go ~dir:(R.dir_of res p o) kids))
-          | H.Element e
+          | H.Origin (o, kids) -> Some (H.origin o (go ~dir:(R.dir_of res p o) kids))
+          | H.Element e as n
             when e.name = "link"
                  && List.exists (fun r -> List.mem r hinted) (A.tokens e.attrs "rel") -> (
               match Option.map H.unescape (A.get e.attrs "href") with
@@ -179,7 +179,7 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
                   in
                   match url with
                   | Some u when not (String.starts_with ~prefix:"data:" u) ->
-                      Some (H.Element { e with attrs = A.set "href" (H.escape_text u) e.attrs })
+                      Some (H.with_attrs n (A.set "href" (H.escape_text u) e.attrs))
                   | _ ->
                       locked (fun () ->
                           S.report st
@@ -193,8 +193,8 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
                                  "Delete the hint: lfm loads the page's CSS and JavaScript itself; \
                                   for the first image, set fetchpriority=\"high\" on its <img>."));
                       None)
-              | _ -> Some (H.Element e))
-          | H.Element e -> Some (H.Element { e with children = go ~dir e.children })
+              | _ -> Some n)
+          | H.Element e as n -> Some (H.with_children n (go ~dir e.children))
           | n -> Some n)
         nodes
     in

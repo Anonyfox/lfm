@@ -89,14 +89,10 @@ let place env ~file page html =
               match render env ~file v with
               | j, warnings, [] ->
                   let block =
-                    H.Element
-                      {
-                        name = "script";
-                        attrs = [ ("type", Some "application/ld+json") ];
-                        children = [ H.Raw (script_text (Json.to_string j)) ];
-                        self_closing = false;
-                        at = H.nowhere;
-                      }
+                    H.el
+                      ~attrs:[ ("type", Some "application/ld+json") ]
+                      "script"
+                      [ H.raw (script_text (Json.to_string j)) ]
                   in
                   Ok (Head.insert ~after:(fun _ -> false) [ block ] html, warnings)
               | _, _, errors -> Error errors))
@@ -113,22 +109,7 @@ let%fixture placed ?(page = []) jsonld =
   let env =
     Lfm_tmpl.Render.make_env ~globals:[ ("page", page); ("site", V.Map []) ] ~site:(V.Map []) ()
   in
-  let html =
-    [
-      H.Element
-        {
-          name = "html";
-          attrs = [];
-          self_closing = false;
-          at = H.nowhere;
-          children =
-            [
-              H.Element
-                { name = "head"; attrs = []; children = []; self_closing = false; at = H.nowhere };
-            ];
-        };
-    ]
-  in
+  let html = [ H.el "html" [ H.el "head" [] ] ] in
   place env ~file:"p/lfm.json" page html
 
 let%test "strings are templates: one value keeps its type, text splices; < is escaped" =
@@ -163,14 +144,9 @@ let%test "missing values, blocks and empty selections are findings" =
   match
     handwritten
       [
-        H.Element
-          {
-            name = "script";
-            attrs = [ ("type", Some "application/ld+json") ];
-            children = [];
-            self_closing = false;
-            at = { file = "c.html"; line = 4 };
-          };
+        H.el
+          ~attrs:[ ("type", Some "application/ld+json") ]
+          ~at:{ file = "c.html"; line = 4 } "script" [];
       ]
   with
   | [ d ] -> Rule_id.to_string d.rule = "jsonld.block"

@@ -275,29 +275,22 @@ let message r =
 (* ── Tests: browser trees written by hand; the real parser's are tested where lfm compiles ── *)
 
 let%fixture el ?(attrs = []) name kids =
-  Html.Element
-    {
-      name;
-      attrs = List.map (fun k -> (k, Some "")) attrs;
-      children = kids;
-      self_closing = false;
-      at = Html.nowhere;
-    }
+  Html.el ~attrs:(List.map (fun k -> (k, Some "")) attrs) name kids
 
-let%fixture t s = Html.Text s
+let%fixture t s = Html.source_text s
 
 let%test "the same structure, implied wrappers and spaces aside, is no repair" =
   let ours =
     [
-      Html.Doctype "doctype html";
+      Html.doctype "doctype html";
       el "title" [ t "T" ];
       t "\n";
-      el "p" [ t "a"; Html.Comment "c"; t "b" ];
+      el "p" [ t "a"; Html.comment "c"; t "b" ];
     ]
   in
   let browser =
     [
-      Html.Doctype "DOCTYPE html";
+      Html.doctype "DOCTYPE html";
       el "html"
         [ el "head" [ el "title" [ t "T" ] ]; t "\n"; el "body" [ el "p" [ t "a"; t "b" ] ] ];
     ]
@@ -324,7 +317,7 @@ let%test "text in a table outside a cell is found where it leaves" =
   | _ -> false
 
 let%test "the raw-text elements a browser reads as text are not compared" =
-  first ~ours:[ el "noscript" [ el "img" [] ] ] ~browser:[ el "noscript" [ Html.Raw "<img>" ] ]
+  first ~ours:[ el "noscript" [ el "img" [] ] ] ~browser:[ el "noscript" [ Html.raw "<img>" ] ]
   = None
 
 let%test "repeated attributes merged into the first tag are found" =
@@ -349,7 +342,7 @@ let%test "origin marks are seen through, text runs across their ends, names comp
   first
     ~ours:
       [
-        Html.Origin ("part.html", [ t "a"; Html.Origin ("inner.html", [ t "b" ]) ]);
+        Html.origin "part.html" [ t "a"; Html.origin "inner.html" [ t "b" ] ];
         t "c";
         el "foreignObject" [];
       ]
@@ -365,9 +358,7 @@ let%test "a difference deep down is found with its whole path, however deep" =
 
 let%test "alignment tells each browser element the page wrote, by pre-order index" =
   let at line = { Html.file = "page.html"; line } in
-  let mine line name kids =
-    Html.Element { name; attrs = []; children = kids; self_closing = false; at = at line }
-  in
+  let mine line name kids = Html.el ~at:(at line) name kids in
   let told = ref [] in
   let r =
     align

@@ -47,11 +47,11 @@ let file_attrs name attrs =
 (* Append nodes at the end of the first element with this name. *)
 let rec append_to name extra = function
   | [] -> ([], false)
-  | H.Element e :: rest when e.name = name ->
-      (H.Element { e with children = e.children @ extra } :: rest, true)
+  | (H.Element e as n) :: rest when e.name = name ->
+      (H.with_children n (e.children @ extra) :: rest, true)
   | (H.Element e as n) :: rest -> (
       match append_to name extra e.children with
-      | children, true -> (H.Element { e with children } :: rest, true)
+      | children, true -> (H.with_children n children :: rest, true)
       | _, false ->
           let rest', ok = append_to name extra rest in
           (n :: rest', ok))
@@ -224,7 +224,7 @@ let walk ~dir_of ?(el = fun ~dir:_ ~origin:_ _ attrs -> attrs)
         in
         let children = list origin e.children in
         if attrs == e.attrs && children == e.children then n
-        else H.Element { e with attrs; children }
+        else H.with_children (H.with_attrs n attrs) children
     | n -> n
   in
   list origin nodes
@@ -279,18 +279,15 @@ let%test "style url()s, quoted or not" =
   = [ "a.jpg"; "b.png"; "c d" ]
 
 let%test "walk resolves from each node's origin and drops the marks" =
-  let el name attrs children =
-    H.Element { name; attrs; children; self_closing = false; at = H.nowhere }
-  in
+  let el name attrs children = H.el ~attrs name children in
   let tree =
     [
       el "img" [ ("src", Some "a.jpg") ] [];
-      H.Origin
-        ( "card",
-          [
-            el "img" [ ("src", Some "b.jpg"); ("srcset", Some "b.jpg 1x, c.jpg 2x") ] [];
-            H.Origin ("", [ el "a" [ ("href", Some "d.pdf") ] [] ]);
-          ] );
+      H.origin "card"
+        [
+          el "img" [ ("src", Some "b.jpg"); ("srcset", Some "b.jpg 1x, c.jpg 2x") ] [];
+          H.origin "" [ el "a" [ ("href", Some "d.pdf") ] [] ];
+        ];
     ]
   in
   let seen = ref [] in

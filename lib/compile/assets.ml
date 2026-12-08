@@ -95,8 +95,7 @@ let%test "inlined code cannot close or confuse its element" =
   && safe_inline ~tag:"style" "a{b:'</style>'}" = "a{b:'<\\/style>'}"
   && safe_inline ~tag:"style" "/*<!--*/" = "/*<!--*/"
 
-let el name attrs children =
-  H.Element { name; attrs; children; self_closing = false; at = H.nowhere }
+let el name attrs children = H.el ~attrs name children
 
 (* A CSS or JS template: structured, checked and rendered, telling [note] each config field it reads. *)
 let template ~note ~file ~lang ~vars ~globals ~site src =
@@ -525,7 +524,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
           match i.kind with
           | Style name ->
               `Head
-                (if inline then el "style" [] [ H.Raw (safe_inline ~tag:"style" i.code) ]
+                (if inline then el "style" [] [ H.raw (safe_inline ~tag:"style" i.code) ]
                  else H.element "link" [ ("rel", "stylesheet"); ("href", file name i.code) ])
           | Script (out, chunks) ->
               List.iter
@@ -535,7 +534,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
                 (if inline then
                    el "script"
                      [ ("type", Some "module") ]
-                     [ H.Raw (safe_inline ~tag:"script" i.code) ]
+                     [ H.raw (safe_inline ~tag:"script" i.code) ]
                  else
                    el "script"
                      [ ("type", Some "module"); ("src", Some (H.escape_text (file out i.code))) ]

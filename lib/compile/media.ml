@@ -97,9 +97,7 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
   svg "page/near.png" 301 200;
   svg "_shared/card/c.png" 300 300;
   svg "_shared/brand/logo.png" 64 64;
-  let el name attrs =
-    H.Element { name; attrs; children = []; self_closing = false; at = H.nowhere }
-  in
+  let el name attrs = H.el ~attrs name [] in
   let img ?(more = []) src = el "img" ([ ("src", Some src); ("alt", Some "") ] @ more) in
   let html =
     [
@@ -111,7 +109,7 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
       img "nope.png";
       img "../../outside.png";
       img "_shared/brand/logo.png" ~more:[ ("width", Some "32") ];
-      H.Origin ("card", [ img "c.png" ~more:[ ("width", Some "100") ] ]);
+      H.origin "card" [ img "c.png" ~more:[ ("width", Some "100") ] ];
     ]
   in
   let page =

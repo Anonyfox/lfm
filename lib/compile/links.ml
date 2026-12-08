@@ -333,14 +333,7 @@ let robots ~base =
 (* ── Tests ── *)
 
 let%fixture el name attrs children =
-  H.Element
-    {
-      name;
-      attrs = List.map (fun (k, v) -> (k, Some v)) attrs;
-      children;
-      self_closing = false;
-      at = H.nowhere;
-    }
+  H.el ~attrs:(List.map (fun (k, v) -> (k, Some v)) attrs) name children
 
 let%fixture a href = el "a" [ ("href", href) ] []
 let%fixture pg path html = { path; file = "s" ^ path ^ "page.html"; html }
@@ -416,16 +409,7 @@ let%test "sitemap leaves out noindex pages; robots only at the host's root" =
       [
         pg "/" [];
         pg "/hidden/"
-          [
-            H.Element
-              {
-                name = "meta";
-                attrs = [ ("name", Some "robots"); ("content", Some "noindex, follow") ];
-                children = [];
-                self_closing = false;
-                at = H.nowhere;
-              };
-          ];
+          [ H.el ~attrs:[ ("name", Some "robots"); ("content", Some "noindex, follow") ] "meta" [] ];
       ]
   in
   s
@@ -472,8 +456,8 @@ let%test "a URL typed into the copy is checked like a link; code is not copy" =
   let page =
     pg "/"
       [
-        el "p" [] [ H.Text "Visit https://example.org/a, or https://github.com/x." ];
-        el "code" [] [ H.Text "https://code.example/" ];
+        el "p" [] [ H.source_text "Visit https://example.org/a, or https://github.com/x." ];
+        el "code" [] [ H.source_text "https://code.example/" ];
       ]
   in
   match check ~slash:true ~declared:(fun s -> s = "https://github.com/x") [ page ] with

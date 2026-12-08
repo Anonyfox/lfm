@@ -423,7 +423,7 @@ and call env sc loc name kwargs body =
       List.iter (fun (k, v) -> Hashtbl.replace inner.vars k v) args;
       (* A slot's content was written at the call: its paths resolve from the caller's file. *)
       Option.iter
-        (fun b -> Hashtbl.replace inner.vars "caller" (V.Markup [ Html.Origin (env.origin, b) ]))
+        (fun b -> Hashtbl.replace inner.vars "caller" (V.Markup [ Html.origin env.origin b ]))
         body;
       if env.depth >= max_depth then
         fail Tmpl_rules.render loc
@@ -439,7 +439,7 @@ and call env sc loc name kwargs body =
         }
       in
       match nodes cenv inner c.nodes with
-      | html -> [ Html.Origin (name, html) ]
+      | html -> [ Html.origin name html ]
       | exception Fail ({ file = None; _ } as f) -> raise (Fail { f with file = Some c.file }))
 
 (* The value at a path when it is there: [is defined] asks this, without catching a failure that may
@@ -460,10 +460,10 @@ and present env sc (e : expr) =
 
 (* A value in HTML text: strings are escaped, numbers printed, component HTML spliced. *)
 and text_of loc acc = function
-  | V.Str s -> Html.Text (Html.escape_text s) :: acc
+  | V.Str s -> Html.escaped s :: acc
   | V.Markup l -> List.rev_append l acc
-  | V.Int i -> Html.Text (string_of_int i) :: acc
-  | V.Float f -> Html.Text (V.float_text f) :: acc
+  | V.Int i -> Html.escaped (string_of_int i) :: acc
+  | V.Float f -> Html.escaped (V.float_text f) :: acc
   | v -> refuse loc (Unprintable (V.kind v))
 
 (* A value inside an attribute or CSS: the plain text, unescaped. *)
@@ -590,9 +590,10 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
   let out = ref acc in
   List.iter
     (function
-      | Structure.Text (s, _) -> out := Html.Text s :: !out
-      | Structure.Comment s -> out := Html.Comment s :: !out
-      | Structure.Doctype s -> out := Html.Doctype s :: !out
+      (* The template's own text is HTML as the author wrote it. *)
+      | Structure.Text (s, _) -> out := Html.source_text s :: !out
+      | Structure.Comment s -> out := Html.comment s :: !out
+      | Structure.Doctype s -> out := Html.doctype s :: !out
       | Structure.Print e ->
           let v = eval env sc e in
           (match v with
@@ -604,14 +605,9 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
           out := text_of e.loc !out v
       | Structure.Element { name; attrs = a; children; self_closing; loc } ->
           out :=
-            Html.Element
-              {
-                name;
-                attrs = attrs env sc a;
-                children = nodes env sc children;
-                self_closing;
-                at = { file = env.file; line = loc.line };
-              }
+            Html.el ~attrs:(attrs env sc a) ~self_closing
+              ~at:{ file = env.file; line = loc.line }
+              name (nodes env sc children)
             :: !out
       | Structure.Raw_element { lang; attrs = a; body; loc } ->
           let text =
@@ -630,14 +626,10 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
                      body)
           in
           out :=
-            Html.Element
-              {
-                name = Lit.tag lang;
-                attrs = attrs env sc a;
-                children = [ Html.Raw text ];
-                self_closing = false;
-                at = { file = env.file; line = loc.line };
-              }
+            Html.el ~attrs:(attrs env sc a)
+              ~at:{ file = env.file; line = loc.line }
+              (Lit.tag lang)
+              [ Html.raw text ]
             :: !out
       | Structure.If { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with

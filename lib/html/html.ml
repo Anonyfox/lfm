@@ -61,6 +61,20 @@ let escape_text s =
 
 (* The named references authors type: the five lfm writes, HTML 4's Latin-1 letters and symbols,
    and its punctuation and arrows. A name outside them stays as written. *)
+
+let escaped s = Text (escape_text s)
+let source_text s = Text s
+
+let el ?(attrs = []) ?(self_closing = false) ?(at = nowhere) name children =
+  Element { name; attrs; children; self_closing; at }
+
+let with_attrs n attrs = match n with Element e -> Element { e with attrs } | n -> n
+let with_children n children = match n with Element e -> Element { e with children } | n -> n
+let raw s = Raw s
+let comment s = Comment s
+let doctype s = Doctype s
+let origin o kids = Origin (o, kids)
+
 let named =
   let latin1 =
     [

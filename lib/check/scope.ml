@@ -19,10 +19,7 @@ let push s i =
   s.n <- s.n + 1
 
 let%test "the nearest open ancestor of a kind, as the walk goes down" =
-  let el name kids =
-    Lfm_html.Html.(
-      Element { name; attrs = []; children = kids; self_closing = false; at = nowhere })
-  in
+  let el name kids = Lfm_html.Html.el name kids in
   (* 0 a [1 b [2 a [3 c]]; 4 c]; 5 c *)
   let d = Dom.build [ el "a" [ el "b" [ el "a" [ el "c" [] ] ]; el "c" [] ]; el "c" [] ] in
   let s = create d in

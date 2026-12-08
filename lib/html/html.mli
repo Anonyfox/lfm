@@ -10,7 +10,9 @@ type at = { file : string; line : int }
 val nowhere : at
 (** [{ file = ""; line = 0 }]: not written by the author. *)
 
-type node =
+(** Read by matching; made only through the functions below, so text enters the tree escaped, or
+    named as HTML already ({!source_text}), never by accident. *)
+type node = private
   | Element of {
       name : string;
       attrs : (string * string option) list;
@@ -26,6 +28,32 @@ type node =
       (** Nodes written in another file: a component's name, or [""] for the page. Relative paths
           inside resolve from that file's folder (5.4); assemble resolves them and removes the mark.
           Serialised as the children alone. *)
+
+val escaped : string -> node
+(** Plain text as a text node: escaped on the way in. *)
+
+val source_text : string -> node
+(** Text that is HTML already: a template's source as written, a parsed page's text, text taken from
+    another node. *)
+
+val el :
+  ?attrs:(string * string option) list ->
+  ?self_closing:bool ->
+  ?at:at ->
+  string ->
+  node list ->
+  node
+(** An element; attribute values as in {!node}, already escaped. *)
+
+val with_attrs : node -> (string * string option) list -> node
+
+val with_children : node -> node list -> node
+(** The element with other attributes or children; any other node as it is. *)
+
+val raw : string -> node
+val comment : string -> node
+val doctype : string -> node
+val origin : string -> node list -> node
 
 val void : string -> bool
 (** Elements that have no end tag: [br], [img], [meta], … *)

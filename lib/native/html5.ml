@@ -59,14 +59,14 @@ let read_tree s ~elements =
       match byte () with
       | 1 -> nodes ~top (element () :: acc)
       | 2 -> if top then malformed "an end mark without an element" else List.rev acc
-      | 3 -> nodes ~top (H.Text (H.escape_text (str ())) :: acc)
-      | 4 -> nodes ~top (H.Raw (str ()) :: acc)
-      | 5 -> nodes ~top (H.Comment (str ()) :: acc)
+      | 3 -> nodes ~top (H.escaped (str ()) :: acc)
+      | 4 -> nodes ~top (H.raw (str ()) :: acc)
+      | 5 -> nodes ~top (H.comment (str ()) :: acc)
       | 6 ->
           let name = str () in
           let public = str () in
           let system = str () in
-          nodes ~top (H.Doctype (doctype name public system) :: acc)
+          nodes ~top (H.doctype (doctype name public system) :: acc)
       | t -> malformed (Printf.sprintf "a node of unknown kind %d" t)
   and element () =
     let ns = byte () in
@@ -87,8 +87,7 @@ let read_tree s ~elements =
     incr seen;
     let children = nodes ~top:false [] in
     (* An SVG or MathML element without content is written self-closing, as it was parsed. *)
-    H.Element
-      { name; attrs; children; self_closing = ns <> 0 && children = []; at = { file = ""; line } }
+    H.el ~attrs ~self_closing:(ns <> 0 && children = []) ~at:{ file = ""; line } name children
   in
   let tree = nodes ~top:true [] in
   if !seen <> elements then malformed "fewer elements than the header says";

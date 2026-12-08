@@ -51,12 +51,12 @@ let insert ~after extra html =
           match place rest with
           | rest', true -> (m :: rest', true)
           | _ -> ((m :: extra) @ rest, true))
-      | H.Element e :: rest -> (
+      | (H.Element e as n) :: rest -> (
           match place e.children with
-          | children, true -> (H.Element { e with children } :: rest, true)
+          | children, true -> (H.with_children n children :: rest, true)
           | _ ->
               let rest', ok = place rest in
-              (H.Element e :: rest', ok))
+              (n :: rest', ok))
       | n :: rest ->
           let rest', ok = place rest in
           (n :: rest', ok)
@@ -64,20 +64,11 @@ let insert ~after extra html =
     match place html with html, true -> html | _ -> fst (Refs.append_to "head" extra html)
 
 let%test "metas, title, links; insertion after the last match" =
-  let head l =
-    [ H.Element { name = "head"; attrs = []; children = l; self_closing = false; at = H.nowhere } ]
-  in
+  let head l = [ H.el ~attrs:[] "head" l ] in
   let h =
     head
       [
-        H.Element
-          {
-            name = "title";
-            attrs = [];
-            children = [ H.Text "A &amp; B" ];
-            self_closing = false;
-            at = H.nowhere;
-          };
+        H.el ~attrs:[] "title" [ H.source_text "A &amp; B" ];
         meta "property" "og:image" "x";
         meta "property" "og:title" "t";
         H.element "link" [ ("rel", "Icon") ];
