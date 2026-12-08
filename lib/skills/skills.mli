@@ -11,7 +11,7 @@ val data : version:string -> (string * string) list
 (** What [[.Name]] placeholders stand for. *)
 
 val fill : data:(string * string) list -> string -> (string, string) result
-(** Every [[key]] replaced; an unknown key or an unclosed [[ is an error. *)
+(** Every [[key]] replaced; an unknown key or an unclosed placeholder is an error. *)
 
 type skill = { topic : string; name : string; description : string; text : string }
 
