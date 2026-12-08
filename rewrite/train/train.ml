@@ -212,10 +212,10 @@ let profile_kind = [| Older; Current |]
 let z (st : MM.baseline) ~agnostic (f : float array) =
   Array.mapi
     (fun i v ->
-      if agnostic && M.language_specific.(i) then 0.
+      if agnostic && M.language_specific M.features.(i) then 0.
       else
         let z = (v -. st.mean.(i)) /. st.scale.(i) in
-        if M.capped.(i) && z < 0. then 0. else z)
+        if M.capped M.features.(i) && z < 0. then 0. else z)
     f
 
 (* Each class weighs the same in total. *)

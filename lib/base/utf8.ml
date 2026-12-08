@@ -4,6 +4,29 @@
 (* Whether a byte begins a code point (is not a continuation byte): columns count these. *)
 let begins c = Char.code c land 0xC0 <> 0x80
 
+(* The code point at byte [i] and its length in bytes; an invalid byte is U+FFFD of length 1. *)
+let decode s i =
+  let d = String.get_utf_8_uchar s i in
+  (Uchar.to_int (Uchar.utf_decode_uchar d), Uchar.utf_decode_length d)
+
+(* The start of the code point before byte [i]; 0 at the start of the text. *)
+let prev s i =
+  let j = ref (i - 1) in
+  while !j > 0 && not (begins s.[!j]) do
+    decr j
+  done;
+  max 0 !j
+
+let code_points s =
+  let n = String.length s in
+  let rec go i acc =
+    if i >= n then Array.of_list (List.rev acc)
+    else
+      let c, l = decode s i in
+      go (i + l) (c :: acc)
+  in
+  go 0 []
+
 (* The byte offset where each code point starts, and the end. *)
 let starts s =
   let n = String.length s in
@@ -97,19 +120,16 @@ let trim s =
   let rec start i =
     if i >= n then n
     else
-      let d = String.get_utf_8_uchar s i in
-      if is_white (Uchar.to_int (Uchar.utf_decode_uchar d)) then
-        start (i + Uchar.utf_decode_length d)
-      else i
+      let c, l = decode s i in
+      if is_white c then start (i + l) else i
   in
   let a = start 0 in
   (* From the end: the last code point that is not white. *)
   let rec scan i last =
     if i >= n then last
     else
-      let d = String.get_utf_8_uchar s i in
-      let l = Uchar.utf_decode_length d in
-      scan (i + l) (if is_white (Uchar.to_int (Uchar.utf_decode_uchar d)) then last else i + l)
+      let c, l = decode s i in
+      scan (i + l) (if is_white c then last else i + l)
   in
   let b = scan a a in
   String.sub s a (b - a)
@@ -174,3 +194,13 @@ let word c =
           || (c >= 0xfe00 && c <= 0xfe0f)
           || (c >= 0x1f000 && c <= 0x1faff)
           || (c >= 0xe000 && c <= 0xf8ff))
+
+let%test "decode, prev and code points step by code point; invalid bytes are units" =
+  decode "a\xc3\xa9" 1 = (0xe9, 2)
+  && decode "\xff" 0 = (0xfffd, 1)
+  && prev "a\xc3\xa9b" 3 = 1
+  && prev "a\xc3\xa9b" 1 = 0
+  && prev "" 0 = 0
+  && code_points "h\xc3\xa9\xe2\x80\xa6" = [| 0x68; 0xe9; 0x2026 |]
+  && is_white 0x3000 && is_white 0xa0
+  && not (is_white 0x41)

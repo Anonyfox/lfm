@@ -8,14 +8,54 @@
 val min_words : int
 val window_words : int
 
-val names : string array
-(** The features, in the order of every vector and every model. *)
+type feature =
+  | Sentence_burstiness
+  | Paragraph_burstiness
+  | Mean_sentence
+  | Short_sentences
+  | Mid_length_sentences
+  | Long_sentences
+  | One_sentence_paragraphs
+  | Even_paragraphs
+  | Commas
+  | Semicolons
+  | Parentheses
+  | Colons
+  | Questions
+  | Dashes
+  | Asides
+  | Punctuation_entropy
+  | Lexical_diversity
+  | Word_length_spread
+  | Opener_diversity
+  | Repeated_trigrams
+  | Top_word_share
+  | Participles
+  | Nominals
+  | Person
+  | Fillers
+  | Habits
+  | Bits
+  | Generic_gain
+  | Current_gain
+  | Human_gain
 
-val language_specific : bool array
+val features : feature array
+(** Every feature, in the order of every vector and every model. *)
+
+val to_int : feature -> int
+(** The feature's position in a vector. *)
+
+val name : feature -> string
+(** The name a fitted model records ([sentence-burstiness]). *)
+
+val names : string array
+(** The names, in order: what {!Machine_model.t} records to refuse a model fitted on others. *)
+
+val language_specific : feature -> bool
 (** Features that need the language's pack or references: left out for other languages. *)
 
 val words : string -> string list
-val sentences : string -> string list
 
 val measure : (string * string list) list -> ((string * float array * int) list list, string) result
 (** For each text (its language, its paragraphs), each window's language, features and words: what
@@ -25,10 +65,10 @@ val logits : Machine_model.t -> lang:string -> float array -> float array
 (** A window's log-odds per profile, from its features: what the rule compares with the thresholds,
     and what the training tool calibrates them on. *)
 
-val capped : bool array
+val capped : feature -> bool
 (** Features that count only above the human mean (fillers). *)
 
-type signal = { feature : string; detail : string; weight : float }
+type signal = { feature : feature; detail : string; weight : float }
 
 type estimate = {
   words : int;

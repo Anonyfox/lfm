@@ -100,13 +100,19 @@ let of_minor amount scale =
   let cut = String.length a - places in
   canonical neg (String.sub a 0 cut) (String.sub a cut places)
 
+(* The sign applies to the whole amount: -1250 cents is -12.50, not -12.-50. *)
+let decimal_of_minor amount scale =
+  let places = String.length (string_of_int scale) - 1 in
+  if places = 0 then string_of_int amount
+  else
+    let a = abs amount in
+    Printf.sprintf "%s%d.%0*d" (if amount < 0 then "-" else "") (a / scale) places (a mod scale)
+
 let show amount currency scale =
   let c = String.uppercase_ascii currency in
   match scale with
-  | Some 1 | None -> Printf.sprintf "%d %s" amount c
-  | Some s ->
-      let places = String.length (string_of_int s) - 1 in
-      Printf.sprintf "%d.%0*d %s" (amount / s) places (amount mod s) c
+  | None -> Printf.sprintf "%d %s" amount c
+  | Some s -> decimal_of_minor amount s ^ " " ^ c
 
 let minor_of_written written scale =
   let cut =
@@ -220,6 +226,15 @@ let%test "decimals compare exactly; minor units become decimals" =
   && scale "XYZ" = None
   && show 1250 "eur" (Some 100) = "12.50 EUR"
   && show 990 "jpy" (Some 1) = "990 JPY"
+
+let%test "negative amounts keep one sign in front" =
+  decimal_of_minor (-1250) 100 = "-12.50"
+  && decimal_of_minor (-50) 100 = "-0.50"
+  && decimal_of_minor 50 100 = "0.50"
+  && decimal_of_minor (-1234) 1000 = "-1.234"
+  && decimal_of_minor (-7) 1 = "-7"
+  && show (-1250) "eur" (Some 100) = "-12.50 EUR"
+  && of_minor (-1250) 100 = "-12.5"
 
 let%test "amounts as people write them" =
   minor_of_written "12,00" 100 = Some 1200

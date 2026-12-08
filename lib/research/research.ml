@@ -33,49 +33,71 @@ type layer = Page | Site
 let voice_prefix = function Page -> "V" | Site -> "SV"
 let peer_prefix = function Page -> "P" | Site -> "SP"
 
-type problem = { line : int; message : string; hint : string }
+module Id = struct
+  type t = { layer : layer; kind : [ `Voice | `Peer ]; n : int }
+
+  let prefix layer = function `Voice -> voice_prefix layer | `Peer -> peer_prefix layer
+  let digit c = c >= '0' && c <= '9'
+
+  (* "V012", "SP003": the prefix, then three to six digits, above zero. *)
+  let of_string s =
+    let len = String.length s in
+    let layer, k = if len > 0 && s.[0] = 'S' then (Site, 1) else (Page, 0) in
+    let kind = if k >= len then None else match s.[k] with 'V' -> Some `Voice | 'P' -> Some `Peer | _ -> None in
+    let d = len - k - 1 in
+    match kind with
+    | Some kind when d >= 3 && d <= 6 && String.for_all digit (String.sub s (k + 1) d) ->
+        let n = int_of_string (String.sub s (k + 1) d) in
+        if n > 0 then Some { layer; kind; n } else None
+    | _ -> None
+
+  let make layer kind n = if n < 1 then invalid_arg "Research.Id.make" else { layer; kind; n }
+  let to_string t = Printf.sprintf "%s%03d" (prefix t.layer t.kind) t.n
+end
+[@@ocamlformat "disable"]
+
+type problem = Md.problem = { line : int; message : string; hint : string }
+type mode = From_zero | Ongoing of string
 
 type batch = {
   line : int;
   date : Day.t;
-  trigger : string;
+  mode : mode;
   queries : string;
   unreachable : string;
   shortfall : string;
 }
 
 type import = { date : Day.t; origin : string }
-type precision = Unknown | Year | Month | Day
 
 type voice = {
   line : int;
-  id : int;
+  id : Id.t;
   platform : string;
   place : string;
   author : string;
-  posted : Day.t option;
-  precision : precision;
+  posted : (Day.t * [ `Year | `Month | `Day ]) option;
   fetched : Day.t option;
   via : string;
   quote : string;
   url : string;
   observer : string;
   imported : import option;
-  batch : int;
+  batch : Day.t option;
 }
 
 type voices = { title : string; batches : batch list; entries : voice list }
 
 type peer = {
   line : int;
-  id : int;
+  id : Id.t;
   name : string;
   url : string;
   fetched : Day.t option;
   via : string;
   facts : (string * string) list;
   imported : import option;
-  batch : int;
+  batch : Day.t option;
 }
 
 type grid_row = { line : int; column : string; value : string; peers : int }
@@ -92,13 +114,6 @@ type competitors = {
 
 (* ── Small readers ── *)
 
-let lines text =
-  let text = Text.replace_all text ~sub:"\r\n" ~by:"\n" in
-  let text =
-    if String.ends_with ~suffix:"\n" text then String.sub text 0 (String.length text - 1) else text
-  in
-  Array.of_list (String.split_on_char '\n' text)
-
 (* Text split at every separator, like Go's strings.Split. *)
 let split s = Text.replace_all s ~sub:sep ~by:"\000" |> String.split_on_char '\000'
 
@@ -112,12 +127,8 @@ let cut s sub =
 
 let prefixed ~prefix s = Text.drop_prefix ~prefix s
 let trim = String.trim
-
-let preview s =
-  let s = trim s in
-  if Utf8.length s > 60 then Utf8.sub s 0 60 ^ "\xe2\x80\xa6" else s
-
-let quote s = "\"" ^ preview s ^ "\""
+let preview = Md.preview
+let quote = Md.quote
 
 (* An absolute http(s) URL with a host, without spaces or angle brackets. *)
 let web_url s =
@@ -134,21 +145,16 @@ let web_url s =
 
 let posted_date s =
   match String.length s with
-  | 10 -> Option.map (fun d -> (d, Day)) (Day.parse s)
-  | 7 when s.[4] = '-' -> Option.map (fun d -> (d, Month)) (Day.parse (s ^ "-01"))
+  | 10 -> Option.map (fun d -> (d, `Day)) (Day.parse s)
+  | 7 when s.[4] = '-' -> Option.map (fun d -> (d, `Month)) (Day.parse (s ^ "-01"))
   | 4 when String.for_all (fun c -> c >= '0' && c <= '9') s ->
-      Option.map (fun d -> (d, Year)) (Day.parse (s ^ "-01-01"))
+      Option.map (fun d -> (d, `Year)) (Day.parse (s ^ "-01-01"))
   | _ -> None
 
-(* "V012": the prefix, then three to six digits, above zero. *)
-let entry_id field prefix =
-  match prefixed ~prefix field with
-  | Some digits
-    when String.length digits >= 3
-         && String.length digits <= 6
-         && String.for_all (fun c -> c >= '0' && c <= '9') digits ->
-      let n = int_of_string digits in
-      if n > 0 then Some n else None
+(* An entry's ID, of its file's layer and kind. *)
+let entry_id field layer kind =
+  match Id.of_string field with
+  | Some (id : Id.t) when id.layer = layer && id.kind = kind -> Some id
   | _ -> None
 
 let entry_count s =
@@ -200,14 +206,14 @@ let parse_batch line n ~sources =
           | None ->
               Error { line = n; message = "Batch date " ^ quote day ^ " is not YYYY-MM-DD."; hint = "Use the date of the research session, e.g. 2026-10-17." }
           | Some date -> (
-              let trigger =
-                if mode = "from zero" then Some ""
+              let mode' =
+                if mode = "from zero" then Some From_zero
                 else
                   match prefixed ~prefix:"ongoing: " mode with
-                  | Some t when trim t <> "" -> Some (trim t)
+                  | Some t when trim t <> "" -> Some (Ongoing (trim t))
                   | _ -> None
               in
-              match trigger with
+              match mode' with
               | None ->
                   Error
                     {
@@ -215,8 +221,8 @@ let parse_batch line n ~sources =
                       message = "Batch mode " ^ quote mode ^ " is neither \"from zero\" nor \"ongoing: <trigger>\".";
                       hint = "Name the mode; an ongoing batch says what triggered it.";
                     }
-              | Some trigger -> (
-                  let b = { line = n; date; trigger; queries = ""; unreachable = ""; shortfall = "" } in
+              | Some mode -> (
+                  let b = { line = n; date; mode; queries = ""; unreachable = ""; shortfall = "" } in
                   if not sources then
                     match more with
                     | [] -> Ok b
@@ -260,20 +266,20 @@ let voice_format layer =
      YYYY-MM-DD|YYYY-MM|YYYY|unknown \xc2\xb7 fetched YYYY-MM-DD \xc2\xb7 via %s"
     (voice_prefix layer) (String.concat "|" authors) (String.concat "|" methods)
 
-(* One voice from its heading at [i]; the index after it. *)
+(* One voice from its heading at [i] ([None] without a valid ID); the index after it. *)
 let parse_voice ~layer ls i =
   let n = i + 1 in
   let problems = ref [] in
   let add line message hint = problems := { line; message; hint } :: !problems in
   let bad () = add n "Voice heading does not match the format." ("Write it as: " ^ voice_format layer) in
   let fields = split (Option.value (prefixed ~prefix:"### " ls.(i)) ~default:ls.(i)) in
-  let id = ref 0 and plat = ref "" and place = ref "" and author = ref "" and posted = ref None in
-  let precision = ref Unknown and fetched = ref None and via = ref "" in
+  let id = ref None and plat = ref "" and place = ref "" and author = ref "" and posted = ref None in
+  let fetched = ref None and via = ref "" in
   (match fields with
   | [ f_id; f_platform; f_author; f_posted; f_fetched; f_via ] ->
       let prefix = voice_prefix layer in
-      (match entry_id f_id prefix with
-      | Some v -> id := v
+      (match entry_id f_id layer `Voice with
+      | Some v -> id := Some v
       | None ->
           add n
             (Printf.sprintf "Voice ID %s is not %s followed by at least three digits." (quote f_id) prefix)
@@ -302,9 +308,7 @@ let parse_voice ~layer ls i =
       | Some "unknown" -> ()
       | Some s -> (
           match posted_date s with
-          | Some (d, p) ->
-              posted := Some d;
-              precision := p
+          | Some p -> posted := Some p
           | None ->
               add n
                 ("Posted date " ^ quote s ^ " is not YYYY-MM-DD, YYYY-MM, YYYY or unknown.")
@@ -361,17 +365,23 @@ let parse_voice ~layer ls i =
     | Ok imp -> imported := Some imp
     | Error p -> problems := p :: !problems);
     incr j);
-  ( {
-      line = n; id = !id; platform = !plat; place = !place; author = !author; posted = !posted;
-      precision = !precision; fetched = !fetched; via = !via; quote = text; url = !url;
-      observer = !observer; imported = !imported; batch = -1;
-    },
+  ( Option.map
+      (fun id ->
+        {
+          line = n; id; platform = !plat; place = !place; author = !author; posted = !posted;
+          fetched = !fetched; via = !via; quote = text; url = !url; observer = !observer;
+          imported = !imported; batch = None;
+        })
+      !id,
     !j,
     List.rev !problems )
 [@@ocamlformat "disable"]
 
+(* The date of the batch being read: the latest valid heading's. *)
+let current batches = match batches with (b : batch) :: _ -> Some b.date | [] -> None
+
 let parse_voices ?(layer = Page) text =
-  let ls = lines text in
+  let ls = Md.lines text in
   let problems = ref [] in
   let add line message hint = problems := { line; message; hint } :: !problems in
   let title =
@@ -399,9 +409,11 @@ let parse_voices ?(layer = Page) text =
     else if String.starts_with ~prefix:"### " line then (
       let v, next, ps = parse_voice ~layer ls !i in
       problems := List.rev_append ps !problems;
-      if v.id > 0 then (
-        if !batches = [] then add n "Voice before the first batch heading." "Every voice belongs to a dated batch.";
-        entries := { v with batch = List.length !batches - 1 } :: !entries);
+      Option.iter
+        (fun (v : voice) ->
+          if !batches = [] then add n "Voice before the first batch heading." "Every voice belongs to a dated batch.";
+          entries := { v with batch = current !batches } :: !entries)
+        v;
       i := next)
     else (
       add n
@@ -430,14 +442,10 @@ let parse_peer_heading ~layer line n =
         if String.ends_with ~suffix:">" s then String.sub s 0 (String.length s - 1) else s
       in
       let url = strip_angles f_url and name = trim f_name in
-      let id =
-        match entry_id f_id prefix with
-        | Some v -> v
-        | None ->
-            add (Printf.sprintf "Peer ID %s is not %s followed by at least three digits." (quote f_id) prefix)
-              (Printf.sprintf "Continue the sequence: %s001, %s002, \xe2\x80\xa6" prefix prefix);
-            0
-      in
+      let id = entry_id f_id layer `Peer in
+      if id = None then
+        add (Printf.sprintf "Peer ID %s is not %s followed by at least three digits." (quote f_id) prefix)
+          (Printf.sprintf "Continue the sequence: %s001, %s002, \xe2\x80\xa6" prefix prefix);
       if name = "" then add "Peer has no name." "Name the product or page.";
       if not (web_url url) then add ("Peer URL " ^ quote url ^ " is not an absolute web URL.") "Link the page you analyzed.";
       let fetched =
@@ -455,14 +463,16 @@ let parse_peer_heading ~layer line n =
             add (Printf.sprintf "Fetch method %s is not via %s." (quote f_via) (String.concat ", " methods)) "Say how the page was obtained.";
             ""
       in
-      ( { line = n; id; name; url; fetched; via; facts = []; imported = None; batch = -1 },
+      ( Option.map (fun id -> { line = n; id; name; url; fetched; via; facts = []; imported = None; batch = None }) id,
         List.rev !problems )
-  | _ -> ({ line = n; id = 0; name = ""; url = ""; fetched = None; via = ""; facts = []; imported = None; batch = -1 },
-          [ { line = n; message = "Peer heading does not match the format."; hint = "Write it as: " ^ format } ])
+  | _ -> (None, [ { line = n; message = "Peer heading does not match the format."; hint = "Write it as: " ^ format } ])
 [@@ocamlformat "disable"]
 
+(* The part of competitor-analysis.md a line is in. *)
+type part = Opening | Peer | Grid | Baseline | Gaps
+
 let parse_competitors ?(layer = Page) text =
-  let ls = lines text in
+  let ls = Md.lines text in
   let problems = ref [] in
   let add line message hint = problems := { line; message; hint } :: !problems in
   let title =
@@ -479,7 +489,7 @@ let parse_competitors ?(layer = Page) text =
     if !gaps <> [] then kept_gaps := List.rev !gaps;
     grid := []; grid_line := 0; baseline := []; gaps := []
   in
-  let section = ref "" in
+  let section = ref Opening in
   (* The peer being read, its facts newest first. *)
   let update_last f = match !entries with p :: rest -> entries := f p :: rest | [] -> () in
   for i = 1 to Array.length ls - 1 do
@@ -487,28 +497,30 @@ let parse_competitors ?(layer = Page) text =
     if trim line = "" then ()
     else if String.starts_with ~prefix:"## " line then (
       flush ();
-      section := "";
+      section := Opening;
       match parse_batch line n ~sources:false with
       | Ok b -> batches := b :: !batches
       | Error p -> problems := p :: !problems)
-    else if line = "### Grid after this batch" then (section := "grid"; grid_line := n)
-    else if line = "### Baseline" then section := "baseline"
-    else if line = "### Gaps" then section := "gaps"
+    else if line = "### Grid after this batch" then (section := Grid; grid_line := n)
+    else if line = "### Baseline" then section := Baseline
+    else if line = "### Gaps" then section := Gaps
     else if String.starts_with ~prefix:"### " line then (
-      section := "peer";
+      section := Peer;
       let p, ps = parse_peer_heading ~layer line n in
       problems := List.rev_append ps !problems;
-      if p.id > 0 then (
-        if !batches = [] then add n "Peer before the first batch heading." "Every peer belongs to a dated batch.";
-        entries := { p with batch = List.length !batches - 1 } :: !entries))
-    else if !section = "peer" && String.starts_with ~prefix:"Imported:" line && !entries <> [] then (
+      Option.iter
+        (fun (p : peer) ->
+          if !batches = [] then add n "Peer before the first batch heading." "Every peer belongs to a dated batch.";
+          entries := { p with batch = current !batches } :: !entries)
+        p)
+    else if !section = Peer && String.starts_with ~prefix:"Imported:" line && !entries <> [] then (
       match !entries with
       | p :: _ when p.imported <> None -> add n "Duplicate import provenance." "Keep one Imported line per item."
       | _ -> (
           match parse_import line n with
           | Ok imp -> update_last (fun p -> { p with imported = Some imp })
           | Error pr -> problems := pr :: !problems))
-    else if !section = "peer" && String.starts_with ~prefix:"- " line then (
+    else if !section = Peer && String.starts_with ~prefix:"- " line then (
       if !entries <> [] then
         let body = String.sub line 2 (String.length line - 2) in
         let key, value, ok = match cut body ": " with Some (k, v) -> (k, v, true) | None -> (body, "", false) in
@@ -522,13 +534,8 @@ let parse_competitors ?(layer = Page) text =
           | Some other ->
               add n ("Peer fact " ^ key ^ " also holds " ^ other ^ ".") "Put every fact on its own \"- Fact: value\" line."
           | None -> update_last (fun p -> { p with facts = (key, trim value) :: p.facts }))
-    else if !section = "grid" && String.starts_with ~prefix:"|" line then (
-      let inner =
-        let s = line in
-        let s = if String.starts_with ~prefix:"|" s then String.sub s 1 (String.length s - 1) else s in
-        if String.ends_with ~suffix:"|" s then String.sub s 0 (String.length s - 1) else s
-      in
-      match List.map trim (String.split_on_char '|' inner) with
+    else if !section = Grid && String.starts_with ~prefix:"|" line then (
+      match Md.cells line with
       | [ col; value; count ] ->
           let is_rule = String.for_all (fun c -> c = '-' || c = ':' || c = ' ') col in
           if col = "Column" || is_rule then ()
@@ -541,8 +548,8 @@ let parse_competitors ?(layer = Page) text =
                   ("Grid row " ^ preview line ^ " is not | <fact> | <value> | <count> |.")
                   "Use a peer fact as the column and a whole number of peers.")
       | _ -> add n "Grid rows have three cells: column, value, peers." "Write: | Opening | headline promise | 7 |")
-    else if !section = "baseline" then baseline := trim line :: !baseline
-    else if !section = "gaps" && String.starts_with ~prefix:"- " line then
+    else if !section = Baseline then baseline := trim line :: !baseline
+    else if !section = Gaps && String.starts_with ~prefix:"- " line then
       gaps := trim (String.sub line 2 (String.length line - 2)) :: !gaps
     else
       add n
@@ -562,9 +569,61 @@ let parse_competitors ?(layer = Page) text =
     List.stable_sort (fun (a : problem) b -> compare a.line b.line) (List.rev !problems) )
 [@@ocamlformat "disable"]
 
+(* ── Tests ── *)
+
 (* Verbatim text as quote lines that read back as exactly the same text. *)
-let blockquote text =
+let%fixture blockquote text =
   Text.replace_all text ~sub:"\r\n" ~by:"\n"
   |> String.split_on_char '\n'
   |> List.map (fun l -> if l = "" then ">" else "> " ^ l)
   |> String.concat "\n"
+
+let%test "IDs: a layer, a kind and a number above zero, written with three digits at least" =
+  List.for_all
+    (fun (s, want) -> Option.map Id.to_string (Id.of_string s) = want)
+    [
+      ("V012", Some "V012"); ("SP003", Some "SP003"); ("SV0007", Some "SV007");
+      ("P123456", Some "P123456"); ("V12", None); ("V000", None); ("X001", None); ("SV", None);
+      ("S001", None); ("V1234567", None); ("V01a", None); ("", None);
+    ]
+  && (match Id.of_string "SP003" with Some { layer = Site; kind = `Peer; n = 3 } -> true | _ -> false)
+[@@ocamlformat "disable"]
+
+let%test "an import line names its date and origin" =
+  (match parse_import "Imported: 2026-10-17 from home V014" 3 with
+    | Ok i -> i.origin = "home V014" && Day.to_string i.date = "2026-10-17"
+    | Error _ -> false)
+  && List.for_all
+       (fun line -> Result.is_error (parse_import line 1))
+       [ "Imported: nonsense"; "Imported: 2026-10-17 from "; "Imported: 2026-02-30 from home V014" ]
+
+let%test "an entry without a valid ID is dropped, its format problem named" =
+  let v, ps =
+    parse_voices
+      "# Human voices: X\n\n\
+       ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n\
+       ### V000 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted 2021 \xc2\xb7 fetched 2026-10-17 \
+       \xc2\xb7 via fetch\n\
+       > a voice\n\
+       <https://www.forum-espresso.net/1>\n\n\
+       ### V001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted 2021 \xc2\xb7 fetched 2026-10-17 \
+       \xc2\xb7 via fetch\n\
+       > a voice\n\
+       <https://www.forum-espresso.net/2>\n"
+  in
+  List.map (fun (e : voice) -> Id.to_string e.id) v.entries = [ "V001" ]
+  && List.exists (fun (p : problem) -> p.line = 5 && Text.contains p.message "V000") ps
+  && List.for_all
+       (fun (e : voice) -> e.batch = Day.parse "2026-10-17" && e.posted <> None)
+       v.entries
+
+let%prop "verbatim text survives as a quote, whatever it holds [budget 200ms: 300 texts]" =
+ fun (text : string) ->
+  let text = Text.replace_all text ~sub:"\r" ~by:"" in
+  let file =
+    "# Human voices: X\n\n\
+     ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n\
+     ### V001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched 2026-10-17 \
+     \xc2\xb7 via fetch\n" ^ blockquote text ^ "\n<https://www.forum-espresso.net/a>\n"
+  in
+  match (fst (parse_voices file)).entries with [ e ] -> e.quote = text | _ -> false

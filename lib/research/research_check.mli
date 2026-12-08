@@ -27,9 +27,12 @@ val read :
 val strays : dir:string -> string list -> Lfm_base.Diagnostic.t list
 (** Files in a research folder besides its two: never read, so a format finding each. *)
 
-val stands_on : layer list -> Lfm_base.Diagnostic.t list
-(** The research one page stands on, the site's layer first: its minimums and balance, reported in
-    the nearest file that has a batch, and the page's repeats of its site's research. *)
+type stack = { site : layer option; page : layer }
+(** The research one page stands on: its site's layer, when it is in a site, and its own. *)
+
+val stands_on : stack -> Lfm_base.Diagnostic.t list
+(** Its minimums and balance, reported in the nearest file that has a batch (the page's before the
+    site's), and the page's repeats of its site's research. *)
 
 type summary = {
   shortfalls : string list;
@@ -44,5 +47,5 @@ type summary = {
   latest : Day.t option;  (** The latest batch. *)
 }
 
-val summary : layer list -> summary
+val summary : stack -> summary
 val empty : summary -> bool

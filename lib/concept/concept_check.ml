@@ -4,6 +4,8 @@
    concept (the page's sections over its site's); each finding names the file its section came from. *)
 open Lfm_base
 module C = Concept
+module Md = Lfm_research.Md
+module Day = Lfm_research.Day
 module R = Lfm_research.Research
 module RC = Lfm_research.Research_check
 module Color = Lfm_check.Color
@@ -148,13 +150,10 @@ let hex_value s =
        (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))
        (String.sub s 1 (n - 1))
 
+(* "2026-10-18: …": a real day, then the entry. *)
 let dated s =
   String.length s >= 13
-  && String.for_all (fun c -> c >= '0' && c <= '9') (String.sub s 0 4)
-  && s.[4] = '-'
-  && String.for_all (fun c -> c >= '0' && c <= '9') (String.sub s 5 2)
-  && s.[7] = '-'
-  && String.for_all (fun c -> c >= '0' && c <= '9') (String.sub s 8 2)
+  && Day.parse (String.sub s 0 10) <> None
   && s.[10] = ':'
   && s.[11] = ' '
   && not (Text.is_space s.[12])
@@ -205,7 +204,7 @@ let plural n w = Printf.sprintf "%d %s%s" n w (if n = 1 then "" else "s")
 type source = file:string -> string -> bool
 (** Whether a relative link in [file] names an existing file inside the site (symlinks resolved). *)
 
-let check ~page_file ~(research : RC.layer list) ~intensity ?(source : source option) (doc : C.t) =
+let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option) (doc : C.t) =
   let findings = ref [] in
   let add rule file line message hint = findings := Rule.at rule file ~line message ~fix:hint :: !findings in
   let need (s : C.section) ok message hint = if not ok then add format s.file s.line message hint in
@@ -213,9 +212,9 @@ let check ~page_file ~(research : RC.layer list) ~intensity ?(source : source op
   let voices = Hashtbl.create 64 and peers = Hashtbl.create 32 in
   List.iter
     (fun (l : RC.layer) ->
-      Option.iter (fun (v : R.voices) -> List.iter (fun (e : R.voice) -> Hashtbl.replace voices (Printf.sprintf "%s%03d" (R.voice_prefix l.layer) e.id) e) v.entries) l.voices;
-      Option.iter (fun (c : R.competitors) -> List.iter (fun (p : R.peer) -> Hashtbl.replace peers (Printf.sprintf "%s%03d" (R.peer_prefix l.layer) p.id) ()) c.entries) l.competitors)
-    research;
+      Option.iter (fun (v : R.voices) -> List.iter (fun (e : R.voice) -> Hashtbl.replace voices e.id e) v.entries) l.voices;
+      Option.iter (fun (c : R.competitors) -> List.iter (fun (p : R.peer) -> Hashtbl.replace peers p.id ()) c.entries) l.competitors)
+    (Option.to_list research.site @ [ research.page ]);
   let has_research = Hashtbl.length voices > 0 || Hashtbl.length peers > 0 in
   (* A relative link in a fact or a Source cell must name a file inside the site. *)
   let sourced ~(file : string) ~line text =
@@ -302,7 +301,7 @@ let check ~page_file ~(research : RC.layer list) ~intensity ?(source : source op
           match r.cells with
           | [ axis; market; vs; ch ] ->
               if C.ids market `Peer = [] || C.ids vs `Voice = [] || ch = "" then
-                add format s.file r.rn ("Axis " ^ C.quote axis ^ " lacks peer IDs, voice IDs or a chosen position.")
+                add format s.file r.rn ("Axis " ^ Md.quote axis ^ " lacks peer IDs, voice IDs or a chosen position.")
                   "The market cell cites peer IDs, the voices cell cites voice IDs, the chosen cell decides."
           | _ ->
               add format s.file r.rn "Axis row needs four cells."
@@ -347,7 +346,7 @@ let check ~page_file ~(research : RC.layer list) ~intensity ?(source : source op
                  match Text.drop_prefix ~prefix:"struck: " verdict with
                  | Some r when String.trim r <> "" -> ()
                  | _ ->
-                     add format s.file i.n ("Verdict " ^ C.quote verdict ^ " is neither chosen nor struck with a reason.")
+                     add format s.file i.n ("Verdict " ^ Md.quote verdict ^ " is neither chosen nor struck with a reason.")
                        "End with \" \xe2\x86\x92 chosen\" or \" \xe2\x86\x92 struck: <reason>\".");
               if C.ids body `Voice = [] then add format s.file i.n "Direction cites no voice." "Build each direction on a spark and cite its voice IDs.")
         it;
@@ -413,7 +412,7 @@ let check ~page_file ~(research : RC.layer list) ~intensity ?(source : source op
               ignore (sourced ~file:s.file ~line:r.rn src);
               match prose fam with
               | Some bad ->
-                  add format s.file r.rn ("Family " ^ C.quote bad ^ " is prose, not a font name.")
+                  add format s.file r.rn ("Family " ^ Md.quote bad ^ " is prose, not a font name.")
                     "Write only the stack: <family>, <fallback families>, <generic family>; reasons go in the Source column."
               | None -> families := !families @ [ fam ])
           | _ -> add format s.file r.rn "Type row needs a role, a family and its source." "| <role> | <family> | <why this face> |")
@@ -513,11 +512,11 @@ let check ~page_file ~(research : RC.layer list) ~intensity ?(source : source op
               if String.trim q <> "" then (
                 let where, q =
                   if String.starts_with ~prefix:"|" l.text then
-                    let first = match C.cells l.text with c :: _ -> c | [] -> "" in
-                    (s.name ^ " row " ^ C.quote first, match String.index_opt q '|' with Some k -> String.sub q 0 k | None -> q)
+                    let first = match Md.cells l.text with c :: _ -> c | [] -> "" in
+                    (s.name ^ " row " ^ Md.quote first, match String.index_opt q '|' with Some k -> String.sub q 0 k | None -> q)
                   else (s.name, q)
                 in
-                add open_ s.file l.n ("Open question in " ^ where ^ ": " ^ C.preview q)
+                add open_ s.file l.n ("Open question in " ^ where ^ ": " ^ Md.preview q)
                   "Get the answer from the owner or a source, then replace the line with the decision.";
                 incr open_questions))
         s.lines)
@@ -536,14 +535,14 @@ let check ~page_file ~(research : RC.layer list) ~intensity ?(source : source op
         List.iter
           (fun (l : C.line) ->
             List.iter
-              (fun id ->
+              (fun (id : R.Id.t) ->
                 let voice = Hashtbl.find_opt voices id in
-                if from_site && id.[0] <> 'S' then
+                if from_site && id.layer <> R.Site then
                   add evidence s.file l.n
-                    (Printf.sprintf "The site's concept cites %s, one page's research." id)
+                    (Printf.sprintf "The site's concept cites %s, one page's research." (R.Id.to_string id))
                     "A section every page shares cites the site's research (SV, SP IDs) in _research/."
                 else if voice = None && not (Hashtbl.mem peers id) then
-                  add evidence s.file l.n (id ^ " does not exist in the research this page stands on.")
+                  add evidence s.file l.n (R.Id.to_string id ^ " does not exist in the research this page stands on.")
                     "Cite only IDs present in research/ or the site's _research/; never cite from memory."
                 else if not (Hashtbl.mem cited id) then (
                   Hashtbl.replace cited id ();
@@ -654,20 +653,19 @@ let check ~page_file ~(research : RC.layer list) ~intensity ?(source : source op
    concept misses, and the checks. Findings of the site's file repeat for every page; the caller
    reports each once. *)
 let run ~research ~intensity ?source ~page:(page_file, page_text) ?site () =
+  let at file =
+    List.map (fun (p : Md.problem) -> Rule.at format file ~line:p.line p.message ~fix:p.hint)
+  in
   let page, page_problems, last = C.parse ~file:page_file page_text in
   let doc, site_problems =
     match site with
     | Some (f, t) ->
         let s, ps, _ = C.parse ~file:f t in
-        (C.merge ~site:s page, ps)
+        (C.merge ~site:s page, at f ps)
     | None -> (page, [])
   in
-  let problems = page_problems @ site_problems @ C.missing doc ~file:page_file ~last_line:last in
   let ds, summary = check ~page_file ~research ~intensity ?source doc in
-  ( List.map
-      (fun (p : C.problem) -> Rule.at format p.file ~line:p.line p.message ~fix:p.hint)
-      problems
-    @ ds,
+  ( at page_file page_problems @ site_problems @ at page_file (C.missing doc ~last_line:last) @ ds,
     summary )
 
 (* ── Tests (Go lfm's concept tests, carried over) ── *)
@@ -822,8 +820,8 @@ Paper slips on a dark ground, square corners, no shadows.
 - 2026-10-18: first concept from the batch of 2026-10-17
 |}
 
-let%fixture check_text ?(research = [ fixture_research () ]) ?(intensity = "restrained") ?source
-    text =
+let%fixture check_text ?(research = { RC.site = None; page = fixture_research () })
+    ?(intensity = "restrained") ?source text =
   run ~research ~intensity ?source ~page:("concept.md", text) ()
 
 let%fixture has (ds, _) rule text =
@@ -880,6 +878,7 @@ let%test "every format defect is named" =
       ("Paper slips on a dark ground", "<shape, corners …>", "placeholder");
       ("- Fact one V001", "- Fact one", "Fact without a source");
       ("- 2026-10-18: first concept", "- first concept", "does not start with a date");
+      ("- 2026-10-18: first concept", "- 2026-13-45: first concept", "does not start with a date");
       ("Delivery: PDF by email within minutes\n", "", "Offer lacks \"Delivery:\"");
       ( "| text | system-ui |",
         "| text | system-ui, then Georgia at small sizes |",
@@ -906,7 +905,15 @@ let%test "open questions are listed, by section and by table row" =
 
 let%test "citations exist, and spread across the research" =
   has (check_text (replace good "V030" "V099")) (Some evidence) "V099 does not exist"
-  && has (check_text ~research:[] good) (Some evidence) "no research"
+  && has
+       (check_text
+          ~research:
+            {
+              site = None;
+              page = { layer = R.Page; dir = "research"; voices = None; competitors = None };
+            }
+          good)
+       (Some evidence) "no research"
   && has
        (check_text (String.sub good 0 (Option.get (Text.find good "## Buyer"))))
        (Some evidence) "cites"
@@ -939,6 +946,12 @@ let%test "a warm off-white in the palette is an error" =
         (fun (d : Diagnostic.t) -> d.rule = Rule.id ground && d.severity = Severity.Error)
         (fst (check_text (replace good "#f3f4f6" hex))))
     [ "#f4f1ea"; "#faf7f2" ]
+
+let%test "a changelog date is a real day" =
+  dated "2026-10-18: first concept"
+  && (not (dated "2026-13-45: first concept"))
+  && (not (dated "2026-02-30: first concept"))
+  && not (dated "2026-10-18:  first concept")
 
 let%test "quoted phrases stop where the explanation starts" =
   quoted {|"full-text body search"; say "FTS5 local search"|} = [ "full-text body search" ]
@@ -1005,7 +1018,7 @@ let%test
          <https://example.com/s>\n"
       ()
   in
-  let research = [ site_l; fixture_research () ] in
+  let research = { RC.site = Some site_l; page = fixture_research () } in
   let site_text =
     "# Concept: Site\n\n\
      ## Copy\n\n\

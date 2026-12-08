@@ -27,11 +27,7 @@ let derive_prices = function
                      | Some (V.Int a), Some (V.Str cur) -> (
                          match Lfm_base.Money.scale cur with
                          | Some scale ->
-                             let places = String.length (string_of_int scale) - 1 in
-                             let decimal =
-                               if places = 0 then string_of_int a
-                               else Printf.sprintf "%d.%0*d" (a / scale) places (a mod scale)
-                             in
+                             let decimal = Lfm_base.Money.decimal_of_minor a scale in
                              ( key,
                                V.Map
                                  (List.map

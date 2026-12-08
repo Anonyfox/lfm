@@ -1,14 +1,3 @@
-(* Code points, so "é" is one edit, not two. *)
-let code_points s =
-  let n = String.length s in
-  let rec go i acc =
-    if i >= n then Array.of_list (List.rev acc)
-    else
-      let d = String.get_utf_8_uchar s i in
-      go (i + Uchar.utf_decode_length d) (Uchar.to_int (Uchar.utf_decode_uchar d) :: acc)
-  in
-  go 0 []
-
 let table a b =
   let la = Array.length a and lb = Array.length b in
   let prev = Array.init (lb + 1) Fun.id and cur = Array.make (lb + 1) 0 in
@@ -22,14 +11,15 @@ let table a b =
   done;
   prev.(lb)
 
-let%fixture distance a b = table (code_points a) (code_points b)
+(* Levenshtein over code points, so "é" is one edit, not two. *)
+let%fixture distance a b = table (Utf8.code_points a) (Utf8.code_points b)
 
 (* Words whose lengths differ by more than [max] are farther apart than that: no table is filled. *)
 let closest ?(max = 2) word candidates =
-  let w = code_points word in
+  let w = Utf8.code_points word in
   List.fold_left
     (fun best c ->
-      let c' = code_points c in
+      let c' = Utf8.code_points c in
       let d = if abs (Array.length w - Array.length c') > max then max + 1 else table w c' in
       match best with
       | Some (_, bd) when bd <= d -> best
