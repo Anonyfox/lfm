@@ -21,6 +21,19 @@ val trim : string -> string
 (** Without leading and trailing whitespace as Python (and so Jinja) knows it, Unicode's included.
 *)
 
+val decode : string -> int -> int * int
+(** [decode s i]: the code point at byte [i] and its length in bytes; an invalid byte is U+FFFD of
+    length 1. *)
+
+val prev : string -> int -> int
+(** [prev s i]: the byte where the code point before byte [i] starts ([0] at the start). *)
+
+val code_points : string -> int array
+
+val is_white : int -> bool
+(** Python's whitespace, which [trim] strips: ASCII space, tab, line breaks, [\x0b], [\x0c],
+    [\x1c]-[\x1f], and Unicode's spaces and line separators. *)
+
 val begins : char -> bool
 (** Whether a byte begins a code point (is not a UTF-8 continuation byte): a column counts these. *)
 

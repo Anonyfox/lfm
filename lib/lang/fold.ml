@@ -60,16 +60,10 @@ let pictograph cp =
 let pictograph_byte = '\x1D'
 let other_symbol = '\x1F'
 
-(* Unicode's white space beyond ASCII. *)
-let space cp =
-  cp = 0x85 || cp = 0xA0 || cp = 0x1680
-  || (cp >= 0x2000 && cp <= 0x200A)
-  || cp = 0x2028 || cp = 0x2029 || cp = 0x202F || cp = 0x205F || cp = 0x3000
-
 (* What a lowercase code point folds to. *)
 let fold_lower cp =
   if cp < 0x80 then String.make 1 (Char.chr cp)
-  else if space cp then " "
+  else if Lfm_base.Utf8.is_white cp then " "
   else
     match List.assoc_opt cp marks with
     | Some c -> String.make 1 c
@@ -156,7 +150,7 @@ let cls s start =
   let i = ref (if negated then start + 1 else start) in
   let ascii = Buffer.create 16 and alts = ref [] and letters = ref false and picto = ref [] in
   let first = ref true in
-  let cp_at j = let d = String.get_utf_8_uchar s j in (Uchar.to_int (Uchar.utf_decode_uchar d), Uchar.utf_decode_length d) in
+  let cp_at = Lfm_base.Utf8.decode s in
   let item j =
     (* One element: its code point (or -1 for a class escape handled here) and its end. *)
     if s.[j] = '\\' then
@@ -185,7 +179,7 @@ let cls s start =
       if c >= 'A' && c <= 'Z' then raise (Refused "a capital letter: folded text has none")
       else if alnum c then Buffer.add_char ascii c
       else Buffer.add_string ascii (byte c)
-    else if space cp then Buffer.add_char ascii ' '
+    else if Lfm_base.Utf8.is_white cp then Buffer.add_char ascii ' '
     else if capital cp then raise (Refused (Printf.sprintf "the capital U+%04X: folded text has none" cp))
     else
       match fold_cp cp with

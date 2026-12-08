@@ -7,66 +7,86 @@ open Lfm_base
 let min_words = 150
 let window_words = 500
 
-let names =
-  [|
-    (* rhythm *)
-    "sentence-burstiness"; "paragraph-burstiness"; "mean-sentence"; "short-sentences";
-    "mid-length-sentences"; "long-sentences"; "one-sentence-paragraphs"; "even-paragraphs";
-    (* punctuation *)
-    "commas"; "semicolons"; "parentheses"; "colons"; "questions"; "dashes"; "asides";
-    "punctuation-entropy";
-    (* vocabulary *)
-    "lexical-diversity"; "word-length-spread"; "opener-diversity"; "repeated-trigrams";
-    "top-word-share";
-    (* language habits *)
-    "participles"; "nominals"; "person"; "fillers"; "habits";
-    (* predictability *)
-    "bits"; "generic-gain"; "current-gain"; "human-gain";
-  |]
+type feature =
+  (* rhythm *)
+  | Sentence_burstiness | Paragraph_burstiness | Mean_sentence | Short_sentences
+  | Mid_length_sentences | Long_sentences | One_sentence_paragraphs | Even_paragraphs
+  (* punctuation *)
+  | Commas | Semicolons | Parentheses | Colons | Questions | Dashes | Asides | Punctuation_entropy
+  (* vocabulary *)
+  | Lexical_diversity | Word_length_spread | Opener_diversity | Repeated_trigrams | Top_word_share
+  (* language habits *)
+  | Participles | Nominals | Person | Fillers | Habits
+  (* predictability *)
+  | Bits | Generic_gain | Current_gain | Human_gain
 [@@ocamlformat "disable"]
 
-let index name =
-  let rec go i = if names.(i) = name then i else go (i + 1) in
-  go 0
+(* The position in every vector and every model: fixed, as fitted models depend on it. *)
+let to_int = function
+  | Sentence_burstiness -> 0 | Paragraph_burstiness -> 1 | Mean_sentence -> 2
+  | Short_sentences -> 3 | Mid_length_sentences -> 4 | Long_sentences -> 5
+  | One_sentence_paragraphs -> 6 | Even_paragraphs -> 7 | Commas -> 8 | Semicolons -> 9
+  | Parentheses -> 10 | Colons -> 11 | Questions -> 12 | Dashes -> 13 | Asides -> 14
+  | Punctuation_entropy -> 15 | Lexical_diversity -> 16 | Word_length_spread -> 17
+  | Opener_diversity -> 18 | Repeated_trigrams -> 19 | Top_word_share -> 20 | Participles -> 21
+  | Nominals -> 22 | Person -> 23 | Fillers -> 24 | Habits -> 25 | Bits -> 26
+  | Generic_gain -> 27 | Current_gain -> 28 | Human_gain -> 29
+[@@ocamlformat "disable"]
+
+let features =
+  [| Sentence_burstiness; Paragraph_burstiness; Mean_sentence; Short_sentences;
+     Mid_length_sentences; Long_sentences; One_sentence_paragraphs; Even_paragraphs; Commas;
+     Semicolons; Parentheses; Colons; Questions; Dashes; Asides; Punctuation_entropy;
+     Lexical_diversity; Word_length_spread; Opener_diversity; Repeated_trigrams; Top_word_share;
+     Participles; Nominals; Person; Fillers; Habits; Bits; Generic_gain; Current_gain; Human_gain |]
+[@@ocamlformat "disable"]
+
+(* The names a fitted model records, to refuse one fitted on other features. *)
+let name = function
+  | Sentence_burstiness -> "sentence-burstiness" | Paragraph_burstiness -> "paragraph-burstiness"
+  | Mean_sentence -> "mean-sentence" | Short_sentences -> "short-sentences"
+  | Mid_length_sentences -> "mid-length-sentences" | Long_sentences -> "long-sentences"
+  | One_sentence_paragraphs -> "one-sentence-paragraphs" | Even_paragraphs -> "even-paragraphs"
+  | Commas -> "commas" | Semicolons -> "semicolons" | Parentheses -> "parentheses"
+  | Colons -> "colons" | Questions -> "questions" | Dashes -> "dashes" | Asides -> "asides"
+  | Punctuation_entropy -> "punctuation-entropy" | Lexical_diversity -> "lexical-diversity"
+  | Word_length_spread -> "word-length-spread" | Opener_diversity -> "opener-diversity"
+  | Repeated_trigrams -> "repeated-trigrams" | Top_word_share -> "top-word-share"
+  | Participles -> "participles" | Nominals -> "nominals" | Person -> "person"
+  | Fillers -> "fillers" | Habits -> "habits" | Bits -> "bits" | Generic_gain -> "generic-gain"
+  | Current_gain -> "current-gain" | Human_gain -> "human-gain"
+[@@ocamlformat "disable"]
+
+let names = Array.map name features
 
 (* Features that need the language: its pack or its reference texts. *)
-let language_specific =
-  Array.map
-    (fun n ->
-      List.mem n
-        [
-          "participles";
-          "nominals";
-          "person";
-          "fillers";
-          "habits";
-          "generic-gain";
-          "current-gain";
-          "human-gain";
-        ])
-    names
+let language_specific = function
+  | Participles | Nominals | Person | Fillers | Habits | Generic_gain | Current_gain | Human_gain ->
+      true
+  | _ -> false
 
 (* Evidence of a person only when present: formal human prose lacks fillers too. *)
-let capped = Array.map (fun n -> n = "fillers") names
+let capped = function Fillers -> true | _ -> false
+
+(* By position, for the per-window loops. *)
+let specific_at = Array.map language_specific features
+let capped_at = Array.map capped features
 
 (* ── Text: words and sentences ── *)
-
-let cp s i = Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s i))
-let len_at s i = Uchar.utf_decode_length (String.get_utf_8_uchar s i)
 
 (* Runs of letters and digits, apostrophes inside them included: "it's" is one word. *)
 let words s =
   let out = ref [] and start = ref (-1) and i = ref 0 in
   let n = String.length s in
   while !i < n do
-    let c = cp s !i in
+    let c, l = Utf8.decode s !i in
     let w = Utf8.word c || ((c = 0x27 || c = 0x2019) && !start >= 0) in
     if w && !start < 0 then start := !i
     else if (not w) && !start >= 0 then begin
       out := String.sub s !start (!i - !start) :: !out;
       start := -1
     end;
-    i := !i + len_at s !i
+    i := !i + l
   done;
   if !start >= 0 then out := String.sub s !start (n - !start) :: !out;
   List.rev !out
@@ -79,15 +99,9 @@ let closer c =
   c = 0x22 || c = 0x29 || c = 0xbb || c = 0x201d || c = 0x2019 || c = 0x201c || c = 0x2018
   || c = 0x203a
 
-(* The start of the code point before byte [i]. *)
-let before s i =
-  let j = ref (i - 1) in
-  while !j > 0 && Char.code s.[!j] land 0xc0 = 0x80 do
-    decr j
-  done;
-  !j
-
+(* The white space a sentence ends at: fewer than Utf8.is_white knows, as the model was fitted. *)
 let space c = c = 0x20 || c = 0x09 || c = 0x0a || c = 0x0d || c = 0xa0 || c = 0x2009 || c = 0x202f
+let cp s i = fst (Utf8.decode s i)
 
 (* Sentences: up to a run of . ! ? …, closing quotes and brackets, then white space or the end. *)
 let sentences p =
@@ -98,28 +112,28 @@ let sentences p =
     if t <> "" then out := t :: !out;
     last := stop
   in
+  (* Past the code points from [j] on that satisfy [pred]. *)
+  let rec past pred j =
+    if j >= n then j
+    else
+      let c, l = Utf8.decode p j in
+      if pred c then past pred (j + l) else j
+  in
   while !i < n do
-    if ender (cp p !i) then begin
-      let j = ref !i in
-      while !j < n && ender (cp p !j) do
-        j := !j + len_at p !j
-      done;
-      while !j < n && closer (cp p !j) do
-        j := !j + len_at p !j
-      done;
-      if !j >= n then (
+    let c, l = Utf8.decode p !i in
+    if ender c then begin
+      let j = past closer (past ender !i) in
+      if j >= n then (
         emit n;
         i := n)
-      else if space (cp p !j) then begin
-        while !j < n && space (cp p !j) do
-          j := !j + len_at p !j
-        done;
-        emit !j;
-        i := !j
+      else if space (cp p j) then begin
+        let j = past space j in
+        emit j;
+        i := j
       end
-      else i := !j
+      else i := j
     end
-    else i := !i + len_at p !i
+    else i := !i + l
   done;
   if !last < n then emit n;
   List.rev !out
@@ -225,9 +239,9 @@ let read_para (l : lists option) (v : vocabulary) ~matches p =
   let dashes =
     let n = ref 0 and i = ref 0 in
     while !i < String.length p do
-      let c = cp p !i in
+      let c, l = Utf8.decode p !i in
       if c = 0x2014 || c = 0x2013 then incr n;
-      i := !i + len_at p !i
+      i := !i + l
     done;
     !n
   in
@@ -272,7 +286,7 @@ let read_para (l : lists option) (v : vocabulary) ~matches p =
         (List.filter
            (fun (s, _, _) ->
              let rec strip i =
-               if i > 0 && closer (cp s (before s i)) then strip (before s i) else i
+               if i > 0 && closer (cp s (Utf8.prev s i)) then strip (Utf8.prev s i) else i
              in
              let e = strip (String.length s) in
              e > 0 && s.[e - 1] = '?')
@@ -369,7 +383,7 @@ let vector ~known (ps : para array) (bits : float array array) =
   else
     let sum g = Array.fold_left (fun a p -> a + g p) 0 ps in
     let per c = float c /. float ns in
-    let set name v = f.(index name) <- v in
+    let set feature v = f.(to_int feature) <- v in
     let lens = Array.map float sw in
     let share pred =
       float (Array.fold_left (fun a x -> if pred x then a + 1 else a) 0 sw) /. float ns
@@ -382,15 +396,14 @@ let vector ~known (ps : para array) (bits : float array array) =
            0 ps)
       /. float np
     in
-    set "sentence-burstiness" (snd (mean_cv lens));
-    set "paragraph-burstiness"
-      (snd (mean_cv (Array.map (fun p -> float (Array.length p.tokens)) ps)));
-    set "mean-sentence" (fst (mean_cv lens));
-    set "short-sentences" (share (fun x -> x < 6));
-    set "mid-length-sentences" (share (fun x -> x >= 8 && x <= 20));
-    set "long-sentences" (share (fun x -> x > 30));
-    set "one-sentence-paragraphs" (pshare (fun c -> c = 1));
-    set "even-paragraphs" (pshare (fun c -> c >= 2 && c <= 4));
+    set Sentence_burstiness (snd (mean_cv lens));
+    set Paragraph_burstiness (snd (mean_cv (Array.map (fun p -> float (Array.length p.tokens)) ps)));
+    set Mean_sentence (fst (mean_cv lens));
+    set Short_sentences (share (fun x -> x < 6));
+    set Mid_length_sentences (share (fun x -> x >= 8 && x <= 20));
+    set Long_sentences (share (fun x -> x > 30));
+    set One_sentence_paragraphs (pshare (fun c -> c = 1));
+    set Even_paragraphs (pshare (fun c -> c >= 2 && c <= 4));
     let commas = sum (fun p -> p.commas)
     and semis = sum (fun p -> p.semis)
     and parens = sum (fun p -> p.parens)
@@ -398,16 +411,16 @@ let vector ~known (ps : para array) (bits : float array array) =
     and questions = sum (fun p -> p.questions)
     and dashes = sum (fun p -> p.dashes)
     and exclaims = sum (fun p -> p.exclaims) in
-    set "commas" (per commas);
-    set "semicolons" (per semis);
-    set "parentheses" (per parens);
-    set "colons" (per colons);
-    set "questions" (per questions);
-    set "dashes" (per dashes);
-    set "asides" (per (semis + parens + dashes + questions + exclaims));
+    set Commas (per commas);
+    set Semicolons (per semis);
+    set Parentheses (per parens);
+    set Colons (per colons);
+    set Questions (per questions);
+    set Dashes (per dashes);
+    set Asides (per (semis + parens + dashes + questions + exclaims));
     (let marks = [ commas; semis; parens; colons; questions; dashes; exclaims; ns ] in
      let total = float (List.fold_left ( + ) 0 marks) in
-     set "punctuation-entropy"
+     set Punctuation_entropy
        (List.fold_left
           (fun a m ->
             if m > 0 then
@@ -415,32 +428,32 @@ let vector ~known (ps : para array) (bits : float array array) =
               a -. (q *. Float.log2 q)
             else a)
           0. marks));
-    set "lexical-diversity" (mattr tokens 100);
-    set "word-length-spread"
+    set Lexical_diversity (mattr tokens 100);
+    set Word_length_spread
       (snd
          (mean_cv
             (Array.map float (Array.concat (Array.to_list (Array.map (fun p -> p.lengths) ps))))));
     (let openers = Counts.create 64 in
      Array.iter (fun p -> Array.iter (fun o -> Counts.replace openers o 0) p.openers) ps;
-     set "opener-diversity" (float (Counts.length openers) /. float ns));
-    set "repeated-trigrams" (repeated_trigrams tokens);
-    set "top-word-share" (top_share tokens 10);
+     set Opener_diversity (float (Counts.length openers) /. float ns));
+    set Repeated_trigrams (repeated_trigrams tokens);
+    set Top_word_share (top_share tokens 10);
     if known then begin
-      set "participles" (per (sum (fun p -> p.participles)));
-      set "nominals" (float (sum (fun p -> p.nominals)) /. float n);
-      set "person" (float (sum (fun p -> p.persons)) *. 1000. /. float n);
-      set "fillers" (float (sum (fun p -> p.fillers)) *. 1000. /. float n);
-      set "habits" (float (sum (fun p -> p.habits)) *. 1000. /. float n)
+      set Participles (per (sum (fun p -> p.participles)));
+      set Nominals (float (sum (fun p -> p.nominals)) /. float n);
+      set Person (float (sum (fun p -> p.persons)) *. 1000. /. float n);
+      set Fillers (float (sum (fun p -> p.fillers)) *. 1000. /. float n);
+      set Habits (float (sum (fun p -> p.habits)) *. 1000. /. float n)
     end;
     (* Bits per byte alone, and the bits per byte each reference saves. *)
     let bytes = float (sum (fun p -> p.bytes)) in
     let total m = Array.fold_left ( +. ) 0. bits.(m) /. bytes in
     if Array.length bits > 0 then begin
       let alone = total 0 in
-      set "bits" alone;
+      set Bits alone;
       List.iteri
         (fun k name -> if Array.length bits > k + 1 then set name (alone -. total (k + 1)))
-        [ "generic-gain"; "current-gain"; "human-gain" ]
+        [ Generic_gain; Current_gain; Human_gain ]
     end;
     (f, n)
 
@@ -487,7 +500,12 @@ let prose p =
   List.length (words p) >= prose_words
   &&
   let n = String.length p in
-  let rec any i = i < n && (ender (cp p i) || any (i + len_at p i)) in
+  let rec any i =
+    i < n
+    &&
+    let c, l = Utf8.decode p i in
+    ender c || any (i + l)
+  in
   any 0
 
 (* Every text's paragraphs counted and windowed, and every window's bits, in one engine call each
@@ -572,7 +590,7 @@ let prepare texts =
                ws)
            texts)
 
-let features (w : window) = vector ~known:(Machine_lang.find w.lang <> None) w.paras w.bits
+let window_features (w : window) = vector ~known:(Machine_lang.find w.lang <> None) w.paras w.bits
 
 (* The window without paragraph [k]: recounted, its bits less that paragraph's. Later paragraphs keep
    the bits they cost with [k] read before them, an approximation that slightly undervalues a
@@ -586,13 +604,13 @@ let measure texts =
   Result.map
     (List.map
        (List.map (fun w ->
-            let f, n = features w in
+            let f, n = window_features w in
             (w.lang, f, n))))
     (prepare texts)
 
 (* ── Scoring ── *)
 
-type signal = { feature : string; detail : string; weight : float }
+type signal = { feature : feature; detail : string; weight : float }
 
 type estimate = {
   words : int;
@@ -607,41 +625,40 @@ type estimate = {
 let unscored words =
   { words; score = 0.; likely = false; signals = []; strongest = 0; logits = [||]; scored = false }
 
-let describe name v human =
+let describe feature v human =
   let more = v > human in
   let pick a b = if more then a else b in
-  match name with
-  | "sentence-burstiness" -> Printf.sprintf "sentence lengths vary %s than in human writing (%.2f; human around %.2f)" (pick "more" "less") v human
-  | "paragraph-burstiness" -> Printf.sprintf "paragraph lengths vary %s than usual (%.2f; human around %.2f)" (pick "more" "less") v human
-  | "mean-sentence" -> Printf.sprintf "sentences average %.0f words (human around %.0f)" v human
-  | "short-sentences" -> Printf.sprintf "%.0f%% of sentences under six words (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | "mid-length-sentences" -> Printf.sprintf "%.0f%% of sentences run 8 to 20 words (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | "long-sentences" -> Printf.sprintf "%.0f%% of sentences over thirty words (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | "one-sentence-paragraphs" -> Printf.sprintf "%.0f%% one-sentence paragraphs (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | "even-paragraphs" -> Printf.sprintf "%.0f%% of paragraphs have two to four sentences (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | "commas" -> Printf.sprintf "%.1f commas per sentence (human around %.1f)" v human
-  | "semicolons" -> pick "more semicolons than people use" "fewer semicolons than people use"
-  | "parentheses" -> pick "more parentheses and asides than people use" "fewer parentheses and asides than people use"
-  | "colons" -> Printf.sprintf "%.2f colons per sentence (human around %.2f)%s" v human (pick ": set-ups before a reveal" "")
-  | "questions" -> Printf.sprintf "%.2f questions per sentence (human around %.2f)" v human
-  | "dashes" -> Printf.sprintf "%.2f dashes per sentence (human around %.2f)" v human
-  | "asides" -> Printf.sprintf "%.2f asides, doubts or exclamations per sentence (human around %.2f)" v human
-  | "punctuation-entropy" -> pick "punctuation is unusually varied" "punctuation keeps to a few marks"
-  | "lexical-diversity" -> Printf.sprintf "word choice is %s varied than in human writing (%.2f; human around %.2f)" (pick "more" "less") v human
-  | "word-length-spread" -> pick "word lengths are more mixed than usual" "word lengths are unusually even"
-  | "opener-diversity" -> pick "sentence openings vary more than in human writing" "sentences open with the same few words"
-  | "repeated-trigrams" -> pick "the same three-word phrases return" "no phrase ever returns, where people repeat themselves"
-  | "top-word-share" -> pick "a few words carry much of the text" "the most common words carry less of the text than usual"
-  | "participles" -> Printf.sprintf "%.2f participle clauses after a comma per sentence (human around %.2f)" v human
-  | "nominals" -> Printf.sprintf "%.1f%% abstract nouns (human around %.1f%%)" (v *. 100.) (human *. 100.)
-  | "person" -> Printf.sprintf "%.0f first- and second-person words per 1000 (human around %.0f)" v human
-  | "fillers" -> Printf.sprintf "%.0f hedges and fillers per 1000 words (human around %.0f)" v human
-  | "habits" -> pick "habits of current models: corrective framing (\"It isn't X. It's Y.\"), signposting, pet words" "fewer of the habits of current models than people show"
-  | "bits" -> pick "the text is less predictable than human prose" "the text is as predictable as repetitive prose"
-  | "generic-gain" -> pick "its phrasing is predictable from stock generated copy" "its phrasing is less predictable from stock generated copy than people's is"
-  | "current-gain" -> pick "its phrasing is predictable from what current models write" "its phrasing is less predictable from what current models write than people's is"
-  | "human-gain" -> pick "its phrasing is predictable from human prose" "its phrasing is less predictable from human prose than people's is"
-  | n -> n
+  match feature with
+  | Sentence_burstiness -> Printf.sprintf "sentence lengths vary %s than in human writing (%.2f; human around %.2f)" (pick "more" "less") v human
+  | Paragraph_burstiness -> Printf.sprintf "paragraph lengths vary %s than usual (%.2f; human around %.2f)" (pick "more" "less") v human
+  | Mean_sentence -> Printf.sprintf "sentences average %.0f words (human around %.0f)" v human
+  | Short_sentences -> Printf.sprintf "%.0f%% of sentences under six words (human around %.0f%%)" (v *. 100.) (human *. 100.)
+  | Mid_length_sentences -> Printf.sprintf "%.0f%% of sentences run 8 to 20 words (human around %.0f%%)" (v *. 100.) (human *. 100.)
+  | Long_sentences -> Printf.sprintf "%.0f%% of sentences over thirty words (human around %.0f%%)" (v *. 100.) (human *. 100.)
+  | One_sentence_paragraphs -> Printf.sprintf "%.0f%% one-sentence paragraphs (human around %.0f%%)" (v *. 100.) (human *. 100.)
+  | Even_paragraphs -> Printf.sprintf "%.0f%% of paragraphs have two to four sentences (human around %.0f%%)" (v *. 100.) (human *. 100.)
+  | Commas -> Printf.sprintf "%.1f commas per sentence (human around %.1f)" v human
+  | Semicolons -> pick "more semicolons than people use" "fewer semicolons than people use"
+  | Parentheses -> pick "more parentheses and asides than people use" "fewer parentheses and asides than people use"
+  | Colons -> Printf.sprintf "%.2f colons per sentence (human around %.2f)%s" v human (pick ": set-ups before a reveal" "")
+  | Questions -> Printf.sprintf "%.2f questions per sentence (human around %.2f)" v human
+  | Dashes -> Printf.sprintf "%.2f dashes per sentence (human around %.2f)" v human
+  | Asides -> Printf.sprintf "%.2f asides, doubts or exclamations per sentence (human around %.2f)" v human
+  | Punctuation_entropy -> pick "punctuation is unusually varied" "punctuation keeps to a few marks"
+  | Lexical_diversity -> Printf.sprintf "word choice is %s varied than in human writing (%.2f; human around %.2f)" (pick "more" "less") v human
+  | Word_length_spread -> pick "word lengths are more mixed than usual" "word lengths are unusually even"
+  | Opener_diversity -> pick "sentence openings vary more than in human writing" "sentences open with the same few words"
+  | Repeated_trigrams -> pick "the same three-word phrases return" "no phrase ever returns, where people repeat themselves"
+  | Top_word_share -> pick "a few words carry much of the text" "the most common words carry less of the text than usual"
+  | Participles -> Printf.sprintf "%.2f participle clauses after a comma per sentence (human around %.2f)" v human
+  | Nominals -> Printf.sprintf "%.1f%% abstract nouns (human around %.1f%%)" (v *. 100.) (human *. 100.)
+  | Person -> Printf.sprintf "%.0f first- and second-person words per 1000 (human around %.0f)" v human
+  | Fillers -> Printf.sprintf "%.0f hedges and fillers per 1000 words (human around %.0f)" v human
+  | Habits -> pick "habits of current models: corrective framing (\"It isn't X. It's Y.\"), signposting, pet words" "fewer of the habits of current models than people show"
+  | Bits -> pick "the text is less predictable than human prose" "the text is as predictable as repetitive prose"
+  | Generic_gain -> pick "its phrasing is predictable from stock generated copy" "its phrasing is less predictable from stock generated copy than people's is"
+  | Current_gain -> pick "its phrasing is predictable from what current models write" "its phrasing is less predictable from what current models write than people's is"
+  | Human_gain -> pick "its phrasing is predictable from human prose" "its phrasing is less predictable from human prose than people's is"
 [@@ocamlformat "disable"]
 
 (* A window's standardized features and, per profile, each feature's contribution and the log-odds:
@@ -655,10 +672,10 @@ let contributions (m : Machine_model.t) lang f =
   let z =
     Array.mapi
       (fun i v ->
-        if (not known) && language_specific.(i) then 0.
+        if (not known) && specific_at.(i) then 0.
         else
           let z = (v -. st.mean.(i)) /. st.scale.(i) in
-          if capped.(i) && z < 0. then 0. else z)
+          if capped_at.(i) && z < 0. then 0. else z)
       f
   in
   ( st,
@@ -676,7 +693,7 @@ let sigmoid x = 1. /. (1. +. exp (-.x))
    decides, gives the signals, and its margin through a sigmoid is the score (0.5 at the threshold,
    so "likely" and "score above 0.5" are the same statement). *)
 let score (m : Machine_model.t) (w : window) =
-  let f, n = features w in
+  let f, n = window_features w in
   if n < min_words || m.features <> names then unscored n
   else
     let st, per = contributions m w.lang f in
@@ -694,7 +711,7 @@ let score (m : Machine_model.t) (w : window) =
     in
     let rec take k = function
       | (i, c) :: rest when k < 3 && c >= 0.4 ->
-          { feature = names.(i); detail = describe names.(i) f.(i) st.human.(i); weight = c }
+          { feature = features.(i); detail = describe features.(i) f.(i) st.human.(i); weight = c }
           :: take (k + 1) rest
       | _ -> []
     in
@@ -784,6 +801,14 @@ let%test "words keep inner apostrophes; sentences end at a mark and white space"
      = [ "One."; "Two?!"; "\"Three.\""; "Four…"; "five 3.5 six" ]
   && sentences "" = []
 
+let%test "every feature has its own position and name, in the order of the names" =
+  Array.length features = 30
+  && Array.for_all Fun.id (Array.mapi (fun i f -> to_int f = i) features)
+  && List.length (List.sort_uniq compare (Array.to_list names)) = 30
+  && names.(0) = "sentence-burstiness"
+  && names.(29) = "human-gain"
+  && List.length (List.filter language_specific (Array.to_list features)) = 8
+
 let%test "windows of about 500 words; a short rest joins the last" =
   windows [| 300; 300; 300; 300 |] = [ [ 0; 1 ]; [ 2; 3 ] ]
   && windows [| 300; 300; 100 |] = [ [ 0; 1; 2 ] ]
@@ -811,13 +836,13 @@ let%test "features are finite; the language's habits and references count" =
   with
   | Ok [ [ ("en", f, _) ]; [ ("de", g, _) ]; [ ("xx", h, _) ] ] ->
       Array.for_all Float.is_finite f
-      && f.(index "bits") > 0.
-      && f.(index "generic-gain") <> 0.
-      && f.(index "person") > 0.
-      && f.(index "fillers") > 0.
-      && g.(index "mean-sentence") = 12.
-      && h.(index "person") = 0.
-      && h.(index "generic-gain") = 0.
+      && f.(to_int Bits) > 0.
+      && f.(to_int Generic_gain) <> 0.
+      && f.(to_int Person) > 0.
+      && f.(to_int Fillers) > 0.
+      && g.(to_int Mean_sentence) = 12.
+      && h.(to_int Person) = 0.
+      && h.(to_int Generic_gain) = 0.
   | _ -> false
 
 let%test "too little prose for an estimate: no window, no engine call" =
@@ -843,7 +868,7 @@ let%test "only running prose is read; passages keep the text's paragraph numbers
 let%fixture toy () =
   let n = Array.length names in
   let one = Array.make n 1. and zero = Array.make n 0. in
-  let w = Array.init n (fun i -> if names.(i) = "habits" then 2. else 0.) in
+  let w = Array.init n (fun i -> if features.(i) = Habits then 2. else 0.) in
   let base =
     {
       Machine_model.mean = zero;
@@ -874,7 +899,7 @@ let%test "scoring, signals and the passages that carry them" =
   with
   | Ok [ a; b; c ] ->
       (not a.estimate.likely) && b.estimate.likely
-      && List.map (fun s -> s.feature) b.estimate.signals = [ "habits" ]
+      && List.map (fun s -> s.feature) b.estimate.signals = [ Habits ]
       && (match b.passages with p :: _ -> p.paragraph = 5 && p.contribution > 0. | [] -> false)
       && not c.estimate.scored
   | _ -> false

@@ -135,10 +135,12 @@ let inline s =
               Buffer.add_char b '<';
               go (i + 1))
       | '*' -> go (i + 1)
+      (* Emphasis at a word's edge; inside a word ("snake_case", "café_crème") it stays. *)
       | '_'
-        when (i = 0 || not (Lfm_base.Utf8.word (Char.code s.[i - 1])))
+        when i = 0
+             || (not (Lfm_base.Utf8.word (fst (Lfm_base.Utf8.decode s (Lfm_base.Utf8.prev s i)))))
              || i + 1 >= n
-             || not (Lfm_base.Utf8.word (Char.code s.[i + 1])) ->
+             || not (Lfm_base.Utf8.word (fst (Lfm_base.Utf8.decode s (i + 1)))) ->
           go (i + 1)
       | '\\' when i + 1 < n ->
           Buffer.add_char b s.[i + 1];
@@ -238,3 +240,7 @@ let%test "markdown: prose kept, everything that is not the author's prose left o
       ("An image line.", 20);
       ("Setext", 28);
     ]
+
+let%test "an underscore inside a word stays, after an accented letter too; emphasis goes" =
+  inline "caf\xc3\xa9_cr\xc3\xa8me and snake_case" = "caf\xc3\xa9_cr\xc3\xa8me and snake_case"
+  && inline "_soft_ and _\xc3\xa9t\xc3\xa9_" = "soft and \xc3\xa9t\xc3\xa9"
