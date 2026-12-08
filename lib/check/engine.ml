@@ -4,6 +4,8 @@ type t = {
   checks : Check.t array;
   every : int array;  (** Checks that visit every element. *)
   by_tag : int array array;  (** Per tag, the checks that visit it (besides [every]). *)
+  explainers : (Rule_id.t list * (Diagnostic.t -> bool)) list;
+      (** The checks whose findings explain others: their rules, and which findings they explain. *)
 }
 
 let plan checks =
@@ -28,16 +30,16 @@ let plan checks =
               match c.on with
               | Check.Tags ts -> List.exists (fun x -> Tag.to_int x = t) ts
               | _ -> false));
+    explainers =
+      Array.to_list checks
+      |> List.filter_map (fun (c : Check.t) ->
+          Option.map (fun ex -> (List.map Rule.id c.rules, ex)) c.explains);
   }
 
 (* One root cause, one finding: a finding of a check that explains others takes the warnings it
    explains into its fix, as what they say is missing. Errors are never folded away. *)
 let fold e findings =
-  let explainers =
-    Array.to_list e.checks
-    |> List.filter_map (fun (c : Check.t) ->
-        Option.map (fun ex -> (List.map Rule.id c.rules, ex)) c.explains)
-  in
+  let explainers = e.explainers in
   if explainers = [] then findings
   else
     let causes =
@@ -102,13 +104,22 @@ let run_ctx e (page : Page.t) =
         else None)
       e.checks
   in
+  (* The hot loop: every element of every page. Plain index loops, nothing allocated per element. *)
   let visit i el =
-    if not failed.(i) then
-      match visitors.(i) with Some v -> ( try v.visit el with ex -> fail i ex) | None -> ()
+    if not (Array.unsafe_get failed i) then
+      match Array.unsafe_get visitors i with
+      | Some v -> ( try v.visit el with ex -> fail i ex)
+      | None -> ()
   in
+  let every = e.every in
   for el = 0 to Dom.length dom - 1 do
-    Array.iter (fun i -> visit i el) e.every;
-    Array.iter (fun i -> visit i el) e.by_tag.(Tag.to_int (Dom.tag dom el))
+    for k = 0 to Array.length every - 1 do
+      visit (Array.unsafe_get every k) el
+    done;
+    let tagged = e.by_tag.(Tag.to_int (Dom.tag dom el)) in
+    for k = 0 to Array.length tagged - 1 do
+      visit (Array.unsafe_get tagged k) el
+    done
   done;
   Array.iteri
     (fun i v ->

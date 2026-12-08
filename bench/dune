@@ -24,3 +24,10 @@
  (name machine_loop)
  (modules machine_loop)
  (libraries lfm_lang lfm_native lfm_check unix))
+
+; The rule catalogue in process, sequential: the engine's own cost per pass over a built folder.
+
+(executable
+ (name engine_loop)
+ (modules engine_loop)
+ (libraries lfm_base lfm_native lfm_check unix))
