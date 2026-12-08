@@ -1,7 +1,7 @@
 open Lfm_base
 open Output
 
-let plural = Lfm_agent.Human.plural
+let plural = Lfm_base.Human.plural
 
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
 let run ~json (p : Args.parsed) =

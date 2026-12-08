@@ -2,7 +2,7 @@ open Lfm_base
 module T = Lfm_tty.Tty
 open Output
 
-let plural = Lfm_agent.Human.plural
+let plural = Lfm_base.Human.plural
 
 (* lfm agent attach|detach|status|hook|wait (section 8). *)
 let run ~json (action : Spec.agent) (p : Args.parsed) =

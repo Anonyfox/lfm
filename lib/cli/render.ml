@@ -6,7 +6,7 @@ let printable = T.printable
 
 (* Paths under the working folder print relative to it: shorter for people, fewer tokens for agents. *)
 let cwd = lazy (Sys.getcwd ())
-let relative f = Lfm_agent.Human.relative ~root:(Lazy.force cwd) f
+let relative f = Lfm_base.Human.relative ~root:(Lazy.force cwd) f
 
 (* A file:// URL for a path: every byte outside the unreserved set and "/" percent-encoded, so spaces,
    # and non-ASCII names link correctly. *)
@@ -24,7 +24,7 @@ let file_url path =
 let loc_text caps (l : Diagnostic.location) =
   let txt =
     printable
-      (Lfm_agent.Human.where ~root:(Lazy.force cwd)
+      (Lfm_base.Human.where ~root:(Lazy.force cwd)
          ?line:(Option.map (fun (p : Diagnostic.position) -> p.line) l.at)
          l.file)
   in

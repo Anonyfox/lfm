@@ -197,7 +197,7 @@ let local_path target =
       else Some (Ok path)
 [@@ocamlformat "disable"]
 
-let plural n w = Printf.sprintf "%d %s%s" n w (if n = 1 then "" else "s")
+let plural = Human.plural
 
 (* ── The checks ── *)
 

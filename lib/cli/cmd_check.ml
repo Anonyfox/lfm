@@ -1,7 +1,7 @@
 open Lfm_base
 open Output
 
-let plural = Lfm_agent.Human.plural
+let plural = Lfm_base.Human.plural
 
 (* lfm check <target>: any built page or site, paired with its source when it has one. *)
 let run ~json (p : Args.parsed) =

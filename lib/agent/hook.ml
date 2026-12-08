@@ -150,7 +150,9 @@ let key = Diagnostic.key
 let where root (d : Diagnostic.t) =
   match d.location with
   | Some { file; at } ->
-      Human.where ~root ?line:(Option.map (fun (p : Diagnostic.position) -> p.line) at) file
+      Lfm_base.Human.where ~root
+        ?line:(Option.map (fun (p : Diagnostic.position) -> p.line) at)
+        file
   | None -> ""
 
 (* The line a finding points at, trimmed: what the agent would look at. *)
@@ -180,7 +182,7 @@ let finding root (d : Diagnostic.t) =
        ])
 
 let cap s = if String.length s <= 600 then s else Utf8.sub s 0 597 ^ "…"
-let plural = Human.plural
+let plural = Lfm_base.Human.plural
 
 (* What changed since the cursor, as text; "" when nothing did. Besides the findings: where the
    research stands when its numbers moved, and the next step when it changed (section 8). *)

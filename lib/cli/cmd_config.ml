@@ -85,7 +85,7 @@ let run ~json (p : Args.parsed) =
                       match project with Site { root; _ } -> root | Standalone pg -> pg.dir
                     in
                     let where (o : Lfm_site.Config.origin) =
-                      Lfm_agent.Human.where ~root:base ~line:o.span.start.line o.file
+                      Lfm_base.Human.where ~root:base ~line:o.span.start.line o.file
                     in
                     let body caps =
                       let w = List.fold_left (fun m (k, _) -> max m (String.length k)) 0 leaves in

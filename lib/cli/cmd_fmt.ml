@@ -2,7 +2,7 @@ open Lfm_base
 module T = Lfm_tty.Tty
 open Output
 
-let plural = Lfm_agent.Human.plural
+let plural = Lfm_base.Human.plural
 
 (* lfm fmt [target…]: every template and config file under the targets in canonical form. *)
 let run ~json (p : Args.parsed) =

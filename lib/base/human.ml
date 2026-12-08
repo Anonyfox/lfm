@@ -1,5 +1,4 @@
 (* Counts and places as lfm writes them, so the hook, the reports and the commands agree. *)
-open Lfm_base
 
 let plural n w = Printf.sprintf "%d %s%s" n w (if n = 1 then "" else "s")
 

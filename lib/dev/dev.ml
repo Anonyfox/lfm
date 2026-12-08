@@ -331,7 +331,7 @@ let pinned ~url caps root (v : Verdict.t) =
           match at with Some p -> Printf.sprintf "%s:%d" f p.line | None -> f)
       | None -> ""
     in
-    let plural n what = Printf.sprintf "%d %s%s" n what (if n = 1 then "" else "s") in
+    let plural = Human.plural in
     T.styled caps T.Dim (String.concat "" (List.init 40 (fun _ -> "\xe2\x94\x80")))
     :: List.map
          (fun (d : Diagnostic.t) ->
