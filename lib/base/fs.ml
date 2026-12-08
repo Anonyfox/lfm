@@ -51,7 +51,15 @@ let writes = Atomic.make 0
 let tmp_name target =
   Printf.sprintf "%s.%d.%d.tmp" target (Unix.getpid ()) (Atomic.fetch_and_add writes 1)
 
-let write_atomic ?(through_link = false) f s =
+(* Data and name on the disk before the call returns: the file, then its folder's entry. A folder
+   that cannot be synced (some file systems refuse) leaves the rename as durable as it gets. *)
+let sync_file f =
+  let fd = Unix.openfile f [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
+  Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> Unix.fsync fd)
+
+let sync_folder d = try sync_file d with Unix.Unix_error _ -> ()
+
+let write_atomic ?(through_link = false) ?(durable = false) f s =
   (* Only where asked is a link written through: the user's own config, kept as a link by stow or
      chezmoi. Anywhere else a link is replaced, so a link planted in a project (.lfm/index pointing
      at a shell profile) never makes lfm write outside it. A dangling link is replaced. *)
@@ -69,7 +77,9 @@ let write_atomic ?(through_link = false) f s =
   try
     Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
     Option.iter (Unix.chmod tmp) perm;
-    Sys.rename tmp f
+    if durable then sync_file tmp;
+    Sys.rename tmp f;
+    if durable then sync_folder (Filename.dirname f)
   with e ->
     let bt = Printexc.get_raw_backtrace () in
     (try Sys.remove tmp with Sys_error _ -> ());
@@ -226,3 +236,10 @@ let%test "a write keeps a link and the permissions of what it replaces" =
   write_atomic link "three";
   kept && (Unix.stat real).st_perm = 0o600 && (Unix.lstat link).st_kind = S_REG
   && read real = Some "two"
+
+let%test "a durable write is a write, synced" =
+  Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->
+  let f = Filename.concat d "a/b.json" in
+  write_atomic ~durable:true f "one";
+  write_atomic ~durable:true f "two";
+  read f = Some "two" && Sys.readdir (Filename.dirname f) = [| "b.json" |]

@@ -42,7 +42,7 @@ let in_home rel = Filename.concat (home ()) rel
 let read_file = Fs.read
 
 (* A harness's config is the user's: kept as a link to their dotfiles, it stays one. *)
-let write_file path s = Fs.write_atomic ~through_link:true path s
+let write_file path s = Fs.write_atomic ~through_link:true ~durable:true path s
 
 let json_string s =
   let b = Buffer.create (String.length s + 2) in

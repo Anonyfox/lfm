@@ -69,7 +69,7 @@ let run project =
           | Error ds -> { r with findings = List.rev_append ds r.findings }
           | Ok out when out = src -> { r with unchanged = r.unchanged + 1 }
           | Ok out -> (
-              match Fs.write_atomic file out with
+              match Fs.write_atomic ~durable:true file out with
               | () -> { r with changed = file :: r.changed }
               | exception (Sys_error e | Unix.Unix_error (_, e, _)) ->
                   {
