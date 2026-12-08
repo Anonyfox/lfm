@@ -20,6 +20,7 @@
 //!   own the union of its line fragments, inside an inline SVG the bounds usvg paints, as
 //!   `getBoundingClientRect` answers on the unscrolled page; then the scale from the element's own
 //!   units to the page's (the square root of its transforms' area scale), which sizes its text;
+//! - V × E paint orders: the order Blitz paints elements in, `u32::MAX` for one it does not paint;
 //! - the animations the page runs: count A, then each as its name's string id and flags (1: it
 //!   moves things, changing a position or transform; 2: its first frame is invisible).
 //!
@@ -327,6 +328,33 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
     (out, texts)
 }
 
+/// The order Blitz paints in, as blitz-paint walks the paint tree: each node before its children,
+/// a stacking context's negative z-index boxes first, then its children in paint order, then its
+/// positive z-index boxes. Of two boxes where neither holds the other, the later paints on top.
+fn paint_order(doc: &BaseDocument) -> HashMap<NodeId, u32> {
+    let mut out = HashMap::new();
+    let Some(root) = doc.try_root_element() else { return out };
+    let mut stack = vec![root.id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else { continue };
+        let k = out.len() as u32;
+        out.entry(id).or_insert(k);
+        // Pushed in reverse, so they are visited in order.
+        let mut next: Vec<NodeId> = Vec::new();
+        if let Some(sc) = &node.stacking_context {
+            next.extend(sc.neg_z_hoisted_children().map(|h| h.node_id));
+        }
+        if let Some(children) = &*node.paint_children.borrow() {
+            next.extend(children.iter().copied());
+        }
+        if let Some(sc) = &node.stacking_context {
+            next.extend(sc.pos_z_hoisted_children().map(|h| h.node_id));
+        }
+        stack.extend(next.into_iter().rev());
+    }
+    out
+}
+
 /// The elements inside inline SVGs, which have no layout boxes: each painted one's bounds and scale
 /// from the tree usvg built of its svg (Blitz tags the elements without an id, see `lfm_id`), mapped
 /// through the svg's viewBox and its place on the page. A group usvg left out spans its children; a
@@ -625,10 +653,13 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     let index: HashMap<NodeId, u32> = ids.iter().enumerate().map(|(k, &id)| (id, k as u32)).collect();
     // Each variant's inline roots with their lines and runs.
     let mut texts: Vec<Vec<RootText>> = Vec::with_capacity(nv);
+    // Each variant's paint order of every element, u32::MAX for none.
+    let mut paints: Vec<u32> = Vec::new();
     // One variant's rows and boxes, as the document is styled now; its texts are returned.
-    let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, variant: usize| -> Vec<RootText> {
+    let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, paints: &mut Vec<u32>, variant: usize| -> Vec<RootText> {
         let mut memo = HashMap::with_capacity(ids.len());
         let (mut inline, root_texts) = inline_layout(doc, &ids, &index, &mut memo);
+        let order = paint_order(doc);
         inline.extend(svg_boxes(doc, &ids, &mut memo));
         // A style's row, serialised the first time it is seen.
         let mut row_of = |styles: &style::servo_arc::Arc<style::properties::ComputedValues>, id: NodeId| match seen.get(&key(styles)) {
@@ -653,12 +684,14 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
             let Some(styles) = node.primary_styles().filter(|s| !s.get_box().display.is_none()) else {
                 rows.push(u32::MAX);
                 boxes.extend([0f32; 5]);
+                paints.push(u32::MAX);
                 continue;
             };
             let row = row_of(&styles, id);
             drop(styles);
             rows.push(row);
             boxes.extend(place(doc, id, &mut memo, &inline));
+            paints.push(order.get(&id).copied().unwrap_or(u32::MAX));
             for (kind, pseudo) in [(0u32, node.before()), (1u32, node.after())] {
                 let Some(pid) = pseudo else { continue };
                 let Some(p) = doc.get_node(pid) else { continue };
@@ -690,13 +723,14 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
             rows.extend_from_within(..);
             boxes.extend_from_within(..);
             texts.extend_from_within(..);
+            paints.extend_from_within(..);
             dark_is_light = true;
             break;
         }
         for &[w, h] in viewports {
             doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
             doc.resolve(0.0);
-            texts.push(capture(&doc, &mut rows, &mut boxes, variant));
+            texts.push(capture(&doc, &mut rows, &mut boxes, &mut paints, variant));
             variant += 1;
         }
     }
@@ -706,11 +740,12 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
         doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
         doc.set_prefers_reduced_motion(true);
         doc.resolve(0.0);
-        texts.push(capture(&doc, &mut rows, &mut boxes, nv - 1));
+        texts.push(capture(&doc, &mut rows, &mut boxes, &mut paints, nv - 1));
     } else {
         rows.extend_from_within(..ids.len());
         boxes.extend_from_within(..5 * ids.len());
         texts.push(texts[0].clone());
+        paints.extend_from_within(..ids.len());
     }
     // The variants copied above copy their pseudo-elements too.
     let vp = viewports.len();
@@ -765,6 +800,7 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     for r in &t.rows { for &v in r { u32s(&mut out, v); } }
     for r in rows { u32s(&mut out, r); }
     for b in boxes { out.extend_from_slice(&b.to_le_bytes()); }
+    for p in paints { u32s(&mut out, p); }
     u32s(&mut out, anims.len() as u32);
     for (name, flags) in anims { u32s(&mut out, name); u32s(&mut out, flags); }
     u32s(&mut out, custom.len() as u32);

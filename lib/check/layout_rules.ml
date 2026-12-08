@@ -40,7 +40,29 @@ let split =
        Mail). The two halves read as two values. Put a no-break space (&nbsp;) or a non-breaking \
        hyphen (U+2011) inside it, or white-space: nowrap on it."
 
-let rules = [ overflow; first_screen; small_text; split ]
+let covered =
+  Rule.define "layout.covered" ~severity:Severity.Warning
+    "No pinned layer covers text in every frame that shows it."
+    ~help:
+      "Warns when, scrolling the page half a screen at a time at 390, 768 or 1440 px wide, a fixed \
+       or sticky layer at least a fifth of the screen tall paints over text (with its own \
+       background or media, at half opacity or more) in every position where the text is on \
+       screen, so it can never be read. Text that only passes under a header while scrolling is \
+       fine. Give the text a zone the pinned layer never overlaps at that size, shrink or unpin \
+       the layer, or let the text scroll above it."
+
+let empty =
+  Rule.define "layout.empty" ~severity:Severity.Warning
+    "Every frame of the page shows legible text or an image."
+    ~help:
+      "Warns when, scrolling half a screen at a time at 390, 768 or 1440 px wide, a stretch of the \
+       page shows no legible text, image or large background (at half opacity or more, outside \
+       fixed bars and thin sticky headers), or only faded content. Visitors stop scrolling where \
+       nothing seems to come. Pages whose scripts reveal content are judged once scripts run. \
+       Tighten the spacing, keep each item legible until the next arrives, fade whole units, keep \
+       a cue inside pinned parts."
+
+let rules = [ overflow; first_screen; small_text; split; covered; empty ]
 
 (* What a finding says when the first screen lacks a heading: other checks that explain the cause
    (a heading that starts hidden, a page that is only a script's shell) match on it. *)
@@ -69,23 +91,10 @@ let screen_name v =
 
 let names vs = String.concat " and " (List.map screen_name vs)
 
-(* Each element's opacity as it shows: its own times every ancestor's, 0 where it has no box. *)
-let alphas c v =
-  let d = Ctx.dom c in
-  let n = Dom.length d in
-  let a = Array.make n 0. in
-  for i = 0 to n - 1 do
-    if Styles.rendered c v i && not (Dom.in_template d i) then
-      let own = Option.value ~default:1. (float_of_string_opt (Styles.get c v i Styles.Opacity)) in
-      let p = Dom.parent d i in
-      a.(i) <- (if p < 0 then own else own *. a.(p))
-  done;
-  a
-
 (* An element a visitor reads: shown at half opacity or more, visible, not inside a closed dialog
    or details. *)
-let legible c v alpha i =
-  alpha.(i) >= 0.5
+let legible m c v i =
+  Frames.alpha m i >= 0.5
   && Styles.get c v i Styles.Visibility = "visible"
   && not (Dom.closed (Ctx.dom c) i)
 
@@ -189,18 +198,14 @@ let first_screen_check =
         let headless = ref [] and idle = ref [] and first_h1 = ref (-1) in
         List.iter
           (fun v ->
-            let alpha = alphas c v in
+            let m = Frames.make c v in
             let vw, vh =
               let w, h = Styles.size v in
               (float_of_int w, float_of_int h)
             in
             let shown i =
               let x, y, w, h = Styles.box c v i in
-              w > 2. && h > 2. && x < vw
-              && x +. w > 0.
-              && y < vh
-              && y +. h > 0.
-              && legible c v alpha i
+              w > 2. && h > 2. && x < vw && x +. w > 0. && y < vh && y +. h > 0. && legible m c v i
             in
             let heading = ref false and action = ref false in
             for i = 0 to n - 1 do
@@ -250,13 +255,13 @@ let small_check =
         let small = Hashtbl.create 8 in
         List.iter
           (fun v ->
-            let alpha = alphas c v in
+            let m = Frames.make c v in
             for i = 0 to n - 1 do
               let text = own_text d i in
               if
                 String.length (String.trim text) >= 2
                 && (not (Readable.never_shown (Dom.name d i) (Dom.attrs d i)))
-                && legible c v alpha i
+                && legible m c v i
               then
                 (* A box larger than 2 px: screen-reader helpers clipped to a pixel and what SVG
                    never paints ([defs], [title]) have none. The size is what renders: the font
@@ -354,7 +359,7 @@ let split_check =
         let found = ref [] and seen = Hashtbl.create 8 in
         List.iter
           (fun v ->
-            let alpha = alphas c v in
+            let m = Frames.make c v in
             let texts = Styles.texts c v in
             (* Only texts that break at all are matched. *)
             let multi =
@@ -380,7 +385,7 @@ let split_check =
                           in
                           let el = if owner >= 0 then owner else t.root in
                           let value = Text.squash (String.sub t.text s (e - s)) in
-                          if alpha.(el) >= 0.15 && not (Hashtbl.mem seen (value, el)) then begin
+                          if Frames.alpha m el >= 0.15 && not (Hashtbl.mem seen (value, el)) then begin
                             Hashtbl.replace seen (value, el) ();
                             found := (el, value, v) :: !found
                           end)
@@ -410,7 +415,307 @@ let split_check =
                  white-space: nowrap on it."
       end)
 
-let checks = [ overflow_check; first_screen_check; small_check; split_check ]
+(* ── layout.covered and layout.empty: the page frame by frame ── *)
+
+(* Each element's runs of text worth reading: at least two characters, on a box larger than 4 px. *)
+let runs_by_owner c v =
+  let by = Hashtbl.create 64 in
+  Array.iter
+    (fun (t : Lfm_native.Style.text) ->
+      Array.iter
+        (fun (r : Lfm_native.Style.run) ->
+          if
+            r.owner >= 0 && r.w >= 4. && r.h >= 4.
+            && String.length (String.trim (String.sub t.text r.start (r.stop - r.start))) >= 2
+          then
+            Hashtbl.replace by r.owner (r :: Option.value ~default:[] (Hashtbl.find_opt by r.owner)))
+        t.runs)
+    (Styles.texts c v);
+  by
+
+let t_img = Tag.v "img"
+let t_video = Tag.v "video"
+let t_canvas = Tag.v "canvas"
+let t_picture = Tag.v "picture"
+let t_iframe = Tag.v "iframe"
+let t_object = Tag.v "object"
+let t_embed = Tag.v "embed"
+let t_script = Tag.v "script"
+
+let media d i =
+  Dom.is d i t_img || Dom.is d i t_video || Dom.is d i t_canvas || Dom.is d i t_picture
+  || Dom.is d i t_iframe || Dom.is d i t_object || Dom.is d i t_embed
+  || Dom.foreign d i
+     && Dom.name d i = "svg"
+     &&
+     let p = Dom.parent d i in
+     p < 0 || not (Dom.foreign d p)
+
+(* What hides text under it: media, its own background at half opacity or more, or a background
+   image, on an element itself at half opacity or more. Transparent boxes do not. *)
+let solid c v i =
+  let d = Ctx.dom c in
+  let get = Styles.get c v i in
+  Option.value ~default:1. (float_of_string_opt (get Styles.Opacity)) >= 0.5
+  && ((media d i && not (Dom.foreign d i))
+     || (match Lfm_palette.Color.parse (get Styles.Background_color) with
+       | col :: _ -> col.alpha >= 0.5
+       | [] -> false)
+     ||
+     let bg = get Styles.Background_image in
+     Text.contains bg "url(" || Text.contains bg "gradient(")
+
+let fully_on_screen (vw, vh) (x, y, w, h) = x >= 0. && y >= 0. && x +. w <= vw && y +. h <= vh
+
+let covered_check =
+  Check.page "layout.covered" [ covered ] (fun c ->
+      if Styles.available c then begin
+        let d = Ctx.dom c in
+        let n = Dom.length d in
+        let reports = ref [] in
+        List.iter
+          (fun v ->
+            let m = Frames.make c v in
+            let size = Frames.viewport m in
+            (* What can cover: solid boxes inside a pinned layer. *)
+            let coverers =
+              List.filter
+                (fun i -> Frames.pinned m i >= 0 && Frames.alpha m i > 0. && solid c v i)
+                (List.init n Fun.id)
+            in
+            if coverers <> [] then begin
+              let runs = runs_by_owner c v in
+              let owners =
+                Hashtbl.fold
+                  (fun el rs acc ->
+                    if
+                      Frames.pinned m el < 0
+                      && legible m c v el
+                      && not (Readable.never_shown (Dom.name d el) (Dom.attrs d el))
+                    then (el, List.rev rs) :: acc
+                    else acc)
+                  runs []
+                |> List.sort compare
+              in
+              (* The layer over a run in this frame, if any. *)
+              let cover f el (r : Lfm_native.Style.run) =
+                let y = r.y +. Frames.shift f el in
+                let cx = r.x +. (r.w /. 2.) and cy = y +. (r.h /. 2.) in
+                List.find_map
+                  (fun k ->
+                    let x, y, w, h = Frames.rect f k in
+                    if
+                      cx >= x
+                      && cx <= x +. w
+                      && cy >= y
+                      && cy <= y +. h
+                      && (not (Frames.inside d k el))
+                      && (not (Frames.inside d el k))
+                      && Frames.paint m k > Frames.paint m el
+                    then Some (Frames.pinned m k)
+                    else None)
+                  coverers
+              in
+              (* Shown in this frame: its first run fully on screen, and what covers it. *)
+              let shown f el rs =
+                List.find_map
+                  (fun (r : Lfm_native.Style.run) ->
+                    if fully_on_screen size (r.x, r.y +. Frames.shift f el, r.w, r.h) then
+                      Some (cover f el r)
+                    else None)
+                  rs
+              in
+              let seen = Hashtbl.create 64 and hidden = Hashtbl.create 8 in
+              List.iter
+                (fun scroll ->
+                  let f = Frames.frame m ~scroll in
+                  List.iter
+                    (fun (el, rs) ->
+                      match shown f el rs with
+                      | Some None -> Hashtbl.replace seen el ()
+                      | Some (Some layer) -> (
+                          let _, vh = size in
+                          match Hashtbl.find_opt hidden el with
+                          | Some (l, from, _) -> Hashtbl.replace hidden el (l, from, scroll +. vh)
+                          | None -> Hashtbl.replace hidden el (layer, scroll, scroll +. vh))
+                      | None -> ())
+                    owners)
+                (Frames.scrolls m);
+              (* Text covered in every frame is read again in finer steps: what passes under a
+                 layer between two frames is readable somewhere. *)
+              let suspects =
+                List.filter
+                  (fun (el, _) -> Hashtbl.mem hidden el && not (Hashtbl.mem seen el))
+                  owners
+                |> List.filteri (fun k _ -> k < 12)
+              in
+              let _, vh = size in
+              let readable (el, rs) =
+                let _, top, _, h = Styles.box c v el in
+                let step = Float.max 40. (vh /. 10.) in
+                let rec go s =
+                  s <= top +. h
+                  &&
+                  let f = Frames.frame m ~scroll:s in
+                  List.exists
+                    (fun (r : Lfm_native.Style.run) ->
+                      fully_on_screen size (r.x, r.y +. Frames.shift f el, r.w, r.h)
+                      && cover f el r = None)
+                    rs
+                  || go (s +. step)
+                in
+                go (Float.max 0. (top -. vh))
+              in
+              match List.filter (fun s -> not (readable s)) suspects with
+              | [] -> ()
+              | (el, _) :: rest ->
+                  let layer, from, upto = Hashtbl.find hidden el in
+                  let msg =
+                    if rest = [] then
+                      Printf.sprintf
+                        "At %s %s covers the text of %s in every frame that shows it (page %.0f \
+                         to                          %.0f px)"
+                        (screen_name v) (Dom.label d layer) (Dom.label d el) from upto
+                    else
+                      Printf.sprintf
+                        "At %s %s covers the text of %s and %d more elements in every frame \
+                         that                          shows them (from page %.0f px)"
+                        (screen_name v) (Dom.label d layer) (Dom.label d el) (List.length rest) from
+                  in
+                  reports := (el, msg) :: !reports
+            end)
+          screens;
+        match List.rev !reports with
+        | [] -> ()
+        | (el, _) :: _ as all ->
+            Ctx.report c covered ~el
+              (String.concat "; " (List.map snd all) ^ ".")
+              ~fix:
+                "Give the text a zone the pinned element never overlaps at this size, shrink or \
+                 unpin the element, or let the text scroll above it."
+      end)
+
+(* Scripts that may reveal what the HTML hides: judged once scripts run, not here. *)
+let scripted d =
+  let n = Dom.length d in
+  let rec go i =
+    i < n
+    && ((Dom.is d i t_script
+        && (not (Dom.in_template d i))
+        &&
+        match
+          String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "type")))
+        with
+        | "" | "module" | "text/javascript" | "application/javascript" -> true
+        | _ -> false)
+       || go (i + 1))
+  in
+  go 0
+
+let empty_check =
+  Check.page "layout.empty" [ empty ] (fun c ->
+      if Styles.available c && not (scripted (Ctx.dom c)) then begin
+        let d = Ctx.dom c in
+        let n = Dom.length d in
+        let stretches = ref [] in
+        List.iter
+          (fun v ->
+            let m = Frames.make c v in
+            let vw, vh = Frames.viewport m in
+            let runs = runs_by_owner c v in
+            let visible (x, y, w, h) =
+              let w = Float.min (x +. w) vw -. Float.max x 0.
+              and h = Float.min (y +. h) vh -. Float.max y 0. in
+              if w > 0. && h > 0. then w *. h else 0.
+            in
+            let backgrounds =
+              List.filter
+                (fun i ->
+                  Frames.alpha m i > 0.
+                  && Text.contains (Styles.get c v i Styles.Background_image) "url(")
+                (List.init n Fun.id)
+            in
+            let images =
+              List.filter (fun i -> Frames.alpha m i > 0. && media d i) (List.init n Fun.id)
+            in
+            (* Legible, faint (from 15 % opacity) or nothing, in one frame. *)
+            let judge scroll =
+              let f = Frames.frame m ~scroll in
+              let faint = ref false in
+              let ok i =
+                (not (Frames.chrome m i))
+                && Styles.get c v i Styles.Visibility = "visible"
+                &&
+                let a = Frames.alpha m i in
+                if a >= 0.5 then true
+                else (
+                  if a >= 0.15 then faint := true;
+                  false)
+              in
+              let legible =
+                List.exists
+                  (fun i ->
+                    let ((_, _, w, h) as r) = Frames.rect f i in
+                    w >= 64. && h >= 64. && visible r >= 48. *. 48. && ok i)
+                  images
+                || List.exists
+                     (fun i -> visible (Frames.rect f i) >= 0.25 *. vw *. vh && ok i)
+                     backgrounds
+                || Hashtbl.fold
+                     (fun el rs acc ->
+                       acc
+                       || List.exists
+                            (fun (r : Lfm_native.Style.run) ->
+                              visible (r.x, r.y +. Frames.shift f el, r.w, r.h) >= 16.)
+                            rs
+                          && ok el)
+                     runs false
+              in
+              if legible then None else Some !faint
+            in
+            let frames =
+              List.filter_map
+                (fun s -> Option.map (fun faint -> (s, faint)) (judge s))
+                (Frames.scrolls m)
+            in
+            (* Consecutive empty frames are one stretch. *)
+            let rec merge = function
+              | [] -> []
+              | (s, faint) :: rest ->
+                  let rec take last = function
+                    | (s', f') :: more when s' -. last <= vh && f' = faint -> take s' more
+                    | more -> (last, more)
+                  in
+                  let last, more = take s rest in
+                  (v, s, last +. vh, faint) :: merge more
+            in
+            stretches := !stretches @ merge frames)
+          screens;
+        match !stretches with
+        | [] -> ()
+        | all ->
+            let shown =
+              List.filteri (fun k _ -> k < 4) all
+              |> List.map (fun (v, from, upto, faint) ->
+                  Printf.sprintf "%s at %s from %.0f to %.0f px"
+                    (if faint then "only faded content" else "no legible text or image")
+                    (screen_name v) from upto)
+            in
+            let more =
+              match List.length all - 4 with
+              | k when k > 0 -> Printf.sprintf "; and %d more" k
+              | _ -> ""
+            in
+            Ctx.report c empty
+              (Printf.sprintf "The page shows %s%s." (String.concat "; " shown) more)
+              ~fix:
+                "Every frame needs legible content or an obvious continuation: tighten the \
+                 spacing, let each item stay legible until the next arrives, fade whole units, \
+                 keep a cue inside pinned parts."
+      end)
+
+let checks =
+  [ overflow_check; first_screen_check; small_check; split_check; covered_check; empty_check ]
 
 (* ── Tests ── *)
 
@@ -574,3 +879,48 @@ let%test "split: matched only on lines that break, with the boundaries of the or
        ~compounds:[ (1, 5) ]
        ~letters:[ (0, 1); (1, 2); (3, 4); (4, 5) ]
      = []
+
+let%test "covered: a pinned layer over text in every frame; passing under it is fine" =
+  says
+    (page
+       "<header style=\"position:fixed;top:0;left:0;right:0;height:300px;background:#fff\"><a \
+        href=/>Menu</a></header><h1 style=\"margin-top:100px\">Text always under the header</h1>")
+    "layout.covered" "At 390×844 <header> covers the text of <h1> in every frame that shows it"
+  && says
+       (page
+          "<h1>T</h1><section style=\"height:4000px\"><div \
+           style=\"position:sticky;top:0;height:900px;background:#123\"></div><p \
+           style=\"margin-top:1500px\">A caption under the stage</p></section>")
+       "layout.covered" "<div> covers the text of <p>"
+  && quiet
+       (page
+          "<header style=\"position:fixed;top:0;left:0;right:0;height:300px;background:#fff\"><a \
+           href=/>Menu</a></header><div style=\"height:400px\"></div><h1>Below the header</h1><p \
+           style=\"height:3000px\">Long text that scrolls under the header and out</p>")
+       "layout.covered"
+  && quiet
+       (page
+          "<header style=\"position:fixed;top:0;left:0;right:0;height:300px\"><a \
+           href=/>Menu</a></header><h1 style=\"margin-top:100px\">Under a clear layer</h1><header \
+           style=\"position:fixed;bottom:0;height:60px;background:#fff\">bar</header><p \
+           style=\"position:fixed;bottom:10px\">Text beside a thin bar</p>")
+       "layout.covered"
+
+let%test "empty: stretches with nothing legible, or only faded content; scripted pages wait" =
+  says
+    (page "<h1>Title</h1><div style=\"height:3000px\"></div><p>The end</p>")
+    "layout.empty" "no legible text or image at 390×844 from 422 to"
+  && says
+       (page
+          "<h1>Title</h1><div style=\"height:1500px\"></div><p \
+           style=\"opacity:.3;height:1000px\">faded words</p><div \
+           style=\"height:1500px\"></div><p>The end</p>")
+       "layout.empty" "only faded content at 390×844"
+  && quiet
+       (page "<h1>Title</h1><div style=\"height:3000px\"></div><p>The end</p><script>1</script>")
+       "layout.empty"
+  && quiet
+       (page
+          ("<h1>Title</h1>"
+          ^ String.concat "" (List.init 40 (fun _ -> "<p>An ordinary paragraph of reading.</p>"))))
+       "layout.empty"

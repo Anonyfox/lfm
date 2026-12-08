@@ -3766,6 +3766,23 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      "450,40 €" breaks in the HTML as shipped, where a script adds the no-break space only later
      (Chrome agrees once the script's change is undone). Finding messages print UTF-8 as written.
 
+   **Slice 3, paint order and frames** (2026-12-08):
+   - **Paint order from Blitz**: each element's index in the order blitz-paint walks the paint tree
+     (negative z-index boxes, children in paint order, positive z-index boxes), so "what paints on
+     top" is Blitz's own answer, stacking contexts included.
+   - **`Frames`, the page as a visitor scrolls it**: frames every half screen from the top to the
+     bottom, as Go's probe took them; fixed boxes stay in the viewport, sticky boxes stick at their
+     `top` or `bottom` inside their parent's content box. Blitz lays sticky boxes out as static, so
+     the sticking is computed here; a test pins Chrome's positions for top, bottom and nested
+     sticky boxes at six scroll positions, all equal. One model per page and screen, shared by the
+     checks; opacity is computed there once.
+   - **`layout.covered`** (warning): a fixed or sticky layer at least a fifth of the screen tall,
+     with its own background or media, painting over text in every frame that shows it; suspects
+     are read again in finer steps, as Go did, so text that only passes under a header is fine.
+   - **`layout.empty`** (warning): stretches with no legible text, image or large background, or
+     only faded content, merged as Go merged them. Pages with scripts are judged once scripts run
+     (the script tier, below in this step).
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

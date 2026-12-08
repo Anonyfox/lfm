@@ -49,6 +49,11 @@ type prop =
   | Mask_size
   | Mask_repeat
   | Content
+  | Top
+  | Bottom
+  | Mix_blend_mode
+  | Padding_top
+  | Padding_bottom
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -100,6 +105,11 @@ let index = function
   | Mask_size -> 45
   | Mask_repeat -> 46
   | Content -> 47
+  | Top -> 48
+  | Bottom -> 49
+  | Mix_blend_mode -> 50
+  | Padding_top -> 51
+  | Padding_bottom -> 52
 
 (* Each prop's CSS name. *)
 let name = function
@@ -151,6 +161,11 @@ let name = function
   | Mask_size -> "mask-size"
   | Mask_repeat -> "mask-repeat"
   | Content -> "content"
+  | Top -> "top"
+  | Bottom -> "bottom"
+  | Mix_blend_mode -> "mix-blend-mode"
+  | Padding_top -> "padding-top"
+  | Padding_bottom -> "padding-bottom"
 
 (* Every prop, in the engine's order. *)
 let props =
@@ -203,6 +218,11 @@ let props =
     Mask_size;
     Mask_repeat;
     Content;
+    Top;
+    Bottom;
+    Mix_blend_mode;
+    Padding_top;
+    Padding_bottom;
   ]
 
 let names = List.map name props
@@ -255,6 +275,7 @@ let custom c = match Ctx.styles c with Some d -> S.custom d | None -> []
 let box c v i =
   match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
 
+let paint c v i = match Ctx.styles c with Some d -> S.paint d ~variant:(variant v) i | None -> -1
 let texts c v = match Ctx.styles c with Some d -> S.texts d ~variant:(variant v) | None -> [||]
 let scale c v i = match Ctx.styles c with Some d -> S.scale d ~variant:(variant v) i | None -> 1.
 let hover_lifted c = match Ctx.styles c with Some d -> S.hover_lifted d | None -> (0, None)

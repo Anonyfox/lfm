@@ -38,6 +38,7 @@ type doc = {
   rows : int array;  (** Row [r]'s values: [rows.(r * props + p)]. *)
   row_of : int array;  (** [row_of.(v * elements + el)], [-1] when not rendered. *)
   boxes : float array;  (** Five per element and variant: the box, then the scale. *)
+  paints : int array;  (** [paints.(v * elements + el)]: paint order, [-1] when not painted. *)
   animations : (string, int) Hashtbl.t;
       (** Each animation used: 1 moves things, 2 starts invisible. *)
   custom : (string * string) list;  (** The root's and body's custom properties, any variant. *)
@@ -89,7 +90,7 @@ let read s =
   let names = Array.init elements (fun _ -> id ()) in
   let r = count (4 * max 1 props) in
   let rows = Array.init (r * props) (fun _ -> id ()) in
-  if variants * elements > (n - !pos) / 24 then malformed "fewer rows and boxes than elements";
+  if variants * elements > (n - !pos) / 28 then malformed "fewer rows and boxes than elements";
   let row_of =
     Array.init (variants * elements) (fun _ ->
         let x = u32 () in
@@ -102,6 +103,9 @@ let read s =
         let f = Int32.float_of_bits (String.get_int32_le s !pos) in
         pos := !pos + 4;
         f)
+  in
+  let paints =
+    Array.init (variants * elements) (fun _ -> match u32 () with 0xFFFF_FFFF -> -1 | x -> x)
   in
   let animations = Hashtbl.create 4 in
   for _ = 1 to count 8 do
@@ -214,6 +218,7 @@ let read s =
     rows;
     row_of;
     boxes;
+    paints;
     animations;
     custom;
     faces;
@@ -313,6 +318,7 @@ let box d ~variant i =
   (d.boxes.(k), d.boxes.(k + 1), d.boxes.(k + 2), d.boxes.(k + 3))
 
 let texts d ~variant = d.texts.(variant)
+let paint d ~variant i = d.paints.((variant * d.elements) + i)
 let scale d ~variant i = d.boxes.((5 * ((variant * d.elements) + i)) + 4)
 
 (* ── Tests: through the real archive ── *)

@@ -89,6 +89,10 @@ val box : doc -> variant:int -> int -> float * float * float * float
     inside an inline SVG, the bounds usvg paints (none for what is never painted, such as [defs] or
     [title]). *)
 
+val paint : doc -> variant:int -> int -> int
+(** Where the element comes in the order Blitz paints (stacking contexts, z-index, tree order): of
+    two elements where neither holds the other, the higher paints on top. [-1] when not painted. *)
+
 type run = {
   start : int;  (** Byte range in the text. *)
   stop : int;

@@ -51,6 +51,11 @@ type prop =
   | Mask_size
   | Mask_repeat
   | Content
+  | Top
+  | Bottom
+  | Mix_blend_mode
+  | Padding_top
+  | Padding_bottom
 
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)
@@ -89,6 +94,9 @@ val box : Ctx.t -> variant -> int -> float * float * float * float
 (** x, y, width, height of the border box where it shows, from the page's top left: transforms
     applied, an inline element's line fragments joined ({!Lfm_native.Style.box}); zeros without
     styles. *)
+
+val paint : Ctx.t -> variant -> int -> int
+(** The element's place in paint order ({!Lfm_native.Style.paint}); [-1] without styles. *)
 
 val texts : Ctx.t -> variant -> Lfm_native.Style.text array
 (** Each inline root's text as laid out in this variant: its lines and runs
