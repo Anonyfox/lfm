@@ -273,69 +273,38 @@ let statement body =
 (* ── Templates ── *)
 
 (* The template with every tag canonical, or the reason it cannot be: a tag that does not parse.
-   Not [canonical]: only Python's literals lowercased, every tag otherwise as written. *)
+   Not [canonical]: only Python's literals lowercased, every tag otherwise as written. Where tags
+   and raw blocks are is the lexer's to say, as it says it for the parser. *)
 let rewrite ~canonical src =
-  let n = String.length src in
-  let b = Buffer.create (n + 64) in
-  let rec go i =
-    let rec next j =
-      if j + 1 >= n then None
-      else if src.[j] = '{' && (src.[j + 1] = '{' || src.[j + 1] = '%' || src.[j + 1] = '#') then
-        Some j
-      else next (j + 1)
-    in
-    match next i with
-    | None -> Buffer.add_substring b src i (n - i)
-    | Some j -> (
-        Buffer.add_substring b src i (j - i);
-        let opener = src.[j + 1] in
-        let close = match opener with '{' -> "}}" | '%' -> "%}" | _ -> "#}" in
-        let inner = j + 2 in
-        let trim_l = inner < n && src.[inner] = '-' in
-        let inner = if trim_l then inner + 1 else inner in
-        let k =
-          if opener = '#' then Lfm_base.Text.find ~from:inner src close
-          else Lexer.find_close src inner close
-        in
-        match k with
-        | None -> raise (Unformattable "a tag that is never closed")
-        | Some k ->
-            let trim_r = k > inner && src.[k - 1] = '-' in
-            let body = String.sub src inner ((if trim_r then k - 1 else k) - inner) in
-            let l = if trim_l then "-" else "" and r = if trim_r then "-" else "" in
-            let tag inside = Printf.sprintf "{%c%s %s %s%c}" opener l inside r close.[0] in
-            if opener = '%' && String.trim body = "raw" then (
-              (* Kept as written, through its {% endraw %}. *)
-              let rec find_end p =
-                match Lfm_base.Text.find ~from:p src "{%" with
-                | None -> raise (Unformattable "a raw block that is never closed")
-                | Some q -> (
-                    match Lexer.find_close src (q + 2) "%}" with
-                    | Some e
-                      when String.trim
-                             (let s = String.sub src (q + 2) (e - q - 2) in
-                              let s = if s <> "" && s.[0] = '-' then String.sub s 1 (String.length s - 1) else s in
-                              if s <> "" && s.[String.length s - 1] = '-' then String.sub s 0 (String.length s - 1) else s)
-                           = "endraw" ->
-                        e + 2
-                    | _ -> find_end (q + 2))
-              in
-              let e = find_end (k + 2) in
-              Buffer.add_substring b src j (e - j);
-              go e)
-            else (
-              Buffer.add_string b
-                (if not canonical then
-                   Printf.sprintf "{%c%s%s%s%c}" opener l
-                     (if opener = '#' then body else lower_python body) r close.[0]
-                 else
-                   match opener with
-                   | '#' -> if String.trim body = "" then Printf.sprintf "{#%s#}" (l ^ r) else tag (String.trim body)
-                   | '{' -> tag (expr (parse_expr (lower_python body)))
-                   | _ -> tag (statement (lower_python body)));
-              go (k + 2)))
+  let spans =
+    match Lexer.spans src with spans -> spans | exception Problem (_, why, _) -> raise (Unformattable why)
   in
-  go 0;
+  let b = Buffer.create (String.length src + 64) in
+  let from =
+    List.fold_left
+      (fun i (sp : Lexer.span) ->
+        (* Text between tags, and raw blocks whole, are copied as written. *)
+        Buffer.add_substring b src i (sp.start - i);
+        (if sp.raw <> None then Buffer.add_substring b src sp.start (sp.stop - sp.start)
+         else
+           let opener = sp.opener in
+           let close = match opener with '{' -> '}' | '%' -> '%' | _ -> '#' in
+           let body = String.sub src sp.body_start (sp.body_stop - sp.body_start) in
+           let l = if sp.trim_before then "-" else "" and r = if sp.trim_after then "-" else "" in
+           let tag inside = Printf.sprintf "{%c%s %s %s%c}" opener l inside r close in
+           Buffer.add_string b
+             (if not canonical then
+                Printf.sprintf "{%c%s%s%s%c}" opener l
+                  (if opener = '#' then body else lower_python body) r close
+              else
+                match opener with
+                | '#' -> if String.trim body = "" then Printf.sprintf "{#%s#}" (l ^ r) else tag (String.trim body)
+                | '{' -> tag (expr (parse_expr (lower_python body)))
+                | _ -> tag (statement (lower_python body))));
+        sp.stop)
+      0 spans
+  in
+  Buffer.add_substring b src from (String.length src - from);
   Buffer.contents b
 [@@ocamlformat "disable"]
 
@@ -503,3 +472,10 @@ let%prop "never raises on any input [budget 200ms: 100 random inputs]" =
   ignore (template ~file:"f" s);
   ignore (formatted s);
   true
+
+let%test "a raw block full of openers formats in linear time [budget 50ms: 50 000 openers]" =
+  let body = String.concat "" (List.init 50_000 (fun _ -> "{%x")) in
+  let src = "{{x}}{%- raw -%} " ^ body ^ " %}{% endraw %}" in
+  (not (formatted src))
+  && fmt src = "{{ x }}{%- raw -%} " ^ body ^ " %}{% endraw %}"
+  && fmt "{# x\n#}{%raw%}{{a}}{%-endraw-%} b" = "{# x #}{%raw%}{{a}}{%-endraw-%} b"

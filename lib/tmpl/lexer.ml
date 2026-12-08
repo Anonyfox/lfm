@@ -39,24 +39,25 @@ let find_close src from close =
   in
   go from 0 None
 
-let tokens src =
+type span = {
+  opener : char;
+  start : int;
+  stop : int;
+  body_start : int;
+  body_stop : int;
+  trim_before : bool;
+  trim_after : bool;
+  raw : raw option;
+}
+
+and raw = { text_start : int; text_stop : int; trim_text : bool; trim_next : bool }
+
+(* One scan for every tag, comment and raw block: the parser's tokens and the formatter's rewrite
+   both read these, so the two can never disagree on where a tag ends. *)
+let spans src =
   let loc = Ast.locator { line = 1; column = 1 } src in
   let n = String.length src in
   let out = ref [] in
-  let trim_next = ref false in
-  (* Trimmed text is located where what remains starts, so findings inside it keep their lines. *)
-  let push_text s off =
-    let t = if !trim_next then ltrim s else s in
-    trim_next := false;
-    if t <> "" then out := Text (t, loc (off + String.length s - String.length t)) :: !out
-  in
-  let trim_prev () =
-    match !out with
-    | Text (s, l) :: rest ->
-        let s = rtrim s in
-        out := if s = "" then rest else Text (s, l) :: rest
-    | _ -> ()
-  in
   let rec go i =
     (* The next tag opener. *)
     let rec next j =
@@ -66,9 +67,8 @@ let tokens src =
       else next (j + 1)
     in
     match next i with
-    | None -> push_text (String.sub src i (n - i)) i
+    | None -> ()
     | Some j -> (
-        push_text (String.sub src i (j - i)) i;
         let opener = src.[j + 1] in
         let close = match opener with '{' -> "}}" | '%' -> "%}" | _ -> "#}" in
         let inner = j + 2 in
@@ -93,17 +93,24 @@ let tokens src =
                    "Close it with " ^ close ^ "." ))
         | Some k ->
             let trim_after = k > inner && src.[k - 1] = '-' in
-            let body_end = if trim_after then k - 1 else k in
-            let body = String.sub src inner (body_end - inner) in
-            if trim_before then trim_prev ();
+            let body_stop = if trim_after then k - 1 else k in
             let after = k + 2 in
-            if opener = '#' then (
-              trim_next := trim_after;
-              go after)
-            else if opener = '%' && String.trim body = "raw" then (
-              (* Everything up to {% endraw %} is text; its trim markers apply as on any tag. *)
-              (* The next "%}" is remembered: a body full of "{%" scans forward once, not once
-                 per opener. *)
+            let span =
+              {
+                opener;
+                start = j;
+                stop = after;
+                body_start = inner;
+                body_stop;
+                trim_before;
+                trim_after;
+                raw = None;
+              }
+            in
+            if opener = '%' && String.trim (String.sub src inner (body_stop - inner)) = "raw" then (
+              (* Everything up to {% endraw %} is text; its trim markers apply as on any tag. The
+                 next "%}" is remembered: a body full of "{%" scans forward once, not once per
+                 opener. *)
               let close = ref None in
               let close_after from =
                 match !close with
@@ -135,23 +142,68 @@ let tokens src =
                     | None ->
                         raise (Ast.Problem (loc q, "A tag is never closed.", "Close it with %}.")))
               in
-              let q, resume, trim_l, trim_r = find_end after in
-              trim_next := trim_after;
-              let text = String.sub src after (q - after) in
-              push_text (if trim_l then rtrim text else text) after;
-              trim_next := trim_r;
-              go resume)
-            else
-              (* In offset order: record fields are evaluated right to left. *)
-              let tag_loc = loc j in
-              let body_loc = loc inner in
+              let q, resume, trim_text, trim_next = find_end after in
               out :=
-                Tag { kind = (if opener = '{' then Print else Stmt); body; loc = tag_loc; body_loc }
+                {
+                  span with
+                  stop = resume;
+                  raw = Some { text_start = after; text_stop = q; trim_text; trim_next };
+                }
                 :: !out;
-              trim_next := trim_after;
-              go after)
+              go resume)
+            else (
+              out := span :: !out;
+              go after))
   in
   go 0;
+  List.rev !out
+
+let tokens src =
+  let loc = Ast.locator { line = 1; column = 1 } src in
+  let out = ref [] in
+  let trim_next = ref false in
+  (* Trimmed text is located where what remains starts, so findings inside it keep their lines. *)
+  let push_text s off =
+    let t = if !trim_next then ltrim s else s in
+    trim_next := false;
+    if t <> "" then out := Text (t, loc (off + String.length s - String.length t)) :: !out
+  in
+  let trim_prev () =
+    match !out with
+    | Text (s, l) :: rest ->
+        let s = rtrim s in
+        out := if s = "" then rest else Text (s, l) :: rest
+    | _ -> ()
+  in
+  let from =
+    List.fold_left
+      (fun i sp ->
+        push_text (String.sub src i (sp.start - i)) i;
+        if sp.trim_before then trim_prev ();
+        trim_next := sp.trim_after;
+        (match (sp.opener, sp.raw) with
+        | _, Some r ->
+            let text = String.sub src r.text_start (r.text_stop - r.text_start) in
+            push_text (if r.trim_text then rtrim text else text) r.text_start;
+            trim_next := r.trim_next
+        | '#', None -> ()
+        | opener, None ->
+            (* In offset order: the locator walks forward. *)
+            let tag_loc = loc sp.start in
+            let body_loc = loc sp.body_start in
+            out :=
+              Tag
+                {
+                  kind = (if opener = '{' then Print else Stmt);
+                  body = String.sub src sp.body_start (sp.body_stop - sp.body_start);
+                  loc = tag_loc;
+                  body_loc;
+                }
+              :: !out);
+        sp.stop)
+      0 (spans src)
+  in
+  push_text (String.sub src from (String.length src - from)) from;
   List.rev !out
 
 let%test "text, prints, statements and comments" =

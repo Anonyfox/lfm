@@ -13,6 +13,25 @@ type token =
 val tokens : string -> token list
 (** Raises [Ast.Problem] for a tag that is never closed. *)
 
-val find_close : string -> int -> string -> int option
-(** [find_close src from "}}"]: where the closer of a tag whose body starts at [from] is, past
-    string literals and nested braces. *)
+type span = {
+  opener : char;  (** ['{'], ['%'] or ['#']. *)
+  start : int;  (** Of its "{". *)
+  stop : int;  (** Past its closer; for a raw block, past [{% endraw %}]. *)
+  body_start : int;  (** The inside of the tag, without delimiters and trim markers. *)
+  body_stop : int;
+  trim_before : bool;  (** Written with "-" after its opener. *)
+  trim_after : bool;  (** Written with "-" before its closer. *)
+  raw : raw option;  (** A [{% raw %}] block: the tag above opens it. *)
+}
+(** Where a tag, a comment or a raw block is in the source, by byte offsets. *)
+
+and raw = {
+  text_start : int;  (** Its text, kept as written. *)
+  text_stop : int;
+  trim_text : bool;  (** [{%- endraw %}]: the text's trailing white space goes. *)
+  trim_next : bool;  (** [{% endraw -%}]: the next text's leading white space goes. *)
+}
+
+val spans : string -> span list
+(** Every tag, comment and raw block, in order: what {!tokens} reads, and what the formatter
+    rewrites. Raises [Ast.Problem] for a tag that is never closed. *)
