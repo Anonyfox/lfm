@@ -135,10 +135,17 @@ let source_pattern =
 
 (* Every built-in pattern, in one list: the rules', the tells', the source test. They run folded to
    ASCII on lowercased text (Lfm_lang.Fold), so they are lowercase and case-sensitive. *)
-let rule_patterns = List.filter (fun (r : Copy_data.rule) -> r.pattern <> "") Copy_data.rules
+let pattern_of_kind : Copy_data.kind -> string option = function
+  | Phrase p | Sourced p | Clauses { pattern = p; _ } -> Some p
+  | Dash | Duplicate | Rhythm -> None
+
+let rule_patterns =
+  List.filter_map
+    (fun (r : Copy_data.rule) -> Option.map (fun p -> (r, p)) (pattern_of_kind r.kind))
+    Copy_data.rules
 
 let patterns =
-  List.map (fun (r : Copy_data.rule) -> r.pattern) rule_patterns
+  List.map snd rule_patterns
   @ List.map (fun (t : Copy_data.tell) -> {|\b(?:|} ^ t.pattern ^ {|)\b|}) Copy_data.tells
   @ [ source_pattern ]
 
@@ -149,7 +156,7 @@ let n_rules = List.length rule_patterns
 (* Each rule's place among the patterns, or [None] for a rule with none (counted, not matched). *)
 let pattern_of =
   let t = Hashtbl.create 64 in
-  List.iteri (fun i (r : Copy_data.rule) -> Hashtbl.replace t r.id i) rule_patterns;
+  List.iteri (fun i ((r : Copy_data.rule), _) -> Hashtbl.replace t r.id i) rule_patterns;
   Hashtbl.find_opt t
 
 let n_tells = List.length Copy_data.tells
@@ -209,7 +216,8 @@ let hits ~allow ?sentence_blocks ~lang texts (found : (int * int) list array arr
   (* The rules. *)
   List.iter
     (fun (r : Copy_data.rule) ->
-      if (r.language = "any" || r.language = lang) && not (disabled allow r.id) then begin
+      let applies = match r.language with Any -> true | En -> lang = "en" | De -> lang = "de" in
+      if applies && not (disabled allow r.id) then begin
         let per = match pattern_of r.id with Some i -> matches i | None -> [||] in
         let lengths = ref [] and seen = Hashtbl.create 16 in
         Array.iteri
@@ -218,7 +226,7 @@ let hits ~allow ?sentence_blocks ~lang texts (found : (int * int) list array arr
             if text = "" then lengths := []
             else
               match r.kind with
-              | "dash" ->
+              | Dash ->
                   let n = dashes text in
                   if n > 0 then
                     add
@@ -229,7 +237,7 @@ let hits ~allow ?sentence_blocks ~lang texts (found : (int * int) list array arr
                         phrase = "";
                         count = n;
                       }
-              | ("duplicate" | "rhythm") when sentence_blocks.(i) ->
+              | (Duplicate | Rhythm) when sentence_blocks.(i) ->
                   List.iter
                     (fun (a, b) ->
                       let sentence = String.trim (String.sub text a (b - a)) in
@@ -237,7 +245,7 @@ let hits ~allow ?sentence_blocks ~lang texts (found : (int * int) list array arr
                       else
                         let ws = words sentence in
                         let n = List.length ws in
-                        if r.kind = "duplicate" then begin
+                        if r.kind = Duplicate then begin
                           let key = String.concat " " ws in
                           if n >= 9 && Hashtbl.mem seen key then
                             add { rule = r.id; block = i; text = sentence; phrase = ""; count = 2 };
@@ -264,23 +272,23 @@ let hits ~allow ?sentence_blocks ~lang texts (found : (int * int) list array arr
                           | _ -> ()
                         end)
                     sentences_of.(i)
-              | "duplicate" | "rhythm" -> lengths := []
-              | "sentence" ->
+              | Duplicate | Rhythm -> lengths := []
+              | Clauses { min; _ } ->
                   List.iter
                     (fun (a, b) ->
                       let inside = List.filter (fun (x, _) -> x >= a && x < b) per.(i) in
-                      if List.length inside >= r.min && not (overlaps spans (a, b)) then
+                      if List.length inside >= min && not (overlaps spans (a, b)) then
                         add
                           {
                             rule = r.id;
                             block = i;
                             text = String.trim (String.sub text a (b - a));
                             phrase = "";
-                            count = r.min;
+                            count = min;
                           })
                     sentences_of.(i)
-              | kind ->
-                  if not (kind = "source" && source.(i) <> []) then
+              | Phrase _ | Sourced _ ->
+                  if not (match r.kind with Sourced _ -> source.(i) <> [] | _ -> false) then
                     List.iter
                       (fun (a, b) ->
                         let m = String.sub text a (b - a) in
@@ -428,7 +436,7 @@ let%fixture rules_in lang text =
 let%test "every rule reports its example and stays quiet on its quiet text" =
   List.for_all
     (fun (r : Copy_data.rule) ->
-      let lang = if r.language = "any" then "en" else r.language in
+      let lang = match r.language with De -> "de" | Any | En -> "en" in
       let ok =
         (r.example = "" || List.mem r.id (rules_in lang r.example))
         && (r.quiet = "" || not (List.mem r.id (rules_in lang r.quiet)))

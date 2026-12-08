@@ -12,7 +12,7 @@ let engine_rules =
       let help =
         Printf.sprintf "%s when %scopy shows this: %s. %s"
           (if r.error then "Errors" else "Warns")
-          (match r.language with "en" -> "English " | "de" -> "German " | _ -> "")
+          (match r.language with En -> "English " | De -> "German " | Any -> "")
           r.reason r.fix
       in
       let summary = r.reason ^ "." in

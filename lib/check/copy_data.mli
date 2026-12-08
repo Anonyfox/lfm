@@ -1,16 +1,28 @@
 (** The shared copy engine's rules and tells (section 13), as Go lfm shipped them. *)
 
+type language =
+  | Any
+  | En
+  | De  (** The copy a rule reads: any language, or English or German only. *)
+
+(** What a rule finds. Patterns are Go RE2 syntax, matched case-insensitively on normalised text. *)
+type kind =
+  | Phrase of string  (** Every match. *)
+  | Sourced of string  (** A match in a text that names no source. *)
+  | Clauses of { pattern : string; min : int }  (** A sentence with at least [min] matches. *)
+  | Dash  (** Em dashes used as breaks. *)
+  | Duplicate  (** A long sentence said twice. *)
+  | Rhythm  (** Six sentences in a row of nearly the same length. *)
+
 type rule = {
   id : string;
-  language : string;  (** [any], [en] or [de]. *)
+  language : language;
   error : bool;
-  pattern : string;  (** Go RE2 syntax, matched case-insensitively on normalised text. *)
+  kind : kind;
   reason : string;
   fix : string;
   example : string;  (** Text the rule must report. *)
   quiet : string;  (** Nearby text it must not. *)
-  min : int;
-  kind : string;  (** [""], [sentence], [source], [dash], [duplicate] or [rhythm]. *)
 }
 
 type tell = { min : int; keys : string list; pattern : string }
