@@ -146,18 +146,11 @@ let touch harness session root =
 
 let key = Diagnostic.key
 
-(* A path relative to the site, however its folder is spelled (through a symlink or not). *)
-let relative root file =
-  let real = try Unix.realpath root with Unix.Unix_error _ -> root in
-  if Fs.is_under ~dir:root file then Fs.relative ~base:root file
-  else if Fs.is_under ~dir:real file then Fs.relative ~base:real file
-  else file
-
+(* A finding's place relative to the site, however its folder is spelled. *)
 let where root (d : Diagnostic.t) =
   match d.location with
-  | Some { file; at } -> (
-      let f = relative root file in
-      match at with Some p -> Printf.sprintf "%s:%d" f p.line | None -> f)
+  | Some { file; at } ->
+      Human.where ~root ?line:(Option.map (fun (p : Diagnostic.position) -> p.line) at) file
   | None -> ""
 
 (* The line a finding points at, trimmed: what the agent would look at. *)
@@ -187,7 +180,7 @@ let finding root (d : Diagnostic.t) =
        ])
 
 let cap s = if String.length s <= 600 then s else Utf8.sub s 0 597 ^ "…"
-let plural n w = Printf.sprintf "%d %s%s" n w (if n = 1 then "" else "s")
+let plural = Human.plural
 
 (* What changed since the cursor, as text; "" when nothing did. Besides the findings: where the
    research stands when its numbers moved, and the next step when it changed (section 8). *)
@@ -359,21 +352,9 @@ let run ?(par = Lfm_par.sequential) ?(wait = wait) ~(harness : Harness.t) ~stop 
 let%test
     "after a tool: a tick, then silence, then the new error; at the end of the turn a block, once \
      [budget 1500ms: four compiles]" =
-  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
-  let old = Sys.getenv_opt "XDG_STATE_HOME" in
-  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
-  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old))
-  @@ fun () ->
-  let root = Filename.concat d "site" in
-  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
-  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
-  w "index/lfm.json" {|{"title":"Home"}|};
-  let page body =
-    w "index/page.html"
-      ({|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>|}
-     ^ body ^ {|</h1><p>Text.</p></main></body></html>|})
-  in
-  page "{{ page.title }}";
+  Testsite.with_state @@ fun d ->
+  let root = Testsite.site d in
+  let page h1 = Testsite.write root "index/page.html" (Testsite.page ~h1 ()) in
   let harness = Option.get (Registry.find "claude") in
   let payload =
     Printf.sprintf {|{"session_id":"s1","cwd":%s,"tool_input":{"file_path":%s}}|}
@@ -404,17 +385,8 @@ let%test
 let%test
     "a clean page short of built: the turn's end blocked once with its phase [budget 500ms: a \
      compile]" =
-  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
-  let old = Sys.getenv_opt "XDG_STATE_HOME" in
-  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
-  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old))
-  @@ fun () ->
-  let root = Filename.concat d "site" in
-  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
-  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
-  w "index/lfm.json" {|{"title":"Home"}|};
-  w "index/page.html"
-    {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|};
+  Testsite.with_state @@ fun d ->
+  let root = Testsite.site d in
   let harness = Option.get (Registry.find "codex") in
   let payload = Printf.sprintf {|{"session_id":"s5","cwd":%s}|} (Harness.json_string root) in
   let tool = run ~harness ~stop:false ~input:payload () in
@@ -426,16 +398,8 @@ let%test
   && again = ""
 
 let%test "a site locked past the hook's wait: told it was not checked, then told on the next tool" =
-  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
-  let old = Sys.getenv_opt "XDG_STATE_HOME" in
-  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
-  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old))
-  @@ fun () ->
-  let root = Filename.concat d "site" in
-  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
-  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
-  w "index/lfm.json" {|{"title":"Home"}|};
-  w "index/page.html" "<h1>{{ page.nope }}</h1>";
+  Testsite.with_state @@ fun d ->
+  let root = Testsite.site ~template:"<h1>{{ page.nope }}</h1>" d in
   let harness = Option.get (Registry.find "claude") in
   let payload = Printf.sprintf {|{"session_id":"s2","cwd":%s}|} (Harness.json_string root) in
   let busy =
@@ -447,16 +411,11 @@ let%test "a site locked past the hook's wait: told it was not checked, then told
   && Text.contains next "page.nope"
 
 let%test "a site lfm cannot read as a site: its structure told once, and the turn's end blocked" =
-  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
-  let old = Sys.getenv_opt "XDG_STATE_HOME" in
-  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
-  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old))
-  @@ fun () ->
+  Testsite.with_state @@ fun d ->
   let root = Filename.concat d "site" in
-  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
-  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
+  Testsite.write root "lfm-root.json" Testsite.root_json;
   (* A page's template in a folder with no lfm.json: the page's config was deleted. *)
-  w "pricing/page.html" "<h1>Pricing</h1>";
+  Testsite.write root "pricing/page.html" "<h1>Pricing</h1>";
   let harness = Option.get (Registry.find "cursor") in
   let payload =
     Printf.sprintf {|{"conversation_id":"c3","workspace_roots":[%s]}|} (Harness.json_string root)
@@ -474,16 +433,8 @@ let%test "a site lfm cannot read as a site: its structure told once, and the tur
 let%test
     "inside Cursor, lfm's Claude Code hook and its Cursor hook answer one tool call once [budget \
      300ms: a compile]" =
-  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
-  let old_state = Sys.getenv_opt "XDG_STATE_HOME" in
-  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
-  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old_state))
-  @@ fun () ->
-  let root = Filename.concat d "site" in
-  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
-  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
-  w "index/lfm.json" {|{"title":"Home"}|};
-  w "index/page.html" "<h1>{{ page.nope }}</h1>";
+  Testsite.with_state @@ fun d ->
+  let root = Testsite.site ~template:"<h1>{{ page.nope }}</h1>" d in
   let claude = Option.get (Registry.find "claude") and cursor = Option.get (Registry.find "cursor") in
   let payload call =
     Printf.sprintf {|{"conversation_id":"c9","tool_use_id":"%s","cursor_version":"1","workspace_roots":[%s]}|} call

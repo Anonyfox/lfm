@@ -19,3 +19,7 @@ val sweep : string -> older_than:float -> unit
 
 val shared : string -> string
 (** A path in the state shared by every site ([$XDG_STATE_HOME/lfm/<name>]); nothing is made. *)
+
+val with_base : string -> (unit -> 'a) -> 'a
+(** [with_base dir f]: [f] with [dir] in place of [$XDG_STATE_HOME] for every site's state; the
+    process environment is never changed. *)

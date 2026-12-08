@@ -7,31 +7,20 @@ open Harness
 (* ── Claude Code: ~/.claude/settings.json ── *)
 
 let claude =
-  let path () = in_home ".claude/settings.json" in
-  {
-    id = "claude";
-    name = "Claude Code";
-    detect =
-      (fun () ->
-        List.exists (fun v -> getenv v <> None) [ "CLAUDECODE"; "CLAUDE_CODE_ENTRYPOINT"; "CLAUDE_SESSION_ID" ]);
-    installed = (fun () -> Sys.file_exists (in_home ".claude"));
-    live = true;
-    install =
-      (fun () ->
-        install_json ~harness_id:"claude" ~path:(path ())
-          [ ("PostToolUse", Some "Edit|Write|MultiEdit|NotebookEdit|Bash", command ~harness_id:"claude" ());
-            ("Stop", None, command ~stop:true ~harness_id:"claude" ()) ]);
-    uninstall = (fun () -> uninstall_json ~harness_id:"claude" ~path:(path ()));
-    status = (fun () -> has_marker (path ()));
-    render_feedback = render_camel ~event:"PostToolUse";
-    render_block = Some render_stop_block;
-  }
-[@@ocamlformat "disable"]
+  json_adapter ~id:"claude" ~name:"Claude Code"
+    ~shape:(Nested { timeout })
+    ~env:[ "CLAUDECODE"; "CLAUDE_CODE_ENTRYPOINT"; "CLAUDE_SESSION_ID" ]
+    ~config:".claude/settings.json" ~live:true
+    ~events:
+      [ after ~matcher:"Edit|Write|MultiEdit|NotebookEdit|Bash" "PostToolUse"; at_stop "Stop" ]
+    ~render_feedback:(render_camel ~event:"PostToolUse")
+    ~render_block:render_stop_block ()
 
 (* ── Codex: ~/.codex/hooks.json, each command hook trusted by its hash in config.toml ── *)
 
 module Codex = struct
-  let hooks () = in_home ".codex/hooks.json"
+  let file = ".codex/hooks.json"
+  let hooks () = in_home file
   let config () = in_home ".codex/config.toml"
   let matcher = "^Edit$|^Write$|^apply_patch$|^shell$|^exec_command$|^Bash$"
 
@@ -120,113 +109,76 @@ module Codex = struct
         in
         if next <> text then write_file (config ()) next
 
-  let trust ~event ~event_key ~matcher ~command =
-    match group ~event_key with
-    | None -> ()
-    | Some group ->
-        let old = Option.value (read_file (config ())) ~default:"" in
-        let next = upsert old ~table:(table ~event ~group) ~hash:(hash ~event ~matcher ~command) in
-        if next <> old then write_file (config ()) next
+  (* Codex names an event in snake case for its trust: PostToolUse is post_tool_use. *)
+  let snake s =
+    let b = Buffer.create (String.length s + 4) in
+    String.iteri
+      (fun i c ->
+        if c >= 'A' && c <= 'Z' then (
+          if i > 0 then Buffer.add_char b '_';
+          Buffer.add_char b (Char.lowercase_ascii c))
+        else Buffer.add_char b c)
+      s;
+    Buffer.contents b
+
+  let trust entries =
+    List.iter
+      (fun ((e : event), command) ->
+        match group ~event_key:e.on with
+        | None -> ()
+        | Some group ->
+            let event = snake e.on in
+            let old = Option.value (read_file (config ())) ~default:"" in
+            let next = upsert old ~table:(table ~event ~group) ~hash:(hash ~event ~matcher:e.matcher ~command) in
+            if next <> old then write_file (config ()) next)
+      entries
+
+  let untrust_entries entries =
+    untrust (List.map (fun ((e : event), command) -> hash ~event:(snake e.on) ~matcher:e.matcher ~command) entries)
 end
 [@@ocamlformat "disable"]
 
 let codex =
-  {
-    id = "codex";
-    name = "Codex";
-    detect = (fun () -> getenv "CODEX_THREAD_ID" <> None || getenv "CODEX_CI" <> None);
-    installed = (fun () -> Sys.file_exists (in_home ".codex"));
-    live = false;
-    install =
-      (fun () ->
-        let post = command ~harness_id:"codex" () and stop = command ~stop:true ~harness_id:"codex" () in
-        let r =
-          install_json ~harness_id:"codex" ~path:(Codex.hooks ())
-            [ ("PostToolUse", Some Codex.matcher, post); ("Stop", None, stop) ]
-        in
-        Codex.trust ~event:"post_tool_use" ~event_key:"PostToolUse" ~matcher:(Some Codex.matcher) ~command:post;
-        Codex.trust ~event:"stop" ~event_key:"Stop" ~matcher:None ~command:stop;
-        r);
-    uninstall =
-      (fun () ->
-        Codex.untrust
-          [ Codex.hash ~event:"post_tool_use" ~matcher:(Some Codex.matcher) ~command:(command ~harness_id:"codex" ());
-            Codex.hash ~event:"stop" ~matcher:None ~command:(command ~stop:true ~harness_id:"codex" ()) ];
-        uninstall_json ~harness_id:"codex" ~path:(Codex.hooks ()));
-    status = (fun () -> has_marker (Codex.hooks ()));
-    render_feedback = render_camel ~event:"PostToolUse";
-    render_block = Some render_stop_block;
-  }
+  json_adapter ~id:"codex" ~name:"Codex" ~shape:(Nested { timeout }) ~env:[ "CODEX_THREAD_ID"; "CODEX_CI" ]
+    ~config:Codex.file ~live:false
+    ~events:[ after ~matcher:Codex.matcher "PostToolUse"; at_stop "Stop" ]
+    ~trust:Codex.trust ~untrust:Codex.untrust_entries
+    ~render_feedback:(render_camel ~event:"PostToolUse") ~render_block:render_stop_block ()
 [@@ocamlformat "disable"]
 
 (* ── Gemini: ~/.gemini/settings.json, AfterTool, timeouts in milliseconds ── *)
 
 let gemini =
-  let path () = in_home ".gemini/settings.json" in
-  {
-    id = "gemini";
-    name = "Gemini CLI";
-    detect = (fun () -> getenv "GEMINI_CLI" <> None || getenv "GEMINI_CLI_VERSION" <> None);
-    installed = (fun () -> Sys.file_exists (in_home ".gemini"));
-    live = false;
-    install =
-      (fun () ->
-        install_json ~timeout:(timeout * 1000) ~harness_id:"gemini" ~path:(path ())
-          [ ("AfterTool", Some "write_file|replace|run_shell_command", command ~harness_id:"gemini" ()) ]);
-    uninstall = (fun () -> uninstall_json ~harness_id:"gemini" ~path:(path ()));
-    status = (fun () -> has_marker (path ()));
-    render_feedback = render_camel ~event:"AfterTool";
-    render_block = None;
-  }
-[@@ocamlformat "disable"]
+  json_adapter ~id:"gemini" ~name:"Gemini CLI"
+    ~shape:(Nested { timeout = timeout * 1000 })
+    ~env:[ "GEMINI_CLI"; "GEMINI_CLI_VERSION" ]
+    ~config:".gemini/settings.json" ~live:false
+    ~events:[ after ~matcher:"write_file|replace|run_shell_command" "AfterTool" ]
+    ~render_feedback:(render_camel ~event:"AfterTool") ()
 
 (* ── Cline: an executable PostToolUse script in ~/Documents/Cline/Hooks/, after every tool ── *)
 
 let cline =
-  let path () = in_home "Documents/Cline/Hooks/PostToolUse" in
-  {
-    id = "cline";
-    name = "Cline";
-    detect = (fun () -> getenv "CLINE" <> None || getenv "CLINE_ACTIVE" <> None);
-    installed = (fun () -> Sys.file_exists (in_home "Documents/Cline") || Sys.file_exists (in_home ".cline"));
-    live = false;
-    install = (fun () -> install_script ~harness_id:"cline" ~path:(path ()) ~command:(command ~harness_id:"cline" ()));
-    uninstall = (fun () -> uninstall_script ~harness_id:"cline" ~path:(path ()));
-    status = (fun () -> has_marker (path ()));
-    render_feedback = render_cline;
-    render_block = None;
-  }
+  adapter ~id:"cline" ~name:"Cline" ~env:[ "CLINE"; "CLINE_ACTIVE" ]
+    ~config:"Documents/Cline/Hooks/PostToolUse" ~dirs:[ "Documents/Cline"; ".cline" ] ~live:false
+    ~install:(fun ~harness_id ~path -> install_script ~harness_id ~path ~command:(command ~harness_id ()))
+    ~uninstall:uninstall_script ~render_feedback:render_cline ()
 [@@ocamlformat "disable"]
 
 (* ── Cursor: ~/.cursor/hooks.json, postToolUse on writes, deletes and shell, and stop ── *)
 
+(* The editor's agent and the CLI's (CURSOR_AGENT, CURSOR_CONVERSATION_ID) both say so. *)
 let cursor =
-  let path () = in_home ".cursor/hooks.json" in
-  {
-    id = "cursor";
-    name = "Cursor";
-    (* The editor's agent and the CLI's (CURSOR_AGENT, CURSOR_CONVERSATION_ID) both say so. *)
-    detect =
-      (fun () ->
-        List.exists (fun v -> getenv v <> None) [ "CURSOR_AGENT"; "CURSOR_CONVERSATION_ID"; "CURSOR_TRACE_ID" ]);
-    installed = (fun () -> Sys.file_exists (in_home ".cursor"));
-    live = false;
-    install =
-      (fun () ->
-        install_cursor ~harness_id:"cursor" ~path:(path ())
-          [ ("postToolUse", Some "Write|Delete|Shell", command ~harness_id:"cursor" ());
-            ("stop", None, command ~stop:true ~harness_id:"cursor" ()) ]);
-    uninstall = (fun () -> uninstall_json ~harness_id:"cursor" ~path:(path ()));
-    status = (fun () -> has_marker (path ()));
-    render_feedback = render_cursor;
-    render_block = Some render_cursor_block;
-  }
-[@@ocamlformat "disable"]
+  json_adapter ~id:"cursor" ~name:"Cursor" ~shape:Flat
+    ~env:[ "CURSOR_AGENT"; "CURSOR_CONVERSATION_ID"; "CURSOR_TRACE_ID" ]
+    ~config:".cursor/hooks.json" ~live:false
+    ~events:[ after ~matcher:"Write|Delete|Shell" "postToolUse"; at_stop "stop" ]
+    ~render_feedback:render_cursor ~render_block:render_cursor_block ()
 
 (* ── Mistral Vibe: a flat [[hooks]] TOML array in ~/.vibe/hooks.toml, behind an experimental flag ── *)
 
 module Vibe = struct
-  let hooks () = in_home ".vibe/hooks.toml"
+  let file = ".vibe/hooks.toml"
 
   let trim_end s =
     let n = ref (String.length s) in
@@ -263,49 +215,38 @@ module Vibe = struct
         String.sub text 0 ls ^ key ^ " = true" ^ String.sub text le (String.length text - le)
     | None -> key ^ " = true\n" ^ text
 
-  let install () =
-    let path = hooks () in
+  let install ~harness_id ~path =
     let old = Option.value (read_file path) ~default:"" in
     (* The user's hooks without trailing blank lines, one blank line, ours: the same every time. *)
     let kept = trim_end (fst (strip old)) in
-    let next = (if kept = "" then "" else kept ^ "\n\n") ^ block ~command:(command ~harness_id:"vibe" ()) in
+    let next = (if kept = "" then "" else kept ^ "\n\n") ^ block ~command:(command ~harness_id ()) in
     if next <> old then write_file path next;
     let c = Option.value (read_file (config ())) ~default:"" in
     let c' = enable c in
     if c' <> c then write_file (config ()) c';
-    result "vibe" path (next <> old) (if next <> old then "hook installed; other hooks kept" else "hook already installed")
+    result harness_id path (next <> old) (if next <> old then "hook installed; other hooks kept" else "hook already installed")
 
-  let uninstall () =
-    let path = hooks () in
+  let uninstall ~harness_id ~path =
     match read_file path with
-    | None -> result "vibe" path false "no config"
+    | None -> result harness_id path false "no config"
     | Some text -> (
         match strip text with
-        | _, false -> result "vibe" path false "no lfm hook"
+        | _, false -> result harness_id path false "no lfm hook"
         | next, true ->
             let next = trim_end next in
             write_file path (if next = "" then "" else next ^ "\n");
-            result "vibe" path true "lfm hook removed; other hooks kept")
+            result harness_id path true "lfm hook removed; other hooks kept")
 end
 [@@ocamlformat "disable"]
 
 let vibe =
-  {
-    id = "vibe";
-    name = "Mistral Vibe";
-    detect = (fun () -> getenv "VIBE_SESSION_ID" <> None || getenv "MISTRAL_VIBE" <> None);
-    installed = (fun () -> Sys.file_exists (in_home ".vibe"));
-    live = false;
-    install = Vibe.install;
-    uninstall = Vibe.uninstall;
-    status = (fun () -> has_marker (Vibe.hooks ()));
-    render_feedback =
-      (fun ~text ->
-        if String.trim text = "" then ""
-        else
-          Printf.sprintf {|{"hook_specific_output":{"additional_context":%s}}|} (json_string text));
-    render_block = None;
-  }
+  adapter ~id:"vibe" ~name:"Mistral Vibe"
+    ~env:[ "VIBE_SESSION_ID"; "MISTRAL_VIBE" ]
+    ~config:Vibe.file ~live:false ~install:Vibe.install ~uninstall:Vibe.uninstall
+    ~render_feedback:(fun ~text ->
+      if String.trim text = "" then ""
+      else Printf.sprintf {|{"hook_specific_output":{"additional_context":%s}}|} (json_string text))
+    ()
 
 let all = [ claude; codex; gemini; cline; cursor; vibe ]
 let find id = List.find_opt (fun h -> h.id = id) all
@@ -317,6 +258,9 @@ let active () =
   | l -> l
 
 (* ── Tests ── *)
+
+let%test "Codex names our events in snake case" =
+  Codex.snake "PostToolUse" = "post_tool_use" && Codex.snake "Stop" = "stop"
 
 let%test "Codex's trust hash is the one Codex computes (pinned to a hash Codex wrote)" =
   let command =

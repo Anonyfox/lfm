@@ -115,18 +115,10 @@ let judge ?par ?on_wait ?wait ?fresh root =
 
 (* A one-page site with its own state folder. *)
 let%fixture site f =
-  Lfm_testkit.with_temp_dir "lfm-service" @@ fun d ->
-  let old = Sys.getenv_opt "XDG_STATE_HOME" in
-  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
-  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old))
-  @@ fun () ->
-  let root = Filename.concat d "site" in
-  let w rel s = Lfm_base.Fs.write_atomic (Filename.concat root rel) s in
-  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
-  w "index/lfm.json" {|{"title":"Home"}|};
-  w "index/page.html"
-    {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|};
-  match Lfm_compile.Compile.projects [ root ] with [ Ok project ] -> f project | _ -> false
+  Testsite.with_state @@ fun d ->
+  match Lfm_compile.Compile.projects [ Testsite.site d ] with
+  | [ Ok project ] -> f project
+  | _ -> false
 
 let%test "a lock held past the wait: an error, and no verdict stored for the sources" =
   site @@ fun project ->
