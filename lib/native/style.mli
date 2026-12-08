@@ -89,6 +89,29 @@ val box : doc -> variant:int -> int -> float * float * float * float
     inside an inline SVG, the bounds usvg paints (none for what is never painted, such as [defs] or
     [title]). *)
 
+type run = {
+  start : int;  (** Byte range in the text. *)
+  stop : int;
+  owner : int;  (** The element whose text it is; [-1] for none. *)
+  line : int;  (** Index into [lines]. *)
+  x : float;  (** Where it shows on the page, as {!box}: x, y, width, height. *)
+  y : float;
+  w : float;
+  h : float;
+}
+(** A run of glyphs on one line, all of one element. *)
+
+type text = {
+  root : int;  (** The element holding the lines: a block with inline content. *)
+  text : string;  (** What it reads, white space collapsed; an inline box is U+FFFC. *)
+  lines : (int * int) array;  (** Each line's byte range in [text], top to bottom. *)
+  runs : run array;
+}
+(** An inline root's text as laid out: where its lines break and where each piece shows. *)
+
+val texts : doc -> variant:int -> text array
+(** Every inline root of the page in this variant, in document order. *)
+
 val scale : doc -> variant:int -> int -> float
 (** How much the element's own units are scaled on the page: 1 without transforms, the root svg's
     viewBox fit times every transform inside an SVG. A font size times it is the size text renders

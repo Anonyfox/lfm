@@ -3752,6 +3752,20 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **usvg's font database named system fonts for every generic family**, so SVG text without a
      shipped font was dropped entirely (no box, nothing in frames). Its generic families are the
      fallback now, as in the HTML font context.
+   **Slice 2, line geometry and `layout.split`** (2026-12-08):
+   - **Every inline root's text as laid out**: what it reads after white space collapses, each
+     line's byte range, and each glyph run with its element, its line and where it shows. One walk
+     of the lines serves this and the inline boxes; anonymous blocks (inline content beside blocks)
+     count as roots, owned by their nearest element.
+   - **`layout.split`** (warning): a number torn from its unit or currency, or a short compound torn
+     at its hyphen, at any screen size; the patterns are Go's. Rust's regex has no lookaround, so a
+     third pattern marks where letters and numbers start and the boundaries are checked against it;
+     units are tried longest first, which gives the backtracking original's answers. Only texts
+     with more than one line are matched.
+   - **Checked against Chrome on horizon**: "48 Std." breaks in a narrow column (Chrome agrees);
+     "450,40 €" breaks in the HTML as shipped, where a script adds the no-break space only later
+     (Chrome agrees once the script's change is undone). Finding messages print UTF-8 as written.
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

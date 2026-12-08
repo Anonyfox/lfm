@@ -17,6 +17,19 @@ type face = {
   sources : source list;
 }
 
+type run = {
+  start : int;
+  stop : int;
+  owner : int;
+  line : int;
+  x : float;
+  y : float;
+  w : float;
+  h : float;
+}
+
+type text = { root : int; text : string; lines : (int * int) array; runs : run array }
+
 type doc = {
   elements : int;
   props : int;
@@ -35,6 +48,7 @@ type doc = {
   pseudo_rows : int array;  (** [pseudo_rows.(p * variants + v)], [-1] without a box. *)
   pseudo_boxes : float array;  (** Four per pseudo-element and variant. *)
   base : string;  (** The URL the page was styled at. *)
+  texts : text array array;  (** Each variant's inline roots, laid out. *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
@@ -152,6 +166,45 @@ let read s =
       pos := !pos + 4
     done
   done;
+  let f32 () =
+    if n - !pos < 4 then malformed "the styles end inside a number";
+    let f = Int32.float_of_bits (String.get_int32_le s !pos) in
+    pos := !pos + 4;
+    f
+  in
+  let texts =
+    Array.init variants (fun _ ->
+        Array.init (count 12) (fun _ ->
+            let root = u32 () in
+            if root >= elements then malformed "a text of no element";
+            let text = strings.(id ()) in
+            let len = String.length text in
+            let range () =
+              let a = u32 () in
+              let b = u32 () in
+              if a > b || b > len then malformed "a range outside its text";
+              (a, b)
+            in
+            let lines = Array.init (count 8) (fun _ -> range ()) in
+            let runs =
+              Array.init (count 32) (fun _ ->
+                  let start, stop = range () in
+                  let owner =
+                    match u32 () with
+                    | 0xFFFF_FFFF -> -1
+                    | o when o < elements -> o
+                    | _ -> malformed "a run of no element"
+                  in
+                  let line = u32 () in
+                  if line >= Array.length lines then malformed "a run on no line";
+                  let x = f32 () in
+                  let y = f32 () in
+                  let w = f32 () in
+                  let h = f32 () in
+                  { start; stop; owner; line; x; y; w; h })
+            in
+            { root; text; lines; runs }))
+  in
   if !pos <> n then malformed "bytes after the styles";
   {
     elements;
@@ -170,6 +223,7 @@ let read s =
     pseudo_rows;
     pseudo_boxes;
     base = "";
+    texts;
   }
 
 let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
@@ -258,6 +312,7 @@ let box d ~variant i =
   let k = 5 * ((variant * d.elements) + i) in
   (d.boxes.(k), d.boxes.(k + 1), d.boxes.(k + 2), d.boxes.(k + 3))
 
+let texts d ~variant = d.texts.(variant)
 let scale d ~variant i = d.boxes.((5 * ((variant * d.elements) + i)) + 4)
 
 (* ── Tests: through the real archive ── *)

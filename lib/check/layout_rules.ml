@@ -31,7 +31,16 @@ let small_text =
        its drawing included. Nobody reads it without zooming. Set text at 9 px or more where it \
        renders; small print reads well from 12 px."
 
-let rules = [ overflow; first_screen; small_text ]
+let split =
+  Rule.define "layout.split" ~severity:Severity.Warning
+    "A number stays on one line with its unit, a short compound with its hyphen."
+    ~help:
+      "Warns when, laid out at 390, 768 or 1440 px wide, a line breaks between a number and its \
+       unit or currency (49 | €, 3 | kg, 20 | %) or inside a short compound at its hyphen (E- | \
+       Mail). The two halves read as two values. Put a no-break space (&nbsp;) or a non-breaking \
+       hyphen (U+2011) inside it, or white-space: nowrap on it."
+
+let rules = [ overflow; first_screen; small_text; split ]
 
 (* What a finding says when the first screen lacks a heading: other checks that explain the cause
    (a heading that starts hidden, a page that is only a script's shell) match on it. *)
@@ -270,7 +279,7 @@ let small_check =
               |> List.map (fun (i, (size, v, text)) ->
                   let text = if String.length text > 30 then String.sub text 0 30 ^ "…" else text in
                   (* Cut, never rounded, to a tenth: 8.96 px reads 8.9, under the limit. *)
-                  Printf.sprintf "%s (%S) at %.1f px on %s" (Dom.label d i) text
+                  Printf.sprintf "%s (\"%s\") at %.1f px on %s" (Dom.label d i) text
                     (Float.of_int (truncate (size *. 10.)) /. 10.)
                     (screen_name v))
             in
@@ -286,7 +295,122 @@ let small_check =
                  drawing included; small print reads well from 12 px."
       end)
 
-let checks = [ overflow_check; first_screen_check; small_check ]
+(* ── layout.split ── *)
+
+let units =
+  [ "€"; "EUR"; "USD"; "CHF"; "GBP"; "%"; "‰"; "°C"; "°F"; "°"; "kg"; "g"; "mg"; "ml"; "cl"; "l";
+    "km"; "m"; "cm"; "mm"; "m²"; "m³"; "h"; "min"; "s"; "ms"; "kWh"; "kW"; "W"; "V"; "Hz"; "px";
+    "KB"; "MB"; "GB"; "TB"; "km/h"; "mph"; "x"; "×"; "Std."; "Min." ]
+[@@ocamlformat "disable"]
+
+(* A number with its unit, a currency with its number, and short compounds (E-Mail, U-Bahn). Rust's
+   regex has no lookaround: the boundaries are checked against [letters], and the longest unit is
+   tried first, so the answers are those of the backtracking original. *)
+let patterns =
+  let unit =
+    List.sort (fun a b -> compare (String.length b) (String.length a)) units
+    |> List.map (fun u -> String.concat "\\." (String.split_on_char '.' u))
+    |> String.concat "|"
+  in
+  [
+    Printf.sprintf {|[€$£¥]\s+\d[\d.,']*|\d[\d.,']*\s+(?:%s)|} unit;
+    {|[\p{L}\p{N}]{1,2}-\p{L}{2,}|};
+    {|[\p{L}\p{N}]|};
+  ]
+
+(* The byte offsets of a text where a letter or number starts, from the third pattern. *)
+let letter_starts text spans =
+  let a = Array.make (String.length text + 1) false in
+  List.iter (fun (s, _) -> a.(s) <- true) spans;
+  a
+
+(* The start of the character before byte [i]. *)
+let rec previous text i =
+  if i <= 0 then -1
+  else if Char.code text.[i - 1] land 0xC0 = 0x80 then previous text (i - 1)
+  else i - 1
+
+let line_of (lines : (int * int) array) b =
+  let rec go k = if k >= Array.length lines then -1 else
+    let a, e = lines.(k) in if b >= a && b < e then k else go (k + 1) in
+  go 0
+[@@ocamlformat "disable"]
+
+(* Where values break: each match of [text] whose first and last byte lie on different lines, as
+   its byte range. *)
+let breaks (t : Lfm_native.Style.text) ~units ~compounds ~letters =
+  let letter = letter_starts t.text letters in
+  let after_ok e = e >= String.length t.text || not letter.(e) in
+  let before_ok s = s = 0 || not letter.(previous t.text s) in
+  List.filter
+    (fun (s, e) -> e > s && line_of t.lines s <> line_of t.lines (e - 1))
+    (List.filter (fun (_, e) -> after_ok e) units
+    @ List.filter (fun (s, _) -> before_ok s) compounds)
+
+let split_check =
+  Check.page "layout.split" [ split ] (fun c ->
+      if Styles.available c then begin
+        let d = Ctx.dom c in
+        let found = ref [] and seen = Hashtbl.create 8 in
+        List.iter
+          (fun v ->
+            let alpha = alphas c v in
+            let texts = Styles.texts c v in
+            (* Only texts that break at all are matched. *)
+            let multi =
+              List.filter
+                (fun (t : Lfm_native.Style.text) -> Array.length t.lines > 1)
+                (Array.to_list texts)
+            in
+            if multi <> [] then
+              match
+                Lfm_native.Regex.scan patterns
+                  (List.map (fun (t : Lfm_native.Style.text) -> t.text) multi)
+              with
+              | Ok [| Ok u; Ok cp; Ok l |] ->
+                  List.iteri
+                    (fun k (t : Lfm_native.Style.text) ->
+                      List.iter
+                        (fun (s, e) ->
+                          let owner =
+                            Array.fold_left
+                              (fun acc (r : Lfm_native.Style.run) ->
+                                if acc < 0 && r.start <= s && s < r.stop then r.owner else acc)
+                              (-1) t.runs
+                          in
+                          let el = if owner >= 0 then owner else t.root in
+                          let value = Text.squash (String.sub t.text s (e - s)) in
+                          if alpha.(el) >= 0.15 && not (Hashtbl.mem seen (value, el)) then begin
+                            Hashtbl.replace seen (value, el) ();
+                            found := (el, value, v) :: !found
+                          end)
+                        (breaks t ~units:u.(k) ~compounds:cp.(k) ~letters:l.(k)))
+                    multi
+              | _ -> ())
+          screens;
+        match List.rev !found with
+        | [] -> ()
+        | (el, _, _) :: _ as all ->
+            let shown =
+              List.filteri (fun k _ -> k < 5) all
+              |> List.map (fun (i, value, v) ->
+                  Printf.sprintf "\"%s\" in %s at %s" value (Dom.label d i) (screen_name v))
+            in
+            let more =
+              match List.length all - 5 with
+              | k when k > 0 -> Printf.sprintf "; and %d more" k
+              | _ -> ""
+            in
+            Ctx.report c split ~el
+              (Printf.sprintf "A value breaks across two lines: %s%s." (String.concat "; " shown)
+                 more)
+              ~fix:
+                "Keep a number with its unit, or a short compound like E-Mail, on one line: a \
+                 no-break space (&nbsp;) or non-breaking hyphen (U+2011) inside it, or \
+                 white-space: nowrap on it."
+      end)
+
+let checks = [ overflow_check; first_screen_check; small_check; split_check ]
 
 (* ── Tests ── *)
 
@@ -416,3 +540,37 @@ let%test "small text: under 9 px where it renders, SVG drawings scaled; helpers 
   && says
        (page "<style>@media (min-width:1000px){p{font-size:7px}}</style><h1>T</h1><p>wide only</p>")
        "layout.small-text" "at 7.0 px on 1440×900"
+
+let%test "split: a number torn from its unit, a compound torn at its hyphen" =
+  says
+    (page "<h1>T</h1><p class=price style=\"width:3ch\">49 €</p>")
+    "layout.split" "\"49 €\" in <p.price> at 390×844"
+  && says (page "<h1>T</h1><p style=\"width:2ch\">E-Mail</p>") "layout.split" "\"E-Mail\" in <p>"
+  && says (page "<h1>T</h1><p style=\"width:3ch\">€ 120</p>") "layout.split" "\"€ 120\""
+  && quiet
+       (page
+          "<h1>T</h1><p style=\"width:3ch\">49&nbsp;€</p><p \
+           style=\"width:2ch\">E\u{2011}Mail</p><p style=\"width:2ch\">5 mal</p><p \
+           style=\"width:2ch;white-space:nowrap\">3 kg</p><p>a roomy line with 49 € and E-Mail on \
+           it</p><p style=\"width:3ch;opacity:.1\">7 %</p>")
+       "layout.split"
+
+let%test "split: matched only on lines that break, with the boundaries of the original" =
+  let t lines text = { Lfm_native.Style.root = 0; text; lines; runs = [||] } in
+  let one = t [| (0, 7); (7, 8) |] "49 € x" in
+  (* "49 €" spans bytes 0..6 ("€" is three bytes), line one ends after the space. *)
+  breaks (t [| (0, 3); (3, 6) |] "49 €") ~units:[ (0, 6) ] ~compounds:[] ~letters:[ (0, 1); (1, 2) ]
+  = [ (0, 6) ]
+  && breaks one ~units:[ (0, 6) ] ~compounds:[] ~letters:[ (0, 1); (1, 2); (7, 8) ] = []
+  && breaks
+       (t [| (0, 4); (4, 7) |] "5 mx")
+       ~units:[ (0, 3) ]
+       ~compounds:[]
+       ~letters:[ (0, 1); (2, 3); (3, 4) ]
+     = []
+  && breaks
+       (t [| (0, 3); (3, 7) |] "AB-CD")
+       ~units:[]
+       ~compounds:[ (1, 5) ]
+       ~letters:[ (0, 1); (1, 2); (3, 4); (4, 5) ]
+     = []

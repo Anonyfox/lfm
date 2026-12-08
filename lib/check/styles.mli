@@ -90,6 +90,10 @@ val box : Ctx.t -> variant -> int -> float * float * float * float
     applied, an inline element's line fragments joined ({!Lfm_native.Style.box}); zeros without
     styles. *)
 
+val texts : Ctx.t -> variant -> Lfm_native.Style.text array
+(** Each inline root's text as laid out in this variant: its lines and runs
+    ({!Lfm_native.Style.text}); none without styles. *)
+
 val scale : Ctx.t -> variant -> int -> float
 (** How much the element's own units are scaled on the page ({!Lfm_native.Style.scale}): a font size
     times it is the size text renders at. 1 without styles. *)
