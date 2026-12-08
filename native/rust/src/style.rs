@@ -27,7 +27,9 @@
 //! - after the pseudo-elements, each variant's laid-out texts: count T, then each inline root as its
 //!   element, its text's string id (white space collapsed, an inline box as U+FFFC), line count L
 //!   and L byte ranges in the text, run count K and K runs: byte range, owning element, line, and
-//!   x, y, width, height (f32) on the page.
+//!   x, y, width, height (f32) on the page, then the luminance of the ground under it where that is
+//!   more than flat colours (10th, 50th and 90th percentile of its painted pixels, f32, -1 where not
+//!   measured).
 //!
 //! Elements are in document order, a template's contents in its place, as lfm's own trees have them.
 use crate::util::{par_map, Blob, Frame, Writer};
@@ -239,14 +241,91 @@ struct RootText {
     lines: Vec<(u32, u32)>,
     /// Byte range, owning element, line, and x, y, width, height on the page.
     runs: Vec<(u32, u32, u32, u32, [f32; 4])>,
+    /// Per run, the relative luminance of what it stands on, when that is more than flat colours:
+    /// the 10th, 50th and 90th percentile of the painted pixels under it; -1 where not measured.
+    grounds: Vec<[f32; 3]>,
 }
 
-/// Every inline root's lines, walked once: the boxes of inline elements that have none of their own
-/// (a link or a span in a paragraph: the union of their fragments on every line, as
-/// `getBoundingClientRect` answers), and each root's text with its lines and runs.
-fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, memo: &mut HashMap<NodeId, Affine>) -> (HashMap<NodeId, [f32; 5]>, Vec<RootText>) {
+/// One inline root's lines in its own coordinates (parley's, before scale and inset), with what
+/// they hold: the same in every variant whose lines have the same shape, so they are walked once.
+struct RootLocal {
+    /// Each line's bytes, advance and baseline: equal shapes, equal runs.
+    shape: Vec<(u32, u32, u32, u32)>,
+    lines: Vec<(u32, u32)>,
+    /// Byte range, owning element, line, and left, top, right, bottom.
+    runs: Vec<(u32, u32, u32, u32, [f64; 4])>,
+    /// The inline elements without a box of their own, each with the union of its fragments.
+    spans: Vec<(NodeId, [f64; 4])>,
+}
+
+/// A root's lines walked: every glyph run with the element it belongs to and its own bytes, and
+/// the union of each inline element's fragments. Walking a line's items builds its glyph runs,
+/// the cost [`RootLocal`] saves.
+fn walk_root(doc: &BaseDocument, root_id: NodeId, layout: &parley::Layout<blitz_dom::node::TextBrush>, shape: Vec<(u32, u32, u32, u32)>, owner: &dyn Fn(NodeId) -> u32) -> RootLocal {
     use parley::PositionedLayoutItem;
     let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::new();
+    let mut add = |mut id: NodeId, l: f64, t: f64, r: f64, b: f64| {
+        while id != root_id {
+            let Some(n) = doc.get_node(id) else { break };
+            if n.is_non_atomic_inline() {
+                let e = spans.entry(id).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
+                *e = [e[0].min(l), e[1].min(t), e[2].max(r), e[3].max(b)];
+            }
+            match n.parent { Some(p) => id = p, None => break }
+        }
+    };
+    let mut lines = Vec::new();
+    let mut runs = Vec::new();
+    for (k, line) in layout.lines().enumerate() {
+        let range = line.text_range();
+        lines.push((range.start as u32, range.end as u32));
+        let m = line.metrics();
+        let (t, b) = (m.block_min_coord as f64, m.block_max_coord as f64);
+        // Each shaping run's clusters, in visual order, once: (style, bytes).
+        let mut cursors: HashMap<usize, (Vec<(u16, std::ops::Range<usize>)>, usize)> = HashMap::new();
+        for item in line.items() {
+            match item {
+                PositionedLayoutItem::GlyphRun(run) => {
+                    let x0 = run.offset() as f64;
+                    let x1 = x0 + run.advance() as f64;
+                    let brush = run.style().brush.id;
+                    add(brush, x0, t, x1, b);
+                    // This glyph run's own bytes: the next clusters of its shaping run, in visual
+                    // order, while they carry its style (one shaping run may hold several styled
+                    // spans: a paragraph's text and a link inside it).
+                    let shaping = run.run();
+                    let (clusters, cursor) = cursors.entry(shaping.index()).or_insert_with(|| {
+                        (shaping.visual_clusters().map(|c| (c.style_index(), c.text_range())).collect::<Vec<_>>(), 0usize)
+                    });
+                    let (mut s, mut e) = (usize::MAX, 0usize);
+                    while *cursor < clusters.len() && clusters[*cursor].0 == run.style_index() {
+                        let r = &clusters[*cursor].1;
+                        s = s.min(r.start);
+                        e = e.max(r.end);
+                        *cursor += 1;
+                    }
+                    let (s, e) = (s.max(range.start), e.min(range.end));
+                    if s < e {
+                        runs.push((s as u32, e as u32, owner(brush), k as u32, [x0, t, x1, b]));
+                    }
+                }
+                PositionedLayoutItem::InlineBox(ib) => {
+                    let (x0, y0) = (ib.x as f64, ib.y as f64);
+                    add(NodeId::from_u64(ib.id), x0, y0, x0 + ib.width as f64, y0 + ib.height as f64);
+                }
+            }
+        }
+    }
+    let mut spans: Vec<(NodeId, [f64; 4])> = spans.into_iter().collect();
+    spans.sort_unstable_by_key(|(id, _)| id.as_u64());
+    RootLocal { shape, lines, runs, spans }
+}
+
+/// Every inline root's lines: the boxes of inline elements that have none of their own (a link or
+/// a span in a paragraph: the union of their fragments on every line, as `getBoundingClientRect`
+/// answers), and each root's text with its lines and runs. `cache` keeps each root's lines across
+/// the document's variants, walked again only where their shape changed.
+fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, memo: &mut HashMap<NodeId, Affine>, cache: &mut HashMap<NodeId, RootLocal>) -> (HashMap<NodeId, [f32; 5]>, Vec<RootText>) {
     let mut out = HashMap::new();
     let mut texts = Vec::new();
     // The element a run belongs to: its brush's node, or the nearest element around a text node.
@@ -274,55 +353,33 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
         let Some(root) = doc.get_node(root_id) else { continue };
         let Some(text) = root.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { continue };
         let layout = &text.layout;
+        let shape: Vec<(u32, u32, u32, u32)> = layout.lines().map(|l| {
+            let (r, m) = (l.text_range(), l.metrics());
+            (r.start as u32, r.end as u32, m.advance.to_bits(), m.baseline.to_bits())
+        }).collect();
+        let local = match cache.get(&root_id) {
+            Some(c) if c.shape == shape => c,
+            _ => {
+                let walked = walk_root(doc, root_id, layout, shape, &owner);
+                cache.insert(root_id, walked);
+                &cache[&root_id]
+            }
+        };
         let scale = layout.scale() as f64;
         let inset = root.unrounded_layout().padding + root.unrounded_layout().border;
         let (ox, oy) = (inset.left as f64, inset.top as f64 + text.block_offset as f64);
         let at = placed(doc, root_id, memo);
         let f = |v: f64| v / scale;
-        spans.clear();
-        let mut add = |mut id: NodeId, l: f64, t: f64, r: f64, b: f64| {
-            while id != root_id {
-                let Some(n) = doc.get_node(id) else { break };
-                if n.is_non_atomic_inline() {
-                    let e = spans.entry(id).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
-                    *e = [e[0].min(l), e[1].min(t), e[2].max(r), e[3].max(b)];
-                }
-                match n.parent { Some(p) => id = p, None => break }
-            }
-        };
-        let mut lines = Vec::new();
-        let mut runs = Vec::new();
-        for (k, line) in layout.lines().enumerate() {
-            let range = line.text_range();
-            lines.push((range.start as u32, range.end as u32));
-            let m = line.metrics();
-            let (t, b) = (m.block_min_coord as f64, m.block_max_coord as f64);
-            for item in line.items() {
-                match item {
-                    PositionedLayoutItem::GlyphRun(run) => {
-                        let x0 = run.offset() as f64;
-                        let x1 = x0 + run.advance() as f64;
-                        let brush = run.style().brush.id;
-                        add(brush, x0, t, x1, b);
-                        let r = run.run().text_range();
-                        let (s, e) = (r.start.max(range.start), r.end.min(range.end));
-                        if s < e {
-                            runs.push((s as u32, e as u32, owner(brush), k as u32, at.bbox(ox + f(x0), oy + f(t), ox + f(x1), oy + f(b))));
-                        }
-                    }
-                    PositionedLayoutItem::InlineBox(ib) => {
-                        let (x0, y0) = (ib.x as f64, ib.y as f64);
-                        add(NodeId::from_u64(ib.id), x0, y0, x0 + ib.width as f64, y0 + ib.height as f64);
-                    }
-                }
-            }
-        }
-        for (&id, r) in &spans {
+        let runs = local.runs.iter()
+            .map(|&(s, e, el, line, r)| (s, e, el, line, at.bbox(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3]))))
+            .collect::<Vec<_>>();
+        for &(id, r) in &local.spans {
             out.insert(id, at.place(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])));
         }
         let k = owner(root_id);
         if k != u32::MAX {
-            texts.push(RootText { root: k, text: text.text.clone(), lines, runs });
+            let grounds = vec![[-1.0; 3]; runs.len()];
+            texts.push(RootText { root: k, text: text.text.clone(), lines: local.lines.clone(), runs, grounds });
         }
     }
     (out, texts)
@@ -353,6 +410,114 @@ fn paint_order(doc: &BaseDocument) -> HashMap<NodeId, u32> {
         stack.extend(next.into_iter().rev());
     }
     out
+}
+
+/// Whether an element paints more than a flat colour where it stands: a background image or
+/// gradient, media, a filter, a backdrop filter or a blend mode.
+fn rich(doc: &BaseDocument, id: NodeId) -> bool {
+    let Some(node) = doc.get_node(id) else { return false };
+    let Some(e) = node.element_data() else { return false };
+    let media = matches!(&*e.name.local, "img" | "video" | "canvas" | "svg" | "picture" | "iframe" | "object" | "embed");
+    if media { return true; }
+    let Some(st) = node.primary_styles() else { return false };
+    let (bg, fx) = (st.get_background(), st.get_effects());
+    bg.background_image.0.iter().any(|i| !matches!(i, style::values::computed::Image::None))
+        || !fx.filter.0.is_empty()
+        || !fx.backdrop_filter.0.is_empty()
+        || fx.mix_blend_mode != style::values::computed::Blend::Normal
+}
+
+/// The ground under every run of text that stands on more than flat colours (anything [`rich`]
+/// around it, or under it in paint order): the runs are grouped into bands of the page, each band
+/// painted once without text at half scale, and the pixels under each run measured.
+fn measure_grounds(doc: &mut BaseDocument, ids: &[NodeId], parent: &[u32], boxes: &[f32], paints: &[u32], texts: &mut [RootText], width: f32, dark_canvas: bool) {
+    use anyrender::ImageRenderer;
+    const SCALE: f64 = 0.5;
+    let n = ids.len();
+    if texts.iter().all(|t| t.runs.is_empty()) { return; }
+    let rich_el: Vec<bool> = ids.iter().map(|&id| rich(doc, id)).collect();
+    if !rich_el.iter().any(|&r| r) { return; }
+    let painted = |mut k: u32| -> u32 {
+        while (k as usize) < n {
+            if paints[k as usize] != u32::MAX { return paints[k as usize]; }
+            k = parent[k as usize];
+        }
+        0
+    };
+    let around = |mut k: u32| -> bool {
+        while (k as usize) < n {
+            if rich_el[k as usize] { return true; }
+            k = parent[k as usize];
+        }
+        false
+    };
+    let riches: Vec<usize> = (0..n).filter(|&k| rich_el[k] && paints[k] != u32::MAX).collect();
+    // The runs to measure, as (text, run, x, y, w, h).
+    let mut wanted: Vec<(usize, usize, [f32; 4])> = Vec::new();
+    for (ti, t) in texts.iter().enumerate() {
+        for (ri, &(_, _, owner, _, r)) in t.runs.iter().enumerate() {
+            if (owner as usize) >= n || r[2] < 1.0 || r[3] < 1.0 { continue; }
+            let (cx, cy) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+            let own = painted(owner);
+            let under = riches.iter().any(|&j| {
+                let b = &boxes[5 * j..5 * j + 4];
+                cx >= b[0] && cx <= b[0] + b[2] && cy >= b[1] && cy <= b[1] + b[3] && paints[j] < own
+            });
+            if under || around(owner) { wanted.push((ti, ri, r)); }
+        }
+    }
+    if wanted.is_empty() { return; }
+    wanted.sort_by(|a, b| a.2[1].total_cmp(&b.2[1]));
+    // Bands: runs closer than a short gap share one painting.
+    let mut bands: Vec<(f32, f32, Vec<(usize, usize, [f32; 4])>)> = Vec::new();
+    for w in wanted {
+        let (top, bottom) = (w.2[1], w.2[1] + w.2[3]);
+        match bands.last_mut() {
+            Some((_, b, list)) if top <= *b + 200.0 => { *b = b.max(bottom); list.push(w); }
+            _ => bands.push((top, bottom, vec![w])),
+        }
+    }
+    let canvas = if dark_canvas { [18.0f32, 18.0, 18.0] } else { [255.0f32, 255.0, 255.0] };
+    let lin = |c: f32| { let c = c / 255.0; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } };
+    blitz_paint::set_paint_text(false);
+    for (top, bottom, list) in bands {
+        let top = top.max(0.0).floor();
+        let pw = ((width as f64) * SCALE).ceil().max(1.0) as u32;
+        let ph = (((bottom - top) as f64) * SCALE).ceil().max(1.0) as u32;
+        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(pw, ph);
+        let mut buf = vec![0u8; (pw * ph * 4) as usize];
+        renderer.render(|sc| blitz_paint::paint_region(sc, doc, SCALE, pw, ph, 0.0, top as f64), &mut buf);
+        for (ti, ri, r) in list {
+            let x0 = ((r[0] as f64) * SCALE).floor().max(0.0) as u32;
+            let x1 = (((r[0] + r[2]) as f64) * SCALE).ceil().min(pw as f64) as u32;
+            let y0 = (((r[1] - top) as f64) * SCALE).floor().max(0.0) as u32;
+            let y1 = (((r[1] + r[3] - top) as f64) * SCALE).ceil().min(ph as f64) as u32;
+            let mut lums: Vec<f32> = Vec::with_capacity(((x1.saturating_sub(x0)) * (y1.saturating_sub(y0))) as usize);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = 4 * (y * pw + x) as usize;
+                    let a = buf[i + 3] as f32 / 255.0;
+                    // Premultiplied: what is left of the canvas shows through.
+                    let c = |k: usize| buf[i + k] as f32 + (1.0 - a) * canvas[k];
+                    lums.push(0.2126 * lin(c(0)) + 0.7152 * lin(c(1)) + 0.0722 * lin(c(2)));
+                }
+            }
+            if lums.is_empty() { continue; }
+            lums.sort_by(|a, b| a.total_cmp(b));
+            let at = |q: f32| lums[(((lums.len() - 1) as f32) * q).round() as usize];
+            texts[ti].grounds[ri] = [at(0.1), at(0.5), at(0.9)];
+        }
+    }
+    blitz_paint::set_paint_text(true);
+}
+
+/// Whether the page opts into a dark canvas: its root's `color-scheme` allows dark, so with dark
+/// requested the browser's canvas behind everything is dark, not white.
+fn canvas_is_dark(doc: &BaseDocument) -> bool {
+    doc.try_root_element()
+        .and_then(|r| r.primary_styles())
+        .map(|st| st.computed_value_to_string(PropertyDeclarationId::Longhand(LonghandId::ColorScheme)).contains("dark"))
+        .unwrap_or(false)
 }
 
 /// The elements inside inline SVGs, which have no layout boxes: each painted one's bounds and scale
@@ -427,8 +592,39 @@ fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affi
     out
 }
 
+/// The boxes of table rows, columns and their groups, which have none of their own in Blitz's
+/// table layout: each spans the cells it holds (cells by the row and column they start in), which
+/// is where its background paints.
+fn table_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affine>) -> HashMap<NodeId, [f32; 5]> {
+    use blitz_dom::node::SpecialElementData;
+    let mut out: HashMap<NodeId, [f32; 5]> = HashMap::new();
+    let add = |out: &mut HashMap<NodeId, [f32; 5]>, id: NodeId, b: [f32; 5]| {
+        let e = out.entry(id).or_insert(b);
+        let (l, t) = (e[0].min(b[0]), e[1].min(b[1]));
+        let (r, bt) = ((e[0] + e[2]).max(b[0] + b[2]), (e[1] + e[3]).max(b[1] + b[3]));
+        *e = [l, t, r - l, bt - t, e[4]];
+    };
+    for &id in ids {
+        let Some(SpecialElementData::TableRoot(table)) = doc.get_node(id).and_then(|n| n.element_data()).map(|e| &e.special_data) else { continue };
+        for cell in &table.cells {
+            let Some(size) = doc.get_node(cell.node_id).map(|n| n.final_layout().size) else { continue };
+            let b = placed(doc, cell.node_id, memo).place(0.0, 0.0, size.width as f64, size.height as f64);
+            if let Some(row) = table.rows.get(cell.row as usize) {
+                add(&mut out, row.node_id, b);
+                if let Some(g) = row.group { add(&mut out, g, b); }
+            }
+            if let Some(col) = table.columns.get(cell.column as usize) {
+                add(&mut out, col.node_id, b);
+                if let Some(g) = col.group { add(&mut out, g, b); }
+            }
+        }
+    }
+    out
+}
+
 /// A node's box on the page and its scale: its own border box where it has one, its line fragments'
-/// union where it is an inline element without one, usvg's bounds inside an inline SVG.
+/// union where it is an inline element without one, usvg's bounds inside an inline SVG, its cells'
+/// union for a table row, column or group.
 fn place(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>, inline: &HashMap<NodeId, [f32; 5]>) -> [f32; 5] {
     if let Some(&b) = inline.get(&id) { return b; }
     let Some(size) = doc.get_node(id).map(|n| n.final_layout().size) else { return [0.0; 5] };
@@ -651,16 +847,28 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     // every variant, none where it does not exist or has no box.
     let mut pseudos: BTreeMap<(u32, u32), Vec<(u32, [f32; 4])>> = BTreeMap::new();
     let index: HashMap<NodeId, u32> = ids.iter().enumerate().map(|(k, &id)| (id, k as u32)).collect();
+    // Each element's parent element, by index; u32::MAX for the root.
+    let parent: Vec<u32> = ids.iter().map(|&id| {
+        let mut p = doc.get_node(id).and_then(|n| n.parent);
+        while let Some(pid) = p {
+            if let Some(&k) = index.get(&pid) { return k; }
+            p = doc.get_node(pid).and_then(|n| n.parent);
+        }
+        u32::MAX
+    }).collect();
     // Each variant's inline roots with their lines and runs.
     let mut texts: Vec<Vec<RootText>> = Vec::with_capacity(nv);
+    // Each inline root's lines in its own coordinates, kept across variants.
+    let mut root_cache: HashMap<NodeId, RootLocal> = HashMap::new();
     // Each variant's paint order of every element, u32::MAX for none.
     let mut paints: Vec<u32> = Vec::new();
     // One variant's rows and boxes, as the document is styled now; its texts are returned.
     let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, paints: &mut Vec<u32>, variant: usize| -> Vec<RootText> {
         let mut memo = HashMap::with_capacity(ids.len());
-        let (mut inline, root_texts) = inline_layout(doc, &ids, &index, &mut memo);
+        let (mut inline, root_texts) = inline_layout(doc, &ids, &index, &mut memo, &mut root_cache);
         let order = paint_order(doc);
         inline.extend(svg_boxes(doc, &ids, &mut memo));
+        inline.extend(table_boxes(doc, &ids, &mut memo));
         // A style's row, serialised the first time it is seen.
         let mut row_of = |styles: &style::servo_arc::Arc<style::properties::ComputedValues>, id: NodeId| match seen.get(&key(styles)) {
             Some(&(r, _)) => r,
@@ -730,7 +938,11 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
         for &[w, h] in viewports {
             doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
             doc.resolve(0.0);
-            texts.push(capture(&doc, &mut rows, &mut boxes, &mut paints, variant));
+            let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, variant);
+            let e = ids.len();
+            let dark_canvas = scheme == ColorScheme::Dark && canvas_is_dark(&doc);
+            measure_grounds(&mut doc, &ids, &parent, &boxes[boxes.len() - 5 * e..], &paints[paints.len() - e..], &mut t, w as f32, dark_canvas);
+            texts.push(t);
             variant += 1;
         }
     }
@@ -740,7 +952,10 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
         doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
         doc.set_prefers_reduced_motion(true);
         doc.resolve(0.0);
-        texts.push(capture(&doc, &mut rows, &mut boxes, &mut paints, nv - 1));
+        let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, nv - 1);
+        let e = ids.len();
+        measure_grounds(&mut doc, &ids, &parent, &boxes[boxes.len() - 5 * e..], &paints[paints.len() - e..], &mut t, viewports[0][0] as f32, false);
+        texts.push(t);
     } else {
         rows.extend_from_within(..ids.len());
         boxes.extend_from_within(..5 * ids.len());
@@ -832,9 +1047,9 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
             for v in [r.root, text, r.lines.len() as u32] { u32s(&mut out, v); }
             for (a, b) in r.lines { u32s(&mut out, a); u32s(&mut out, b); }
             u32s(&mut out, r.runs.len() as u32);
-            for (a, b, el, line, rect) in r.runs {
+            for ((a, b, el, line, rect), g) in r.runs.into_iter().zip(r.grounds) {
                 for v in [a, b, el, line] { u32s(&mut out, v); }
-                for f in rect { out.extend_from_slice(&f.to_le_bytes()); }
+                for f in rect.into_iter().chain(g) { out.extend_from_slice(&f.to_le_bytes()); }
             }
         }
     }

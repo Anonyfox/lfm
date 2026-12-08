@@ -3783,6 +3783,44 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      only faded content, merged as Go merged them. Pages with scripts are judged once scripts run
      (the script tier, below in this step).
 
+   **Slice 4, contrast on the real ground** (2026-12-08):
+   - **`layout.contrast`** (warning): legible text under 4.5:1 (3:1 from 24 px, or 18.7 px bold) at
+     every screen size, in light and in dark. Flat grounds are composed exactly: the colours that
+     paint under the text in Blitz's paint order, inline highlights and table rows and columns
+     included, on the canvas (the root's background, else the body's, which browsers spread over
+     the whole canvas, else white or, where the page allows dark, Chrome's dark canvas). Where an
+     image, gradient, media, filter, backdrop filter or blend mode is under or around the text, the
+     ground is painted: blitz-paint and vello_cpu (the Blitz raster the design names) paint each
+     band of such text once, at half scale, with text left out, and the text is judged against
+     the worst tenth of its pixels.
+   - **The painter, vendored with two patches**: a switch that leaves text out, and `paint_region`,
+     which paints any band of the page as the unscrolled page has it (fixed boxes included where
+     they stand).
+   - **Engine gaps found against Chrome on horizon, and closed**:
+     - `unicode-range` was ignored: a family split across faces (a digits subset, a letters file,
+       both weight 200) answered every character from the first, so letters fell back and lines
+       broke where Chrome's do not. Each ranged face is now registered under an alias of its own,
+       its character map cut to its range, and every font stack that names the family tries the
+       aliases first, the last defined first, as CSS Fonts says.
+     - An element that is a block at one width and inline at another kept the lines and the
+       inline-root flag of the other width; Blitz clears them now when it rebuilds the lines that
+       hold it.
+     - The root's text did not take `CanvasText`, so a page allowing dark read black on the dark
+       canvas; the UA stylesheet sets it, as browsers do.
+     - Glyph runs reported their whole shaping run's bytes; each run now has exactly its own (a
+       link inside a paragraph is its own run).
+     - Table rows, columns and their groups had no boxes; they span the cells they hold, where
+       their backgrounds paint.
+   - **Clipping**: every run of text is cut by the boxes around it that clip their overflow, and
+     hidden by `clip-path: inset(50%)`, so screen-reader text and honeypot fields are not read as
+     page text. `Frames.visible` serves the covered, empty and contrast checks alike.
+   - **Speed**: each root's lines are walked once per document and reused in every variant where
+     their shape (each line's bytes, advance and baseline) is the same; colours are parsed once per
+     style row; per-element facts are computed once per page. One compile of the bench site does
+     12 % more work than before this slice (instructions retired, one domain); `engine_loop
+     --styled` times the style model and the catalogue apart for profiling.
+   - **Checked on horizon**: the five contrast findings were all engine gaps above; none remains.
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

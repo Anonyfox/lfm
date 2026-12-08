@@ -65,6 +65,12 @@ input[type="hidden" i] {
     display: none !important;
 }
 
+/* lfm: the root's text takes the canvas's text colour, as in browsers, so a page that allows dark
+ * reads light on dark without setting a colour (to be offered upstream). */
+:root {
+    color: CanvasText;
+}
+
 /* lfm: the spec's [hidden] rules, missing upstream (to be offered there). */
 [hidden]:not([hidden="until-found" i]):not(embed) {
     display: none;

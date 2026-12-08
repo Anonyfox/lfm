@@ -57,6 +57,8 @@ pub struct FontFaceOverrides {
     /// `font-stretch` (`font-width`) descriptor as a single width. Like
     /// `weight`, we record the lower bound of Stylo's range.
     pub width: Option<parley::fontique::FontWidth>,
+    /// lfm: the `unicode-range` descriptor as inclusive code point ranges; `None` without one.
+    pub unicode_range: Option<Vec<(u32, u32)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -442,6 +444,10 @@ pub(crate) fn fetch_font_face_rules<'a>(
                             .compute()
                             .map(|w| parley::fontique::FontWidth::from_percentage(w.0.0.to_float()))
                     }),
+                    unicode_range: descriptor
+                        .unicode_range
+                        .as_ref()
+                        .map(|rs| rs.iter().map(|r| (r.start, r.end)).collect()),
                 };
                 Some((src, overrides))
             }

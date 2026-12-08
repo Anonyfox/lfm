@@ -22,10 +22,23 @@ fn query_for_font_styles<'a>(
     let mut query = font_ctx.collection.query(&mut font_ctx.source_cache);
     let families = &font_styles.font_family.families;
     let fallback = stylo_to_parley::fallback_font_family(families);
+    // lfm: a family's unicode-range faces come first (see lfm_fonts).
+    let ranged: Vec<Vec<String>> = families
+        .iter()
+        .map(|f| match f {
+            style::values::computed::font::SingleFontFamily::FamilyName(name) => crate::lfm_fonts::aliases(name.name.as_str()),
+            _ => Vec::new(),
+        })
+        .collect();
     query.set_families(
         families
             .iter()
-            .map(stylo_to_parley::query_font_family)
+            .zip(&ranged)
+            .flat_map(|(f, r)| {
+                r.iter()
+                    .map(|a| parley::fontique::QueryFamily::Named(a.as_str()))
+                    .chain(std::iter::once(stylo_to_parley::query_font_family(f)))
+            })
             .chain(fallback.map(parley::fontique::QueryFamily::Generic)),
     );
     query.set_attributes(Attributes {

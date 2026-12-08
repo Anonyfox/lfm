@@ -34,6 +34,12 @@ val distance : t -> t -> float
 val over : t -> t -> t
 (** [over c backdrop]: [c] composited on an opaque backdrop. *)
 
+val luminance : t -> float
+(** WCAG 2 relative luminance of the opaque colour, 0 (black) to 1 (white). *)
+
+val ratio : float -> float -> float
+(** WCAG 2 contrast ratio of two relative luminances, 1 to 21. *)
+
 val contrast : t -> t -> float
 (** WCAG 2 contrast ratio of two opaque colours, 1 to 21. *)
 

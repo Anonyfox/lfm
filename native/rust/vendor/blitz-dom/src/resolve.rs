@@ -353,6 +353,36 @@ impl BaseDocument {
         }
     }
 
+    /// lfm: an element that was a block container (an inline root with lines of its own) and is
+    /// inline content of `root` now, after a viewport change crossed a breakpoint, kept its old
+    /// flag and lines; readers of the tree took it for a root still. Clear them (to be offered
+    /// upstream).
+    fn clear_stale_inline_state(&mut self, root: NodeId) {
+        use style::values::specified::box_::{DisplayInside, DisplayOutside};
+        use stylo_taffy::CopyStyleGetters;
+        let mut stack: Vec<NodeId> = self.nodes[root].children.iter().copied().collect();
+        while let Some(id) = stack.pop() {
+            let node = &self.nodes[id];
+            let Some(element) = node.element_data() else { continue };
+            if crate::layout::replaced::is_inline_box_element(&element.name.local) {
+                continue;
+            }
+            let inline_flow = node.primary_styles().is_some_and(|s| {
+                let d = s.clone_display();
+                d.outside() == DisplayOutside::Inline && d.inside() == DisplayInside::Flow
+            });
+            if !inline_flow {
+                continue;
+            }
+            stack.extend(node.children.iter().copied());
+            let node = &mut self.nodes[id];
+            node.flags.reset_construction_flags();
+            if let Some(e) = node.element_data_mut() {
+                e.take_inline_layout();
+            }
+        }
+    }
+
     pub fn resolve_deferred_tasks(&mut self) {
         let mut deferred_construction_nodes = std::mem::take(&mut self.deferred_construction_nodes);
 
@@ -425,6 +455,7 @@ impl BaseDocument {
                         .element_data_mut()
                         .unwrap()
                         .inline_layout_data = Some(layout);
+                    self.clear_stale_inline_state(result.node_id);
                 }
             }
         }

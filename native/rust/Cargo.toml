@@ -16,6 +16,10 @@ path = "src/lib.rs"
 # vendored with lfm's patches (vendor/blitz-dom, each to be offered upstream).
 blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["floats", "complex-scripts", "woff", "svg", "text-transform-icu"] }
 blitz-html = "=0.3.0-beta.6"
+# Frames and the ground text stands on (6.5, tier 2): Blitz's painter and the CPU rasteriser.
+blitz-paint = { version = "=0.3.0-beta.6", default-features = false, features = ["svg"] }
+anyrender = "0.15.1"
+anyrender_vello_cpu = "0.19.0"
 blitz-traits = { version = "=0.3.0-beta.6", default-features = false }
 bytes = "1"
 style = { package = "stylo", version = "0.24.0" }
@@ -57,3 +61,5 @@ stylo = { path = "vendor/stylo" }
 stylo_atoms = { path = "vendor/stylo_atoms" }
 # Taffy with fit-content sizing for single-line flex containers (lfm's patch, to be offered upstream).
 taffy = { path = "vendor/taffy" }
+# blitz-paint with a switch that leaves text out, to measure the ground under it (lfm's patch).
+blitz-paint = { path = "vendor/blitz-paint" }

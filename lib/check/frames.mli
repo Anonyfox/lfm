@@ -46,5 +46,10 @@ val chrome : t -> int -> bool
 val paint : t -> int -> int
 (** The element's place in paint order, its nearest painted box's for an inline element. *)
 
+val visible : t -> int -> float * float * float * float -> (float * float * float * float) option
+(** [visible t i r]: the part of [r] (a page rectangle of something inside element [i], such as a
+    run of its text) that the boxes around [i] let show; boxes that clip their overflow cut it, a
+    [clip-path: inset(50%)] (screen-reader text) hides it. [None] when nothing shows. *)
+
 val inside : Dom.t -> int -> int -> bool
 (** [inside d outer i]: [i] is [outer] or in its subtree. *)

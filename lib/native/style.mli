@@ -102,6 +102,11 @@ type run = {
   y : float;
   w : float;
   h : float;
+  ground : (float * float * float) option;
+      (** Where the run stands on more than flat colours (an image, a gradient, media, a filter or a
+          blend mode around or under it): the relative luminance of the painted ground under it,
+          text left out, at its 10th, 50th and 90th percentile. [None] on flat colours, which the
+          styles answer exactly. *)
 }
 (** A run of glyphs on one line, all of one element. *)
 

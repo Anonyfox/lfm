@@ -54,6 +54,7 @@ type prop =
   | Mix_blend_mode
   | Padding_top
   | Padding_bottom
+  | Color_scheme
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -110,6 +111,7 @@ let index = function
   | Mix_blend_mode -> 50
   | Padding_top -> 51
   | Padding_bottom -> 52
+  | Color_scheme -> 53
 
 (* Each prop's CSS name. *)
 let name = function
@@ -166,6 +168,7 @@ let name = function
   | Mix_blend_mode -> "mix-blend-mode"
   | Padding_top -> "padding-top"
   | Padding_bottom -> "padding-bottom"
+  | Color_scheme -> "color-scheme"
 
 (* Every prop, in the engine's order. *)
 let props =
@@ -223,6 +226,7 @@ let props =
     Mix_blend_mode;
     Padding_top;
     Padding_bottom;
+    Color_scheme;
   ]
 
 let names = List.map name props

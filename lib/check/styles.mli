@@ -56,6 +56,7 @@ type prop =
   | Mix_blend_mode
   | Padding_top
   | Padding_bottom
+  | Color_scheme
 
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)

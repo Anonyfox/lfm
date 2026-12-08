@@ -48,10 +48,11 @@ let luminance c =
   let clamp v = Float.max 0. (Float.min 1. v) in
   (0.2126 *. clamp r) +. (0.7152 *. clamp g) +. (0.0722 *. clamp b)
 
-let contrast x y =
-  let x = luminance x and y = luminance y in
+let ratio x y =
   let hi = Float.max x y and lo = Float.min x y in
   (hi +. 0.05) /. (lo +. 0.05)
+
+let contrast x y = ratio (luminance x) (luminance y)
 
 let to_hex c =
   let r, g, b = linear c in

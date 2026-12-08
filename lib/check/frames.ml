@@ -11,6 +11,9 @@ type t = {
   pinned : int array;
   chrome : bool array;
   paint : int array;
+  clip : (float * float * float * float) array;
+      (** What of the page the element can show: the intersection of every box around it that clips
+          (overflow other than visible, a clip-path that hides all), as x0, y0, x1, y1. *)
 }
 
 let inside d outer i = i >= outer && i <= Dom.last d outer
@@ -20,6 +23,12 @@ let alpha t i = t.alpha.(i)
 let pinned t i = t.pinned.(i)
 let chrome t i = t.chrome.(i)
 let paint t i = t.paint.(i)
+
+let visible t i (x, y, w, h) =
+  let x0, y0, x1, y1 = t.clip.(i) in
+  let l = Float.max x x0 and tp = Float.max y y0 in
+  let r = Float.min (x +. w) x1 and b = Float.min (y +. h) y1 in
+  if r > l && b > tp then Some (l, tp, r -. l, b -. tp) else None
 
 (* A length in px, [None] for [auto] or anything else. *)
 let px s =
@@ -36,12 +45,24 @@ let build c v =
   let get i p = Styles.get c v i p in
   let alpha = Array.make n 0. and fixed = Array.make n false and sticky = Array.make n (-1) in
   let pinned = Array.make n (-1) and chrome = Array.make n false and paint = Array.make n (-1) in
+  let everything = (Float.neg_infinity, Float.neg_infinity, Float.infinity, Float.infinity) in
+  let clip = Array.make n everything in
   let stickies = ref [] and height = ref vh in
+  (* Opacity by style row: elements styled alike share it. *)
+  let opacity = Hashtbl.create 16 in
   (* Parents come before children: one pass fills what each inherits. *)
   for i = 0 to n - 1 do
     let p = Dom.parent d i in
     let rendered = Styles.rendered c v i && not (Dom.in_template d i) in
-    let own = Option.value ~default:1. (float_of_string_opt (get i Styles.Opacity)) in
+    let own =
+      let row = Styles.row c v i in
+      match Hashtbl.find_opt opacity row with
+      | Some o -> o
+      | None ->
+          let o = Option.value ~default:1. (float_of_string_opt (get i Styles.Opacity)) in
+          Hashtbl.replace opacity row o;
+          o
+    in
     alpha.(i) <- (if not rendered then 0. else if p < 0 then own else own *. alpha.(p));
     let position = if rendered then get i Styles.Position else "" in
     let _, y, _, bh = Styles.box c v i in
@@ -57,6 +78,18 @@ let build c v =
     chrome.(i) <-
       ((not body) && (position = "fixed" || (position = "sticky" && not tall)))
       || (p >= 0 && chrome.(p));
+    clip.(i) <-
+      (let x0, y0, x1, y1 = if p >= 0 then clip.(p) else everything in
+       let bx, by, bw, bh = Styles.box c v i in
+       if not rendered then (x0, y0, x1, y1)
+       else if String.trim (get i Styles.Clip_path) = "inset(50%)" then (bx, by, bx, by)
+       else
+         let cx = get i Styles.Overflow_x <> "visible"
+         and cy = get i Styles.Overflow_y <> "visible" in
+         ( (if cx then Float.max x0 bx else x0),
+           (if cy then Float.max y0 by else y0),
+           (if cx then Float.min x1 (bx +. bw) else x1),
+           if cy then Float.min y1 (by +. bh) else y1 ));
     let own_paint = Styles.paint c v i in
     paint.(i) <- (if own_paint >= 0 || p < 0 then own_paint else paint.(p));
     if rendered && not fixed.(i) then height := Float.max !height (y +. bh)
@@ -74,6 +107,7 @@ let build c v =
     pinned;
     chrome;
     paint;
+    clip;
   }
 
 (* One model per page and screen, shared by every check that reads frames. *)

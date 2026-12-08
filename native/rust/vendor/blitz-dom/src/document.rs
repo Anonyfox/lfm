@@ -1614,6 +1614,27 @@ impl BaseDocument {
                 self.apply_iframe_html(node_id, res.request_id, res.resolved_url, &html);
             }
             Resource::Font(bytes, overrides) => {
+                // lfm: documents share one collection; registering the same face again would only
+                // invalidate every cached font query. Each (bytes, descriptors) is registered once,
+                // by this key.
+                let key = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    bytes.len().hash(&mut h); bytes[..bytes.len().min(4096)].hash(&mut h);
+                    overrides.family_name.hash(&mut h); format!("{:?}{:?}{:?}{:?}", overrides.weight, overrides.style, overrides.width, overrides.unicode_range).hash(&mut h);
+                    h.finish()
+                };
+                // lfm: a face with a unicode-range answers only for its range, under an alias the
+                // family's font stacks try first (see lfm_fonts).
+                let ranged = overrides.unicode_range.as_ref().and_then(|ranges| {
+                    let family = overrides.family_name.as_deref()?;
+                    let restricted = crate::lfm_fonts::restrict(&crate::util::decode_font_bytes(&bytes), ranges)?;
+                    Some((crate::lfm_fonts::alias(family, key), restricted))
+                });
+                let (bytes, alias) = match ranged {
+                    Some((alias, restricted)) => (restricted.into(), Some(alias)),
+                    None => (bytes, None),
+                };
                 let font = Blob::new(Arc::new(bytes));
 
                 // Build a `FontInfoOverride` from the `@font-face` descriptors
@@ -1623,7 +1644,7 @@ impl BaseDocument {
                 // file that internally identifies as `Avenir 45 Book`.
                 let weight_override = overrides.weight.map(parley::fontique::FontWeight::new);
                 let info_override = parley::fontique::FontInfoOverride {
-                    family_name: overrides.family_name.as_deref(),
+                    family_name: alias.as_deref().or(overrides.family_name.as_deref()),
                     weight: weight_override,
                     style: overrides.style,
                     width: overrides.width,
@@ -1632,18 +1653,8 @@ impl BaseDocument {
 
                 // TODO: Investigate eliminating double-box
                 let mut global_font_ctx = self.font_ctx.lock().unwrap();
-                // lfm: documents share one collection; registering the same face again would only
-                // invalidate every cached font query. Register each (bytes, descriptors) once.
                 static REGISTERED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<u64>>> =
                     std::sync::LazyLock::new(Default::default);
-                let key = {
-                    use std::hash::{Hash, Hasher};
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    let d = font.data();
-                    d.len().hash(&mut h); d[..d.len().min(4096)].hash(&mut h);
-                    overrides.family_name.hash(&mut h); format!("{:?}{:?}{:?}", overrides.weight, overrides.style, overrides.width).hash(&mut h);
-                    h.finish()
-                };
                 if REGISTERED.lock().unwrap().insert(key) {
                     global_font_ctx
                         .collection

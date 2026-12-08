@@ -504,6 +504,14 @@ pub(crate) fn style(
                 parley::FontFamilyName::Generic(self::generic_font_family(*generic))
             }
         })
+        // lfm: a family's unicode-range faces come first (see lfm_fonts).
+        .flat_map(|f| {
+            let ranged = match &f {
+                parley::FontFamilyName::Named(name) => crate::lfm_fonts::aliases(name),
+                _ => Vec::new(),
+            };
+            ranged.into_iter().map(|a| parley::FontFamilyName::Named(Cow::Owned(a))).chain(std::iter::once(f))
+        })
         .collect();
     families.extend(
         self::fallback_font_family(&font_styles.font_family.families)

@@ -26,6 +26,7 @@ type run = {
   y : float;
   w : float;
   h : float;
+  ground : (float * float * float) option;
 }
 
 type text = { root : int; text : string; lines : (int * int) array; runs : run array }
@@ -191,7 +192,7 @@ let read s =
             in
             let lines = Array.init (count 8) (fun _ -> range ()) in
             let runs =
-              Array.init (count 32) (fun _ ->
+              Array.init (count 44) (fun _ ->
                   let start, stop = range () in
                   let owner =
                     match u32 () with
@@ -205,7 +206,11 @@ let read s =
                   let y = f32 () in
                   let w = f32 () in
                   let h = f32 () in
-                  { start; stop; owner; line; x; y; w; h })
+                  let lo = f32 () in
+                  let mid = f32 () in
+                  let hi = f32 () in
+                  let ground = if lo < 0. then None else Some (lo, mid, hi) in
+                  { start; stop; owner; line; x; y; w; h; ground })
             in
             { root; text; lines; runs }))
   in
@@ -427,6 +432,17 @@ let%test "boxes are where things show: transforms, inline fragments, SVG interna
   && gw = 40. && gh = 20.
   && scale d ~variant:0 (at "text") = 2.
   && tw > 0. && th > 0. && dfw = 0.
+
+let%test "an element inline at one width and a block at another keeps no lines of the other" =
+  let d =
+    styled ~props:[ "width" ]
+      "<style>@media (max-width:500px){h1 span{display:block}}</style><body style=margin:0><h1 \
+       style=\"margin:0\">Title <span>tail</span></h1>"
+  in
+  let span = find d "span" and h1 = find d "h1" in
+  let _, ys, _, hs = box d ~variant:2 span and _, yh, _, hh = box d ~variant:2 h1 in
+  let roots v = Array.to_list (Array.map (fun (t : text) -> t.root) (texts d ~variant:v)) in
+  ys = yh && hs = hh && (not (List.mem span (roots 2))) && List.mem span (roots 0)
 
 let%test "scripting is on, as in browsers: noscript in head holds text, so the trees align" =
   let d =
