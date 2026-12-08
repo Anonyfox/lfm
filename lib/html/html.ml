@@ -395,21 +395,25 @@ let serialise ~compact nodes =
 let to_string nodes = serialise ~compact:false nodes
 let compact nodes = serialise ~compact:true nodes
 
-(* Comments out, and the text on either side of one joined, as a browser's tree would have it. *)
+(* Comments out, and the text on either side of one joined, as a browser's tree would have it. A run
+   of texts is collected and joined once: joining pairwise would copy the run once per text. *)
 let rec without_comments nodes =
-  let rec go acc = function
-    | [] -> List.rev acc
-    | Comment _ :: rest -> go acc rest
-    | Text a :: rest -> (
-        match acc with
-        | Text b :: acc' -> go (Text (b ^ a) :: acc') rest
-        | _ -> go (Text a :: acc) rest)
-    | Element e :: rest ->
-        go (Element { e with children = without_comments e.children } :: acc) rest
-    | Origin (o, kids) :: rest -> go (Origin (o, without_comments kids) :: acc) rest
-    | n :: rest -> go (n :: acc) rest
+  (* [run]: the texts of the current run, newest first. *)
+  let flush acc = function
+    | [] -> acc
+    | [ t ] -> Text t :: acc
+    | run -> Text (String.concat "" (List.rev run)) :: acc
   in
-  go [] nodes
+  let rec go acc run = function
+    | [] -> List.rev (flush acc run)
+    | Comment _ :: rest -> go acc run rest
+    | Text a :: rest -> go acc (a :: run) rest
+    | Element e :: rest ->
+        go (Element { e with children = without_comments e.children } :: flush acc run) [] rest
+    | Origin (o, kids) :: rest -> go (Origin (o, without_comments kids) :: flush acc run) [] rest
+    | n :: rest -> go (n :: flush acc run) [] rest
+  in
+  go [] [] nodes
 
 let%test "serialises elements, void elements and boolean attributes" =
   to_string
@@ -530,3 +534,9 @@ let%test "compact: quotes only where needed, comments out, text untouched" =
   in
   compact (without_comments tree)
   = {|<a href=/x/ title="two words" hidden data-x="">a  b d</a><path d="M0"/>|}
+
+let%test "adjacent texts join once, however many [budget 50ms: 10 000 texts]" =
+  let texts = List.concat (List.init 10_000 (fun _ -> [ Text "ab"; Comment "c" ])) in
+  match without_comments (texts @ [ Raw "r"; Text "x"; Comment ""; Text "y" ]) with
+  | [ Text t; Raw "r"; Text "xy" ] -> String.length t = 20_000
+  | _ -> false

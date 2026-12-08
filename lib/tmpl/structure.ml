@@ -3,8 +3,34 @@ module A = Ast
 type part = Lit of string | Hole of A.expr
 
 type attr =
-  | Attr of { name : string; value : part list option; loc : A.loc }
+  | Attr of { name : string; value : part list option; out : out; loc : A.loc }
   | Attr_if of { branches : (A.expr * attr list) list; else_ : attr list option; loc : A.loc }
+
+and out = Bare | Fixed of string | Spliced of { pieces : piece list; url : bool; style : bool }
+and piece = Written of { raw : string; quoted : string } | Printed of A.expr
+
+(* The value is written between double quotes: a '"' the author wrote in a single-quoted or
+   unquoted value would end it, so it becomes &#34;. Done once here, not on every render. *)
+let quoted s =
+  if String.contains s '"' then String.concat "&#34;" (String.split_on_char '"' s) else s
+
+(* How an attribute prints, decided once: literal text ready to write, or the pieces a render
+   splices values into, with the checks its name asks for. *)
+let out name = function
+  | None -> Bare
+  | Some parts when List.for_all (function Lit _ -> true | Hole _ -> false) parts ->
+      Fixed (String.concat "" (List.map (function Lit s -> quoted s | Hole _ -> "") parts))
+  | Some parts ->
+      let name = String.lowercase_ascii name in
+      Spliced
+        {
+          pieces =
+            List.map
+              (function Lit s -> Written { raw = s; quoted = quoted s } | Hole e -> Printed e)
+              parts;
+          url = Placement.url_attr name;
+          style = name = "style";
+        }
 
 type node =
   | Text of string * A.loc
@@ -21,7 +47,7 @@ type node =
   | Doctype of string
   | If of { branches : (A.expr * node list) list; else_ : node list option; loc : A.loc }
   | For of {
-      targets : string list;
+      targets : A.targets;
       iter : A.expr;
       body : node list;
       empty : node list option;
@@ -31,24 +57,35 @@ type node =
   | Set of { name : string; value : A.expr; loc : A.loc }
   | Call_block of { name : string; kwargs : (string * A.expr) list; body : node list; loc : A.loc }
 
+(* Every plain attribute a tag may end up with, through every {% if %} branch, in document order:
+   [attr] on each name and value, [cond] on each branch's condition before its attributes. *)
+let rec fold_attrs ~attr ?(cond = fun acc _ -> acc) acc attrs =
+  List.fold_left
+    (fun acc -> function
+      | Attr { name; value; _ } -> attr acc name value
+      | Attr_if { branches; else_; _ } ->
+          let acc =
+            List.fold_left (fun acc (c, l) -> fold_attrs ~attr ~cond (cond acc c) l) acc branches
+          in
+          Option.fold ~none:acc ~some:(fold_attrs ~attr ~cond acc) else_)
+    acc attrs
+
+let holes = List.filter_map (function Hole (e : A.expr) -> Some e | Lit _ -> None)
+
 (* What one node holds directly: its expressions (attributes and raw bodies included) and its child
    node lists. Every walk over the tree is built on these two matches. *)
-let rec attr_exprs = function
-  | Attr { value; _ } ->
-      Option.fold ~none:[]
-        ~some:(List.filter_map (function Hole e -> Some e | Lit _ -> None))
-        value
-  | Attr_if { branches; else_; _ } ->
-      List.concat_map (fun (c, l) -> c :: List.concat_map attr_exprs l) branches
-      @ Option.fold ~none:[] ~some:(List.concat_map attr_exprs) else_
+let attr_exprs attrs =
+  List.rev
+    (fold_attrs [] attrs
+       ~attr:(fun acc _ value ->
+         Option.fold ~none:acc ~some:(fun v -> List.rev_append (holes v) acc) value)
+       ~cond:(fun acc c -> c :: acc))
 
 let node_exprs = function
   | Text _ | Comment _ | Doctype _ -> []
   | Print e -> [ e ]
-  | Element { attrs; _ } -> List.concat_map attr_exprs attrs
-  | Raw_element { attrs; body; _ } ->
-      List.concat_map attr_exprs attrs
-      @ List.filter_map (function Hole e -> Some e | Lit _ -> None) body
+  | Element { attrs; _ } -> attr_exprs attrs
+  | Raw_element { attrs; body; _ } -> attr_exprs attrs @ holes body
   | If { branches; _ } -> List.map fst branches
   | For { iter; _ } -> [ iter ]
   | Set { value; _ } -> [ value ]
@@ -103,7 +140,25 @@ type tag = {
   mutable slash : bool;
 }
 
-type frame = { name : string; fattrs : attr list; floc : A.loc; mutable kids : node list }
+(* An open element. What decides how its content is read is computed once, when it opens, from its
+   parent's frame and its own name: no question about the content walks the stack. *)
+type frame = {
+  name : string;
+  fattrs : attr list;
+  floc : A.loc;
+  mutable kids : node list;
+  foreign : bool; (* its content is SVG or MathML *)
+  code : bool; (* it is, or is inside, a script or style element *)
+  depth : int; (* how many elements deep it is, across blocks *)
+}
+
+(* Elements nest as deep as any page needs, far shallower than the stack every later walk uses. *)
+let max_depth = 512
+
+(* The frame that collects a builder's top-level nodes: inside a block, it carries what the element
+   around the block decided. *)
+let root_frame ?(foreign = false) ?(code = false) ?(depth = 0) floc =
+  { name = ""; fattrs = []; floc; kids = []; foreign; code; depth }
 
 type mode =
   | Data
@@ -130,8 +185,6 @@ type b = {
   mutable text_loc : A.loc;
   mutable line : int; (* the position of the character being fed *)
   mutable col : int;
-  in_foreign : bool; (* a block's body inside <svg> or <math>: its elements are foreign too *)
-  in_foreign_code : bool; (* a block's body inside an SVG or MathML script or style *)
 }
 
 let here b : A.loc = { line = b.line; column = b.col }
@@ -168,13 +221,6 @@ let flush_lit t =
     t.parts <- Lit (Buffer.contents t.abuf) :: t.parts;
     Buffer.clear t.abuf)
 
-(* Every attribute name set so far, those inside {% if %} branches included. *)
-let rec attr_names = function
-  | Attr a -> [ lower a.name ]
-  | Attr_if { branches; else_; _ } ->
-      List.concat_map (fun (_, l) -> List.concat_map attr_names l) branches
-      @ Option.fold ~none:[] ~some:(List.concat_map attr_names) else_
-
 (* A name joins the tag once: a plain attribute and an {% if %} that may set it, or two such ifs,
    would both end up on the element. *)
 let claim t loc name =
@@ -192,9 +238,8 @@ let finish_attr t ~valued =
     let name = Buffer.contents t.aname in
     claim t t.aloc name;
     flush_lit t;
-    t.attrs <-
-      Attr { name; value = (if valued then Some (List.rev t.parts) else None); loc = t.aloc }
-      :: t.attrs;
+    let value = if valued then Some (List.rev t.parts) else None in
+    t.attrs <- Attr { name; value; out = out name value; loc = t.aloc } :: t.attrs;
     Buffer.clear t.aname;
     t.parts <- [];
     Lit.reset t.css;
@@ -214,25 +259,21 @@ let html_annotation attrs =
       | _ -> false)
     attrs
 
-let foreign b =
+let foreign b = (top b).foreign
+
+(* Whether an element named [n] holds foreign content, its parent's holding it or not. Names as the
+   parser reads them, case aside: it corrects SVG's case, so foreignobject is foreignObject. An
+   integration point holds HTML when it is in foreign content, and outside foreign content
+   everything is HTML anyway; annotation-xml only when its encoding says so. *)
+let foreign_inside ~parent n attrs =
   let is = Lfm_base.Text.equal_ci in
-  (* Names as the parser reads them, case aside: it corrects SVG's case, so foreignobject is
-     foreignObject. An integration point holds HTML when it is in foreign content, and outside
-     foreign content everything is HTML anyway; annotation-xml only when its encoding says so. Each
-     frame is looked at once. *)
-  let rec go = function
-    | [] -> b.in_foreign
-    | f :: rest ->
-        let n = f.name in
-        if is n "svg" || is n "math" then true
-        else if
-          is n "foreignObject" || is n "desc" || is n "title" || is n "mi" || is n "mo" || is n "mn"
-          || is n "ms" || is n "mtext"
-        then false
-        else if is n "annotation-xml" then go rest && not (html_annotation f.fattrs)
-        else go rest
-  in
-  go b.open_
+  if is n "svg" || is n "math" then true
+  else if
+    is n "foreignObject" || is n "desc" || is n "title" || is n "mi" || is n "mo" || is n "mn"
+    || is n "ms" || is n "mtext"
+  then false
+  else if is n "annotation-xml" then parent && not (html_annotation attrs)
+  else parent
 
 (* HTML start tags that end SVG or MathML content where they appear (the HTML parser's breakout
    list): the browser closes the <svg> and reads on as HTML, so the tree lfm sees would not be the
@@ -249,20 +290,12 @@ let breakout name attrs =
 (* Inside an SVG or MathML script or style, in this builder or the one around a block: its text runs
    after the parser decoded it, so an escaped value would be code again, and none goes there. *)
 let foreign_code b =
-  foreign b
-  && (b.in_foreign_code || List.exists (fun f -> Html.raw_text (lower f.name) <> None) b.open_)
+  let f = top b in
+  f.foreign && f.code
 
-(* Every attribute a tag may end up with, through every branch. *)
-let rec all_attrs attrs =
-  List.concat_map
-    (function
-      | Attr { name; value; _ } -> [ (lower name, value) ]
-      | Attr_if { branches; else_; _ } ->
-          List.concat_map (fun (_, l) -> all_attrs l) branches
-          @ Option.fold ~none:[] ~some:all_attrs else_)
-    attrs
-
-let holes = List.filter_map (function Hole (e : A.expr) -> Some e | Lit _ -> None)
+(* Every attribute a tag may end up with, through every branch, lowercased. *)
+let all_attrs attrs =
+  List.rev (fold_attrs [] attrs ~attr:(fun acc name value -> (lower name, value) :: acc))
 
 (* SVG animation can set href to its values: <animate attributeName="href" values="…"> is a link that
    no URL check sees, so no expression may supply those values, or the attribute it animates. *)
@@ -373,7 +406,24 @@ let open_element b t =
            });
       b.mode <- Data
   | _ ->
-      b.open_ <- { name; fattrs = attrs; floc = t.tloc; kids = [] } :: b.open_;
+      let parent = top b in
+      if parent.depth >= max_depth then
+        raise
+          (A.Problem
+             ( t.tloc,
+               Printf.sprintf "Elements are nested more than %d deep." max_depth,
+               "Flatten the markup, or use a component for the repeated part." ));
+      b.open_ <-
+        {
+          name;
+          fattrs = attrs;
+          floc = t.tloc;
+          kids = [];
+          foreign = foreign_inside ~parent:parent.foreign name attrs;
+          code = parent.code || Html.raw_text lname <> None;
+          depth = parent.depth + 1;
+        }
+        :: b.open_;
       b.mode <- Data
 
 let close_element b name loc =
@@ -741,7 +791,7 @@ let rec run b (nodes : A.node list) =
                   }
               in
               (* Branches exclude each other: one name in several of them is set once. *)
-              List.iter (claim t loc) (List.sort_uniq compare (attr_names a));
+              List.iter (claim t loc) (List.sort_uniq compare (List.map fst (all_attrs [ a ])));
               t.attrs <- a :: t.attrs
           | _ -> block_err loc)
       | A.For { targets; iter; body; empty; loc } -> (
@@ -781,14 +831,14 @@ and sub_nodes outer (loc : A.loc) body =
   let s =
     {
       mode = Data;
-      root = { name = ""; fattrs = []; floc = loc; kids = [] };
+      root =
+        (let o = top outer in
+         root_frame ~foreign:o.foreign ~code:o.code ~depth:o.depth loc);
       open_ = [];
       text = Buffer.create 64;
       text_loc = loc;
       line = loc.line;
       col = loc.column;
-      in_foreign = foreign outer;
-      in_foreign_code = foreign_code outer;
     }
   in
   run s body;
@@ -818,14 +868,12 @@ and sub_attrs (loc : A.loc) body =
   let s =
     {
       mode = In_tag t;
-      root = { name = ""; fattrs = []; floc = loc; kids = [] };
+      root = root_frame loc;
       open_ = [];
       text = Buffer.create 4;
       text_loc = loc;
       line = loc.line;
       col = loc.column;
-      in_foreign = false;
-      in_foreign_code = false;
     }
   in
   run s body;
@@ -842,7 +890,7 @@ and sub_attrs (loc : A.loc) body =
   List.rev t.attrs
 
 let build (t : A.template) =
-  let root = { name = ""; fattrs = []; floc = { line = 1; column = 1 }; kids = [] } in
+  let root = root_frame { line = 1; column = 1 } in
   let b =
     {
       mode = Data;
@@ -852,8 +900,6 @@ let build (t : A.template) =
       text_loc = { line = 1; column = 1 };
       line = 1;
       col = 1;
-      in_foreign = false;
-      in_foreign_code = false;
     }
   in
   match
@@ -1228,3 +1274,49 @@ let%test "deep nesting of integration-point names stays linear [budget 50ms: 60 
     ^ String.concat "" (List.init n (fun _ -> "</" ^ name ^ ">"))
   in
   ok (nest "mi" 60) && ok ("<svg>" ^ nest "desc" 60 ^ "</svg>")
+
+let%test "deep plain HTML is linear, and elements past the depth limit are a finding" =
+  let nest n inner =
+    String.concat "" (List.init n (fun _ -> "<div>"))
+    ^ inner
+    ^ String.concat "" (List.init n (fun _ -> "</div>"))
+  in
+  (* Every value asks where it lands: with 500 open elements, that must not walk them. *)
+  let holes = String.concat "" (List.init 5_000 (fun _ -> "{{ page.x }}")) in
+  ok (nest 500 holes)
+  && ok (nest max_depth "x")
+  &&
+  match st (nest 50_000 "x") with
+  | Error d ->
+      d.rule = Lfm_base.Rule.id Tmpl_rules.structure
+      && d.message = "Elements are nested more than 512 deep."
+  | Ok _ -> false
+
+let%test "how each attribute prints is decided once: written text quoted, values spliced" =
+  match st {|<a class='x"y' hidden HREF="/p?q={{ page.q }}" style="color: {{ page.c }}"></a>|} with
+  | Ok
+      [
+        Element
+          {
+            attrs =
+              [
+                Attr { out = Fixed "x&#34;y"; _ };
+                Attr { out = Bare; _ };
+                Attr
+                  {
+                    out =
+                      Spliced
+                        {
+                          pieces = [ Written { raw = "/p?q="; _ }; Printed _ ];
+                          url = true;
+                          style = false;
+                        };
+                    _;
+                  };
+                Attr { out = Spliced { url = false; style = true; _ }; _ };
+              ];
+            _;
+          };
+      ] ->
+      true
+  | _ -> false

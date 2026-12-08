@@ -226,9 +226,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   in
   let read_fields = Hashtbl.create 128 in
   let note f = Hashtbl.replace read_fields f () in
-  List.iter
-    (fun (c : Lfm_tmpl.Check.component) -> List.iter note (Lfm_tmpl.Check.fields c.nodes))
-    comps;
+  List.iter (fun (c : Lfm_tmpl.Component.t) -> List.iter note (Lfm_tmpl.Check.fields c.nodes)) comps;
   List.iter (fun (_, _, (fields, _), _, _) -> List.iter note fields) rendered;
   (* template.unused: when the whole site compiles and every page parsed, a component no page and no
      component calls, in any branch. *)
@@ -246,13 +244,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       let called = Hashtbl.create 32 in
       List.iter (List.iter (fun n -> Hashtbl.replace called n ())) (List.filter_map Fun.id calls);
       List.iter
-        (fun (c : Lfm_tmpl.Check.component) ->
+        (fun (c : Lfm_tmpl.Component.t) ->
           List.iter
             (fun n -> if n <> c.name then Hashtbl.replace called n ())
             (Lfm_tmpl.Check.calls c.nodes))
         comps;
       List.filter_map
-        (fun (c : Lfm_tmpl.Check.component) ->
+        (fun (c : Lfm_tmpl.Component.t) ->
           if Hashtbl.mem called c.name then None
           else
             Some

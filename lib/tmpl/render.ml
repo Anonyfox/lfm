@@ -34,6 +34,11 @@ let finding_of default (f : failure) =
 let max_depth = 64
 let fail rule loc what fix = raise (Fail { rule; file = None; loc; what; fix })
 
+(* A failure the checker finds before rendering too: worded once, in Reason. *)
+let refuse loc reason =
+  let rule, what, fix = Reason.describe reason in
+  fail rule loc what fix
+
 (* Python's indexing: a negative index counts from the end; out of range either way is [None]. *)
 let nth l n =
   let n = if n < 0 then List.length l + n else n in
@@ -139,12 +144,8 @@ let num_op loc op a b =
         | Minus -> x -. y
         | Times -> x *. y
         | Modulo -> floor_rem x y)
-  | V.Str _, V.Str _ when op = Plus ->
-      fail Tmpl_rules.render loc "+ does not join strings." "Use ~ to join strings."
-  | _ ->
-      fail Tmpl_rules.render loc
-        (Printf.sprintf "Arithmetic needs numbers, not %s and %s." (V.kind a) (V.kind b))
-        "Use numbers from config."
+  | V.Str _, V.Str _ when op = Plus -> refuse loc Plus_strings
+  | _ -> refuse loc (Arithmetic (V.kind a, V.kind b))
 
 let compare_values loc a b =
   match (a, b) with
@@ -170,13 +171,42 @@ let rec equal a b =
            x
   | _ -> a = b
 
-let attr_of loc v name =
-  match v with
-  | V.Map m -> List.assoc_opt name m
-  | _ ->
-      fail Tmpl_rules.render loc
-        (Printf.sprintf "%s has no fields; .%s needs a map." (V.kind v) name)
-        "Read fields of maps only."
+(* Whether the value's ( and [ close in order, each within it: an open one would swallow the rest of
+   the stylesheet into the declaration (url( with no ")"), a stray closer would end the one around it. *)
+let balanced s =
+  let n = String.length s in
+  let rec go i open_ =
+    if i = n then open_ = []
+    else
+      match (s.[i], open_) with
+      | (('(' | '[') as c), _ -> go (i + 1) (c :: open_)
+      | ')', '(' :: rest | ']', '[' :: rest -> go (i + 1) rest
+      | (')' | ']'), _ -> false
+      | _ -> go (i + 1) open_
+  in
+  go 0 []
+
+(* A printed value's "&" in the text a URL's scheme is read from: it is escaped, so it starts no
+   reference, and it is no character a scheme has either. *)
+let value_amp = '\000'
+
+(* The field [f] that [e] reads from [base], the value of [a]. *)
+let field (e : expr) a base f =
+  match base with
+  | V.Map m -> (
+      match List.assoc_opt f m with
+      | Some v -> v
+      | None ->
+          refuse e.loc
+            (Not_set
+               {
+                 path = Ast.path_text e;
+                 parent = Ast.path_text a;
+                 field = f;
+                 keys = List.map fst m;
+               }))
+  | V.None_ -> refuse e.loc (Null_field { parent = Ast.path_text a; field = f })
+  | v -> refuse e.loc (Not_a_map { parent = Ast.path_text a; kind = V.kind v; field = f })
 
 let rec eval env sc (e : expr) : V.t =
   let ev = eval env sc in
@@ -194,28 +224,8 @@ let rec eval env sc (e : expr) : V.t =
       | None -> (
           match List.assoc_opt x env.globals with
           | Some v -> v
-          | None ->
-              fail Tmpl_rules.bindings e.loc
-                (Printf.sprintf "%s is not defined here." x)
-                "Use page or site, a loop variable, or a name set with {% set %}."))
-  | Attr (a, f) -> (
-      let base = ev a in
-      match attr_of e.loc base f with
-      | Some v -> v
-      | None ->
-          let keys = match base with V.Map m -> List.map fst m | _ -> [] in
-          let fix =
-            match Fuzzy.closest f keys with
-            | Some k ->
-                Printf.sprintf
-                  "Did you mean %s? Otherwise add %s to the config, or guard it with is defined."
-                  (path_text a ^ "." ^ k)
-                  (Lfm_base.Text.quote f)
-            | None ->
-                Printf.sprintf "Add %s to the config, or guard it with {%% if %s is defined %%}."
-                  (Lfm_base.Text.quote f) (path_text e)
-          in
-          fail Tmpl_rules.bindings e.loc (Printf.sprintf "%s is not set." (path_text e)) fix)
+          | None -> refuse e.loc (Unbound { name = x; asset = false })))
+  | Attr (a, f) -> field e a (ev a) f
   | Index (a, i) -> (
       match (ev a, ev i) with
       | V.List l, V.Int n -> (
@@ -225,17 +235,10 @@ let rec eval env sc (e : expr) : V.t =
               fail Tmpl_rules.bindings e.loc
                 (Printf.sprintf "%s is out of range." (path_text e))
                 "Check the list's length first.")
-      | (V.Map _ as m), V.Str k -> (
-          match attr_of e.loc m k with
-          | Some v -> v
-          | None ->
-              fail Tmpl_rules.bindings e.loc
-                (Printf.sprintf "%s is not set." (path_text e))
-                (Printf.sprintf "Add %s to the config." (Lfm_base.Text.quote k)))
-      | b, k ->
-          fail Tmpl_rules.render e.loc
-            (Printf.sprintf "Cannot index %s with %s." (V.kind b) (V.kind k))
-            "Index lists with integers and maps with strings.")
+      | (V.Map _ as m), V.Str k -> field e a m k
+      | V.List _, k -> refuse e.loc (Index_list (V.kind k))
+      | V.Map _, k -> refuse e.loc (Index_map (V.kind k))
+      | b, _ -> refuse e.loc (Not_indexable (V.kind b)))
   | Slice (a, lo, hi) -> (
       let idx d = function
         | None -> d
@@ -262,23 +265,19 @@ let rec eval env sc (e : expr) : V.t =
           let n = Utf8.length s in
           let a, b = sub n (idx 0 lo) (idx n hi) in
           V.Str (Utf8.sub s a b)
-      | v ->
-          fail Tmpl_rules.render e.loc ("Cannot slice " ^ V.kind v ^ ".") "Slice lists or strings.")
+      | v -> refuse e.loc (Cannot_slice (V.kind v)))
   | Not a -> V.Bool (not (V.truthy (ev a)))
   | Neg a -> (
       match ev a with
       | V.Int i -> if i = min_int then overflow e.loc else V.Int (-i)
       | V.Float f -> V.Float (-.f)
-      | v -> fail Tmpl_rules.render e.loc ("Cannot negate " ^ V.kind v ^ ".") "Use a number.")
+      | v -> refuse e.loc (Cannot_negate (V.kind v)))
   | Binop (And, a, b) -> V.Bool (V.truthy (ev a) && V.truthy (ev b))
   | Binop (Or, a, b) -> V.Bool (V.truthy (ev a) || V.truthy (ev b))
   | Binop (Concat, a, b) -> (
       match (ev a, ev b) with
       | V.Str x, V.Str y -> V.Str (x ^ y)
-      | x, y ->
-          fail Tmpl_rules.render e.loc
-            (Printf.sprintf "~ joins strings, not %s and %s." (V.kind x) (V.kind y))
-            "Keep numbers apart: {{ a }} {{ b }}, or store the text in config.")
+      | x, y -> refuse e.loc (Concat_types (V.kind x, V.kind y)))
   | Binop (Add, a, b) -> num_op e.loc Plus (ev a) (ev b)
   | Binop (Sub, a, b) -> num_op e.loc Minus (ev a) (ev b)
   | Binop (Mul, a, b) -> num_op e.loc Times (ev a) (ev b)
@@ -302,16 +301,15 @@ let rec eval env sc (e : expr) : V.t =
       in
       V.Bool (if op = In then r else not r)
   | Cond { cond; then_; else_ } -> if V.truthy (ev cond) then ev then_ else ev else_
-  | Test { arg; name; negated; args } ->
+  | Test { arg; test; negated } ->
       let r =
-        match name with
+        match test with
         | Is_defined -> present env sc arg <> None
         | Is_none -> ev arg = V.None_
-        | Is_eq -> equal (ev arg) (match args with [ a ] -> ev a | _ -> V.None_)
+        | Is_eq v -> equal (ev arg) (ev v)
       in
       V.Bool (if negated then not r else r)
-  | Filter { arg; name; args; kwargs } ->
-      filter e.loc name (ev arg) (List.map ev args) (List.map (fun (k, x) -> (k, ev x)) kwargs)
+  | Filter { arg; filter = f } -> filter env sc e.loc f (ev arg)
   | Call { name; kwargs } -> V.Markup (call env sc e.loc name kwargs None)
   | Caller -> (
       match lookup sc "caller" with
@@ -320,27 +318,22 @@ let rec eval env sc (e : expr) : V.t =
           fail Tmpl_rules.render e.loc "caller() outside a component called with {% call %}."
             "Call the component with {% call %}…{% endcall %}.")
 
-and filter loc name v args kwargs =
-  let bad what =
-    fail Tmpl_rules.render loc
-      (Printf.sprintf "%s needs %s, not %s." (Ast.filter_name name) what (V.kind v))
-      "Check the value's type in config."
-  in
+and filter env sc loc f v =
+  let name = Ast.filter_name f in
+  let bad what = refuse loc (Filter_needs { filter = name; what; kind = V.kind v }) in
   let attr_key x k = match x with V.Map m -> List.assoc_opt k m | _ -> None in
-  let str_arg i =
-    match List.nth_opt args i with
-    | Some (V.Str s) -> s
-    | _ ->
-        fail Tmpl_rules.render loc
-          (Printf.sprintf "%s needs a string argument." (Ast.filter_name name))
-          "Pass a string."
+  let string_arg x =
+    match eval env sc x with
+    | V.Str s -> s
+    | a -> refuse loc (Filter_string { filter = name; kind = V.kind a })
   in
-  match (name, v) with
+  let field_of a x = match attr_key x a with Some y -> y | None -> refuse loc (Item_without a) in
+  match (f, v) with
   | Lower, V.Str s -> V.Str (Utf8.lowercase s)
   | Upper, V.Str s -> V.Str (Utf8.uppercase s)
   | Trim, V.Str s -> V.Str (Utf8.trim s)
-  | Replace, V.Str s ->
-      let o = str_arg 0 and n = str_arg 1 in
+  | Replace (o, n), V.Str s ->
+      let o = string_arg o and n = string_arg n in
       if o = "" then (
         (* As Python: the replacement around and between every character. *)
         let b = Buffer.create (String.length s * (String.length n + 1)) in
@@ -356,18 +349,16 @@ and filter loc name v args kwargs =
         go 0;
         V.Str (Buffer.contents b))
       else V.Str (Lfm_base.Text.replace_all s ~sub:o ~by:n)
-  | (Lower | Upper | Trim | Replace), _ -> bad "a string"
+  | (Lower | Upper | Trim | Replace _), _ -> bad "a string"
   | Length, V.List l -> V.Int (List.length l)
   | Length, V.Map m -> V.Int (List.length m)
   | Length, V.Str s -> V.Int (Utf8.length s)
   | First, V.List (x :: _) -> x
   | Last, V.List (x :: rest) -> List.fold_left (fun _ y -> y) x rest
   | (First | Last), V.List [] ->
-      fail Tmpl_rules.render loc
-        (Ast.filter_name name ^ " of an empty list.")
-        "Check {% if xs %} first."
-  | Join, V.List l ->
-      let sep = match args with [] -> "" | _ -> str_arg 0 in
+      fail Tmpl_rules.render loc (name ^ " of an empty list.") "Check {% if xs %} first."
+  | Join sep, V.List l ->
+      let sep = Option.fold ~none:"" ~some:string_arg sep in
       V.Str
         (String.concat sep
            (List.map
@@ -375,68 +366,38 @@ and filter loc name v args kwargs =
                 | V.Str s -> s
                 | V.Int i -> string_of_int i
                 | V.Float f -> V.float_text f
-                | x ->
-                    fail Tmpl_rules.render loc
-                      ("join cannot print " ^ V.kind x ^ ".")
-                      "Join strings and numbers only.")
+                | x -> refuse loc (Join_unprintable (V.kind x)))
               l))
   | Reverse, V.List l -> V.List (List.rev l)
   | Reverse, V.Str s -> V.Str (Utf8.reverse s)
-  | Sort, V.List l ->
+  | Sort { attribute; reverse; case_sensitive }, V.List l ->
       (* Jinja's defaults: ascending, strings compared without case. *)
-      let flag k = match List.assoc_opt k kwargs with Some v -> V.truthy v | None -> false in
-      let reverse = flag "reverse" and case_sensitive = flag "case_sensitive" in
+      let flag = Option.fold ~none:false ~some:(fun x -> V.truthy (eval env sc x)) in
+      let reverse = flag reverse and case_sensitive = flag case_sensitive in
+      let attribute = Option.map string_arg attribute in
       let key x =
-        let y =
-          match List.assoc_opt "attribute" kwargs with
-          | Some (V.Str a) -> (
-              match attr_key x a with
-              | Some y -> y
-              | None ->
-                  fail Tmpl_rules.bindings loc
-                    ("An item has no " ^ a ^ ".")
-                    "Give every item the field.")
-          | _ -> x
-        in
+        let y = match attribute with Some a -> field_of a x | None -> x in
         match y with V.Str s when not case_sensitive -> V.Str (Utf8.lowercase s) | y -> y
       in
       let keyed = List.map (fun x -> (key x, x)) l in
       let cmp (a, _) (b, _) = compare_values loc a b in
       let sorted = List.stable_sort (if reverse then fun a b -> cmp b a else cmp) keyed in
       V.List (List.map snd sorted)
-  | (Selectattr | Rejectattr), V.List l ->
-      let a = str_arg 0 in
-      let keep x =
-        let field = attr_key x a in
-        let r =
-          match args with
-          | [ _ ] -> ( match field with Some f -> V.truthy f | None -> false)
-          | [ _; V.Str "eq"; w ] -> ( match field with Some f -> equal f w | None -> false)
-          | [ _; V.Str "defined" ] -> field <> None
-          | [ _; V.Str "none" ] -> field = Some V.None_
-          | _ ->
-              fail Tmpl_rules.render loc
-                (Printf.sprintf "%s tests with \"eq\" and a value, \"defined\" or \"none\"."
-                   (Ast.filter_name name))
-                ("Write " ^ (Ast.signature name).usage ^ ".")
-        in
-        if name = Selectattr then r else not r
+  | Select { reject; field; test }, V.List l ->
+      let a = string_arg field in
+      let holds =
+        match test with
+        | Truthy -> ( function Some f -> V.truthy f | None -> false)
+        | Defined -> Option.is_some
+        | Null -> ( function Some V.None_ -> true | _ -> false)
+        | Equals w -> (
+            let w = eval env sc w in
+            function Some f -> equal f w | None -> false)
       in
-      V.List (List.filter keep l)
-  | Map_attr, V.List l -> (
-      match List.assoc_opt "attribute" kwargs with
-      | Some (V.Str a) ->
-          V.List
-            (List.map
-               (fun x ->
-                 match attr_key x a with
-                 | Some y -> y
-                 | None ->
-                     fail Tmpl_rules.bindings loc
-                       ("An item has no " ^ a ^ ".")
-                       "Give every item the field.")
-               l)
-      | _ -> fail Tmpl_rules.render loc "map needs attribute=…." "Write map(attribute=\"name\").")
+      V.List (List.filter (fun x -> holds (attr_key x a) <> reject) l)
+  | Map_attr a, V.List l ->
+      let a = string_arg a in
+      V.List (List.map (field_of a) l)
   | Items, V.Map m -> V.List (List.map (fun (k, x) -> V.List [ V.Str k; x ]) m)
   | Tojson, _ -> (
       match V.to_json v with
@@ -444,27 +405,18 @@ and filter loc name v args kwargs =
       | None ->
           fail Tmpl_rules.render loc "A component's HTML cannot become JSON."
             "Pass values, not component output.")
-  | (Length | First | Last | Join | Sort | Selectattr | Rejectattr | Map_attr), _ -> bad "a list"
+  | (Length | First | Last | Join _ | Sort _ | Select _ | Map_attr _), _ -> bad "a list"
   | Reverse, _ -> bad "a list or a string"
   | Items, _ -> bad "a map"
 
 and call env sc loc name kwargs body =
   match List.find_opt (fun (c : Component.t) -> c.name = name) env.components with
-  | None ->
-      fail Tmpl_rules.bindings loc
-        (Printf.sprintf "No component named %s." name)
-        (Printf.sprintf "Add _shared/%s/%s.html, or check the name." name name)
+  | None -> refuse loc (No_component name)
   | Some c -> (
       env.record name;
       (match (c.uses_caller, body) with
-      | true, None ->
-          fail Tmpl_rules.render loc
-            (name ^ " places a slot with caller(), so it is called with {% call %}.")
-            (Printf.sprintf "Write {%% call %s(…) %%}…{%% endcall %%}." name)
-      | false, Some _ ->
-          fail Tmpl_rules.render loc
-            (name ^ " has no slot (it never uses caller()).")
-            (Printf.sprintf "Write {{ %s(…) }} without a body." name)
+      | true, None -> refuse loc (Needs_call_block name)
+      | false, Some _ -> refuse loc (No_slot name)
       | _ -> ());
       let args = List.map (fun (k, x) -> (k, eval env sc x)) kwargs in
       let inner = { vars = Hashtbl.create 8; parent = None } in
@@ -497,12 +449,12 @@ and present env sc (e : expr) =
   | Var x -> ( match lookup sc x with Some v -> Some v | None -> List.assoc_opt x env.globals)
   (* A field of something that is not a map is simply not there: is defined answers false. *)
   | Attr (a, f) ->
-      Option.bind (present env sc a) (function V.Map _ as b -> attr_of e.loc b f | _ -> None)
+      Option.bind (present env sc a) (function V.Map m -> List.assoc_opt f m | _ -> None)
   | Index (a, i) ->
       Option.bind (present env sc a) (fun b ->
           match (b, eval env sc i) with
           | V.List l, V.Int n -> nth l n
-          | (V.Map _ as m), V.Str k -> attr_of e.loc m k
+          | V.Map m, V.Str k -> List.assoc_opt k m
           | _ -> None)
   | _ -> Some (eval env sc e)
 
@@ -512,10 +464,7 @@ and text_of loc acc = function
   | V.Markup l -> List.rev_append l acc
   | V.Int i -> Html.Text (string_of_int i) :: acc
   | V.Float f -> Html.Text (V.float_text f) :: acc
-  | v ->
-      fail Tmpl_rules.value loc
-        (Printf.sprintf "Printing %s is not allowed: only strings and numbers print." (V.kind v))
-        "Print a field of it, loop over it, or test it in {% if %}."
+  | v -> refuse loc (Unprintable (V.kind v))
 
 (* A value inside an attribute or CSS: the plain text, unescaped. *)
 and scalar loc ~where = function
@@ -526,11 +475,7 @@ and scalar loc ~where = function
       fail Tmpl_rules.value loc
         ("A component's HTML cannot go into " ^ where ^ ".")
         "Pass the value itself."
-  | v ->
-      fail Tmpl_rules.value loc
-        (Printf.sprintf "Printing %s into %s is not allowed: only strings and numbers print."
-           (V.kind v) where)
-        "Print a field of it."
+  | v -> refuse loc (Unprintable_in { kind = V.kind v; where })
 
 and css_check loc s =
   (* A comment opener would swallow the rest of the stylesheet: "/*" and "*/" are refused too, and
@@ -547,6 +492,7 @@ and css_check loc s =
            | _ -> false)
          s
     || Lfm_base.Text.contains s "/*" || Lfm_base.Text.contains s "*/"
+    || not (balanced s)
   then
     fail Tmpl_rules.render loc
       (Printf.sprintf "The value %s could break out of its CSS declaration." (Lfm_base.Text.quote s))
@@ -554,8 +500,11 @@ and css_check loc s =
        property's simple value."
   else s
 
-(* Allowed URL schemes in attributes (5.5): relative, #, http(s), mailto, tel. *)
+(* Allowed URL schemes in attributes (5.5): relative, #, http(s), mailto, tel. [v] is the value as
+   the browser reads it: the author's text as written, where "&" starts a character reference, and
+   each printed value unescaped, its "&" marked as [value_amp] (escaping makes it a plain "&"). *)
 and url_check loc attr v =
+  let shown = String.map (fun c -> if c = value_amp then '&' else c) v in
   let candidates =
     if attr = "srcset" then
       List.map
@@ -566,8 +515,9 @@ and url_check loc attr v =
   List.iter
     (fun u ->
       (* What decides the scheme is read after the browser decodes character references:
-         "&#106;avascript:" and "javascript&colon;" are javascript:. A reference there is refused;
-         past the first / ? or # it is part of a path or query, which no scheme reads. *)
+         "&#106;avascript:" and "javascript&colon;" are javascript:. A reference the author wrote
+         there is refused; past the first / ? or # it is part of a path or query, which no scheme
+         reads. *)
       let rec cut i =
         if i = String.length u || u.[i] = '/' || u.[i] = '?' || u.[i] = '#' then i else cut (i + 1)
       in
@@ -575,7 +525,7 @@ and url_check loc attr v =
       if String.contains head '&' then
         fail Tmpl_rules.render loc
           (Printf.sprintf "%s=%s holds a character reference where its scheme is read." attr
-             (Lfm_base.Text.quote v))
+             (Lfm_base.Text.quote shown))
           "Write the URL's start without & references: a path, #fragment, or https://…";
       match String.index_opt u ':' with
       | Some i when not (String.exists (fun c -> c = '/' || c = '?' || c = '#') (String.sub u 0 i))
@@ -584,7 +534,8 @@ and url_check loc attr v =
           if not (List.mem scheme [ "http"; "https"; "mailto"; "tel" ]) then
             fail Tmpl_rules.render loc
               (Printf.sprintf "%s=%s uses the scheme %s:, which a page link must not." attr
-                 (Lfm_base.Text.quote v) scheme)
+                 (Lfm_base.Text.quote shown)
+                 (String.map (fun c -> if c = value_amp then '&' else c) scheme))
               "Use a relative path, #fragment, http(s), mailto or tel."
       | _ -> ())
     candidates
@@ -592,35 +543,39 @@ and url_check loc attr v =
 and json_literal loc v =
   match V.to_json v with
   | Some j -> inert_json (Json.to_string j)
-  | None ->
-      fail Tmpl_rules.value loc "A component's HTML cannot go into a script."
-        "Call components in HTML."
+  | None -> refuse loc Markup_in_script
 
 and attrs env sc (al : Structure.attr list) =
   List.concat_map
     (function
-      | Structure.Attr { name; value = None; _ } -> [ (name, None) ]
-      | Structure.Attr { name; value = Some parts; loc } ->
-          let lname = String.lowercase_ascii name in
-          let dynamic = List.exists (function Structure.Hole _ -> true | _ -> false) parts in
-          let plain =
-            String.concat ""
-              (List.map
-                 (function
-                   (* The value is written between double quotes: a '"' the author wrote in a
-                      single-quoted or unquoted value would end it, so it becomes &#34;. *)
-                   | Structure.Lit s ->
-                       if String.contains s '"' then
-                         String.concat "&#34;" (String.split_on_char '"' s)
-                       else s
-                   | Structure.Hole e ->
-                       let v = scalar e.loc ~where:("the " ^ name ^ " attribute") (eval env sc e) in
-                       let v = if lname = "style" then css_check e.loc v else v in
-                       Html.escape_text v)
-                 parts)
+      | Structure.Attr { name; out = Bare; _ } -> [ (name, None) ]
+      | Structure.Attr { name; out = Fixed s; _ } -> [ (name, Some s) ]
+      | Structure.Attr { name; out = Spliced { pieces; url; style }; loc; _ } ->
+          (* Each printed value, unescaped; [""] where the author's text is. *)
+          let values =
+            List.map
+              (function
+                | Structure.Written _ -> ""
+                | Structure.Printed e ->
+                    let v = scalar e.loc ~where:("the " ^ name ^ " attribute") (eval env sc e) in
+                    if style then css_check e.loc v else v)
+              pieces
           in
-          if dynamic && Placement.url_attr lname then url_check loc name plain;
-          [ (name, Some plain) ]
+          let join f = String.concat "" (List.map2 f pieces values) in
+          if url then
+            url_check loc name
+              (join (fun p v ->
+                   match p with
+                   | Structure.Written { raw; _ } -> raw
+                   | Structure.Printed _ -> String.map (fun c -> if c = '&' then value_amp else c) v));
+          [
+            ( name,
+              Some
+                (join (fun p v ->
+                     match p with
+                     | Structure.Written { quoted; _ } -> quoted
+                     | Structure.Printed _ -> Html.escape_text v)) );
+          ]
       | Structure.Attr_if { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
           | Some (_, a) -> attrs env sc a
@@ -660,14 +615,19 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
             :: !out
       | Structure.Raw_element { lang; attrs = a; body; loc } ->
           let text =
-            String.concat ""
-              (List.map
-                 (function
-                   | Structure.Lit s -> s
-                   | Structure.Hole e when lang = Lit.Js -> json_literal e.loc (eval env sc e)
-                   | Structure.Hole e ->
-                       css_check e.loc (scalar e.loc ~where:"a style element" (eval env sc e)))
-                 body)
+            match body with
+            (* A script or style that prints nothing is its text as written. *)
+            | [] -> ""
+            | [ Structure.Lit s ] -> s
+            | body ->
+                String.concat ""
+                  (List.map
+                     (function
+                       | Structure.Lit s -> s
+                       | Structure.Hole e when lang = Lit.Js -> json_literal e.loc (eval env sc e)
+                       | Structure.Hole e ->
+                           css_check e.loc (scalar e.loc ~where:"a style element" (eval env sc e)))
+                     body)
           in
           out :=
             Html.Element
@@ -687,13 +647,8 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
           let items =
             match eval env sc iter with
             | V.List l -> l
-            | V.Map _ ->
-                fail Tmpl_rules.render loc "A map is looped with | items."
-                  "Write for k, v in m | items."
-            | v ->
-                fail Tmpl_rules.render loc
-                  ("for needs a list, not " ^ V.kind v ^ ".")
-                  "Loop over a list from config."
+            | V.Map _ -> refuse loc Map_loop
+            | v -> refuse loc (Loop_needs_list (V.kind v))
           in
           let n = List.length items in
           if n = 0 then
@@ -709,11 +664,11 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
               (fun i item ->
                 let inner = { vars = Hashtbl.create 1; parent = Some sc } in
                 (match (targets, item) with
-                | [ x ], v -> Hashtbl.replace inner.vars x v
-                | [ k; v ], V.List [ a; c ] ->
+                | One x, v -> Hashtbl.replace inner.vars x v
+                | Pair (k, v), V.List [ a; c ] ->
                     Hashtbl.replace inner.vars k a;
                     Hashtbl.replace inner.vars v c
-                | _ ->
+                | Pair _, _ ->
                     fail Tmpl_rules.render loc "Two loop names need pairs." "Loop over m | items.");
                 if uses_loop then
                   Hashtbl.replace inner.vars "loop"
@@ -890,12 +845,12 @@ let%test "a missing value is a located finding with the path" =
       rule = Rule.id Tmpl_rules.bindings && message = "page.hero.title is not set."
   | _ -> false
 
-let%test "a typo gets the closest key" =
+let%test "a typo gets the closest key, worded as the checker words it" =
   match r "{{ page.titel }}" with
   | Error d ->
       d.fix
-      = "Did you mean page.title? Otherwise add \"titel\" to the config, or guard it with is \
-         defined."
+      = "Did you mean page.title? Otherwise add \"titel\" to the config, or guard it with {% if \
+         page.titel is defined %}."
   | Ok _ -> false
 
 let%test "printing a list or a boolean is an error" =
@@ -936,10 +891,16 @@ let%fixture ctx_page =
       ("data", V.Str "data:text/html,x");
       ("ok", V.Str "/pricing/#faq");
       ("mail", V.Str "mailto:a@b.c");
+      ("apos", V.Str "o'neil.html");
+      ("amp", V.Str "a&b.html");
+      ("amp_scheme", V.Str "java&script:x");
       ("color", V.Str "red");
       ("star", V.Str "*x");
       ("slash", V.Str "1/");
       ("css", V.Str "red;}body{display:none");
+      ("paren", V.Str "url(x");
+      ("bracket", V.Str "a]");
+      ("calc", V.Str "calc((1px + 2px) * var(--x))");
       ("n", V.Int 3);
       ("xs", V.List [ V.Int 1; V.Str "<" ]);
       ("m", V.Map [ ("k", V.Bool true) ]);
@@ -977,6 +938,10 @@ let%test "URL attributes refuse unsafe schemes" =
   && Result.is_error (rc {|<a href="&#106;avascript:{{ page.color }}"></a>|})
   && Result.is_error (rc {|<a href="javascript&colon;{{ page.color }}"></a>|})
   && rc {|<a href="/p?a=1&amp;b={{ page.n }}"></a>|} = Ok {|<a href="/p?a=1&amp;b=3"></a>|}
+  (* a value's own characters are checked as the browser reads them, not as escaped *)
+  && rc {|<a href="{{ page.apos }}"></a>|} = Ok {|<a href="o&#39;neil.html"></a>|}
+  && rc {|<a href="{{ page.amp }}"></a>|} = Ok {|<a href="a&amp;b.html"></a>|}
+  && Result.is_error (rc {|<a href="{{ page.amp_scheme }}"></a>|})
 
 let%test "CSS values cannot break out of their declaration" =
   rc {|<p style="color: {{ page.color }}"></p><style>a{color:{{ page.color }}}</style>|}
@@ -989,6 +954,12 @@ let%test "CSS values cannot break out of their declaration" =
   && rc_fix "<style>a{color:{{ page.css }}}</style>"
      = "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
         property's simple value."
+  (* an open parenthesis or bracket would swallow what follows it; a balanced one is a value *)
+  && Result.is_error (rc "<style>a{background:{{ page.paren }}}</style>")
+  && Result.is_error (rc {|<p style="color: {{ page.paren }}"></p>|})
+  && Result.is_error (rc "<style>a{grid-area:{{ page.bracket }}}</style>")
+  && rc "<style>a{width:{{ page.calc }}}</style>"
+     = Ok "<style>a{width:calc((1px + 2px) * var(--x))}</style>"
 
 let%test "component output never lands in an attribute (refused before rendering)" =
   match tpl {|<a title="{{ 'x' if page.n else pill(label='y') }}"></a>|} with

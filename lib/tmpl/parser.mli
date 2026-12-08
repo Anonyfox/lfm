@@ -10,9 +10,6 @@ val keywords : string list
 val banned_functions : string list
 (** Jinja's functions the subset refuses ([range], [dict], …). *)
 
-val filters : string list
-(** The fifteen filters. *)
-
 val expression : string -> (Ast.expr, string) result
 (** One expression, as a tag holds it, or why it does not parse; where it may be used is not
     checked. *)

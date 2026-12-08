@@ -46,8 +46,8 @@ let level e =
   | Neg _ -> 9
   | _ -> 10
 
-let string s =
-  let b = Buffer.create (String.length s + 2) in
+(* A string literal, double-quoted, into [b]. *)
+let add_string b s =
   Buffer.add_char b '"';
   String.iter
     (function
@@ -60,8 +60,7 @@ let string s =
           Buffer.add_string b (Printf.sprintf "\\x%02x" (Char.code c))
       | c -> Buffer.add_char b c)
     s;
-  Buffer.add_char b '"';
-  Buffer.contents b
+  Buffer.add_char b '"'
 
 (* The shortest digits.digits that reads back as the same float: the grammar has no exponent. *)
 let float f =
@@ -71,36 +70,90 @@ let float f =
   in
   go 1
 
-let rec expr e = at 0 e
-and at min e = if level e < min then "(" ^ show e ^ ")" else show e
+let sep_list b f =
+  List.iteri (fun i x ->
+      if i > 0 then Buffer.add_string b ", ";
+      f x)
+
+(* Printed into one buffer: a long chain (a ~ b ~ … ~ z) costs its length, not its square. *)
+let rec at b min e =
+  if level e < min then (
+    Buffer.add_char b '(';
+    show b e;
+    Buffer.add_char b ')')
+  else show b e
+
+and full b e = at b 0 e
 
 (* A filter or test applies to a negation, a postfix form or another filter; never to a test, which
    ends its chain. *)
-and operand e = match e.e with Test _ -> "(" ^ show e ^ ")" | _ -> at 8 e
-
-and args l kw =
-  if l = [] && kw = [] then ""
-  else
-    "(" ^ String.concat ", " (List.map expr l @ List.map (fun (k, v) -> k ^ "=" ^ expr v) kw) ^ ")"
-
-and show e =
+and operand b e =
   match e.e with
-  | Str s -> string s
-  | Int i -> string_of_int i
-  | Float f -> float f
-  | Bool b -> if b then "true" else "false"
-  | None_ -> "none"
-  | List l -> "[" ^ String.concat ", " (List.map expr l) ^ "]"
-  | Map l -> "{" ^ String.concat ", " (List.map (fun (k, v) -> string k ^ ": " ^ expr v) l) ^ "}"
-  | Var x -> x
-  | Attr (a, f) -> at 10 a ^ "." ^ f
-  | Index (a, i) -> at 10 a ^ "[" ^ expr i ^ "]"
-  | Slice (a, x, y) ->
-      at 10 a ^ "[" ^ Option.fold ~none:"" ~some:expr x ^ ":" ^ Option.fold ~none:"" ~some:expr y
-      ^ "]"
-  | Not a -> "not " ^ at 3 a
-  | Neg a -> "-" ^ at 9 a
-  | Binop (op, a, b) ->
+  | Test _ ->
+      Buffer.add_char b '(';
+      show b e;
+      Buffer.add_char b ')'
+  | _ -> at b 8 e
+
+and kwarg b (k, v) =
+  Buffer.add_string b k;
+  Buffer.add_char b '=';
+  full b v
+
+(* A filter's arguments as the parser reads them back: keywords in one order, selectattr's test as
+   its literal. *)
+and filter_args b f =
+  let s = Buffer.add_string b in
+  let call parts =
+    s "(";
+    List.iteri
+      (fun i p ->
+        if i > 0 then s ", ";
+        p ())
+      parts;
+    s ")"
+  in
+  let kw k = Option.map (fun v () -> kwarg b (k, v)) in
+  match f with
+  | Lower | Upper | Trim | Length | First | Last | Reverse | Items | Tojson | Join None -> ()
+  | Replace (x, y) -> call [ (fun () -> full b x); (fun () -> full b y) ]
+  | Join (Some x) -> call [ (fun () -> full b x) ]
+  | Map_attr x -> call [ (fun () -> kwarg b ("attribute", x)) ]
+  | Sort { attribute; reverse; case_sensitive } -> (
+      match
+        List.filter_map Fun.id
+          [ kw "attribute" attribute; kw "reverse" reverse; kw "case_sensitive" case_sensitive ]
+      with
+      | [] -> ()
+      | parts -> call parts)
+  | Select { field; test; _ } ->
+      let lit x () = add_string b x in
+      call
+        ((fun () -> full b field)
+        ::
+        (match test with
+        | Truthy -> []
+        | Defined -> [ lit "defined" ]
+        | Null -> [ lit "none" ]
+        | Equals v -> [ lit "eq"; (fun () -> full b v) ]))
+
+and show b e =
+  let s = Buffer.add_string b in
+  match e.e with
+  | Str x -> add_string b x
+  | Int i -> s (string_of_int i)
+  | Float f -> s (float f)
+  | Bool v -> s (if v then "true" else "false")
+  | None_ -> s "none"
+  | List l -> s "["; sep_list b (full b) l; s "]"
+  | Map l -> s "{"; sep_list b (fun (k, v) -> add_string b k; s ": "; full b v) l; s "}"
+  | Var x -> s x
+  | Attr (a, f) -> at b 10 a; s "."; s f
+  | Index (a, i) -> at b 10 a; s "["; full b i; s "]"
+  | Slice (a, x, y) -> at b 10 a; s "["; Option.iter (full b) x; s ":"; Option.iter (full b) y; s "]"
+  | Not a -> s "not "; at b 3 a
+  | Neg a -> s "-"; at b 9 a
+  | Binop (op, x, y) ->
       let l, r =
         match op with
         | Or -> (1, 2)
@@ -110,16 +163,25 @@ and show e =
         | Concat -> (6, 7)
         | Mul | Mod -> (7, 8)
       in
-      at l a ^ " " ^ binop op ^ " " ^ at r b
-  | Cond { cond; then_; else_ } -> at 1 then_ ^ " if " ^ at 1 cond ^ " else " ^ at 0 else_
-  | Filter { arg; name; args = l; kwargs } ->
-      operand arg ^ " | " ^ filter_name name ^ args l kwargs
-  | Test { arg; name; negated; args = l } ->
-      operand arg ^ " is " ^ (if negated then "not " else "") ^ test_name name
-      ^ String.concat "" (List.map (fun a -> " " ^ at 8 a) l)
-  | Call { name; kwargs } -> name ^ "(" ^ String.concat ", " (List.map (fun (k, v) -> k ^ "=" ^ expr v) kwargs) ^ ")"
-  | Caller -> "caller()"
+      at b l x; s " "; s (binop op); s " "; at b r y
+  | Cond { cond; then_; else_ } -> at b 1 then_; s " if "; at b 1 cond; s " else "; at b 0 else_
+  | Filter { arg; filter } -> operand b arg; s " | "; s (filter_name filter); filter_args b filter
+  | Test { arg; test; negated } ->
+      operand b arg; s " is "; if negated then s "not "; s (test_name test);
+      (match test with Is_eq v -> s " "; at b 8 v | Is_defined | Is_none -> ())
+  | Call { name; kwargs } -> s name; s "("; sep_list b (kwarg b) kwargs; s ")"
+  | Caller -> s "caller()"
 [@@ocamlformat "disable"]
+
+let expr e =
+  let b = Buffer.create 64 in
+  full b e;
+  Buffer.contents b
+
+let at_level min e =
+  let b = Buffer.create 64 in
+  at b min e;
+  Buffer.contents b
 
 (* ── Tags ── *)
 
@@ -204,76 +266,45 @@ let statement body =
         then String.sub rest (i + 2) (String.length rest - i - 2)
         else from_in (i + 1)
       in
-      "for " ^ String.concat ", " targets ^ " in " ^ at 1 (parse_expr (from_in 0)))
+      "for " ^ String.concat ", " targets ^ " in " ^ at_level 1 (parse_expr (from_in 0)))
   | _ -> raise (Unformattable ("an unknown statement " ^ kw))
 [@@ocamlformat "disable"]
 
 (* ── Templates ── *)
 
 (* The template with every tag canonical, or the reason it cannot be: a tag that does not parse.
-   Not [canonical]: only Python's literals lowercased, every tag otherwise as written. *)
+   Not [canonical]: only Python's literals lowercased, every tag otherwise as written. Where tags
+   and raw blocks are is the lexer's to say, as it says it for the parser. *)
 let rewrite ~canonical src =
-  let n = String.length src in
-  let b = Buffer.create (n + 64) in
-  let rec go i =
-    let rec next j =
-      if j + 1 >= n then None
-      else if src.[j] = '{' && (src.[j + 1] = '{' || src.[j + 1] = '%' || src.[j + 1] = '#') then
-        Some j
-      else next (j + 1)
-    in
-    match next i with
-    | None -> Buffer.add_substring b src i (n - i)
-    | Some j -> (
-        Buffer.add_substring b src i (j - i);
-        let opener = src.[j + 1] in
-        let close = match opener with '{' -> "}}" | '%' -> "%}" | _ -> "#}" in
-        let inner = j + 2 in
-        let trim_l = inner < n && src.[inner] = '-' in
-        let inner = if trim_l then inner + 1 else inner in
-        let k =
-          if opener = '#' then Lfm_base.Text.find ~from:inner src close
-          else Lexer.find_close src inner close
-        in
-        match k with
-        | None -> raise (Unformattable "a tag that is never closed")
-        | Some k ->
-            let trim_r = k > inner && src.[k - 1] = '-' in
-            let body = String.sub src inner ((if trim_r then k - 1 else k) - inner) in
-            let l = if trim_l then "-" else "" and r = if trim_r then "-" else "" in
-            let tag inside = Printf.sprintf "{%c%s %s %s%c}" opener l inside r close.[0] in
-            if opener = '%' && String.trim body = "raw" then (
-              (* Kept as written, through its {% endraw %}. *)
-              let rec find_end p =
-                match Lfm_base.Text.find ~from:p src "{%" with
-                | None -> raise (Unformattable "a raw block that is never closed")
-                | Some q -> (
-                    match Lexer.find_close src (q + 2) "%}" with
-                    | Some e
-                      when String.trim
-                             (let s = String.sub src (q + 2) (e - q - 2) in
-                              let s = if s <> "" && s.[0] = '-' then String.sub s 1 (String.length s - 1) else s in
-                              if s <> "" && s.[String.length s - 1] = '-' then String.sub s 0 (String.length s - 1) else s)
-                           = "endraw" ->
-                        e + 2
-                    | _ -> find_end (q + 2))
-              in
-              let e = find_end (k + 2) in
-              Buffer.add_substring b src j (e - j);
-              go e)
-            else (
-              Buffer.add_string b
-                (if not canonical then
-                   Printf.sprintf "{%c%s%s%s%c}" opener l
-                     (if opener = '#' then body else lower_python body) r close.[0]
-                 else
-                   match opener with
-                   | '#' -> if String.trim body = "" then Printf.sprintf "{#%s#}" (l ^ r) else tag (String.trim body)
-                   | '{' -> tag (expr (parse_expr (lower_python body)))
-                   | _ -> tag (statement (lower_python body)));
-              go (k + 2)))
+  let spans =
+    match Lexer.spans src with spans -> spans | exception Problem (_, why, _) -> raise (Unformattable why)
   in
-  go 0;
+  let b = Buffer.create (String.length src + 64) in
+  let from =
+    List.fold_left
+      (fun i (sp : Lexer.span) ->
+        (* Text between tags, and raw blocks whole, are copied as written. *)
+        Buffer.add_substring b src i (sp.start - i);
+        (if sp.raw <> None then Buffer.add_substring b src sp.start (sp.stop - sp.start)
+         else
+           let opener = sp.opener in
+           let close = match opener with '{' -> '}' | '%' -> '%' | _ -> '#' in
+           let body = String.sub src sp.body_start (sp.body_stop - sp.body_start) in
+           let l = if sp.trim_before then "-" else "" and r = if sp.trim_after then "-" else "" in
+           let tag inside = Printf.sprintf "{%c%s %s %s%c}" opener l inside r close in
+           Buffer.add_string b
+             (if not canonical then
+                Printf.sprintf "{%c%s%s%s%c}" opener l
+                  (if opener = '#' then body else lower_python body) r close
+              else
+                match opener with
+                | '#' -> if String.trim body = "" then Printf.sprintf "{#%s#}" (l ^ r) else tag (String.trim body)
+                | '{' -> tag (expr (parse_expr (lower_python body)))
+                | _ -> tag (statement (lower_python body))));
+        sp.stop)
+      0 spans
+  in
+  Buffer.add_substring b src from (String.length src - from);
   Buffer.contents b
 [@@ocamlformat "disable"]
 
@@ -286,28 +317,7 @@ let formatted src =
 (* ── Proof ── *)
 
 let no_loc = { line = 0; column = 0 }
-
-let rec strip_expr e =
-  let s = strip_expr in
-  let kw = List.map (fun (k, v) -> (k, s v)) in
-  {
-    loc = no_loc;
-    e =
-      (match e.e with
-      | (Str _ | Int _ | Float _ | Bool _ | None_ | Var _ | Caller) as x -> x
-      | List l -> List (List.map s l)
-      | Map l -> Map (kw l)
-      | Attr (a, f) -> Attr (s a, f)
-      | Index (a, i) -> Index (s a, s i)
-      | Slice (a, x, y) -> Slice (s a, Option.map s x, Option.map s y)
-      | Not a -> Not (s a)
-      | Neg a -> Neg (s a)
-      | Binop (o, a, b) -> Binop (o, s a, s b)
-      | Cond { cond; then_; else_ } -> Cond { cond = s cond; then_ = s then_; else_ = s else_ }
-      | Filter f -> Filter { f with arg = s f.arg; args = List.map s f.args; kwargs = kw f.kwargs }
-      | Test t -> Test { t with arg = s t.arg; args = List.map s t.args }
-      | Call c -> Call { c with kwargs = kw c.kwargs });
-  }
+let rec strip_expr e = { (Ast.map_children strip_expr e) with loc = no_loc }
 
 let rec strip nodes =
   List.map
@@ -422,8 +432,8 @@ let%fixture expr_gen () =
           [ (2, leaf);
             (12, map3 (fun o a b -> mk (Binop (o, a, b))) other_op sub sub);
             (4, map3 (fun o a b -> mk (Binop (o, (if is_compare a then mk (List [ a ]) else a), b))) compare_op sub sub);
-            (3, map2 (fun a neg -> mk (Test { arg = a; name = Is_defined; negated = neg; args = [] })) sub bool);
-            (3, map (fun a -> mk (Filter { arg = a; name = Upper; args = []; kwargs = [] })) sub);
+            (3, map2 (fun a neg -> mk (Test { arg = a; test = Is_defined; negated = neg })) sub bool);
+            (3, map (fun a -> mk (Filter { arg = a; filter = Upper })) sub);
             (2, map (fun a -> mk (Neg a)) sub);
             (2, map (fun a -> mk (Not a)) sub);
             (2, map3 (fun c t e -> mk (Cond { cond = c; then_ = t; else_ = e })) sub sub sub);
@@ -436,9 +446,14 @@ let%fixture expr_gen () =
             map3 (fun o a b -> mk (Binop (o, (if is_compare a then mk (List [ a ]) else a), b))) compare_op sub sub;
             map3 (fun o a b -> mk (Binop (o, a, b))) other_op sub sub;
             map3 (fun c t e -> mk (Cond { cond = c; then_ = t; else_ = e })) sub sub sub;
-            map3 (fun a l k -> mk (Filter { arg = a; name = Join; args = l; kwargs = (match k with Some v -> [ ("attribute", v) ] | None -> []) })) sub (list_size (int_range 0 2) sub) (option sub);
-            map3 (fun a neg v -> mk (Test { arg = a; name = Is_eq; negated = neg; args = [ v ] })) sub bool sub;
-            map2 (fun a neg -> mk (Test { arg = a; name = Is_defined; negated = neg; args = [] })) sub bool;
+            map2 (fun a x -> mk (Filter { arg = a; filter = Join x })) sub (option sub);
+            map3 (fun a x y -> mk (Filter { arg = a; filter = Replace (x, y) })) sub sub sub;
+            map2 (fun a x -> mk (Filter { arg = a; filter = Map_attr x })) sub sub;
+            map3 (fun a x (y, z) -> mk (Filter { arg = a; filter = Sort { attribute = x; reverse = y; case_sensitive = z } })) sub (option sub) (pair (option sub) (option sub));
+            map3 (fun a (reject, field) t -> mk (Filter { arg = a; filter = Select { reject; field; test = t } })) sub (pair bool sub)
+              (oneof [ return Truthy; return Defined; return Null; map (fun v -> Equals v) sub ]);
+            map3 (fun a neg v -> mk (Test { arg = a; test = Is_eq v; negated = neg })) sub bool sub;
+            map2 (fun a neg -> mk (Test { arg = a; test = Is_defined; negated = neg })) sub bool;
             map (fun l -> mk (List l)) (list_size (int_range 0 3) sub);
             map2 (fun a b -> mk (Map [ ("k", a); ("v", b) ])) sub sub;
             map2 (fun a b -> mk (Call { name = "card"; kwargs = [ ("title", a); ("href", b) ] })) sub sub ]) ])
@@ -457,3 +472,10 @@ let%prop "never raises on any input [budget 200ms: 100 random inputs]" =
   ignore (template ~file:"f" s);
   ignore (formatted s);
   true
+
+let%test "a raw block full of openers formats in linear time [budget 50ms: 50 000 openers]" =
+  let body = String.concat "" (List.init 50_000 (fun _ -> "{%x")) in
+  let src = "{{x}}{%- raw -%} " ^ body ^ " %}{% endraw %}" in
+  (not (formatted src))
+  && fmt src = "{{ x }}{%- raw -%} " ^ body ^ " %}{% endraw %}"
+  && fmt "{# x\n#}{%raw%}{{a}}{%-endraw-%} b" = "{# x #}{%raw%}{{a}}{%-endraw-%} b"

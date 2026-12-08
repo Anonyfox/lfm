@@ -110,7 +110,7 @@ let refuse loc reason =
    the value already is. *)
 let literal ~lang (e : Ast.expr) (where : Lit.where) =
   (match (lang, e.e) with
-  | Lit.Js, Ast.Filter { name = Tojson; _ } -> refuse e.loc Tojson_in_script
+  | Lit.Js, Ast.Filter { filter = Tojson; _ } -> refuse e.loc Tojson_in_script
   | _ -> ());
   match (where : Lit.where) with
   | In_code -> ()

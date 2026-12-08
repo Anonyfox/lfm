@@ -1,7 +1,5 @@
 open Ast
 
-let filters = List.map fst Ast.filters
-
 (* Words the expression grammar owns, and Jinja's functions the subset refuses: no variable or
    component can take these names. *)
 let keywords = [ "and"; "or"; "not"; "in"; "is"; "if"; "else"; "true"; "false"; "none"; "caller" ]
@@ -305,18 +303,103 @@ let name p =
 
 let mk loc e = { e; loc }
 
+let too_deep p =
+  raise
+    (Problem
+       ( snd p.toks.(p.k),
+         Printf.sprintf "The expression is nested more than %d deep." max_depth,
+         "Split it: compute parts with {% set %}." ))
+
 (* One level deeper: every recursion of the grammar counts, so no input outgrows the stack. *)
 let nest p f =
-  if p.depth >= max_depth then
-    raise
-      (Problem
-         ( snd p.toks.(p.k),
-           Printf.sprintf "The expression is nested more than %d deep." max_depth,
-           "Split it: compute parts with {% set %}." ));
+  if p.depth >= max_depth then too_deep p;
   p.depth <- p.depth + 1;
   let e = f () in
   p.depth <- p.depth - 1;
   e
+
+(* A chain (a ~ b ~ c, a.b.c, x | f | g) is parsed by a loop, but each link makes the tree one level
+   deeper, and every later walk of it recurses: each link counts against the same limit. [chain p
+   f] runs the loop [f] and gives back the depth it took. *)
+let link p =
+  if p.depth >= max_depth then too_deep p;
+  p.depth <- p.depth + 1
+
+let chain p f =
+  let d = p.depth in
+  let e = f () in
+  p.depth <- d;
+  e
+
+(* The fix for a filter call that does not fit its filter. *)
+let usage_fix name = "Write " ^ Ast.filter_usage name ^ "."
+
+(* A filter call resolved with its arguments, or the first way it does not fit the filter: too many
+   or too few positional arguments, a keyword it does not know, one it cannot do without. *)
+let resolve l name args kwargs =
+  let refuse what = raise (Problem (l, what, usage_fix name)) in
+  let positional lo hi =
+    let n = List.length args in
+    if n < lo || n > hi then
+      refuse
+        (match (lo, hi) with
+        | 0, 0 -> Printf.sprintf "%s takes no positional arguments." name
+        | l, h when l = h -> Printf.sprintf "%s takes %d positional arguments, not %d." name l n
+        | l, h -> Printf.sprintf "%s takes %d to %d positional arguments, not %d." name l h n)
+  in
+  let keywords known =
+    List.iter
+      (fun (k, _) ->
+        if not (List.mem k known) then refuse (Printf.sprintf "%s has no argument %s." name k))
+      kwargs
+  in
+  let plain f =
+    positional 0 0;
+    keywords [];
+    f
+  in
+  match name with
+  | "lower" -> plain Lower
+  | "upper" -> plain Upper
+  | "trim" -> plain Trim
+  | "length" -> plain Length
+  | "first" -> plain First
+  | "last" -> plain Last
+  | "reverse" -> plain Reverse
+  | "items" -> plain Items
+  | "tojson" -> plain Tojson
+  | "replace" -> (
+      positional 2 2;
+      keywords [];
+      match args with [ a; b ] -> Replace (a, b) | _ -> assert false)
+  | "join" ->
+      positional 0 1;
+      keywords [];
+      Join (List.nth_opt args 0)
+  | "sort" ->
+      positional 0 0;
+      keywords [ "attribute"; "reverse"; "case_sensitive" ];
+      let kw k = List.assoc_opt k kwargs in
+      Sort
+        { attribute = kw "attribute"; reverse = kw "reverse"; case_sensitive = kw "case_sensitive" }
+  | "selectattr" | "rejectattr" -> (
+      positional 1 3;
+      keywords [];
+      let select field test = Select { reject = name = "rejectattr"; field; test } in
+      match args with
+      | [ field ] -> select field Truthy
+      | [ field; { e = Str "defined"; _ } ] -> select field Defined
+      | [ field; { e = Str "none"; _ } ] -> select field Null
+      | [ field; { e = Str "eq"; _ }; v ] -> select field (Equals v)
+      | _ ->
+          refuse (Printf.sprintf "%s tests with \"eq\" and a value, \"defined\" or \"none\"." name))
+  | "map" -> (
+      positional 0 0;
+      keywords [ "attribute" ];
+      match List.assoc_opt "attribute" kwargs with
+      | Some a -> Map_attr a
+      | None -> refuse "map needs attribute=….")
+  | _ -> refuse (Printf.sprintf "%s is not one of the fifteen filters." name)
 
 let rec expr p = nest p (fun () -> inline_if p)
 
@@ -332,8 +415,10 @@ and inline_if p =
   else a
 
 and or_ p =
+  chain p @@ fun () ->
   let a = ref (and_ p) in
   while is_kw p "or" do
+    link p;
     bump p;
     let b = and_ p in
     a := mk !a.loc (Binop (Or, !a, b))
@@ -341,8 +426,10 @@ and or_ p =
   !a
 
 and and_ p =
+  chain p @@ fun () ->
   let a = ref (not_ p) in
   while is_kw p "and" do
+    link p;
     bump p;
     let b = not_ p in
     a := mk !a.loc (Binop (And, !a, b))
@@ -357,6 +444,7 @@ and not_ p =
   else compare_ p
 
 and compare_ p =
+  chain p @@ fun () ->
   let a = ref (add p) in
   let rec loop () =
     let op =
@@ -377,6 +465,7 @@ and compare_ p =
     | Some _, { e = Binop ((Eq | Ne | Lt | Le | Gt | Ge | In | Not_in), _, _); _ } ->
         fail p "Comparisons do not chain here." "Write each one apart: a < b and b < c."
     | Some o, _ ->
+        link p;
         bump p;
         if o = Not_in then bump p;
         let b = add p in
@@ -388,15 +477,18 @@ and compare_ p =
   !a
 
 and add p =
+  chain p @@ fun () ->
   let a = ref (concat p) in
   let rec loop () =
     match peek p with
     | Op Op.Plus ->
+        link p;
         bump p;
         let b = concat p in
         a := mk !a.loc (Binop (Add, !a, b));
         loop ()
     | Op Op.Minus ->
+        link p;
         bump p;
         let b = concat p in
         a := mk !a.loc (Binop (Sub, !a, b));
@@ -407,8 +499,10 @@ and add p =
   !a
 
 and concat p =
+  chain p @@ fun () ->
   let a = ref (mul p) in
   while peek p = Op Op.Tilde do
+    link p;
     bump p;
     let b = mul p in
     a := mk !a.loc (Binop (Concat, !a, b))
@@ -416,15 +510,18 @@ and concat p =
   !a
 
 and mul p =
+  chain p @@ fun () ->
   let a = ref (unary p) in
   let rec loop () =
     match peek p with
     | Op Op.Star ->
+        link p;
         bump p;
         let b = unary p in
         a := mk !a.loc (Binop (Mul, !a, b));
         loop ()
     | Op Op.Percent ->
+        link p;
         bump p;
         let b = unary p in
         a := mk !a.loc (Binop (Mod, !a, b));
@@ -435,14 +532,14 @@ and mul p =
   !a
 
 (* As Jinja: the minus binds to its operand first, then filters apply: -x | length is (-x) | length. *)
-and unary p = filters_and_tests p (negation p)
+and unary p = chain p @@ fun () -> filters_and_tests p (negation p)
 
 and negation p =
   if peek p = Op Op.Minus then (
     let l = ploc p in
     bump p;
     mk l (Neg (nest p (fun () -> negation p))))
-  else postfix p (primary p)
+  else chain p @@ fun () -> postfix p (primary p)
 
 and primary p =
   let l = ploc p in
@@ -550,6 +647,7 @@ and kwargs p =
 and postfix p a =
   match peek p with
   | Op Op.Dot ->
+      link p;
       bump p;
       let l = ploc p in
       let field =
@@ -570,6 +668,7 @@ and postfix p a =
                method_fix field ));
       postfix p (mk a.loc (Attr (a, field)))
   | Op Op.Lbracket ->
+      link p;
       bump p;
       if eat p Op.Colon then (
         let hi = if peek p = Op Op.Rbracket then None else Some (expr p) in
@@ -592,26 +691,24 @@ and postfix p a =
 and filters_and_tests p a =
   match peek p with
   | Op Op.Pipe ->
+      link p;
       bump p;
       let l = ploc p in
       let f = name p in
-      let filter =
-        match List.assoc_opt f Ast.filters with
-        | Some filter -> filter
-        | None ->
-            raise
-              (Problem
-                 ( l,
-                   Printf.sprintf "%s is not one of the fifteen filters." f,
-                   match f with
-                   | "default" | "d" ->
-                       "There are no defaults: every value is set in config, or guarded with is \
-                        defined."
-                   | "safe" ->
-                       "Config text is always escaped; put markup in the HTML, not in config."
-                   | "escape" | "e" -> "Escaping is automatic; remove the filter."
-                   | "title" | "capitalize" -> "Write the text as it should appear in config."
-                   | _ -> "Use one of: " ^ String.concat ", " filters ^ "." ))
+      let () =
+        if not (List.mem f Ast.filter_names) then
+          raise
+            (Problem
+               ( l,
+                 Printf.sprintf "%s is not one of the fifteen filters." f,
+                 match f with
+                 | "default" | "d" ->
+                     "There are no defaults: every value is set in config, or guarded with is \
+                      defined."
+                 | "safe" -> "Config text is always escaped; put markup in the HTML, not in config."
+                 | "escape" | "e" -> "Escaping is automatic; remove the filter."
+                 | "title" | "capitalize" -> "Write the text as it should appear in config."
+                 | _ -> "Use one of: " ^ String.concat ", " Ast.filter_names ^ "." ))
       in
       let args, kwargs =
         if eat p Op.Lparen then (
@@ -619,6 +716,8 @@ and filters_and_tests p a =
           let one () =
             match (peek p, peek2 p) with
             | Name k, Op Op.Assign ->
+                if List.mem_assoc k !kw then
+                  fail p (Printf.sprintf "%s is given twice." k) (usage_fix f);
                 bump p;
                 bump p;
                 kw := (k, expr p) :: !kw
@@ -634,8 +733,9 @@ and filters_and_tests p a =
           (List.rev !args, List.rev !kw))
         else ([], [])
       in
-      filters_and_tests p (mk a.loc (Filter { arg = a; name = filter; args; kwargs }))
+      filters_and_tests p (mk a.loc (Filter { arg = a; filter = resolve l f args kwargs }))
   | Name "is" ->
+      link p;
       bump p;
       let negated =
         if is_kw p "not" then (
@@ -646,22 +746,23 @@ and filters_and_tests p a =
       let l = ploc p in
       let t = name p in
       let test =
-        match List.assoc_opt t Ast.tests with
-        | Some test -> test
-        | None ->
+        match t with
+        | "defined" -> Is_defined
+        | "none" -> Is_none
+        | "eq" -> Is_eq (unary p)
+        | _ ->
             raise
               (Problem
                  ( l,
                    Printf.sprintf "%s is not a test in the subset." t,
                    "Use is defined, is none or is eq." ))
       in
-      let args = if test = Is_eq then [ unary p ] else [] in
-      mk a.loc (Test { arg = a; name = test; negated; args })
+      mk a.loc (Test { arg = a; test; negated })
   | _ -> a
 
-(* and/or/not only where a condition is expected (5.4): elsewhere they would be hidden defaults. *)
+(* and/or/not only where a condition is expected (5.4): elsewhere they would be hidden defaults. An
+   inline if's condition is one; everything else inside an expression is a value. *)
 let rec check_values ~cond (e : expr) =
-  let v = check_values ~cond:false and c = check_values ~cond:true in
   match e.e with
   | Binop ((And | Or), a, b) ->
       if not cond then
@@ -670,8 +771,8 @@ let rec check_values ~cond (e : expr) =
              ( e.loc,
                "and/or outside a condition return an operand: a hidden default.",
                "Write x if cond else y." ));
-      c a;
-      c b
+      check_values ~cond a;
+      check_values ~cond b
   | Not a ->
       if not cond then
         raise
@@ -679,33 +780,12 @@ let rec check_values ~cond (e : expr) =
              ( e.loc,
                "not is only for conditions.",
                "Use it inside {% if %} or an inline if's condition." ));
-      c a
-  | Binop (_, a, b) ->
-      v a;
-      v b
+      check_values ~cond a
   | Cond { cond = k; then_; else_ } ->
-      c k;
-      v then_;
-      v else_
-  | Attr (a, _) | Neg a -> v a
-  | Index (a, i) ->
-      v a;
-      v i
-  | Slice (a, x, y) ->
-      v a;
-      Option.iter v x;
-      Option.iter v y
-  | List l -> List.iter v l
-  | Map l -> List.iter (fun (_, x) -> v x) l
-  | Filter { arg; args; kwargs; _ } ->
-      v arg;
-      List.iter v args;
-      List.iter (fun (_, x) -> v x) kwargs
-  | Test { arg; args; _ } ->
-      v arg;
-      List.iter v args
-  | Call { kwargs; _ } -> List.iter (fun (_, x) -> v x) kwargs
-  | Str _ | Int _ | Float _ | Bool _ | None_ | Var _ | Caller -> ()
+      check_values ~cond:true k;
+      check_values ~cond:false then_;
+      check_values ~cond:false else_
+  | _ -> List.iter (check_values ~cond:false) (Ast.children e)
 
 let parse_expr_unchecked loc body =
   let p = { toks = lex_expr loc body; k = 0; depth = 0 } in
@@ -888,15 +968,20 @@ let parse ~file src =
               else needs ()
           | _ -> needs ()
         in
-        let targets = names [] in
+        let names = names [] in
         if not (is_kw p "in") then needs ();
         bump p;
-        if targets = [] || List.length targets > 2 then
-          raise
-            (Problem
-               ( loc,
-                 "A for loop binds one name, or two for k, v.",
-                 "Write for x in … or for k, v in … | items." ));
+        let targets =
+          match names with
+          | [ x ] -> One x
+          | [ k; v ] -> Pair (k, v)
+          | _ ->
+              raise
+                (Problem
+                   ( loc,
+                     "A for loop binds one name, or two for k, v.",
+                     "Write for x in … or for k, v in … | items." ))
+        in
         (* The iterable has no inline if, so a trailing `if` is recognised as `for … if`. *)
         let it = or_ p in
         if is_kw p "if" then
@@ -968,7 +1053,7 @@ let%test "precedence: filters bind tight, ~ below +, comparisons below" =
   match ok "{{ a ~ b | upper }}{% if x + 1 == 2 and not y %}z{% endif %}" with
   | Some
       [
-        Print { e = Binop (Concat, { e = Var "a"; _ }, { e = Filter { name = Upper; _ }; _ }); _ };
+        Print { e = Binop (Concat, { e = Var "a"; _ }, { e = Filter { filter = Upper; _ }; _ }); _ };
         If
           {
             branches =
@@ -1013,7 +1098,7 @@ let%test "for with else, two targets, slices and maps" =
   with
   | Some
       [
-        For { targets = [ "k"; "v" ]; empty = Some [ Text ("-", _) ]; _ };
+        For { targets = Pair ("k", "v"); empty = Some [ Text ("-", _) ]; _ };
         Print { e = Slice (_, None, Some _); _ };
         Print { e = Map [ ("a", _) ]; _ };
       ] ->
@@ -1060,12 +1145,12 @@ let%test "statements split at any whitespace; for keeps its iterable as written"
     | Some
         [
           If { branches = [ _; _ ]; _ };
-          For { targets = [ "x" ]; iter = { e = List [ { e = Str "a  b"; _ } ]; _ }; _ };
+          For { targets = One "x"; iter = { e = List [ { e = Str "a  b"; _ } ]; _ }; _ };
         ] ->
         true
     | _ -> false)
   && (match ok "{% for k , v in m | items %}{% endfor %}" with
-    | Some [ For { targets = [ "k"; "v" ]; _ } ] -> true
+    | Some [ For { targets = Pair ("k", "v"); _ } ] -> true
     | _ -> false)
   && err "{% for in xs %}{% endfor %}" <> None
 
@@ -1143,3 +1228,31 @@ let%test "for and set bind names of one shape: snake_case" =
   && err "{% for k, V in page.m | items %}{% endfor %}" <> None
   && ok "{% for item_2, _v in page.m | items %}{% endfor %}" <> None
   && err "{% set Total = 1 %}" <> None
+
+let%test "a long chain counts against the nesting limit, as nesting does" =
+  let chain link n = "{{ x" ^ String.concat "" (List.init n (fun _ -> link)) ^ " }}" in
+  List.for_all
+    (fun link -> err (chain link 2_000) <> None && ok (chain link 100) <> None)
+    [ ".a"; "[0]"; " | upper"; " ~ y"; " + 1"; " * 2" ]
+  && List.for_all
+       (fun op ->
+         let cond n = "{% if a" ^ String.concat "" (List.init n (fun _ -> op)) ^ " %}{% endif %}" in
+         err (cond 2_000) <> None && ok (cond 100) <> None)
+       [ " or a"; " and a" ]
+
+let%test "filter calls are checked against the filter's signature" =
+  let msg s = match err s with Some d -> d.message | None -> "" in
+  msg {|{{ page.posts | sort("t") }}|} = "sort takes no positional arguments."
+  && msg {|{{ page.title | replace("a") }}|} = "replace takes 2 positional arguments, not 1."
+  && msg {|{{ page.title | upper(1) }}|} = "upper takes no positional arguments."
+  && msg {|{{ page.posts | map(attribute="t", attribute="t") }}|} = "attribute is given twice."
+  && msg {|{{ page.posts | map }}|} = "map needs attribute=…."
+  && msg {|{{ page.posts | sort(by="t") }}|} = "sort has no argument by."
+  && msg {|{{ page.posts | selectattr("t", "eqq", "a") }}|}
+     = {|selectattr tests with "eq" and a value, "defined" or "none".|}
+  && (match err {|{{ page.posts | join(1, 2) }}|} with
+    | Some d -> d.rule = Lfm_base.Rule.id Tmpl_rules.syntax && d.fix = {|Write join(", ").|}
+    | None -> false)
+  && ok {|{{ page.tags | sort(reverse=true, attribute="a") | join(", ") }}|} <> None
+  && ok {|{{ xs | selectattr("a", "eq", 1) | rejectattr("b", "none") | map(attribute="c") }}|}
+     <> None
