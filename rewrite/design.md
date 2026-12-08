@@ -2602,8 +2602,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - The command line of section 7 is complete as data (`lib/cli/spec.ml`); the parser, every
      `--help`, the guide and every usage error come from it. Usage errors are `lfm.usage` findings
      with a did-you-mean fix and exit 2; `build`, `serve`, `doctor` and `help` point at their
-     replacements. Every command parses its real arguments and answers with an `lfm.not-implemented`
-     error in the final report format, human and `--json`; `version` already reports both archives.
+     replacements. `version` already reports both archives.
    - Native archives: keyed by a hash of their sources and lock files, built once into
      `native/_prebuilt/<key>-<os>-<arch>/` (about 20 s), fetched from a `native-<key>` release asset
      when one exists, and only copied into `_build`; `dune clean` keeps them.

@@ -4,13 +4,24 @@
    needed (deleting it costs one compile). *)
 open Lfm_base
 
+(* A base set for a while (tests' throwaway state), never through the process's environment: OCaml
+   cannot unset a variable, so changing one could not be undone exactly. *)
+let base_for = Atomic.make None
+
+let with_base dir f =
+  let was = Atomic.exchange base_for (Some dir) in
+  Fun.protect ~finally:(fun () -> Atomic.set base_for was) f
+
 let base () =
-  match Sys.getenv_opt "XDG_STATE_HOME" with
-  | Some d when d <> "" && not (Filename.is_relative d) -> d
-  | _ -> (
-      match Sys.getenv_opt "HOME" with
-      | Some h when h <> "" -> Filename.concat h ".local/state"
-      | _ -> Filename.concat (Filename.get_temp_dir_name ()) "lfm-state")
+  match Atomic.get base_for with
+  | Some d -> d
+  | None -> (
+      match Sys.getenv_opt "XDG_STATE_HOME" with
+      | Some d when d <> "" && not (Filename.is_relative d) -> d
+      | _ -> (
+          match Sys.getenv_opt "HOME" with
+          | Some h when h <> "" -> Filename.concat h ".local/state"
+          | _ -> Filename.concat (Filename.get_temp_dir_name ()) "lfm-state"))
 
 (* State shared by every site: lfm's own folder in the base. *)
 let shared name = Filename.concat (Filename.concat (base ()) "lfm") name

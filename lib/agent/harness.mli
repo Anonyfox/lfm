@@ -47,27 +47,67 @@ val status_message : string
 val timeout : int
 (** Seconds a harness gives the hook; the hook's own waits stay inside it. *)
 
-val install_json :
-  ?timeout:int ->
-  harness_id:string ->
-  path:string ->
-  (string * string option * string) list ->
-  result
-(** Our entries [(event, matcher, command)] in a nested-JSON hooks file (Claude Code, Codex,
-    Gemini). [timeout] is seconds, milliseconds for Gemini. A file that is not a JSON object is left
-    alone. *)
+(** A JSON hooks file: nested (Claude Code, Codex, Gemini; the hook's timeout in the harness's unit,
+    seconds or milliseconds) or flat (Cursor). *)
+type shape = Nested of { timeout : int } | Flat
+
+val install_hooks :
+  shape -> harness_id:string -> path:string -> (string * string option * string) list -> result
+(** Our entries [(event, matcher, command)] in a hooks file of this shape, everything else kept. A
+    file that is not a JSON object, or whose hooks are not as the shape says, is left alone. *)
 
 val uninstall_json : harness_id:string -> path:string -> result
 val has_marker : string -> bool
 val install_script : harness_id:string -> path:string -> command:string -> result
 val uninstall_script : harness_id:string -> path:string -> result
-
-val install_cursor :
-  harness_id:string -> path:string -> (string * string option * string) list -> result
-(** Our entries [(event, matcher, command)] in Cursor's flat hooks file. A file that is not a JSON
-    object is left alone. *)
-
 val result : string -> string -> bool -> string -> result
+
+(** {1 Adapters} *)
+
+type event = { on : string; matcher : string option; stop : bool }
+(** A harness event lfm hooks: its name, the tools it matches, whether it ends a turn. *)
+
+val after : ?matcher:string -> string -> event
+(** An event after a tool. *)
+
+val at_stop : string -> event
+(** The event at the end of a turn. *)
+
+val adapter :
+  ?dirs:string list ->
+  ?render_block:(reason:string -> string) ->
+  id:string ->
+  name:string ->
+  env:string list ->
+  config:string ->
+  live:bool ->
+  install:(harness_id:string -> path:string -> result) ->
+  uninstall:(harness_id:string -> path:string -> result) ->
+  render_feedback:(text:string -> string) ->
+  unit ->
+  t
+(** An adapter from what differs: the environment variables that say it runs, its config file
+    relative to the home folder (the harness is on the machine when one of [dirs] is, by default the
+    config's top folder; hooked while the config holds our marker), and how hooks go in and out of
+    the config. *)
+
+val json_adapter :
+  ?trust:((event * string) list -> unit) ->
+  ?untrust:((event * string) list -> unit) ->
+  ?render_block:(reason:string -> string) ->
+  shape:shape ->
+  id:string ->
+  name:string ->
+  env:string list ->
+  config:string ->
+  live:bool ->
+  events:event list ->
+  render_feedback:(text:string -> string) ->
+  unit ->
+  t
+(** An adapter whose config is a JSON hooks file: one entry per event, each running this lfm's hook
+    for [id]. [trust] runs after installing and [untrust] before removing, with each event and its
+    command (Codex's trust hashes). *)
 
 (** {1 Feedback shapes} *)
 

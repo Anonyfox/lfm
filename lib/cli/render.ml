@@ -6,17 +6,7 @@ let printable = T.printable
 
 (* Paths under the working folder print relative to it: shorter for people, fewer tokens for agents. *)
 let cwd = lazy (Sys.getcwd ())
-
-let relative f =
-  (* The working folder as the shell spells it or through its links: macOS's /var is /private/var. *)
-  let base = Lazy.force cwd in
-  let real p = try Unix.realpath p with Unix.Unix_error _ -> p in
-  let f =
-    if Fs.is_under ~dir:base f || not (Fs.is_under ~dir:(real base) f) then f
-    else Filename.concat base (Fs.relative ~base:(real base) f)
-  in
-  let f = Fs.relative ~base f in
-  match Text.drop_prefix ~prefix:"./" f with Some r when r <> "" -> r | _ -> f
+let relative f = Lfm_agent.Human.relative ~root:(Lazy.force cwd) f
 
 (* A file:// URL for a path: every byte outside the unreserved set and "/" percent-encoded, so spaces,
    # and non-ASCII names link correctly. *)
@@ -34,9 +24,9 @@ let file_url path =
 let loc_text caps (l : Diagnostic.location) =
   let txt =
     printable
-      (match l.at with
-      | Some p -> Printf.sprintf "%s:%d" (relative l.file) p.line
-      | None -> relative l.file)
+      (Lfm_agent.Human.where ~root:(Lazy.force cwd)
+         ?line:(Option.map (fun (p : Diagnostic.position) -> p.line) l.at)
+         l.file)
   in
   T.link caps
     ~url:
@@ -106,8 +96,10 @@ let help caps (c : Spec.command) =
   Printf.bprintf b "%s\n\n%s\n" (T.styled caps T.Bold (Spec.usage c)) c.summary;
   if c.doc <> "" then Printf.bprintf b "\n%s\n" c.doc;
   let rows =
-    c.actions
-    @ List.map (fun (p : Spec.positional) -> (p.pname, p.doc)) c.positionals
+    List.map (fun (a : Spec.action) -> (a.word, a.adoc)) c.actions
+    @ List.map
+        (fun (p : Spec.positional) -> (p.pname, p.doc))
+        (c.positionals @ List.concat_map (fun (a : Spec.action) -> a.args) c.actions)
     @ List.map
         (fun (f : Spec.flag) ->
           (("--" ^ f.long ^ match f.value with Some v -> " " ^ v | None -> ""), f.doc))

@@ -72,18 +72,28 @@ let status_message = "lfm checks the site"
    inside it. *)
 let timeout = 60
 
-(* Claude Code, Codex and Gemini share a nested hooks file: hooks.<event>[] of
-   {matcher, hooks:[{type, command, timeout, statusMessage}]}. [timeout] is seconds for Claude and
-   Codex, milliseconds for Gemini. *)
-let entry ?(timeout = timeout) ~matcher ~command () : Json.t =
-  `Assoc
-    ((match matcher with Some m -> [ ("matcher", `String m) ] | None -> [])
-    @ [ ( "hooks",
-          `List
-            [ `Assoc
-                [ ("type", `String "command"); ("command", `String command); ("timeout", `Int timeout);
-                  ("statusMessage", `String status_message) ] ] ) ])
+(* Two shapes of hooks file. Claude Code, Codex and Gemini nest:
+   hooks.<event>[] of {matcher, hooks:[{type, command, timeout, statusMessage}]}, [timeout] in seconds
+   for Claude and Codex, milliseconds for Gemini. Cursor's is flat: {version: 1, hooks: {<event>:
+   [{command, matcher?, timeout}]}}. *)
+type shape = Nested of { timeout : int } | Flat
+
+let entry shape ~matcher ~command : Json.t =
+  let matcher = match matcher with Some m -> [ ("matcher", `String m) ] | None -> [] in
+  match shape with
+  | Nested { timeout } ->
+      `Assoc
+        (matcher
+        @ [ ( "hooks",
+              `List
+                [ `Assoc
+                    [ ("type", `String "command"); ("command", `String command); ("timeout", `Int timeout);
+                      ("statusMessage", `String status_message) ] ] ) ])
+  | Flat -> `Assoc ([ ("command", `String command) ] @ matcher @ [ ("timeout", `Int timeout) ])
 [@@ocamlformat "disable"]
+
+(* What a shape sets at the top of the file besides the hooks. *)
+let top = function Nested _ -> [] | Flat -> [ ("version", `Int 1) ]
 
 let pretty (j : Json.t) =
   match Json_src.canonical ~file:"hooks" (Json.to_string j) with
@@ -97,8 +107,8 @@ let replace k v l =
   else l @ [ (k, v) ]
 
 (* The config with our entry for [event] replaced by [e], everything else kept; refused when the file
-   is not a JSON object. *)
-let merge text ~event (e : Json.t) =
+   is not a JSON object, or its hooks or the event's list are not what the shape says. *)
+let merge shape text ~event (e : Json.t) =
   match if String.trim text = "" then Ok (`Assoc []) else Json.of_string text with
   | Error why -> Error ("the config is not valid JSON (" ^ why ^ "); left unchanged")
   | Ok (`Assoc fields) ->
@@ -118,7 +128,8 @@ let merge text ~event (e : Json.t) =
           Result.map
             (fun current ->
               let list = `List (List.filter (fun x -> not (ours x)) current @ [ e ]) in
-              pretty (`Assoc (replace "hooks" (`Assoc (replace event list hooks)) fields)))
+              let fields = replace "hooks" (`Assoc (replace event list hooks)) fields in
+              pretty (`Assoc (List.fold_left (fun f (k, v) -> replace k v f) fields (top shape))))
             current)
   | Ok _ -> Error "the config is not a JSON object; left unchanged"
 
@@ -150,13 +161,13 @@ let strip text =
 
 let result harness_id path changed message = { harness = harness_id; path; changed; message }
 
-(* Our entries for these events in one nested-JSON hooks file, idempotently. *)
-let install_json ?timeout ~harness_id ~path entries =
+(* Our entries for these events in one hooks file of this shape, idempotently. *)
+let install_hooks shape ~harness_id ~path entries =
   let old = Option.value (read_file path) ~default:"" in
   let next =
     List.fold_left
       (fun acc (event, matcher, command) ->
-        Result.bind acc (fun text -> merge text ~event (entry ?timeout ~matcher ~command ())))
+        Result.bind acc (fun text -> merge shape text ~event (entry shape ~matcher ~command)))
       (Ok old) entries
   in
   match next with
@@ -200,33 +211,49 @@ let uninstall_script ~harness_id ~path =
   | Some _ -> result harness_id path false "left your own hook there"
   | None -> result harness_id path false "no lfm hook"
 
-(* Cursor: {version: 1, hooks: {<event>: [{command, matcher?, timeout}]}}. *)
-let install_cursor ~harness_id ~path entries =
-  let old = Option.value (read_file path) ~default:"" in
-  match if String.trim old = "" then Ok (`Assoc []) else Json.of_string old with
-  | Error why -> result harness_id path false ("the config is not valid JSON (" ^ why ^ "); left unchanged")
-  | Ok (`Assoc base) ->
-      let hooks = match List.assoc_opt "hooks" base with Some (`Assoc h) -> h | _ -> [] in
-      let hooks =
-        List.fold_left
-          (fun hooks (event, matcher, command) ->
-            let current = match List.assoc_opt event hooks with Some (`List l) -> l | _ -> [] in
-            let e =
-              `Assoc
-                ([ ("command", `String command) ]
-                @ (match matcher with Some m -> [ ("matcher", `String m) ] | None -> [])
-                @ [ ("timeout", `Int timeout) ])
-            in
-            replace event (`List (List.filter (fun x -> not (ours x)) current @ [ e ])) hooks)
-          hooks entries
-      in
-      let next = pretty (`Assoc (replace "version" (`Int 1) (replace "hooks" (`Assoc hooks) base))) in
-      let changed = String.trim old <> String.trim next in
-      if changed then write_file path next;
-      result harness_id path changed
-        (if changed then "hooks installed; other settings kept" else "hooks already installed")
-  | Ok _ -> result harness_id path false "the config is not a JSON object; left unchanged"
-[@@ocamlformat "disable"]
+(* ── Adapters ── *)
+
+type event = { on : string; matcher : string option; stop : bool }
+
+let after ?matcher on = { on; matcher; stop = false }
+let at_stop on = { on; matcher = None; stop = true }
+
+(* What every adapter shares: detected by its environment, on the machine when one of its folders is,
+   hooked while its config holds our marker. [config] and [dirs] are relative to the home folder. *)
+let adapter ?dirs ?render_block ~id ~name ~env ~config ~live ~install ~uninstall ~render_feedback ()
+    =
+  let dirs =
+    match dirs with Some d -> d | None -> [ List.hd (String.split_on_char '/' config) ]
+  in
+  {
+    id;
+    name;
+    detect = (fun () -> List.exists (fun v -> getenv v <> None) env);
+    installed = (fun () -> List.exists (fun d -> Sys.file_exists (in_home d)) dirs);
+    live;
+    install = (fun () -> install ~harness_id:id ~path:(in_home config));
+    uninstall = (fun () -> uninstall ~harness_id:id ~path:(in_home config));
+    status = (fun () -> has_marker (in_home config));
+    render_feedback;
+    render_block;
+  }
+
+(* An adapter whose hooks live in a JSON file of [shape]: one entry per event, each running
+   [lfm agent hook --harness <id>]. [trust] and [untrust] see the entries with their commands. *)
+let json_adapter ?(trust = ignore) ?(untrust = ignore) ?render_block ~shape ~id ~name ~env ~config
+    ~live ~events ~render_feedback () =
+  let entries () = List.map (fun e -> (e, command ~stop:e.stop ~harness_id:id ())) events in
+  let plain l = List.map (fun (e, c) -> (e.on, e.matcher, c)) l in
+  adapter ?render_block ~id ~name ~env ~config ~live ~render_feedback
+    ~install:(fun ~harness_id ~path ->
+      let es = entries () in
+      let r = install_hooks shape ~harness_id ~path (plain es) in
+      trust es;
+      r)
+    ~uninstall:(fun ~harness_id ~path ->
+      untrust (entries ());
+      uninstall_json ~harness_id ~path)
+    ()
 
 (* ── Feedback shapes ── *)
 

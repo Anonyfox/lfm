@@ -1,0 +1,61 @@
+open Lfm_base
+open Output
+
+let plural = Lfm_agent.Human.plural
+
+(* lfm check <target>: any built page or site, paired with its source when it has one. *)
+let run ~json (p : Args.parsed) =
+  Lfm_par.run @@ fun par ->
+  let t0 = Unix.gettimeofday () in
+  let target = match p.positionals with [ t ] -> t | _ -> "." in
+  let value = Args.value p in
+  let s =
+    Lfm_compile.Inspect.run ~par ?origin:(value Spec.origin) ?source:(value Spec.source)
+      ?lang:(value Spec.lang) target
+  in
+  let r =
+    Report.make "check" ~findings:s.findings
+      ~data:
+        ([ ("target", `String s.target); ("pages", `Int s.pages) ]
+        @ (match s.source with Some src -> [ ("source", `String src) ] | None -> [])
+        @
+        if s.skipped = [] then []
+        else [ ("skipped", `Assoc (List.map (fun (rule, why) -> (rule, `String why)) s.skipped)) ])
+      ~next:""
+  in
+  let e = Report.errors r and w = Report.warnings r in
+  let headline =
+    Printf.sprintf "checked %s of %s in %.0f ms%s · %s · %s"
+      (if Lfm_compile.Inspect.text_target s.target then "the text" else plural s.pages "page")
+      (Render.relative s.target)
+      ((Unix.gettimeofday () -. t0) *. 1000.)
+      (match s.source with Some src -> " against its source " ^ Render.relative src | None -> "")
+      (plural e "error") (plural w "warning")
+  in
+  let body =
+    if s.skipped = [] then None
+    else
+      Some
+        (fun _ ->
+          (* One line per reason, its rules first. *)
+          let reasons = List.sort_uniq compare (List.map snd s.skipped) in
+          String.concat ""
+            (List.map
+               (fun why ->
+                 Printf.sprintf "  skipped %s: %s\n"
+                   (String.concat ", "
+                      (List.sort_uniq compare
+                         (List.filter_map
+                            (fun (r, w) -> if w = why then Some r else None)
+                            s.skipped)))
+                   why)
+               reasons))
+  in
+  let next =
+    if e > 0 then "fix the first error above and check again"
+    else if w > 0 then "resolve the warnings; a page is done at 0 errors and 0 warnings"
+    else if s.pages = 0 then "point lfm check at a built page, an output folder or a URL"
+    else "nothing left to fix"
+  in
+  print_report ?body ~json ~strict:(Args.has p Spec.strict)
+    { r with headline = Some headline; next }

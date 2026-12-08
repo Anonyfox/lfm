@@ -220,7 +220,29 @@ let find ~version dir =
   in
   up (Fs.absolute dir) []
 
-type change = { cname : string; cpath : string; action : string; reason : string }
+(* One note per folder holding copies an older lfm wrote, with the command that updates them. *)
+let outdated_notes ?(show = Fun.id) copies =
+  List.filter_map
+    (fun (c : copy) -> if c.state = Outdated then Some (Filename.dirname (Filename.dirname c.path)) else None)
+    copies
+  |> List.sort_uniq compare
+  |> List.map (fun folder ->
+         ( folder,
+           Printf.sprintf "lfm skills in %s are outdated; lfm skills install %s updates them" (show folder)
+             (show (Filename.dirname (Filename.dirname folder))) ))
+[@@ocamlformat "disable"]
+
+type action = Created | Unchanged | Updated | Replaced | Kept | Removed
+
+let action_name = function
+  | Created -> "created"
+  | Unchanged -> "unchanged"
+  | Updated -> "updated"
+  | Replaced -> "replaced"
+  | Kept -> "kept"
+  | Removed -> "removed"
+
+type change = { cname : string; cpath : string; action : action; reason : string }
 
 (* Replaces [file] atomically, creating its folders. *)
 let write file text =
@@ -250,13 +272,13 @@ let install ~version ~force dir =
               let file = Filename.concat (Filename.concat dir s.name) "SKILL.md" in
               let action, reason =
                 match List.find_opt (fun (c : copy) -> c.name = s.name) existing with
-                | None -> ("created", "")
-                | Some { state = Current; _ } -> ("unchanged", "")
-                | Some ({ state = Outdated; _ } as c) -> ("updated", if c.version <> version then "was lfm " ^ c.version else "")
-                | Some c when force -> ("replaced", describe c.state)
-                | Some c -> ("kept", describe c.state ^ "; --force replaces it")
+                | None -> (Created, "")
+                | Some { state = Current; _ } -> (Unchanged, "")
+                | Some ({ state = Outdated; _ } as c) -> (Updated, if c.version <> version then "was lfm " ^ c.version else "")
+                | Some c when force -> (Replaced, describe c.state)
+                | Some c -> (Kept, describe c.state ^ "; --force replaces it")
               in
-              if List.mem action [ "created"; "updated"; "replaced" ] then write file s.text;
+              (match action with Created | Updated | Replaced -> write file s.text | Unchanged | Kept | Removed -> ());
               { cname = s.name; cpath = file; action; reason })
             (all ~version)
         in
@@ -268,7 +290,7 @@ let install ~version ~force dir =
               else (
                 Sys.remove c.path;
                 (try Unix.rmdir (Filename.dirname c.path) with Unix.Unix_error _ -> ());
-                Some { cname = c.name; cpath = c.path; action = "removed"; reason = "no longer part of lfm" }))
+                Some { cname = c.name; cpath = c.path; action = Removed; reason = "no longer part of lfm" }))
             existing
         in
         Ok (changes @ removed)
@@ -468,7 +490,7 @@ let%test "a stamp tells current, outdated, modified and foreign copies apart" =
 
 let%fixture actions r =
   match r with
-  | Ok cs -> List.map (fun (c : change) -> (c.action, c.cname, c.reason)) cs
+  | Ok cs -> List.map (fun (c : change) -> (action_name c.action, c.cname, c.reason)) cs
   | Error _ -> []
 
 let%test "install updates untouched copies only, removes dropped ones, and keeps other files" =
@@ -511,6 +533,18 @@ let%test "an unreadable copy fails the install and stays as it is" =
   Unix.chmod f 0o644;
   Result.is_error r
   && Fs.read f = Option.map (fun (s : skill) -> s.text) (get ~version:v "research")
+
+let%test "one note per folder of outdated copies, naming the install that updates them" =
+  in_dir @@ fun d ->
+  ignore (install ~version:"1.0.0" ~force:false (Filename.concat d claude_dir));
+  ignore (install ~version:v ~force:false (Filename.concat d agents_dir));
+  let d = Fs.absolute d in
+  outdated_notes (find ~version:v d)
+  = [
+      ( Filename.concat d claude_dir,
+        Printf.sprintf "lfm skills in %s/%s are outdated; lfm skills install %s updates them" d
+          claude_dir d );
+    ]
 
 let%test "find walks up and counts a linked folder once" =
   in_dir @@ fun d ->

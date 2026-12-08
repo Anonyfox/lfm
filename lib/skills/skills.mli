@@ -53,7 +53,23 @@ val find : version:string -> string -> copy list
 (** The lfm skills an agent working in a folder may load: its skill folders and every folder's above
     it, each counted once however it is reached. *)
 
-type change = { cname : string; cpath : string; action : string; reason : string }
+val outdated_notes : ?show:(string -> string) -> copy list -> (string * string) list
+(** For each folder holding copies an older lfm wrote, the folder and one note naming the
+    [lfm skills install] that updates them; [show] spells the paths (default: as they are). *)
+
+(** What an install did to one skill. *)
+type action =
+  | Created
+  | Unchanged
+  | Updated  (** An untouched copy another lfm wrote. *)
+  | Replaced  (** A changed or foreign copy, with [force]. *)
+  | Kept  (** A changed or foreign copy, without [force]. *)
+  | Removed  (** An untouched copy of a skill lfm no longer has. *)
+
+val action_name : action -> string
+(** ["created"], ["unchanged"], …: as reports print it. *)
+
+type change = { cname : string; cpath : string; action : action; reason : string }
 
 val install : version:string -> force:bool -> string -> (change list, string) result
 (** Every skill into a skills folder. Created, unchanged, updated, kept (changed in the project or

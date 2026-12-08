@@ -2,7 +2,7 @@ open Lfm_base
 
 type parsed = {
   command : Spec.command;
-  action : string option;
+  verb : Spec.verb;
   positionals : string list;
   flags : (string * string option) list;
 }
@@ -15,7 +15,7 @@ type t =
 
 (* By the flag itself, never its spelling: a lookup of a flag that does not exist cannot compile. *)
 let has p (f : Spec.flag) = List.mem_assoc f.long p.flags
-let%fixture value p (f : Spec.flag) = Option.join (List.assoc_opt f.long p.flags)
+let value p (f : Spec.flag) = Option.join (List.assoc_opt f.long p.flags)
 
 let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in
@@ -79,12 +79,21 @@ let parse_command (c : Spec.command) args =
   match go [] [] args with
   | Error e -> e
   | Ok (flags, pos) -> (
+      (* An action word picks the verb and its positionals; without one, the command's own. *)
+      let chosen =
+        match pos with
+        | a :: rest ->
+            Option.map
+              (fun x -> (x, rest))
+              (List.find_opt (fun (x : Spec.action) -> x.word = a) c.actions)
+        | [] -> None
+      in
+      let names = List.map (fun (x : Spec.action) -> x.word) c.actions in
       let action, pos =
-        match (c.actions, pos) with
-        | [], _ -> (Ok None, pos)
-        | acts, a :: rest when List.mem_assoc a acts -> (Ok (Some a), rest)
-        | acts, a :: _ ->
-            let names = List.map fst acts in
+        match (chosen, c.default, pos) with
+        | Some (x, rest), _, _ -> (Ok (x.verb, c.name ^ " " ^ x.word, x.args), rest)
+        | None, Some verb, _ -> (Ok (verb, c.name, c.positionals), pos)
+        | None, None, a :: _ ->
             ( Error
                 (err
                    (Printf.sprintf "lfm %s has no action %s." c.name (Text.quote a))
@@ -92,38 +101,38 @@ let parse_command (c : Spec.command) args =
                    | Some n -> Printf.sprintf "Did you mean %s?" n
                    | None -> "Use one of: " ^ String.concat ", " names ^ ".")),
               pos )
-        | acts, [] ->
+        | None, None, [] ->
             ( Error
                 (err
                    (Printf.sprintf "lfm %s needs an action." c.name)
-                   ("Use one of: " ^ String.concat ", " (List.map fst acts) ^ ".")),
+                   ("Use one of: " ^ String.concat ", " names ^ ".")),
               pos )
       in
       match action with
       | Error e -> e
-      | Ok action ->
+      | Ok (verb, name, positionals) ->
           let required =
-            List.length (List.filter (fun (p : Spec.positional) -> not p.optional) c.positionals)
+            List.length (List.filter (fun (p : Spec.positional) -> not p.optional) positionals)
           in
-          let unlimited = List.exists (fun (p : Spec.positional) -> p.many) c.positionals in
-          let max = List.length c.positionals in
+          let unlimited = List.exists (fun (p : Spec.positional) -> p.many) positionals in
+          let max = List.length positionals in
           let n = List.length pos in
           if n < required then
             err
-              (Printf.sprintf "lfm %s needs %s." c.name
+              (Printf.sprintf "lfm %s needs %s." name
                  (String.concat " and "
                     (List.filter_map
                        (fun (p : Spec.positional) ->
                          if p.optional then None else Some ("<" ^ p.pname ^ ">"))
-                       c.positionals)))
+                       positionals)))
               "Add it."
           else if (not unlimited) && n > max then
             err
-              (Printf.sprintf "lfm %s takes %d argument%s, not %d." c.name max
+              (Printf.sprintf "lfm %s takes %d argument%s, not %d." name max
                  (if max = 1 then "" else "s")
                  n)
               "Remove the extra ones."
-          else Run { command = c; action; positionals = pos; flags })
+          else Run { command = c; verb; positionals = pos; flags })
 
 (* --help or -h before a "--": after it, every word is an argument. *)
 let asks_help args =
@@ -224,7 +233,19 @@ let%test "a missing argument is a usage error" =
 
 let%test "agent needs a known action" =
   match (parse [ "agent" ], parse [ "agent"; "atach" ], parse [ "agent"; "attach" ]) with
-  | Usage_error _, Usage_error _, Run { action = Some "attach"; _ } -> true
+  | Usage_error _, Usage_error _, Run { verb = Agent Attach; _ } -> true
+  | _ -> false
+
+let%test "skills install is an action with its own argument; any other word is a topic" =
+  (match parse [ "skills"; "install"; "x" ] with
+    | Run { verb = Skills Install; positionals = [ "x" ]; _ } -> true
+    | _ -> false)
+  && (match parse [ "skills"; "research" ] with
+    | Run { verb = Skills Print; positionals = [ "research" ]; _ } -> true
+    | _ -> false)
+  &&
+  match parse [ "skills"; "install"; "a"; "b" ] with
+  | Usage_error { finding; _ } -> finding.message = "lfm skills install takes 1 argument, not 2."
   | _ -> false
 
 let%test

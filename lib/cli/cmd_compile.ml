@@ -1,0 +1,128 @@
+open Lfm_base
+open Output
+
+let plural = Lfm_agent.Human.plural
+
+(* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
+let run ~json (p : Args.parsed) =
+  (* Per-page work spreads over every core (section 10); the result is the same either way. *)
+  Lfm_par.run @@ fun par ->
+  let t0 = Unix.gettimeofday () in
+  let targets = match p.positionals with [] -> [ "." ] | l -> l in
+  (* People see the wait as it happens; JSON says so in the one report. *)
+  let waited = ref false in
+  let s =
+    Lfm_compile.Compile.targets ~par ~around:Lfm_agent.Service.around
+      ~on_wait:(fun () ->
+        waited := true;
+        if not json then
+          quietly (fun () -> prerr_endline "waiting for another compile of this site…"))
+      targets
+  in
+  let r =
+    Report.make "compile" ~findings:s.findings
+      ~data:(if !waited then [ ("waited", `Bool true) ] else [])
+      ~next:""
+  in
+  let e = Report.errors r and w = Report.warnings r in
+  let headline =
+    Printf.sprintf "compiled %s in %.0f ms · %s · %s" (plural s.pages "page")
+      ((Unix.gettimeofday () -. t0) *. 1000.)
+      (plural e "error") (plural w "warning")
+    (* Encode work appears only when it happened (6.4). *)
+    ^
+    if s.encoded = 0 then ""
+    else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.encode_seconds
+  in
+  let step = Lfm_compile.Compile.next s in
+  let next = step.text in
+  let r =
+    {
+      r with
+      data =
+        (r.data
+        @ [ ("step", Lfm_compile.Compile.next_json step) ]
+        @
+        if s.briefs = [] then []
+        else [ ("briefs", `List (List.map Lfm_compile.Brief.to_json s.briefs)) ]);
+    }
+  in
+  (* Skill copies an older lfm wrote: told once per folder and version, always in --json. *)
+  let copies = Lfm_skills.Skills.find ~version:Version.current (Sys.getcwd ()) in
+  let skill_notes = Lfm_skills.Skills.outdated_notes ~show:Render.relative copies in
+  let first_time folder =
+    let cache =
+      match Sys.getenv_opt "XDG_CACHE_HOME" with
+      | Some d when d <> "" && not (Filename.is_relative d) -> d
+      | _ -> Filename.concat (Lfm_agent.Harness.home ()) ".cache"
+    in
+    let real = try Unix.realpath folder with Unix.Unix_error _ -> folder in
+    let stamp =
+      Filename.concat
+        (Filename.concat cache "lfm/skill-notices")
+        (Digest.to_hex (Digest.string (real ^ "\000" ^ Version.current)))
+    in
+    if Sys.file_exists stamp then false
+    else (
+      (try Fs.write_atomic stamp "" with Sys_error _ | Unix.Unix_error _ -> ());
+      true)
+  in
+  let shown_notes =
+    if json then []
+    else List.filter_map (fun (f, n) -> if first_time f then Some n else None) skill_notes
+  in
+  let r =
+    if copies = [] then r
+    else
+      {
+        r with
+        data =
+          r.data
+          @ [
+              ( "skills",
+                `List
+                  (List.map
+                     (fun (c : Lfm_skills.Skills.copy) ->
+                       `Assoc
+                         [
+                           ("name", `String c.name);
+                           ("path", `String c.path);
+                           ("version", `String c.version);
+                           ("state", `String (Lfm_skills.Skills.state_name c.state));
+                         ])
+                     copies) );
+              ("skillNotes", `List (List.map (fun (_, n) -> `String n) skill_notes));
+            ];
+      }
+  in
+  (* Inside a harness without lfm's hooks, the agent learns it here, where it is already looking. *)
+  let unhooked =
+    List.map
+      (fun (h : Lfm_agent.Harness.t) ->
+        Printf.sprintf
+          "%s has no lfm hooks: run lfm agent attach (outside any sandbox) so each edit answers by \
+           itself"
+          h.name)
+      (Lfm_agent.Agent.unhooked ())
+  in
+  (* The release gate also holds a page short of built: a clean report on research alone is not done. *)
+  let strict = Args.has p Spec.strict in
+  let held =
+    match Lfm_compile.Compile.unfinished s with
+    | Some b when strict ->
+        let module B = Lfm_compile.Brief in
+        [
+          Printf.sprintf "not done: %s is still in the %s phase"
+            (if b.path = "/" && List.length s.briefs <= 1 then "the page" else b.path)
+            (B.phase_name b.phase);
+        ]
+    | _ -> []
+  in
+  let body = lines (held @ unhooked @ shown_notes) in
+  let r =
+    if unhooked = [] then r
+    else { r with data = r.data @ [ ("hooks", `List (List.map (fun l -> `String l) unhooked)) ] }
+  in
+  let r = match held with [ h ] -> { r with data = r.data @ [ ("held", `String h) ] } | _ -> r in
+  let code = print_report ~body ~json ~strict { r with headline = Some headline; next } in
+  if code = 0 && held <> [] then 1 else code
