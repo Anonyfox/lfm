@@ -7,7 +7,7 @@ type t
 
 val create : ?width:(unit -> int) -> out:(string -> unit) -> Tty.caps -> t
 (** [caps.links] says the output is a terminal. [width] answers the columns now (a terminal may be
-    resized between writes); by default the width of standard output. *)
+    resized between writes; {!Lfm_native.Term.width} asks the system); 80 by default. *)
 
 val caps : t -> Tty.caps
 

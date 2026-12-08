@@ -1,0 +1,10 @@
+; Colour maths (OKLCH, contrast, the warm-light band) and the stock values generated pages reuse
+; (accents, families, kits): pure data, read by the rule catalogue and by concept.md's checks alike.
+
+(library
+ (name lfm_palette)
+ (libraries lfm_base)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

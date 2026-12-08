@@ -1,5 +1,3 @@
-external width_of : Unix.file_descr -> int = "lfm_tty_width"
-
 type t = {
   out : string -> unit;
   caps : Tty.caps;
@@ -8,9 +6,7 @@ type t = {
   mutable shown : int;  (** Lines the pinned region occupies on screen now. *)
 }
 
-let create ?(width = fun () -> width_of Unix.stdout) ~out caps =
-  { out; caps; width; pinned = []; shown = 0 }
-
+let create ?(width = fun () -> 80) ~out caps = { out; caps; width; pinned = []; shown = 0 }
 let caps t = t.caps
 
 (* A text as its pieces: escape sequences, copied whole and taking no column (CSI colour up to its

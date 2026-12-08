@@ -19,3 +19,5 @@ module Style = Style
 module Regex = Regex
 module Predict = Predict
 module Watch = Watch
+module Files = Files
+module Term = Term

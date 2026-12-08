@@ -28,6 +28,7 @@ let run ~json (p : Args.parsed) =
   | Ok port, Ok project -> (
       let log =
         Lfm_tty.Log.create
+          ~width:(fun () -> Lfm_native.Term.width Unix.stdout)
           ~out:(fun s ->
             quietly (fun () ->
                 print_string s;

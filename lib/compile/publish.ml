@@ -427,7 +427,7 @@ let run_spare ~exchange ?rename ~par ~dir ~spare (outputs : Build.output list) =
           Ok [ Printf.sprintf "The previous output stays at %s: %s." dropped (message e) ])
 
 (* [layout], [exchange] and [rename] are the machine's, except in tests, which force each path. *)
-let run ?layout ?(exchange = Fs.exchange) ?rename ?(par = Lfm_par.sequential) ?(keep_rest = false)
+let run ?layout ?(exchange = Lfm_native.Files.exchange) ?rename ?(par = Lfm_par.sequential) ?(keep_rest = false)
     ?spare ~dir (outputs : Build.output list) =
   (* An output folder that is a symlink (to a deploy folder) is published where it points: the
      link stays, and nothing is ever deleted through it. A link to a folder not made yet gets that

@@ -36,11 +36,6 @@ val write_atomic : ?through_link:bool -> ?durable:bool -> string -> string -> un
 val mkdir_p : string -> unit
 (** The folder and its missing parents. Raises [Sys_error] when one cannot be made. *)
 
-val exchange : string -> string -> (unit, string) result
-(** Swaps two existing paths in one step (macOS [renamex_np] with [RENAME_SWAP], Linux [renameat2]
-    with [RENAME_EXCHANGE]); readers see one or the other, never neither. An [Error] where the
-    system or filesystem cannot: then the caller renames twice. *)
-
 val rm_rf : string -> unit
 (** The file or folder and everything in it; nothing when it does not exist, or where a part
     vanished meanwhile. Raises [Unix.Unix_error] or [Sys_error] when something cannot be removed

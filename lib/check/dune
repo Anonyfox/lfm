@@ -9,6 +9,7 @@
   lfm_native
   lfm_lang
   lfm_par
+  lfm_palette
   fennec_hunt_prop
   lfm_testkit)
  (inline_tests

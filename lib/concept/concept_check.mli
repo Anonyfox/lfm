@@ -23,7 +23,7 @@ type summary = {
   voices : int;  (** Distinct voice IDs cited. *)
   peers : int;
   platforms : int;  (** Distinct platforms among the cited voices. *)
-  colors : Lfm_check.Color.t list;  (** The declared palette. *)
+  colors : Lfm_palette.Color.t list;  (** The declared palette. *)
   families : string list;  (** As written: a family or a stack. *)
   imagery : int;  (** Planned images; rows waiting on an Open: line are left out. *)
   open_questions : int;

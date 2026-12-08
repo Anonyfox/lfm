@@ -85,16 +85,6 @@ let write_atomic ?(through_link = false) ?(durable = false) f s =
     (try Sys.remove tmp with Sys_error _ -> ());
     Printexc.raise_with_backtrace e bt
 
-external exchange_errno : string -> string -> int = "lfm_fs_exchange"
-
-(* A path with a NUL byte would be cut short in C: refused before it gets there. *)
-let exchange a b =
-  if String.contains a '\000' || String.contains b '\000' then Error "a path holds a NUL byte"
-  else
-    match exchange_errno a b with
-    | 0 -> Ok ()
-    | e -> Error (Printf.sprintf "cannot exchange %s and %s (errno %d)" a b e)
-
 (* Something else may remove a part first (another cleanup, a user): what is gone is done. *)
 let rec rm_rf p =
   let gone f = try f () with Unix.Unix_error (ENOENT, _, _) -> () in
@@ -197,15 +187,6 @@ let%test "files_under lists files, never FIFOs, and walks a symlink cycle once" 
   Unix.mkfifo (Filename.concat d "pipe") 0o600;
   Unix.symlink ".." (Filename.concat d "a/up");
   files_under d = [ "a/b.txt"; "a/up" ] && files_under ~follow:true d = [ "a/b.txt" ]
-
-let%test "exchange swaps two folders in one step" =
-  Lfm_testkit.with_temp_dir "lfm-xchg" @@ fun d ->
-  let a = Filename.concat d "a" and b = Filename.concat d "b" in
-  write_atomic (Filename.concat a "f") "A";
-  write_atomic (Filename.concat b "f") "B";
-  match exchange a b with
-  | Ok () -> read (Filename.concat a "f") = Some "B" && read (Filename.concat b "f") = Some "A"
-  | Error _ -> false
 
 let%test "mkdir_p refuses a file in the way" =
   Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->

@@ -8,8 +8,8 @@ module Md = Lfm_research.Md
 module Day = Lfm_research.Day
 module R = Lfm_research.Research
 module RC = Lfm_research.Research_check
-module Color = Lfm_check.Color
-module Stock = Lfm_check.Stock
+module Color = Lfm_palette.Color
+module Stock = Lfm_palette.Stock
 
 let min_voice_notes = 8
 let min_path_steps = 3
