@@ -11,6 +11,11 @@ val plain : caps
 
 type style = Bold | Dim | Red | Yellow | Green
 
+val printable : string -> string
+(** Text from outside lfm (folder names, template text, config keys, messages quoting them) as it
+    may reach a terminal: control characters other than the line break become ["?"], the C1 ones and
+    bytes that are not UTF-8 included, so none can move the cursor, recolour or retitle it. *)
+
 val styled : caps -> style -> string -> string
 (** The text in that style, or unchanged when the output has no colour. *)
 

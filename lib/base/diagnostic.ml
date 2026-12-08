@@ -11,6 +11,14 @@ type t = {
 
 let file ?line ?(column = 1) file = { file; at = Option.map (fun line -> { line; column }) line }
 
+let key d =
+  Printf.sprintf "%s|%s|%s" (Rule_id.to_string d.rule)
+    (match d.location with
+    | Some { file; at = Some p } -> Printf.sprintf "%s:%d" file p.line
+    | Some { file; at = None } -> file
+    | None -> "")
+    d.message
+
 let to_json d : Json.t =
   `Assoc
     [

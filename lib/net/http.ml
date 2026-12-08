@@ -103,7 +103,15 @@ let read_response r ~per_file =
         let size =
           match String.index_opt line ';' with Some k -> String.sub line 0 k | None -> line
         in
-        match int_of_string_opt ("0x" ^ String.trim size) with
+        (* Hex digits only: OCaml's own reading takes "+", "_" and wraps past max_int to a
+           negative size. *)
+        let size = String.trim size in
+        let hex = function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false in
+        match
+          if size <> "" && String.length size <= 15 && String.for_all hex size then
+            int_of_string_opt ("0x" ^ size)
+          else None
+        with
         | None -> fail "the server sent a malformed chunk size %s" (Text.quote line)
         | Some 0 ->
             let rec trailers () = if Eio.Buf_read.line r <> "" then trailers () in
@@ -118,9 +126,13 @@ let read_response r ~per_file =
       Buffer.contents b
     end
     else
-      match Option.bind (header "content-length") (fun l -> int_of_string_opt (String.trim l)) with
-      | Some n when n > per_file -> too_big ()
-      | Some n -> Eio.Buf_read.take n r
+      match Option.map String.trim (header "content-length") with
+      | Some l when l <> "" && String.for_all (function '0' .. '9' -> true | _ -> false) l -> (
+          (* Digits only; more of them than fit is more than any file lfm takes. *)
+          match Text.natural l with
+          | Some n when n <= per_file -> Eio.Buf_read.take n r
+          | _ -> too_big ())
+      | Some l -> fail "the server sent a malformed Content-Length %s" (Text.quote l)
       | None -> (
           try Eio.Buf_read.take_all r with Eio.Buf_read.Buffer_limit_exceeded -> too_big ())
   in
@@ -231,7 +243,12 @@ let fetch io ~per_file ~timeout url =
                 "TLS failed: "
                 ^ List.hd (String.split_on_char '\n' (Tls.Engine.string_of_failure f))
           in
-          { base with body = Error why })
+          { base with body = Error why }
+      (* Anything else a server's answer provokes is this file's error, never the batch's;
+         cancellation still ends the fetch. *)
+      | Eio.Cancel.Cancelled _ as e -> raise e
+      | (Invalid_argument _ | Not_found | Failure _) as e ->
+          { base with body = Error ("the answer could not be read: " ^ Printexc.to_string e) })
   | _ -> { base with body = Error (url ^ " is not an http(s) URL") }
 
 let get io ?(per_file = 8 lsl 20) ?(timeout = 15.) urls =
@@ -284,6 +301,8 @@ let%test
       | "/loop" -> "HTTP/1.1 302 Found\r\nLocation: /loop\r\n\r\n"
       | "/big" -> "HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\n\r\n"
       | "/eof" -> "HTTP/1.1 200 OK\r\n\r\nuntil the end"
+      | "/neg" -> "HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nx"
+      | "/wrap" -> "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7fffffffffffffff\r\nx\r\n"
       | "/slow" ->
           Eio.Time.sleep clock 1.2;
           "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
@@ -293,14 +312,28 @@ let%test
         get io ~timeout:1.
           (List.map
              (fun p -> base ^ p)
-             [ "/page"; "/chunked"; "/moved"; "/loop"; "/big"; "/eof"; "/nope"; "/slow" ])
+             [
+               "/page";
+               "/chunked";
+               "/moved";
+               "/loop";
+               "/big";
+               "/eof";
+               "/nope";
+               "/slow";
+               "/neg";
+               "/wrap";
+             ])
         @ get io [ "ftp://x" ]
       with
-      | [ page; chunked; moved; loop; big; eof; nope; slow; ftp ] ->
+      | [ page; chunked; moved; loop; big; eof; nope; slow; neg; wrap; ftp ] ->
           page.body = Ok "hello" && page.status = 200 && page.robots = [ "noindex" ]
           && page.content_type = "text/html; charset=utf-8"
           && chunked.body = Ok "abcde" && moved.body = Ok "hello"
           && String.ends_with ~suffix:"/page" moved.final
           && Result.is_error loop.body && Result.is_error big.body && eof.body = Ok "until the end"
           && nope.status = 404 && Result.is_error slow.body && Result.is_error ftp.body
+          (* A hostile length is an error of that file, never a crash of the batch. *)
+          && Result.is_error neg.body
+          && Result.is_error wrap.body
       | _ -> false)

@@ -118,23 +118,33 @@ let sessions_file harness session =
 
 let touched harness session =
   match Fs.read (sessions_file harness session) with
-  | Some t -> List.filter (( <> ) "") (String.split_on_char '\n' t)
+  | Some t ->
+      (* In the order first touched, each once. *)
+      List.fold_left
+        (fun acc r -> if r = "" || List.mem r acc then acc else acc @ [ r ])
+        [] (String.split_on_char '\n' t)
   | None -> []
 
+(* Appended in one write, so parallel hooks of one session (a batch of tool calls) never drop each
+   other's site; [touched] reads each once. Sessions and what they saw go after a week. *)
+let week = 7. *. 86400.
+
 let touch harness session root =
-  let all = touched harness session in
-  if not (List.mem root all) then (try Fs.write_atomic (sessions_file harness session) (String.concat "\n" (all @ [ root ]) ^ "\n") with Sys_error _ | Unix.Unix_error _ -> ())
+  if not (List.mem root (touched harness session)) then begin
+    let file = sessions_file harness session in
+    (try
+       Fs.mkdir_p (Filename.dirname file);
+       Out_channel.with_open_gen [ Open_append; Open_creat; Open_binary ] 0o644 file (fun oc ->
+           output_string oc (root ^ "\n"))
+     with Sys_error _ | Unix.Unix_error _ -> ());
+    State.sweep (Filename.dirname file) ~older_than:week;
+    State.sweep (Filename.concat (State.dir root) "cursors") ~older_than:week
+  end
 [@@ocamlformat "disable"]
 
 (* ── The text ── *)
 
-let key (d : Diagnostic.t) =
-  Printf.sprintf "%s|%s|%s" (Rule_id.to_string d.rule)
-    (match d.location with
-    | Some { file; at = Some p } -> Printf.sprintf "%s:%d" file p.line
-    | Some { file; at = None } -> file
-    | None -> "")
-    d.message
+let key = Diagnostic.key
 
 (* A path relative to the site, however its folder is spelled (through a symlink or not). *)
 let relative root file =
@@ -231,25 +241,6 @@ let log root ~(harness : Harness.t) ~session ~event ~tool ~t0 text =
 (* The verdict of the site at [root]. A site lfm cannot read as a site (a file where only pages
    belong, a page without its template) has nothing to compile: its verdict is those findings, under
    a digest of them, so it is told once and gates the end of the turn like any error. *)
-let judge ~verdict root =
-  match D.discover Lfm_compile.Project.fs root with
-  | Ok project -> Result.map (fun (v, _) -> (Some project, v)) (verdict project)
-  | Error ds ->
-      Ok
-        ( None,
-          {
-            Verdict.digest =
-              "structure-" ^ Digest.to_hex (Digest.string (String.concat "\n" (List.map key ds)));
-            pages = 0;
-            ms = 0.;
-            findings = ds;
-            published = false;
-            time = Unix.gettimeofday ();
-            next = "fix the first error above and compile again";
-            progress = "";
-            unfinished = "";
-          } )
-
 let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
   let file = edited json in
   match root_of (start_dir file (cwd json)) with
@@ -260,8 +251,8 @@ let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
       let cursor = read_cursor cf in
       touch harness.id s root;
       let text =
-      match judge ~verdict root with
-      | Ok (project, (v : Verdict.t)) ->
+      match verdict root with
+      | Ok (project, (v : Verdict.t), _) ->
           write_cursor cf
             { digest = v.digest; seen = List.map key v.findings; blocked = (match cursor with Some c -> c.blocked | None -> "");
               next = v.next; progress = v.progress };
@@ -280,9 +271,9 @@ let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
   let block =
   List.find_map
     (fun root ->
-      match judge ~verdict root with
+      match verdict root with
       | Error _ -> None
-      | Ok (project, (v : Verdict.t)) ->
+      | Ok (project, (v : Verdict.t), _) ->
           let cf = cursor_file root harness.id s in
           let cursor = read_cursor cf in
           let blocked = match cursor with Some c -> c.blocked | None -> "" in
@@ -337,17 +328,7 @@ let claimed json ~stop =
           with
           | fd ->
               Unix.close fd;
-              (* Every hook is a fresh process: the clock, not a seed, picks about one claim in 64. *)
-              let now = Unix.gettimeofday () in
-              if int_of_float (now *. 1e6) mod 64 = 0 then begin
-                Array.iter
-                  (fun n ->
-                    let f = Filename.concat dir n in
-                    match Unix.stat f with
-                    | st when now -. st.st_mtime > 3600. -> ( try Sys.remove f with Sys_error _ -> ())
-                    | _ | (exception Unix.Unix_error _) -> ())
-                  (try Sys.readdir dir with Sys_error _ -> [||])
-              end;
+              State.sweep dir ~older_than:3600.;
               false
           | exception Unix.Unix_error (Unix.EEXIST, _, _) -> true
           | exception Unix.Unix_error _ -> false))
@@ -362,7 +343,7 @@ let wait = 0.6 *. float_of_int Harness.timeout
    here answers nothing. *)
 let run ?(par = Lfm_par.sequential) ?(wait = wait) ~(harness : Harness.t) ~stop ~input () =
   let t0 = Unix.gettimeofday () in
-  let verdict project = Service.verdict ~par ~wait project in
+  let verdict root = Service.judge ~par ~wait root in
   let json = match Json.of_string input with Ok j -> j | Error _ -> `Assoc [] in
   try
     if claimed json ~stop then ""

@@ -13,5 +13,9 @@ val file : string -> string -> string
 val append : string -> string -> string -> unit
 (** [append root name line] adds a line to a log in it, rotated at 256 KB (one older file kept). *)
 
+val sweep : string -> older_than:float -> unit
+(** Now and then (about one call in 64), removes the folder's files older than [older_than] seconds:
+    per-session files that would otherwise pile up. *)
+
 val shared : string -> string
 (** A path in the state shared by every site ([$XDG_STATE_HOME/lfm/<name>]); nothing is made. *)

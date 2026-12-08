@@ -26,6 +26,11 @@ type t = {
 
 val getenv : string -> string option
 val home : unit -> string
+
+val with_home : string -> (unit -> 'a) -> 'a
+(** [with_home dir f]: [f] with every adapter reading and writing under [dir] instead of the user's
+    home; the process environment is never changed. *)
+
 val in_home : string -> string
 val read_file : string -> string option
 val write_file : string -> string -> unit

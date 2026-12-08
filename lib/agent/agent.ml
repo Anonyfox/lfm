@@ -74,30 +74,25 @@ let shapes (h : Harness.t) =
    no change, then removed, leaving the user's setting and nothing of lfm. *)
 let%fixture in_home ?(prepare = ignore) id f =
   let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-home-%d-%s" (Unix.getpid ()) id) in
-  let old = Sys.getenv_opt "HOME" in
   Fun.protect
     ~finally:(fun () ->
-      (match old with Some v -> Unix.putenv "HOME" v | None -> ());
       (try Unix.chmod (Filename.concat home ".codex") 0o755 with Unix.Unix_error _ -> ());
       Fs.rm_rf home)
     (fun () ->
       Fs.rm_rf home;
       Fs.mkdir_p home;
-      Unix.putenv "HOME" home;
-      prepare home;
-      f home)
+      Harness.with_home home (fun () ->
+          prepare home;
+          f home))
 [@@ocamlformat "disable"]
 
 let round_trip (h : Harness.t) =
   let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-selftest-%d-%s" (Unix.getpid ()) h.id) in
-  let old = Sys.getenv_opt "HOME" in
   Fun.protect
-    ~finally:(fun () ->
-      (match old with Some v -> Unix.putenv "HOME" v | None -> ());
-      Fs.rm_rf home)
+    ~finally:(fun () -> Fs.rm_rf home)
     (fun () ->
       Fs.rm_rf home;
-      Unix.putenv "HOME" home;
+      Harness.with_home home @@ fun () ->
       let user = [ ".claude/settings.json"; ".codex/hooks.json"; ".gemini/settings.json"; ".cursor/hooks.json" ] in
       List.iter (fun rel -> Harness.write_file (Filename.concat home rel) "{\"theirs\": 1}\n") user;
       Harness.write_file (Filename.concat home ".vibe/hooks.toml") "[[hooks]]\nname = \"theirs\"\n";

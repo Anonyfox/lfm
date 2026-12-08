@@ -41,3 +41,18 @@ let append root name line =
   | _ | (exception Unix.Unix_error _) -> ());
   Out_channel.with_open_gen [ Open_append; Open_creat; Open_binary ] 0o644 f (fun oc ->
       output_string oc (line ^ "\n"))
+
+(* Files of one agent session each (claims, the sites it touched, what it saw): every hook is a fresh
+   process, so the clock picks about one call in 64 to remove those older than [older_than] seconds.
+   Nothing grows without bound, and no call pays for it often. *)
+let sweep dir ~older_than =
+  let now = Unix.gettimeofday () in
+  if int_of_float (now *. 1e6) mod 64 = 0 then
+    Array.iter
+      (fun n ->
+        let f = Filename.concat dir n in
+        match Unix.stat f with
+        | { st_kind = S_REG; st_mtime; _ } when now -. st_mtime > older_than -> (
+            try Sys.remove f with Sys_error _ -> ())
+        | _ | (exception Unix.Unix_error _) -> ())
+      (try Sys.readdir dir with Sys_error _ -> [||])

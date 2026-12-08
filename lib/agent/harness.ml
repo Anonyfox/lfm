@@ -24,13 +24,25 @@ type t = {
 (* ── The kit ── *)
 
 let getenv name = match Sys.getenv_opt name with Some "" | None -> None | Some v -> Some v
-let home () = match getenv "HOME" with Some h -> h | None -> "."
+
+(* A home folder set for a while (the adapters' self-test), never through the process's
+   environment: nothing else in the process sees it, and nothing is left changed. *)
+let home_for = Atomic.make None
+
+let home () =
+  match Atomic.get home_for with
+  | Some h -> h
+  | None -> ( match getenv "HOME" with Some h -> h | None -> ".")
+
+let with_home dir f =
+  let was = Atomic.exchange home_for (Some dir) in
+  Fun.protect ~finally:(fun () -> Atomic.set home_for was) f
+
 let in_home rel = Filename.concat (home ()) rel
 let read_file = Fs.read
 
-let write_file path s =
-  Fs.mkdir_p (Filename.dirname path);
-  Fs.write_atomic path s
+(* A harness's config is the user's: kept as a link to their dotfiles, it stays one. *)
+let write_file path s = Fs.write_atomic ~through_link:true path s
 
 let json_string s =
   let b = Buffer.create (String.length s + 2) in

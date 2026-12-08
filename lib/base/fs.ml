@@ -45,14 +45,30 @@ let rec mkdir_p d =
     try Sys.mkdir d 0o755 with Sys_error _ when Sys.file_exists d && Sys.is_directory d -> ())
 
 (* Unique per process and domain, so parallel writers of the same target never share a temp file. *)
-let tmp_name target = Printf.sprintf "%s.%d.%d.tmp" target (Unix.getpid ()) (Domain.self () :> int)
+(* Unique per write in this process: domains and system threads may write the same target at once. *)
+let writes = Atomic.make 0
 
-let write_atomic f s =
+let tmp_name target =
+  Printf.sprintf "%s.%d.%d.tmp" target (Unix.getpid ()) (Atomic.fetch_and_add writes 1)
+
+let write_atomic ?(through_link = false) f s =
+  (* Only where asked is a link written through: the user's own config, kept as a link by stow or
+     chezmoi. Anywhere else a link is replaced, so a link planted in a project (.lfm/index pointing
+     at a shell profile) never makes lfm write outside it. A dangling link is replaced. *)
+  let f =
+    match Unix.lstat f with
+    | { st_kind = S_LNK; _ } when through_link -> (
+        try Unix.realpath f with Unix.Unix_error _ -> f)
+    | _ | (exception Unix.Unix_error _) -> f
+  in
   mkdir_p (Filename.dirname f);
   let tmp = tmp_name f in
+  (* A file that exists keeps its permissions: a config only its owner may read stays so. *)
+  let perm = match Unix.stat f with st -> Some st.st_perm | exception Unix.Unix_error _ -> None in
   (* A failed write (a full disk) or rename leaves no temporary file behind. *)
   try
     Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
+    Option.iter (Unix.chmod tmp) perm;
     Sys.rename tmp f
   with e ->
     let bt = Printexc.get_raw_backtrace () in
@@ -197,3 +213,16 @@ let%test "a folder reached through a symlink is listed; rm_rf of what is gone is
   (rm_rf (Filename.concat d "nothing");
    rm_rf (Filename.concat d "real");
    not (Sys.file_exists (Filename.concat d "real")))
+
+let%test "a write keeps a link and the permissions of what it replaces" =
+  Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->
+  let real = Filename.concat d "real.json" and link = Filename.concat d "link.json" in
+  write_atomic real "one";
+  Unix.chmod real 0o600;
+  Unix.symlink real link;
+  write_atomic ~through_link:true link "two";
+  let kept = (Unix.lstat link).st_kind = S_LNK && read real = Some "two" in
+  (* Not asked: the link itself is replaced, the file it named untouched. *)
+  write_atomic link "three";
+  kept && (Unix.stat real).st_perm = 0o600 && (Unix.lstat link).st_kind = S_REG
+  && read real = Some "two"

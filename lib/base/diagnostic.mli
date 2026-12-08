@@ -21,6 +21,9 @@ val file : ?line:int -> ?column:int -> string -> location
 (** A location in a file: at [line] (and [column], default 1) when given, the whole file when not.
 *)
 
+val key : t -> string
+(** A finding's identity across compiles: rule, place and message, without severity or fix. *)
+
 val to_json : t -> Json.t
 
 val of_json : Json.t -> t option

@@ -24,9 +24,11 @@ val settled : now:float -> stamp -> bool
     within its timestamps' granularity without its stamp showing it (git's "racily clean" files): a
     result computed from it is used, never kept. *)
 
-val write_atomic : string -> string -> unit
+val write_atomic : ?through_link:bool -> string -> string -> unit
 (** Write beside the target and rename over it: readers see the old file or the new, never half. The
-    parent folder is created. Raises [Sys_error] when it cannot be written. *)
+    parent folder is created and an existing file keeps its permissions. A symlink is replaced,
+    unless [through_link]: then the file it names changes and the link stays (only for the user's
+    own config files). Raises [Sys_error] when it cannot be written. *)
 
 val mkdir_p : string -> unit
 (** The folder and its missing parents. Raises [Sys_error] when one cannot be made. *)

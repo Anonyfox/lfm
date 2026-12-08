@@ -83,6 +83,34 @@ let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) ?(fres
       | Ok r -> Ok r
       | Error (Busy m | Cannot_open m) -> Error m)
 
+(* The verdict of whatever is at [root] now, discovered afresh: a page added or removed since the
+   last call is in it. A folder lfm cannot read as a site is a verdict of its structure findings,
+   reported like any other and never stored. *)
+let judge ?par ?on_wait ?wait ?fresh root =
+  match Lfm_site.Discover.discover Lfm_compile.Project.fs root with
+  | Ok project ->
+      Result.map
+        (fun (v, how) -> (Some project, v, how))
+        (verdict ?par ?on_wait ?wait ?fresh project)
+  | Error ds ->
+      Ok
+        ( None,
+          {
+            Verdict.digest =
+              "structure-"
+              ^ Digest.to_hex
+                  (Digest.string (String.concat "\n" (List.map Lfm_base.Diagnostic.key ds)));
+            pages = 0;
+            ms = 0.;
+            findings = ds;
+            published = false;
+            time = Unix.gettimeofday ();
+            next = "fix the first error above and compile again";
+            progress = "";
+            unfinished = "";
+          },
+          `Compiled )
+
 (* ── Tests ── *)
 
 (* A one-page site with its own state folder. *)

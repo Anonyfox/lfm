@@ -230,13 +230,17 @@ let clock () =
   let tm = Unix.localtime (Unix.time ()) in
   Printf.sprintf "%02d:%02d:%02d" tm.tm_hour tm.tm_min tm.tm_sec
 
+(* Paths and messages from the site, as one terminal line: nothing in them can steer the terminal,
+   and a line break would throw off the pinned region's line count. *)
+let shown s = String.map (fun c -> if c = '\n' then ' ' else c) (Lfm_tty.Tty.printable s)
+
 let what_changed root paths =
   match
     List.map (fun p -> if Fs.is_under ~dir:root p then Fs.relative ~base:root p else p) paths
   with
   | [] -> "nothing"
-  | [ one ] -> one
-  | first :: rest -> Printf.sprintf "%s and %d more" first (List.length rest)
+  | [ one ] -> shown one
+  | first :: rest -> Printf.sprintf "%s and %d more" (shown first) (List.length rest)
 
 let line t ~root ~paths (c : change) (v : Verdict.t) how =
   let result =
@@ -333,7 +337,12 @@ let pinned ~url caps root (v : Verdict.t) =
          (fun (d : Diagnostic.t) ->
            String.concat "  "
              (List.filter (( <> ) "")
-                [ T.styled caps T.Red "error"; Rule_id.to_string d.rule; where d; d.message ]))
+                [
+                  T.styled caps T.Red "error";
+                  Rule_id.to_string d.rule;
+                  shown (where d);
+                  shown d.message;
+                ]))
          (List.filteri (fun i _ -> i < 5) errors)
     @ [
         String.concat " \xc2\xb7 "
@@ -376,16 +385,16 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~log project
           let cleanup () = try Sys.remove (running_file root) with Sys_error _ -> () in
           Fs.write_atomic (running_file root)
             (Json.to_string (`Assoc [ ("url", `String url); ("pid", `Int (Unix.getpid ())) ]));
-          Sys.set_signal Sys.sigint
-            (Sys.Signal_handle
-               (fun _ ->
-                 cleanup ();
-                 Unix._exit 0));
-          Sys.set_signal Sys.sigterm
-            (Sys.Signal_handle
-               (fun _ ->
-                 cleanup ();
-                 Unix._exit 0));
+          (* Interrupted as every lfm command is (section 7): 130 for Ctrl-C, 143 for SIGTERM. The
+             lock is the system's and goes with the process. *)
+          let stop code =
+            Sys.Signal_handle
+              (fun _ ->
+                cleanup ();
+                Unix._exit code)
+          in
+          Sys.set_signal Sys.sigint (stop 130);
+          Sys.set_signal Sys.sigterm (stop 143);
           Fun.protect ~finally:cleanup @@ fun () ->
           match Lfm_agent.Service.verdict ~par ~fresh:true project with
           | Error why -> Failed ("cannot compile the site: " ^ why)
@@ -436,11 +445,16 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~log project
                     | Error e -> Failed ("the watch ended: " ^ e)
                     | Ok paths ->
                         t.compiling <- true;
-                        let result = Lfm_agent.Service.verdict ~par project in
+                        (* The site as it is now (a page added or removed since start included),
+                           compiled off the event loop: pages, /_dev/ and the event stream keep
+                           answering, and /_dev/ can show the compile running. *)
+                        let result =
+                          Eio_unix.run_in_systhread (fun () -> Lfm_agent.Service.judge ~par root)
+                        in
                         t.compiling <- false;
                         (match result with
                         | Error why -> print ("not compiled: " ^ why)
-                        | Ok (v, how) ->
+                        | Ok (_, v, how) ->
                             (* The same sources as the verdict shown last (a folder touched, a file saved
                                unchanged): nothing to tell anyone. A stored verdict of other sources (an
                                edit undone, a known error again) is news. *)
