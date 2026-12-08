@@ -25,6 +25,9 @@ struct SerializeOpts {
     skip_root_transform: bool,
     /// Leave the root background to CSS box painting rather than usvg
     skip_root_background: bool,
+    /// lfm: give every SVG element without an `id` the id `lfm-<node id>`, so the nodes of the
+    /// tree usvg builds from the source can be traced back to the document's elements
+    tag_ids: bool,
 }
 
 impl SerializeOpts {
@@ -35,6 +38,7 @@ impl SerializeOpts {
             xml_namespaces: false,
             skip_root_transform: false,
             skip_root_background: false,
+            tag_ids: false,
         }
     }
 }
@@ -163,6 +167,7 @@ impl Node {
             xml_namespaces: true,
             skip_root_transform: true,
             skip_root_background: true,
+            tag_ids: true,
         };
         self.write_outer_html_in_style(&mut output, opts, 0);
         output
@@ -280,6 +285,11 @@ impl Node {
                         }
                         writer.push_str("background-color:initial!important");
                     }
+                    writer.push('"');
+                }
+                if opts.tag_ids && data.name.ns == ns!(svg) && data.attr(local_name!("id")).is_none() {
+                    writer.push_str(" id=\"");
+                    writer.push_str(&crate::node::svg::lfm_id(self.id));
                     writer.push('"');
                 }
                 if opts.skip_root_background

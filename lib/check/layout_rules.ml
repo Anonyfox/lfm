@@ -232,76 +232,6 @@ let own_text d i =
   List.iter add (Dom.children d i);
   Buffer.contents b
 
-(* An SVG transform list's area scale: the product of its functions' determinants. A list that
-   does not parse, or overflows, scales by 1, as browsers ignore it. *)
-let transform_scale s =
-  let fns = String.split_on_char ')' s in
-  let det f =
-    match String.split_on_char '(' f with
-    | [ name; args ] -> (
-        let nums =
-          String.split_on_char ',' args
-          |> List.concat_map (String.split_on_char ' ')
-          |> List.filter_map (fun x -> float_of_string_opt (String.trim x))
-        in
-        match (String.trim name, nums) with
-        | "scale", [ s ] -> Some (s *. s)
-        | "scale", [ sx; sy ] -> Some (sx *. sy)
-        | "matrix", [ a; b; c; d; _; _ ] -> Some ((a *. d) -. (b *. c))
-        | ("translate" | "rotate" | "skewX" | "skewY"), _ -> Some 1.
-        | _ -> None)
-    | _ -> if String.trim f = "" then Some 1. else None
-  in
-  List.fold_left
-    (fun acc f -> match (acc, det f) with Some a, Some x -> Some (a *. x) | _ -> None)
-    (Some 1.) fns
-  |> Option.fold ~none:1. ~some:(fun x ->
-      let x = Float.abs x in
-      if Float.is_finite x then x else 1.)
-
-(* SVG elements whose content is never painted where it stands: names, descriptions, definitions
-   and the resources other elements reference. *)
-let unpainted =
-  [ "title"; "desc"; "metadata"; "defs"; "symbol"; "clipPath"; "mask"; "pattern"; "marker";
-    "linearGradient"; "radialGradient"; "filter"; "style"; "script" ]
-[@@ocamlformat "disable"]
-
-(* How much an SVG element's user units are scaled on screen: the outer svg's box over its viewBox,
-   and every transform attribute between them. [None] outside SVG, inside an element that is never
-   painted, or for an svg without a box. *)
-let svg_scale c v i =
-  let d = Ctx.dom c in
-  let rec outer i area =
-    if List.mem (Dom.name d i) unpainted then None
-    else
-      let p = Dom.parent d i in
-      let area =
-        match Dom.attr d i "transform" with Some t -> area *. transform_scale t | None -> area
-      in
-      if p >= 0 && Dom.foreign d p then outer p area else Some (i, area)
-  in
-  match if Dom.foreign d i then outer i 1. else None with
-  | None -> None
-  | Some (root, area) ->
-      let _, _, w, h = Styles.box c v root in
-      if w <= 2. || h <= 2. then None
-      else
-        let fit =
-          match Dom.attr d root "viewBox" with
-          | None -> 1.
-          | Some vb -> (
-              match
-                String.split_on_char ' ' (String.map (function ',' -> ' ' | ch -> ch) vb)
-                |> List.filter_map float_of_string_opt
-              with
-              | [ _; _; bw; bh ] when bw > 0. && bh > 0. ->
-                  if Dom.attr d root "preserveAspectRatio" = Some "none" then
-                    Float.sqrt (w /. bw *. (h /. bh))
-                  else Float.min (w /. bw) (h /. bh)
-              | _ -> 1.)
-        in
-        Some (fit *. Float.sqrt area)
-
 let small_check =
   Check.page "layout.small-text" [ small_text ] (fun c ->
       if Styles.available c then begin
@@ -319,20 +249,16 @@ let small_check =
                 && (not (Readable.never_shown (Dom.name d i) (Dom.attrs d i)))
                 && legible c v alpha i
               then
-                let scale =
-                  if Dom.foreign d i then svg_scale c v i
-                  else
-                    let _, _, w, h = Styles.box c v i in
-                    if w > 2. && h > 2. then Some 1. else None
-                in
-                match scale with
-                | None -> ()
-                | Some s -> (
-                    let size = Value.px0 (Styles.get c v i Styles.Font_size) *. s in
-                    if size > 0. && size < 9. then
-                      match Hashtbl.find_opt small i with
-                      | Some (s', _, _) when s' <= size -> ()
-                      | _ -> Hashtbl.replace small i (size, v, Text.squash text))
+                (* A box larger than 2 px: screen-reader helpers clipped to a pixel and what SVG
+                   never paints ([defs], [title]) have none. The size is what renders: the font
+                   size through every transform and an SVG's viewBox. *)
+                let _, _, w, h = Styles.box c v i in
+                if w > 2. && h > 2. then
+                  let size = Value.px0 (Styles.get c v i Styles.Font_size) *. Styles.scale c v i in
+                  if size > 0. && size < 9. then
+                    match Hashtbl.find_opt small i with
+                    | Some (s', _, _) when s' <= size -> ()
+                    | _ -> Hashtbl.replace small i (size, v, Text.squash text)
             done)
           screens;
         let found = Hashtbl.fold (fun i x acc -> (i, x) :: acc) small [] |> List.sort compare in
@@ -438,6 +364,25 @@ let%test "first screen: a page without any h1 is left to seo.headings" =
        (fun (_, m) -> Text.contains m "main heading")
        (Probe.found ~styled:true checks (page "<p>Text <a href=/x>link</a></p>")))
 
+let%test "small text: every transform counts, CSS or SVG, and spans size as their text" =
+  says
+    (page "<h1>T</h1><p style=\"font-size:12px;transform:scale(.5)\">shrunk text</p>")
+    "layout.small-text" "<p> (\"shrunk text\") at 6.0 px"
+  && says
+       (page
+          "<h1>T</h1><svg viewBox=\"0 0 100 50\" width=\"100\"><g \
+           style=\"transform:scale(.5)\"><text font-size=\"12\" y=\"20\">styled \
+           shrink</text></g></svg>")
+       "layout.small-text" "at 6.0 px"
+  && says
+       (page
+          "<h1>T</h1><svg viewBox=\"0 0 200 50\" width=\"100\"><text font-size=\"16\" \
+           y=\"20\"><tspan>span label</tspan></text></svg>")
+       "layout.small-text" "<tspan> (\"span label\") at 8.0 px"
+  && quiet
+       (page "<h1>T</h1><p style=\"font-size:8px;transform:scale(2)\">grown text</p>")
+       "layout.small-text"
+
 let%test "small text: under 9 px where it renders, SVG drawings scaled; helpers and big text pass" =
   says
     (page "<h1>T</h1><p style=\"font-size:8px\">fine print</p>")
@@ -471,18 +416,3 @@ let%test "small text: under 9 px where it renders, SVG drawings scaled; helpers 
   && says
        (page "<style>@media (min-width:1000px){p{font-size:7px}}</style><h1>T</h1><p>wide only</p>")
        "layout.small-text" "at 7.0 px on 1440×900"
-
-let%test "svg transform lists scale by their determinant; unknown functions by 1" =
-  transform_scale "scale(2)" = 4.
-  && transform_scale "translate(3 4) scale(.5, 2)" = 1.
-  && transform_scale "matrix(2 0 0 3 0 0)" = 6.
-  && transform_scale "wobble(2)" = 1.
-  && transform_scale "" = 1.
-
-let%prop "any transform list: a finite scale, never an exception [budget 100ms: random lists]" =
- fun (s : string) ->
-  List.for_all
-    (fun t ->
-      let x = transform_scale t in
-      Float.is_finite x && x >= 0.)
-    [ s; "scale(" ^ s ^ ")"; "matrix(" ^ s ^ ")"; "scale(1e308) scale(1e308)"; "scale(nan)" ]

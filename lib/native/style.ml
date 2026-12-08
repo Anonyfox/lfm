@@ -24,7 +24,7 @@ type doc = {
   names : int array;
   rows : int array;  (** Row [r]'s values: [rows.(r * props + p)]. *)
   row_of : int array;  (** [row_of.(v * elements + el)], [-1] when not rendered. *)
-  boxes : float array;  (** Four per element and variant. *)
+  boxes : float array;  (** Five per element and variant: the box, then the scale. *)
   animations : (string, int) Hashtbl.t;
       (** Each animation used: 1 moves things, 2 starts invisible. *)
   custom : (string * string) list;  (** The root's and body's custom properties, any variant. *)
@@ -75,7 +75,7 @@ let read s =
   let names = Array.init elements (fun _ -> id ()) in
   let r = count (4 * max 1 props) in
   let rows = Array.init (r * props) (fun _ -> id ()) in
-  if variants * elements > (n - !pos) / 20 then malformed "fewer rows and boxes than elements";
+  if variants * elements > (n - !pos) / 24 then malformed "fewer rows and boxes than elements";
   let row_of =
     Array.init (variants * elements) (fun _ ->
         let x = u32 () in
@@ -83,7 +83,7 @@ let read s =
   in
   let boxes =
     Array.init
-      (4 * variants * elements)
+      (5 * variants * elements)
       (fun _ ->
         let f = Int32.float_of_bits (String.get_int32_le s !pos) in
         pos := !pos + 4;
@@ -255,8 +255,10 @@ let pseudo_box d ~variant i kind =
   | None -> (0., 0., 0., 0.)
 
 let box d ~variant i =
-  let k = 4 * ((variant * d.elements) + i) in
+  let k = 5 * ((variant * d.elements) + i) in
   (d.boxes.(k), d.boxes.(k + 1), d.boxes.(k + 2), d.boxes.(k + 3))
+
+let scale d ~variant i = d.boxes.((5 * ((variant * d.elements) + i)) + 4)
 
 (* ── Tests: through the real archive ── *)
 
@@ -338,6 +340,32 @@ let%test "boxes follow each viewport; elements are in lfm's order" =
   let _, y, _, h = box d ~variant:0 (find d "h1") in
   w0 = 390. && w2 = 1440. && y > 0. && h > 0.
   && List.init (elements d) (name_of d) = [ "html"; "head"; "body"; "main"; "p"; "section"; "h1" ]
+
+let%test "boxes are where things show: transforms, inline fragments, SVG internals; text measures" =
+  let d =
+    styled ~props:[ "width" ]
+      "<body style=margin:0><p style=\"width:100px;margin:0\">aaa <a href=#>two words link \
+       here</a> bb</p><div style=\"width:50px;transform:translateX(30px) scale(2)\">x</div><svg \
+       viewBox=\"0 0 100 50\" width=\"200\" style=\"display:block\"><defs><rect id=r width=\"9\" \
+       height=\"9\"/></defs><g transform=\"translate(10 5)\"><rect width=\"20\" \
+       height=\"10\"/></g><text y=\"40\" font-size=\"10\">label</text></svg>"
+  in
+  let at n = find d n in
+  let ax, _, aw, ah = box d ~variant:0 (at "a") in
+  let dx, _, dw, _ = box d ~variant:0 (at "div") in
+  let _, sy, _, _ = box d ~variant:0 (at "svg") in
+  let gx, gy, gw, gh = box d ~variant:0 (at "g") in
+  let _, _, tw, th = box d ~variant:0 (at "text") in
+  let _, _, dfw, _ = box d ~variant:0 (at "defs") in
+  ax >= 0. && aw > 20.
+  && ah > 30. (* the link wraps: two lines or more *)
+  && dx = 5. && dw = 100.
+  && scale d ~variant:0 (at "div") = 2.
+  && gx = 20.
+  && gy = sy +. 10.
+  && gw = 40. && gh = 20.
+  && scale d ~variant:0 (at "text") = 2.
+  && tw > 0. && th > 0. && dfw = 0.
 
 let%test "scripting is on, as in browsers: noscript in head holds text, so the trees align" =
   let d =

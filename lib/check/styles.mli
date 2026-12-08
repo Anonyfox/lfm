@@ -90,6 +90,10 @@ val box : Ctx.t -> variant -> int -> float * float * float * float
     applied, an inline element's line fragments joined ({!Lfm_native.Style.box}); zeros without
     styles. *)
 
+val scale : Ctx.t -> variant -> int -> float
+(** How much the element's own units are scaled on the page ({!Lfm_native.Style.scale}): a font size
+    times it is the size text renders at. 1 without styles. *)
+
 val animation : Ctx.t -> string -> Lfm_native.Style.animation option
 (** An [@keyframes] animation the page runs, by name. *)
 

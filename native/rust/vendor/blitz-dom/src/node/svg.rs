@@ -263,3 +263,9 @@ fn view_box_transform(
     let ty = (height - view_box.height() * sy) * align_y - view_box.y() * sy;
     usvg::Transform::from_row(sx, 0.0, 0.0, sy, tx, ty)
 }
+
+/// lfm: the id an inline SVG's element without an `id` carries in the source usvg parses: its
+/// usvg node is found by it.
+pub fn lfm_id(id: crate::NodeId) -> String {
+    format!("lfm-{}", id.as_u64())
+}

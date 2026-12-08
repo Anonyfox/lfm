@@ -61,6 +61,16 @@ pub(crate) static FONT_DB: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
     for font in SVG_FONTS.get().into_iter().flatten() {
         db.load_font_source(fontdb::Source::Binary(Arc::clone(font)));
     }
+    // lfm: every generic family names the first font given, as in the HTML font context; fontdb's
+    // defaults name system fonts ("Times New Roman"), so text naming none was dropped.
+    let first: Option<String> = db.faces().next().and_then(|f| f.families.first()).map(|(n, _)| n.clone());
+    if let Some(name) = first {
+        db.set_serif_family(name.clone());
+        db.set_sans_serif_family(name.clone());
+        db.set_monospace_family(name.clone());
+        db.set_cursive_family(name.clone());
+        db.set_fantasy_family(name);
+    }
     Arc::new(db)
 });
 

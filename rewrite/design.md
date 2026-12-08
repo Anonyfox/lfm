@@ -3742,8 +3742,16 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **Checked on horizon's 20 built pages**: one finding remains, SVG labels at 8.96 px, the size
      Chrome measures. 137 → 145 check tests; budgets: one page 21 ms, 150 pages cold 254–280 ms, warm
      207 ms.
-   - **Open in this slice's area**: the elements inside an inline SVG have no boxes yet (only the svg
-     itself); `transform: scale()` on HTML text is not yet applied to its font size.
+   - **Every element has a scale and SVG internals have boxes.** Each box carries the scale from the
+     element's own units to the page (the square root of its transforms' area scale): CSS transforms
+     for HTML, and inside an inline SVG the viewBox fit times usvg's own transforms. Blitz's SVG
+     serialiser tags elements without an id (`lfm-<node>`) so usvg's nodes trace back to them; a
+     group usvg leaves out spans its children, a span takes its text's box, and what SVG never
+     paints (`defs`, `title`) has none. `layout.small-text` multiplies font size by scale for every
+     element, so its own transform-attribute parser went away.
+   - **usvg's font database named system fonts for every generic family**, so SVG text without a
+     shipped font was dropped entirely (no box, nothing in frames). Its generic families are the
+     fallback now, as in the HTML font context.
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

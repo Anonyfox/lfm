@@ -15,10 +15,11 @@
 //! - V × E row ids, `u32::MAX` where the element has no box (`display: none` or inside it,
 //!   template content). The variants: each viewport in light, each in dark, then the first viewport
 //!   in light with reduced motion requested;
-//! - V × E boxes of four f32: x, y, width, height of the border box where it shows, in CSS pixels
-//!   from the page's top left: after every 2D transform, and for an inline element without a box of
-//!   its own the union of its line fragments, as `getBoundingClientRect` answers on the unscrolled
-//!   page;
+//! - V × E boxes of five f32: x, y, width, height of the border box where it shows, in CSS pixels
+//!   from the page's top left: after every 2D transform, for an inline element without a box of its
+//!   own the union of its line fragments, inside an inline SVG the bounds usvg paints, as
+//!   `getBoundingClientRect` answers on the unscrolled page; then the scale from the element's own
+//!   units to the page's (the square root of its transforms' area scale), which sizes its text;
 //! - the animations the page runs: count A, then each as its name's string id and flags (1: it
 //!   moves things, changing a position or transform; 2: its first frame is invisible).
 //!
@@ -179,6 +180,18 @@ impl Affine {
 
     fn translate(x: f64, y: f64) -> Affine { Affine([1.0, 0.0, 0.0, 1.0, x, y]) }
 
+    /// How much the map scales lengths: the square root of how much it scales areas.
+    fn scale(self) -> f32 {
+        let [a, b, c, d, _, _] = self.0;
+        (a * d - b * c).abs().sqrt() as f32
+    }
+
+    /// A box after the map: x, y, width, height of its bounds, and the map's scale.
+    fn place(self, x0: f64, y0: f64, x1: f64, y1: f64) -> [f32; 5] {
+        let [x, y, w, h] = self.bbox(x0, y0, x1, y1);
+        [x, y, w, h, self.scale()]
+    }
+
     /// The bounding box of a rectangle after the map: x, y, width, height.
     fn bbox(self, x0: f64, y0: f64, x1: f64, y1: f64) -> [f32; 4] {
         let [a, b, c, d, e, f] = self.0;
@@ -213,7 +226,7 @@ fn placed(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>) ->
 /// The boxes of inline elements that have none of their own (a link or a span in a paragraph): the
 /// union of their fragments on every line, in their inline root's box, as `getBoundingClientRect`
 /// answers for them. One walk of each inline root's lines serves every element inside it.
-fn inline_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affine>) -> HashMap<NodeId, [f32; 4]> {
+fn inline_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affine>) -> HashMap<NodeId, [f32; 5]> {
     use parley::PositionedLayoutItem;
     let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::new();
     let mut roots: Vec<NodeId> = Vec::new();
@@ -263,18 +276,90 @@ fn inline_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, A
         let at = placed(doc, root_id, memo);
         for (&id, r) in &spans {
             let f = |v: f64| v / scale;
-            out.insert(id, at.bbox(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])));
+            out.insert(id, at.place(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])));
         }
     }
     out
 }
 
-/// A node's box on the page: its own border box where it has one, its line fragments' union where
-/// it is an inline element without one.
-fn place(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>, inline: &HashMap<NodeId, [f32; 4]>) -> [f32; 4] {
+/// The elements inside inline SVGs, which have no layout boxes: each painted one's bounds and scale
+/// from the tree usvg built of its svg (Blitz tags the elements without an id, see `lfm_id`), mapped
+/// through the svg's viewBox and its place on the page. A group usvg left out spans its children; a
+/// text's spans take the text's box; what is never painted (`defs`, `title`…) has none.
+fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affine>) -> HashMap<NodeId, [f32; 5]> {
+    use blitz_dom::node::ImageData;
+    use resvg::usvg;
+    let mut out = HashMap::new();
+    for &root in ids {
+        let Some(node) = doc.get_node(root) else { continue };
+        let Some(ImageData::Svg(svg)) = node.element_data().and_then(|e| e.image_data()) else { continue };
+        let l = node.final_layout();
+        let (cx, cy) = (l.padding.left + l.border.left, l.padding.top + l.border.top);
+        let cw = l.size.width - cx - l.padding.right - l.border.right;
+        let ch = l.size.height - cy - l.padding.bottom - l.border.bottom;
+        if cw <= 0.0 || ch <= 0.0 { continue; }
+        let t = svg.viewport_transform(cw, ch);
+        let vt = Affine([t.sx as f64, t.ky as f64, t.kx as f64, t.sy as f64, t.tx as f64, t.ty as f64]);
+        let base = placed(doc, root, memo).then(Affine::translate(cx as f64, cy as f64)).then(vt);
+        // The elements of this svg by the id they carry in usvg's source.
+        let mut by_id: HashMap<String, NodeId> = HashMap::new();
+        let mut stack: Vec<NodeId> = node.children.iter().copied().collect();
+        while let Some(id) = stack.pop() {
+            let Some(n) = doc.get_node(id) else { continue };
+            let Some(e) = n.element_data() else { continue };
+            by_id.entry(e.attr(blitz_dom::local_name!("id")).map(str::to_string).unwrap_or_else(|| blitz_dom::node::lfm_id(id)))
+                .or_insert(id);
+            stack.extend(n.children.iter().copied());
+        }
+        fn walk(g: &usvg::Group, f: &mut dyn FnMut(&usvg::Node)) {
+            for child in g.children() {
+                f(child);
+                if let usvg::Node::Group(g) = child { walk(g, f); }
+            }
+        }
+        let mut found: HashMap<NodeId, [f32; 5]> = HashMap::new();
+        walk(svg.tree.root(), &mut |n| {
+            let Some(&id) = by_id.get(n.id()) else { return };
+            let Some(r) = n.abs_bounding_box() else { return };
+            let t = n.abs_transform();
+            let own = Affine([t.sx as f64, t.ky as f64, t.kx as f64, t.sy as f64, t.tx as f64, t.ty as f64]);
+            let [x, y, w, h] = base.bbox(r.left() as f64, r.top() as f64, r.right() as f64, r.bottom() as f64);
+            found.entry(id).or_insert([x, y, w, h, base.then(own).scale()]);
+        });
+        // The rest, children before parents: groups span what they hold, spans take their text's box.
+        fn fill(doc: &BaseDocument, id: NodeId, text: Option<[f32; 5]>, found: &HashMap<NodeId, [f32; 5]>, out: &mut HashMap<NodeId, [f32; 5]>) -> Option<[f32; 5]> {
+            let n = doc.get_node(id)?;
+            let e = n.element_data()?;
+            let own = found.get(&id).copied().or(text);
+            let in_text = if &*e.name.local == "text" { own } else { text };
+            let mut union: Option<[f32; 5]> = None;
+            for &c in &n.children {
+                if let Some(b) = fill(doc, c, in_text, found, out) {
+                    union = Some(match union {
+                        None => b,
+                        Some(u) => {
+                            let (l, t) = (u[0].min(b[0]), u[1].min(b[1]));
+                            let (r, bt) = ((u[0] + u[2]).max(b[0] + b[2]), (u[1] + u[3]).max(b[1] + b[3]));
+                            [l, t, r - l, bt - t, u[4]]
+                        }
+                    });
+                }
+            }
+            let b = own.or(union)?;
+            out.insert(id, b);
+            Some(b)
+        }
+        for &c in &node.children { fill(doc, c, None, &found, &mut out); }
+    }
+    out
+}
+
+/// A node's box on the page and its scale: its own border box where it has one, its line fragments'
+/// union where it is an inline element without one, usvg's bounds inside an inline SVG.
+fn place(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>, inline: &HashMap<NodeId, [f32; 5]>) -> [f32; 5] {
     if let Some(&b) = inline.get(&id) { return b; }
-    let Some(size) = doc.get_node(id).map(|n| n.final_layout().size) else { return [0.0; 4] };
-    placed(doc, id, memo).bbox(0.0, 0.0, size.width as f64, size.height as f64)
+    let Some(size) = doc.get_node(id).map(|n| n.final_layout().size) else { return [0.0; 5] };
+    placed(doc, id, memo).place(0.0, 0.0, size.width as f64, size.height as f64)
 }
 
 /// What moves an element on screen: an animation changing one of these moves it.
@@ -495,7 +580,8 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     // One variant's rows and boxes, as the document is styled now.
     let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, variant: usize| {
         let mut memo = HashMap::with_capacity(ids.len());
-        let inline = inline_boxes(doc, &ids, &mut memo);
+        let mut inline = inline_boxes(doc, &ids, &mut memo);
+        inline.extend(svg_boxes(doc, &ids, &mut memo));
         // A style's row, serialised the first time it is seen.
         let mut row_of = |styles: &style::servo_arc::Arc<style::properties::ComputedValues>, id: NodeId| match seen.get(&key(styles)) {
             Some(&(r, _)) => r,
@@ -518,7 +604,7 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
             // No box: inside `display: none` (unstyled), or `display: none` itself.
             let Some(styles) = node.primary_styles().filter(|s| !s.get_box().display.is_none()) else {
                 rows.push(u32::MAX);
-                boxes.extend([0f32; 4]);
+                boxes.extend([0f32; 5]);
                 continue;
             };
             let row = row_of(&styles, id);
@@ -531,8 +617,8 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
                 let Some(styles) = p.primary_styles().filter(|s| !s.get_box().display.is_none()) else { continue };
                 let row = row_of(&styles, pid);
                 drop(styles);
-                let b = place(doc, pid, &mut memo, &inline);
-                pseudos.entry((k as u32, kind)).or_insert_with(|| vec![(u32::MAX, [0f32; 4]); nv])[variant] = (row, b);
+                let [x, y, w, h, _] = place(doc, pid, &mut memo, &inline);
+                pseudos.entry((k as u32, kind)).or_insert_with(|| vec![(u32::MAX, [0f32; 4]); nv])[variant] = (row, [x, y, w, h]);
             }
         }
         for &id in &roots {
@@ -573,7 +659,7 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
         capture(&doc, &mut rows, &mut boxes, nv - 1);
     } else {
         rows.extend_from_within(..ids.len());
-        boxes.extend_from_within(..4 * ids.len());
+        boxes.extend_from_within(..5 * ids.len());
     }
     // The variants copied above copy their pseudo-elements too.
     let vp = viewports.len();

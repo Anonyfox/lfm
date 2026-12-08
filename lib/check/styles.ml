@@ -255,6 +255,7 @@ let custom c = match Ctx.styles c with Some d -> S.custom d | None -> []
 let box c v i =
   match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
 
+let scale c v i = match Ctx.styles c with Some d -> S.scale d ~variant:(variant v) i | None -> 1.
 let hover_lifted c = match Ctx.styles c with Some d -> S.hover_lifted d | None -> (0, None)
 
 type pseudo = S.pseudo = Before | After

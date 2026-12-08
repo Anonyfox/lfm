@@ -85,7 +85,14 @@ val base : doc -> string
 val box : doc -> variant:int -> int -> float * float * float * float
 (** The border box where it shows, as [getBoundingClientRect] answers on the unscrolled page: x, y
     from the page's top left, width, height, in CSS pixels, after every 2D transform; for an inline
-    element without a box of its own (a link in a paragraph), the union of its line fragments. *)
+    element without a box of its own (a link in a paragraph), the union of its line fragments;
+    inside an inline SVG, the bounds usvg paints (none for what is never painted, such as [defs] or
+    [title]). *)
+
+val scale : doc -> variant:int -> int -> float
+(** How much the element's own units are scaled on the page: 1 without transforms, the root svg's
+    viewBox fit times every transform inside an SVG. A font size times it is the size text renders
+    at; 0 when the element is not rendered. *)
 
 val hover_lifted : doc -> int * int option
 (** How many elements a [:hover] rule moves up (a [transform] or [translate] that lifts it), and the
