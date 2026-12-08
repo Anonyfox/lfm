@@ -251,18 +251,34 @@ let read (cfg : C.t) =
             match (html, what, re, in_scope, error, exactly, min, max) with
             | Some html, Some (k, v), Some _, Ok in_scope, Some error, Ok exactly, Ok min, Ok max
               when !ok ->
-                let what =
-                  match k with "regex" -> `Regex v | "snippet" -> `Snippet v | _ -> `Phrase v
+                (* Validated above: what the type below cannot hold was reported. *)
+                let target : Lfm_check.Page.target =
+                  if html then
+                    Markup
+                      {
+                        what =
+                          (match k with
+                          | "regex" -> `Regex v
+                          | "snippet" -> `Snippet v
+                          | _ -> `Phrase v);
+                        before =
+                          (match before with
+                          | Some "</head>" -> Some `Head
+                          | Some _ -> Some `Body
+                          | None -> None);
+                      }
+                  else
+                    Copy { what = (if k = "regex" then `Regex v else `Phrase v); scope = in_scope }
+                in
+                let count : Lfm_check.Page.count =
+                  match exactly with
+                  | Some e -> Exactly e
+                  | None -> Range { min = Option.value ~default:1 min; max }
                 in
                 [
                   {
-                    Lfm_check.Page.what;
-                    html;
-                    before;
-                    exactly;
-                    min;
-                    max;
-                    in_scope;
+                    Lfm_check.Page.target;
+                    count;
                     error;
                     hint = Option.value ~default:"" (text e "hint");
                   };
@@ -329,7 +345,23 @@ let%test "valid entries are read" =
   && List.length copy.bans = 2
   && (List.hd copy.bans).ban.phrase = "hidden gem"
   && List.length copy.requires = 2
-  && (List.hd copy.requires).before = Some "</body>"
+  && (match copy.requires with
+    | [
+     {
+       target = Markup { what = `Snippet "beacon.min.js"; before = Some `Body };
+       count = Exactly 1;
+       error = true;
+       _;
+     };
+     {
+       target = Copy { what = `Phrase "Privacy"; scope = None };
+       count = Range { min = 1; max = Some 2 };
+       error = false;
+       _;
+     };
+    ] ->
+        true
+    | _ -> false)
   && copy.allow = [ { rule = "copy.superlative"; phrase = "Traumhaft Hotel" } ]
 
 let%test "every mistake is named at its key, and the entry is left out" =

@@ -23,17 +23,19 @@ type ban = {
 }
 (** A [copyBans] entry: wording the project bans. *)
 
-type require = {
-  what : [ `Phrase of string | `Regex of string | `Snippet of string ];
-  html : bool;  (** [scope: "html"]: counted in the page's bytes, not its copy. *)
-  before : string option;  (** In the HTML before [</head>] or [</body>] only. *)
-  exactly : int option;
-  min : int option;
-  max : int option;
-  in_scope : Selector.t option;
-  error : bool;
-  hint : string;
-}
+type count = Exactly of int | Range of { min : int; max : int option }
+
+(** Where a requirement counts: in the visible copy (inside elements a selector matches, if it has
+    one), or in the page's markup (before [</head>] or [</body>], if it says so). A snippet is
+    markup only. *)
+type target =
+  | Copy of { what : [ `Phrase of string | `Regex of string ]; scope : Selector.t option }
+  | Markup of {
+      what : [ `Phrase of string | `Snippet of string | `Regex of string ];
+      before : [ `Head | `Body ] option;
+    }
+
+type require = { target : target; count : count; error : bool; hint : string }
 (** A [copyRequires] entry: wording or markup each page must hold, a number of times. *)
 
 type copy = { allow : Copy_engine.allow list; bans : ban list; requires : require list }

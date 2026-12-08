@@ -328,53 +328,55 @@ let engine_check =
       List.iter
         (fun (r : Page.require) ->
           let count =
-            if r.html then
-              let raw = (Ctx.page c).bytes in
-              let raw =
-                match r.before with
-                | Some tag -> (
-                    match Text.find (String.lowercase_ascii raw) tag with
-                    | Some k -> String.sub raw 0 k
-                    | None -> raw)
-                | None -> raw
-              in
-              match r.what with
-              | `Snippet s | `Phrase s ->
-                  let rec n k acc =
-                    match Text.find ~from:k raw s with
-                    | Some j -> n (j + String.length s) (acc + 1)
-                    | None -> acc
-                  in
-                  if s = "" then 0 else n 0 0
-              | `Regex re -> (
-                  match Lfm_native.Regex.scan [ re ] [ raw ] with
-                  | Ok [| Ok [| ms |] |] -> List.length ms
-                  | _ -> 0)
-            else
-              let segs =
-                match r.in_scope with Some s -> Array.of_list (segments ~scope:s d) | None -> all
-              in
-              let ban =
-                match r.what with
-                | `Regex re -> { Copy_engine.phrase = ""; regex = re }
-                | `Phrase p | `Snippet p -> { phrase = p; regex = "" }
-              in
-              List.length (answered c (Copy_engine.bans [ ban ] (Array.map (fun s -> s.text) segs)))
+            match r.target with
+            | Markup { what; before } -> (
+                let raw = (Ctx.page c).bytes in
+                let raw =
+                  match before with
+                  | Some at -> (
+                      let tag = match at with `Head -> "</head>" | `Body -> "</body>" in
+                      match Text.find (String.lowercase_ascii raw) tag with
+                      | Some k -> String.sub raw 0 k
+                      | None -> raw)
+                  | None -> raw
+                in
+                match what with
+                | `Snippet s | `Phrase s ->
+                    let rec n k acc =
+                      match Text.find ~from:k raw s with
+                      | Some j -> n (j + String.length s) (acc + 1)
+                      | None -> acc
+                    in
+                    if s = "" then 0 else n 0 0
+                | `Regex re -> (
+                    match Lfm_native.Regex.scan [ re ] [ raw ] with
+                    | Ok [| Ok [| ms |] |] -> List.length ms
+                    | _ -> 0))
+            | Copy { what; scope } ->
+                let segs =
+                  match scope with Some s -> Array.of_list (segments ~scope:s d) | None -> all
+                in
+                let ban =
+                  match what with
+                  | `Regex re -> { Copy_engine.phrase = ""; regex = re }
+                  | `Phrase p -> { phrase = p; regex = "" }
+                in
+                List.length
+                  (answered c (Copy_engine.bans [ ban ] (Array.map (fun s -> s.text) segs)))
           in
-          let lo = Option.value ~default:1 r.min in
           let ok, expected =
-            match (r.exactly, r.max) with
-            | Some e, _ -> (count = e, "exactly " ^ times e)
-            | None, Some hi ->
-                (count >= lo && count <= hi, Printf.sprintf "between %d and %d times" lo hi)
-            | None, None -> (count >= lo, "at least " ^ times lo)
+            match r.count with
+            | Exactly e -> (count = e, "exactly " ^ times e)
+            | Range { min; max = Some hi } ->
+                (count >= min && count <= hi, Printf.sprintf "between %d and %d times" min hi)
+            | Range { min; max = None } -> (count >= min, "at least " ^ times min)
           in
           if not ok then
             let kind, entry =
-              match r.what with
-              | `Phrase p -> ("phrase", p)
-              | `Regex x -> ("regex", x)
-              | `Snippet s -> ("snippet", s)
+              match r.target with
+              | Copy { what = `Phrase p; _ } | Markup { what = `Phrase p; _ } -> ("phrase", p)
+              | Copy { what = `Regex x; _ } | Markup { what = `Regex x; _ } -> ("regex", x)
+              | Markup { what = `Snippet s; _ } -> ("snippet", s)
             in
             Ctx.report c
               (if r.error then required else wanted)
@@ -630,9 +632,7 @@ let%test "bans and requirements, with scopes and severities" =
   let ban ?scope ~error phrase =
     { Page.ban = { Copy_engine.phrase; regex = "" }; scope; error; hint = "" }
   in
-  let req ?(html = false) ?exactly ?min what ~error =
-    { Page.what; html; before = None; exactly; min; max = None; in_scope = None; error; hint = "" }
-  in
+  let req target count ~error = { Page.target; count; error; hint = "" } in
   let sel s = match Selector.parse s with Ok t -> Some t | Error _ -> None in
   let page =
     {|<body><main><p>Cheap tricks here.</p></main><footer><p>cheap footer</p></footer><script src="https://plausible.io/js/script.js"></script></body>|}
@@ -657,13 +657,27 @@ let%test "bans and requirements, with scopes and severities" =
             {
               Page.no_copy with
               requires =
-                [ req ~html:true ~exactly:1 (`Snippet "plausible.io/js/script.js") ~error:true ];
+                [
+                  req
+                    (Markup { what = `Snippet "plausible.io/js/script.js"; before = None })
+                    (Exactly 1) ~error:true;
+                ];
             }
           page)
        "copy.required"
   && has
        (found
-          ~copy:{ Page.no_copy with requires = [ req ~min:2 (`Phrase "tricks") ~error:false ] }
+          ~copy:
+            {
+              Page.no_copy with
+              requires =
+                [
+                  req
+                    (Copy { what = `Phrase "tricks"; scope = None })
+                    (Range { min = 2; max = None })
+                    ~error:false;
+                ];
+            }
           page)
        "copy.wanted"
        "asks for the phrase \"tricks\" at least twice on each page; this page has it once"
