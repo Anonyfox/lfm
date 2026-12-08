@@ -113,7 +113,11 @@ let rules =
 
 (* ── Reading the head ── *)
 
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_head = Tag.v "head"
+let t_link = Tag.v "link"
+let t_meta = Tag.v "meta"
+let t_script = Tag.v "script"
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
 
 let key d i =
@@ -121,7 +125,7 @@ let key d i =
   | "" -> String.lowercase_ascii (String.trim (attr d i "name"))
   | k -> k
 
-let rec in_head d i = i >= 0 && (html d i "head" || in_head d (Dom.parent d i))
+let rec in_head d i = i >= 0 && (Dom.is d i t_head || in_head d (Dom.parent d i))
 
 type page = {
   c : Ctx.t;
@@ -253,7 +257,7 @@ let discovery_check p =
   for i = 0 to Dom.length p.d - 1 do
     if
       (not (Dom.in_template p.d i))
-      && html p.d i "meta"
+      && Dom.is p.d i t_meta
       && Text.equal_ci (attr p.d i "http-equiv") "content-security-policy"
       && List.exists
            (fun dir ->
@@ -267,7 +271,7 @@ let discovery_check p =
         ~fix:"Send it as an HTTP header on the player's route.";
     if
       (not (Dom.in_template p.d i))
-      && html p.d i "link"
+      && Dom.is p.d i t_link
       && List.exists (Text.equal_ci "alternate") (A11y.words (attr p.d i "rel"))
       && List.mem
            (String.lowercase_ascii (attr p.d i "type"))
@@ -480,8 +484,8 @@ let discord_check p =
       (fun i ->
         (not (Dom.in_template p.d i))
         && (not (Dom.foreign p.d i))
-        && ((html p.d i "script" && attr p.d i "id" = "discord:component-embed")
-           || html p.d i "link"
+        && ((Dom.is p.d i t_script && attr p.d i "id" = "discord:component-embed")
+           || Dom.is p.d i t_link
               && List.exists
                    (Text.equal_ci "discord:component-embed")
                    (A11y.words (attr p.d i "rel"))))
@@ -513,7 +517,7 @@ let discord_check p =
           bad "The Discord component embed has another type than JSON."
             "Use type=\"application/json\".");
       let payload =
-        if html p.d el "link" then begin
+        if Dom.is p.d el t_link then begin
           let href = attr p.d el "href" in
           if not (public href) then (
             url_error p el discord href "The Discord JSON link" ~https:false;
@@ -788,7 +792,7 @@ let check =
       let metas =
         List.filter_map
           (fun i ->
-            if html d i "meta" && not (Dom.in_template d i) then Some (key d i, i) else None)
+            if Dom.is d i t_meta && not (Dom.in_template d i) then Some (key d i, i) else None)
           (List.init (Dom.length d) Fun.id)
       in
       let base =

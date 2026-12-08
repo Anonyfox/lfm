@@ -63,7 +63,8 @@ let mime_matches mime k =
 
 (* ── The check ── *)
 
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_link = Tag.v "link"
 
 let rel d i token =
   List.exists (Text.equal_ci token) (A11y.words (Option.value ~default:"" (Dom.attr d i "rel")))
@@ -175,14 +176,14 @@ let check =
           (* Stylesheets lfm cannot read (another origin) may use any preloaded font. *)
           let unknown_css = ref false and preloads = ref 0 in
           for i = 0 to Dom.length d - 1 do
-            if html d i "link" && not (Dom.inactive d i) then begin
+            if Dom.is d i t_link && not (Dom.inactive d i) then begin
               let href = Option.value ~default:"" (Dom.attr d i "href") in
               if rel d i "stylesheet" && (Ctx.page c).asset (resolve href) = None then
                 unknown_css := true
             end
           done;
           for i = 0 to Dom.length d - 1 do
-            if html d i "link" && (not (Dom.inactive d i)) && rel d i "preload" then begin
+            if Dom.is d i t_link && (not (Dom.inactive d i)) && rel d i "preload" then begin
               let href = Option.value ~default:"" (Dom.attr d i "href") in
               let url = resolve href in
               let faces = Hashtbl.find_all used url in

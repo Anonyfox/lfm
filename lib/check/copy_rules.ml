@@ -232,11 +232,14 @@ let times = function
   | 2 -> "twice"
   | n -> Printf.sprintf "%d times" n
 
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_html = Tag.v "html"
+let t_meta = Tag.v "meta"
+let t_title = Tag.v "title"
 
 let page_language c =
   let d = Ctx.dom c in
-  match first d (fun i -> html d i "html") with
+  match first d (fun i -> Dom.is d i t_html) with
   | Some i -> Option.value ~default:"" (Dom.attr d i "lang")
   | None -> ""
 
@@ -268,9 +271,9 @@ let engine_check =
         List.filter_map
           (fun i ->
             let text =
-              if html d i "title" then Some (Dom.text d i)
+              if Dom.is d i t_title then Some (Dom.text d i)
               else if
-                html d i "meta"
+                Dom.is d i t_meta
                 && (Dom.attr d i "name" = Some "description"
                    || List.mem
                         (Option.value ~default:"" (Dom.attr d i "property"))

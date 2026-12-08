@@ -37,7 +37,12 @@ let media =
        start playback on a gesture."
 
 let rules = [ forms; disclosures; summary; media ]
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_dialog = Tag.v "dialog"
+let t_form = Tag.v "form"
+let t_select = Tag.v "select"
+let t_summary = Tag.v "summary"
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
 let lower_trim s = String.lowercase_ascii (String.trim s)
 
@@ -78,9 +83,9 @@ let html_number s =
 let form_owner c i =
   let d = Ctx.dom c in
   if Dom.has d i "form" then
-    match A11y.target c (attr d i "form") with Some t when html d t "form" -> t | _ -> -1
+    match A11y.target c (attr d i "form") with Some t when Dom.is d t t_form -> t | _ -> -1
   else
-    let rec up p = if p < 0 then -1 else if html d p "form" then p else up (Dom.parent d p) in
+    let rec up p = if p < 0 then -1 else if Dom.is d p t_form then p else up (Dom.parent d p) in
     up (Dom.parent d i)
 
 let forms_check =
@@ -99,7 +104,7 @@ let forms_check =
             (not (Dom.has d i "type"))
             && (not (Dom.has d i "command" || Dom.has d i "commandfor"))
             && (let p = Dom.parent d i in
-                not (p >= 0 && html d p "select"))
+                not (p >= 0 && Dom.is d p t_select))
             && form_owner c i >= 0
           then
             report "This button submits its form, because it has no type."
@@ -147,7 +152,7 @@ let details_check =
       if not (Dom.in_template d i) then begin
         let rec summaries k acc =
           if k < 0 then List.rev acc
-          else summaries (Dom.next_sibling d k) (if html d k "summary" then k :: acc else acc)
+          else summaries (Dom.next_sibling d k) (if Dom.is d k t_summary then k :: acc else acc)
         in
         match summaries (Dom.first_child d i) [] with
         | [] ->
@@ -175,7 +180,7 @@ let commands_check =
             let want =
               if
                 List.mem command [ "show-modal"; "close"; "request-close" ]
-                && not (html d t "dialog")
+                && not (Dom.is d t t_dialog)
               then Some "a <dialog>"
               else if
                 List.mem command [ "show-popover"; "hide-popover"; "toggle-popover" ]

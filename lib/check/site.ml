@@ -153,8 +153,12 @@ let copy_summary c =
   in
   (long, triplet, (lang, blocks))
 
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
-let rec in_head d i = i >= 0 && (html d i "head" || in_head d (Dom.parent d i))
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_head = Tag.v "head"
+let t_link = Tag.v "link"
+let t_meta = Tag.v "meta"
+let t_title = Tag.v "title"
+let rec in_head d i = i >= 0 && (Dom.is d i t_head || in_head d (Dom.parent d i))
 
 let error_page file =
   let base = Filename.basename file in
@@ -186,10 +190,10 @@ let summarize c =
   let title =
     Option.map
       (fun i -> item i (A11y.squash (Dom.text d i)))
-      (first (fun i -> html d i "title" && in_head d i))
+      (first (fun i -> Dom.is d i t_title && in_head d i))
   in
   let meta name i =
-    html d i "meta"
+    Dom.is d i t_meta
     && Text.equal_ci (String.trim (Option.value ~default:"" (Dom.attr d i "name"))) name
   in
   let description =
@@ -200,7 +204,7 @@ let summarize c =
   let canonical =
     Option.bind
       (first (fun i ->
-           html d i "link" && in_head d i
+           Dom.is d i t_link && in_head d i
            && List.exists (Text.equal_ci "canonical")
                 (A11y.words (Option.value ~default:"" (Dom.attr d i "rel")))))
       (fun i ->

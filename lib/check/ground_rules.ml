@@ -32,7 +32,11 @@ let fix =
    parchment and notebook decoration."
 
 let light = List.filter (fun (v : Styles.variant) -> not (v.dark || v.reduced_motion)) Styles.all
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_body = Tag.v "body"
+let t_html = Tag.v "html"
+let t_main = Tag.v "main"
 
 (* ── Values ── *)
 
@@ -228,7 +232,7 @@ let ground_check =
             for i = 0 to n - 1 do
               if (not (Dom.foreign d i)) && (not (Dom.in_template d i)) && not (Dom.closed d i) then begin
                 let get = Styles.get c v i in
-                let page_ground = html d i "html" || html d i "body" || html d i "main" in
+                let page_ground = Dom.is d i t_html || Dom.is d i t_body || Dom.is d i t_main in
                 let x, y, w, h = Styles.box c v i in
                 let covers = page_ground || (w >= 0.95 *. vw && h >= 0.95 *. vh) in
                 (* Paint nobody sees: invisible, clipped away or off the page. *)

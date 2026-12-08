@@ -15,7 +15,10 @@ let behavior =
 
 let rules = [ behavior ]
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_a = Tag.v "a"
+let t_area = Tag.v "area"
 
 (* The scheme of an absolute URL, lowercased; [""] for a relative one. *)
 let scheme s =
@@ -77,7 +80,7 @@ let check =
                        (Text.quote u))
                     "Use the HTTPS address: browsers block or upgrade mixed content.")
               (resources d i);
-          let link = html d i "a" || html d i "area" in
+          let link = Dom.is d i t_a || Dom.is d i t_area in
           let href = Dom.attr d i "href" in
           (match href with
           | Some h when link ->

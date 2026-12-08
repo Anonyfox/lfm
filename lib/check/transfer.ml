@@ -22,7 +22,10 @@ type t = {
 
 let viewport_height = 844.
 let dpr = 2.
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_picture = Tag.v "picture"
+let t_source = Tag.v "source"
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
 
 let js_type t =
@@ -214,10 +217,10 @@ let compute c =
             in
             let p = Dom.parent d i in
             let sources =
-              if p >= 0 && html d p "picture" then
+              if p >= 0 && Dom.is d p t_picture then
                 let rec go k acc =
                   if k < 0 || k = i then List.rev acc
-                  else go (Dom.next_sibling d k) (if html d k "source" then k :: acc else acc)
+                  else go (Dom.next_sibling d k) (if Dom.is d k t_source then k :: acc else acc)
                 in
                 go (Dom.first_child d p) []
               else []
@@ -252,7 +255,7 @@ let compute c =
             | None ->
                 let rec go k =
                   if k < 0 then None
-                  else if html d k "source" then Dom.attr d k "src"
+                  else if Dom.is d k t_source then Dom.attr d k "src"
                   else go (Dom.next_sibling d k)
                 in
                 go (Dom.first_child d i)

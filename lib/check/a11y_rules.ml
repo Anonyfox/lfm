@@ -59,7 +59,18 @@ let link_purpose =
        where it goes or what it does; a short visible label can carry the full name in aria-label."
 
 let rules = [ images; controls; relationships; aria; focus; link_purpose ]
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_datalist = Tag.v "datalist"
+let t_dialog = Tag.v "dialog"
+let t_form = Tag.v "form"
+let t_img = Tag.v "img"
+let t_input = Tag.v "input"
+let t_label = Tag.v "label"
+let t_select = Tag.v "select"
+let t_table = Tag.v "table"
+let t_template = Tag.v "template"
+let t_th = Tag.v "th"
 let lower_trim s = String.lowercase_ascii (String.trim s)
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
 let input_type d i = lower_trim (attr d i "type")
@@ -99,7 +110,7 @@ let images_check =
       let d = Ctx.dom c in
       let by_alt = Hashtbl.create 16 and order = ref [] in
       let visit i =
-        if (not (Dom.in_template d i)) && not (html d i "input" && input_type d i <> "image") then
+        if (not (Dom.in_template d i)) && not (Dom.is d i t_input && input_type d i <> "image") then
           match Dom.attr d i "alt" with
           | None ->
               Ctx.report c images ~el:i
@@ -122,7 +133,7 @@ let images_check =
                      for a decorative image."
               else
                 match Dom.attr d i "src" with
-                | Some src when html d i "img" && src <> "" ->
+                | Some src when Dom.is d i t_img && src <> "" ->
                     let srcs =
                       match Hashtbl.find_opt by_alt alt with
                       | Some s -> s
@@ -203,14 +214,14 @@ let controls_check =
 (* ── a11y.relationships ── *)
 
 let nearest_table d i =
-  let rec up p = if p < 0 then -1 else if html d p "table" then p else up (Dom.parent d p) in
+  let rec up p = if p < 0 then -1 else if Dom.is d p t_table then p else up (Dom.parent d p) in
   up (Dom.parent d i)
 
 let relationships_check =
   Check.each "a11y.relationships" [ relationships ] (fun c i ->
       let d = Ctx.dom c in
       if (not (Dom.foreign d i)) && not (Dom.in_template d i) then begin
-        if html d i "label" then begin
+        if Dom.is d i t_label then begin
           let t = A11y.label_target c i in
           if t >= 0 && (not (A11y.labelable d t)) && not (String.contains (Dom.name d t) '-') then
             Ctx.report c relationships ~el:i
@@ -221,7 +232,7 @@ let relationships_check =
           (* Every other control inside the label. *)
           let k = ref (i + 1) in
           while !k <= Dom.last d i do
-            if html d !k "template" then k := Dom.last d !k + 1
+            if Dom.is d !k t_template then k := Dom.last d !k + 1
             else begin
               if A11y.labelable d !k && !k <> t then
                 Ctx.report c relationships ~el:!k
@@ -246,13 +257,13 @@ let relationships_check =
                     | Some t ->
                         let bad, want =
                           match key with
-                          | "form" -> (not (html d t "form"), "a <form>")
-                          | "list" -> (not (html d t "datalist"), "a <datalist>")
+                          | "form" -> (not (Dom.is d t t_form), "a <form>")
+                          | "list" -> (not (Dom.is d t t_datalist), "a <datalist>")
                           | "popovertarget" ->
                               ( Dom.foreign d t || not (Dom.has d t "popover"),
                                 "an element with popover" )
                           | _ ->
-                              ( (not (html d t "th")) || nearest_table d t <> nearest_table d i,
+                              ( (not (Dom.is d t t_th)) || nearest_table d t <> nearest_table d i,
                                 "a <th> in the same table" )
                         in
                         if bad then
@@ -326,7 +337,7 @@ let aria_check =
           let checked = lower_trim (attr d i "aria-checked") in
           if List.mem role [ "checkbox"; "radio"; "switch"; "menuitemcheckbox"; "menuitemradio" ]
           then begin
-            let native = html d i "input" && List.mem (input_type d i) [ "checkbox"; "radio" ] in
+            let native = Dom.is d i t_input && List.mem (input_type d i) [ "checkbox"; "radio" ] in
             if (not native) && (checked = "" || checked = "undefined") then
               report
                 (Printf.sprintf "The custom %s does not expose whether it is checked." role)
@@ -338,12 +349,12 @@ let aria_check =
           end;
           if
             role = "slider"
-            && (not (html d i "input" && input_type d i = "range"))
+            && (not (Dom.is d i t_input && input_type d i = "range"))
             && String.trim (attr d i "aria-valuenow") = ""
           then
             report "The custom slider has no current value."
               "Use a native range input, or keep aria-valuenow current.";
-          if role = "combobox" && not (html d i "select") then begin
+          if role = "combobox" && not (Dom.is d i t_select) then begin
             let expanded = lower_trim (attr d i "aria-expanded") in
             if expanded = "" || expanded = "undefined" then
               report "The custom combobox does not expose whether it is expanded."
@@ -378,7 +389,7 @@ let has_control d i =
   let rec go k =
     k <= Dom.last d i
     &&
-    if html d k "template" then go (Dom.last d k + 1)
+    if Dom.is d k t_template then go (Dom.last d k + 1)
     else A11y.native_keyboard d k || A11y.needs_name (A11y.role d k) || go (k + 1)
   in
   go (i + 1)
@@ -404,7 +415,8 @@ let focus_check =
           if Dom.has d i "autofocus" then begin
             let rec scope p =
               if p < 0 then -1
-              else if html d p "dialog" || ((not (Dom.foreign d p)) && Dom.has d p "popover") then p
+              else if Dom.is d p t_dialog || ((not (Dom.foreign d p)) && Dom.has d p "popover") then
+                p
               else scope (Dom.parent d p)
             in
             let s = scope i in

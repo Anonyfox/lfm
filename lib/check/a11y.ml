@@ -61,7 +61,18 @@ let role d i =
   | None -> ""
   | Some r -> ( match List.find_opt known_role (words r) with Some r -> r | None -> "")
 
-let html d i n = (not (Dom.foreign d i)) && Dom.name d i = n
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_a = Tag.v "a"
+let t_area = Tag.v "area"
+let t_button = Tag.v "button"
+let t_details = Tag.v "details"
+let t_fieldset = Tag.v "fieldset"
+let t_iframe = Tag.v "iframe"
+let t_input = Tag.v "input"
+let t_label = Tag.v "label"
+let t_legend = Tag.v "legend"
+let t_summary = Tag.v "summary"
+let t_template = Tag.v "template"
 
 let input_type d i =
   String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "type")))
@@ -77,7 +88,7 @@ let labelable d i =
 (* The first summary child of a details: the one a closed details still shows. *)
 let first_summary d i =
   let rec go k =
-    if k < 0 then -1 else if html d k "summary" then k else go (Dom.next_sibling d k)
+    if k < 0 then -1 else if Dom.is d k t_summary then k else go (Dom.next_sibling d k)
   in
   go (Dom.first_child d i)
 
@@ -90,7 +101,7 @@ let native_keyboard d i =
     | "a" | "area" -> Dom.has d i "href"
     | "summary" ->
         let p = Dom.parent d i in
-        p >= 0 && html d p "details" && first_summary d p = i
+        p >= 0 && Dom.is d p t_details && first_summary d p = i
     | _ -> false
 
 (* Hidden from everyone, or from assistive technology. *)
@@ -116,7 +127,7 @@ let target c id = Hashtbl.find_opt (Ctx.Fact.get c ids) id
 let first_labelable d i =
   let rec go k last =
     if k > last then -1
-    else if html d k "template" then go (Dom.last d k + 1) last
+    else if Dom.is d k t_template then go (Dom.last d k + 1) last
     else if labelable d k then k
     else go (k + 1) last
   in
@@ -134,7 +145,7 @@ let labels =
       let d = Ctx.dom c in
       let t = Hashtbl.create 16 in
       for i = 0 to Dom.length d - 1 do
-        if html d i "label" && not (Dom.in_template d i) then
+        if Dom.is d i t_label && not (Dom.in_template d i) then
           let k = label_target c i in
           if k >= 0 && labelable d k then
             Hashtbl.replace t k (i :: Option.value ~default:[] (Hashtbl.find_opt t k))
@@ -207,7 +218,7 @@ let accessible_name c i =
                       else
                         let kind = input_type d t in
                         if
-                          html d t "input"
+                          Dom.is d t t_input
                           && List.mem kind [ ""; "text"; "search"; "email"; "tel"; "url"; "number" ]
                         then Option.value ~default:"" (Dom.attr d t "value")
                         else name_text ~hidden:(unexposed d t) (Dom.children d t))
@@ -219,7 +230,7 @@ let accessible_name c i =
   else
     let r = role d i in
     let own =
-      if html d i "input" then
+      if Dom.is d i t_input then
         match input_type d i with
         | ("submit" | "reset") as k ->
             if Dom.has d i "value" then attr "value" else if k = "submit" then "Submit" else "Reset"
@@ -227,7 +238,7 @@ let accessible_name c i =
         | "image" -> attr "alt"
         | _ -> ""
       else if
-        (html d i "button" || html d i "a" || html d i "summary" || content_named r)
+        (Dom.is d i t_button || Dom.is d i t_a || Dom.is d i t_summary || content_named r)
         && (r = "" || content_named r)
       then String.trim (visible_text d i)
       else ""
@@ -241,7 +252,7 @@ let accessible_name c i =
       in
       let t = title (Dom.first_child d i) in
       if t <> "" then t else attr "title"
-    else if html d i "area" && attr "alt" <> "" then attr "alt"
+    else if Dom.is d i t_area && attr "alt" <> "" then attr "alt"
     else attr "title"
 
 (* A control's name, falling back to its labels' names or text. *)
@@ -287,9 +298,9 @@ let disabled d i =
     else
       let rec up p =
         if p < 0 then false
-        else if html d p "fieldset" && Dom.has d p "disabled" then
+        else if Dom.is d p t_fieldset && Dom.has d p "disabled" then
           let rec legend k =
-            if k < 0 then -1 else if html d k "legend" then k else legend (Dom.next_sibling d k)
+            if k < 0 then -1 else if Dom.is d k t_legend then k else legend (Dom.next_sibling d k)
           in
           let l = legend (Dom.first_child d p) in
           if l < 0 || not (i > l && i <= Dom.last d l) then true else up (Dom.parent d p)
@@ -309,7 +320,7 @@ let tabbable d i =
     match tabindex d i with
     | Some v -> v >= 0
     | None ->
-        native_keyboard d i || html d i "iframe"
+        native_keyboard d i || Dom.is d i t_iframe
         || editable d i
            &&
            let rec up p = p < 0 || ((not (Dom.has d p "contenteditable")) && up (Dom.parent d p)) in

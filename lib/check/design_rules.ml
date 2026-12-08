@@ -229,7 +229,33 @@ let words s = List.length (A11y.words s)
 let get a v i p = Styles.get a.c v i p
 let phone = Styles.phone
 let range n = List.init n Fun.id
-let html a i n = (not (Dom.foreign a.d i)) && Dom.name a.d i = n
+
+(* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
+let t_a = Tag.v "a"
+let t_b = Tag.v "b"
+let t_body = Tag.v "body"
+let t_br = Tag.v "br"
+let t_button = Tag.v "button"
+let t_canvas = Tag.v "canvas"
+let t_details = Tag.v "details"
+let t_h1 = Tag.v "h1"
+let t_h2 = Tag.v "h2"
+let t_h3 = Tag.v "h3"
+let t_header = Tag.v "header"
+let t_i = Tag.v "i"
+let t_img = Tag.v "img"
+let t_li = Tag.v "li"
+let t_main = Tag.v "main"
+let t_meta = Tag.v "meta"
+let t_output = Tag.v "output"
+let t_p = Tag.v "p"
+let t_script = Tag.v "script"
+let t_section = Tag.v "section"
+let t_source = Tag.v "source"
+let t_strong = Tag.v "strong"
+let t_template = Tag.v "template"
+let t_time = Tag.v "time"
+let t_video = Tag.v "video"
 
 let heading a i =
   (not (Dom.foreign a.d i))
@@ -258,7 +284,7 @@ let kids a i =
         if k < 0 then List.rev acc
         else
           go (Dom.next_sibling a.d k)
-            (if html a k "script" || html a k "template" then acc else k :: acc)
+            (if Dom.is a.d k t_script || Dom.is a.d k t_template then acc else k :: acc)
       in
       let l = go (Dom.first_child a.d i) [] in
       a.kid_lists.(i) <- Some l;
@@ -565,7 +591,7 @@ let surfaces_check a =
         if (not (Value.none shadow)) && Value.px0 radius >= 8. then
           Hashtbl.replace same (radius, shadow)
             (1 + Option.value ~default:0 (Hashtbl.find_opt same (radius, shadow)));
-        if (html a i "a" || html a i "button") && Value.px0 radius >= 99. then incr pills;
+        if (Dom.is a.d i t_a || Dom.is a.d i t_button) && Value.px0 radius >= 99. then incr pills;
         let size = Value.px0 (get Styles.Background_size) in
         if
           size > 0. && size <= 40.
@@ -650,7 +676,7 @@ let repeats label heading =
 
 let eyebrows_check a =
   for h = 0 to a.n - 1 do
-    if a.shown.(h) && (html a h "h1" || html a h "h2" || html a h "h3") then
+    if a.shown.(h) && (Dom.is a.d h t_h1 || Dom.is a.d h t_h2 || Dom.is a.d h t_h3) then
       let e = prev_sibling a h in
       if
         e >= 0 && a.shown.(e)
@@ -704,7 +730,9 @@ let visually_hidden a i =
 
 let type_check a =
   let first p = List.find_opt p (range a.n) in
-  match (first (fun i -> html a i "body"), first (fun i -> a.shown.(i) && html a i "h1")) with
+  match
+    (first (fun i -> Dom.is a.d i t_body), first (fun i -> a.shown.(i) && Dom.is a.d i t_h1))
+  with
   | Some body, Some h1 ->
       let fb = family a phone body and fh = family a phone h1 in
       if
@@ -726,7 +754,8 @@ let type_check a =
       if Stock.display fh then add a ~el:h1 type_ "display roster face";
       List.iter
         (fun h ->
-          if a.shown.(h) && (html a h "h1" || html a h "h2") && Styles.rendered a.c phone h then begin
+          if a.shown.(h) && (Dom.is a.d h t_h1 || Dom.is a.d h t_h2) && Styles.rendered a.c phone h
+          then begin
             let ks = kids a h in
             let hidden = List.filter (visually_hidden a) ks in
             let shown_words =
@@ -739,7 +768,7 @@ let type_check a =
                   if
                     t <> ""
                     && words t <= 2
-                    && (not (html a k "br"))
+                    && (not (Dom.is a.d k t_br))
                     && (not (List.mem k hidden))
                     && Styles.rendered a.c phone k
                   then begin
@@ -856,12 +885,14 @@ let framed a v i =
   || not (Value.none (get a v i Styles.Background_image))
 
 let hero_check a =
-  match List.find_opt (fun i -> a.shown.(i) && html a i "h1") (range a.n) with
+  match List.find_opt (fun i -> a.shown.(i) && Dom.is a.d i t_h1) (range a.n) with
   | None -> ()
   | Some h1 ->
       let rec climb p =
         let up = Dom.parent a.d p in
-        if up < 0 || html a p "section" || html a p "header" || html a up "main" || html a up "body"
+        if
+          up < 0 || Dom.is a.d p t_section || Dom.is a.d p t_header || Dom.is a.d up t_main
+          || Dom.is a.d up t_body
         then p
         else climb up
       in
@@ -888,7 +919,8 @@ let hero_check a =
                 if (pill && framed) || (badge_text t && (pill || framed || named)) then
                   badge := Some n
             end
-          else if n > Dom.last a.d h1 && (html a n "a" || html a n "button") then incr actions
+          else if n > Dom.last a.d h1 && (Dom.is a.d n t_a || Dom.is a.d n t_button) then
+            incr actions
       done;
       Option.iter
         (fun b ->
@@ -931,8 +963,8 @@ let leading_icon a i =
         || List.exists (fun c -> Text.contains c "icon") (classes a e)
       in
       icon
-      && (text a first = "" || html a first "i")
-      && List.exists (fun k -> heading a k || html a k "strong" || html a k "b") rest
+      && (text a first = "" || Dom.is a.d first t_i)
+      && List.exists (fun k -> heading a k || Dom.is a.d k t_strong || Dom.is a.d k t_b) rest
   | _ -> false
 
 (* A figure as stat strips show them: 10k+, 99.9%, 24/7, ~3x, 1,200. *)
@@ -1013,8 +1045,8 @@ let grids_check a =
                         Dom.first_child a.d e < 0
                         && String.length t <= 12
                         && stat_number t
-                        && (not (html a e "output"))
-                        && (not (html a e "time"))
+                        && (not (Dom.is a.d e t_output))
+                        && (not (Dom.is a.d e t_time))
                         && text a k <> t
                       then Some t
                       else None)
@@ -1124,10 +1156,10 @@ let arrow_cps = [ 0x2192; 0x2197; 0x279C; 0x27F6; 0x2794; 0xBB; 0x203A; 0x2198 ]
 let arrows_check a =
   let total = ref 0 and arrowed = ref [] in
   for i = 0 to a.n - 1 do
-    if a.shown.(i) && (html a i "a" || html a i "button") then begin
+    if a.shown.(i) && (Dom.is a.d i t_a || Dom.is a.d i t_button) then begin
       let p = Dom.parent a.d i in
       let prose =
-        p >= 0 && (html a p "p" || html a p "li") && words (text a p) > words (text a i) + 3
+        p >= 0 && (Dom.is a.d p t_p || Dom.is a.d p t_li) && words (text a p) > words (text a i) + 3
       in
       let t = text a i in
       if (not prose) && t <> "" then begin
@@ -1315,7 +1347,7 @@ let proof_check a =
     if not (Dom.in_template a.d i) then begin
       (* Stand-in images: placeholder services and stock hosts, in markup or a CSS background. *)
       let refs =
-        if html a i "img" || html a i "source" then
+        if Dom.is a.d i t_img || Dom.is a.d i t_source then
           String.concat " "
             (List.filter
                (fun s -> not (String.starts_with ~prefix:"data:" (lower s)))
@@ -1339,10 +1371,10 @@ let proof_check a =
                  host (Dom.label a.d i))
             ~fix:"Use real, permitted photos of the actual people and product, or no image."
       | _ -> ());
-      if html a i "img" && a.shown.(i) && not (Dom.reasoned a.d i) then begin
+      if Dom.is a.d i t_img && a.shown.(i) && not (Dom.reasoned a.d i) then begin
         let rec tilted p =
           p >= 0
-          && (not (html a p "section" || html a p "main"))
+          && (not (Dom.is a.d p t_section || Dom.is a.d p t_main))
           &&
           let t = lower (get a phone p Styles.Transform) in
           List.exists (Text.contains t) [ "rotatex"; "rotatey"; "perspective"; "matrix3d" ]
@@ -1392,7 +1424,7 @@ let sections_check a =
   let mark k = Hashtbl.replace found k () in
   for i = 0 to a.n - 1 do
     if a.shown.(i) then begin
-      if html a i "details" then incr details;
+      if Dom.is a.d i t_details then incr details;
       if heading a i then begin
         let t = lower (text a i) in
         let has = Text.contains t in
@@ -1436,7 +1468,8 @@ let contrast_check a =
       if v.viewport = 0 && not v.reduced_motion then
         List.iter
           (fun p ->
-            if a.shown.(p) && html a p "p" && Styles.rendered a.c v p && words (text a p) >= 8 then
+            if a.shown.(p) && Dom.is a.d p t_p && Styles.rendered a.c v p && words (text a p) >= 8
+            then
               (* The first opaque colour behind it; gradients and images are unknowable here. *)
               let rec backdrop e =
                 if e < 0 then None
@@ -1477,14 +1510,14 @@ let kit_check a =
 let imagery a =
   List.exists
     (fun i ->
-      html a i "meta"
+      Dom.is a.d i t_meta
       && List.mem
            (lower
               (Option.value ~default:"" (Dom.attr a.d i "property")
               ^ Option.value ~default:"" (Dom.attr a.d i "name")))
            [ "og:image"; "twitter:image" ]
       || a.shown.(i)
-         && (html a i "img" || html a i "video" || html a i "canvas"
+         && (Dom.is a.d i t_img || Dom.is a.d i t_video || Dom.is a.d i t_canvas
             || (Dom.foreign a.d i
                && Dom.name a.d i = "svg"
                && (let p = Dom.parent a.d i in
