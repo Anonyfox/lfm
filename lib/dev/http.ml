@@ -75,7 +75,7 @@ let path_of target =
     match String.index_opt target '?' with Some i -> String.sub target 0 i | None -> target
   in
   let p = match String.index_opt p '#' with Some i -> String.sub p 0 i | None -> p in
-  Lfm_site.Url.unpercent p
+  Lfm_base.Href.percent_decode p
 
 (* The file a path serves from the output, with the path it was found at: a folder serves its
    index.html; a path without its slash is redirected to it. Nothing outside the output. *)

@@ -59,7 +59,7 @@ let encode set s =
     Buffer.contents b
   end
 
-let decode s =
+let percent_decode s =
   if not (String.contains s '%') then s
   else begin
     let n = String.length s in
@@ -77,6 +77,36 @@ let decode s =
     done;
     Buffer.contents b
   end
+
+(* application/x-www-form-urlencoded: "+" is a space, and a malformed escape is no value at all. *)
+let form_decode s =
+  let n = String.length s in
+  let b = Buffer.create n in
+  let rec go i =
+    if i >= n then Some (Buffer.contents b)
+    else
+      match s.[i] with
+      | '+' ->
+          Buffer.add_char b ' ';
+          go (i + 1)
+      | '%' when i + 2 < n && hex s.[i + 1] && hex s.[i + 2] ->
+          Buffer.add_char b (Char.chr ((16 * hex_value s.[i + 1]) + hex_value s.[i + 2]));
+          go (i + 3)
+      | '%' -> None
+      | c ->
+          Buffer.add_char b c;
+          go (i + 1)
+  in
+  go 0
+
+let%test "percent-decoding: lenient for paths, strict for form data" =
+  percent_decode "my%20photo.jpg" = "my photo.jpg"
+  && percent_decode "100%.png" = "100%.png"
+  && percent_decode "%zz%41" = "%zzA"
+  && percent_decode "a%2" = "a%2"
+  && percent_decode "%e2%82%ac" = "\xe2\x82\xac"
+  && form_decode "a+b%21" = Some "a b!"
+  && form_decode "50%" = None
 
 (* ── Hosts ── *)
 
@@ -274,7 +304,7 @@ let parse_host ~special s =
     else if s = "" then Empty
     else Opaque (encode c0 s)
   else begin
-    let d = decode s in
+    let d = percent_decode s in
     if d = "" then fail "an empty host";
     if not (String.is_valid_utf_8 d) then fail "a host that is not valid UTF-8";
     let d = String.lowercase_ascii d in

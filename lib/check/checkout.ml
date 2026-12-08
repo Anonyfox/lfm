@@ -96,34 +96,6 @@ let safe_name n =
   then n
   else "(a nonstandard name)"
 
-let pct_decode s =
-  let b = Buffer.create (String.length s) and n = String.length s in
-  let hex c =
-    match c with
-    | '0' .. '9' -> Some (Char.code c - 48)
-    | 'a' .. 'f' -> Some (Char.code c - 87)
-    | 'A' .. 'F' -> Some (Char.code c - 55)
-    | _ -> None
-  in
-  let rec go i =
-    if i >= n then Some (Buffer.contents b)
-    else if s.[i] = '+' then (
-      Buffer.add_char b ' ';
-      go (i + 1))
-    else if s.[i] = '%' then
-      if i + 2 < n then
-        match (hex s.[i + 1], hex s.[i + 2]) with
-        | Some x, Some y ->
-            Buffer.add_char b (Char.chr ((x * 16) + y));
-            go (i + 3)
-        | _ -> None
-      else None
-    else (
-      Buffer.add_char b s.[i];
-      go (i + 1))
-  in
-  go 0
-
 let check raw =
   let issues = ref [] in
   let add error message fix = issues := { error; message; fix } :: !issues in
@@ -192,7 +164,7 @@ let check raw =
                                     String.sub part (i + 1) (String.length part - i - 1) )
                               | None -> (part, "")
                             in
-                            match (pct_decode k, pct_decode v) with
+                            match (Href.form_decode k, Href.form_decode v) with
                             | Some k, Some v -> Some ((k, v) :: l)
                             | _ -> None))
                     (Some []) (String.split_on_char '&' q)

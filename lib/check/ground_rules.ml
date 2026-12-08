@@ -93,7 +93,7 @@ let paper_words = [ "paper"; "parchment"; "grain"; "noise"; "notebook" ]
 
 let texture c image size repeat =
   let lower = String.lowercase_ascii image in
-  Text.contains (Value.percent_decode lower) "feturbulence"
+  Text.contains (Href.percent_decode lower) "feturbulence"
   || (Text.contains lower "repeating-linear-gradient("
      || Text.contains lower "linear-gradient("
         && (not (Value.none size))

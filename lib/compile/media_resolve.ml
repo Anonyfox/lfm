@@ -4,7 +4,6 @@
 open Lfm_base
 module H = Lfm_html.Html
 module A = H.Attr
-module Url = Lfm_site.Url
 module S = Media_state
 
 type page = S.page
@@ -79,7 +78,7 @@ let run ?(par = Lfm_par.sequential) st ~site_url ~comp_dir ~render_svg (pages : 
      there from where it is printed, the folders of the config files that hold its text are tried. *)
   let locate ~also ~file ?line ?column ~dir u =
     let path, frag = Refs.split u in
-    let at d = Fs.absolute (Filename.concat d (Url.unpercent path)) in
+    let at d = Fs.absolute (Filename.concat d (Lfm_base.Href.percent_decode path)) in
     let abs =
       match List.find_opt (fun d -> Sys.file_exists (at d)) (dir :: also) with
       | Some d -> at d

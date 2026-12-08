@@ -154,7 +154,7 @@ let check ?(par = Lfm_par.sequential) ?(base = "") ?(unread = []) ~slash ~declar
               | Some f
                 when f <> ""
                      && (not (Hashtbl.mem target_ids f))
-                     && not (Hashtbl.mem target_ids (Url.unpercent f)) ->
+                     && not (Hashtbl.mem target_ids (Lfm_base.Href.percent_decode f)) ->
                   add
                     (err Compile_rules.links_fragments p.file
                        (Printf.sprintf "%s links to #%s, but %s has no element with id=\"%s\"."

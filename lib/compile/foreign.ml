@@ -141,7 +141,7 @@ let folder ?origin dir =
                     String.sub u.path (String.length b.path)
                       (String.length u.path - String.length b.path)
                   in
-                  let rel = Lfm_check.Value.percent_decode rel in
+                  let rel = Lfm_base.Href.percent_decode rel in
                   let rel =
                     if rel = "" || String.ends_with ~suffix:"/" rel then rel ^ "index.html" else rel
                   in

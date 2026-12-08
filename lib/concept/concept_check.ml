@@ -179,22 +179,6 @@ let local_links text =
   go 0 []
 [@@ocamlformat "disable"]
 
-let percent_decode s =
-  let n = String.length s in
-  let b = Buffer.create n in
-  let hex c = match c with '0' .. '9' -> Some (Char.code c - 48) | 'a' .. 'f' -> Some (Char.code c - 87) | 'A' .. 'F' -> Some (Char.code c - 55) | _ -> None in
-  let rec go i =
-    if i >= n then ()
-    else if s.[i] = '%' && i + 2 < n then
-      match (hex s.[i + 1], hex s.[i + 2]) with
-      | Some h, Some l -> Buffer.add_char b (Char.chr ((h * 16) + l)); go (i + 3)
-      | _ -> Buffer.add_char b '%'; go (i + 1)
-    else (Buffer.add_char b s.[i]; go (i + 1))
-  in
-  go 0;
-  Buffer.contents b
-[@@ocamlformat "disable"]
-
 (* A link target as a local path: [None] for web links, [Some (Error ())] for paths that leave the
    folder, [Some (Ok path)] for a relative file. *)
 let local_path target =
@@ -206,7 +190,7 @@ let local_path target =
   if has_scheme || String.starts_with ~prefix:"//" target then None
   else
     let cut c s = match String.index_opt s c with Some i -> String.sub s 0 i | None -> s in
-    let path = percent_decode (cut '?' (cut '#' target)) in
+    let path = Href.percent_decode (cut '?' (cut '#' target)) in
     if path = "" then None
     else
       let parts = String.split_on_char '/' path in

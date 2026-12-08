@@ -68,33 +68,6 @@ let blur s =
 let none s = match String.trim s with "" | "none" | "normal" | "auto" | "0px" -> true | _ -> false
 let clear s = match Color.parse s with c :: _ -> c.alpha <= 0. | [] -> true
 
-let percent_decode s =
-  let b = Buffer.create (String.length s) in
-  let hex c =
-    match c with
-    | '0' .. '9' -> Some (Char.code c - 48)
-    | 'a' .. 'f' -> Some (Char.code c - 87)
-    | 'A' .. 'F' -> Some (Char.code c - 55)
-    | _ -> None
-  in
-  let n = String.length s in
-  let rec go i =
-    if i < n then
-      if s.[i] = '%' && i + 2 < n then (
-        match (hex s.[i + 1], hex s.[i + 2]) with
-        | Some x, Some y ->
-            Buffer.add_char b (Char.chr ((x * 16) + y));
-            go (i + 3)
-        | _ ->
-            Buffer.add_char b '%';
-            go (i + 1))
-      else (
-        Buffer.add_char b s.[i];
-        go (i + 1))
-  in
-  go 0;
-  Buffer.contents b
-
 (* What a data: URL holds. *)
 let data_payload u =
   match String.index_opt u ',' with
@@ -102,8 +75,9 @@ let data_payload u =
   | Some k ->
       let meta = String.lowercase_ascii (String.sub u 5 (k - 5)) in
       let body = String.sub u (k + 1) (String.length u - k - 1) in
-      if String.ends_with ~suffix:";base64" meta then Lfm_base.Base64.decode (percent_decode body)
-      else Some (percent_decode body)
+      if String.ends_with ~suffix:";base64" meta then
+        Lfm_base.Base64.decode (Lfm_base.Href.percent_decode body)
+      else Some (Lfm_base.Href.percent_decode body)
 
 let%test "values as Stylo writes them" =
   px "12px" = Some 12.

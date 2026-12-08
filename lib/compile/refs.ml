@@ -271,8 +271,8 @@ let%test "only project paths are local" =
 let%test "queries leave, fragments stay; percent escapes name the bytes" =
   split "a.svg?v=2#icon" = ("a.svg", "#icon")
   && split "b.jpg" = ("b.jpg", "")
-  && Lfm_site.Url.unpercent "my%20photo.jpg" = "my photo.jpg"
-  && Lfm_site.Url.unpercent "100%.png" = "100%.png"
+  && Lfm_base.Href.percent_decode "my%20photo.jpg" = "my photo.jpg"
+  && Lfm_base.Href.percent_decode "100%.png" = "100%.png"
 
 let%test "style url()s, quoted or not" =
   List.map (fun (_, _, u) -> u) (style_urls "background:url( 'a.jpg' ) ,URL(b.png);x:url(\"c d\")")
@@ -344,6 +344,6 @@ let%prop
               ])))
     (fun s ->
       ignore (style_urls s);
-      ignore (Lfm_site.Url.unpercent s);
+      ignore (Lfm_base.Href.percent_decode s);
       let c = candidates s in
       candidates (join_candidates c) = c)

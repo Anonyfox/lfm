@@ -47,3 +47,11 @@ val without_fragment : t -> t
 
 val default_port : string -> int option
 (** The default port of a special scheme. *)
+
+val percent_decode : string -> string
+(** [%xx] escapes decoded to the bytes they stand for; a malformed escape stays as written (a path
+    "my%20photo.jpg" names the file "my photo.jpg", "100%.png" itself). *)
+
+val form_decode : string -> string option
+(** Form data ([application/x-www-form-urlencoded]): ["+"] is a space; a malformed escape is [None].
+*)

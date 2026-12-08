@@ -171,7 +171,7 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
               match Option.map H.unescape (A.get e.attrs "href") with
               | Some raw when Refs.local raw -> (
                   let path, frag = Refs.split raw in
-                  let abs = Fs.absolute (Filename.concat dir (Url.unpercent path)) in
+                  let abs = Fs.absolute (Filename.concat dir (Lfm_base.Href.percent_decode path)) in
                   let url =
                     match Hashtbl.find_opt ships abs with
                     | Some kind -> place_other (abs, kind) frag
