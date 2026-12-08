@@ -169,7 +169,8 @@ project.
 
 ## Round 4: review and fix
 
-`lfm compile --strict-warnings` is the release gate. Then review by looking, with `lfm dev` open in a
+`lfm compile --strict-warnings` is the release gate: it fails on any warning and on any page still
+short of implementation. Then review by looking, with `lfm dev` open in a
 browser at phone width (390 px) and desktop width:
 
 1. **Screens.** Scroll the whole page in steps of half a screen, phone first. Every screen shows legible

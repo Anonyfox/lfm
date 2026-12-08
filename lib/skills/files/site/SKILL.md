@@ -45,7 +45,7 @@ site/
   every other value (arrays included) replaces, and `null` removes an inherited key.
 - `url` (the base URL), `trailingSlash` and `assets` are set in the root only.
 - Limits only tighten: `budgets` go lower, `rules` levels go up (`off`, `warn`, `error`), `intensity`
-  goes up. Loosening for every page happens in the root.
+  goes up. Research and concept rules have no level to set anywhere. Loosening for every page happens in the root.
 - An offer is replaced whole, never one field: a page that changes a price writes the whole offer.
 - `lfm config <page> [key]` prints the effective config with the file and line each value comes from.
   Read it instead of guessing what a page sees.

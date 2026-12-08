@@ -6,7 +6,7 @@ open Lfm_base
 module R = Research
 
 let format =
-  Rule.define "research.format" ~severity:Severity.Warning
+  Rule.define "research.format" ~severity:Severity.Warning ~fixed:true
     ~help:
       "Warns for research files that do not follow the format of the lfm-research skill. Every \
        heading, field and ID in human-voices.md and competitor-analysis.md is parsed: batch \
@@ -17,7 +17,7 @@ let format =
     "Research files follow the exact format of the lfm-research skill."
 
 let substance =
-  Rule.define "research.substance" ~severity:Severity.Warning
+  Rule.define "research.substance" ~severity:Severity.Warning ~fixed:true
     ~help:
       "Warns for research entries that are implausible: dates in the future or out of order, \
        sources fetched outside their batch without import provenance, the same quote or the same \
@@ -28,7 +28,7 @@ let substance =
     "Research entries are plausible: real dates, no duplicates, no template placeholders."
 
 let balance =
-  Rule.define "research.balance" ~severity:Severity.Warning
+  Rule.define "research.balance" ~severity:Severity.Warning ~fixed:true
     ~help:
       "Warns when the research a page stands on (its site's _research/ and its own research/) \
        misses its minimums or is dominated by one source: 60 voices from 5 platforms and 12 \

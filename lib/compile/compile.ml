@@ -121,16 +121,20 @@ type next = { phase : string; skill : string option; pages : string list; text :
 
 let rank = function Brief.Research -> 0 | Design -> 1 | Implementation -> 2 | Built -> 3
 
+let unfinished (s : summary) =
+  List.fold_left
+    (fun acc (b : Brief.page) ->
+      if b.phase = Brief.Built then acc
+      else
+        match acc with
+        | Some (b' : Brief.page) when rank b'.phase <= rank b.phase -> acc
+        | _ -> Some b)
+    None s.briefs
+
 let next (s : summary) =
   let errors = List.length (List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings) in
   let warnings = List.length s.findings - errors in
-  let earliest =
-    List.fold_left
-      (fun acc (b : Brief.page) ->
-        if b.phase = Brief.Built then acc
-        else match acc with Some (b' : Brief.page) when rank b'.phase <= rank b.phase -> acc | _ -> Some b)
-      None s.briefs
-  in
+  let earliest = unfinished s in
   (* A standalone page, or a site's only page, is the page; in a site the pages are named. *)
   let named phase =
     let paths = List.filter_map (fun (b : Brief.page) -> if b.phase = phase then Some b.path else None) s.briefs in

@@ -1,8 +1,14 @@
-type t = { id : Rule_id.t; severity : Severity.t; summary : string; help : string option }
+type t = {
+  id : Rule_id.t;
+  severity : Severity.t;
+  summary : string;
+  help : string option;
+  fixed : bool;
+}
 
 let defined : (string, t) Hashtbl.t = Hashtbl.create 64
 
-let define id ?(severity = Severity.Error) ?help summary =
+let define id ?(severity = Severity.Error) ?(fixed = false) ?help summary =
   (* The catalogue is written only while modules initialise, on the main domain; once work runs on
      several domains it is only read. *)
   if not (Domain.is_main_domain ()) then invalid_arg ("Rule.define: " ^ id ^ " outside start-up");
@@ -12,7 +18,7 @@ let define id ?(severity = Severity.Error) ?help summary =
   (match help with
   | Some h when String.trim h = "" -> invalid_arg ("Rule.define: " ^ id ^ " has an empty help")
   | _ -> ());
-  let r = { id = rid; severity; summary; help } in
+  let r = { id = rid; severity; summary; help; fixed } in
   Hashtbl.replace defined id r;
   r
 
@@ -20,6 +26,7 @@ let id r = r.id
 let summary r = r.summary
 let severity r = r.severity
 let help r = r.help
+let fixed r = r.fixed
 
 (* Constant time: findings and config checks ask while pages compile in parallel, and the table is
    only read by then. *)
@@ -42,3 +49,5 @@ let%test "a rule is defined once; a finding carries its ID and severity" =
   && d.severity = Severity.Warning
   && d.location = Some { file = "f.html"; at = Some { line = 3; column = 1 } }
   && List.memq r (catalogue ())
+  && (not (fixed r))
+  && fixed (define "test.rule-fixed" ~fixed:true "Only for this test.")

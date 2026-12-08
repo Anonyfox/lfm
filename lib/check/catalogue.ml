@@ -41,11 +41,18 @@ let levels config =
   | Some (`Assoc l) ->
       List.iter
         (fun (k, v) ->
-          match v with
-          | `String "off" -> Hashtbl.replace t k Page.Off
-          | `String "warn" -> Hashtbl.replace t k (Page.On Severity.Warning)
-          | `String "error" -> Hashtbl.replace t k (Page.On Severity.Error)
-          | _ -> ())
+          (* A fixed rule keeps its own level; the schema check reports the key. *)
+          let fixed =
+            match Rule_id.of_string k with
+            | Ok id -> ( match Rule.find id with Some r -> Rule.fixed r | None -> false)
+            | Error _ -> false
+          in
+          if not fixed then
+            match v with
+            | `String "off" -> Hashtbl.replace t k Page.Off
+            | `String "warn" -> Hashtbl.replace t k (Page.On Severity.Warning)
+            | `String "error" -> Hashtbl.replace t k (Page.On Severity.Error)
+            | _ -> ())
         l
   | _ -> ());
   if Hashtbl.length t = 0 then fun _ -> None
@@ -59,6 +66,12 @@ let%test "config levels: off, warn, error; anything else is the default" =
   && l (Rule_id.v "c.d") = Some (Page.On Severity.Warning)
   && l (Rule_id.v "e.f") = None
   && levels None (Rule_id.v "a.b") = None
+
+let%test "config never changes a fixed rule's level" =
+  let l =
+    levels (Some (`Assoc [ ("concept.fidelity", `String "off"); ("design.mono", `String "off") ]))
+  in
+  l (Rule_id.v "concept.fidelity") = None && l (Rule_id.v "design.mono") = Some Page.Off
 
 let%test "every family's checks are in the catalogue" =
   List.for_all

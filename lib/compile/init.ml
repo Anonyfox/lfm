@@ -64,7 +64,8 @@ lfm compiles the pages here into static output and refuses broken, slow, inacces
 - A page is a folder with `lfm.json` (its config and data), `page.html` (its template), optional
   `page.css` and `page.js`, its `research/` and `concept.md`. A site root has `lfm-root.json`, which
   every page inherits.
-- Never edit `output/` or `_output/`; deploy it as it is, at 0 errors and 0 warnings.
+- Never edit `output/` or `_output/`; deploy it as it is once the next step says deploy. 0 errors and
+  0 warnings in an earlier phase is not done, and research and concept rules cannot be switched off.
 - `lfm dev --open` previews with live reload, `lfm config <page>` shows what a page sees, and
   `lfm rules <id>` explains a finding.
 |}

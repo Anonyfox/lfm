@@ -10,6 +10,9 @@ type t = {
   time : float;  (** When it was made, seconds since the epoch. *)
   next : string;  (** The next step, as lfm compile says it. *)
   progress : string;  (** The research a page in the research phase has, or [""]. *)
+  unfinished : string;
+      (** The earliest phase a page is still in (research, design, implementation), or [""] once
+          every page is built: the Stop gate holds a turn to it. *)
 }
 
 val errors : t -> int

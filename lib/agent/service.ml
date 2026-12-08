@@ -29,6 +29,8 @@ let record project ~digest ~ms (s : C.summary) =
       time = Unix.gettimeofday ();
       next = (C.next s).text;
       progress = C.progress s;
+      unfinished =
+        (match C.unfinished s with Some b -> Lfm_compile.Brief.phase_name b.phase | None -> "");
     }
   in
   let root = State.root project in

@@ -22,7 +22,7 @@ let min_colors = 3
 let min_copy = 3
 
 let format =
-  Rule.define "concept.format" ~severity:Severity.Warning
+  Rule.define "concept.format" ~severity:Severity.Warning ~fixed:true
     ~help:
       "Warns when concept.md misses a section of the lfm-design format or a section does not hold \
        its decision in the expected shape: cited list items, the axes, palette, type and imagery \
@@ -35,7 +35,7 @@ let format =
     "concept.md has every section of the lfm-design format, each holding a decision."
 
 let evidence =
-  Rule.define "concept.evidence" ~severity:Severity.Warning
+  Rule.define "concept.evidence" ~severity:Severity.Warning ~fixed:true
     ~help:
       "Warns when concept.md cites research IDs that do not exist, cites too little of the \
        research the page stands on (a third of the voices up to 20, three platforms, five peers), \
@@ -45,7 +45,7 @@ let evidence =
     "concept.md cites existing research, broadly enough to stand on it."
 
 let open_ =
-  Rule.define "concept.open" ~severity:Severity.Warning
+  Rule.define "concept.open" ~severity:Severity.Warning ~fixed:true
     ~help:
       "Warns for every \"Open: <question>\" in concept.md: facts only the owner can supply, such \
        as the price or the deliverable, and content that must be sourced before building. \
@@ -54,7 +54,7 @@ let open_ =
     "concept.md has no questions left open for the owner."
 
 let defaults =
-  Rule.define "concept.defaults" ~severity:Severity.Warning
+  Rule.define "concept.defaults" ~severity:Severity.Warning ~fixed:true
     ~help:
       "Warns when the declared palette uses the stock indigo or violet accents or holds no pair \
        readable as text, when a typeface comes from the generator display roster or one stock sans \
@@ -64,7 +64,7 @@ let defaults =
     "concept.md avoids the palette, type and imagery defaults of generated pages."
 
 let ground =
-  Rule.define "concept.ground" ~severity:Severity.Error
+  Rule.define "concept.ground" ~severity:Severity.Error ~fixed:true
     ~help:
       "Errors when a declared palette colour is a warm off-white (OKLCH L at least 0.88, chroma \
        0.004 to 0.045, hue 45 to 115 degrees). Cream and beige grounds read as generated. Use \

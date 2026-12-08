@@ -5,7 +5,7 @@
 open Lfm_base
 
 let fidelity =
-  Rule.define "concept.fidelity" ~severity:Severity.Warning
+  Rule.define "concept.fidelity" ~severity:Severity.Warning ~fixed:true
     ~help:
       "Warns when the built page drifts from its concept.md: a typeface set on its text that the \
        Type table does not declare, or one it declares that nothing uses; colours outside the \

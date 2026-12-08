@@ -477,6 +477,10 @@ A page may tighten an inherited limit, never loosen it.
 - A budget may only go lower.
 - A rule level may only go up: `off` → `warning` → `error`.
 - `intensity` may only go up: `restrained` → `balanced` → `immersive` (section 14).
+- Process rules have no level to set: `research.*` and `concept.*` are fixed (`Rule.define ~fixed`),
+  config that names one is `config.invalid` at its key, and `lfm rules <id>` says so instead of
+  showing how to switch it off. (Decided 2026-12-08: in the toy runs Claude switched off
+  `concept.evidence` and `concept.format` to reach 0 warnings.)
 
 This is a check on the merged result against the root's value, using the origins above; the merge itself
 stays the three rules. A page that needs one deliberate exception uses the existing per-finding
@@ -1849,7 +1853,8 @@ Later: `lfm migrate` (section 15, step 9).
 ### Shared flags
 
 - `--json`: the same report model as the human output, ending with `next`.
-- `--strict-warnings` on `compile` and `check`: exit 1 while any warning remains.
+- `--strict-warnings` on `compile` and `check`: exit 1 while any warning remains; on `compile` also
+  while a page is short of built, said in the report (`held` in JSON).
 
 Nothing else is global. No environment variable changes behaviour, except `NO_COLOR` and the XDG
 directories.
@@ -1857,7 +1862,7 @@ directories.
 ### Exit codes
 
 - `0`: clean, or only warnings.
-- `1`: errors, an unreadable target, or warnings with `--strict-warnings`.
+- `1`: errors, an unreadable target, or warnings or an unbuilt page with `--strict-warnings`.
 - `2`: a mistake in the command line, explained with a fix and the usage line on stderr.
 - `130`: interrupted.
 
@@ -1963,8 +1968,11 @@ The post-tool hook:
 ### The gate at the end of a turn
 
 When an agent ends its turn with **errors** in a site it touched this session, the Stop hook blocks once:
-`pricing has 1 error: intensity.section … fix it before finishing`. Warnings never block, as they never
-block output. Once per verdict, so it cannot loop. For harnesses with a stop event: Claude Code and Codex
+`pricing has 1 error: intensity.section … fix it before finishing`. Without errors it blocks once while
+a page is short of built (research, design or implementation), naming the phase and the next step, and
+lets the agent finish when only the user can unblock it. Warnings never block, as they never block
+output. (Decided 2026-12-08, after the toy runs: Claude and Codex both stopped at 0 errors and 0
+warnings while the next step still said research.) Once per verdict, so it cannot loop. For harnesses with a stop event: Claude Code and Codex
 (`decision: block`), Cursor (`followup_message`).
 
 ### Installing itself
@@ -3569,13 +3577,17 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - the planned images;
      - Avoid phrases outside quotations, and Use phrases with their words in order and English
        inflections.
-   - **The brief and the phases.** Every compile reads each page's brief, held to its `rules` levels,
+   - **The brief and the phases.** Every compile reads each page's brief, held to its `rules` levels
+     (research and concept rules are fixed, so config never moves a page past a phase),
      with the site's files reported once (3 ms for 150 pages without research). The next step is:
      - errors first;
      - then the earliest phase, naming pages and skill: research while research is empty or has
        findings, design without the page's own concept.md, implementation while page.html is init's
        starter;
      - then warnings, then deploy.
+
+     A page short of built holds the Stop gate once and fails `--strict-warnings`, even at 0
+     errors and 0 warnings.
 
      `--json` carries `step` and each page's brief. The hook says the next step once when it changes,
      and the research progress when its numbers move. `lfm check` with a source reports research and

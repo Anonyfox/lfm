@@ -56,13 +56,16 @@ its report ends with the same `next` line. Do that step, and repeat until it say
 
 - `lfm dev --open` serves the pages and reloads on every save, with lfm's findings over the page.
 - `lfm compile --json` gives the same report as one JSON object, its `step` naming phase and skill.
-- `lfm compile --strict-warnings` exits non-zero while any warning remains: the release gate.
+- `lfm compile --strict-warnings` exits non-zero while any warning remains or a page has not been
+  through research, design and implementation: the release gate.
 - `lfm check <url>` checks any page, built with lfm or not, with the same rules; `--source <folder>`
   pairs a URL with its project.
 
 ## Rules
 
 - Do not skip research or design to save time: the page without them is the generic page lfm warns about.
+  A page is done when the next step says deploy; 0 errors and 0 warnings on an earlier phase is not done.
+- Research and concept rules cannot be switched off in the config; resolve what they report.
 - Ask the user only what they decide: product, price, delivery, the pages' language, legal pages and the
   payment link. Start research while waiting; the design skill records what is still open.
 - Edit `page.html`, `page.css`, `page.js`, the config and your own files; never edit the output folder.

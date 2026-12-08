@@ -18,6 +18,11 @@ type next = {
   text : string;  (** The step, as the report's next line says it. *)
 }
 
+val unfinished : summary -> Brief.page option
+(** The page in the earliest phase short of built, if any: research, design and implementation come
+    before a page is done, whatever its findings. [--strict-warnings] and the agent's Stop gate hold
+    to it. *)
+
 val next : summary -> next
 (** Errors first; then the earliest phase a page in scope is in (research while it has no research
     or research findings, design without its own concept.md, implementation while page.html is the

@@ -301,13 +301,29 @@ let compile_cmd ~json (p : Args.parsed) =
           h.name)
       (Lfm_agent.Agent.unhooked ())
   in
-  let body _ = String.concat "" (List.map (fun l -> "  " ^ l ^ "\n") (unhooked @ shown_notes)) in
+  (* The release gate also holds a page short of built: a clean report on research alone is not done. *)
+  let strict = Args.has p Spec.strict in
+  let held =
+    match Lfm_compile.Compile.unfinished s with
+    | Some b when strict ->
+        let module B = Lfm_compile.Brief in
+        [
+          Printf.sprintf "not done: %s is still in the %s phase"
+            (if b.path = "/" && List.length s.briefs <= 1 then "the page" else b.path)
+            (B.phase_name b.phase);
+        ]
+    | _ -> []
+  in
+  let body _ =
+    String.concat "" (List.map (fun l -> "  " ^ l ^ "\n") (held @ unhooked @ shown_notes))
+  in
   let r =
     if unhooked = [] then r
     else { r with data = r.data @ [ ("hooks", `List (List.map (fun l -> `String l) unhooked)) ] }
   in
-  print_report ~body ~json ~strict:(Args.has p Spec.strict)
-    { r with headline = Some headline; next }
+  let r = match held with [ h ] -> { r with data = r.data @ [ ("held", `String h) ] } | _ -> r in
+  let code = print_report ~body ~json ~strict { r with headline = Some headline; next } in
+  if code = 0 && held <> [] then 1 else code
 
 (* lfm check <target>: any built page or site, paired with its source when it has one. *)
 let check_cmd ~json (p : Args.parsed) =
@@ -661,6 +677,7 @@ let rule_json r =
       ("level", `String (level_name r));
       ("summary", `String (Rule.summary r));
       ("help", Option.fold ~none:`Null ~some:(fun h -> `String h) (Rule.help r));
+      ("fixed", `Bool (Rule.fixed r));
     ]
 
 (* lfm rules [id|family]: the catalogue by family, one family, or one rule explained; the report and
@@ -716,7 +733,14 @@ let rules_report target =
             ^ Option.fold ~none:""
                 ~some:(fun h -> String.concat "\n" (wrap 96 h) ^ "\n\n")
                 (Rule.help r)
-            ^ Printf.sprintf
+            ^
+            if Rule.fixed r then
+              Printf.sprintf
+                "Level: %s, fixed. It holds every page to lfm's process, so config cannot change \
+                 it; resolve what it reports.\n"
+                (level_name r)
+            else
+              Printf.sprintf
                 "Default: %s. Set its level (off, warn or error) under rules in lfm.json:\n\n\
                 \  %s\n\n\
                  %s\n"
@@ -728,7 +752,9 @@ let rules_report target =
           ( Some body,
             Report.make "rules" ~headline:target
               ~data:[ ("rule", rule_json r) ]
-              ~next:"fix what it reports, or set its level in lfm.json" )
+              ~next:
+                (if Rule.fixed r then "fix what it reports"
+                 else "fix what it reports, or set its level in lfm.json") )
       | None when List.mem target families ->
           let mine = List.filter (fun r -> family r = target) all in
           ( Some (listing mine),
@@ -770,6 +796,17 @@ let%test "lfm rules: the catalogue, a family, a rule explained, a near miss as a
     | _ -> false)
   && exit_code ~strict:false miss = 2
   && List.exists (fun (d : Diagnostic.t) -> Text.contains d.fix "copy.tells") miss.findings
+
+let%test "lfm rules never offers to switch off a fixed rule" =
+  let body, r = rules_report (Some "concept.evidence") in
+  let text = match body with Some b -> b T.plain | None -> "" in
+  Text.contains text "fixed"
+  && (not (Text.contains text "\"off\""))
+  && (not (Text.contains r.next "lfm.json"))
+  &&
+  match List.assoc_opt "rule" r.data with
+  | Some (`Assoc f) -> List.assoc_opt "fixed" f = Some (`Bool true)
+  | _ -> false
 
 (* lfm skills [topic] | install [dir] [--agents] [--claude] [--global] [--force] (section 11). *)
 let skills_cmd ~json (p : Args.parsed) =

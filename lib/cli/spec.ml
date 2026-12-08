@@ -13,7 +13,13 @@ type command = {
 let json =
   { long = "json"; value = None; doc = "print the report as JSON; it mirrors the human report" }
 
-let strict = { long = "strict-warnings"; value = None; doc = "exit 1 while any warning remains" }
+let strict =
+  {
+    long = "strict-warnings";
+    value = None;
+    doc = "exit 1 while any warning remains or, for compile, a page is short of built";
+  }
+
 let site = { long = "site"; value = None; doc = "create a site root: lfm-root.json and _shared/" }
 
 let origin =

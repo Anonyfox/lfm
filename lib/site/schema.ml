@@ -174,6 +174,19 @@ let rec check path kind (c : Config.t) =
       List.concat_map
         (fun (k, (m : Config.member)) ->
           (match Rule_id.of_string k with
+            | Ok id when match Rule.find id with Some r -> Rule.fixed r | None -> false ->
+                [
+                  Rule.report Base_rules.config_invalid ~at:(Config.location m.key_origin)
+                    (Printf.sprintf
+                       "%s.%s cannot be set: research and concept rules hold every page to lfm's \
+                        process."
+                       path k)
+                    ~fix:
+                      (Printf.sprintf
+                         "Remove the key and resolve what its findings name; lfm rules %s explains \
+                          them."
+                         k);
+                ]
             | Ok id when Rule.find id <> None -> []
             | Ok _ ->
                 (* A level for a rule lfm does not have changes nothing: said, with the nearest. *)
@@ -467,6 +480,18 @@ let%test "budgets are one level of counts" =
   msgs ("{" ^ base ^ {|,"budgets":{"cssKiB":20}}|}) = []
   && msgs ("{" ^ base ^ {|,"budgets":20}|}) = [ "budgets must be an object of named entries." ]
   && msgs ("{" ^ base ^ {|,"budgets":{"a":{"b":1}}}|}) = [ "budgets.a must be a whole number." ]
+
+let%test "a fixed rule's level cannot be set, at the key that tries" =
+  let r = Rule.define "test.schema-fixed" ~fixed:true "Only for this test." in
+  let id = Rule_id.to_string (Rule.id r) in
+  let msgs src =
+    List.map (fun (d : Diagnostic.t) -> d.message) (validate ~site:true (cfg "lfm.json" src))
+  in
+  msgs (Printf.sprintf {|{"title":"t","description":"d","language":"en","rules":{"%s":"warn"}}|} id)
+  = [
+      Printf.sprintf
+        "rules.%s cannot be set: research and concept rules hold every page to lfm's process." id;
+    ]
 
 let%test "rule levels name real rules; a base URL is scheme, host and path" =
   let msgs src =

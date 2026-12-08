@@ -247,6 +247,7 @@ let judge ~verdict root =
             time = Unix.gettimeofday ();
             next = "fix the first error above and compile again";
             progress = "";
+            unfinished = "";
           } )
 
 let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
@@ -285,16 +286,25 @@ let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
           let cf = cursor_file root harness.id s in
           let cursor = read_cursor cf in
           let blocked = match cursor with Some c -> c.blocked | None -> "" in
-          if Verdict.errors v = 0 || blocked = v.digest then None
+          if (Verdict.errors v = 0 && v.unfinished = "") || blocked = v.digest then None
           else (
             write_cursor cf
               { digest = v.digest; seen = List.map key v.findings; blocked = v.digest; next = v.next; progress = v.progress };
-            let first = List.find (fun (d : Diagnostic.t) -> d.severity = Severity.Error) v.findings in
-            Some
-              (cap
-                 (Printf.sprintf "%s has %s: %s %s %s Fix it before finishing; lfm compile shows all."
-                    (place root project None) (plural (Verdict.errors v) "error") (Rule_id.to_string first.rule)
-                    (where root first) first.message))))
+            if Verdict.errors v > 0 then
+              let first = List.find (fun (d : Diagnostic.t) -> d.severity = Severity.Error) v.findings in
+              Some
+                (cap
+                   (Printf.sprintf "%s has %s: %s %s %s Fix it before finishing; lfm compile shows all."
+                      (place root project None) (plural (Verdict.errors v) "error") (Rule_id.to_string first.rule)
+                      (where root first) first.message))
+            else
+              (* No errors, but a page short of built: done is the deploy step, not a clean report. *)
+              Some
+                (cap
+                   (Printf.sprintf
+                      "%s is still in the %s phase, so it is not done. next  %s. Continue with it; if only \
+                       the user can unblock it, say what they need to decide and finish."
+                      (place root project None) v.unfinished v.next))))
     (touched harness.id s)
   in
   List.iter
@@ -409,6 +419,30 @@ let%test
   match Fs.read (State.file root "answers.jsonl") with
   | Some log -> List.length (List.filter (( <> ) "") (String.split_on_char '\n' log)) = 5
   | None -> false
+
+let%test
+    "a clean page short of built: the turn's end blocked once with its phase [budget 500ms: a \
+     compile]" =
+  Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->
+  let old = Sys.getenv_opt "XDG_STATE_HOME" in
+  Unix.putenv "XDG_STATE_HOME" (Filename.concat d "state");
+  Fun.protect ~finally:(fun () -> Unix.putenv "XDG_STATE_HOME" (Option.value ~default:"" old))
+  @@ fun () ->
+  let root = Filename.concat d "site" in
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site about tests."}|};
+  w "index/lfm.json" {|{"title":"Home"}|};
+  w "index/page.html"
+    {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|};
+  let harness = Option.get (Registry.find "codex") in
+  let payload = Printf.sprintf {|{"session_id":"s5","cwd":%s}|} (Harness.json_string root) in
+  let tool = run ~harness ~stop:false ~input:payload () in
+  let block = run ~harness ~stop:true ~input:payload () in
+  let again = run ~harness ~stop:true ~input:payload () in
+  Text.contains tool "0 errors"
+  && Text.contains block "still in the research phase"
+  && Text.contains block "collect real buyer voices"
+  && again = ""
 
 let%test "a site locked past the hook's wait: told it was not checked, then told on the next tool" =
   Lfm_testkit.with_temp_dir "lfm-hook" @@ fun d ->

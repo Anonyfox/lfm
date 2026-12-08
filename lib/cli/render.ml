@@ -160,6 +160,8 @@ let guide caps =
      2. Design: concept.md, every decision cited to the research (lfm skills design).\n\
      3. Implementation: page.html, page.css, page.js, until lfm reports 0 errors and 0 warnings \
      (lfm skills implementation).\n\n\
+     A page is done when the next step says deploy; research and concept rules cannot be switched \
+     off.\n\n\
      Several pages make a site (lfm skills site). lfm skills install puts every skill where your \
      agent loads them and hooks it, so each edit answers with what changed and the next step.\n\n";
   Printf.bprintf b "%s\n\n" (h "Commands");
