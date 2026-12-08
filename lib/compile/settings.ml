@@ -5,7 +5,7 @@ type t = {
   budget : string -> int option;
   offers : Lfm_check.Page.offer list;
   copy : Lfm_check.Page.copy;
-  intensity : string;
+  intensity : Lfm_base.Intensity.t;
   text : string;
 }
 
@@ -15,7 +15,7 @@ let none =
     budget = (fun _ -> None);
     offers = [];
     copy = Lfm_check.Page.no_copy;
-    intensity = "restrained";
+    intensity = Restrained;
     text = "";
   }
 
@@ -36,7 +36,10 @@ let of_config (c : Config.t) =
   let offers, offer_findings = Offers.read c in
   let copy, copy_findings = Copy_config.read c in
   let intensity =
-    match Config.get c [ "intensity" ] with Some { value = String s; _ } -> s | _ -> "restrained"
+    match Config.get c [ "intensity" ] with
+    | Some { value = String s; _ } ->
+        Option.value ~default:Lfm_base.Intensity.Restrained (Lfm_base.Intensity.of_string s)
+    | _ -> Restrained
   in
   ( { level; budget; offers; copy; intensity; text = Lfm_base.Json.to_string (Config.to_json c) },
     offer_findings @ copy_findings )

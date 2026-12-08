@@ -357,7 +357,7 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
       need s (List.exists (Hashtbl.mem spark) (C.ids (C.text s) `Voice))
         "Concept cites none of the sparks." "Say how the chosen direction builds on its sparks, citing their voice IDs."
   | None -> ());
-  let rich = intensity = "balanced" || intensity = "immersive" in
+  let rich = Intensity.compare intensity Balanced >= 0 in
   let planned_media = ref 0 in
   (match sec "Spine" with
   | Some s ->
@@ -377,7 +377,7 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
             let lacking = List.filter (fun l -> match value l with Some v -> String.trim v = "" | None -> true) [ "media"; "moment"; "interaction" ] in
             if lacking <> [] then
               add format s.file i.n
-                (Printf.sprintf "Spine section lacks %s; at %s intensity each section plans what it brings." (String.concat ", " lacking) intensity)
+                (Printf.sprintf "Spine section lacks %s; at %s intensity each section plans what it brings." (String.concat ", " lacking) (Intensity.to_string intensity))
                 "Write: <section>: <job> \xc2\xb7 media: <what> \xc2\xb7 moment: <what moves> \xc2\xb7 interaction: <what responds>; none where the level allows it.";
             match value "media" with
             | Some v when String.trim v <> "" && String.lowercase_ascii (String.trim v) <> "none" -> incr planned_media
@@ -456,9 +456,9 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
           if C.citations why = [] && not (Text.contains why "http") then
             add format s.file n "Intensity reason cites neither research nor a fact." "Cite the voice, peer or source that calls for this level."
       | None ->
-          if intensity <> "restrained" then
+          if intensity <> Intensity.Restrained then
             add format s.file s.line
-              (Printf.sprintf "Motion lacks \"Intensity reason:\" for a %s page." intensity)
+              (Printf.sprintf "Motion lacks \"Intensity reason:\" for a %s page." (Intensity.to_string intensity))
               "Say why the page needs this level, citing the research that calls for it.");
       List.iter
         (fun f ->
@@ -821,7 +821,7 @@ Paper slips on a dark ground, square corners, no shadows.
 |}
 
 let%fixture check_text ?(research = { RC.site = None; page = fixture_research () })
-    ?(intensity = "restrained") ?source text =
+    ?(intensity = Intensity.Restrained) ?source text =
   run ~research ~intensity ?source ~page:("concept.md", text) ()
 
 let%fixture has (ds, _) rule text =
@@ -968,7 +968,7 @@ let%test "the intensity level lives in config; a raised level needs a cited reas
     (check_text (replace good "## Motion\n" "## Motion\nIntensity: immersive\n"))
     (Some format) "lives in config"
   && has
-       (check_text ~intensity:"balanced" good)
+       (check_text ~intensity:Balanced good)
        (Some format) "Motion lacks \"Intensity reason:\" for a balanced page"
   && has
        (check_text (replace good "## Motion\n" "## Motion\nIntensity reason: it feels right\n"))
@@ -991,7 +991,7 @@ let%test
     replace planned "## Motion\n" "## Motion\nIntensity reason: they film their setups V005\n"
   in
   (* Rota plans all three; Plan and Kit plan none. *)
-  let ds, _ = check_text ~intensity:"immersive" planned in
+  let ds, _ = check_text ~intensity:Immersive planned in
   List.length
     (List.filter
        (fun (d : Diagnostic.t) ->
@@ -1000,7 +1000,7 @@ let%test
   = 2
   && (not (has (check_text planned) (Some format) "Spine section lacks"))
   && has
-       (check_text ~intensity:"immersive"
+       (check_text ~intensity:Immersive
           (replace planned "| fridge rota | protagonist | phone photo at night V005 | generated |\n"
              ""))
        (Some format) "plans media in 1 section, the Imagery table 0 images"
@@ -1035,8 +1035,8 @@ let%test
       ""
   in
   let ds, s =
-    run ~research ~intensity:"restrained" ~page:("p/concept.md", page)
-      ~site:("concept.md", site_text) ()
+    run ~research ~intensity:Restrained ~page:("p/concept.md", page) ~site:("concept.md", site_text)
+      ()
   in
   s.use = [ "rota" ]
   && List.exists

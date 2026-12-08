@@ -48,7 +48,7 @@ let spec =
       One_of [ "dynamic"; "compact"; "efficient" ],
       "Bundling: dynamic (default), compact (one file per page) or efficient (no inlining)." );
     ( "intensity",
-      One_of [ "restrained"; "balanced"; "immersive" ],
+      One_of (List.map Intensity.to_string Intensity.all),
       "How rich every section must be (section 14); pages only raise it." );
     ( "offers",
       Map_of offer,
@@ -333,11 +333,14 @@ let tighten ~root ~own ~page =
     | _ -> []
   in
   let intensity =
-    let order = [ "restrained"; "balanced"; "immersive" ] in
-    match (Option.bind (Config.get root [ "intensity" ]) str, Config.get page [ "intensity" ]) with
+    let level c = Option.bind (str c) Intensity.of_string in
+    match
+      (Option.bind (Config.get root [ "intensity" ]) level, Config.get page [ "intensity" ])
+    with
     | Some r, Some pc when from_page pc -> (
-        match str pc with
-        | Some p when rank order p >= 0 && rank order p < rank order r ->
+        match level pc with
+        | Some p when Intensity.compare p r < 0 ->
+            let p = Intensity.to_string p and r = Intensity.to_string r in
             [
               at pc Site_rules.config_loosened
                 (Printf.sprintf "intensity is %s here, below the site's %s; pages only raise it." p

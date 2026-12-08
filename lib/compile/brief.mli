@@ -25,7 +25,10 @@ val phase_name : phase -> string
 val check :
   today:Lfm_research.Day.t ->
   root:string option ->
-  (Lfm_site.Discover.page * string * (Lfm_base.Rule_id.t -> Lfm_check.Page.level option)) list ->
+  (Lfm_site.Discover.page
+  * Lfm_base.Intensity.t
+  * (Lfm_base.Rule_id.t -> Lfm_check.Page.level option))
+  list ->
   Lfm_base.Diagnostic.t list * page list
 (** Each page with its effective intensity and rule levels: the findings of its research and concept
     (the site's files reported once) and its state. *)

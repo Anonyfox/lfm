@@ -7,7 +7,7 @@ type t = {
   budget : string -> int option;
   offers : Lfm_check.Page.offer list;
   copy : Lfm_check.Page.copy;
-  intensity : string;  (** [restrained] unless the config raises it. *)
+  intensity : Lfm_base.Intensity.t;  (** [Restrained] unless the config raises it. *)
   text : string;
       (** The effective config as one JSON text: what a page's checks are computed from, for the
           verify memo's key. *)

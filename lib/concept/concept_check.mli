@@ -36,7 +36,7 @@ type source = file:string -> string -> bool
 
 val run :
   research:Lfm_research.Research_check.stack ->
-  intensity:string ->
+  intensity:Lfm_base.Intensity.t ->
   ?source:source ->
   page:string * string ->
   ?site:string * string ->

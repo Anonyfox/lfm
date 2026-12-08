@@ -64,7 +64,7 @@ let inside ~root ~file target =
   | _ -> false
 
 (* [pages]: each page in scope with its effective intensity and rule levels. *)
-let check ~today ~root (pages : (D.page * string * (Rule_id.t -> Lfm_check.Page.level option)) list) =
+let check ~today ~root (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option)) list) =
   let site_layer =
     Option.map (fun r -> read_layer ~today ~layer:R.Site (Filename.concat r "_research")) root
   in
