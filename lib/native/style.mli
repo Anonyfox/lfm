@@ -29,6 +29,7 @@ val variants : int
 val compute :
   ?par:Lfm_par.t ->
   ?files:file list ->
+  ?paths:string list ->
   props:string list ->
   ('k * input) list ->
   (('k * (doc, string) Stdlib.result) list, string) Stdlib.result
@@ -92,6 +93,53 @@ type critical =
 val critical : doc -> critical option
 (** Critical CSS (6.5, tier 2), derived from the layout this model is made of: [None] when the input
     named no [sheets]. *)
+
+(** {2 Scripts (6.5, tier 3)}
+
+    A page with scripts is loaded once more with them run (QuickJS against a DOM bound to Blitz, on
+    a virtual clock), at the phone in light, through [DOMContentLoaded], [load] and two seconds of
+    virtual time. Scripts of other sites are not run; a local file a script asks for is served from
+    [files], and [paths] (every URL the site serves) tells which others exist. *)
+
+type problem_kind =
+  | Uncaught  (** An uncaught exception or promise rejection. *)
+  | Console  (** [console.error]. *)
+  | Not_found  (** A local file that is not there (HTTP 404). *)
+  | Unverified  (** An API the checks' engine does not implement; what it does is not checked. *)
+
+type problem = {
+  kind : problem_kind;
+  message : string;  (** Chrome's wording, with the script's path, line and column first. *)
+  el : int;  (** The script's element (or the element whose file failed), [-1] for none. *)
+  count : int;  (** How often it happened. *)
+}
+
+type moving = {
+  el : int;  (** [-1] for an element a script made, or the page itself. *)
+  label : string;
+  how : string;
+}
+
+type script = {
+  problems : problem list;
+  off : int * bool;
+      (** Without scripts: the words that render (as [innerText] counts them) and whether a legible
+          main heading shows on the phone's first screen, finite animations ended. *)
+  on : int * bool;  (** The same once the scripts ran. *)
+  reduced : moving list option;
+      (** What still moves with reduced motion requested, judged on the page as its scripts left it
+          (a second load with the preference set): what scripts animate or scroll smoothly, and
+          every element's CSS motion. [None] when the scripts neither moved anything nor asked for
+          the preference: the page as served is the judge. *)
+  layouts : int;  (** Layouts the scripts forced by reading geometry after a change. *)
+  reads : string list;
+      (** Every local URL the scripts read or asked for, found or not, without query or fragment (a
+          folder's URL with its [index.html] too): what the result depends on besides the page and
+          its stylesheets. *)
+}
+
+val script : doc -> script option
+(** [None] for a page without a script a browser would run. *)
 
 val realign : doc -> from:int array -> names:string array -> doc
 (** The model of a tree that an edit only inserted unrendered elements into, as if computed from it:

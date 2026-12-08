@@ -3700,8 +3700,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    6. **Image hints and critical CSS** from first-screen geometry, in the assemble stage.
    7. **Frames** rendered on demand and served by `lfm dev` at `/_dev/frames/`.
    8. **Scripts** (tier 3): quickjs-ng with a DOM bound to Blitz and a virtual clock; the runtime
-      probe, scripts on against off, script-driven motion. The engine crate is a new dependency and
-      waits for the owner's approval.
+      probe, scripts on against off, script-driven motion. The engine crate (rquickjs 0.15,
+      quickjs-ng 0.18) was approved by the owner on 2026-12-08.
    9. **Lantern metrics and the four Lighthouse scores** (`lighthouse.*`).
    10. **CPU and animation rules**: the CSS ones first; the JS ones need a syntax tree (oxc, a new
        dependency, approval first).
@@ -3901,6 +3901,59 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      what they show (the page's bytes and every file it loads): a compile that left the page alone
      paints nothing again. Nothing is written to disk. The dev pages keep a light canvas when the
      browser prefers dark.
+
+   **Slice 8a, the script engine** (2026-12-08, `native/rust/src/script.rs`, `script.js`):
+   - **QuickJS-ng through rquickjs**, a DOM bound to Blitz's document: about forty native
+     operations (nodes, attributes, text, markup, selectors, geometry, computed values, scrolling,
+     local files, URL parsing), and over them a prelude in JavaScript with the web platform
+     landing-page scripts use: nodes and elements with their reflected properties, events with
+     capture and bubbling, `classList`, `dataset`, `style`, forms with constraint validation and
+     number inputs, tables, `template`, `dialog`, `details`, media, timers, animation frames,
+     `IntersectionObserver`, `ResizeObserver`, `MutationObserver`, `matchMedia` (sizes, input
+     kind, the preferences), Web Animations, `fetch` and `XMLHttpRequest` of local files, `URL`,
+     storage, cookies, history, `Intl` numbers, plurals, dates (time zones by the EU and US
+     daylight rules) and lists, each format checked against Chrome's output.
+   - **Virtual time**: timers, frames, observers and CSS animations share one clock that advances
+     to the next task, never in real time. `Date.now` and `Math.random` are fixed by seed: a run is
+     the same every time. A first load runs classic scripts in order, then deferred and module
+     scripts, `DOMContentLoaded`, `load`, then the clock until nothing is scheduled or two seconds
+     pass. Scripts of other sites are not run and no request leaves the build.
+   - **Never faked**: an API not implemented is reported by name as unverified (a throwing one
+     stops the script there; drawing on a canvas or a font loaded by script goes on, undrawn).
+     A `ReferenceError` on a page that loads scripts from other sites names those scripts instead
+     of reporting an error. A file whose existence is unknown (`lfm check <url>`) is unverified,
+     never a 404.
+   - **Bounded**: a budget of about 200 million operations per page (an endless loop is reported
+     and stopped), 256 MB, and 20 000 tasks.
+   - **Cost**: the prelude is compiled once per process to bytecode without source text or line
+     tables, and one runtime serves each worker thread (each page gets its own context and
+     globals); a runtime that held a stopped page's failed jobs is dropped, never reused. A page's
+     whole run is about 1 ms; 150 scripted pages add 35–50 ms to a compile (warm 301 → 335 ms).
+
+   **Slice 8b, the first load as checks** (2026-12-08):
+   - Part of the style model: a page with a script runs once more at the phone, on the model's
+     own document after its variants were read (finite CSS animations ended), and a second time on
+     a fresh document with reduced motion asked for, only when its scripts moved anything or asked
+     for the preference.
+   - **`script.error`** (error): uncaught exceptions and unhandled rejections, with the script's
+     path, line and column. **`script.console`** (warning): `console.error`. **`script.request`**
+     (error): a local file a script fetches or loads through an element it adds that the build does
+     not serve. **`script.unverified`** (warning): an API the engine lacks, by name. Release's
+     `release.runtime` is these four.
+   - **`layout.no-script`** (warning): without scripts no legible main heading on the phone's
+     first screen while scripts show one (it explains `layout.first-screen`'s missing heading), or
+     fewer than half the words (from 40).
+   - **`ux.reduced-motion`** judges a page whose scripts did something about motion as they leave
+     it with the preference set: what scripts animate (`element.animate`) or scroll smoothly, and
+     every element's CSS motion. The old trust in any script that mentioned the preference is gone:
+     a script that asks and then throws no longer silences the finding.
+   - The engine gets the build's scripts and data files and the list of every URL it serves (pages
+     included, their HTML answered empty and named unverified). What a page's scripts read, found
+     or not, is recorded with its verification, so changing a script or a data file verifies again
+     only the pages that read it.
+   - On Horizon, every script finding was an engine gap until closed (`valueAsNumber`, table rows,
+     `Intl.DateTimeFormat` and `ListFormat`); with them closed the engine agrees with Chrome's
+     console on every page: no findings.
 
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated

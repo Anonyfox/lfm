@@ -17,6 +17,9 @@ val font : string -> bool
 val styling : string -> bool
 (** What the style engine loads: stylesheets and web fonts. *)
 
+val scripted : string -> bool
+(** What page scripts load or fetch: scripts and their data (JSON, text, XML, CSV, a manifest). *)
+
 val text : string -> bool
 (** A text format a browser reads (HTML, scripts, CSS, JSON, SVG, XML, plain text, manifests): what
     can carry a leaked secret. *)

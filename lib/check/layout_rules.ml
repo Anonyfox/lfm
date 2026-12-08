@@ -83,7 +83,19 @@ let unverified =
        geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop \
        width, or reach the same design without the feature; the warning goes once lfm covers it."
 
-let rules = [ overflow; first_screen; small_text; split; covered; empty; contrast; unverified ]
+let no_script =
+  Rule.define "layout.no-script" ~severity:Severity.Warning
+    "Without JavaScript the page shows its main heading and most of its words."
+    ~help:
+      "Warns when, at 390×844, the first screen without JavaScript shows no legible main heading \
+       while the page with its scripts run does, or when it shows fewer than half the words the \
+       scripted page shows (from 40 words). Finished CSS animations count in both. Readers whose \
+       script fails, crawlers that do not run scripts and assistants that read the HTML see only \
+       the first version. Put the heading, the offer and the explanations in the HTML; let scripts \
+       compute and enhance."
+
+let rules =
+  [ overflow; first_screen; small_text; split; covered; empty; contrast; unverified; no_script ]
 
 (* What a finding says when the first screen lacks a heading: other checks that explain the cause
    (a heading that starts hidden, a page that is only a script's shell) match on it. *)
@@ -1001,8 +1013,33 @@ let unverified_check =
                  same design without the feature; lfm judges them once its engine lays them out."
       end)
 
+(* Scripts that reveal the heading: what the first screen lacks without them is this, not a page
+   without a heading. *)
+let no_script_heading =
+  Check.page ~explains:headless "layout.no-script" [ no_script ] (fun c ->
+      match Styles.script c with
+      | Some { off = _, false; on = _, true; _ } ->
+          Ctx.report c no_script
+            "Without JavaScript the first screen at 390×844 shows no legible main heading; with \
+             it, it does."
+            ~fix:"Render the heading visible in the HTML; let scripts enhance it, not reveal it."
+      | _ -> ())
+
+let no_script_words =
+  Check.page "layout.no-script-words" [ no_script ] (fun c ->
+      match Styles.script c with
+      | Some { off = off, _; on = on, _; _ } when on >= 40 && off * 2 < on ->
+          Ctx.report c no_script
+            (Printf.sprintf "Without JavaScript the page shows %d words; with it, %d." off on)
+            ~fix:
+              "Put the answer, the offer and the explanations in the HTML; let scripts compute and \
+               enhance. Crawlers, assistants and readers whose script fails see only the HTML."
+      | _ -> ())
+
 let checks =
   [
+    no_script_heading;
+    no_script_words;
     unverified_check;
     overflow_check;
     first_screen_check;
@@ -1314,3 +1351,34 @@ let%test "unverified: subgrid, perspective and SVG filters are named, and left o
   && quiet
        (page "<h1>Title</h1><p>An ordinary page.</p><div style=\"transform:translateZ(0)\">z</div>")
        "layout.unverified"
+
+let%test "no script: a heading only scripts reveal, words only scripts write; the HTML holds them" =
+  let found = Probe.found ~styled:true checks in
+  let words = String.concat " " (List.init 60 (fun k -> Printf.sprintf "w%d" k)) in
+  let revealed =
+    found
+      "<!doctype html><html lang=en><style>.js-off h1{display:none}</style><body class=js-off><a \
+       href=/x>Buy</a><h1>The offer</h1><script>document.body.className = ''</script>"
+  in
+  List.mem
+    ( "layout.no-script",
+      "Without JavaScript the first screen at 390×844 shows no legible main heading; with it, it \
+       does." )
+    revealed
+  (* The missing heading is this, not a page without one. *)
+  && (not
+        (List.exists
+           (fun (r, m) -> r = "layout.first-screen" && Text.contains m "heading")
+           revealed))
+  && List.mem
+       ("layout.no-script", "Without JavaScript the page shows 3 words; with it, 63.")
+       (found
+          ("<!doctype html><html lang=en><body><h1>The offer</h1><a href=/x>Buy</a><main \
+            id=m></main><script>document.getElementById('m').textContent = '" ^ words ^ "'</script>"
+          ))
+  && not
+       (List.exists
+          (fun (r, _) -> r = "layout.no-script")
+          (found
+             ("<!doctype html><html lang=en><body><h1>The offer</h1><a href=/x>Buy</a><p>" ^ words
+            ^ "</p><script>document.querySelector('p').classList.add('ready')</script>")))

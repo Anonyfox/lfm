@@ -1,7 +1,11 @@
-(** The layout family (6.5, tier 2): what the laid-out page shows at each screen size without
-    scripts, from the boxes Blitz computes. [layout.overflow] (the page scrolls sideways),
-    [layout.first-screen] (no legible h1 or no way to act before scrolling) and [layout.small-text]
-    (text rendering under 9 px, SVG drawings scaled). *)
+(** The layout family (6.5, tiers 2 and 3): what the laid-out page shows at each screen size, from
+    the boxes, lines and pixels Blitz computes. Without scripts: [layout.overflow] (the page scrolls
+    sideways), [layout.first-screen] (no legible h1 or no way to act before scrolling),
+    [layout.small-text] (text under 9 px, SVG drawings scaled), [layout.split] (a value broken
+    across lines), [layout.covered] (text under a pinned layer), [layout.empty] (a stretch with
+    nothing legible), [layout.contrast] (text below the WCAG minimum on its real ground) and
+    [layout.unverified] (an area the engine cannot lay out yet). With scripts run:
+    [layout.no-script] (the heading or most words appear only with JavaScript). *)
 
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list

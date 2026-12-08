@@ -5,6 +5,19 @@ open Engine
 type file = { url : string; data : string }
 type input = { html : string; base : string; sheets : string list }
 type critical = Split of string | Kept of string | Failed of string
+type problem_kind = Uncaught | Console | Not_found | Unverified
+type problem = { kind : problem_kind; message : string; el : int; count : int }
+type moving = { el : int; label : string; how : string }
+
+type script = {
+  problems : problem list;
+  off : int * bool;
+  on : int * bool;
+  reduced : moving list option;
+  layouts : int;
+  reads : string list;
+}
+
 type source = Url of { url : string; format : string } | Local of string
 
 type face = {
@@ -53,6 +66,7 @@ type doc = {
   base : string;  (** The URL the page was styled at. *)
   texts : text array array;  (** Each variant's inline roots, laid out. *)
   critical : critical option;  (** The blocking stylesheets split, when asked. *)
+  script : script option;  (** The page with its scripts run, when it has any. *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
@@ -236,10 +250,49 @@ let read s =
     pseudo_boxes;
     base = "";
     critical = None;
+    script = None;
     texts;
   }
 
-let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
+(* The probe of a page's scripts (native/rust/src/script.rs). *)
+let read_script v =
+  let pair k =
+    match req k v with
+    | `List [ `Int words; `Bool heading ] -> (words, heading)
+    | _ -> malformed (k ^ " is not [words, heading]")
+  in
+  {
+    problems =
+      List.map
+        (fun p ->
+          {
+            kind =
+              (match str "kind" p with
+              | "error" -> Uncaught
+              | "console" -> Console
+              | "request" -> Not_found
+              | "unverified" -> Unverified
+              | k -> malformed ("an unknown script problem " ^ k));
+            message = str "message" p;
+            el = int "el" p;
+            count = int "count" p;
+          })
+        (list "problems" v);
+    off = pair "off";
+    on = pair "on";
+    reduced =
+      Option.map
+        (function
+          | `List l ->
+              List.map (fun m -> { el = int "el" m; label = str "label" m; how = str "how" m }) l
+          | _ -> malformed "reduced is not a list")
+        (opt "reduced" v);
+    layouts = int "layouts" v;
+    reads =
+      List.map (function `String s -> s | _ -> malformed "a read is not a URL") (list "reads" v);
+  }
+
+let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ~props docs =
   if docs = [] then Ok []
   else
     let size =
@@ -258,6 +311,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
                  (List.map
                     (fun f -> `Assoc [ ("url", `String f.url); ("data_blob", Frame.blob w f.data) ])
                     files) );
+             ("paths", `List (List.map (fun p -> `String p) paths));
              ( "docs",
                `List
                  (List.map
@@ -287,13 +341,13 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
                     | Some "failed", Some why -> Some (Failed why)
                     | Some other, _ -> malformed ("an unknown critical answer " ^ other)
                   in
-                  Ok (blob x "styles_blob", critical) )))
+                  Ok (blob x "styles_blob", critical, Option.map read_script (opt "script" x)) )))
     |> Result.map
          (Lfm_par.map par (fun ((k, base), r) ->
               ( k,
-                Result.bind r (fun (s, critical) ->
+                Result.bind r (fun (s, critical, script) ->
                     match read s with
-                    | d -> Ok { d with base; critical }
+                    | d -> Ok { d with base; critical; script }
                     | exception Malformed what ->
                         Error ("the style engine answered malformed styles: " ^ what)) )))
 
@@ -318,6 +372,7 @@ let custom d = d.custom
 let faces d = d.faces
 let base d = d.base
 let critical d = d.critical
+let script d = d.script
 let hover_lifted d = (d.lifted, if d.lifted_first < 0 then None else Some d.lifted_first)
 
 type pseudo = Before | After

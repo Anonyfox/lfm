@@ -245,7 +245,8 @@ let url_site ?origin target =
               (file u)
           in
           let is_style u =
-            Ext.styling (match String.index_opt u '?' with Some k -> String.sub u 0 k | None -> u)
+            let p = match String.index_opt u '?' with Some k -> String.sub u 0 k | None -> u in
+            Ext.styling p || Ext.scripted p
           in
           let styles =
             Hashtbl.fold
@@ -268,6 +269,8 @@ let url_site ?origin target =
               file;
               shipped;
               styles;
+              (* Which other files exist is unknown here: a script's request for one is unverified. *)
+              paths = [];
               sitemap = None;
             })
   | _ -> fail "The fetcher answered another number of files than asked."

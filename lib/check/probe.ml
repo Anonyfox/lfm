@@ -9,7 +9,10 @@ let%fixture page ?url ?robots_header ?(styled = false) ?(files = []) s =
         if not styled then None
         else
           match
-            Lfm_native.Style.compute ~files ~props:Styles.names
+            let base = Option.value url ~default:"https://x.dev/p/" in
+            Lfm_native.Style.compute ~files
+              ~paths:(base :: List.map (fun (f : Lfm_native.Style.file) -> f.url) files)
+              ~props:Styles.names
               [
                 ( (),
                   {

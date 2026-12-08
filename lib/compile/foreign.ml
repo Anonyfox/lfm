@@ -15,6 +15,7 @@ type site = {
   file : string -> string option;
   shipped : string -> Lfm_check.Page.shipped option;
   styles : Lfm_native.Style.file list;
+  paths : string list;
   sitemap : string option;
 }
 
@@ -160,7 +161,10 @@ let folder ?origin dir =
                 (fun rel ->
                   (* Images too: pages lay them out at their natural size and paint them (the
                      engine decodes each once, shrunk). *)
-                  if (style_file rel || image_file rel) && size rel <= limits.per_file then
+                  if
+                    (style_file rel || image_file rel || Ext.scripted rel)
+                    && size rel <= limits.per_file
+                  then
                     Option.map (fun data -> { Lfm_native.Style.url = base ^ rel; data }) (read rel)
                   else None)
                 all
@@ -193,6 +197,7 @@ let folder ?origin dir =
                     | Ok u -> Hashtbl.find_opt shipped_tbl (Href.href (Href.without_fragment u))
                     | Error _ -> None);
                 styles;
+                paths = List.map (fun rel -> base ^ rel) all;
                 sitemap =
                   (if List.mem "sitemap.xml" all && size "sitemap.xml" <= 50 lsl 20 then
                      read "sitemap.xml"
@@ -303,7 +308,7 @@ let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
         match
           Lfm_native.Style.compute ~par
             ~files:(previews ~shipped:site.shipped site.styles docs)
-            ~props:Lfm_check.Styles.names
+            ~paths:site.paths ~props:Lfm_check.Styles.names
             (List.map
                (fun ((p : page), _) ->
                  (p.file, { Lfm_native.Style.html = p.bytes; base = p.served; sheets = [] }))

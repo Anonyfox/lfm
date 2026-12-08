@@ -125,6 +125,9 @@ val custom : Ctx.t -> (string * string) list
 val available : Ctx.t -> bool
 (** The page was styled: rules that need styles say nothing without them. *)
 
+val script : Ctx.t -> Lfm_native.Style.script option
+(** The page loaded with its scripts run (6.5, tier 3); [None] without scripts or styles. *)
+
 val hover_lifted : Ctx.t -> int * int option
 (** How many elements [:hover] rules move up, and the first of them. *)
 

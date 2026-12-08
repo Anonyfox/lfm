@@ -44,6 +44,9 @@ serde_json = "1.0.154"
 webp = { version = "0.3", default-features = false }
 notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 libc = "0.2"
+# Page scripts (6.5, tier 3): QuickJS-ng through rquickjs, run against a DOM bound to Blitz's document
+# on a virtual clock (src/script.rs). Approved by the owner on 2026-12-08.
+rquickjs = { version = "0.15", default-features = false, features = ["std", "loader"] }
 
 [profile.release]
 lto = "fat"

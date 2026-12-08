@@ -278,7 +278,7 @@ pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String
     for (sheet, part) in sheets.iter().zip(&parts) {
         files.insert(sheet.clone(), bytes::Bytes::from(part.clone()));
     }
-    let split = Arc::new(MemNet { files, scheme: net.scheme, reduce: net.reduce });
+    let split = Arc::new(MemNet { files, paths: net.paths.clone(), scheme: net.scheme, reduce: net.reduce });
     let [w0, h0] = viewports[0];
     let mut doc2 = HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.to_string()),

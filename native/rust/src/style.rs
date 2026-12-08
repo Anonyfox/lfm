@@ -59,7 +59,7 @@ struct DocIn {
 }
 
 #[derive(Deserialize)]
-pub struct Request { props: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, docs: Vec<DocIn> }
+pub struct Request { props: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, docs: Vec<DocIn> }
 
 #[derive(Serialize, Default)]
 struct DocOut {
@@ -78,6 +78,9 @@ struct DocOut {
     #[serde(skip)]
     critical_css: Vec<u8>,
     critical_blob: Blob,
+    /// The page with its scripts run, when it has any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    script: Option<crate::script::Probe>,
 }
 
 #[derive(Serialize)]
@@ -86,6 +89,9 @@ struct Response { docs: Vec<DocOut>, variants: usize }
 /// The compiler's files for one page, served to Blitz from memory: nothing is fetched.
 pub(crate) struct MemNet {
     pub(crate) files: HashMap<String, bytes::Bytes>,
+    /// Every URL the site serves, its pages included: what exists for a script's request whose
+    /// body is not among the files. Empty when that is unknown (a page fetched by URL).
+    pub(crate) paths: std::collections::HashSet<String>,
     /// Some file names the colour scheme (see `names_scheme`).
     pub(crate) scheme: bool,
     /// Some file mentions the reduced-motion preference.
@@ -324,6 +330,23 @@ fn placed(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>) ->
     if let Some(t) = node.transform().as_deref() { a = a.then(Affine(t.as_coeffs())); }
     memo.insert(id, a);
     a
+}
+
+/// The box `getBoundingClientRect` answers for a node, as the page is scrolled now: Blitz's own
+/// rect (an inline element's line fragments united), or, under a transform, the transformed box.
+pub(crate) fn client_rect(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> {
+    let node = doc.get_node(id)?;
+    let size = node.final_layout().size;
+    let mut memo = HashMap::new();
+    let a = placed(doc, id, &mut memo);
+    let [ca, cb, cc, cd, _, _] = a.0;
+    if ca == 1.0 && cb == 0.0 && cc == 0.0 && cd == 1.0 {
+        let r = doc.get_client_bounding_rect(id)?;
+        return Some([r.x, r.y, r.width, r.height]);
+    }
+    let [x, y, w, h] = a.bbox(0.0, 0.0, size.width as f64, size.height as f64);
+    let s = doc.viewport_scroll();
+    Some([x as f64 - s.x, y as f64 - s.y, w as f64, h as f64])
 }
 
 /// One inline root's laid-out text: what it reads after white space collapses, where each line
@@ -785,7 +808,7 @@ fn place(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>, inl
 }
 
 /// What moves an element on screen: an animation changing one of these moves it.
-const MOTION: &[&str] = &[
+pub(crate) const MOTION: &[&str] = &[
     "transform", "translate", "rotate", "scale", "offset-path", "offset-distance", "top", "left", "right",
     "bottom", "margin-top", "margin-left", "margin-right", "margin-bottom", "background-position-x",
     "background-position-y",
@@ -974,6 +997,8 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         net_provider: Some(net as Arc<dyn NetProvider>),
         font_ctx: Some(font_context()),
         viewport: Some(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light)),
+        // Scripts set markup (innerHTML) through it.
+        html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
         ..Default::default()
     });
     doc.handle_messages();
@@ -1222,7 +1247,9 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
             crate::critical::Answer::Failed(why) => (Some("failed"), Some(why), Vec::new()),
         }
     };
-    DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, ..Default::default() }
+    // Last: the scripts change the document.
+    let script = crate::script::scripted(&doc, &ids).then(|| crate::script::probe(doc, &ids, html, base, split_net.clone(), viewports[0]));
+    DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, script, ..Default::default() }
 }
 
 pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
@@ -1240,7 +1267,7 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
     let scheme = sheets().any(|f| names_scheme(f));
     let reduce = sheets().any(|f| names_motion(f));
-    let net = Arc::new(MemNet { files, scheme, reduce });
+    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), scheme, reduce });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.sheets.clone())))
         .collect::<Result<Vec<_>, String>>()?;
     let painted = crate::critical::painted();
@@ -1310,7 +1337,7 @@ mod speed {
         eprintln!("font context: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         let props: Vec<LonghandId> = ["color", "display", "font-family", "background-image", "box-shadow"]
             .iter().filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id())).collect();
-        let net = Arc::new(MemNet { files: HashMap::new(), scheme: false, reduce: false });
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), scheme: false, reduce: false });
         // An inline SVG: its first one in a process once cost tens of milliseconds (system fonts).
         let page = (r#"<!doctype html><html lang="en"><head><style>.card{padding:1rem;border:1px solid #ddd;display:grid}</style></head><body><main><h1>T</h1><div class="card"><svg viewBox="0 0 1 1"><text>A</text></svg><p>One</p></div><div class="card"><p>Two</p></div><div class="card"><p>Three</p></div></main></body></html>"#.to_string(), "https://x.dev/".to_string(), Vec::new());
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];

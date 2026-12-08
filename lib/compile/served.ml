@@ -2,6 +2,7 @@ type t = {
   base : string;
   body : Output.t -> string option;
   styles : Lfm_native.Style.file list;
+  paths : string list;
   asset : string -> string option;
   shipped : string -> Lfm_check.Page.shipped option;
 }
@@ -48,7 +49,7 @@ let make ?(par = Lfm_par.sequential) ~base_url ~known ?(previews = []) files =
     let previews = List.to_seq previews |> Hashtbl.of_seq in
     Lfm_par.map ~light:true par
       (fun (o : Output.t) ->
-        if Ext.styling o.path then
+        if Ext.styling o.path || Ext.scripted o.path then
           Option.map (fun data -> { Lfm_native.Style.url = at o; data }) (body o)
         else if Ext.image o.path then
           match (Hashtbl.find_opt previews o.path, Hashtbl.find_opt natural o.path) with
@@ -91,10 +92,11 @@ let make ?(par = Lfm_par.sequential) ~base_url ~known ?(previews = []) files =
       files;
     Hashtbl.find_opt t
   in
-  { base; body; styles; asset; shipped }
+  { base; body; styles; paths = List.map at files; asset; shipped }
 
 let base t = t.base
 let body t = t.body
 let styles t = t.styles
+let paths t = t.paths
 let asset t = t.asset
 let shipped t = t.shipped

@@ -74,6 +74,10 @@ let%test "extensions, MIME types and stems" =
 
 let styling f = List.mem (of_path f) [ "css"; "woff2"; "woff"; "ttf"; "otf" ]
 
+(* What page scripts load or fetch: themselves and their data. *)
+let scripted f =
+  List.mem (of_path f) [ "js"; "mjs"; "cjs"; "json"; "txt"; "xml"; "csv"; "webmanifest" ]
+
 let text f =
   List.mem (of_path f)
     [ "html"; "htm"; "js"; "mjs"; "cjs"; "css"; "json"; "svg"; "txt"; "xml"; "webmanifest" ]

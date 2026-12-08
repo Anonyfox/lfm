@@ -274,6 +274,7 @@ let variant = function
 module S = Lfm_native.Style
 
 let available c = Ctx.styles c <> None
+let script c = Option.bind (Ctx.styles c) S.script
 let animation c name = Option.bind (Ctx.styles c) (fun d -> S.animation d name)
 
 let get c v i p =

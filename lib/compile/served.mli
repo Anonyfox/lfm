@@ -27,7 +27,10 @@ val body : t -> Output.t -> string option
 
 val styles : t -> Lfm_native.Style.file list
 (** What the style engine loads: stylesheets, fonts and images (a raster as its natural size and the
-    bytes of its smallest rendition). *)
+    bytes of its smallest rendition), and what page scripts load or fetch ({!Ext.scripted}). *)
+
+val paths : t -> string list
+(** Every URL the build serves, pages included: which files exist for a script's request. *)
 
 val asset : t -> string -> string option
 (** The bytes at a URL the pages load; [None] for another origin's. *)

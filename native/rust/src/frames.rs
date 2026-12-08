@@ -25,7 +25,7 @@ struct FileIn { url: String, data_blob: Blob }
 struct DocIn { html_blob: Blob, base: String, width: u32, height: u32 }
 
 #[derive(Deserialize)]
-struct Request { files: Vec<FileIn>, docs: Vec<DocIn> }
+struct Request { files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, docs: Vec<DocIn> }
 
 #[derive(Serialize)]
 struct Shot { scroll: f64, jpeg_blob: Blob }
@@ -107,7 +107,7 @@ pub fn render(frame: &Frame) -> Result<Vec<u8>, String> {
     let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
     let scheme = sheets().any(|f| crate::style::names_scheme(f));
     let reduce = sheets().any(|f| crate::style::names_motion(f));
-    let net = Arc::new(MemNet { files, scheme, reduce });
+    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), scheme, reduce });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.width, d.height)))
         .collect::<Result<Vec<_>, String>>()?;
     let mut out = par_map(&docs, |d| one(d, &net),
@@ -128,7 +128,7 @@ mod tests {
     fn sticky_headers_paint_where_they_stick() {
         prefs();
         let html = r#"<!doctype html><html><body style="margin:0"><header style="position:sticky;top:0;height:60px;background:#c00"></header><div style="height:1600px;background:#eee"></div><section style="height:200px"><div style="position:sticky;top:0;height:40px;background:#00c"></div></section><div style="height:2000px"></div>"#;
-        let net = Arc::new(MemNet { files: HashMap::new(), scheme: false, reduce: false });
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), scheme: false, reduce: false });
         let mut doc = HtmlDocument::from_html(html, DocumentConfig {
             base_url: Some("https://x.dev/".into()), net_provider: Some(net as Arc<dyn NetProvider>),
             font_ctx: Some(font_context()), viewport: Some(Viewport::new(100, 400, 1.0, ColorScheme::Light)), ..Default::default()

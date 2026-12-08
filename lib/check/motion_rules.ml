@@ -20,8 +20,10 @@ let reduced_motion =
        that changes a position or transform, a transform or position transition of 400 ms or more, \
        or smooth scrolling. Opacity and colour changes do not count. Visitors with vestibular \
        disorders set this preference because movement makes them ill. Add @media \
-       (prefers-reduced-motion: reduce) with the reduced state the concept defines. A page whose \
-       script checks the preference itself is trusted until scripts run in the checks."
+       (prefers-reduced-motion: reduce) with the reduced state the concept defines. A page with \
+       scripts is judged as its scripts leave it, loaded again with the preference set: what a \
+       script animates (element.animate) or scrolls smoothly counts too, and a script that stops \
+       the motion itself is trusted for what it stops."
 
 let rules = [ hidden_start; reduced_motion ]
 
@@ -85,50 +87,47 @@ let moves c v i =
             Some "smooth scrolling"
           else None)
 
-(* Every script the page runs, inline or loaded. *)
-let t_script = Tag.v "script"
-
-let scripts c =
-  let d = Ctx.dom c in
-  List.concat_map
-    (fun i ->
-      if not (Dom.is d i t_script) then []
-      else
-        match Dom.attr d i "src" with
-        | Some src -> Option.to_list (Ctx.asset_at c src)
-        | None -> [ Dom.raw d i ])
-    (List.init (Dom.length d) Fun.id)
-
 let reduced_check =
   Check.page "ux.reduced-motion" [ reduced_motion ] (fun c ->
       let d = Ctx.dom c in
-      if
-        Styles.available c
-        && not (List.exists (fun s -> Text.contains s "prefers-reduced-motion") (scripts c))
-      then begin
+      if Styles.available c then begin
+        (* Judged as the scripts leave the page when they did anything about motion; else as
+           served. *)
         let still =
-          List.filter_map
-            (fun i ->
-              if Styles.rendered c Styles.reduced i && not (Dom.in_template d i) then
-                Option.map (fun what -> (i, what)) (moves c Styles.reduced i)
-              else None)
-            (List.init (Dom.length d) Fun.id)
+          match Styles.script c with
+          | Some { reduced = Some moving; _ } ->
+              List.map
+                (fun (m : Lfm_native.Style.moving) ->
+                  ((if m.el >= 0 && m.el < Dom.length d then Some m.el else None), m.how, m.label))
+                moving
+          | _ ->
+              List.filter_map
+                (fun i ->
+                  if Styles.rendered c Styles.reduced i && not (Dom.in_template d i) then
+                    Option.map (fun what -> (Some i, what, "")) (moves c Styles.reduced i)
+                  else None)
+                (List.init (Dom.length d) Fun.id)
         in
         match still with
         | [] -> ()
-        | (first, _) :: _ ->
+        | _ ->
+            let first = List.find_map (fun (i, _, _) -> i) still in
             let shown = List.filteri (fun k _ -> k < 3) still in
             let more = List.length still - List.length shown in
-            Ctx.report c reduced_motion ~el:first
+            Ctx.report c reduced_motion ?el:first
               (Printf.sprintf "With reduced motion asked for, the page still moves things: %s%s."
                  (String.concat "; "
                     (List.map
-                       (fun (i, what) -> Printf.sprintf "%s on %s" what (Dom.label d i))
+                       (fun (i, what, label) ->
+                         Printf.sprintf "%s on %s" what
+                           (match i with Some i -> Dom.label d i | None -> label))
                        shown))
                  (if more > 0 then Printf.sprintf "; %d more" more else ""))
               ~fix:
                 "Add @media (prefers-reduced-motion: reduce) { … } that stops or shortens the \
-                 movement and keeps the content and state changes."
+                 movement and keeps the content and state changes; let scripts check \
+                 matchMedia(\"(prefers-reduced-motion: reduce)\") before they animate or scroll \
+                 smoothly."
       end)
 
 let hidden_check =
@@ -239,7 +238,28 @@ let%test "reduced motion: moving animations, slow transform transitions and smoo
        "ux.reduced-motion"
   && quiet "<style>.c{transition:opacity 1s, transform .2s}</style><p class=c>x</p>"
        "ux.reduced-motion"
-  && quiet
+
+let%test "reduced motion with scripts: what they stop is trusted, what they move is named" =
+  let moving =
+    "<style>@keyframes slide{from{transform:translateX(-20px)}to{transform:none}} \
+     .a{animation:slide 2s infinite}</style><div class=a>x</div>"
+  in
+  quiet
+    (moving
+   ^ "<script>if (matchMedia('(prefers-reduced-motion: reduce)').matches) \
+      document.querySelector('.a').style.animation = 'none'</script>")
+    "ux.reduced-motion"
+  (* Asking is not stopping: the call throws, and the slide goes on. *)
+  && says
        (moving
       ^ "<script>if (matchMedia('(prefers-reduced-motion: reduce)').matches) stop()</script>")
+       "ux.reduced-motion" "the animation slide on <div.a>"
+  && says
+       "<p id=p>x</p><script>document.getElementById('p').animate([{transform:'none'}, \
+        {transform:'scale(1.2)'}], {duration: 600, iterations: Infinity})</script>"
+       "ux.reduced-motion" "an animation started by script (element.animate) on <p#p>"
+  && quiet
+       "<p id=p>x</p><script>if (!matchMedia('(prefers-reduced-motion: reduce)').matches) \
+        document.getElementById('p').animate([{transform:'none'}, {transform:'scale(1.2)'}], \
+        600)</script>"
        "ux.reduced-motion"

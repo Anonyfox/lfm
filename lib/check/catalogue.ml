@@ -15,6 +15,7 @@ let checks =
       Design_rules.checks;
       Ground_rules.checks;
       Layout_rules.checks;
+      Script_rules.checks;
       Font_rules.checks;
       Jsonld_rules.checks;
       Sharing_rules.checks;
@@ -89,6 +90,7 @@ let%test "every family's checks are in the catalogue" =
       Design_rules.checks;
       Ground_rules.checks;
       Layout_rules.checks;
+      Script_rules.checks;
       Font_rules.checks;
       Jsonld_rules.checks;
       Sharing_rules.checks;
