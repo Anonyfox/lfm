@@ -584,11 +584,16 @@ impl ElementCx<'_, '_> {
                     y: hc as f64 * y.stride,
                 });
 
+                // lfm: pixels of a smaller rendition stretch to the natural size the tile uses.
+                let buffer = Affine::scale_non_uniform(
+                    image_data.width as f64 / image_data.buffer.0.max(1) as f64,
+                    image_data.height as f64 / image_data.buffer.1.max(1) as f64,
+                );
                 scene.fill(
                     peniko::Fill::NonZero,
                     transform,
                     to_peniko_image(image_data, quality).as_ref(),
-                    None,
+                    Some(buffer),
                     &tile_rect,
                     AntiAliasing::Enabled,
                 );

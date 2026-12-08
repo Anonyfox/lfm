@@ -15,6 +15,7 @@ type t = {
   summary : Lfm_check.Site.summary;
   style_error : Diagnostic.t list;
   deps : (dep * Digest.t) list;
+  hinted : int;
 }
 
 type run = { pages : (string * t) list; engine : Diagnostic.t list }
@@ -118,12 +119,37 @@ let run ~par ~scope ~base ~files ~asset ~shipped ~page ~served misses =
                   ] )
             | None -> (None, [])
           in
+          (* Loading hints from where the images render, written before the checks read the
+             page, so they check what ships. *)
+          let hints =
+            match style with
+            | Some _ ->
+                Hints.decide (Lfm_check.Ctx.make (page r style ~asset:asset' ~shipped:shipped'))
+            | None -> Hints.none
+          in
+          let r =
+            if hints = Hints.none then r
+            else
+              let tree = Hints.apply hints r.page.tree in
+              let plain = List.exists (located file) compaction in
+              {
+                r with
+                page =
+                  {
+                    r.page with
+                    tree;
+                    bytes = (if plain then Html.to_string tree else Html.compact tree);
+                  };
+                browser = Hints.apply hints r.browser;
+              }
+          in
           let findings, summary =
             Lfm_check.Catalogue.run_page (page r style ~asset:asset' ~shipped:shipped')
           in
           ( r,
             style,
             {
+              hinted = Hints.count hints;
               bytes = r.page.bytes;
               repairs = List.filter (located file) repairs;
               compaction = List.filter (located file) compaction;

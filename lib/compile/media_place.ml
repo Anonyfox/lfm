@@ -14,6 +14,7 @@ type t = {
   css : (string * string) list;
   files : Output.t list;
   shipped : (string * Lfm_check.Page.shipped) list;
+  previews : (string * string) list;
 }
 
 let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundling.mode) ~site
@@ -26,6 +27,8 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
   let files = Hashtbl.create 32 in
   (* What each image file is as it ships, for the checks: its size and pixels. *)
   let shipped = Hashtbl.create 32 in
+  (* Each source's variants as they ship, and which source each placed variant comes from. *)
+  let by_source = Hashtbl.create 32 and of_variant = Hashtbl.create 32 in
   let pixels (s : S.source) =
     match s.info with
     | Some (Ok i) when i.format <> Lfm_native.Image.Svg -> Some (i.width, i.height)
@@ -46,6 +49,9 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
             (Option.join (Hashtbl.find_opt source_pixels v.src))
     in
     Hashtbl.replace shipped (Output.asset v.name) { Lfm_check.Page.bytes = v.bytes; pixels = px };
+    Hashtbl.replace of_variant (Output.asset v.name) v.src;
+    Hashtbl.replace by_source v.src
+      ((v.width, v.cache_file) :: Option.value ~default:[] (Hashtbl.find_opt by_source v.src));
     asset_url v.name
   in
   let as_file v = locked (fun () -> ship v) in
@@ -335,4 +341,11 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
     files =
       Hashtbl.fold (fun path body acc -> { Output.path; body } :: acc) files [] |> List.sort compare;
     shipped = Hashtbl.fold (fun k v acc -> (k, v) :: acc) shipped [];
+    previews =
+      Hashtbl.fold
+        (fun path src acc ->
+          match List.sort compare (Option.value ~default:[] (Hashtbl.find_opt by_source src)) with
+          | (_, file) :: _ -> (path, file) :: acc
+          | [] -> acc)
+        of_variant [];
   }

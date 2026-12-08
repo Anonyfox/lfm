@@ -1287,6 +1287,13 @@ let%test "contrast: over gradients and images, the painted ground with the text 
           "<h1>Title</h1><div style=\"background:linear-gradient(#000,#222);padding:20px\"><p \
            style=\"color:#fff\">white on a dark gradient</p></div>")
        "layout.contrast"
+  (* Grain finer than the strokes averages out, as readers see it. *)
+  && quiet
+       (page
+          "<h1>Title</h1><div style=\"background:repeating-linear-gradient(90deg,#000 0 1px,#fff \
+           1px 4px);padding:20px\"><p style=\"color:#000;font-size:20px\">dark text on fine \
+           grain</p></div>")
+       "layout.contrast"
 
 let%test "unverified: subgrid, perspective and SVG filters are named, and left out of the checks" =
   says

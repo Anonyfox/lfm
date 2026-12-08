@@ -6,7 +6,17 @@ type t = {
   shipped : string -> Lfm_check.Page.shipped option;
 }
 
-let make ?(par = Lfm_par.sequential) ~base_url ~known files =
+(* An image as the style engine takes it: "LFMIMAGE", its natural width and height (u32, little
+   endian), then the encoded bytes of a smaller rendition to paint it from. *)
+let preview ~width ~height bytes =
+  let b = Buffer.create (String.length bytes + 16) in
+  Buffer.add_string b "LFMIMAGE";
+  Buffer.add_int32_le b (Int32.of_int width);
+  Buffer.add_int32_le b (Int32.of_int height);
+  Buffer.add_string b bytes;
+  Buffer.contents b
+
+let make ?(par = Lfm_par.sequential) ~base_url ~known ?(previews = []) files =
   let base =
     match base_url with Some b -> Lfm_site.Url.to_string b | None -> "https://lfm.invalid"
   in
@@ -27,12 +37,29 @@ let make ?(par = Lfm_par.sequential) ~base_url ~known files =
       | Copy _ | Link _ -> (
           match Hashtbl.find_opt t o.path with Some c -> Some c | None -> Output.read o.body)
   in
+  (* Stylesheets and fonts as they ship; images too, so they lay out at their natural size and
+     paint (a raster from its smallest rendition, decoded once by the engine). *)
   let styles =
-    List.filter_map
+    let natural = Hashtbl.create 32 in
+    List.iter
+      (fun (path, (f : Lfm_check.Page.shipped)) ->
+        Option.iter (Hashtbl.replace natural path) f.pixels)
+      known;
+    let previews = List.to_seq previews |> Hashtbl.of_seq in
+    Lfm_par.map ~light:true par
       (fun (o : Output.t) ->
-        if not (Ext.styling o.path) then None
-        else Option.map (fun data -> { Lfm_native.Style.url = at o; data }) (body o))
+        if Ext.styling o.path then
+          Option.map (fun data -> { Lfm_native.Style.url = at o; data }) (body o)
+        else if Ext.image o.path then
+          match (Hashtbl.find_opt previews o.path, Hashtbl.find_opt natural o.path) with
+          | Some file, Some (width, height) ->
+              Option.map
+                (fun b -> { Lfm_native.Style.url = at o; data = preview ~width ~height b })
+                (Lfm_base.Fs.read file)
+          | _ -> Option.map (fun data -> { Lfm_native.Style.url = at o; data }) (Output.read o.body)
+        else None)
       files
+    |> List.filter_map Fun.id
   in
   let asset =
     let t = Hashtbl.create 64 in

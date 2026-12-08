@@ -896,14 +896,23 @@ pub struct RasterImageData {
     pub width: u32,
     /// The height of the image
     pub height: u32,
+    /// lfm: the width and height of the pixels in `data`: the image's own, or a smaller rendition
+    /// it is painted from (scaled to the natural size), as the compiler hands it over
+    pub buffer: (u32, u32),
     /// The raw image data in RGBA8 format
     pub data: Blob<u8>,
 }
 impl RasterImageData {
+    /// lfm: an image of natural size `width` by `height`, painted from `buffer` pixels.
+    pub fn preview(width: u32, height: u32, buffer: (u32, u32), data: Arc<Vec<u8>>) -> Self {
+        Self { width, height, buffer, data: Blob::new(data) }
+    }
+
     pub fn new(width: u32, height: u32, data: Arc<Vec<u8>>) -> Self {
         Self {
             width,
             height,
+            buffer: (width, height),
             data: Blob::new(data),
         }
     }

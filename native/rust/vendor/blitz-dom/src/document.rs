@@ -1586,6 +1586,13 @@ impl BaseDocument {
                 self.stylist
                     .force_stylesheet_origins_dirty(style::stylesheets::OriginSet::all());
             }
+            Resource::Preview(_kind, width, height, buffer, image_data) => {
+                let image = ImageData::Raster(RasterImageData::preview(width, height, buffer, image_data));
+                let Some(url) = res.resolved_url.as_ref() else {
+                    return;
+                };
+                self.apply_loaded_image(url, image);
+            }
             Resource::Image(_kind, width, height, image_data) => {
                 // Create the ImageData and cache it
                 let image = ImageData::Raster(RasterImageData::new(width, height, image_data));

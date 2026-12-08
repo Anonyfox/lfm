@@ -26,6 +26,9 @@ type result = {
   files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)
   shipped : (string * Lfm_check.Page.shipped) list;
       (** Each image file placed, by its path in the output: its size and pixels. *)
+  previews : (string * string) list;
+      (** Each raster variant placed, by its path in the output: the file on disk of its source's
+          smallest variant, which the style engine decodes once to paint it. *)
   findings : Lfm_base.Diagnostic.t list;
   stats : stats;
 }

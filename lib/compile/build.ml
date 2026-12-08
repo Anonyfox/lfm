@@ -14,6 +14,7 @@ type result = {
   configs : (string * config) list;
   briefs : Brief.page list;
   verified : int;
+  hinted : int;
   images : Media.stats;
 }
 
@@ -343,7 +344,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     (List.filter (fun (o : Output.t) -> not (Hashtbl.mem pages o.path)) all, findings)
   in
   (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
-  let served = Served.make ~par ~base_url ~known:assets.shipped files in
+  let served = Served.make ~par ~base_url ~known:assets.shipped ~previews:assets.previews files in
   let page_url =
     (* At the site's origin, or the stand-in's, as the files it loads are. *)
     let origin = match base_url with Some b -> Url.origin b | None -> Served.base served in
@@ -444,6 +445,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     configs;
     verified = fresh;
     images = assets.images;
+    hinted = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.hinted) 0 verified;
   }
 
 (* ── The result never depends on scheduling ── *)
@@ -944,3 +946,36 @@ let%test
   (* A script is read by the checks, recorded, and compared again: only the page that loads it. *)
   && script.verified = 1 && config.verified = 1
 [@@ocamlformat "disable"]
+
+let%test
+    "images get loading hints from where they render, and the report counts them [budget 400ms: \
+     one compile]" =
+  let svg =
+    {|<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><rect width="1200" height="630" fill="#123"/></svg>|}
+  in
+  match
+    compile_page
+      ~files:
+        [
+          ( "lfm.json",
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","assets":"efficient"}|}
+          );
+          ("hero.svg", svg);
+          ( "page.html",
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body style="margin:0"><main><h1>T</h1><img src="hero.svg" alt="The hero" width="1200" height="630" style="width:100%;height:auto"><div style="height:3000px"></div><img src="hero.svg" alt="Further down" width="600" height="315"></main></body></html>|}
+          );
+        ]
+  with
+  | Some r ->
+      r.hinted = 2
+      && List.exists
+           (fun (o : Output.t) ->
+             match o.body with
+             | Bytes b ->
+                 Lfm_base.Text.contains b
+                   {|alt="The hero" width=1200 height=630 style=width:100%;height:auto fetchpriority=high|}
+                 && Lfm_base.Text.contains b
+                      {|alt="Further down" width=600 height=315 loading=lazy|}
+             | Link _ | Copy _ -> false)
+           r.outputs
+  | None -> false

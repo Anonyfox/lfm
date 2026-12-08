@@ -229,7 +229,7 @@ fn svg_image_kind(image: &crate::node::ImageData) -> Option<usvg::ImageKind> {
 #[cfg(feature = "svg")]
 fn encode_png(image: &crate::node::RasterImageData) -> Option<Vec<u8>> {
     let mut png = Vec::new();
-    let mut encoder = png::Encoder::new(&mut png, image.width, image.height);
+    let mut encoder = png::Encoder::new(&mut png, image.buffer.0, image.buffer.1);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fastest);

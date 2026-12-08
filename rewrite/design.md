@@ -3841,6 +3841,25 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **Checked on horizon**: weihnachtsfeier's hero photo uses `filter: url(#messinglicht)`, reported
      as unverified.
 
+   **Slice 6a, image hints, and images in the style model** (2026-12-08):
+   - **Images lay out and paint.** The style engine received stylesheets and fonts only, so every
+     `<img>` laid out as a failed image (no height) and painted nothing; text over a photo was
+     judged against no photo. A compile now hands each raster over as its natural size and its
+     source's smallest variant, an image the pages load as it ships otherwise; `lfm check` of a
+     folder paints each `<img>` from the smallest candidate of its `srcset`. The engine decodes each
+     rendition once per process, shrunk to at most 480 px wide (a bounded cache), and Blitz, patched,
+     keeps the natural size for layout apart from the pixels it paints from. `data:` URLs (lfm
+     inlines small images and fonts) decode too.
+   - **Loading hints** (`Hints`, an automatic repair shown in the report as "hinted N images" and
+     `hinted` in `--json`): an image no screen size shows before scrolling gets `loading="lazy"`,
+     the phone's largest first-screen image (from 100×100 px) `fetchpriority="high"`; what the author
+     wrote stays, templates and `data:` images are left alone. They are decided on the styled page,
+     written into lfm's tree and the browser's (the same images in the same order), and the bytes
+     are serialised again, so the checks read what ships.
+   - **Grounds as readers see them**: the painted ground is blurred at a quarter of the font size
+     before its percentiles are taken, so paper grain under a word averages out while a dark patch
+     under part of it still counts (a horizon coaster's texture had read as 4.4:1).
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

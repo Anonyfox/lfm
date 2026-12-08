@@ -24,6 +24,7 @@ type result = {
   css : (string * string) list;
   files : Output.t list;
   shipped : (string * Lfm_check.Page.shipped) list;
+  previews : (string * string) list;
   findings : Diagnostic.t list;
   stats : stats;
 }
@@ -41,6 +42,7 @@ let run ?(par = Lfm_par.sequential) ?now ~(mode : Bundling.mode) ~root ~outdir ~
     css = placed.css;
     files = placed.files;
     shipped = placed.shipped;
+    previews = placed.previews;
     findings = S.findings st;
     stats =
       {

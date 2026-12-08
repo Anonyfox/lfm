@@ -13,6 +13,7 @@ type t = {
   summary : Lfm_check.Site.summary;  (** What the site rules need of it. *)
   style_error : Lfm_base.Diagnostic.t list;
   deps : (dep * Digest.t) list;
+  hinted : int;  (** Images given loading hints ({!Hints}), written into [bytes]. *)
 }
 
 type page = {

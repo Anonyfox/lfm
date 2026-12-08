@@ -64,6 +64,9 @@ pub struct FontFaceOverrides {
 #[derive(Clone, Debug)]
 pub enum Resource {
     Image(ImageType, u32, u32, Arc<Vec<u8>>),
+    /// lfm: an image of a natural width and height, painted from smaller pixels (width, height,
+    /// RGBA8 rows)
+    Preview(ImageType, u32, u32, (u32, u32), Arc<Vec<u8>>),
     #[cfg(feature = "svg")]
     Svg(ImageType, crate::node::SvgImageData),
     Css(DocumentStyleSheet),
@@ -623,6 +626,15 @@ impl ImageHandler {
     fn parse(&self, bytes: Bytes) -> Result<Resource, String> {
         // lfm: pixels the compiler already holds arrive raw ("LFMRGBA8", width, height, RGBA8 rows),
         // so nothing is decoded twice.
+        // lfm: or as a smaller rendition with the natural size first ("LFMRGBAN", natural width
+        // and height, then the pixels' width, height and rows).
+        if bytes.len() >= 24 && &bytes[..8] == b"LFMRGBAN" {
+            let u = |k: usize| u32::from_le_bytes(bytes[k..k + 4].try_into().unwrap());
+            let (width, height, bw, bh) = (u(8), u(12), u(16), u(20));
+            if bytes.len() == 24 + (bw as usize) * (bh as usize) * 4 {
+                return Ok(Resource::Preview(self.kind, width, height, (bw, bh), Arc::new(bytes[24..].to_vec())));
+            }
+        }
         if bytes.len() >= 16 && &bytes[..8] == b"LFMRGBA8" {
             let width = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
             let height = u32::from_le_bytes(bytes[12..16].try_into().unwrap());

@@ -77,11 +77,91 @@ struct MemNet {
     reduce: bool,
 }
 
+/// The bytes of a `data:` URL: base64 or percent-encoded, after the first comma; `None` when it is
+/// not one or does not decode. lfm ships small images and fonts inline as these.
+fn data_url(url: &str) -> Option<Vec<u8>> {
+    let rest = url.get(..5).filter(|s| s.eq_ignore_ascii_case("data:")).map(|_| &url[5..])?;
+    let (meta, body) = rest.split_once(',')?;
+    let base64 = meta.split(';').any(|p| p.trim().eq_ignore_ascii_case("base64"));
+    // Percent-decoding comes first in both forms (a base64 body may be escaped too).
+    let mut raw = Vec::with_capacity(body.len());
+    let b = body.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(h), Some(l)) => { raw.push(h * 16 + l); i += 3; }
+            (c, _, _) => { raw.push(c); i += 1; }
+        }
+    }
+    if !base64 { return Some(raw); }
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'), b'a'..=b'z' => Some(c - b'a' + 26), b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' | b'-' => Some(62), b'/' | b'_' => Some(63), _ => None,
+    };
+    let mut out = Vec::with_capacity(raw.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in raw.into_iter().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        acc = (acc << 6) | value(c)? as u32;
+        bits += 6;
+        if bits >= 8 { bits -= 8; out.push((acc >> bits) as u8); acc &= (1 << bits) - 1; }
+    }
+    Some(out)
+}
+
+/// An image as Blitz paints it: decoded once per process, shrunk to at most 480 px wide (plenty
+/// for grounds and frames painted at reduced scale), and answered as "LFMRGBAN" (the natural size,
+/// then the pixels'), so pages lay it out at its own size without decoding it again. The compiler
+/// hands over "LFMIMAGE", the natural width and height, then a smaller rendition's bytes; a raster
+/// as it ships (`lfm check` of a built folder) is its own rendition. `None` for what is not a
+/// raster, or does not decode: Blitz then reads the bytes itself.
+fn preview(url: &str, data: &bytes::Bytes) -> Option<bytes::Bytes> {
+    use std::hash::{Hash, Hasher};
+    static DECODED: std::sync::LazyLock<std::sync::Mutex<HashMap<u64, bytes::Bytes>>> =
+        std::sync::LazyLock::new(Default::default);
+    let raster = || {
+        let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+        [".png", ".jpg", ".jpeg", ".webp", ".gif"].iter().any(|e| path.ends_with(e))
+    };
+    let (natural, encoded) = if data.len() >= 16 && &data[..8] == b"LFMIMAGE" {
+        let u = |k: usize| u32::from_le_bytes(data[k..k + 4].try_into().unwrap());
+        (Some((u(8), u(12))), &data[16..])
+    } else if raster() {
+        (None, &data[..])
+    } else {
+        return None;
+    };
+    let key = { let mut h = std::collections::hash_map::DefaultHasher::new(); data.hash(&mut h); h.finish() };
+    if let Some(b) = crate::util::lock(&DECODED).get(&key) { return Some(b.clone()); }
+    let image = image::ImageReader::new(std::io::Cursor::new(encoded)).with_guessed_format().ok()?.decode().ok()?;
+    let (width, height) = natural.unwrap_or((image.width(), image.height()));
+    let image = if image.width() > 480 { image.thumbnail(480, u32::MAX) } else { image };
+    let rgba = image.into_rgba8();
+    let mut out = Vec::with_capacity(24 + rgba.len());
+    out.extend_from_slice(b"LFMRGBAN");
+    for v in [width, height, rgba.width(), rgba.height()] { out.extend_from_slice(&v.to_le_bytes()); }
+    out.extend_from_slice(rgba.as_raw());
+    let out = bytes::Bytes::from(out);
+    // Bounded for long-running processes (lfm dev, the agent service): past 256 MB of pixels it
+    // starts over, and what is in use is decoded again on demand.
+    let mut cache = crate::util::lock(&DECODED);
+    if cache.values().map(|b| b.len()).sum::<usize>() > 256 << 20 { cache.clear(); }
+    cache.insert(key, out.clone());
+    Some(out)
+}
+
 impl NetProvider for MemNet {
     fn fetch(&self, _doc: usize, req: NetRequest, h: Box<dyn NetHandler>) {
         let url = req.url.to_string();
+        if let Some(bytes) = data_url(&url) {
+            return h.bytes(url, bytes::Bytes::from(bytes));
+        }
         match self.files.get(&url) {
-            Some(b) => h.bytes(url, b.clone()),
+            Some(b) => match preview(&url, b) {
+                Some(p) => h.bytes(url, p),
+                None if b.starts_with(b"LFMIMAGE") => h.error(url, "the image's rendition does not decode".into()),
+                None => h.bytes(url, b.clone()),
+            },
             None => h.error(url, "not part of the build".into()),
         }
     }
@@ -519,23 +599,54 @@ fn measure_grounds(doc: &mut BaseDocument, ids: &[NodeId], parent: &[u32], boxes
             let x1 = (((r[0] + r[2]) as f64) * SCALE).ceil().min(pw as f64) as u32;
             let y0 = (((r[1] - top) as f64) * SCALE).floor().max(0.0) as u32;
             let y1 = (((r[1] + r[3] - top) as f64) * SCALE).ceil().min(ph as f64) as u32;
-            let mut lums: Vec<f32> = Vec::with_capacity(((x1.saturating_sub(x0)) * (y1.saturating_sub(y0))) as usize);
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let i = 4 * (y * pw + x) as usize;
+            if x1 <= x0 || y1 <= y0 { continue; }
+            let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+            let mut lum = vec![0f32; w * h];
+            for y in 0..h {
+                for x in 0..w {
+                    let i = 4 * ((y0 as usize + y) * pw as usize + x0 as usize + x);
                     let a = buf[i + 3] as f32 / 255.0;
                     // Premultiplied: what is left of the canvas shows through.
                     let c = |k: usize| buf[i + k] as f32 + (1.0 - a) * canvas[k];
-                    lums.push(0.2126 * lin(c(0)) + 0.7152 * lin(c(1)) + 0.0722 * lin(c(2)));
+                    lum[y * w + x] = 0.2126 * lin(c(0)) + 0.7152 * lin(c(1)) + 0.0722 * lin(c(2));
                 }
             }
-            if lums.is_empty() { continue; }
+            // The ground as a reader sees it under strokes of this size: grain finer than a
+            // quarter of the font size averages out, a dark patch under part of a word does not.
+            let size = texts[ti].runs[ri].2;
+            let font = owner_font(doc, ids, size).unwrap_or(16.0);
+            let radius = ((font * 0.25 * SCALE as f32).round() as usize).max(1);
+            let lum = box_blur(&lum, w, h, radius);
+            let mut lums = lum;
             lums.sort_by(|a, b| a.total_cmp(b));
             let at = |q: f32| lums[(((lums.len() - 1) as f32) * q).round() as usize];
             texts[ti].grounds[ri] = [at(0.1), at(0.5), at(0.9)];
         }
     }
     blitz_paint::set_paint_text(true);
+}
+
+/// The font size of the element `k` (by index), in CSS pixels.
+fn owner_font(doc: &BaseDocument, ids: &[NodeId], k: u32) -> Option<f32> {
+    let id = *ids.get(k as usize)?;
+    doc.get_node(id)?.primary_styles().map(|s| s.get_font().font_size.computed_size().px())
+}
+
+/// A box blur of radius `r` over a `w` by `h` grid, edges clamped: two passes of running sums.
+fn box_blur(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let pass = |src: &[f32], len: usize, lines: usize, at: &dyn Fn(usize, usize) -> usize| -> Vec<f32> {
+        let mut out = vec![0f32; src.len()];
+        for line in 0..lines {
+            for i in 0..len {
+                let (lo, hi) = (i.saturating_sub(r), (i + r).min(len - 1));
+                let sum: f32 = (lo..=hi).map(|j| src[at(line, j)]).sum();
+                out[at(line, i)] = sum / (hi - lo + 1) as f32;
+            }
+        }
+        out
+    };
+    let rows = pass(v, w, h, &|y, x| y * w + x);
+    pass(&rows, h, w, &|x, y| y * w + x)
 }
 
 /// Whether the page opts into a dark canvas: its root's `color-scheme` allows dark, so with dark
@@ -1096,8 +1207,10 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     // The site's stylesheets and fonts, once for every page.
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
         .collect::<Result<HashMap<_, _>, String>>()?;
-    let scheme = files.values().any(|f| names_scheme(f));
-    let reduce = files.values().any(|f| names_motion(f));
+    // Only stylesheets can name the scheme or the motion preference; images and fonts never do.
+    let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
+    let scheme = sheets().any(|f| names_scheme(f));
+    let reduce = sheets().any(|f| names_motion(f));
     let net = Arc::new(MemNet { files, scheme, reduce });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone())))
         .collect::<Result<Vec<_>, String>>()?;
@@ -1112,6 +1225,16 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn data_urls_decode() {
+        use super::data_url;
+        assert_eq!(data_url("data:text/plain;base64,aGVsbG8=").as_deref(), Some(&b"hello"[..]));
+        assert_eq!(data_url("data:image/svg+xml,%3Csvg%3E").as_deref(), Some(&b"<svg>"[..]));
+        assert_eq!(data_url("DATA:;base64,YQ").as_deref(), Some(&b"a"[..]));
+        assert_eq!(data_url("data:;base64,*"), None);
+        assert_eq!(data_url("https://x.dev/a.png"), None);
+    }
+
     #[test]
     fn hover_selectors_and_lifts() {
         use super::{lifts, unhovered};

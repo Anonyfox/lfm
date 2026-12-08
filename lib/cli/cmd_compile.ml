@@ -30,9 +30,10 @@ let run ~json (p : Args.parsed) =
       ((Unix.gettimeofday () -. t0) *. 1000.)
       (plural e "error") (plural w "warning")
     (* Encode work appears only when it happened (6.4). *)
-    ^
-    if s.encoded = 0 then ""
-    else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.encode_seconds
+    ^ (if s.encoded = 0 then ""
+       else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.encode_seconds)
+    (* Loading hints lfm wrote, when it wrote any: a repair the report shows. *)
+    ^ if s.hinted = 0 then "" else Printf.sprintf " · hinted %s" (plural s.hinted "image")
   in
   let step = Lfm_compile.Compile.next s in
   let next = step.text in
@@ -41,7 +42,7 @@ let run ~json (p : Args.parsed) =
       r with
       data =
         (r.data
-        @ [ ("step", Lfm_compile.Compile.next_json step) ]
+        @ [ ("step", Lfm_compile.Compile.next_json step); ("hinted", `Int s.hinted) ]
         @
         if s.briefs = [] then []
         else [ ("briefs", `List (List.map Lfm_compile.Brief.to_json s.briefs)) ]);

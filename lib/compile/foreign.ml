@@ -158,7 +158,9 @@ let folder ?origin dir =
             let styles =
               List.filter_map
                 (fun rel ->
-                  if style_file rel && size rel <= limits.per_file then
+                  (* Images too: pages lay them out at their natural size and paint them (the
+                     engine decodes each once, shrunk). *)
+                  if (style_file rel || image_file rel) && size rel <= limits.per_file then
                     Option.map (fun data -> { Lfm_native.Style.url = base ^ rel; data }) (read rel)
                   else None)
                 all
@@ -202,6 +204,62 @@ type config = Settings.t
 let only file site =
   { site with pages = List.filter (fun (p : page) -> p.file = file) site.pages; sitemap = None }
 
+(* Each image the pages load at its [src], painted from the smallest candidate of its [srcset]
+   (as a compile paints from a source's smallest variant): "LFMIMAGE", the [src]'s natural width and
+   height, then the candidate's bytes. The engine decodes that once, shrunk; an image without a
+   smaller candidate is handed over as it ships. *)
+let previews ~shipped (files : Lfm_native.Style.file list) docs =
+  let module H = Lfm_html.Html in
+  let data = Hashtbl.create 64 in
+  List.iter (fun (f : Lfm_native.Style.file) -> Hashtbl.replace data f.url f.data) files;
+  let smallest = Hashtbl.create 32 in
+  let rec walk base nodes =
+    List.iter
+      (function
+        | H.Element { name = "img"; attrs; _ } -> (
+            let abs u = Result.to_option (Href.parse ~base u) |> Option.map Href.href in
+            match (Option.bind (H.Attr.get attrs "src") abs, H.Attr.get attrs "srcset") with
+            | Some src, Some set ->
+                let candidates =
+                  String.split_on_char ',' set
+                  |> List.filter_map (fun c ->
+                      match String.split_on_char ' ' (String.trim c) |> List.filter (( <> ) "") with
+                      | u :: rest ->
+                          let w =
+                            match rest with
+                            | [ d ] when String.ends_with ~suffix:"w" d ->
+                                int_of_string_opt (String.sub d 0 (String.length d - 1))
+                            | _ -> None
+                          in
+                          Option.map (fun u -> (Option.value ~default:max_int w, u)) (abs u)
+                      | [] -> None)
+                  |> List.filter (fun (_, u) -> Hashtbl.mem data u)
+                  |> List.sort compare
+                in
+                (match candidates with
+                 | (_, u) :: _ when u <> src -> Hashtbl.replace smallest src u
+                 | _ -> ())
+            | _ -> ())
+        | H.Element e -> walk base e.children
+        | H.Origin (_, l) -> walk base l
+        | _ -> ())
+      nodes
+  in
+  List.iter
+    (fun ((p : page), (d : Lfm_native.Html5.doc)) ->
+      match Href.parse p.served with Ok base -> walk base d.nodes | Error _ -> ())
+    docs;
+  List.map
+    (fun (f : Lfm_native.Style.file) ->
+      match (Hashtbl.find_opt smallest f.url, Option.bind (shipped f.url) (fun (s : Lfm_check.Page.shipped) -> s.pixels)) with
+      | Some u, Some (width, height) -> (
+          match Hashtbl.find_opt data u with
+          | Some bytes -> { f with data = Served.preview ~width ~height bytes }
+          | None -> f)
+      | _ -> f)
+    files
+[@@ocamlformat "disable"]
+
 let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
   match
     Lfm_native.Html5.parse ~par
@@ -243,7 +301,9 @@ let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
       in
       let styles =
         match
-          Lfm_native.Style.compute ~par ~files:site.styles ~props:Lfm_check.Styles.names
+          Lfm_native.Style.compute ~par
+            ~files:(previews ~shipped:site.shipped site.styles docs)
+            ~props:Lfm_check.Styles.names
             (List.map
                (fun ((p : page), _) ->
                  (p.file, { Lfm_native.Style.html = p.bytes; base = p.served }))

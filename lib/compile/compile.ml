@@ -10,11 +10,20 @@ type summary = {
   published : string list;
   encoded : int;
   encode_seconds : float;
+  hinted : int;
   briefs : Brief.page list;
 }
 
 let no_work =
-  { pages = 0; findings = []; published = []; encoded = 0; encode_seconds = 0.; briefs = [] }
+  {
+    pages = 0;
+    findings = [];
+    published = [];
+    encoded = 0;
+    encode_seconds = 0.;
+    hinted = 0;
+    briefs = [];
+  }
 
 let add a b =
   {
@@ -23,6 +32,7 @@ let add a b =
     published = a.published @ b.published;
     encoded = a.encoded + b.encoded;
     encode_seconds = a.encode_seconds +. b.encode_seconds;
+    hinted = a.hinted + b.hinted;
     briefs = a.briefs @ b.briefs;
   }
 
@@ -62,6 +72,7 @@ let held ~par project =
       published = [];
       encoded = r.images.encoded;
       encode_seconds = r.images.seconds;
+      hinted = r.hinted;
       briefs = r.briefs;
     }
   in

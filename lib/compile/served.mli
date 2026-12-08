@@ -9,10 +9,15 @@ val make :
   ?par:Lfm_par.t ->
   base_url:Lfm_site.Url.base option ->
   known:(string * Lfm_check.Page.shipped) list ->
+  ?previews:(string * string) list ->
   Output.t list ->
   t
 (** [known]: what the media stage knows of files it placed (sizes and a raster's pixels), by output
     path. Text and style files are read here, in parallel. *)
+
+val preview : width:int -> height:int -> string -> string
+(** An image as the style engine takes it: its natural size, then the bytes of a smaller rendition
+    to paint it from ("LFMIMAGE", width and height as little-endian u32, the bytes). *)
 
 val base : t -> string
 (** The origin pages are checked at: the site's URL, or the stand-in. *)
@@ -21,7 +26,8 @@ val body : t -> Output.t -> string option
 (** A file's bytes: those read for this compile, else read now. *)
 
 val styles : t -> Lfm_native.Style.file list
-(** The stylesheets and fonts the style engine loads. *)
+(** What the style engine loads: stylesheets, fonts and images (a raster as its natural size and the
+    bytes of its smallest rendition). *)
 
 val asset : t -> string -> string option
 (** The bytes at a URL the pages load; [None] for another origin's. *)
