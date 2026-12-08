@@ -4,12 +4,7 @@
 
 type output = Output.t
 
-type config = {
-  level : Lfm_base.Rule_id.t -> Lfm_check.Page.level option;
-  budget : string -> int option;
-  offers : Lfm_check.Page.offer list;
-  copy : Lfm_check.Page.copy;
-}
+type config = Settings.t
 (** What a page's config sets for the checks. *)
 
 type result = {

@@ -4,13 +4,7 @@ open Lfm_base
 open Lfm_site
 
 type output = Output.t
-
-type config = {
-  level : Lfm_base.Rule_id.t -> Lfm_check.Page.level option;
-  budget : string -> int option;
-  offers : Lfm_check.Page.offer list;
-  copy : Lfm_check.Page.copy;
-}
+type config = Settings.t
 
 type result = {
   pages : int;
@@ -188,6 +182,20 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   List.iter (fun ((l : Model.page_in), o) -> Hashtbl.replace own l.page.path o) loaded;
   let loaded = List.map fst loaded in
   let model = Prof.stage "model" (fun () -> Model.build ~root:root_cfg loaded) in
+  (* What each page's config sets for the checks, read once, by its template. An offer or a copy
+     policy the root declares is reported once, not once per page. *)
+  let template (p : Discover.page) = Filename.concat p.dir "page.html" in
+  let settings, settings_findings =
+    let t = Hashtbl.create 64 and found = ref [] in
+    List.iter
+      (fun (l : Model.page_in) ->
+        let s, ds = Settings.of_config l.config in
+        found := List.rev_append ds !found;
+        Hashtbl.replace t (template l.page) s)
+      loaded;
+    ( (fun f -> Option.value ~default:Settings.none (Hashtbl.find_opt t f)),
+      List.sort_uniq compare !found )
+  in
   let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
   let site_shape = Lfm_tmpl.Check.shape_of model.site in
   let config_dirs, declared = config_strings loaded in
@@ -199,16 +207,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
              (fun (l : Model.page_in) ->
                if not (in_scope l.page) then None
                else
-                 let intensity =
-                   match Config.get l.config [ "intensity" ] with
-                   | Some { value = String s; _ } -> s
-                   | _ -> "restrained"
-                 in
-                 Some
-                   ( l.page,
-                     intensity,
-                     Lfm_check.Catalogue.levels
-                       (Option.map Config.to_json (Config.get l.config [ "rules" ])) ))
+                 let s = settings (template l.page) in
+                 Some (l.page, s.intensity, s.level))
              loaded))
   in
   (* ── Render: every page, in parallel; only the scope reports and ships ── *)
@@ -381,46 +381,6 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             let html = Lfm_html.Html.without_comments html in
             (p, html, Lfm_html.Html.compact html)))
   in
-  (* ── What each page's config sets for the checks, by its template ── *)
-  let template (p : Discover.page) = Filename.concat p.dir "page.html" in
-  let per_page f =
-    let t = Hashtbl.create 64 in
-    List.iter
-      (fun (l : Model.page_in) -> Option.iter (Hashtbl.replace t (template l.page)) (f l))
-      loaded;
-    Hashtbl.find_opt t
-  in
-  let levels =
-    per_page (fun l ->
-        Some
-          (Lfm_check.Catalogue.levels (Option.map Config.to_json (Config.get l.config [ "rules" ]))))
-  in
-  (* Each page's budgets: counts and sizes the checks hold it to. *)
-  let budgets =
-    per_page (fun l ->
-        match Config.get l.config [ "budgets" ] with
-        | Some { value = Object members; _ } ->
-            let t = Hashtbl.create 8 in
-            List.iter
-              (fun (k, (m : Config.member)) ->
-                match m.v.value with Int v -> Hashtbl.replace t k v | _ -> ())
-              members;
-            Some (Hashtbl.find_opt t)
-        | _ -> None)
-  in
-  (* Offers and copy config, read as config: what the root declares is reported once. *)
-  let read_all read =
-    let found = ref [] in
-    let get =
-      per_page (fun l ->
-          let v, ds = read l.config in
-          found := List.rev_append ds !found;
-          Some v)
-    in
-    (get, List.sort_uniq compare !found)
-  in
-  let offers, offer_findings = read_all Offers.read in
-  let copies, copy_findings = read_all Copy_config.read in
   (* Each built page's concept: what concept.fidelity holds it to. The starter page lfm init wrote has
      nothing to hold yet. *)
   let concepts =
@@ -461,14 +421,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   let configs =
     List.map
       (fun (l : Model.page_in) ->
-        let f = template l.page in
-        ( Model.output_file ~slash l.page.path,
-          {
-            level = Option.value ~default:(fun _ -> None) (levels f);
-            budget = Option.value ~default:(fun _ -> None) (budgets f);
-            offers = Option.value ~default:[] (offers f);
-            copy = Option.value ~default:Lfm_check.Page.no_copy (copies f);
-          } ))
+        (Model.output_file ~slash l.page.path, settings (template l.page)))
       loaded
   in
   (* ── Every file that ships besides the pages: the generated ones, the assets, and public/ and
@@ -575,7 +528,6 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                 else [ f.url; Digest.string f.data ])
               style_files))
     in
-    let config = per_page (fun l -> Some (Json.to_string (Config.to_json l.config))) in
     let today = Lfm_research.Day.to_string (Lfm_research.Day.today ()) in
     fun ((p : Discover.page), tree, _) ->
       let f = template p in
@@ -585,7 +537,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               [
                 f;
                 Option.value ~default:"" (served f);
-                Option.value ~default:"" (config f);
+                (settings f).text;
                 Marshal.to_string (concepts f) [];
                 today;
                 loose;
@@ -606,9 +558,10 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         Verified.run ~par ~scope:site_root ~base ~files:style_files ~asset ~shipped:shipped_file
           ~page:(fun (r : Oracle.read) styles ~asset ~shipped ->
             let f = r.page.file in
-            Lfm_check.Page.v ?at:r.at ?level:(levels f) ?url:(urls f) ?budget:(budgets f)
-              ?offers:(offers f) ?copy:(copies f) ?concept:(concepts f) ?styles ~asset ~shipped
-              ~file:f ~bytes:r.page.bytes r.browser)
+            let s = settings f in
+            Lfm_check.Page.v ?at:r.at ~level:s.level ?url:(urls f) ~budget:s.budget ~offers:s.offers
+              ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped ~file:f ~bytes:r.page.bytes
+              r.browser)
           ~served
           (List.filter_map
              (fun (((p : Discover.page), tree, bytes), k, v) ->
@@ -630,7 +583,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   let each f = List.concat_map (fun (_, v) -> f v) verified in
   let repairs = each (fun v -> v.repairs) and compaction = each (fun v -> v.compaction) in
   let checked =
-    offer_findings @ copy_findings
+    settings_findings
     @ each (fun v -> v.findings)
     @ Prof.stage "site rules" (fun () ->
         Lfm_check.Catalogue.site (List.map (fun (_, (v : Verified.t)) -> v.summary) verified))

@@ -29,12 +29,8 @@ val folder : ?origin:string -> string -> (site, Lfm_base.Diagnostic.t list) resu
     [https://lfm.invalid/]). Every other file is served beside them. [Error] when the folder cannot
     be read or exceeds {!limits}. *)
 
-type config = {
-  level : Lfm_base.Rule_id.t -> Lfm_check.Page.level option;
-  budget : string -> int option;
-  offers : Lfm_check.Page.offer list;
-  copy : Lfm_check.Page.copy;
-}
+type config = Settings.t
+(** What a page's config sets, when its source is known. *)
 
 val check :
   ?par:Lfm_par.t -> ?config:(string -> config option) -> site -> Lfm_base.Diagnostic.t list

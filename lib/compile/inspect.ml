@@ -352,16 +352,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
                   | Error _ -> ""
                 in
                 let configs = Hashtbl.create 64 in
-                List.iter
-                  (fun (path, (c : Build.config)) ->
-                    Hashtbl.replace configs path
-                      {
-                        Foreign.level = c.level;
-                        budget = c.budget;
-                        offers = c.offers;
-                        copy = c.copy;
-                      })
-                  built.configs;
+                List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
                 let served = (List.hd site.pages).served in
                 let config f =
                   if f = target then Hashtbl.find_opt configs (output_of served) else None
@@ -416,16 +407,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
               | Ok project ->
                   let built = Build.compile ~par project in
                   let configs = Hashtbl.create 64 in
-                  List.iter
-                    (fun (path, (c : Build.config)) ->
-                      Hashtbl.replace configs path
-                        {
-                          Foreign.level = c.level;
-                          budget = c.budget;
-                          offers = c.offers;
-                          copy = c.copy;
-                        })
-                    built.configs;
+                  List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
                   let findings = Foreign.check ~par ~config:(Hashtbl.find_opt configs) site in
                   let changed = if page = None then stale dir built else [] in
                   let stale =
