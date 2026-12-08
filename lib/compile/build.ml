@@ -139,6 +139,8 @@ let public_folders : Discover.project -> (string * string) list = function
            pages
 
 let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
+  (* One day for the whole compile: research dates and every page's key agree on it. *)
+  let today = Lfm_research.Day.today () in
   let pages, comp_names, root, scope =
     match project with
     | Standalone p -> ([ p ], [], None, [ p.path ])
@@ -202,7 +204,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* ── The brief: the research and concept each page in scope stands on ── *)
   let brief_findings, briefs =
     Prof.stage "brief" (fun () ->
-        Brief.check ~today:(Lfm_research.Day.today ()) ~root
+        Brief.check ~today ~root
           (List.filter_map
              (fun (l : Model.page_in) ->
                if not (in_scope l.page) then None
@@ -444,10 +446,10 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     in
     (List.filter (fun (o : Output.t) -> not (Hashtbl.mem pages o.path)) all, findings)
   in
-  (* ── What pages load, by the absolute URL they load it at; a site without a URL gets a stand-in
-     origin, the same for pages and files, so references resolve as they will on the real one ── *)
-  let base = if base_url = "" then "https://lfm.invalid" else base_url in
-  let served =
+  (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
+  let served = Served.make ~par ~base_url ~known:assets.shipped files in
+  let page_url =
+    let base = Served.base served in
     let t = Hashtbl.create 64 in
     List.iter
       (fun ((p : Discover.page), _) ->
@@ -455,140 +457,44 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       model.pages;
     Hashtbl.find_opt t
   in
-  (* Every text file that ships besides the pages, read once in parallel: the style engine, the
-     checks and the secrets scan read the same bytes. Read-only from here, so any domain may ask. *)
-  let body =
-    let t = Hashtbl.create 64 in
-    List.iter
-      (fun (path, c) -> Option.iter (Hashtbl.replace t path) c)
-      (Lfm_par.map ~light:true par
-         (fun (o : Output.t) ->
-           (o.path, if Ext.styling o.path || Ext.text o.path then Output.read o.body else None))
-         files);
-    fun (o : Output.t) ->
-      match o.body with
-      | Bytes b -> Some b
-      | Copy _ | Link _ -> (
-          match Hashtbl.find_opt t o.path with Some c -> Some c | None -> Output.read o.body)
+  let verified, fresh, engine =
+    Verified.pages ~par
+      ~scope:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
+      ~today:(Lfm_research.Day.to_string today)
+      ~served
+      ~page:(fun (r : Oracle.read) styles ~asset ~shipped ->
+        let f = r.page.file in
+        let s = settings f in
+        Lfm_check.Page.v ?at:r.at ~level:s.level ?url:(urls f) ~budget:s.budget ~offers:s.offers
+          ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped ~file:f ~bytes:r.page.bytes
+          r.browser)
+      (List.map
+         (fun ((p : Discover.page), tree, bytes) ->
+           let f = template p in
+           {
+             Verified.file = f;
+             url = page_url f;
+             tree;
+             bytes;
+             inputs = (settings f).text ^ "\000" ^ Marshal.to_string (concepts f) [];
+           })
+         shipped)
   in
-  let style_files =
-    List.filter_map
-      (fun (o : Output.t) ->
-        if not (Ext.styling o.path) then None
-        else Option.map (fun data -> { Lfm_native.Style.url = base ^ "/" ^ o.path; data }) (body o))
-      files
+  let shipped =
+    List.map2
+      (fun ((p : Discover.page), tree, _) (_, (v : Verified.t)) -> (p, tree, v.bytes))
+      shipped verified
   in
-  (* Rules read scripts and stylesheets; stylesheets and fonts are in memory already. *)
-  let asset =
-    let t = Hashtbl.create 64 in
-    List.iter (fun (o : Output.t) -> Hashtbl.replace t (base ^ "/" ^ o.path) o) files;
-    List.iter
-      (fun (f : Lfm_native.Style.file) ->
-        Hashtbl.replace t f.url { Output.path = ""; body = Bytes f.data })
-      style_files;
-    fun url -> Option.bind (Hashtbl.find_opt t url) body
-  in
-  (* Every file the pages load, as it ships: its size, and a raster's pixels (from the media stage,
-     which probed and encoded them). *)
-  let shipped_file =
-    let known = Hashtbl.create 64 in
-    List.iter (fun (path, f) -> Hashtbl.replace known path f) assets.shipped;
-    let t = Hashtbl.create 64 in
-    List.iter
-      (fun (o : Output.t) ->
-        let f =
-          match Hashtbl.find_opt known o.path with
-          | Some f -> Some f
-          | None -> (
-              match o.body with
-              | Bytes b -> Some { Lfm_check.Page.bytes = String.length b; pixels = None }
-              (* Its size when the compile took it: what publish ships, or refuses. *)
-              | Copy f | Link f ->
-                  Option.map
-                    (fun (st : Fs.stamp) -> { Lfm_check.Page.bytes = st.size; pixels = None })
-                    f.stamp)
-        in
-        Option.iter (Hashtbl.replace t (base ^ "/" ^ o.path)) f)
-      files;
-    Hashtbl.find_opt t
-  in
-  (* ── Verify: each page's shipped bytes as a browser parses them (the oracle), styled by Blitz at
-     every viewport, and checked by the rule catalogue at its config's levels. A page whose inputs are
-     unchanged since the last compile in this process answers from memory (Verified) ── *)
-  let key =
-    (* Files under _assets/ are named by their content, so a page's bytes pin them; any other file a
-       stylesheet can load (a public font) joins every key. *)
-    let assets_url = base ^ "/" ^ Output.assets ^ "/" in
-    let loose =
-      Digest.string
-        (String.concat "\000"
-           (List.concat_map
-              (fun (f : Lfm_native.Style.file) ->
-                if String.starts_with ~prefix:assets_url f.url then []
-                else [ f.url; Digest.string f.data ])
-              style_files))
-    in
-    let today = Lfm_research.Day.to_string (Lfm_research.Day.today ()) in
-    fun ((p : Discover.page), tree, _) ->
-      let f = template p in
-      Digest.to_hex
-        (Digest.string
-           (String.concat "\000"
-              [
-                f;
-                Option.value ~default:"" (served f);
-                (settings f).text;
-                Marshal.to_string (concepts f) [];
-                today;
-                loose;
-                Marshal.to_string tree [];
-              ]))
-  in
-  let keyed = Prof.stage "keys" (fun () -> Lfm_par.map par (fun s -> (s, key s)) shipped) in
-  (* The memo's scope: this site, so compiling another in between drops nothing of it. *)
-  let site_root = match project with Standalone p -> p.dir | Site { root; _ } -> root in
-  let known =
-    List.map
-      (fun (s, k) ->
-        (s, k, Verified.find ~scope:site_root k ~valid:(Verified.valid ~asset ~shipped:shipped_file)))
-      keyed
-  in
-  let fresh =
-    Prof.stage "verify" (fun () ->
-        Verified.run ~par ~scope:site_root ~base ~files:style_files ~asset ~shipped:shipped_file
-          ~page:(fun (r : Oracle.read) styles ~asset ~shipped ->
-            let f = r.page.file in
-            let s = settings f in
-            Lfm_check.Page.v ?at:r.at ~level:s.level ?url:(urls f) ~budget:s.budget ~offers:s.offers
-              ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped ~file:f ~bytes:r.page.bytes
-              r.browser)
-          ~served
-          (List.filter_map
-             (fun (((p : Discover.page), tree, bytes), k, v) ->
-               match v with
-               | Some _ -> None
-               | None -> Some (k, { Oracle.file = template p; tree; bytes }))
-             known))
-  in
-  Verified.advance ~scope:site_root;
-  (* Verified.run answers every page it was given, by its key. *)
-  let fresh_by = Hashtbl.create 64 in
-  List.iter (fun (k, v) -> Hashtbl.replace fresh_by k v) fresh.pages;
-  let verified =
-    List.map
-      (fun (s, k, v) -> (s, match v with Some v -> v | None -> Hashtbl.find fresh_by k))
-      known
-  in
-  let shipped = List.map (fun ((p, tree, _), (v : Verified.t)) -> (p, tree, v.bytes)) verified in
   let each f = List.concat_map (fun (_, v) -> f v) verified in
-  let repairs = each (fun v -> v.repairs) and compaction = each (fun v -> v.compaction) in
+  let repairs = each (fun (v : Verified.t) -> v.repairs)
+  and compaction = each (fun v -> v.compaction) in
   let checked =
     settings_findings
     @ each (fun v -> v.findings)
     @ Prof.stage "site rules" (fun () ->
         Lfm_check.Catalogue.site (List.map (fun (_, (v : Verified.t)) -> v.summary) verified))
   in
-  let style_errors = fresh.engine @ each (fun v -> v.style_error) in
+  let style_errors = engine @ each (fun v -> v.style_error) in
   let outputs =
     List.map
       (fun ((p : Discover.page), _, bytes) ->
@@ -599,56 +505,14 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* ── commerce.secrets: in every config value and every text file that ships ── *)
   let secrets =
     Prof.stage "secrets" @@ fun () ->
-    let found = Hashtbl.create 4 in
-    let report (at : Diagnostic.location) =
-      if not (Hashtbl.mem found at) then begin
-        Hashtbl.replace found at ();
-        Some
-          (Rule.report Lfm_check.Commerce_rules.secrets ~at Lfm_check.Commerce_rules.secret_message
-             ~fix:Lfm_check.Commerce_rules.secret_fix)
-      end
-      else None
-    in
-    let in_config =
-      List.concat_map
-        (fun (l : Model.page_in) ->
-          List.filter_map
-            (fun (_, (v : Config.t)) ->
-              match v.value with
-              | String s when Lfm_check.Commerce_rules.secret_at s <> None ->
-                  report (Config.location v.origin)
-              | _ -> None)
-            (Config.flatten l.config))
-        loaded
-    in
-    let page_files = Hashtbl.create 64 in
+    let templates = Hashtbl.create 64 in
     List.iter
       (fun ((p : Discover.page), _, _) ->
-        Hashtbl.replace page_files (Model.output_file ~slash p.path)
-          (Filename.concat p.dir "page.html"))
+        Hashtbl.replace templates (Model.output_file ~slash p.path) (template p))
       shipped;
-    (* Files are scanned on [par]; findings are made in order, each place once. *)
-    let places =
-      Lfm_par.map ~light:true par
-        (fun (o : Output.t) ->
-          if not (Ext.text o.path) then None
-          else
-            let content = body o in
-            match
-              Option.bind content (fun b ->
-                  Option.map (fun at -> (b, at)) (Lfm_check.Commerce_rules.secret_at b))
-            with
-            | None -> None
-            | Some (b, at) -> (
-                match Hashtbl.find_opt page_files o.path with
-                | Some template -> Some (Diagnostic.file template)
-                | None ->
-                    let line = ref 1 in
-                    String.iteri (fun k ch -> if k < at && ch = '\n' then incr line) b;
-                    Some (Diagnostic.file ~line:!line o.path)))
-        outputs
-    in
-    in_config @ List.filter_map (fun p -> Option.bind p report) places
+    Secrets.scan ~par
+      ~configs:(List.map (fun (l : Model.page_in) -> l.config) loaded)
+      ~template:(Hashtbl.find_opt templates) ~body:(Served.body served) outputs
   in
   {
     pages = List.length scope;
@@ -681,7 +545,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     briefs;
     partial = not whole_site;
     configs;
-    verified = List.length fresh.pages;
+    verified = fresh;
     images = assets.images;
   }
 
@@ -1162,7 +1026,7 @@ let%test
     match Discover.discover Project.fs root with Ok p -> compile p | Error _ -> failwith "no site"
   in
   let same (x : result) (y : result) = x.findings = y.findings && x.outputs = y.outputs in
-  let forget () = Verified.advance ~scope:root; Verified.advance ~scope:root in
+  let forget () = Verified.forget ~scope:root in
   let first = compile () in
   let again = compile () in
   write "b/page.html" (page {|<meta name="robots" content="noindex">|});

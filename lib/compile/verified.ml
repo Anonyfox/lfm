@@ -20,8 +20,11 @@ type t = {
 type run = { pages : (string * t) list; engine : Diagnostic.t list }
 
 let memo : t Memo.t = Memo.create ()
-let find ~scope key ~valid = Memo.find memo ~scope key ~valid
-let advance ~scope = Memo.advance memo ~scope
+
+let forget ~scope =
+  Memo.advance memo ~scope;
+  Memo.advance memo ~scope
+
 let digest v = Digest.string (Marshal.to_string v [])
 
 let fingerprint ~asset ~shipped = function
@@ -66,7 +69,7 @@ let read ~par (pages : Oracle.page list) =
             ~fix:"Report this page to lfm: compaction must never change a page.")
         fine )
 
-let run ?(par = Lfm_par.sequential) ~scope ~base ~files ~asset ~shipped ~page ~served misses =
+let run ~par ~scope ~base ~files ~asset ~shipped ~page ~served misses =
   if misses = [] then { pages = []; engine = [] }
   else
     let repairs, reads, compaction = read ~par (List.map snd misses) in
@@ -144,3 +147,66 @@ let run ?(par = Lfm_par.sequential) ~scope ~base ~files ~asset ~shipped ~page ~s
       engine =
         engine @ List.filter (fun (d : Diagnostic.t) -> d.location = None) (repairs @ compaction);
     }
+
+(* ── The stage: every page a compile ships ── *)
+
+type page = {
+  file : string;
+  url : string option;
+  tree : Html.node list;
+  bytes : string;
+  inputs : string;
+}
+
+let pages ?(par = Lfm_par.sequential) ~scope ~today ~served ~page ins =
+  let base = Served.base served in
+  let asset = Served.asset served and shipped = Served.shipped served in
+  let files = Served.styles served in
+  (* Files under _assets/ are named by their content, so a page's bytes pin them; any other file a
+     stylesheet can load (a public font) joins every key. *)
+  let loose =
+    let assets_url = base ^ "/" ^ Output.assets ^ "/" in
+    Digest.string
+      (String.concat "\000"
+         (List.concat_map
+            (fun (f : Lfm_native.Style.file) ->
+              if String.starts_with ~prefix:assets_url f.url then []
+              else [ f.url; Digest.string f.data ])
+            files))
+  in
+  let key p =
+    Digest.to_hex
+      (Digest.string
+         (String.concat "\000"
+            [
+              p.file;
+              Option.value ~default:"" p.url;
+              p.inputs;
+              today;
+              loose;
+              Marshal.to_string p.tree [];
+            ]))
+  in
+  let keyed = Prof.stage "keys" (fun () -> Lfm_par.map par (fun p -> (p, key p)) ins) in
+  let known =
+    List.map (fun (p, k) -> (p, k, Memo.find memo ~scope k ~valid:(valid ~asset ~shipped))) keyed
+  in
+  let urls = Hashtbl.create 64 in
+  List.iter (fun p -> Option.iter (Hashtbl.replace urls p.file) p.url) ins;
+  let fresh =
+    Prof.stage "verify" (fun () ->
+        run ~par ~scope ~base ~files ~asset ~shipped ~page ~served:(Hashtbl.find_opt urls)
+          (List.filter_map
+             (fun (p, k, v) ->
+               match v with
+               | Some _ -> None
+               | None -> Some (k, { Oracle.file = p.file; tree = p.tree; bytes = p.bytes }))
+             known))
+  in
+  Memo.advance memo ~scope;
+  (* [run] answers every page it was given, by its key. *)
+  let by_key = Hashtbl.create 64 in
+  List.iter (fun (k, v) -> Hashtbl.replace by_key k v) fresh.pages;
+  ( List.map (fun (p, k, v) -> (p, match v with Some v -> v | None -> Hashtbl.find by_key k)) known,
+    List.length fresh.pages,
+    fresh.engine )
