@@ -3581,6 +3581,34 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      (`LFM_NO_ATTACH=1` skips it). An e2e case installs from a file:// mirror. The Homebrew tap waits
      for the first release. `/_dev/`'s frames, Lighthouse-like
      scores and intensity wait for steps 6 and 8, deliverable previews for step 7.
+   - **Engineering sweep, first pass (2026-12-08).** Six read-only reviews (rule engine, rule
+     families, compile, templates and HTML, base libraries, CLI/agent/native), then fixes:
+     - Bugs: `Fold.text` overran its buffer on invalid UTF-8 (a Latin-1 file through `lfm check`);
+       copy-engine failures read as a clean page; `width="0x40"` passed `perf.images`; a file
+       changed mid-compile could ship unchecked (outputs now carry the stamp the compile took and
+       publish refuses a changed one, `Publish.Changed`); a page lost to its `lfm.json` made false
+       `links.unknown`; `cp -p` could reuse a stale verdict (stamps carry ctime and device;
+       `Fs.settled`); `lfm dev` compiled a project discovered at start and blocked its event loop
+       while compiling (`Service.judge`, a system thread); Ctrl-C exited 0; a symlinked harness
+       config became a plain file; `Content-Length: -1` crashed `lfm check`; the template
+       structure pass was quadratic on deep HTML and chains had no depth limit; CSS values with
+       unbalanced brackets broke out; `o'neil.html` was refused as a scheme; negative prices
+       printed `-12.-50`; `2026-13-45` passed as a date.
+     - Types where strings, flags or positions stood in: style variants, copy requirements, copy
+       rule kinds, Organization identities, intensity, research IDs, records and layer stacks,
+       copy.machine features, template filters/tests/targets, CLI verbs, skill actions.
+     - One of each: base URL and resolution (`Ctx.url`, `Ctx.base`, `Ctx.resolve`,
+       `Ctx.asset_at`), the page head (`Head`), percent-decoding (`Href`), stamps (`Fs`), HTML
+       words (`Text`), interned tags in rules, settings per page (`Settings`), harness adapters
+       (a builder), template reasons (checker and renderer word findings alike).
+     - `Build.compile` composes stages with typed hand-offs: `Rendering`, `Assets`, links and
+       schema, `Served`, `Verified.pages`, `Secrets`. 653 tests; A/B at load 6: 357.6 vs 354.6 ms
+       warm on the 150-page bench.
+     - Open for the second pass: one readable-text walker for seo, shell, JSON-LD and copy (their
+       skip lists differ); ancestor walks through `Dom` flags; `Site` holds the copy site rules
+       too; the engine's per-element closures; the sitemap fallback's quadratic lookup; a `Layout`
+       module for page file names; `lfm check --source` without the site's lock; `Html.Safe` as a
+       private string; `plural` and places in `lfm_base`.
 5. **Skills, research and concept checks**, site-level concept included.
    **Progress (2026-12-07):**
    - **Research** (`lfm_research`): the grammar, `research.format`, `.substance` and `.balance`, every
