@@ -145,6 +145,13 @@ let patterns =
 (* Folded to ASCII when first needed, so they compile without Unicode classes (Lfm_lang.Fold). *)
 let folded = Lfm_lang.Fold.once patterns
 let n_rules = List.length rule_patterns
+
+(* Each rule's place among the patterns, or [None] for a rule with none (counted, not matched). *)
+let pattern_of =
+  let t = Hashtbl.create 64 in
+  List.iteri (fun i (r : Copy_data.rule) -> Hashtbl.replace t r.id i) rule_patterns;
+  Hashtbl.find_opt t
+
 let n_tells = List.length Copy_data.tells
 
 (* A regex for a literal phrase. *)
@@ -188,34 +195,22 @@ let cuts_word text (a, b) =
   (a > 0 && letter_after text a && letter_before text a)
   || (b < String.length text && letter_before text b && letter_after text b)
 
-let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
-  let texts = Array.map normalize blocks in
+(* The hits in normalised texts, from every pattern's matches per text. *)
+let hits ~allow ?sentence_blocks ~lang texts (found : (int * int) list array array) =
   let sentence_blocks =
     match sentence_blocks with Some s -> s | None -> Array.make (Array.length texts) true
   in
-  let found =
-    match Lfm_lang.Fold.scan (folded ()) (Array.to_list texts) with
-    | Ok a -> a
-    | Error _ -> Array.make (List.length patterns) (Error "engine")
-  in
-  let matches i =
-    match found.(i) with Ok per -> per | Error _ -> Array.make (Array.length texts) []
-  in
+  let matches i = found.(i) in
   let source = matches (n_rules + n_tells) in
   (* Each text's sentences, split once for every rule that reads them. *)
   let sentences_of = Array.map sentences texts in
   let hits = ref [] in
   let add h = hits := h :: !hits in
   (* The rules. *)
-  List.iteri
-    (fun k (r : Copy_data.rule) ->
-      ignore k;
+  List.iter
+    (fun (r : Copy_data.rule) ->
       if (r.language = "any" || r.language = lang) && not (disabled allow r.id) then begin
-        let per =
-          match List.find_index (fun (x : Copy_data.rule) -> x.id = r.id) rule_patterns with
-          | Some i -> matches i
-          | None -> [||]
-        in
+        let per = match pattern_of r.id with Some i -> matches i | None -> [||] in
         let lengths = ref [] and seen = Hashtbl.create 16 in
         Array.iteri
           (fun i text ->
@@ -362,6 +357,19 @@ let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
   end;
   List.rev !hits
 
+let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
+  let texts = Array.map normalize blocks in
+  (* An engine that cannot answer is said, never read as a clean text. *)
+  match Lfm_lang.Fold.scan (folded ()) (Array.to_list texts) with
+  | Error e -> Error e
+  | Ok found -> (
+      match Array.find_map (function Error e -> Some e | Ok _ -> None) found with
+      | Some e -> Error e
+      | None ->
+          Ok
+            (hits ~allow ?sentence_blocks ~lang texts
+               (Array.map (function Ok per -> per | Error _ -> [||]) found)))
+
 (* ── Project bans: phrases or patterns the config names ── *)
 
 type ban = { phrase : string; regex : string }
@@ -377,36 +385,45 @@ let validate_regex r =
 
 (* Each ban's matches, by block: (ban index, block, matched text). *)
 let bans (bs : ban list) (blocks : string array) =
-  if bs = [] then []
+  if bs = [] then Ok []
   else
     let texts = Array.map normalize blocks in
     match Lfm_native.Regex.scan (List.map ban_pattern bs) (Array.to_list texts) with
-    | Error _ -> []
-    | Ok found ->
-        List.concat
-          (List.mapi
-             (fun k b ->
-               match found.(k) with
-               | Error _ -> []
-               | Ok per ->
-                   List.concat
-                     (Array.to_list
-                        (Array.mapi
-                           (fun i ms ->
-                             List.filter_map
-                               (fun (a, e) ->
-                                 let text = texts.(i) in
-                                 (* A phrase matches whole words only. *)
-                                 if b.phrase <> "" && (letter_before text a || letter_after text e)
-                                 then None
-                                 else Some (k, i, String.sub text a (e - a)))
-                               ms)
-                           per)))
-             bs)
+    | Error e -> Error e
+    | Ok found -> (
+        match Array.find_map (function Error e -> Some e | Ok _ -> None) found with
+        | Some e -> Error e
+        | None ->
+            Ok
+              (List.concat
+                 (List.mapi
+                    (fun k b ->
+                      match found.(k) with
+                      | Error _ -> []
+                      | Ok per ->
+                          List.concat
+                            (Array.to_list
+                               (Array.mapi
+                                  (fun i ms ->
+                                    List.filter_map
+                                      (fun (a, e) ->
+                                        let text = texts.(i) in
+                                        (* A phrase matches whole words only. *)
+                                        if
+                                          b.phrase <> ""
+                                          && (letter_before text a || letter_after text e)
+                                        then None
+                                        else Some (k, i, String.sub text a (e - a)))
+                                      ms)
+                                  per)))
+                    bs)))
 
 (* ── Tests: every rule's own example and quiet text ── *)
 
-let%fixture rules_in lang text = List.map (fun h -> h.rule) (analyze ~lang [| text |])
+let%fixture rules_in lang text =
+  match analyze ~lang [| text |] with
+  | Ok hs -> List.map (fun h -> h.rule) hs
+  | Error e -> failwith e
 
 let%test "every rule reports its example and stays quiet on its quiet text" =
   List.for_all
@@ -424,7 +441,7 @@ let%test "tells: stock phrases, repeated constructions, em-dash density" =
   let tell lang ts =
     List.filter_map
       (fun h -> if h.rule = "copy.tells" then Some h.text else None)
-      (analyze ~lang ts)
+      (match analyze ~lang ts with Ok hs -> hs | Error e -> failwith e)
   in
   List.exists
     (fun m -> Text.contains m "\"unlock your full potential\" is a stock phrase")
@@ -448,14 +465,14 @@ let%test "allowances, language detection and bans" =
     ~allow:[ { rule = "copy.tells"; phrase = "unlock your full potential" } ]
     ~lang:"en"
     [| "Unlock your full potential." |]
-  = []
+  = Ok []
   && language "" "Das ist die Lösung und sie ist gut" = "de"
   && language "de-AT" "" = "de"
   && language "" "x" = "any"
   && bans
        [ { phrase = "best in town"; regex = "" }; { phrase = ""; regex = "\\bcheap\\w*" } ]
        [| "The Best in town!"; "Cheapest deals" |]
-     = [ (0, 0, "best in town"); (1, 1, "cheapest") ]
+     = Ok [ (0, 0, "best in town"); (1, 1, "cheapest") ]
   && Result.is_error (validate_regex "(")
 
 let%test "every built-in pattern folds to ASCII, so names no capital letter" =

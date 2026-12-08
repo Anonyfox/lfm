@@ -23,6 +23,9 @@ val config : Lfm_base.Rule.t
 val allowable : string list
 (** The rules [copyAllow] can name: the shared engine's. *)
 
+val answered : Ctx.t -> ('a list, string) result -> 'a list
+(** The copy engine's answer, or [[]] with an [lfm.internal] finding when it could not give one. *)
+
 val engine_finding : Copy_engine.hit -> Lfm_base.Rule.t * string * string
 (** A hit of the shared copy engine as a finding: its rule, message and fix. *)
 

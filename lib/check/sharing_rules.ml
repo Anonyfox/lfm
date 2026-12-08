@@ -161,10 +161,7 @@ let url_error p el rule v what ~https =
        credentials."
 
 (* Positive whole pixels. *)
-let pixels s =
-  match int_of_string_opt (String.trim s) with
-  | Some n when n > 0 && String.for_all (fun c -> c >= '0' && c <= '9') (String.trim s) -> Some n
-  | _ -> None
+let pixels s = match Text.natural s with Some n when n > 0 -> Some n | _ -> None
 
 (* JSON a platform reads strictly: duplicate keys are ambiguous, and depth stays small. *)
 let strict_json s =
@@ -427,41 +424,41 @@ let media_check p =
 
 let player_check p =
   let report = Ctx.report p.c in
-  if value p "twitter:card" <> "player" then
-    match meta p "twitter:player" with
-    | i :: _ ->
-        report x_player_fallback ~el:i "twitter:player is declared without twitter:card=player."
-          ~fix:"Set twitter:card to player."
-    | [] -> ()
-  else
-    let carrier = List.hd (meta p "twitter:card") in
-    List.iter
-      (fun k ->
-        match meta p k with
-        | i :: _ when String.trim (attr p.d i "content") <> "" ->
-            let v = attr p.d i "content" in
-            if k = "twitter:player" || k = "twitter:image" then
-              begin if not (public ~https:true ~navigation:(k = "twitter:player") v) then
-                url_error p i x_player v k ~https:true
-              end
-            else if pixels v = None then
-              report x_player ~el:i
-                (k ^ " is not a positive whole number of pixels.")
-                ~fix:"Write the player's size as digits."
-        | _ ->
-            report x_player ~el:carrier
-              (Printf.sprintf "The X player card has no %s." k)
-              ~fix:
-                "Declare the https player, its width and height, and a public poster image in \
-                 <head>.")
-      [ "twitter:player"; "twitter:player:width"; "twitter:player:height"; "twitter:image" ];
-    List.iter
-      (fun f ->
-        if value p ("twitter:" ^ f) = "" && value p ("og:" ^ f) = "" then
-          report x_player_fallback ~el:carrier
-            (Printf.sprintf "The X player card has no %s for clients without the player." f)
-            ~fix:(Printf.sprintf "Set twitter:%s or og:%s." f f))
-      [ "title"; "description" ]
+  match meta p "twitter:card" with
+  | carrier :: _ when value p "twitter:card" = "player" ->
+      List.iter
+        (fun k ->
+          match meta p k with
+          | i :: _ when String.trim (attr p.d i "content") <> "" ->
+              let v = attr p.d i "content" in
+              if k = "twitter:player" || k = "twitter:image" then
+                begin if not (public ~https:true ~navigation:(k = "twitter:player") v) then
+                  url_error p i x_player v k ~https:true
+                end
+              else if pixels v = None then
+                report x_player ~el:i
+                  (k ^ " is not a positive whole number of pixels.")
+                  ~fix:"Write the player's size as digits."
+          | _ ->
+              report x_player ~el:carrier
+                (Printf.sprintf "The X player card has no %s." k)
+                ~fix:
+                  "Declare the https player, its width and height, and a public poster image in \
+                   <head>.")
+        [ "twitter:player"; "twitter:player:width"; "twitter:player:height"; "twitter:image" ];
+      List.iter
+        (fun f ->
+          if value p ("twitter:" ^ f) = "" && value p ("og:" ^ f) = "" then
+            report x_player_fallback ~el:carrier
+              (Printf.sprintf "The X player card has no %s for clients without the player." f)
+              ~fix:(Printf.sprintf "Set twitter:%s or og:%s." f f))
+        [ "title"; "description" ]
+  | _ -> (
+      match meta p "twitter:player" with
+      | i :: _ ->
+          report x_player_fallback ~el:i "twitter:player is declared without twitter:card=player."
+            ~fix:"Set twitter:card to player."
+      | [] -> ())
 
 (* ── Discord component embeds ── *)
 

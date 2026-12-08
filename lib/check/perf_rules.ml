@@ -203,8 +203,7 @@ let inline_check =
 
 (* ── perf.images ── *)
 
-let dimension s =
-  match int_of_string_opt (String.trim s) with Some v when v > 0 -> true | _ -> false
+let dimension s = match Text.natural s with Some v -> v > 0 | None -> false
 
 let images_check =
   Check.each "perf.images" [ images ] ~tags:[ "img" ] (fun c i ->
@@ -388,7 +387,7 @@ let image_assets_check =
           let authored =
             match (Dom.attr d i "width", Dom.attr d i "height") with
             | Some w, Some h -> (
-                match (int_of_string_opt (String.trim w), int_of_string_opt (String.trim h)) with
+                match (Text.natural w, Text.natural h) with
                 | Some w, Some h when w > 0 && h > 0 -> Some (w, h)
                 | _ -> None)
             | _ -> None
@@ -460,6 +459,8 @@ let%test "embeds: a large data URL counted across its occurrences; srcset candid
 let%test "images: dimensions and consistent loading hints" =
   says (vp ^ "<img src=a.png>") "perf.images" "no valid width and height"
   && says (vp ^ "<img src=a.png width=0 height=10>") "perf.images" "no valid width"
+  (* A width the browser does not read as one: OCaml's integer syntax is not HTML's. *)
+  && says (vp ^ "<img src=a.png width=0x40 height=10>") "perf.images" "no valid width"
   && says
        (vp ^ "<img src=a.png width=1 height=1 loading=lazy fetchpriority=high>")
        "perf.images" "both lazy and high"

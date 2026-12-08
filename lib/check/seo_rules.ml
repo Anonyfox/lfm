@@ -314,10 +314,7 @@ let robots_check =
                 (fun acc part ->
                   match String.index_opt part ':' with
                   | Some k when String.trim (String.sub part 0 k) = "max-snippet" -> (
-                      match
-                        int_of_string_opt
-                          (String.trim (String.sub part (k + 1) (String.length part - k - 1)))
-                      with
+                      match Text.natural (String.sub part (k + 1) (String.length part - k - 1)) with
                       | Some n when n >= 0 -> (
                           match acc with Some m when m <= n -> acc | _ -> Some n)
                       | _ -> acc)

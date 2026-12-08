@@ -97,17 +97,19 @@ let text s =
   if String.for_all (fun c -> Char.code c < 0x80) s then
     { ascii = String.lowercase_ascii s; source = [||] }
   else
-    (* A code point folds to at most half again its bytes: a two-byte letter to a three-byte token. *)
+    (* A code point folds to at most half again its bytes: a two-byte letter to a three-byte token.
+       A byte that is not UTF-8 is one symbol, never the three-byte token U+FFFD's letter would be. *)
     let out = Bytes.create ((2 * n) + 1) and src = Array.make ((2 * n) + 2) 0 in
     let k = ref 0 and i = ref 0 in
     while !i < n do
       let d = String.get_utf_8_uchar s !i in
       String.iter
         (fun c ->
-          Bytes.unsafe_set out !k c;
+          Bytes.set out !k c;
           src.(!k) <- !i;
           incr k)
-        (fold_cp (Uchar.to_int (Uchar.utf_decode_uchar d)));
+        (if Uchar.utf_decode_is_valid d then fold_cp (Uchar.to_int (Uchar.utf_decode_uchar d))
+         else String.make 1 other_symbol);
       i := !i + Uchar.utf_decode_length d
     done;
     src.(!k) <- n;
@@ -379,6 +381,19 @@ let%test "what cannot fold exactly is refused, never approximated" =
 let%test "letters are lfm's: an accent mark stays in its word, a variation selector is a symbol" =
   folded [ {|\p{L}+|} ] [ "cafe\xcc\x81 \xe2\x9d\xa4\xef\xb8\x8f" ] = [ Some [| [ (0, 6) ] |] ]
   && unicode [ {|\p{L}+|} ] [ "cafe\xcc\x81 \xe2\x9d\xa4\xef\xb8\x8f" ] = [ Some [| [ (0, 4) ] |] ]
+
+let%prop
+    "any bytes fold, and every folded offset maps back inside the text [budget 300ms: 500 texts]" =
+  Fennec_hunt_prop.forall ~count:500
+    Fennec_hunt_prop.Gen.(string_size ~gen:char (int_range 0 64))
+    (fun s ->
+      let t = text s in
+      let n = String.length t.ascii and m = String.length s in
+      let a, b = span t (0, n) in
+      a = 0 && b = m)
+
+let%test "a byte that is not UTF-8 is one symbol, however many there are" =
+  (text "\xc4\xd6\xdc\xc4\xd6\xdc").ascii = String.make 6 other_symbol
 
 let%test "offsets map back byte for byte" =
   let t = text "é—a" in

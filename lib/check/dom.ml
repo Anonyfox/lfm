@@ -197,7 +197,8 @@ let label d i =
     | _ -> ( match H.Attr.tokens d.attrs.(i) "class" with c :: _ -> "." ^ c | [] -> "")
   in
   let s = base ^ more in
-  "<" ^ (if String.length s > 80 then String.sub s 0 80 ^ "…" else s) ^ ">"
+  (* Cut by code point: an id or class in any script stays valid UTF-8. *)
+  "<" ^ (if Lfm_base.Utf8.length s > 80 then Lfm_base.Utf8.sub s 0 80 ^ "…" else s) ^ ">"
 
 (* ── Tests: on the browser's tree, from the real parser ── *)
 

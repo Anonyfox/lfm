@@ -110,7 +110,7 @@ let inflections phrase =
 let size_attr v =
   let v = String.trim v in
   let v = if String.ends_with ~suffix:"px" v then String.sub v 0 (String.length v - 2) else v in
-  if v <> "" && String.for_all (fun c -> c >= '0' && c <= '9') v then int_of_string_opt v else None
+  Text.natural v
 
 let fidelity_check =
   Check.page "concept.fidelity" [ fidelity ] (fun c ->
@@ -255,7 +255,7 @@ let fidelity_check =
             let all = Copy_rules.segments ~quotes:true d in
             List.iter
               (fun phrase ->
-                match Copy_engine.bans [ { Copy_engine.phrase; regex = "" } ] (Array.map (fun (s : Copy_rules.segment) -> s.text) own) with
+                match Copy_rules.answered c (Copy_engine.bans [ { Copy_engine.phrase; regex = "" } ] (Array.map (fun (s : Copy_rules.segment) -> s.text) own)) with
                 | (_, block, _) :: _ ->
                     Ctx.report c fidelity ~el:own.(block).el
                       (Printf.sprintf "concept.md says to avoid %s; the page uses it." (Text.quote phrase))

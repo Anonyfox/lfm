@@ -16,10 +16,15 @@ type hit = {
 }
 
 val analyze :
-  ?allow:allow list -> ?sentence_blocks:bool array -> lang:string -> string array -> hit list
+  ?allow:allow list ->
+  ?sentence_blocks:bool array ->
+  lang:string ->
+  string array ->
+  (hit list, string) result
 (** Every rule that applies to the language ([en], [de] or another, from {!language}).
     [sentence_blocks]: which blocks count for duplicate sentences and rhythm (not titles, metadata
-    or dated records); all by default. *)
+    or dated records); all by default. [Error]: the pattern engine could not answer, which a caller
+    reports rather than reading as a clean text. *)
 
 val language : string -> string -> string
 (** [language explicit text]: the explicit tag's language ([de-AT] is [de]), else German or English
@@ -42,7 +47,7 @@ type ban = { phrase : string; regex : string }
 
 val validate_regex : string -> (unit, string) result
 
-val bans : ban list -> string array -> (int * int * string) list
+val bans : ban list -> string array -> ((int * int * string) list, string) result
 (** Every match: the ban's index, the block, the matched (normalised) text. *)
 
 val patterns : string list

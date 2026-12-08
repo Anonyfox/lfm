@@ -241,6 +241,15 @@ let page_language c =
   | None -> ""
 
 (* A hit of the shared engine as a finding: its rule, message and fix. *)
+(* The copy engine's answer; one it could not give is a finding, never a clean page. *)
+let answered c = function
+  | Ok l -> l
+  | Error e ->
+      Ctx.report c Base_rules.internal
+        ("The copy rules could not run: " ^ e)
+        ~fix:"Report this to lfm with the page.";
+      []
+
 let engine_finding (h : Copy_engine.hit) =
   match List.assoc_opt h.rule engine_rules with
   | Some (r, data) -> (r, Printf.sprintf "%s: %s." data.reason (Text.quote h.text), data.fix)
@@ -287,7 +296,7 @@ let engine_check =
         (fun (h : Copy_engine.hit) ->
           let r, message, fix = engine_finding h in
           Ctx.report c r ~el:all.(h.block).el message ~fix)
-        (Copy_engine.analyze ~allow:copy.allow ~sentence_blocks ~lang texts);
+        (answered c (Copy_engine.analyze ~allow:copy.allow ~sentence_blocks ~lang texts));
       (* data-reason cannot excuse a leaked prompt or model disclaimer. *)
       let justified =
         if any_reasoned d then Array.of_list (segments ~reasoned:true d @ metas ~reasoned:true)
@@ -302,7 +311,7 @@ let engine_check =
                 (Printf.sprintf "%s, and data-reason cannot excuse it: %s." data.reason
                    (Text.quote h.text))
                 ~fix:data.fix)
-          (Copy_engine.analyze ~lang (Array.map (fun s -> s.text) justified));
+          (answered c (Copy_engine.analyze ~lang (Array.map (fun s -> s.text) justified)));
       (* Bans: each over the copy, or over the copy inside its selector. *)
       List.iter
         (fun (b : Page.ban) ->
@@ -318,7 +327,7 @@ let engine_check =
                    (if b.error then "bans" else "discourages")
                    (Text.quote found))
                 ~fix:(if b.hint <> "" then b.hint else "Replace it with a concrete fact."))
-            (Copy_engine.bans [ b.ban ] (Array.map (fun s -> s.text) segs)))
+            (answered c (Copy_engine.bans [ b.ban ] (Array.map (fun s -> s.text) segs))))
         copy.bans;
       (* Requirements: counted in the copy, or in the page's bytes. *)
       List.iter
@@ -355,7 +364,7 @@ let engine_check =
                 | `Regex re -> { Copy_engine.phrase = ""; regex = re }
                 | `Phrase p | `Snippet p -> { phrase = p; regex = "" }
               in
-              List.length (Copy_engine.bans [ ban ] (Array.map (fun s -> s.text) segs))
+              List.length (answered c (Copy_engine.bans [ ban ] (Array.map (fun s -> s.text) segs)))
           in
           let lo = Option.value ~default:1 r.min in
           let ok, expected =

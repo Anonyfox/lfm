@@ -181,3 +181,15 @@ let%test "search and replace stay linear on repetitive text, and match as before
   && replace_all "abcab" ~sub:"ab" ~by:"" = "c"
   && replace_all "xyz" ~sub:"q" ~by:"r" = "xyz"
   && String.length (replace_all a ~sub:(String.make 999 'a' ^ "b") ~by:"") = 200_000
+
+let natural s =
+  let t = String.trim s in
+  if
+    t <> "" && String.length t <= 9 && String.for_all (function '0' .. '9' -> true | _ -> false) t
+  then Some (int_of_string t)
+  else None
+
+let%test "a natural number is digits only" =
+  natural " 64 " = Some 64
+  && natural "0" = Some 0
+  && List.for_all (fun s -> natural s = None) [ "0x40"; "+5"; "1_0"; "-1"; ""; "1e3"; "1234567890" ]

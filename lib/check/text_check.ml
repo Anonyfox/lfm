@@ -19,7 +19,14 @@ let check ~file ?lang (blocks : Lfm_lang.Prose.block list) =
     (fun (h : Copy_engine.hit) ->
       let r, message, fix = Copy_rules.engine_finding h in
       add r h.block message ~fix)
-    (Copy_engine.analyze ~lang texts);
+    (match Copy_engine.analyze ~lang texts with
+    | Ok hs -> hs
+    | Error e ->
+        found :=
+          Rule.report Base_rules.internal ("The copy rules could not read the text: " ^ e)
+            ~fix:"Report this to lfm with the file."
+          :: !found;
+        []);
   (* Placeholders. *)
   List.iter
     (fun (k, m) ->

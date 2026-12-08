@@ -251,24 +251,24 @@ let ground_check =
                   || (w = 0. && h = 0. && get Styles.Display = "inline")
                   || (w *. h >= 256. && w > 4. && h > 4.)
                 in
-                if
-                  by_row warm v i (fun () ->
-                      match Color.parse (get Styles.Background_color) with
-                      | col :: _ -> Color.warm_light col
-                      | [] -> false)
-                  && significant ()
-                  && not (unseen ())
-                then begin
-                  let col =
-                    Color.over (List.hd (Color.parse (get Styles.Background_color))) Color.white
-                  in
-                  let hex = Color.to_hex col in
-                  report i
-                    (Dom.label d i ^ hex)
-                    (Printf.sprintf
-                       "%s has a prohibited warm-light background %s (OKLCH %.3f %.4f %.1f°)."
-                       (Dom.label d i) hex col.l (Color.chroma col) (Color.hue col))
-                end;
+                (if
+                   by_row warm v i (fun () ->
+                       match Color.parse (get Styles.Background_color) with
+                       | col :: _ -> Color.warm_light col
+                       | [] -> false)
+                   && significant ()
+                   && not (unseen ())
+                 then
+                   match Color.parse (get Styles.Background_color) with
+                   | first :: _ ->
+                       let col = Color.over first Color.white in
+                       let hex = Color.to_hex col in
+                       report i
+                         (Dom.label d i ^ hex)
+                         (Printf.sprintf
+                            "%s has a prohibited warm-light background %s (OKLCH %.3f %.4f %.1f°)."
+                            (Dom.label d i) hex col.l (Color.chroma col) (Color.hue col))
+                   | [] -> ());
                 if
                   covers
                   && by_row textures v i (fun () ->
