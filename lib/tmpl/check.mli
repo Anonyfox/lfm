@@ -5,19 +5,11 @@ type shape
 
 val shape_of : Value.t -> shape
 
-type component = Component.t = {
-  name : string;
-  file : string;
-  nodes : Structure.node list;
-  inputs : string list;
-  uses_caller : bool;
-}
-
 val infer :
   name:string ->
   file:string ->
   Structure.node list ->
-  (component, Lfm_base.Diagnostic.t list) result
+  (Component.t, Lfm_base.Diagnostic.t list) result
 (** A component's inputs: the names it reads and does not bind, minus [site], [loop] and [caller].
     Reading [page] is an error: a component sees only its inputs and [site]. *)
 
@@ -25,7 +17,7 @@ val page :
   file:string ->
   page:Value.t ->
   site:shape ->
-  components:component list ->
+  components:Component.t list ->
   Structure.node list ->
   Lfm_base.Diagnostic.t list
 (** Checks a page template and every component call in it. [site] is the site's shape, computed once

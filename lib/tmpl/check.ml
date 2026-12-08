@@ -51,14 +51,6 @@ let kind = function
   | Unknown -> "a value"
   | Items _ -> "a list of pairs"
 
-type component = Component.t = {
-  name : string;
-  file : string;
-  nodes : S.node list;
-  inputs : string list;
-  uses_caller : bool;
-}
-
 (* Names a template has without binding them, and the names no component may take. *)
 let implicit = [ "page"; "site"; "loop"; "caller" ]
 let reserved = implicit @ Parser.keywords @ Parser.banned_functions
@@ -68,7 +60,7 @@ let ident n =
   && (match n.[0] with 'a' .. 'z' -> true | _ -> false)
   && String.for_all (function 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) n
 
-let taken n = List.mem n reserved || List.mem n Parser.filters
+let taken n = List.mem n reserved || List.mem n Ast.filter_names
 
 (* The nearest valid name: lowercase, separators as "_", other characters dropped, starting with a
    letter, clear of the names templates use. 2col becomes col; a name with no letters, component. *)
@@ -117,12 +109,12 @@ let new_found () = { list = ref []; seen = Hashtbl.create 8; bodies = Hashtbl.cr
 type ctx = {
   file : string;
   found : found;
-  comps : component list;
+  comps : Component.t list;
   guards : string list; (* paths proven present by an enclosing if *)
   vars : (string * shape) list;
   via : string; (* for findings inside a component: where it was called *)
   stack : string list; (* the components being checked, innermost first *)
-  unbound_fix : string option; (* the fix for a name not defined here, when the place has its own *)
+  asset : bool; (* a component's CSS or JS, which see only site *)
 }
 
 let report c rule (loc : loc) message fix =
@@ -131,6 +123,10 @@ let report c rule (loc : loc) message fix =
   if not (Hashtbl.mem c.found.seen d) then (
     Hashtbl.replace c.found.seen d ();
     c.found.list := d :: !(c.found.list))
+
+let flag c (loc : loc) reason =
+  let rule, what, fix = Reason.describe reason in
+  report c rule loc what fix
 
 let guarded c e =
   match Ast.path_text e with
@@ -191,15 +187,7 @@ let rec expr c (e : expr) : shape =
       match List.assoc_opt x c.vars with
       | Some s -> s
       | None ->
-          report c Tmpl_rules.bindings e.loc
-            (Printf.sprintf "%s is not defined here." x)
-            (match c.unbound_fix with
-            | Some fix -> fix
-            | None ->
-                if x = "page" then
-                  "Components see only their inputs and site: pass the value as an input, \
-                   card(title=page.title)."
-                else "Use page or site, a loop variable, or a name set with {% set %}.");
+          flag c e.loc (Unbound { name = x; asset = c.asset });
           Unknown)
   | Attr (a, f) -> access c e (ex a) f
   | Index (a, i) -> (
@@ -216,30 +204,19 @@ let rec expr c (e : expr) : shape =
               | (_, x) :: xs -> List.fold_left (fun acc (_, y) -> common acc y) x xs)
           | Unknown, _ -> Unknown
           | List _, si ->
-              report c Tmpl_rules.render e.loc
-                (Printf.sprintf "A list is indexed with integers, not %s." (kind si))
-                "Index lists with numbers, maps with strings.";
+              flag c e.loc (Index_list (kind si));
               Unknown
           | Map _, si ->
-              report c Tmpl_rules.render e.loc
-                (Printf.sprintf "A map is indexed with strings, not %s." (kind si))
-                "Index lists with numbers, maps with strings.";
+              flag c e.loc (Index_map (kind si));
               Unknown
           | _ ->
-              report c Tmpl_rules.render e.loc
-                (Printf.sprintf "%s cannot be indexed." (kind sa))
-                "Index lists with numbers, maps with strings.";
+              flag c e.loc (Not_indexable (kind sa));
               Unknown))
   | Slice (a, x, y) ->
       Option.iter (fun v -> ignore (ex v)) x;
       Option.iter (fun v -> ignore (ex v)) y;
       let sa = ex a in
-      (match sa with
-      | List _ | Str | Unknown -> ()
-      | _ ->
-          report c Tmpl_rules.render e.loc
-            ("Cannot slice " ^ kind sa ^ ".")
-            "Slice lists or strings.");
+      (match sa with List _ | Str | Unknown -> () | _ -> flag c e.loc (Cannot_slice (kind sa)));
       sa
   | Not a ->
       ignore (ex a);
@@ -250,7 +227,7 @@ let rec expr c (e : expr) : shape =
       | Float -> Float
       | Unknown -> Unknown
       | s ->
-          report c Tmpl_rules.render e.loc ("Cannot negate " ^ kind s ^ ".") "Use a number.";
+          flag c e.loc (Cannot_negate (kind s));
           Unknown)
   | Binop ((And | Or), a, b) ->
       ignore (ex a);
@@ -260,9 +237,7 @@ let rec expr c (e : expr) : shape =
       match (ex a, ex b) with
       | (Str | Unknown), (Str | Unknown) -> Str
       | x, y ->
-          report c Tmpl_rules.render e.loc
-            (Printf.sprintf "~ joins strings, not %s and %s." (kind x) (kind y))
-            "Keep numbers apart: {{ a }} {{ b }}, or store the text in config.";
+          flag c e.loc (Concat_types (kind x, kind y));
           Str)
   | Binop (((Add | Sub | Mul | Mod) as op), a, b) -> (
       match (ex a, ex b) with
@@ -270,12 +245,10 @@ let rec expr c (e : expr) : shape =
       | Unknown, (Int | Float | Unknown) | (Int | Float), Unknown -> Unknown
       | (Int | Float), (Int | Float) -> Float
       | Str, Str when op = Add ->
-          report c Tmpl_rules.render e.loc "+ does not join strings." "Use ~ to join strings.";
+          flag c e.loc Plus_strings;
           Str
       | x, y ->
-          report c Tmpl_rules.render e.loc
-            (Printf.sprintf "Arithmetic needs numbers, not %s and %s." (kind x) (kind y))
-            "Use numbers from config.";
+          flag c e.loc (Arithmetic (kind x, kind y));
           Unknown)
   | Binop (_, a, b) ->
       ignore (ex a);
@@ -303,59 +276,23 @@ and access c e base f =
      result, a literal) is named neutrally. Computed only for a finding: a field that is there
      costs nothing. *)
   let parent () = match e.e with Attr (a, _) | Index (a, _) -> Ast.path_text a | _ -> None in
-  let holder () = Option.value ~default:"the value" (parent ()) in
-  let q = Lfm_base.Text.quote f in
   match base with
   | Map m -> (
       match List.assoc_opt f m with
       | Some s -> s
       | None ->
-          (if not (guarded c e) then
-             let keys = List.map fst m in
-             let path = Ast.path_text e in
-             let guard =
-               match path with
-               | Some p -> Printf.sprintf ", or guard it with {%% if %s is defined %%}" p
-               | None -> ""
-             in
-             let fix =
-               match (Fuzzy.closest f keys, parent ()) with
-               | Some k, Some p ->
-                   Printf.sprintf "Did you mean %s.%s? Otherwise add %s to the config%s." p k q
-                     guard
-               | Some k, None ->
-                   Printf.sprintf "Did you mean the field %s? Otherwise add %s%s." k q guard
-               | None, _ when keys = [] ->
-                   Printf.sprintf "%s has no fields; add %s to the config%s." (holder ()) q guard
-               | None, _ ->
-                   Printf.sprintf "%s has %s. Add %s to the config%s." (holder ())
-                     (String.concat ", " (List.filteri (fun i _ -> i < 8) keys))
-                     q guard
-             in
-             let what =
-               match path with
-               | Some p -> p ^ " is not set."
-               | None -> Printf.sprintf "The value has no field %s." f
-             in
-             report c Tmpl_rules.bindings e.loc what fix);
+          if not (guarded c e) then
+            flag c e.loc
+              (Not_set
+                 { path = Ast.path_text e; parent = parent (); field = f; keys = List.map fst m });
           Unknown)
   | Unknown -> Unknown
   | None_ ->
       (* null in the config: rendering would fail on the field, unless an if keeps it out. *)
-      if not (guarded c e) then
-        report c Tmpl_rules.bindings e.loc
-          (Printf.sprintf "%s is null, so it has no field %s." (holder ()) f)
-          (match parent () with
-          | Some p ->
-              Printf.sprintf "Guard it with {%% if %s %%}, or give it a value in the config." p
-          | None -> "Give it a value in the config.");
+      if not (guarded c e) then flag c e.loc (Null_field { parent = parent (); field = f });
       Unknown
   | s ->
-      report c Tmpl_rules.render e.loc
-        (Printf.sprintf "%s is %s, which has no field %s."
-           (String.capitalize_ascii (holder ()))
-           (kind s) f)
-        "Read fields of maps only.";
+      flag c e.loc (Not_a_map { parent = parent (); kind = kind s; field = f });
       Unknown
 
 and filter c loc f arg =
@@ -365,9 +302,7 @@ and filter c loc f arg =
   let string_arg x =
     let sh = expr c x in
     if not (sh = Str || sh = Unknown) then
-      report c Tmpl_rules.render loc
-        (Printf.sprintf "%s takes a string here, not %s." name (kind sh))
-        ("Write " ^ Ast.filter_usage name ^ ".")
+      flag c loc (Filter_string { filter = name; kind = kind sh })
   in
   let value x = ignore (expr c x) in
   (match f with
@@ -386,10 +321,7 @@ and filter c loc f arg =
       match test with Equals v -> value v | Truthy | Defined | Null -> ()));
   let s = expr c arg in
   let need what ok =
-    if not ok then
-      report c Tmpl_rules.render loc
-        (Printf.sprintf "%s needs %s, not %s." name what (kind s))
-        "Check the value's type in config."
+    if not ok then flag c loc (Filter_needs { filter = name; what; kind = kind s })
   in
   (* m | items is a list of [key, value] pairs to every list filter. *)
   let s = match s with Items el -> List (List (common Str el)) | s -> s in
@@ -399,10 +331,7 @@ and filter c loc f arg =
   let check_attr = function
     | Some { e = Ast.Str a; _ } -> (
         match elem with
-        | Map m when not (List.mem_assoc a m) ->
-            report c Tmpl_rules.bindings loc
-              (Printf.sprintf "Not every item has %s." a)
-              "Give every item the field, or filter the list first."
+        | Map m when not (List.mem_assoc a m) -> flag c loc (Item_without a)
         | _ -> ())
     | _ -> ()
   in
@@ -421,10 +350,7 @@ and filter c loc f arg =
       list ();
       (match elem with
       | Str | Int | Float | Unknown -> ()
-      | k ->
-          report c Tmpl_rules.render loc
-            ("join cannot print " ^ kind k ^ ".")
-            "Join strings and numbers only.");
+      | k -> flag c loc (Join_unprintable (kind k)));
       Str
   | Reverse ->
       need "a list or a string" (match s with List _ | Str | Unknown -> true | _ -> false);
@@ -458,7 +384,7 @@ and filter c loc f arg =
 
 and call c loc name kwargs ~block =
   let shapes = List.map (fun (n, x) -> (n, expr c x)) kwargs in
-  match List.find_opt (fun (k : component) -> k.name = name) c.comps with
+  match List.find_opt (fun (k : Component.t) -> k.name = name) c.comps with
   | Some _ when List.mem name c.stack ->
       (* A cycle would never finish rendering: a component may not call itself, directly or through
          another. *)
@@ -466,20 +392,11 @@ and call c loc name kwargs ~block =
       report c Tmpl_rules.render loc
         (Printf.sprintf "%s calls itself (%s), so it would never finish." name path)
         "Break the cycle: render the repeated part with a loop over the data instead."
-  | None ->
-      report c Tmpl_rules.bindings loc
-        (Printf.sprintf "No component named %s." name)
-        (Printf.sprintf "Add _shared/%s/%s.html, or check the name." name name)
+  | None -> flag c loc (No_component name)
   | Some k ->
       let here = Printf.sprintf "%s:%d" (Filename.basename c.file) loc.line in
-      if k.uses_caller && not block then
-        report c Tmpl_rules.render loc
-          (name ^ " places a slot with caller(), so it is called with {% call %}.")
-          (Printf.sprintf "Write {%% call %s(…) %%}…{%% endcall %%}." name);
-      if block && not k.uses_caller then
-        report c Tmpl_rules.render loc
-          (name ^ " has no slot (it never uses caller()).")
-          (Printf.sprintf "Write {{ %s(…) }} without a body." name);
+      if k.uses_caller && not block then flag c loc (Needs_call_block name);
+      if block && not k.uses_caller then flag c loc (No_slot name);
       let given = List.map fst kwargs in
       let missing = List.filter (fun i -> not (List.mem i given)) k.inputs in
       let extra = List.filter (fun g -> not (List.mem g k.inputs)) given in
@@ -520,8 +437,12 @@ and call c loc name kwargs ~block =
 and attrs c (al : S.attr list) =
   List.iter
     (function
-      | S.Attr { value = Some parts; _ } ->
-          List.iter (function S.Hole e -> scalar c e (expr c e) | S.Lit _ -> ()) parts
+      | S.Attr { name; value = Some parts; _ } ->
+          List.iter
+            (function
+              | S.Hole e -> scalar c e (expr c e) ~where:("the " ^ name ^ " attribute")
+              | S.Lit _ -> ())
+            parts
       | S.Attr { value = None; _ } -> ()
       | S.Attr_if { branches; else_; _ } ->
           let each, otherwise = branch_guards branches in
@@ -534,13 +455,10 @@ and attrs c (al : S.attr list) =
           Option.iter (attrs { c with guards = otherwise @ c.guards }) else_)
     al
 
-and scalar c e s =
+and scalar c e s ~where =
   match s with
   | Str | Int | Float | Unknown -> ()
-  | _ ->
-      report c Tmpl_rules.value e.loc
-        (Printf.sprintf "Printing %s is not allowed here: only strings and numbers print." (kind s))
-        "Print a field of it."
+  | _ -> flag c e.loc (Unprintable_in { kind = kind s; where })
 
 (* Check nodes in order and return the scope after them. As in Jinja, elements and if branches are
    not scopes: a {% set %} there is visible after them (after an if, only a name every branch sets,
@@ -555,11 +473,7 @@ and nodes c (ns : S.node list) =
       | S.Print e -> (
           match expr cur e with
           | Str | Int | Float | Markup | Unknown -> ()
-          | s ->
-              report cur Tmpl_rules.value e.loc
-                (Printf.sprintf "Printing %s is not allowed: only strings and numbers print."
-                   (kind s))
-                "Print a field of it, loop over it, or test it in {% if %}.")
+          | s -> flag cur e.loc (Unprintable (kind s)))
       | S.Element { attrs = a; children; _ } ->
           attrs cur a;
           c := nodes cur children
@@ -569,10 +483,8 @@ and nodes c (ns : S.node list) =
             (function
               | S.Hole e ->
                   let s = expr cur e in
-                  if lang = Lit.Css then scalar cur e s
-                  else if s = Markup then
-                    report cur Tmpl_rules.value e.loc "A component's HTML cannot go into a script."
-                      "Call components in HTML; pass values to the script instead."
+                  if lang = Lit.Css then scalar cur e s ~where:"a style element"
+                  else if s = Markup then flag cur e.loc Markup_in_script
               | S.Lit _ -> ())
             body
       | S.If { branches; else_; _ } -> (
@@ -611,17 +523,14 @@ and nodes c (ns : S.node list) =
             | Pair (k, v), Items el -> [ (k, Str); (v, el) ]
             | Pair (k, v), (Unknown | List _) -> [ (k, Unknown); (v, Unknown) ]
             | _, Map _ ->
-                report cur Tmpl_rules.render loc "A map is looped with | items."
-                  "Write for k, v in m | items.";
+                flag cur loc Map_loop;
                 unknown ()
             | One _, Items _ ->
                 report cur Tmpl_rules.render loc "items gives pairs; loop with two names."
                   "Write for k, v in m | items.";
                 unknown ()
             | _, s ->
-                report cur Tmpl_rules.render loc
-                  ("for needs a list, not " ^ kind s ^ ".")
-                  "Loop over a list from config.";
+                flag cur loc (Loop_needs_list (kind s));
                 unknown ()
           in
           let loop =
@@ -668,7 +577,7 @@ let infer ~name ~file ns =
       (List.filter (fun x -> (not (List.mem x !binds)) && not (List.mem x implicit)) !reads)
   in
   if !found <> [] then Error !found
-  else Ok { name; file; nodes = ns; inputs; uses_caller = !caller }
+  else Ok { Component.name; file; nodes = ns; inputs; uses_caller = !caller }
 
 let page ~file ~page:pv ~site ~components ns =
   let c =
@@ -680,7 +589,7 @@ let page ~file ~page:pv ~site ~components ns =
       vars = [ ("page", shape_of pv); ("site", site) ];
       via = "";
       stack = [];
-      unbound_fix = None;
+      asset = false;
     }
   in
   ignore (nodes c ns);
@@ -719,19 +628,14 @@ let raw ~file ~vars ~(lang : Lit.lang) (parts : S.part list) =
       vars;
       via = "";
       stack = [];
-      unbound_fix =
-        (if List.mem_assoc "page" vars then None
-         else
-           Some
-             "A component's CSS and JS see only site. Pass per-call values through its HTML, such \
-              as style=\"--accent: {{ accent }}\", and read var(--accent).");
+      asset = not (List.mem_assoc "page" vars);
     }
   in
   List.iter
     (function
       | S.Hole e ->
           let s = expr c e in
-          if lang = Lit.Css then scalar c e s
+          if lang = Lit.Css then scalar c e s ~where:"a CSS file"
       | S.Lit _ -> ())
     parts;
   List.rev !(c.found.list)

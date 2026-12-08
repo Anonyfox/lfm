@@ -9,6 +9,3 @@ val template : file:string -> string -> (string, string) result
 val formatted : string -> bool
 (** Whether the source is canonical already (a template that does not parse counts as formatted: its
     own findings say why). Cheaper than {!template}: nothing is proven. *)
-
-val expr : Ast.expr -> string
-(** An expression printed canonically: it parses back to itself. *)

@@ -34,6 +34,11 @@ let finding_of default (f : failure) =
 let max_depth = 64
 let fail rule loc what fix = raise (Fail { rule; file = None; loc; what; fix })
 
+(* A failure the checker finds before rendering too: worded once, in Reason. *)
+let refuse loc reason =
+  let rule, what, fix = Reason.describe reason in
+  fail rule loc what fix
+
 (* Python's indexing: a negative index counts from the end; out of range either way is [None]. *)
 let nth l n =
   let n = if n < 0 then List.length l + n else n in
@@ -139,12 +144,8 @@ let num_op loc op a b =
         | Minus -> x -. y
         | Times -> x *. y
         | Modulo -> floor_rem x y)
-  | V.Str _, V.Str _ when op = Plus ->
-      fail Tmpl_rules.render loc "+ does not join strings." "Use ~ to join strings."
-  | _ ->
-      fail Tmpl_rules.render loc
-        (Printf.sprintf "Arithmetic needs numbers, not %s and %s." (V.kind a) (V.kind b))
-        "Use numbers from config."
+  | V.Str _, V.Str _ when op = Plus -> refuse loc Plus_strings
+  | _ -> refuse loc (Arithmetic (V.kind a, V.kind b))
 
 let compare_values loc a b =
   match (a, b) with
@@ -189,13 +190,23 @@ let balanced s =
    reference, and it is no character a scheme has either. *)
 let value_amp = '\000'
 
-let attr_of loc v name =
-  match v with
-  | V.Map m -> List.assoc_opt name m
-  | _ ->
-      fail Tmpl_rules.render loc
-        (Printf.sprintf "%s has no fields; .%s needs a map." (V.kind v) name)
-        "Read fields of maps only."
+(* The field [f] that [e] reads from [base], the value of [a]. *)
+let field (e : expr) a base f =
+  match base with
+  | V.Map m -> (
+      match List.assoc_opt f m with
+      | Some v -> v
+      | None ->
+          refuse e.loc
+            (Not_set
+               {
+                 path = Ast.path_text e;
+                 parent = Ast.path_text a;
+                 field = f;
+                 keys = List.map fst m;
+               }))
+  | V.None_ -> refuse e.loc (Null_field { parent = Ast.path_text a; field = f })
+  | v -> refuse e.loc (Not_a_map { parent = Ast.path_text a; kind = V.kind v; field = f })
 
 let rec eval env sc (e : expr) : V.t =
   let ev = eval env sc in
@@ -213,28 +224,8 @@ let rec eval env sc (e : expr) : V.t =
       | None -> (
           match List.assoc_opt x env.globals with
           | Some v -> v
-          | None ->
-              fail Tmpl_rules.bindings e.loc
-                (Printf.sprintf "%s is not defined here." x)
-                "Use page or site, a loop variable, or a name set with {% set %}."))
-  | Attr (a, f) -> (
-      let base = ev a in
-      match attr_of e.loc base f with
-      | Some v -> v
-      | None ->
-          let keys = match base with V.Map m -> List.map fst m | _ -> [] in
-          let fix =
-            match Fuzzy.closest f keys with
-            | Some k ->
-                Printf.sprintf
-                  "Did you mean %s? Otherwise add %s to the config, or guard it with is defined."
-                  (path_text a ^ "." ^ k)
-                  (Lfm_base.Text.quote f)
-            | None ->
-                Printf.sprintf "Add %s to the config, or guard it with {%% if %s is defined %%}."
-                  (Lfm_base.Text.quote f) (path_text e)
-          in
-          fail Tmpl_rules.bindings e.loc (Printf.sprintf "%s is not set." (path_text e)) fix)
+          | None -> refuse e.loc (Unbound { name = x; asset = false })))
+  | Attr (a, f) -> field e a (ev a) f
   | Index (a, i) -> (
       match (ev a, ev i) with
       | V.List l, V.Int n -> (
@@ -244,17 +235,10 @@ let rec eval env sc (e : expr) : V.t =
               fail Tmpl_rules.bindings e.loc
                 (Printf.sprintf "%s is out of range." (path_text e))
                 "Check the list's length first.")
-      | (V.Map _ as m), V.Str k -> (
-          match attr_of e.loc m k with
-          | Some v -> v
-          | None ->
-              fail Tmpl_rules.bindings e.loc
-                (Printf.sprintf "%s is not set." (path_text e))
-                (Printf.sprintf "Add %s to the config." (Lfm_base.Text.quote k)))
-      | b, k ->
-          fail Tmpl_rules.render e.loc
-            (Printf.sprintf "Cannot index %s with %s." (V.kind b) (V.kind k))
-            "Index lists with integers and maps with strings.")
+      | (V.Map _ as m), V.Str k -> field e a m k
+      | V.List _, k -> refuse e.loc (Index_list (V.kind k))
+      | V.Map _, k -> refuse e.loc (Index_map (V.kind k))
+      | b, _ -> refuse e.loc (Not_indexable (V.kind b)))
   | Slice (a, lo, hi) -> (
       let idx d = function
         | None -> d
@@ -281,23 +265,19 @@ let rec eval env sc (e : expr) : V.t =
           let n = Utf8.length s in
           let a, b = sub n (idx 0 lo) (idx n hi) in
           V.Str (Utf8.sub s a b)
-      | v ->
-          fail Tmpl_rules.render e.loc ("Cannot slice " ^ V.kind v ^ ".") "Slice lists or strings.")
+      | v -> refuse e.loc (Cannot_slice (V.kind v)))
   | Not a -> V.Bool (not (V.truthy (ev a)))
   | Neg a -> (
       match ev a with
       | V.Int i -> if i = min_int then overflow e.loc else V.Int (-i)
       | V.Float f -> V.Float (-.f)
-      | v -> fail Tmpl_rules.render e.loc ("Cannot negate " ^ V.kind v ^ ".") "Use a number.")
+      | v -> refuse e.loc (Cannot_negate (V.kind v)))
   | Binop (And, a, b) -> V.Bool (V.truthy (ev a) && V.truthy (ev b))
   | Binop (Or, a, b) -> V.Bool (V.truthy (ev a) || V.truthy (ev b))
   | Binop (Concat, a, b) -> (
       match (ev a, ev b) with
       | V.Str x, V.Str y -> V.Str (x ^ y)
-      | x, y ->
-          fail Tmpl_rules.render e.loc
-            (Printf.sprintf "~ joins strings, not %s and %s." (V.kind x) (V.kind y))
-            "Keep numbers apart: {{ a }} {{ b }}, or store the text in config.")
+      | x, y -> refuse e.loc (Concat_types (V.kind x, V.kind y)))
   | Binop (Add, a, b) -> num_op e.loc Plus (ev a) (ev b)
   | Binop (Sub, a, b) -> num_op e.loc Minus (ev a) (ev b)
   | Binop (Mul, a, b) -> num_op e.loc Times (ev a) (ev b)
@@ -340,28 +320,14 @@ let rec eval env sc (e : expr) : V.t =
 
 and filter env sc loc f v =
   let name = Ast.filter_name f in
-  let bad what =
-    fail Tmpl_rules.render loc
-      (Printf.sprintf "%s needs %s, not %s." name what (V.kind v))
-      "Check the value's type in config."
-  in
+  let bad what = refuse loc (Filter_needs { filter = name; what; kind = V.kind v }) in
   let attr_key x k = match x with V.Map m -> List.assoc_opt k m | _ -> None in
   let string_arg x =
     match eval env sc x with
     | V.Str s -> s
-    | a ->
-        fail Tmpl_rules.render loc
-          (Printf.sprintf "%s takes a string here, not %s." name (V.kind a))
-          ("Write " ^ Ast.filter_usage name ^ ".")
+    | a -> refuse loc (Filter_string { filter = name; kind = V.kind a })
   in
-  let field_of a x =
-    match attr_key x a with
-    | Some y -> y
-    | None ->
-        fail Tmpl_rules.bindings loc
-          (Printf.sprintf "Not every item has %s." a)
-          "Give every item the field, or filter the list first."
-  in
+  let field_of a x = match attr_key x a with Some y -> y | None -> refuse loc (Item_without a) in
   match (f, v) with
   | Lower, V.Str s -> V.Str (Utf8.lowercase s)
   | Upper, V.Str s -> V.Str (Utf8.uppercase s)
@@ -400,10 +366,7 @@ and filter env sc loc f v =
                 | V.Str s -> s
                 | V.Int i -> string_of_int i
                 | V.Float f -> V.float_text f
-                | x ->
-                    fail Tmpl_rules.render loc
-                      ("join cannot print " ^ V.kind x ^ ".")
-                      "Join strings and numbers only.")
+                | x -> refuse loc (Join_unprintable (V.kind x)))
               l))
   | Reverse, V.List l -> V.List (List.rev l)
   | Reverse, V.Str s -> V.Str (Utf8.reverse s)
@@ -448,21 +411,12 @@ and filter env sc loc f v =
 
 and call env sc loc name kwargs body =
   match List.find_opt (fun (c : Component.t) -> c.name = name) env.components with
-  | None ->
-      fail Tmpl_rules.bindings loc
-        (Printf.sprintf "No component named %s." name)
-        (Printf.sprintf "Add _shared/%s/%s.html, or check the name." name name)
+  | None -> refuse loc (No_component name)
   | Some c -> (
       env.record name;
       (match (c.uses_caller, body) with
-      | true, None ->
-          fail Tmpl_rules.render loc
-            (name ^ " places a slot with caller(), so it is called with {% call %}.")
-            (Printf.sprintf "Write {%% call %s(…) %%}…{%% endcall %%}." name)
-      | false, Some _ ->
-          fail Tmpl_rules.render loc
-            (name ^ " has no slot (it never uses caller()).")
-            (Printf.sprintf "Write {{ %s(…) }} without a body." name)
+      | true, None -> refuse loc (Needs_call_block name)
+      | false, Some _ -> refuse loc (No_slot name)
       | _ -> ());
       let args = List.map (fun (k, x) -> (k, eval env sc x)) kwargs in
       let inner = { vars = Hashtbl.create 8; parent = None } in
@@ -495,12 +449,12 @@ and present env sc (e : expr) =
   | Var x -> ( match lookup sc x with Some v -> Some v | None -> List.assoc_opt x env.globals)
   (* A field of something that is not a map is simply not there: is defined answers false. *)
   | Attr (a, f) ->
-      Option.bind (present env sc a) (function V.Map _ as b -> attr_of e.loc b f | _ -> None)
+      Option.bind (present env sc a) (function V.Map m -> List.assoc_opt f m | _ -> None)
   | Index (a, i) ->
       Option.bind (present env sc a) (fun b ->
           match (b, eval env sc i) with
           | V.List l, V.Int n -> nth l n
-          | (V.Map _ as m), V.Str k -> attr_of e.loc m k
+          | V.Map m, V.Str k -> List.assoc_opt k m
           | _ -> None)
   | _ -> Some (eval env sc e)
 
@@ -510,10 +464,7 @@ and text_of loc acc = function
   | V.Markup l -> List.rev_append l acc
   | V.Int i -> Html.Text (string_of_int i) :: acc
   | V.Float f -> Html.Text (V.float_text f) :: acc
-  | v ->
-      fail Tmpl_rules.value loc
-        (Printf.sprintf "Printing %s is not allowed: only strings and numbers print." (V.kind v))
-        "Print a field of it, loop over it, or test it in {% if %}."
+  | v -> refuse loc (Unprintable (V.kind v))
 
 (* A value inside an attribute or CSS: the plain text, unescaped. *)
 and scalar loc ~where = function
@@ -524,11 +475,7 @@ and scalar loc ~where = function
       fail Tmpl_rules.value loc
         ("A component's HTML cannot go into " ^ where ^ ".")
         "Pass the value itself."
-  | v ->
-      fail Tmpl_rules.value loc
-        (Printf.sprintf "Printing %s into %s is not allowed: only strings and numbers print."
-           (V.kind v) where)
-        "Print a field of it."
+  | v -> refuse loc (Unprintable_in { kind = V.kind v; where })
 
 and css_check loc s =
   (* A comment opener would swallow the rest of the stylesheet: "/*" and "*/" are refused too, and
@@ -596,9 +543,7 @@ and url_check loc attr v =
 and json_literal loc v =
   match V.to_json v with
   | Some j -> inert_json (Json.to_string j)
-  | None ->
-      fail Tmpl_rules.value loc "A component's HTML cannot go into a script."
-        "Call components in HTML."
+  | None -> refuse loc Markup_in_script
 
 and attrs env sc (al : Structure.attr list) =
   List.concat_map
@@ -702,13 +647,8 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
           let items =
             match eval env sc iter with
             | V.List l -> l
-            | V.Map _ ->
-                fail Tmpl_rules.render loc "A map is looped with | items."
-                  "Write for k, v in m | items."
-            | v ->
-                fail Tmpl_rules.render loc
-                  ("for needs a list, not " ^ V.kind v ^ ".")
-                  "Loop over a list from config."
+            | V.Map _ -> refuse loc Map_loop
+            | v -> refuse loc (Loop_needs_list (V.kind v))
           in
           let n = List.length items in
           if n = 0 then
@@ -905,12 +845,12 @@ let%test "a missing value is a located finding with the path" =
       rule = Rule.id Tmpl_rules.bindings && message = "page.hero.title is not set."
   | _ -> false
 
-let%test "a typo gets the closest key" =
+let%test "a typo gets the closest key, worded as the checker words it" =
   match r "{{ page.titel }}" with
   | Error d ->
       d.fix
-      = "Did you mean page.title? Otherwise add \"titel\" to the config, or guard it with is \
-         defined."
+      = "Did you mean page.title? Otherwise add \"titel\" to the config, or guard it with {% if \
+         page.titel is defined %}."
   | Ok _ -> false
 
 let%test "printing a list or a boolean is an error" =

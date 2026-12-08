@@ -27,9 +27,6 @@ type reason =
   | Animation_link  (** The link an SVG animation of [href] sets. *)
   | Refresh  (** The content of [<meta http-equiv>]. *)
 
-val describe : reason -> string * string
-(** What is wrong, and the fix. *)
-
 val refuse : Ast.loc -> reason -> 'a
 (** Raises {!Ast.Problem} with the reason's wording. *)
 

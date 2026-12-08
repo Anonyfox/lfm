@@ -1,7 +1,5 @@
 open Ast
 
-let filters = Ast.filter_names
-
 (* Words the expression grammar owns, and Jinja's functions the subset refuses: no variable or
    component can take these names. *)
 let keywords = [ "and"; "or"; "not"; "in"; "is"; "if"; "else"; "true"; "false"; "none"; "caller" ]
@@ -710,7 +708,7 @@ and filters_and_tests p a =
                  | "safe" -> "Config text is always escaped; put markup in the HTML, not in config."
                  | "escape" | "e" -> "Escaping is automatic; remove the filter."
                  | "title" | "capitalize" -> "Write the text as it should appear in config."
-                 | _ -> "Use one of: " ^ String.concat ", " filters ^ "." ))
+                 | _ -> "Use one of: " ^ String.concat ", " Ast.filter_names ^ "." ))
       in
       let args, kwargs =
         if eat p Op.Lparen then (
