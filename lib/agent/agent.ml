@@ -72,7 +72,7 @@ let shapes (h : Harness.t) =
 
 (* Installs into a throwaway home holding a setting of the user's: installed, installed again with
    no change, then removed, leaving the user's setting and nothing of lfm. *)
-let in_home ?(prepare = ignore) id f =
+let%fixture in_home ?(prepare = ignore) id f =
   let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-home-%d-%s" (Unix.getpid ()) id) in
   let old = Sys.getenv_opt "HOME" in
   Fun.protect

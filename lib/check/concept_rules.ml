@@ -305,7 +305,7 @@ let%fixture held ?(families = [ "Recursive, system-ui, sans-serif" ]) ?(colors =
   List.map (fun (d : Diagnostic.t) -> d.message) (Engine.run (Engine.plan checks) p)
 [@@ocamlformat "disable"]
 
-let says ms part = List.exists (fun m -> Text.contains m part) ms
+let%fixture says ms part = List.exists (fun m -> Text.contains m part) ms
 
 let%test
     "a page set in its declared face and palette holds to its concept [budget 400ms: styled pages]"

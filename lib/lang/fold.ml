@@ -328,12 +328,12 @@ let scan (ps : patterns) texts =
 
 (* ── Tests ── *)
 
-let unicode ps texts =
+let%fixture unicode ps texts =
   match Lfm_native.Regex.scan ps texts with
   | Ok r -> Array.to_list (Array.map (function Ok m -> Some m | Error _ -> None) r)
   | Error _ -> []
 
-let folded ps texts =
+let%fixture folded ps texts =
   match scan (patterns ps) texts with
   | Ok r -> Array.to_list (Array.map (function Ok m -> Some m | Error _ -> None) r)
   | Error _ -> []

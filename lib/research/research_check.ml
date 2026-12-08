@@ -464,9 +464,9 @@ let summary layers =
 
 (* ── Tests (Go lfm's research tests, carried over) ── *)
 
-let today = Option.get (Day.of_ymd 2026 10 20)
+let%fixture today () = Option.get (Day.of_ymd 2026 10 20)
 
-let good_voices =
+let%fixture good_voices =
   "# Human voices: Night shift sleep\n\n\
    ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"night shift sleep\", \"can't sleep \
    after nights\" \xc2\xb7 unreachable: Instagram (login wall)\n\n\
@@ -485,7 +485,7 @@ let good_voices =
    <https://www.tiktok.com/@nurse/video/123>\n\
    Observer note: selfie video in a dark bedroom, caption box at the top.\n"
 
-let good_competitors =
+let%fixture good_competitors =
   "# Competitor analysis: Night shift sleep\n\n\
    ## Batch 2026-10-17 \xc2\xb7 from zero\n\n\
    ### P001 \xc2\xb7 Sleep app \xc2\xb7 https://www.sleepnights.app/ \xc2\xb7 fetched 2026-10-17 \
@@ -519,16 +519,16 @@ let good_competitors =
    - printable tools\n"
 
 (* One standalone page's research, checked whole. *)
-let check ?(today = today) ?voices ?competitors () =
+let%fixture check ?(today = today ()) ?voices ?competitors () =
   let l, own = read ~today ~layer:R.Page ~dir:"research" ?voices ?competitors () in
   (own @ stands_on [ l ], summary [ l ], l)
 
-let found (ds, _, _) rule text =
+let%fixture found (ds, _, _) rule text =
   List.exists
     (fun (d : Diagnostic.t) -> d.rule = Rule.id rule && (text = "" || Text.contains d.message text))
     ds
 
-let replace s a b =
+let%fixture replace s a b =
   match Text.find s a with
   | Some i ->
       String.sub s 0 i ^ b
@@ -601,7 +601,7 @@ let%test "implausible entries are named" =
     ]
 [@@ocamlformat "disable"]
 
-let voices_of ~platform ~posted n =
+let%fixture voices_of ~platform ~posted n =
   let b = Buffer.create 4096 in
   Buffer.add_string b "# Human voices: X\n\n## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"x\" \xc2\xb7 unreachable: none\n\n";
   for i = 1 to n do
@@ -731,7 +731,7 @@ let%prop "verbatim text survives as a quote, whatever it holds [budget 200ms: 30
   match (fst (R.parse_voices file)).entries with [ e ] -> e.quote = text | _ -> false
 
 (* Lines of both files, shuffled and cut: the shapes a confused writer produces. *)
-let stitched =
+let%fixture stitched () =
   let pool =
     Array.of_list
       (String.split_on_char '\n'
@@ -750,7 +750,7 @@ let stitched =
 let%prop
     "parsing and checking never raise, and every problem points inside the file [budget 400ms: 500 \
      texts]" =
-  Fennec_hunt_prop.forall ~count:500 stitched (fun text ->
+  Fennec_hunt_prop.forall ~count:500 (stitched ()) (fun text ->
       let n = Array.length (R.lines text) in
       let inside (ps : R.problem list) =
         List.for_all (fun (p : R.problem) -> p.line >= 1 && p.line <= n) ps
@@ -764,7 +764,7 @@ let%prop
 
 (* ── Sites: research a page stands on is its site's and its own ── *)
 
-let site_voices =
+let%fixture site_voices =
   "# Human voices: Site\n\n\
    ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n\
    ### SV001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched 2026-10-17 \
@@ -773,9 +773,9 @@ let site_voices =
    <https://www.forum-espresso.net/s1>\n"
 
 let%test "site research uses SV and SP IDs; V001 there is a format finding" =
-  let _, ok = read ~today ~layer:R.Site ~dir:"_research" ~voices:site_voices () in
+  let _, ok = read ~today:(today ()) ~layer:R.Site ~dir:"_research" ~voices:site_voices () in
   let _, bad =
-    read ~today ~layer:R.Site ~dir:"_research"
+    read ~today:(today ()) ~layer:R.Site ~dir:"_research"
       ~voices:(replace site_voices "### SV001" "### V001")
       ()
   in
@@ -783,9 +783,9 @@ let%test "site research uses SV and SP IDs; V001 there is a format finding" =
   && List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "is not SV followed") bad
 
 let%test "a page stands on its site's research: counted together, a repeat of it named" =
-  let site, _ = read ~today ~layer:R.Site ~dir:"_research" ~voices:site_voices () in
+  let site, _ = read ~today:(today ()) ~layer:R.Site ~dir:"_research" ~voices:site_voices () in
   let page, _ =
-    read ~today ~layer:R.Page ~dir:"pricing/research" ~voices:good_voices
+    read ~today:(today ()) ~layer:R.Page ~dir:"pricing/research" ~voices:good_voices
       ~competitors:good_competitors ()
   in
   let ds = stands_on [ site; page ] in
@@ -806,8 +806,8 @@ let%test "a page stands on its site's research: counted together, a repeat of it
        ds
 
 let%test "a page without research of its own is judged at the site's files" =
-  let site, _ = read ~today ~layer:R.Site ~dir:"_research" ~voices:site_voices () in
-  let page, _ = read ~today ~layer:R.Page ~dir:"about/research" () in
+  let site, _ = read ~today:(today ()) ~layer:R.Site ~dir:"_research" ~voices:site_voices () in
+  let page, _ = read ~today:(today ()) ~layer:R.Page ~dir:"about/research" () in
   List.for_all
     (fun (d : Diagnostic.t) ->
       match d.location with

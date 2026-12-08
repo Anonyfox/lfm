@@ -1075,7 +1075,7 @@ let%test "the root SKILL.md names every skill, and only commands and topics lfm 
 
 (* Any concrete look in guidance becomes what a generator makes: a font, a colour, a style word or an
    example value is copied, not considered. Guidance names criteria, quantities and slots. *)
-let common_families =
+let%fixture common_families =
   [
     "lora";
     "literata";
@@ -1102,7 +1102,7 @@ let common_families =
     "crimson";
   ]
 
-let registers =
+let%fixture registers =
   [
     "modern";
     "premium";
@@ -1140,18 +1140,18 @@ let registers =
   ]
 
 (* The uses of those words that name no style, each with why. *)
-let allowed =
+let%fixture allowed =
   [
     ("warm", "never cream, beige, ivory or other warm off-whites", "a prohibited colour range");
     ("warm", "warm off-whites and", "a prohibited colour range");
     ("professional", "a professional answering", "a research role of who wrote a voice");
   ]
 
-let word_char c =
+let%fixture word_char c =
   (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_'
 
 (* [w] in [s] with neither a word character nor [extra] beside it. *)
-let whole ?(extra = "") s w =
+let%fixture whole ?(extra = "") s w =
   let n = String.length s and m = String.length w in
   let edge i = i < 0 || i >= n || not (word_char s.[i] || String.contains extra s.[i]) in
   let rec go i =
@@ -1161,7 +1161,7 @@ let whole ?(extra = "") s w =
   in
   m > 0 && go 0
 
-let colour_value line =
+let%fixture colour_value line =
   let n = String.length line in
   let hex i =
     let rec count j =
@@ -1184,7 +1184,7 @@ let colour_value line =
          || String.starts_with ~prefix:(f ^ "(") line)
        [ "rgb"; "rgba"; "hsl"; "hsla"; "oklch"; "oklab"; "lab"; "lch" ]
 
-let example_value line =
+let%fixture example_value line =
   List.exists
     (fun lead ->
       let rec go i =
@@ -1205,7 +1205,7 @@ let example_value line =
       go 0)
     [ "e.g."; "for example"; "such as" ]
 
-let plants ?(styles = true) text used =
+let%fixture plants ?(styles = true) text used =
   List.concat
     (List.mapi
        (fun n line ->
@@ -1252,7 +1252,7 @@ let%test "guidance plants no defaults: skills, the root SKILL.md and the AGENTS.
   found = [] && unused = []
 
 (* Example values in rule help that name what the rule detects, so an author recognises a finding. *)
-let allowed_hints = [ "such as \"trusted by\""; "such as \"Learn more\"" ]
+let%fixture allowed_hints = [ "such as \"trusted by\""; "such as \"Learn more\"" ]
 
 let%test "no rule's summary or help suggests a font, a colour or an example value" =
   let used = Hashtbl.create 1 in

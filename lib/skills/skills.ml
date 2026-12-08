@@ -308,15 +308,15 @@ let choose ~version ~agents ~claude ~claude_code base =
 
 (* ── Tests ── *)
 
-let v = "1.2.3"
-let skills_of () = all ~version:v
+let%fixture v = "1.2.3"
+let%fixture skills_of () = all ~version:v
 
-let frontmatter_values text =
+let%fixture frontmatter_values text =
   match Text.find text "\n---\n" with
   | Some e -> String.split_on_char '\n' (String.sub text 4 (e - 4))
   | None -> []
 
-let body text =
+let%fixture body text =
   match Text.find ~from:4 text "\n---\n" with
   | Some e -> String.sub text (e + 5) (String.length text - e - 5)
   | None -> text
@@ -395,7 +395,7 @@ let%test "the research skill carries its non-negotiables early, and the real min
            [ "60 voices"; "5 platforms"; "12 peers"; "research/competitor-analysis.md"; "SV001" ]
 
 (* The text between <example> and </example>, each. *)
-let examples text =
+let%fixture examples text =
   let rec go i acc =
     match Text.find ~from:i text "<example>\n" with
     | None -> List.rev acc
@@ -466,7 +466,7 @@ let%test "a stamp tells current, outdated, modified and foreign copies apart" =
   && snd (inspect (older.text ^ "edit") ~want:s.text) = Modified
   && snd (inspect "---\nname: lfm-research\n---\n" ~want:s.text) = Foreign
 
-let actions r =
+let%fixture actions r =
   match r with
   | Ok cs -> List.map (fun (c : change) -> (c.action, c.cname, c.reason)) cs
   | Error _ -> []

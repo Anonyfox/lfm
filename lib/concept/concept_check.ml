@@ -688,10 +688,10 @@ let run ~research ~intensity ?source ~page:(page_file, page_text) ?site () =
 
 (* ── Tests (Go lfm's concept tests, carried over) ── *)
 
-let today = Option.get (Lfm_research.Day.of_ymd 2026 10 20)
+let%fixture today () = Option.get (Lfm_research.Day.of_ymd 2026 10 20)
 
 (* 30 voices on 4 platforms and 6 peers. *)
-let fixture_research =
+let%fixture fixture_research () =
   let v = Buffer.create 4096 in
   Buffer.add_string v "# Human voices: X\n\n## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n";
   let platforms = [| "Reddit"; "YouTube"; "Forum"; "App Store" |] in
@@ -705,10 +705,10 @@ let fixture_research =
     Printf.bprintf p "### P%03d \xc2\xb7 Peer %d \xc2\xb7 https://example.com/p%d \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via browser\n" i i i;
     List.iter (fun f -> Printf.bprintf p "- %s: x\n" f) R.peer_fields
   done;
-  fst (RC.read ~today ~layer:R.Page ~dir:"research" ~voices:(Buffer.contents v) ~competitors:(Buffer.contents p) ())
+  fst (RC.read ~today:(today ()) ~layer:R.Page ~dir:"research" ~voices:(Buffer.contents v) ~competitors:(Buffer.contents p) ())
 [@@ocamlformat "disable"]
 
-let good =
+let%fixture good =
   {|# Concept: X
 
 ## Voices
@@ -838,17 +838,18 @@ Paper slips on a dark ground, square corners, no shadows.
 - 2026-10-18: first concept from the batch of 2026-10-17
 |}
 
-let check_text ?(research = [ fixture_research ]) ?(intensity = "restrained") ?source text =
+let%fixture check_text ?(research = [ fixture_research () ]) ?(intensity = "restrained") ?source
+    text =
   run ~research ~intensity ?source ~page:("concept.md", text) ()
 
-let has (ds, _) rule text =
+let%fixture has (ds, _) rule text =
   List.exists
     (fun (d : Diagnostic.t) ->
       (match rule with Some r -> d.rule = Rule.id r | None -> true)
       && Text.contains d.message text)
     ds
 
-let replace s a b =
+let%fixture replace s a b =
   match Text.find s a with
   | Some i ->
       String.sub s 0 i ^ b
@@ -1010,7 +1011,7 @@ let%test
 let%test
     "site and page IDs: SV and SP cite the site's research, and a site's concept cites only them" =
   let site_l, _ =
-    RC.read ~today ~layer:R.Site ~dir:"_research"
+    RC.read ~today:(today ()) ~layer:R.Site ~dir:"_research"
       ~voices:
         "# Human voices: S\n\n\
          ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n\
@@ -1020,7 +1021,7 @@ let%test
          <https://example.com/s>\n"
       ()
   in
-  let research = [ site_l; fixture_research ] in
+  let research = [ site_l; fixture_research () ] in
   let site_text =
     "# Concept: Site\n\n\
      ## Copy\n\n\

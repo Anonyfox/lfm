@@ -3,7 +3,6 @@
    commands, since agents write files with sed, scripts and image tools; an unchanged digest is
    silent. Claude Code and Codex also get the gate at the end of a turn. *)
 open Harness
-module Text = Lfm_base.Text
 
 (* ── Claude Code: ~/.claude/settings.json ── *)
 
@@ -330,4 +329,7 @@ let%test "Codex's trust hash is the one Codex computes (pinned to a hash Codex w
          (Codex.identity ~status:"Fennec feedback..." ~timeout:15 ~event:"post_tool_use"
             ~matcher:(Some "^Edit$|^Write$|^apply_patch$") ~command ())))
   = "00358fbb92ba9c574788608bddb0ce233e2baad1b2423686824845f1bdab1e5a"
-  && not (Text.contains (Codex.identity ~event:"stop" ~matcher:None ~command:"x" ()) "matcher")
+  && not
+       (Lfm_base.Text.contains
+          (Codex.identity ~event:"stop" ~matcher:None ~command:"x" ())
+          "matcher")

@@ -15,7 +15,7 @@ type page = {
   research_findings : int;  (** research.* findings on the research it stands on. *)
   concept : Lfm_concept.Concept_check.summary option;
       (** [None]: the page has no concept.md of its own. *)
-  starter : bool;
+  starter : bool;  (** page.html is still the one lfm init wrote. *)
   in_site : bool;  (** It belongs to a site, which may hold shared research in [_research/]. *)
   phase : phase;
 }

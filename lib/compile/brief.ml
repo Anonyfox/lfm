@@ -15,8 +15,8 @@ type page = {
   research : RC.summary;
   research_findings : int;  (** research.* findings on what it stands on. *)
   concept : CC.summary option;  (** [None]: the page has no concept.md of its own. *)
-  starter : bool;
-  in_site : bool;  (** It belongs to a site, which may hold shared research in [_research/]. *)  (** page.html is still the one lfm init wrote. *)
+  starter : bool;  (** page.html is still the one lfm init wrote. *)
+  in_site : bool;  (** It belongs to a site, which may hold shared research in [_research/]. *)
   phase : phase;
 }
 
@@ -28,7 +28,10 @@ let phase_name = function
 
 let read_layer ~today ~layer dir =
   let text name = Fs.read (Filename.concat dir name) in
-  let l, ds = RC.read ~today ~layer ~dir ?voices:(text R.voices_file) ?competitors:(text R.competitors_file) () in
+  let l, ds =
+    RC.read ~today ~layer ~dir ?voices:(text R.voices_file) ?competitors:(text R.competitors_file)
+      ()
+  in
   let names = try Array.to_list (Sys.readdir dir) with Sys_error _ -> [] in
   (l, ds @ RC.strays ~dir names)
 
@@ -54,7 +57,10 @@ let inside ~root ~file target =
   match (real root, real (Filename.concat (Filename.dirname file) target)) with
   | Some r, Some p -> (
       Fs.is_under ~dir:r p
-      && match Unix.stat p with { st_kind = S_REG; _ } -> true | _ | (exception Unix.Unix_error _) -> false)
+      &&
+      match Unix.stat p with
+      | { st_kind = S_REG; _ } -> true
+      | _ | (exception Unix.Unix_error _) -> false)
   | _ -> false
 
 (* [pages]: each page in scope with its effective intensity and rule levels. *)
