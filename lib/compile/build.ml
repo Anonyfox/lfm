@@ -165,8 +165,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   let assets =
     Prof.stage "assets" (fun () ->
         Assets.assemble ~par ~mode:(Bundling.of_config site_cfg) ~root ~outdir:(output_dir project)
-          ~base_path:(Url.base_path base_url) ~site_url:base_url ~site:model.site ~site_shape
-          ~read:note
+          ~base:base_url ~site:model.site ~site_shape ~read:note
           (List.filter_map
              (fun (r : Rendering.page) ->
                match r.result with
@@ -210,7 +209,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     pages;
   let link_findings =
     Prof.stage "links" (fun () ->
-        Links.check ~par ~base:base_url ~slash ~declared
+        Links.check ~par ?base:base_url ~slash ~declared
           ~unread:
             (* Pages that exist and did not render: a template error, or a config that did not
                load. Their own findings say why. *)
@@ -346,11 +345,12 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
   let served = Served.make ~par ~base_url ~known:assets.shipped files in
   let page_url =
-    let base = Served.base served in
+    (* At the site's origin, or the stand-in's, as the files it loads are. *)
+    let origin = match base_url with Some b -> Url.origin b | None -> Served.base served in
     let t = Hashtbl.create 64 in
     List.iter
       (fun ((p : Discover.page), _) ->
-        Hashtbl.replace t (template p) (Url.absolute base (Model.served ~base_url ~slash p.path)))
+        Hashtbl.replace t (template p) (origin ^ Model.served ~base_url ~slash p.path))
       model.pages;
     Hashtbl.find_opt t
   in

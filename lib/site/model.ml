@@ -9,7 +9,7 @@ type t = {
   findings : Diagnostic.t list;
   settings : Config.t option;
   slash : bool;
-  base_url : string;
+  base_url : Url.base option;
 }
 
 (* Each offer's price as JSON-LD and text want it: price.decimal ("12.90"), from amountMinor in the
@@ -63,7 +63,7 @@ let canonical ~slash p = if p = "/" || not slash then p else p ^ "/"
 
 (* Where a page is served: the base URL's path, then the page's path in the site's URL style. Every
    path a template prints, the link checker reads and the sitemap lists is in this form. *)
-let served ~base_url ~slash p = snd (Url.split base_url) ^ canonical ~slash p
+let served ~base_url ~slash p = Url.path base_url ^ canonical ~slash p
 
 let output_file ~slash p =
   if p = "/" then "index.html"
@@ -78,8 +78,8 @@ let base_url (c : Config.t option) =
       let rec strip u =
         if String.ends_with ~suffix:"/" u then strip (String.sub u 0 (String.length u - 1)) else u
       in
-      strip u
-  | _ -> ""
+      Url.base (strip u)
+  | _ -> None
 
 let key_finding (m : Config.member) message fix =
   Rule.report Base_rules.config_invalid ~at:(Config.location m.key_origin) message ~fix
@@ -181,7 +181,8 @@ let build ~root pages =
         List.filter_map
           (fun (k, v) ->
             if k = Schema.Key.pages then None
-            else if k = Schema.Key.url && base <> "" then Some (k, V.Str base)
+            else if k = Schema.Key.url && base <> None then
+              Some (k, V.Str (Option.fold ~none:"" ~some:Url.to_string base))
             else Some (k, v))
           m
     | _ -> []
@@ -308,7 +309,7 @@ let%test "a pages key in the site-wide config is an error at the key" =
   = [ "pages is derived by lfm: site.pages lists every page." ]
 
 let%test "every trailing slash leaves the base URL" =
-  base_url (Some (cfg "lfm-root.json" {|{"url":"https://x.dev//"}|})) = "https://x.dev"
+  base_url (Some (cfg "lfm-root.json" {|{"url":"https://x.dev//"}|})) = Url.base "https://x.dev"
 
 let%test "under a base path, page.path is where the page is served and page.url is its address" =
   let root = cfg "lfm-root.json" {|{"url":"https://x.dev/docs/"}|} in
@@ -326,8 +327,8 @@ let%test "under a base path, page.path is where the page is served and page.url 
   str (at "/") "path" = "/docs/"
   && str (at "/a") "path" = "/docs/a/"
   && str (at "/a") "url" = "https://x.dev/docs/a/"
-  && served ~base_url:"" ~slash:false "/a" = "/a"
-  && served ~base_url:"https://x.dev/docs" ~slash:false "/" = "/docs/"
+  && served ~base_url:None ~slash:false "/a" = "/a"
+  && served ~base_url:(Url.base "https://x.dev/docs") ~slash:false "/" = "/docs/"
 
 let%test "site.url is the base URL without its trailing slash" =
   let root = cfg "lfm-root.json" {|{"url":"https://x.dev/docs/"}|} in

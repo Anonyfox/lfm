@@ -9,7 +9,7 @@ type page = {
 
 val check :
   ?par:Lfm_par.t ->
-  ?base:string ->
+  ?base:Lfm_site.Url.base ->
   ?unread:string list ->
   slash:bool ->
   declared:(string -> bool) ->
@@ -21,10 +21,10 @@ val check :
     its origin are root paths; a root path outside its path is another site on the same host, as
     external as any other. *)
 
-val sitemap : base:string -> page list -> string option
+val sitemap : base:Lfm_site.Url.base option -> page list -> string option
 (** The sitemap of every indexable page; [None] without a base URL. *)
 
-val robots : base:string -> string option
+val robots : base:Lfm_site.Url.base option -> string option
 (** [robots.txt] with the sitemap line, only when the site sits at its host's root. *)
 
 val scheme : string -> string option

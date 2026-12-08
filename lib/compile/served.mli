@@ -7,7 +7,7 @@ type t
 
 val make :
   ?par:Lfm_par.t ->
-  base_url:string ->
+  base_url:Lfm_site.Url.base option ->
   known:(string * Lfm_check.Page.shipped) list ->
   Output.t list ->
   t

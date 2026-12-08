@@ -15,7 +15,7 @@ type t
 val run :
   ?par:Lfm_par.t ->
   Media_state.t ->
-  site_url:string ->
+  site:Lfm_site.Url.base option ->
   comp_dir:(string -> string) ->
   render_svg:
     (owner:string option -> file:string -> (string, Lfm_base.Diagnostic.t list) Stdlib.result) ->

@@ -108,10 +108,10 @@ let visible_urls html =
   List.rev !out
 [@@ocamlformat "disable"]
 
-let check ?(par = Lfm_par.sequential) ?(base = "") ?(unread = []) ~slash ~declared pages =
+let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ~slash ~declared pages =
   (* Page paths are where pages are served (Model.served): under the base URL's path, if it has one.
      A root path outside it belongs to another site on the same host. *)
-  let origin, prefix = Url.split base in
+  let origin = Option.fold ~none:"" ~some:Url.origin base and prefix = Url.path base in
   let inside href =
     prefix = ""
     || String.starts_with ~prefix:(prefix ^ "/") href
@@ -309,7 +309,7 @@ let noindex html =
   !found
 
 let sitemap ~base pages =
-  if base = "" then None
+  if base = None then None
   else
     let b = Buffer.create 4096 in
     Buffer.add_string b
@@ -327,7 +327,7 @@ let sitemap ~base pages =
 let robots ~base =
   (* Only a site at its host's root owns robots.txt (sweep D). *)
   if Url.at_host_root base then
-    Some ("User-agent: *\nAllow: /\n\nSitemap: " ^ base ^ "/sitemap.xml\n")
+    Some ("User-agent: *\nAllow: /\n\nSitemap: " ^ Url.absolute base "/sitemap.xml\n")
   else None
 
 (* ── Tests ── *)
@@ -380,7 +380,7 @@ let%test "every kind of broken link, each with its fix" =
     ]
 
 let%test "links to the site's own origin are internal" =
-  check ~base:"https://x.dev" ~slash:true
+  check ?base:(Url.base "https://x.dev") ~slash:true
     ~declared:(fun s -> List.mem s [])
     [ pg "/" [ a "https://x.dev/p/"; a "https://x.dev/q/" ]; pg "/p/" [ a "https://x.dev" ] ]
   |> List.map (fun (d : Diagnostic.t) -> d.message)
@@ -412,7 +412,7 @@ let%test "relative resolution" =
 
 let%test "sitemap leaves out noindex pages; robots only at the host's root" =
   let s =
-    sitemap ~base:"https://x.dev"
+    sitemap ~base:(Url.base "https://x.dev")
       [
         pg "/" [];
         pg "/hidden/"
@@ -434,12 +434,12 @@ let%test "sitemap leaves out noindex pages; robots only at the host's root" =
        <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n\
       \  <url><loc>https://x.dev/</loc></url>\n\
        </urlset>\n"
-  && robots ~base:"https://x.dev" <> None
-  && robots ~base:"https://x.dev/docs" = None
-  && sitemap ~base:"" [] = None
+  && robots ~base:(Url.base "https://x.dev") <> None
+  && robots ~base:(Url.base "https://x.dev/docs") = None
+  && sitemap ~base:None [] = None
 
 let%test "under a base path: page paths carry it, other paths on the host are external" =
-  check ~base:"https://x.dev/docs" ~slash:true
+  check ?base:(Url.base "https://x.dev/docs") ~slash:true
     ~declared:(fun s -> s = "https://x.dev/shop/")
     [
       pg "/docs/" [ a "/docs/p/"; a "https://x.dev/docs/p/#top"; a "/shop/"; a "/blog/"; a "/docs" ];
@@ -451,7 +451,7 @@ let%test "under a base path: page paths carry it, other paths on the host are ex
       "/docs is written in the wrong form for this site.";
       "/docs/q/ is not a page of this site.";
     ]
-  && sitemap ~base:"https://x.dev/docs" [ pg "/docs/p/" [] ]
+  && sitemap ~base:(Url.base "https://x.dev/docs") [ pg "/docs/p/" [] ]
      = Some
          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
           <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n\

@@ -26,13 +26,12 @@ val assemble :
   mode:Bundling.mode ->
   root:string option ->
   outdir:string ->
-  base_path:string ->
-  site_url:string ->
+  base:Lfm_site.Url.base option ->
   site:Lfm_tmpl.Value.t ->
   site_shape:Lfm_tmpl.Check.shape ->
   read:(string -> unit) ->
   page_in list ->
   result
-(** [root] is the site's root ([None] for a standalone page); [base_path] the URL path the site is
-    served under, ending in [/] (assets live at [base_path ^ "_assets/"]). [read] is told every
-    config field the CSS and JS templates read. *)
+(** [root] is the site's root ([None] for a standalone page); [base] the site's URL, whose path the
+    assets live under ([/docs/_assets/]). [read] is told every config field the CSS and JS templates
+    read. *)

@@ -28,13 +28,13 @@ type result = {
   stats : stats;
 }
 
-let run ?(par = Lfm_par.sequential) ?now ~(mode : Bundling.mode) ~root ~outdir ~base_path ~site_url
-    ~comp_dir ~render_svg (pages : page list) css_urls =
+let run ?(par = Lfm_par.sequential) ?now ~(mode : Bundling.mode) ~root ~outdir ~site ~comp_dir
+    ~render_svg (pages : page list) css_urls =
   let st = S.create ~root ~outdir in
-  let res = Media_resolve.run ~par st ~site_url ~comp_dir ~render_svg pages css_urls in
+  let res = Media_resolve.run ~par st ~site ~comp_dir ~render_svg pages css_urls in
   Prof.stage "    probe" (fun () -> S.probe st);
   let plan = Media_plan.run st res pages in
-  let placed = Media_place.run ~par st res plan ~mode ~base_path ~site_url pages in
+  let placed = Media_place.run ~par st res plan ~mode ~site pages in
   S.save_index ?now st;
   {
     pages = placed.pages;
@@ -131,7 +131,8 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
   let go mode =
     run
       ~now:(Unix.gettimeofday () +. 60.)
-      ~mode ~root ~outdir:(p "_output") ~base_path:"/" ~site_url:"https://x.test"
+      ~mode ~root ~outdir:(p "_output")
+      ~site:(Lfm_site.Url.base "https://x.test")
       ~comp_dir:(fun n -> p ("_shared/" ^ n))
       ~render_svg:(fun ~owner:_ ~file:_ -> Error [])
       [ page ] [ css_url; css_missing ]

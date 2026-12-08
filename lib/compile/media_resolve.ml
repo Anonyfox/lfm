@@ -60,8 +60,7 @@ let own_icon t (p : page) = Hashtbl.mem t.page_icon p.path
 let icon_of t (p : page) =
   match Hashtbl.find_opt t.page_icon p.path with Some a -> Some a | None -> t.site_icon
 
-let run ?(par = Lfm_par.sequential) st ~site_url ~comp_dir ~render_svg (pages : page list) css_urls
-    =
+let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page list) css_urls =
   let root = S.root st and outdir = S.outdir st in
   let report = S.report st in
   (* lfm's own folders: the output, the two beside it while publishing, and the cache; each by its
@@ -270,7 +269,10 @@ let run ?(par = Lfm_par.sequential) st ~site_url ~comp_dir ~render_svg (pages : 
     | None when pages = [] -> None
     | None ->
         (* Seeded by the site's URL, or its folder's name: the same in every checkout. *)
-        let svg = Icons.identicon (if site_url = "" then Filename.basename root else site_url) in
+        let svg =
+          Icons.identicon
+            (match site with Some b -> Lfm_site.Url.to_string b | None -> Filename.basename root)
+        in
         let file = Filename.concat root "icon.svg" in
         Option.map
           (fun path ->

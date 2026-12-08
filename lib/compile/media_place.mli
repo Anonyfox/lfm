@@ -16,7 +16,6 @@ val run :
   Media_resolve.t ->
   Media_plan.t ->
   mode:Bundling.mode ->
-  base_path:string ->
-  site_url:string ->
+  site:Lfm_site.Url.base option ->
   Media_state.page list ->
   t

@@ -36,15 +36,14 @@ val run :
   mode:Bundling.mode ->
   root:string ->
   outdir:string ->
-  base_path:string ->
-  site_url:string ->
+  site:Lfm_site.Url.base option ->
   comp_dir:(string -> string) ->
   render_svg:
     (owner:string option -> file:string -> (string, Lfm_base.Diagnostic.t list) Stdlib.result) ->
   page list ->
   Lfm_native.Css.url list ->
   result
-(** [site_url] is the site's base URL (["https://example.com/docs"]), or [""]: share images get
+(** [site] is the site's base URL (["https://example.com/docs"]), if it has one: share images get
     absolute URLs from it. [root] is the boundary every reference stays inside and the home of
     [.lfm/]: the site's root, or a standalone page's folder. [comp_dir] gives a component's folder
     by name. [render_svg] renders an SVG template for a page ([owner] is its path) or for the site

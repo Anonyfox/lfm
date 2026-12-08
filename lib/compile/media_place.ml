@@ -16,13 +16,13 @@ type t = {
   shipped : (string * Lfm_check.Page.shipped) list;
 }
 
-let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundling.mode) ~base_path
-    ~site_url (pages : S.page list) =
+let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundling.mode) ~site
+    (pages : S.page list) =
   let locked f = S.locked st f in
-  let asset_url name = base_path ^ Output.asset name in
+  let asset_url name = Url.base_path site ^ Output.asset name in
   (* Platforms fetch a share image from its absolute URL; without the site's url it stays a path and
      the sharing checks report it. *)
-  let absolute_url = Url.absolute site_url in
+  let absolute_url = Url.absolute site in
   let files = Hashtbl.create 32 in
   (* What each image file is as it ships, for the checks: its size and pixels. *)
   let shipped = Hashtbl.create 32 in

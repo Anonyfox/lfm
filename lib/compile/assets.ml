@@ -163,15 +163,15 @@ let bundle ~splitting ~outdir ~root ~modules entries =
   Memo.advance bundles ~scope:root;
   r
 
-let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_path ~site_url
-    ~site ~site_shape ~read:note (pages : page_in list) =
+let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base ~site
+    ~site_shape ~read:note (pages : page_in list) =
   let root = Option.map (fun r -> Fs.absolute r) root and outdir = Fs.absolute outdir in
   let pages =
     List.map (fun p -> { p with page = { p.page with dir = Fs.absolute p.page.dir } }) pages
   in
   let findings = ref [] in
   let add ds = findings := List.rev_append ds !findings in
-  let asset_url name = base_path ^ Output.asset name in
+  let asset_url name = Lfm_site.Url.base_path base ^ Output.asset name in
   (* Nothing outside the site is read for its CSS and JS: the site's root, or a standalone page's
      own folder. *)
   let bounds =
@@ -331,7 +331,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         | Some r, _ -> r
         | None, p :: _ -> p.page.dir
         | None, [] -> Sys.getcwd ())
-      ~outdir ~base_path ~site_url ~render_svg ~comp_dir
+      ~outdir ~site:base ~render_svg ~comp_dir
       (List.map
          (fun p ->
            {

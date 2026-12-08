@@ -12,13 +12,13 @@ type t = {
   settings : Config.t option;
       (** The site-wide config: [lfm-root.json], or a standalone page's own. *)
   slash : bool;  (** The URL style: its [trailingSlash], default [true]. *)
-  base_url : string;  (** Its [url] without a trailing slash; [""] when it has none. *)
+  base_url : Url.base option;  (** Its [url] without a trailing slash. *)
 }
 
 val build : root:Config.t option -> page_in list -> t
 (** [root] is the site's [lfm-root.json] ([None] for a standalone page, which is a site of one). *)
 
-val served : base_url:string -> slash:bool -> string -> string
+val served : base_url:Url.base option -> slash:bool -> string -> string
 (** Where a page is served, which is its [page.path]: the base URL's path, then the page path in the
     URL style. ["/pricing"] under [https://x.dev/docs] is ["/docs/pricing/"]; the home page is
     ["/docs/"]. *)

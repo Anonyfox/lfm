@@ -7,7 +7,9 @@ type t = {
 }
 
 let make ?(par = Lfm_par.sequential) ~base_url ~known files =
-  let base = if base_url = "" then "https://lfm.invalid" else base_url in
+  let base =
+    match base_url with Some b -> Lfm_site.Url.to_string b | None -> "https://lfm.invalid"
+  in
   let at (o : Output.t) = base ^ "/" ^ o.path in
   (* Every text and style file, read once: the style engine, the checks and the secrets scan read
      the same bytes. *)
