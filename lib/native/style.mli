@@ -120,6 +120,14 @@ type moving = {
   how : string;
 }
 
+type stretch = {
+  width : int;  (** The screen size: width and height. *)
+  height : int;
+  from : float;  (** From this offset down the page to [upto], in CSS px. *)
+  upto : float;
+  faint : bool;  (** Only faded content shows there (from 15 % opacity), rather than nothing. *)
+}
+
 type script = {
   problems : problem list;
   off : int * bool;
@@ -131,6 +139,11 @@ type script = {
           (a second load with the preference set): what scripts animate or scroll smoothly, and
           every element's CSS motion. [None] when the scripts neither moved anything nor asked for
           the preference: the page as served is the judge. *)
+  empty : stretch list option;
+      (** Where nothing legible shows as a visitor scrolls half a screen at a time with the scripts
+          responding (a second at each position), at each screen size, judged as [layout.empty]
+          judges frames. [None] when the scripts neither change the page nor respond to scrolling:
+          the page as served is the judge. *)
   layouts : int;  (** Layouts the scripts forced by reading geometry after a change. *)
   reads : string list;
       (** Every local URL the scripts read or asked for, found or not, without query or fragment (a

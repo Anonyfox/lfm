@@ -35,6 +35,9 @@ pub(crate) const SETTLE_MS: f64 = 2000.0;
 const WORK: u32 = 20_000;
 /// At most this many tasks (timers and frames) run, however short their delays.
 const TASKS: u32 = 20_000;
+/// How long a visitor stays at each position of a walk, in virtual milliseconds: what scrolling
+/// there reveals has arrived.
+const STEP_MS: f64 = 1000.0;
 
 /// One thing a visitor would hit: `kind` is "error", "console", "request" or "unverified".
 #[derive(Debug, Clone, PartialEq)]
@@ -62,6 +65,14 @@ pub(crate) struct Run {
     pub time: f64,
     /// Every local URL the scripts read or asked for, found or not: what the run depends on.
     pub reads: std::collections::BTreeSet<String>,
+    /// The scripts changed the document.
+    pub mutated: bool,
+    /// The scripts respond to scrolling, or keep running: observers, scroll or touch listeners,
+    /// animation frames still requested when the first load settled.
+    pub reactive: bool,
+    /// The scripts read the screen's size or the page's geometry: what they did may differ at
+    /// another screen size.
+    pub sized: bool,
 }
 
 struct Host {
@@ -370,12 +381,14 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         let mut x = h.borrow_mut();
         x.doc.mutate().set_attribute(id(n), attr_name(&name), &value);
         x.dirty = true;
+        x.run.mutated = true;
     });
     let h = host.clone();
     op!("delAttr", move |n: f64, name: String| {
         let mut x = h.borrow_mut();
         x.doc.mutate().clear_attribute(id(n), attr_name(&name));
         x.dirty = true;
+        x.run.mutated = true;
     });
     let h = host.clone();
     op!("text", move |n: f64| text(h.borrow().doc(), id(n)));
@@ -385,6 +398,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         if let Some(t) = x.doc.get_node_mut(id(n)).and_then(|n| n.text_data_mut()) { t.content = s.clone(); }
         x.doc.mutate().set_node_text(id(n), &s);
         x.dirty = true;
+        x.run.mutated = true;
     });
     let h = host.clone();
     op!("setText", move |n: f64, s: String| {
@@ -398,6 +412,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         }
         drop(m);
         x.dirty = true;
+        x.run.mutated = true;
     });
     let h = host.clone();
     op!("create", move |name: String, space: String| {
@@ -425,6 +440,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         }
         drop(m);
         x.dirty = true;
+        x.run.mutated = true;
         Ok(())
     });
     let h = host.clone();
@@ -434,6 +450,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         if m.node_has_parent(id(n)) { m.remove_node(id(n)); }
         drop(m);
         x.dirty = true;
+        x.run.mutated = true;
     });
     let h = host.clone();
     op!("clone", move |n: f64, deep: bool| {
@@ -463,6 +480,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         m.set_inner_html(target, &html);
         drop(m);
         x.dirty = true;
+        x.run.mutated = true;
     });
     let h = host.clone();
     op!("content", move |n: f64| num(h.borrow_mut().doc.mutate().template_contents(id(n))));
@@ -502,6 +520,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
     let h = host.clone();
     op!("rect", move |n: f64| -> Vec<f64> {
         let mut x = h.borrow_mut();
+        x.run.sized = true;
         x.flush();
         client_rect(x.doc(), id(n)).map(|r| r.to_vec()).unwrap_or_else(|| vec![0.0; 4])
     });
@@ -527,7 +546,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         }
     });
     let h = host.clone();
-    op!("viewport", move || { let x = h.borrow(); vec![x.viewport[0] as f64, x.viewport[1] as f64] });
+    op!("viewport", move || { let mut x = h.borrow_mut(); x.run.sized = true; vec![x.viewport[0] as f64, x.viewport[1] as f64] });
     let h = host.clone();
     op!("scroll", move || { let x = h.borrow(); let s = x.doc().viewport_scroll(); vec![s.x, s.y] });
     let h = host.clone();
@@ -546,6 +565,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
     let h = host.clone();
     op!("elScroll", move |n: f64| -> Vec<f64> {
         let mut x = h.borrow_mut();
+        x.run.sized = true;
         x.flush();
         let Some(node) = x.doc().get_node(id(n)) else { return vec![0.0; 6] };
         let s = node.scroll_offset();
@@ -568,6 +588,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
     let h = host.clone();
     op!("hit", move |px: f64, py: f64| {
         let mut x = h.borrow_mut();
+        x.run.sized = true;
         x.flush();
         x.doc().hit(px as f32, py as f32).map_or(-1.0, |hit| {
             let mut n = Some(hit.node_id);
@@ -669,11 +690,15 @@ pub(crate) struct Setup<'a> {
     pub reduce: bool,
     /// Seconds already on the document's CSS animation clock.
     pub css_offset: f64,
+    /// After the first load: scrolled as a visitor scrolls (every half screen, as frames are), the
+    /// scripts given a second at each position, then the document handed to this with the scroll
+    /// offset, laid out.
+    pub walk: Option<&'a mut dyn FnMut(&mut HtmlDocument, f64)>,
 }
 
 /// Runs the page's scripts on `doc` (laid out and styled at the setup's viewport) through its first
 /// load, and hands the document back as the scripts left it.
-pub(crate) fn run(doc: HtmlDocument, ids: &[NodeId], setup: Setup<'_>) -> (HtmlDocument, Run) {
+pub(crate) fn run(doc: HtmlDocument, ids: &[NodeId], mut setup: Setup<'_>) -> (HtmlDocument, Run) {
     let base = url::Url::parse(setup.base).unwrap_or_else(|_| url::Url::parse("https://lfm.invalid/").unwrap());
     let host: Shared = Rc::new(RefCell::new(Host {
         doc, net: setup.net, base, viewport: setup.viewport, reduce: setup.reduce, css_offset: setup.css_offset,
@@ -681,7 +706,7 @@ pub(crate) fn run(doc: HtmlDocument, ids: &[NodeId], setup: Setup<'_>) -> (HtmlD
     }));
     let scripts = page_scripts(&mut host.borrow_mut(), ids);
     if !scripts.is_empty() {
-        if let Err(e) = execute(&host, scripts) {
+        if let Err(e) = execute(&host, scripts, setup.walk.take()) {
             host.borrow_mut().report("error", format!("The scripts could not run in lfm's engine: {e}."), None);
         }
     }
@@ -731,17 +756,17 @@ impl Loader for Nothing {
     }
 }
 
-fn execute(host: &Shared, scripts: Vec<PageScript>) -> rquickjs::Result<()> {
+fn execute(host: &Shared, scripts: Vec<PageScript>, walk: Option<&mut dyn FnMut(&mut HtmlDocument, f64)>) -> rquickjs::Result<()> {
     let rt = take_runtime()?;
     let failed = std::cell::Cell::new(false);
-    let result = execute_in(&rt, host, scripts, &failed);
+    let result = execute_in(&rt, host, scripts, &failed, walk);
     // A runtime keeps the exceptions of jobs that failed (a page stopped mid-job), and with them
     // the page: such a runtime is dropped, never reused, and its queue never reaches another page.
     if failed.get() || rt.is_job_pending() { drop(rt) } else { release(rt) }
     result
 }
 
-fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &std::cell::Cell<bool>) -> rquickjs::Result<()> {
+fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &std::cell::Cell<bool>, walk: Option<&mut dyn FnMut(&mut HtmlDocument, f64)>) -> rquickjs::Result<()> {
     // Once the budget is spent every script stops: the interrupt cannot be caught.
     let spent = Rc::new(std::cell::Cell::new(false));
     let flag = spent.clone();
@@ -841,7 +866,41 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
         if stop(&ctx) { return Ok(()); }
         if next < 0.0 { break; }
     }
+    let reactive = ctx.with(|ctx| lfm(&ctx, "reactive").and_then(|f| f.call::<_, bool>(())).unwrap_or(false));
+    host.borrow_mut().run.reactive = reactive;
+    let Some(visit) = walk else { return Ok(()) };
+    let height = { let mut x = host.borrow_mut(); x.flush(); page_height(x.doc(), x.viewport) };
+    let vh = host.borrow().viewport[1] as f64;
+    for s in crate::frames::scrolls(height, vh) {
+        host.borrow_mut().doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: s });
+        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "scrolledTo") { if f.call::<_, ()>(()).is_err() { let _ = ctx.catch(); } } });
+        let until = host.borrow().time + STEP_MS;
+        for _ in 0..TASKS {
+            let next = ctx.with(|ctx| lfm(&ctx, "next").and_then(|f| f.call::<_, f64>((until,))).unwrap_or(-1.0));
+            drain(&ctx, failed);
+            if stop(&ctx) { return Ok(()); }
+            if next < 0.0 { break; }
+        }
+        let mut x = host.borrow_mut();
+        // Time passed at this position whether or not a task ran: running CSS animations and
+        // transitions advance. A transition that ends during a restyle shows its end value from the
+        // next one (Stylo drops finished transitions then), so an animating page is styled twice.
+        x.time = until;
+        let animating = x.doc.is_animating();
+        if animating { x.dirty = true; }
+        x.flush();
+        if animating { x.dirty = true; x.flush(); }
+        visit(&mut x.doc, s);
+    }
     Ok(())
+}
+
+/// How tall the page is, at least a screen.
+pub(crate) fn page_height(doc: &BaseDocument, viewport: [u32; 2]) -> f64 {
+    doc.try_root_element().map_or(viewport[1] as f64, |r| {
+        let o = r.scrollable_overflow();
+        (r.final_layout().size.height as f64).max(o.y1).max(viewport[1] as f64)
+    })
 }
 
 /// A problem as the style model answers it: the element by its index in the page's elements.
@@ -865,10 +924,133 @@ pub(crate) struct Probe {
     /// judge then).
     #[serde(skip_serializing_if = "Option::is_none")]
     reduced: Option<Vec<MovingOut>>,
+    /// Stretches of the page that show nothing legible as a visitor scrolls with the scripts
+    /// responding, at each screen size; absent when the scripts neither change the page nor
+    /// respond to scrolling (the page as served is the judge then).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    empty: Option<Vec<Stretch>>,
     /// Layouts the scripts forced by reading geometry after a change.
     layouts: u32,
     /// Every local URL the scripts read or asked for, found or not.
     reads: Vec<String>,
+}
+
+/// From `from` to `to` px down the page at a screen size, nothing legible shows (or only faded
+/// content).
+#[derive(serde::Serialize)]
+pub(crate) struct Stretch { width: u32, height: u32, from: f64, to: f64, faint: bool }
+
+/// The document styled at rest after `t` seconds: what a change started (a transition) begins, runs
+/// to its end, and shows its end value (Stylo applies a finished transition's end on the restyle
+/// after it ends).
+fn at_rest(doc: &mut HtmlDocument, t: f64) {
+    const LONG: f64 = 30.0;
+    doc.resolve(t);
+    doc.resolve(t + LONG);
+    doc.resolve(t + LONG);
+}
+
+/// What each element shows as the page is now: whether it renders, its opacity, visibility and
+/// box (to the pixel).
+fn shown(doc: &BaseDocument, ids: &[NodeId]) -> Vec<(bool, u16, bool, [i32; 4])> {
+    ids.iter().map(|&n| {
+        let Some(st) = doc.get_node(n).and_then(|x| x.primary_styles()) else { return (false, 0, false, [0; 4]) };
+        let r = client_rect(doc, n).unwrap_or([0.0; 4]);
+        (!st.get_box().display.is_none(), (st.get_effects().opacity * 1000.0) as u16,
+         st.get_inherited_box().visibility == style::computed_values::visibility::T::Visible,
+         r.map(|v| v.round() as i32))
+    }).collect()
+}
+
+/// Consecutive empty frames (within a screen of each other, alike in faintness) as one stretch,
+/// as `layout.empty` merges them.
+fn stretches(frames: &[(f64, bool)], vh: f64) -> Vec<(f64, f64, bool)> {
+    let mut out: Vec<(f64, f64, bool)> = Vec::new();
+    let mut last: Option<(f64, f64, bool)> = None;
+    for &(s, faint) in frames {
+        match last {
+            Some((from, prev, f)) if s - prev <= vh && f == faint => last = Some((from, s, f)),
+            Some((from, prev, f)) => { out.push((from, prev + vh, f)); last = Some((s, s, faint)); }
+            None => last = Some((s, s, faint)),
+        }
+    }
+    if let Some((from, prev, f)) = last { out.push((from, prev + vh, f)); }
+    out
+}
+
+/// A document of the page at a screen size, styled and laid out, with its elements.
+fn fresh_document(html: &str, base: &str, net: &Arc<MemNet>, viewport: [u32; 2], reduce: bool) -> (HtmlDocument, Vec<NodeId>) {
+    use blitz_dom::DocumentConfig;
+    use blitz_traits::net::NetProvider;
+    use blitz_traits::shell::{ColorScheme, Viewport};
+    let mut fresh = HtmlDocument::from_html(html, DocumentConfig {
+        base_url: Some(base.to_string()),
+        net_provider: Some(net.clone() as Arc<dyn NetProvider>),
+        font_ctx: Some(crate::style::font_context()),
+        viewport: Some(Viewport::new(viewport[0], viewport[1], 1.0, ColorScheme::Light)),
+        html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
+        ..Default::default()
+    });
+    fresh.handle_messages();
+    fresh.set_prefers_reduced_motion(reduce);
+    fresh.resolve(0.0);
+    let ids = crate::style::elements(&fresh);
+    crate::style::settle_containers(&mut fresh, &ids);
+    (fresh, ids)
+}
+
+/// What a screen shows as the page is scrolled now, judged as `layout.empty` judges a frame: `None`
+/// when something legible shows (text, an image or video of 64 px or more with 48² px on screen, or
+/// a background image over a quarter of the screen), at half opacity or more, visible, and outside
+/// fixed bars and thin sticky headers; else whether faded content (from 15 % opacity) shows.
+pub(crate) fn screen_shows(doc: &BaseDocument, vw: f64, vh: f64) -> Option<bool> {
+    use style::properties::{LonghandId, PropertyDeclarationId};
+    use style::computed_values::position::T as Position;
+    let on_screen = |[x, y, w, h]: [f64; 4]| {
+        let w = (x + w).min(vw) - x.max(0.0);
+        let h = (y + h).min(vh) - y.max(0.0);
+        if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+    };
+    let mut faint = false;
+    // Depth first with what each element passes on: its opacity times its parents', and whether it
+    // is inside a fixed bar or thin sticky header.
+    let Some(root) = doc.try_root_element().map(|r| r.id) else { return Some(false) };
+    let mut stack = vec![(root, 1.0f64, false)];
+    while let Some((n, parent_alpha, parent_chrome)) = stack.pop() {
+        let Some(node) = doc.get_node(n) else { continue };
+        let Some(e) = node.element_data() else { continue };
+        let Some(st) = node.primary_styles() else { continue };
+        if st.get_box().display.is_none() { continue; }
+        let name = e.name.local.as_ref();
+        if matches!(name, "head" | "script" | "style" | "template" | "noscript") { continue; }
+        let alpha = parent_alpha * st.get_effects().opacity as f64;
+        // Where browsers show it: sticky boxes moved with the scroll, as the painter moves them.
+        let mut rect = client_rect(doc, n).unwrap_or([0.0; 4]);
+        rect[1] += blitz_paint::sticky_offset(doc, n, vh);
+        let chrome = parent_chrome || match st.get_box().position {
+            Position::Fixed => true,
+            Position::Sticky => rect[3] < 0.2 * vh,
+            _ => false,
+        };
+        let visible = st.get_inherited_box().visibility == style::computed_values::visibility::T::Visible;
+        let mut ok = || {
+            if chrome || !visible { return false; }
+            if alpha >= 0.5 { return true; }
+            if alpha >= 0.15 { faint = true; }
+            false
+        };
+        let media = matches!(name, "img" | "video" | "canvas" | "picture" | "iframe" | "object" | "embed")
+            || (name == "svg" && e.name.ns == ns!(svg) && node.parent.and_then(|p| doc.get_node(p)).and_then(|p| p.element_data()).is_none_or(|p| p.name.ns != ns!(svg)));
+        if media && rect[2] >= 64.0 && rect[3] >= 64.0 && on_screen(rect) >= 48.0 * 48.0 && ok() { return None; }
+        if on_screen(rect) >= 0.25 * vw * vh
+            && st.computed_value_to_string(PropertyDeclarationId::Longhand(LonghandId::BackgroundImage)).contains("url(")
+            && ok() { return None; }
+        let text = node.children.iter().any(|&c| doc.get_node(c).and_then(|c| c.text_data()).is_some_and(|t| !t.content.trim().is_empty()));
+        if text && on_screen(rect) >= 16.0 && ok() { return None; }
+        if media { continue; }
+        for &c in node.children.iter().rev() { stack.push((c, alpha, chrome)); }
+    }
+    Some(faint)
 }
 
 /// Whether the page has a script a browser would run.
@@ -882,10 +1064,9 @@ pub(crate) fn scripted(doc: &BaseDocument, ids: &[NodeId]) -> bool {
 /// The page's first load with scripts, on the style model's own document (laid out at the phone
 /// already): what scripts break, what they add or take away, and what they move when reduced motion
 /// is asked for (on a second document, only when scripts did something about motion).
-pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &str, net: Arc<MemNet>, phone: [u32; 2]) -> Probe {
-    use blitz_dom::DocumentConfig;
-    use blitz_traits::net::NetProvider;
+pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &str, net: Arc<MemNet>, viewports: &[[u32; 2]]) -> Probe {
     use blitz_traits::shell::{ColorScheme, Viewport};
+    let phone = viewports[0];
     // Long after load, so finite CSS animations have ended (Go lfm finished them before counting).
     const LATE: f64 = 30.0;
     doc.set_viewport(Viewport::new(phone[0], phone[1], 1.0, ColorScheme::Light));
@@ -894,32 +1075,53 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     doc.resolve(LATE);
     crate::style::settle_containers(&mut doc, ids);
     let off = reading(&doc, phone[1] as f64);
+    let shown_off = shown(&doc, ids);
     let index: std::collections::HashMap<NodeId, i64> = ids.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
     let el = |n: Option<NodeId>| n.and_then(|n| index.get(&n).copied()).unwrap_or(-1);
-    let (mut doc, first_load) = run(doc, ids, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: LATE });
+    let (mut doc, first_load) = run(doc, ids, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: LATE, walk: None });
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
-    doc.resolve(LATE * 2.0 + first_load.time / 1000.0);
+    at_rest(&mut doc, LATE + first_load.time / 1000.0);
     let now = crate::style::elements(&doc);
     crate::style::settle_containers(&mut doc, &now);
     let on = reading(&doc, phone[1] as f64);
+    // Whether the scripts changed what a frame can show: an element's display, opacity, visibility
+    // or box, or an element added. Not, a data attribute or a class no rule reads.
+    let changed_view = now.len() != ids.len() || shown(&doc, ids) != shown_off;
     let mut reads = first_load.reads.clone();
+    // Where the scripts changed the page or respond to scrolling, the frames are judged with them;
+    // otherwise the page as served is what every frame shows. Scripts that changed it once, without
+    // reading the screen or responding to scrolling, leave the same page at every size: that page,
+    // restyled per size, is scrolled through. Others are loaded again at each size and walked with
+    // the scripts responding.
+    let changed = first_load.mutated && changed_view;
+    let fixed = changed && !first_load.reactive && !first_load.sized;
+    let empty = if fixed {
+        Some(viewports.iter().flat_map(|&[w, h]| {
+            doc.set_viewport(Viewport::new(w, h, 1.0, ColorScheme::Light));
+            at_rest(&mut doc, LATE * 4.0 + (w as f64) / 1000.0);
+            let now = crate::style::elements(&doc);
+            crate::style::settle_containers(&mut doc, &now);
+            let frames: Vec<(f64, bool)> = crate::frames::scrolls(page_height(&doc, [w, h]), h as f64).into_iter().filter_map(|s| {
+                doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: s });
+                screen_shows(&doc, w as f64, h as f64).map(|faint| (s, faint))
+            }).collect();
+            stretches(&frames, h as f64).into_iter().map(move |(from, to, faint)| Stretch { width: w, height: h, from, to, faint }).collect::<Vec<_>>()
+        }).collect::<Vec<_>>())
+    } else { (changed || first_load.reactive).then(|| {
+        viewports.iter().flat_map(|&[w, h]| {
+            let (fresh, first) = fresh_document(html, base, &net, [w, h], false);
+            let mut frames: Vec<(f64, bool)> = Vec::new();
+            let mut judge = |doc: &mut HtmlDocument, s: f64| { if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) } };
+            let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, walk: Some(&mut judge) });
+            reads.extend(r.reads);
+            stretches(&frames, h as f64).into_iter().map(move |(from, to, faint)| Stretch { width: w, height: h, from, to, faint }).collect::<Vec<_>>()
+        }).collect::<Vec<_>>()
+    }) };
     let reduced = first_load.motion_activity.then(|| {
-        let mut fresh = HtmlDocument::from_html(html, DocumentConfig {
-            base_url: Some(base.to_string()),
-            net_provider: Some(net.clone() as Arc<dyn NetProvider>),
-            font_ctx: Some(crate::style::font_context()),
-            viewport: Some(Viewport::new(phone[0], phone[1], 1.0, ColorScheme::Light)),
-            html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
-            ..Default::default()
-        });
-        fresh.handle_messages();
-        fresh.set_prefers_reduced_motion(true);
-        fresh.resolve(0.0);
-        let first = crate::style::elements(&fresh);
-        crate::style::settle_containers(&mut fresh, &first);
+        let (fresh, first) = fresh_document(html, base, &net, phone, true);
         // The same markup parses to the same elements: indices carry over.
         let index2: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
-        let (mut fresh, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0 });
+        let (mut fresh, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0, walk: None });
         fresh.resolve(r.time / 1000.0);
         let mut out: Vec<MovingOut> = r.moving.iter().map(|(n, how)| MovingOut {
             el: n.and_then(|n| index2.get(&n).copied()).unwrap_or(-1),
@@ -935,7 +1137,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     });
     Probe {
         problems: first_load.problems.into_iter().map(|p| ProblemOut { kind: p.kind, message: p.message, el: el(p.node), count: p.count }).collect(),
-        off, on, reduced, layouts: first_load.layouts, reads: reads.into_iter().collect(),
+        off, on, reduced, empty, layouts: first_load.layouts, reads: reads.into_iter().collect(),
     }
 }
 
@@ -1063,7 +1265,7 @@ mod tests {
         doc.set_prefers_reduced_motion(reduce);
         doc.resolve(0.0);
         let ids = elements(&doc);
-        run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce, css_offset: 0.0 })
+        run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce, css_offset: 0.0, walk: None })
     }
 
     fn messages(r: &Run, kind: &str) -> Vec<String> {
@@ -1142,7 +1344,7 @@ mod tests {
         });
         doc.resolve(0.0);
         let ids = elements(&doc);
-        let (_, r) = run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce: false, css_offset: 0.0 });
+        let (_, r) = run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce: false, css_offset: 0.0, walk: None });
         assert_eq!(messages(&r, "request"), Vec::<String>::new());
         assert!(messages(&r, "unverified").iter().any(|m| m.contains("/gone.json")), "{:?}", r.problems);
     }
@@ -1207,6 +1409,21 @@ mod tests {
         let body = doc.query_selector("body").unwrap().unwrap();
         assert_eq!(doc.get_node(body).unwrap().attr(LocalName::from("data-r")), Some("undefined"));
         assert_eq!(doc.get_node(body).unwrap().attr(LocalName::from("data-t")), Some("ran"));
+    }
+
+    #[test]
+    fn a_screen_shows_what_browsers_show_pinned_scenes_included() {
+        prefs();
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), scheme: false, reduce: false });
+        let html = r#"<!doctype html><body style="margin:0"><header style="position:fixed;top:0;height:40px">Menu</header><p>Start</p><div style="height:1500px"></div><section style="height:3000px"><div style="position:sticky;top:100px;height:300px"><p>Pinned words</p></div></section><div style="height:1500px"></div><p style="opacity:.3">faded</p><div style="height:1500px"></div>"#;
+        let (mut doc, _) = fresh_document(html, "https://x.dev/", &net, [390, 844], false);
+        let at = |doc: &mut HtmlDocument, y: f64| { doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y }); screen_shows(doc, 390.0, 844.0) };
+        assert_eq!(at(&mut doc, 0.0), None);
+        // Only the fixed menu: nothing legible.
+        assert_eq!(at(&mut doc, 700.0), Some(false));
+        // Deep inside the section, the pinned words show.
+        assert_eq!(at(&mut doc, 3500.0), None);
+        assert_eq!(at(&mut doc, 6000.0), Some(true));
     }
 
     #[test]

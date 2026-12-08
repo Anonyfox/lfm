@@ -10,7 +10,7 @@ let num k v =
   | `Int i -> float_of_int i
   | _ -> malformed (k ^ " is not a number")
 
-let frames ~(files : Style.file list) docs =
+let frames ?(paths = []) ~(files : Style.file list) docs =
   if docs = [] then Ok []
   else
     let size =
@@ -22,6 +22,7 @@ let frames ~(files : Style.file list) docs =
       Frame.encode w
         (`Assoc
            [
+             ("paths", `List (List.map (fun p -> `String p) paths));
              ( "files",
                `List
                  (List.map

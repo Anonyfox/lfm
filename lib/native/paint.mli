@@ -11,7 +11,9 @@ type frames = {
 }
 
 val frames :
+  ?paths:string list ->
   files:Style.file list ->
   ('k * input) list ->
   (('k * (frames, string) Stdlib.result) list, string) Stdlib.result
-(** Every page in one call, painted in parallel; [files] as {!Style.compute} takes them. *)
+(** Every page in one call, painted in parallel; [files] and [paths] as {!Style.compute} takes them.
+    A page with scripts is painted as they leave each position. *)

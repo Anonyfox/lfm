@@ -8,12 +8,14 @@ type critical = Split of string | Kept of string | Failed of string
 type problem_kind = Uncaught | Console | Not_found | Unverified
 type problem = { kind : problem_kind; message : string; el : int; count : int }
 type moving = { el : int; label : string; how : string }
+type stretch = { width : int; height : int; from : float; upto : float; faint : bool }
 
 type script = {
   problems : problem list;
   off : int * bool;
   on : int * bool;
   reduced : moving list option;
+  empty : stretch list option;
   layouts : int;
   reads : string list;
 }
@@ -287,6 +289,28 @@ let read_script v =
               List.map (fun m -> { el = int "el" m; label = str "label" m; how = str "how" m }) l
           | _ -> malformed "reduced is not a list")
         (opt "reduced" v);
+    empty =
+      Option.map
+        (function
+          | `List l ->
+              List.map
+                (fun x ->
+                  let num k =
+                    match req k x with
+                    | `Int i -> float_of_int i
+                    | `Float f -> f
+                    | _ -> malformed (k ^ " is not a number")
+                  in
+                  {
+                    width = int "width" x;
+                    height = int "height" x;
+                    from = num "from";
+                    upto = num "to";
+                    faint = bool "faint" x;
+                  })
+                l
+          | _ -> malformed "empty is not a list")
+        (opt "empty" v);
     layouts = int "layouts" v;
     reads =
       List.map (function `String s -> s | _ -> malformed "a read is not a URL") (list "reads" v);

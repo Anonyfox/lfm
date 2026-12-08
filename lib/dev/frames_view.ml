@@ -1,5 +1,5 @@
 (* /_dev/frames/: every page painted as a visitor scrolls it, at phone, tablet and desktop width,
-   for review by eye (6.5, tier 2). Frames are painted when a page's view is asked for and kept in
+   for review by eye (6.5, tiers 2 and 3: a page with scripts as they leave each position). Frames are painted when a page's view is asked for and kept in
    memory by what they show (the page's bytes and the files it loads), so a compile that left a
    page alone paints nothing again. Nothing is written to disk. *)
 open Lfm_base
@@ -31,21 +31,22 @@ let page ~output path =
               [ ((), { Lfm_native.Html5.bytes = p.bytes; charset = Some "utf-8" }) ]
           with
           | Ok [ ((), Ok doc) ] ->
-              Some (p, Foreign.previews ~shipped:site.shipped site.styles [ (p, doc) ])
-          | _ -> Some (p, site.styles)))
+              Some (p, Foreign.previews ~shipped:site.shipped site.styles [ (p, doc) ], site.paths)
+          | _ -> Some (p, site.styles, site.paths)))
 
 (* Every width's frames of the page, painted now where what they show changed. *)
 let frames ~output path =
   match page ~output path with
   | None -> Error (path ^ " is not a page of the site's output.")
-  | Some (p, files) ->
+  | Some (p, files, paths) ->
       let key =
         Digest.string
           (String.concat "\000"
              (p.bytes
-             :: List.concat_map
-                  (fun (f : Lfm_native.Style.file) -> [ f.url; Digest.string f.data ])
-                  files))
+              :: List.concat_map
+                   (fun (f : Lfm_native.Style.file) -> [ f.url; Digest.string f.data ])
+                   files
+             @ paths))
       in
       let stale =
         Mutex.protect lock (fun () ->
@@ -55,7 +56,7 @@ let frames ~output path =
               widths)
       in
       (match
-         Paint.frames ~files
+         Paint.frames ~paths ~files
            (List.map
               (fun (width, height) ->
                 (width, { Paint.html = p.bytes; base = p.served; width; height }))
@@ -106,7 +107,7 @@ let view ~output ~pages path =
   (* A path that is no page opens the list, so the next click finds one. *)
   let page ?(open_ = false) body =
     Printf.sprintf
-      {|<!doctype html><html lang=en><meta charset=utf-8><title>lfm dev · frames · %s</title><style>%s</style><h1>Frames of %s</h1><p>The page as a visitor scrolls it, half a screen at a time, at phone, tablet and desktop width. <a href="%s">The page</a> · <a href="/_dev/">Findings</a></p><details%s><summary>All %d pages</summary><nav aria-label=Pages>%s</nav></details>%s|}
+      {|<!doctype html><html lang=en><meta charset=utf-8><title>lfm dev · frames · %s</title><style>%s</style><h1>Frames of %s</h1><p>The page as a visitor scrolls it, half a screen at a time, at phone, tablet and desktop width. <a href="%s">The page</a> · <a href="/_dev/">Findings</a></p><details%s><summary>All pages (%d)</summary><nav aria-label=Pages>%s</nav></details>%s|}
       (esc path) style (esc path) (esc (Http.encode path))
       (if open_ then " open" else "")
       (List.length pages) nav body

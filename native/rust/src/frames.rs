@@ -1,7 +1,8 @@
 //! Frames (design 6.5, tier 2): a page painted as a visitor scrolls it, for review by eye (lfm dev
 //! serves them at /_dev/frames/). One layout per page and viewport; frames every half screen from
 //! the top until the page's bottom shows, at most 40, each a JPEG. Fixed boxes stay in the viewport
-//! and sticky boxes stick, as in browsers. Nothing is written to disk.
+//! and sticky boxes stick, as in browsers. A page with scripts is painted as its scripts leave each
+//! position (script.rs's walk: a second of virtual time there). Nothing is written to disk.
 //!
 //! Request (JSON header): files (as the style model gets them), docs: each page's HTML, its URL and
 //! the viewport's width and height. Answer per doc: the page's height, and each frame's scroll
@@ -59,6 +60,24 @@ pub(crate) fn scrolls(height: f64, viewport: f64) -> Vec<f64> {
     out
 }
 
+/// One frame: the page scrolled to `scroll`, painted on white (as a browser without a page
+/// background shows it), as JPEG.
+fn paint(doc: &mut HtmlDocument, w: u32, h: u32, scroll: f64) -> Result<Vec<u8>, String> {
+    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: scroll });
+    let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    renderer.render(|sc| blitz_paint::paint_scene(sc, doc, 1.0, w, h, 0, 0), &mut rgba);
+    // Premultiplied pixels over white.
+    let rgb: Vec<u8> = rgba.chunks_exact(4)
+        .flat_map(|p| { let a = 255 - p[3] as u16; [p[0], p[1], p[2]].map(|c| (c as u16 + a).min(255) as u8) })
+        .collect();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
+        .encode(&rgb, w, h, image::ExtendedColorType::Rgb8)
+        .map_err(|e| format!("a frame does not encode: {e}"))?;
+    Ok(jpeg)
+}
+
 fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>) -> DocOut {
     let (html, base, w, h) = d;
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
@@ -66,36 +85,37 @@ fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>) -> DocOut {
         net_provider: Some(net.clone() as Arc<dyn NetProvider>),
         font_ctx: Some(font_context()),
         viewport: Some(Viewport::new(*w, *h, 1.0, ColorScheme::Light)),
+        html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
         ..Default::default()
     });
     doc.handle_messages();
     doc.resolve(0.0);
     let ids = elements(&doc);
     settle_containers(&mut doc, &ids);
-    let height = doc.try_root_element().map_or(*h as f64, |r| {
-        let overflow = r.scrollable_overflow();
-        (r.final_layout().size.height as f64).max(overflow.y1).max(*h as f64)
-    });
     let mut shots = Vec::new();
-    let mut jpegs = Vec::new();
-    for s in scrolls(height, *h as f64) {
-        doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: s });
-        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(*w, *h);
-        let mut rgba = vec![0u8; (*w as usize) * (*h as usize) * 4];
-        renderer.render(|sc| blitz_paint::paint_scene(sc, &mut doc, 1.0, *w, *h, 0, 0), &mut rgba);
-        // Premultiplied pixels on a white canvas, as a browser without a page background shows.
-        let rgb: Vec<u8> = rgba.chunks_exact(4)
-            .flat_map(|p| { let a = 255 - p[3] as u16; [p[0], p[1], p[2]].map(|c| (c as u16 + a).min(255) as u8) })
-            .collect();
-        let mut jpeg = Vec::new();
-        let encoded = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
-            .encode(&rgb, *w, *h, image::ExtendedColorType::Rgb8);
-        if let Err(e) = encoded {
-            return DocOut { error: Some(format!("a frame does not encode: {e}")), ..Default::default() };
-        }
-        shots.push(Shot { scroll: s, jpeg_blob: Blob::default() });
-        jpegs.push(jpeg);
+    let mut failed = None;
+    // A page with scripts: each frame once the scripts responded at its position (the engine's
+    // walk), as a visitor scrolling with JavaScript sees it.
+    if crate::script::scripted(&doc, &ids) {
+        let mut at = |doc: &mut HtmlDocument, s: f64| match paint(doc, *w, *h, s) {
+            Ok(jpeg) => shots.push((s, jpeg)),
+            Err(e) => failed = Some(e),
+        };
+        let setup = crate::script::Setup { base, net: net.clone(), viewport: [*w, *h], reduce: false, css_offset: 0.0, walk: Some(&mut at) };
+        doc = crate::script::run(doc, &ids, setup).0;
     }
+    // Without scripts (or none that ran), the page as served.
+    if shots.is_empty() && failed.is_none() {
+        for s in scrolls(crate::script::page_height(&doc, [*w, *h]), *h as f64) {
+            match paint(&mut doc, *w, *h, s) {
+                Ok(jpeg) => shots.push((s, jpeg)),
+                Err(e) => { failed = Some(e); break; }
+            }
+        }
+    }
+    if let Some(e) = failed { return DocOut { error: Some(e), ..Default::default() }; }
+    let height = crate::script::page_height(&doc, [*w, *h]);
+    let (shots, jpegs) = shots.into_iter().map(|(s, j)| (Shot { scroll: s, jpeg_blob: Blob::default() }, j)).unzip();
     DocOut { height, shots, jpegs, ..Default::default() }
 }
 
@@ -149,6 +169,28 @@ mod tests {
         // A sticky box inside a short section sticks only while its section is on screen.
         assert_eq!(pixel(&mut doc, 1700.0, 20), [0, 0, 204]);
         assert_eq!(pixel(&mut doc, 1900.0, 20), [204, 0, 0]);
+    }
+
+    #[test]
+    fn scripted_pages_paint_as_their_scripts_leave_them() {
+        prefs();
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: ["https://x.dev/index.html".to_string()].into_iter().collect(), scheme: false, reduce: false });
+        let page = r#"<!doctype html><body style="margin:0"><div id=b style="height:300px"></div><div style="height:2000px"></div><script>
+            document.getElementById('b').style.background = '#c00';
+            addEventListener('scroll', () => { document.getElementById('b').style.background = scrollY > 0 ? '#00c' : '#c00' });
+        </script>"#;
+        let out = one(&(page.to_string(), "https://x.dev/".to_string(), 100, 400), &net);
+        assert_eq!(out.error, None);
+        assert_eq!(out.shots.iter().map(|s| s.scroll).collect::<Vec<_>>(), vec![0.0, 200.0, 400.0, 600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 1800.0, 1900.0]);
+        let pixel = |k: usize, y: u32| {
+            let img = image::load_from_memory(&out.jpegs[k]).unwrap().to_rgb8();
+            let p = img.get_pixel(50, y);
+            [p[0], p[1], p[2]]
+        };
+        let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| (*x as i32 - y as i32).abs() < 24);
+        // Painted red by the first load; blue once scrolled, as the scroll listener sets it.
+        assert!(near(pixel(0, 50), [204, 0, 0]), "{:?}", pixel(0, 50));
+        assert!(near(pixel(1, 50), [0, 0, 204]), "{:?}", pixel(1, 50));
     }
 
     #[test]

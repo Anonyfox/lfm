@@ -31,6 +31,7 @@
     rejections: new Map(),
     writes: new Map(), // element id to motion writes [time, prop, value]
     animations: [],
+    scrollListeners: false,
     reduce: N.reduce(),
   };
   G.__lfm = lfm;
@@ -128,6 +129,8 @@
   };
   const frame = () => {
     lfm.lastFrame = lfm.time;
+    // What this frame's callbacks change is rendered by the next frame, as in browsers.
+    lfm.changed = false;
     if (scrolled) {
       scrolled = false;
       dispatch(document, new Event("scroll", { bubbles: true }));
@@ -139,7 +142,19 @@
       guard(r.fn, G, [lfm.time]);
     }
     for (const o of [...lfm.observing]) o.__check();
-    lfm.changed = false;
+    // The frame renders: styles and layout as they stand now (a transition a class change started
+    // starts here).
+    if (lfm.changed) N.rect(N.root());
+  };
+  // The scripts respond to scrolling or keep running.
+  lfm.reactive = () => lfm.observing.size > 0 || lfm.rafs.length > 0 || lfm.scrollListeners;
+  // The walk scrolled the page: a scroll event when the position changed.
+  let lastScroll = 0;
+  lfm.scrolledTo = () => {
+    const y = N.scroll()[1];
+    if (y !== lastScroll) scrolled = true;
+    lastScroll = y;
+    changed();
   };
   lfm.loaded = (phase) => {
     if (phase === 0) {
@@ -254,6 +269,7 @@
       if (!l) m.set(type, (l = []));
       if (l.some((x) => x.fn === fn && x.capture === capture)) return;
       l.push({ fn, capture, once, passive, script: lfm.current });
+      if (/^(scroll|scrollend|wheel|touchmove|touchstart|pointermove)$/.test(type)) lfm.scrollListeners = true;
       if (opts && typeof opts === "object" && opts.signal) opts.signal.addEventListener("abort", () => this.removeEventListener(type, fn, opts));
     }
     removeEventListener(type, fn, opts) {
@@ -3002,6 +3018,9 @@
     if (k >= 0) lfm.timers.splice(k, 1);
   };
   Object.setPrototypeOf(G, EventTarget.prototype);
+  // Called bare (addEventListener(...)), the window's event methods act on the window, as in
+  // browsers.
+  for (const k of ["addEventListener", "removeEventListener", "dispatchEvent"]) G[k] = EventTarget.prototype[k].bind(G);
   // Through descriptors: the unverified APIs are getters, asked only when a script uses them.
   Object.defineProperties(G, Object.getOwnPropertyDescriptors({
     window,

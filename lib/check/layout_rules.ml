@@ -58,9 +58,10 @@ let empty =
       "Warns when, scrolling half a screen at a time at 390, 768 or 1440 px wide, a stretch of the \
        page shows no legible text, image or large background (at half opacity or more, outside \
        fixed bars and thin sticky headers), or only faded content. Visitors stop scrolling where \
-       nothing seems to come. Pages whose scripts reveal content are judged once scripts run. \
-       Tighten the spacing, keep each item legible until the next arrives, fade whole units, keep \
-       a cue inside pinned parts."
+       nothing seems to come. A page whose scripts change it or respond to scrolling is judged as \
+       they leave each frame: scrolled half a screen at a time, with a second at each position for \
+       what scrolling reveals. Tighten the spacing, keep each item legible until the next arrives, \
+       fade whole units, keep a cue inside pinned parts."
 
 let contrast =
   Rule.define "layout.contrast" ~severity:Severity.Warning
@@ -678,108 +679,123 @@ let scripted d =
   in
   go 0
 
+(* A screen size by its width, as the frames name it. *)
+let screen_of_width w =
+  List.find_opt (fun v -> fst (Styles.size v) = w) screens |> Option.value ~default:Styles.phone
+
+let report_empty c all =
+  match all with
+  | [] -> ()
+  | all ->
+      let shown =
+        List.filteri (fun k _ -> k < 4) all
+        |> List.map (fun (v, from, upto, faint) ->
+            Printf.sprintf "%s at %s from %.0f to %.0f px"
+              (if faint then "only faded content" else "no legible text or image")
+              (screen_name v) from upto)
+      in
+      let more =
+        match List.length all - 4 with k when k > 0 -> Printf.sprintf "; and %d more" k | _ -> ""
+      in
+      Ctx.report c empty
+        (Printf.sprintf "The page shows %s%s." (String.concat "; " shown) more)
+        ~fix:
+          "Every frame needs legible content or an obvious continuation: tighten the spacing, let \
+           each item stay legible until the next arrives, fade whole units, keep a cue inside \
+           pinned parts."
+
 let empty_check =
   Check.page "layout.empty" [ empty ] (fun c ->
-      if Styles.available c && not (scripted (Ctx.dom c)) then begin
-        let d = Ctx.dom c in
-        let n = Dom.length d in
-        let stretches = ref [] in
-        List.iter
-          (fun v ->
-            let m = Frames.make c v in
-            let vw, vh = Frames.viewport m in
-            let runs = runs_by_owner c v m in
-            let visible (x, y, w, h) =
-              let w = Float.min (x +. w) vw -. Float.max x 0.
-              and h = Float.min (y +. h) vh -. Float.max y 0. in
-              if w > 0. && h > 0. then w *. h else 0.
-            in
-            let backgrounds =
-              List.filter
-                (fun i ->
-                  Frames.alpha m i > 0.
-                  && Text.contains (Styles.get c v i Styles.Background_image) "url(")
-                (List.init n Fun.id)
-            in
-            let images =
-              List.filter (fun i -> Frames.alpha m i > 0. && media d i) (List.init n Fun.id)
-            in
-            (* Legible, faint (from 15 % opacity) or nothing, in one frame. *)
-            let judge scroll =
-              let f = Frames.frame m ~scroll in
-              let faint = ref false in
-              let ok i =
-                (not (settled m i))
-                || (not (Frames.chrome m i))
-                   && Styles.get c v i Styles.Visibility = "visible"
-                   &&
-                   let a = Frames.alpha m i in
-                   if a >= 0.5 then true
-                   else (
-                     if a >= 0.15 then faint := true;
-                     false)
-              in
-              let legible =
-                List.exists
-                  (fun i ->
-                    let ((_, _, w, h) as r) = Frames.rect f i in
-                    w >= 64. && h >= 64. && visible r >= 48. *. 48. && ok i)
-                  images
-                || List.exists
-                     (fun i -> visible (Frames.rect f i) >= 0.25 *. vw *. vh && ok i)
-                     backgrounds
-                || Hashtbl.fold
-                     (fun el rs acc ->
-                       acc
-                       || List.exists
-                            (fun (r : Lfm_native.Style.run) ->
-                              visible (r.x, r.y +. Frames.shift f el, r.w, r.h) >= 16.)
-                            rs
-                          && ok el)
-                     runs false
-              in
-              if legible then None else Some !faint
-            in
-            let frames =
-              List.filter_map
-                (fun s -> Option.map (fun faint -> (s, faint)) (judge s))
-                (Frames.scrolls m)
-            in
-            (* Consecutive empty frames are one stretch. *)
-            let rec merge = function
-              | [] -> []
-              | (s, faint) :: rest ->
-                  let rec take last = function
-                    | (s', f') :: more when s' -. last <= vh && f' = faint -> take s' more
-                    | more -> (last, more)
+      (* A page whose scripts change it or respond to scrolling is judged as they leave each
+         frame; one whose scripts do neither, as served. *)
+      match Styles.script c with
+      | Some { empty = Some stretches; _ } ->
+          report_empty c
+            (List.map
+               (fun (s : Lfm_native.Style.stretch) ->
+                 (screen_of_width s.width, s.from, s.upto, s.faint))
+               stretches)
+      | Some { empty = None; _ } | None ->
+          if Styles.available c && (Styles.script c <> None || not (scripted (Ctx.dom c))) then begin
+            let d = Ctx.dom c in
+            let n = Dom.length d in
+            let stretches = ref [] in
+            List.iter
+              (fun v ->
+                let m = Frames.make c v in
+                let vw, vh = Frames.viewport m in
+                let runs = runs_by_owner c v m in
+                let visible (x, y, w, h) =
+                  let w = Float.min (x +. w) vw -. Float.max x 0.
+                  and h = Float.min (y +. h) vh -. Float.max y 0. in
+                  if w > 0. && h > 0. then w *. h else 0.
+                in
+                let backgrounds =
+                  List.filter
+                    (fun i ->
+                      Frames.alpha m i > 0.
+                      && Text.contains (Styles.get c v i Styles.Background_image) "url(")
+                    (List.init n Fun.id)
+                in
+                let images =
+                  List.filter (fun i -> Frames.alpha m i > 0. && media d i) (List.init n Fun.id)
+                in
+                (* Legible, faint (from 15 % opacity) or nothing, in one frame. *)
+                let judge scroll =
+                  let f = Frames.frame m ~scroll in
+                  let faint = ref false in
+                  let ok i =
+                    (not (settled m i))
+                    || (not (Frames.chrome m i))
+                       && Styles.get c v i Styles.Visibility = "visible"
+                       &&
+                       let a = Frames.alpha m i in
+                       if a >= 0.5 then true
+                       else (
+                         if a >= 0.15 then faint := true;
+                         false)
                   in
-                  let last, more = take s rest in
-                  (v, s, last +. vh, faint) :: merge more
-            in
-            stretches := !stretches @ merge frames)
-          screens;
-        match !stretches with
-        | [] -> ()
-        | all ->
-            let shown =
-              List.filteri (fun k _ -> k < 4) all
-              |> List.map (fun (v, from, upto, faint) ->
-                  Printf.sprintf "%s at %s from %.0f to %.0f px"
-                    (if faint then "only faded content" else "no legible text or image")
-                    (screen_name v) from upto)
-            in
-            let more =
-              match List.length all - 4 with
-              | k when k > 0 -> Printf.sprintf "; and %d more" k
-              | _ -> ""
-            in
-            Ctx.report c empty
-              (Printf.sprintf "The page shows %s%s." (String.concat "; " shown) more)
-              ~fix:
-                "Every frame needs legible content or an obvious continuation: tighten the \
-                 spacing, let each item stay legible until the next arrives, fade whole units, \
-                 keep a cue inside pinned parts."
-      end)
+                  let legible =
+                    List.exists
+                      (fun i ->
+                        let ((_, _, w, h) as r) = Frames.rect f i in
+                        w >= 64. && h >= 64. && visible r >= 48. *. 48. && ok i)
+                      images
+                    || List.exists
+                         (fun i -> visible (Frames.rect f i) >= 0.25 *. vw *. vh && ok i)
+                         backgrounds
+                    || Hashtbl.fold
+                         (fun el rs acc ->
+                           acc
+                           || List.exists
+                                (fun (r : Lfm_native.Style.run) ->
+                                  visible (r.x, r.y +. Frames.shift f el, r.w, r.h) >= 16.)
+                                rs
+                              && ok el)
+                         runs false
+                  in
+                  if legible then None else Some !faint
+                in
+                let frames =
+                  List.filter_map
+                    (fun s -> Option.map (fun faint -> (s, faint)) (judge s))
+                    (Frames.scrolls m)
+                in
+                (* Consecutive empty frames are one stretch. *)
+                let rec merge = function
+                  | [] -> []
+                  | (s, faint) :: rest ->
+                      let rec take last = function
+                        | (s', f') :: more when s' -. last <= vh && f' = faint -> take s' more
+                        | more -> (last, more)
+                      in
+                      let last, more = take s rest in
+                      (v, s, last +. vh, faint) :: merge more
+                in
+                stretches := !stretches @ merge frames)
+              screens;
+            report_empty c !stretches
+          end)
 
 (* ── layout.contrast ── *)
 
@@ -1239,7 +1255,7 @@ let%test "covered: a pinned layer over text in every frame; passing under it is 
            style=\"position:fixed;bottom:10px\">Text beside a thin bar</p>")
        "layout.covered"
 
-let%test "empty: stretches with nothing legible, or only faded content; scripted pages wait" =
+let%test "empty: stretches with nothing legible, or only faded content" =
   says
     (page "<h1>Title</h1><div style=\"height:3000px\"></div><p>The end</p>")
     "layout.empty" "no legible text or image at 390×844 from 422 to"
@@ -1249,9 +1265,10 @@ let%test "empty: stretches with nothing legible, or only faded content; scripted
            style=\"opacity:.3;height:1000px\">faded words</p><div \
            style=\"height:1500px\"></div><p>The end</p>")
        "layout.empty" "only faded content at 390×844"
-  && quiet
+  (* A script that changes nothing: judged as served. *)
+  && says
        (page "<h1>Title</h1><div style=\"height:3000px\"></div><p>The end</p><script>1</script>")
-       "layout.empty"
+       "layout.empty" "no legible text or image at 390×844 from 422 to"
   && quiet
        (page
           ("<h1>Title</h1>"
@@ -1382,3 +1399,34 @@ let%test "no script: a heading only scripts reveal, words only scripts write; th
           (found
              ("<!doctype html><html lang=en><body><h1>The offer</h1><a href=/x>Buy</a><p>" ^ words
             ^ "</p><script>document.querySelector('p').classList.add('ready')</script>")))
+
+let%test
+    "empty with scripts: a reveal that fires is legible, one that never fires is not [budget \
+     300ms: three scripted pages walked at three screen sizes]" =
+  let page ~height script =
+    "<!doctype html><html lang=en><style>body{margin:0}.r{opacity:0;transition:opacity \
+     .5s}.r.in{opacity:1}</style><body><h1>T</h1><a href=/x>Go</a>"
+    ^ String.concat ""
+        (List.init 6 (fun k ->
+             Printf.sprintf
+               "<section class=r style=\"height:%dpx\"><h2>Part %d</h2><p>Text of this part to \
+                read.</p></section>"
+               height k))
+    ^ "<script>" ^ script ^ "</script>"
+  in
+  let reveal threshold =
+    Printf.sprintf
+      "const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) \
+       e.target.classList.add('in') }), { threshold: %s }); \
+       document.querySelectorAll('.r').forEach(r => io.observe(r))"
+      threshold
+  in
+  (* Served, every section is invisible; scrolled with the script, each fades in as it comes. *)
+  says (page ~height:300 "console.log(1)") "layout.empty" "no legible text or image at 390×844"
+  && quiet (page ~height:300 (reveal "0.2")) "layout.empty"
+  (* Revealed once on load, the same at every size: judged as the scripts leave it. *)
+  && quiet
+       (page ~height:300 "document.querySelectorAll('.r').forEach(r => r.classList.add('in'))")
+       "layout.empty"
+  (* A section taller than the screen never shows all of itself: threshold 1 never fires. *)
+  && says (page ~height:900 (reveal "1")) "layout.empty" "no legible text or image at 390×844 from"

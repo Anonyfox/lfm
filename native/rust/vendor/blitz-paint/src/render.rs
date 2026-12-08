@@ -864,6 +864,11 @@ pub(crate) fn sticky_shift(doc: &BaseDocument, node: &Node, viewport_height: f64
     sticky_shift_own(doc, node, viewport_height, outer)
 }
 
+/// Every sticky shift that has moved the box (for `sticky_offset`).
+pub(crate) fn total_shift_of(doc: &BaseDocument, node: &Node, viewport_height: f64) -> f64 {
+    total_shift(doc, node, viewport_height)
+}
+
 /// Every sticky shift that has moved the box: its own and those of the boxes around it.
 fn total_shift(doc: &BaseDocument, node: &Node, viewport_height: f64) -> f64 {
     let outer = node.parent.and_then(|p| doc.get_node(p)).map_or(0.0, |p| total_shift(doc, p, viewport_height));

@@ -106,6 +106,13 @@ pub fn paint_region(
     doc.set_viewport_scroll(scroll);
 }
 
+/// lfm: how far sticky positioning has moved a node down the screen with the page scrolled as it
+/// is: its own shift and those of the boxes around it (Blitz lays sticky boxes out where they would
+/// be static). What a check adds to a node's layout box to find it where browsers show it.
+pub fn sticky_offset(doc: &BaseDocument, node_id: blitz_dom::NodeId, viewport_height: f64) -> f64 {
+    doc.get_node(node_id).map_or(0.0, |n| crate::render::total_shift_of(doc, n, viewport_height))
+}
+
 #[cfg(feature = "custom-widget")]
 fn build_custom_widget_scenes(
     custom_widget_scenes: &mut CustomWidgetSceneMap,

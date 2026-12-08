@@ -3955,6 +3955,29 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      `Intl.DateTimeFormat` and `ListFormat`); with them closed the engine agrees with Chrome's
      console on every page: no findings.
 
+   **Slice 8c, scroll scenes with scripts** (2026-12-08):
+   - **The walk**: after the first load the engine scrolls the page half a screen at a time, as
+     frames do; at each position a scroll event, observers and frames run for a second of virtual
+     time, CSS animations and transitions with them, before the document is handed on. A frame's
+     callbacks are rendered by the next frame, as in browsers (a class an observer adds starts its
+     transition then).
+   - **`layout.empty` with scripts**: a page whose scripts changed what a frame can show (an
+     element's display, opacity, visibility or box, or an element added) or that respond to
+     scrolling (observers, scroll or touch listeners, running frames) is judged as the walk leaves
+     each position, at every screen size. Scripts that changed it once, without reading the screen
+     or responding to scrolling, leave the same page at every size: that page is restyled per size
+     and scrolled through, without running the scripts again. A page whose scripts change nothing
+     visible is judged as served, exactly as before. Each position is judged as the static check
+     judges a frame (legible text, media of 64 px with 48² px on screen, a background image over a
+     quarter of it; at half opacity or more; outside fixed bars and thin sticky headers; sticky
+     boxes where the painter puts them).
+   - **Frames in `lfm dev`** of a page with scripts are painted from the same walk.
+   - Engine fixes on the way: the window's event methods work when called bare
+     (`addEventListener(...)`), a scroll event fires only when the position changed, and the page
+     is brought to rest (transitions started, ended, their end values shown) before it is read.
+   - **Cost**: 150 scripted pages whose scripts set only a data attribute: warm 274 → 327 ms
+     against slice 7, 17.3 G instructions against 14.4 G on one core.
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

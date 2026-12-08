@@ -1248,7 +1248,7 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         }
     };
     // Last: the scripts change the document.
-    let script = crate::script::scripted(&doc, &ids).then(|| crate::script::probe(doc, &ids, html, base, split_net.clone(), viewports[0]));
+    let script = crate::script::scripted(&doc, &ids).then(|| crate::script::probe(doc, &ids, html, base, split_net.clone(), viewports));
     DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, script, ..Default::default() }
 }
 
