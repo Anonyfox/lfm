@@ -79,7 +79,8 @@ type summary = {
   title : item option;
   description : item option;
   canonical : item option;
-  identities : ([ `Organization | `Website ] * string * string list * Diagnostic.location) list;
+  identities :
+    ([ `Organization of Jsonld_rules.fields | `Website ] * string * Diagnostic.location) list;
   name : string;
   noindex : bool;
   canonical_at : Diagnostic.location;  (** The canonical link, else the page. *)
@@ -242,9 +243,7 @@ let summarize c =
     description;
     canonical;
     identities =
-      List.map
-        (fun (k, id, f, el) -> (k, id, f, Ctx.location c (Some el)))
-        (Jsonld_rules.identities c);
+      List.map (fun (k, id, el) -> (k, id, Ctx.location c (Some el))) (Jsonld_rules.identities c);
     name;
     noindex = robots;
     canonical_at = (match canonical with Some it -> it.at | None -> Ctx.location c None);
@@ -338,7 +337,10 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
     (fun s ->
       let seen_here = Hashtbl.create 2 in
       List.iter
-        (fun (kind, id, fields, at) ->
+        (fun (identity, id, at) ->
+          let kind =
+            match identity with `Organization _ -> `Organization | `Website -> `Website
+          in
           let name = match kind with `Organization -> "Organization" | `Website -> "WebSite" in
           if not (Hashtbl.mem seen_here kind) then begin
             Hashtbl.replace seen_here kind ();
@@ -356,25 +358,23 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
                           name))
             | Some _ -> ()
           end;
-          if kind = `Organization then
-            match Hashtbl.find_opt described id with
-            | None -> Hashtbl.replace described id (fields, s.name, s.file)
-            | Some (f0, page0, file0) ->
-                if
-                  file0 <> s.file
-                  && List.exists2 (fun a b -> a <> "" && b <> "" && a <> b) f0 fields
-                then
-                  add
-                    (report s Jsonld_rules.identity at
-                       (Printf.sprintf
-                          "The Organization %s has another name, url or logo here than on %s."
-                          (Text.quote id) page0)
-                       ~fix:
-                         "Describe it the same way on every page, best once in lfm-root.json's \
-                          jsonld.")
-                else
-                  Hashtbl.replace described id
-                    (List.map2 (fun a b -> if a = "" then b else a) f0 fields, page0, file0))
+          match identity with
+          | `Website -> ()
+          | `Organization fields -> (
+              match Hashtbl.find_opt described id with
+              | None -> Hashtbl.replace described id (fields, s.name, s.file)
+              | Some (f0, page0, file0) ->
+                  if file0 <> s.file && Jsonld_rules.conflict f0 fields then
+                    add
+                      (report s Jsonld_rules.identity at
+                         (Printf.sprintf
+                            "The Organization %s has another name, url, logo or sameAs here than \
+                             on %s."
+                            (Text.quote id) page0)
+                         ~fix:
+                           "Describe it the same way on every page, best once in lfm-root.json's \
+                            jsonld.")
+                  else Hashtbl.replace described id (Jsonld_rules.merge f0 fields, page0, file0)))
         s.identities)
     summaries;
   (* copy.machine: every page's windows in one call to each engine. *)
@@ -517,7 +517,8 @@ let%test "one Organization and WebSite across pages" =
   in
   List.exists
     (fun (r, m) ->
-      r = "jsonld.identity" && Text.contains m "another name, url or logo here than on /a/page.html")
+      r = "jsonld.identity"
+      && Text.contains m "another name, url, logo or sameAs here than on /a/page.html")
     l
   && List.exists
        (fun (r, m) ->

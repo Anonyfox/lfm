@@ -11,7 +11,16 @@ val expanded : Ctx.t -> (int * Lfm_base.Json.t list * bool) list
 (** Each JSON-LD block of the page: its element, its expanded nodes, and whether it was verified
     (not invalid, and nothing beyond what lfm expands). *)
 
-val identities : Ctx.t -> ([ `Organization | `Website ] * string * string list * int) list
+type fields = { name : string; url : string; logo : string; same_as : string }
+(** How an Organization describes itself: each field's values, [""] when it states none. *)
+
+val conflict : fields -> fields -> bool
+(** Two descriptions disagree: some field both state, differently. *)
+
+val merge : fields -> fields -> fields
+(** The first description, its gaps filled from the second. *)
+
+val identities : Ctx.t -> ([ `Organization of fields | `Website ] * string * int) list
 (** Each Organization (with its name, url and logo) and WebSite the page describes with an @id, and
     the block it is in: what site rules compare across pages. *)
 

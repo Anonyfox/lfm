@@ -286,19 +286,38 @@ let matches page want extras =
   done;
   !found
 
+type fields = { name : string; url : string; logo : string; same_as : string }
+
+(* How an Organization node describes itself: each field's values, sorted, one per line. *)
+let describe value =
+  let field k =
+    String.concat "\n" (List.sort_uniq compare (List.map Json.to_string (Ld.values value k)))
+  in
+  { name = field "name"; url = field "url"; logo = field "logo"; same_as = field "sameAs" }
+
+(* Two descriptions of one Organization disagree where both say something different. *)
+let conflict a b =
+  let differ x y = x <> "" && y <> "" && x <> y in
+  differ a.name b.name || differ a.url b.url || differ a.logo b.logo || differ a.same_as b.same_as
+
+(* What one description adds to another. *)
+let merge a b =
+  let pick x y = if x = "" then y else x in
+  {
+    name = pick a.name b.name;
+    url = pick a.url b.url;
+    logo = pick a.logo b.logo;
+    same_as = pick a.same_as b.same_as;
+  }
+
 (* What the site rules compare across pages: each Organization and WebSite with an @id, in order. *)
 let identities c =
   List.filter_map
     (fun n ->
       match Ld.id n.value with
       | Some id when not (String.starts_with ~prefix:"_:" id) ->
-          let field k =
-            String.concat "\n"
-              (List.sort_uniq compare (List.map Json.to_string (Ld.values n.value k)))
-          in
-          if is_org n.value then
-            Some (`Organization, id, [ field "name"; field "url"; field "logo" ], n.el)
-          else if Ld.has_type n.value [ "WebSite" ] then Some (`Website, id, [], n.el)
+          if is_org n.value then Some (`Organization (describe n.value), id, n.el)
+          else if Ld.has_type n.value [ "WebSite" ] then Some (`Website, id, n.el)
           else None
       | _ -> None)
     (Ctx.Fact.get c fact).nodes
@@ -593,22 +612,17 @@ let graph_check =
           (fun n ->
             match Ld.id n.value with
             | Some id when is_org n.value -> (
-                let field k =
-                  String.concat "\n"
-                    (List.sort_uniq compare (List.map Json.to_string (Ld.values n.value k)))
-                in
-                let mine = List.map field [ "name"; "url"; "logo"; "sameAs" ] in
+                let mine = describe n.value in
                 match Hashtbl.find_opt described id with
                 | Some first ->
-                    if List.exists2 (fun a b -> a <> "" && b <> "" && a <> b) first mine then
+                    if conflict first mine then
                       warn identity n
                         (Printf.sprintf
                            "The Organization %s has conflicting name, url, logo or sameAs on this \
                             page."
                            (Text.quote id))
                         "Give this @id the same name, url, logo and sameAs everywhere.";
-                    Hashtbl.replace described id
-                      (List.map2 (fun a b -> if a = "" then b else a) first mine)
+                    Hashtbl.replace described id (merge first mine)
                 | None -> Hashtbl.replace described id mine)
             | _ -> ())
           f.nodes;

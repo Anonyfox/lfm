@@ -190,6 +190,12 @@ type a = {
   colors : (string, Color.t list) Hashtbl.t;
 }
 
+(* Kinds another check reads back (the stock sections a page has): named once, so the two cannot
+   drift apart. *)
+let icon_cards = "icon-card grid"
+let proof_furniture = "proof furniture"
+let stat_strip = "stat strip"
+
 let once a key =
   if Hashtbl.mem a.seen key then false
   else (
@@ -1026,7 +1032,7 @@ let grids_check a =
             let size = List.length g in
             if size >= 3 && size * 4 >= total * 3 then
               if List.for_all (leading_icon a) g then
-                add a ~el:p ~strong:true cards "icon-card grid"
+                add a ~el:p ~strong:true cards icon_cards
                   ~message:
                     (Printf.sprintf
                        "%d identical icon-topped cards (icon, heading, text) in one row: the stock \
@@ -1070,7 +1076,7 @@ let grids_check a =
                            figures)
                     in
                     if round >= 2 then
-                      add a ~el:p ~strong:true stats "stat strip"
+                      add a ~el:p ~strong:true stats stat_strip
                         ~message:
                           (Printf.sprintf "Stat strip of %d big round numbers with small labels."
                              size)
@@ -1391,7 +1397,7 @@ let proof_check a =
         let t = text a i in
         if String.length t <= 160 then begin
           if words t <= 14 && proof_claim t && once a "proof" then
-            add a ~el:i ~strong:true proof "proof furniture"
+            add a ~el:i ~strong:true proof proof_furniture
               ~message:
                 (Printf.sprintf "Generic proof claim %s: stock 'trusted by' furniture." (quote a i))
               ~fix:"Show verifiable proof beside the claim it supports, or remove it.";
@@ -1447,11 +1453,9 @@ let sections_check a =
   if !details >= 4 then mark "FAQ";
   List.iter
     (fun s ->
-      match s.kind with
-      | "icon-card grid" -> mark "feature grid"
-      | "proof furniture" -> mark "logo strip"
-      | "stat strip" -> mark "stat strip"
-      | _ -> ())
+      if s.kind = icon_cards then mark "feature grid"
+      else if s.kind = proof_furniture then mark "logo strip"
+      else if s.kind = stat_strip then mark "stat strip")
     a.signals;
   let list = List.sort compare (Hashtbl.fold (fun k () l -> k :: l) found []) in
   if List.length list >= 4 then
