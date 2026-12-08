@@ -86,22 +86,16 @@ let moves c v i =
           else None)
 
 (* Every script the page runs, inline or loaded. *)
+let t_script = Tag.v "script"
+
 let scripts c =
   let d = Ctx.dom c in
-  let base =
-    Option.bind
-      (match Page.base (Ctx.page c) with Some u -> Some u | None -> Some "https://lfm.invalid/")
-      (fun u -> Result.to_option (Href.parse u))
-  in
   List.concat_map
     (fun i ->
-      if Dom.name d i <> "script" || Dom.foreign d i then []
+      if not (Dom.is d i t_script) then []
       else
         match Dom.attr d i "src" with
-        | Some src -> (
-            match Option.map (fun base -> Href.parse ~base src) base with
-            | Some (Ok u) -> Option.to_list ((Ctx.page c).asset (Href.href u))
-            | _ -> [])
+        | Some src -> Option.to_list (Ctx.asset_at c src)
         | None -> [ Dom.raw d i ])
     (List.init (Dom.length d) Fun.id)
 

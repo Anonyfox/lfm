@@ -94,6 +94,38 @@ module Fact = struct
         v
 end
 
+(* ── Where the page is: what its references resolve against ── *)
+
+let parse u = Result.to_option (Href.parse u)
+
+(* The page's own address: where it is served, else its configured URL. *)
+let url_fact = Fact.v "url" (fun c -> Option.bind (Page.base c.page) parse)
+
+(* A site without a URL is checked at a stand-in origin, the one its files are known under. *)
+let stand_in = Href.parse "https://lfm.invalid/" |> Result.get_ok
+
+let base_fact =
+  Fact.v "base" (fun c ->
+      match Fact.get c url_fact with
+      | Some u -> u
+      | None -> (
+          match Option.bind (Option.map Lfm_native.Style.base c.styles) parse with
+          | Some u -> u
+          | None -> stand_in))
+
+let url c = Fact.get c url_fact
+let base c = Fact.get c base_fact
+
+let resolve c ref =
+  let ref = String.trim ref in
+  match Href.parse ref with
+  | Ok u -> Some u
+  | Error _ -> Result.to_option (Href.parse ~base:(base c) ref)
+
+let file_at c ref = Option.map (fun u -> Href.href (Href.without_fragment u)) (resolve c ref)
+let asset_at c ref = Option.bind (file_at c ref) c.page.asset
+let shipped_at c ref = Option.bind (file_at c ref) c.page.shipped
+
 (* ── Tests ── *)
 
 let%fixture pg ?level s = Page.v ?level ~file:"p.html" ~bytes:s [ Lfm_html.Html.element "p" [] ]

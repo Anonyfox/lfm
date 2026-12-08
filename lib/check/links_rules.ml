@@ -66,7 +66,7 @@ let check =
   Check.elements "links.behavior" [ behavior ] (fun c ->
       let d = Ctx.dom c in
       (* The page's own URL, parsed once. *)
-      let base = Option.bind (Page.base (Ctx.page c)) (fun u -> Result.to_option (Href.parse u)) in
+      let base = Ctx.url c in
       let page_https = match base with Some b -> b.scheme = "https" | None -> false in
       let visit i =
         if not (Dom.in_template d i) then begin

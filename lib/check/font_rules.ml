@@ -73,176 +73,166 @@ let without_fragment u = match String.index_opt u '#' with Some k -> String.sub 
 
 let check =
   Check.page "perf.fonts" [ fonts ] (fun c ->
-      match Styles.base c with
-      | None -> ()
-      | Some base_url ->
-          let d = Ctx.dom c in
-          let base = Result.to_option (Href.parse base_url) in
-          let resolve u =
-            match base with
-            | Some b -> (
-                match Href.parse ~base:b u with
-                | Ok h -> without_fragment (Href.href h)
-                | Error _ -> u)
-            | None -> u
-          in
-          (* What a source holds: [None] when lfm cannot read it (another origin). *)
-          let kinds = Hashtbl.create 8 in
-          let kind_of url =
-            match Hashtbl.find_opt kinds url with
-            | Some k -> k
-            | None ->
-                let bytes =
-                  if String.starts_with ~prefix:"data:" (String.lowercase_ascii url) then
-                    Value.data_payload url
-                  else (Ctx.page c).asset (without_fragment url)
-                in
-                let k = Option.map sniff bytes in
-                Hashtbl.replace kinds url k;
-                k
-          in
-          let faces = Styles.faces c in
-          (* Every URL a face loads, with the faces that load it. *)
-          let used = Hashtbl.create 8 in
-          List.iter
-            (fun (f : Lfm_native.Style.face) ->
-              List.iter
-                (function
-                  | Lfm_native.Style.Url { url; _ } -> Hashtbl.add used (without_fragment url) f
-                  | Local _ -> ())
-                f.sources)
-            faces;
-          List.iter
-            (fun (f : Lfm_native.Style.face) ->
+      (* Faces come from the styles: without them, a preloaded font has nothing to be held to. *)
+      if Ctx.styles c = None then ()
+      else
+        let d = Ctx.dom c in
+        let resolve u =
+          match Ctx.resolve c u with Some h -> Href.href (Href.without_fragment h) | None -> u
+        in
+        (* What a source holds: [None] when lfm cannot read it (another origin). *)
+        let kinds = Hashtbl.create 8 in
+        let kind_of url =
+          match Hashtbl.find_opt kinds url with
+          | Some k -> k
+          | None ->
+              let bytes =
+                if String.starts_with ~prefix:"data:" (String.lowercase_ascii url) then
+                  Value.data_payload url
+                else (Ctx.page c).asset (without_fragment url)
+              in
+              let k = Option.map sniff bytes in
+              Hashtbl.replace kinds url k;
+              k
+        in
+        let faces = Styles.faces c in
+        (* Every URL a face loads, with the faces that load it. *)
+        let used = Hashtbl.create 8 in
+        List.iter
+          (fun (f : Lfm_native.Style.face) ->
+            List.iter
+              (function
+                | Lfm_native.Style.Url { url; _ } -> Hashtbl.add used (without_fragment url) f
+                | Local _ -> ())
+              f.sources)
+          faces;
+        List.iter
+          (fun (f : Lfm_native.Style.face) ->
+            let problems = ref [] in
+            let say p = problems := p :: !problems in
+            if f.family = "" then say "no valid font-family, so no text can use this face";
+            if f.sources = [] then say "no valid src (url() or local()), so the face never loads";
+            let urls =
+              List.filter_map
+                (function Lfm_native.Style.Url { url; format } -> Some (url, format) | _ -> None)
+                f.sources
+            in
+            let woff2 = ref false and unread = ref false in
+            List.iter
+              (fun (url, format) ->
+                if String.starts_with ~prefix:"woff2" (String.lowercase_ascii format) then
+                  woff2 := true;
+                match kind_of url with
+                | Some (Some k) ->
+                    if k = Woff2 then woff2 := true;
+                    if format <> "" && not (matches format k) then
+                      say
+                        (Printf.sprintf
+                           "format(%s) disagrees with the %s bytes of %s, so browsers may skip it"
+                           (Text.quote format) (kind_name k) (Filename.basename url))
+                | Some None ->
+                    say
+                      (Printf.sprintf "%s is not a font file browsers read" (Filename.basename url))
+                | None -> unread := true)
+              urls;
+            if urls <> [] then begin
+              (match f.display with
+              | "" | "auto" | "block" ->
+                  say
+                    (Printf.sprintf
+                       "font-display is %s, so text stays invisible while the font loads"
+                       (if f.display = "" then "auto (not set)" else f.display))
+              | _ -> ());
+              if (not !woff2) && not !unread then say "no WOFF2 source, the smallest format"
+            end;
+            if !problems <> [] then
+              let where =
+                if Some f.sheet = Styles.base c || f.sheet = "" then ""
+                else
+                  let path = match Href.parse f.sheet with Ok h -> h.path | Error _ -> f.sheet in
+                  Printf.sprintf " in %s line %d" path f.line
+              in
+              Ctx.report c fonts
+                ?el:(if f.owner >= 0 then Some f.owner else None)
+                (Printf.sprintf "@font-face %s%s: %s."
+                   (if f.family = "" then "(unnamed)" else f.family)
+                   where
+                   (String.concat "; " (List.rev !problems)))
+                ~fix:
+                  "Serve a WOFF2 source with a matching format(), name one family, and choose \
+                   font-display deliberately: swap shows text at once and may shift layout, \
+                   optional keeps the fallback on slow connections.")
+          faces;
+        (* Stylesheets lfm cannot read (another origin) may use any preloaded font. *)
+        let unknown_css = ref false and preloads = ref 0 in
+        for i = 0 to Dom.length d - 1 do
+          if Dom.is d i t_link && not (Dom.inactive d i) then begin
+            let href = Option.value ~default:"" (Dom.attr d i "href") in
+            if rel d i "stylesheet" && (Ctx.page c).asset (resolve href) = None then
+              unknown_css := true
+          end
+        done;
+        for i = 0 to Dom.length d - 1 do
+          if Dom.is d i t_link && (not (Dom.inactive d i)) && rel d i "preload" then begin
+            let href = Option.value ~default:"" (Dom.attr d i "href") in
+            let url = resolve href in
+            let faces = Hashtbl.find_all used url in
+            let as_ = Option.value ~default:"" (Dom.attr d i "as") in
+            if not (Text.equal_ci as_ "font") then
+              begin if faces <> [] then
+                Ctx.report c fonts ~el:i
+                  (Printf.sprintf
+                     "This preload of a font the CSS uses has as=%s; CSS reuses only as=font."
+                     (Text.quote as_))
+                  ~fix:"Set as=\"font\" with crossorigin, or drop the preload."
+              end
+            else begin
+              incr preloads;
               let problems = ref [] in
               let say p = problems := p :: !problems in
-              if f.family = "" then say "no valid font-family, so no text can use this face";
-              if f.sources = [] then say "no valid src (url() or local()), so the face never loads";
-              let urls =
-                List.filter_map
-                  (function
-                    | Lfm_native.Style.Url { url; format } -> Some (url, format) | _ -> None)
-                  f.sources
-              in
-              let woff2 = ref false and unread = ref false in
-              List.iter
-                (fun (url, format) ->
-                  if String.starts_with ~prefix:"woff2" (String.lowercase_ascii format) then
-                    woff2 := true;
-                  match kind_of url with
-                  | Some (Some k) ->
-                      if k = Woff2 then woff2 := true;
-                      if format <> "" && not (matches format k) then
-                        say
-                          (Printf.sprintf
-                             "format(%s) disagrees with the %s bytes of %s, so browsers may skip it"
-                             (Text.quote format) (kind_name k) (Filename.basename url))
-                  | Some None ->
-                      say
-                        (Printf.sprintf "%s is not a font file browsers read"
-                           (Filename.basename url))
-                  | None -> unread := true)
-                urls;
-              if urls <> [] then begin
-                (match f.display with
-                | "" | "auto" | "block" ->
-                    say
-                      (Printf.sprintf
-                         "font-display is %s, so text stays invisible while the font loads"
-                         (if f.display = "" then "auto (not set)" else f.display))
-                | _ -> ());
-                if (not !woff2) && not !unread then say "no WOFF2 source, the smallest format"
-              end;
-              if !problems <> [] then
-                let where =
-                  if f.sheet = base_url || f.sheet = "" then ""
-                  else
-                    let path =
-                      match Href.parse f.sheet with Ok h -> h.path | Error _ -> f.sheet
-                    in
-                    Printf.sprintf " in %s line %d" path f.line
-                in
-                Ctx.report c fonts
-                  ?el:(if f.owner >= 0 then Some f.owner else None)
-                  (Printf.sprintf "@font-face %s%s: %s."
-                     (if f.family = "" then "(unnamed)" else f.family)
-                     where
-                     (String.concat "; " (List.rev !problems)))
-                  ~fix:
-                    "Serve a WOFF2 source with a matching format(), name one family, and choose \
-                     font-display deliberately: swap shows text at once and may shift layout, \
-                     optional keeps the fallback on slow connections.")
-            faces;
-          (* Stylesheets lfm cannot read (another origin) may use any preloaded font. *)
-          let unknown_css = ref false and preloads = ref 0 in
-          for i = 0 to Dom.length d - 1 do
-            if Dom.is d i t_link && not (Dom.inactive d i) then begin
-              let href = Option.value ~default:"" (Dom.attr d i "href") in
-              if rel d i "stylesheet" && (Ctx.page c).asset (resolve href) = None then
-                unknown_css := true
-            end
-          done;
-          for i = 0 to Dom.length d - 1 do
-            if Dom.is d i t_link && (not (Dom.inactive d i)) && rel d i "preload" then begin
-              let href = Option.value ~default:"" (Dom.attr d i "href") in
-              let url = resolve href in
-              let faces = Hashtbl.find_all used url in
-              let as_ = Option.value ~default:"" (Dom.attr d i "as") in
-              if not (Text.equal_ci as_ "font") then
-                begin if faces <> [] then
-                  Ctx.report c fonts ~el:i
-                    (Printf.sprintf
-                       "This preload of a font the CSS uses has as=%s; CSS reuses only as=font."
-                       (Text.quote as_))
-                    ~fix:"Set as=\"font\" with crossorigin, or drop the preload."
-                end
-              else begin
-                incr preloads;
-                let problems = ref [] in
-                let say p = problems := p :: !problems in
-                (match Dom.attr d i "crossorigin" with
-                | _ when not (Dom.has d i "crossorigin") ->
-                    say "no crossorigin, so CSS cannot reuse it and the font downloads twice"
-                | Some v when Text.equal_ci (String.trim v) "use-credentials" ->
-                    say "crossorigin=use-credentials, but CSS fetches fonts anonymously"
-                | _ -> ());
-                (match (Dom.attr d i "type", kind_of url) with
-                | Some t, Some (Some k) when not (mime_matches t k) ->
-                    say
-                      (Printf.sprintf "type=%s disagrees with its %s bytes, so browsers may skip it"
-                         (Text.quote t) (kind_name k))
-                | _ -> ());
-                if faces = [] then
-                  begin if not !unknown_css then
-                    say "no @font-face of the page loads this URL, so it is downloaded for nothing"
-                  end
-                else if
-                  List.exists
-                    (fun (f : Lfm_native.Style.face) ->
-                      f.unicode_range <> "" || f.conditional
-                      || List.exists
-                           (function Lfm_native.Style.Local _ -> true | _ -> false)
-                           f.sources)
-                    faces
-                then
+              (match Dom.attr d i "crossorigin" with
+              | _ when not (Dom.has d i "crossorigin") ->
+                  say "no crossorigin, so CSS cannot reuse it and the font downloads twice"
+              | Some v when Text.equal_ci (String.trim v) "use-credentials" ->
+                  say "crossorigin=use-credentials, but CSS fetches fonts anonymously"
+              | _ -> ());
+              (match (Dom.attr d i "type", kind_of url) with
+              | Some t, Some (Some k) when not (mime_matches t k) ->
                   say
-                    "its face is chosen by unicode-range, local() or a condition, which a preload \
-                     bypasses";
-                if !problems <> [] then
-                  Ctx.report c fonts ~el:i
-                    ("Font preload: " ^ String.concat "; " (List.rev !problems) ^ ".")
-                    ~fix:
-                      "Preload only fonts needed immediately, with as=\"font\", crossorigin and \
-                       the exact URL the CSS uses."
-              end
+                    (Printf.sprintf "type=%s disagrees with its %s bytes, so browsers may skip it"
+                       (Text.quote t) (kind_name k))
+              | _ -> ());
+              if faces = [] then
+                begin if not !unknown_css then
+                  say "no @font-face of the page loads this URL, so it is downloaded for nothing"
+                end
+              else if
+                List.exists
+                  (fun (f : Lfm_native.Style.face) ->
+                    f.unicode_range <> "" || f.conditional
+                    || List.exists
+                         (function Lfm_native.Style.Local _ -> true | _ -> false)
+                         f.sources)
+                  faces
+              then
+                say
+                  "its face is chosen by unicode-range, local() or a condition, which a preload \
+                   bypasses";
+              if !problems <> [] then
+                Ctx.report c fonts ~el:i
+                  ("Font preload: " ^ String.concat "; " (List.rev !problems) ^ ".")
+                  ~fix:
+                    "Preload only fonts needed immediately, with as=\"font\", crossorigin and the \
+                     exact URL the CSS uses."
             end
-          done;
-          if !preloads > 2 then
-            Ctx.report c fonts
-              (Printf.sprintf
-                 "%d font preloads compete with the CSS and the largest image for the first screen."
-                 !preloads)
-              ~fix:"Keep at most two: the faces the first screen shows.")
+          end
+        done;
+        if !preloads > 2 then
+          Ctx.report c fonts
+            (Printf.sprintf
+               "%d font preloads compete with the CSS and the largest image for the first screen."
+               !preloads)
+            ~fix:"Keep at most two: the faces the first screen shows.")
 
 (* ── perf.font-assets: the files themselves ── *)
 

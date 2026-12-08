@@ -131,17 +131,11 @@ type page = {
   c : Ctx.t;
   d : Dom.t;
   metas : (string * int) list;  (** Every <meta> outside templates, by key, in order. *)
-  base : Href.t option;
 }
 
 let meta p k = List.filter_map (fun (k', i) -> if k' = k then Some i else None) p.metas
 let value p k = match meta p k with i :: _ -> String.trim (attr p.d i "content") | [] -> ""
-
-let resolve p v =
-  match (p.base, Href.parse (String.trim v)) with
-  | _, Ok u -> Some u
-  | Some b, Error _ -> Result.to_option (Href.parse ~base:b (String.trim v))
-  | None, Error _ -> None
+let resolve p v = Ctx.resolve p.c v
 
 (* A URL fetched from the platform's servers: absolute, public; for navigation a #fragment may stay. *)
 let public ?(https = false) ?(navigation = false) v =
@@ -152,8 +146,7 @@ let public ?(https = false) ?(navigation = false) v =
   | Error _ -> false
 
 (* What lfm ships at a URL: its bytes, for platform payloads and media. *)
-let shipped p v =
-  Option.bind (resolve p v) (fun u -> (Ctx.page p.c).asset (Href.href (Href.without_fragment u)))
+let shipped p v = Ctx.asset_at p.c v
 
 let url_error p el rule v what ~https =
   Ctx.report p.c rule ~el
@@ -347,10 +340,7 @@ let images p =
 
 (* The real size of a share image lfm ships. *)
 let real_size p v =
-  match
-    Option.bind (resolve p v) (fun u ->
-        (Ctx.page p.c).shipped (Href.href (Href.without_fragment u)))
-  with
+  match Ctx.shipped_at p.c v with
   | Some { pixels = Some wh; _ } -> Some wh
   | _ -> Option.bind (shipped p v) (fun b -> Option.bind (Image_head.read b) (fun h -> h.size))
 
@@ -523,10 +513,7 @@ let discord_check p =
             url_error p el discord href "The Discord JSON link" ~https:false;
             None)
           else begin
-            (match
-               ( Option.bind (Page.base (Ctx.page p.c)) (fun u -> Result.to_option (Href.parse u)),
-                 Href.parse href )
-             with
+            (match (Ctx.url p.c, Href.parse href) with
             | Some base, Ok u when not (related (Href.host_string base) (Href.host_string u)) ->
                 bad "The Discord JSON is on an unrelated host."
                   "Serve it from the page's host, a parent domain or a subdomain."
@@ -795,12 +782,7 @@ let check =
             if Dom.is d i t_meta && not (Dom.in_template d i) then Some (key d i, i) else None)
           (List.init (Dom.length d) Fun.id)
       in
-      let base =
-        Option.bind
-          (match Styles.base c with Some b -> Some b | None -> Page.base (Ctx.page c))
-          (fun u -> Result.to_option (Href.parse u))
-      in
-      let p = { c; d; metas; base } in
+      let p = { c; d; metas } in
       discovery_check p;
       media_check p;
       player_check p;

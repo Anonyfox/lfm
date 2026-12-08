@@ -98,7 +98,7 @@ let is_prop key names = List.exists (fun n -> List.mem key (schema n)) names
 
 let analyse c =
   let d = Ctx.dom c in
-  let base = match Styles.base c with Some b -> Some b | None -> Page.base (Ctx.page c) in
+  let base = Some (Href.href (Ctx.base c)) in
   let blocks =
     List.filter_map
       (fun i ->
@@ -390,7 +390,7 @@ let merged nodes =
 
 let canonical c =
   let d = Ctx.dom c in
-  let base = Option.bind (Page.base (Ctx.page c)) (fun u -> Result.to_option (Href.parse u)) in
+  let base = Ctx.url c in
   List.find_map
     (fun i ->
       if

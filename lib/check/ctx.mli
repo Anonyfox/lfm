@@ -38,3 +38,22 @@ module Fact : sig
   (** The fact for this page, computed on first use. A fact that needs itself, directly or through
       others, raises [Invalid_argument] naming it. *)
 end
+
+(** {1 Where the page is} *)
+
+val url : t -> Lfm_base.Href.t option
+(** The page's own address (where it is served, else its configured URL); [None] when the site has
+    no URL. *)
+
+val base : t -> Lfm_base.Href.t
+(** What its references resolve against: {!url}, else the address it was styled at, else a stand-in
+    origin, the one a site without a URL has its files known under. *)
+
+val resolve : t -> string -> Lfm_base.Href.t option
+(** A reference as the browser reads it: absolute as written, else against {!base}. *)
+
+val asset_at : t -> string -> string option
+(** The bytes lfm ships at a reference (fragment dropped); [None] for another origin's file. *)
+
+val shipped_at : t -> string -> Page.shipped option
+(** The size (and a raster's pixels) of what lfm ships at a reference. *)
