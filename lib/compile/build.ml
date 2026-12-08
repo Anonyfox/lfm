@@ -23,30 +23,6 @@ let output_dir : Discover.project -> string = function
 
 (* ── Components: each named as a template identifier, parsed, structured, its inputs inferred ── *)
 
-let components root names =
-  List.fold_left
-    (fun (acc, errs) name ->
-      let dir = Filename.concat (Filename.concat root "_shared") name in
-      let file = Filename.concat dir (name ^ ".html") in
-      match Lfm_tmpl.Check.component_name name with
-      | Error (what, fix) -> (acc, Rule.at Compile_rules.component_name dir what ~fix :: errs)
-      | Ok () -> (
-          match Fs.read file with
-          | None ->
-              ( acc,
-                Rule.at Compile_rules.component_missing file
-                  (Printf.sprintf "_shared/%s/ has no %s.html." name name)
-                  ~fix:(Printf.sprintf "Add %s.html, or remove the folder." name)
-                :: errs )
-          | Some src -> (
-              match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
-              | Error d -> (acc, d :: errs)
-              | Ok nodes -> (
-                  match Lfm_tmpl.Check.infer ~name ~file nodes with
-                  | Ok c -> (c :: acc, errs)
-                  | Error ds -> (acc, List.rev_append ds errs)))))
-    ([], []) names
-
 (* ── Config strings: where each was written, and the set an external link must come from ── *)
 
 (* Per page, each config string and the folders of the files that supplied it (5.4); and every string
@@ -77,56 +53,6 @@ let config_strings (loaded : Model.page_in list) =
   in
   (dirs, Hashtbl.mem declared)
 
-(* ── Rendering one page: the fields it reads, the components it used, its tree or findings ── *)
-
-let render_page ~site ~site_shape ~comps (p : Discover.page) page_v =
-  let warnings = ref [] in
-  let used = ref [] and fields = ref [] and calls = ref None and empty = ref [] in
-  let file = Filename.concat p.dir "page.html" in
-  let result =
-    match Fs.read file with
-    | None ->
-        Error
-          [
-            (if Sys.file_exists file then
-               Rule.at Compile_rules.page_missing file "page.html cannot be read."
-                 ~fix:"Check the file's permissions."
-             else
-               Rule.at Compile_rules.page_missing file "The page has no page.html."
-                 ~fix:"Add page.html, the page's template.");
-          ]
-    | Some src -> (
-        match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
-        | Error d -> Error [ d ]
-        | Ok nodes -> (
-            fields := Lfm_tmpl.Check.fields nodes;
-            calls := Some (Lfm_tmpl.Check.calls nodes);
-            match
-              Lfm_tmpl.Check.page ~file ~page:page_v ~site:site_shape ~components:comps nodes
-            with
-            | _ :: _ as ds -> Error ds
-            | [] -> (
-                let env =
-                  Lfm_tmpl.Render.make_env
-                    ~globals:[ ("page", page_v); ("site", site) ]
-                    ~site ~components:comps
-                    ~record:(fun n -> if not (List.mem n !used) then used := n :: !used)
-                    ~warn:(fun d -> empty := d :: !empty)
-                    ()
-                in
-                match Lfm_tmpl.Render.render env ~file nodes with
-                | Ok html -> (
-                    (* Structured data from config, into the head (5.7). *)
-                    match Jsonld.place env ~file:(Filename.concat p.dir "lfm.json") page_v html with
-                    | Ok (html, w) ->
-                        (* A component rendered many times warns as often: each once. *)
-                        warnings := w @ List.sort_uniq compare !empty;
-                        Ok (html, !used)
-                    | Error ds -> Error ds)
-                | Error d -> Error [ d ])))
-  in
-  (!fields, !calls, result, !warnings)
-
 (* public/ in each page and _public/ at a site's root, with the folder each ships to. *)
 let public_folders : Discover.project -> (string * string) list = function
   | Standalone p -> [ (Filename.concat p.dir "public", "") ]
@@ -152,7 +78,9 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     fun (p : Discover.page) -> Hashtbl.mem t p.path
   in
   let whole_site = List.length scope = List.length pages in
-  let comps, comp_errs = match root with Some r -> components r comp_names | None -> ([], []) in
+  let comps, comp_errs =
+    match root with Some r -> Rendering.components r comp_names | None -> ([], [])
+  in
   let root_cfg, root_errs =
     match Project.root_config project with Ok c -> (c, []) | Error ds -> (None, ds)
   in
@@ -216,56 +144,22 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* ── Render: every page, in parallel; only the scope reports and ships ── *)
   let rendered =
     Prof.stage "render" (fun () ->
-        if root_errs <> [] || model.findings <> [] then []
+        if root_errs <> [] || model.findings <> [] then Rendering.none
         else
-          Lfm_par.map par
-            (fun ((p : Discover.page), v) ->
-              let fields, calls, r, w = render_page ~site:model.site ~site_shape ~comps p v in
-              (p, v, (fields, calls), r, w))
+          Rendering.run ~par ~site:model.site ~site_shape ~comps
+            ~whole:
+              (List.length model.pages = List.length pages
+              && List.for_all (fun ((p : Discover.page), _) -> in_scope p) model.pages)
             model.pages)
   in
   let read_fields = Hashtbl.create 128 in
   let note f = Hashtbl.replace read_fields f () in
-  List.iter (fun (c : Lfm_tmpl.Component.t) -> List.iter note (Lfm_tmpl.Check.fields c.nodes)) comps;
-  List.iter (fun (_, _, (fields, _), _, _) -> List.iter note fields) rendered;
-  (* template.unused: when the whole site compiles and every page parsed, a component no page and no
-     component calls, in any branch. *)
-  let unused_components =
-    let calls = List.map (fun (_, _, (_, c), _, _) -> c) rendered in
-    if
-      rendered = []
-      (* Every page of the site rendered, none lost to its config: only then is a component that
-         no call reaches unused. *)
-      || List.length rendered <> List.length pages
-      || (not (List.for_all (fun ((p : Discover.page), _) -> in_scope p) model.pages))
-      || List.exists Option.is_none calls
-    then []
-    else
-      let called = Hashtbl.create 32 in
-      List.iter (List.iter (fun n -> Hashtbl.replace called n ())) (List.filter_map Fun.id calls);
-      List.iter
-        (fun (c : Lfm_tmpl.Component.t) ->
-          List.iter
-            (fun n -> if n <> c.name then Hashtbl.replace called n ())
-            (Lfm_tmpl.Check.calls c.nodes))
-        comps;
-      List.filter_map
-        (fun (c : Lfm_tmpl.Component.t) ->
-          if Hashtbl.mem called c.name then None
-          else
-            Some
-              (Rule.at Lfm_tmpl.Tmpl_rules.unused c.file
-                 (Printf.sprintf "No page or component calls %s." c.name)
-                 ~fix:
-                   (Printf.sprintf "Call %s(…) where it belongs, or delete _shared/%s/." c.name
-                      c.name)))
-        comps
-  in
+  List.iter note rendered.fields;
   let render_warnings =
-    unused_components
+    rendered.unused
     @ List.concat_map
-        (fun ((p : Discover.page), _, _, _, w) -> if in_scope p then w else [])
-        rendered
+        (fun (r : Rendering.page) -> if in_scope r.page then r.warnings else [])
+        rendered.pages
   in
   (* ── Assemble: CSS, JS and every referenced file ── *)
   let assets =
@@ -274,20 +168,30 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           ~base_path:(Url.base_path base_url) ~site_url:base_url ~site:model.site ~site_shape
           ~read:note
           (List.filter_map
-             (fun ((p : Discover.page), v, _, r, _) ->
-               match r with
+             (fun (r : Rendering.page) ->
+               match r.result with
                | Ok (html, used) ->
-                   Some { Assets.page = p; config_dirs = config_dirs p.path; html; value = v; used }
+                   Some
+                     {
+                       Assets.page = r.page;
+                       config_dirs = config_dirs r.page.path;
+                       html;
+                       value = r.value;
+                       used;
+                     }
                | Error _ -> None)
-             rendered))
+             rendered.pages))
   in
   let assembled = Hashtbl.create 64 in
   List.iter (fun (path, html) -> Hashtbl.replace assembled path html) assets.pages;
   let rendered =
     List.map
-      (fun ((p : Discover.page), _, _, r, _) ->
-        (p, Result.map (fun _ -> Option.value ~default:[] (Hashtbl.find_opt assembled p.path)) r))
-      rendered
+      (fun (r : Rendering.page) ->
+        ( r.page,
+          Result.map
+            (fun _ -> Option.value ~default:[] (Hashtbl.find_opt assembled r.page.path))
+            r.result ))
+      rendered.pages
   in
   (* ── Links against the page graph ── *)
   let link_pages =
