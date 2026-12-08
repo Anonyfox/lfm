@@ -59,10 +59,10 @@ let around project run =
 (* The verdict of the sources as they are: stored, or compiled now under the site's lock. Waiting
    for another compile usually means it compiled these very sources: after a wait the digest is
    taken again and a verdict it stored is reused, so parallel hooks of one edit compile once. *)
-let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) project =
+let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) ?(fresh = false) project =
   let root = State.root project in
   let digest = Sources.digest project in
-  match Verdict.find root digest with
+  match if fresh then None else Verdict.find root digest with
   | Some v -> Ok (v, `Stored)
   | None -> (
       let waited = ref false in
@@ -72,7 +72,7 @@ let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) projec
       in
       let locked () =
         let digest = if !waited then Sources.digest project else digest in
-        match if !waited then Verdict.find root digest else None with
+        match if !waited && not fresh then Verdict.find root digest else None with
         | Some v -> (v, `Stored)
         | None ->
             let t0 = Unix.gettimeofday () in

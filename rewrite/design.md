@@ -3547,10 +3547,22 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      `/` redirects there when no page serves it. One terminal line per change; a second `lfm dev` on
      the site prints the running URL; Ctrl-C leaves nothing behind. Checked in a browser: the overlay,
      the reload when the error is fixed (10 ms), the stylesheet swap (5 ms).
-   - **Open in step 4**: recompiling only the pages a change affects, with templates, stylesheets
-     and layouts kept in memory (the whole site recompiles now; a small site takes 5 to 30 ms, the
-     150-page bench about 150); a child that finishes cold image encodes so the hook never waits on
-     them; the pinned list of open problems in the terminal. `/_dev/`'s frames, Lighthouse-like
+   - **Compiles again in one process (2026-12-08).** lfm dev and the agent service keep, in memory
+     only, what is pure and expensive, under a key of everything it was computed from (`Memo`,
+     generational: a run keeps exactly what it used):
+     - each page's verification (the oracle, Blitz styles, the rule catalogue), keyed by its tree,
+       config, concept, URL and the stylesheets not named by content; scripts and files the checks
+       read outside `_assets/` are recorded and compared again before reuse;
+     - the esbuild bundle, keyed by the request and valid while every file esbuild read keeps its
+       stamp (kept only when each was older than the build, as git treats racy files);
+     - whether each source is canonical, by path and stamp.
+
+     `lfm dev` compiles fresh at start so its first save is warm. A save on the 150-page bench went
+     from about 150 ms to 48–57 ms end to end in `lfm dev` (45 ms in process); a one-shot compile is
+     unchanged (A/B 226 vs 221 ms). Public files now join the files pages load before verify, so a
+     page's public stylesheet is styled and checked (it was not).
+   - **Open in step 4**: a child that finishes cold image encodes so the hook never waits on them;
+     the pinned list of open problems in the terminal. `/_dev/`'s frames, Lighthouse-like
      scores and intensity wait for steps 6 and 8, deliverable previews for step 7.
 5. **Skills, research and concept checks**, site-level concept included.
    **Progress (2026-12-07):**

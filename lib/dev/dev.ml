@@ -349,7 +349,7 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~print proje
                  cleanup ();
                  Unix._exit 0));
           Fun.protect ~finally:cleanup @@ fun () ->
-          match Lfm_agent.Service.verdict ~par project with
+          match Lfm_agent.Service.verdict ~par ~fresh:true project with
           | Error why -> Failed ("cannot compile the site: " ^ why)
           | Ok (v, _) -> (
               t.verdict <- Some v;

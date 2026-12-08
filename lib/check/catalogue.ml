@@ -23,17 +23,16 @@ let checks =
 
 let engine = Engine.plan checks
 
+let run_page p =
+  let findings, ctx = Engine.run_ctx engine p in
+  (findings, Site.summarize ctx)
+
+let site ?sitemap summaries =
+  Site.check summaries @ match sitemap with Some xml -> Site.sitemap summaries xml | None -> []
+
 let run_site ?(par = Lfm_par.sequential) ?sitemap pages =
-  let per =
-    Lfm_par.map par
-      (fun p ->
-        let findings, ctx = Engine.run_ctx engine p in
-        (findings, Site.summarize ctx))
-      pages
-  in
-  let summaries = List.map snd per in
-  List.concat_map fst per @ Site.check summaries
-  @ match sitemap with Some xml -> Site.sitemap summaries xml | None -> []
+  let per = Lfm_par.map par run_page pages in
+  List.concat_map fst per @ site ?sitemap (List.map snd per)
 
 let levels config =
   let t = Hashtbl.create 8 in

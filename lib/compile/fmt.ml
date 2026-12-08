@@ -9,21 +9,22 @@ let page_files =
 
 (* Every template and config file of the pages a run covers, the site's root and components with
    them, in a stable order. *)
-let files (project : D.project) =
-  let exists f = Sys.file_exists f && not (Sys.is_directory f) in
+let candidates (project : D.project) =
   let of_page (p : D.page) = List.map (Filename.concat p.dir) page_files in
-  List.filter exists
-    (match project with
-    | Standalone p -> of_page p
-    | Site { root; pages; scope; components } ->
-        Filename.concat root "lfm-root.json"
-        :: List.concat_map
-             (fun n ->
-               List.map
-                 (fun ext -> Filename.concat root (Printf.sprintf "_shared/%s/%s%s" n n ext))
-                 [ ".html"; ".css"; ".js" ])
-             components
-        @ List.concat_map of_page (List.filter (fun (p : D.page) -> List.mem p.path scope) pages))
+  match project with
+  | Standalone p -> of_page p
+  | Site { root; pages; scope; components } ->
+      Filename.concat root "lfm-root.json"
+      :: List.concat_map
+           (fun n ->
+             List.map
+               (fun ext -> Filename.concat root (Printf.sprintf "_shared/%s/%s%s" n n ext))
+               [ ".html"; ".css"; ".js" ])
+           components
+      @ List.concat_map of_page (List.filter (fun (p : D.page) -> List.mem p.path scope) pages)
+
+let files project =
+  List.filter (fun f -> Sys.file_exists f && not (Sys.is_directory f)) (candidates project)
 
 let json f = Filename.check_suffix f ".json"
 
@@ -85,17 +86,41 @@ let run project =
 
 (* What compile tells about formatting: each file fmt would change, one finding each, the same
    message so the report collapses them. *)
+(* Whether each file was canonical, by its path and stamp: in lfm dev only a saved file is read and
+   judged again. A file stamped within a second of the run may still change under the same stamp, so
+   it is judged but not kept. *)
+let known : bool Memo.t = Memo.create ()
+
 let unformatted ?(par = Lfm_par.sequential) project =
+  let started = Unix.gettimeofday () in
+  Fun.protect ~finally:(fun () -> Memo.advance known) @@ fun () ->
   Lfm_par.map ~light:true par
     (fun file ->
-      match Fs.read file with
-      | Some src when not (formatted file src) ->
-          Some
-            (Rule.at Compile_rules.unformatted file "This file is not in lfm fmt's canonical form."
-               ~fix:
-                 "Run lfm fmt on the site or page; it changes only how tags and config are written.")
-      | _ -> None)
-    (files project)
+      match Fs.stamp file with
+      | None -> None
+      | Some st -> (
+          let key = Printf.sprintf "%s\000%d\000%h\000%d" file st.size st.mtime st.ino in
+          let ok =
+            match Memo.find known key ~valid:(fun _ -> true) with
+            | Some ok -> Some ok
+            | None ->
+                Option.map
+                  (fun src ->
+                    let ok = formatted file src in
+                    if st.mtime < started -. 1. then Memo.add known key ok;
+                    ok)
+                  (Fs.read file)
+          in
+          match ok with
+          | Some false ->
+              Some
+                (Rule.at Compile_rules.unformatted file
+                   "This file is not in lfm fmt's canonical form."
+                   ~fix:
+                     "Run lfm fmt on the site or page; it changes only how tags and config are \
+                      written.")
+          | _ -> None))
+    (candidates project)
   |> List.filter_map Fun.id
 
 (* ── Tests ── *)

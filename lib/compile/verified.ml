@@ -1,0 +1,146 @@
+(* Pages verified: each page's shipped bytes read as a browser reads them (the oracle), styled by Blitz,
+   and checked by the rule catalogue. The result of a page is kept in memory (Memo) under a key of
+   everything it was computed from; what it read that is not named by its content is recorded with
+   it and compared again before it is reused. *)
+open Lfm_base
+module Html = Lfm_html.Html
+
+type dep = Asset of string | Shipped of string
+
+type t = {
+  bytes : string;
+  repairs : Diagnostic.t list;
+  compaction : Diagnostic.t list;
+  findings : Diagnostic.t list;
+  summary : Lfm_check.Site.summary;
+  style_error : Diagnostic.t list;
+  deps : (dep * Digest.t) list;
+}
+
+type run = { pages : (string * t) list; engine : Diagnostic.t list }
+
+let memo : t Memo.t = Memo.create ()
+let find key ~valid = Memo.find memo key ~valid
+let advance () = Memo.advance memo
+let digest v = Digest.string (Marshal.to_string v [])
+
+let fingerprint ~asset ~shipped = function
+  | Asset url -> digest (asset url : string option)
+  | Shipped url -> digest (shipped url : Lfm_check.Page.shipped option)
+
+let valid ~asset ~shipped v =
+  List.for_all (fun (d, fp) -> Digest.equal (fingerprint ~asset ~shipped d) fp) v.deps
+
+let located file (d : Diagnostic.t) =
+  match d.location with Some l -> l.file = file | None -> false
+
+(* The oracle over the pages; a page the browser reads differently is read again plain: if that reads
+   right, compaction was at fault (an lfm bug) and the page ships plain. Rare, so tried only then. *)
+let read ~par (pages : Oracle.page list) =
+  let repairs, reads = Prof.stage "oracle" (fun () -> Oracle.check ~par pages) in
+  let suspects =
+    List.filter (fun (p : Oracle.page) -> List.exists (located p.file) repairs) pages
+  in
+  if suspects = [] then (repairs, reads, [])
+  else
+    let plain =
+      List.map (fun (p : Oracle.page) -> { p with bytes = Html.to_string p.tree }) suspects
+    in
+    let plain_repairs, plain_reads = Oracle.check ~par plain in
+    let fine =
+      List.filter_map
+        (fun (r : Oracle.read) ->
+          if List.exists (located r.page.file) plain_repairs then None else Some (r.page.file, r))
+        plain_reads
+    in
+    let fixed file = List.assoc_opt file fine in
+    ( List.filter
+        (fun (d : Diagnostic.t) ->
+          match d.location with Some l -> fixed l.file = None | None -> true)
+        repairs,
+      List.map (fun (r : Oracle.read) -> Option.value ~default:r (fixed r.page.file)) reads,
+      List.map
+        (fun (file, _) ->
+          Rule.at Compile_rules.compaction file
+            "The compact form of this page would be read differently, so it ships uncompacted."
+            ~fix:"Report this page to lfm: compaction must never change a page.")
+        fine )
+
+let run ?(par = Lfm_par.sequential) ~base ~files ~asset ~shipped ~page ~served misses =
+  if misses = [] then { pages = []; engine = [] }
+  else
+    let repairs, reads, compaction = read ~par (List.map snd misses) in
+    let styles, engine =
+      Prof.stage "styles" @@ fun () ->
+      match
+        Lfm_native.Style.compute ~par ~files ~props:Lfm_check.Styles.names
+          (List.filter_map
+             (fun (r : Oracle.read) ->
+               Option.map
+                 (fun url -> (r.page.file, { Lfm_native.Style.html = r.page.bytes; base = url }))
+                 (served r.page.file))
+             reads)
+      with
+      | Ok docs -> (docs, [])
+      | Error e ->
+          ( [],
+            [
+              Rule.report Compile_rules.engine ("The style engine failed: " ^ e)
+                ~fix:"Report this to lfm.";
+            ] )
+    in
+    (* Files named by their content need no record: the page's bytes name them. *)
+    let assets_url = base ^ "/" ^ Output.assets ^ "/" in
+    let checked =
+      Prof.stage "check" @@ fun () ->
+      Lfm_par.map par
+        (fun (r : Oracle.read) ->
+          let file = r.page.file in
+          let deps = ref [] in
+          let record dep url v =
+            if not (String.starts_with ~prefix:assets_url url) then deps := (dep, digest v) :: !deps;
+            v
+          in
+          let asset' url = record (Asset url) url (asset url)
+          and shipped' url = record (Shipped url) url (shipped url) in
+          let style, style_error =
+            match List.assoc_opt file styles with
+            | Some (Ok d) -> (Some d, [])
+            | Some (Error e) ->
+                ( None,
+                  [
+                    Rule.at Compile_rules.engine file ("The style engine failed: " ^ e)
+                      ~fix:
+                        "Report this to lfm with the page; the rules that read styles did not run.";
+                  ] )
+            | None -> (None, [])
+          in
+          let findings, summary =
+            Lfm_check.Catalogue.run_page (page r style ~asset:asset' ~shipped:shipped')
+          in
+          ( r,
+            style,
+            {
+              bytes = r.page.bytes;
+              repairs = List.filter (located file) repairs;
+              compaction = List.filter (located file) compaction;
+              findings;
+              summary;
+              style_error;
+              deps = List.sort_uniq compare !deps;
+            } ))
+        reads
+    in
+    let pages =
+      List.map2
+        (fun (key, _) ((r : Oracle.read), style, v) ->
+          (* Only a complete answer is kept: the parser and the style engine both answered. *)
+          if r.at <> None && style <> None then Memo.add memo key v;
+          (key, v))
+        misses checked
+    in
+    {
+      pages;
+      engine =
+        engine @ List.filter (fun (d : Diagnostic.t) -> d.location = None) (repairs @ compaction);
+    }

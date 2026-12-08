@@ -22,6 +22,9 @@ type result = {
           [lfm check] applies to the same page as deployed. *)
   briefs : Brief.page list;
       (** Each page in scope: the research and concept it stands on, and its phase (section 12). *)
+  verified : int;
+      (** Pages parsed, styled and checked by this compile; the others in scope answered from what
+          this process verified before (unchanged inputs). *)
   images : Media.stats;
       (** The image cache, the entries this build used (swept after a full publish, 6.3), and the
           encode work (6.4). *)

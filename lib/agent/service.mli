@@ -10,9 +10,11 @@ val verdict :
   ?par:Lfm_par.t ->
   ?on_wait:(unit -> unit) ->
   ?wait:float ->
+  ?fresh:bool ->
   Lfm_site.Discover.project ->
   (Verdict.t * [ `Stored | `Compiled ], string) result
 (** The verdict of the sources as they are now: the stored one, or a compile's under the site's
     lock. [Error] says why the lock could not be had within [wait] seconds (default 60): another
     compile held it, or it cannot be made. A verdict a compile stored while this one waited is
-    reused. *)
+    reused. With [fresh], the sources compile whatever is stored: lfm dev's first compile, which
+    also fills the process's memory of verified pages and bundles. *)

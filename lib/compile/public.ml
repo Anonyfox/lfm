@@ -47,7 +47,7 @@ let collect ~root ~folders (outputs : Output.t list) =
                   (Printf.sprintf "%s is a symlink to %s, outside the site." shown real)
                   "Copy the file in instead of linking to it."
                 :: !findings
-          | _ when String.starts_with ~prefix:"_assets/" (key path) ->
+          | _ when String.starts_with ~prefix:(Output.assets ^ "/") (key path) ->
               (* lfm names everything there by its content: a file kept under the same name would
                  never be replaced when it changes. *)
               findings :=

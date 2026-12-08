@@ -1,5 +1,12 @@
 let read f = try Some (In_channel.with_open_bin f In_channel.input_all) with Sys_error _ -> None
 
+type stamp = { size : int; mtime : float; ino : int }
+
+let stamp f =
+  match Unix.stat f with
+  | st -> Some { size = st.st_size; mtime = st.st_mtime; ino = st.st_ino }
+  | exception Unix.Unix_error _ -> None
+
 (* A component that exists as a file is an error here, where it is, not a confusing one later. *)
 let rec mkdir_p d =
   if d <> "" && d <> "." && d <> "/" && Sys.file_exists d && not (Sys.is_directory d) then

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -78,6 +79,7 @@ type response struct {
 	Outputs  []output            `json:"outputs"`
 	Entries  map[string]string   `json:"entries"` // entry id -> output path
 	Imports  map[string][]string `json:"imports"` // output path -> chunks it imports
+	Inputs   []string            `json:"inputs"`  // files read from disk, absolute: what a cached answer depends on
 	Errors   []message           `json:"errors"`
 	Warnings []message           `json:"warnings"`
 }
@@ -147,7 +149,7 @@ func lfm_js_bundle(req *C.uchar, length C.size_t, outLen *C.size_t) (answer *C.u
 }
 
 func bundle(r request) response {
-	resp := response{Outputs: []output{}, Entries: map[string]string{}, Imports: map[string][]string{}, Errors: []message{}, Warnings: []message{}}
+	resp := response{Outputs: []output{}, Entries: map[string]string{}, Imports: map[string][]string{}, Inputs: []string{}, Errors: []message{}, Warnings: []message{}}
 	cwd, err := os.Getwd()
 	if err != nil {
 		resp.Error = "no working folder: " + err.Error()
@@ -261,6 +263,7 @@ func bundle(r request) response {
 		resp.Outputs = append(resp.Outputs, output{Path: rel, code: f.Contents})
 	}
 	var meta struct {
+		Inputs  map[string]struct{} `json:"inputs"`
 		Outputs map[string]struct {
 			EntryPoint string `json:"entryPoint"`
 			Imports    []struct {
@@ -284,6 +287,17 @@ func bundle(r request) response {
 		r2, _ := filepath.Rel(filepath.Clean(r.Outdir), abs)
 		return r2
 	}
+	// The files esbuild read from disk; rendered entries and modules came from memory.
+	for in := range meta.Inputs {
+		abs := in
+		if !filepath.IsAbs(in) {
+			abs = filepath.Join(cwd, in)
+		}
+		if _, ok := byPath[abs]; !ok {
+			resp.Inputs = append(resp.Inputs, abs)
+		}
+	}
+	sort.Strings(resp.Inputs)
 	for out, m := range meta.Outputs {
 		o := rel(out)
 		if m.EntryPoint != "" {

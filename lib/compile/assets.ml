@@ -122,6 +122,47 @@ type kind =
 
 type item = { shared : bool; code : string; kind : kind }
 
+(* ── JS bundles kept between compiles of one process: the same request answers the same while the
+   files esbuild read from disk are unchanged ── *)
+
+let bundles : (N.Js.result * (string * Fs.stamp option) list) Memo.t = Memo.create ()
+
+let bundle ~splitting ~outdir ~root ~modules entries =
+  let key =
+    Digest.to_hex
+      (Digest.string
+         (Marshal.to_string
+            ( splitting,
+              outdir,
+              root,
+              List.map (fun (e : N.Js.entry) -> (e.id, e.path, e.code, e.loader)) (modules @ entries)
+            )
+            []))
+  in
+  let valid (_, stamps) = List.for_all (fun (f, s) -> Fs.stamp f = s) stamps in
+  let r =
+    match Memo.find bundles key ~valid with
+    | Some (r, _) -> Ok r
+    | None ->
+        let started = Unix.gettimeofday () in
+        let r = N.Js.bundle ~minify:true ~splitting ~outdir ~root ~modules entries in
+        (* Kept only when every file read was older than the build: one written while esbuild read it
+           could hold other bytes than its stamp says. An answer with errors is not kept either: what
+           it failed on may not be a file it read. *)
+        (match r with
+        | Ok js when js.errors = [] ->
+            let stamps = List.map (fun f -> (f, Fs.stamp f)) js.inputs in
+            if
+              List.for_all
+                (function _, Some (st : Fs.stamp) -> st.mtime < started -. 1. | _, None -> false)
+                stamps
+            then Memo.add bundles key (js, stamps)
+        | _ -> ());
+        r
+  in
+  Memo.advance bundles;
+  r
+
 let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base_path ~site_url
     ~site ~site_shape ~read:note (pages : page_in list) =
   let root = Option.map (fun r -> Fs.absolute r) root and outdir = Fs.absolute outdir in
@@ -130,7 +171,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
   in
   let findings = ref [] in
   let add ds = findings := List.rev_append ds !findings in
-  let asset_url name = base_path ^ "_assets/" ^ name in
+  let asset_url name = base_path ^ Output.asset name in
   (* Nothing outside the site is read for its CSS and JS: the site's root, or a standalone page's
      own folder. *)
   let bounds =
@@ -354,8 +395,8 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
   let js =
     match
       Prof.stage "  js" (fun () ->
-          N.Js.bundle ~minify:true ~splitting:(mode <> Compact)
-            ~outdir:(Filename.concat outdir "_assets")
+          bundle ~splitting:(mode <> Compact)
+            ~outdir:(Filename.concat outdir Output.assets)
             ~root:bounds ~modules entries)
     with
     | Ok js -> js
@@ -413,7 +454,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
       (fun p ->
         let files = ref [] and found = ref [] in
         let file name bytes =
-          files := ("_assets/" ^ name, bytes) :: !files;
+          files := (Output.asset name, bytes) :: !files;
           asset_url name
         in
         let styles =

@@ -9,6 +9,7 @@ type result = {
   outputs : output list;
   entries : (string * string) list;
   imports : (string * string list) list;
+  inputs : string list;
   errors : problem list;
   warnings : problem list;
 }
@@ -24,7 +25,7 @@ let enc w (e : entry) =
       ("loader", `String (loader_name e.loader));
     ]
 
-let empty = { outputs = []; entries = []; imports = []; errors = []; warnings = [] }
+let empty = { outputs = []; entries = []; imports = []; inputs = []; errors = []; warnings = [] }
 
 let bundle ~minify ~splitting ~outdir ~root ?(modules = []) (entries : entry list) =
   if entries = [] then Ok empty
@@ -61,6 +62,7 @@ let bundle ~minify ~splitting ~outdir ~root ?(modules = []) (entries : entry lis
               (fun (k, x) -> match x with `String s -> (k, s) | _ -> malformed "entries")
               (obj "entries");
           imports = List.map (fun (k, x) -> (k, string_list x)) (obj "imports");
+          inputs = (match opt "inputs" v with Some x -> string_list x | None -> []);
           errors = problems "errors" v;
           warnings = problems "warnings" v;
         })

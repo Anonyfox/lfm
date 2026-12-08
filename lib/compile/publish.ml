@@ -45,7 +45,7 @@ let link_or_copy src dst =
 let size f = match Unix.stat f with st -> Some st.st_size | exception Unix.Unix_error _ -> None
 
 (* Everything under _assets/ is named by its content: the same name and size is the same file. *)
-let assets = "_assets"
+let assets = Output.assets
 let in_assets path = String.starts_with ~prefix:(assets ^ "/") path
 
 (* Where the new output is built. Beside the live folder, normally: it then replaces the folder whole.

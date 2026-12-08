@@ -3,6 +3,13 @@
 val read : string -> string option
 (** A whole file; [None] when it cannot be read. *)
 
+type stamp = { size : int; mtime : float; ino : int }
+(** What the filesystem says of a file without reading it: size, modification time and inode. The
+    trust lfm places in an unchanged file everywhere (the source digest, cached results). *)
+
+val stamp : string -> stamp option
+(** [None] when the file cannot be stat'ed. *)
+
 val write_atomic : string -> string -> unit
 (** Write beside the target and rename over it: readers see the old file or the new, never half. The
     parent folder is created. Raises [Sys_error] when it cannot be written. *)

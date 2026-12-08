@@ -14,6 +14,9 @@ type result = {
   entries : (string * string) list;  (** Entry id to its output path. *)
   imports : (string * string list) list;
       (** Output path to the outputs it loads, statically or through [import()]. *)
+  inputs : string list;
+      (** The files esbuild read from disk, absolute (an entry's imports, npm packages); rendered
+          entries and modules came from memory. What the same request's answer depends on. *)
   errors : Engine.problem list;
   warnings : Engine.problem list;
 }
