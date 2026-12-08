@@ -170,6 +170,25 @@ let rec equal a b =
            x
   | _ -> a = b
 
+(* Whether the value's ( and [ close in order, each within it: an open one would swallow the rest of
+   the stylesheet into the declaration (url( with no ")"), a stray closer would end the one around it. *)
+let balanced s =
+  let n = String.length s in
+  let rec go i open_ =
+    if i = n then open_ = []
+    else
+      match (s.[i], open_) with
+      | (('(' | '[') as c), _ -> go (i + 1) (c :: open_)
+      | ')', '(' :: rest | ']', '[' :: rest -> go (i + 1) rest
+      | (')' | ']'), _ -> false
+      | _ -> go (i + 1) open_
+  in
+  go 0 []
+
+(* A printed value's "&" in the text a URL's scheme is read from: it is escaped, so it starts no
+   reference, and it is no character a scheme has either. *)
+let value_amp = '\000'
+
 let attr_of loc v name =
   match v with
   | V.Map m -> List.assoc_opt name m
@@ -547,6 +566,7 @@ and css_check loc s =
            | _ -> false)
          s
     || Lfm_base.Text.contains s "/*" || Lfm_base.Text.contains s "*/"
+    || not (balanced s)
   then
     fail Tmpl_rules.render loc
       (Printf.sprintf "The value %s could break out of its CSS declaration." (Lfm_base.Text.quote s))
@@ -554,8 +574,11 @@ and css_check loc s =
        property's simple value."
   else s
 
-(* Allowed URL schemes in attributes (5.5): relative, #, http(s), mailto, tel. *)
+(* Allowed URL schemes in attributes (5.5): relative, #, http(s), mailto, tel. [v] is the value as
+   the browser reads it: the author's text as written, where "&" starts a character reference, and
+   each printed value unescaped, its "&" marked as [value_amp] (escaping makes it a plain "&"). *)
 and url_check loc attr v =
+  let shown = String.map (fun c -> if c = value_amp then '&' else c) v in
   let candidates =
     if attr = "srcset" then
       List.map
@@ -566,8 +589,9 @@ and url_check loc attr v =
   List.iter
     (fun u ->
       (* What decides the scheme is read after the browser decodes character references:
-         "&#106;avascript:" and "javascript&colon;" are javascript:. A reference there is refused;
-         past the first / ? or # it is part of a path or query, which no scheme reads. *)
+         "&#106;avascript:" and "javascript&colon;" are javascript:. A reference the author wrote
+         there is refused; past the first / ? or # it is part of a path or query, which no scheme
+         reads. *)
       let rec cut i =
         if i = String.length u || u.[i] = '/' || u.[i] = '?' || u.[i] = '#' then i else cut (i + 1)
       in
@@ -575,7 +599,7 @@ and url_check loc attr v =
       if String.contains head '&' then
         fail Tmpl_rules.render loc
           (Printf.sprintf "%s=%s holds a character reference where its scheme is read." attr
-             (Lfm_base.Text.quote v))
+             (Lfm_base.Text.quote shown))
           "Write the URL's start without & references: a path, #fragment, or https://…";
       match String.index_opt u ':' with
       | Some i when not (String.exists (fun c -> c = '/' || c = '?' || c = '#') (String.sub u 0 i))
@@ -584,7 +608,8 @@ and url_check loc attr v =
           if not (List.mem scheme [ "http"; "https"; "mailto"; "tel" ]) then
             fail Tmpl_rules.render loc
               (Printf.sprintf "%s=%s uses the scheme %s:, which a page link must not." attr
-                 (Lfm_base.Text.quote v) scheme)
+                 (Lfm_base.Text.quote shown)
+                 (String.map (fun c -> if c = value_amp then '&' else c) scheme))
               "Use a relative path, #fragment, http(s), mailto or tel."
       | _ -> ())
     candidates
@@ -602,24 +627,35 @@ and attrs env sc (al : Structure.attr list) =
       | Structure.Attr { name; value = None; _ } -> [ (name, None) ]
       | Structure.Attr { name; value = Some parts; loc } ->
           let lname = String.lowercase_ascii name in
-          let dynamic = List.exists (function Structure.Hole _ -> true | _ -> false) parts in
+          (* Each part as written ([true]) or as a printed value, unescaped. *)
+          let pieces =
+            List.map
+              (function
+                | Structure.Lit s -> (true, s)
+                | Structure.Hole e ->
+                    let v = scalar e.loc ~where:("the " ^ name ^ " attribute") (eval env sc e) in
+                    (false, if lname = "style" then css_check e.loc v else v))
+              parts
+          in
+          if Placement.url_attr lname && List.exists (fun (lit, _) -> not lit) pieces then
+            url_check loc name
+              (String.concat ""
+                 (List.map
+                    (fun (lit, s) ->
+                      if lit then s else String.map (fun c -> if c = '&' then value_amp else c) s)
+                    pieces));
           let plain =
             String.concat ""
               (List.map
-                 (function
+                 (fun (lit, s) ->
                    (* The value is written between double quotes: a '"' the author wrote in a
                       single-quoted or unquoted value would end it, so it becomes &#34;. *)
-                   | Structure.Lit s ->
-                       if String.contains s '"' then
-                         String.concat "&#34;" (String.split_on_char '"' s)
-                       else s
-                   | Structure.Hole e ->
-                       let v = scalar e.loc ~where:("the " ^ name ^ " attribute") (eval env sc e) in
-                       let v = if lname = "style" then css_check e.loc v else v in
-                       Html.escape_text v)
-                 parts)
+                   if not lit then Html.escape_text s
+                   else if String.contains s '"' then
+                     String.concat "&#34;" (String.split_on_char '"' s)
+                   else s)
+                 pieces)
           in
-          if dynamic && Placement.url_attr lname then url_check loc name plain;
           [ (name, Some plain) ]
       | Structure.Attr_if { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
@@ -936,10 +972,16 @@ let%fixture ctx_page =
       ("data", V.Str "data:text/html,x");
       ("ok", V.Str "/pricing/#faq");
       ("mail", V.Str "mailto:a@b.c");
+      ("apos", V.Str "o'neil.html");
+      ("amp", V.Str "a&b.html");
+      ("amp_scheme", V.Str "java&script:x");
       ("color", V.Str "red");
       ("star", V.Str "*x");
       ("slash", V.Str "1/");
       ("css", V.Str "red;}body{display:none");
+      ("paren", V.Str "url(x");
+      ("bracket", V.Str "a]");
+      ("calc", V.Str "calc((1px + 2px) * var(--x))");
       ("n", V.Int 3);
       ("xs", V.List [ V.Int 1; V.Str "<" ]);
       ("m", V.Map [ ("k", V.Bool true) ]);
@@ -977,6 +1019,10 @@ let%test "URL attributes refuse unsafe schemes" =
   && Result.is_error (rc {|<a href="&#106;avascript:{{ page.color }}"></a>|})
   && Result.is_error (rc {|<a href="javascript&colon;{{ page.color }}"></a>|})
   && rc {|<a href="/p?a=1&amp;b={{ page.n }}"></a>|} = Ok {|<a href="/p?a=1&amp;b=3"></a>|}
+  (* a value's own characters are checked as the browser reads them, not as escaped *)
+  && rc {|<a href="{{ page.apos }}"></a>|} = Ok {|<a href="o&#39;neil.html"></a>|}
+  && rc {|<a href="{{ page.amp }}"></a>|} = Ok {|<a href="a&amp;b.html"></a>|}
+  && Result.is_error (rc {|<a href="{{ page.amp_scheme }}"></a>|})
 
 let%test "CSS values cannot break out of their declaration" =
   rc {|<p style="color: {{ page.color }}"></p><style>a{color:{{ page.color }}}</style>|}
@@ -989,6 +1035,12 @@ let%test "CSS values cannot break out of their declaration" =
   && rc_fix "<style>a{color:{{ page.css }}}</style>"
      = "Keep CSS values plain (a colour, a length, a URL path); pass anything else as a custom \
         property's simple value."
+  (* an open parenthesis or bracket would swallow what follows it; a balanced one is a value *)
+  && Result.is_error (rc "<style>a{background:{{ page.paren }}}</style>")
+  && Result.is_error (rc {|<p style="color: {{ page.paren }}"></p>|})
+  && Result.is_error (rc "<style>a{grid-area:{{ page.bracket }}}</style>")
+  && rc "<style>a{width:{{ page.calc }}}</style>"
+     = Ok "<style>a{width:calc((1px + 2px) * var(--x))}</style>"
 
 let%test "component output never lands in an attribute (refused before rendering)" =
   match tpl {|<a title="{{ 'x' if page.n else pill(label='y') }}"></a>|} with
