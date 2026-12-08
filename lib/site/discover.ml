@@ -15,6 +15,7 @@ type project =
   | Standalone of page
   | Site of { root : string; pages : page list; scope : string list; components : string list }
 
+let template (p : page) = Filename.concat p.dir "page.html"
 let known_underscore = [ "_shared"; "_output"; "_distribution"; "_public"; "_research" ]
 
 (* Files a root or group folder may hold besides pages: lfm's own and the site's agent files. *)

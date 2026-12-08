@@ -546,7 +546,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         let body = List.filter_map (function `Body n -> Some n | `Head _ -> None) nodes in
         let html, head_ok = if head = [] then (html, true) else Refs.append_to "head" head html in
         let html, body_ok = if body = [] then (html, true) else Refs.append_to "body" body html in
-        let page_file = Filename.concat p.page.dir "page.html" in
+        let page_file = Lfm_site.Discover.template p.page in
         if not head_ok then
           found :=
             Rule.at Compile_rules.inject page_file "The page has CSS but no <head> to link it from."

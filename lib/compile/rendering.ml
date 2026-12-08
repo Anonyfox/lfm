@@ -46,7 +46,7 @@ let components root names =
 let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
   let warnings = ref [] in
   let used = ref [] and fields = ref [] and calls = ref None and empty = ref [] in
-  let file = Filename.concat p.dir "page.html" in
+  let file = Discover.template p in
   let result =
     match Fs.read file with
     | None ->

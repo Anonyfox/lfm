@@ -114,7 +114,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   let model = Prof.stage "model" (fun () -> Model.build ~root:root_cfg loaded) in
   (* What each page's config sets for the checks, read once, by its template. An offer or a copy
      policy the root declares is reported once, not once per page. *)
-  let template (p : Discover.page) = Filename.concat p.dir "page.html" in
+  let template = Discover.template in
   let settings, settings_findings =
     let t = Hashtbl.create 64 and found = ref [] in
     List.iter
@@ -200,18 +200,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         Result.to_option
           (Result.map
              (fun html ->
-               {
-                 Links.path = Model.served ~base_url ~slash p.path;
-                 file = Filename.concat p.dir "page.html";
-                 html;
-               })
+               { Links.path = Model.served ~base_url ~slash p.path; file = template p; html })
              r))
       rendered
   in
   let scope_files = Hashtbl.create 64 in
   List.iter
-    (fun (p : Discover.page) ->
-      if in_scope p then Hashtbl.replace scope_files (Filename.concat p.dir "page.html") ())
+    (fun (p : Discover.page) -> if in_scope p then Hashtbl.replace scope_files (template p) ())
     pages;
   let link_findings =
     Prof.stage "links" (fun () ->

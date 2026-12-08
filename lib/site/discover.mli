@@ -21,6 +21,9 @@ type page = {
   dir : string;  (** Its folder. *)
 }
 
+val template : page -> string
+(** Its template, [page.html] in its folder: the file a page's findings point at. *)
+
 type project =
   | Standalone of page  (** A page with no root above it; it builds into its own [output/]. *)
   | Site of { root : string; pages : page list; scope : string list; components : string list }
