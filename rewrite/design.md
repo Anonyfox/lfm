@@ -3611,10 +3611,21 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - Looked at and left: the design rules' ancestor walk runs only for monospace elements, so a
        DOM pass would not pay; `Site` and `Text_check` already share the copy helpers, and what
        differs is their context (summaries per page, one text file).
-     - Still open: `Html.Safe` as a private string (escaped by construction); the engine's
-       per-element closures (measure under flambda first); `Model.base_url` as `Href.t`;
-       `Config.value` beside `Json_src.value`; `fsync` in `Fs.write_atomic`; `Fs.exchange`'s C
-       stub into `lfm_native` and `Color`/`Stock` below `lfm_concept` (section 10's direction).
+     - The open items, closed (2026-12-08):
+       - `Html.node` is private: text enters through `Html.escaped` or, named as HTML already,
+         `Html.source_text`, whose one production use is the template's own text.
+       - The engine's walk allocates nothing per element and computes the explainers once: the
+         catalogue's sequential pass over the bench went from about 79 to 71.5 ms
+         (`bench/engine_loop`).
+       - `Url.base` (origin and path, split once) replaces the base URL as a string where `""` meant
+         none; assets and media take it instead of a base path and a URL derived from it.
+       - `Fs.write_atomic ~durable` syncs the file and its folder for what only the user has
+         (`lfm fmt` rewriting a template, harness configs).
+       - Only `lfm_native` calls C (`Files.exchange`, `Term.width`); `Color` and `Stock` are
+         `lfm_palette`, below the catalogue and the concept checks.
+       - `Config.value` stays beside `Json_src.value`: it is a projection that adds each value's
+         file and source (root or page), and a shared parameterised type would cost type parameters
+         at every config match for about 30 lines of conversion.
 5. **Skills, research and concept checks**, site-level concept included.
    **Progress (2026-12-07):**
    - **Research** (`lfm_research`): the grammar, `research.format`, `.substance` and `.balance`, every
