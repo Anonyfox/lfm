@@ -36,3 +36,6 @@ val assemble :
 (** [root] is the site's root ([None] for a standalone page); [base] the site's URL, whose path the
     assets live under ([/docs/_assets/]). [read] is told every config field the CSS and JS templates
     read. *)
+
+val safe_inline : tag:string -> string -> string
+(** Code as the body of a [<style>] or [<script>]: nothing in it closes or confuses the element. *)

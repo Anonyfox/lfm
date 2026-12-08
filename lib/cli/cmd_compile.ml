@@ -33,7 +33,10 @@ let run ~json (p : Args.parsed) =
     ^ (if s.encoded = 0 then ""
        else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.encode_seconds)
     (* Loading hints lfm wrote, when it wrote any: a repair the report shows. *)
-    ^ if s.hinted = 0 then "" else Printf.sprintf " · hinted %s" (plural s.hinted "image")
+    ^ (if s.hinted = 0 then "" else Printf.sprintf " · hinted %s" (plural s.hinted "image"))
+    ^
+    if s.critical = 0 then ""
+    else Printf.sprintf " · critical CSS for %s" (plural s.critical "page")
   in
   let step = Lfm_compile.Compile.next s in
   let next = step.text in
@@ -42,7 +45,11 @@ let run ~json (p : Args.parsed) =
       r with
       data =
         (r.data
-        @ [ ("step", Lfm_compile.Compile.next_json step); ("hinted", `Int s.hinted) ]
+        @ [
+            ("step", Lfm_compile.Compile.next_json step);
+            ("hinted", `Int s.hinted);
+            ("critical", `Int s.critical);
+          ]
         @
         if s.briefs = [] then []
         else [ ("briefs", `List (List.map Lfm_compile.Brief.to_json s.briefs)) ]);

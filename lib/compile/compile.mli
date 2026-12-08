@@ -9,6 +9,7 @@ type summary = {
   encoded : int;  (** Image files encoded now (6.4). *)
   encode_seconds : float;  (** Time spent encoding them. *)
   hinted : int;  (** Images given loading hints ({!Build.result}). *)
+  critical : int;  (** Pages given critical CSS ({!Build.result}). *)
   briefs : Brief.page list;  (** Each page's research, concept and phase (section 12). *)
 }
 

@@ -69,12 +69,12 @@ struct DocOut {
 struct Response { docs: Vec<DocOut>, variants: usize }
 
 /// The compiler's files for one page, served to Blitz from memory: nothing is fetched.
-struct MemNet {
-    files: HashMap<String, bytes::Bytes>,
+pub(crate) struct MemNet {
+    pub(crate) files: HashMap<String, bytes::Bytes>,
     /// Some file names the colour scheme (see `names_scheme`).
-    scheme: bool,
+    pub(crate) scheme: bool,
     /// Some file mentions the reduced-motion preference.
-    reduce: bool,
+    pub(crate) reduce: bool,
 }
 
 /// The bytes of a `data:` URL: base64 or percent-encoded, after the first comma; `None` when it is
@@ -170,13 +170,13 @@ impl NetProvider for MemNet {
 /// Stylo's preferences as Blitz sets them (the properties browsers have that Servo keeps behind
 /// preferences: backdrop-filter, masks, scroll-behavior and more), before any property name is read;
 /// and SVG text drawn with the fallback, as every other text is, never with the system's fonts.
-fn prefs() {
+pub(crate) fn prefs() {
     let _ = blitz_dom::UserAgentStylesheet::default_sheet();
     blitz_dom::util::set_svg_fonts(vec![Arc::new(FALLBACK)]);
 }
 
 /// One font context for every document: the fallback registered once, never system fonts.
-fn font_context() -> parley::FontContext {
+pub(crate) fn font_context() -> parley::FontContext {
     static CX: OnceLock<parley::FontContext> = OnceLock::new();
     CX.get_or_init(|| {
         let mut cx = parley::FontContext {
@@ -218,7 +218,7 @@ impl Interner {
 }
 
 /// Every element in document order, template contents in their template's place.
-fn elements(doc: &BaseDocument) -> Vec<NodeId> {
+pub(crate) fn elements(doc: &BaseDocument) -> Vec<NodeId> {
     let mut out = Vec::new();
     let mut stack = vec![doc.root_node().id];
     // Children are pushed in reverse, so they come off the stack in order.
@@ -495,7 +495,7 @@ fn paint_order(doc: &BaseDocument) -> HashMap<NodeId, u32> {
 /// Container queries answer from each container's last layout: resolve again, restyling every
 /// container's subtree, until the containers' sizes settle (three rounds at most), so a query sees
 /// the size of this variant's layout, not the previous one's. Pages without containers pay nothing.
-fn settle_containers(doc: &mut BaseDocument, ids: &[NodeId]) {
+pub(crate) fn settle_containers(doc: &mut BaseDocument, ids: &[NodeId]) {
     use style::values::computed::ContainerType;
     let containers: Vec<NodeId> = ids.iter().copied().filter(|&id| {
         doc.get_node(id).and_then(|n| n.primary_styles()).is_some_and(|s| s.get_box().container_type != ContainerType::NORMAL)
@@ -938,13 +938,13 @@ fn hover_lifted(doc: &BaseDocument) -> Vec<NodeId> {
 fn variants(viewports: usize) -> usize { 2 * viewports + 1 }
 
 /// Whether anything can make reduced motion differ.
-fn names_motion(text: &[u8]) -> bool {
+pub(crate) fn names_motion(text: &[u8]) -> bool {
     text.windows(22).any(|w| w.eq_ignore_ascii_case(b"prefers-reduced-motion"))
 }
 
 /// Whether anything can make dark mode differ: a page or stylesheet that never names the colour
 /// scheme renders the same in dark as in light, as browsers do.
-fn names_scheme(text: &[u8]) -> bool {
+pub(crate) fn names_scheme(text: &[u8]) -> bool {
     let has = |n: &[u8]| text.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n));
     has(b"color-scheme") || has(b"light-dark")
 }

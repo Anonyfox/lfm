@@ -15,6 +15,7 @@ type result = {
   briefs : Brief.page list;
   verified : int;
   hinted : int;
+  critical : int;
   images : Media.stats;
 }
 
@@ -355,6 +356,38 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       model.pages;
     Hashtbl.find_opt t
   in
+  (* ── Critical CSS: the first screen's rules inline where that is verified ── *)
+  let shipped, critical_findings, critical =
+    Prof.stage "critical css" @@ fun () ->
+    let pages =
+      List.map
+        (fun ((p : Discover.page), tree, _) ->
+          let f = template p in
+          { Critical_css.file = f; url = Option.value ~default:"" (page_url f); tree })
+        shipped
+    in
+    let split, findings =
+      Critical_css.run ~par
+        ~scope:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
+        ~files:(Served.styles served)
+        (List.filter (fun (p : Critical_css.page) -> p.url <> "") pages)
+    in
+    (* Pages without a URL were left out; they keep their tree. *)
+    let by_file = Hashtbl.create 16 in
+    List.iter2
+      (fun (p : Critical_css.page) r -> Hashtbl.replace by_file p.file r)
+      (List.filter (fun (p : Critical_css.page) -> p.url <> "") pages)
+      split;
+    let shipped =
+      List.map
+        (fun ((p : Discover.page), tree, bytes) ->
+          match Hashtbl.find_opt by_file (template p) with
+          | Some (tree, true) -> (p, tree, Lfm_html.Html.compact tree)
+          | _ -> (p, tree, bytes))
+        shipped
+    in
+    (shipped, findings, List.length (List.filter (fun (_, s) -> s) split))
+  in
   let verified, fresh, engine =
     Verified.pages ~par
       ~scope:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
@@ -429,6 +462,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               match r with Error ds when in_scope p -> ds | _ -> [])
             rendered;
           render_warnings;
+          critical_findings;
           link_findings;
           repairs;
           compaction;
@@ -446,6 +480,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     verified = fresh;
     images = assets.images;
     hinted = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.hinted) 0 verified;
+    critical;
   }
 
 (* ── The result never depends on scheduling ── *)
@@ -978,4 +1013,77 @@ let%test
                       {|alt="Further down" width=600 height=315 loading=lazy|}
              | Link _ | Copy _ -> false)
            r.outputs
+  | None -> false
+
+let%test
+    "a blocking stylesheet ships its first screen's rules inline, verified [budget 600ms: one \
+     compile, styled twice]" =
+  let css =
+    ".hero{min-height:60vh;background:#123;color:#fff}.hero h1{font-size:2.5rem}.far{padding:4rem}"
+    ^ String.concat "" (List.init 300 (fun k -> Printf.sprintf ".u%d{color:#%03x}" k k))
+  in
+  match
+    compile_page
+      ~files:
+        [
+          ( "lfm.json",
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","assets":"efficient"}|}
+          );
+          ("page.css", css);
+          ( "page.html",
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body><main><section class="hero"><h1>The offer</h1><a href="#far">Read on</a></section><div style="height:2000px"></div><section class="far" id="far"><p>Later</p></section></main></body></html>|}
+          );
+        ]
+  with
+  | Some r ->
+      let page =
+        List.find_map
+          (fun (o : Output.t) ->
+            match o.body with Bytes b when Lfm_base.Text.contains b "<main>" -> Some b | _ -> None)
+          r.outputs
+      in
+      r.critical = 1
+      && (match page with
+        | Some b ->
+            let has = Lfm_base.Text.contains b in
+            has "<style>.hero{"
+            && has "media=print onload=\"this.media="
+            && has "<noscript><link rel=stylesheet"
+            && not (has ".u17{")
+        | None -> false)
+      && not
+           (List.exists
+              (fun (f : Lfm_base.Diagnostic.t) ->
+                Lfm_base.Rule_id.to_string f.rule = "critical.split")
+              r.findings)
+  | None -> false
+
+let%test
+    "a split that would change the first screen keeps the stylesheet blocking, and says why \
+     [budget 600ms: one compile, styled twice]" =
+  let css =
+    "body{margin:0}.row{display:grid;grid-template-columns:1fr \
+     auto}.wide{width:300px}.top{background:#123;color:#fff}"
+    ^ String.concat "" (List.init 300 (fun k -> Printf.sprintf ".u%d{color:#%03x}" k k))
+  in
+  match
+    compile_page
+      ~files:
+        [
+          ( "lfm.json",
+            {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","assets":"efficient"}|}
+          );
+          ("page.css", css);
+          ( "page.html",
+            {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body><main class="row"><h1 class="top">The offer</h1><div><div style="height:1200px"></div><p class="wide">Further down</p></div></main></body></html>|}
+          );
+        ]
+  with
+  | Some r ->
+      r.critical = 0
+      && List.exists
+           (fun (f : Lfm_base.Diagnostic.t) ->
+             Lfm_base.Rule_id.to_string f.rule = "critical.split"
+             && Lfm_base.Text.contains f.message "keeps blocking its first paint: at")
+           r.findings
   | None -> false

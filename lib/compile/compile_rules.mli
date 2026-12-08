@@ -20,6 +20,7 @@ val inject : Lfm_base.Rule.t
 val missing : Lfm_base.Rule.t
 val unformatted : Lfm_base.Rule.t
 val hint : Lfm_base.Rule.t
+val critical : Lfm_base.Rule.t
 val outside : Lfm_base.Rule.t
 val image : Lfm_base.Rule.t
 val sizes : Lfm_base.Rule.t

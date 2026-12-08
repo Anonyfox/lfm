@@ -23,6 +23,9 @@ type result = {
   hinted : int;
       (** Images given loading hints from where they render (lazy below the first screen, a high
           fetch priority for the phone's largest first image), in the pages verified now. *)
+  critical : int;
+      (** Pages whose blocking stylesheets were split, their first screen's rules inline
+          ({!Critical_css}). *)
   images : Media.stats;
       (** The image cache, the entries this build used (swept after a full publish, 6.3), and the
           encode work (6.4). *)

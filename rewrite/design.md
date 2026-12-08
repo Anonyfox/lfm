@@ -3860,6 +3860,28 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      before its percentiles are taken, so paper grain under a word averages out while a dark patch
      under part of it still counts (a horizon coaster's texture had read as 4.4:1).
 
+   **Slice 6b, critical CSS** (2026-12-08):
+   - A page that blocks on stylesheet files (they ship as files in `efficient` mode, or when large
+     or shared) gets the rules its first screen needs inline, and loads the files without blocking
+     (`media="print"`, switched to `all` on load; the links as they were inside `<noscript>`). An
+     automatic repair: "critical CSS for N pages" in the report, `critical` in `--json`.
+   - **Native, one call for every such page** (`critical.rs`): the page laid out with its full
+     stylesheets at the three widths; what any first screen shows, with every element around it,
+     is what the rules must style. A style rule stays when one of its selectors, dynamic
+     pseudo-classes and pseudo-elements taken off, matches such an element through Blitz's own
+     selector matching (a selector it cannot parse stays). Font faces, registered properties and
+     statements stay; keyframes stay when a kept rule names them; conditional rules keep the
+     children that stay. Several stylesheets are reduced each in place, so their cascade holds.
+   - **Verified, deterministic**: the page laid out again with each stylesheet replaced by its
+     critical rules; every element of each first screen must keep its box (as the screen shows it)
+     and paint the same values (fifty painted properties). Otherwise the files keep blocking and
+     **`critical.split`** (warning) names the element and what changed, such as a grid column sized
+     by content far below. When the first screen needs nearly everything, nothing is split and
+     nothing is said.
+   - The checks read the page as visitors see it once its stylesheet arrived: the style model takes
+     a split link as `media="all"`, its elements unchanged. Answers are kept in memory by
+     everything they are computed from.
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

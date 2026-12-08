@@ -81,7 +81,17 @@ let run ~par ~scope ~base ~files ~asset ~shipped ~page ~served misses =
           (List.filter_map
              (fun (r : Oracle.read) ->
                Option.map
-                 (fun url -> (r.page.file, { Lfm_native.Style.html = r.page.bytes; base = url }))
+                 (fun url ->
+                   (* A stylesheet split for the first screen counts as loaded: the checks read
+                      the page as visitors see it once it has arrived. *)
+                   let html =
+                     if not (Lfm_base.Text.contains r.page.bytes "this.media=") then r.page.bytes
+                     else
+                       let t = Critical_css.loaded r.page.tree in
+                       if List.exists (located r.page.file) compaction then Html.to_string t
+                       else Html.compact t
+                   in
+                   (r.page.file, { Lfm_native.Style.html; base = url }))
                  (served r.page.file))
              reads)
       with

@@ -174,6 +174,18 @@ let hint =
        ships is pointed at its address. Delete the hint: lfm loads the page's CSS and JavaScript \
        itself, and the first image of a page loads early with fetchpriority=\"high\" on its <img>."
 
+let critical =
+  Rule.define "critical.split" ~severity:warn
+    "The first screen paints from inlined critical CSS; the rest of the stylesheet does not block \
+     it."
+    ~help:
+      "Warns when lfm could not split a page's render-blocking stylesheet: laid out with only the \
+       rules its first screen needs, at 390, 768 or 1440 px wide, some element on that screen \
+       moved or painted differently, so the whole stylesheet keeps blocking the first paint. The \
+       message names the element and what changed. Usually a rule for something below the fold \
+       shapes the first screen (a grid column sized by far content, a sibling's width). Let the \
+       first screen's layout depend only on its own elements' rules."
+
 let sizes =
   Rule.define "images.sizes" ~severity:warn "A fluid image says how wide it shows."
     ~help:

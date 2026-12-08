@@ -22,6 +22,7 @@ extern byte *lfm_image_probe(const byte *, size_t, size_t *);
 extern byte *lfm_image_encode(const byte *, size_t, size_t *);
 extern byte *lfm_html5_parse(const byte *, size_t, size_t *);
 extern byte *lfm_style_compute(const byte *, size_t, size_t *);
+extern byte *lfm_critical_split(const byte *, size_t, size_t *);
 extern byte *lfm_regex_scan(const byte *, size_t, size_t *);
 extern byte *lfm_predict_measure(const byte *, size_t, size_t *);
 extern byte *lfm_watch_start(const byte *, size_t, size_t *);
@@ -154,6 +155,10 @@ value lfm_native_watch_start(value req) { return call(req, lfm_watch_start, lfm_
 value lfm_native_watch_next(value req) { return call(req, lfm_watch_next, lfm_rs_free); }
 
 value lfm_native_watch_stop(value req) { return call(req, lfm_watch_stop, lfm_rs_free); }
+
+value lfm_native_critical_split(value req) {
+  return call(req, lfm_critical_split, lfm_rs_free);
+}
 
 value lfm_native_style_compute(value req) {
   return call(req, lfm_style_compute, lfm_rs_free);

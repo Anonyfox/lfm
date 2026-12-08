@@ -16,6 +16,7 @@ module Js = Js
 module Image = Image
 module Html5 = Html5
 module Style = Style
+module Critical = Critical
 module Regex = Regex
 module Predict = Predict
 module Watch = Watch

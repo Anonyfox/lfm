@@ -11,6 +11,7 @@ type summary = {
   encoded : int;
   encode_seconds : float;
   hinted : int;
+  critical : int;
   briefs : Brief.page list;
 }
 
@@ -22,6 +23,7 @@ let no_work =
     encoded = 0;
     encode_seconds = 0.;
     hinted = 0;
+    critical = 0;
     briefs = [];
   }
 
@@ -33,6 +35,7 @@ let add a b =
     encoded = a.encoded + b.encoded;
     encode_seconds = a.encode_seconds +. b.encode_seconds;
     hinted = a.hinted + b.hinted;
+    critical = a.critical + b.critical;
     briefs = a.briefs @ b.briefs;
   }
 
@@ -73,6 +76,7 @@ let held ~par project =
       encoded = r.images.encoded;
       encode_seconds = r.images.seconds;
       hinted = r.hinted;
+      critical = r.critical;
       briefs = r.briefs;
     }
   in
