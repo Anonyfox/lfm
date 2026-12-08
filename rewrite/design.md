@@ -3821,6 +3821,26 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      --styled` times the style model and the catalogue apart for profiling.
    - **Checked on horizon**: the five contrast findings were all engine gaps above; none remains.
 
+   **Slice 5, engine gaps: closed, or named** (2026-12-08):
+   - **Closed**:
+     - **Container queries.** `@container` parsed only in Gecko builds and Blitz answered no
+       container size. The rule parses with Servo's preference on, `query_container_size` answers
+       each container's content box from its last layout, as Servo does, and a page with containers
+       is resolved again, restyling their subtrees, until their sizes settle (three rounds at most;
+       pages without containers pay nothing).
+     - **3D transforms** were dropped unless strictly 2D. Without perspective, a 3D transform is
+       flattened onto the page as browsers do outside a 3D rendering context: its matrix's 2D part,
+       so `rotateX(60deg)` paints half as tall.
+     - `@property`, `@scope` and `@starting-style`, which Chrome has and Stylo implements behind
+       Servo preferences, are on.
+   - **Named, until closed**: **`layout.unverified`** (warning) names each element that uses
+     subgrid (Taffy does not lay it out), a 3D perspective (projective, which an affine map cannot
+     hold) or an SVG filter through `filter: url()` (parsed now, so it is seen, but not painted).
+     `Frames.gap` marks the subtree; the layout checks leave geometry gaps out, contrast leaves
+     every gap out, so nothing there is judged on wrong geometry and nothing passes silently.
+   - **Checked on horizon**: weihnachtsfeier's hero photo uses `filter: url(#messinglicht)`, reported
+     as unverified.
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

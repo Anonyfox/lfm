@@ -70,7 +70,11 @@ pub fn resolve_2d_transform(
             // paints `rotateY(50deg)` narrower -- so dropping one is wrong. `is_2d()`
             // is closer than the flag, not the rule.
             // See: https://drafts.csswg.org/css-transforms-2/#3d-transform-rendering
-            .filter(|(t, _has_3d)| t.is_2d())
+            // lfm: flattened onto the page, as outside a 3d rendering context: without
+            // perspective (m14, m24 zero, m44 one) the projection of (x, y, 0, 1) is exactly the
+            // matrix's 2d part, so rotateX(60deg) paints half as tall (to be offered upstream).
+            // A perspective stays projective, which an affine map cannot hold.
+            .filter(|(t, _has_3d)| t.m14 == 0.0 && t.m24 == 0.0 && t.m44 == 1.0)
             .map(|(t, _)| {
                 // See: https://drafts.csswg.org/css-transforms-2/#two-dimensional-subset
                 // And https://docs.rs/kurbo/latest/kurbo/struct.Affine.html#method.new

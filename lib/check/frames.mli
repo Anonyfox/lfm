@@ -6,6 +6,13 @@
 
 type t
 
+type gap = {
+  feature : string;  (** What lfm cannot lay out or paint yet, as findings name it. *)
+  root : int;  (** The element that uses it; its whole subtree is affected. *)
+  geometry : bool;  (** Boxes there are unreliable; otherwise only what is painted is. *)
+}
+(** An engine gap (6.5): an area lfm reports as unverified instead of judging it. *)
+
 val make : Ctx.t -> Styles.variant -> t
 (** The variant's frame model, built once per page; the page must have styles ({!Styles.available}).
 *)
@@ -50,6 +57,10 @@ val visible : t -> int -> float * float * float * float -> (float * float * floa
 (** [visible t i r]: the part of [r] (a page rectangle of something inside element [i], such as a
     run of its text) that the boxes around [i] let show; boxes that clip their overflow cut it, a
     [clip-path: inset(50%)] (screen-reader text) hides it. [None] when nothing shows. *)
+
+val gap : t -> int -> gap option
+(** The gap the element is in, the outermost one around it: [subgrid] and a 3D perspective make
+    boxes unreliable, [filter: url()] what is painted. *)
 
 val inside : Dom.t -> int -> int -> bool
 (** [inside d outer i]: [i] is [outer] or in its subtree. *)

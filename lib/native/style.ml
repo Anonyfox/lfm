@@ -444,6 +444,23 @@ let%test "an element inline at one width and a block at another keeps no lines o
   let roots v = Array.to_list (Array.map (fun (t : text) -> t.root) (texts d ~variant:v)) in
   ys = yh && hs = hh && (not (List.mem span (roots 2))) && List.mem span (roots 0)
 
+let%test "container queries answer from the container's own layout; 3D transforms flatten" =
+  let d =
+    styled ~props:[ "width" ]
+      "<style>.c{container-type:inline-size;width:300px} @container \
+       (min-width:200px){#q{width:111px}} @container \
+       (min-width:400px){#r{width:99px}}</style><body style=margin:0><div class=c><div id=q \
+       style=\"height:5px\">a</div><div id=r style=\"width:50px;height:5px\">b</div></div><div \
+       style=\"width:100px;height:20px;transform:rotateX(60deg)\"></div>"
+  in
+  let divs = List.filter (fun i -> name_of d i = "div") (List.init (elements d) Fun.id) in
+  match divs with
+  | [ _; q; r; flat ] ->
+      let _, _, wq, _ = box d ~variant:0 q and _, _, wr, _ = box d ~variant:0 r in
+      let _, _, _, hf = box d ~variant:0 flat in
+      wq = 111. && wr = 50. && Float.abs (hf -. 10.) < 0.01
+  | _ -> false
+
 let%test "scripting is on, as in browsers: noscript in head holds text, so the trees align" =
   let d =
     styled ~props:[ "color" ]

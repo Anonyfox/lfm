@@ -43,6 +43,14 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.view-transitions.enabled", true);
         style_config::set_pref!("layout.css.writing-mode.text-orientation.enabled", true);
         style_config::set_pref!("layout.css.zoom.enabled", true);
+        // lfm: container queries, answered from each container's last layout (see dom.rs).
+        style_config::set_pref!("layout.css.container-queries.enabled", true);
+        // lfm: what browsers have and Stylo implements behind Servo preferences.
+        style_config::set_pref!("layout.css.properties-and-values.enabled", true);
+        style_config::set_pref!("layout.css.at-scope.enabled", true);
+        style_config::set_pref!("layout.css.starting-style-at-rules.enabled", true);
+        // lfm: subgrid parses, so a page that uses it is seen to; Taffy does not lay it out yet.
+        style_config::set_pref!("layout.css.grid-template-subgrid-value.enabled", true);
         style_config::set_pref!("layout.threads", -1);
     });
 }

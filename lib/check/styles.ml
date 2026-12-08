@@ -55,6 +55,9 @@ type prop =
   | Padding_top
   | Padding_bottom
   | Color_scheme
+  | Grid_template_columns
+  | Grid_template_rows
+  | Perspective
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -112,6 +115,9 @@ let index = function
   | Padding_top -> 51
   | Padding_bottom -> 52
   | Color_scheme -> 53
+  | Grid_template_columns -> 54
+  | Grid_template_rows -> 55
+  | Perspective -> 56
 
 (* Each prop's CSS name. *)
 let name = function
@@ -169,6 +175,9 @@ let name = function
   | Padding_top -> "padding-top"
   | Padding_bottom -> "padding-bottom"
   | Color_scheme -> "color-scheme"
+  | Grid_template_columns -> "grid-template-columns"
+  | Grid_template_rows -> "grid-template-rows"
+  | Perspective -> "perspective"
 
 (* Every prop, in the engine's order. *)
 let props =
@@ -227,6 +236,9 @@ let props =
     Padding_top;
     Padding_bottom;
     Color_scheme;
+    Grid_template_columns;
+    Grid_template_rows;
+    Perspective;
   ]
 
 let names = List.map name props

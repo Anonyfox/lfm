@@ -1,3 +1,5 @@
+type gap = { feature : string; root : int; geometry : bool }
+
 type t = {
   c : Ctx.t;
   v : Styles.variant;
@@ -14,6 +16,7 @@ type t = {
   clip : (float * float * float * float) array;
       (** What of the page the element can show: the intersection of every box around it that clips
           (overflow other than visible, a clip-path that hides all), as x0, y0, x1, y1. *)
+  gap : gap option array;
 }
 
 let inside d outer i = i >= outer && i <= Dom.last d outer
@@ -23,6 +26,39 @@ let alpha t i = t.alpha.(i)
 let pinned t i = t.pinned.(i)
 let chrome t i = t.chrome.(i)
 let paint t i = t.paint.(i)
+let gap t i = t.gap.(i)
+
+(* A 3D transform with perspective: [perspective()] in the list, or a [matrix3d()] whose
+   perspective terms (m14, m24, m44) are not those of a flat map. *)
+let projective transform =
+  Lfm_base.Text.contains transform "perspective("
+  ||
+  match String.index_opt transform '(' with
+  | Some k when String.starts_with ~prefix:"matrix3d(" (String.trim transform) -> (
+      let inner = String.sub transform (k + 1) (String.length transform - k - 1) in
+      let nums =
+        String.split_on_char ',' (String.map (function ')' -> ',' | ch -> ch) inner)
+        |> List.filter_map (fun x -> float_of_string_opt (String.trim x))
+      in
+      match nums with
+      | [ _; _; _; m14; _; _; _; m24; _; _; _; _; _; _; _; m44 ] ->
+          m14 <> 0. || m24 <> 0. || m44 <> 1.
+      | _ -> true)
+  | _ -> false
+
+(* What lfm cannot lay out or paint yet, where an element uses it: findings there would be
+   guesses, so the area is reported as unverified instead (6.5). *)
+let own_gap get =
+  let starts p prefix = String.starts_with ~prefix (String.trim (get p)) in
+  if starts Styles.Grid_template_columns "subgrid" || starts Styles.Grid_template_rows "subgrid"
+  then Some ("subgrid", true)
+  else if String.trim (get Styles.Perspective) <> "none" || projective (get Styles.Transform) then
+    Some ("3D perspective", true)
+  else if
+    Lfm_base.Text.contains (get Styles.Filter) "url("
+    || Lfm_base.Text.contains (get Styles.Backdrop_filter) "url("
+  then Some ("SVG filters (filter: url())", false)
+  else None
 
 let visible t i (x, y, w, h) =
   let x0, y0, x1, y1 = t.clip.(i) in
@@ -47,6 +83,7 @@ let build c v =
   let pinned = Array.make n (-1) and chrome = Array.make n false and paint = Array.make n (-1) in
   let everything = (Float.neg_infinity, Float.neg_infinity, Float.infinity, Float.infinity) in
   let clip = Array.make n everything in
+  let gap = Array.make n None in
   let stickies = ref [] and height = ref vh in
   (* Opacity by style row: elements styled alike share it. *)
   let opacity = Hashtbl.create 16 in
@@ -90,6 +127,12 @@ let build c v =
            (if cy then Float.max y0 by else y0),
            (if cx then Float.min x1 (bx +. bw) else x1),
            if cy then Float.min y1 (by +. bh) else y1 ));
+    gap.(i) <-
+      (match if p >= 0 then gap.(p) else None with
+      | Some g -> Some g
+      | None when rendered ->
+          Option.map (fun (feature, geometry) -> { feature; root = i; geometry }) (own_gap (get i))
+      | None -> None);
     let own_paint = Styles.paint c v i in
     paint.(i) <- (if own_paint >= 0 || p < 0 then own_paint else paint.(p));
     if rendered && not fixed.(i) then height := Float.max !height (y +. bh)
@@ -108,6 +151,7 @@ let build c v =
     chrome;
     paint;
     clip;
+    gap;
   }
 
 (* One model per page and screen, shared by every check that reads frames. *)

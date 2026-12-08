@@ -73,7 +73,17 @@ let contrast =
        readers in sunlight, on cheap screens and with weak eyes. Darken or lighten the text or its \
        ground, or give text over an image its own scrim."
 
-let rules = [ overflow; first_screen; small_text; split; covered; empty; contrast ]
+let unverified =
+  Rule.define "layout.unverified" ~severity:Severity.Warning
+    "Every part of the page is one lfm can lay out and paint, so its checks cover it."
+    ~help:
+      "Warns for areas that use what lfm's layout engine does not lay out or paint yet (subgrid, a \
+       3D perspective, SVG filters through filter: url()), naming the element and the feature. The \
+       layout, contrast and frame checks leave those areas out rather than judge them on wrong \
+       geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop \
+       width, or reach the same design without the feature; the warning goes once lfm covers it."
+
+let rules = [ overflow; first_screen; small_text; split; covered; empty; contrast; unverified ]
 
 (* What a finding says when the first screen lacks a heading: other checks that explain the cause
    (a heading that starts hidden, a page that is only a script's shell) match on it. *)
@@ -109,6 +119,9 @@ let legible m c v i =
   && Styles.get c v i Styles.Visibility = "visible"
   && not (Dom.closed (Ctx.dom c) i)
 
+(* Boxes lfm can trust: outside every area whose layout it cannot verify yet ([Frames.gap]). *)
+let settled m i = match Frames.gap m i with Some g -> not g.geometry | None -> true
+
 (* Elements markup keeps from every reader ([script], [hidden] text, [aria-hidden]…), once per
    page. *)
 let unseen =
@@ -134,10 +147,14 @@ let wide c v =
   else begin
     let width = ref vw and culprits = ref [] in
     let i = ref 0 and inside_culprit = ref (-1) in
+    let m = Frames.make c v in
     while !i < n do
       let k = !i in
-      if (not (Styles.rendered c v k)) || Styles.get c v k Styles.Position = "fixed" then
-        i := Dom.last d k + 1
+      if
+        (not (Styles.rendered c v k))
+        || Styles.get c v k Styles.Position = "fixed"
+        || not (settled m k)
+      then i := Dom.last d k + 1
       else begin
         let x, _, w, _ = Styles.box c v k in
         let right = x +. w in
@@ -221,9 +238,16 @@ let first_screen_check =
               let w, h = Styles.size v in
               (float_of_int w, float_of_int h)
             in
+            (* In an area lfm cannot lay out yet, the element counts as shown: that area is
+               reported as unverified, not as a missing heading. *)
             let shown i =
               let x, y, w, h = Styles.box c v i in
-              w > 2. && h > 2. && x < vw && x +. w > 0. && y < vh && y +. h > 0. && legible m c v i
+              (not (settled m i))
+              || w > 2. && h > 2. && x < vw
+                 && x +. w > 0.
+                 && y < vh
+                 && y +. h > 0.
+                 && legible m c v i
             in
             let heading = ref false and action = ref false in
             for i = 0 to n - 1 do
@@ -275,22 +299,21 @@ let small_check =
           (fun v ->
             let m = Frames.make c v in
             for i = 0 to n - 1 do
-              let text = own_text d i in
-              if
-                String.length (String.trim text) >= 2
-                && (not (Ctx.Fact.get c unseen).(i))
-                && legible m c v i
-              then
-                (* A box larger than 2 px: screen-reader helpers clipped to a pixel and what SVG
+              if settled m i && legible m c v i && not (Ctx.Fact.get c unseen).(i) then
+                let text = own_text d i in
+                if String.length (String.trim text) >= 2 then
+                  (* A box larger than 2 px: screen-reader helpers clipped to a pixel and what SVG
                    never paints ([defs], [title]) have none. The size is what renders: the font
                    size through every transform and an SVG's viewBox. *)
-                let _, _, w, h = Styles.box c v i in
-                if w > 2. && h > 2. then
-                  let size = Value.px0 (Styles.get c v i Styles.Font_size) *. Styles.scale c v i in
-                  if size > 0. && size < 9. then
-                    match Hashtbl.find_opt small i with
-                    | Some (s', _, _) when s' <= size -> ()
-                    | _ -> Hashtbl.replace small i (size, v, Text.squash text)
+                  let _, _, w, h = Styles.box c v i in
+                  if w > 2. && h > 2. then
+                    let size =
+                      Value.px0 (Styles.get c v i Styles.Font_size) *. Styles.scale c v i
+                    in
+                    if size > 0. && size < 9. then
+                      match Hashtbl.find_opt small i with
+                      | Some (s', _, _) when s' <= size -> ()
+                      | _ -> Hashtbl.replace small i (size, v, Text.squash text)
             done)
           screens;
         let found = Hashtbl.fold (fun i x acc -> (i, x) :: acc) small [] |> List.sort compare in
@@ -403,7 +426,11 @@ let split_check =
                           in
                           let el = if owner >= 0 then owner else t.root in
                           let value = Text.squash (String.sub t.text s (e - s)) in
-                          if Frames.alpha m el >= 0.15 && not (Hashtbl.mem seen (value, el)) then begin
+                          if
+                            Frames.alpha m el >= 0.15
+                            && settled m el
+                            && not (Hashtbl.mem seen (value, el))
+                          then begin
                             Hashtbl.replace seen (value, el) ();
                             found := (el, value, v) :: !found
                           end)
@@ -506,7 +533,8 @@ let covered_check =
             (* What can cover: solid boxes inside a pinned layer. *)
             let coverers =
               List.filter
-                (fun i -> Frames.pinned m i >= 0 && Frames.alpha m i > 0. && solid c v i)
+                (fun i ->
+                  Frames.pinned m i >= 0 && Frames.alpha m i > 0. && settled m i && solid c v i)
                 (List.init n Fun.id)
             in
             if coverers <> [] then begin
@@ -515,7 +543,9 @@ let covered_check =
                 Hashtbl.fold
                   (fun el rs acc ->
                     if
-                      Frames.pinned m el < 0 && legible m c v el && not (Ctx.Fact.get c unseen).(el)
+                      Frames.pinned m el < 0
+                      && settled m el && legible m c v el
+                      && not (Ctx.Fact.get c unseen).(el)
                     then (el, List.rev rs) :: acc
                     else acc)
                   runs []
@@ -667,14 +697,15 @@ let empty_check =
               let f = Frames.frame m ~scroll in
               let faint = ref false in
               let ok i =
-                (not (Frames.chrome m i))
-                && Styles.get c v i Styles.Visibility = "visible"
-                &&
-                let a = Frames.alpha m i in
-                if a >= 0.5 then true
-                else (
-                  if a >= 0.15 then faint := true;
-                  false)
+                (not (settled m i))
+                || (not (Frames.chrome m i))
+                   && Styles.get c v i Styles.Visibility = "visible"
+                   &&
+                   let a = Frames.alpha m i in
+                   if a >= 0.5 then true
+                   else (
+                     if a >= 0.15 then faint := true;
+                     false)
               in
               let legible =
                 List.exists
@@ -833,7 +864,9 @@ let contrast_check =
                     | Some (x, y, w, h) -> (
                         let r = { r with x; y; w; h } in
                         if
-                          r.w >= 4. && r.h >= 4. && wordy t.text r.start r.stop && legible m c v el
+                          r.w >= 4. && r.h >= 4. && wordy t.text r.start r.stop
+                          && Frames.gap m el = None
+                          && legible m c v el
                           && not (Ctx.Fact.get c unseen).(el)
                         then
                           let transparent_fill =
@@ -928,8 +961,49 @@ let contrast_check =
                  text a scrim or a solid ground of its own."
       end)
 
+(* ── layout.unverified ── *)
+
+let unverified_check =
+  Check.page "layout.unverified" [ unverified ] (fun c ->
+      if Styles.available c then begin
+        let d = Ctx.dom c in
+        let n = Dom.length d in
+        (* Each area once: the element that uses the feature, at any screen in light or dark. *)
+        let found = Hashtbl.create 4 in
+        List.iter
+          (fun v ->
+            let m = Frames.make c v in
+            for i = 0 to n - 1 do
+              match Frames.gap m i with
+              | Some g when g.root = i -> Hashtbl.replace found i g.feature
+              | _ -> ()
+            done)
+          Styles.all;
+        let all = Hashtbl.fold (fun i f acc -> (i, f) :: acc) found [] |> List.sort compare in
+        match all with
+        | [] -> ()
+        | (el, _) :: _ ->
+            let shown =
+              List.filteri (fun k _ -> k < 5) all
+              |> List.map (fun (i, f) -> Printf.sprintf "%s uses %s" (Dom.label d i) f)
+            in
+            let more =
+              match List.length all - 5 with
+              | k when k > 0 -> Printf.sprintf "; and %d more" k
+              | _ -> ""
+            in
+            Ctx.report c unverified ~el
+              (Printf.sprintf
+                 "Parts of the page are unverified, left out of the layout checks: %s%s."
+                 (String.concat "; " shown) more)
+              ~fix:
+                "Check these areas by eye in a browser at phone and desktop width, or reach the \
+                 same design without the feature; lfm judges them once its engine lays them out."
+      end)
+
 let checks =
   [
+    unverified_check;
     overflow_check;
     first_screen_check;
     small_check;
@@ -1213,3 +1287,23 @@ let%test "contrast: over gradients and images, the painted ground with the text 
           "<h1>Title</h1><div style=\"background:linear-gradient(#000,#222);padding:20px\"><p \
            style=\"color:#fff\">white on a dark gradient</p></div>")
        "layout.contrast"
+
+let%test "unverified: subgrid, perspective and SVG filters are named, and left out of the checks" =
+  says
+    (page
+       "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
+        class=cards style=\"display:grid;grid-column:1/3;grid-template-columns:subgrid\"><p \
+        style=\"width:900px\">wide inside the subgrid</p></div></div><div class=flip \
+        style=\"perspective:600px\">x</div><img alt=a style=\"filter:url(#warp)\" width=10 \
+        height=10>")
+    "layout.unverified"
+    "<div.cards> uses subgrid; <div.flip> uses 3D perspective; <img> uses SVG filters"
+  && quiet
+       (page
+          "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
+           style=\"display:grid;grid-column:1/3;grid-template-columns:subgrid\"><p \
+           style=\"width:900px\">wide inside the subgrid</p></div></div>")
+       "layout.overflow"
+  && quiet
+       (page "<h1>Title</h1><p>An ordinary page.</p><div style=\"transform:translateZ(0)\">z</div>")
+       "layout.unverified"
