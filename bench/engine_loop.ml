@@ -33,7 +33,9 @@ let () =
   let style () =
     match
       Lfm_native.Style.compute ~files ~props:Lfm_check.Styles.names
-        (List.map (fun (f, s) -> (f, { Lfm_native.Style.html = s; base = base ^ f })) sources)
+        (List.map
+           (fun (f, s) -> (f, { Lfm_native.Style.html = s; base = base ^ f; sheets = [] }))
+           sources)
     with
     | Ok l -> l
     | Error e -> failwith e

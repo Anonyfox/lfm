@@ -16,6 +16,7 @@ type t = {
   style_error : Diagnostic.t list;
   deps : (dep * Digest.t) list;
   hinted : int;
+  critical : bool;
 }
 
 type run = { pages : (string * t) list; engine : Diagnostic.t list }
@@ -74,26 +75,28 @@ let run ~par ~scope ~base ~files ~asset ~shipped ~page ~served misses =
   if misses = [] then { pages = []; engine = [] }
   else
     let repairs, reads, compaction = read ~par (List.map snd misses) in
+    (* The stylesheets each page blocks on: the style model splits them for its first screen. *)
+    let local =
+      let t = Hashtbl.create 16 in
+      List.iter (fun (f : Lfm_native.Style.file) -> Hashtbl.replace t f.url ()) files;
+      fun url ->
+        Hashtbl.mem t url && Filename.check_suffix (List.hd (String.split_on_char '?' url)) ".css"
+    in
+    let inputs =
+      List.filter_map
+        (fun (r : Oracle.read) ->
+          Option.bind (served r.page.file) (fun url ->
+              Result.to_option (Href.parse url)
+              |> Option.map (fun base ->
+                  let sheets = Critical_css.blocking ~base ~local r.page.tree in
+                  (r.page.file, (base, { Lfm_native.Style.html = r.page.bytes; base = url; sheets })))))
+        reads
+    in
     let styles, engine =
       Prof.stage "styles" @@ fun () ->
       match
         Lfm_native.Style.compute ~par ~files ~props:Lfm_check.Styles.names
-          (List.filter_map
-             (fun (r : Oracle.read) ->
-               Option.map
-                 (fun url ->
-                   (* A stylesheet split for the first screen counts as loaded: the checks read
-                      the page as visitors see it once it has arrived. *)
-                   let html =
-                     if not (Lfm_base.Text.contains r.page.bytes "this.media=") then r.page.bytes
-                     else
-                       let t = Critical_css.loaded r.page.tree in
-                       if List.exists (located r.page.file) compaction then Html.to_string t
-                       else Html.compact t
-                   in
-                   (r.page.file, { Lfm_native.Style.html; base = url }))
-                 (served r.page.file))
-             reads)
+          (List.map (fun (file, (_, input)) -> (file, input)) inputs)
       with
       | Ok docs -> (docs, [])
       | Error e ->
@@ -102,6 +105,58 @@ let run ~par ~scope ~base ~files ~asset ~shipped ~page ~served misses =
               Rule.report Compile_rules.engine ("The style engine failed: " ^ e)
                 ~fix:"Report this to lfm.";
             ] )
+    in
+    (* Critical CSS: each split page rewritten, read again as a browser reads it, and its model
+       realigned with the elements the rewrite inserted; a page the browser reads otherwise than
+       planned keeps its stylesheet blocking (an lfm bug, reported). *)
+    let reads, styles, critical, unsplit =
+      Prof.stage "critical css" @@ fun () ->
+      let split =
+        List.filter_map
+          (fun (r : Oracle.read) ->
+            match (List.assoc_opt r.page.file styles, List.assoc_opt r.page.file inputs) with
+            | Some (Ok d), Some (base, input) -> (
+                match Lfm_native.Style.critical d with
+                | Some (Split css) ->
+                    let tree = Critical_css.rewrite ~base ~sheets:input.sheets css r.page.tree in
+                    let plain = List.exists (located r.page.file) compaction in
+                    Some
+                      ( (r, d, base, input.sheets),
+                        {
+                          Oracle.file = r.page.file;
+                          tree;
+                          bytes = (if plain then Html.to_string tree else Html.compact tree);
+                        } )
+                | _ -> None)
+            | _ -> None)
+          reads
+      in
+      if split = [] then (reads, styles, [], [])
+      else
+        let repaired, again = Oracle.check ~par (List.map snd split) in
+        let done_ =
+          List.filter_map
+            (fun (((r : Oracle.read), d, base, sheets), (a : Oracle.read)) ->
+              if List.exists (located a.page.file) repaired then None
+              else
+                Option.map
+                  (fun (from, names) -> (r.page.file, (a, Lfm_native.Style.realign d ~from ~names)))
+                  (Critical_css.align ~base ~sheets ~before:r.browser ~after:a.browser))
+            (List.combine (List.map fst split) again)
+        in
+        ( List.map
+            (fun (r : Oracle.read) ->
+              match List.assoc_opt r.page.file done_ with Some (a, _) -> a | None -> r)
+            reads,
+          List.map
+            (fun (file, s) ->
+              match List.assoc_opt file done_ with Some (_, d) -> (file, Ok d) | None -> (file, s))
+            styles,
+          List.map fst done_,
+          List.filter_map
+            (fun (((r : Oracle.read), _, _, _), _) ->
+              if List.mem_assoc r.page.file done_ then None else Some r.page.file)
+            split )
     in
     (* Files named by their content need no record: the page's bytes name them. *)
     let assets_url = base ^ "/" ^ Output.assets ^ "/" in
@@ -156,10 +211,25 @@ let run ~par ~scope ~base ~files ~asset ~shipped ~page ~served misses =
           let findings, summary =
             Lfm_check.Catalogue.run_page (page r style ~asset:asset' ~shipped:shipped')
           in
+          let findings =
+            match Option.bind style Lfm_native.Style.critical with
+            | Some c -> Critical_css.findings ~file c @ findings
+            | None -> findings
+          in
+          let findings =
+            if not (List.mem file unsplit) then findings
+            else
+              Rule.at Compile_rules.engine file
+                "The page with its critical CSS inline would be read differently than planned, so \
+                 its stylesheet keeps blocking."
+                ~fix:"Report this page to lfm: the critical CSS rewrite must never change a page."
+              :: findings
+          in
           ( r,
             style,
             {
               hinted = Hints.count hints;
+              critical = List.mem file critical;
               bytes = r.page.bytes;
               repairs = List.filter (located file) repairs;
               compaction = List.filter (located file) compaction;

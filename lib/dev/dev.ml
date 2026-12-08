@@ -145,7 +145,7 @@ let overview project (v : Verdict.t option) ~compiling =
           (Verdict.errors v) (Verdict.warnings v) v.ms (if compiling then " · compiling…" else "")
   in
   Printf.sprintf
-    {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}</style><h1>lfm dev</h1><p>%s</p><table><tr><th>Page</th><th>Errors</th><th>Warnings</th></tr>%s</table>%s|}
+    {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>:root{color-scheme:light;background:#fff}body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}</style><h1>lfm dev</h1><p>%s · <a href="/_dev/frames/">Frames</a></p><table><tr><th>Page</th><th>Errors</th><th>Warnings</th></tr>%s</table>%s|}
     (esc status) rows Client.script
 [@@ocamlformat "disable"]
 
@@ -171,6 +171,22 @@ let answer t (r : Http.request) =
   else if path = "/_dev/" then
     Http.respond ~headers:[ ("Content-Type", "text/html; charset=utf-8") ] 200 (overview t.project t.verdict ~compiling:t.compiling)
   else if path = "/_dev/findings.json" then json (findings t.project t.verdict)
+  else if path = "/_dev/frames" then Http.respond ~headers:[ ("Location", "/_dev/frames/") ] 301 ""
+  else if String.starts_with ~prefix:"/_dev/frames/" path then (
+    let page = String.sub path 12 (String.length path - 12) in
+    let q = Http.query r.target in
+    match (Option.bind (List.assoc_opt "w" q) int_of_string_opt, Option.bind (List.assoc_opt "k" q) int_of_string_opt) with
+    | Some width, Some k -> (
+        match Frames_view.shot ~path:page ~width k with
+        | Some jpeg -> Http.respond ~headers:[ ("Content-Type", "image/jpeg"); ("Cache-Control", "no-store") ] 200 jpeg
+        | None -> Http.text 404 "No such frame: open the page's frames first.")
+    | _ -> (
+        let html = Http.respond ~headers:[ ("Content-Type", "text/html; charset=utf-8") ] in
+        let pages = List.map fst (pages_of t.output) in
+        (* Painting takes a while on a long page: off the event loop, as compiles are. *)
+        match Eio_unix.run_in_systhread (fun () -> Frames_view.view ~output:t.output ~pages page) with
+        | Ok body -> html 200 (body ^ Client.script)
+        | Error body -> html 404 (body ^ Client.script)))
   else
     match Http.resolve ~output:t.output path with
     | Http.File f ->

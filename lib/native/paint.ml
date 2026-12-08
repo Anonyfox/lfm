@@ -1,0 +1,70 @@
+(* Frames: the page painted as a visitor scrolls it. *)
+open Engine
+
+type input = { html : string; base : string; width : int; height : int }
+type frames = { height : float; shots : (float * string) list }
+
+let num k v =
+  match req k v with
+  | `Float f -> f
+  | `Int i -> float_of_int i
+  | _ -> malformed (k ^ " is not a number")
+
+let frames ~(files : Style.file list) docs =
+  if docs = [] then Ok []
+  else
+    let size =
+      List.fold_left (fun n (_, d) -> n + String.length d.html) 0 docs
+      + List.fold_left (fun n (f : Style.file) -> n + String.length f.data) 0 files
+    in
+    let w = Frame.writer ~size () in
+    let request =
+      Frame.encode w
+        (`Assoc
+           [
+             ( "files",
+               `List
+                 (List.map
+                    (fun (f : Style.file) ->
+                      `Assoc [ ("url", `String f.url); ("data_blob", Frame.blob w f.data) ])
+                    files) );
+             ( "docs",
+               `List
+                 (List.map
+                    (fun (_, (d : input)) ->
+                      `Assoc
+                        [
+                          ("html_blob", Frame.blob w d.html);
+                          ("base", `String d.base);
+                          ("width", `Int d.width);
+                          ("height", `Int d.height);
+                        ])
+                    docs) );
+           ])
+    in
+    call "the painter" frames_render request (fun v blob ->
+        paired "docs" docs (list "docs" v)
+        |> List.map (fun ((k, _), x) ->
+            ( k,
+              match opt_str "error" x with
+              | Some e -> Error e
+              | None ->
+                  Ok
+                    {
+                      height = num "height" x;
+                      shots =
+                        List.map (fun s -> (num "scroll" s, blob s "jpeg_blob")) (list "shots" x);
+                    } )))
+
+(* ── Tests: through the real archive ── *)
+
+let%test "frames: every half screen to the bottom, JPEGs, a sticky header where it sticks" =
+  let html =
+    {|<!doctype html><html lang=en><body style="margin:0"><header style="position:sticky;top:0;height:60px;background:#c00"></header><div style="height:1600px;background:#eee"></div>|}
+  in
+  match frames ~files:[] [ ((), { html; base = "https://x.dev/"; width = 390; height = 844 }) ] with
+  | Ok [ ((), Ok f) ] ->
+      f.height = 1660.
+      && List.map fst f.shots = [ 0.; 422.; 816. ]
+      && List.for_all (fun (_, j) -> String.length j > 100 && String.sub j 0 2 = "\xff\xd8") f.shots
+  | _ -> false

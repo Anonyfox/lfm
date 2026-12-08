@@ -3,7 +3,8 @@
 open Engine
 
 type file = { url : string; data : string }
-type input = { html : string; base : string }
+type input = { html : string; base : string; sheets : string list }
+type critical = Split of string | Kept of string | Failed of string
 type source = Url of { url : string; format : string } | Local of string
 
 type face = {
@@ -51,6 +52,7 @@ type doc = {
   pseudo_boxes : float array;  (** Four per pseudo-element and variant. *)
   base : string;  (** The URL the page was styled at. *)
   texts : text array array;  (** Each variant's inline roots, laid out. *)
+  critical : critical option;  (** The blocking stylesheets split, when asked. *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
@@ -233,6 +235,7 @@ let read s =
     pseudo_rows;
     pseudo_boxes;
     base = "";
+    critical = None;
     texts;
   }
 
@@ -259,7 +262,12 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
                `List
                  (List.map
                     (fun (_, d) ->
-                      `Assoc [ ("html_blob", Frame.blob w d.html); ("base", `String d.base) ])
+                      `Assoc
+                        [
+                          ("html_blob", Frame.blob w d.html);
+                          ("base", `String d.base);
+                          ("sheets", `List (List.map (fun u -> `String u) d.sheets));
+                        ])
                     docs) );
            ])
     in
@@ -268,13 +276,24 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ~props docs =
         paired "docs" docs (list "docs" v)
         |> List.map (fun ((k, (d : input)), x) ->
             ( (k, d.base),
-              match opt_str "error" x with Some e -> Error e | None -> Ok (blob x "styles_blob") )))
+              match opt_str "error" x with
+              | Some e -> Error e
+              | None ->
+                  let critical =
+                    match (opt_str "critical" x, opt_str "critical_why" x) with
+                    | None, _ -> None
+                    | Some "split", _ -> Some (Split (blob x "critical_blob"))
+                    | Some "kept", Some why -> Some (Kept why)
+                    | Some "failed", Some why -> Some (Failed why)
+                    | Some other, _ -> malformed ("an unknown critical answer " ^ other)
+                  in
+                  Ok (blob x "styles_blob", critical) )))
     |> Result.map
          (Lfm_par.map par (fun ((k, base), r) ->
               ( k,
-                Result.bind r (fun s ->
+                Result.bind r (fun (s, critical) ->
                     match read s with
-                    | d -> Ok { d with base }
+                    | d -> Ok { d with base; critical }
                     | exception Malformed what ->
                         Error ("the style engine answered malformed styles: " ^ what)) )))
 
@@ -298,6 +317,7 @@ let animation d name =
 let custom d = d.custom
 let faces d = d.faces
 let base d = d.base
+let critical d = d.critical
 let hover_lifted d = (d.lifted, if d.lifted_first < 0 then None else Some d.lifted_first)
 
 type pseudo = Before | After
@@ -326,10 +346,45 @@ let texts d ~variant = d.texts.(variant)
 let paint d ~variant i = d.paints.((variant * d.elements) + i)
 let scale d ~variant i = d.boxes.((5 * ((variant * d.elements) + i)) + 4)
 
+(* The model of a tree an edit only inserted elements into: [from.(j)] is new element [j]'s index
+   before the edit, or [-1] for an inserted one, named [names.(j)]. *)
+let realign d ~from ~names =
+  let n = Array.length from in
+  let back = Array.make d.elements (-1) in
+  Array.iteri (fun j i -> if i >= 0 then back.(i) <- j) from;
+  let moved i = if i < 0 then i else back.(i) in
+  let strings = Array.append d.strings names in
+  let per_variant ~width ~none a =
+    Array.init (variants * n * width) (fun k ->
+        let v = k / (n * width) and j = k / width mod n and c = k mod width in
+        let i = from.(j) in
+        if i < 0 then none else a.((((v * d.elements) + i) * width) + c))
+  in
+  let pseudos = Hashtbl.create (Hashtbl.length d.pseudos) in
+  Hashtbl.iter (fun key p -> Hashtbl.replace pseudos ((moved (key / 2) * 2) + (key mod 2)) p) d.pseudos;
+  {
+    d with
+    elements = n;
+    strings;
+    names = Array.mapi (fun j i -> if i < 0 then Array.length d.strings + j else d.names.(i)) from;
+    row_of = per_variant ~width:1 ~none:(-1) d.row_of;
+    boxes = per_variant ~width:5 ~none:0. d.boxes;
+    paints = per_variant ~width:1 ~none:(-1) d.paints;
+    faces = List.map (fun (f : face) -> { f with owner = moved f.owner }) d.faces;
+    lifted_first = moved d.lifted_first;
+    pseudos;
+    texts =
+      Array.map
+        (Array.map (fun t ->
+             { t with root = moved t.root; runs = Array.map (fun r -> { r with owner = moved r.owner }) t.runs }))
+        d.texts;
+  }
+[@@ocamlformat "disable"]
+
 (* ── Tests: through the real archive ── *)
 
 let%fixture styled ?(files = []) ~props html =
-  match compute ~files ~props [ ((), { html; base = "https://x.dev/p/" }) ] with
+  match compute ~files ~props [ ((), { html; base = "https://x.dev/p/"; sheets = [] }) ] with
   | Ok [ ((), Ok d) ] -> d
   | Ok [ ((), Error e) ] | Error e -> failwith e
   | Ok _ -> failwith "shape"
@@ -469,6 +524,69 @@ let%test "scripting is on, as in browsers: noscript in head holds text, so the t
   List.init (elements d) (name_of d) = [ "html"; "head"; "noscript"; "title"; "body"; "p" ]
 
 let%test "an unknown property is refused by name" =
-  match compute ~props:[ "colour" ] [ ((), { html = "<p>"; base = "https://x.dev/" }) ] with
+  match
+    compute ~props:[ "colour" ] [ ((), { html = "<p>"; base = "https://x.dev/"; sheets = [] }) ]
+  with
   | Error e -> Lfm_base.Text.contains e "colour"
   | Ok _ -> false
+
+let%test "critical: the first screen's rules alone, verified; the rest stays out" =
+  let css =
+    "html{color:#111}body{margin:0}.hero{height:300px;background:#123}.hero \
+     h1{font-size:40px}.hero a:hover{color:red}.far{color:green}.far p{margin:2rem}@media \
+     (min-width:700px){.hero{height:400px}.far{padding:3rem}}@keyframes \
+     in{from{opacity:0}}@keyframes out{to{opacity:0}}.hero h1{animation:in \
+     1s}@font-face{font-family:X;src:url(x.woff2)}"
+    ^ String.concat "" (List.init 200 (fun k -> Printf.sprintf ".unused-%d{color:#%03x}" k k))
+  in
+  let html =
+    {|<!doctype html><html lang=en><head><link rel=stylesheet href=/s.css></head><body><div class=hero><h1>Offer</h1><a href=/>Go</a></div><div style="height:2000px"></div><div class=far><p>Later</p></div>|}
+  in
+  match
+    compute
+      ~files:[ { url = "https://x.dev/s.css"; data = css } ]
+      ~props:[ "color" ]
+      [ ((), { html; base = "https://x.dev/"; sheets = [ "https://x.dev/s.css" ] }) ]
+  with
+  | Ok [ ((), Ok d) ] -> (
+      match critical d with
+      | Some (Split c) ->
+          let has s = Lfm_base.Text.contains c s in
+          has ".hero{height:300px"
+          && has "@media (width>=700px){.hero{height:400px}}"
+          && has ".hero a:hover" && has "@keyframes in"
+          && (not (has "@keyframes out"))
+          && (not (has ".far"))
+          && (not (has "unused"))
+          && has "@font-face"
+          (* The model itself is the page with its whole stylesheet. *)
+          && value d ~variant:0 0 0 = "rgb(17, 17, 17)"
+      | _ -> false)
+  | _ -> false
+
+let%test "critical: a split that would change the first screen keeps the stylesheet blocking" =
+  (* The first screen's column is as wide as an element far below it lets it be. *)
+  let css =
+    "body{margin:0}.row{display:grid;grid-template-columns:1fr \
+     auto}.wide{width:300px}.top{background:#123}"
+    ^ String.concat "" (List.init 200 (fun k -> Printf.sprintf ".unused-%d{color:#%03x}" k k))
+  in
+  let html =
+    {|<!doctype html><html lang=en><head><link rel=stylesheet href=/s.css></head><body><div class=row><div class=top>Top</div><div><div style="height:1200px"></div><div class=wide>x</div></div></div>|}
+  in
+  let input sheets = { html; base = "https://x.dev/"; sheets } in
+  match
+    compute
+      ~files:[ { url = "https://x.dev/s.css"; data = css } ]
+      ~props:[ "color" ]
+      [ (true, input [ "https://x.dev/s.css" ]); (false, input []) ]
+  with
+  | Ok [ (true, Ok d); (false, Ok plain) ] -> (
+      critical plain = None
+      &&
+      match critical d with
+      | Some (Kept why) ->
+          Lfm_base.Text.contains why "<div>"
+          && Lfm_base.Text.contains why "with only the critical rules"
+      | _ -> false)
+  | _ -> false

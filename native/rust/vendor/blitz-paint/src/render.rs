@@ -297,8 +297,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
 
     fn node_transform(&self, node: &Node, parent: Affine) -> Affine {
         let location = node.final_layout().location;
+        // lfm: a sticky box moves while the viewport scrolls (to be offered upstream).
+        let stuck = sticky_shift(self.dom.as_ref(), node, self.height as f64 / self.scale);
         parent
-            * Affine::translate(Vec2::new(location.x as f64, location.y as f64) * self.scale)
+            * Affine::translate(Vec2::new(location.x as f64, location.y as f64 + stuck) * self.scale)
             * node.transform().as_deref().copied().unwrap_or_default()
     }
 
@@ -850,6 +852,48 @@ fn to_image_quality(image_rendering: ImageRendering) -> peniko::ImageQuality {
 fn svg_viewport_affine(svg: &blitz_dom::node::SvgImageData, width: f32, height: f32) -> Affine {
     let t = svg.viewport_transform(width, height);
     Affine::new([t.sx, t.ky, t.kx, t.sy, t.tx, t.ty].map(f64::from))
+}
+
+/// lfm: how far a `position: sticky` box has moved down (or up) with the viewport scrolled: at
+/// least its `top` below the viewport's top, or its `bottom` above the viewport's bottom, never
+/// leaving its parent's content box. Blitz lays sticky boxes out where they would be static; this
+/// paints them where browsers do. The box's own shift only (the parent's transform carries the
+/// shifts around it); zero for any other box.
+pub(crate) fn sticky_shift(doc: &BaseDocument, node: &Node, viewport_height: f64) -> f64 {
+    let outer = node.parent.and_then(|p| doc.get_node(p)).map_or(0.0, |p| total_shift(doc, p, viewport_height));
+    sticky_shift_own(doc, node, viewport_height, outer)
+}
+
+/// Every sticky shift that has moved the box: its own and those of the boxes around it.
+fn total_shift(doc: &BaseDocument, node: &Node, viewport_height: f64) -> f64 {
+    let outer = node.parent.and_then(|p| doc.get_node(p)).map_or(0.0, |p| total_shift(doc, p, viewport_height));
+    outer + sticky_shift_own(doc, node, viewport_height, outer)
+}
+
+fn sticky_shift_own(doc: &BaseDocument, node: &Node, viewport_height: f64, outer: f64) -> f64 {
+    use style::values::generics::position::GenericInset;
+    let Some(styles) = node.primary_styles() else { return 0.0 };
+    if styles.clone_position() != style::computed_values::position::T::Sticky { return 0.0; }
+    let Some(parent) = node.parent.and_then(|p| doc.get_node(p)) else { return 0.0 };
+    let scroll = doc.viewport_scroll().y;
+    let abs = node.absolute_position(0.0, 0.0);
+    let h = node.final_layout().size.height as f64;
+    let y0 = abs.y as f64 - scroll + outer;
+    let pl = parent.final_layout();
+    let pabs = parent.absolute_position(0.0, 0.0);
+    let ptop = pabs.y as f64 - scroll + outer + (pl.border.top + pl.padding.top) as f64;
+    let pbottom = pabs.y as f64 - scroll + outer + (pl.size.height - pl.border.bottom - pl.padding.bottom) as f64;
+    let length = |inset: &style::values::computed::position::Inset| match inset {
+        GenericInset::LengthPercentage(lp) => Some(lp.resolve(style::values::computed::Length::new(pl.size.height)).px() as f64),
+        _ => None,
+    };
+    let pos = styles.get_position();
+    let y1 = match (length(&pos.top), length(&pos.bottom)) {
+        (Some(top), _) => y0.max(top.min(pbottom - h)),
+        (None, Some(bottom)) => y0.min((viewport_height - bottom - h).max(ptop)),
+        (None, None) => y0,
+    };
+    y1 - y0
 }
 
 /// Ensure that the `resized_image` field has a correctly sized image

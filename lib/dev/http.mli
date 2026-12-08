@@ -28,3 +28,9 @@ val inject : string -> string -> string
 
 val respond : ?headers:(string * string) list -> int -> string -> response
 val text : int -> string -> response
+
+val query : string -> (string * string) list
+(** A request target's query parameters, decoded as a form. *)
+
+val encode : string -> string
+(** A value as a query parameter: every byte but the unreserved ones (and [/]) percent-encoded. *)

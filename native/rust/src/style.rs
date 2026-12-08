@@ -50,7 +50,13 @@ static FALLBACK: &[u8] = include_bytes!("../assets/fallback.ttf");
 struct FileIn { url: String, data_blob: Blob }
 
 #[derive(Deserialize)]
-struct DocIn { html_blob: Blob, base: String }
+struct DocIn {
+    html_blob: Blob,
+    base: String,
+    /// The stylesheets the page blocks on, to split for its first screen (critical.rs).
+    #[serde(default)]
+    sheets: Vec<String>,
+}
 
 #[derive(Deserialize)]
 pub struct Request { props: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, docs: Vec<DocIn> }
@@ -63,6 +69,15 @@ struct DocOut {
     data: Vec<u8>,
     styles_blob: Blob,
     elements: usize,
+    /// When stylesheets were to be split: "split" (the rules in critical_blob), "kept" or "failed",
+    /// with why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    critical: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    critical_why: Option<String>,
+    #[serde(skip)]
+    critical_css: Vec<u8>,
+    critical_blob: Blob,
 }
 
 #[derive(Serialize)]
@@ -949,8 +964,9 @@ pub(crate) fn names_scheme(text: &[u8]) -> bool {
     has(b"color-scheme") || has(b"light-dark")
 }
 
-fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports: &[[u32; 2]]) -> DocOut {
-    let (html, base) = d;
+fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], viewports: &[[u32; 2]]) -> DocOut {
+    let (html, base, sheets) = d;
+    let split_net = net.clone();
     let (scheme, reduce) = (net.scheme, net.reduce);
     let net = net.clone();
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
@@ -1063,6 +1079,9 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
     let motion = reduce || names_motion(html.as_bytes());
     let mut variant = 0;
     let mut dark_is_light = false;
+    // What each light first screen shows, when stylesheets are to be split: the layout is the
+    // one the critical rules are derived from.
+    let mut shown_by = Vec::new();
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         if scheme == ColorScheme::Dark && !dark {
             // Dark is light: the same rows and boxes, without styling again.
@@ -1077,6 +1096,9 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
             doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
             doc.resolve(0.0);
             settle_containers(&mut doc, &ids);
+            if scheme == ColorScheme::Light && !sheets.is_empty() {
+                shown_by.push(crate::critical::seen_at(&doc, &ids, &index, w, h, painted));
+            }
             let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, variant);
             let e = ids.len();
             let dark_canvas = scheme == ColorScheme::Dark && canvas_is_dark(&doc);
@@ -1193,7 +1215,14 @@ fn one(d: &(String, String), net: &Arc<MemNet>, props: &[LonghandId], viewports:
             }
         }
     }
-    DocOut { elements: ids.len(), data: out, ..Default::default() }
+    let (critical, critical_why, critical_css) = if sheets.is_empty() { (None, None, Vec::new()) } else {
+        match crate::critical::decide(html, base, &split_net, sheets, &doc, &ids, &shown_by, viewports, painted) {
+            crate::critical::Answer::Split(css) => (Some("split"), None, css.into_bytes()),
+            crate::critical::Answer::Kept(why) => (Some("kept"), Some(why), Vec::new()),
+            crate::critical::Answer::Failed(why) => (Some("failed"), Some(why), Vec::new()),
+        }
+    };
+    DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, ..Default::default() }
 }
 
 pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
@@ -1212,14 +1241,18 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let scheme = sheets().any(|f| names_scheme(f));
     let reduce = sheets().any(|f| names_motion(f));
     let net = Arc::new(MemNet { files, scheme, reduce });
-    let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone())))
+    let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.sheets.clone())))
         .collect::<Result<Vec<_>, String>>()?;
-    let mut out = par_map(&docs, |d| one(d, &net, &props, &req.viewports),
+    let painted = crate::critical::painted();
+    let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &req.viewports),
         |_, m| DocOut { error: Some(format!("styling failed on this page: {m}")), ..Default::default() });
     let mut w = Writer::default();
-    for d in &mut out { d.styles_blob = w.place(d.data.len()); }
+    for d in &mut out {
+        d.styles_blob = w.place(d.data.len());
+        d.critical_blob = w.place(d.critical_css.len());
+    }
     let response = Response { docs: out, variants: variants(req.viewports.len()) };
-    w.finish(&response, response.docs.iter().map(|d| d.data.as_slice()))
+    w.finish(&response, response.docs.iter().flat_map(|d| [d.data.as_slice(), d.critical_css.as_slice()]))
 }
 
 
@@ -1279,11 +1312,11 @@ mod speed {
             .iter().filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id())).collect();
         let net = Arc::new(MemNet { files: HashMap::new(), scheme: false, reduce: false });
         // An inline SVG: its first one in a process once cost tens of milliseconds (system fonts).
-        let page = (r#"<!doctype html><html lang="en"><head><style>.card{padding:1rem;border:1px solid #ddd;display:grid}</style></head><body><main><h1>T</h1><div class="card"><svg viewBox="0 0 1 1"><text>A</text></svg><p>One</p></div><div class="card"><p>Two</p></div><div class="card"><p>Three</p></div></main></body></html>"#.to_string(), "https://x.dev/".to_string());
+        let page = (r#"<!doctype html><html lang="en"><head><style>.card{padding:1rem;border:1px solid #ddd;display:grid}</style></head><body><main><h1>T</h1><div class="card"><svg viewBox="0 0 1 1"><text>A</text></svg><p>One</p></div><div class="card"><p>Two</p></div><div class="card"><p>Three</p></div></main></body></html>"#.to_string(), "https://x.dev/".to_string(), Vec::new());
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];
         for i in 0..5 {
             let t = std::time::Instant::now();
-            std::hint::black_box(one(&page, &net, &props, &viewports));
+            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &viewports));
             eprintln!("page {i}: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         }
     }

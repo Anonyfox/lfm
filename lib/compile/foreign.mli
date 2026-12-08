@@ -38,5 +38,13 @@ val check :
     one. [config] gives a page's levels, budgets, offers and copy config by its [file], when the
     site is paired with its source. *)
 
+val previews :
+  shipped:(string -> Lfm_check.Page.shipped option) ->
+  Lfm_native.Style.file list ->
+  (page * Lfm_native.Html5.doc) list ->
+  Lfm_native.Style.file list
+(** The files as the engine paints from them: each image a page loads at its [src], painted from the
+    smallest candidate of its [srcset] (its natural size, then the candidate's bytes). *)
+
 val only : string -> site -> site
 (** The site with one page: a single [.html] file checked beside its folder's files. *)

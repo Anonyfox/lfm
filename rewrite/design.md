@@ -3865,22 +3865,42 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      or shared) gets the rules its first screen needs inline, and loads the files without blocking
      (`media="print"`, switched to `all` on load; the links as they were inside `<noscript>`). An
      automatic repair: "critical CSS for N pages" in the report, `critical` in `--json`.
-   - **Native, one call for every such page** (`critical.rs`): the page laid out with its full
-     stylesheets at the three widths; what any first screen shows, with every element around it,
-     is what the rules must style. A style rule stays when one of its selectors, dynamic
-     pseudo-classes and pseudo-elements taken off, matches such an element through Blitz's own
-     selector matching (a selector it cannot parse stays). Font faces, registered properties and
-     statements stay; keyframes stay when a kept rule names them; conditional rules keep the
-     children that stay. Several stylesheets are reduced each in place, so their cascade holds.
+   - **Part of the style model** (`critical.rs`, called from `style.rs`): the model lays every
+     page out with its full stylesheets at the three widths anyway; in each light width it also
+     records what the first screen shows, with every element around it, which is what the rules
+     must style. A style rule stays when one of its selectors, dynamic pseudo-classes and
+     pseudo-elements taken off, matches such an element through Blitz's own selector matching (a
+     selector it cannot parse stays). Font faces, registered properties and statements stay;
+     keyframes stay when a kept rule names them; conditional rules keep the children that stay.
+     Several stylesheets are reduced each in place, so their cascade holds. A separate pass with
+     its own layout cost 1.4 ms a page; sharing the layout makes the split free when nothing is
+     split, and one more layout when something is.
    - **Verified, deterministic**: the page laid out again with each stylesheet replaced by its
      critical rules; every element of each first screen must keep its box (as the screen shows it)
-     and paint the same values (fifty painted properties). Otherwise the files keep blocking and
-     **`critical.split`** (warning) names the element and what changed, such as a grid column sized
-     by content far below. When the first screen needs nearly everything, nothing is split and
-     nothing is said.
-   - The checks read the page as visitors see it once its stylesheet arrived: the style model takes
-     a split link as `media="all"`, its elements unchanged. Answers are kept in memory by
-     everything they are computed from.
+     and paint the same values (fifty painted properties), compared in document order. Otherwise
+     the files keep blocking and **`critical.split`** (warning) names the element and what changed,
+     such as a grid column sized by content far below. When the first screen needs nearly
+     everything, nothing is split and nothing is said.
+   - **Applied in the verify stage**, beside the image hints: the head's own blocking links are
+     rewritten, the page is read again by the oracle, and the model (of the page before the
+     rewrite, which is the page once its stylesheet arrived) is realigned with the unrendered
+     elements the rewrite inserted (`Style.realign`), so the checks read what ships. A rewrite the
+     browser would read otherwise keeps the stylesheet blocking and is reported as an lfm bug.
+     Results are kept with the page's verification, by everything they are computed from.
+
+   **Slice 7, frames in `lfm dev`** (2026-12-08):
+   - `/_dev/frames/<page>/` (the home page's at `/_dev/frames/`) shows a page's frames at phone,
+     tablet and desktop width, half a screen apart from the top until its bottom shows (at most 40
+     per width), at half size side by side, with every page a link away. Each frame is the same URL
+     with `?w=<width>&k=<n>`. Linked from `/_dev/`.
+   - **Native** (`frames.rs`): one layout per page and width, with the style model's files, images
+     and container settling; each frame scrolls the viewport and paints the whole scene, so fixed
+     boxes stay put and sticky boxes stick where browsers stick them (pixel-tested against the
+     cases Chrome shows), composited on white and encoded as JPEG.
+   - Painted when a page's view is asked for, off the server's event loop, and kept in memory by
+     what they show (the page's bytes and every file it loads): a compile that left the page alone
+     paints nothing again. Nothing is written to disk. The dev pages keep a light canvas when the
+     browser prefers dark.
 
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated

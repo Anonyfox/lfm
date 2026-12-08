@@ -14,6 +14,8 @@ type t = {
   style_error : Lfm_base.Diagnostic.t list;
   deps : (dep * Digest.t) list;
   hinted : int;  (** Images given loading hints ({!Hints}), written into [bytes]. *)
+  critical : bool;
+      (** Its blocking stylesheets split for the first screen ({!Critical_css}), in [bytes]. *)
 }
 
 type page = {

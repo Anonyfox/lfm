@@ -1,24 +1,20 @@
 //! Critical CSS (design 6.5, tier 2): the rules a page's first screen needs, split from a
 //! render-blocking stylesheet so the first screen paints without waiting for the whole file.
 //!
-//! Each page is laid out with its full stylesheet at every viewport (light). What any first screen
-//! shows, with every element around it (inherited values), is the set the critical rules must
-//! style: a style rule stays when one of its selectors, dynamic pseudo-classes and pseudo-elements
-//! taken off, matches an element of that set (Stylo's own matching, through Blitz). Font faces,
-//! registered properties, layer and namespace statements stay; keyframes stay when a kept rule names
-//! them; conditional rules keep the children that stay.
+//! Part of the style model (style.rs), which lays each page out with its full stylesheets at every
+//! viewport anyway: in each light viewport it records what the first screen shows, with every
+//! element around it (inherited values), and that set is what the critical rules must style. A
+//! style rule stays when one of its selectors, dynamic pseudo-classes and pseudo-elements taken
+//! off, matches an element of that set (Stylo's own matching, through Blitz). Font faces,
+//! registered properties, layer and namespace statements stay; keyframes stay when a kept rule
+//! names them; conditional rules keep the children that stay.
 //!
 //! The split is verified: the page is laid out again with only the critical rules, and every
 //! element a first screen shows must have the same box and paint the same values. Otherwise the
 //! stylesheet keeps blocking and the answer names the first difference. Fonts are the page's own
 //! and nothing is asynchronous, so the answer is the same on every run.
-//!
-//! Request (JSON header): viewports, files (as the style model gets them), docs: each page's HTML,
-//! its URL, and the URLs of the stylesheets it blocks on, in order. Answer per doc: the critical CSS
-//! of all of them, in their order (a blob), or why they are not split.
 
-use crate::style::{elements, font_context, prefs, settle_containers, MemNet};
-use crate::util::{par_map, Blob, Frame, Writer};
+use crate::style::{elements, font_context, settle_containers, MemNet};
 use blitz_dom::{BaseDocument, DocumentConfig, NodeId};
 use blitz_html::HtmlDocument;
 use blitz_traits::net::NetProvider;
@@ -26,37 +22,21 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use lightningcss::rules::CssRule;
 use lightningcss::stylesheet::{ParserOptions, PrinterOptions, StyleSheet};
 use lightningcss::traits::ToCss;
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use style::properties::{LonghandId, PropertyDeclarationId, PropertyId};
 
-#[derive(Deserialize)]
-struct FileIn { url: String, data_blob: Blob }
-
-#[derive(Deserialize)]
-struct DocIn { html_blob: Blob, base: String, sheets: Vec<String> }
-
-#[derive(Deserialize)]
-struct Request { viewports: Vec<[u32; 2]>, files: Vec<FileIn>, docs: Vec<DocIn> }
-
-#[derive(Serialize, Default)]
-struct DocOut {
-    /// Why the stylesheet keeps blocking: the split changed the first screen, or gained nothing.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    kept: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    #[serde(skip)]
-    data: Vec<u8>,
-    css_blob: Blob,
+/// What became of a page's blocking stylesheets.
+pub(crate) enum Answer {
+    /// The critical rules of all of them, in their order.
+    Split(String),
+    /// Why they keep blocking: the split changed the first screen, or gained nothing.
+    Kept(String),
+    Failed(String),
 }
 
-#[derive(Serialize)]
-struct Response { docs: Vec<DocOut> }
-
 /// What the comparison reads of an element: everything that changes how it paints.
-const PAINTED: &[&str] = &[
+const PAINTED_NAMES: &[&str] = &[
     "display", "visibility", "opacity", "color", "background-color", "background-image", "background-position-x",
     "background-position-y", "background-size", "background-repeat", "border-top-width", "border-right-width",
     "border-bottom-width", "border-left-width", "border-top-color", "border-right-color", "border-bottom-color",
@@ -67,6 +47,13 @@ const PAINTED: &[&str] = &[
     "filter", "outline-width", "outline-style", "outline-color", "list-style-type", "object-fit", "z-index",
     "clip-path", "mask-image", "mix-blend-mode", "backdrop-filter", "content",
 ];
+
+/// The painted properties as Stylo's longhands.
+pub(crate) fn painted() -> Vec<LonghandId> {
+    PAINTED_NAMES.iter()
+        .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()))
+        .collect()
+}
 
 /// Pseudo-classes that depend on what the visitor does, and every pseudo-element: taken off a
 /// selector before matching, so a rule for `a:hover` or `p::before` stays when `a` or `p` is shown.
@@ -227,83 +214,64 @@ fn critical(css: &str, doc: &BaseDocument, shown: &HashSet<NodeId>) -> Result<St
 
 /// An element's box as the first screen shows it (clipped to the viewport) and the values it paints
 /// with, in one viewport.
-type Seen = ([f64; 4], Vec<String>);
+pub(crate) type Seen = ([f64; 4], Vec<String>);
 
-fn document(html: &str, base: &str, net: Arc<MemNet>, w: u32, h: u32) -> HtmlDocument {
-    let mut doc = HtmlDocument::from_html(html, DocumentConfig {
-        base_url: Some(base.to_string()),
-        net_provider: Some(net as Arc<dyn NetProvider>),
-        font_ctx: Some(font_context()),
-        viewport: Some(Viewport::new(w, h, 1.0, ColorScheme::Light)),
-        ..Default::default()
-    });
-    doc.handle_messages();
-    doc
-}
-
-/// What every viewport's first screen shows (with the elements around it), and how each looks.
-fn screens(doc: &mut BaseDocument, ids: &[NodeId], viewports: &[[u32; 2]], props: &[LonghandId]) -> Vec<HashMap<usize, Seen>> {
-    viewports.iter().map(|&[w, h]| {
-        doc.set_viewport(Viewport::new(w, h, 1.0, ColorScheme::Light));
-        doc.resolve(0.0);
-        settle_containers(doc, ids);
-        let index: HashMap<NodeId, usize> = ids.iter().enumerate().map(|(k, &id)| (id, k)).collect();
-        let mut seen = HashMap::new();
-        for &id in ids {
-            let Some(node) = doc.get_node(id) else { continue };
-            let Some(st) = node.primary_styles() else { continue };
-            if st.get_box().display.is_none() { continue; }
-            let Some(r) = doc.get_client_bounding_rect(id) else { continue };
-            let on = r.x < w as f64 && r.x + r.width > 0.0 && r.y < h as f64 && r.y + r.height > 0.0 && (r.width > 0.0 || r.height > 0.0);
-            if !on { continue; }
-            // The element and every element around it.
-            let mut cur = Some(id);
-            while let Some(c) = cur {
-                let Some(&kc) = index.get(&c) else { cur = doc.get_node(c).and_then(|n| n.parent); continue };
-                if seen.contains_key(&kc) { break; }
-                let Some(n) = doc.get_node(c) else { break };
-                let values = n.primary_styles().map(|s| props.iter().map(|&p| s.computed_value_to_string(PropertyDeclarationId::Longhand(p))).collect()).unwrap_or_default();
-                // What of the box the first screen shows: an element around the screen (the root,
-                // a long section) may grow below it without the screen changing.
-                let b = doc.get_client_bounding_rect(c).map(|r| {
-                    let (x0, y0) = (r.x.max(0.0), r.y.max(0.0));
-                    let (x1, y1) = ((r.x + r.width).min(w as f64), (r.y + r.height).min(h as f64));
-                    [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)]
-                }).unwrap_or_default();
-                seen.insert(kc, (b, values));
-                cur = n.parent;
-            }
+/// What the first screen of a document laid out at `w`×`h` shows, with every element around it, and
+/// how each looks; by index in `ids`.
+pub(crate) fn seen_at(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, w: u32, h: u32, props: &[LonghandId]) -> HashMap<usize, Seen> {
+    let mut seen = HashMap::new();
+    for &id in ids {
+        let Some(node) = doc.get_node(id) else { continue };
+        let Some(st) = node.primary_styles() else { continue };
+        if st.get_box().display.is_none() { continue; }
+        let Some(r) = doc.get_client_bounding_rect(id) else { continue };
+        let on = r.x < w as f64 && r.x + r.width > 0.0 && r.y < h as f64 && r.y + r.height > 0.0 && (r.width > 0.0 || r.height > 0.0);
+        if !on { continue; }
+        // The element and every element around it.
+        let mut cur = Some(id);
+        while let Some(c) = cur {
+            let Some(&kc) = index.get(&c) else { cur = doc.get_node(c).and_then(|n| n.parent); continue };
+            let kc = kc as usize;
+            if seen.contains_key(&kc) { break; }
+            let Some(n) = doc.get_node(c) else { break };
+            let values = n.primary_styles().map(|s| props.iter().map(|&p| s.computed_value_to_string(PropertyDeclarationId::Longhand(p))).collect()).unwrap_or_default();
+            // What of the box the first screen shows: an element around the screen (the root,
+            // a long section) may grow below it without the screen changing.
+            let b = doc.get_client_bounding_rect(c).map(|r| {
+                let (x0, y0) = (r.x.max(0.0), r.y.max(0.0));
+                let (x1, y1) = ((r.x + r.width).min(w as f64), (r.y + r.height).min(h as f64));
+                [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)]
+            }).unwrap_or_default();
+            seen.insert(kc, (b, values));
+            cur = n.parent;
         }
-        seen
-    }).collect()
+    }
+    seen
 }
 
-fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, viewports: &[[u32; 2]], props: &[LonghandId]) -> DocOut {
-    let (html, base, sheets) = d;
+/// The page split for its first screens: `doc` is the page laid out with its full stylesheets, and
+/// `shown_by` what each light viewport's first screen showed (from [`seen_at`]).
+pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String], doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, Seen>], viewports: &[[u32; 2]], props: &[LonghandId]) -> Answer {
     let mut fulls = Vec::with_capacity(sheets.len());
     for sheet in sheets {
         match net.files.get(sheet) {
             Some(f) => fulls.push(String::from_utf8_lossy(f).into_owned()),
-            None => return DocOut { kept: Some("a stylesheet is not among the files".into()), ..Default::default() },
+            None => return Answer::Kept("a stylesheet is not among the files".into()),
         }
     }
-    let [w0, h0] = viewports[0];
-    let mut doc = document(html, base, net.clone(), w0, h0);
-    let ids = elements(&doc);
-    let shown_by = screens(&mut doc, &ids, viewports, props);
     let shown: HashSet<NodeId> = shown_by.iter().flat_map(|m| m.keys().map(|&k| ids[k])).collect();
     // Each stylesheet's critical rules, in order: the cascade between them stays as it was.
     let mut parts = Vec::with_capacity(fulls.len());
     for full in &fulls {
-        match critical(full, &doc, &shown) {
+        match critical(full, doc, &shown) {
             Ok(c) => parts.push(c),
-            Err(e) => return DocOut { error: Some(format!("a stylesheet does not parse: {e}")), ..Default::default() },
+            Err(e) => return Answer::Failed(format!("a stylesheet does not parse: {e}")),
         }
     }
     let total: usize = fulls.iter().map(String::len).sum();
     let css: String = parts.concat();
     if css.len() * 10 >= total * 9 {
-        return DocOut { kept: Some("the first screen needs nearly all of the stylesheets".into()), ..Default::default() };
+        return Answer::Kept("the first screen needs nearly all of the stylesheets".into());
     }
     // The same page with only the critical rules where each stylesheet was.
     let mut files = net.files.clone();
@@ -311,15 +279,31 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, viewports: &[[u32; 
         files.insert(sheet.clone(), bytes::Bytes::from(part.clone()));
     }
     let split = Arc::new(MemNet { files, scheme: net.scheme, reduce: net.reduce });
-    let mut doc2 = document(html, base, split, w0, h0);
+    let [w0, h0] = viewports[0];
+    let mut doc2 = HtmlDocument::from_html(html, DocumentConfig {
+        base_url: Some(base.to_string()),
+        net_provider: Some(split as Arc<dyn NetProvider>),
+        font_ctx: Some(font_context()),
+        viewport: Some(Viewport::new(w0, h0, 1.0, ColorScheme::Light)),
+        ..Default::default()
+    });
+    doc2.handle_messages();
     let ids2 = elements(&doc2);
     if ids2.len() != ids.len() {
-        return DocOut { kept: Some("the page reads differently without its stylesheet".into()), ..Default::default() };
+        return Answer::Kept("the page reads differently without its stylesheet".into());
     }
-    let again = screens(&mut doc2, &ids2, viewports, props);
-    for (v, (before, after)) in shown_by.iter().zip(&again).enumerate() {
+    let index2: HashMap<NodeId, u32> = ids2.iter().enumerate().map(|(k, &id)| (id, k as u32)).collect();
+    for (v, before) in shown_by.iter().enumerate() {
         let [w, h] = viewports[v];
-        for (k, (b, values)) in before {
+        doc2.set_viewport(Viewport::new(w, h, 1.0, ColorScheme::Light));
+        doc2.resolve(0.0);
+        settle_containers(&mut doc2, &ids2);
+        let after = seen_at(&doc2, &ids2, &index2, w, h, props);
+        // In document order, so the first difference named is the same on every run.
+        let mut order: Vec<&usize> = before.keys().collect();
+        order.sort_unstable();
+        for k in order {
+            let (b, values) = &before[k];
             let differs = match after.get(k) {
                 None => Some("leaves the first screen".to_string()),
                 Some((b2, v2)) => {
@@ -333,34 +317,11 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, viewports: &[[u32; 
             };
             if let Some(what) = differs {
                 let name = doc.get_node(ids[*k]).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default();
-                return DocOut { kept: Some(format!("at {w}×{h} <{name}> (element {k}) {what} with only the critical rules")), ..Default::default() };
+                return Answer::Kept(format!("at {w}×{h} <{name}> (element {k}) {what} with only the critical rules"));
             }
         }
     }
-    DocOut { data: css.into_bytes(), ..Default::default() }
-}
-
-pub fn split(frame: &Frame) -> Result<Vec<u8>, String> {
-    let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
-    if req.viewports.is_empty() { return Err("no viewport to lay out at".into()); }
-    prefs();
-    let props: Vec<LonghandId> = PAINTED.iter()
-        .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()))
-        .collect();
-    let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
-        .collect::<Result<HashMap<_, _>, String>>()?;
-    let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
-    let scheme = sheets().any(|f| crate::style::names_scheme(f));
-    let reduce = sheets().any(|f| crate::style::names_motion(f));
-    let net = Arc::new(MemNet { files, scheme, reduce });
-    let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.sheets.clone())))
-        .collect::<Result<Vec<_>, String>>()?;
-    let mut out = par_map(&docs, |d| one(d, &net, &req.viewports, &props),
-        |_, m| DocOut { error: Some(format!("the critical CSS pass failed on this page: {m}")), ..Default::default() });
-    let mut w = Writer::default();
-    for d in &mut out { d.css_blob = w.place(d.data.len()); }
-    let response = Response { docs: out };
-    w.finish(&response, response.docs.iter().map(|d| d.data.as_slice()))
+    Answer::Split(css)
 }
 
 #[cfg(test)]

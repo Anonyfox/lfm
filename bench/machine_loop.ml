@@ -58,7 +58,7 @@ let () =
       let styles =
         match
           Lfm_native.Style.compute ~files:[] ~props:Lfm_check.Styles.names
-            [ ((), { Lfm_native.Style.html; base = "https://x.dev/" }) ]
+            [ ((), { Lfm_native.Style.html; base = "https://x.dev/"; sheets = [] }) ]
         with
         | Ok [ ((), Ok s) ] -> s
         | _ -> failwith "style"

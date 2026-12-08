@@ -5,6 +5,7 @@ use std::ffi::c_char;
 
 mod critical;
 mod css;
+mod frames;
 mod html5;
 mod image;
 mod predict;
@@ -57,10 +58,9 @@ pub extern "C" fn lfm_image_encode(req: *const u8, len: usize, out_len: *mut usi
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_html5_parse(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, html5::parse) }
 
-/// Split each page's render-blocking stylesheet into the rules its first screen needs, verified
-/// (see `critical.rs`).
+/// Paint pages as a visitor scrolls them, frame by frame (see `frames.rs`).
 #[unsafe(no_mangle)]
-pub extern "C" fn lfm_critical_split(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, critical::split) }
+pub extern "C" fn lfm_frames_render(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, frames::render) }
 
 /// Style and lay out pages with Blitz, at every viewport in light and dark (see `style.rs`).
 #[unsafe(no_mangle)]

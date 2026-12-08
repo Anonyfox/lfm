@@ -329,7 +329,7 @@ let%test
     | _ -> failwith "parse"
   in
   let styles =
-    match S.compute ~props:names [ ((), { S.html; base = "https://x.dev/" }) ] with
+    match S.compute ~props:names [ ((), { S.html; base = "https://x.dev/"; sheets = [] }) ] with
     | Ok [ ((), Ok d) ] -> d
     | _ -> failwith "styles"
   in
@@ -354,7 +354,7 @@ let%test "elements a :hover rule lifts are counted once, from every rule that li
      (min-width:1px){.e:hover{transform:translate(0,-1px)}}</style><p class=c>1</p><p \
      class=c>2</p><p class=b>3</p><p class=d>4</p><p class=e>5</p>"
   in
-  match S.compute ~props:names [ ((), { S.html; base = "https://x.dev/" }) ] with
+  match S.compute ~props:names [ ((), { S.html; base = "https://x.dev/"; sheets = [] }) ] with
   | Ok [ ((), Ok d) ] -> (
       match S.hover_lifted d with 3, Some first -> S.name d first = "p" | _ -> false)
   | _ -> false

@@ -95,7 +95,7 @@ let%fixture ctx html =
   | Ok [ ((), Ok d) ] -> (
       match
         Lfm_native.Style.compute ~props:Styles.names
-          [ ((), { Lfm_native.Style.html; base = "https://x.dev/p/" }) ]
+          [ ((), { Lfm_native.Style.html; base = "https://x.dev/p/"; sheets = [] }) ]
       with
       | Ok [ ((), Ok st) ] ->
           ( Lfm_check.Ctx.make (Lfm_check.Page.v ~styles:st ~file:"p.html" ~bytes:html d.nodes),

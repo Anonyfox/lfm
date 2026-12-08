@@ -12,8 +12,11 @@ let%fixture page ?url ?robots_header ?(styled = false) ?(files = []) s =
             Lfm_native.Style.compute ~files ~props:Styles.names
               [
                 ( (),
-                  { Lfm_native.Style.html = s; base = Option.value url ~default:"https://x.dev/p/" }
-                );
+                  {
+                    Lfm_native.Style.html = s;
+                    base = Option.value url ~default:"https://x.dev/p/";
+                    sheets = [];
+                  } );
               ]
           with
           | Ok [ ((), Ok st) ] -> Some st

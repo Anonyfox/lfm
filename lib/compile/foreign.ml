@@ -306,7 +306,7 @@ let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
             ~props:Lfm_check.Styles.names
             (List.map
                (fun ((p : page), _) ->
-                 (p.file, { Lfm_native.Style.html = p.bytes; base = p.served }))
+                 (p.file, { Lfm_native.Style.html = p.bytes; base = p.served; sheets = [] }))
                docs)
         with
         | Ok l ->

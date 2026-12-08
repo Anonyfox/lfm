@@ -106,8 +106,10 @@ let budgets =
     ("lfm version", [ "version" ], 10., ignore);
     ("compile one page, cold", [ "compile"; page1 ], 50., cold page1 "output");
     ("compile a 150-page site, cold", [ "compile"; site150 ], 1000., cold site150 "_output");
-    (* Warm: about 0.18 s here. Its own budget, half the cold one, catches a warm path that does
-       cold work; the media test checks the index itself (nothing probed or hashed again). *)
+    (* Warm: about 0.3 s here, nearly all of it laying out and checking every page, which no
+       compile skips (nothing is kept on disk, C1). Its own budget, half the cold one, catches a
+       warm path that does cold work (images probed and encoded again); the media test checks the
+       index itself. *)
     ("compile a 150-page site, warm", [ "compile"; site150 ], 500., ignore);
   ]
 

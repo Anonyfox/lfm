@@ -10,6 +10,9 @@ type file = { url : string; data : string }
 type input = {
   html : string;  (** The page's bytes, UTF-8. *)
   base : string;  (** Its absolute URL: relative references resolve against it. *)
+  sheets : string list;
+      (** The stylesheets the page blocks on (absolute URLs among the files), to split for its first
+          screen; [[]] for none. *)
 }
 
 type doc
@@ -78,6 +81,22 @@ type face = {
 (** An [@font-face] rule of the page's author stylesheets, as the browser parsed it. *)
 
 val faces : doc -> face list
+
+type critical =
+  | Split of string
+      (** The rules the first screens need, of every blocking stylesheet in order: laid out with
+          them alone, every element a first screen shows keeps its box and paints the same. *)
+  | Kept of string  (** Why the stylesheets keep blocking. *)
+  | Failed of string  (** A stylesheet the split could not read. *)
+
+val critical : doc -> critical option
+(** Critical CSS (6.5, tier 2), derived from the layout this model is made of: [None] when the input
+    named no [sheets]. *)
+
+val realign : doc -> from:int array -> names:string array -> doc
+(** The model of a tree that an edit only inserted unrendered elements into, as if computed from it:
+    [from.(j)] is the new tree's element [j] in the old one, or [-1] for an inserted element, named
+    [names.(j)], which has no box in any variant. *)
 
 val base : doc -> string
 (** The URL the page was styled at: what its references resolve against. *)

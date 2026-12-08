@@ -77,6 +77,41 @@ let path_of target =
   let p = match String.index_opt p '#' with Some i -> String.sub p 0 i | None -> p in
   Lfm_base.Href.percent_decode p
 
+(* A query's parameters, decoded as a form: [?path=/a/&w=390] gives [path] and [w]. *)
+let query target =
+  match String.index_opt target '?' with
+  | None -> []
+  | Some i ->
+      let q = String.sub target (i + 1) (String.length target - i - 1) in
+      let q = match String.index_opt q '#' with Some j -> String.sub q 0 j | None -> q in
+      List.filter_map
+        (fun kv ->
+          match String.index_opt kv '=' with
+          | Some j -> (
+              match
+                ( Lfm_base.Href.form_decode (String.sub kv 0 j),
+                  Lfm_base.Href.form_decode (String.sub kv (j + 1) (String.length kv - j - 1)) )
+              with
+              | Some k, Some v -> Some (k, v)
+              | _ -> None)
+          | None -> None)
+        (String.split_on_char '&' q)
+
+(* A value as a query parameter: every byte but the unreserved ones percent-encoded. *)
+let encode s =
+  let b = Buffer.create (String.length s) in
+  String.iter
+    (fun c ->
+      match c with
+      | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~' | '/' -> Buffer.add_char b c
+      | c -> Buffer.add_string b (Printf.sprintf "%%%02X" (Char.code c)))
+    s;
+  Buffer.contents b
+
+let%test "query parameters round-trip through encode" =
+  query ("/x?path=" ^ encode "/über uns/" ^ "&w=390#f") = [ ("path", "/über uns/"); ("w", "390") ]
+  && query "/x" = []
+
 (* The file a path serves from the output, with the path it was found at: a folder serves its
    index.html; a path without its slash is redirected to it. Nothing outside the output. *)
 type found = File of string | Redirect of string | Missing

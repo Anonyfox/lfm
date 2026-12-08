@@ -356,38 +356,6 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       model.pages;
     Hashtbl.find_opt t
   in
-  (* ── Critical CSS: the first screen's rules inline where that is verified ── *)
-  let shipped, critical_findings, critical =
-    Prof.stage "critical css" @@ fun () ->
-    let pages =
-      List.map
-        (fun ((p : Discover.page), tree, _) ->
-          let f = template p in
-          { Critical_css.file = f; url = Option.value ~default:"" (page_url f); tree })
-        shipped
-    in
-    let split, findings =
-      Critical_css.run ~par
-        ~scope:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
-        ~files:(Served.styles served)
-        (List.filter (fun (p : Critical_css.page) -> p.url <> "") pages)
-    in
-    (* Pages without a URL were left out; they keep their tree. *)
-    let by_file = Hashtbl.create 16 in
-    List.iter2
-      (fun (p : Critical_css.page) r -> Hashtbl.replace by_file p.file r)
-      (List.filter (fun (p : Critical_css.page) -> p.url <> "") pages)
-      split;
-    let shipped =
-      List.map
-        (fun ((p : Discover.page), tree, bytes) ->
-          match Hashtbl.find_opt by_file (template p) with
-          | Some (tree, true) -> (p, tree, Lfm_html.Html.compact tree)
-          | _ -> (p, tree, bytes))
-        shipped
-    in
-    (shipped, findings, List.length (List.filter (fun (_, s) -> s) split))
-  in
   let verified, fresh, engine =
     Verified.pages ~par
       ~scope:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
@@ -462,7 +430,6 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               match r with Error ds when in_scope p -> ds | _ -> [])
             rendered;
           render_warnings;
-          critical_findings;
           link_findings;
           repairs;
           compaction;
@@ -480,7 +447,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     verified = fresh;
     images = assets.images;
     hinted = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.hinted) 0 verified;
-    critical;
+    critical = List.length (List.filter (fun (_, (v : Verified.t)) -> v.critical) verified);
   }
 
 (* ── The result never depends on scheduling ── *)
@@ -1051,10 +1018,13 @@ let%test
             && has "<noscript><link rel=stylesheet"
             && not (has ".u17{")
         | None -> false)
+      (* The style rules ran on the page as it ships: its model lines up with the inserted rules. *)
       && not
            (List.exists
               (fun (f : Lfm_base.Diagnostic.t) ->
-                Lfm_base.Rule_id.to_string f.rule = "critical.split")
+                List.mem
+                  (Lfm_base.Rule_id.to_string f.rule)
+                  [ "critical.split"; "build.engine"; "lfm.internal" ])
               r.findings)
   | None -> false
 
