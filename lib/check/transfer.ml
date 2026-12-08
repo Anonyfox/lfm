@@ -37,7 +37,7 @@ let js_type t =
 let srcset s =
   List.filter_map
     (fun part ->
-      match A11y.words part with
+      match Text.words part with
       | [] -> None
       | u :: rest ->
           let w, x =
@@ -200,7 +200,7 @@ let compute c =
           match Dom.attr d i "src" with
           | Some src -> add i Js src
           | None -> inline i Js (String.length (Dom.raw d i)))
-      | "link" when List.exists (Text.equal_ci "stylesheet") (A11y.words (attr d i "rel")) ->
+      | "link" when List.exists (Text.equal_ci "stylesheet") (Text.words (attr d i "rel")) ->
           add i Css (attr d i "href")
       | "img" ->
           let lazy_ = Text.equal_ci (attr d i "loading") "lazy" in

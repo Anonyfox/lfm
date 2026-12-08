@@ -117,7 +117,7 @@ let blocks =
     "table"; "td"; "th"; "tr"; "ul" ]
 [@@ocamlformat "disable"]
 
-let roles d i = A11y.words (String.lowercase_ascii (Option.value ~default:"" (Dom.attr d i "role")))
+let roles d i = Text.words (String.lowercase_ascii (Option.value ~default:"" (Dom.attr d i "role")))
 
 (* Not the page's own copy: hidden, inert, an image's presentational content, someone else's words
    or code. Justified copy (data-reason) is read apart: some rules cannot be exempted. *)
@@ -148,7 +148,7 @@ let segments ?(quotes = false) ?(tables = false) ?(furniture = true) ?(reasoned 
   | Some body ->
       let out = ref [] and b = Buffer.create 256 and owner = ref body and timed = ref false in
       let flush () =
-        let t = A11y.squash (Buffer.contents b) in
+        let t = Text.squash (Buffer.contents b) in
         if t <> "" then out := { el = !owner; text = t; timed = !timed } :: !out;
         Buffer.clear b;
         timed := false
@@ -278,7 +278,7 @@ let engine_check =
           (fun (i, t) ->
             if String.trim t <> "" && (not (Hashtbl.mem seen t)) && Dom.reasoned d i = reasoned then (
               Hashtbl.replace seen t ();
-              Some { el = i; text = A11y.squash t; timed = false })
+              Some { el = i; text = Text.squash t; timed = false })
             else None)
           carriers
       in
@@ -560,7 +560,7 @@ let actions_check =
             if Dom.name d i = "input" then
               String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "value")))
             else
-              let raw = A11y.squash (A11y.control_name c i) in
+              let raw = Text.squash (A11y.control_name c i) in
               (* Normalising shortens a character to no less than a third of its bytes: a name
                  longer than that past its trimmed end cannot be a generic label. *)
               if String.length (trim_label raw) > longest_generic then raw

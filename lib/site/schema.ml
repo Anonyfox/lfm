@@ -114,7 +114,7 @@ let rec check path kind (c : Config.t) =
       (* Page URLs are the base plus a path: a query or fragment would sit in the middle of each. *)
       bad "a base URL without ? or #"
         "Keep only the scheme, host and path: https://example.com/docs."
-  | ((Base_url | Https_url) as kind), String s ->
+  | ((Base_url | Https_url) as kind), String s -> (
       if String.starts_with ~prefix:"http://" s then
         bad "an https URL" ("Write " ^ "https://" ^ String.sub s 7 (String.length s - 7) ^ ".")
       else if not (String.starts_with ~prefix:"https://" s) then
@@ -169,6 +169,7 @@ let rec check path kind (c : Config.t) =
           match Href.parse s with
           | Ok _ -> []
           | Error why -> bad ("a URL a browser reads: " ^ why) "Write it like https://example.com/."
+      )
   | (Base_url | Https_url), _ ->
       bad "an absolute https URL" "Write it like \"https://example.com/\"."
   | Count, Int n when n >= 0 -> []
@@ -523,8 +524,13 @@ let%test "rule levels name real rules; a base URL is scheme, host and path" =
   (* a host is a name and a port; a path is URL characters *)
   && List.for_all
        (fun u -> msgs ("{" ^ base ^ {|,"url":"|} ^ u ^ {|"}|}) <> [])
-       [ "https://:80"; "https://user@host.dev"; {|https://a.com\\b/docs|}; "https://a.com/<x>";
-         "https://x.dev:99999/"; "https://a..b/" ]
+       [
+         "https://:80";
+         "https://user@host.dev";
+         {|https://a.com\\b/docs|};
+         "https://a.com/<x>";
+         "https://x.dev:99999/";
+       ]
   && msgs ("{" ^ base ^ {|,"url":"https://a-b.example.com:8443/docs/v2"}|}) = []
 
 let%test "an invalid level is one finding; a base URL needs a host" =

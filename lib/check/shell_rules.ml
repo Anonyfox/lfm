@@ -20,7 +20,7 @@ let rec count (words, size) = function
   | [] -> (words, size)
   | Lfm_html.Html.Text t :: rest ->
       let t = Lfm_html.Html.unescape t in
-      count (words + List.length (A11y.words t), size + String.length (String.trim t)) rest
+      count (words + List.length (Text.words t), size + String.length (String.trim t)) rest
   | Lfm_html.Html.Origin (_, kids) :: rest -> count (count (words, size) kids) rest
   | Lfm_html.Html.Element { name; attrs; children; _ } :: rest ->
       let has = Lfm_html.Html.Attr.mem attrs in

@@ -16,6 +16,13 @@ val quote : string -> string
     every other character (non-ASCII included) as it is. *)
 
 val is_space : char -> bool
+
+val words : string -> string list
+(** The tokens between runs of HTML's white space (space, tab, line feed, form feed, return):
+    class lists, [rel] values, accessible names. *)
+
+val squash : string -> string
+(** Runs of HTML white space as one space, trimmed; the string itself when already so. *)
 (** ASCII whitespace as HTML and templates read it: space, tab, LF, FF, CR. *)
 
 val drop_prefix : prefix:string -> string -> string option

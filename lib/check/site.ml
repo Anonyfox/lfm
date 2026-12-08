@@ -102,7 +102,7 @@ let site_sentences text =
       incr i
     done;
     if !i < n && text.[!i] <> '\n' then incr i;
-    if !i > a then out := A11y.squash (String.sub text a (!i - a)) :: !out;
+    if !i > a then out := Text.squash (String.sub text a (!i - a)) :: !out;
     if !i < n && text.[!i] = '\n' then incr i
   done;
   List.filter (( <> ) "") (List.rev !out)
@@ -190,7 +190,7 @@ let summarize c =
   let item i v = { value = v; at = Ctx.location c (Some i); page = name } in
   let title =
     Option.map
-      (fun i -> item i (A11y.squash (Dom.text d i)))
+      (fun i -> item i (Text.squash (Dom.text d i)))
       (first (fun i -> Dom.is d i t_title && in_head d i))
   in
   let meta name i =
@@ -199,7 +199,7 @@ let summarize c =
   in
   let description =
     Option.map
-      (fun i -> item i (A11y.squash (Option.value ~default:"" (Dom.attr d i "content"))))
+      (fun i -> item i (Text.squash (Option.value ~default:"" (Dom.attr d i "content"))))
       (first (fun i -> meta "description" i && in_head d i))
   in
   let canonical =
@@ -207,7 +207,7 @@ let summarize c =
       (first (fun i ->
            Dom.is d i t_link && in_head d i
            && List.exists (Text.equal_ci "canonical")
-                (A11y.words (Option.value ~default:"" (Dom.attr d i "rel")))))
+                (Text.words (Option.value ~default:"" (Dom.attr d i "rel")))))
       (fun i ->
         let href = String.trim (Option.value ~default:"" (Dom.attr d i "href")) in
         let base = Option.bind (Page.base page) (fun u -> Result.to_option (Href.parse u)) in

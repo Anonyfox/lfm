@@ -327,7 +327,7 @@ let media_check =
       let flush () =
         if !words > 300 then begin
           let name =
-            match s.list.(!section).heading with "" -> "Untitled section" | h -> A11y.squash h
+            match s.list.(!section).heading with "" -> "Untitled section" | h -> Text.squash h
           in
           Ctx.report c media ~el:!first
             (Printf.sprintf "Section %s has a text wall of %d words in consecutive paragraphs."
@@ -353,7 +353,7 @@ let media_check =
           end
           else if tag = "p" then begin
             if !first < 0 then first := i;
-            words := !words + List.length (A11y.words (A11y.visible_text d i))
+            words := !words + List.length (Text.words (A11y.visible_text d i))
           end
         end
       done;

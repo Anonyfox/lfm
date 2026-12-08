@@ -248,7 +248,7 @@ let discovery_check p =
       && Text.equal_ci (attr p.d i "http-equiv") "content-security-policy"
       && List.exists
            (fun dir ->
-             match A11y.words (String.lowercase_ascii dir) with
+             match Text.words (String.lowercase_ascii dir) with
              | "frame-ancestors" :: _ -> true
              | _ -> false)
            (String.split_on_char ';' (attr p.d i "content"))
@@ -259,7 +259,7 @@ let discovery_check p =
     if
       (not (Dom.in_template p.d i))
       && Dom.is p.d i t_link
-      && List.exists (Text.equal_ci "alternate") (A11y.words (attr p.d i "rel"))
+      && List.exists (Text.equal_ci "alternate") (Text.words (attr p.d i "rel"))
       && List.mem
            (String.lowercase_ascii (attr p.d i "type"))
            [ "application/json+oembed"; "text/xml+oembed" ]
@@ -472,7 +472,7 @@ let discord_check p =
            || Dom.is p.d i t_link
               && List.exists
                    (Text.equal_ci "discord:component-embed")
-                   (A11y.words (attr p.d i "rel"))))
+                   (Text.words (attr p.d i "rel"))))
       (List.init (Dom.length p.d) Fun.id)
   in
   (match carriers with

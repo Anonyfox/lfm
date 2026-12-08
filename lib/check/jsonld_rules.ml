@@ -416,7 +416,7 @@ let canonical c =
         (not (Dom.foreign d i))
         && Dom.name d i = "link"
         && List.exists (Text.equal_ci "canonical")
-             (A11y.words (Option.value ~default:"" (Dom.attr d i "rel")))
+             (Text.words (Option.value ~default:"" (Dom.attr d i "rel")))
       then
         Option.bind (Dom.attr d i "href") (fun h ->
             Result.to_option
@@ -722,7 +722,7 @@ let faq_check =
                 let q = resolve item in
                 if Ld.has_type q [ "Question" ] then begin
                   let name =
-                    A11y.squash
+                    Text.squash
                       (Option.value ~default:""
                          (Option.bind (List.nth_opt (Ld.values q "name") 0) Ld.text))
                   in

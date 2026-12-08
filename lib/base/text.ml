@@ -82,6 +82,20 @@ let quote s =
 (* HTML's ASCII whitespace: space, tab, LF, FF, CR. *)
 let is_space = function ' ' | '\t' | '\n' | '\012' | '\r' -> true | _ -> false
 
+let words s =
+  List.filter (( <> ) "")
+    (String.split_on_char ' ' (String.map (fun c -> if is_space c then ' ' else c) s))
+
+(* Most texts are already squashed: then the string itself, not a copy. *)
+let squash s =
+  let n = String.length s in
+  let rec clean i =
+    i >= n - 1
+    || (((not (is_space s.[i])) || (s.[i] = ' ' && not (is_space s.[i + 1]))) && clean (i + 1))
+  in
+  if n = 0 || ((not (is_space s.[0])) && (not (is_space s.[n - 1])) && clean 0) then s
+  else String.concat " " (words s)
+
 let drop_prefix ~prefix s =
   if String.starts_with ~prefix s then
     let n = String.length prefix in

@@ -5,20 +5,8 @@ open Lfm_base
 module H = Lfm_html.Html
 
 let ci = Text.equal_ci
-let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
-
-let words s =
-  List.filter (( <> ) "")
-    (String.split_on_char ' ' (String.map (fun c -> if space c then ' ' else c) s))
-
-(* Most names are already squashed: then the string itself, not a copy. *)
-let squash s =
-  let n = String.length s in
-  let rec clean i =
-    i >= n - 1 || (((not (space s.[i])) || (s.[i] = ' ' && not (space s.[i + 1]))) && clean (i + 1))
-  in
-  if n = 0 || ((not (space s.[0])) && (not (space s.[n - 1])) && clean 0) then s
-  else String.concat " " (words s)
+let words = Text.words
+let squash = Text.squash
 
 let set l =
   let t = Hashtbl.create 64 in

@@ -67,7 +67,7 @@ let mime_matches mime k =
 let t_link = Tag.v "link"
 
 let rel d i token =
-  List.exists (Text.equal_ci token) (A11y.words (Option.value ~default:"" (Dom.attr d i "rel")))
+  List.exists (Text.equal_ci token) (Text.words (Option.value ~default:"" (Dom.attr d i "rel")))
 
 let without_fragment u = match String.index_opt u '#' with Some k -> String.sub u 0 k | None -> u
 

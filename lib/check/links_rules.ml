@@ -44,7 +44,7 @@ let fetched_rel =
 let resources d i =
   let srcset () =
     List.filter_map
-      (fun part -> match A11y.words part with u :: _ -> Some u | [] -> None)
+      (fun part -> match Text.words part with u :: _ -> Some u | [] -> None)
       (String.split_on_char ',' (attr d i "srcset"))
   in
   if Dom.foreign d i then []

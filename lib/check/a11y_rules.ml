@@ -117,7 +117,7 @@ let images_check =
                 (Printf.sprintf "%s has no alt attribute." (Dom.label d i))
                 ~fix:"Describe what it shows; write alt=\"\" when it is purely decorative."
           | Some alt -> (
-              let alt = A11y.squash alt in
+              let alt = Text.squash alt in
               let bare =
                 String.lowercase_ascii
                   (String.concat ""
@@ -249,7 +249,7 @@ let relationships_check =
           (fun key ->
             match Dom.attr d i key with
             | Some v when Html_rules.applies d i key ->
-                let refs = if key = "headers" then A11y.words v else [ v ] in
+                let refs = if key = "headers" then Text.words v else [ v ] in
                 List.iter
                   (fun id ->
                     match A11y.target c id with
@@ -320,7 +320,7 @@ let aria_check =
                         (Printf.sprintf "Use one of: %s; or leave the state out."
                            (String.concat ", " allowed))
                   | _ -> ());
-                  if k = "aria-activedescendant" && List.length (A11y.words v) <> 1 then
+                  if k = "aria-activedescendant" && List.length (Text.words v) <> 1 then
                     report "aria-activedescendant must name one element."
                       "Name one id and manage the composite's focus.";
                   if
@@ -441,7 +441,7 @@ let focus_check =
                     List.exists
                       (fun owner ->
                         (i > owner && i <= Dom.last d owner)
-                        || List.mem id (A11y.words (attr d owner "aria-owns")))
+                        || List.mem id (Text.words (attr d owner "aria-owns")))
                       (Option.value ~default:[] (Hashtbl.find_opt (Ctx.Fact.get c A11y.managed) id))
                 | _ -> false
               in
@@ -486,7 +486,7 @@ let link_purpose_check =
       let groups = Hashtbl.create 16 and order = ref [] in
       let visit i =
         if Dom.has d i "href" && (not (Dom.in_template d i)) && not (A11y.unexposed d i) then
-          let name = A11y.squash (A11y.control_name c i) in
+          let name = Text.squash (A11y.control_name c i) in
           if name <> "" then begin
             let key = lower name in
             let href = String.trim (attr d i "href") in
@@ -515,7 +515,7 @@ let link_purpose_check =
             | Some t ->
                 Ctx.report c link_purpose ~el:g.first
                   (Printf.sprintf "%d links named %s lead to %d different places." g.count
-                     (Text.quote (A11y.squash (A11y.control_name c g.first)))
+                     (Text.quote (Text.squash (A11y.control_name c g.first)))
                      (Hashtbl.length t))
                   ~fix:
                     "Name each link by where it goes or what it does; aria-label can carry a \

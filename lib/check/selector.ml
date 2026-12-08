@@ -153,10 +153,7 @@ let parse src =
            (Lfm_base.Text.quote src) what)
 
 (* Class lists and ~= split on HTML's white space: space, tab, line feed, form feed, return. *)
-let words v =
-  List.filter (( <> ) "")
-    (String.split_on_char ' '
-       (String.map (function '\t' | '\n' | '\012' | '\r' -> ' ' | c -> c) v))
+let words = Lfm_base.Text.words
 
 let simple d i = function
   | Type t -> (not (Dom.foreign d i)) && Dom.name d i = t

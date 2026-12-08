@@ -219,7 +219,7 @@ let text a i =
   match a.texts.(i) with
   | Some t -> t
   | None ->
-      let t = A11y.squash (Dom.text a.d i) in
+      let t = Text.squash (Dom.text a.d i) in
       a.texts.(i) <- Some t;
       t
 
@@ -231,7 +231,7 @@ let colors a s =
       Hashtbl.replace a.colors s c;
       c
 
-let words s = List.length (A11y.words s)
+let words s = List.length (Text.words s)
 let get a v i p = Styles.get a.c v i p
 let phone = Styles.phone
 let range n = List.init n Fun.id
@@ -275,7 +275,7 @@ let classes a i =
   | None ->
       let l =
         match Dom.attr a.d i "class" with
-        | Some c -> List.map String.lowercase_ascii (A11y.words c)
+        | Some c -> List.map String.lowercase_ascii (Text.words c)
         | None -> []
       in
       a.class_lists.(i) <- Some l;

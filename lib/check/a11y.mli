@@ -14,12 +14,6 @@ val needs_name : string -> bool
 val standalone : string -> bool
 (** Roles a keyboard user operates on their own (button, checkbox, textbox…). *)
 
-val words : string -> string list
-(** ASCII-whitespace separated tokens. *)
-
-val squash : string -> string
-(** Runs of whitespace as one space, trimmed. *)
-
 val labelable : Dom.t -> int -> bool
 val first_labelable : Dom.t -> int -> int
 val first_summary : Dom.t -> int -> int
