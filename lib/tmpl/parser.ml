@@ -305,17 +305,32 @@ let name p =
 
 let mk loc e = { e; loc }
 
+let too_deep p =
+  raise
+    (Problem
+       ( snd p.toks.(p.k),
+         Printf.sprintf "The expression is nested more than %d deep." max_depth,
+         "Split it: compute parts with {% set %}." ))
+
 (* One level deeper: every recursion of the grammar counts, so no input outgrows the stack. *)
 let nest p f =
-  if p.depth >= max_depth then
-    raise
-      (Problem
-         ( snd p.toks.(p.k),
-           Printf.sprintf "The expression is nested more than %d deep." max_depth,
-           "Split it: compute parts with {% set %}." ));
+  if p.depth >= max_depth then too_deep p;
   p.depth <- p.depth + 1;
   let e = f () in
   p.depth <- p.depth - 1;
+  e
+
+(* A chain (a ~ b ~ c, a.b.c, x | f | g) is parsed by a loop, but each link makes the tree one level
+   deeper, and every later walk of it recurses: each link counts against the same limit. [chain p
+   f] runs the loop [f] and gives back the depth it took. *)
+let link p =
+  if p.depth >= max_depth then too_deep p;
+  p.depth <- p.depth + 1
+
+let chain p f =
+  let d = p.depth in
+  let e = f () in
+  p.depth <- d;
   e
 
 let rec expr p = nest p (fun () -> inline_if p)
@@ -332,8 +347,10 @@ and inline_if p =
   else a
 
 and or_ p =
+  chain p @@ fun () ->
   let a = ref (and_ p) in
   while is_kw p "or" do
+    link p;
     bump p;
     let b = and_ p in
     a := mk !a.loc (Binop (Or, !a, b))
@@ -341,8 +358,10 @@ and or_ p =
   !a
 
 and and_ p =
+  chain p @@ fun () ->
   let a = ref (not_ p) in
   while is_kw p "and" do
+    link p;
     bump p;
     let b = not_ p in
     a := mk !a.loc (Binop (And, !a, b))
@@ -357,6 +376,7 @@ and not_ p =
   else compare_ p
 
 and compare_ p =
+  chain p @@ fun () ->
   let a = ref (add p) in
   let rec loop () =
     let op =
@@ -377,6 +397,7 @@ and compare_ p =
     | Some _, { e = Binop ((Eq | Ne | Lt | Le | Gt | Ge | In | Not_in), _, _); _ } ->
         fail p "Comparisons do not chain here." "Write each one apart: a < b and b < c."
     | Some o, _ ->
+        link p;
         bump p;
         if o = Not_in then bump p;
         let b = add p in
@@ -388,15 +409,18 @@ and compare_ p =
   !a
 
 and add p =
+  chain p @@ fun () ->
   let a = ref (concat p) in
   let rec loop () =
     match peek p with
     | Op Op.Plus ->
+        link p;
         bump p;
         let b = concat p in
         a := mk !a.loc (Binop (Add, !a, b));
         loop ()
     | Op Op.Minus ->
+        link p;
         bump p;
         let b = concat p in
         a := mk !a.loc (Binop (Sub, !a, b));
@@ -407,8 +431,10 @@ and add p =
   !a
 
 and concat p =
+  chain p @@ fun () ->
   let a = ref (mul p) in
   while peek p = Op Op.Tilde do
+    link p;
     bump p;
     let b = mul p in
     a := mk !a.loc (Binop (Concat, !a, b))
@@ -416,15 +442,18 @@ and concat p =
   !a
 
 and mul p =
+  chain p @@ fun () ->
   let a = ref (unary p) in
   let rec loop () =
     match peek p with
     | Op Op.Star ->
+        link p;
         bump p;
         let b = unary p in
         a := mk !a.loc (Binop (Mul, !a, b));
         loop ()
     | Op Op.Percent ->
+        link p;
         bump p;
         let b = unary p in
         a := mk !a.loc (Binop (Mod, !a, b));
@@ -435,14 +464,14 @@ and mul p =
   !a
 
 (* As Jinja: the minus binds to its operand first, then filters apply: -x | length is (-x) | length. *)
-and unary p = filters_and_tests p (negation p)
+and unary p = chain p @@ fun () -> filters_and_tests p (negation p)
 
 and negation p =
   if peek p = Op Op.Minus then (
     let l = ploc p in
     bump p;
     mk l (Neg (nest p (fun () -> negation p))))
-  else postfix p (primary p)
+  else chain p @@ fun () -> postfix p (primary p)
 
 and primary p =
   let l = ploc p in
@@ -550,6 +579,7 @@ and kwargs p =
 and postfix p a =
   match peek p with
   | Op Op.Dot ->
+      link p;
       bump p;
       let l = ploc p in
       let field =
@@ -570,6 +600,7 @@ and postfix p a =
                method_fix field ));
       postfix p (mk a.loc (Attr (a, field)))
   | Op Op.Lbracket ->
+      link p;
       bump p;
       if eat p Op.Colon then (
         let hi = if peek p = Op Op.Rbracket then None else Some (expr p) in
@@ -592,6 +623,7 @@ and postfix p a =
 and filters_and_tests p a =
   match peek p with
   | Op Op.Pipe ->
+      link p;
       bump p;
       let l = ploc p in
       let f = name p in
@@ -636,6 +668,7 @@ and filters_and_tests p a =
       in
       filters_and_tests p (mk a.loc (Filter { arg = a; name = filter; args; kwargs }))
   | Name "is" ->
+      link p;
       bump p;
       let negated =
         if is_kw p "not" then (
@@ -1143,3 +1176,14 @@ let%test "for and set bind names of one shape: snake_case" =
   && err "{% for k, V in page.m | items %}{% endfor %}" <> None
   && ok "{% for item_2, _v in page.m | items %}{% endfor %}" <> None
   && err "{% set Total = 1 %}" <> None
+
+let%test "a long chain counts against the nesting limit, as nesting does" =
+  let chain link n = "{{ x" ^ String.concat "" (List.init n (fun _ -> link)) ^ " }}" in
+  List.for_all
+    (fun link -> err (chain link 2_000) <> None && ok (chain link 100) <> None)
+    [ ".a"; "[0]"; " | upper"; " ~ y"; " + 1"; " * 2" ]
+  && List.for_all
+       (fun op ->
+         let cond n = "{% if a" ^ String.concat "" (List.init n (fun _ -> op)) ^ " %}{% endif %}" in
+         err (cond 2_000) <> None && ok (cond 100) <> None)
+       [ " or a"; " and a" ]

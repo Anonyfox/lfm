@@ -103,7 +103,25 @@ type tag = {
   mutable slash : bool;
 }
 
-type frame = { name : string; fattrs : attr list; floc : A.loc; mutable kids : node list }
+(* An open element. What decides how its content is read is computed once, when it opens, from its
+   parent's frame and its own name: no question about the content walks the stack. *)
+type frame = {
+  name : string;
+  fattrs : attr list;
+  floc : A.loc;
+  mutable kids : node list;
+  foreign : bool; (* its content is SVG or MathML *)
+  code : bool; (* it is, or is inside, a script or style element *)
+  depth : int; (* how many elements deep it is, across blocks *)
+}
+
+(* Elements nest as deep as any page needs, far shallower than the stack every later walk uses. *)
+let max_depth = 512
+
+(* The frame that collects a builder's top-level nodes: inside a block, it carries what the element
+   around the block decided. *)
+let root_frame ?(foreign = false) ?(code = false) ?(depth = 0) floc =
+  { name = ""; fattrs = []; floc; kids = []; foreign; code; depth }
 
 type mode =
   | Data
@@ -130,8 +148,6 @@ type b = {
   mutable text_loc : A.loc;
   mutable line : int; (* the position of the character being fed *)
   mutable col : int;
-  in_foreign : bool; (* a block's body inside <svg> or <math>: its elements are foreign too *)
-  in_foreign_code : bool; (* a block's body inside an SVG or MathML script or style *)
 }
 
 let here b : A.loc = { line = b.line; column = b.col }
@@ -214,25 +230,21 @@ let html_annotation attrs =
       | _ -> false)
     attrs
 
-let foreign b =
+let foreign b = (top b).foreign
+
+(* Whether an element named [n] holds foreign content, its parent's holding it or not. Names as the
+   parser reads them, case aside: it corrects SVG's case, so foreignobject is foreignObject. An
+   integration point holds HTML when it is in foreign content, and outside foreign content
+   everything is HTML anyway; annotation-xml only when its encoding says so. *)
+let foreign_inside ~parent n attrs =
   let is = Lfm_base.Text.equal_ci in
-  (* Names as the parser reads them, case aside: it corrects SVG's case, so foreignobject is
-     foreignObject. An integration point holds HTML when it is in foreign content, and outside
-     foreign content everything is HTML anyway; annotation-xml only when its encoding says so. Each
-     frame is looked at once. *)
-  let rec go = function
-    | [] -> b.in_foreign
-    | f :: rest ->
-        let n = f.name in
-        if is n "svg" || is n "math" then true
-        else if
-          is n "foreignObject" || is n "desc" || is n "title" || is n "mi" || is n "mo" || is n "mn"
-          || is n "ms" || is n "mtext"
-        then false
-        else if is n "annotation-xml" then go rest && not (html_annotation f.fattrs)
-        else go rest
-  in
-  go b.open_
+  if is n "svg" || is n "math" then true
+  else if
+    is n "foreignObject" || is n "desc" || is n "title" || is n "mi" || is n "mo" || is n "mn"
+    || is n "ms" || is n "mtext"
+  then false
+  else if is n "annotation-xml" then parent && not (html_annotation attrs)
+  else parent
 
 (* HTML start tags that end SVG or MathML content where they appear (the HTML parser's breakout
    list): the browser closes the <svg> and reads on as HTML, so the tree lfm sees would not be the
@@ -249,8 +261,8 @@ let breakout name attrs =
 (* Inside an SVG or MathML script or style, in this builder or the one around a block: its text runs
    after the parser decoded it, so an escaped value would be code again, and none goes there. *)
 let foreign_code b =
-  foreign b
-  && (b.in_foreign_code || List.exists (fun f -> Html.raw_text (lower f.name) <> None) b.open_)
+  let f = top b in
+  f.foreign && f.code
 
 (* Every attribute a tag may end up with, through every branch. *)
 let rec all_attrs attrs =
@@ -373,7 +385,24 @@ let open_element b t =
            });
       b.mode <- Data
   | _ ->
-      b.open_ <- { name; fattrs = attrs; floc = t.tloc; kids = [] } :: b.open_;
+      let parent = top b in
+      if parent.depth >= max_depth then
+        raise
+          (A.Problem
+             ( t.tloc,
+               Printf.sprintf "Elements are nested more than %d deep." max_depth,
+               "Flatten the markup, or use a component for the repeated part." ));
+      b.open_ <-
+        {
+          name;
+          fattrs = attrs;
+          floc = t.tloc;
+          kids = [];
+          foreign = foreign_inside ~parent:parent.foreign name attrs;
+          code = parent.code || Html.raw_text lname <> None;
+          depth = parent.depth + 1;
+        }
+        :: b.open_;
       b.mode <- Data
 
 let close_element b name loc =
@@ -781,14 +810,14 @@ and sub_nodes outer (loc : A.loc) body =
   let s =
     {
       mode = Data;
-      root = { name = ""; fattrs = []; floc = loc; kids = [] };
+      root =
+        (let o = top outer in
+         root_frame ~foreign:o.foreign ~code:o.code ~depth:o.depth loc);
       open_ = [];
       text = Buffer.create 64;
       text_loc = loc;
       line = loc.line;
       col = loc.column;
-      in_foreign = foreign outer;
-      in_foreign_code = foreign_code outer;
     }
   in
   run s body;
@@ -818,14 +847,12 @@ and sub_attrs (loc : A.loc) body =
   let s =
     {
       mode = In_tag t;
-      root = { name = ""; fattrs = []; floc = loc; kids = [] };
+      root = root_frame loc;
       open_ = [];
       text = Buffer.create 4;
       text_loc = loc;
       line = loc.line;
       col = loc.column;
-      in_foreign = false;
-      in_foreign_code = false;
     }
   in
   run s body;
@@ -842,7 +869,7 @@ and sub_attrs (loc : A.loc) body =
   List.rev t.attrs
 
 let build (t : A.template) =
-  let root = { name = ""; fattrs = []; floc = { line = 1; column = 1 }; kids = [] } in
+  let root = root_frame { line = 1; column = 1 } in
   let b =
     {
       mode = Data;
@@ -852,8 +879,6 @@ let build (t : A.template) =
       text_loc = { line = 1; column = 1 };
       line = 1;
       col = 1;
-      in_foreign = false;
-      in_foreign_code = false;
     }
   in
   match
@@ -1228,3 +1253,20 @@ let%test "deep nesting of integration-point names stays linear [budget 50ms: 60 
     ^ String.concat "" (List.init n (fun _ -> "</" ^ name ^ ">"))
   in
   ok (nest "mi" 60) && ok ("<svg>" ^ nest "desc" 60 ^ "</svg>")
+
+let%test "deep plain HTML is linear, and elements past the depth limit are a finding" =
+  let nest n inner =
+    String.concat "" (List.init n (fun _ -> "<div>"))
+    ^ inner
+    ^ String.concat "" (List.init n (fun _ -> "</div>"))
+  in
+  (* Every value asks where it lands: with 500 open elements, that must not walk them. *)
+  let holes = String.concat "" (List.init 10_000 (fun _ -> "{{ page.x }}")) in
+  ok (nest 500 holes)
+  && ok (nest max_depth "x")
+  &&
+  match st (nest 50_000 "x") with
+  | Error d ->
+      d.rule = Lfm_base.Rule.id Tmpl_rules.structure
+      && d.message = "Elements are nested more than 512 deep."
+  | Ok _ -> false

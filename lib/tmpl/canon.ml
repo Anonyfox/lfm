@@ -46,8 +46,8 @@ let level e =
   | Neg _ -> 9
   | _ -> 10
 
-let string s =
-  let b = Buffer.create (String.length s + 2) in
+(* A string literal, double-quoted, into [b]. *)
+let add_string b s =
   Buffer.add_char b '"';
   String.iter
     (function
@@ -60,8 +60,7 @@ let string s =
           Buffer.add_string b (Printf.sprintf "\\x%02x" (Char.code c))
       | c -> Buffer.add_char b c)
     s;
-  Buffer.add_char b '"';
-  Buffer.contents b
+  Buffer.add_char b '"'
 
 (* The shortest digits.digits that reads back as the same float: the grammar has no exponent. *)
 let float f =
@@ -71,36 +70,61 @@ let float f =
   in
   go 1
 
-let rec expr e = at 0 e
-and at min e = if level e < min then "(" ^ show e ^ ")" else show e
+let sep_list b f =
+  List.iteri (fun i x ->
+      if i > 0 then Buffer.add_string b ", ";
+      f x)
+
+(* Printed into one buffer: a long chain (a ~ b ~ … ~ z) costs its length, not its square. *)
+let rec at b min e =
+  if level e < min then (
+    Buffer.add_char b '(';
+    show b e;
+    Buffer.add_char b ')')
+  else show b e
+
+and full b e = at b 0 e
 
 (* A filter or test applies to a negation, a postfix form or another filter; never to a test, which
    ends its chain. *)
-and operand e = match e.e with Test _ -> "(" ^ show e ^ ")" | _ -> at 8 e
-
-and args l kw =
-  if l = [] && kw = [] then ""
-  else
-    "(" ^ String.concat ", " (List.map expr l @ List.map (fun (k, v) -> k ^ "=" ^ expr v) kw) ^ ")"
-
-and show e =
+and operand b e =
   match e.e with
-  | Str s -> string s
-  | Int i -> string_of_int i
-  | Float f -> float f
-  | Bool b -> if b then "true" else "false"
-  | None_ -> "none"
-  | List l -> "[" ^ String.concat ", " (List.map expr l) ^ "]"
-  | Map l -> "{" ^ String.concat ", " (List.map (fun (k, v) -> string k ^ ": " ^ expr v) l) ^ "}"
-  | Var x -> x
-  | Attr (a, f) -> at 10 a ^ "." ^ f
-  | Index (a, i) -> at 10 a ^ "[" ^ expr i ^ "]"
-  | Slice (a, x, y) ->
-      at 10 a ^ "[" ^ Option.fold ~none:"" ~some:expr x ^ ":" ^ Option.fold ~none:"" ~some:expr y
-      ^ "]"
-  | Not a -> "not " ^ at 3 a
-  | Neg a -> "-" ^ at 9 a
-  | Binop (op, a, b) ->
+  | Test _ ->
+      Buffer.add_char b '(';
+      show b e;
+      Buffer.add_char b ')'
+  | _ -> at b 8 e
+
+and kwarg b (k, v) =
+  Buffer.add_string b k;
+  Buffer.add_char b '=';
+  full b v
+
+and args b l kw =
+  if l <> [] || kw <> [] then (
+    Buffer.add_char b '(';
+    sep_list b (full b) l;
+    if l <> [] && kw <> [] then Buffer.add_string b ", ";
+    sep_list b (kwarg b) kw;
+    Buffer.add_char b ')')
+
+and show b e =
+  let s = Buffer.add_string b in
+  match e.e with
+  | Str x -> add_string b x
+  | Int i -> s (string_of_int i)
+  | Float f -> s (float f)
+  | Bool v -> s (if v then "true" else "false")
+  | None_ -> s "none"
+  | List l -> s "["; sep_list b (full b) l; s "]"
+  | Map l -> s "{"; sep_list b (fun (k, v) -> add_string b k; s ": "; full b v) l; s "}"
+  | Var x -> s x
+  | Attr (a, f) -> at b 10 a; s "."; s f
+  | Index (a, i) -> at b 10 a; s "["; full b i; s "]"
+  | Slice (a, x, y) -> at b 10 a; s "["; Option.iter (full b) x; s ":"; Option.iter (full b) y; s "]"
+  | Not a -> s "not "; at b 3 a
+  | Neg a -> s "-"; at b 9 a
+  | Binop (op, x, y) ->
       let l, r =
         match op with
         | Or -> (1, 2)
@@ -110,16 +134,26 @@ and show e =
         | Concat -> (6, 7)
         | Mul | Mod -> (7, 8)
       in
-      at l a ^ " " ^ binop op ^ " " ^ at r b
-  | Cond { cond; then_; else_ } -> at 1 then_ ^ " if " ^ at 1 cond ^ " else " ^ at 0 else_
+      at b l x; s " "; s (binop op); s " "; at b r y
+  | Cond { cond; then_; else_ } -> at b 1 then_; s " if "; at b 1 cond; s " else "; at b 0 else_
   | Filter { arg; name; args = l; kwargs } ->
-      operand arg ^ " | " ^ filter_name name ^ args l kwargs
+      operand b arg; s " | "; s (filter_name name); args b l kwargs
   | Test { arg; name; negated; args = l } ->
-      operand arg ^ " is " ^ (if negated then "not " else "") ^ test_name name
-      ^ String.concat "" (List.map (fun a -> " " ^ at 8 a) l)
-  | Call { name; kwargs } -> name ^ "(" ^ String.concat ", " (List.map (fun (k, v) -> k ^ "=" ^ expr v) kwargs) ^ ")"
-  | Caller -> "caller()"
+      operand b arg; s " is "; if negated then s "not "; s (test_name name);
+      List.iter (fun a -> s " "; at b 8 a) l
+  | Call { name; kwargs } -> s name; s "("; sep_list b (kwarg b) kwargs; s ")"
+  | Caller -> s "caller()"
 [@@ocamlformat "disable"]
+
+let expr e =
+  let b = Buffer.create 64 in
+  full b e;
+  Buffer.contents b
+
+let at_level min e =
+  let b = Buffer.create 64 in
+  at b min e;
+  Buffer.contents b
 
 (* ── Tags ── *)
 
@@ -204,7 +238,7 @@ let statement body =
         then String.sub rest (i + 2) (String.length rest - i - 2)
         else from_in (i + 1)
       in
-      "for " ^ String.concat ", " targets ^ " in " ^ at 1 (parse_expr (from_in 0)))
+      "for " ^ String.concat ", " targets ^ " in " ^ at_level 1 (parse_expr (from_in 0)))
   | _ -> raise (Unformattable ("an unknown statement " ^ kw))
 [@@ocamlformat "disable"]
 

@@ -303,9 +303,10 @@ let rec expr c (e : expr) : shape =
 
 and access c e base f =
   (* The path of what holds the field, from the expression itself; a value with no path (a filter's
-     result, a literal) is named neutrally. *)
-  let parent = match e.e with Attr (a, _) | Index (a, _) -> Ast.path_text a | _ -> None in
-  let holder = Option.value ~default:"the value" parent in
+     result, a literal) is named neutrally. Computed only for a finding: a field that is there
+     costs nothing. *)
+  let parent () = match e.e with Attr (a, _) | Index (a, _) -> Ast.path_text a | _ -> None in
+  let holder () = Option.value ~default:"the value" (parent ()) in
   let q = Lfm_base.Text.quote f in
   match base with
   | Map m -> (
@@ -314,27 +315,28 @@ and access c e base f =
       | None ->
           (if not (guarded c e) then
              let keys = List.map fst m in
+             let path = Ast.path_text e in
              let guard =
-               match Ast.path_text e with
+               match path with
                | Some p -> Printf.sprintf ", or guard it with {%% if %s is defined %%}" p
                | None -> ""
              in
              let fix =
-               match (Fuzzy.closest f keys, parent) with
+               match (Fuzzy.closest f keys, parent ()) with
                | Some k, Some p ->
                    Printf.sprintf "Did you mean %s.%s? Otherwise add %s to the config%s." p k q
                      guard
                | Some k, None ->
                    Printf.sprintf "Did you mean the field %s? Otherwise add %s%s." k q guard
                | None, _ when keys = [] ->
-                   Printf.sprintf "%s has no fields; add %s to the config%s." holder q guard
+                   Printf.sprintf "%s has no fields; add %s to the config%s." (holder ()) q guard
                | None, _ ->
-                   Printf.sprintf "%s has %s. Add %s to the config%s." holder
+                   Printf.sprintf "%s has %s. Add %s to the config%s." (holder ())
                      (String.concat ", " (List.filteri (fun i _ -> i < 8) keys))
                      q guard
              in
              let what =
-               match Ast.path_text e with
+               match path with
                | Some p -> p ^ " is not set."
                | None -> Printf.sprintf "The value has no field %s." f
              in
@@ -345,16 +347,17 @@ and access c e base f =
       (* null in the config: rendering would fail on the field, unless an if keeps it out. *)
       if not (guarded c e) then
         report c Tmpl_rules.bindings e.loc
-          (Printf.sprintf "%s is null, so it has no field %s." holder f)
-          (match parent with
+          (Printf.sprintf "%s is null, so it has no field %s." (holder ()) f)
+          (match parent () with
           | Some p ->
               Printf.sprintf "Guard it with {%% if %s %%}, or give it a value in the config." p
           | None -> "Give it a value in the config.");
       Unknown
   | s ->
       report c Tmpl_rules.render e.loc
-        (Printf.sprintf "%s is %s, which has no field %s." (String.capitalize_ascii holder) (kind s)
-           f)
+        (Printf.sprintf "%s is %s, which has no field %s."
+           (String.capitalize_ascii (holder ()))
+           (kind s) f)
         "Read fields of maps only.";
       Unknown
 
@@ -978,9 +981,12 @@ let%prop "checks whatever structures without raising [budget 400ms: 500 generate
 let calls nodes =
   let out = ref [] in
   let add n = if not (List.mem n !out) then out := n :: !out in
-  let rec expr (e : Ast.expr) =
-    (match e.e with Ast.Call { name; _ } -> add name | _ -> ());
-    List.iter expr (Ast.children e)
-  in
-  S.iter ~node:(function S.Call_block { name; _ } -> add name | _ -> ()) ~expr nodes;
+  (* S.iter visits every expression inside another already. *)
+  S.iter
+    ~node:(function S.Call_block { name; _ } -> add name | _ -> ())
+    ~expr:(fun (e : Ast.expr) -> match e.e with Ast.Call { name; _ } -> add name | _ -> ())
+    nodes;
   List.rev !out
+
+let%test "calls names each component once, nested calls and call blocks included" =
+  calls (st "{{ a(x=b(y=c(z=1))) }}{% call d(k=a(x=1)) %}{% endcall %}") = [ "a"; "b"; "c"; "d" ]

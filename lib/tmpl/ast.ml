@@ -209,12 +209,16 @@ let locator (base : loc) s =
 
 (* The access path an expression names, if it names one: page.hero.src, page.tags[0]. A string index
    reads as a field (page.hero["src"] is page.hero.src), so a guard on one covers the other. *)
-let rec path_text e =
-  match e.e with
-  | Var x -> Some x
-  | Attr (a, f) | Index (a, { e = Str f; _ }) -> Option.map (fun p -> p ^ "." ^ f) (path_text a)
-  | Index (a, { e = Int i; _ }) -> Option.map (fun p -> Printf.sprintf "%s[%d]" p i) (path_text a)
-  | _ -> None
+let path_text e =
+  (* Segments collected outside in and joined once: a long chain costs its length, not its square. *)
+  let rec go acc e =
+    match e.e with
+    | Var x -> Some (x :: acc)
+    | Attr (a, f) | Index (a, { e = Str f; _ }) -> go ("." :: f :: acc) a
+    | Index (a, { e = Int i; _ }) -> go ("[" :: string_of_int i :: "]" :: acc) a
+    | _ -> None
+  in
+  Option.map (String.concat "") (go [] e)
 
 (* Whether [f] holds for the expression or any expression inside it. *)
 let rec exists f e = f e || List.exists (exists f) (children e)
