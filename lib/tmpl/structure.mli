@@ -16,10 +16,22 @@ type part =
   | Lit of string  (** Text as written. *)
   | Hole of Ast.expr  (** An expression, printed there. *)
 
-type attr =
-  | Attr of { name : string; value : part list option; loc : Ast.loc }
-      (** [None]: a boolean attribute. *)
+type attr = private
+  | Attr of { name : string; value : part list option; out : out; loc : Ast.loc }
+      (** [value]: as written, [None] for a boolean attribute; [out]: how it prints. *)
   | Attr_if of { branches : (Ast.expr * attr list) list; else_ : attr list option; loc : Ast.loc }
+
+(** How an attribute prints, decided once while structuring: a render only splices values in. *)
+and out =
+  | Bare  (** A boolean attribute. *)
+  | Fixed of string  (** No value printed: the text, ready to write between double quotes. *)
+  | Spliced of { pieces : piece list; url : bool; style : bool }
+      (** Values printed: [url], the scheme is checked; [style], each value is a CSS value. *)
+
+and piece =
+  | Written of { raw : string; quoted : string }
+      (** Text as written, and ready to write between double quotes. *)
+  | Printed of Ast.expr
 
 type node =
   | Text of string * Ast.loc  (** Source text, verbatim (already HTML). *)

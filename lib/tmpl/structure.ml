@@ -3,8 +3,34 @@ module A = Ast
 type part = Lit of string | Hole of A.expr
 
 type attr =
-  | Attr of { name : string; value : part list option; loc : A.loc }
+  | Attr of { name : string; value : part list option; out : out; loc : A.loc }
   | Attr_if of { branches : (A.expr * attr list) list; else_ : attr list option; loc : A.loc }
+
+and out = Bare | Fixed of string | Spliced of { pieces : piece list; url : bool; style : bool }
+and piece = Written of { raw : string; quoted : string } | Printed of A.expr
+
+(* The value is written between double quotes: a '"' the author wrote in a single-quoted or
+   unquoted value would end it, so it becomes &#34;. Done once here, not on every render. *)
+let quoted s =
+  if String.contains s '"' then String.concat "&#34;" (String.split_on_char '"' s) else s
+
+(* How an attribute prints, decided once: literal text ready to write, or the pieces a render
+   splices values into, with the checks its name asks for. *)
+let out name = function
+  | None -> Bare
+  | Some parts when List.for_all (function Lit _ -> true | Hole _ -> false) parts ->
+      Fixed (String.concat "" (List.map (function Lit s -> quoted s | Hole _ -> "") parts))
+  | Some parts ->
+      let name = String.lowercase_ascii name in
+      Spliced
+        {
+          pieces =
+            List.map
+              (function Lit s -> Written { raw = s; quoted = quoted s } | Hole e -> Printed e)
+              parts;
+          url = Placement.url_attr name;
+          style = name = "style";
+        }
 
 type node =
   | Text of string * A.loc
@@ -212,9 +238,8 @@ let finish_attr t ~valued =
     let name = Buffer.contents t.aname in
     claim t t.aloc name;
     flush_lit t;
-    t.attrs <-
-      Attr { name; value = (if valued then Some (List.rev t.parts) else None); loc = t.aloc }
-      :: t.attrs;
+    let value = if valued then Some (List.rev t.parts) else None in
+    t.attrs <- Attr { name; value; out = out name value; loc = t.aloc } :: t.attrs;
     Buffer.clear t.aname;
     t.parts <- [];
     Lit.reset t.css;
@@ -1266,3 +1291,32 @@ let%test "deep plain HTML is linear, and elements past the depth limit are a fin
       d.rule = Lfm_base.Rule.id Tmpl_rules.structure
       && d.message = "Elements are nested more than 512 deep."
   | Ok _ -> false
+
+let%test "how each attribute prints is decided once: written text quoted, values spliced" =
+  match st {|<a class='x"y' hidden HREF="/p?q={{ page.q }}" style="color: {{ page.c }}"></a>|} with
+  | Ok
+      [
+        Element
+          {
+            attrs =
+              [
+                Attr { out = Fixed "x&#34;y"; _ };
+                Attr { out = Bare; _ };
+                Attr
+                  {
+                    out =
+                      Spliced
+                        {
+                          pieces = [ Written { raw = "/p?q="; _ }; Printed _ ];
+                          url = true;
+                          style = false;
+                        };
+                    _;
+                  };
+                Attr { out = Spliced { url = false; style = true; _ }; _ };
+              ];
+            _;
+          };
+      ] ->
+      true
+  | _ -> false

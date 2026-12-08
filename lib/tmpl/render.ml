@@ -548,39 +548,34 @@ and json_literal loc v =
 and attrs env sc (al : Structure.attr list) =
   List.concat_map
     (function
-      | Structure.Attr { name; value = None; _ } -> [ (name, None) ]
-      | Structure.Attr { name; value = Some parts; loc } ->
-          let lname = String.lowercase_ascii name in
-          (* Each part as written ([true]) or as a printed value, unescaped. *)
-          let pieces =
+      | Structure.Attr { name; out = Bare; _ } -> [ (name, None) ]
+      | Structure.Attr { name; out = Fixed s; _ } -> [ (name, Some s) ]
+      | Structure.Attr { name; out = Spliced { pieces; url; style }; loc; _ } ->
+          (* Each printed value, unescaped; [""] where the author's text is. *)
+          let values =
             List.map
               (function
-                | Structure.Lit s -> (true, s)
-                | Structure.Hole e ->
+                | Structure.Written _ -> ""
+                | Structure.Printed e ->
                     let v = scalar e.loc ~where:("the " ^ name ^ " attribute") (eval env sc e) in
-                    (false, if lname = "style" then css_check e.loc v else v))
-              parts
+                    if style then css_check e.loc v else v)
+              pieces
           in
-          if Placement.url_attr lname && List.exists (fun (lit, _) -> not lit) pieces then
+          let join f = String.concat "" (List.map2 f pieces values) in
+          if url then
             url_check loc name
-              (String.concat ""
-                 (List.map
-                    (fun (lit, s) ->
-                      if lit then s else String.map (fun c -> if c = '&' then value_amp else c) s)
-                    pieces));
-          let plain =
-            String.concat ""
-              (List.map
-                 (fun (lit, s) ->
-                   (* The value is written between double quotes: a '"' the author wrote in a
-                      single-quoted or unquoted value would end it, so it becomes &#34;. *)
-                   if not lit then Html.escape_text s
-                   else if String.contains s '"' then
-                     String.concat "&#34;" (String.split_on_char '"' s)
-                   else s)
-                 pieces)
-          in
-          [ (name, Some plain) ]
+              (join (fun p v ->
+                   match p with
+                   | Structure.Written { raw; _ } -> raw
+                   | Structure.Printed _ -> String.map (fun c -> if c = '&' then value_amp else c) v));
+          [
+            ( name,
+              Some
+                (join (fun p v ->
+                     match p with
+                     | Structure.Written { quoted; _ } -> quoted
+                     | Structure.Printed _ -> Html.escape_text v)) );
+          ]
       | Structure.Attr_if { branches; else_; _ } -> (
           match List.find_opt (fun (c, _) -> V.truthy (eval env sc c)) branches with
           | Some (_, a) -> attrs env sc a
@@ -620,14 +615,19 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
             :: !out
       | Structure.Raw_element { lang; attrs = a; body; loc } ->
           let text =
-            String.concat ""
-              (List.map
-                 (function
-                   | Structure.Lit s -> s
-                   | Structure.Hole e when lang = Lit.Js -> json_literal e.loc (eval env sc e)
-                   | Structure.Hole e ->
-                       css_check e.loc (scalar e.loc ~where:"a style element" (eval env sc e)))
-                 body)
+            match body with
+            (* A script or style that prints nothing is its text as written. *)
+            | [] -> ""
+            | [ Structure.Lit s ] -> s
+            | body ->
+                String.concat ""
+                  (List.map
+                     (function
+                       | Structure.Lit s -> s
+                       | Structure.Hole e when lang = Lit.Js -> json_literal e.loc (eval env sc e)
+                       | Structure.Hole e ->
+                           css_check e.loc (scalar e.loc ~where:"a style element" (eval env sc e)))
+                     body)
           in
           out :=
             Html.Element
