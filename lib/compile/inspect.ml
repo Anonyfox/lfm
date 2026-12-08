@@ -274,6 +274,21 @@ let url_site ?origin target =
 
 (* A text file: its prose through the copy rules. Without an lfm.json, the project's copy config and
    every page rule do not apply. *)
+(* A source compiled as lfm compile compiles it, under the site's lock: a compile beside it cannot
+   sweep the image cache this one's output links to, or write the index it reads. *)
+let compiled ~par project =
+  let root =
+    match project with Lfm_site.Discover.Standalone p -> p.dir | Site { root; _ } -> root
+  in
+  match Lock.with_lock ~root (fun () -> Build.compile ~par project) with
+  | Ok built -> Ok built
+  | Error (Lock.Busy m | Cannot_open m) ->
+      Error
+        [
+          Rule.report Compile_rules.failed m
+            ~fix:"Wait for that compile to finish, then check again.";
+        ]
+
 let text_file ?lang target =
   let fail ds = { target; pages = 0; source = None; findings = ds; skipped = [] } in
   let size = try (Unix.stat target).st_size with Unix.Unix_error _ -> 0 in
@@ -337,33 +352,35 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
             let src = Fs.absolute src in
             match Lfm_site.Discover.discover Project.fs src with
             | Error ds -> { (fail ds) with source = Some src }
-            | Ok project ->
-                let built = Build.compile ~par project in
-                (* The page's output file from its URL path: / is index.html, /a/ is a/index.html. *)
-                let output_of served =
-                  match Href.parse served with
-                  | Ok h ->
-                      let p =
-                        if String.length h.path > 0 then
-                          String.sub h.path 1 (String.length h.path - 1)
-                        else ""
-                      in
-                      if p = "" || String.ends_with ~suffix:"/" p then p ^ "index.html" else p
-                  | Error _ -> ""
-                in
-                let configs = Hashtbl.create 64 in
-                List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
-                let served = (List.hd site.pages).served in
-                let config f =
-                  if f = target then Hashtbl.find_opt configs (output_of served) else None
-                in
-                {
-                  target;
-                  pages = 1;
-                  source = Some src;
-                  findings = Foreign.check ~par ~config site @ brief built;
-                  skipped = [];
-                }))
+            | Ok project -> (
+                match compiled ~par project with
+                | Error ds -> { (fail ds) with source = Some src }
+                | Ok built ->
+                    (* The page's output file from its URL path: / is index.html, /a/ is a/index.html. *)
+                    let output_of served =
+                      match Href.parse served with
+                      | Ok h ->
+                          let p =
+                            if String.length h.path > 0 then
+                              String.sub h.path 1 (String.length h.path - 1)
+                            else ""
+                          in
+                          if p = "" || String.ends_with ~suffix:"/" p then p ^ "index.html" else p
+                      | Error _ -> ""
+                    in
+                    let configs = Hashtbl.create 64 in
+                    List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
+                    let served = (List.hd site.pages).served in
+                    let config f =
+                      if f = target then Hashtbl.find_opt configs (output_of served) else None
+                    in
+                    {
+                      target;
+                      pages = 1;
+                      source = Some src;
+                      findings = Foreign.check ~par ~config site @ brief built;
+                      skipped = [];
+                    })))
   else if not (Sys.file_exists target) then
     fail
       [
@@ -404,34 +421,37 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
           | Some src -> (
               match Lfm_site.Discover.discover Project.fs src with
               | Error ds -> { (fail ds) with source = Some src }
-              | Ok project ->
-                  let built = Build.compile ~par project in
-                  let configs = Hashtbl.create 64 in
-                  List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
-                  let findings = Foreign.check ~par ~config:(Hashtbl.find_opt configs) site in
-                  let changed = if page = None then stale dir built else [] in
-                  let stale =
-                    match changed with
-                    | [] -> []
-                    | l ->
-                        let shown = List.filteri (fun k _ -> k < 5) l in
-                        [
-                          Rule.at Compile_rules.stale dir
-                            (Printf.sprintf "The output differs from what %s compiles to now: %s%s."
-                               (Filename.basename src) (String.concat ", " shown)
-                               (if List.length l > 5 then
-                                  Printf.sprintf " and %d more" (List.length l - 5)
-                                else ""))
-                            ~fix:"Run lfm compile, then check again.";
-                        ]
-                  in
-                  {
-                    target;
-                    pages = List.length site.pages;
-                    source = Some src;
-                    findings = stale @ findings @ brief built;
-                    skipped = [];
-                  }))
+              | Ok project -> (
+                  match compiled ~par project with
+                  | Error ds -> { (fail ds) with source = Some src }
+                  | Ok built ->
+                      let configs = Hashtbl.create 64 in
+                      List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
+                      let findings = Foreign.check ~par ~config:(Hashtbl.find_opt configs) site in
+                      let changed = if page = None then stale dir built else [] in
+                      let stale =
+                        match changed with
+                        | [] -> []
+                        | l ->
+                            let shown = List.filteri (fun k _ -> k < 5) l in
+                            [
+                              Rule.at Compile_rules.stale dir
+                                (Printf.sprintf
+                                   "The output differs from what %s compiles to now: %s%s."
+                                   (Filename.basename src) (String.concat ", " shown)
+                                   (if List.length l > 5 then
+                                      Printf.sprintf " and %d more" (List.length l - 5)
+                                    else ""))
+                                ~fix:"Run lfm compile, then check again.";
+                            ]
+                      in
+                      {
+                        target;
+                        pages = List.length site.pages;
+                        source = Some src;
+                        findings = stale @ findings @ brief built;
+                        skipped = [];
+                      })))
 
 (* ── Tests ── *)
 
