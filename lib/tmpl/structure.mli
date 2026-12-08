@@ -38,7 +38,7 @@ type node =
   | Doctype of string
   | If of { branches : (Ast.expr * node list) list; else_ : node list option; loc : Ast.loc }
   | For of {
-      targets : string list;
+      targets : Ast.targets;
       iter : Ast.expr;
       body : node list;
       empty : node list option;

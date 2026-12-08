@@ -100,13 +100,42 @@ and kwarg b (k, v) =
   Buffer.add_char b '=';
   full b v
 
-and args b l kw =
-  if l <> [] || kw <> [] then (
-    Buffer.add_char b '(';
-    sep_list b (full b) l;
-    if l <> [] && kw <> [] then Buffer.add_string b ", ";
-    sep_list b (kwarg b) kw;
-    Buffer.add_char b ')')
+(* A filter's arguments as the parser reads them back: keywords in one order, selectattr's test as
+   its literal. *)
+and filter_args b f =
+  let s = Buffer.add_string b in
+  let call parts =
+    s "(";
+    List.iteri
+      (fun i p ->
+        if i > 0 then s ", ";
+        p ())
+      parts;
+    s ")"
+  in
+  let kw k = Option.map (fun v () -> kwarg b (k, v)) in
+  match f with
+  | Lower | Upper | Trim | Length | First | Last | Reverse | Items | Tojson | Join None -> ()
+  | Replace (x, y) -> call [ (fun () -> full b x); (fun () -> full b y) ]
+  | Join (Some x) -> call [ (fun () -> full b x) ]
+  | Map_attr x -> call [ (fun () -> kwarg b ("attribute", x)) ]
+  | Sort { attribute; reverse; case_sensitive } -> (
+      match
+        List.filter_map Fun.id
+          [ kw "attribute" attribute; kw "reverse" reverse; kw "case_sensitive" case_sensitive ]
+      with
+      | [] -> ()
+      | parts -> call parts)
+  | Select { field; test; _ } ->
+      let lit x () = add_string b x in
+      call
+        ((fun () -> full b field)
+        ::
+        (match test with
+        | Truthy -> []
+        | Defined -> [ lit "defined" ]
+        | Null -> [ lit "none" ]
+        | Equals v -> [ lit "eq"; (fun () -> full b v) ]))
 
 and show b e =
   let s = Buffer.add_string b in
@@ -136,11 +165,10 @@ and show b e =
       in
       at b l x; s " "; s (binop op); s " "; at b r y
   | Cond { cond; then_; else_ } -> at b 1 then_; s " if "; at b 1 cond; s " else "; at b 0 else_
-  | Filter { arg; name; args = l; kwargs } ->
-      operand b arg; s " | "; s (filter_name name); args b l kwargs
-  | Test { arg; name; negated; args = l } ->
-      operand b arg; s " is "; if negated then s "not "; s (test_name name);
-      List.iter (fun a -> s " "; at b 8 a) l
+  | Filter { arg; filter } -> operand b arg; s " | "; s (filter_name filter); filter_args b filter
+  | Test { arg; test; negated } ->
+      operand b arg; s " is "; if negated then s "not "; s (test_name test);
+      (match test with Is_eq v -> s " "; at b 8 v | Is_defined | Is_none -> ())
   | Call { name; kwargs } -> s name; s "("; sep_list b (kwarg b) kwargs; s ")"
   | Caller -> s "caller()"
 [@@ocamlformat "disable"]
@@ -320,28 +348,7 @@ let formatted src =
 (* ── Proof ── *)
 
 let no_loc = { line = 0; column = 0 }
-
-let rec strip_expr e =
-  let s = strip_expr in
-  let kw = List.map (fun (k, v) -> (k, s v)) in
-  {
-    loc = no_loc;
-    e =
-      (match e.e with
-      | (Str _ | Int _ | Float _ | Bool _ | None_ | Var _ | Caller) as x -> x
-      | List l -> List (List.map s l)
-      | Map l -> Map (kw l)
-      | Attr (a, f) -> Attr (s a, f)
-      | Index (a, i) -> Index (s a, s i)
-      | Slice (a, x, y) -> Slice (s a, Option.map s x, Option.map s y)
-      | Not a -> Not (s a)
-      | Neg a -> Neg (s a)
-      | Binop (o, a, b) -> Binop (o, s a, s b)
-      | Cond { cond; then_; else_ } -> Cond { cond = s cond; then_ = s then_; else_ = s else_ }
-      | Filter f -> Filter { f with arg = s f.arg; args = List.map s f.args; kwargs = kw f.kwargs }
-      | Test t -> Test { t with arg = s t.arg; args = List.map s t.args }
-      | Call c -> Call { c with kwargs = kw c.kwargs });
-  }
+let rec strip_expr e = { (Ast.map_children strip_expr e) with loc = no_loc }
 
 let rec strip nodes =
   List.map
@@ -456,8 +463,8 @@ let%fixture expr_gen () =
           [ (2, leaf);
             (12, map3 (fun o a b -> mk (Binop (o, a, b))) other_op sub sub);
             (4, map3 (fun o a b -> mk (Binop (o, (if is_compare a then mk (List [ a ]) else a), b))) compare_op sub sub);
-            (3, map2 (fun a neg -> mk (Test { arg = a; name = Is_defined; negated = neg; args = [] })) sub bool);
-            (3, map (fun a -> mk (Filter { arg = a; name = Upper; args = []; kwargs = [] })) sub);
+            (3, map2 (fun a neg -> mk (Test { arg = a; test = Is_defined; negated = neg })) sub bool);
+            (3, map (fun a -> mk (Filter { arg = a; filter = Upper })) sub);
             (2, map (fun a -> mk (Neg a)) sub);
             (2, map (fun a -> mk (Not a)) sub);
             (2, map3 (fun c t e -> mk (Cond { cond = c; then_ = t; else_ = e })) sub sub sub);
@@ -470,9 +477,14 @@ let%fixture expr_gen () =
             map3 (fun o a b -> mk (Binop (o, (if is_compare a then mk (List [ a ]) else a), b))) compare_op sub sub;
             map3 (fun o a b -> mk (Binop (o, a, b))) other_op sub sub;
             map3 (fun c t e -> mk (Cond { cond = c; then_ = t; else_ = e })) sub sub sub;
-            map3 (fun a l k -> mk (Filter { arg = a; name = Join; args = l; kwargs = (match k with Some v -> [ ("attribute", v) ] | None -> []) })) sub (list_size (int_range 0 2) sub) (option sub);
-            map3 (fun a neg v -> mk (Test { arg = a; name = Is_eq; negated = neg; args = [ v ] })) sub bool sub;
-            map2 (fun a neg -> mk (Test { arg = a; name = Is_defined; negated = neg; args = [] })) sub bool;
+            map2 (fun a x -> mk (Filter { arg = a; filter = Join x })) sub (option sub);
+            map3 (fun a x y -> mk (Filter { arg = a; filter = Replace (x, y) })) sub sub sub;
+            map2 (fun a x -> mk (Filter { arg = a; filter = Map_attr x })) sub sub;
+            map3 (fun a x (y, z) -> mk (Filter { arg = a; filter = Sort { attribute = x; reverse = y; case_sensitive = z } })) sub (option sub) (pair (option sub) (option sub));
+            map3 (fun a (reject, field) t -> mk (Filter { arg = a; filter = Select { reject; field; test = t } })) sub (pair bool sub)
+              (oneof [ return Truthy; return Defined; return Null; map (fun v -> Equals v) sub ]);
+            map3 (fun a neg v -> mk (Test { arg = a; test = Is_eq v; negated = neg })) sub bool sub;
+            map2 (fun a neg -> mk (Test { arg = a; test = Is_defined; negated = neg })) sub bool;
             map (fun l -> mk (List l)) (list_size (int_range 0 3) sub);
             map2 (fun a b -> mk (Map [ ("k", a); ("v", b) ])) sub sub;
             map2 (fun a b -> mk (Call { name = "card"; kwargs = [ ("title", a); ("href", b) ] })) sub sub ]) ])

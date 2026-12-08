@@ -143,8 +143,8 @@ let rec proven (e : expr) =
   match e.e with
   | Binop (And, a, b) -> proven a @ proven b
   | Not a -> refuted a
-  | Test { arg; name = Is_defined; negated = false; _ }
-  | Test { arg; name = Is_none; negated = true; _ } ->
+  | Test { arg; test = Is_defined; negated = false } | Test { arg; test = Is_none; negated = true }
+    ->
       Option.to_list (Ast.path_text arg)
   | Var _ | Attr _ | Index _ -> Option.to_list (Ast.path_text e)
   | _ -> []
@@ -153,7 +153,7 @@ and refuted (e : expr) =
   match e.e with
   | Binop (Or, a, b) -> refuted a @ refuted b
   | Not a -> proven a
-  | Test { arg; name = Is_defined; negated = true; _ } -> Option.to_list (Ast.path_text arg)
+  | Test { arg; test = Is_defined; negated = true } -> Option.to_list (Ast.path_text arg)
   | _ -> []
 
 (* Bare paths in a condition's truth positions: testing them is how a template asks whether they
@@ -286,16 +286,13 @@ let rec expr c (e : expr) : shape =
       ignore (expr { g with guards = tested cond @ g.guards } cond);
       let t = expr g then_ in
       common t (expr { c with guards = refuted cond @ c.guards } else_)
-  | Test { arg; name; args; _ } ->
-      List.iter (fun x -> ignore (ex x)) args;
-      if name = Is_defined then
+  | Test { arg; test; _ } ->
+      (match test with Is_eq v -> ignore (ex v) | Is_defined | Is_none -> ());
+      if test = Is_defined then
         ignore (expr { c with guards = Option.to_list (Ast.path_text arg) @ c.guards } arg)
       else ignore (ex arg);
       Bool
-  | Filter { arg; name; args; kwargs } ->
-      let shapes = List.map ex args in
-      List.iter (fun (_, x) -> ignore (ex x)) kwargs;
-      filter c e.loc name (ex arg) kwargs args shapes
+  | Filter { arg; filter = f } -> filter c e.loc f arg
   | Call { name; kwargs } ->
       call c e.loc name kwargs ~block:false;
       Markup
@@ -361,54 +358,56 @@ and access c e base f =
         "Read fields of maps only.";
       Unknown
 
-and filter c loc name s kwargs raw_args arg_shapes =
-  Option.iter
-    (fun (what, fix) -> report c Tmpl_rules.render loc what fix)
-    (Ast.signature_problem name ~positional:(List.length raw_args) ~keywords:(List.map fst kwargs));
-  (* Positional arguments that must be strings: replace's two, join's separator, the field a
-     selectattr reads. *)
-  List.iteri
-    (fun i sh ->
-      let wants_str =
-        match name with Replace | Join -> true | Selectattr | Rejectattr -> i = 0 | _ -> false
-      in
-      if wants_str && not (sh = Str || sh = Unknown) then
-        report c Tmpl_rules.render loc
-          (Printf.sprintf "%s takes a string here, not %s." (Ast.filter_name name) (kind sh))
-          ("Write " ^ (Ast.signature name).usage ^ "."))
-    arg_shapes;
-  (* selectattr's test is written as a literal, and only eq takes a value. *)
-  (match (name, raw_args) with
-  | (Selectattr | Rejectattr), [ _; { e = Ast.Str t; _ } ] when t = "defined" || t = "none" -> ()
-  | (Selectattr | Rejectattr), [ _; { e = Ast.Str "eq"; _ }; _ ] -> ()
-  | (Selectattr | Rejectattr), _ :: _ :: _ ->
+and filter c loc f arg =
+  let name = Ast.filter_name f in
+  (* The arguments first: those that must be strings (replace's two, join's separator, the field or
+     attribute a list filter reads), then the rest. *)
+  let string_arg x =
+    let sh = expr c x in
+    if not (sh = Str || sh = Unknown) then
       report c Tmpl_rules.render loc
-        (Printf.sprintf "%s tests with \"eq\" and a value, \"defined\" or \"none\"."
-           (Ast.filter_name name))
-        ("Write " ^ (Ast.signature name).usage ^ ".")
-  | _ -> ());
+        (Printf.sprintf "%s takes a string here, not %s." name (kind sh))
+        ("Write " ^ Ast.filter_usage name ^ ".")
+  in
+  let value x = ignore (expr c x) in
+  (match f with
+  | Lower | Upper | Trim | Length | First | Last | Reverse | Items | Tojson -> ()
+  | Replace (a, b) ->
+      string_arg a;
+      string_arg b
+  | Join x -> Option.iter string_arg x
+  | Map_attr x -> string_arg x
+  | Sort { attribute; reverse; case_sensitive } ->
+      Option.iter string_arg attribute;
+      Option.iter value reverse;
+      Option.iter value case_sensitive
+  | Select { field; test; _ } -> (
+      string_arg field;
+      match test with Equals v -> value v | Truthy | Defined | Null -> ()));
+  let s = expr c arg in
   let need what ok =
     if not ok then
       report c Tmpl_rules.render loc
-        (Printf.sprintf "%s needs %s, not %s." (Ast.filter_name name) what (kind s))
+        (Printf.sprintf "%s needs %s, not %s." name what (kind s))
         "Check the value's type in config."
   in
   (* m | items is a list of [key, value] pairs to every list filter. *)
   let s = match s with Items el -> List (List (common Str el)) | s -> s in
   let elem = match s with List el -> el | _ -> Unknown in
-  let attr () =
-    match List.assoc_opt "attribute" kwargs with Some { e = Ast.Str a; _ } -> Some a | _ -> None
-  in
-  let check_attr a =
-    match elem with
-    | Map m when not (List.mem_assoc a m) ->
-        report c Tmpl_rules.bindings loc
-          (Printf.sprintf "Not every item has %s." a)
-          "Give every item the field, or filter the list first."
+  let list () = need "a list" (match s with List _ | Unknown -> true | _ -> false) in
+  (* The field every item must have, when it is written out. *)
+  let check_attr = function
+    | Some { e = Ast.Str a; _ } -> (
+        match elem with
+        | Map m when not (List.mem_assoc a m) ->
+            report c Tmpl_rules.bindings loc
+              (Printf.sprintf "Not every item has %s." a)
+              "Give every item the field, or filter the list first."
+        | _ -> ())
     | _ -> ()
   in
-  match name with
-  | Lower | Upper | Trim | Replace ->
+  match f with
+  | Lower | Upper | Trim | Replace _ ->
       need "a string" (s = Str || s = Unknown);
       Str
   | Length ->
@@ -416,10 +415,10 @@ and filter c loc name s kwargs raw_args arg_shapes =
         (match s with List _ | Map _ | Str | Unknown -> true | _ -> false);
       Int
   | First | Last ->
-      need "a list" (match s with List _ | Unknown -> true | _ -> false);
+      list ();
       elem
-  | Join ->
-      need "a list" (match s with List _ | Unknown -> true | _ -> false);
+  | Join _ ->
+      list ();
       (match elem with
       | Str | Int | Float | Unknown -> ()
       | k ->
@@ -430,23 +429,20 @@ and filter c loc name s kwargs raw_args arg_shapes =
   | Reverse ->
       need "a list or a string" (match s with List _ | Str | Unknown -> true | _ -> false);
       s
-  | Sort ->
-      need "a list" (match s with List _ | Unknown -> true | _ -> false);
-      Option.iter check_attr (attr ());
+  | Sort { attribute; _ } ->
+      list ();
+      check_attr attribute;
       s
-  | Selectattr | Rejectattr ->
-      need "a list" (match s with List _ | Unknown -> true | _ -> false);
+  | Select _ ->
+      list ();
       s
-  | Map_attr -> (
-      need "a list" (match s with List _ | Unknown -> true | _ -> false);
-      match attr () with
-      | Some a ->
-          check_attr a;
-          List
-            (match elem with
-            | Map m -> Option.value ~default:Unknown (List.assoc_opt a m)
-            | _ -> Unknown)
-      | None -> Unknown)
+  | Map_attr a ->
+      list ();
+      check_attr (Some a);
+      List
+        (match (elem, a.e) with
+        | Map m, Ast.Str a -> Option.value ~default:Unknown (List.assoc_opt a m)
+        | _ -> Unknown)
   | Items -> (
       match s with
       | Map m ->
@@ -607,25 +603,26 @@ and nodes c (ns : S.node list) =
             | [] -> ())
       | S.For { targets; iter; body; empty; loc; _ } ->
           let s = expr cur iter in
+          let unknown () = List.map (fun t -> (t, Unknown)) (Ast.target_names targets) in
           let bind =
             match (targets, s) with
-            | [ x ], List el -> [ (x, el) ]
-            | [ x ], Unknown -> [ (x, Unknown) ]
-            | [ k; v ], Items el -> [ (k, Str); (v, el) ]
-            | [ k; v ], (Unknown | List _) -> [ (k, Unknown); (v, Unknown) ]
+            | One x, List el -> [ (x, el) ]
+            | One x, Unknown -> [ (x, Unknown) ]
+            | Pair (k, v), Items el -> [ (k, Str); (v, el) ]
+            | Pair (k, v), (Unknown | List _) -> [ (k, Unknown); (v, Unknown) ]
             | _, Map _ ->
                 report cur Tmpl_rules.render loc "A map is looped with | items."
                   "Write for k, v in m | items.";
-                List.map (fun t -> (t, Unknown)) targets
-            | [ _ ], Items _ ->
+                unknown ()
+            | One _, Items _ ->
                 report cur Tmpl_rules.render loc "items gives pairs; loop with two names."
                   "Write for k, v in m | items.";
-                List.map (fun t -> (t, Unknown)) targets
+                unknown ()
             | _, s ->
                 report cur Tmpl_rules.render loc
                   ("for needs a list, not " ^ kind s ^ ".")
                   "Loop over a list from config.";
-                List.map (fun t -> (t, Unknown)) targets
+                unknown ()
           in
           let loop =
             Map
@@ -646,7 +643,7 @@ let infer ~name ~file ns =
   let reads = ref [] and binds = ref [] and caller = ref false and page_at = ref None in
   S.iter ns
     ~node:(function
-      | S.For { targets; _ } -> binds := targets @ !binds
+      | S.For { targets; _ } -> binds := Ast.target_names targets @ !binds
       | S.Set { name; _ } -> binds := name :: !binds
       | _ -> ())
     ~expr:(fun (e : expr) ->
@@ -698,13 +695,15 @@ let fields ns =
       match e.e with
       | Attr (_, f) -> add f
       | Index (_, { e = Ast.Str k; _ }) -> add k
-      | Filter { name; args; kwargs; _ } -> (
-          List.iter
-            (fun (k, (x : expr)) -> match (k, x.e) with "attribute", Ast.Str a -> add a | _ -> ())
-            kwargs;
-          match (name, args) with
-          | (Selectattr | Rejectattr), { e = Ast.Str k; _ } :: _ -> add k
-          | _ -> ())
+      | Filter
+          {
+            filter =
+              ( Sort { attribute = Some { e = Ast.Str k; _ }; _ }
+              | Map_attr { e = Ast.Str k; _ }
+              | Select { field = { e = Ast.Str k; _ }; _ } );
+            _;
+          } ->
+          add k
       | _ -> ());
   Hashtbl.fold (fun k () a -> k :: a) acc [] |> List.sort compare
 
@@ -892,14 +891,11 @@ let%test "set: elements share the scope; after an if, what every branch sets" =
   && msgs "{% for t in page.tags %}{% set d = t %}{% endfor %}{{ d }}"
      = [ "d is not defined here." ]
 
-let%test "filter calls are checked against the filter's signature" =
-  let first s = match msgs s with m :: _ -> m | [] -> "" in
-  first {|{{ page.posts | sort("t") }}|} = "sort takes no positional arguments."
-  && msgs {|{{ page.title | replace("a") }}|} = [ "replace takes 2 positional arguments, not 1." ]
-  && msgs {|{{ page.title | upper(1) }}|} = [ "upper takes no positional arguments." ]
-  && first {|{{ page.posts | map(attribute="t", attribute="t") }}|} = "attribute is given twice."
-  && msgs {|{{ page.posts | map }}|} = [ "map needs attribute=…." ]
-  && first {|{{ page.posts | sort(by="t") }}|} = "sort has no argument by."
+let%test "filter arguments that read a field or join text are strings" =
+  msgs {|{{ page.posts | sort(attribute=1) | length }}|}
+  = [ "sort takes a string here, not an integer." ]
+  && msgs {|{{ page.posts | map(attribute=page.n) | length }}|}
+     = [ "map takes a string here, not an integer." ]
   && msgs {|{{ page.tags | sort(reverse=true) | join(", ") }}|} = []
 
 let%test "a map indexed by a string variable reads one of its values" =
@@ -955,8 +951,6 @@ let%test "list filters take m | items; filter arguments have their shapes" =
   && msgs {|{{ page.title | replace(1, "b") }}|}
      = [ "replace takes a string here, not an integer." ]
   && msgs {|{{ page.tags | join(3) }}|} = [ "join takes a string here, not an integer." ]
-  && msgs {|{{ page.posts | selectattr("t", "eqq", "a") | length }}|}
-     = [ {|selectattr tests with "eq" and a value, "defined" or "none".|} ]
   && msgs {|{{ page.posts | selectattr("t", "defined") | length }}|} = []
   && msgs "{{ page.title - page.title }}"
      = [ "Arithmetic needs numbers, not a string and a string." ]

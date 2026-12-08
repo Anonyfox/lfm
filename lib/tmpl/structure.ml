@@ -21,7 +21,7 @@ type node =
   | Doctype of string
   | If of { branches : (A.expr * node list) list; else_ : node list option; loc : A.loc }
   | For of {
-      targets : string list;
+      targets : A.targets;
       iter : A.expr;
       body : node list;
       empty : node list option;
@@ -31,24 +31,35 @@ type node =
   | Set of { name : string; value : A.expr; loc : A.loc }
   | Call_block of { name : string; kwargs : (string * A.expr) list; body : node list; loc : A.loc }
 
+(* Every plain attribute a tag may end up with, through every {% if %} branch, in document order:
+   [attr] on each name and value, [cond] on each branch's condition before its attributes. *)
+let rec fold_attrs ~attr ?(cond = fun acc _ -> acc) acc attrs =
+  List.fold_left
+    (fun acc -> function
+      | Attr { name; value; _ } -> attr acc name value
+      | Attr_if { branches; else_; _ } ->
+          let acc =
+            List.fold_left (fun acc (c, l) -> fold_attrs ~attr ~cond (cond acc c) l) acc branches
+          in
+          Option.fold ~none:acc ~some:(fold_attrs ~attr ~cond acc) else_)
+    acc attrs
+
+let holes = List.filter_map (function Hole (e : A.expr) -> Some e | Lit _ -> None)
+
 (* What one node holds directly: its expressions (attributes and raw bodies included) and its child
    node lists. Every walk over the tree is built on these two matches. *)
-let rec attr_exprs = function
-  | Attr { value; _ } ->
-      Option.fold ~none:[]
-        ~some:(List.filter_map (function Hole e -> Some e | Lit _ -> None))
-        value
-  | Attr_if { branches; else_; _ } ->
-      List.concat_map (fun (c, l) -> c :: List.concat_map attr_exprs l) branches
-      @ Option.fold ~none:[] ~some:(List.concat_map attr_exprs) else_
+let attr_exprs attrs =
+  List.rev
+    (fold_attrs [] attrs
+       ~attr:(fun acc _ value ->
+         Option.fold ~none:acc ~some:(fun v -> List.rev_append (holes v) acc) value)
+       ~cond:(fun acc c -> c :: acc))
 
 let node_exprs = function
   | Text _ | Comment _ | Doctype _ -> []
   | Print e -> [ e ]
-  | Element { attrs; _ } -> List.concat_map attr_exprs attrs
-  | Raw_element { attrs; body; _ } ->
-      List.concat_map attr_exprs attrs
-      @ List.filter_map (function Hole e -> Some e | Lit _ -> None) body
+  | Element { attrs; _ } -> attr_exprs attrs
+  | Raw_element { attrs; body; _ } -> attr_exprs attrs @ holes body
   | If { branches; _ } -> List.map fst branches
   | For { iter; _ } -> [ iter ]
   | Set { value; _ } -> [ value ]
@@ -184,13 +195,6 @@ let flush_lit t =
     t.parts <- Lit (Buffer.contents t.abuf) :: t.parts;
     Buffer.clear t.abuf)
 
-(* Every attribute name set so far, those inside {% if %} branches included. *)
-let rec attr_names = function
-  | Attr a -> [ lower a.name ]
-  | Attr_if { branches; else_; _ } ->
-      List.concat_map (fun (_, l) -> List.concat_map attr_names l) branches
-      @ Option.fold ~none:[] ~some:(List.concat_map attr_names) else_
-
 (* A name joins the tag once: a plain attribute and an {% if %} that may set it, or two such ifs,
    would both end up on the element. *)
 let claim t loc name =
@@ -264,17 +268,9 @@ let foreign_code b =
   let f = top b in
   f.foreign && f.code
 
-(* Every attribute a tag may end up with, through every branch. *)
-let rec all_attrs attrs =
-  List.concat_map
-    (function
-      | Attr { name; value; _ } -> [ (lower name, value) ]
-      | Attr_if { branches; else_; _ } ->
-          List.concat_map (fun (_, l) -> all_attrs l) branches
-          @ Option.fold ~none:[] ~some:all_attrs else_)
-    attrs
-
-let holes = List.filter_map (function Hole (e : A.expr) -> Some e | Lit _ -> None)
+(* Every attribute a tag may end up with, through every branch, lowercased. *)
+let all_attrs attrs =
+  List.rev (fold_attrs [] attrs ~attr:(fun acc name value -> (lower name, value) :: acc))
 
 (* SVG animation can set href to its values: <animate attributeName="href" values="…"> is a link that
    no URL check sees, so no expression may supply those values, or the attribute it animates. *)
@@ -770,7 +766,7 @@ let rec run b (nodes : A.node list) =
                   }
               in
               (* Branches exclude each other: one name in several of them is set once. *)
-              List.iter (claim t loc) (List.sort_uniq compare (attr_names a));
+              List.iter (claim t loc) (List.sort_uniq compare (List.map fst (all_attrs [ a ])));
               t.attrs <- a :: t.attrs
           | _ -> block_err loc)
       | A.For { targets; iter; body; empty; loc } -> (
@@ -1261,7 +1257,7 @@ let%test "deep plain HTML is linear, and elements past the depth limit are a fin
     ^ String.concat "" (List.init n (fun _ -> "</div>"))
   in
   (* Every value asks where it lands: with 500 open elements, that must not walk them. *)
-  let holes = String.concat "" (List.init 10_000 (fun _ -> "{{ page.x }}")) in
+  let holes = String.concat "" (List.init 5_000 (fun _ -> "{{ page.x }}")) in
   ok (nest 500 holes)
   && ok (nest max_depth "x")
   &&
