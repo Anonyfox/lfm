@@ -59,6 +59,17 @@ let identicon seed =
     colour (Buffer.contents cells)
 
 (* The web manifest: the site's name and its icons. *)
+(* How each icon is drawn: fitted into its square; the apple-touch icon opaque on white (iOS fills
+   transparency with black), the maskable one padded to 70 % on white (its safe zone). *)
+let out z path =
+  let module I = Lfm_native.Image in
+  let white = (255, 255, 255, 255) in
+  match z with
+  | Ico n -> I.out ~kind:I.Ico ~width:n ~height:n ~fit:(I.Pad 1.) path
+  | Png n -> I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 1.) path
+  | Apple n -> I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 1.) ~background:white path
+  | Maskable n -> I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 0.7) ~background:white path
+
 let manifest ~name ~icons =
   Lfm_base.Json.to_string
     (`Assoc

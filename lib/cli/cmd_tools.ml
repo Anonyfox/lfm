@@ -230,6 +230,12 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
               "Give --width for a fixed size, or --sizes for a fluid one."
         | Some o, w, sizes ->
             finish ~json (T.Images.run ?width:(Option.join w) ?sizes ~out:o p.positionals))
-    | Icons | Inspect ->
+    | Icons -> (
+        match out with
+        | None ->
+            usage_error ~json "icons" "-o does not say where the icons go."
+              "Add -o with the site's root folder, such as -o public/."
+        | Some o -> finish ~json (T.Icons.run ?name:(value Spec.name) ~out:o (input p)))
+    | Inspect ->
         usage_error ~json "tools" "This tool is not built yet."
           "Run lfm tools for the ones that are."

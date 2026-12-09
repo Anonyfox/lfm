@@ -146,18 +146,12 @@ let all r = Hashtbl.fold (fun _ v acc -> v :: acc) r.table [] |> List.sort compa
 let ok v = v.failed = None
 
 let out v =
-  let white = (255, 255, 255, 255) in
   match v.op with
   | Webp w -> I.out ~kind:I.Webp ~width:w ~quality:webp_quality v.cache_file
   | Social ->
       I.out ~kind:I.Jpeg ~width:social_w ~height:social_h ~fit:I.Cover ~quality:social_quality
         v.cache_file
-  | Icon (Icons.Ico n) -> I.out ~kind:I.Ico ~width:n ~height:n ~fit:(I.Pad 1.) v.cache_file
-  | Icon (Icons.Png n) -> I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 1.) v.cache_file
-  | Icon (Icons.Apple n) ->
-      I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 1.) ~background:white v.cache_file
-  | Icon (Icons.Maskable n) ->
-      I.out ~kind:I.Png ~width:n ~height:n ~fit:(I.Pad 0.7) ~background:white v.cache_file
+  | Icon z -> Icons.out z v.cache_file
 
 let size f =
   match Unix.stat f with

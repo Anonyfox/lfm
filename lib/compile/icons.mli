@@ -18,6 +18,10 @@ val to_list : 'a set -> 'a list
 val px : size -> int
 val label : size -> string
 
+val out : size -> string -> Lfm_native.Image.out
+(** How the icon is drawn into the file at the path: fitted into its square; the apple-touch icon
+    opaque on white, the maskable one padded to 70 % on white. *)
+
 val identicon : string -> string
 (** An SVG icon from a seed (the site's URL): a mirrored 5×5 grid, distinct per site. *)
 
