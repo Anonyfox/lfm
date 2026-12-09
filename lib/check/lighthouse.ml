@@ -1005,13 +1005,59 @@ let rules = List.sort_uniq (fun a b -> compare (Rule.id a) (Rule.id b)) rules
 
 (* ── Scores ── *)
 
+type outcome = Passed | Not_applicable | Failed of string list
+
+type audit_result = {
+  audit : string;
+  group : [ `Accessibility | `Best_practices | `Seo ];
+  aweight : float;
+  atitle : string;
+  afix : string;
+  outcome : outcome;
+}
+
+type metric_result = {
+  metric : string;
+  short : string;
+  mtitle : string;
+  measured : float;
+  mscore : float;
+  share : float;
+  milliseconds : bool;
+  advice : string;
+}
+
 type scores = {
   performance : int option;
   accessibility : int option;
   best_practices : int option;
   seo : int option;
   metrics : S.metrics option;
+  audits : audit_result list;
 }
+
+let metric_title = function
+  | "first-contentful-paint" -> "First Contentful Paint"
+  | "largest-contentful-paint" -> "Largest Contentful Paint"
+  | "total-blocking-time" -> "Total Blocking Time"
+  | "cumulative-layout-shift" -> "Cumulative Layout Shift"
+  | "speed-index" -> "Speed Index"
+  | m -> m
+
+let metric_results (m : S.metrics) =
+  List.map
+    (fun (x : metric) ->
+      {
+        metric = x.mid;
+        short = x.acronym;
+        mtitle = metric_title x.mid;
+        measured = x.value m;
+        mscore = log_normal ~p10:x.p10 ~median:x.median (x.value m);
+        share = x.mweight;
+        milliseconds = x.unit_ = `Ms;
+        advice = x.mfix;
+      })
+    metrics_table
 
 let verdicts = Ctx.Fact.v "lighthouse.verdicts" (fun c -> List.map (fun a -> (a, a.judge c)) audits)
 
@@ -1050,6 +1096,35 @@ let scores_fact =
         best_practices = (if Styles.available c then category_score c Best_practices else None);
         seo = category_score c Seo;
         metrics;
+        audits =
+          (let d = Ctx.dom c in
+           List.map
+             (fun ((a : audit), v) ->
+               {
+                 audit = a.id;
+                 group =
+                   (match a.category with
+                   | Accessibility -> `Accessibility
+                   | Best_practices -> `Best_practices
+                   | Seo -> `Seo);
+                 aweight = a.weight;
+                 atitle = a.title;
+                 afix = a.fix;
+                 outcome =
+                   (match v with
+                   | Na -> Not_applicable
+                   | Pass -> Passed
+                   | Fail items ->
+                       Failed
+                         (List.map
+                            (fun (el, what) ->
+                              match el with
+                              | Some i when i >= 0 && i < Dom.length d ->
+                                  Dom.label d i ^ ": " ^ what
+                              | _ -> what)
+                            items));
+               })
+             (Ctx.Fact.get c verdicts));
       })
 
 let scores c = Ctx.Fact.get c scores_fact

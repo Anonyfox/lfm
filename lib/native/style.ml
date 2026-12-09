@@ -345,7 +345,8 @@ let relayout =
     "row-gap"; "column-gap"; "grid-template-columns"; "grid-template-rows" ]
 [@@ocamlformat "disable"]
 
-let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []) ~props docs =
+let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = [])
+    ?(split_any = false) ~props docs =
   if docs = [] then Ok []
   else
     let size =
@@ -367,6 +368,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
                     files) );
              ("paths", `List (List.map (fun p -> `String p) paths));
              ("sizes", `List (List.map (fun (u, n) -> `List [ `String u; `Int n ]) sizes));
+             ("split_any", `Bool split_any);
              ( "docs",
                `List
                  (List.map

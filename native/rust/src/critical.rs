@@ -251,12 +251,12 @@ pub(crate) fn seen_at(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId
 
 /// The page split for its first screens: `doc` is the page laid out with its full stylesheets, and
 /// `shown_by` what each light viewport's first screen showed (from [`seen_at`]).
-pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String], doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, Seen>], viewports: &[[u32; 2]], props: &[LonghandId]) -> Answer {
+pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String], doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, Seen>], viewports: &[[u32; 2]], props: &[LonghandId], split_any: bool) -> Answer {
     let mut fulls = Vec::with_capacity(sheets.len());
     for sheet in sheets {
         match net.files.get(sheet) {
             Some(f) => fulls.push(String::from_utf8_lossy(f).into_owned()),
-            None => return Answer::Kept("a stylesheet is not among the files".into()),
+            None => return Answer::Kept(format!("the stylesheet {sheet} did not load")),
         }
     }
     let shown: HashSet<NodeId> = shown_by.iter().flat_map(|m| m.keys().map(|&k| ids[k])).collect();
@@ -270,7 +270,8 @@ pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String
     }
     let total: usize = fulls.iter().map(String::len).sum();
     let css: String = parts.concat();
-    if css.len() * 10 >= total * 9 {
+    // A build inlines nothing for that little gain; asked for the rules themselves, they are given.
+    if !split_any && css.len() * 10 >= total * 9 {
         return Answer::Kept("the first screen needs nearly all of the stylesheets".into());
     }
     // The same page with only the critical rules where each stylesheet was.

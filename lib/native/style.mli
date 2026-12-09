@@ -36,12 +36,14 @@ val compute :
   ?files:file list ->
   ?paths:string list ->
   ?sizes:(string * int) list ->
+  ?split_any:bool ->
   props:string list ->
   ('k * input) list ->
   (('k * (doc, string) Stdlib.result) list, string) Stdlib.result
 (** Every page in one call, styled in parallel. [files] are what the pages load (stylesheets,
     fonts), sent once for all of them. [props] are CSS property names; an unknown one is the outer
-    [Error]. *)
+    [Error]. A build keeps a page's stylesheets blocking when its first screen needs nearly all of
+    them; [split_any] (for [lfm tools critical]) splits them anyway. *)
 
 val elements : doc -> int
 

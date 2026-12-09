@@ -3,7 +3,9 @@
 
 type flag = {
   long : string;  (** Without dashes: ["json"]. *)
+  short : char option;  (** The one-letter form: [-o] for [--out]. Only where it is universal. *)
   value : string option;  (** The value's name, e.g. [Some "URL"]; [None] for a switch. *)
+  repeat : bool;  (** It may be given more than once ([--css a.css --css b.css]). *)
   doc : string;
 }
 
@@ -14,6 +16,9 @@ type agent = Attach | Detach | Status | Hook | Wait
 
 (** What [lfm skills] does: print the list or one skill, or [install] them. *)
 type skills = Print | Install
+
+(** What [lfm tools] does: one tool (rewrite/tools.md). *)
+type tool = Score | Critical | Slop | Shot | Images | Icons | Inspect
 
 (** What a command line asks for: the command, and its action where it has some. Dispatch matches on
     it, so every command and action has its handler by construction. *)
@@ -27,6 +32,7 @@ type verb =
   | Rules
   | Skills of skills
   | Agent of agent
+  | Tools of tool
   | Version
 
 type action = {
@@ -34,6 +40,9 @@ type action = {
   adoc : string;
   verb : verb;
   args : positional list;  (** The positionals after it. *)
+  aflags : flag list;  (** Its own flags, besides the command's. *)
+  ahelp : string;  (** What its [--help] adds below the usage line. *)
+  examples : string list;  (** Real command lines its [--help] shows. *)
 }
 
 type command = {
@@ -65,6 +74,24 @@ val global : flag
 val force : flag
 val harness : flag
 val stop : flag
+val out : flag
+val base : flag
+val min_scores : flag
+val lhr : flag
+val css : flag
+val inline : flag
+val widths : flag
+val width_one : flag
+val scroll : flag
+val dark : flag
+val reduced : flag
+val no_scripts : flag
+val scale : flag
+val max_score : flag
+val shown_at : flag
+val sizes : flag
+val name : flag
+val props : flag
 
 (** {1 Commands} *)
 
@@ -79,6 +106,15 @@ val version : command
 val usage : command -> string
 (** ["lfm compile [target…] [--strict-warnings] [--json]"]: positionals (or the actions, each with
     its own), then the command's flags in table order, [--json] last. *)
+
+val action_usage : command -> action -> string
+(** ["lfm tools score <input> [--min SCORES] … [--json]"]: the action's positionals, its flags, then
+    the command's. *)
+
+val find_action : command -> string -> action option
+
+val battery : command -> bool
+(** Its actions carry their own flags ([lfm tools]): the bare command shows its help. *)
 
 val retired : (string * string) list
 (** Old or guessed command names and the command to run instead: [build] → [compile], … *)

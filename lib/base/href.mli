@@ -52,6 +52,11 @@ val percent_decode : string -> string
 (** [%xx] escapes decoded to the bytes they stand for; a malformed escape stays as written (a path
     "my%20photo.jpg" names the file "my photo.jpg", "100%.png" itself). *)
 
+val percent_encode_segment : string -> string
+(** One path segment as a URL holds it: every byte other than letters, digits, [-._~] and the
+    segment's own delimiters ([!$&'()*+,;=:@]) as a [%XX] escape, so a file name with a space, a
+    ["#"] or a ["?"] stays one segment. *)
+
 val form_decode : string -> string option
 (** Form data ([application/x-www-form-urlencoded]): ["+"] is a space; a malformed escape is [None].
 *)

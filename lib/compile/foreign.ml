@@ -204,10 +204,240 @@ let folder ?origin dir =
                    else None);
               }
 
-type config = Settings.t
+(* ── What a page loads, and what its stylesheets load ── *)
 
-let only file site =
-  { site with pages = List.filter (fun (p : page) -> p.file = file) site.pages; sitemap = None }
+let attr d i k = Option.value ~default:"" (Lfm_check.Dom.attr d i k)
+
+(* What a page makes the browser load that the checks read, as written: stylesheets, scripts,
+   images, share images, preloads. *)
+let written bytes =
+  match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes; charset = None }) ] with
+  | Ok [ ((), Ok doc) ] ->
+      let d = Lfm_check.Dom.build doc.nodes in
+      let out = ref [] in
+      let add u = if String.trim u <> "" then out := String.trim u :: !out in
+      let srcset s =
+        List.iter
+          (fun part ->
+            match List.filter (( <> ) "") (String.split_on_char ' ' (String.trim part)) with
+            | u :: _ -> add u
+            | [] -> ())
+          (String.split_on_char ',' s)
+      in
+      for i = 0 to Lfm_check.Dom.length d - 1 do
+        if not (Lfm_check.Dom.foreign d i) then
+          match Lfm_check.Dom.name d i with
+          | "link" ->
+              let rel = String.lowercase_ascii (attr d i "rel") in
+              if
+                List.exists
+                  (fun r -> Text.contains rel r)
+                  [ "stylesheet"; "preload"; "icon"; "modulepreload" ]
+              then add (attr d i "href")
+          | "script" -> add (attr d i "src")
+          | "img" | "source" ->
+              add (attr d i "src");
+              srcset (attr d i "srcset")
+          | "video" -> add (attr d i "poster")
+          | "meta" ->
+              let k = String.lowercase_ascii (attr d i "property" ^ attr d i "name") in
+              if List.mem k [ "og:image"; "twitter:image"; "snapchat:sticker" ] then
+                add (attr d i "content")
+          | _ -> ()
+      done;
+      List.rev !out
+  | _ -> []
+
+let references bytes base =
+  List.filter_map
+    (fun u ->
+      match Href.parse ~base u with
+      | Ok h when h.scheme = "https" || h.scheme = "http" ->
+          Some (Href.href (Href.without_fragment h))
+      | _ -> None)
+    (written bytes)
+
+(* What a stylesheet loads: imports and fonts (url() and @import), absolute. *)
+let css_references css base =
+  let out = ref [] in
+  let rec from k =
+    match Text.find ~from:k css "url(" with
+    | None -> ()
+    | Some j -> (
+        match String.index_from_opt css j ')' with
+        | None -> ()
+        | Some e ->
+            let u = String.trim (String.sub css (j + 4) (e - j - 4)) in
+            let n = String.length u in
+            let u = if n >= 2 && (u.[0] = '"' || u.[0] = '\'') then String.sub u 1 (n - 2) else u in
+            (match Href.parse ~base u with
+            | Ok h when h.scheme = "https" || h.scheme = "http" ->
+                out := Href.href (Href.without_fragment h) :: !out
+            | _ -> ());
+            from (e + 1))
+  in
+  from 0;
+  let rec imports k =
+    match Text.find ~from:k css "@import" with
+    | None -> ()
+    | Some j -> (
+        match (String.index_from_opt css j '"', String.index_from_opt css j '\'') with
+        | Some q, _ | None, Some q -> (
+            match String.index_from_opt css (q + 1) css.[q] with
+            | Some e ->
+                (match Href.parse ~base (String.sub css (q + 1) (e - q - 1)) with
+                | Ok h -> out := Href.href h :: !out
+                | Error _ -> ());
+                imports (e + 1)
+            | None -> ())
+        | None, None -> ())
+  in
+  imports 0;
+  List.rev !out
+
+(* ── One page file: what it loads, nothing else ── *)
+
+(* The folder a page's root-relative links ("/assets/site.css") resolve in: its own, or the nearest
+   above it where most of them exist, so a page deep in an output folder finds its site's files.
+   At most eight levels up. *)
+let root_of path written =
+  let rooted =
+    List.filter_map
+      (fun u ->
+        if String.length u > 1 && u.[0] = '/' && u.[1] <> '/' then
+          let p =
+            match String.index_from_opt u 0 '?' with Some k -> String.sub u 0 k | None -> u
+          in
+          let p = match String.index_opt p '#' with Some k -> String.sub p 0 k | None -> p in
+          Some (Href.percent_decode p)
+        else None)
+      written
+  in
+  let rec candidates dir n =
+    let up = Filename.dirname dir in
+    if n = 0 || up = dir then [ dir ] else dir :: candidates up (n - 1)
+  in
+  let found root = List.length (List.filter (fun p -> Sys.file_exists (root ^ p)) rooted) in
+  let dir = Filename.dirname path in
+  if rooted = [] then dir
+  else
+    fst
+      (List.fold_left
+         (fun (best, n) r ->
+           let m = found r in
+           if m > n then (r, m) else (best, n))
+         (dir, found dir)
+         (candidates (Filename.dirname dir) 7))
+
+let size p = try (Unix.stat p).st_size with Unix.Unix_error _ -> -1
+
+let page_bytes ?origin ?(name = "") ~path bytes =
+  let path = Fs.absolute path in
+  let name = if name = "" then Filename.basename path else name in
+  let root = root_of path (written bytes) in
+  let base = match origin with Some o -> with_slash o | None -> "https://lfm.invalid/" in
+  let base_h = Result.to_option (Href.parse base) in
+  let rel = Fs.relative ~base:root path in
+  (* Each segment percent-encoded: a file name with a space or a "#" is still one URL. *)
+  let served =
+    base
+    ^ String.concat "/"
+        (List.map Href.percent_encode_segment (String.split_on_char '/' (served_path rel)))
+  in
+  (* A URL's file under the root: only below the base, never outside the root. *)
+  let path_of url =
+    match (base_h, Href.parse url) with
+    | Some b, Ok u
+      when u.scheme = b.scheme
+           && Href.host_string u = Href.host_string b
+           && u.port = b.port
+           && String.starts_with ~prefix:b.path u.path ->
+        let rel =
+          Href.percent_decode
+            (String.sub u.path (String.length b.path) (String.length u.path - String.length b.path))
+        in
+        let rel =
+          if rel = "" || String.ends_with ~suffix:"/" rel then rel ^ "index.html" else rel
+        in
+        let full = Filename.concat root rel in
+        if List.mem ".." (String.split_on_char '/' rel) || not (Fs.is_under ~dir:root full) then
+          None
+        else Some full
+    | _ -> None
+  in
+  let read_url url =
+    Option.bind (path_of url) (fun p ->
+        let n = size p in
+        if n < 0 || n > limits.per_file || Sys.is_directory p then None else Fs.read p)
+  in
+  let first =
+    match Href.parse served with
+    | Ok h -> List.sort_uniq compare (references bytes h)
+    | Error _ -> []
+  in
+  let second =
+    List.concat_map
+      (fun u ->
+        if Ext.styling u then
+          match (read_url u, Href.parse u) with Some css, Ok b -> css_references css b | _ -> []
+        else [])
+      first
+    |> List.filter (fun u -> not (List.mem u first))
+    |> List.sort_uniq compare
+  in
+  let loaded = List.filteri (fun k _ -> k < limits.files) (first @ second) in
+  let total = ref (String.length bytes) in
+  let styles =
+    List.filter_map
+      (fun u ->
+        let p = match String.index_opt u '?' with Some k -> String.sub u 0 k | None -> u in
+        if style_file p || image_file p || Ext.scripted p then
+          match read_url u with
+          | Some data when !total + String.length data <= limits.total ->
+              total := !total + String.length data;
+              Some { Lfm_native.Style.url = u; data }
+          | _ -> None
+        else None)
+      loaded
+  in
+  Ok
+    {
+      pages = [ { file = name; served; bytes; charset = None; robots_header = [] } ];
+      file = read_url;
+      shipped =
+        (fun url ->
+          Option.bind (path_of url) (fun p ->
+              let n = size p in
+              if n < 0 then None
+              else
+                Some
+                  {
+                    Lfm_check.Page.bytes = n;
+                    pixels =
+                      (if image_file p then
+                         Option.bind (head p 65536) (fun b ->
+                             match Lfm_check.Image_head.read b with
+                             | Some { format; size } when format <> Svg -> size
+                             | _ -> None)
+                       else None);
+                  }));
+      styles;
+      (* Which other files exist is known only by asking: a script's request is unverified. *)
+      paths = [];
+      sitemap = None;
+    }
+
+let page_file ?origin path =
+  let path = Fs.absolute path in
+  if size path < 0 then unreadable (path ^ " cannot be read.")
+  else if size path > limits.per_file then
+    unreadable (path ^ " is larger than the 8 MiB lfm reads per file.")
+  else
+    match Fs.read path with
+    | None -> unreadable (path ^ " cannot be read.")
+    | Some bytes -> page_bytes ?origin ~path bytes
+
+type config = Settings.t
 
 (* Each image the pages load at its [src], painted from the smallest candidate of its [srcset]
    (as a compile paints from a source's smallest variant): "LFMIMAGE", the [src]'s natural width and

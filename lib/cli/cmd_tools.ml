@@ -1,0 +1,169 @@
+(* lfm tools <tool> (rewrite/tools.md): the flags each tool takes, checked here, the work in
+   Lfm_tools, and one way out for all of them: a text payload on stdout (or into -o), files written
+   all or none, the report on stderr whenever stdout carries the payload. *)
+open Lfm_base
+open Output
+module T = Lfm_tools
+
+let usage_error ~json command message fix =
+  print_report ~json ~strict:false
+    (Report.make ("tools " ^ command)
+       ~findings:[ Rule.report Cli_rules.usage message ~fix ]
+       ~next:"fix the command line and run it again")
+
+(* ── Writing ── *)
+
+(* Every file, or none: each is written beside its place first and moved there once all are. *)
+let write_all files =
+  let tmp p = p ^ ".lfm-" ^ string_of_int (Unix.getpid ()) in
+  let written = ref [] in
+  let undo () = List.iter (fun p -> try Sys.remove p with Sys_error _ -> ()) !written in
+  let fail path why =
+    undo ();
+    Error
+      [
+        Rule.report T.Tool_rules.output
+          (Printf.sprintf "%s cannot be written: %s." path why)
+          ~fix:"Check that its folder can be created and written to.";
+      ]
+  in
+  let rec go = function
+    | [] -> (
+        match List.iter (fun (p, _) -> Sys.rename (tmp p) p) files with
+        | () -> Ok (List.map fst files)
+        | exception Sys_error e -> fail "the results" e)
+    | (path, bytes) :: rest -> (
+        match
+          Fs.mkdir_p (Filename.dirname path);
+          Out_channel.with_open_bin (tmp path) (fun oc -> Out_channel.output_string oc bytes)
+        with
+        | () ->
+            written := tmp path :: !written;
+            go rest
+        | exception (Sys_error e | Unix.Unix_error (_, _, e)) -> fail path e)
+  in
+  go files
+
+let binary s = String.exists (fun c -> c = '\000') s || not (String.is_valid_utf_8 s)
+
+(* The report, and the payload where it belongs. *)
+let finish ~json ?out (t : T.Tool.t) =
+  let out = match out with Some "" -> None | o -> o in
+  let to_stdout, files, extra =
+    match t.payload with
+    | Nothing -> (None, [], [])
+    | Text s -> (
+        match out with
+        | None | Some "-" -> (Some s, [], [])
+        | Some f when Sys.file_exists f && Sys.is_directory f ->
+            ( None,
+              [],
+              [
+                Rule.report T.Tool_rules.output
+                  (f ^ " is a folder, and this tool writes one file.")
+                  ~fix:("Name the file to write, such as " ^ Filename.concat f "out" ^ ".");
+              ] )
+        | Some f -> (None, [ (f, s) ], []))
+    | Files fs -> (
+        match List.partition (fun (p, _) -> p = "-") fs with
+        | [ (_, b) ], rest when binary b && Unix.isatty Unix.stdout && not json ->
+            ( None,
+              rest,
+              [
+                Rule.report T.Tool_rules.output "-o - would print an image to the terminal."
+                  ~fix:"Pipe it on (-o - | imgcat), or name a file with -o.";
+              ] )
+        | [ (_, b) ], rest -> (Some b, rest, [])
+        | _, rest -> (None, rest, []))
+  in
+  (* Nothing is written when -o itself was wrong. *)
+  let written, write_errors =
+    match (extra, files) with
+    | _ :: _, _ | [], [] -> ([], [])
+    | [], _ -> ( match write_all files with Ok w -> (w, []) | Error ds -> ([], ds))
+  in
+  let r = t.report in
+  let r =
+    {
+      r with
+      findings = r.findings @ extra @ write_errors;
+      data =
+        (r.data
+        @ (if written = [] then []
+           else [ ("written", `List (List.map (fun p -> `String p) written)) ])
+        @
+        match (to_stdout, json) with
+        | Some s, true when not (binary s) -> [ ("output", `String s) ]
+        | _ -> []);
+    }
+  in
+  let body =
+    let wrote =
+      match written with
+      | ([ _ ] | [ _; _ ] | [ _; _; _ ]) as w -> List.map (fun p -> "wrote " ^ Render.relative p) w
+      | [] -> []
+      | first :: _ ->
+          let dir = Filename.dirname first in
+          if List.for_all (fun p -> Filename.dirname p = dir) written then
+            [ Printf.sprintf "wrote %d files to %s/" (List.length written) (Render.relative dir) ]
+          else
+            [
+              Printf.sprintf "wrote %d files, the first %s" (List.length written)
+                (Render.relative first);
+            ]
+    in
+    let lines = t.body @ wrote in
+    if lines = [] then None else Some (Output.lines lines)
+  and stream = match to_stdout with Some _ -> `Stderr | None -> `Stdout in
+  quietly (fun () ->
+      (match to_stdout with
+      | Some s when (not json) || binary s ->
+          set_binary_mode_out stdout true;
+          print_string s;
+          flush stdout
+      | _ -> ());
+      emit ?body ~stream
+        ~json:(json && not (match to_stdout with Some s -> binary s | None -> false))
+        r);
+  exit_code ~strict:false r
+
+(* ── Each tool ── *)
+
+let input p = match p.Args.positionals with i :: _ -> i | [] -> "."
+
+let run ~json (tool : Spec.tool) (p : Args.parsed) =
+  let value = Args.value p in
+  let out = value Spec.out and origin = value Spec.origin and base = value Spec.base in
+  if base <> None && input p <> "-" then
+    usage_error ~json
+      Spec.(
+        match tool with
+        | Score -> "score"
+        | Critical -> "critical"
+        | Shot -> "shot"
+        | Inspect -> "inspect"
+        | _ -> "tools")
+      "--base only applies to - (stdin)." "Remove --base: a file or a URL resolves its own links."
+  else
+    match tool with
+    | Score -> (
+        if out <> None && not (Args.has p Spec.lhr) then
+          usage_error ~json "score" "-o writes Lighthouse reports, and --lhr is not given."
+            "Add --lhr to write Lighthouse's report JSON, or drop -o: the scores print as they are."
+        else if json && Args.has p Spec.lhr then
+          usage_error ~json "score" "--lhr and --json are two different reports."
+            "Give one: --lhr for Lighthouse's report JSON, --json for lfm's."
+        else
+          match Option.map T.Score.parse_min (value Spec.min_scores) with
+          | Some (Error e) ->
+              usage_error ~json "score" ("--min: " ^ e)
+                "Write --min 90, or --min performance=95,seo=100."
+          | m ->
+              let min = match m with Some (Ok l) -> l | _ -> [] in
+              Lfm_par.run @@ fun par ->
+              finish ~json ?out
+                (T.Score.run ~par ~version:Version.current ?origin ?base ~min
+                   ~lhr_out:(Args.has p Spec.lhr) ?out (input p)))
+    | Critical | Slop | Shot | Images | Icons | Inspect ->
+        usage_error ~json "tools" "This tool is not built yet."
+          "Run lfm tools for the ones that are."

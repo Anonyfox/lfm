@@ -59,6 +59,20 @@ let encode set s =
     Buffer.contents b
   end
 
+let percent_encode_segment s =
+  let keep = function
+    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '.' | '_' | '~' -> true
+    | '!' | '$' | '&' | '\'' | '(' | ')' | '*' | '+' | ',' | ';' | '=' | ':' | '@' -> true
+    | _ -> false
+  in
+  if String.for_all keep s then s
+  else
+    let b = Buffer.create (String.length s + 8) in
+    String.iter
+      (fun c -> if keep c then Buffer.add_char b c else Printf.bprintf b "%%%02X" (Char.code c))
+      s;
+    Buffer.contents b
+
 let percent_decode s =
   if not (String.contains s '%') then s
   else begin
@@ -77,6 +91,11 @@ let percent_decode s =
     done;
     Buffer.contents b
   end
+
+let%test "a segment keeps its delimiters and escapes the rest" =
+  percent_encode_segment "my photo#1?.html" = "my%20photo%231%3F.html"
+  && percent_encode_segment "a,b=c@d" == "a,b=c@d"
+  && percent_decode (percent_encode_segment "caf\xc3\xa9 x") = "caf\xc3\xa9 x"
 
 (* application/x-www-form-urlencoded: "+" is a space, and a malformed escape is no value at all. *)
 let form_decode s =

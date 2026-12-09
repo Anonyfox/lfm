@@ -141,6 +141,7 @@ input. A page's scripts run without network access, so analytics never fire.
 lfm tools score https://example.com/
 lfm tools score dist/ --min 90
 lfm tools score https://example.com/sitemap.xml --min performance=95,seo=100 --json
+lfm tools score dist/ --lhr -o .lighthouseci/ && lhci upload
 ```
 
 - **Input**:
@@ -179,8 +180,10 @@ lfm tools score https://example.com/sitemap.xml --min performance=95,seo=100 --j
 
     An extra top-level `lfm` object names lfm's version and says the metrics are simulated.
     Readers ignore keys they do not know.
-  - **Output**: one page's report goes to stdout. Several pages need `-o <dir>`, one
-    `<page>.report.json` per page, the names `lhci upload` expects.
+  - **Output**: one page's report goes to stdout, or into the `-o` file. Several pages need
+    `-o <dir>`, one `lhr-<ms>-<n>.json` per page: the names Lighthouse CI itself saves and
+    `lhci upload` reads, so `-o .lighthouseci/` then `lhci upload` works unchanged (checked with
+    `@lhci/cli` 0.16.1, which also renders Lighthouse's HTML report from these files).
   - **Determinism**: `fetchTime` is the one field that differs between runs, because readers need it.
     Everything else is the same bytes every run.
   - **Not with `--json`**: the two are different reports. `--min` still sets the exit code.

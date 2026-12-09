@@ -56,93 +56,10 @@ let stale dir (r : Build.result) =
   let extra = List.filter (fun rel -> not (Hashtbl.mem built rel)) on_disk in
   List.sort_uniq compare (changed @ extra)
 
-(* ── URLs: the page, what it loads, and what its CSS loads ── *)
+(* ── URLs ── *)
 
-let attr d i k = Option.value ~default:"" (Lfm_check.Dom.attr d i k)
-
-(* What a page makes the browser load that the checks read: stylesheets, scripts, images,
-   share images, preloads. *)
-let references bytes base =
-  match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes; charset = None }) ] with
-  | Ok [ ((), Ok doc) ] ->
-      let d = Lfm_check.Dom.build doc.nodes in
-      let out = ref [] in
-      let add u =
-        if String.trim u <> "" then
-          match Href.parse ~base (String.trim u) with
-          | Ok h when h.scheme = "https" || h.scheme = "http" ->
-              out := Href.href (Href.without_fragment h) :: !out
-          | _ -> ()
-      in
-      let srcset s =
-        List.iter
-          (fun part ->
-            match List.filter (( <> ) "") (String.split_on_char ' ' (String.trim part)) with
-            | u :: _ -> add u
-            | [] -> ())
-          (String.split_on_char ',' s)
-      in
-      for i = 0 to Lfm_check.Dom.length d - 1 do
-        if not (Lfm_check.Dom.foreign d i) then
-          match Lfm_check.Dom.name d i with
-          | "link" ->
-              let rel = String.lowercase_ascii (attr d i "rel") in
-              if
-                List.exists
-                  (fun r -> Text.contains rel r)
-                  [ "stylesheet"; "preload"; "icon"; "modulepreload" ]
-              then add (attr d i "href")
-          | "script" -> add (attr d i "src")
-          | "img" | "source" ->
-              add (attr d i "src");
-              srcset (attr d i "srcset")
-          | "video" -> add (attr d i "poster")
-          | "meta" ->
-              let k = String.lowercase_ascii (attr d i "property" ^ attr d i "name") in
-              if List.mem k [ "og:image"; "twitter:image"; "snapchat:sticker" ] then
-                add (attr d i "content")
-          | _ -> ()
-      done;
-      List.rev !out
-  | _ -> []
-
-(* What a stylesheet loads: imports and fonts (url() and @import), absolute. *)
-let css_references css base =
-  let out = ref [] in
-  let rec from k =
-    match Text.find ~from:k css "url(" with
-    | None -> ()
-    | Some j -> (
-        match String.index_from_opt css j ')' with
-        | None -> ()
-        | Some e ->
-            let u = String.trim (String.sub css (j + 4) (e - j - 4)) in
-            let n = String.length u in
-            let u = if n >= 2 && (u.[0] = '"' || u.[0] = '\'') then String.sub u 1 (n - 2) else u in
-            (match Href.parse ~base u with
-            | Ok h when h.scheme = "https" || h.scheme = "http" ->
-                out := Href.href (Href.without_fragment h) :: !out
-            | _ -> ());
-            from (e + 1))
-  in
-  from 0;
-  let rec imports k =
-    match Text.find ~from:k css "@import" with
-    | None -> ()
-    | Some j -> (
-        match (String.index_from_opt css j '"', String.index_from_opt css j '\'') with
-        | Some q, _ | None, Some q -> (
-            match String.index_from_opt css (q + 1) css.[q] with
-            | Some e ->
-                (match Href.parse ~base (String.sub css (q + 1) (e - q - 1)) with
-                | Ok h -> out := Href.href h :: !out
-                | Error _ -> ());
-                imports (e + 1)
-            | None -> ())
-        | None, None -> ())
-  in
-  imports 0;
-  List.rev !out
+let references = Foreign.references
+let css_references = Foreign.css_references
 
 let charset_of content_type =
   match Text.find (String.lowercase_ascii content_type) "charset=" with
@@ -159,17 +76,33 @@ let with_io f =
       clock = Eio.Stdenv.clock env;
     }
 
-let url_site ?origin target =
+let url_site ?origin ?bytes target =
   with_io @@ fun io ->
   let fetch urls = Lfm_net.Http.get io urls in
+  (* Bytes given (a page on stdin with its URL): only what it loads is fetched. *)
+  let page_response () =
+    match bytes with
+    | Some b ->
+        [
+          {
+            Lfm_net.Http.url = target;
+            final = target;
+            status = 200;
+            content_type = "text/html";
+            robots = [];
+            body = Ok b;
+          };
+        ]
+    | None -> fetch [ target ]
+  in
   let fail m =
     Error
       [
         Rule.report Compile_rules.check_read m
-          ~fix:"Check that the URL answers with an HTML page, within lfm check's limits.";
+          ~fix:"Check that the URL answers with an HTML page, within lfm's limits (8 MiB a file).";
       ]
   in
-  match fetch [ target ] with
+  match page_response () with
   | [ { body = Error e; _ } ] -> fail (Printf.sprintf "%s did not answer: %s." target e)
   | [ { status; _ } ] when status < 200 || status >= 300 ->
       fail (Printf.sprintf "%s answered HTTP %d." target status)
@@ -398,10 +331,14 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
       if Sys.is_directory target then (target, None)
       else (Filename.dirname target, Some (Filename.basename target))
     in
-    match Foreign.folder ?origin dir with
+    (* A single page is read with only what it loads; a folder, whole. *)
+    match
+      match page with
+      | Some _ -> Foreign.page_file ?origin target
+      | None -> Foreign.folder ?origin dir
+    with
     | Error ds -> fail ds
     | Ok site -> (
-        let site = match page with Some f -> Foreign.only f site | None -> site in
         if site.pages = [] then
           fail
             [

@@ -12,6 +12,15 @@ type summary = {
   lighthouse : (string * Lfm_check.Lighthouse.scores) list;  (** Each page's Lighthouse scores. *)
 }
 
+val url_site :
+  ?origin:string -> ?bytes:string -> string -> (Foreign.site, Lfm_base.Diagnostic.t list) result
+(** A page at a URL with what it loads (stylesheets, scripts, fonts, images, within section 7's
+    limits), read as a browser reads it. [bytes]: the page itself is given, served at the URL, and
+    only what it loads is fetched. *)
+
+val with_io : (Lfm_net.Http.io -> 'a) -> 'a
+(** The network, in an Eio run of its own. *)
+
 val text_target : string -> bool
 (** A [.txt] or [.md] file name. *)
 

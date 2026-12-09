@@ -10,7 +10,8 @@ type parsed = {
 
 type t =
   | Guide of { json : bool }  (** Bare [lfm], or [lfm --help]. *)
-  | Help of { command : Spec.command; json : bool }  (** [lfm <command> --help]. *)
+  | Help of { command : Spec.command; action : Spec.action option; json : bool }
+      (** [lfm <command> --help], or [lfm tools score --help] for one action; a bare [lfm tools]. *)
   | Run of parsed
   | Usage_error of { command : Spec.command option; json : bool; finding : Lfm_base.Diagnostic.t }
 
@@ -24,4 +25,7 @@ val has : parsed -> Spec.flag -> bool
 (** Whether the flag was given. *)
 
 val value : parsed -> Spec.flag -> string option
-(** The value given with a flag that takes one. *)
+(** The value given with a flag that takes one (the first, for a repeatable flag). *)
+
+val values : parsed -> Spec.flag -> string list
+(** Every value given with a repeatable flag, in order. *)

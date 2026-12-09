@@ -1,0 +1,20 @@
+; lfm tools (rewrite/tools.md): single jobs on any page or text, from the engines the build and the
+; checks use. The command line (lib/cli) parses flags and prints; this library does the work.
+
+(library
+ (name lfm_tools)
+ (libraries
+  lfm_base
+  lfm_html
+  lfm_native
+  lfm_check
+  lfm_lang
+  lfm_compile
+  lfm_net
+  lfm_par
+  unix
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

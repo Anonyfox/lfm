@@ -91,24 +91,61 @@ let report ?body caps (r : Report.t) =
   Buffer.add_string b (T.styled caps T.Bold "next" ^ "  " ^ printable r.next ^ "\n");
   Buffer.contents b
 
-let help caps (c : Spec.command) =
-  let b = Buffer.create 512 in
-  Printf.bprintf b "%s\n\n%s\n" (T.styled caps T.Bold (Spec.usage c)) c.summary;
-  if c.doc <> "" then Printf.bprintf b "\n%s\n" c.doc;
-  let rows =
-    List.map (fun (a : Spec.action) -> (a.word, a.adoc)) c.actions
-    @ List.map
-        (fun (p : Spec.positional) -> (p.pname, p.doc))
-        (c.positionals @ List.concat_map (fun (a : Spec.action) -> a.args) c.actions)
-    @ List.map
-        (fun (f : Spec.flag) ->
-          (("--" ^ f.long ^ match f.value with Some v -> " " ^ v | None -> ""), f.doc))
-        c.flags
-  in
+let flag_key (f : Spec.flag) =
+  (match f.short with Some c -> Printf.sprintf "-%c, " c | None -> "")
+  ^ "--" ^ f.long
+  ^ match f.value with Some v -> " " ^ v | None -> ""
+
+let table b rows =
   let w = List.fold_left (fun m (k, _) -> max m (String.length k)) 0 rows in
   if rows <> [] then Buffer.add_char b '\n';
-  List.iter (fun (k, d) -> Printf.bprintf b "  %-*s  %s\n" w k d) rows;
+  List.iter (fun (k, d) -> Printf.bprintf b "  %-*s  %s\n" w k d) rows
+
+let action_help caps (c : Spec.command) (a : Spec.action) =
+  let b = Buffer.create 512 in
+  Printf.bprintf b "%s\n\n%s\n" (T.styled caps T.Bold (Spec.action_usage c a)) a.adoc;
+  if a.ahelp <> "" then Printf.bprintf b "\n%s\n" a.ahelp;
+  table b
+    (List.map (fun (p : Spec.positional) -> (p.pname, p.doc)) a.args
+    @ List.map (fun (f : Spec.flag) -> (flag_key f, f.doc)) (a.aflags @ c.flags));
+  if a.examples <> [] then (
+    Printf.bprintf b "\n%s\n" (T.styled caps T.Bold "Examples");
+    List.iter (fun e -> Printf.bprintf b "  %s\n" e) a.examples);
   Buffer.contents b
+
+let help ?action caps (c : Spec.command) =
+  match action with
+  | Some a -> action_help caps c a
+  | None when Spec.battery c ->
+      let b = Buffer.create 512 in
+      Printf.bprintf b "%s\n\n%s\n" (T.styled caps T.Bold (Spec.usage c)) c.summary;
+      table b (List.map (fun (a : Spec.action) -> (a.word, a.adoc)) c.actions);
+      Printf.bprintf b "\n%s\n" c.doc;
+      (match c.actions with
+      | a :: _ -> (
+          match a.examples with
+          | e :: _ -> Printf.bprintf b "\n%s\n  %s\n" (T.styled caps T.Bold "Example") e
+          | [] -> ())
+      | [] -> ());
+      Buffer.contents b
+  | None ->
+      let b = Buffer.create 512 in
+      Printf.bprintf b "%s\n\n%s\n" (T.styled caps T.Bold (Spec.usage c)) c.summary;
+      if c.doc <> "" then Printf.bprintf b "\n%s\n" c.doc;
+      let rows =
+        List.map (fun (a : Spec.action) -> (a.word, a.adoc)) c.actions
+        @ List.map
+            (fun (p : Spec.positional) -> (p.pname, p.doc))
+            (c.positionals @ List.concat_map (fun (a : Spec.action) -> a.args) c.actions)
+        @ List.map
+            (fun (f : Spec.flag) ->
+              (("--" ^ f.long ^ match f.value with Some v -> " " ^ v | None -> ""), f.doc))
+            c.flags
+      in
+      let w = List.fold_left (fun m (k, _) -> max m (String.length k)) 0 rows in
+      if rows <> [] then Buffer.add_char b '\n';
+      List.iter (fun (k, d) -> Printf.bprintf b "  %-*s  %s\n" w k d) rows;
+      Buffer.contents b
 
 let guide caps =
   let h s = if caps.T.color then T.styled caps T.Bold s else "## " ^ s in

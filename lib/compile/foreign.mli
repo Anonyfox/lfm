@@ -55,5 +55,27 @@ val previews :
 (** The files as the engine paints from them: each image a page loads at its [src], painted from the
     smallest candidate of its [srcset] (its natural size, then the candidate's bytes). *)
 
-val only : string -> site -> site
-(** The site with one page: a single [.html] file checked beside its folder's files. *)
+val page_file : ?origin:string -> string -> (site, Lfm_base.Diagnostic.t list) result
+(** One page file with only what it loads (its stylesheets, scripts, images and what the stylesheets
+    load), read lazily from disk: a page in a large folder costs its own references, not the folder.
+    Root-relative links resolve in the page's folder, or in the nearest folder above it (up to eight
+    levels) where most of them exist. *)
+
+val size : string -> int
+(** A file's size in bytes, [-1] when it cannot be read. *)
+
+val page_bytes :
+  ?origin:string ->
+  ?name:string ->
+  path:string ->
+  string ->
+  (site, Lfm_base.Diagnostic.t list) result
+(** {!page_file} for a page whose bytes are given, as if it were the file at [path] (which need not
+    exist): a page on stdin read beside a folder's files. [name] is how findings name it. *)
+
+val references : string -> Lfm_base.Href.t -> string list
+(** What a page loads that the checks read (stylesheets, scripts, images, share images, preloads),
+    absolute. *)
+
+val css_references : string -> Lfm_base.Href.t -> string list
+(** What a stylesheet loads ([url()] and [@import]), absolute. *)

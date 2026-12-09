@@ -1,7 +1,15 @@
-type flag = { long : string; value : string option; doc : string }
+type flag = {
+  long : string;
+  short : char option;
+  value : string option;
+  repeat : bool;
+  doc : string;
+}
+
 type positional = { pname : string; doc : string; many : bool; optional : bool }
 type agent = Attach | Detach | Status | Hook | Wait
 type skills = Print | Install
+type tool = Score | Critical | Slop | Shot | Images | Icons | Inspect
 
 type verb =
   | Init
@@ -13,9 +21,18 @@ type verb =
   | Rules
   | Skills of skills
   | Agent of agent
+  | Tools of tool
   | Version
 
-type action = { word : string; adoc : string; verb : verb; args : positional list }
+type action = {
+  word : string;
+  adoc : string;
+  verb : verb;
+  args : positional list;
+  aflags : flag list;
+  ahelp : string;
+  examples : string list;
+}
 
 type command = {
   name : string;
@@ -27,45 +44,76 @@ type command = {
   doc : string;
 }
 
-let json =
-  { long = "json"; value = None; doc = "print the report as JSON; it mirrors the human report" }
+let flag ?short ?value ?(repeat = false) long doc = { long; short; value; repeat; doc }
+let json = flag "json" "print the report as JSON; it mirrors the human report"
 
 let strict =
-  {
-    long = "strict-warnings";
-    value = None;
-    doc = "exit 1 while any warning remains or, for compile, a page is short of built";
-  }
+  flag "strict-warnings"
+    "exit 1 while any warning remains or, for compile, a page is short of built"
 
-let site = { long = "site"; value = None; doc = "create a site root: lfm-root.json and _shared/" }
+let site = flag "site" "create a site root: lfm-root.json and _shared/"
+let origin = flag ~value:"URL" "origin" "judge a loopback URL as if served from this origin"
+let harness = flag ~value:"ID" "harness" "the harness that runs the hook: claude, codex, …"
+let stop = flag "stop" "the end of the agent's turn, not a tool"
+let source = flag ~value:"DIR" "source" "pair a URL with the site or page that built it"
+let lang = flag ~value:"TAG" "lang" "the language of a text file (BCP 47)"
+let port = flag ~value:"N" "port" "port to listen on (default 8080; 0 picks a free one)"
+let open_ = flag "open" "open the preview in the default browser"
+let agents = flag "agents" "install into .agents/skills"
+let claude = flag "claude" "install into .claude/skills"
+let global = flag "global" "install into the home directory"
+let force = flag "force" "also replace copies the project changed"
 
-let origin =
-  {
-    long = "origin";
-    value = Some "URL";
-    doc = "judge a loopback URL as if served from this origin";
-  }
+(* The tools' flags (rewrite/tools.md). *)
+let out = flag ~short:'o' ~value:"PATH" "out" "where to write: a file, a folder, or - for stdout"
+let base = flag ~value:"URL|DIR" "base" "with - (stdin): where the page's relative links resolve"
 
-let harness =
-  { long = "harness"; value = Some "ID"; doc = "the harness that runs the hook: claude, codex, …" }
+let min_scores =
+  flag ~value:"SCORES" "min" "exit 1 below these scores: 90 for all four, or performance=95,seo=100"
 
-let stop = { long = "stop"; value = None; doc = "the end of the agent's turn, not a tool" }
+let lhr =
+  flag "lhr"
+    "Lighthouse's own report JSON; with -o .lighthouseci/ for several pages, lhci upload reads them"
 
-let source =
-  { long = "source"; value = Some "DIR"; doc = "pair a URL with the site or page that built it" }
+let css =
+  flag ~value:"FILE|URL" ~repeat:true "css"
+    "a stylesheet the page uses but does not link (repeatable)"
 
-let lang = { long = "lang"; value = Some "TAG"; doc = "the language of a text file (BCP 47)" }
+let inline =
+  flag "inline" "print the page itself: critical CSS inlined, stylesheets loaded without blocking"
 
-let port =
-  { long = "port"; value = Some "N"; doc = "port to listen on (default 8080; 0 picks a free one)" }
+let widths =
+  flag ~value:"WIDTHS" "width"
+    "phone, tablet, desktop or pixels, comma-separated (default: all three)"
 
-let open_ = { long = "open"; value = None; doc = "open the preview in the default browser" }
-let agents = { long = "agents"; value = None; doc = "install into .agents/skills" }
-let claude = { long = "claude"; value = None; doc = "install into .claude/skills" }
-let global = { long = "global"; value = None; doc = "install into the home directory" }
-let force = { long = "force"; value = None; doc = "also replace copies the project changed" }
+let width_one =
+  flag ~value:"WIDTHS" "width" "phone, tablet, desktop or pixels, comma-separated (default: phone)"
+
+let scroll =
+  flag "scroll" "a frame every half screen, as a visitor scrolls, instead of the full page"
+
+let dark = flag "dark" "the page in dark mode"
+let reduced = flag "reduced-motion" "the page with reduced motion asked for"
+let no_scripts = flag "no-scripts" "the page as served, without running its scripts"
+
+let scale =
+  flag ~value:"N" "scale" "1 or 2 device pixels per CSS pixel (default: 2 on phone, else 1)"
+
+let max_score = flag ~value:"N" "max" "flag from this score instead of 50"
+
+let shown_at =
+  flag ~value:"PX" "width" "the width the image shows at, in CSS px: 1× and 2× variants"
+
+let sizes =
+  flag ~value:"SIZES" "sizes"
+    "the img sizes attribute; widths from 480 to 2400 px are chosen from it"
+
+let name = flag ~value:"NAME" "name" "the site's name in the web app manifest"
+let props = flag ~value:"PROPS" "props" "computed properties to show, comma-separated"
 let pos ?(many = false) ?(optional = true) pname doc = { pname; doc; many; optional }
-let act ?(args = []) word adoc verb = { word; adoc; verb; args }
+
+let act ?(args = []) ?(flags = []) ?(help = "") ?(examples = []) word adoc verb =
+  { word; adoc; verb; args; aflags = flags; ahelp = help; examples }
 
 (* A command without actions does [verb]; one with actions does [verb] when no action word is given,
    or needs one when [verb] is [None]. *)
@@ -135,6 +183,115 @@ let commands =
       ~flags:[ harness; stop ]
       ~doc:"Hooks compile in process and report only what changed since the agent last looked."
       None;
+    cmd "tools"
+      ~summary:
+        "Single jobs on any page or text: Lighthouse scores, critical CSS, screenshots, AI-text, \
+         images, icons, inspect"
+      ~actions:
+        (let page = pos ~optional:false "input" "a file, a folder, a URL, or - for stdin" in
+         [
+           act "score" "Lighthouse scores without Chrome, in milliseconds, the same every run"
+             (Tools Score) ~args:[ page ]
+             ~flags:[ min_scores; lhr; out; origin; base ]
+             ~help:
+               "Performance, accessibility, best practices and SEO, as Lighthouse 13.7 scores a \
+                phone: its audits, weights and curves, with the metrics simulated from what the \
+                page loads. A folder or a sitemap scores every page. No repeated runs: every run \
+                gives the same numbers."
+             ~examples:
+               [
+                 "lfm tools score https://example.com/";
+                 "lfm tools score dist/ --min 90";
+                 "lfm tools score https://example.com/sitemap.xml --lhr -o .lighthouseci/";
+               ];
+           act "critical" "Critical CSS, verified by laying the page out again" (Tools Critical)
+             ~args:[ page ]
+             ~flags:[ inline; css; out; origin; base ]
+             ~help:
+               "The rules the first screen needs at phone, tablet and desktop width, matched as \
+                browsers match them, then proven: the page laid out with only those rules must \
+                show its first screens unchanged, or nothing is written. Prints the CSS, or with \
+                --inline the page itself."
+             ~examples:
+               [
+                 "lfm tools critical page.html > critical.css";
+                 "lfm tools critical https://example.com/ --inline -o index.html";
+                 "lfm tools critical dist/ --inline -o dist/";
+               ];
+           act "slop" "Does this read as AI-written? Prose in 8 languages, with its tells"
+             (Tools Slop)
+             ~args:
+               [
+                 pos ~optional:false ~many:true "input" "Markdown, text or HTML files, a URL, or -";
+               ]
+             ~flags:[ lang; max_score ]
+             ~help:
+               "A calibrated estimate of whether prose shares the habits of generated text (about \
+                1-2 % of human texts flag), the passages that weigh most, and the stock phrases. \
+                Exit 1 when a text flags. Offline, about 2 ms a page."
+             ~examples:
+               [
+                 "lfm tools slop draft.md";
+                 "lfm tools slop chapter-*.md --lang de";
+                 "pbpaste | lfm tools slop -";
+               ];
+           act "shot" "Screenshots without a browser: full pages, or every screen of a scroll"
+             (Tools Shot) ~args:[ page ]
+             ~flags:[ out; widths; scroll; dark; reduced; no_scripts; scale; origin; base ]
+             ~help:
+               "The full page at phone, tablet and desktop width by default, painted as a visitor \
+                leaves it after scrolling through, so content revealed on scroll shows. PNG, JPEG \
+                or WebP by the file name's extension."
+             ~examples:
+               [
+                 "lfm tools shot page.html -o shots/";
+                 "lfm tools shot https://example.com/ --width phone -o phone.png";
+                 "lfm tools shot page.html --scroll -o frames/";
+               ];
+           act "images" "Responsive WebP images done right, with the <img> tag to paste"
+             (Tools Images)
+             ~args:
+               [ pos ~optional:false ~many:true "input" "JPEG, PNG, WebP or GIF files, or folders" ]
+             ~flags:[ out; shown_at; sizes ]
+             ~help:
+               "WebP widths at lfm's fixed quality, with EXIF orientation applied, colours in sRGB \
+                and every piece of metadata stripped, never wider than the source. Prints an <img> \
+                tag per image."
+             ~examples:
+               [
+                 "lfm tools images hero.jpg -o public/img/";
+                 "lfm tools images photos/ --sizes \"(min-width: 768px) 50vw, 100vw\" -o out/";
+                 "lfm tools images avatar.png --width 96 -o out/";
+               ];
+           act "icons" "Every favicon from one logo, with the <head> tags to paste" (Tools Icons)
+             ~args:[ pos ~optional:false "input" "an SVG, or a PNG of at least 512 px" ]
+             ~flags:[ out; name ]
+             ~help:
+               "favicon.ico, icon.svg, the Apple touch icon, manifest icons and a maskable icon, \
+                and the web app manifest."
+             ~examples:
+               [
+                 "lfm tools icons logo.svg -o public/";
+                 "lfm tools icons logo.png --name Acme -o public/";
+               ];
+           act "inspect" "DevTools for agents: boxes, computed styles, contrast, the first screen"
+             (Tools Inspect)
+             ~args:[ page; pos "selector" "a CSS selector (default: what the first screen shows)" ]
+             ~flags:[ width_one; props; origin; base ]
+             ~help:
+               "Where each matching element is at each width, whether it shows on the first \
+                screen, what it computes to, its contrast on the ground painted under it, and its \
+                role and accessible name."
+             ~examples:
+               [
+                 "lfm tools inspect page.html h1";
+                 "lfm tools inspect https://example.com/ .cta --width phone,desktop";
+                 "lfm tools inspect page.html";
+               ];
+         ])
+      ~doc:
+        "Each tool does one job end to end. lfm tools <tool> --help shows its flags and examples."
+      None;
     version;
   ]
 
@@ -148,12 +305,26 @@ let positionals ps =
          if p.optional then " [" ^ n ^ "]" else " <" ^ n ^ ">")
        ps)
 
+let flag_usage f =
+  match (f.short, f.value) with
+  | Some c, Some v -> Printf.sprintf " [-%c %s]" c v
+  | Some c, None -> Printf.sprintf " [-%c]" c
+  | None, Some v -> " [--" ^ f.long ^ " " ^ v ^ "]"
+  | None, None -> " [--" ^ f.long ^ "]"
+
+(* A command whose actions carry their own flags (lfm tools) is a battery: its usage names the
+   actions, and each action has a usage of its own. *)
+let battery c = List.exists (fun a -> a.aflags <> []) c.actions
+
 (* Actions without arguments read as one choice (agent attach|detach); otherwise each form is its own
    alternative (skills [topic] | install [dir]). *)
 let usage c =
   let b = Buffer.create 80 in
   Buffer.add_string b ("lfm " ^ c.name);
-  (if c.default = None && List.for_all (fun a -> a.args = []) c.actions then (
+  (if battery c then
+     Buffer.add_string b
+       (" " ^ String.concat "|" (List.map (fun a -> a.word) c.actions) ^ " <input> …")
+   else if c.default = None && List.for_all (fun a -> a.args = []) c.actions then (
      if c.actions <> [] then
        Buffer.add_string b (" " ^ String.concat "|" (List.map (fun a -> a.word) c.actions));
      Buffer.add_string b (positionals c.positionals))
@@ -163,12 +334,14 @@ let usage c =
        @ List.map (fun a -> " " ^ a.word ^ positionals a.args) c.actions
      in
      Buffer.add_string b (String.concat " |" forms));
-  List.iter
-    (fun f ->
-      Buffer.add_string b
-        (" [--" ^ f.long ^ match f.value with Some v -> " " ^ v ^ "]" | None -> "]"))
-    c.flags;
+  List.iter (fun f -> Buffer.add_string b (flag_usage f)) c.flags;
   Buffer.contents b
+
+let action_usage c a =
+  "lfm " ^ c.name ^ " " ^ a.word ^ positionals a.args
+  ^ String.concat "" (List.map flag_usage (a.aflags @ c.flags))
+
+let find_action c word = List.find_opt (fun a -> a.word = word) c.actions
 
 let retired =
   [

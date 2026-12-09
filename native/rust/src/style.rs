@@ -60,7 +60,7 @@ struct DocIn {
 }
 
 #[derive(Deserialize)]
-pub struct Request { props: Vec<String>, #[serde(default)] relayout: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, docs: Vec<DocIn> }
+pub struct Request { props: Vec<String>, #[serde(default)] relayout: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, #[serde(default)] split_any: bool, docs: Vec<DocIn> }
 
 #[derive(Serialize, Default)]
 struct DocOut {
@@ -1004,7 +1004,7 @@ pub(crate) fn names_scheme(text: &[u8]) -> bool {
     has(b"color-scheme") || has(b"light-dark")
 }
 
-fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], relayout: &[(String, PropertyDeclarationId<'static>)], viewports: &[[u32; 2]]) -> DocOut {
+fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], relayout: &[(String, PropertyDeclarationId<'static>)], split_any: bool, viewports: &[[u32; 2]]) -> DocOut {
     let (html, base, sheets) = d;
     let split_net = net.clone();
     let (scheme, reduce) = (net.scheme, net.reduce);
@@ -1259,7 +1259,7 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         }
     }
     let (critical, critical_why, critical_css) = if sheets.is_empty() { (None, None, Vec::new()) } else {
-        match crate::critical::decide(html, base, &split_net, sheets, &doc, &ids, &shown_by, viewports, painted) {
+        match crate::critical::decide(html, base, &split_net, sheets, &doc, &ids, &shown_by, viewports, painted, split_any) {
             crate::critical::Answer::Split(css) => (Some("split"), None, css.into_bytes()),
             crate::critical::Answer::Kept(why) => (Some("kept"), Some(why), Vec::new()),
             crate::critical::Answer::Failed(why) => (Some("failed"), Some(why), Vec::new()),
@@ -1310,7 +1310,7 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let relayout: Vec<(String, PropertyDeclarationId)> = req.relayout.iter()
         .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()).map(|id| (p.clone(), PropertyDeclarationId::Longhand(id))))
         .collect();
-    let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &relayout, &req.viewports),
+    let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &relayout, req.split_any, &req.viewports),
         |_, m| DocOut { error: Some(format!("styling failed on this page: {m}")), ..Default::default() });
     let mut w = Writer::default();
     for d in &mut out {
@@ -1382,7 +1382,7 @@ mod speed {
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];
         for i in 0..5 {
             let t = std::time::Instant::now();
-            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &[], &viewports));
+            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &[], false, &viewports));
             eprintln!("page {i}: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         }
     }

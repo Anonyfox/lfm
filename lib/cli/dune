@@ -10,6 +10,7 @@
   lfm_agent
   lfm_skills
   lfm_dev
+  lfm_tools
   lfm_par
   unix)
  (inline_tests

@@ -17,6 +17,7 @@ let run (p : Args.parsed) =
   | Rules -> Cmd_rules.run ~json p
   | Skills action -> Cmd_skills.run ~json action p
   | Agent action -> Cmd_agent.run ~json action p
+  | Tools tool -> Cmd_tools.run ~json tool p
   | Version -> Cmd_version.run ~json p
 
 let dispatch argv =
@@ -32,16 +33,17 @@ let dispatch argv =
   | Guide { json = false } ->
       quietly (fun () -> print_string (Render.guide (T.detect Unix.stdout)));
       0
-  | Help { command = c; json = true } ->
+  | Help { command = c; action; json = true } ->
+      let usage = match action with Some a -> Spec.action_usage c a | None -> Spec.usage c in
+      let name = match action with Some a -> c.name ^ " " ^ a.word | None -> c.name in
       quietly (fun () ->
           emit ~json:true
-            (Report.make c.name
-               ~data:
-                 [ ("usage", `String (Spec.usage c)); ("help", `String (Render.help T.plain c)) ]
-               ~next:("run " ^ Spec.usage c)));
+            (Report.make name
+               ~data:[ ("usage", `String usage); ("help", `String (Render.help ?action T.plain c)) ]
+               ~next:("run " ^ usage)));
       0
-  | Help { command = c; json = false } ->
-      quietly (fun () -> print_string (Render.help (T.detect Unix.stdout) c));
+  | Help { command = c; action; json = false } ->
+      quietly (fun () -> print_string (Render.help ?action (T.detect Unix.stdout) c));
       0
   | Run p -> run p
   | Usage_error { command; json; finding } ->

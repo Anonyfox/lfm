@@ -9,13 +9,16 @@ type parsed = {
 
 type t =
   | Guide of { json : bool }
-  | Help of { command : Spec.command; json : bool }
+  | Help of { command : Spec.command; action : Spec.action option; json : bool }
   | Run of parsed
   | Usage_error of { command : Spec.command option; json : bool; finding : Diagnostic.t }
 
 (* By the flag itself, never its spelling: a lookup of a flag that does not exist cannot compile. *)
 let has p (f : Spec.flag) = List.mem_assoc f.long p.flags
 let value p (f : Spec.flag) = Option.join (List.assoc_opt f.long p.flags)
+
+let values p (f : Spec.flag) =
+  List.filter_map (fun (k, v) -> if k = f.long then v else None) p.flags
 
 let usage_error ?command ~json message fix =
   let fix = match command with Some c -> fix ^ " Usage: " ^ Spec.usage c | None -> fix in
@@ -26,6 +29,32 @@ let usage_error ?command ~json message fix =
 let rec wants_json = function
   | [] | "--" :: _ -> false
   | a :: rest -> a = "--json" || String.starts_with ~prefix:"--json=" a || wants_json rest
+
+(* Every flag a command line for [c] may hold: the command's, and each action's. Which of them the
+   chosen action takes is decided once the action is known. *)
+let known (c : Spec.command) =
+  c.flags @ List.concat_map (fun (a : Spec.action) -> a.aflags) c.actions
+
+(* The action word: the first word that names an action and is not a flag's value. *)
+let action_of (c : Spec.command) args =
+  let takes (f : Spec.flag) = f.value <> None in
+  let flag_of a =
+    if String.length a > 2 && String.starts_with ~prefix:"--" a && not (String.contains a '=') then
+      List.find_opt (fun (f : Spec.flag) -> "--" ^ f.long = a) (known c)
+    else if String.length a = 2 && a.[0] = '-' then
+      List.find_opt (fun (f : Spec.flag) -> f.short = Some a.[1]) (known c)
+    else None
+  in
+  let rec go = function
+    | [] | "--" :: _ -> None
+    | a :: rest -> (
+        match flag_of a with
+        | Some f when takes f -> go (match rest with _ :: r -> r | [] -> [])
+        | Some _ -> go rest
+        | None when String.length a > 1 && a.[0] = '-' -> go rest
+        | None -> Spec.find_action c a)
+  in
+  go args
 
 let parse_command (c : Spec.command) args =
   let json = wants_json args in
@@ -41,16 +70,16 @@ let parse_command (c : Spec.command) args =
               (String.sub body 0 i, Some (String.sub body (i + 1) (String.length body - i - 1)))
           | None -> (body, None)
         in
-        match List.find_opt (fun (f : Spec.flag) -> f.long = name) c.flags with
+        match List.find_opt (fun (f : Spec.flag) -> f.long = name) (known c) with
         | None ->
-            let names = List.map (fun (f : Spec.flag) -> f.long) c.flags in
+            let names = List.map (fun (f : Spec.flag) -> f.long) (known c) in
             Error
               (err
                  (Printf.sprintf "lfm %s has no flag --%s." c.name name)
                  (match Fuzzy.closest name names with
                  | Some n -> Printf.sprintf "Did you mean --%s?" n
                  | None -> "Remove it."))
-        | Some _ when List.mem_assoc name flags ->
+        | Some { repeat = false; _ } when List.mem_assoc name flags ->
             Error
               (err
                  (Printf.sprintf "--%s is given twice." name)
@@ -71,6 +100,13 @@ let parse_command (c : Spec.command) args =
                   (err
                      (Printf.sprintf "--%s needs a value." name)
                      (Printf.sprintf "Write --%s %s." name v))))
+    (* A short flag (-o): only where the spec gives one; it is its long flag in every other way. *)
+    | a :: rest
+      when String.length a = 2
+           && a.[0] = '-'
+           && List.exists (fun (f : Spec.flag) -> f.short = Some a.[1]) (known c) ->
+        let f = List.find (fun (f : Spec.flag) -> f.short = Some a.[1]) (known c) in
+        go flags pos (("--" ^ f.long) :: rest)
     | a :: _ when String.length a > 1 && a.[0] = '-' && a <> "-" ->
         Error
           (err (Printf.sprintf "%s is not a flag lfm knows." a) "Flags are long: --json, --help.")
@@ -110,29 +146,53 @@ let parse_command (c : Spec.command) args =
       in
       match action with
       | Error e -> e
-      | Ok (verb, name, positionals) ->
-          let required =
-            List.length (List.filter (fun (p : Spec.positional) -> not p.optional) positionals)
-          in
-          let unlimited = List.exists (fun (p : Spec.positional) -> p.many) positionals in
-          let max = List.length positionals in
-          let n = List.length pos in
-          if n < required then
-            err
-              (Printf.sprintf "lfm %s needs %s." name
-                 (String.concat " and "
-                    (List.filter_map
-                       (fun (p : Spec.positional) ->
-                         if p.optional then None else Some ("<" ^ p.pname ^ ">"))
-                       positionals)))
-              "Add it."
-          else if (not unlimited) && n > max then
-            err
-              (Printf.sprintf "lfm %s takes %d argument%s, not %d." name max
-                 (if max = 1 then "" else "s")
-                 n)
-              "Remove the extra ones."
-          else Run { command = c; verb; positionals = pos; flags })
+      | Ok (verb, name, positionals) -> (
+          let allowed = c.flags @ match chosen with Some (x, _) -> x.Spec.aflags | None -> [] in
+          match
+            List.find_opt
+              (fun (k, _) -> not (List.exists (fun (f : Spec.flag) -> f.long = k) allowed))
+              flags
+          with
+          | Some (k, _) ->
+              let names = List.map (fun (f : Spec.flag) -> f.long) allowed in
+              let owners =
+                List.filter_map
+                  (fun (a : Spec.action) ->
+                    if List.exists (fun (f : Spec.flag) -> f.long = k) a.aflags then
+                      Some (c.name ^ " " ^ a.word)
+                    else None)
+                  c.actions
+              in
+              err
+                (Printf.sprintf "lfm %s has no flag --%s." name k)
+                (match Fuzzy.closest k names with
+                | Some n -> Printf.sprintf "Did you mean --%s?" n
+                | None when owners <> [] ->
+                    Printf.sprintf "--%s belongs to lfm %s." k (String.concat " and lfm " owners)
+                | None -> "Remove it.")
+          | None ->
+              let required =
+                List.length (List.filter (fun (p : Spec.positional) -> not p.optional) positionals)
+              in
+              let unlimited = List.exists (fun (p : Spec.positional) -> p.many) positionals in
+              let max = List.length positionals in
+              let n = List.length pos in
+              if n < required then
+                err
+                  (Printf.sprintf "lfm %s needs %s." name
+                     (String.concat " and "
+                        (List.filter_map
+                           (fun (p : Spec.positional) ->
+                             if p.optional then None else Some ("<" ^ p.pname ^ ">"))
+                           positionals)))
+                  "Add it."
+              else if (not unlimited) && n > max then
+                err
+                  (Printf.sprintf "lfm %s takes %d argument%s, not %d." name max
+                     (if max = 1 then "" else "s")
+                     n)
+                  "Remove the extra ones."
+              else Run { command = c; verb; positionals = pos; flags }))
 
 (* --help or -h before a "--": after it, every word is an argument. *)
 let asks_help args =
@@ -154,7 +214,7 @@ let parse args =
     let name = String.sub a 2 (String.length a - 2) in
     List.exists
       (fun (c : Spec.command) ->
-        List.exists (fun (f : Spec.flag) -> f.long = name && f.value <> None) c.flags)
+        List.exists (fun (f : Spec.flag) -> f.long = name && f.value <> None) (known c))
       Spec.commands
   in
   let rec split_leading acc = function
@@ -176,7 +236,7 @@ let parse args =
   | ("--help" | "-h") :: name :: more when not (String.starts_with ~prefix:"-" name) -> (
       let json = wants_json (leading @ more) in
       match Spec.find name with
-      | Some c -> Help { command = c; json }
+      | Some c -> Help { command = c; action = action_of c more; json }
       | None ->
           usage_error ~json
             (Printf.sprintf "lfm has no command %s." (Text.quote name))
@@ -187,7 +247,12 @@ let parse args =
       let rest = leading @ more in
       let json = wants_json rest in
       match Spec.find name with
-      | Some c when asks_help rest -> Help { command = c; json }
+      | Some c when asks_help rest -> Help { command = c; action = action_of c rest; json }
+      | Some c
+        when Spec.battery c
+             && action_of c rest = None
+             && List.for_all (fun a -> String.length a > 1 && a.[0] = '-') rest ->
+          Help { command = c; action = None; json }
       | Some c -> parse_command c rest
       | None -> (
           match List.assoc_opt name Spec.retired with
@@ -291,3 +356,32 @@ let%test "flags before the command: a value goes with its flag; --help names a c
     | _ -> false)
   && (match parse [ "-h"; "bogus" ] with Usage_error _ -> true | _ -> false)
   && match parse [ "--help" ] with Guide _ -> true | _ -> false
+
+let%test "tools: each tool its own flags, -o for --out, repeatable flags, help per tool" =
+  (match parse [ "tools"; "score"; "dist/"; "--min"; "90"; "-o"; "r/" ] with
+    | Run { verb = Tools Score; positionals = [ "dist/" ]; flags; _ } ->
+        List.assoc_opt "min" flags = Some (Some "90")
+        && List.assoc_opt "out" flags = Some (Some "r/")
+    | _ -> false)
+  && (match parse [ "tools"; "critical"; "p.html"; "--css"; "a.css"; "--css"; "b.css" ] with
+    | Run p -> values p Spec.css = [ "a.css"; "b.css" ]
+    | _ -> false)
+  && (match parse [ "tools"; "score"; "--help" ] with
+    | Help { action = Some a; _ } -> a.word = "score"
+    | _ -> false)
+  && (match parse [ "tools" ] with Help { action = None; _ } -> true | _ -> false)
+  && (match parse [ "tools"; "--json" ] with
+    | Help { action = None; json = true; _ } -> true
+    | _ -> false)
+  && (match parse [ "tools"; "score"; "x"; "--inline" ] with
+    | Usage_error { finding; _ } ->
+        finding.message = "lfm tools score has no flag --inline."
+        && Lfm_base.Text.contains finding.fix "lfm tools critical"
+    | _ -> false)
+  && (match parse [ "tools"; "scroe"; "x" ] with
+    | Usage_error { finding; _ } -> Lfm_base.Text.contains finding.fix "Did you mean score?"
+    | _ -> false)
+  &&
+  match parse [ "tools"; "score"; "-"; "--base"; "https://x.dev/" ] with
+  | Run { positionals = [ "-" ]; _ } -> true
+  | _ -> false
