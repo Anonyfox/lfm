@@ -9,9 +9,16 @@ type payload =
       (** Files to write, by path and bytes: written atomically, all or none, once the tool is done.
       *)
 
-type t = { report : Lfm_base.Report.t; body : string list; payload : payload }
+type t = {
+  report : Lfm_base.Report.t;
+  body : string list;
+  payload : payload;
+  pipes : bool;
+      (** The tool's result goes to stdout when it succeeds: its report then always goes to stderr,
+          so a pipe or a redirect never receives a report instead of the result. *)
+}
 
-val make : ?body:string list -> ?payload:payload -> Lfm_base.Report.t -> t
+val make : ?body:string list -> ?payload:payload -> ?pipes:bool -> Lfm_base.Report.t -> t
 
-val failed : string -> Lfm_base.Diagnostic.t list -> next:string -> t
+val failed : ?pipes:bool -> string -> Lfm_base.Diagnostic.t list -> next:string -> t
 (** A tool that could not do its job: the findings say why. *)

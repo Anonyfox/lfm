@@ -211,11 +211,25 @@ cat page.html | lfm tools critical - --base https://example.com/ --css main.css
   - conditional rules with only their kept children.
 
   Matching is Stylo's own selector engine, so what is kept is what a browser applies.
-- **Verified**:
-  - The page is laid out again with only the critical rules. Every first-screen element must keep its
-    box and its painted values.
+- **What the first screen includes** (built 2026-12-09, each found on a real page):
+  - everything before its last element in the flow, shown or not: a skip link moved off the screen
+    takes room without its rule (Horizon);
+  - what its elements hide: a `display: none` child is never visible, yet without its rule it shows
+    (python.org's icons);
+  - fixed and absolutely placed elements end nothing, so a cookie bar at the body's end does not pull
+    in the whole page.
+- **Rebased**: the rules' relative `url()`s were written for the stylesheet's address. They are
+  rewritten for the page: relative to it on its own origin, absolute otherwise.
+- **Verified as it ships**:
+  - The page is laid out again as it would first paint: the critical rules in a `<style>` right
+    before the first split stylesheet, the split stylesheets not yet arrived.
+  - Every first-screen element must keep its box and its painted values. Values that paint the same
+    are the same (`0px` and `0%`; `translate3d(x, 0, 0)` and `translate(x)`).
   - Otherwise exit 1, naming the first difference (which element, at which width, what moved), and no
     output is written. A partial result is never emitted.
+- **Nothing to do is no error**: a page whose stylesheets load without blocking already (as lfm builds
+  them), or that links none, exits 0 and says so. With `--inline` it is given as it is, so a pipeline
+  writing it still gets its page. In a folder such pages are counted and left alone.
 - **Default output**: the critical CSS, minified, on stdout.
 - **`--inline`**: the HTML itself instead, the way `lfm compile` ships it:
   - the critical CSS in a `<style>` in the head;
@@ -225,9 +239,9 @@ cat page.html | lfm tools critical - --base https://example.com/ --css main.css
   The full stylesheet stays whole, so it is cached once for every page, rather than being split into a
   per-page remainder.
 - **A folder**: each page gets its own critical CSS; `--inline -o <dir>` writes the rewritten pages.
-- **Open**:
-  - `--width` to restrict the widths?
-  - A size warning when the critical CSS is a large share of the whole?
+- **Large results** are named: above 50 KB the summary says the inline CSS makes every page's HTML
+  heavier and why (rules for most of the site match the first screen).
+- **Open**: `--width` to restrict the widths?
 
 ### `shot`: screenshots without a browser
 

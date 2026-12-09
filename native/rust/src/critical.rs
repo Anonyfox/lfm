@@ -251,6 +251,135 @@ pub(crate) fn seen_at(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId
 
 /// The page split for its first screens: `doc` is the page laid out with its full stylesheets, and
 /// `shown_by` what each light viewport's first screen showed (from [`seen_at`]).
+/// Two computed values that paint the same: equal, or equal once every zero is one zero (`0px`,
+/// `0%` and `0` place a background, an offset or a radius identically).
+fn paints_alike(a: &str, b: &str) -> bool {
+    fn zero(t: &str) -> bool {
+        let n = t.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+        !n.is_empty() && n.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') && n.contains('0')
+    }
+    fn canon(v: &str) -> String {
+        v.split(|c: char| c == ' ' || c == ',').filter(|t| !t.is_empty()).map(|t| if zero(t) { "0" } else { t }).collect::<Vec<_>>().join(" ")
+    }
+    // A transform's functions in one spelling: translate3d(x, y, 0), translateX(x) and
+    // translate(x, 0) are translate(x, y); scale3d(a, b, 1) and scale(a, a) are scale(a, b).
+    fn transform(v: &str) -> String {
+        let mut out = Vec::new();
+        let mut rest = v.trim();
+        while let Some(open) = rest.find('(') {
+            let name = rest[..open].trim().to_ascii_lowercase();
+            let Some(close) = rest[open..].find(')') else { return v.to_string() };
+            let args: Vec<String> = rest[open + 1..open + close].split(',').map(|a| {
+                let a = a.trim();
+                if zero(a) { "0".to_string() } else { a.to_string() }
+            }).collect();
+            let a = |k: usize, d: &str| args.get(k).cloned().unwrap_or_else(|| d.to_string());
+            let f = match name.as_str() {
+                "translate" => format!("translate({},{})", a(0, "0"), a(1, "0")),
+                "translatex" => format!("translate({},0)", a(0, "0")),
+                "translatey" => format!("translate(0,{})", a(0, "0")),
+                "translate3d" if a(2, "0") == "0" => format!("translate({},{})", a(0, "0"), a(1, "0")),
+                "scale" => { let x = a(0, "1"); format!("scale({},{})", x, a(1, &x)) }
+                "scalex" => format!("scale({},1)", a(0, "1")),
+                "scaley" => format!("scale(1,{})", a(0, "1")),
+                "scale3d" if a(2, "1") == "1" => format!("scale({},{})", a(0, "1"), a(1, "1")),
+                _ => format!("{name}({})", args.join(",")),
+            };
+            // translate(0,0) and scale(1,1) do nothing.
+            if f != "translate(0,0)" && f != "scale(1,1)" { out.push(f); }
+            rest = &rest[open + close + 1..];
+        }
+        if out.is_empty() && !rest.is_empty() { rest.to_string() } else { out.join(" ") }
+    }
+    a == b || canon(a) == canon(b) || ((a.contains('(') || b.contains('(')) && transform(a) == transform(b))
+}
+
+/// The CSS's relative url()s, written for the stylesheet at `sheet`, as the page at `page` reads
+/// them: relative to the page when on its origin, absolute otherwise. Data URLs and fragments stay.
+pub(crate) fn rebase(css: &str, sheet: &str, page: &str) -> String {
+    let (Ok(sheet), Ok(page)) = (url::Url::parse(sheet), url::Url::parse(page)) else { return css.to_string() };
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(i) = rest.find("url(") {
+        out.push_str(&rest[..i + 4]);
+        let after = &rest[i + 4..];
+        let (raw, quoted, len) = match after.chars().next() {
+            Some(q @ ('"' | '\'')) => match after[1..].find(q) {
+                Some(e) => (&after[1..1 + e], true, e + 2),
+                None => { rest = after; continue; }
+            },
+            _ => match after.find(')') { Some(e) => (&after[..e], false, e), None => { rest = after; continue; } },
+        };
+        let v = raw.trim();
+        let keep = v.is_empty() || v.starts_with('#') || v.starts_with("data:") || url::Url::parse(v).is_ok();
+        let now = if keep { None } else {
+            sheet.join(v).ok().map(|abs| {
+                if abs.origin() == page.origin() { page.make_relative(&abs).unwrap_or_else(|| abs.to_string()) } else { abs.to_string() }
+            })
+        };
+        match now {
+            Some(n) => { out.push('"'); out.push_str(&n.replace('"', "%22")); out.push('"'); }
+            None => { if quoted { out.push_str(&after[..len]); } else { out.push_str(raw); } }
+        }
+        rest = &after[len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The page with `css` in a `<style>` right before the head's link to `sheet` (resolved from
+/// `base`), marked so the comparison leaves it out; `None` when the head does not link it.
+fn place_style(html: &str, base: &str, sheet: &str, css: &str) -> Option<String> {
+    let base = url::Url::parse(base).ok()?;
+    let want = url::Url::parse(sheet).ok()?;
+    let lower = html.to_ascii_lowercase();
+    let end = lower.find("</head").or_else(|| lower.find("<body")).unwrap_or(html.len());
+    let attr = |tag: &str, name: &str| -> Option<String> {
+        let t = tag.to_ascii_lowercase();
+        let mut k = 0;
+        while let Some(i) = t[k..].find(name) {
+            let i = k + i;
+            let before = t[..i].chars().last();
+            let rest = t[i + name.len()..].trim_start();
+            if before.is_some_and(|c| c.is_whitespace()) && rest.starts_with('=') {
+                let off = tag.len() - rest.len() + 1;
+                let v = tag[off..].trim_start();
+                return Some(match v.chars().next() {
+                    Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or("").to_string(),
+                    _ => v.split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or("").to_string(),
+                }.replace("&amp;", "&"));
+            }
+            k = i + name.len();
+        }
+        None
+    };
+    let mut k = 0;
+    while k < end {
+        let Some(i) = lower[k..end].find('<').map(|i| k + i) else { break };
+        if lower[i..].starts_with("<!--") {
+            k = lower[i..].find("-->").map_or(end, |e| i + e + 3);
+            continue;
+        }
+        for raw in ["<script", "<style", "<noscript", "<template"] {
+            if lower[i..].starts_with(raw) {
+                let close = format!("</{}", &raw[1..]);
+                k = lower[i..].find(&close).map_or(end, |e| i + e + close.len());
+            }
+        }
+        if k > i { continue; }
+        let j = lower[i..].find('>').map_or(end, |e| i + e + 1);
+        if lower[i..].starts_with("<link") {
+            let tag = &html[i..j];
+            let is_sheet = attr(tag, "rel").is_some_and(|r| r.split_whitespace().any(|x| x.eq_ignore_ascii_case("stylesheet")));
+            if is_sheet && attr(tag, "href").and_then(|h| base.join(h.trim()).ok()).is_some_and(|u| u == want) {
+                return Some(format!("{}<style data-lfm-critical>{}</style>{}", &html[..i], css.replace("</style", "<\\/style"), &html[i..]));
+            }
+        }
+        k = j.max(i + 1);
+    }
+    None
+}
+
 pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String], doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, Seen>], viewports: &[[u32; 2]], props: &[LonghandId], split_any: bool) -> Answer {
     let mut fulls = Vec::with_capacity(sheets.len());
     for sheet in sheets {
@@ -259,12 +388,48 @@ pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String
             None => return Answer::Kept(format!("the stylesheet {sheet} did not load")),
         }
     }
-    let shown: HashSet<NodeId> = shown_by.iter().flat_map(|m| m.keys().map(|&k| ids[k])).collect();
-    // Each stylesheet's critical rules, in order: the cascade between them stays as it was.
+    let mut shown: HashSet<NodeId> = shown_by.iter().flat_map(|m| m.keys().map(|&k| ids[k])).collect();
+    // What a first-screen element hides is part of its first screen too: a rule that sets
+    // `display: none` on a child matches nothing visible, and without it the child would show.
+    // Every element without a box below a shown one joins, with its subtree.
+    fn hidden_below(doc: &BaseDocument, id: NodeId, out: &mut Vec<NodeId>) {
+        let Some(node) = doc.get_node(id) else { return };
+        for &c in &node.children {
+            let Some(child) = doc.get_node(c) else { continue };
+            if child.element_data().is_none() { continue; }
+            let boxless = child.primary_styles().is_none_or(|s| s.get_box().display.is_none());
+            if boxless {
+                out.push(c);
+                let mut stack = vec![c];
+                while let Some(n) = stack.pop() {
+                    if let Some(x) = doc.get_node(n) {
+                        for &k in &x.children {
+                            if doc.get_node(k).is_some_and(|y| y.element_data().is_some()) { out.push(k); stack.push(k); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Everything before the first screen's last element in the flow, shown or not: a skip link
+    // moved off the screen or a banner hidden until scrolled takes room without its rules, and
+    // would push the first screen down. Fixed and absolutely placed elements end nothing: a cookie
+    // bar at the body's end is shown without the page before it.
+    let in_flow = |k: usize| doc.get_node(ids[k]).and_then(|n| n.primary_styles()).is_some_and(|st| {
+        use style::computed_values::position::T as P;
+        !matches!(st.get_box().position, P::Fixed | P::Absolute)
+    });
+    let last = shown_by.iter().flat_map(|m| m.keys().copied()).filter(|&k| in_flow(k)).max();
+    if let Some(last) = last { shown.extend(ids[..=last].iter().copied()); }
+    let mut hidden = Vec::new();
+    for &id in &shown { hidden_below(doc, id, &mut hidden); }
+    shown.extend(hidden);
+    // Each stylesheet's critical rules, in order: the cascade between them stays as it was. Their
+    // url()s were written for the stylesheet's address; in the page they resolve from the page's.
     let mut parts = Vec::with_capacity(fulls.len());
-    for full in &fulls {
+    for (full, sheet) in fulls.iter().zip(sheets) {
         match critical(full, doc, &shown) {
-            Ok(c) => parts.push(c),
+            Ok(c) => parts.push(rebase(&c, sheet, base)),
             Err(e) => return Answer::Failed(format!("a stylesheet does not parse: {e}")),
         }
     }
@@ -274,14 +439,18 @@ pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String
     if !split_any && css.len() * 10 >= total * 9 {
         return Answer::Kept("the first screen needs nearly all of the stylesheets".into());
     }
-    // The same page with only the critical rules where each stylesheet was.
+    // The page as it ships, at its first paint: the critical rules in a <style> before the first
+    // split stylesheet, the split stylesheets not yet arrived.
+    let Some(shipped) = place_style(html, base, &sheets[0], &css) else {
+        return Answer::Kept(format!("the page does not link {} in its head", sheets[0]));
+    };
     let mut files = net.files.clone();
-    for (sheet, part) in sheets.iter().zip(&parts) {
-        files.insert(sheet.clone(), bytes::Bytes::from(part.clone()));
+    for sheet in sheets {
+        files.insert(sheet.clone(), bytes::Bytes::new());
     }
     let split = Arc::new(MemNet { files, paths: net.paths.clone(), sizes: net.sizes.clone(), scheme: net.scheme, reduce: net.reduce, gzipped: Default::default() });
     let [w0, h0] = viewports[0];
-    let mut doc2 = HtmlDocument::from_html(html, DocumentConfig {
+    let mut doc2 = HtmlDocument::from_html(&shipped, DocumentConfig {
         base_url: Some(base.to_string()),
         net_provider: Some(split as Arc<dyn NetProvider>),
         font_ctx: Some(font_context()),
@@ -289,7 +458,10 @@ pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String
         ..Default::default()
     });
     doc2.handle_messages();
-    let ids2 = elements(&doc2);
+    // The <style> it gained is no element of the page's own.
+    let ids2: Vec<NodeId> = elements(&doc2).into_iter()
+        .filter(|&id| doc2.get_node(id).and_then(|n| n.element_data()).is_none_or(|e| e.attr(blitz_dom::LocalName::from("data-lfm-critical")).is_none()))
+        .collect();
     if ids2.len() != ids.len() {
         return Answer::Kept("the page reads differently without its stylesheet".into());
     }
@@ -311,7 +483,7 @@ pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String
                     if b.iter().zip(b2).any(|(x, y)| (x - y).abs() > 0.5) {
                         Some(format!("moves from {:.0},{:.0} {:.0}×{:.0} to {:.0},{:.0} {:.0}×{:.0}", b[0], b[1], b[2], b[3], b2[0], b2[1], b2[2], b2[3]))
                     } else {
-                        props.iter().zip(values.iter().zip(v2)).find(|(_, (x, y))| x != y)
+                        props.iter().zip(values.iter().zip(v2)).find(|(_, (x, y))| !paints_alike(x, y))
                             .map(|(p, (x, y))| format!("paints {} as {y} instead of {x}", p.name()))
                     }
                 }
@@ -327,6 +499,44 @@ pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn urls_are_rebased_for_the_page() {
+        use super::rebase;
+        let css = r#"@font-face{src:url(../fonts/a.woff2)format("woff2")}a{background:url("img/x.png")}b{background:url(data:image/png;base64,AA)}c{mask:url(#m)}"#;
+        let out = rebase(css, "https://x.dev/static/css/site.css", "https://x.dev/");
+        assert!(out.contains(r#"url("static/fonts/a.woff2")"#), "{out}");
+        assert!(out.contains(r#"url("static/css/img/x.png")"#), "{out}");
+        assert!(out.contains("url(data:image/png;base64,AA)") && out.contains("url(#m)"), "{out}");
+        let cdn = rebase("a{background:url(/i.png)}", "https://cdn.dev/s.css", "https://x.dev/p/");
+        assert!(cdn.contains(r#"url("https://cdn.dev/i.png")"#), "{cdn}");
+    }
+
+    #[test]
+    fn the_style_goes_right_before_the_first_split_link() {
+        use super::place_style;
+        let html = r#"<html><head><!-- <link rel=stylesheet href=a.css> --><link rel="preload" href="a.css" as="style"><LINK REL="stylesheet" HREF="/a.css"></head><body></body></html>"#;
+        let out = place_style(html, "https://x.dev/", "https://x.dev/a.css", "p{}").unwrap();
+        assert!(out.contains(r#"<style data-lfm-critical>p{}</style><LINK REL="stylesheet""#), "{out}");
+        assert!(place_style(html, "https://x.dev/", "https://x.dev/b.css", "p{}").is_none());
+    }
+
+    #[test]
+    fn zeros_paint_alike_and_nothing_else_does() {
+        use super::paints_alike;
+        assert!(paints_alike("0px", "0%"));
+        assert!(paints_alike("0px 0px", "0% 0%"));
+        assert!(paints_alike("-0.0em", "0"));
+        assert!(!paints_alike("0px", "10%"));
+        assert!(!paints_alike("10px", "10%"));
+        assert!(!paints_alike("rgb(0, 0, 0)", "rgb(0, 0, 1)"));
+        assert!(paints_alike("translate(-50%) scale(2)", "translate3d(-50%, 0px, 0px) scale(2)"));
+        assert!(paints_alike("translateX(10px)", "translate(10px, 0px)"));
+        assert!(paints_alike("scale(2)", "scale3d(2, 2, 1)"));
+        assert!(!paints_alike("translate(-50%) scale(2)", "translate3d(-50%, 0px, 4px) scale(2)"));
+        assert!(!paints_alike("translateX(10px)", "translateY(10px)"));
+        assert!(!paints_alike("rotate(1deg)", "rotate(2deg)"));
+    }
+
     use super::{base_selector, selectors};
 
     #[test]

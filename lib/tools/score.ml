@@ -332,7 +332,8 @@ let run ~par ~version ?origin ?base ?(min = []) ?(lhr_out = false) ?out input =
   let t0 = Unix.gettimeofday () in
   match Input.pages ?origin ?base input with
   | Error ds ->
-      Tool.failed "tools score" ds ~next:"give lfm tools score a page, a folder, a URL or -"
+      Tool.failed ~pipes:lhr_out "tools score" ds
+        ~next:"give lfm tools score a page, a folder, a URL or -"
   | Ok (site, notes) ->
       let found, scores = F.check_scored ~par site in
       let pages = List.combine site.pages scores in
@@ -505,7 +506,8 @@ let run ~par ~version ?origin ?base ?(min = []) ?(lhr_out = false) ?out input =
         ]
         @ if notes = [] then [] else [ ("notes", `List (List.map (fun s -> `String s) notes)) ]
       in
-      Tool.make ~body ~payload (Report.make "tools score" ~headline ~findings ~data ~next)
+      Tool.make ~pipes:lhr_out ~body ~payload
+        (Report.make "tools score" ~headline ~findings ~data ~next)
 
 (* ── Tests ── *)
 

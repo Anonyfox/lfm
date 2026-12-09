@@ -114,7 +114,11 @@ let finish ~json ?out (t : T.Tool.t) =
     in
     let lines = t.body @ wrote in
     if lines = [] then None else Some (Output.lines lines)
-  and stream = match to_stdout with Some _ -> `Stderr | None -> `Stdout in
+  and stream =
+    match to_stdout with
+    | Some _ -> `Stderr
+    | None -> if t.pipes && (out = None || out = Some "-") then `Stderr else `Stdout
+  in
   quietly (fun () ->
       (match to_stdout with
       | Some s when (not json) || binary s ->
@@ -164,6 +168,11 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
               finish ~json ?out
                 (T.Score.run ~par ~version:Version.current ?origin ?base ~min
                    ~lhr_out:(Args.has p Spec.lhr) ?out (input p)))
-    | Critical | Slop | Shot | Images | Icons | Inspect ->
+    | Critical ->
+        Lfm_par.run @@ fun par ->
+        finish ~json ?out
+          (T.Critical.run ~par ?origin ?base ~css:(Args.values p Spec.css)
+             ~inline_out:(Args.has p Spec.inline) ?out (input p))
+    | Slop | Shot | Images | Icons | Inspect ->
         usage_error ~json "tools" "This tool is not built yet."
           "Run lfm tools for the ones that are."

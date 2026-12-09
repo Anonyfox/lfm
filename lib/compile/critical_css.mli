@@ -5,6 +5,9 @@
     with the inline rules alone ({!Lfm_native.Style.critical}); when the first screen would change,
     the stylesheet keeps blocking and [critical.split] says what changed. *)
 
+val onload : string
+(** How a split stylesheet switches from [media="print"] to every medium once it has arrived. *)
+
 val blocking :
   base:Lfm_base.Href.t -> local:(string -> bool) -> Lfm_html.Html.node list -> string list
 (** The stylesheets the page blocks on: each [<link rel=stylesheet>] of its head for every medium,
