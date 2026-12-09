@@ -283,6 +283,8 @@ let variant = function
   | Screen { viewport; dark } -> (
       (if dark then 3 else 0) + match viewport with Phone -> 0 | Tablet -> 1 | Desktop -> 2)
 
+let variant_index = variant
+
 module S = Lfm_native.Style
 
 let available c = Ctx.styles c <> None

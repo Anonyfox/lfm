@@ -135,6 +135,58 @@ let finish ~json ?out (t : T.Tool.t) =
 
 let input p = match p.Args.positionals with i :: _ -> i | [] -> "."
 
+(* What lfm tools inspect is asked: the page, the selector, the widths and the properties; or the
+   command line's mistake, as a message and its fix. *)
+let inspect_request (p : Args.parsed) =
+  let value = Args.value p in
+  let page, select =
+    match p.positionals with [ i ] -> (i, None) | i :: s :: _ -> (i, Some s) | [] -> (".", None)
+  in
+  let props =
+    match value Spec.props with
+    | None -> []
+    | Some l -> List.filter (( <> ) "") (List.map String.trim (String.split_on_char ',' l))
+  in
+  let exists f = f = "-" || T.Input.is_url f || Sys.file_exists f in
+  (* Each property checked before the page is read: a misspelt one is the command's mistake. *)
+  let unknown () =
+    List.find_map
+      (fun p -> match Lfm_native.Style.longhands [ p ] with Error e -> Some (p, e) | Ok _ -> None)
+      props
+  in
+  match (Option.map T.Inspect.parse_widths (value Spec.widths), select) with
+  | Some (Error e), _ -> Error ("--width: " ^ e, "Write --width phone or --width phone,desktop.")
+  | _, Some s when (not (exists page)) && exists s ->
+      Error
+        ( "The page comes first, then the selector.",
+          Printf.sprintf "Write lfm tools inspect %s %s." (Text.shell s) (Text.shell page) )
+  | _, Some "" ->
+      Error
+        ( "The selector is empty.",
+          "Give a CSS selector such as h1 or .cta, or none for the first screen." )
+  | _ when value Spec.props <> None && props = [] ->
+      Error
+        ( "--props names no property.",
+          "Write --props margin,line-height, or leave it out for lfm's key values." )
+  | _ when value Spec.props <> None && select = None ->
+      Error
+        ( "--props needs a selector: it shows those elements' values.",
+          "Add the selector after the page: lfm tools inspect page.html h1 --props margin." )
+  | w, _ -> (
+      match unknown () with
+      | Some (p, e) ->
+          Error
+            ( "--props: " ^ e ^ ".",
+              match
+                Fuzzy.closest p
+                  (Lfm_check.Styles.names
+                  @ [ "margin"; "padding"; "border"; "inset"; "gap"; "font"; "background" ])
+              with
+              | Some n -> Printf.sprintf "Did you mean %s?" n
+              | None ->
+                  "Name properties as CSS writes them, such as color, margin-top or line-height." )
+      | None -> Ok (page, select, (match w with Some (Ok l) -> Some l | _ -> None), props))
+
 let run ~json (tool : Spec.tool) (p : Args.parsed) =
   let value = Args.value p in
   let out = value Spec.out and origin = value Spec.origin and base = value Spec.base in
@@ -236,6 +288,32 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
             usage_error ~json "icons" "-o does not say where the icons go."
               "Add -o with the site's root folder, such as -o public/."
         | Some o -> finish ~json (T.Icons.run ?name:(value Spec.name) ~out:o (input p)))
-    | Inspect ->
-        usage_error ~json "tools" "This tool is not built yet."
-          "Run lfm tools for the ones that are."
+    | Inspect -> (
+        match inspect_request p with
+        | Error (message, fix) -> usage_error ~json "inspect" message fix
+        | Ok (page, select, widths, props) ->
+            Lfm_par.run @@ fun par ->
+            finish ~json (T.Inspect.run ~par ?origin ?base ?widths ~props ?select page))
+
+(* ── Tests: the command lines inspect refuses, and why ── *)
+
+let%fixture refused args =
+  match Args.parse ("tools" :: "inspect" :: args) with
+  | Args.Run p -> ( match inspect_request p with Error (m, f) -> m ^ " | " ^ f | Ok _ -> "ran")
+  | _ -> "parse"
+
+let%test "inspect: the selector before the page, --props alone or misspelt, pixels for a width" =
+  Lfm_testkit.with_temp_dir "lfm-cli-inspect" (fun dir ->
+      let page = Filename.concat dir "page.html" in
+      Out_channel.with_open_bin page (fun oc -> output_string oc "<h1>x</h1>");
+      refused [ "h1"; page ]
+      = Printf.sprintf "The page comes first, then the selector. | Write lfm tools inspect %s h1."
+          page
+      && refused [ page; "--props"; "margin" ]
+         = "--props needs a selector: it shows those elements' values. | Add the selector after \
+            the page: lfm tools inspect page.html h1 --props margin."
+      && refused [ page; "h1"; "--props"; "margin,colour" ]
+         = "--props: unknown CSS property colour. | Did you mean color?"
+      && Text.contains (refused [ page; "h1"; "--width"; "1280" ]) "pixels are for lfm tools shot"
+      && refused [ page; "h1"; "--props"; " , " ] |> String.starts_with ~prefix:"--props names no"
+      && refused [ page; "h1"; "--props"; "inset"; "--width"; "phone" ] = "ran")

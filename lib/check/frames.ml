@@ -58,6 +58,8 @@ let own_gap get =
     Lfm_base.Text.contains (get Styles.Filter) "url("
     || Lfm_base.Text.contains (get Styles.Backdrop_filter) "url("
   then Some ("SVG filters (filter: url())", false)
+  else if get Styles.Display = "inline" && String.trim (get Styles.Background_image) <> "none" then
+    Some ("a background image on inline text", false)
   else None
 
 let visible t i (x, y, w, h) =

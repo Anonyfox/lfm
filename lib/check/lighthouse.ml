@@ -500,9 +500,9 @@ let accessibility : audit list =
         else
           (* axe judges the phone's light screen, and only text on a known flat colour: text over
              an image or gradient is left for review, not failed. *)
-          match List.filter (fun (_, (_, _, _, v, flat)) -> flat && v = Styles.phone) (Ctx.Fact.get c Layout_rules.low_contrast) with
+          match List.filter (fun (_, (x : Layout_rules.contrast)) -> x.flat && x.variant = Styles.phone) (Ctx.Fact.get c Layout_rules.low_contrast) with
           | [] -> Pass
-          | l -> Fail (List.map (fun (i, (r, _, need, _, _)) -> (Some i, Printf.sprintf "%s has %.2f:1, needs %.1f:1" (Dom.label (Ctx.dom c) i) r need)) l));
+          | l -> Fail (List.map (fun (i, (x : Layout_rules.contrast)) -> (Some i, Printf.sprintf "%s has %.2f:1, needs %.1f:1" (Dom.label (Ctx.dom c) i) x.ratio x.need)) l));
     a "definition-list" 7. "<dl>'s contain only properly-ordered <dt> and <dd> groups, <script>, <template> or <div> elements"
       "Keep only <dt>, <dd> and wrapping <div>s directly inside <dl>." (fun c ->
         let d = Ctx.dom c in

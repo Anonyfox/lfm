@@ -133,6 +133,23 @@ let starts_with_ci ~prefix s =
 let strip_bom s =
   if String.starts_with ~prefix:"\xEF\xBB\xBF" s then String.sub s 3 (String.length s - 3) else s
 
+let shell s =
+  let safe = function
+    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '.' | '/' | '-' | '_' | ':' | '=' | ',' | '+' | '@' ->
+        true
+    | _ -> false
+  in
+  if s <> "" && String.for_all safe s then s
+  else "'" ^ String.concat "'\\''" (String.split_on_char '\'' s) ^ "'"
+
+let%test "a word for the shell: quoted only when it must be" =
+  shell "page.html" = "page.html"
+  && shell ".cta" = ".cta"
+  && shell "main > p" = "'main > p'"
+  && shell "#signup" = "'#signup'"
+  && shell "it's" = "'it'\\''s'"
+  && shell "" = "''"
+
 let%test "find" =
   find "hello world" "o w" = Some 4
   && find "aaa" "aaaa" = None

@@ -63,7 +63,11 @@ struct DocIn {
 }
 
 #[derive(Deserialize)]
-pub struct Request { props: Vec<String>, #[serde(default)] relayout: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, #[serde(default)] split_any: bool, docs: Vec<DocIn> }
+pub struct Request { props: Vec<String>, #[serde(default)] relayout: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, #[serde(default)] split_any: bool, #[serde(default)] select: Option<String>, #[serde(default)] expand: bool, docs: Vec<DocIn> }
+
+/// What a call asks of every page besides its styles: whether a split is wanted whatever it gains
+/// (lfm tools critical), and the elements a selector matches (lfm tools inspect).
+struct Asked<'a> { split_any: bool, select: Option<&'a str> }
 
 #[derive(Serialize, Default)]
 struct DocOut {
@@ -90,6 +94,11 @@ struct DocOut {
     metrics: Option<MetricsOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     metrics_error: Option<String>,
+    /// The elements the asked selector matches, by index; or why it matches nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selected: Option<Vec<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    select_error: Option<String>,
 }
 
 /// FCP, LCP, Speed Index, TBT and TTI in milliseconds; CLS as Chrome scores it.
@@ -97,7 +106,7 @@ struct DocOut {
 struct MetricsOut { fcp: f64, lcp: f64, si: f64, tbt: f64, tti: f64, cls: f64 }
 
 #[derive(Serialize)]
-struct Response { docs: Vec<DocOut>, variants: usize }
+struct Response { docs: Vec<DocOut>, variants: usize, props: Vec<String> }
 
 /// The compiler's files for one page, served to Blitz from memory: nothing is fetched.
 pub(crate) struct MemNet {
@@ -437,8 +446,6 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
         let range = line.text_range();
         let range = range.start.min(range.end)..range.end;
         lines.push((range.start as u32, range.end as u32));
-        let m = line.metrics();
-        let (t, b) = (m.block_min_coord as f64, m.block_max_coord as f64);
         // Each shaping run's clusters, in visual order, once: (style, bytes).
         let mut cursors: HashMap<usize, (Vec<(u16, std::ops::Range<usize>)>, usize)> = HashMap::new();
         for item in line.items() {
@@ -447,6 +454,11 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                     let x0 = run.offset() as f64;
                     let x1 = x0 + run.advance() as f64;
                     let brush = run.style().brush.id;
+                    // Where its text shows: the content area (its font's ascent and descent around
+                    // the baseline), where an inline background paints and browsers measure an
+                    // inline box; the line's leading above and below holds no glyph.
+                    let font = run.run().font_metrics();
+                    let (t, b) = (run.baseline() as f64 - font.ascent as f64, run.baseline() as f64 + font.descent as f64);
                     add(brush, x0, t, x1, b);
                     // This glyph run's own bytes: the next clusters of its shaping run, in visual
                     // order, while they carry its style (one shaping run may hold several styled
@@ -1053,7 +1065,8 @@ pub(crate) fn names_scheme(text: &[u8]) -> bool {
     has(b"color-scheme") || has(b"light-dark")
 }
 
-fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], relayout: &[(String, PropertyDeclarationId<'static>)], split_any: bool, viewports: &[[u32; 2]]) -> DocOut {
+fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], relayout: &[(String, PropertyDeclarationId<'static>)], asked: &Asked, viewports: &[[u32; 2]]) -> DocOut {
+    let split_any = asked.split_any;
     let (html, base, sheets) = d;
     let split_net = net.clone();
     let (scheme, reduce) = (net.scheme, net.reduce);
@@ -1331,6 +1344,14 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
             crate::critical::Answer::Failed(why) => (Some("failed"), Some(why), Vec::new()),
         }
     };
+    // The asked selector, as browsers match it (Stylo's own matching), on the page as served.
+    let (selected, select_error) = match asked.select {
+        None => (None, None),
+        Some(sel) => match doc.query_selector_all(sel) {
+            Ok(found) => (Some(found.into_iter().filter_map(|n| index.get(&n).copied()).collect()), None),
+            Err(_) => (None, Some(format!("{sel} is not a selector browsers read"))),
+        },
+    };
     // Lighthouse's metrics: the load as lfm knows it, from the page as served at the phone (at
     // rest); then the scripts' share from their first load. Last, as the scripts change the
     // document.
@@ -1349,17 +1370,25 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
     } else { None };
     let metrics = crate::lantern::metrics(&load).map(|m| MetricsOut { fcp: m.fcp, lcp: m.lcp, si: m.si, tbt: m.tbt, tti: m.tti, cls });
     let (metrics, metrics_error) = match metrics { Ok(m) => (Some(m), None), Err(e) => (None, Some(e)) };
-    DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, script, metrics, metrics_error, ..Default::default() }
+    DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, script, metrics, metrics_error, selected, select_error, ..Default::default() }
 }
 
 pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     if req.viewports.is_empty() { return Err("no viewport to style at".into()); }
     prefs();
-    let props = req.props.iter().map(|p| {
-        PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id())
-            .ok_or_else(|| format!("unknown CSS longhand property {p}"))
-    }).collect::<Result<Vec<_>, String>>()?;
+    // Each property asked; with `expand`, a shorthand stands for its longhands, in their order.
+    let props = req.props.iter().map(|p| match PropertyId::parse_enabled_for_all_content(p) {
+        Ok(id) => match (id.longhand_id(), id.as_shorthand()) {
+            (Some(l), _) => Ok(vec![l]),
+            (None, Ok(s)) if req.expand => Ok(s.longhands().collect()),
+            (None, Ok(s)) => Err(format!("{p} is a shorthand: ask for its longhands, {}",
+                s.longhands().map(|l| l.name()).collect::<Vec<_>>().join(", "))),
+            (None, Err(_)) => Err(format!("unknown CSS property {p}")),
+        },
+        Err(_) => Err(format!("unknown CSS property {p}")),
+    }).collect::<Result<Vec<_>, String>>()?.concat();
+    let names = props.iter().map(|l| l.name().to_string()).collect();
     // The site's stylesheets and fonts, once for every page.
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
         .collect::<Result<HashMap<_, _>, String>>()?;
@@ -1376,14 +1405,15 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let relayout: Vec<(String, PropertyDeclarationId)> = req.relayout.iter()
         .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()).map(|id| (p.clone(), PropertyDeclarationId::Longhand(id))))
         .collect();
-    let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &relayout, req.split_any, &req.viewports),
+    let asked = Asked { split_any: req.split_any, select: req.select.as_deref() };
+    let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &relayout, &asked, &req.viewports),
         |_, m| DocOut { error: Some(format!("styling failed on this page: {m}")), ..Default::default() });
     let mut w = Writer::default();
     for d in &mut out {
         d.styles_blob = w.place(d.data.len());
         d.critical_blob = w.place(d.critical_css.len());
     }
-    let response = Response { docs: out, variants: variants(req.viewports.len()) };
+    let response = Response { docs: out, variants: variants(req.viewports.len()), props: names };
     w.finish(&response, response.docs.iter().flat_map(|d| [d.data.as_slice(), d.critical_css.as_slice()]))
 }
 
@@ -1448,7 +1478,7 @@ mod speed {
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];
         for i in 0..5 {
             let t = std::time::Instant::now();
-            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &[], false, &viewports));
+            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &[], &Asked { split_any: false, select: None }, &viewports));
             eprintln!("page {i}: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         }
     }

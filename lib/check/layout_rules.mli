@@ -10,11 +10,38 @@
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list
 
-val low_contrast :
-  (int * (float * (unit -> string) * float * Styles.variant * bool)) list Ctx.Fact.t
-(** Each element and screen where its text misses the WCAG minimum on its real ground, lowest ratio
-    first: the ratio, what it stands on (as a function, built only when said), the ratio it needs,
-    the screen, and whether the ground is a flat colour (rather than an image or gradient). *)
+type contrast = {
+  ratio : float;
+      (** Its text's lowest ratio on that screen, against the ground painted under it. *)
+  said : unit -> string;
+      (** The colours, as a finding names them ([#777777 on #ffffff]); built only when said. *)
+  need : float;  (** WCAG's minimum for its size and weight: 4.5, or 3 for large text. *)
+  variant : Styles.variant;
+  flat : bool;  (** The ground is a flat colour, not an image or gradient. *)
+}
+
+val contrast_of : Ctx.t -> int -> Styles.variant -> contrast option
+(** The element's text at its lowest ratio on that screen; [None] for an element without legible
+    text of its own there. Measured for the whole page on the first call: for tools, not checks. *)
+
+val low_contrast : (int * contrast) list Ctx.Fact.t
+(** Those that miss the minimum, lowest ratio first. *)
+
+val legible : Frames.t -> Ctx.t -> Styles.variant -> int -> bool
+(** A visitor reads it: shown at half opacity or more, visible, not in a closed dialog or details.
+*)
+
+val on_first_screen : Frames.t -> Ctx.t -> Styles.variant -> int -> bool
+(** Shown before any scrolling, as [layout.first-screen] judges: a box of more than 2 px on the
+    screen, legible; or inside an area lfm cannot lay out yet. *)
+
+val control : Dom.t -> int -> bool
+(** A way to act: a link, button, form field, summary, or an element made one by its role or
+    tabindex. *)
+
+val wide : Ctx.t -> Styles.variant -> float * (int * float * float) list
+(** How wide the page lays out at this screen, and the outermost elements past its right edge with
+    their left and right edges, widest first: what [layout.overflow] reports. *)
 
 val headless : Lfm_base.Diagnostic.t -> bool
 (** A [layout.first-screen] finding that no main heading shows: what a check that explains its cause

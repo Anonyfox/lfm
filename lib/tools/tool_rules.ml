@@ -53,5 +53,6 @@ let image =
 let inspect =
   Rule.define "tools.inspect" ~severity:Severity.Warning "A selector matches what it is meant to."
     ~help:
-      "Warns when lfm tools inspect is given a selector that matches nothing, or one lfm's \
-       selector engine does not read. The message suggests the elements nearest to it."
+      "Warns when lfm tools inspect is given a selector that matches nothing on the page, or one \
+       browsers would not read as a selector. The fix names the page's classes and ids nearest to \
+       what was written."

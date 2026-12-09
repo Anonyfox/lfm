@@ -374,23 +374,46 @@ lfm tools icons logo.png --name "Acme" -o public/
 ### `inspect`: DevTools for agents
 
 ```
-lfm tools inspect page.html "h1"
-lfm tools inspect https://example.com/ ".cta" --width phone,desktop
-lfm tools inspect page.html --width phone
+lfm tools inspect page.html h1
+lfm tools inspect https://example.com/ .cta --width phone,desktop
+lfm tools inspect page.html "main > p" --props margin,line-height
+lfm tools inspect page.html
 ```
 
-- **With a selector**, each match at each width:
-  - its box, and whether it shows on the first screen;
-  - key computed values (display, position, colour and background, font family, size and weight,
-    opacity, z-index), or the ones `--props` names;
-  - its contrast on the ground actually painted under it;
-  - its role and accessible name.
-- **Without a selector**: what the first screen shows at that width (headings, controls and images,
-  with their boxes), and whether the page scrolls sideways.
+- **With a selector**, matched as browsers match it (Stylo's own matching, `:is()`, `:has()` and
+  `:nth-child(… of S)` included), each of the first five matches at each width:
+  - its role and accessible name as a screen reader announces them (`link "Get the guide"`,
+    `heading level 2`, `link without a name`);
+  - its box, and where it stands against the first screen: on it, cut by its bottom edge, below it
+    by so many pixels, past its right edge; or why it shows nothing: not rendered (and which
+    ancestor's `display: none`, `hidden` or `<template>` hides it), faded, invisible, clipped, in a
+    closed `<details>`;
+  - lfm's key computed values (display, position with its offsets and z-index, opacity, colour,
+    background, font family, size and weight), defaults left out; or the ones `--props` names, any
+    CSS property, a shorthand expanded into its longhands;
+  - its text's contrast on the ground painted under it, with the colours and the minimum it needs,
+    as `layout.contrast` judges it; glyphs its font lacks, as `layout.glyphs` finds them;
+  - an area lfm cannot lay out or paint exactly yet, named, so nothing there is passed off as
+    verified.
+- **Without a selector**: what each first screen shows (headings, ways to act and images, each with
+  its box; an image inside a listed link is the link's), whether an h1 and a way to act show, and
+  whether the page scrolls sideways and because of which element.
+- **One page**: a folder or sitemap with several pages is an input error. Pixels for `--width` are a
+  usage error that points at `shot`: inspect reads the three widths the model lays out.
+- **Graceful edges**:
+  - A selector that matches nothing is a `tools.inspect` warning whose fix names the page's nearest
+    classes and ids, and whose next step is the command with the nearest one.
+  - A selector browsers would not read is the same warning, saying so.
+  - The selector before the page, `--props` without a selector, an empty `--props`, or a misspelt
+    property (with "Did you mean color?") are usage errors, caught before the page is read.
+  - Markup the browser repairs is a note, not a finding: `check` reports it.
+  - When the page's scripts change what renders, a note says these boxes are the page as served.
 - **Why**: an agent cannot open DevTools. This answers "why is the button under the fold on phones"
   in one call, from the same model `check` judges with. It stays in the battery (decided 2026-12-09):
   agents are a main audience, and this is the only way they can see a layout.
-- **Open**: `--after <ms>`, to inspect the page as its scripts leave it at a later time?
+- **Open**: `--after <ms>`, to inspect the page as its scripts leave it at a later time? Built
+  without it: the boxes are the page as served, the model every layout rule judges, and a note says
+  when the scripts change what renders.
 
 ## 6. Building it
 
@@ -405,7 +428,8 @@ lfm tools inspect page.html --width phone
   - `--json` schemas with golden tests.
 - **Order, by demand and readiness**: `score`, `critical`, `slop`, `shot`, `images`, `icons`, `inspect`.
 - **Budgets**:
-  - one page: `score` and `critical` under 50 ms after the fetch, `slop` under 10 ms;
+  - one page: `score`, `critical` and `inspect` under 50 ms after the fetch (`inspect` takes 5 to
+    15 ms), `slop` under 10 ms;
   - `shot`: about 100 ms per width for a full page, or for a scroll series (measured once the full-page
     mode exists; a 2× phone page paints four times the pixels);
   - `images`: as the build's pipeline.

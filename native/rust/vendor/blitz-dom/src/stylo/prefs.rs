@@ -49,6 +49,8 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.properties-and-values.enabled", true);
         style_config::set_pref!("layout.css.at-scope.enabled", true);
         style_config::set_pref!("layout.css.starting-style-at-rules.enabled", true);
+        style_config::set_pref!("layout.css.has-selector.enabled", true);
+        style_config::set_pref!("layout.css.nth-child-of.enabled", true);
         // lfm: subgrid parses, so a page that uses it is seen to; Taffy does not lay it out yet.
         style_config::set_pref!("layout.css.grid-template-subgrid-value.enabled", true);
         style_config::set_pref!("layout.threads", -1);

@@ -84,6 +84,8 @@ type doc = {
   critical : critical option;  (** The blocking stylesheets split, when asked. *)
   script : script option;  (** The page with its scripts run, when it has any. *)
   metrics : (metrics, string) result;  (** Lighthouse's metrics (Lantern), or why not. *)
+  selected : (int list, string) result option;  (** What the asked selector matched. *)
+  asked : string array;  (** The longhands [rows] hold, in order. *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
@@ -278,6 +280,8 @@ let read s =
     critical = None;
     script = None;
     metrics = Error "not computed";
+    selected = None;
+    asked = [||];
     texts;
     glyphs;
   }
@@ -357,7 +361,7 @@ let relayout =
 [@@ocamlformat "disable"]
 
 let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = [])
-    ?(split_any = false) ~props docs =
+    ?(split_any = false) ?select ?(expand = false) ~props docs =
   if docs = [] then Ok []
   else
     let size =
@@ -380,6 +384,8 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
              ("paths", `List (List.map (fun p -> `String p) paths));
              ("sizes", `List (List.map (fun (u, n) -> `List [ `String u; `Int n ]) sizes));
              ("split_any", `Bool split_any);
+             ("select", match select with Some s -> `String s | None -> `Null);
+             ("expand", `Bool expand);
              ( "docs",
                `List
                  (List.map
@@ -395,9 +401,17 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
     in
     call "the style engine" style_compute request (fun v blob ->
         if int "variants" v <> variants then malformed "another number of variants than asked";
+        let asked =
+          Array.of_list
+            (List.map
+               (function `String s -> s | _ -> malformed "a property name")
+               (list "props" v))
+        in
+        if (not expand) && Array.length asked <> List.length props then
+          malformed "another number of properties than asked";
         paired "docs" docs (list "docs" v)
         |> List.map (fun ((k, (d : input)), x) ->
-            ( (k, d.base),
+            ( (k, d.base, asked),
               match opt_str "error" x with
               | Some e -> Error e
               | None ->
@@ -430,19 +444,58 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
                     | None, Some e -> Error e
                     | None, None -> malformed "no metrics"
                   in
+                  let selected =
+                    match (opt "selected" x, opt_str "select_error" x) with
+                    | Some (`List l), _ ->
+                        Some
+                          (Ok
+                             (List.map
+                                (function `Int i -> i | _ -> malformed "a selected index")
+                                l))
+                    | Some _, _ -> malformed "selected is not a list"
+                    | None, Some e -> Some (Error e)
+                    | None, None -> None
+                  in
                   Ok
                     ( blob x "styles_blob",
                       critical,
                       Option.map read_script (opt "script" x),
-                      metrics ) )))
+                      metrics,
+                      selected ) )))
     |> Result.map
-         (Lfm_par.map par (fun ((k, base), r) ->
+         (Lfm_par.map par (fun ((k, base, asked), r) ->
               ( k,
-                Result.bind r (fun (s, critical, script, metrics) ->
+                Result.bind r (fun (s, critical, script, metrics, selected) ->
                     match read s with
-                    | d -> Ok { d with base; critical; script; metrics }
+                    | d when d.props <> Array.length asked ->
+                        Error
+                          "the style engine answered malformed styles: another number of properties"
+                    | d -> Ok { d with base; critical; script; metrics; selected; asked }
                     | exception Malformed what ->
                         Error ("the style engine answered malformed styles: " ^ what)) )))
+
+let longhands props =
+  let w = Frame.writer ~size:0 () in
+  let request =
+    Frame.encode w
+      (`Assoc
+         [
+           ("props", `List (List.map (fun p -> `String p) props));
+           ("viewports", `List (List.map (fun (a, b) -> `List [ `Int a; `Int b ]) viewports));
+           ("files", `List []);
+           ("expand", `Bool true);
+           ("docs", `List []);
+         ])
+  in
+  (* The engine's own refusal is the answer: it names the property, nothing failed. *)
+  let engine = "the style engine" in
+  call engine style_compute request (fun v _ ->
+      List.map (function `String s -> s | _ -> malformed "a property name") (list "props" v))
+  |> Result.map_error (fun e ->
+      let failed = engine ^ " failed: " in
+      if String.starts_with ~prefix:failed e then
+        String.sub e (String.length failed) (String.length e - String.length failed)
+      else e)
 
 let elements d = d.elements
 let name_of d i = d.strings.(d.names.(i))
@@ -473,6 +526,8 @@ let base d = d.base
 let critical d = d.critical
 let script d = d.script
 let metrics d = d.metrics
+let selected d = d.selected
+let props d = d.asked
 let hover_lifted d = (d.lifted, if d.lifted_first < 0 then None else Some d.lifted_first)
 
 type pseudo = Before | After
@@ -527,6 +582,8 @@ let realign d ~from ~names =
     paints = per_variant ~width:1 ~none:(-1) d.paints;
     faces = List.map (fun (f : face) -> { f with owner = moved f.owner }) d.faces;
     lifted_first = moved d.lifted_first;
+    glyphs = List.map (fun (g : glyph) -> { g with el = moved g.el }) d.glyphs;
+    selected = Option.map (Result.map (List.map moved)) d.selected;
     pseudos;
     texts =
       Array.map
@@ -652,7 +709,12 @@ let%test "an element inline at one width and a block at another keeps no lines o
   let span = find d "span" and h1 = find d "h1" in
   let _, ys, _, hs = box d ~variant:2 span and _, yh, _, hh = box d ~variant:2 h1 in
   let roots v = Array.to_list (Array.map (fun (t : text) -> t.root) (texts d ~variant:v)) in
-  ys = yh && hs = hh && (not (List.mem span (roots 2))) && List.mem span (roots 0)
+  (* Inline on the desktop: its box is its text's content area, inside the heading's line. *)
+  ys >= yh -. 0.5
+  && ys +. hs <= yh +. hh +. 0.5
+  && hs > 0.
+  && (not (List.mem span (roots 2)))
+  && List.mem span (roots 0)
 
 let%test "a line without text (an image taken out of the flow) is an empty line, not the page's end"
     =
@@ -698,12 +760,66 @@ let%test "scripting is on, as in browsers: noscript in head holds text, so the t
   in
   List.init (elements d) (name_of d) = [ "html"; "head"; "noscript"; "title"; "body"; "p" ]
 
-let%test "an unknown property is refused by name" =
-  match
-    compute ~props:[ "colour" ] [ ((), { html = "<p>"; base = "https://x.dev/"; sheets = [] }) ]
-  with
-  | Error e -> Lfm_base.Text.contains e "colour"
-  | Ok _ -> false
+let%test
+    "a selector matches as browsers match it, :is() and :has() too; one they would not read is an \
+     error; realign moves the matches" =
+  let sel select =
+    match
+      compute ~select ~props:[ "color" ]
+        [
+          ( (),
+            {
+              html = "<main><h1>a</h1><p class=x>b</p><section><h2>c</h2></section></main><p>d";
+              base = "https://x.dev/";
+              sheets = [];
+            } );
+        ]
+    with
+    | Ok [ ((), Ok d) ] -> (d, selected d)
+    | _ -> failwith "shape"
+  in
+  let d, ok = sel "main > p.x, :is(h1, h2), section:has(h2), p:nth-child(1 of .x)" in
+  let names = match ok with Some (Ok l) -> List.map (name_of d) l | _ -> [] in
+  let moved = realign d ~from:(Array.init (elements d + 1) (fun j -> j - 1)) ~names:[| "x" |] in
+  names = [ "h1"; "p"; "section"; "h2" ]
+  && (match (selected moved, ok) with
+    | Some (Ok m), Some (Ok l) -> m = List.map succ l
+    | _ -> false)
+  && (match snd (sel "p[") with Some (Error e) -> Lfm_base.Text.contains e "p[" | _ -> false)
+  && selected (styled ~props:[ "color" ] "<p>") = None
+
+let%test "rules with :has() and :nth-child(of) apply, as in browsers" =
+  let d =
+    styled ~props:[ "color" ]
+      "<style>section:has(h2) p{color:red} li:nth-child(2 of \
+       .x){color:blue}</style><section><h2>a</h2><p>b</p></section><ul><li class=x>1<li>2<li \
+       class=x>3</ul>"
+  in
+  let li = List.filter (fun i -> name_of d i = "li") (List.init (elements d) Fun.id) in
+  value d ~variant:0 (find d "p") 0 = "rgb(255, 0, 0)"
+  && List.map (fun i -> value d ~variant:0 i 0) li
+     = [ "rgb(0, 0, 0)"; "rgb(0, 0, 0)"; "rgb(0, 0, 255)" ]
+
+let%test "longhands without a page: shorthands expanded, an unknown name refused" =
+  longhands [ "inset"; "color" ] = Ok [ "top"; "right"; "bottom"; "left"; "color" ]
+  && longhands [ "colour" ] = Error "unknown CSS property colour"
+
+let%test "an unknown property is refused by name; a shorthand names its longhands, or expands" =
+  let ask ?expand props =
+    compute ?expand ~props
+      [ ((), { html = "<p style=\"margin:1px 2px\">"; base = "https://x.dev/"; sheets = [] }) ]
+  in
+  (match ask [ "colour" ] with Error e -> Lfm_base.Text.contains e "colour" | Ok _ -> false)
+  && (match ask [ "margin" ] with
+    | Error e -> Lfm_base.Text.contains e "margin is a shorthand: ask for its longhands, margin-top"
+    | Ok _ -> false)
+  &&
+  match ask ~expand:true [ "color"; "margin" ] with
+  | Ok [ ((), Ok d) ] ->
+      let p = find d "p" in
+      props d = [| "color"; "margin-top"; "margin-right"; "margin-bottom"; "margin-left" |]
+      && List.init 4 (fun k -> value d ~variant:0 p (k + 1)) = [ "1px"; "2px"; "1px"; "2px" ]
+  | _ -> false
 
 let%test "critical: the first screen's rules alone, verified; the rest stays out" =
   let css =

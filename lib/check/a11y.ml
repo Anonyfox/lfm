@@ -30,8 +30,8 @@ let known_role =
 let content_named =
   set
     (words
-       "button checkbox link menuitem menuitemcheckbox menuitemradio option radio row rowheader \
-        columnheader switch tab treeitem")
+       "button cell checkbox columnheader heading link menuitem menuitemcheckbox menuitemradio \
+        option radio row rowheader switch tab tooltip treeitem")
 
 let needs_name =
   set
@@ -184,6 +184,9 @@ let name_text ?(hidden = false) nodes =
 
 let visible_text d i = name_text (Dom.children d i)
 
+let heading d i =
+  match Dom.name d i with "h1" | "h2" | "h3" | "h4" | "h5" | "h6" -> true | _ -> false
+
 let accessible_name c i =
   let d = Ctx.dom c in
   let attr k = Option.value ~default:"" (Dom.attr d i k) in
@@ -224,8 +227,10 @@ let accessible_name c i =
         | "button" -> attr "value"
         | "image" -> attr "alt"
         | _ -> ""
+      else if Dom.name d i = "img" && r = "" then attr "alt"
       else if
-        (Dom.is d i t_button || Dom.is d i t_a || Dom.is d i t_summary || content_named r)
+        (Dom.is d i t_button || Dom.is d i t_a || Dom.is d i t_summary || heading d i
+       || content_named r)
         && (r = "" || content_named r)
       then String.trim (visible_text d i)
       else ""
@@ -312,3 +317,108 @@ let tabbable d i =
            &&
            let rec up p = p < 0 || ((not (Dom.has d p "contenteditable")) && up (Dom.parent d p)) in
            up (Dom.parent d i)
+
+(* The role an element has without a [role] attribute, as browsers map HTML to the accessibility
+   tree (HTML-AAM), for the elements a page's reader meets; [""] for a generic one. *)
+let implicit_role c i =
+  let d = Ctx.dom c in
+  let named () = accessible_name c i <> "" in
+  let rec within names p =
+    p >= 0 && (List.mem (Dom.name d p) names || within names (Dom.parent d p))
+  in
+  let sectioning = [ "article"; "aside"; "main"; "nav"; "section" ] in
+  match Dom.name d i with
+  | "a" | "area" -> if Dom.has d i "href" then "link" else ""
+  | "button" -> "button"
+  | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" -> "heading"
+  | "img" -> if Dom.attr d i "alt" = Some "" then "presentation" else "img"
+  | "input" -> (
+      match input_type d i with
+      | "button" | "submit" | "reset" | "image" -> "button"
+      | "checkbox" -> "checkbox"
+      | "radio" -> "radio"
+      | "range" -> "slider"
+      | "number" -> "spinbutton"
+      | ("" | "text" | "email" | "tel" | "url" | "search") when Dom.has d i "list" -> "combobox"
+      | "search" -> "searchbox"
+      | "" | "text" | "email" | "tel" | "url" -> "textbox"
+      | _ -> "")
+  | "select" ->
+      if
+        Dom.has d i "multiple"
+        || Option.bind (Dom.attr d i "size") int_of_string_opt |> Option.value ~default:0 > 1
+      then "listbox"
+      else "combobox"
+  | "textarea" -> "textbox"
+  | "nav" -> "navigation"
+  | "main" -> "main"
+  | "aside" -> "complementary"
+  | "search" -> "search"
+  | "header" -> if within sectioning (Dom.parent d i) then "" else "banner"
+  | "footer" -> if within sectioning (Dom.parent d i) then "" else "contentinfo"
+  | "form" -> if named () then "form" else ""
+  | "section" -> if named () then "region" else ""
+  | "ul" | "ol" | "menu" -> "list"
+  | "li" -> "listitem"
+  | "table" -> "table"
+  | "dialog" -> "dialog"
+  | "details" | "fieldset" -> "group"
+  | "article" -> "article"
+  | "figure" -> "figure"
+  | "blockquote" -> "blockquote"
+  | "p" -> "paragraph"
+  | "hr" -> "separator"
+  | "progress" -> "progressbar"
+  | "meter" -> "meter"
+  | "option" -> "option"
+  | "output" -> "status"
+  | _ -> ""
+
+let exposed_role c i = match role (Ctx.dom c) i with "" -> implicit_role c i | r -> r
+
+let%test "roles as browsers expose them: implicit by element and context, explicit first" =
+  match
+    Lfm_native.Html5.parse
+      [
+        ( (),
+          {
+            Lfm_native.Html5.bytes =
+              "<header><a \
+               href=/>x</a><a>y</a></header><main><article><header>h</header></article><input \
+               type=email><input type=email list=l><input type=search><select \
+               multiple></select><select></select><img alt=\"\"><img \
+               alt=a><section>s</section><section aria-label=S>t</section><div role=\"nonsense \
+               tab\">z</div><h2>t</h2></main>";
+            charset = Some "utf-8";
+          } );
+      ]
+  with
+  | Ok [ ((), Ok doc) ] ->
+      let c = Ctx.make (Page.v ~file:"p.html" ~bytes:"" doc.nodes) in
+      let d = Ctx.dom c in
+      List.filter_map
+        (fun i ->
+          match Dom.name d i with
+          | "html" | "head" | "body" -> None
+          | n -> Some (n ^ ":" ^ exposed_role c i))
+        (List.init (Dom.length d) Fun.id)
+      = [
+          "header:banner";
+          "a:link";
+          "a:";
+          "main:main";
+          "article:article";
+          "header:";
+          "input:textbox";
+          "input:combobox";
+          "input:searchbox";
+          "select:listbox";
+          "select:combobox";
+          "img:presentation";
+          "img:img";
+          "section:";
+          "section:region";
+          "div:tab";
+          "h2:heading";
+        ]
+  | _ -> false

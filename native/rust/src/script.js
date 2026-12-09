@@ -77,7 +77,8 @@
     const o = e instanceof Error ? origin(e.stack) : null;
     // A name another site's script would have defined: that script is not run here.
     if (e instanceof ReferenceError && lfm.external.length > 0) {
-      N.report("unverified", "scripts from other sites (" + lfm.external[0] + (lfm.external.length > 1 ? " and more" : "") + "), which " + e.message.replace(/ is not defined$/, "") + " may come from", -1);
+      const name = e.message.replace(/ is not defined$/, "");
+      N.report("unverified", '"' + name + "\" from another site's script (" + lfm.external[0] + (lfm.external.length > 1 ? " and more" : "") + ")", -1);
       return;
     }
     N.report("error", place(o) + (how || "Uncaught ") + describe(e), o ? lfm.scripts.get(o.file) : lfm.current);

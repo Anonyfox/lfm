@@ -79,10 +79,11 @@ let unverified =
     "Every part of the page is one lfm can lay out and paint, so its checks cover it."
     ~help:
       "Warns for areas that use what lfm's layout engine does not lay out or paint yet (subgrid, a \
-       3D perspective, SVG filters through filter: url()), naming the element and the feature. The \
-       layout, contrast and frame checks leave those areas out rather than judge them on wrong \
-       geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop \
-       width, or reach the same design without the feature; the warning goes once lfm covers it."
+       3D perspective, SVG filters through filter: url(), a background image on inline text), \
+       naming the element and the feature. The layout, contrast and frame checks leave those areas \
+       out rather than judge them on wrong geometry, so nothing there is verified. Check them by \
+       eye in a browser at phone and desktop width, or reach the same design without the feature; \
+       the warning goes once lfm covers it."
 
 let no_script =
   Rule.define "layout.no-script" ~severity:Severity.Warning
@@ -233,6 +234,18 @@ let control d i =
   || Dom.attr d i "role" = Some "button"
   || Dom.attr d i "tabindex" = Some "0"
 
+(* Shown before any scrolling: a box of more than 2 px on the screen, legible. In an area lfm
+   cannot lay out yet, the element counts as shown: that area is reported as unverified, not as a
+   missing heading. *)
+let on_first_screen m c v i =
+  let vw, vh =
+    let w, h = Styles.size v in
+    (float_of_int w, float_of_int h)
+  in
+  let x, y, w, h = Styles.box c v i in
+  (not (settled m i))
+  || (w > 2. && h > 2. && x < vw && x +. w > 0. && y < vh && y +. h > 0. && legible m c v i)
+
 let first_screen_check =
   Check.page "layout.first-screen" [ first_screen ] (fun c ->
       if Styles.available c then begin
@@ -247,21 +260,7 @@ let first_screen_check =
         List.iter
           (fun v ->
             let m = Frames.make c v in
-            let vw, vh =
-              let w, h = Styles.size v in
-              (float_of_int w, float_of_int h)
-            in
-            (* In an area lfm cannot lay out yet, the element counts as shown: that area is
-               reported as unverified, not as a missing heading. *)
-            let shown i =
-              let x, y, w, h = Styles.box c v i in
-              (not (settled m i))
-              || w > 2. && h > 2. && x < vw
-                 && x +. w > 0.
-                 && y < vh
-                 && y +. h > 0.
-                 && legible m c v i
-            in
+            let shown = on_first_screen m c v in
             let heading = ref false and action = ref false in
             for i = 0 to n - 1 do
               if (not !heading) && Dom.is d i t_h1 then begin
@@ -816,157 +815,168 @@ let weight s =
   | "normal" | "lighter" -> 400
   | w -> Option.value ~default:400 (int_of_string_opt w)
 
-(* Each element whose text misses the minimum somewhere, lowest ratio first: its ratio, what it
-   says (built only for what is reported), the ratio it needs, and the screen. *)
-let low_contrast =
-  Ctx.Fact.v "layout.low-contrast" (fun c ->
-      if not (Styles.available c) then []
-      else begin
-        let d = Ctx.dom c in
-        let n = Dom.length d in
-        (* Colours parsed once per distinct style: elements and screens alike share rows. *)
-        let parsed = Hashtbl.create 32 in
-        let colour v i prop tag =
-          let row = Styles.row c v i in
-          if row < 0 then None
-          else
-            match Hashtbl.find_opt parsed (row, tag) with
-            | Some col -> col
-            | None ->
-                let col =
-                  match C.parse (Styles.get c v i prop) with x :: _ -> Some x | [] -> None
-                in
-                Hashtbl.replace parsed (row, tag) col;
-                col
-        in
-        (* Each element's lowest ratio, what it says (built only for what is reported), and the
-           screen. *)
-        let low = Hashtbl.create 8 in
-        List.iter
-          (fun v ->
-            let m = Frames.make c v in
-            let get i p = Styles.get c v i p in
-            (* The canvas: the root's background, else the body's (browsers paint the whole
+type contrast = {
+  ratio : float;
+  said : unit -> string;
+  need : float;
+  variant : Styles.variant;
+  flat : bool;
+}
+
+(* The lowest ratio of each element's text on each screen, by element * 8 + the screen's index:
+   every one with [all], else only those below the minimum (what the checks read, and all a build
+   pays for). *)
+let measure ~all c : (int, contrast) Hashtbl.t =
+  let low = Hashtbl.create (if all then 256 else 8) in
+  if not (Styles.available c) then low
+  else begin
+    let d = Ctx.dom c in
+    let n = Dom.length d in
+    (* Colours parsed once per distinct style: elements and screens alike share rows. *)
+    let parsed = Hashtbl.create 32 in
+    let colour v i prop tag =
+      let row = Styles.row c v i in
+      if row < 0 then None
+      else
+        match Hashtbl.find_opt parsed (row, tag) with
+        | Some col -> col
+        | None ->
+            let col = match C.parse (Styles.get c v i prop) with x :: _ -> Some x | [] -> None in
+            Hashtbl.replace parsed (row, tag) col;
+            col
+    in
+    List.iter
+      (fun v ->
+        let m = Frames.make c v in
+        let get i p = Styles.get c v i p in
+        (* The canvas: the root's background, else the body's (browsers paint the whole
                canvas with it), else the browser's own, dark where the page allows dark. *)
-            let find tag =
-              let rec go i = if i >= n then -1 else if Dom.is d i tag then i else go (i + 1) in
-              go 0
-            in
-            let html = find t_html and body = find t_body in
-            let opaque i =
-              if i < 0 then None
+        let find tag =
+          let rec go i = if i >= n then -1 else if Dom.is d i tag then i else go (i + 1) in
+          go 0
+        in
+        let html = find t_html and body = find t_body in
+        let opaque i =
+          if i < 0 then None
+          else
+            match colour v i Styles.Background_color 1 with
+            | Some col when col.alpha > 0. -> Some col
+            | _ -> None
+        in
+        let base =
+          if Styles.dark v && html >= 0 && Text.contains (get html Styles.Color_scheme) "dark" then
+            dark_canvas
+          else C.white
+        in
+        let canvas =
+          match opaque html with
+          | Some col -> C.over col base
+          | None -> ( match opaque body with Some col -> C.over col base | None -> base)
+        in
+        let propagated = match opaque html with Some _ -> html | None -> body in
+        (* What paints a colour: the candidates for a flat ground, with their colour. *)
+        let painters =
+          List.filter_map
+            (fun i ->
+              if Frames.alpha m i <= 0. || i = propagated || (i = html && propagated = body) then
+                None
               else
                 match colour v i Styles.Background_color 1 with
-                | Some col when col.alpha > 0. -> Some col
-                | _ -> None
-            in
-            let base =
-              if Styles.dark v && html >= 0 && Text.contains (get html Styles.Color_scheme) "dark"
-              then dark_canvas
-              else C.white
-            in
-            let canvas =
-              match opaque html with
-              | Some col -> C.over col base
-              | None -> ( match opaque body with Some col -> C.over col base | None -> base)
-            in
-            let propagated = match opaque html with Some _ -> html | None -> body in
-            (* What paints a colour: the candidates for a flat ground, with their colour. *)
-            let painters =
-              List.filter_map
-                (fun i ->
-                  if Frames.alpha m i <= 0. || i = propagated || (i = html && propagated = body)
-                  then None
-                  else
-                    match colour v i Styles.Background_color 1 with
-                    | Some col when col.alpha > 0. ->
-                        Some (i, { col with alpha = col.alpha *. Frames.alpha m i })
-                    | _ -> None)
-                (List.init n Fun.id)
-            in
+                | Some col when col.alpha > 0. ->
+                    Some (i, { col with alpha = col.alpha *. Frames.alpha m i })
+                | _ -> None)
+            (List.init n Fun.id)
+        in
+        Array.iter
+          (fun (t : Lfm_native.Style.text) ->
             Array.iter
-              (fun (t : Lfm_native.Style.text) ->
-                Array.iter
-                  (fun (r : Lfm_native.Style.run) ->
-                    let el = r.owner in
-                    (* What of the run shows: boxes that clip their overflow cut it. *)
-                    match if el < 0 then None else Frames.visible m el (r.x, r.y, r.w, r.h) with
-                    | None -> ()
-                    | Some (x, y, w, h) -> (
-                        let r = { r with x; y; w; h } in
-                        if
-                          r.w >= 4. && r.h >= 4. && wordy t.text r.start r.stop
-                          && Frames.gap m el = None
-                          && legible m c v el
-                          && not (Ctx.Fact.get c unseen).(el)
-                        then
-                          let transparent_fill =
-                            match colour v el Styles.Text_fill_color 2 with
-                            | Some f -> f.alpha = 0.
-                            | None -> false
+              (fun (r : Lfm_native.Style.run) ->
+                let el = r.owner in
+                (* What of the run shows: boxes that clip their overflow cut it. *)
+                match if el < 0 then None else Frames.visible m el (r.x, r.y, r.w, r.h) with
+                | None -> ()
+                | Some (x, y, w, h) -> (
+                    let r = { r with x; y; w; h } in
+                    if
+                      r.w >= 4. && r.h >= 4. && wordy t.text r.start r.stop
+                      && Frames.gap m el = None
+                      && legible m c v el
+                      && not (Ctx.Fact.get c unseen).(el)
+                    then
+                      let transparent_fill =
+                        match colour v el Styles.Text_fill_color 2 with
+                        | Some f -> f.alpha = 0.
+                        | None -> false
+                      in
+                      match colour v el Styles.Color 0 with
+                      | Some fg when not transparent_fill ->
+                          let fg = { fg with alpha = fg.alpha *. Frames.alpha m el } in
+                          let size = Value.px0 (get el Styles.Font_size) *. Styles.scale c v el in
+                          let need =
+                            if
+                              size >= 24.
+                              || (size >= 18.66 && weight (get el Styles.Font_weight) >= 700)
+                            then 3.
+                            else 4.5
                           in
-                          match colour v el Styles.Color 0 with
-                          | Some fg when not transparent_fill ->
-                              let fg = { fg with alpha = fg.alpha *. Frames.alpha m el } in
-                              let size =
-                                Value.px0 (get el Styles.Font_size) *. Styles.scale c v el
-                              in
-                              let need =
-                                if
-                                  size >= 24.
-                                  || (size >= 18.66 && weight (get el Styles.Font_weight) >= 700)
-                                then 3.
-                                else 4.5
-                              in
-                              let flat = r.ground = None in
-                              let ratio, said =
-                                match r.ground with
-                                | Some (lo, mid, hi) ->
-                                    let lf = C.luminance fg in
-                                    let lf = (fg.alpha *. lf) +. ((1. -. fg.alpha) *. mid) in
-                                    let worst = if lf > mid then hi else lo in
-                                    ( C.ratio lf worst,
-                                      fun () ->
-                                        Printf.sprintf
-                                          "%s on an image or gradient, as %s as %s in places"
-                                          (C.to_hex fg)
-                                          (if lf > mid then "light" else "dark")
-                                          (C.to_hex (gray worst)) )
-                                | None ->
-                                    let cx = r.x +. (r.w /. 2.) and cy = r.y +. (r.h /. 2.) in
-                                    let own = Frames.paint m el in
-                                    let ground =
-                                      List.filter
-                                        (fun (i, _) ->
-                                          let x, y, w, h = Styles.box c v i in
-                                          cx >= x
-                                          && cx <= x +. w
-                                          && cy >= y
-                                          && cy <= y +. h
-                                          && (Frames.paint m i <= own || Frames.inside d el i))
-                                        painters
-                                      |> List.sort (fun (a, _) (b, _) ->
-                                          compare (Frames.paint m a, a) (Frames.paint m b, b))
-                                      |> List.fold_left (fun g (_, col) -> C.over col g) canvas
-                                    in
-                                    let text = C.over fg ground in
-                                    ( C.contrast text ground,
-                                      fun () ->
-                                        Printf.sprintf "%s on %s" (C.to_hex text) (C.to_hex ground)
-                                    )
-                              in
-                              if ratio < need -. 0.005 then
-                                begin match Hashtbl.find_opt low (el, v) with
-                                | Some (r', _, _, _, _) when r' <= ratio -> ()
-                                | _ -> Hashtbl.replace low (el, v) (ratio, said, need, v, flat)
-                                end
-                          | _ -> ()))
-                  t.runs)
-              (Styles.texts c v))
-          Styles.all;
-        Hashtbl.fold (fun (i, _) x acc -> (i, x) :: acc) low []
-        |> List.sort (fun (i, (a, _, _, v, _)) (j, (b, _, _, w, _)) -> compare (a, i, v) (b, j, w))
-      end)
+                          let flat = r.ground = None in
+                          let ratio, said =
+                            match r.ground with
+                            | Some (lo, mid, hi) ->
+                                let lf = C.luminance fg in
+                                let lf = (fg.alpha *. lf) +. ((1. -. fg.alpha) *. mid) in
+                                let worst = if lf > mid then hi else lo in
+                                ( C.ratio lf worst,
+                                  fun () ->
+                                    Printf.sprintf
+                                      "%s on an image or gradient, as %s as %s in places"
+                                      (C.to_hex fg)
+                                      (if lf > mid then "light" else "dark")
+                                      (C.to_hex (gray worst)) )
+                            | None ->
+                                let cx = r.x +. (r.w /. 2.) and cy = r.y +. (r.h /. 2.) in
+                                let own = Frames.paint m el in
+                                let ground =
+                                  List.filter
+                                    (fun (i, _) ->
+                                      let x, y, w, h = Styles.box c v i in
+                                      cx >= x
+                                      && cx <= x +. w
+                                      && cy >= y
+                                      && cy <= y +. h
+                                      && (Frames.paint m i <= own || Frames.inside d el i))
+                                    painters
+                                  |> List.sort (fun (a, _) (b, _) ->
+                                      compare (Frames.paint m a, a) (Frames.paint m b, b))
+                                  |> List.fold_left (fun g (_, col) -> C.over col g) canvas
+                                in
+                                let text = C.over fg ground in
+                                ( C.contrast text ground,
+                                  fun () ->
+                                    Printf.sprintf "%s on %s" (C.to_hex text) (C.to_hex ground) )
+                          in
+                          if all || ratio < need -. 0.005 then begin
+                            let key = (el * 8) + Styles.variant_index v in
+                            match Hashtbl.find_opt low key with
+                            | Some x when x.ratio <= ratio -> ()
+                            | _ -> Hashtbl.replace low key { ratio; said; need; variant = v; flat }
+                          end
+                      | _ -> ()))
+              t.runs)
+          (Styles.texts c v))
+      Styles.all;
+    low
+  end
+
+let contrasts = Ctx.Fact.v "layout.contrasts" (measure ~all:true)
+
+let contrast_of c i v =
+  Hashtbl.find_opt (Ctx.Fact.get c contrasts) ((i * 8) + Styles.variant_index v)
+
+let low_contrast =
+  Ctx.Fact.v "layout.low-contrast" (fun c ->
+      Hashtbl.fold (fun key x acc -> (key / 8, x) :: acc) (measure ~all:false c) []
+      |> List.sort (fun (i, a) (j, b) -> compare (a.ratio, i, a.variant) (b.ratio, j, b.variant)))
 
 let contrast_check =
   Check.page "layout.contrast" [ contrast ] (fun c ->
@@ -975,11 +985,11 @@ let contrast_check =
       let seen = Hashtbl.create 8 in
       let found =
         List.filter_map
-          (fun (i, (ratio, said, need, v, _)) ->
+          (fun (i, x) ->
             if Hashtbl.mem seen i then None
             else (
               Hashtbl.replace seen i ();
-              Some (i, (ratio, said, need, v))))
+              Some (i, x)))
           (Ctx.Fact.get c low_contrast)
       in
       match found with
@@ -987,11 +997,11 @@ let contrast_check =
       | (el, _) :: _ ->
           let shown =
             List.filteri (fun k _ -> k < 5) found
-            |> List.map (fun (i, (ratio, said, need, v)) ->
+            |> List.map (fun (i, x) ->
                 Printf.sprintf "%s has %.2f:1 (%s), needs %.1f:1, at %s%s" (Dom.label d i)
-                  (Float.of_int (truncate (ratio *. 100.)) /. 100.)
-                  (said ()) need (screen_name v)
-                  (if Styles.dark v then " in dark" else ""))
+                  (Float.of_int (truncate (x.ratio *. 100.)) /. 100.)
+                  (x.said ()) x.need (screen_name x.variant)
+                  (if Styles.dark x.variant then " in dark" else ""))
           in
           let more =
             match List.length found - 5 with
@@ -1334,6 +1344,32 @@ let%test "contrast: clipped helpers are not read; the body's ground covers the w
        "<!doctype html><html lang=en><body \
         style=\"margin:0;background:#111;height:40px;color:#fff\"><h1>Title</h1><p \
         style=\"position:absolute;top:600px\">Far below the body's box</p>"
+       "layout.contrast"
+
+let%test
+    "contrast: an inline ground covers its text's content area, not the line's leading around it" =
+  quiet
+    (page
+       "<h1>Title</h1><div style=\"background:#1e415e;line-height:3\"><a href=/donate \
+        style=\"background:#ffd343;color:#4d4d4d\">Donate today</a></div>")
+    "layout.contrast"
+  && says
+       (page
+          "<h1>Title</h1><div style=\"background:#1e415e;line-height:3\"><a href=/donate \
+           style=\"background:#2b4f6e;color:#4d4d4d\">Donate today</a></div>")
+       "layout.contrast" "(#4d4d4d on #2b4f6e)"
+  (* An inline background image is not painted yet: unverified, never judged on the wrong ground. *)
+  && says
+       (page
+          "<h1>Title</h1><div style=\"background:#1e415e;line-height:3\"><a href=/donate \
+           style=\"background:linear-gradient(#ffdf76,#ffd343);color:#4d4d4d\">Donate \
+           today</a></div>")
+       "layout.unverified" "a background image on inline text"
+  && quiet
+       (page
+          "<h1>Title</h1><div style=\"background:#1e415e;line-height:3\"><a href=/donate \
+           style=\"background:linear-gradient(#ffdf76,#ffd343);color:#4d4d4d\">Donate \
+           today</a></div>")
        "layout.contrast"
 
 let%test "contrast: table rows and columns paint behind their cells" =

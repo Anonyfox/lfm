@@ -83,6 +83,10 @@ val all : variant list
 
 val phone : variant
 
+val variant_index : variant -> int
+(** The engine's index of the variant: phone, tablet and desktop in light (0 to 2), in dark (3 to
+    5), the phone with reduced motion (6). *)
+
 val reduced : variant
 (** The phone in light, asking for reduced motion. *)
 

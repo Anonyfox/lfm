@@ -37,15 +37,27 @@ val compute :
   ?paths:string list ->
   ?sizes:(string * int) list ->
   ?split_any:bool ->
+  ?select:string ->
+  ?expand:bool ->
   props:string list ->
   ('k * input) list ->
   (('k * (doc, string) Stdlib.result) list, string) Stdlib.result
 (** Every page in one call, styled in parallel. [files] are what the pages load (stylesheets,
     fonts), sent once for all of them. [props] are CSS property names; an unknown one is the outer
     [Error]. A build keeps a page's stylesheets blocking when its first screen needs nearly all of
-    them; [split_any] (for [lfm tools critical]) splits them anyway. *)
+    them; [split_any] (for [lfm tools critical]) splits them anyway. [select] (for
+    [lfm tools inspect]) is a CSS selector each page matches, as browsers match it. A shorthand in
+    [props] is an [Error] naming its longhands; with [expand] it stands for them ({!props}). *)
+
+val longhands : string list -> (string list, string) Stdlib.result
+(** The longhands the properties stand for, each shorthand expanded, without styling a page; [Error]
+    names a property browsers do not know. *)
 
 val elements : doc -> int
+
+val props : doc -> string array
+(** The longhands {!value} reads by index: [props] as asked, each shorthand expanded with [expand].
+*)
 
 val name : doc -> int -> string
 (** The element's local name: [names] lets a reader check it walks the same tree. *)
@@ -188,6 +200,11 @@ type script = {
 }
 
 val script : doc -> script option
+(** [None] for a page without a script a browser would run. *)
+
+val selected : doc -> (int list, string) result option
+(** The elements [select] matched, in document order; [Error] when browsers would not read it as a
+    selector; [None] when none was asked. *)
 
 (** {2 Lighthouse's metrics (6.5, tier 3)}
 
@@ -207,7 +224,7 @@ type metrics = {
 }
 
 val metrics : doc -> (metrics, string) result
-(** [None] for a page without a script a browser would run. *)
+(** Or why Lantern could not simulate the load. *)
 
 val realign : doc -> from:int array -> names:string array -> doc
 (** The model of a tree that an edit only inserted unrendered elements into, as if computed from it:

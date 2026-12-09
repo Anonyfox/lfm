@@ -11,6 +11,10 @@ val replace_all : string -> sub:string -> by:string -> string
 val contains : string -> string -> bool
 (** [contains s sub]; the empty string is in every string. *)
 
+val shell : string -> string
+(** A word as a command to copy should hold it: as it is when the shell reads it unchanged
+    ([page.html], [h1], [.cta]), else in single quotes ([main > p], [#signup]). *)
+
 val quote : string -> string
 (** A string in double quotes for a message: quotes, backslashes and control characters escaped,
     every other character (non-ASCII included) as it is. *)

@@ -191,7 +191,9 @@ browser at phone width (390 px) and desktop width:
    - *Specificity*: in which section would a competitor's product fit unchanged?
    - *Detail*: the failure modes below, in every screen and state.
 3. **Findings.** At most five, ranked by buyer impact, each with screen, cause and the quality to keep.
-   Fix causes, look again at the changed screens and their neighbours, repeat until nothing is above
+   When a layout finding or a screen is unclear, `lfm tools inspect page.html "<selector>" --width
+   phone` shows where the element is, what it computes to, and its contrast; without a selector, what
+   the first screen shows. Fix causes, look again at the changed screens and their neighbours, repeat until nothing is above
    detail level. A second agent, if you have one, reviews from the research, the concept and the screens.
 4. **Ceiling.** Pick the weakest screen and the signature moment; make one concrete change to each that
    adds substance, not decoration. Then a final full review.

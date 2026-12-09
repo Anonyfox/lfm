@@ -86,8 +86,8 @@ let widths =
   flag ~value:"WIDTHS" "width"
     "phone, tablet, desktop or pixels, comma-separated (default: all three)"
 
-let width_one =
-  flag ~value:"WIDTHS" "width" "phone, tablet, desktop or pixels, comma-separated (default: phone)"
+let named_widths =
+  flag ~value:"WIDTHS" "width" "phone, tablet or desktop, comma-separated (default: all three)"
 
 let scroll =
   flag "scroll" "a frame every half screen, as a visitor scrolls, instead of the full page"
@@ -109,7 +109,11 @@ let sizes =
     "the img sizes attribute; widths from 480 to 2400 px are chosen from it"
 
 let name = flag ~value:"NAME" "name" "the site's name in the web app manifest"
-let props = flag ~value:"PROPS" "props" "computed properties to show, comma-separated"
+
+let props =
+  flag ~value:"PROPS" "props"
+    "CSS properties to show instead of lfm's key values, comma-separated (shorthands expand)"
+
 let pos ?(many = false) ?(optional = true) pname doc = { pname; doc; many; optional }
 
 let act ?(args = []) ?(flags = []) ?(help = "") ?(examples = []) word adoc verb =
@@ -276,8 +280,12 @@ let commands =
                ];
            act "inspect" "DevTools for agents: boxes, computed styles, contrast, the first screen"
              (Tools Inspect)
-             ~args:[ page; pos "selector" "a CSS selector (default: what the first screen shows)" ]
-             ~flags:[ width_one; props; origin; base ]
+             ~args:
+               [
+                 pos ~optional:false "input" "an .html file, a URL, or - for stdin";
+                 pos "selector" "a CSS selector (default: what the first screen shows)";
+               ]
+             ~flags:[ named_widths; props; origin; base ]
              ~help:
                "Where each matching element is at each width, whether it shows on the first \
                 screen, what it computes to, its contrast on the ground painted under it, and its \

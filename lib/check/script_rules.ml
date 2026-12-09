@@ -143,3 +143,30 @@ setTimeout(() => document.body.classList.add('ready'), 300);
 </script>|}
   = []
   && found "<!doctype html><html lang=en><body><h1>T</h1>" = []
+
+let%test "a name another site's script defines is unverified, named with that site" =
+  List.mem
+    ( "script.unverified",
+      "A script uses \"$\" from another site's script (cdn.example.com), which lfm's checks do not \
+       run yet; what follows from it is unchecked." )
+    (found
+       {|<!doctype html><html lang=en><body><h1>T</h1><script src="https://cdn.example.com/jquery.js"></script><script>
+$(function () {});
+</script>|})
+
+let%test
+    "a classic script is sloppy, as in browsers: this in a plain call is the window; \"use \
+     strict\" and modules are strict" =
+  found
+    {|<!doctype html><html lang=en><body><h1>T</h1><script>
+window.Shiv = function (a, b) { return (function (c) { return c.document.title; })(this); }(this, document);
+(function () { this.location.href; })();
+</script>|}
+  = []
+  && List.exists
+       (fun (r, m) -> r = "script.error" && Text.contains m "of undefined")
+       (found
+          {|<!doctype html><html lang=en><body><h1>T</h1><script>
+"use strict";
+(function () { this.location.href; })();
+</script>|})

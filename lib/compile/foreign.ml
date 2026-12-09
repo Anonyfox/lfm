@@ -512,7 +512,7 @@ let previews ~shipped (files : Lfm_native.Style.file list) docs =
     files
 [@@ocamlformat "disable"]
 
-let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
+let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?select ?(props = []) site =
   match
     Lfm_native.Html5.parse ~par
       (List.map
@@ -523,6 +523,7 @@ let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
       ( [
           Rule.report Compile_rules.engine e ~fix:"Report this to lfm with the page that caused it.";
         ],
+        [],
         [] )
   | Ok parsed ->
       let syntax =
@@ -556,7 +557,7 @@ let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
       in
       let styles, engine =
         match
-          Lfm_native.Style.compute ~par
+          Lfm_native.Style.compute ~par ?select ~expand:(props <> [])
             ~files:(previews ~shipped:site.shipped site.styles docs)
             ~paths:site.paths
             ~sizes:
@@ -564,7 +565,7 @@ let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
                  (fun u ->
                    Option.map (fun (f : Lfm_check.Page.shipped) -> (u, f.bytes)) (site.shipped u))
                  site.paths)
-            ~props:Lfm_check.Styles.names
+            ~props:(Lfm_check.Styles.names @ props)
             (List.map
                (fun ((p : page), _) ->
                  (p.file, { Lfm_native.Style.html = p.bytes; base = p.served; sheets = [] }))
@@ -599,9 +600,13 @@ let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
               ~asset:site.file ~shipped:site.shipped ~file:p.file ~bytes:p.bytes d.nodes)
           docs
       in
-      let found, scores = Lfm_check.Catalogue.run_site_scored ~par ?sitemap:site.sitemap pages in
       let metrics = List.concat_map (fun (file, d) -> Compile_rules.metrics_failed file d) styles in
-      (syntax @ engine @ metrics @ found, scores)
+      (syntax @ engine @ metrics, pages, styles)
+
+let check_scored ?(par = Lfm_par.sequential) ?config site =
+  let found, pages, _ = read ~par ?config site in
+  let checked, scores = Lfm_check.Catalogue.run_site_scored ~par ?sitemap:site.sitemap pages in
+  (found @ checked, scores)
 
 let check ?par ?config site = fst (check_scored ?par ?config site)
 

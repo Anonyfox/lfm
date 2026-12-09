@@ -5,6 +5,14 @@
 val role : Dom.t -> int -> string
 (** The first known ARIA role in [role], or [""]. *)
 
+val implicit_role : Ctx.t -> int -> string
+(** The role browsers give the element without a [role] attribute (HTML-AAM): [link] for [<a href>],
+    [banner] for a [<header>] outside sectioning, [region] for a named [<section>]; [""] for a
+    generic element. *)
+
+val exposed_role : Ctx.t -> int -> string
+(** Its [role], else its implicit role: what assistive technology announces. *)
+
 val content_named : string -> bool
 (** Roles named by their content (button, link, tab…). *)
 

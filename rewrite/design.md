@@ -4055,6 +4055,24 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      declare a family differently never mix (in tests, and in a long `lfm dev`).
    - The page-file reader loads what inline `<style>` blocks and `style` attributes reference.
 
+   **Slice 12, fidelity found by `lfm tools inspect`** (2026-12-09, on python.org and Stripe):
+   - **`:has()` and `:nth-child(… of S)`** were behind Stylo preferences left off, so the cascade
+     dropped every rule using them; every current browser applies them. Both are on.
+   - **Classic scripts are sloppy**, as in browsers: rquickjs evaluates strict by default, so `this`
+     in a plain call was `undefined` and UMD wrappers and html5shiv threw (`script.error` on
+     python.org's Modernizr). Modules stay strict.
+   - **Text runs and inline boxes are the content area** (the font's ascent and descent around the
+     baseline), where an inline background paints and browsers measure an inline box, not the line
+     box with its leading. Contrast had measured the leading's ground beside an inline button.
+   - **An inline `background-image` is an engine gap** (`layout.unverified`, painting only): the
+     painter draws an inline element's background colour, not its images, so contrast there is not
+     judged until it does.
+   - `accessible_name` names headings from their content and images from `alt` (HTML-AAM);
+     `A11y.exposed_role` gives the implicit role. `Foreign.read` reads pages as `check` does
+     without running a rule, for tools that read the model.
+   - python.org's Lighthouse performance score went from 91 to 84 (Lighthouse: 83); Stripe stays
+     69 (69).
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

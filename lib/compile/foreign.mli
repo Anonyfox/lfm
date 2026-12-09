@@ -34,6 +34,18 @@ val folder : ?origin:string -> string -> (site, Lfm_base.Diagnostic.t list) resu
 type config = Settings.t
 (** What a page's config sets, when its source is known. *)
 
+val read :
+  ?par:Lfm_par.t ->
+  ?config:(string -> config option) ->
+  ?select:string ->
+  ?props:string list ->
+  site ->
+  Lfm_base.Diagnostic.t list * Lfm_check.Page.t list * (string * Lfm_native.Style.doc) list
+(** The pages as the checks read them, before any rule runs: parsed, styled with
+    {!Lfm_check.Styles.names} and then [props] (shorthands expanded), each with what [select]
+    matches. The findings are what kept a page from being read ([html.syntax] too); the styles are
+    by each page's [file]. *)
+
 val check_scored :
   ?par:Lfm_par.t ->
   ?config:(string -> config option) ->

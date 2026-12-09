@@ -639,6 +639,9 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
     op!("run", move |ctx: Ctx<'js>, code: String, name: String| -> rquickjs::Result<()> {
         let mut o = rquickjs::context::EvalOptions::default();
         o.global = true;
+        // A classic script is sloppy unless it says "use strict": `this` in a plain call is the
+        // window, as UMD wrappers and html5shiv rely on (rquickjs forces strict by default).
+        o.strict = false;
         o.filename = Some(name);
         ctx.eval_with_options::<(), _>(code, o)
     });
