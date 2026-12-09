@@ -139,6 +139,8 @@ interaction in every section. Patterns, not section types:
 - lfm reports stock phrases, reveals, triplets, hype, vague sources and machine-like rhythm (`copy.*`);
   `lfm rules copy` lists them. Rewrite the passage it names; keep the facts. In German, choose du or Sie
   from the voices and keep it.
+- Check a passage while you draft it, before it reaches a page: `lfm tools slop draft.md` (or `-` for
+  piped text) scores it and names the lines that read as generated.
 
 ## Round 3: discovery, sharing and commerce
 

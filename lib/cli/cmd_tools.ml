@@ -173,6 +173,15 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
         finish ~json ?out
           (T.Critical.run ~par ?origin ?base ~css:(Args.values p Spec.css)
              ~inline_out:(Args.has p Spec.inline) ?out (input p))
-    | Slop | Shot | Images | Icons | Inspect ->
+    | Slop -> (
+        let max = Option.map int_of_string_opt (value Spec.max_score) in
+        match max with
+        | Some (Some n) when n >= 1 && n <= 100 ->
+            finish ~json (T.Slop.run ?lang:(value Spec.lang) ~max:n p.positionals)
+        | Some _ ->
+            usage_error ~json "slop" "--max takes a score from 1 to 100."
+              "Write --max 40 to flag from 40 instead of 50."
+        | None -> finish ~json (T.Slop.run ?lang:(value Spec.lang) p.positionals))
+    | Shot | Images | Icons | Inspect ->
         usage_error ~json "tools" "This tool is not built yet."
           "Run lfm tools for the ones that are."

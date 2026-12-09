@@ -117,16 +117,21 @@ let language explicit text =
          (String.split_on_char '-'
             (String.map (function '_' -> '-' | c -> c) (String.trim explicit))))
   else
-    let de = ref 0 and en = ref 0 in
-    List.iter
-      (fun w ->
-        match w with
-        | "der" | "die" | "das" | "und" | "ist" | "mit" | "f\xc3\xbcr" | "nicht" | "ein" | "eine" ->
-            incr de
-        | "the" | "and" | "is" | "with" | "for" | "not" | "this" | "your" -> incr en
-        | _ -> ())
-      (words (normalize text));
-    if !de > !en then "de" else if !en > 0 then "en" else "any"
+    match Lfm_lang.Detect.language text with
+    | Some l -> l
+    | None ->
+        (* Too little to tell among the eight: German or English by any of their words. *)
+        let de = ref 0 and en = ref 0 in
+        List.iter
+          (fun w ->
+            match w with
+            | "der" | "die" | "das" | "und" | "ist" | "mit" | "f\xc3\xbcr" | "nicht" | "ein"
+            | "eine" ->
+                incr de
+            | "the" | "and" | "is" | "with" | "for" | "not" | "this" | "your" -> incr en
+            | _ -> ())
+          (words (normalize text));
+        if !de > !en then "de" else if !en > 0 then "en" else "any"
 
 (* ── Patterns ── *)
 

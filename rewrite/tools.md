@@ -300,15 +300,21 @@ pbpaste | lfm tools slop -
   - several files;
   - stdin.
 
-  The language is detected among the 8 packs, or set with `--lang`.
+  The language is the page's `lang`, else detected among the 8 packs by their function words
+  (`Lfm_lang.Detect`, which `check` now uses too, where it told only German from English), or set
+  with `--lang`.
 - **Output per document**:
 
   ```
-  draft.md  machine-like 82 (flags from 50) · en · 1,240 words
-    signals  even sentence lengths · few asides · "it's not X, it's Y" twice
-    lines 14–19  "In today's fast-paced world, …"   (lowers the score most)
-    stock    "seamless" line 3 · "unlock the power" line 22
+  ai.md  machine-like 100 (flags from 50) · en · 208 words · reads as generated
+    signals   habits of current models: corrective framing ("It isn't X. It's Y."), …
+    passages  line 3    "In today's fast-paced digital world, effective collaborat…"
+              line 11   "Ready to elevate your team's performance? Join thousands …"
+    stock     "game-changer" line 7 (copy.tells) · "unparalleled" line 11 (copy.hype)
   ```
+
+  Passages are strongest first; each stock phrase names its rule, which `lfm rules` explains. Only
+  flagging decides the exit code.
 
   Under 150 words there is no estimate, but the stock phrases are still listed.
 - **Exit**: 1 when a document flags (50 and above, or `--max N`), so writers and agents can loop on

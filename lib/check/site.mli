@@ -4,6 +4,10 @@
 
 type summary
 
+val prose : Ctx.t -> string * (string * Lfm_base.Diagnostic.location) list
+(** A page's running prose as copy.machine reads it: its language (the page's own, else told from
+    its text) and each block with where it is. *)
+
 val summarize : Ctx.t -> summary
 (** What the site rules need of one page, taken before its tree is dropped. *)
 

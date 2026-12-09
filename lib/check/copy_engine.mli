@@ -27,8 +27,9 @@ val analyze :
     reports rather than reading as a clean text. *)
 
 val language : string -> string -> string
-(** [language explicit text]: the explicit tag's language ([de-AT] is [de]), else German or English
-    by their function words, else [any]. *)
+(** [language explicit text]: the explicit tag's language ([de-AT] is [de]), else the one of
+    copy.machine's 8 the text's function words name ({!Lfm_lang.Detect}), else German or English by
+    any of their words, else [any]. *)
 
 val normalize : string -> string
 (** Lowercase, straight quotes and apostrophes, plain spaces: as every pattern is written. *)

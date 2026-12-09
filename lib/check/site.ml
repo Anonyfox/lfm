@@ -174,6 +174,10 @@ let error_page file =
      && stem.[0] <= '5'
      && String.for_all (fun c -> c >= '0' && c <= '9') stem
 
+let prose c =
+  let _, _, p = copy_summary c in
+  p
+
 let summarize c =
   let d = Ctx.dom c and page = Ctx.page c in
   let long, triplet, prose = copy_summary c in
