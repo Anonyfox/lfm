@@ -307,7 +307,7 @@ let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
           (fun ((p : page), r) -> match r with Ok d -> Some (p, d) | Error _ -> None)
           parsed
       in
-      let styles =
+      let styles, engine =
         match
           Lfm_native.Style.compute ~par
             ~files:(previews ~shipped:site.shipped site.styles docs)
@@ -324,8 +324,24 @@ let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
                docs)
         with
         | Ok l ->
-            List.filter_map (fun (k, r) -> match r with Ok d -> Some (k, d) | Error _ -> None) l
-        | Error _ -> []
+            ( List.filter_map (fun (k, r) -> match r with Ok d -> Some (k, d) | Error _ -> None) l,
+              List.filter_map
+                (fun (file, r) ->
+                  match r with
+                  | Ok _ -> None
+                  | Error e ->
+                      Some
+                        (Rule.at Compile_rules.engine file ("The style engine failed: " ^ e)
+                           ~fix:
+                             "Report this to lfm with the page; the rules that read styles did not \
+                              run."))
+                l )
+        | Error e ->
+            ( [],
+              [
+                Rule.report Compile_rules.engine ("The style engine failed: " ^ e)
+                  ~fix:"Report this to lfm; the rules that read styles did not run.";
+              ] )
       in
       let pages =
         List.map
@@ -337,7 +353,8 @@ let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
           docs
       in
       let found, scores = Lfm_check.Catalogue.run_site_scored ~par ?sitemap:site.sitemap pages in
-      (syntax @ found, scores)
+      let metrics = List.concat_map (fun (file, d) -> Compile_rules.metrics_failed file d) styles in
+      (syntax @ engine @ metrics @ found, scores)
 
 let check ?par ?config site = fst (check_scored ?par ?config site)
 

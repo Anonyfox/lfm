@@ -174,7 +174,7 @@ let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served mis
           and shipped' url = record (Shipped url) url (shipped url) in
           let style, style_error =
             match List.assoc_opt file styles with
-            | Some (Ok d) -> (Some d, [])
+            | Some (Ok d) -> (Some d, Compile_rules.metrics_failed file d)
             | Some (Error e) ->
                 ( None,
                   [

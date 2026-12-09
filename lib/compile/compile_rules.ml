@@ -106,6 +106,18 @@ let engine =
        instead of answering. This is a bug in lfm, not in the site; the work that engine does was \
        not done. Report it to lfm with the file the message names."
 
+(* A page's Lighthouse metrics that Lantern could not simulate: lfm's bug, said under build.engine
+   so the empty performance score is never silent. *)
+let metrics_failed file (d : Lfm_native.Style.doc) =
+  match Lfm_native.Style.metrics d with
+  | Ok _ -> []
+  | Error e ->
+      [
+        Rule.at engine file
+          ("Lighthouse's metrics could not be simulated: " ^ e)
+          ~fix:"Report this to lfm with the page; the performance score is missing.";
+      ]
+
 (* CSS and JS *)
 let css =
   Rule.define "assets.css" "The page's CSS compiles."

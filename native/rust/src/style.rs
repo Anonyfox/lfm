@@ -409,7 +409,10 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, layout: &parley::Layout<blitz_
     let mut lines = Vec::new();
     let mut runs = Vec::new();
     for (k, line) in layout.lines().enumerate() {
+        // A line without text (only an inline box, or nothing) answers usize::MAX..0: it is empty
+        // where it ends.
         let range = line.text_range();
+        let range = range.start.min(range.end)..range.end;
         lines.push((range.start as u32, range.end as u32));
         let m = line.metrics();
         let (t, b) = (m.block_min_coord as f64, m.block_max_coord as f64);

@@ -365,7 +365,9 @@ let%test "will-change: on the body, or layers over three screens; a few small on
        ^ String.concat "" (List.init 4 (fun _ -> "<div class=c>x</div>")))
        "perf.will-change"
 
-let%test "touch and wheel listeners: blocking ones that never cancel; passive or cancelling quiet" =
+let%test
+    "touch and wheel listeners: blocking ones that never cancel; passive or cancelling quiet \
+     [budget 150ms: five scripted pages]" =
   let page js =
     "<div id=s>x</div><script>const s = document.getElementById('s');" ^ js ^ "</script>"
   in
@@ -389,7 +391,9 @@ let%test "touch and wheel listeners: blocking ones that never cancel; passive or
 
 let%fixture tall = "<div style=\"height:3000px\">tall</div>"
 
-let%test "scroll listeners: a write then a read forces a layout; a read alone does not" =
+let%test
+    "scroll listeners: a write then a read forces a layout; a read alone does not [budget 150ms: \
+     two scripted pages walked at three sizes]" =
   let page js =
     "<p id=p>x</p>" ^ tall ^ "<script>const p = document.getElementById('p');" ^ js ^ "</script>"
   in
@@ -402,7 +406,9 @@ let%test "scroll listeners: a write then a read forces a layout; a read alone do
        (page "addEventListener('scroll', () => { p.dataset.h = p.offsetHeight })")
        "perf.scroll-layout"
 
-let%test "frame loops and fast timers: still running at the end; ones that stop are quiet" =
+let%test
+    "frame loops and fast timers: still running at the end; ones that stop are quiet [budget \
+     150ms: five scripted pages, walked where they keep running]" =
   let page js = "<p id=p>x</p><script>const p = document.getElementById('p');" ^ js ^ "</script>" in
   says
     (page "function f(t) { p.dataset.t = t; requestAnimationFrame(f) } requestAnimationFrame(f)")
@@ -422,7 +428,9 @@ let%test "frame loops and fast timers: still running at the end; ones that stop 
            clearInterval(t), 500)")
        "perf.interval"
 
-let%test "video: a script that plays it and never pauses it off screen; one that pauses is quiet" =
+let%test
+    "video: a script that plays it and never pauses it off screen; one that pauses is quiet \
+     [budget 150ms: two scripted pages walked at three sizes]" =
   let page js =
     "<video id=v muted playsinline width=320 height=180></video>" ^ tall
     ^ "<script>const v = document.getElementById('v');" ^ js ^ "</script>"

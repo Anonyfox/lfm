@@ -640,6 +640,26 @@ let%test "an element inline at one width and a block at another keeps no lines o
   let roots v = Array.to_list (Array.map (fun (t : text) -> t.root) (texts d ~variant:v)) in
   ys = yh && hs = hh && (not (List.mem span (roots 2))) && List.mem span (roots 0)
 
+let%test "a line without text (an image taken out of the flow) is an empty line, not the page's end"
+    =
+  let d =
+    styled ~props:[ "width" ]
+      "<div style=position:relative><picture><img src=a.png width=40 height=40 \
+       style=position:absolute></picture></div><p>after</p>"
+  in
+  Array.for_all
+    (fun (t : text) -> Array.for_all (fun (a, b) -> a <= b && b <= String.length t.text) t.lines)
+    (texts d ~variant:0)
+
+let%test "a stylesheet preloaded before its link is one request, simulated with its parse cost" =
+  let d =
+    styled
+      ~files:[ { url = "https://x.dev/s.css"; data = "p{color:#123}" } ]
+      ~props:[ "color" ]
+      "<link rel=preload as=style href=/s.css><link rel=stylesheet href=/s.css><p>Text</p>"
+  in
+  match metrics d with Ok m -> m.fcp > 0. && m.lcp >= m.fcp | Error _ -> false
+
 let%test "container queries answer from the container's own layout; 3D transforms flatten" =
   let d =
     styled ~props:[ "width" ]

@@ -152,7 +152,17 @@ struct Requests { list: Vec<Value>, by_url: HashMap<String, usize> }
 impl Requests {
     #[allow(clippy::too_many_arguments)]
     fn add(&mut self, net: &MemNet, url: String, kind: &str, priority: &str, blocking: bool, initiator: &str, by: Option<String>, extra: Value) -> usize {
-        if let Some(&k) = self.by_url.get(&url) { return k; }
+        // A URL named twice (a preload, then the stylesheet or script it preloads) is one request:
+        // what the later use adds (its parse or evaluation cost, that it blocks rendering) joins
+        // the first.
+        if let Some(&k) = self.by_url.get(&url) {
+            let r = &mut self.list[k - 1];
+            if blocking { r["blocking"] = json!(true); }
+            if let (Some(o), Some(e)) = (r.as_object_mut(), extra.as_object()) {
+                for (key, v) in e { o.entry(key.clone()).or_insert_with(|| v.clone()); }
+            }
+            return k;
+        }
         let data = url.starts_with("data:");
         let (transfer, bytes) = if data { (0, url.len() as u64 * 3 / 4) } else { transfer(net, &url) };
         let k = self.list.len() + 1;

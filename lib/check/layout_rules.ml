@@ -1292,7 +1292,9 @@ let%test "empty: stretches with nothing legible, or only faded content" =
           ^ String.concat "" (List.init 40 (fun _ -> "<p>An ordinary paragraph of reading.</p>"))))
        "layout.empty"
 
-let%test "contrast: flat grounds composed in paint order, light and dark, large text at 3:1" =
+let%test
+    "contrast: flat grounds composed in paint order, light and dark, large text at 3:1 [budget \
+     100ms: five pages styled in seven variants]" =
   says
     (page "<h1>Title</h1><p style=\"color:#999\">grey words on white</p>")
     "layout.contrast" "<p> has 2.84:1 (#999999 on #ffffff), needs 4.5:1, at 390×844"
@@ -1386,7 +1388,9 @@ let%test "unverified: subgrid, perspective and SVG filters are named, and left o
        (page "<h1>Title</h1><p>An ordinary page.</p><div style=\"transform:translateZ(0)\">z</div>")
        "layout.unverified"
 
-let%test "no script: a heading only scripts reveal, words only scripts write; the HTML holds them" =
+let%test
+    "no script: a heading only scripts reveal, words only scripts write; the HTML holds them \
+     [budget 150ms: scripted pages run and compared without scripts]" =
   let found = Probe.found ~styled:true checks in
   let words = String.concat " " (List.init 60 (fun k -> Printf.sprintf "w%d" k)) in
   let revealed =

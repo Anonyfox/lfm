@@ -239,7 +239,9 @@ let%test "reduced motion: moving animations, slow transform transitions and smoo
   && quiet "<style>.c{transition:opacity 1s, transform .2s}</style><p class=c>x</p>"
        "ux.reduced-motion"
 
-let%test "reduced motion with scripts: what they stop is trusted, what they move is named" =
+let%test
+    "reduced motion with scripts: what they stop is trusted, what they move is named [budget \
+     150ms: four scripted pages run twice, with reduced motion]" =
   let moving =
     "<style>@keyframes slide{from{transform:translateX(-20px)}to{transform:none}} \
      .a{animation:slide 2s infinite}</style><div class=a>x</div>"

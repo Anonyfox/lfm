@@ -58,6 +58,7 @@
     let cpuFree = 0;
     // A task on the main thread: it starts when it is ready and the thread is free.
     const task = (ready, dur, events) => {
+      if (!Number.isFinite(ready) || !Number.isFinite(dur)) throw new Error("a main-thread task without a time: " + events[0].name);
       const start = Math.max(ready, cpuFree);
       cpuFree = start + Math.max(dur, 0.01);
       tasks.push({ start, dur: Math.max(dur, 0.01), events });

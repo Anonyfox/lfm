@@ -1112,7 +1112,7 @@ let%fixture scores_of s = scores (Ctx.make (Probe.page ~styled:true s))
 let%fixture clean =
   {|<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>A page</title><meta name=description content="What it is."></head><body><main><h1>Title</h1><p>Text of the page.</p><a href=/more>Read the details</a></main>|}
 
-let%test "audits: each failure named under its audit, a clean page at 100 in every category" =
+let%test "audits: each failure named under its audit, a clean page at 100 in every category [budget 150ms: seventeen pages styled, scored and checked]" =
   let page body =
     {|<!doctype html><html lang=en><head><meta charset=utf-8><title>T</title><meta name=description content=D>|}
     ^ body
