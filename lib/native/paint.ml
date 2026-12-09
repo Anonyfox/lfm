@@ -2,7 +2,30 @@
 open Engine
 
 type input = { html : string; base : string; width : int; height : int }
-type frames = { height : float; shots : (float * string) list }
+
+type options = {
+  frames : bool;
+  full : bool;
+  scale : float;
+  dark : bool;
+  reduced : bool;
+  scripts : bool;
+  format : [ `Png | `Jpeg | `Webp ];
+}
+
+let default =
+  {
+    frames = true;
+    full = false;
+    scale = 1.;
+    dark = false;
+    reduced = false;
+    scripts = true;
+    format = `Png;
+  }
+
+type full = { image : string; width : int; height : int; cut : bool }
+type frames = { height : float; shots : (float * string) list; full : full option }
 
 let num k v =
   match req k v with
@@ -10,7 +33,7 @@ let num k v =
   | `Int i -> float_of_int i
   | _ -> malformed (k ^ " is not a number")
 
-let frames ?(paths = []) ~(files : Style.file list) docs =
+let frames ?(options = default) ?(paths = []) ~(files : Style.file list) docs =
   if docs = [] then Ok []
   else
     let size =
@@ -23,6 +46,15 @@ let frames ?(paths = []) ~(files : Style.file list) docs =
         (`Assoc
            [
              ("paths", `List (List.map (fun p -> `String p) paths));
+             ("frames", `Bool options.frames);
+             ("full", `Bool options.full);
+             ("scale", `Float options.scale);
+             ("dark", `Bool options.dark);
+             ("reduced", `Bool options.reduced);
+             ("scripts", `Bool options.scripts);
+             ( "format",
+               `String
+                 (match options.format with `Png -> "png" | `Jpeg -> "jpeg" | `Webp -> "webp") );
              ( "files",
                `List
                  (List.map
@@ -55,6 +87,16 @@ let frames ?(paths = []) ~(files : Style.file list) docs =
                       height = num "height" x;
                       shots =
                         List.map (fun s -> (num "scroll" s, blob s "jpeg_blob")) (list "shots" x);
+                      full =
+                        Option.map
+                          (fun f ->
+                            {
+                              image = blob f "blob";
+                              width = int_of_float (num "width" f);
+                              height = int_of_float (num "height" f);
+                              cut = (match req "cut" f with `Bool b -> b | _ -> false);
+                            })
+                          (opt "full" x);
                     } )))
 
 (* ── Tests: through the real archive ── *)

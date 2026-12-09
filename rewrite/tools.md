@@ -281,6 +281,13 @@ lfm tools shot page.html --dark --width desktop -o - | imgcat
 - **`--dark`**, **`--reduced-motion`** and **`--no-scripts`**: the page as those visitors see it.
 - **Honesty**: where the page uses something lfm's engine does not draw exactly yet, the summary names
   it (for example `areas lfm cannot render exactly: 3D transforms in .card`), as `check` does.
+- **Fonts as browsers match them** (built 2026-12-09, found on Horizon): a face set is chosen by
+  weight and style first, and `unicode-range` splits faces within it; a character no face of the
+  matched weight covers goes to the next family, never to another weight of the same one. Before,
+  every ranged face was tried first whatever its weight, so an ASCII-only ExtraLight face drew an
+  ExtraBold heading's letters.
+- **Not yet like a browser**: characters no font of the page covers (↗, ✓, ★) are drawn from lfm's one
+  fallback font, which has few symbols, where browsers use the system's fonts; they show as boxes.
 - **`lfm dev` too** (decided 2026-12-09): `/_dev/frames/<page>/` shows the same full page at each width
   above its scroll frames. Both share one layout per width; the full page is one more paint. Frames
   cannot be cut from it, because fixed elements move with every screen.

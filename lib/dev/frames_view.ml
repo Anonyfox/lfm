@@ -1,5 +1,5 @@
-(* /_dev/frames/: every page painted as a visitor scrolls it, at phone, tablet and desktop width,
-   for review by eye (6.5, tiers 2 and 3: a page with scripts as they leave each position). Frames are painted when a page's view is asked for and kept in
+(* /_dev/frames/: every page painted whole and as a visitor scrolls it, at phone, tablet and
+   desktop width, for review by eye (6.5, tiers 2 and 3: a page with scripts as they leave each position). Frames are painted when a page's view is asked for and kept in
    memory by what they show (the page's bytes and the files it loads), so a compile that left a
    page alone paints nothing again. Nothing is written to disk. *)
 open Lfm_base
@@ -56,7 +56,9 @@ let frames ~output path =
               widths)
       in
       (match
-         Paint.frames ~paths ~files
+         Paint.frames
+           ~options:{ Paint.default with full = true; format = `Jpeg }
+           ~paths ~files
            (List.map
               (fun (width, height) ->
                 (width, { Paint.html = p.bytes; base = p.served; width; height }))
@@ -83,6 +85,13 @@ let shot ~path ~width k =
         (Hashtbl.find_opt cache (path, width))
         (fun (_, (f : Paint.frames)) -> Option.map snd (List.nth_opt f.shots k)))
 
+(* The whole page's image at a width, from what the page's view painted. *)
+let full ~path ~width =
+  Mutex.protect lock (fun () ->
+      Option.bind
+        (Hashtbl.find_opt cache (path, width))
+        (fun (_, (f : Paint.frames)) -> Option.map (fun (x : Paint.full) -> x.image) f.full))
+
 let style =
   ":root{color-scheme:light;background:#fff}body{font:15px/1.5 \
    system-ui,sans-serif;margin:24px;color:#18181b}a{color:#1d4ed8}nav{display:flex;flex-wrap:wrap;gap:4px \
@@ -107,7 +116,7 @@ let view ~output ~pages path =
   (* A path that is no page opens the list, so the next click finds one. *)
   let page ?(open_ = false) body =
     Printf.sprintf
-      {|<!doctype html><html lang=en><meta charset=utf-8><title>lfm dev · frames · %s</title><style>%s</style><h1>Frames of %s</h1><p>The page as a visitor scrolls it, half a screen at a time, at phone, tablet and desktop width. <a href="%s">The page</a> · <a href="/_dev/">Findings</a></p><details%s><summary>All pages (%d)</summary><nav aria-label=Pages>%s</nav></details>%s|}
+      {|<!doctype html><html lang=en><meta charset=utf-8><title>lfm dev · frames · %s</title><style>%s</style><h1>Frames of %s</h1><p>The whole page, then the page as a visitor scrolls it, half a screen at a time, at phone, tablet and desktop width. <a href="%s">The page</a> · <a href="/_dev/">Findings</a></p><details%s><summary>All pages (%d)</summary><nav aria-label=Pages>%s</nav></details>%s|}
       (esc path) style (esc path) (esc (Http.encode path))
       (if open_ then " open" else "")
       (List.length pages) nav body
@@ -117,7 +126,12 @@ let view ~output ~pages path =
   | Ok all ->
       let col ((w, h), (f : Paint.frames)) =
         (* Shown at half size: a desktop frame stays readable beside the phone's. *)
-        Printf.sprintf {|<div class=col><h2>%d×%d · %d frames</h2>%s</div>|} w h (List.length f.shots)
+        Printf.sprintf {|<div class=col><h2>%d×%d · %d frames</h2>%s%s</div>|} w h (List.length f.shots)
+          (match f.full with
+           | Some x ->
+               Printf.sprintf {|<a href="%s?w=%d&amp;full=1"><img src="%s?w=%d&amp;full=1" width=%d height=%d alt="%s at %d×%d, the whole page" loading=lazy></a>|}
+                 (esc (href path)) w (esc (href path)) w (w / 2) (x.height / 2) (esc path) w h
+           | None -> "")
           (String.concat ""
              (List.mapi
                 (fun k (scroll, _) ->
@@ -154,8 +168,11 @@ let%test
       home {|<div class=tall></div><p>More</p>|};
       ignore (frames ~output:d "/");
       List.for_all
-        (fun (w, _) -> Text.contains html (Printf.sprintf {|src="/_dev/frames/?w=%d&amp;k=0"|} w))
+        (fun (w, _) ->
+          Text.contains html (Printf.sprintf {|src="/_dev/frames/?w=%d&amp;k=0"|} w)
+          && Text.contains html (Printf.sprintf {|src="/_dev/frames/?w=%d&amp;full=1"|} w))
         widths
+      && jpeg (full ~path:"/" ~width:(fst (List.hd widths)))
       && Text.contains html {|<a href="/_dev/frames/a%20b/">|}
       && Text.contains missing "is not a page"
       && Text.contains missing "<details open>"

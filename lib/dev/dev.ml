@@ -176,6 +176,10 @@ let answer t (r : Http.request) =
     let page = String.sub path 12 (String.length path - 12) in
     let q = Http.query r.target in
     match (Option.bind (List.assoc_opt "w" q) int_of_string_opt, Option.bind (List.assoc_opt "k" q) int_of_string_opt) with
+    | Some width, None when List.assoc_opt "full" q = Some "1" -> (
+        match Frames_view.full ~path:page ~width with
+        | Some jpeg -> Http.respond ~headers:[ ("Content-Type", "image/jpeg"); ("Cache-Control", "no-store") ] 200 jpeg
+        | None -> Http.text 404 "No such image: open the page's frames first.")
     | Some width, Some k -> (
         match Frames_view.shot ~path:page ~width k with
         | Some jpeg -> Http.respond ~headers:[ ("Content-Type", "image/jpeg"); ("Cache-Control", "no-store") ] 200 jpeg

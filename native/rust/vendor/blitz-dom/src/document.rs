@@ -1633,11 +1633,16 @@ impl BaseDocument {
                 };
                 // lfm: a face with a unicode-range answers only for its range, under an alias the
                 // family's font stacks try first (see lfm_fonts).
-                let ranged = overrides.unicode_range.as_ref().and_then(|ranges| {
-                    let family = overrides.family_name.as_deref()?;
-                    let restricted = crate::lfm_fonts::restrict(&crate::util::decode_font_bytes(&bytes), ranges)?;
-                    Some((crate::lfm_fonts::alias(family, key), restricted))
-                });
+                // Every face is recorded with its weight and style, so font stacks match faces
+                // as CSS does.
+                let italic = overrides.style.is_some_and(|s| !matches!(s, parley::fontique::FontStyle::Normal));
+                let weight = overrides.weight.unwrap_or(400.0);
+                let ranged = match (overrides.unicode_range.as_ref(), overrides.family_name.as_deref()) {
+                    (Some(ranges), Some(family)) => crate::lfm_fonts::restrict(&crate::util::decode_font_bytes(&bytes), ranges)
+                        .and_then(|restricted| crate::lfm_fonts::register(family, key, weight, italic, true).map(|a| (a, restricted))),
+                    (None, Some(family)) => { crate::lfm_fonts::register(family, key, weight, italic, false); None }
+                    _ => None,
+                };
                 let (bytes, alias) = match ranged {
                     Some((alias, restricted)) => (restricted.into(), Some(alias)),
                     None => (bytes, None),

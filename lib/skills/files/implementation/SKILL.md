@@ -179,7 +179,9 @@ browser at phone width (390 px) and desktop width:
 1. **Screens.** Scroll the whole page in steps of half a screen, phone first. Every screen shows legible
    content or an obvious continuation. Exercise the mechanism: empty, extreme and invalid input, back,
    reload, a shared URL, keyboard only, 200% zoom, reduced motion, the motion moment at normal speed.
-   Without a browser, ask the user for phone and desktop screenshots and report the review as not done.
+   Without a browser, `lfm tools shot page.html --scroll --width phone,desktop -o shots/` renders every
+   screen a visitor scrolls through; review those images. Only if you cannot read images, ask the user
+   for screenshots and report the review as not done.
 2. **Passes.** Answer each question with the screen that shows it; a "no" is a finding.
    - *Conversion*: does the first phone screen say who it is for, what they get and what to do? Are
      price, delivery and the next step in one screen? Does each objection appear where the visitor

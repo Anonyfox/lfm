@@ -100,7 +100,7 @@ let finish ~json ?out (t : T.Tool.t) =
   let body =
     let wrote =
       match written with
-      | ([ _ ] | [ _; _ ] | [ _; _; _ ]) as w -> List.map (fun p -> "wrote " ^ Render.relative p) w
+      | ([ _ ] | [ _; _ ]) as w -> List.map (fun p -> "wrote " ^ Render.relative p) w
       | [] -> []
       | first :: _ ->
           let dir = Filename.dirname first in
@@ -182,6 +182,37 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
             usage_error ~json "slop" "--max takes a score from 1 to 100."
               "Write --max 40 to flag from 40 instead of 50."
         | None -> finish ~json (T.Slop.run ?lang:(value Spec.lang) p.positionals))
-    | Shot | Images | Icons | Inspect ->
+    | Shot when out = None ->
+        usage_error ~json "shot" "Screenshots are images, and -o does not say where they go."
+          "Add -o shots/ for a folder, -o page.png for one image, or -o - to pipe one on."
+    | Shot -> (
+        match
+          ( Option.map T.Shot.parse_widths (value Spec.widths),
+            Option.map float_of_string_opt (value Spec.scale) )
+        with
+        | Some (Error e), _ ->
+            usage_error ~json "shot" ("--width: " ^ e)
+              "Write --width phone,desktop or --width 1280."
+        | _, Some (Some s) when s <> 1. && s <> 2. ->
+            usage_error ~json "shot" "--scale is 1 or 2."
+              "Write --scale 2 for sharp images, --scale 1 for small ones."
+        | _, Some None ->
+            usage_error ~json "shot" "--scale is 1 or 2."
+              "Write --scale 2 for sharp images, --scale 1 for small ones."
+        | w, _
+          when out = Some "-"
+               && (Args.has p Spec.scroll || match w with Some (Ok [ _ ]) -> false | _ -> true) ->
+            usage_error ~json "shot" "-o - takes one image, and this makes several."
+              "Give one --width without --scroll (--width phone -o -), or name a folder with -o."
+        | w, s ->
+            Lfm_par.run @@ fun par ->
+            finish ~json ?out
+              (T.Shot.run ~par ?origin ?base
+                 ?widths:(match w with Some (Ok l) -> Some l | _ -> None)
+                 ~scroll:(Args.has p Spec.scroll) ~dark:(Args.has p Spec.dark)
+                 ~reduced:(Args.has p Spec.reduced)
+                 ~scripts:(not (Args.has p Spec.no_scripts))
+                 ?scale:(Option.join s) ?out (input p)))
+    | Images | Icons | Inspect ->
         usage_error ~json "tools" "This tool is not built yet."
           "Run lfm tools for the ones that are."

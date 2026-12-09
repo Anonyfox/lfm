@@ -22,22 +22,25 @@ fn query_for_font_styles<'a>(
     let mut query = font_ctx.collection.query(&mut font_ctx.source_cache);
     let families = &font_styles.font_family.families;
     let fallback = stylo_to_parley::fallback_font_family(families);
-    // lfm: a family's unicode-range faces come first (see lfm_fonts).
-    let ranged: Vec<Vec<String>> = families
+    // lfm: a family's faces as CSS matches them: those of the matched weight, its unicode-range
+    // faces first (see lfm_fonts).
+    let weight = font_styles.font_weight.value();
+    let italic = font_styles.font_style != style::values::computed::font::FontStyle::NORMAL;
+    let ranged: Vec<(Vec<String>, bool)> = families
         .iter()
         .map(|f| match f {
-            style::values::computed::font::SingleFontFamily::FamilyName(name) => crate::lfm_fonts::aliases(name.name.as_str()),
-            _ => Vec::new(),
+            style::values::computed::font::SingleFontFamily::FamilyName(name) => crate::lfm_fonts::stack(name.name.as_str(), weight, italic),
+            _ => (Vec::new(), true),
         })
         .collect();
     query.set_families(
         families
             .iter()
             .zip(&ranged)
-            .flat_map(|(f, r)| {
+            .flat_map(|(f, (r, whole))| {
                 r.iter()
                     .map(|a| parley::fontique::QueryFamily::Named(a.as_str()))
-                    .chain(std::iter::once(stylo_to_parley::query_font_family(f)))
+                    .chain(whole.then(|| stylo_to_parley::query_font_family(f)))
             })
             .chain(fallback.map(parley::fontique::QueryFamily::Generic)),
     );

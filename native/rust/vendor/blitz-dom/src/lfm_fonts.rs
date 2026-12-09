@@ -12,30 +12,90 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-/// Each family's ranged faces, by their aliases in the order they were first defined, and each
-/// face's alias by its key, so the same face gets the same alias in every document.
-static RANGED: LazyLock<Mutex<(HashMap<String, Vec<String>>, HashMap<u64, String>)>> =
+/// One `@font-face` of a family: its weight, whether it is italic, and its alias when it has a
+/// `unicode-range`.
+#[derive(Clone)]
+struct Face {
+    weight: f32,
+    italic: bool,
+    alias: Option<String>,
+}
+
+/// Each family's faces in the order they were first defined, and each face's key, so the same
+/// face is recorded once and gets the same alias in every document.
+static FACES: LazyLock<Mutex<(HashMap<String, Vec<Face>>, HashMap<u64, Option<String>>)>> =
     LazyLock::new(Default::default);
 
-/// The alias of the ranged face `key` (its bytes and descriptors) of `family`, made the first time
-/// the face is seen.
-pub(crate) fn alias(family: &str, key: u64) -> String {
-    let mut guard = RANGED.lock().unwrap();
-    let (families, faces) = &mut *guard;
-    if let Some(a) = faces.get(&key) {
+/// Records the face `key` (its bytes and descriptors) of `family`: its alias when it is `ranged`.
+pub(crate) fn register(family: &str, key: u64, weight: f32, italic: bool, ranged: bool) -> Option<String> {
+    let mut guard = FACES.lock().unwrap();
+    let (families, keys) = &mut *guard;
+    if let Some(a) = keys.get(&key) {
         return a.clone();
     }
     let list = families.entry(family.to_lowercase()).or_default();
-    let alias = format!("{family}\u{1}lfm-range-{}", list.len());
-    list.push(alias.clone());
-    faces.insert(key, alias.clone());
+    let alias = ranged.then(|| format!("{family}\u{1}lfm-range-{}", list.len()));
+    list.push(Face { weight, italic, alias: alias.clone() });
+    keys.insert(key, alias.clone());
     alias
 }
 
-/// The aliases a font stack tries before `family`: its ranged faces, the last defined first.
-pub(crate) fn aliases(family: &str) -> Vec<String> {
-    let guard = RANGED.lock().unwrap();
-    guard.0.get(&family.to_lowercase()).map(|l| l.iter().rev().cloned().collect()).unwrap_or_default()
+/// The weight CSS font matching picks among `available` for `wanted` (CSS Fonts 4, 5.2): the
+/// weight itself; below 400 the nearest lighter, then heavier; above 500 the nearest heavier, then
+/// lighter; from 400 to 500 up to 500 first, then lighter, then heavier.
+fn matched(wanted: f32, available: &[f32]) -> Option<f32> {
+    if available.iter().any(|&w| w == wanted) {
+        return Some(wanted);
+    }
+    let below = || available.iter().copied().filter(|&w| w < wanted).fold(None, |m: Option<f32>, w| Some(m.map_or(w, |m| m.max(w))));
+    let above = || available.iter().copied().filter(|&w| w > wanted).fold(None, |m: Option<f32>, w| Some(m.map_or(w, |m| m.min(w))));
+    if wanted < 400.0 {
+        below().or_else(above)
+    } else if wanted > 500.0 {
+        above().or_else(below)
+    } else {
+        available.iter().copied().filter(|&w| w > wanted && w <= 500.0).fold(None, |m: Option<f32>, w| Some(m.map_or(w, |m| m.min(w))))
+            .or_else(below)
+            .or_else(above)
+    }
+}
+
+/// What a font stack that names `family` tries for text of `weight` and `italic`, as CSS font
+/// matching chooses: the family's faces of the matched weight (and style), its `unicode-range`
+/// faces among them first, the last defined first; and whether the family itself follows, which
+/// it does only when a face without a range has that weight. A character no face of the matched
+/// weight covers goes on to the next family, never to another weight of this one. A family with no
+/// `@font-face` (a system font) is left to the font library.
+pub(crate) fn stack(family: &str, weight: f32, italic: bool) -> (Vec<String>, bool) {
+    let guard = FACES.lock().unwrap();
+    let Some(faces) = guard.0.get(&family.to_lowercase()) else { return (Vec::new(), true) };
+    let styled: Vec<&Face> = {
+        let same: Vec<&Face> = faces.iter().filter(|f| f.italic == italic).collect();
+        if same.is_empty() { faces.iter().collect() } else { same }
+    };
+    let weights: Vec<f32> = styled.iter().map(|f| f.weight).collect();
+    let Some(w) = matched(weight, &weights) else { return (Vec::new(), true) };
+    let chosen: Vec<&&Face> = styled.iter().filter(|f| f.weight == w).collect();
+    let aliases = chosen.iter().rev().filter_map(|f| f.alias.clone()).collect();
+    let whole = chosen.iter().any(|f| f.alias.is_none());
+    (aliases, whole)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matched;
+
+    #[test]
+    fn weights_match_as_css_matches_them() {
+        let w = [200.0, 400.0, 800.0];
+        assert_eq!(matched(800.0, &w), Some(800.0));
+        assert_eq!(matched(700.0, &w), Some(800.0));
+        assert_eq!(matched(300.0, &w), Some(200.0));
+        assert_eq!(matched(100.0, &w), Some(200.0));
+        assert_eq!(matched(450.0, &w), Some(400.0));
+        assert_eq!(matched(400.0, &[300.0, 500.0, 600.0]), Some(500.0));
+        assert_eq!(matched(900.0, &[200.0]), Some(200.0));
+    }
 }
 
 /// The font with a character map that holds only the code points in `ranges` (a format 12 table),

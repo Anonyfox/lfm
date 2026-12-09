@@ -257,6 +257,21 @@ let references bytes base =
       | _ -> None)
     (written bytes)
 
+(* The page's own CSS: every <style> block and style attribute, as one text. *)
+let inline_css bytes =
+  match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes; charset = None }) ] with
+  | Ok [ ((), Ok doc) ] ->
+      let d = Lfm_check.Dom.build doc.nodes in
+      let b = Buffer.create 1024 in
+      for i = 0 to Lfm_check.Dom.length d - 1 do
+        if Lfm_check.Dom.name d i = "style" then Buffer.add_string b (Lfm_check.Dom.raw d i);
+        match Lfm_check.Dom.attr d i "style" with
+        | Some st -> Buffer.add_string b ("\n*{" ^ st ^ "}")
+        | None -> ()
+      done;
+      Buffer.contents b
+  | _ -> ""
+
 (* What a stylesheet loads: imports and fonts (url() and @import), absolute. *)
 let css_references css base =
   let out = ref [] in
@@ -370,9 +385,11 @@ let page_bytes ?origin ?(name = "") ~path bytes =
         let n = size p in
         if n < 0 || n > limits.per_file || Sys.is_directory p then None else Fs.read p)
   in
+  (* What the page loads: its links, scripts and images, and what its own <style> blocks and
+     style attributes load (fonts and backgrounds of an inlined critical stylesheet). *)
   let first =
     match Href.parse served with
-    | Ok h -> List.sort_uniq compare (references bytes h)
+    | Ok h -> List.sort_uniq compare (references bytes h @ css_references (inline_css bytes) h)
     | Error _ -> []
   in
   let second =

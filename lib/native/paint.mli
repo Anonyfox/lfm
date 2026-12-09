@@ -5,12 +5,37 @@
 
 type input = { html : string; base : string; width : int; height : int }
 
+type options = {
+  frames : bool;  (** The scroll series. *)
+  full : bool;
+      (** The whole page in one image: laid out at the screen's height ([100vh] kept), painted over
+          its whole height, fixed boxes once at the top, sticky boxes in place; as the scroll walk
+          leaves it, or without scripts once finite animations ended. *)
+  scale : float;  (** Device pixels per CSS pixel. *)
+  dark : bool;
+  reduced : bool;  (** Reduced motion asked for. *)
+  scripts : bool;  (** Run the page's scripts. *)
+  format : [ `Png | `Jpeg | `Webp ];  (** The full page's; frames are JPEG. *)
+}
+
+val default : options
+(** Frames only, at 1×, light, scripts run: what lfm dev shows. *)
+
+type full = {
+  image : string;
+  width : int;  (** In pixels. *)
+  height : int;
+  cut : bool;  (** The page is taller than the format holds (WebP 16,383 px, else 65,535). *)
+}
+
 type frames = {
   height : float;  (** How tall the page lays out. *)
   shots : (float * string) list;  (** Each frame's scroll offset and its JPEG. *)
+  full : full option;  (** With [options.full]. *)
 }
 
 val frames :
+  ?options:options ->
   ?paths:string list ->
   files:Style.file list ->
   ('k * input) list ->

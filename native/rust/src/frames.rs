@@ -4,9 +4,17 @@
 //! and sticky boxes stick, as in browsers. A page with scripts is painted as its scripts leave each
 //! position (script.rs's walk: a second of virtual time there). Nothing is written to disk.
 //!
+//! The full page (lfm tools shot, and above the frames in lfm dev): laid out at the screen's real
+//! height, so `100vh` keeps its height, then painted over the page's whole height at once, as
+//! Chrome's full-page capture does: fixed boxes once where they sit at the top, sticky boxes in
+//! their place. A page with scripts is painted as the walk leaves it (what scrolling reveals
+//! shows); one without, once its finite CSS animations have ended.
+//!
 //! Request (JSON header): files (as the style model gets them), docs: each page's HTML, its URL and
-//! the viewport's width and height. Answer per doc: the page's height, and each frame's scroll
-//! offset with its JPEG (a blob).
+//! the viewport's width and height; what to paint (frames, the full page or both), the scale, dark
+//! mode, reduced motion, whether scripts run, and the full page's format (png, jpeg, webp). Answer
+//! per doc: the page's height, each frame's scroll offset with its JPEG (a blob), and the full page
+//! (a blob, its pixel size, and whether the format's height limit cut it).
 
 use crate::style::{font_context, prefs, settle_containers, elements, MemNet};
 use crate::util::{par_map, Blob, Frame, Writer};
@@ -25,11 +33,43 @@ struct FileIn { url: String, data_blob: Blob }
 #[derive(Deserialize)]
 struct DocIn { html_blob: Blob, base: String, width: u32, height: u32 }
 
+fn yes() -> bool { true }
+fn one_x() -> f64 { 1.0 }
+
+/// What to paint, and how: the same for every page of a call.
+#[derive(Deserialize, Clone)]
+struct Options {
+    #[serde(default = "yes")]
+    frames: bool,
+    #[serde(default)]
+    full: bool,
+    #[serde(default = "one_x")]
+    scale: f64,
+    #[serde(default)]
+    dark: bool,
+    #[serde(default)]
+    reduced: bool,
+    #[serde(default = "yes")]
+    scripts: bool,
+    #[serde(default)]
+    format: String,
+}
+
 #[derive(Deserialize)]
-struct Request { files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, docs: Vec<DocIn> }
+struct Request {
+    files: Vec<FileIn>,
+    #[serde(default)]
+    paths: Vec<String>,
+    docs: Vec<DocIn>,
+    #[serde(flatten)]
+    options: Options,
+}
 
 #[derive(Serialize)]
 struct Shot { scroll: f64, jpeg_blob: Blob }
+
+#[derive(Serialize)]
+struct Full { blob: Blob, width: u32, height: u32, cut: bool }
 
 #[derive(Serialize, Default)]
 struct DocOut {
@@ -37,8 +77,12 @@ struct DocOut {
     error: Option<String>,
     height: f64,
     shots: Vec<Shot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    full: Option<Full>,
     #[serde(skip)]
     jpegs: Vec<Vec<u8>>,
+    #[serde(skip)]
+    full_bytes: Vec<u8>,
 }
 
 #[derive(Serialize)]
@@ -60,63 +104,118 @@ pub(crate) fn scrolls(height: f64, viewport: f64) -> Vec<f64> {
     out
 }
 
-/// One frame: the page scrolled to `scroll`, painted on white (as a browser without a page
-/// background shows it), as JPEG.
-fn paint(doc: &mut HtmlDocument, w: u32, h: u32, scroll: f64) -> Result<Vec<u8>, String> {
+/// The tallest image each format holds, in pixels.
+fn tallest(format: &str) -> u32 { if format == "webp" { 16_383 } else { 65_535 } }
+
+/// The page from `scroll` down, `w` by `h` CSS pixels at `scale`, its premultiplied pixels over
+/// white (as a browser without a page background shows it), as RGB.
+fn pixels(doc: &mut HtmlDocument, w: u32, h: u32, scale: f64, scroll: f64) -> (u32, u32, Vec<u8>) {
+    let (pw, ph) = ((w as f64 * scale).round() as u32, (h as f64 * scale).round() as u32);
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: scroll });
-    let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
-    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
-    renderer.render(|sc| blitz_paint::paint_scene(sc, doc, 1.0, w, h, 0, 0), &mut rgba);
-    // Premultiplied pixels over white.
+    let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(pw, ph);
+    let mut rgba = vec![0u8; (pw as usize) * (ph as usize) * 4];
+    renderer.render(|sc| blitz_paint::paint_scene(sc, doc, scale, pw, ph, 0, 0), &mut rgba);
     let rgb: Vec<u8> = rgba.chunks_exact(4)
         .flat_map(|p| { let a = 255 - p[3] as u16; [p[0], p[1], p[2]].map(|c| (c as u16 + a).min(255) as u8) })
         .collect();
-    let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
-        .encode(&rgb, w, h, image::ExtendedColorType::Rgb8)
-        .map_err(|e| format!("a frame does not encode: {e}"))?;
-    Ok(jpeg)
+    (pw, ph, rgb)
 }
 
-fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>) -> DocOut {
+/// RGB pixels as an image file: JPEG at `quality`, PNG, or WebP at `quality`.
+fn encode(format: &str, quality: u8, w: u32, h: u32, rgb: &[u8]) -> Result<Vec<u8>, String> {
+    use image::ImageEncoder;
+    let mut out = Vec::new();
+    match format {
+        "png" => image::codecs::png::PngEncoder::new_with_quality(&mut out, image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Adaptive)
+            .write_image(rgb, w, h, image::ExtendedColorType::Rgb8)
+            .map_err(|e| format!("the image does not encode: {e}"))?,
+        "webp" => {
+            let mut cfg = webp::WebPConfig::new().map_err(|_| "libwebp config")?;
+            cfg.quality = quality as f32;
+            cfg.method = 2;
+            out = webp::Encoder::from_rgb(rgb, w, h).encode_advanced(&cfg).map_err(|e| format!("WebP: {e:?}"))?.to_vec();
+        }
+        _ => image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+            .encode(rgb, w, h, image::ExtendedColorType::Rgb8)
+            .map_err(|e| format!("the image does not encode: {e}"))?,
+    }
+    Ok(out)
+}
+
+/// One frame: the page scrolled to `scroll`, as JPEG.
+fn paint(doc: &mut HtmlDocument, w: u32, h: u32, scale: f64, scroll: f64) -> Result<Vec<u8>, String> {
+    let (pw, ph, rgb) = pixels(doc, w, h, scale, scroll);
+    encode("jpeg", 80, pw, ph, &rgb).map_err(|e| format!("a frame does not encode: {e}"))
+}
+
+/// The whole page in one image, from the top: cut where the format ends.
+fn paint_full(doc: &mut HtmlDocument, w: u32, h: u32, o: &Options) -> Result<(Vec<u8>, Full), String> {
+    let height = crate::script::page_height(doc, [w, h]);
+    let limit = tallest(&o.format) as f64 / o.scale;
+    let shown = height.min(limit).floor() as u32;
+    let (pw, ph, rgb) = pixels(doc, w, shown, o.scale, 0.0);
+    let format = if o.format.is_empty() { "png" } else { o.format.as_str() };
+    let bytes = encode(format, 90, pw, ph, &rgb)?;
+    Ok((bytes, Full { blob: Blob::default(), width: pw, height: ph, cut: height > limit }))
+}
+
+/// Long after load, so finite CSS animations have ended (as the probe judges a page).
+const LATE: f64 = 30.0;
+
+fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options) -> DocOut {
     let (html, base, w, h) = d;
+    let scheme = if o.dark { ColorScheme::Dark } else { ColorScheme::Light };
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.clone()),
         net_provider: Some(net.clone() as Arc<dyn NetProvider>),
         font_ctx: Some(font_context()),
-        viewport: Some(Viewport::new(*w, *h, 1.0, ColorScheme::Light)),
+        viewport: Some(Viewport::new(*w, *h, 1.0, scheme)),
         html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
         ..Default::default()
     });
     doc.handle_messages();
+    doc.set_prefers_reduced_motion(o.reduced);
     doc.resolve(0.0);
     let ids = elements(&doc);
     settle_containers(&mut doc, &ids);
     let mut shots = Vec::new();
     let mut failed = None;
     // A page with scripts: each frame once the scripts responded at its position (the engine's
-    // walk), as a visitor scrolling with JavaScript sees it.
-    if crate::script::scripted(&doc, &ids) {
-        let mut at = |doc: &mut HtmlDocument, s: f64| match paint(doc, *w, *h, s) {
-            Ok(jpeg) => shots.push((s, jpeg)),
-            Err(e) => failed = Some(e),
+    // walk), as a visitor scrolling with JavaScript sees it; the full page as the walk leaves it.
+    let scripted = o.scripts && crate::script::scripted(&doc, &ids);
+    if scripted {
+        let mut at = |doc: &mut HtmlDocument, s: f64| {
+            if o.frames {
+                match paint(doc, *w, *h, o.scale, s) {
+                    Ok(jpeg) => shots.push((s, jpeg)),
+                    Err(e) => failed = Some(e),
+                }
+            }
         };
-        let setup = crate::script::Setup { base, net: net.clone(), viewport: [*w, *h], reduce: false, css_offset: 0.0, walk: Some(&mut at) };
+        let setup = crate::script::Setup { base, net: net.clone(), viewport: [*w, *h], reduce: o.reduced, css_offset: 0.0, walk: Some(&mut at) };
         doc = crate::script::run(doc, &ids, setup).0;
     }
     // Without scripts (or none that ran), the page as served.
-    if shots.is_empty() && failed.is_none() {
+    if o.frames && shots.is_empty() && failed.is_none() {
         for s in scrolls(crate::script::page_height(&doc, [*w, *h]), *h as f64) {
-            match paint(&mut doc, *w, *h, s) {
+            match paint(&mut doc, *w, *h, o.scale, s) {
                 Ok(jpeg) => shots.push((s, jpeg)),
                 Err(e) => { failed = Some(e); break; }
             }
         }
     }
     if let Some(e) = failed { return DocOut { error: Some(e), ..Default::default() }; }
+    let full = if o.full {
+        if !scripted { doc.resolve(LATE); settle_containers(&mut doc, &ids); }
+        match paint_full(&mut doc, *w, *h, o) {
+            Ok(f) => Some(f),
+            Err(e) => return DocOut { error: Some(e), ..Default::default() },
+        }
+    } else { None };
     let height = crate::script::page_height(&doc, [*w, *h]);
     let (shots, jpegs) = shots.into_iter().map(|(s, j)| (Shot { scroll: s, jpeg_blob: Blob::default() }, j)).unzip();
-    DocOut { height, shots, jpegs, ..Default::default() }
+    let (full_bytes, full) = match full { Some((b, f)) => (b, Some(f)), None => (Vec::new(), None) };
+    DocOut { height, shots, jpegs, full, full_bytes, ..Default::default() }
 }
 
 pub fn render(frame: &Frame) -> Result<Vec<u8>, String> {
@@ -130,14 +229,15 @@ pub fn render(frame: &Frame) -> Result<Vec<u8>, String> {
     let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: Default::default(), scheme, reduce, gzipped: Default::default() });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.width, d.height)))
         .collect::<Result<Vec<_>, String>>()?;
-    let mut out = par_map(&docs, |d| one(d, &net),
+    let mut out = par_map(&docs, |d| one(d, &net, &req.options),
         |_, m| DocOut { error: Some(format!("painting failed on this page: {m}")), ..Default::default() });
     let mut w = Writer::default();
     for d in &mut out {
         for (shot, jpeg) in d.shots.iter_mut().zip(&d.jpegs) { shot.jpeg_blob = w.place(jpeg.len()); }
+        if let Some(f) = d.full.as_mut() { f.blob = w.place(d.full_bytes.len()); }
     }
     let response = Response { docs: out };
-    w.finish(&response, response.docs.iter().flat_map(|d| d.jpegs.iter().map(|j| j.as_slice())))
+    w.finish(&response, response.docs.iter().flat_map(|d| d.jpegs.iter().map(|j| j.as_slice()).chain(std::iter::once(d.full_bytes.as_slice()).filter(|b| !b.is_empty()))))
 }
 
 #[cfg(test)]
@@ -179,7 +279,7 @@ mod tests {
             document.getElementById('b').style.background = '#c00';
             addEventListener('scroll', () => { document.getElementById('b').style.background = scrollY > 0 ? '#00c' : '#c00' });
         </script>"#;
-        let out = one(&(page.to_string(), "https://x.dev/".to_string(), 100, 400), &net);
+        let out = one(&(page.to_string(), "https://x.dev/".to_string(), 100, 400), &net, &options());
         assert_eq!(out.error, None);
         assert_eq!(out.shots.iter().map(|s| s.scroll).collect::<Vec<_>>(), vec![0.0, 200.0, 400.0, 600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 1800.0, 1900.0]);
         let pixel = |k: usize, y: u32| {
@@ -191,6 +291,37 @@ mod tests {
         // Painted red by the first load; blue once scrolled, as the scroll listener sets it.
         assert!(near(pixel(0, 50), [204, 0, 0]), "{:?}", pixel(0, 50));
         assert!(near(pixel(1, 50), [0, 0, 204]), "{:?}", pixel(1, 50));
+    }
+
+    fn options() -> Options {
+        Options { frames: true, full: false, scale: 1.0, dark: false, reduced: false, scripts: true, format: String::new() }
+    }
+
+    #[test]
+    fn the_full_page_in_one_image_fixed_once_sticky_in_place_vh_kept() {
+        prefs();
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let page = r#"<!doctype html><body style="margin:0"><header style="position:sticky;top:0;height:40px;background:#c00"></header><div style="height:100vh;background:#0c0"></div><div style="height:1000px;background:#00c"></div><div style="position:fixed;bottom:0;left:0;width:100px;height:20px;background:#ff0"></div>"#;
+        let o = Options { frames: false, full: true, scale: 2.0, format: "png".into(), ..options() };
+        let out = one(&(page.to_string(), "https://x.dev/".to_string(), 100, 400), &net, &o);
+        assert_eq!(out.error, None);
+        let f = out.full.as_ref().unwrap();
+        // 40 + 400 (100vh at the screen's height, not the page's) + 1000, at twice the size.
+        assert_eq!((f.width, f.height, f.cut), (200, 2880, false));
+        let img = image::load_from_memory(&out.full_bytes).unwrap().to_rgb8();
+        let px = |y: u32| { let p = img.get_pixel(100, y); [p[0], p[1], p[2]] };
+        assert_eq!(px(20), [204, 0, 0]);
+        assert_eq!(px(400), [0, 204, 0]);
+        assert_eq!(px(2000), [0, 0, 204]);
+        // The fixed bar sits once, at the bottom of the first screen; never again further down.
+        assert_eq!(px(780), [255, 255, 0]);
+        assert_eq!(px(2860), [0, 0, 204]);
+        // WebP ends at 16,383 pixels: a taller page is cut, and says so.
+        let tall = r#"<!doctype html><body style="margin:0"><div style="height:20000px;background:#eee"></div>"#;
+        let o = Options { frames: false, full: true, scale: 1.0, format: "webp".into(), ..options() };
+        let out = one(&(tall.to_string(), "https://x.dev/".to_string(), 100, 400), &net, &o);
+        let f = out.full.unwrap();
+        assert_eq!((f.height, f.cut), (16383, true));
     }
 
     #[test]
