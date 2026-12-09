@@ -28,7 +28,7 @@ func CacheKey(ctx context.Context, target Target, root string) string {
 	}
 	tools := target.Tools
 	if tools == nil {
-		tools = ResolveTools(ctx, root)
+		tools = ResolveTools(ctx, root, false)
 	}
 	if tools.err != nil {
 		return ""
@@ -39,13 +39,14 @@ func CacheKey(ctx context.Context, target Target, root string) string {
 // ToolIdentity is the immutable tool version snapshot for one invocation.
 type ToolIdentity struct {
 	build, chrome, lighthouse string
+	cachedOnly                bool
 	err                       error
 }
 
 // ResolveTools retries a failed or empty version once before giving up. No audit
 // is cached under an unknown tool version.
-func ResolveTools(ctx context.Context, root string) *ToolIdentity {
-	t := &ToolIdentity{}
+func ResolveTools(ctx context.Context, root string, cachedOnly bool) *ToolIdentity {
+	t := &ToolIdentity{cachedOnly: cachedOnly}
 	identity := buildid.Writer()
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
@@ -68,9 +69,12 @@ func ResolveTools(ctx context.Context, root string) *ToolIdentity {
 			sum := sha256.Sum256(fmt.Appendf(nil, "%s:%d:%d", real, info.Size(), info.ModTime().UnixNano()))
 			probeKey = "tool-" + hex.EncodeToString(sum[:])
 			var cached string
-			if !ReadCache(probeKey, &cached).IsZero() && cached != "" {
+			if !ReadCache(probeKey, &cached, cachedOnly).IsZero() && cached != "" {
 				return cached, nil
 			}
+		}
+		if cachedOnly {
+			return "", fmt.Errorf("no cached version for %s", tool)
 		}
 		var err error
 		for range 2 {
@@ -132,7 +136,7 @@ func cacheDir() string {
 }
 
 // ReadCache treats absent, obsolete and corrupt files as misses.
-func ReadCache(key string, value any) time.Time {
+func ReadCache(key string, value any, readOnly bool) time.Time {
 	dir := cacheDir()
 	if key == "" || dir == "" {
 		return time.Time{}
@@ -145,7 +149,9 @@ func ReadCache(key string, value any) time.Time {
 	if json.Unmarshal(raw, &entry) != nil || entry.Date.IsZero() || time.Since(entry.Date) > 30*24*time.Hour || json.Unmarshal(entry.Value, value) != nil {
 		return time.Time{}
 	}
-	cache.Touch(filepath.Join(dir, key+".json"))
+	if !readOnly {
+		cache.Touch(filepath.Join(dir, key+".json"))
+	}
 	return entry.Date
 }
 
@@ -176,10 +182,10 @@ type cachedAudit struct {
 
 func cachedAuditRun(ctx context.Context, target Target, root string, run func(context.Context, Target, string) *AuditResult) *AuditResult {
 	if target.Tools == nil && target.URL == "" {
-		target.Tools = ResolveTools(ctx, root)
+		target.Tools = ResolveTools(ctx, root, false)
 	}
 	key := CacheKey(ctx, target, root)
-	if result := readCachedAudit(key, root); result != nil {
+	if result := readCachedAudit(key, root, false); result != nil {
 		return result
 	}
 	result := run(ctx, target, root)
@@ -208,17 +214,19 @@ func completeAudit(result *AuditResult) bool {
 
 // CachedAudit returns only a complete audit for the exact served artifact.
 func CachedAudit(ctx context.Context, target Target, root string) *AuditResult {
-	return readCachedAudit(CacheKey(ctx, target, root), root)
+	return readCachedAudit(CacheKey(ctx, target, root), root, target.Tools != nil && target.Tools.cachedOnly)
 }
 
-func readCachedAudit(key, root string) *AuditResult {
+func readCachedAudit(key, root string, readOnly bool) *AuditResult {
 	var entry cachedAudit
-	date := ReadCache(key, &entry)
+	date := ReadCache(key, &entry, readOnly)
 	if date.IsZero() || !completeAudit(entry.Result) {
 		return nil
 	}
-	FramesPath(root)
-	ReportPath(root)
+	if !readOnly {
+		FramesPath(root)
+		ReportPath(root)
+	}
 	entry.Result.Diagnostics = entry.Diagnostics
 	entry.Result.Reused = date.Format(time.RFC3339)
 	return entry.Result

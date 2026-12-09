@@ -2,6 +2,7 @@ package compile
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"time"
 
@@ -9,6 +10,9 @@ import (
 	"github.com/Anonyfox/lfm/internal/release"
 	"golang.org/x/net/html"
 )
+
+// ErrCacheMiss means a browser-dependent artifact could not be reused.
+var ErrCacheMiss = errors.New("required release artifact is not cached")
 
 type cachedOptimization struct {
 	Page    []byte
@@ -42,7 +46,7 @@ func (b *builder) optimizeWithCache(doc *html.Node, result *Result, run func(*ht
 		key += "-optimize-v2"
 	}
 	var entry cachedOptimization
-	if date := release.ReadCache(key, &entry); !date.IsZero() && entry.Result != nil && len(entry.Page) > 0 {
+	if date := release.ReadCache(key, &entry, b.cachedOnly); !date.IsZero() && entry.Result != nil && len(entry.Page) > 0 {
 		parsed, err := html.Parse(bytes.NewReader(entry.Page))
 		if err == nil {
 			replaceDocument(doc, parsed)
@@ -60,6 +64,9 @@ func (b *builder) optimizeWithCache(doc *html.Node, result *Result, run func(*ht
 			b.notices = append(b.notices, entry.Notices...)
 			return nil
 		}
+	}
+	if b.cachedOnly {
+		return ErrCacheMiss
 	}
 	beforeAssets := b.sidecars()
 	before := len(b.notices)

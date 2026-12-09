@@ -54,6 +54,7 @@ import (
 
 // Options select the optional lifecycle stages.
 type Options struct {
+	CachedOnly  bool   // reuse cached release bytes only; never start Chrome, write caches, or publish
 	Release     bool   // build critical CSS and deliverable prints
 	Validate    bool   // run browser audits and layout checks; implies Release
 	BrowserJobs int    // maximum concurrent browser work
@@ -142,6 +143,7 @@ type emitted struct {
 // builder carries the state of the assemble stage. esbuild plugin callbacks
 // run concurrently, so shared maps are guarded by mu.
 type builder struct {
+	cachedOnly      bool
 	tools           *release.ToolIdentity
 	cards           map[string]string
 	ctx             context.Context // a cancelled compile stops its browsers
@@ -178,9 +180,14 @@ func Compile(ctx context.Context, dir string, options Options) (result Result, e
 	if options.Validate {
 		options.Release = true
 	}
+	if options.CachedOnly {
+		options.Validate = false
+		options.Publish = false
+	} else {
+		defer cache.Prune()
+	}
 	result.Validated = options.Validate
 	ctx = release.WithBrowserJobs(ctx, options.BrowserJobs)
-	defer cache.Prune()
 	p, err := project.Open(dir)
 	if err == nil {
 		err = p.Expect(dir)
@@ -242,7 +249,7 @@ func Compile(ctx context.Context, dir string, options Options) (result Result, e
 	}
 
 	// 3. assemble
-	b := &builder{ctx: ctx, project: p, root: p.Root, outDir: p.Output(), config: c, files: map[string]emitted{}, external: map[string]bool{}, inlineSources: map[[32]byte][]string{}, helpers: prepared.Helpers}
+	b := &builder{cachedOnly: options.CachedOnly, ctx: ctx, project: p, root: p.Root, outDir: p.Output(), config: c, files: map[string]emitted{}, external: map[string]bool{}, inlineSources: map[[32]byte][]string{}, helpers: prepared.Helpers}
 	defer func() { result.Inputs = b.inputList() }()
 	doc, err := html.Parse(bytes.NewReader(prepared.HTML))
 	if err != nil {
@@ -268,7 +275,7 @@ func Compile(ctx context.Context, dir string, options Options) (result Result, e
 	}
 	// 4. optimize
 	if options.Release && result.PageNeeded() {
-		b.tools = release.ResolveTools(ctx, p.Root)
+		b.tools = release.ResolveTools(ctx, p.Root, options.CachedOnly)
 		if err := b.optimizeWithCache(doc, &result, b.optimize); err != nil {
 			return result, err
 		}
@@ -317,9 +324,13 @@ func Compile(ctx context.Context, dir string, options Options) (result Result, e
 	}
 	// One stock for every deliverable: the last publish indexed once, one Chrome.
 	st := newStock(ctx, p, options.Release)
+	st.cachedOnly = options.CachedOnly
 	st.validate = options.Validate
 	defer st.close()
 	delivered := deliverAll(p, page, units, pack, st, c.Build.Validation.Rules, &result)
+	if st.startErr == ErrCacheMiss {
+		return result, ErrCacheMiss
+	}
 	if !delivered {
 		return result, &Failure{Errors: result.Errors()}
 	}

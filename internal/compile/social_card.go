@@ -58,6 +58,7 @@ func (b *builder) socialCard(source string) ([]byte, error) {
 	}
 	key := printKey("social-1200x630", page.Bytes(), inputs)
 	st := newStock(b.ctx, b.project, true)
+	st.cachedOnly = b.cachedOnly
 	defer st.close()
 	pr := st.press()
 	if previous := pr.lookup(key); previous != nil {
@@ -124,6 +125,9 @@ func (b *builder) cardResource(path string) (string, error) {
 	}
 	b.cards[path] = ""
 	raw, err := b.socialCard(path)
+	if errors.Is(err, ErrCacheMiss) {
+		return "", err
+	}
 	if err != nil {
 		b.notices = append(b.notices, socialCardFailure(b.config.SocialImage.Src, err))
 		// Continue assembly so the ordinary diagnostic gate reports this failure.

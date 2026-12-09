@@ -35,12 +35,13 @@ const printFormat = "lfm-book-print-1"
 // compiles reuse release prints; book screen PDFs and SVGs can also render
 // without --release. It is owned by the sequential delivery stage.
 type stock struct {
-	mu       sync.Mutex // editable-file builders can look up previous bytes concurrently
-	ctx      context.Context
-	root     string
-	validate bool
-	release  bool
-	demand   map[string]int
+	cachedOnly bool
+	mu         sync.Mutex // editable-file builders can look up previous bytes concurrently
+	ctx        context.Context
+	root       string
+	validate   bool
+	release    bool
+	demand     map[string]int
 
 	indexed  bool
 	files    map[string]string // stamp key -> a stamped file, read on use
@@ -237,6 +238,10 @@ func tailStampOfFile(path string, stampOf func([]byte) string) string {
 }
 
 func (st *stock) printerFor() (*release.Printer, error) {
+	if st.cachedOnly {
+		st.startErr = ErrCacheMiss
+		return nil, st.startErr
+	}
 	if !st.started {
 		st.started = true
 		st.printer, st.startErr = release.NewPrinter(st.ctx)

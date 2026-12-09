@@ -320,6 +320,110 @@ func TestCheckProjectTargetsAndStaleOutput(t *testing.T) {
 	}
 }
 
+func TestCheckProjectReleaseOutputStale(t *testing.T) {
+	if testing.Short() {
+		t.Skip("browser test")
+	}
+	browser, err := release.BrowserPath()
+	if err != nil {
+		t.Skip(err)
+	}
+	cacheDir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheDir)
+	wrapperDir := t.TempDir()
+	log := filepath.Join(wrapperDir, "chrome.log")
+	wrapper := filepath.Join(wrapperDir, "chrome")
+	t.Setenv("TEST_REAL_CHROME", browser)
+	t.Setenv("TEST_CHROME_LOG", log)
+	if err := os.WriteFile(wrapper, []byte(`#!/bin/sh
+echo "$*" >> "$TEST_CHROME_LOG"
+exec "$TEST_REAL_CHROME" "$@"
+`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LFM_CHROME", wrapper)
+	dir := t.TempDir()
+	if _, err := scaffold.Create(dir); err != nil {
+		t.Fatal(err)
+	}
+	var css strings.Builder
+	css.WriteString("body{margin:0}")
+	for i := range 900 {
+		fmt.Fprintf(&css, ".unseen-%d{padding:%dpx}", i, i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "assets/styles/main.css"), []byte(css.String()), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := run(t, "compile", dir, "--release", "--json")
+	var built compile.Result
+	if err := json.Unmarshal([]byte(out), &built); err != nil {
+		t.Fatal(err, out, errs)
+	}
+	if built.Release != nil {
+		reason := strings.ToLower(built.Release.Reason)
+		if strings.Contains(reason, "operation not permitted") || strings.Contains(reason, "failed to start") {
+			t.Skip("sandbox cannot start Chrome: " + built.Release.Reason)
+		}
+	}
+	if code != 0 || built.Release == nil || !built.Release.Applied {
+		t.Fatalf("expected release compile to split critical CSS: %d %s %s", code, out, errs)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil || len(calls) == 0 {
+		t.Fatalf("release browser log: %q, %v", calls, err)
+	}
+	checkStale := func(want bool) {
+		t.Helper()
+		if err := os.Truncate(log, 0); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errs := run(t, "check", "--project", dir, "--json")
+		var result checkResult
+		if err := json.Unmarshal([]byte(out), &result); err != nil {
+			t.Fatal(err, out, errs)
+		}
+		stale := false
+		for _, d := range result.Validation.Diagnostics {
+			if d.Rule == "build.stale" {
+				stale = true
+				if !strings.Contains(d.Message, "index.html") {
+					t.Fatal(d.Message)
+				}
+			}
+		}
+		calls, err := os.ReadFile(log)
+		if err != nil || len(calls) > 0 {
+			t.Fatalf("check browser log: %q, %v", calls, err)
+		}
+		if code != 0 || stale != want {
+			t.Fatal(code, out, errs)
+		}
+	}
+	checkStale(false)
+	output := filepath.Join(dir, "output", "index.html")
+	page, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, append(page, ' '), 0644); err != nil {
+		t.Fatal(err)
+	}
+	checkStale(true)
+	if err := os.WriteFile(output, page, 0644); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(cacheDir, entry.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkStale(true)
+}
+
 func TestStaleFilesIncludesAddedChangedAndRemoved(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{"same": "same", "changed": "old", "removed": "old"} {
