@@ -36,6 +36,8 @@ use crate::{
 impl BaseDocument {
     /// Restyle the tree and then relayout it
     pub fn resolve(&mut self, current_time_for_animations: f64) {
+        // lfm: font stacks match this document's own @font-face rules (see lfm_fonts).
+        let _fonts = crate::lfm_fonts::enter(self.id());
         if self.root_node().first_element_child().is_none() {
             #[cfg(feature = "tracing")]
             tracing::warn!("No DOM - not resolving");

@@ -4038,6 +4038,23 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - On the Horizon site: one finding, `left` transitions on rooftop's day/night toggle. The bench
      is unchanged (warm 371 ms, cold 393 ms).
 
+   **Slice 11, missing glyphs and fonts as browsers match them** (2026-12-09, found while building
+   `lfm tools shot` against Horizon and checked in Chrome):
+   - **`layout.glyphs`**, the Tier 1 missing-glyph check the slices had left out: each glyph run of
+     the layout knows the font file that drew it. A run drawn by another font than the family its
+     element names first (declared with `@font-face`), or drawn in that family with characters its
+     character map lacks, is a character browsers draw in another face. One finding per family and
+     replacement, naming the characters and the elements; emoji, which every browser draws from an
+     emoji font, are left out. On Horizon it found six real defects: a non-breaking hyphen, ↗, ▸
+     and ↑ missing from Nexa, and two pages that set the site name at weight 200 without an
+     ExtraLight face, so the browser picks the digits-only subset and draws the letters in Helvetica.
+   - **Font matching as CSS does it** (vendored blitz-dom, `lfm_fonts`): the face set is chosen by
+     weight and style first (CSS Fonts 4, 5.2), `unicode-range` splits faces within it, and a
+     character no face of the matched weight covers goes to the next family, never to another
+     weight of the same one. Faces are recorded per document and dropped with it, so pages that
+     declare a family differently never mix (in tests, and in a long `lfm dev`).
+   - The page-file reader loads what inline `<style>` blocks and `style` attributes reference.
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.

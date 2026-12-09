@@ -74,6 +74,18 @@ val animation : doc -> string -> animation option
 (** An animation by the name [animation-name] gives; [None] when no element runs it or no
     [@keyframes] defines it. *)
 
+type glyph = {
+  el : int;
+  first : string;
+      (** The family the element's [font-family] names first, declared with [@font-face]. *)
+  drawn : string;  (** The family that drew the characters instead; [""] for lfm's fallback font. *)
+  chars : string;  (** The characters, each once, in order (at most 24). *)
+}
+
+val glyphs : doc -> glyph list
+(** Characters a first family has no glyph for, so another font draws them, at any width: what a
+    browser also draws in another face. *)
+
 val custom : doc -> (string * string) list
 (** The custom properties the root and the body hold in any variant, each name and value once, in
     the order first seen: a theme's tokens ([--primary], [210 40% 98%]). *)

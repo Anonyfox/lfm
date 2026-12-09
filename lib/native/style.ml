@@ -58,6 +58,7 @@ type run = {
 }
 
 type text = { root : int; text : string; lines : (int * int) array; runs : run array }
+type glyph = { el : int; first : string; drawn : string; chars : string }
 
 type doc = {
   elements : int;
@@ -79,6 +80,7 @@ type doc = {
   pseudo_boxes : float array;  (** Four per pseudo-element and variant. *)
   base : string;  (** The URL the page was styled at. *)
   texts : text array array;  (** Each variant's inline roots, laid out. *)
+  glyphs : glyph list;
   critical : critical option;  (** The blocking stylesheets split, when asked. *)
   script : script option;  (** The page with its scripts run, when it has any. *)
   metrics : (metrics, string) result;  (** Lighthouse's metrics (Lantern), or why not. *)
@@ -246,6 +248,14 @@ let read s =
             in
             { root; text; lines; runs }))
   in
+  let glyphs =
+    List.init (count 16) (fun _ ->
+        let el = u32 () in
+        if el >= elements then malformed "a missing glyph of no element";
+        let family = strings.(id ()) in
+        let drawn = strings.(id ()) in
+        { el; first = family; drawn; chars = strings.(id ()) })
+  in
   if !pos <> n then malformed "bytes after the styles";
   {
     elements;
@@ -269,6 +279,7 @@ let read s =
     script = None;
     metrics = Error "not computed";
     texts;
+    glyphs;
   }
 
 (* The probe of a page's scripts (native/rust/src/script.rs). *)
@@ -455,6 +466,7 @@ let animation d name =
       })
     (Hashtbl.find_opt d.animations name)
 
+let glyphs d = d.glyphs
 let custom d = d.custom
 let faces d = d.faces
 let base d = d.base

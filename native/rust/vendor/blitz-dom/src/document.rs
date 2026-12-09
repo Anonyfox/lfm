@@ -1639,8 +1639,8 @@ impl BaseDocument {
                 let weight = overrides.weight.unwrap_or(400.0);
                 let ranged = match (overrides.unicode_range.as_ref(), overrides.family_name.as_deref()) {
                     (Some(ranges), Some(family)) => crate::lfm_fonts::restrict(&crate::util::decode_font_bytes(&bytes), ranges)
-                        .and_then(|restricted| crate::lfm_fonts::register(family, key, weight, italic, true).map(|a| (a, restricted))),
-                    (None, Some(family)) => { crate::lfm_fonts::register(family, key, weight, italic, false); None }
+                        .and_then(|restricted| crate::lfm_fonts::register(self.id(), family, key, weight, italic, true).map(|a| (a, restricted))),
+                    (None, Some(family)) => { crate::lfm_fonts::register(self.id(), family, key, weight, italic, false); None }
                     _ => None,
                 };
                 let (bytes, alias) = match ranged {
@@ -1648,6 +1648,9 @@ impl BaseDocument {
                     None => (bytes, None),
                 };
                 let font = Blob::new(Arc::new(bytes));
+                if let Some(family) = overrides.family_name.as_deref() {
+                    crate::lfm_fonts::note_blob(font.id(), family);
+                }
 
                 // Build a `FontInfoOverride` from the `@font-face` descriptors
                 // captured during stylesheet parsing. Without this, parley
@@ -3328,6 +3331,7 @@ fn snap_to_layout_unit(value: f64) -> f64 {
 
 impl Drop for BaseDocument {
     fn drop(&mut self) {
+        crate::lfm_fonts::forget(self.id());
         #[cfg(feature = "devtools")]
         if let Some(provider) = &self.devtools_provider {
             provider.document_dropped();

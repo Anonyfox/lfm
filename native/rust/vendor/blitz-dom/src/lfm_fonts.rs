@@ -13,31 +13,92 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 /// One `@font-face` of a family: its weight, whether it is italic, and its alias when it has a
-/// `unicode-range`.
+/// `unicode-range`; its key, so a document records it once.
 #[derive(Clone)]
 struct Face {
+    key: u64,
     weight: f32,
     italic: bool,
     alias: Option<String>,
 }
 
-/// Each family's faces in the order they were first defined, and each face's key, so the same
-/// face is recorded once and gets the same alias in every document.
-static FACES: LazyLock<Mutex<(HashMap<String, Vec<Face>>, HashMap<u64, Option<String>>)>> =
+/// Each document's faces by family, in the order they were first defined; and each face's alias
+/// by its key, the same in every document (the fonts live in one shared collection). Faces are a
+/// document's own: another page that declares the family otherwise does not change this one's.
+static FACES: LazyLock<Mutex<(HashMap<(usize, String), Vec<Face>>, HashMap<u64, Option<String>>)>> =
     LazyLock::new(Default::default);
 
-/// Records the face `key` (its bytes and descriptors) of `family`: its alias when it is `ranged`.
-pub(crate) fn register(family: &str, key: u64, weight: f32, italic: bool, ranged: bool) -> Option<String> {
+std::thread_local! {
+    /// The document whose styles and layout are being resolved on this thread.
+    static CURRENT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// While the guard lives, this thread resolves document `id`: font stacks match its faces.
+pub struct Entered(Option<usize>);
+
+pub fn enter(id: usize) -> Entered {
+    Entered(CURRENT.with(|c| c.replace(Some(id))))
+}
+
+impl Drop for Entered {
+    fn drop(&mut self) {
+        CURRENT.with(|c| c.set(self.0));
+    }
+}
+
+/// Forgets a dropped document's faces.
+pub(crate) fn forget(doc: usize) {
+    FACES.lock().unwrap().0.retain(|(d, _), _| *d != doc);
+}
+
+/// Records the face `key` (its bytes and descriptors) of `family` for document `doc`: its alias
+/// when it is `ranged`.
+pub(crate) fn register(doc: usize, family: &str, key: u64, weight: f32, italic: bool, ranged: bool) -> Option<String> {
     let mut guard = FACES.lock().unwrap();
     let (families, keys) = &mut *guard;
-    if let Some(a) = keys.get(&key) {
-        return a.clone();
+    let alias = match keys.get(&key) {
+        Some(a) => a.clone(),
+        None => {
+            let a = ranged.then(|| format!("{family}\u{1}lfm-range-{}", keys.len()));
+            keys.insert(key, a.clone());
+            a
+        }
+    };
+    let list = families.entry((doc, family.to_lowercase())).or_default();
+    if !list.iter().any(|f| f.key == key) {
+        list.push(Face { key, weight, italic, alias: alias.clone() });
     }
-    let list = families.entry(family.to_lowercase()).or_default();
-    let alias = ranged.then(|| format!("{family}\u{1}lfm-range-{}", list.len()));
-    list.push(Face { weight, italic, alias: alias.clone() });
-    keys.insert(key, alias.clone());
     alias
+}
+
+/// Which `@font-face` family each registered font file belongs to, by its blob's id: what tells a
+/// glyph run drawn in the declared family from one drawn in a fallback.
+static BLOBS: LazyLock<Mutex<HashMap<u64, String>>> = LazyLock::new(Default::default);
+
+pub(crate) fn note_blob(id: u64, family: &str) {
+    BLOBS.lock().unwrap().insert(id, family.to_string());
+}
+
+/// The `@font-face` family a font file was registered for; `None` for lfm's fallback font.
+pub fn family_of_blob(id: u64) -> Option<String> {
+    BLOBS.lock().unwrap().get(&id).cloned()
+}
+
+/// Whether the page declares `family` with `@font-face`: only then is a glyph drawn in another
+/// font one the family lacks (a system family name is lfm's fallback font anyway).
+pub fn declared(family: &str) -> bool {
+    let Some(doc) = CURRENT.with(|c| c.get()) else { return false };
+    FACES.lock().unwrap().0.contains_key(&(doc, family.to_lowercase()))
+}
+
+/// The characters of `chars` the font (font `index` of `data`) has no glyph for: a font drawing a
+/// character it lacks draws an empty box, where a browser falls back to a system font. The font
+/// is read once for all of them.
+pub fn uncovered(data: &[u8], index: u32, chars: impl Iterator<Item = char>) -> String {
+    use skrifa::MetadataProvider;
+    let Ok(f) = skrifa::FontRef::from_index(data, index) else { return String::new() };
+    let map = f.charmap();
+    chars.filter(|&c| map.map(c).is_none()).collect()
 }
 
 /// The weight CSS font matching picks among `available` for `wanted` (CSS Fonts 4, 5.2): the
@@ -67,8 +128,9 @@ fn matched(wanted: f32, available: &[f32]) -> Option<f32> {
 /// weight covers goes on to the next family, never to another weight of this one. A family with no
 /// `@font-face` (a system font) is left to the font library.
 pub(crate) fn stack(family: &str, weight: f32, italic: bool) -> (Vec<String>, bool) {
+    let Some(doc) = CURRENT.with(|c| c.get()) else { return (Vec::new(), true) };
     let guard = FACES.lock().unwrap();
-    let Some(faces) = guard.0.get(&family.to_lowercase()) else { return (Vec::new(), true) };
+    let Some(faces) = guard.0.get(&(doc, family.to_lowercase())) else { return (Vec::new(), true) };
     let styled: Vec<&Face> = {
         let same: Vec<&Face> = faces.iter().filter(|f| f.italic == italic).collect();
         if same.is_empty() { faces.iter().collect() } else { same }

@@ -78,7 +78,7 @@ pub use stylo_taffy::CopyStyleGetters;
 pub use stylo_to_kurbo::resolve_2d_transform;
 
 pub mod net;
-mod lfm_fonts;
+pub mod lfm_fonts;
 pub mod util;
 
 #[cfg(feature = "accessibility")]

@@ -13,6 +13,8 @@
   fennec_hunt_prop
   lfm_testkit)
  (inline_tests
-  (backend fennec_hunt_runner))
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files testdata/*)))
  (preprocess
   (pps fennec_hunt_ppx)))

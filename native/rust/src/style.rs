@@ -30,7 +30,10 @@
 //!   and L byte ranges in the text, run count K and K runs: byte range, owning element, line, and
 //!   x, y, width, height (f32) on the page, then the luminance of the ground under it where that is
 //!   more than flat colours (10th, 50th and 90th percentile of its painted pixels, f32, -1 where not
-//!   measured).
+//!   measured);
+//! - what first families lack: count M, then each as the element, the family its `font-family`
+//!   names first (declared with `@font-face`), the font that drew instead ("" for lfm's fallback)
+//!   and the characters, as string ids.
 //!
 //! Elements are in document order, a template's contents in its place, as lfm's own trees have them.
 use crate::util::{par_map, Blob, Frame, Writer};
@@ -376,6 +379,10 @@ struct RootText {
     /// Per run, the relative luminance of what it stands on, when that is more than flat colours:
     /// the 10th, 50th and 90th percentile of the painted pixels under it; -1 where not measured.
     grounds: Vec<[f32; 3]>,
+    /// Characters the element's first family (declared with `@font-face`) has no glyph for, so
+    /// another font draws them: owning element, that family, the font that drew them ("" for the
+    /// fallback), the characters.
+    misses: Vec<(u32, String, String, String)>,
 }
 
 /// One inline root's lines in its own coordinates (parley's, before scale and inset), with what
@@ -388,12 +395,28 @@ struct RootLocal {
     runs: Vec<(u32, u32, u32, u32, [f64; 4])>,
     /// The inline elements without a box of their own, each with the union of its fragments.
     spans: Vec<(NodeId, [f64; 4])>,
+    /// Characters drawn in another font than their element's first family (see [`RootText`]).
+    misses: Vec<(u32, String, String, String)>,
 }
 
 /// A root's lines walked: every glyph run with the element it belongs to and its own bytes, and
 /// the union of each inline element's fragments. Walking a line's items builds its glyph runs,
 /// the cost [`RootLocal`] saves.
-fn walk_root(doc: &BaseDocument, root_id: NodeId, layout: &parley::Layout<blitz_dom::node::TextBrush>, shape: Vec<(u32, u32, u32, u32)>, owner: &dyn Fn(NodeId) -> u32) -> RootLocal {
+/// A character browsers draw as an emoji, from the emoji font (Unicode's Emoji_Presentation):
+/// pictographs from U+1F000 and the few older symbols that default to it (⚡, ⌛, ✅, ⭐…).
+fn emoji(c: char) -> bool {
+    let u = c as u32;
+    (0x1F000..=0x1FAFF).contains(&u)
+        || matches!(u,
+            0x231A..=0x231B | 0x23E9..=0x23EC | 0x23F0 | 0x23F3 | 0x25FD..=0x25FE | 0x2614..=0x2615
+            | 0x2648..=0x2653 | 0x267F | 0x2693 | 0x26A1 | 0x26AA..=0x26AB | 0x26BD..=0x26BE
+            | 0x26C4..=0x26C5 | 0x26CE | 0x26D4 | 0x26EA | 0x26F2..=0x26F3 | 0x26F5 | 0x26FA | 0x26FD
+            | 0x2705 | 0x270A..=0x270B | 0x2728 | 0x274C | 0x274E | 0x2753..=0x2755 | 0x2757
+            | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55)
+}
+
+fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::Layout<blitz_dom::node::TextBrush>, shape: Vec<(u32, u32, u32, u32)>, owner: &dyn Fn(NodeId) -> u32) -> RootLocal {
+    let mut misses: Vec<(u32, String, String, String)> = Vec::new();
     use parley::PositionedLayoutItem;
     let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::new();
     let mut add = |mut id: NodeId, l: f64, t: f64, r: f64, b: f64| {
@@ -442,6 +465,30 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, layout: &parley::Layout<blitz_
                     let (s, e) = (s.max(range.start), e.min(range.end));
                     if s < e {
                         runs.push((s as u32, e as u32, owner(brush), k as u32, [x0, t, x1, b]));
+                        // Drawn in another font than the element's first family names: a glyph that
+                        // family lacks (visible characters only).
+                        let first = doc.get_node(brush).and_then(|n| n.primary_styles()).and_then(|st| {
+                            st.get_font().font_family.families.iter().next().and_then(|f| match f {
+                                style::values::computed::font::SingleFontFamily::FamilyName(n) => Some(n.name.as_str().to_string()),
+                                _ => None,
+                            })
+                        });
+                        if let Some(first) = first.filter(|f| blitz_dom::lfm_fonts::declared(f)) {
+                            let font = run.run().font();
+                            let used = blitz_dom::lfm_fonts::family_of_blob(font.data.id());
+                            let visible = |c: &char| !c.is_whitespace() && !c.is_control() && !matches!(*c, '\u{FFFC}' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{AD}' | '\u{FE0F}');
+                            let own = used.as_deref().is_some_and(|u| u.eq_ignore_ascii_case(&first));
+                            // Drawn in another font: every character the run holds. Drawn in the
+                            // family's own: the characters it has no glyph for (an empty box).
+                            let slice = text.get(s..e).unwrap_or("");
+                            let shown = slice.char_indices()
+                                // Emoji come from an emoji font in every browser, by design.
+                                .filter(|&(i, c)| !emoji(c) && !slice[i + c.len_utf8()..].starts_with('\u{FE0F}'))
+                                .map(|(_, c)| c)
+                                .filter(visible);
+                            let chars: String = if own { blitz_dom::lfm_fonts::uncovered(font.data.data(), font.index, shown) } else { shown.collect() };
+                            if !chars.is_empty() { misses.push((owner(brush), first, if own { String::new() } else { used.unwrap_or_default() }, chars)); }
+                        }
                     }
                 }
                 PositionedLayoutItem::InlineBox(ib) => {
@@ -453,7 +500,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, layout: &parley::Layout<blitz_
     }
     let mut spans: Vec<(NodeId, [f64; 4])> = spans.into_iter().collect();
     spans.sort_unstable_by_key(|(id, _)| id.as_u64());
-    RootLocal { shape, lines, runs, spans }
+    RootLocal { shape, lines, runs, spans, misses }
 }
 
 /// Every inline root's lines: the boxes of inline elements that have none of their own (a link or
@@ -463,6 +510,8 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, layout: &parley::Layout<blitz_
 fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, memo: &mut HashMap<NodeId, Affine>, cache: &mut HashMap<NodeId, RootLocal>) -> (HashMap<NodeId, [f32; 5]>, Vec<RootText>) {
     let mut out = HashMap::new();
     let mut texts = Vec::new();
+    // This document's @font-face rules decide which family a glyph run's font belongs to.
+    let _fonts = blitz_dom::lfm_fonts::enter(doc.id());
     // The element a run belongs to: its brush's node, or the nearest element around a text node.
     let owner = |mut id: NodeId| -> u32 {
         loop {
@@ -495,7 +544,7 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
         let local = match cache.get(&root_id) {
             Some(c) if c.shape == shape => c,
             _ => {
-                let walked = walk_root(doc, root_id, layout, shape, &owner);
+                let walked = walk_root(doc, root_id, &text.text, layout, shape, &owner);
                 cache.insert(root_id, walked);
                 &cache[&root_id]
             }
@@ -514,7 +563,7 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
         let k = owner(root_id);
         if k != u32::MAX {
             let grounds = vec![[-1.0; 3]; runs.len()];
-            texts.push(RootText { root: k, text: text.text.clone(), lines: local.lines.clone(), runs, grounds });
+            texts.push(RootText { root: k, text: text.text.clone(), lines: local.lines.clone(), runs, grounds, misses: local.misses.clone() });
         }
     }
     (out, texts)
@@ -1204,6 +1253,21 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         let sources: Vec<(u32, u32, u32)> = f.sources.into_iter().map(|(l, u, h)| (l as u32, t.string(u), t.string(h))).collect();
         (f.owner, t.string(f.sheet), f.line, f.conditional as u32, t.string(f.family), t.string(f.display), t.string(f.range), sources)
     }).collect();
+    // What first families lack, gathered over every variant: per element, family and the font
+    // that drew instead, the characters once each, in order.
+    let mut misses: Vec<((u32, String, String), String)> = Vec::new();
+    for per in &texts {
+        for r in per {
+            for (el, want, used, chars) in &r.misses {
+                let key = (*el, want.clone(), used.clone());
+                let at = match misses.iter().position(|(k, _)| *k == key) { Some(i) => i, None => { misses.push((key, String::new())); misses.len() - 1 } };
+                for c in chars.chars() { if !misses[at].1.contains(c) && misses[at].1.chars().count() < 24 { misses[at].1.push(c); } }
+            }
+        }
+    }
+    let misses: Vec<(u32, u32, u32, u32)> = misses.into_iter()
+        .map(|((el, want, used), chars)| (el, t.string(want), t.string(used), t.string(chars)))
+        .collect();
     // The texts' strings join the table before it is written.
     let texts: Vec<Vec<(u32, RootText)>> = texts.into_iter()
         .map(|per| per.into_iter().map(|mut r| (t.string(std::mem::take(&mut r.text)), r)).collect())
@@ -1258,6 +1322,8 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
             }
         }
     }
+    u32s(&mut out, misses.len() as u32);
+    for (el, want, used, chars) in misses { for v in [el, want, used, chars] { u32s(&mut out, v); } }
     let (critical, critical_why, critical_css) = if sheets.is_empty() { (None, None, Vec::new()) } else {
         match crate::critical::decide(html, base, &split_net, sheets, &doc, &ids, &shown_by, viewports, painted, split_any) {
             crate::critical::Answer::Split(css) => (Some("split"), None, css.into_bytes()),

@@ -27,7 +27,18 @@ let font_assets =
        broken font falls back silently. Drop unused families and weights, or use WOFF2 language \
        subsets where the licence allows."
 
-let rules = [ fonts; font_assets ]
+let glyphs =
+  Rule.define "layout.glyphs" ~severity:Severity.Warning
+    "Every character is drawn in the font its element names."
+    ~help:
+      "Warns when text uses characters its first font-family (one the page declares with \
+       @font-face) has no glyph for at the weight and style in use, such as umlauts, quotes, \
+       currency signs or arrows outside a subset or its unicode-range. Browsers then draw those \
+       characters in the next font of the list or a system font: letters of another shape and \
+       weight in the middle of a word. Use a font file or subset that covers the characters, widen \
+       the face's unicode-range, or set the characters in a face that has them."
+
+let rules = [ fonts; font_assets; glyphs ]
 
 (* ── Font files, by their first bytes ── *)
 
@@ -300,7 +311,71 @@ let assets_check =
              (float !total /. 1024.))
           ~fix:"Drop families and weights the page can do without, or use language subsets.")
 
-let checks = [ check; assets_check ]
+(* Each character of a string, as its own UTF-8 string. *)
+let chars_of s =
+  let rec go i acc =
+    if i >= String.length s then List.rev acc
+    else
+      let n = Uchar.utf_decode_length (String.get_utf_8_uchar s i) in
+      go (i + n) (String.sub s i n :: acc)
+  in
+  go 0 []
+
+(* What a first family lacks, from the layout (Lfm_native.Style.glyphs): one finding per family and
+   the font that draws instead, naming the characters and the first elements. *)
+let glyphs_check =
+  Check.page "layout.glyphs" [ glyphs ] (fun c ->
+      match Ctx.styles c with
+      | None -> ()
+      | Some st ->
+          let d = Ctx.dom c in
+          let groups = Hashtbl.create 4 and order = ref [] in
+          List.iter
+            (fun (g : Lfm_native.Style.glyph) ->
+              if g.el < Dom.length d && not (Dom.reasoned d g.el) then begin
+                let k = (g.first, g.drawn) in
+                if not (Hashtbl.mem groups k) then order := k :: !order;
+                let els, chars = Option.value ~default:([], "") (Hashtbl.find_opt groups k) in
+                let chars =
+                  List.fold_left
+                    (fun acc u -> if Text.contains acc u then acc else acc ^ u)
+                    chars (chars_of g.chars)
+                in
+                Hashtbl.replace groups k ((if List.mem g.el els then els else els @ [ g.el ]), chars)
+              end)
+            (Lfm_native.Style.glyphs st);
+          List.iter
+            (fun ((first, drawn) as k) ->
+              let els, chars = Hashtbl.find groups k in
+              (* Elements by their label, counted: "<span> ×3" rather than three of the same. *)
+              let labels =
+                List.fold_left
+                  (fun acc i ->
+                    let l = Dom.label d i in
+                    match List.assoc_opt l acc with
+                    | Some n -> (l, n + 1) :: List.remove_assoc l acc
+                    | None -> acc @ [ (l, 1) ])
+                  [] els
+              in
+              let named =
+                List.map (fun (l, n) -> if n = 1 then l else Printf.sprintf "%s ×%d" l n) labels
+              in
+              let shown = List.filteri (fun i _ -> i < 2) named in
+              let spaced = String.concat " " (chars_of chars) in
+              Ctx.report c glyphs ~el:(List.hd els)
+                (Printf.sprintf "%s has no glyph for %s, so %s draws %s in %s%s." first spaced
+                   (if drawn = "" then "another font" else drawn)
+                   (if Utf8.length chars = 1 then "it" else "them")
+                   (String.concat " and " shown)
+                   (if List.length named > 2 then
+                      Printf.sprintf " and %d more" (List.length named - 2)
+                    else ""))
+                ~fix:
+                  "Use a font file or subset that covers these characters, widen the face's \
+                   unicode-range, or set them in a face that has them.")
+            (List.rev !order))
+
+let checks = [ check; assets_check; glyphs_check ]
 
 (* ── Tests: through the parser and the style engine, with fonts that ship ── *)
 
@@ -384,3 +459,28 @@ let%test "preloads: as, crossorigin, type, use and count" =
                 Printf.sprintf "<link rel=preload href=a.woff2?%d as=font crossorigin>" k))
        ^ "<p>x")
        "3 font preloads"
+
+let%test
+    "glyphs: a character the first family lacks is named with its elements; a covered one is quiet \
+     [budget 300ms: three pages styled with a real font]" =
+  let font = Option.get (Fs.read "testdata/atkinson-hyperlegible-next.woff2") in
+  let files = [ { Lfm_native.Style.url = "https://x.dev/p/a.woff2"; data = font } ] in
+  let page range =
+    Printf.sprintf
+      "<style>@font-face{font-family:Atk;src:url(a.woff2) \
+       format('woff2');font-display:swap%s}body{font-family:Atk,serif}</style><h1>Bierg\xc3\xa4rten</h1><p>M\xc3\xbcll \
+       \xe2\x86\x97</p>"
+      range
+  in
+  let ascii = found ~rule:"layout.glyphs" ~files (page ";unicode-range:U+41-5A,U+61-7A,U+20") in
+  let whole = found ~rule:"layout.glyphs" ~files (page "") in
+  (match ascii with
+    | [ m ] ->
+        Text.contains m "Atk has no glyph for \xc3\xa4 \xc3\xbc \xe2\x86\x97"
+        && Text.contains m "<h1> and <p>"
+    | _ -> false)
+  (* Umlauts are in the font; the arrow is not. *)
+  &&
+  match whole with
+  | [ m ] -> Text.contains m "no glyph for \xe2\x86\x97, so another font draws it in <p>"
+  | _ -> false
