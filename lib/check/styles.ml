@@ -60,6 +60,7 @@ type prop =
   | Perspective
   | Text_decoration_line
   | Object_fit
+  | Will_change
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -122,6 +123,7 @@ let index = function
   | Perspective -> 56
   | Text_decoration_line -> 57
   | Object_fit -> 58
+  | Will_change -> 59
 
 (* Each prop's CSS name. *)
 let name = function
@@ -184,6 +186,7 @@ let name = function
   | Perspective -> "perspective"
   | Text_decoration_line -> "text-decoration-line"
   | Object_fit -> "object-fit"
+  | Will_change -> "will-change"
 
 (* Every prop, in the engine's order. *)
 let props =
@@ -247,6 +250,7 @@ let props =
     Perspective;
     Text_decoration_line;
     Object_fit;
+    Will_change;
   ]
 
 let names = List.map name props

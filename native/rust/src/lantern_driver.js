@@ -211,6 +211,9 @@
     const siResult = L.Metrics.SpeedIndex.compute(data, { fcpResult, observedSpeedIndex: observedSi });
     const ttiResult = L.Metrics.Interactive.compute(data, { lcpResult });
     const tbtResult = L.Metrics.TotalBlockingTime.compute(data, { fcpResult, interactiveResult: ttiResult });
+    // Lantern keeps each simulation's node timings for DevTools; here they would keep this page's
+    // graph alive until the next page.
+    L.Simulation.Simulator.allNodeTimings.clear();
     return JSON.stringify({ fcp: fcpResult.timing, lcp: lcpResult.timing, si: siResult.timing, tbt: tbtResult.timing, tti: ttiResult.timing, observed: { fcp, lcp, si: observedSi } });
   };
 })();

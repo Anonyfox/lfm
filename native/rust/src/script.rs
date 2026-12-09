@@ -39,7 +39,13 @@ const TASKS: u32 = 20_000;
 /// there reveals has arrived.
 const STEP_MS: f64 = 1000.0;
 
-/// One thing a visitor would hit: `kind` is "error", "console", "request" or "unverified".
+/// What scripts make the device do all the time: a touch or wheel listener that holds scrolling
+/// up, a scroll listener that forces a layout, a frame loop that keeps running, a timer more often
+/// than ten times a second, a video playing off the screen.
+pub(crate) const DEMAND: &[&str] = &["passive", "scroll-layout", "frame-loop", "interval", "video"];
+
+/// One thing a visitor would hit: `kind` is "error", "console", "request" or "unverified", or one
+/// of the [`DEMAND`] kinds.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Problem {
     pub kind: &'static str,
@@ -119,7 +125,8 @@ impl Host {
                 self.run.motion_activity = true;
                 if !self.run.moving.iter().any(|(n, m)| *n == node && *m == message) { self.run.moving.push((node, message)); }
             }
-            _ => match self.run.problems.iter_mut().find(|p| p.kind == kind && p.message == message) {
+            // What keeps the CPU busy is said once per script or element.
+            _ => match self.run.problems.iter_mut().find(|p| p.kind == kind && p.message == message && (p.node == node || !DEMAND.contains(&kind))) {
                 Some(p) => p.count += 1,
                 None => self.run.problems.push(Problem { kind, message, node, count: 1 }),
             },
@@ -347,9 +354,17 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
     op!("reduce", move || h.borrow().reduce);
     let h = host.clone();
     op!("report", move |kind: String, message: String, node: f64| {
-        let k: &'static str = match kind.as_str() { "error" => "error", "console" => "console", "request" => "request", "unverified" => "unverified", "motion" => "motion", _ => "touch" };
+        let k: &'static str = match kind.as_str() {
+            "error" => "error", "console" => "console", "request" => "request", "unverified" => "unverified", "motion" => "motion",
+            "passive" => "passive", "scroll-layout" => "scroll-layout", "frame-loop" => "frame-loop", "interval" => "interval", "video" => "video",
+            _ => "touch",
+        };
         h.borrow_mut().report(k, message, opt(node));
     });
+    let h = host.clone();
+    op!("layouts", move || h.borrow().run.layouts);
+    let h = host.clone();
+    op!("flush", move || h.borrow_mut().flush());
     let h = host.clone();
     op!("clock", move |t: f64| { let mut x = h.borrow_mut(); x.time = t; x.dirty = true; });
     let h = host.clone();
@@ -802,7 +817,10 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     })));
     let ctx = Context::full(rt)?;
     ctx.with(|ctx| -> rquickjs::Result<()> {
-        ctx.globals().set("__n", natives(&ctx, host)?)?;
+        let n = natives(&ctx, host)?;
+        let w = work.clone();
+        n.set("work", Function::new(ctx.clone(), move || w.get())?)?;
+        ctx.globals().set("__n", n)?;
         // The prelude as a module from bytecode compiled once per process (parsing it took most
         // of a run).
         // SAFETY: the bytes are QuickJS's own bytecode of the prelude, written by this build.
@@ -894,7 +912,13 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     }
     let reactive = ctx.with(|ctx| lfm(&ctx, "reactive").and_then(|f| f.call::<_, bool>(())).unwrap_or(false));
     host.borrow_mut().run.reactive = reactive;
-    let Some(visit) = walk else { return Ok(()) };
+    // What the scripts still keep running as the run ends.
+    let demand = || ctx.with(|ctx| {
+        if let Ok(f) = lfm(&ctx, "demand") {
+            if f.call::<_, ()>((crate::lantern::MS_PER_WORK * crate::lantern::PHONE_SLOWDOWN,)).is_err() { let _ = ctx.catch(); }
+        }
+    });
+    let Some(visit) = walk else { demand(); return Ok(()) };
     let height = { let mut x = host.borrow_mut(); x.flush(); page_height(x.doc(), x.viewport) };
     let vh = host.borrow().viewport[1] as f64;
     for s in crate::frames::scrolls(height, vh) {
@@ -916,8 +940,12 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
         if animating { x.dirty = true; }
         x.flush();
         if animating { x.dirty = true; x.flush(); }
+        drop(x);
+        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "offscreen") { if f.call::<_, ()>(()).is_err() { let _ = ctx.catch(); } } });
+        let mut x = host.borrow_mut();
         visit(&mut x.doc, s);
     }
+    demand();
     Ok(())
 }
 
@@ -1123,6 +1151,9 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     // the scripts responding.
     let changed = first_load.mutated && changed_view;
     let fixed = changed && !first_load.reactive && !first_load.sized;
+    // What keeps running is judged at the end of the phone's walk, where there is one: seconds
+    // after load, with the visitor having scrolled through.
+    let mut walked: Option<Vec<ProblemOut>> = None;
     let empty = if fixed {
         Some(viewports.iter().flat_map(|&[w, h]| {
             doc.set_viewport(Viewport::new(w, h, 1.0, ColorScheme::Light));
@@ -1141,6 +1172,13 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
             let mut frames: Vec<(f64, bool)> = Vec::new();
             let mut judge = |doc: &mut HtmlDocument, s: f64| { if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) } };
             let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, walk: Some(&mut judge) });
+            if [w, h] == phone && walked.is_none() {
+                // The same markup parses to the same elements: indices carry over.
+                let at: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
+                walked = Some(r.problems.iter().filter(|p| DEMAND.contains(&p.kind) && p.kind != "passive").map(|p| ProblemOut {
+                    kind: p.kind, message: p.message.clone(), el: p.node.and_then(|n| at.get(&n).copied()).unwrap_or(-1), count: p.count,
+                }).collect());
+            }
             reads.extend(r.reads);
             stretches(&frames, h as f64).into_iter().map(move |(from, to, faint)| Stretch { width: w, height: h, from, to, faint }).collect::<Vec<_>>()
         }).collect::<Vec<_>>()
@@ -1163,8 +1201,12 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         reads.extend(r.reads);
         out
     });
+    let mut problems: Vec<ProblemOut> = first_load.problems.iter()
+        .filter(|p| walked.is_none() || !matches!(p.kind, "frame-loop" | "interval"))
+        .map(|p| ProblemOut { kind: p.kind, message: p.message.clone(), el: el(p.node), count: p.count }).collect();
+    problems.extend(walked.into_iter().flatten());
     let probe = Probe {
-        problems: first_load.problems.iter().map(|p| ProblemOut { kind: p.kind, message: p.message.clone(), el: el(p.node), count: p.count }).collect(),
+        problems,
         off, on, reduced, empty, layouts: first_load.layouts, reads: reads.into_iter().collect(),
     };
     (probe, first_load, cls)

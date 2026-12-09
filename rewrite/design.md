@@ -1392,9 +1392,11 @@ Uses our tree, style model and font files.
   - CSS (through Lightning CSS): animating layout properties; infinite animation without a reduced-motion
     guard; `will-change` overuse; `transition: all`.
   - JS: non-passive touch and scroll listeners; scroll listeners that read layout;
-    `requestAnimationFrame` loops without a stop; `setInterval` under 100 ms. esbuild exposes no syntax
-    tree; oxc's parser (Rust) is the candidate.
-  - Media: video below the fold autoplaying without pausing off-screen.
+    `requestAnimationFrame` loops without a stop; `setInterval` under 100 ms. Measured in tier 3 as
+    the scripts run (decided 2026-12-09), not read from a syntax tree: the engine sees every
+    listener, timer and frame as registered, so dead code raises nothing and no parser is needed.
+  - Media: video below the fold autoplaying (`perf.video`, static), and video a script plays that
+    keeps playing off-screen (measured in the walk).
 - **Performance estimates from the dependency graph** (every shipped byte and every render-blocking
   resource are known):
   - critical-path depth and render-blocking bytes;
@@ -2201,7 +2203,7 @@ unavailable.
 | Archive | Holds |
 | --- | --- |
 | Go c-archive | esbuild, and nothing else. (`lfm check <url>` fetches in OCaml, see below: amended 2026-12-07 with the owner.) |
-| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu); Krilla, lopdf, hayro; hypher, harfrust, ICU4X (segmenter, normaliser, case mapping); Formualizer, rdocx; `regex-automata` (Go-compatible syntax, one automaton per language pack); BLAKE3; zlib-rs; `notify`; `subsetter`; the oxc parser (candidate, 6.5) |
+| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu); Krilla, lopdf, hayro; hypher, harfrust, ICU4X (segmenter, normaliser, case mapping); Formualizer, rdocx; `regex-automata` (Go-compatible syntax, one automaton per language pack); BLAKE3; zlib-rs; `notify`; `subsetter`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2 |
 | C, built with the archives | quickjs-ng, libxml2 |
 
 **Selection: the best result first, the licence second.** A library is chosen because it is genuinely
@@ -3703,8 +3705,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
       probe, scripts on against off, script-driven motion. The engine crate (rquickjs 0.15,
       quickjs-ng 0.18) was approved by the owner on 2026-12-08.
    9. **Lantern metrics and the four Lighthouse scores** (`lighthouse.*`).
-   10. **CPU and animation rules**: the CSS ones first; the JS ones need a syntax tree (oxc, a new
-       dependency, approval first).
+   10. **CPU and animation rules**: the CSS ones from the style model, the JS ones measured as the
+       scripts run (no syntax tree needed).
 
    **Slice 1, geometry and the first layout rules** (2026-12-08):
    - **Boxes are where things show.** The style model's box is now what `getBoundingClientRect`
@@ -4010,6 +4012,32 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      Gzipped sizes are computed once per call, the audits share one list of elements and their
      roles, and the target-size audit fetches each box once.
 
+   **Slice 10, CPU and animation rules** (2026-12-09):
+   - **From the style model** (one finding per page, the first three named):
+     - `perf.layout-animation`: a keyframe animation or a transition with a duration that changes a
+       size, position, spacing, border width or text metric (`Style.relayout`, sent with the
+       request so the keyframes Stylo parsed and the computed transitions are judged by one list).
+       Shapes inside an SVG drawing repaint the drawing, not the page, and are left out.
+     - `perf.transition-all`: `transition: all` (or no property) with a duration.
+     - `perf.will-change`: on the root or the body, or layers covering more than three phone
+       screens together.
+   - **Measured as the scripts run** (each per script or element):
+     - `perf.passive-listener`: a touch or wheel listener that is not passive (passive: false, or
+       none on an element other than the window, document and body, which Chrome makes passive)
+       and whose source never calls `preventDefault`, Lighthouse's own test.
+     - `perf.scroll-layout`: a scroll listener in the walk that changes the page and reads its
+       geometry in the same event. The layout is brought up to date before each listener, as a
+       rendered frame would have, so only the listener's own write then read counts.
+     - `perf.frame-loop` and `perf.interval`: frames still requested, or a timer repeating more
+       often than every 100 ms, at the end of the phone's walk (seconds after load, scrolled
+       through), or at the end of the first load where no walk ran. A loop's message gives its
+       script work per frame in milliseconds on Lighthouse's phone.
+     - `perf.offscreen-video`: a video a script plays that is entirely off the screen at a
+       position of the walk; a playing video makes the page walk.
+   - The oxc parser, approved for these rules, was not added: measuring sees exactly what runs.
+   - On the Horizon site: one finding, `left` transitions on rooftop's day/night toggle. The bench
+     is unchanged (warm 371 ms, cold 393 ms).
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.
@@ -4080,7 +4108,6 @@ each host several libraries; C libraries build alongside them (section 10).
 
 - **Blitz** (Rust staticlib): headless layout and CPU raster for critical CSS, layout checks and frames.
 - **html5ever**, `selectors`, `url` (Rust, through Blitz): HTML5 parsing of foreign pages, selectors, URLs.
-- **oxc parser** (Rust, candidate): a JS syntax tree for CPU and animation rules.
 - **quickjs-ng** (C): page scripts against a DOM bound to Blitz, with a virtual clock; Lantern for metrics.
 
 ### New engines (section 6.6, deliverables)

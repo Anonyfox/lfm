@@ -12,6 +12,7 @@ let checks =
       Commerce_rules.checks;
       Shell_rules.checks;
       Motion_rules.checks;
+      Cpu_rules.checks;
       Design_rules.checks;
       Ground_rules.checks;
       Layout_rules.checks;
@@ -91,6 +92,7 @@ let%test "every family's checks are in the catalogue" =
       Commerce_rules.checks;
       Shell_rules.checks;
       Motion_rules.checks;
+      Cpu_rules.checks;
       Design_rules.checks;
       Ground_rules.checks;
       Layout_rules.checks;

@@ -75,7 +75,10 @@ const PAINT_MS_PER_ELEMENT: f64 = 0.008;
 const REPAINT_MS: f64 = 1.0;
 const COMPILE_MS_PER_KB: f64 = 0.03;
 /// QuickJS's work units (about 10 000 operations each) as V8 runs them.
-const MS_PER_WORK: f64 = 0.01;
+pub(crate) const MS_PER_WORK: f64 = 0.01;
+/// How much slower Lighthouse's phone runs the main thread (its mobile CPU slowdown, as the
+/// driver's `MOBILE` settings give it).
+pub(crate) const PHONE_SLOWDOWN: f64 = 4.0;
 /// A layout a script forces after a change: Chrome lays out only what changed.
 const FORCED_LAYOUT_MS: f64 = 0.3;
 /// Lighthouse's mobile screen: 412 CSS px wide at a device pixel ratio of 1.75.

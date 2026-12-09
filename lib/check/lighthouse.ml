@@ -903,7 +903,7 @@ let best_practices : audit list =
     a "deprecations" 5. "Avoids deprecated APIs" "Replace the deprecated API." (fun _ -> Pass);
     a "third-party-cookies" 5. "Avoids third-party cookies" "Drop third-party cookies." (fun _ -> Pass);
     a "errors-in-console" 1. "No browser errors logged to the console" "Fix the errors scripts and requests hit on load." (fun c ->
-        let errs = List.filter (fun (p : S.problem) -> p.kind <> S.Unverified) (script_problems c) in
+        let errs = List.filter (fun (p : S.problem) -> match p.kind with S.Uncaught | S.Console | S.Not_found -> true | _ -> false) (script_problems c) in
         fails (List.map (fun (p : S.problem) -> ((if p.el >= 0 then Some p.el else None), p.message)) errs));
     a "inspector-issues" 1. "No issues in the Issues panel in Chrome Devtools" "Fix the issues Chrome reports." (fun _ -> Pass);
   ]

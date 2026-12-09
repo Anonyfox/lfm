@@ -26,6 +26,11 @@ val variants : int
 (** Each viewport in light (0 to 2), then each in dark (3 to 5), then the phone in light with
     reduced motion requested (6). *)
 
+val relayout : string list
+(** What makes the browser lay the page out again on every frame an animation or transition changes
+    it: sizes, positions, spacing, border widths and text metrics, shorthands with their longhands.
+    In the order a finding names them. *)
+
 val compute :
   ?par:Lfm_par.t ->
   ?files:file list ->
@@ -54,9 +59,14 @@ val row : doc -> variant:int -> int -> int
 (** Which distinct style the element has in this variant, [-1] when it is not rendered: elements and
     variants with the same row have the same values, so a reader judges each row once. *)
 
-type animation = { moves : bool; starts_hidden : bool }
-(** An [@keyframes] animation the page runs: whether it changes a position or transform, and whether
-    its first frame has [opacity: 0] or [visibility: hidden]. *)
+type animation = {
+  moves : bool;  (** It changes a position or transform. *)
+  starts_hidden : bool;  (** Its first frame has [opacity: 0] or [visibility: hidden]. *)
+  relayout : string option;
+      (** The first property it changes that lays the page out again on every frame: a size,
+          position in the flow, spacing, border width or text metric. *)
+}
+(** An [@keyframes] animation the page runs. *)
 
 val animation : doc -> string -> animation option
 (** An animation by the name [animation-name] gives; [None] when no element runs it or no
@@ -107,6 +117,17 @@ type problem_kind =
   | Console  (** [console.error]. *)
   | Not_found  (** A local file that is not there (HTTP 404). *)
   | Unverified  (** An API the checks' engine does not implement; what it does is not checked. *)
+  | Blocking_listener
+      (** A touch or wheel listener scrolling waits for that never calls [preventDefault]: the
+          message is the event type, the element the listener's target (or its script). *)
+  | Scroll_layout  (** A scroll listener that forced a layout: the element is its script. *)
+  | Frame_loop
+      (** Animation frames still requested at the end of the run: the message is the frames' script
+          work in milliseconds on a phone, the element the script. *)
+  | Fast_timer
+      (** A timer repeating more often than every 100 ms at the end of the run: the message is its
+          interval in milliseconds, the element the script. *)
+  | Offscreen_video  (** A video a script plays while it is off the screen. *)
 
 type problem = {
   kind : problem_kind;

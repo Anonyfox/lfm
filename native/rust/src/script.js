@@ -33,6 +33,9 @@
     animations: [],
     scrollListeners: false,
     reduce: N.reduce(),
+    // Engine work the frames' callbacks did, and how many frames ran them: a loop's cost per frame.
+    frameWork: 0,
+    frames: 0,
   };
   G.__lfm = lfm;
 
@@ -137,17 +140,39 @@
     }
     const rafs = lfm.rafs;
     lfm.rafs = [];
+    const work = N.work();
     for (const r of rafs) {
       lfm.current = r.script;
       guard(r.fn, G, [lfm.time]);
+    }
+    if (rafs.length > 0) {
+      lfm.frameWork += N.work() - work;
+      lfm.frames += 1;
     }
     for (const o of [...lfm.observing]) o.__check();
     // The frame renders: styles and layout as they stand now (a transition a class change started
     // starts here).
     if (lfm.changed) N.rect(N.root());
   };
-  // The scripts respond to scrolling or keep running.
-  lfm.reactive = () => lfm.observing.size > 0 || lfm.rafs.length > 0 || lfm.scrollListeners;
+  // What the scripts still keep running as the run ends (2 s after load, and after a walk through
+  // the page): a frame loop, with its work per frame in milliseconds on a phone, and timers that
+  // repeat more often than ten times a second.
+  lfm.demand = (msPerWork) => {
+    const loops = new Set(lfm.rafs.map((r) => r.script));
+    const each = lfm.frames > 0 ? (lfm.frameWork / lfm.frames) * msPerWork : 0;
+    for (const s of loops) N.report("frame-loop", each.toFixed(1), s);
+    for (const t of lfm.timers) if (t.every !== undefined && t.every < 100) N.report("interval", String(t.every), t.script);
+  };
+  // At each position of a walk: a video a script plays that is entirely off the screen.
+  lfm.offscreen = () => {
+    for (const v of playing) {
+      if (!v.isConnected) continue;
+      const r = v.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) N.report("video", "", v[ID]);
+    }
+  };
+  // The scripts respond to scrolling or keep running (a frame loop, a video they play).
+  lfm.reactive = () => lfm.observing.size > 0 || lfm.rafs.length > 0 || lfm.scrollListeners || playing.size > 0;
   // The walk scrolled the page: a scroll event when the position changed.
   let lastScroll = 0;
   lfm.scrolledTo = () => {
@@ -270,6 +295,20 @@
       if (l.some((x) => x.fn === fn && x.capture === capture)) return;
       l.push({ fn, capture, once, passive, script: lfm.current });
       if (/^(scroll|scrollend|wheel|touchmove|touchstart|pointermove)$/.test(type)) lfm.scrollListeners = true;
+      // A touch or wheel listener the browser must wait for before it scrolls: passive: false, or
+      // no passive at all on an element (Chrome makes those on the window, the document and the
+      // body passive by itself). One that never calls preventDefault holds scrolling up for
+      // nothing: Lighthouse judged its listeners by the same test of their source.
+      if (/^(touchstart|touchmove|wheel|mousewheel)$/.test(type) && !passive) {
+        const said = opts && typeof opts === "object" && "passive" in opts;
+        const root = this === G || this === document || this === document.body;
+        const handler = typeof fn === "function" ? fn : fn && fn.handleEvent;
+        let source = "";
+        try {
+          source = Function.prototype.toString.call(handler);
+        } catch (_) {}
+        if ((said || !root) && !source.includes("preventDefault")) N.report("passive", type, this[ID] !== undefined ? this[ID] : lfm.current);
+      }
       if (opts && typeof opts === "object" && opts.signal) opts.signal.addEventListener("abort", () => this.removeEventListener(type, fn, opts));
     }
     removeEventListener(type, fn, opts) {
@@ -292,8 +331,12 @@
         if (x.once) node.removeEventListener(e.type, x.fn, x.capture);
         e.currentTarget = node;
         lfm.current = x.script;
+        // A browser has rendered the page before a scroll event: what earlier events changed is laid
+        // out already, and only what this listener changes and then reads forces a layout.
+        const forced = e.type === "scroll" ? (N.flush(), N.layouts()) : 0;
         if (typeof x.fn === "function") guard(x.fn, node, [e]);
         else if (x.fn && typeof x.fn.handleEvent === "function") guard(x.fn.handleEvent, x.fn, [e]);
+        if (e.type === "scroll" && N.layouts() > forced) N.report("scroll-layout", "", x.script);
         if (e.__now) return;
       }
     }
@@ -1508,7 +1551,8 @@
     },
     set playbackRate(_) {},
   };
-  const playing = new WeakSet();
+  // Videos a script plays, until a script pauses them.
+  const playing = new Set();
   const Media = element("HTMLMediaElement", [], media);
   reflect(Media, ["src"], "url");
   reflect(Media, ["preload", "crossOrigin"]);

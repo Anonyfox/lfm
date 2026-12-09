@@ -5,7 +5,18 @@ open Engine
 type file = { url : string; data : string }
 type input = { html : string; base : string; sheets : string list }
 type critical = Split of string | Kept of string | Failed of string
-type problem_kind = Uncaught | Console | Not_found | Unverified
+
+type problem_kind =
+  | Uncaught
+  | Console
+  | Not_found
+  | Unverified
+  | Blocking_listener
+  | Scroll_layout
+  | Frame_loop
+  | Fast_timer
+  | Offscreen_video
+
 type problem = { kind : problem_kind; message : string; el : int; count : int }
 type moving = { el : int; label : string; how : string }
 type stretch = { width : int; height : int; from : float; upto : float; faint : bool }
@@ -57,7 +68,7 @@ type doc = {
   row_of : int array;  (** [row_of.(v * elements + el)], [-1] when not rendered. *)
   boxes : float array;  (** Five per element and variant: the box, then the scale. *)
   paints : int array;  (** [paints.(v * elements + el)]: paint order, [-1] when not painted. *)
-  animations : (string, int) Hashtbl.t;
+  animations : (string, int * string) Hashtbl.t;
       (** Each animation used: 1 moves things, 2 starts invisible. *)
   custom : (string * string) list;  (** The root's and body's custom properties, any variant. *)
   faces : face list;
@@ -131,7 +142,8 @@ let read s =
   let animations = Hashtbl.create 4 in
   for _ = 1 to count 8 do
     let name = strings.(id ()) in
-    Hashtbl.replace animations name (u32 ())
+    let flags = u32 () in
+    Hashtbl.replace animations name (flags, strings.(id ()))
   done;
   let custom =
     List.init (count 8) (fun _ ->
@@ -277,6 +289,11 @@ let read_script v =
               | "console" -> Console
               | "request" -> Not_found
               | "unverified" -> Unverified
+              | "passive" -> Blocking_listener
+              | "scroll-layout" -> Scroll_layout
+              | "frame-loop" -> Frame_loop
+              | "interval" -> Fast_timer
+              | "video" -> Offscreen_video
               | k -> malformed ("an unknown script problem " ^ k));
             message = str "message" p;
             el = int "el" p;
@@ -319,6 +336,15 @@ let read_script v =
       List.map (function `String s -> s | _ -> malformed "a read is not a URL") (list "reads" v);
   }
 
+let relayout =
+  [ "width"; "height"; "min-width"; "min-height"; "max-width"; "max-height"; "top"; "left"; "right";
+    "bottom"; "inset"; "margin"; "margin-top"; "margin-right"; "margin-bottom"; "margin-left";
+    "padding"; "padding-top"; "padding-right"; "padding-bottom"; "padding-left"; "border-width";
+    "border-top-width"; "border-right-width"; "border-bottom-width"; "border-left-width"; "font-size";
+    "line-height"; "letter-spacing"; "word-spacing"; "flex-basis"; "flex-grow"; "flex-shrink"; "gap";
+    "row-gap"; "column-gap"; "grid-template-columns"; "grid-template-rows" ]
+[@@ocamlformat "disable"]
+
 let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []) ~props docs =
   if docs = [] then Ok []
   else
@@ -332,6 +358,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
         (`Assoc
            [
              ("props", `List (List.map (fun p -> `String p) props));
+             ("relayout", `List (List.map (fun p -> `String p) relayout));
              ("viewports", `List (List.map (fun (a, b) -> `List [ `Int a; `Int b ]) viewports));
              ( "files",
                `List
@@ -414,11 +441,16 @@ let value d ~variant i p =
   let r = d.row_of.((variant * d.elements) + i) in
   if r < 0 then "" else d.strings.(d.rows.((r * d.props) + p))
 
-type animation = { moves : bool; starts_hidden : bool }
+type animation = { moves : bool; starts_hidden : bool; relayout : string option }
 
 let animation d name =
   Option.map
-    (fun f -> { moves = f land 1 <> 0; starts_hidden = f land 2 <> 0 })
+    (fun (f, relayout) ->
+      {
+        moves = f land 1 <> 0;
+        starts_hidden = f land 2 <> 0;
+        relayout = (if relayout = "" then None else Some relayout);
+      })
     (Hashtbl.find_opt d.animations name)
 
 let custom d = d.custom
@@ -532,7 +564,7 @@ let%test
   && (not (rendered d ~variant:0 (find d "u")))
   && value d ~variant:0 (find d "s") 3 = "slide"
   && value d ~variant:6 (find d "s") 3 = "none"
-  && animation d "slide" = Some { moves = true; starts_hidden = true }
+  && animation d "slide" = Some { moves = true; starts_hidden = true; relayout = None }
   && animation d "nope" = None
   && List.assoc_opt "--ink" (custom d) = Some "#123456"
   && faces d = []

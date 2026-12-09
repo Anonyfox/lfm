@@ -21,8 +21,9 @@
 //!   `getBoundingClientRect` answers on the unscrolled page; then the scale from the element's own
 //!   units to the page's (the square root of its transforms' area scale), which sizes its text;
 //! - V × E paint orders: the order Blitz paints elements in, `u32::MAX` for one it does not paint;
-//! - the animations the page runs: count A, then each as its name's string id and flags (1: it
-//!   moves things, changing a position or transform; 2: its first frame is invisible).
+//! - the animations the page runs: count A, then each as its name's string id, flags (1: it
+//!   moves things, changing a position or transform; 2: its first frame is invisible) and the
+//!   string id of the first property it changes that lays the page out again ("" for none).
 //!
 //! - after the pseudo-elements, each variant's laid-out texts: count T, then each inline root as its
 //!   element, its text's string id (white space collapsed, an inline box as U+FFFC), line count L
@@ -59,7 +60,7 @@ struct DocIn {
 }
 
 #[derive(Deserialize)]
-pub struct Request { props: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, docs: Vec<DocIn> }
+pub struct Request { props: Vec<String>, #[serde(default)] relayout: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, docs: Vec<DocIn> }
 
 #[derive(Serialize, Default)]
 struct DocOut {
@@ -1000,7 +1001,7 @@ pub(crate) fn names_scheme(text: &[u8]) -> bool {
     has(b"color-scheme") || has(b"light-dark")
 }
 
-fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], viewports: &[[u32; 2]]) -> DocOut {
+fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], relayout: &[(String, PropertyDeclarationId<'static>)], viewports: &[[u32; 2]]) -> DocOut {
     let (html, base, sheets) = d;
     let split_net = net.clone();
     let (scheme, reduce) = (net.scheme, net.reduce);
@@ -1173,9 +1174,10 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()))
         .map(PropertyDeclarationId::Longhand)
         .collect();
-    let mut anims: Vec<(u32, u32)> = animations.iter().filter_map(|(name, &node)| {
+    let mut anims: Vec<(u32, u32, u32)> = animations.iter().filter_map(|(name, &node)| {
         doc.with_keyframes(node, name, |a, guard| {
             let moves = motion_props.iter().any(|&p| a.properties_changed.contains(p));
+            let relayout = relayout.iter().find(|(_, id)| a.properties_changed.contains(*id)).map(|(p, _)| p.as_str());
             let hidden = a.steps.iter().filter(|s| s.start_offset.percentage.0 == 0.0).any(|s| match &s.value {
                 style::stylesheets::keyframes_rule::KeyframesStepValue::Declarations { block } => {
                     let b = block.read_with(guard);
@@ -1190,8 +1192,8 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
                 }
                 _ => false,
             });
-            (moves as u32) | ((hidden as u32) << 1)
-        }).map(|flags| (t.string(name.clone()), flags))
+            ((moves as u32) | ((hidden as u32) << 1), relayout.unwrap_or(""))
+        }).map(|(flags, relayout)| (t.string(name.clone()), flags, t.string(relayout.to_string())))
     }).collect();
     anims.sort_unstable();
     let faces = faces(&doc, &index);
@@ -1217,7 +1219,7 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
     for b in boxes { out.extend_from_slice(&b.to_le_bytes()); }
     for p in paints { u32s(&mut out, p); }
     u32s(&mut out, anims.len() as u32);
-    for (name, flags) in anims { u32s(&mut out, name); u32s(&mut out, flags); }
+    for (name, flags, relayout) in anims { u32s(&mut out, name); u32s(&mut out, flags); u32s(&mut out, relayout); }
     u32s(&mut out, custom.len() as u32);
     for (name, value) in custom { u32s(&mut out, name); u32s(&mut out, value); }
     u32s(&mut out, faces.len() as u32);
@@ -1300,7 +1302,12 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.sheets.clone())))
         .collect::<Result<Vec<_>, String>>()?;
     let painted = crate::critical::painted();
-    let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &req.viewports),
+    // The properties that lay the page out again (`Style.relayout`): longhands, by the name a
+    // finding gives.
+    let relayout: Vec<(String, PropertyDeclarationId)> = req.relayout.iter()
+        .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()).map(|id| (p.clone(), PropertyDeclarationId::Longhand(id))))
+        .collect();
+    let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &relayout, &req.viewports),
         |_, m| DocOut { error: Some(format!("styling failed on this page: {m}")), ..Default::default() });
     let mut w = Writer::default();
     for d in &mut out {
@@ -1372,7 +1379,7 @@ mod speed {
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];
         for i in 0..5 {
             let t = std::time::Instant::now();
-            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &viewports));
+            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &[], &viewports));
             eprintln!("page {i}: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         }
     }
