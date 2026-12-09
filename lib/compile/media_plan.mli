@@ -13,6 +13,15 @@ type placed =
 
 type t
 
+val fixed_widths : width:int -> source:int -> (int * string) list
+(** An image shown [width] CSS px wide, from a source [source] px wide: its candidates' widths and
+    srcset descriptors, 1x and, when clearly sharper, 2x. *)
+
+val fluid_widths : source:int -> (int * string) list * int
+(** A fluid image from a source [source] px wide: the candidates' widths (480 to 2400 px steps below
+    the source's width, then that width, at most 2400) with their [w] descriptors, and the width
+    [src] names (the candidate nearest 960 px). *)
+
 val run : Media_state.t -> Media_resolve.t -> Media_state.page list -> t
 (** Plans every reference and every page's icon set, then encodes. *)
 

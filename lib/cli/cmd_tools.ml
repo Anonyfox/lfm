@@ -213,6 +213,23 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
                  ~reduced:(Args.has p Spec.reduced)
                  ~scripts:(not (Args.has p Spec.no_scripts))
                  ?scale:(Option.join s) ?out (input p)))
-    | Images | Icons | Inspect ->
+    | Images -> (
+        let width = Option.map int_of_string_opt (value Spec.shown_at) in
+        match (out, width, value Spec.sizes) with
+        | None, _, _ ->
+            usage_error ~json "images" "-o does not say where the variants go."
+              "Add -o with the folder the page links images from, such as -o public/img/."
+        | _, Some (Some w), _ when w < 1 || w > 4000 ->
+            usage_error ~json "images" "--width is the CSS px the image shows at, from 1 to 4000."
+              "Write --width 600 for an image shown 600 px wide."
+        | _, Some None, _ ->
+            usage_error ~json "images" "--width is the CSS px the image shows at, from 1 to 4000."
+              "Write --width 600 for an image shown 600 px wide."
+        | _, Some _, Some _ ->
+            usage_error ~json "images" "--width and --sizes describe the same thing twice."
+              "Give --width for a fixed size, or --sizes for a fluid one."
+        | Some o, w, sizes ->
+            finish ~json (T.Images.run ?width:(Option.join w) ?sizes ~out:o p.positionals))
+    | Icons | Inspect ->
         usage_error ~json "tools" "This tool is not built yet."
           "Run lfm tools for the ones that are."

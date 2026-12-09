@@ -25,6 +25,26 @@ let steps = [ 480; 640; 768; 960; 1200; 1440; 1920; 2400 ]
 
 (* Candidates closer than 10 % in width cost an encode each and look the same. *)
 let wider ~than w = w * 10 >= than * 11
+
+(* A fixed width's candidates: 1x, and 2x when it is clearly sharper (a 301 px source for
+   width="300" would be a second "1x"). *)
+let fixed_widths ~width ~source =
+  let one = min width source and two = min (2 * width) source in
+  if not (wider ~than:width two) then [ (one, "1x") ]
+  else
+    let density = float two /. float width in
+    [ (one, "1x"); (two, Printf.sprintf "%gx" (Float.round (density *. 100.) /. 100.)) ]
+
+(* A fluid image's candidates: the steps below the source's width, then the source's width itself
+   (at most 2400), never empty; and the one src names, the candidate nearest 960 px. *)
+let fluid_widths ~source =
+  let top = min source max_width in
+  let ws = List.filter (fun w -> wider ~than:w top) steps @ [ top ] in
+  let fallback =
+    List.fold_left (fun best w -> if abs (w - 960) < abs (best - 960) then w else best) top ws
+  in
+  (List.map (fun w -> (w, Printf.sprintf "%dw" w)) ws, fallback)
+
 let encoded t = t.encoded
 let seconds t = t.seconds
 let img t (p : S.page) src attrs = Hashtbl.find_opt t.imgs (p.path, src, attrs)
@@ -95,20 +115,15 @@ let run st (res : R.t) (pages : S.page list) =
           in
           match (width, A.mem attrs "srcset") with
           | _, true -> Single (variant s (Webp (min sw max_width)))
-          | Some w, false ->
-              let one = variant s (Webp (min w sw)) in
-              (* A second candidate earns its encode only when it is clearly sharper: a 301 px
-                 source for width="300" would be a second "1x". *)
-              if not (wider ~than:w (min (2 * w) sw)) then Single one
-              else
-                let two = variant s (Webp (min (2 * w) sw)) in
-                let density = float (min (2 * w) sw) /. float w in
-                Variants
-                  ( [
-                      (one, "1x");
-                      (two, Printf.sprintf "%gx" (Float.round (density *. 100.) /. 100.));
-                    ],
-                    one )
+          | Some w, false -> (
+              match
+                List.map
+                  (fun (cw, d) -> (variant s (Webp cw), d))
+                  (fixed_widths ~width:w ~source:sw)
+              with
+              | [ (one, _) ] -> Single one
+              | (one, _) :: _ as vs -> Variants (vs, one)
+              | [] -> Broken)
           | None, false ->
               if not (A.mem attrs "sizes") then
                 report
@@ -120,18 +135,9 @@ let run st (res : R.t) (pages : S.page list) =
                      ~fix:
                        "Add sizes=\"…\" with its displayed width (for example sizes=\"(min-width: \
                         960px) 50vw, 100vw\"), or width=\"…\" for a fixed size.");
-              (* The steps below the source's width, then the source's width itself (at most 2400):
-                 never empty. The fallback src is the candidate nearest 960 px. *)
-              let top = min sw max_width in
-              let at w = (variant s (Webp w), Printf.sprintf "%dw" w) in
-              let largest = at top in
-              let vs = List.map at (List.filter (fun w -> wider ~than:w top) steps) @ [ largest ] in
-              let near (v : Variant.t) = abs (v.width - 960) in
-              let fallback =
-                List.fold_left
-                  (fun best (v, _) -> if near v < near best then v else best)
-                  (fst largest) vs
-              in
+              let ws, fb = fluid_widths ~source:sw in
+              let vs = List.map (fun (w, d) -> (variant s (Webp w), d)) ws in
+              let fallback = fst (List.find (fun ((v : Variant.t), _) -> v.width = fb) vs) in
               if List.length vs = 1 then Single fallback else Variants (vs, fallback))
   in
   (* A share card's text is set in the site's own fonts: TrueType and OpenType files beside the
