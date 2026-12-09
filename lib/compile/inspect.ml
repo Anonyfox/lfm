@@ -76,6 +76,26 @@ let with_io f =
       clock = Eio.Stdenv.clock env;
     }
 
+(* What of a fetched page's files the engine loads: stylesheets, fonts, scripts, and images, which
+   pages lay out at their natural size and paint (as for a folder); an image by its extension or by
+   the type it was served with ([image], a CDN's ?w=800). *)
+let engine_loads ~image u =
+  let p = match String.index_opt u '?' with Some k -> String.sub u 0 k | None -> u in
+  Ext.styling p || Ext.scripted p || Ext.image p || image
+
+let%test "a fetched page's images reach the engine, by extension or by served type" =
+  List.for_all
+    (fun u -> engine_loads ~image:false u)
+    [
+      "https://x.dev/s.css";
+      "https://x.dev/a.js";
+      "https://x.dev/f.woff2";
+      "https://x.dev/logo.png?v=2";
+    ]
+  && engine_loads ~image:true "https://cdn.x.dev/img?id=3&w=800"
+  && (not (engine_loads ~image:false "https://cdn.x.dev/img?id=3"))
+  && not (engine_loads ~image:false "https://x.dev/about.html")
+
 let url_site ?origin ?bytes target =
   with_io @@ fun io ->
   let fetch urls = Lfm_net.Http.get io urls in
@@ -151,6 +171,7 @@ let url_site ?origin ?bytes target =
           in
           let more = fetch second in
           let table = Hashtbl.create 64 and total = ref (String.length bytes) in
+          let images = Hashtbl.create 16 in
           List.iter
             (fun (f : Lfm_net.Http.response) ->
               match f.body with
@@ -159,7 +180,13 @@ let url_site ?origin ?bytes target =
                      && !total + String.length b <= Foreign.limits.total ->
                   total := !total + String.length b;
                   Hashtbl.replace table (public f.url) b;
-                  if f.final <> "" then Hashtbl.replace table (public f.final) b
+                  if f.final <> "" then Hashtbl.replace table (public f.final) b;
+                  (* An image is one by its type, whatever its URL says (a CDN's ?w=800). *)
+                  if String.starts_with ~prefix:"image/" (String.lowercase_ascii f.content_type)
+                  then begin
+                    Hashtbl.replace images (public f.url) ();
+                    if f.final <> "" then Hashtbl.replace images (public f.final) ()
+                  end
               | _ -> ())
             (got @ more);
           let key u =
@@ -178,10 +205,7 @@ let url_site ?origin ?bytes target =
                 })
               (file u)
           in
-          let is_style u =
-            let p = match String.index_opt u '?' with Some k -> String.sub u 0 k | None -> u in
-            Ext.styling p || Ext.scripted p
-          in
+          let is_style u = engine_loads ~image:(Hashtbl.mem images u) u in
           let styles =
             Hashtbl.fold
               (fun u b acc ->

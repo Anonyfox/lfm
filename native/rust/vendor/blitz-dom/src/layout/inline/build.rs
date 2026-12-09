@@ -47,6 +47,7 @@ pub(crate) fn build_inline_layout_into(
 
     // Create a parley tree builder
     let mut builder = layout_ctx.tree_builder(font_ctx, scale, true, &parley_style);
+    builder.set_line_break_override(Some(crate::lfm_inline::GLUE));
     if let Some(style) = root_node_style.as_deref() {
         builder.set_base_direction(stylo_to_parley::base_direction(
             style.clone_direction(),
@@ -251,6 +252,31 @@ pub(crate) fn build_inline_layout_into(
                                 });
 
                             builder.push_style_span(style);
+                            // lfm: the element's start and end edges take their room in the line,
+                            // glued to its text by a word joiner (no line break on either side of
+                            // one, UAX 14 LB11), as browsers never break between a box's edge and
+                            // the text beside it.
+                            let spacer = |builder: &mut TreeBuilder<TextBrush>, end: bool| {
+                                if node.primary_styles().is_some_and(|s| crate::lfm_inline::has_side(&s, end)) {
+                                    if end {
+                                        builder.push_text("\u{2060}");
+                                    }
+                                    builder.push_inline_box(InlineBox {
+                                        id: crate::lfm_inline::id(node_id.as_u64(), end),
+                                        kind: InlineBoxKind::InFlow,
+                                        index: 0,
+                                        // Set during layout, once percentages resolve.
+                                        width: 0.0,
+                                        height: 0.0,
+                                        baseline: None,
+                                        vertical_align: Default::default(),
+                                    });
+                                    if !end {
+                                        builder.push_text("\u{2060}");
+                                    }
+                                }
+                            };
+                            spacer(builder, false);
 
                             if let Some(before_id) = node.before() {
                                 build_inline_layout_recursive(
@@ -280,6 +306,7 @@ pub(crate) fn build_inline_layout_into(
                                     &text_transform,
                                 );
                             }
+                            spacer(builder, true);
 
                             builder.pop_style_span();
                         }

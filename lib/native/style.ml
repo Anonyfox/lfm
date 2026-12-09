@@ -700,6 +700,34 @@ let%test "boxes are where things show: transforms, inline fragments, SVG interna
   && scale d ~variant:0 (at "text") = 2.
   && tw > 0. && th > 0. && dfw = 0.
 
+let%test
+    "inline padding, border and margin take room as in browsers; a border styled none takes none; \
+     an edge wraps with its word" =
+  let d =
+    styled ~props:[ "color" ]
+      "<body style=\"margin:0;font:16px sans-serif\"><p>aa<b style=\"padding:4px \
+       20px;border-left:5px solid;margin-left:10px\">x</b><i>y</i><p>aa<b style=\"border:9px \
+       none\">x</b><i>y</i><p style=\"width:100px\">word word <b style=\"padding:0 \
+       30px\">wrapped</b>"
+  in
+  let all name = List.filter (fun i -> name_of d i = name) (List.init (elements d) Fun.id) in
+  match (all "b", all "i") with
+  | [ padded; plain; wrapped ], [ after_padded; after_plain ] ->
+      let x, y, w, h = box d ~variant:2 padded and px, _, _, _ = box d ~variant:2 plain in
+      let ax, ay, _, ah = box d ~variant:2 after_padded
+      and bx, _, _, _ = box d ~variant:2 after_plain in
+      let wx, wy, ww, _ = box d ~variant:2 wrapped in
+      (* After its 10 px margin, 5 + 20 + text + 20 wide, its vertical padding around the text. *)
+      Float.abs (x -. (px +. 10.)) < 0.5
+      && Float.abs (w -. (bx -. px +. 45.)) < 1.
+      && Float.abs (y -. (ay -. 4.)) < 0.5
+      && Float.abs (h -. (ah +. 8.)) < 0.5
+      && Float.abs (ax -. (x +. w)) < 0.5
+      (* The padded word moved to the next line whole, its start edge with it. *)
+      && wx < 1.
+      && wy > 0. && ww > 60.
+  | _ -> false
+
 let%test "an element inline at one width and a block at another keeps no lines of the other" =
   let d =
     styled ~props:[ "width" ]

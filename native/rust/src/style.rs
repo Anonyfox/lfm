@@ -243,6 +243,93 @@ pub(crate) fn font_context() -> parley::FontContext {
     .clone()
 }
 
+/// The font files screenshots draw what lfm's font lacks from, in order, when the machine has them:
+/// each system's symbol, math and CJK faces (arrows, checks, stars, other scripts). Read from the
+/// standard font folders by file name: no font service, the same answer on every run.
+pub(crate) const SYSTEM_FACES: &[&str] = &[
+    // macOS
+    "/System/Library/Fonts/Apple Symbols.ttf",
+    "/System/Library/Fonts/Supplemental/STIXTwoMath.otf",
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    // Windows
+    "C:\\Windows\\Fonts\\seguisym.ttf",
+    "C:\\Windows\\Fonts\\cambria.ttc",
+    "C:\\Windows\\Fonts\\msyh.ttc",
+    "C:\\Windows\\Fonts\\malgun.ttf",
+    // Linux, found anywhere under the font folders
+    "DejaVuSans.ttf",
+    "NotoSansSymbols-Regular.ttf",
+    "NotoSansSymbols2-Regular.ttf",
+    "NotoSansMath-Regular.ttf",
+    "NotoSansCJK-Regular.ttc",
+    "Symbola.ttf",
+];
+
+/// The emoji faces, as [`SYSTEM_FACES`]: large (Apple's is 190 MB), so read only for a page that
+/// has emoji.
+const EMOJI_FACES: &[&str] = &[
+    "/System/Library/Fonts/Apple Color Emoji.ttc",
+    "C:\\Windows\\Fonts\\seguiemj.ttf",
+    "NotoColorEmoji.ttf",
+];
+
+/// The faces of `names` present, in their order.
+pub(crate) fn system_faces(names: &[&str]) -> Vec<std::path::PathBuf> {
+    use std::path::{Path, PathBuf};
+    // Linux keeps fonts in nested folders: each file name once, the first found.
+    let mut found: HashMap<String, PathBuf> = HashMap::new();
+    fn walk(dir: &Path, depth: u32, found: &mut HashMap<String, PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if depth > 0 { walk(&p, depth - 1, found); }
+            } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                found.entry(name.to_string()).or_insert(p);
+            }
+        }
+    }
+    if cfg!(target_os = "linux") {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let mut dirs = vec![PathBuf::from("/usr/share/fonts"), PathBuf::from("/usr/local/share/fonts")];
+        if let Some(h) = home { dirs.push(h.join(".local/share/fonts")); dirs.push(h.join(".fonts")); }
+        for d in dirs { walk(&d, 4, &mut found); }
+    }
+    names.iter().filter_map(|f| {
+        let p = Path::new(f);
+        if p.is_absolute() || f.contains('\\') { p.is_file().then(|| p.to_path_buf()) } else { found.get(*f).cloned() }
+    }).collect()
+}
+
+/// The font context screenshots paint with: lfm's own font first, as the checks measure, then the
+/// machine's symbol and CJK faces for what no page font and not lfm's has (↗, ✓, ★, other
+/// scripts), as a browser on that machine draws them; with `emoji`, its emoji face too. Text lfm's
+/// font covers lays out exactly as the checks measure it.
+pub(crate) fn painting_font_context(emoji: bool) -> parley::FontContext {
+    static CX: OnceLock<parley::FontContext> = OnceLock::new();
+    static EMOJI_CX: OnceLock<parley::FontContext> = OnceLock::new();
+    (if emoji { &EMOJI_CX } else { &CX }).get_or_init(|| {
+        let mut cx = parley::FontContext {
+            source_cache: SourceCache::new_shared(),
+            collection: Collection::new(CollectionOptions { shared: true, system_fonts: false }),
+        };
+        let mut families: Vec<_> = cx.collection.register_fonts(FontBlob::new(Arc::new(FALLBACK.to_vec())), None)
+            .into_iter().map(|(id, _)| id).collect();
+        let emoji_faces = if emoji { system_faces(EMOJI_FACES) } else { Vec::new() };
+        for path in system_faces(SYSTEM_FACES).into_iter().chain(emoji_faces) {
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            for (id, _) in cx.collection.register_fonts(FontBlob::new(Arc::new(bytes)), None) {
+                if !families.contains(&id) { families.push(id); }
+            }
+        }
+        for &generic in parley::fontique::GenericFamily::all() {
+            cx.collection.set_generic_families(generic, families.iter().copied());
+        }
+        cx
+    })
+    .clone()
+}
+
 /// Strings and rows, each stored once.
 #[derive(Default)]
 struct Interner { strings: Vec<String>, ids: HashMap<String, u32>, rows: Vec<Vec<u32>>, row_ids: HashMap<Vec<u32>, u32> }
@@ -413,7 +500,7 @@ struct RootLocal {
 /// the cost [`RootLocal`] saves.
 /// A character browsers draw as an emoji, from the emoji font (Unicode's Emoji_Presentation):
 /// pictographs from U+1F000 and the few older symbols that default to it (⚡, ⌛, ✅, ⭐…).
-fn emoji(c: char) -> bool {
+pub(crate) fn emoji(c: char) -> bool {
     let u = c as u32;
     (0x1F000..=0x1FAFF).contains(&u)
         || matches!(u,
@@ -428,6 +515,8 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
     let mut misses: Vec<(u32, String, String, String)> = Vec::new();
     use parley::PositionedLayoutItem;
     let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::new();
+    let mut edges: Vec<(NodeId, f64, f64, f64, f64)> = Vec::new();
+    let w_of = |w: f32| w as f64;
     let mut add = |mut id: NodeId, l: f64, t: f64, r: f64, b: f64| {
         while id != root_id {
             let Some(n) = doc.get_node(id) else { break };
@@ -488,7 +577,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                         if let Some(first) = first.filter(|f| blitz_dom::lfm_fonts::declared(f)) {
                             let font = run.run().font();
                             let used = blitz_dom::lfm_fonts::family_of_blob(font.data.id());
-                            let visible = |c: &char| !c.is_whitespace() && !c.is_control() && !matches!(*c, '\u{FFFC}' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{AD}' | '\u{FE0F}');
+                            let visible = |c: &char| !c.is_whitespace() && !c.is_control() && !matches!(*c, '\u{FFFC}' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{AD}' | '\u{FE0F}');
                             let own = used.as_deref().is_some_and(|u| u.eq_ignore_ascii_case(&first));
                             // Drawn in another font: every character the run holds. Drawn in the
                             // family's own: the characters it has no glyph for (an empty box).
@@ -505,9 +594,48 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                 }
                 PositionedLayoutItem::InlineBox(ib) => {
                     let (x0, y0) = (ib.x as f64, ib.y as f64);
-                    add(NodeId::from_u64(ib.id), x0, y0, x0 + ib.width as f64, y0 + ib.height as f64);
+                    match blitz_dom::lfm_inline::owner(ib.id) {
+                        // An inline element's edge: its border box starts or ends there, its margin
+                        // outside it.
+                        Some((el, end)) => {
+                            let el = NodeId::from_u64(el);
+                            let margin = doc.get_node(el).and_then(|n| n.primary_styles())
+                                .map_or(0.0, |s| blitz_dom::lfm_inline::side(&s, end, 0.0).0 as f64);
+                            let w = ib.width as f64;
+                            let (l, r) = if end { (x0, x0 + w - margin) } else { (x0 + margin, x0 + w) };
+                            let m = line.metrics();
+                            edges.push((el, l, r, m.block_min_coord as f64, m.block_max_coord as f64));
+                        }
+                        None => add(NodeId::from_u64(ib.id), x0, y0, x0 + w_of(ib.width), y0 + ib.height as f64),
+                    }
                 }
             }
+        }
+    }
+    // Edges widen their element and the inline elements around it; an element with no text of its
+    // own takes the line's height.
+    for (el, l, r, top, bottom) in edges {
+        let mut id = el;
+        while id != root_id {
+            let Some(n) = doc.get_node(id) else { break };
+            if n.is_non_atomic_inline() {
+                let e = spans.entry(id).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
+                e[0] = e[0].min(l);
+                e[2] = e[2].max(r);
+                if e[1] == f64::MAX { e[1] = top; e[3] = bottom; }
+            }
+            match n.parent { Some(p) => id = p, None => break }
+        }
+    }
+    // An inline element's box is its content area with its own padding and border above and below
+    // (as `getBoundingClientRect` answers; the line's height does not change).
+    for (id, e) in spans.iter_mut() {
+        if let Some(s) = doc.get_node(*id).and_then(|n| n.primary_styles()) {
+            let p = s.get_padding();
+            let px = |lp: &style::values::computed::LengthPercentage| lp.resolve(style::values::computed::Length::new(0.0)).px() as f64;
+            use blitz_dom::lfm_inline::{border, Side};
+            e[1] -= px(&p.padding_top.0) + border(&s, Side::Top) as f64;
+            e[3] += px(&p.padding_bottom.0) + border(&s, Side::Bottom) as f64;
         }
     }
     let mut spans: Vec<(NodeId, [f64; 4])> = spans.into_iter().collect();
@@ -711,10 +839,15 @@ fn measure_grounds(doc: &mut BaseDocument, ids: &[NodeId], parent: &[u32], boxes
         let mut buf = vec![0u8; (pw * ph * 4) as usize];
         renderer.render(|sc| blitz_paint::paint_region(sc, doc, SCALE, pw, ph, 0.0, top as f64), &mut buf);
         for (ti, ri, r) in list {
-            let x0 = ((r[0] as f64) * SCALE).floor().max(0.0) as u32;
-            let x1 = (((r[0] + r[2]) as f64) * SCALE).ceil().min(pw as f64) as u32;
-            let y0 = (((r[1] - top) as f64) * SCALE).floor().max(0.0) as u32;
-            let y1 = (((r[1] + r[3] - top) as f64) * SCALE).ceil().min(ph as f64) as u32;
+            // The pixels wholly under the run (it hugs its glyphs, so a pixel it only touches shows
+            // what is around it); a run thinner than a pixel takes the pixels it touches.
+            let inward = |a: f32, b: f32, len: u32| {
+                let (a, b) = ((a as f64) * SCALE, (b as f64) * SCALE);
+                let (lo, hi) = if b.floor() > a.ceil() { (a.ceil(), b.floor()) } else { (a.floor(), b.ceil()) };
+                (lo.max(0.0) as u32, hi.min(len as f64) as u32)
+            };
+            let (x0, x1) = inward(r[0], r[0] + r[2], pw);
+            let (y0, y1) = inward(r[1] - top, r[1] + r[3] - top, ph);
             if x1 <= x0 || y1 <= y0 { continue; }
             let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
             let mut lum = vec![0f32; w * h];

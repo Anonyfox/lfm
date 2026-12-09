@@ -4064,9 +4064,29 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **Text runs and inline boxes are the content area** (the font's ascent and descent around the
      baseline), where an inline background paints and browsers measure an inline box, not the line
      box with its leading. Contrast had measured the leading's ground beside an inline button.
-   - **An inline `background-image` is an engine gap** (`layout.unverified`, painting only): the
-     painter draws an inline element's background colour, not its images, so contrast there is not
-     judged until it does.
+   - **Inline boxes as browsers lay them out and paint them** (vendored blitz-dom and blitz-paint):
+     an inline element's horizontal margin, border and padding are a zero-height inline box at each
+     edge (`lfm_inline`), glued to its text by a word joiner and a line-break rule parley honours, so
+     the text around it moves over and an edge wraps with its word. Each fragment paints its shadow,
+     background (colours, gradients, images), border and radii through the block painter, its cut
+     edges straight (`box-decoration-break: slice`). The painter had drawn an inline background's
+     colour only, over the content area, without padding; layout had ignored the edges.
+   - **A border styled `none` takes no room**: Stylo keeps `border-*-width: medium` (3 px) computed
+     there; lfm's inline layout and painter read the width through the style, as browsers do.
+   - Contrast samples only the pixels wholly under a run, in the painter's scale: with runs that hug
+     their glyphs, a pixel a run only touches shows what is around it.
+   - **Screenshots use the machine's fonts** for what no page font and not lfm's covers: its symbol,
+     math and CJK faces from the standard font folders (no font service, no new dependency), its
+     emoji face only for a page with emoji. Text lfm's font covers lays out as the checks measure it.
+   - **A checked URL's images reach the engine**, as a folder's do: the fetcher kept only
+     stylesheets, fonts and scripts, so a hero image was missing from every ground contrast measured
+     on it and from every screenshot. An image counts by its extension or the type it was served
+     with.
+   - **`target-size` counts only targets that show**, as axe does: a carousel's clipped slides had
+     crowded the text link beside them (Stripe: 90, now 93 again).
+   - **`lfm tools inspect --after <ms>`**: a page's scripts run at each width up to that time after
+     load, the document written back as HTML (`script_settle`, its doctype kept) and read as any
+     page.
    - `accessible_name` names headings from their content and images from `alt` (HTML-AAM);
      `A11y.exposed_role` gives the implicit role. `Foreign.read` reads pages as `check` does
      without running a rule, for tools that read the model.

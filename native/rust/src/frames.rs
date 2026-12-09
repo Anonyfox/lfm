@@ -16,7 +16,7 @@
 //! per doc: the page's height, each frame's scroll offset with its JPEG (a blob), and the full page
 //! (a blob, its pixel size, and whether the format's height limit cut it).
 
-use crate::style::{font_context, prefs, settle_containers, elements, MemNet};
+use crate::style::{painting_font_context, prefs, settle_containers, elements, MemNet};
 use crate::util::{par_map, Blob, Frame, Writer};
 use anyrender::ImageRenderer;
 use blitz_dom::DocumentConfig;
@@ -168,7 +168,7 @@ fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options) -> DocOut
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.clone()),
         net_provider: Some(net.clone() as Arc<dyn NetProvider>),
-        font_ctx: Some(font_context()),
+        font_ctx: Some(painting_font_context(html.chars().any(crate::style::emoji))),
         viewport: Some(Viewport::new(*w, *h, 1.0, scheme)),
         html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
         ..Default::default()
@@ -192,7 +192,7 @@ fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options) -> DocOut
                 }
             }
         };
-        let setup = crate::script::Setup { base, net: net.clone(), viewport: [*w, *h], reduce: o.reduced, css_offset: 0.0, walk: Some(&mut at) };
+        let setup = crate::script::Setup { base, net: net.clone(), viewport: [*w, *h], reduce: o.reduced, css_offset: 0.0, until: crate::script::SETTLE_MS, walk: Some(&mut at) };
         doc = crate::script::run(doc, &ids, setup).0;
     }
     // Without scripts (or none that ran), the page as served.
@@ -251,7 +251,7 @@ mod tests {
         let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         let mut doc = HtmlDocument::from_html(html, DocumentConfig {
             base_url: Some("https://x.dev/".into()), net_provider: Some(net as Arc<dyn NetProvider>),
-            font_ctx: Some(font_context()), viewport: Some(Viewport::new(100, 400, 1.0, ColorScheme::Light)), ..Default::default()
+            font_ctx: Some(crate::style::font_context()), viewport: Some(Viewport::new(100, 400, 1.0, ColorScheme::Light)), ..Default::default()
         });
         doc.handle_messages();
         doc.resolve(0.0);
@@ -269,6 +269,53 @@ mod tests {
         // A sticky box inside a short section sticks only while its section is on screen.
         assert_eq!(pixel(&mut doc, 1700.0, 20), [0, 0, 204]);
         assert_eq!(pixel(&mut doc, 1900.0, 20), [204, 0, 0]);
+    }
+
+    #[test]
+    fn screenshots_lay_text_out_as_the_checks_and_draw_symbols_from_the_system() {
+        prefs();
+        // Inline-block boxes size to their text: their widths are what each context measured.
+        let width = |cx: parley::FontContext, text: &str| {
+            let html = format!(r#"<!doctype html><body style="margin:0;font:20px sans-serif"><span id=t style="display:inline-block">{text}</span>"#);
+            let mut doc = HtmlDocument::from_html(&html, DocumentConfig {
+                base_url: Some("https://x.dev/".into()), font_ctx: Some(cx),
+                viewport: Some(Viewport::new(400, 100, 1.0, ColorScheme::Light)), ..Default::default()
+            });
+            doc.resolve(0.0);
+            let id = doc.query_selector("#t").unwrap().unwrap();
+            crate::style::client_rect(&doc, id).unwrap()[2]
+        };
+        let latin = "Every word lfm's own font covers, 1234 €.";
+        assert_eq!(width(crate::style::font_context(), latin), width(painting_font_context(false), latin));
+        // With a system symbol face on this machine, ↗ is drawn from it, not as lfm's empty box.
+        if !crate::style::system_faces(crate::style::SYSTEM_FACES).is_empty() {
+            assert_ne!(width(crate::style::font_context(), "↗"), width(painting_font_context(false), "↗"));
+        }
+    }
+
+    #[test]
+    fn inline_boxes_paint_their_background_padding_and_border() {
+        prefs();
+        // A link 40 px from the left: a 2 px border, 10 px of padding, a red-to-blue gradient.
+        let html = r#"<!doctype html><html><body style="margin:0;background:#fff;font:16px sans-serif"><p style="margin:20px 0 0 40px"><a style="padding:6px 10px;border:2px solid #0c0;background:linear-gradient(90deg,#f00,#00f) padding-box;color:transparent">ab</a>"#;
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let mut doc = HtmlDocument::from_html(html, DocumentConfig {
+            base_url: Some("https://x.dev/".into()), net_provider: Some(net as Arc<dyn NetProvider>),
+            font_ctx: Some(crate::style::font_context()), viewport: Some(Viewport::new(200, 100, 1.0, ColorScheme::Light)), ..Default::default()
+        });
+        doc.handle_messages();
+        doc.resolve(0.0);
+        let mut r = anyrender_vello_cpu::VelloCpuImageRenderer::new(200, 100);
+        let mut rgba = vec![0u8; 200 * 100 * 4];
+        r.render(|sc| blitz_paint::paint_scene(sc, &mut doc, 1.0, 200, 100, 0, 0), &mut rgba);
+        let px = |x: usize, y: usize| { let i = 4 * (y * 200 + x); [rgba[i], rgba[i + 1], rgba[i + 2]] };
+        let y = 30;
+        // The border on the link's own left edge, then the gradient from its padding box's edge.
+        assert_eq!(px(40, y), [0, 204, 0]);
+        let start = px(43, y);
+        assert!(start[0] > 230 && start[2] < 25, "{start:?}");
+        // Nothing of it before the link.
+        assert_eq!(px(38, y), [255, 255, 255]);
     }
 
     #[test]

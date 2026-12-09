@@ -286,8 +286,15 @@ lfm tools shot page.html --dark --width desktop -o - | imgcat
   matched weight covers goes to the next family, never to another weight of the same one. Before,
   every ranged face was tried first whatever its weight, so an ASCII-only ExtraLight face drew an
   ExtraBold heading's letters.
-- **Not yet like a browser**: characters no font of the page covers (↗, ✓, ★) are drawn from lfm's one
-  fallback font, which has few symbols, where browsers use the system's fonts; they show as boxes.
+- **System fonts for what the page's fonts lack** (decided 2026-12-09): characters no font of the
+  page covers (↗, ✓, ★, other scripts) are drawn from the machine's symbol, math and CJK faces after
+  lfm's own font, as a browser on that machine draws them; emoji from its emoji face, read only for
+  pages that have emoji. Text lfm's font covers lays out exactly as `check` measures it. No flag: a
+  shot is for eyes, so it looks like the browser; the checks stay the same on every machine.
+- **Inline boxes painted as browsers paint them** (2026-12-09): an inline element's background
+  (colour, gradients, images), border, radius and shadow on each line it spans, its horizontal
+  padding, border and margin laid out so the text around it moves over (`box-decoration-break:
+  slice`).
 - **`lfm dev` too** (decided 2026-12-09): `/_dev/frames/<page>/` shows the same full page at each width
   above its scroll frames. Both share one layout per width; the full page is one more paint. Frames
   cannot be cut from it, because fixed elements move with every screen.
@@ -377,11 +384,13 @@ lfm tools icons logo.png --name "Acme" -o public/
 lfm tools inspect page.html h1
 lfm tools inspect https://example.com/ .cta --width phone,desktop
 lfm tools inspect page.html "main > p" --props margin,line-height
+lfm tools inspect page.html .menu --after 1000
 lfm tools inspect page.html
 ```
 
 - **With a selector**, matched as browsers match it (Stylo's own matching, `:is()`, `:has()` and
-  `:nth-child(… of S)` included), each of the first five matches at each width:
+  `:nth-child(… of S)` included), each of the first five matches at each width (the first fifty in
+  `--json`, for a program to search):
   - its role and accessible name as a screen reader announces them (`link "Get the guide"`,
     `heading level 2`, `link without a name`);
   - its box, and where it stands against the first screen: on it, cut by its bottom edge, below it
@@ -411,9 +420,11 @@ lfm tools inspect page.html
 - **Why**: an agent cannot open DevTools. This answers "why is the button under the fold on phones"
   in one call, from the same model `check` judges with. It stays in the battery (decided 2026-12-09):
   agents are a main audience, and this is the only way they can see a layout.
-- **Open**: `--after <ms>`, to inspect the page as its scripts leave it at a later time? Built
-  without it: the boxes are the page as served, the model every layout rule judges, and a note says
-  when the scripts change what renders.
+- **`--after <ms>`** (decided 2026-12-09): the page as its scripts leave it that many virtual
+  milliseconds after load, at each width (scripts answer to the screen size), read by the same model
+  as any page; with several widths, matches pair by their order on the page, and a width where the
+  scripts left fewer says so. Without it, the page as served, and a note says when its scripts
+  change what renders and that `--after 2000` shows it as they leave it.
 
 ## 6. Building it
 

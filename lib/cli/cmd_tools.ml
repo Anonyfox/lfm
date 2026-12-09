@@ -154,8 +154,15 @@ let inspect_request (p : Args.parsed) =
       (fun p -> match Lfm_native.Style.longhands [ p ] with Error e -> Some (p, e) | Ok _ -> None)
       props
   in
+  let after = Option.map int_of_string_opt (value Spec.after) in
   match (Option.map T.Inspect.parse_widths (value Spec.widths), select) with
   | Some (Error e), _ -> Error ("--width: " ^ e, "Write --width phone or --width phone,desktop.")
+  | _
+    when match after with Some (Some n) -> n < 0 || n > 60_000 | Some None -> true | None -> false
+    ->
+      Error
+        ( "--after takes milliseconds after load, from 0 to 60000.",
+          "Write --after 1000 for the page a second after it loaded." )
   | _, Some s when (not (exists page)) && exists s ->
       Error
         ( "The page comes first, then the selector.",
@@ -185,7 +192,13 @@ let inspect_request (p : Args.parsed) =
               | Some n -> Printf.sprintf "Did you mean %s?" n
               | None ->
                   "Name properties as CSS writes them, such as color, margin-top or line-height." )
-      | None -> Ok (page, select, (match w with Some (Ok l) -> Some l | _ -> None), props))
+      | None ->
+          Ok
+            ( page,
+              select,
+              (match w with Some (Ok l) -> Some l | _ -> None),
+              props,
+              Option.join after ))
 
 let run ~json (tool : Spec.tool) (p : Args.parsed) =
   let value = Args.value p in
@@ -291,9 +304,9 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
     | Inspect -> (
         match inspect_request p with
         | Error (message, fix) -> usage_error ~json "inspect" message fix
-        | Ok (page, select, widths, props) ->
+        | Ok (page, select, widths, props, after) ->
             Lfm_par.run @@ fun par ->
-            finish ~json (T.Inspect.run ~par ?origin ?base ?widths ~props ?select page))
+            finish ~json (T.Inspect.run ~par ?origin ?base ?widths ~props ?after ?select page))
 
 (* ── Tests: the command lines inspect refuses, and why ── *)
 
@@ -316,4 +329,5 @@ let%test "inspect: the selector before the page, --props alone or misspelt, pixe
          = "--props: unknown CSS property colour. | Did you mean color?"
       && Text.contains (refused [ page; "h1"; "--width"; "1280" ]) "pixels are for lfm tools shot"
       && refused [ page; "h1"; "--props"; " , " ] |> String.starts_with ~prefix:"--props names no"
-      && refused [ page; "h1"; "--props"; "inset"; "--width"; "phone" ] = "ran")
+      && refused [ page; "h1"; "--after"; "soon" ] |> String.starts_with ~prefix:"--after takes"
+      && refused [ page; "h1"; "--props"; "inset"; "--width"; "phone"; "--after"; "500" ] = "ran")

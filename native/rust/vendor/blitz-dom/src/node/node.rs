@@ -1917,6 +1917,21 @@ impl Node {
                         union(&mut line_rect, x0, y0, x1, y1);
                     }
                     PositionedLayoutItem::InlineBox(inline_box) => {
+                        // lfm: an inline element's edge widens the element's rect on its line
+                        // (its margin included: an approximation for scripts' geometry).
+                        if let Some((owner, _)) = crate::lfm_inline::owner(inline_box.id) {
+                            if is_in_target(NodeId::from_u64(owner)) {
+                                let x0 = inline_box.x;
+                                union(
+                                    &mut line_rect,
+                                    x0,
+                                    line_metrics.block_min_coord,
+                                    x0 + inline_box.width,
+                                    line_metrics.block_max_coord,
+                                );
+                            }
+                            continue;
+                        }
                         if !is_in_target(NodeId::from_u64(inline_box.id)) {
                             continue;
                         }

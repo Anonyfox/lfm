@@ -79,11 +79,10 @@ let unverified =
     "Every part of the page is one lfm can lay out and paint, so its checks cover it."
     ~help:
       "Warns for areas that use what lfm's layout engine does not lay out or paint yet (subgrid, a \
-       3D perspective, SVG filters through filter: url(), a background image on inline text), \
-       naming the element and the feature. The layout, contrast and frame checks leave those areas \
-       out rather than judge them on wrong geometry, so nothing there is verified. Check them by \
-       eye in a browser at phone and desktop width, or reach the same design without the feature; \
-       the warning goes once lfm covers it."
+       3D perspective, SVG filters through filter: url()), naming the element and the feature. The \
+       layout, contrast and frame checks leave those areas out rather than judge them on wrong \
+       geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop \
+       width, or reach the same design without the feature; the warning goes once lfm covers it."
 
 let no_script =
   Rule.define "layout.no-script" ~severity:Severity.Warning
@@ -1358,13 +1357,13 @@ let%test
           "<h1>Title</h1><div style=\"background:#1e415e;line-height:3\"><a href=/donate \
            style=\"background:#2b4f6e;color:#4d4d4d\">Donate today</a></div>")
        "layout.contrast" "(#4d4d4d on #2b4f6e)"
-  (* An inline background image is not painted yet: unverified, never judged on the wrong ground. *)
+  (* An inline element's own gradient is the ground its text stands on, as painted. *)
   && says
        (page
-          "<h1>Title</h1><div style=\"background:#1e415e;line-height:3\"><a href=/donate \
-           style=\"background:linear-gradient(#ffdf76,#ffd343);color:#4d4d4d\">Donate \
-           today</a></div>")
-       "layout.unverified" "a background image on inline text"
+          "<h1>Title</h1><div style=\"background:#fff;line-height:3\"><a href=/donate \
+           style=\"background:linear-gradient(#2b4f6e,#1e415e);color:#4d4d4d;padding:4px \
+           12px\">Donate today</a></div>")
+       "layout.contrast" "#4d4d4d on an image or gradient"
   && quiet
        (page
           "<h1>Title</h1><div style=\"background:#1e415e;line-height:3\"><a href=/donate \

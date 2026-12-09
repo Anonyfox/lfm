@@ -68,6 +68,10 @@ pub extern "C" fn lfm_frames_render(req: *const u8, len: usize, out_len: *mut us
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_style_compute(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, style::compute) }
 
+/// `lfm tools inspect --after`: pages as their scripts leave them (see `script.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_script_settle(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, script::settle) }
+
 /// Every pattern's matches in every text, for the copy rules (see `regex.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_regex_scan(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, regex::scan) }

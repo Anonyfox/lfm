@@ -700,7 +700,16 @@ let accessibility : audit list =
             Styles.get c v i Styles.Display = "inline"
             && (let p = Dom.parent d i in p >= 0 && String.length (String.trim (Dom.text d p)) > String.length (String.trim (Dom.text d i)))
           in
-          let boxes = List.map (fun j -> (j, Styles.box c v j)) ts in
+          (* Only what shows is a target (axe's visible-on-screen): a box its ancestors clip
+             away, as a carousel's other slides, is neither judged nor in the way. *)
+          let m = Frames.make c v in
+          let boxes =
+            List.filter_map
+              (fun j ->
+                let b = Styles.box c v j in
+                if Frames.visible m j b = None then None else Some (j, b))
+              ts
+          in
           judge_each boxes (fun (i, (x, y, w, h)) ->
               if w <= 0. || h <= 0. || (w >= 24. && h >= 24.) || inline_in_text i then None
               else
@@ -1225,7 +1234,10 @@ let%test "audits: each failure named under its audit, a clean page at 100 in eve
   && (let pair gap =
         Printf.sprintf {|<meta name=viewport content="width=device-width"><style>button{display:block;width:16px;height:16px;padding:0;border:0;margin-bottom:%dpx}</style></head><main><h1>T</h1><button aria-label=A></button><button aria-label=B></button></main>|} gap
       in
-      expect true "target-size" (pair 2) && expect false "target-size" (pair 40))
+      expect true "target-size" (pair 2) && expect false "target-size" (pair 40)
+      (* A slide its carousel clips away is not in the way. *)
+      && expect false "target-size"
+           {|<meta name=viewport content="width=device-width"><style>button{display:block;width:16px;height:16px;padding:0;border:0;margin-bottom:2px}</style></head><main><h1>T</h1><button aria-label=A></button><div style="height:0;overflow:hidden"><button aria-label=B></button></div></main>|})
   [@@ocamlformat "disable"]
 
 let%test "scores: a failing heavy audit lowers its category by its weight" =

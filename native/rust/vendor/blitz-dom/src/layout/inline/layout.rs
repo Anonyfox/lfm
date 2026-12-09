@@ -520,6 +520,18 @@ impl LayoutPassState<'_> {
         let inline_box_count = inline_layout.layout.inline_boxes().len();
         for index in 0..inline_box_count {
             inline_layout.layout.edit_inline_box(index, |ibox| {
+                // lfm: an inline element's edge (see lfm_inline): its margin, border and padding.
+                if let Some((owner, end)) = crate::lfm_inline::owner(ibox.id) {
+                    let cb = inputs.parent_size.width.unwrap_or(0.0);
+                    let (m, b, p) = self.nodes[NodeId::from_u64(owner)]
+                        .primary_styles()
+                        .map(|s| crate::lfm_inline::side(&s, end, cb))
+                        .unwrap_or_default();
+                    ibox.width = ((m + b + p) * scale).max(0.0);
+                    ibox.height = 0.0;
+                    ibox.baseline = None;
+                    return;
+                }
                 let style = self.child_layout_style(&self.nodes[NodeId::from_u64(ibox.id)]);
                 let margin = style
                     .margin()
@@ -636,6 +648,9 @@ impl LayoutPassState<'_> {
                     AvailableSpace::MinContent => {
                         let mut width: f32 = 0.0;
                         for ibox in inline_layout.layout.inline_boxes() {
+                            if crate::lfm_inline::owner(ibox.id).is_some() {
+                                continue;
+                            }
                             let (is_floated, width_style, margin) = {
                                 let style =
                                     self.child_layout_style(&self.nodes[NodeId::from_u64(ibox.id)]);
@@ -674,6 +689,9 @@ impl LayoutPassState<'_> {
                         let mut right_band: f32 = 0.0;
                         let mut width: f32 = 0.0;
                         for ibox in inline_layout.layout.inline_boxes() {
+                            if crate::lfm_inline::owner(ibox.id).is_some() {
+                                continue;
+                            }
                             let (float, clear, width_style, margin) = {
                                 let style =
                                     self.child_layout_style(&self.nodes[NodeId::from_u64(ibox.id)]);
@@ -1130,6 +1148,11 @@ impl LayoutPassState<'_> {
                     line_has_in_flow_content |= run.advance() > 0.0;
                 }
                 if let parley::layout::PositionedLayoutItem::InlineBox(ibox) = item {
+                    // lfm: an inline element's edge has no node to place; its room is content.
+                    if crate::lfm_inline::owner(ibox.id).is_some() {
+                        line_has_in_flow_content |= ibox.width > 0.0;
+                        continue;
+                    }
                     let order = ibox_order;
                     ibox_order += 1;
                     if inputs.run_mode == RunMode::PerformLayout {

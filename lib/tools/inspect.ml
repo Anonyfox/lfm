@@ -257,12 +257,243 @@ let nearest d sel =
   in
   List.filteri (fun k _ -> k < 5) near
 
-(* ── The run ── *)
-
 let shown_at = 5
+let json_at = 50
 let listed_at = 15
 
-let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) ?select input =
+(* ── One width's view ── *)
+
+(* The page at one width: as served (every width shares that model), or with [--after] as its
+   scripts left it at that width. *)
+type view = {
+  w : width;
+  c : Ctx.t;
+  m : Fr.t;
+  styles : Lfm_native.Style.doc option;
+  scripted : bool;  (** This view is the page as its scripts left it. *)
+}
+
+let view ?(scripted = false) w (page : Lfm_check.Page.t) =
+  let c = Ctx.make page in
+  { w; c; m = Fr.make c (variant w); styles = page.styles; scripted }
+
+(* One match at one width: its lines and its JSON. *)
+let element_at ~props v i =
+  let c = v.c and m = v.m and w = v.w in
+  let d = Ctx.dom c in
+  let vr = variant w in
+  if not (S.rendered c vr i) then
+    ( [ label w ^ "not rendered: " ^ hider c vr i ],
+      `Assoc
+        [
+          ("width", `String (width_name w));
+          ("rendered", `Bool false);
+          ("why", `String (hider c vr i));
+        ] )
+  else
+    let ((x, y, bw, bh) as b) = S.box c vr i in
+    let where = place m c vr i in
+    let values = if props = [] then key_values c vr i else asked_values v.styles w i in
+    let ct = contrast c vr i in
+    let glyphs = match v.styles with Some doc -> Lfm_native.Style.glyphs doc | None -> [] in
+    let missing =
+      List.filter_map
+        (fun (g : Lfm_native.Style.glyph) ->
+          if g.el >= i && g.el <= Dom.last d i then
+            Some
+              (Printf.sprintf "%s has no glyph for %s: %s draws them" (Text.quote g.first) g.chars
+                 (if g.drawn = "" then "lfm's fallback font" else Text.quote g.drawn))
+          else None)
+        glyphs
+    in
+    let pad = String.make (column + 2) ' ' in
+    ( Printf.sprintf "%s%s · %s" (label w) (box_text b) where
+      :: List.map
+           (fun l -> pad ^ l)
+           (values
+           @ (match (ct, Fr.gap m i) with
+             | Some x, _ -> [ contrast_text x ]
+             | None, Some g when not g.geometry ->
+                 [
+                   Printf.sprintf
+                     "in an area lfm cannot paint exactly yet (%s): its contrast is not judged"
+                     g.feature;
+                 ]
+             | None, _ -> [])
+           @ missing),
+      `Assoc
+        ([
+           ("width", `String (width_name w));
+           ("rendered", `Bool true);
+           ("box", `List [ `Float x; `Float y; `Float bw; `Float bh ]);
+           ("firstScreen", `Bool (L.on_first_screen m c vr i));
+           ("where", `String where);
+           ("values", `List (List.map (fun s -> `String s) values));
+         ]
+        @ (match ct with
+          | Some x ->
+              [
+                ( "contrast",
+                  `Assoc
+                    [
+                      ("ratio", `Float x.ratio);
+                      ("need", `Float x.need);
+                      ("colors", `String (x.said ()));
+                    ] );
+              ]
+          | None -> [])
+        @ if missing = [] then [] else [ ("glyphs", `List (List.map (fun s -> `String s) missing)) ]
+        ) )
+
+(* What one width's first screen shows: headings, ways to act and images, each once (an image or
+   heading inside a listed link is the link's), and whether the page scrolls sideways. *)
+let first_screen v =
+  let c = v.c and m = v.m and w = v.w in
+  let d = Ctx.dom c in
+  let vr = variant w in
+  let unseen i = Lfm_check.Readable.never_shown (Dom.name d i) (Dom.attrs d i) in
+  let items = ref [] and inside = ref (-1) in
+  for i = 0 to Dom.length d - 1 do
+    let kind =
+      match Dom.name d i with
+      | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" -> true
+      | "img" | "video" -> true
+      | "svg" ->
+          let _, _, bw, bh = S.box c vr i in
+          bw >= 48. && bh >= 48.
+      | _ -> L.control d i
+    in
+    (* An unverified box is listed only where it stands, never assumed shown. *)
+    let shows () =
+      match Fr.gap m i with
+      | Some g when g.geometry ->
+          let vw, vh = Fr.viewport m in
+          let x, y, bw, bh = S.box c vr i in
+          x < vw && x +. bw > 0. && y < vh && y +. bh > 0. && L.legible m c vr i
+      | _ -> L.on_first_screen m c vr i
+    in
+    if kind && i > !inside && S.rendered c vr i && (not (unseen i)) && shows () then begin
+      items := i :: !items;
+      if L.control d i then inside := Dom.last d i
+    end
+  done;
+  let items = List.rev !items in
+  let heading = List.exists (fun i -> Dom.name d i = "h1") items
+  and action = List.exists (L.control d) items in
+  let width, culprits = L.wide c vr in
+  let line i =
+    Printf.sprintf "  %s%s · %s%s" (Dom.label d i)
+      (match announced c i with "" -> "" | a -> " " ^ a)
+      (box_text (S.box c vr i))
+      (match Fr.gap m i with
+      | Some g when g.geometry -> " (unverified: " ^ g.feature ^ ")"
+      | _ -> "")
+  in
+  let lines =
+    (screen w ^ ", the first screen:")
+    :: List.map line (List.filteri (fun k _ -> k < listed_at) items)
+    @ (if List.length items > listed_at then
+         [ Printf.sprintf "  and %d more" (List.length items - listed_at) ]
+       else [])
+    @ (if heading then [] else [ "  no h1 shows: layout.first-screen reports it" ])
+    @ (if action then [] else [ "  no link, button or field shows: layout.first-screen reports it" ])
+    @
+    match culprits with
+    | [] -> []
+    | (i, a, b) :: _ ->
+        [
+          Printf.sprintf "  scrolls sideways: %s px wide, widest %s (%s to %s px)" (px width)
+            (Dom.label d i) (px a) (px b);
+        ]
+  in
+  ( lines,
+    `Assoc
+      [
+        ("width", `String (width_name w));
+        ( "shows",
+          `List
+            (List.map
+               (fun i ->
+                 let x, y, bw, bh = S.box c vr i in
+                 `Assoc
+                   [
+                     ("element", `String (Dom.label d i));
+                     ("role", `String (A.exposed_role c i));
+                     ("name", `String (Text.squash (A.accessible_name c i)));
+                     ("box", `List [ `Float x; `Float y; `Float bw; `Float bh ]);
+                   ])
+               items) );
+        ("h1", `Bool heading);
+        ("action", `Bool action);
+        ("pageWidth", `Float width);
+      ] )
+
+(* ── The run ── *)
+
+(* Each width's view: the page as served, or with [after] as its scripts leave it there (one
+   style pass for all the widths' snapshots). The findings are what kept a page from being read. *)
+let views ~par ~after ~select ~props ~widths (site : F.site) (page : Lfm_check.Page.t) =
+  match after with
+  | None -> (List.map (fun w -> view w page) widths, [])
+  | Some ms -> (
+      let served = List.hd site.pages in
+      let docs =
+        List.map
+          (fun w ->
+            let x, y = S.size (variant w) in
+            ( w,
+              { Lfm_native.Paint.html = served.bytes; base = served.served; width = x; height = y }
+            ))
+          widths
+      in
+      match Lfm_native.Script.settle ~paths:site.paths ~files:site.styles ~after:ms docs with
+      | Error e ->
+          ( List.map (fun w -> view w page) widths,
+            [
+              Rule.report Lfm_compile.Compile_rules.engine
+                ("The script engine failed: " ^ e)
+                ~fix:"Report this to lfm with the page; these are the page as served.";
+            ] )
+      | Ok settled ->
+          let snapshot w = match List.assoc_opt w settled with Some (Ok s) -> s | _ -> None in
+          let failed =
+            List.filter_map
+              (fun (_, r) ->
+                match r with
+                | Error e ->
+                    Some
+                      (Rule.report Lfm_compile.Compile_rules.engine
+                         ("The page's scripts could not run: " ^ e)
+                         ~fix:"Report this to lfm with the page; that width is the page as served.")
+                | Ok _ -> None)
+              settled
+          in
+          let snapshots =
+            List.filter_map (fun w -> Option.map (fun s -> (w, s)) (snapshot w)) widths
+          in
+          let key w = served.file ^ "#" ^ width_name w in
+          let read, pages, _ =
+            F.read ~par ?select ~props
+              {
+                site with
+                pages =
+                  List.map (fun (w, html) -> { served with file = key w; bytes = html }) snapshots;
+              }
+          in
+          let page_of w = List.find_opt (fun (p : Lfm_check.Page.t) -> p.file = key w) pages in
+          ( List.map
+              (fun w ->
+                match page_of w with
+                | Some p when p.styles <> None ->
+                    view ~scripted:true w { p with file = served.file }
+                | _ -> view w page)
+              widths,
+            failed
+            @ List.filter (fun (f : Diagnostic.t) -> Rule_id.to_string f.rule <> "html.syntax") read
+          ))
+
+let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) ?after ?select input
+    =
   let t0 = Unix.gettimeofday () in
   let fail ds next = Tool.failed "tools inspect" ds ~next in
   let elapsed () = (Unix.gettimeofday () -. t0) *. 1000. in
@@ -283,7 +514,7 @@ let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) 
       let repaired, read =
         List.partition (fun (f : Diagnostic.t) -> Rule_id.to_string f.rule = "html.syntax") read
       in
-      let notes =
+      let repaired =
         List.map
           (fun (f : Diagnostic.t) ->
             let m = f.message in
@@ -297,29 +528,34 @@ let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) 
       | [] -> fail read "give lfm tools inspect a page it can read"
       | page :: _ when page.styles = None -> fail read "report it to lfm with the page"
       | page :: _ -> (
-          let c = Ctx.make page in
-          let d = Ctx.dom c in
-          let styles = page.styles in
-          let models = List.map (fun w -> (w, Fr.make c (variant w))) widths in
-          let glyphs = match styles with Some doc -> Lfm_native.Style.glyphs doc | None -> [] in
-          (* What scripts change, which these boxes (the page as served) do not show. *)
+          let views, more = views ~par ~after ~select ~props ~widths site page in
+          let read = read @ more in
+          let first = List.hd views in
+          let d = Ctx.dom first.c in
+          (* How these boxes relate to the page's scripts. *)
           let notes =
-            notes
+            repaired
             @
-            match S.script c with
-            | Some s when fst s.off <> fst s.on || snd s.off <> snd s.on ->
-                [
-                  Printf.sprintf
-                    "its scripts change what renders (%d words before they run, %d after): these \
-                     are the page as served"
-                    (fst s.off) (fst s.on);
-                ]
-            | _ -> []
+            match after with
+            | Some ms when List.exists (fun v -> v.scripted) views ->
+                [ Printf.sprintf "the page as its scripts leave it %d ms after load" ms ]
+            | Some _ -> [ "the page has no scripts: as served" ]
+            | None -> (
+                match S.script first.c with
+                | Some s when fst s.off <> fst s.on || snd s.off <> snd s.on ->
+                    [
+                      Printf.sprintf
+                        "its scripts change what renders (%d words before they run, %d after): \
+                         these are the page as served (--after 2000 shows it as they leave it)"
+                        (fst s.off) (fst s.on);
+                    ]
+                | _ -> [])
           in
           let at = String.concat ", " (List.map width_name widths) in
           match select with
           | Some sel -> (
-              match Option.bind styles Lfm_native.Style.selected with
+              let matched v = Option.bind v.styles Lfm_native.Style.selected in
+              match matched first with
               | Some (Error _) ->
                   Tool.make
                     (Report.make "tools inspect"
@@ -335,239 +571,120 @@ let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) 
                                   p:first-of-type, quoted for the shell.";
                            ])
                        ~next:"run it again with a valid selector")
-              | None | Some (Ok []) ->
-                  let near = nearest d sel in
-                  Tool.make
-                    (Report.make "tools inspect"
-                       ~headline:(Text.quote sel ^ " matches nothing")
-                       ~findings:
-                         (read
-                         @ [
-                             Rule.report Tool_rules.inspect
-                               (Printf.sprintf "No element of %s matches %s." page.file
-                                  (Text.quote sel))
-                               ~fix:
-                                 (match near with
-                                 | [] ->
-                                     "Check the selector against the page's markup; lfm tools \
-                                      inspect without a selector lists what the first screen \
-                                      shows."
-                                 | l -> "The page has " ^ String.concat ", " l ^ ".");
-                           ])
-                       ~data:[ ("selector", `String sel); ("matches", `Int 0) ]
-                       ~next:
-                         (match near with
-                         | n :: _ ->
-                             Printf.sprintf "lfm tools inspect %s %s" (Text.shell input)
-                               (Text.shell n)
-                         | [] -> "run it again with a selector the page has"))
-              | Some (Ok matched) ->
-                  let total = List.length matched in
-                  let one i =
-                    let head =
-                      match announced c i with
-                      | "" -> Dom.label d i
-                      | a -> Dom.label d i ^ " · " ^ a
-                    in
-                    let per =
-                      List.map
-                        (fun (w, m) ->
-                          let v = variant w in
-                          if not (S.rendered c v i) then
-                            ( [ label w ^ "not rendered: " ^ hider c v i ],
-                              `Assoc
-                                [
-                                  ("width", `String (width_name w));
-                                  ("rendered", `Bool false);
-                                  ("why", `String (hider c v i));
-                                ] )
-                          else
-                            let b = S.box c v i in
-                            let x, y, bw, bh = b in
-                            let where = place m c v i in
-                            let values =
-                              if props = [] then key_values c v i else asked_values styles w i
-                            in
-                            let ct = contrast c v i in
-                            let missing =
-                              List.filter_map
-                                (fun (g : Lfm_native.Style.glyph) ->
-                                  if g.el >= i && g.el <= Dom.last d i then
-                                    Some
-                                      (Printf.sprintf "%s has no glyph for %s: %s draws them"
-                                         (Text.quote g.first) g.chars
-                                         (if g.drawn = "" then "lfm's fallback font"
-                                          else Text.quote g.drawn))
-                                  else None)
-                                glyphs
-                            in
-                            let pad = String.make (column + 2) ' ' in
-                            ( Printf.sprintf "%s%s · %s" (label w) (box_text b) where
-                              :: List.map
-                                   (fun l -> pad ^ l)
-                                   (values
-                                   @ (match (ct, Fr.gap m i) with
-                                     | Some x, _ -> [ contrast_text x ]
-                                     | None, Some g when not g.geometry ->
-                                         [
-                                           Printf.sprintf
-                                             "in an area lfm cannot paint exactly yet (%s): its \
-                                              contrast is not judged"
-                                             g.feature;
-                                         ]
-                                     | None, _ -> [])
-                                   @ missing),
-                              `Assoc
-                                ([
-                                   ("width", `String (width_name w));
-                                   ("rendered", `Bool true);
-                                   ("box", `List [ `Float x; `Float y; `Float bw; `Float bh ]);
-                                   ("firstScreen", `Bool (L.on_first_screen m c v i));
-                                   ("where", `String where);
-                                   ("values", `List (List.map (fun s -> `String s) values));
-                                 ]
-                                @ (match ct with
-                                  | Some x ->
-                                      [
-                                        ( "contrast",
-                                          `Assoc
-                                            [
-                                              ("ratio", `Float x.ratio);
-                                              ("need", `Float x.need);
-                                              ("colors", `String (x.said ()));
-                                            ] );
-                                      ]
-                                  | None -> [])
-                                @
-                                if missing = [] then []
-                                else [ ("glyphs", `List (List.map (fun s -> `String s) missing)) ])
-                            ))
-                        models
-                    in
-                    ( head :: List.concat_map fst per,
-                      `Assoc
-                        [
-                          ("element", `String (Dom.label d i));
-                          ("role", `String (A.exposed_role c i));
-                          ("name", `String (Text.squash (A.accessible_name c i)));
-                          ("at", `List (List.map snd per));
-                        ] )
+              | _ ->
+                  (* Each width's matches; with --after the widths may differ, and the k-th
+                     match of each is paired. *)
+                  let per =
+                    List.map (fun v -> (v, match matched v with Some (Ok l) -> l | _ -> [])) views
                   in
-                  let shown = List.filteri (fun k _ -> k < shown_at) matched |> List.map one in
-                  let body =
-                    List.concat_map fst shown
-                    @ (if total > shown_at then
-                         [
-                           Printf.sprintf
-                             "and %d more: narrow the selector (a parent, :nth-of-type) to see them"
-                             (total - shown_at);
-                         ]
-                       else [])
-                    @ notes
-                  in
-                  Tool.make ~body
-                    (Report.make "tools inspect"
-                       ~headline:
-                         (Printf.sprintf "%s matches %d element%s · %s · %.0f ms" (Text.quote sel)
-                            total
-                            (if total = 1 then "" else "s")
-                            at (elapsed ()))
-                       ~findings:read
-                       ~data:
-                         [
-                           ("selector", `String sel);
-                           ("matches", `Int total);
-                           ("elements", `List (List.map snd shown));
-                         ]
-                       ~next:"change the page and run it again to see the effect"))
-          | None ->
-              (* What the first screen shows at each width: headings, ways to act and images, each
-                 once (an image or heading inside a listed link is the link's), and whether the
-                 page scrolls sideways. *)
-              let per =
-                List.map
-                  (fun (w, m) ->
-                    let v = variant w in
-                    let unseen i = Lfm_check.Readable.never_shown (Dom.name d i) (Dom.attrs d i) in
-                    let items = ref [] and inside = ref (-1) in
-                    for i = 0 to Dom.length d - 1 do
-                      let kind =
-                        match Dom.name d i with
-                        | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" -> true
-                        | "img" | "video" -> true
-                        | "svg" ->
-                            let _, _, bw, bh = S.box c v i in
-                            bw >= 48. && bh >= 48.
-                        | _ -> L.control d i
+                  let counts = List.map (fun (_, l) -> List.length l) per in
+                  let total = List.fold_left max 0 counts in
+                  if total = 0 then
+                    let near = nearest d sel in
+                    Tool.make ~body:notes
+                      (Report.make "tools inspect"
+                         ~headline:(Text.quote sel ^ " matches nothing")
+                         ~findings:
+                           (read
+                           @ [
+                               Rule.report Tool_rules.inspect
+                                 (Printf.sprintf "No element of %s matches %s." page.file
+                                    (Text.quote sel))
+                                 ~fix:
+                                   (match near with
+                                   | [] ->
+                                       "Check the selector against the page's markup; lfm tools \
+                                        inspect without a selector lists what the first screen \
+                                        shows."
+                                   | l -> "The page has " ^ String.concat ", " l ^ ".");
+                             ])
+                         ~data:[ ("selector", `String sel); ("matches", `Int 0) ]
+                         ~next:
+                           (match near with
+                           | n :: _ ->
+                               Printf.sprintf "lfm tools inspect %s %s" (Text.shell input)
+                                 (Text.shell n)
+                           | [] -> "run it again with a selector the page has"))
+                  else
+                    let one k =
+                      let head =
+                        List.find_map
+                          (fun (v, l) ->
+                            Option.map
+                              (fun i ->
+                                let d = Ctx.dom v.c in
+                                ( (match announced v.c i with
+                                  | "" -> Dom.label d i
+                                  | a -> Dom.label d i ^ " · " ^ a),
+                                  `Assoc
+                                    [
+                                      ("element", `String (Dom.label d i));
+                                      ("role", `String (A.exposed_role v.c i));
+                                      ("name", `String (Text.squash (A.accessible_name v.c i)));
+                                    ] ))
+                              (List.nth_opt l k))
+                          per
                       in
-                      (* An unverified box is listed only where it stands, never assumed shown. *)
-                      let shows () =
-                        match Fr.gap m i with
-                        | Some g when g.geometry ->
-                            let vw, vh = Fr.viewport m in
-                            let x, y, bw, bh = S.box c v i in
-                            x < vw && x +. bw > 0. && y < vh && y +. bh > 0. && L.legible m c v i
-                        | _ -> L.on_first_screen m c v i
+                      let widths =
+                        List.map
+                          (fun (v, l) ->
+                            match List.nth_opt l k with
+                            | Some i -> element_at ~props v i
+                            | None ->
+                                ( [
+                                    label v.w ^ "not in the page at this width once its scripts ran";
+                                  ],
+                                  `Assoc
+                                    [
+                                      ("width", `String (width_name v.w)); ("present", `Bool false);
+                                    ] ))
+                          per
                       in
-                      if kind && i > !inside && S.rendered c v i && (not (unseen i)) && shows ()
-                      then begin
-                        items := i :: !items;
-                        if L.control d i then inside := Dom.last d i
-                      end
-                    done;
-                    let items = List.rev !items in
-                    let heading = List.exists (fun i -> Dom.name d i = "h1") items
-                    and action = List.exists (L.control d) items in
-                    let width, culprits = L.wide c v in
-                    let line i =
-                      Printf.sprintf "  %s%s · %s%s" (Dom.label d i)
-                        (match announced c i with "" -> "" | a -> " " ^ a)
-                        (box_text (S.box c v i))
-                        (match Fr.gap m i with
-                        | Some g when g.geometry -> " (unverified: " ^ g.feature ^ ")"
-                        | _ -> "")
+                      let line, json = Option.get head in
+                      ( line :: List.concat_map fst widths,
+                        match json with
+                        | `Assoc l -> `Assoc (l @ [ ("at", `List (List.map snd widths)) ])
+                        | j -> j )
                     in
-                    let lines =
-                      (screen w ^ ", the first screen:")
-                      :: List.map line (List.filteri (fun k _ -> k < listed_at) items)
-                      @ (if List.length items > listed_at then
-                           [ Printf.sprintf "  and %d more" (List.length items - listed_at) ]
+                    (* Five read; fifty in the JSON, for a program to search. *)
+                    let listed = List.init (min total json_at) one in
+                    let shown = List.filteri (fun k _ -> k < shown_at) listed in
+                    let body =
+                      List.concat_map fst shown
+                      @ (if total > shown_at then
+                           [
+                             Printf.sprintf
+                               "and %d more: narrow the selector (a parent, :nth-of-type) to see \
+                                them"
+                               (total - shown_at);
+                           ]
                          else [])
-                      @ (if heading then [] else [ "  no h1 shows: layout.first-screen reports it" ])
-                      @ (if action then []
-                         else [ "  no link, button or field shows: layout.first-screen reports it" ])
-                      @
-                      match culprits with
-                      | [] -> []
-                      | (i, a, b) :: _ ->
-                          [
-                            Printf.sprintf "  scrolls sideways: %s px wide, widest %s (%s to %s px)"
-                              (px width) (Dom.label d i) (px a) (px b);
-                          ]
+                      @ notes
                     in
-                    ( lines,
-                      `Assoc
-                        [
-                          ("width", `String (width_name w));
-                          ( "shows",
-                            `List
-                              (List.map
-                                 (fun i ->
-                                   let x, y, bw, bh = S.box c v i in
-                                   `Assoc
-                                     [
-                                       ("element", `String (Dom.label d i));
-                                       ("role", `String (A.exposed_role c i));
-                                       ("name", `String (Text.squash (A.accessible_name c i)));
-                                       ("box", `List [ `Float x; `Float y; `Float bw; `Float bh ]);
-                                     ])
-                                 items) );
-                          ("h1", `Bool heading);
-                          ("action", `Bool action);
-                          ("pageWidth", `Float width);
-                        ] ))
-                  models
-              in
+                    let matches =
+                      if List.for_all (( = ) total) counts then
+                        Printf.sprintf "%d element%s" total (if total = 1 then "" else "s")
+                      else
+                        String.concat ", "
+                          (List.map2
+                             (fun (v, _) n -> Printf.sprintf "%d at %s" n (width_name v.w))
+                             per counts)
+                    in
+                    Tool.make ~body
+                      (Report.make "tools inspect"
+                         ~headline:
+                           (Printf.sprintf "%s matches %s · %s · %.0f ms" (Text.quote sel) matches
+                              at (elapsed ()))
+                         ~findings:read
+                         ~data:
+                           [
+                             ("selector", `String sel);
+                             ("matches", `Int total);
+                             ("elements", `List (List.map snd listed));
+                           ]
+                         ~next:"change the page and run it again to see the effect"))
+          | None ->
+              let per = List.map first_screen views in
               Tool.make
                 ~body:(List.concat_map fst per @ notes)
                 (Report.make "tools inspect"
@@ -580,11 +697,11 @@ let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) 
 
 (* ── Tests: a page on disk, read as the command reads it ── *)
 
-let%fixture inspect ?props ?select ?widths html =
+let%fixture inspect ?props ?after ?select ?widths html =
   Lfm_testkit.with_temp_dir "lfm-tools-inspect" (fun dir ->
       let f = Filename.concat dir "page.html" in
       Out_channel.with_open_bin f (fun oc -> output_string oc html);
-      run ~par:Lfm_par.sequential ?props ?select ?widths f)
+      run ~par:Lfm_par.sequential ?props ?after ?select ?widths f)
 
 let%fixture page =
   "<!doctype html><html lang=en><head><title>t</title><style>body{margin:0;font:16px/1.5 \
@@ -642,15 +759,20 @@ let%test "without a selector: the first screen's headings, ways to act and image
   && Text.contains body "desktop 1440×900, the first screen:"
   && Text.contains body "<a.cta> link \"Get the guide\""
 
-let%test "an area lfm cannot paint yet is named, its contrast not judged" =
-  let t =
-    inspect ~select:"a" ~widths:[ Phone ]
-      "<!doctype html><html lang=en><title>t</title><p><a href=/ \
-       style=\"background:linear-gradient(#fd3,#fd3)\">Donate today</a>"
-  in
-  Text.contains (String.concat "\n" t.body)
-    "in an area lfm cannot paint exactly yet (a background image on inline text): its contrast is \
-     not judged"
+let%test "an inline gradient is the ground its text is judged on; an area lfm cannot paint is named"
+    =
+  let body select html = String.concat "\n" (inspect ~select ~widths:[ Phone ] html).body in
+  Text.contains
+    (body "a"
+       "<!doctype html><html lang=en><title>t</title><p><a href=/ \
+        style=\"background:linear-gradient(#fd3,#fd3);color:#333;padding:4px 12px\">Donate \
+        today</a>")
+    "(#333333 on an image or gradient, as dark as #dedede in places), needs 4.5:1"
+  && Text.contains
+       (body "p"
+          "<!doctype html><html lang=en><title>t</title><p style=\"filter:url(#x)\">Grey words")
+       "in an area lfm cannot paint exactly yet (SVG filters (filter: url())): its contrast is not \
+        judged"
 
 let%test
     "the first screen: a link without a name says so; an unverified box is listed only where it \
@@ -668,6 +790,32 @@ let%test
   && Text.contains body "\"Near\""
   && Text.contains body "(unverified: subgrid)"
   && not (Text.contains body "\"Far\"")
+
+let%test
+    "--after: the page as its scripts leave it at each width, matches paired by their order; \
+     without, a note says the scripts change it" =
+  let page =
+    "<!doctype html><html \
+     lang=en><title>t</title><style>body{margin:0}.b{display:none;height:50px}.b.on{display:block}</style><div \
+     class=b>Offer</div><a class=cta href=/buy>Buy</a><script>setTimeout(() => \
+     document.querySelector('.b').classList.add('on'), 800); if (innerWidth > 700) \
+     document.body.append(Object.assign(document.createElement('a'), { className: 'cta', href: \
+     '/m', textContent: 'More' }));</script>"
+  in
+  let body (t : Tool.t) = String.concat "\n" t.body in
+  let served = inspect ~select:".cta" ~widths:[ Phone; Desktop ] page in
+  let early = inspect ~after:100 ~select:".cta" ~widths:[ Phone; Desktop ] page in
+  let late = inspect ~after:1000 ~select:".cta" ~widths:[ Phone; Desktop ] page in
+  Text.contains (body served) "phone 390×844     0,0 "
+  && Text.contains (body served) "--after 2000 shows it as they leave it"
+  && Text.contains (body early) "phone 390×844     0,0 "
+  && Text.contains (body late) "phone 390×844     0,50 "
+  && Text.contains (body late)
+       "phone 390×844     not in the page at this width once its scripts ran"
+  && Text.contains
+       (Option.value ~default:"" late.report.headline)
+       "matches 1 at phone, 2 at desktop"
+  && Text.contains (body late) "the page as its scripts leave it 1000 ms after load"
 
 let%test "widths by name only, each once" =
   parse_widths "phone, Desktop,phone" = Ok [ Phone; Desktop ]

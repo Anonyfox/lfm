@@ -1072,6 +1072,141 @@ impl ElementCx<'_, '_> {
         }
     }
 
+    /// lfm: each inline element's fragment on each line, painted as browsers paint it: its box
+    /// shadow, background (colour, gradients, images) and border with their radii, over its border
+    /// box there. That is the content area of its text (the font's ascent and descent around the
+    /// baseline) with its own padding and border above and below, and its start and end edges
+    /// (the inline boxes `lfm_inline` lays out) only on the fragments that hold them, as
+    /// `box-decoration-break: slice` cuts a box; each fragment's background is laid out on its own.
+    /// Ancestors paint first.
+    fn draw_inline_boxes<'l>(
+        &self,
+        scene: &mut impl PaintScene,
+        lines: impl Iterator<Item = parley::Line<'l, blitz_dom::node::TextBrush>>,
+        transform: Affine,
+    ) {
+        use parley::PositionedLayoutItem;
+        let dom = self.context.dom;
+        let root = self.node.id;
+        let scale = self.scale;
+        // The text layout is in the document's scale, the scene in the painter's (they differ when
+        // a page is painted smaller than it was laid out, as for measuring grounds).
+        let layout_scale = dom.viewport().scale_f64();
+        let k = scale / layout_scale;
+        // The element's fragment: [left, top, right, bottom] in the layout's units, and whether it
+        // holds the element's start and end edges.
+        type Frag = (NodeId, [f64; 4], bool, bool);
+        fn grow(frags: &mut Vec<Frag>, id: NodeId, r: [f64; 4], start: bool, end: bool) {
+            match frags.iter_mut().find(|f| f.0 == id) {
+                Some(f) => {
+                    f.1 = [f.1[0].min(r[0]), f.1[1].min(r[1]), f.1[2].max(r[2]), f.1[3].max(r[3])];
+                    f.2 |= start;
+                    f.3 |= end;
+                }
+                None => frags.push((id, r, start, end)),
+            }
+        }
+        // `id` and every inline element around it up to the root.
+        let inlines = |mut id: NodeId| {
+            std::iter::from_fn(move || {
+                while id != root {
+                    let n = dom.get_node(id)?;
+                    let here = id;
+                    id = n.parent?;
+                    if n.is_non_atomic_inline() {
+                        return Some(here);
+                    }
+                }
+                None
+            })
+        };
+        let mut frags: Vec<Frag> = Vec::new();
+        for line in lines {
+            frags.clear();
+            let lm = line.metrics();
+            // Text first, then the edges: an edge takes the line's height only for an element
+            // with no text on the line.
+            let mut items: Vec<_> = line.items().collect();
+            items.sort_by_key(|i| matches!(i, PositionedLayoutItem::InlineBox(_)));
+            for item in items {
+                match item {
+                    PositionedLayoutItem::GlyphRun(run) => {
+                        let m = run.run().font_metrics();
+                        let base = run.baseline() as f64;
+                        let x0 = run.offset() as f64;
+                        let r = [x0, base - m.ascent as f64, x0 + run.advance() as f64, base + m.descent as f64];
+                        for id in inlines(run.style().brush.id) {
+                            grow(&mut frags, id, r, false, false);
+                        }
+                    }
+                    PositionedLayoutItem::InlineBox(ib) => {
+                        let Some((owner, end)) = blitz_dom::lfm_inline::owner(ib.id) else { continue };
+                        let owner = NodeId::from_u64(owner);
+                        let margin = dom.get_node(owner).and_then(|n| n.primary_styles())
+                            .map_or(0.0, |s| blitz_dom::lfm_inline::side(&s, end, 0.0).0 as f64 * layout_scale);
+                        let (x, w) = (ib.x as f64, ib.width as f64);
+                        // Text sets the fragment's height; an element without text takes the line's.
+                        let (top, bottom) = (lm.block_min_coord as f64, lm.block_max_coord as f64);
+                        let empty = |frags: &Vec<Frag>, id| !frags.iter().any(|f: &Frag| f.0 == id);
+                        let (l, r) = if end { (x, x + w - margin) } else { (x + margin, x + w) };
+                        let (t, b) = if empty(&frags, owner) { (top, bottom) } else { (f64::MAX, f64::MIN) };
+                        grow(&mut frags, owner, [l, t, r, b], !end, end);
+                        for id in inlines(owner).skip(1) {
+                            let (t, b) = if empty(&frags, id) { (top, bottom) } else { (f64::MAX, f64::MIN) };
+                            grow(&mut frags, id, [x, t, x + w, b], false, false);
+                        }
+                    }
+                }
+            }
+            // Ancestors first.
+            let depth = |mut id: NodeId| {
+                let mut d = 0;
+                while let Some(p) = dom.get_node(id).and_then(|n| n.parent) { d += 1; id = p; }
+                d
+            };
+            frags.sort_by_key(|f| depth(f.0));
+            for &(id, [l, t, r, b], start, end) in &frags {
+                let (l, t, r, b) = (l * k, t * k, r * k, b * k);
+                let Some(node) = dom.get_node(id) else { continue };
+                let Some(style) = node.primary_styles() else { continue };
+                let (bg, effects) = (style.get_background(), style.get_effects());
+                let colour = bg.background_color.resolve_to_absolute(&style.clone_color()).as_srgb_color();
+                use blitz_dom::lfm_inline::{border as bw, Side};
+                let paints = colour.components[3] > 0.0
+                    || bg.background_image.0.iter().any(|i| !matches!(i, style::values::computed::Image::None))
+                    || [Side::Top, Side::Right, Side::Bottom, Side::Left].iter().any(|&s| bw(&style, s) > 0.0)
+                    || !effects.box_shadow.0.is_empty();
+                if !paints || r <= l { continue; }
+                let pad = style.get_padding();
+                let px = |lp: &style::values::computed::LengthPercentage| lp.resolve(style::values::computed::Length::new(0.0)).px();
+                let edges = taffy::Rect {
+                    left: if start { (bw(&style, Side::Left), px(&pad.padding_left.0)) } else { (0.0, 0.0) },
+                    right: if end { (bw(&style, Side::Right), px(&pad.padding_right.0)) } else { (0.0, 0.0) },
+                    top: (bw(&style, Side::Top), px(&pad.padding_top.0)),
+                    bottom: (bw(&style, Side::Bottom), px(&pad.padding_bottom.0)),
+                };
+                // Padding and border above and below the content area, in the layout's units.
+                let above = ((edges.top.0 + edges.top.1) as f64) * scale;
+                let below = ((edges.bottom.0 + edges.bottom.1) as f64) * scale;
+                let (y0, y1) = (t - above, b + below);
+                let mut layout = Layout::new();
+                layout.size = taffy::Size { width: ((r - l) / scale) as f32, height: ((y1 - y0) / scale) as f32 };
+                layout.border = taffy::Rect { left: edges.left.0, right: edges.right.0, top: edges.top.0, bottom: edges.bottom.0 };
+                layout.padding = taffy::Rect { left: edges.left.1, right: edges.right.1, top: edges.top.1, bottom: edges.bottom.1 };
+                drop(style);
+                let mut cx = self.context.element_cx(node, layout, transform * Affine::translate((l, y0)), None);
+                // A cut edge is straight: only the edges a fragment holds are rounded.
+                let radii = &mut cx.frame.border_radii;
+                if !start { radii.top_left = Vec2::ZERO; radii.bottom_left = Vec2::ZERO; }
+                if !end { radii.top_right = Vec2::ZERO; radii.bottom_right = Vec2::ZERO; }
+                cx.draw_outset_box_shadow(scene);
+                cx.draw_background(scene);
+                cx.draw_inset_box_shadow(scene);
+                cx.draw_border(scene);
+            }
+        }
+    }
+
     fn draw_inline_layout(&self, scene: &mut impl PaintScene, pos: Point) {
         if self.node.flags.is_inline_root() {
             let text_layout = self.element
@@ -1090,15 +1225,9 @@ impl ElementCx<'_, '_> {
             let transform =
                 self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
 
-            // Render inline element backgrounds (e.g. `<span style="background: ...">`)
-            // behind the text and selection highlight.
-            crate::text::draw_inline_backgrounds(
-                scene,
-                text_layout.layout.lines(),
-                self.context.dom,
-                transform,
-                self.node.id,
-            );
+            // Render inline elements' boxes (e.g. `<span style="background: ...">`) behind the
+            // text and selection highlight.
+            self.draw_inline_boxes(scene, text_layout.layout.lines(), transform);
 
             // Render text selection highlight (if any) using cached selection ranges
             if let Some(&(sel_start, sel_end)) = self.context.selection_ranges.get(&self.node.id) {

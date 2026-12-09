@@ -95,6 +95,8 @@ struct Host {
     reduce: bool,
     /// Seconds already on the CSS animation clock when the scripts started.
     css_offset: f64,
+    /// When the clock stops after `load`, in virtual milliseconds.
+    until: f64,
     time: f64,
     dirty: bool,
     run: Run,
@@ -198,7 +200,8 @@ fn in_document(doc: &BaseDocument, n: NodeId) -> bool {
 /// HTML of a node's children, as `innerHTML` reads it.
 fn inner_html(doc: &BaseDocument, n: NodeId, out: &mut String) {
     let Some(node) = doc.get_node(n) else { return };
-    let raw = node.element_data().is_some_and(|e| matches!(e.name.local.as_ref(), "script" | "style" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext"));
+    // Raw text, as serialized with scripting on (noscript too, as lfm parses pages).
+    let raw = node.element_data().is_some_and(|e| matches!(e.name.local.as_ref(), "script" | "style" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext" | "noscript"));
     for &c in &node.children { outer_html(doc, c, raw, out); }
 }
 
@@ -714,6 +717,8 @@ pub(crate) struct Setup<'a> {
     pub reduce: bool,
     /// Seconds already on the document's CSS animation clock.
     pub css_offset: f64,
+    /// When the clock stops, in virtual milliseconds after `load` ([`SETTLE_MS`] for the checks).
+    pub until: f64,
     /// After the first load: scrolled as a visitor scrolls (every half screen, as frames are), the
     /// scripts given a second at each position, then the document handed to this with the scroll
     /// offset, laid out.
@@ -726,7 +731,7 @@ pub(crate) fn run(doc: HtmlDocument, ids: &[NodeId], mut setup: Setup<'_>) -> (H
     let base = url::Url::parse(setup.base).unwrap_or_else(|_| url::Url::parse("https://lfm.invalid/").unwrap());
     let host: Shared = Rc::new(RefCell::new(Host {
         doc, net: setup.net, base, viewport: setup.viewport, reduce: setup.reduce, css_offset: setup.css_offset,
-        time: 0.0, dirty: true, run: Run::default(),
+        until: setup.until, time: 0.0, dirty: true, run: Run::default(),
     }));
     let scripts = page_scripts(&mut host.borrow_mut(), ids);
     if !scripts.is_empty() {
@@ -901,9 +906,10 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     drain(&ctx, failed);
     if stop(&ctx) { return Ok(()); }
     // The clock runs until nothing is scheduled within the settling time.
+    let until = host.borrow().until;
     for _ in 0..TASKS {
         let before = mark();
-        let next = ctx.with(|ctx| lfm(&ctx, "next").and_then(|f| f.call::<_, f64>((SETTLE_MS,))).unwrap_or(-1.0));
+        let next = ctx.with(|ctx| lfm(&ctx, "next").and_then(|f| f.call::<_, f64>((until,))).unwrap_or(-1.0));
         drain(&ctx, failed);
         if stop(&ctx) { return Ok(()); }
         if next < 0.0 { break; }
@@ -1135,7 +1141,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     let shown_off = shown(&doc, ids);
     let index: std::collections::HashMap<NodeId, i64> = ids.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
     let el = |n: Option<NodeId>| n.and_then(|n| index.get(&n).copied()).unwrap_or(-1);
-    let (mut doc, first_load) = run(doc, ids, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: LATE, walk: None });
+    let (mut doc, first_load) = run(doc, ids, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: LATE, until: SETTLE_MS, walk: None });
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
     at_rest(&mut doc, LATE + first_load.time / 1000.0);
     let now = crate::style::elements(&doc);
@@ -1174,7 +1180,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
             let (fresh, first) = fresh_document(html, base, &net, [w, h], false);
             let mut frames: Vec<(f64, bool)> = Vec::new();
             let mut judge = |doc: &mut HtmlDocument, s: f64| { if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) } };
-            let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, walk: Some(&mut judge) });
+            let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge) });
             if [w, h] == phone && walked.is_none() {
                 // The same markup parses to the same elements: indices carry over.
                 let at: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
@@ -1190,7 +1196,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         let (fresh, first) = fresh_document(html, base, &net, phone, true);
         // The same markup parses to the same elements: indices carry over.
         let index2: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
-        let (mut fresh, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0, walk: None });
+        let (mut fresh, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0, until: SETTLE_MS, walk: None });
         fresh.resolve(r.time / 1000.0);
         let mut out: Vec<MovingOut> = r.moving.iter().map(|(n, how)| MovingOut {
             el: n.and_then(|n| index2.get(&n).copied()).unwrap_or(-1),
@@ -1345,6 +1351,77 @@ pub(crate) fn label(doc: &BaseDocument, n: NodeId) -> String {
     s
 }
 
+/// `lfm tools inspect --after`: each page as its scripts leave it some time after `load`, at one
+/// screen size, written back as HTML (the doctype kept, so a quirks page stays one) for the style
+/// model to read as it reads any page. A page without scripts comes back unchanged.
+///
+/// Request (JSON header): files and paths (as the style model gets them), `after` (virtual
+/// milliseconds after `load`), docs: each page's HTML (a blob), URL and screen size. Answer per
+/// doc: the HTML (a blob), whether scripts ran, or an error.
+pub fn settle(frame: &crate::util::Frame) -> Result<Vec<u8>, String> {
+    use crate::util::{par_map, Blob, Writer};
+    use serde::{Deserialize, Serialize};
+    #[derive(Deserialize)]
+    struct FileIn { url: String, data_blob: Blob }
+    #[derive(Deserialize)]
+    struct DocIn { html_blob: Blob, base: String, width: u32, height: u32 }
+    #[derive(Deserialize)]
+    struct Request { files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, after: f64, docs: Vec<DocIn> }
+    #[derive(Serialize, Default)]
+    struct DocOut {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        scripted: bool,
+        html_blob: Blob,
+        #[serde(skip)]
+        html: String,
+    }
+    #[derive(Serialize)]
+    struct Response { docs: Vec<DocOut> }
+    let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
+    if !(req.after >= 0.0) { return Err("after is not a time".into()); }
+    crate::style::prefs();
+    let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
+        .collect::<Result<std::collections::HashMap<_, _>, String>>()?;
+    let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
+    let scheme = sheets().any(|f| crate::style::names_scheme(f));
+    let reduce = sheets().any(|f| crate::style::names_motion(f));
+    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: Default::default(), scheme, reduce, gzipped: Default::default() });
+    let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.width, d.height)))
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut out = par_map(&docs, |(html, base, w, h)| {
+        use blitz_traits::net::NetProvider;
+        use blitz_traits::shell::{ColorScheme, Viewport};
+        let mut doc = HtmlDocument::from_html(html, blitz_dom::DocumentConfig {
+            base_url: Some(base.clone()),
+            net_provider: Some(net.clone() as Arc<dyn NetProvider>),
+            font_ctx: Some(crate::style::font_context()),
+            viewport: Some(Viewport::new(*w, *h, 1.0, ColorScheme::Light)),
+            html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
+            ..Default::default()
+        });
+        doc.handle_messages();
+        doc.resolve(0.0);
+        let ids = crate::style::elements(&doc);
+        crate::style::settle_containers(&mut doc, &ids);
+        if !scripted(&doc, &ids) { return DocOut { html: html.clone(), ..Default::default() }; }
+        let setup = Setup { base, net: net.clone(), viewport: [*w, *h], reduce: false, css_offset: 0.0, until: req.after, walk: None };
+        let (doc, _) = run(doc, &ids, setup);
+        // The doctype as written (Blitz keeps none in its tree), then the document.
+        let start = html.trim_start_matches(['\u{feff}', ' ', '\t', '\n', '\r']);
+        let mut text = match start.get(..9) {
+            Some(p) if p.eq_ignore_ascii_case("<!doctype") => start[..start.find('>').map_or(0, |e| e + 1)].to_string() + "\n",
+            _ => String::new(),
+        };
+        outer_html(&doc, doc.root_element().id, false, &mut text);
+        DocOut { scripted: true, html: text, ..Default::default() }
+    }, |_, m| DocOut { error: Some(format!("the scripts could not be run: {m}")), ..Default::default() });
+    let mut w = Writer::default();
+    for d in &mut out { d.html_blob = w.place(d.html.len()); }
+    let response = Response { docs: out };
+    w.finish(&response, response.docs.iter().map(|d| d.html.as_bytes()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1370,7 +1447,7 @@ mod tests {
         doc.set_prefers_reduced_motion(reduce);
         doc.resolve(0.0);
         let ids = elements(&doc);
-        run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce, css_offset: 0.0, walk: None })
+        run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce, css_offset: 0.0, until: SETTLE_MS, walk: None })
     }
 
     fn messages(r: &Run, kind: &str) -> Vec<String> {
@@ -1449,7 +1526,7 @@ mod tests {
         });
         doc.resolve(0.0);
         let ids = elements(&doc);
-        let (_, r) = run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce: false, css_offset: 0.0, walk: None });
+        let (_, r) = run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None });
         assert_eq!(messages(&r, "request"), Vec::<String>::new());
         assert!(messages(&r, "unverified").iter().any(|m| m.contains("/gone.json")), "{:?}", r.problems);
     }

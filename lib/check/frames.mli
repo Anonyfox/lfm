@@ -60,8 +60,7 @@ val visible : t -> int -> float * float * float * float -> (float * float * floa
 
 val gap : t -> int -> gap option
 (** The gap the element is in, the outermost one around it: [subgrid] and a 3D perspective make
-    boxes unreliable; [filter: url()] and a background image on an inline element (painted on blocks
-    only, so far) what is painted. *)
+    boxes unreliable, [filter: url()] what is painted. *)
 
 val inside : Dom.t -> int -> int -> bool
 (** [inside d outer i]: [i] is [outer] or in its subtree. *)

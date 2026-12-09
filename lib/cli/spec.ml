@@ -110,6 +110,10 @@ let sizes =
 
 let name = flag ~value:"NAME" "name" "the site's name in the web app manifest"
 
+let after =
+  flag ~value:"MS" "after"
+    "the page as its scripts leave it this many ms after load (default: as served)"
+
 let props =
   flag ~value:"PROPS" "props"
     "CSS properties to show instead of lfm's key values, comma-separated (shorthands expand)"
@@ -285,7 +289,7 @@ let commands =
                  pos ~optional:false "input" "an .html file, a URL, or - for stdin";
                  pos "selector" "a CSS selector (default: what the first screen shows)";
                ]
-             ~flags:[ named_widths; props; origin; base ]
+             ~flags:[ named_widths; props; after; origin; base ]
              ~help:
                "Where each matching element is at each width, whether it shows on the first \
                 screen, what it computes to, its contrast on the ground painted under it, and its \
@@ -294,6 +298,7 @@ let commands =
                [
                  "lfm tools inspect page.html h1";
                  "lfm tools inspect https://example.com/ .cta --width phone,desktop";
+                 "lfm tools inspect page.html .menu --after 1000";
                  "lfm tools inspect page.html";
                ];
          ])
