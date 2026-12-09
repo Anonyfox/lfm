@@ -9,6 +9,7 @@ type summary = {
   source : string option;  (** The source the target was paired with. *)
   findings : Lfm_base.Diagnostic.t list;
   skipped : (string * string) list;  (** Rules that did not run, and why. *)
+  lighthouse : (string * Lfm_check.Lighthouse.scores) list;  (** Each page's Lighthouse scores. *)
 }
 
 val text_target : string -> bool

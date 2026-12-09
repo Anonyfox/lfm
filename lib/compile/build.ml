@@ -16,6 +16,7 @@ type result = {
   verified : int;
   hinted : int;
   critical : int;
+  lighthouse : (string * Lfm_check.Lighthouse.scores) list;
   images : Media.stats;
 }
 
@@ -448,6 +449,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     images = assets.images;
     hinted = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.hinted) 0 verified;
     critical = List.length (List.filter (fun (_, (v : Verified.t)) -> v.critical) verified);
+    lighthouse =
+      List.map (fun (_, (v : Verified.t)) -> Lfm_check.Site.lighthouse v.summary) verified;
   }
 
 (* ── The result never depends on scheduling ── *)

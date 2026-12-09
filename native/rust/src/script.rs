@@ -73,6 +73,12 @@ pub(crate) struct Run {
     /// The scripts read the screen's size or the page's geometry: what they did may differ at
     /// another screen size.
     pub sized: bool,
+    /// What each script's evaluation cost, counted, not timed (so a run is the same every time):
+    /// QuickJS's work in units of about 10 000 operations, and the layouts it forced.
+    pub evals: Vec<(NodeId, u32, u32)>,
+    /// The same for each later task of the first load (a timer, a frame): when it ran (virtual
+    /// milliseconds after the scripts started), its cost, and the script it came from.
+    pub tasks: Vec<(f64, u32, u32, Option<NodeId>)>,
 }
 
 struct Host {
@@ -770,8 +776,17 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     // Once the budget is spent every script stops: the interrupt cannot be caught.
     let spent = Rc::new(std::cell::Cell::new(false));
     let flag = spent.clone();
-    let mut asks = 0u32;
-    rt.set_interrupt_handler(Some(Box::new(move || { asks += 1; if asks > WORK { flag.set(true); } asks > WORK })));
+    // The work done so far, in the engine's own units (it asks about every 10 000 operations).
+    let work = Rc::new(std::cell::Cell::new(0u32));
+    let counter = work.clone();
+    rt.set_interrupt_handler(Some(Box::new(move || {
+        let asks = counter.get() + 1;
+        counter.set(asks);
+        if asks > WORK { flag.set(true); }
+        asks > WORK
+    })));
+    // What a piece of work cost: engine units and forced layouts since `from`.
+    let mark = || (work.get(), host.borrow().run.layouts);
     let stop = |ctx: &Context| -> bool {
         if !spent.get() { return false; }
         // The interrupt's exception holds the page alive in the runtime until it is taken.
@@ -833,6 +848,7 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
             loaded = true;
         }
         let Some(code) = s.source else { continue };
+        let before = mark();
         if s.module {
             ctx.with(|ctx| {
                 let l: Object = ctx.globals().get("__lfm").unwrap();
@@ -844,12 +860,16 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
             });
             drain(&ctx, failed);
             if stop(&ctx) { return Ok(()); }
+            let after = mark();
+            host.borrow_mut().run.evals.push((s.node, after.0 - before.0, after.1 - before.1));
         } else {
             ctx.with(|ctx| {
                 if let Ok(f) = lfm(&ctx, "runScript") { if f.call::<_, ()>((code, s.name.clone(), num(s.node))).is_err() { let _ = ctx.catch(); } }
             });
             drain(&ctx, failed);
             if stop(&ctx) { return Ok(()); }
+            let after = mark();
+            host.borrow_mut().run.evals.push((s.node, after.0 - before.0, after.1 - before.1));
         }
     }
     if !loaded {
@@ -861,10 +881,16 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     if stop(&ctx) { return Ok(()); }
     // The clock runs until nothing is scheduled within the settling time.
     for _ in 0..TASKS {
+        let before = mark();
         let next = ctx.with(|ctx| lfm(&ctx, "next").and_then(|f| f.call::<_, f64>((SETTLE_MS,))).unwrap_or(-1.0));
         drain(&ctx, failed);
         if stop(&ctx) { return Ok(()); }
         if next < 0.0 { break; }
+        let after = mark();
+        if after != before {
+            let script = ctx.with(|ctx| ctx.globals().get::<_, Object>("__lfm").and_then(|l| l.get::<_, f64>("current")).unwrap_or(-1.0));
+            host.borrow_mut().run.tasks.push((next, after.0 - before.0, after.1 - before.1, opt(script)));
+        }
     }
     let reactive = ctx.with(|ctx| lfm(&ctx, "reactive").and_then(|f| f.call::<_, bool>(())).unwrap_or(false));
     host.borrow_mut().run.reactive = reactive;
@@ -1064,7 +1090,7 @@ pub(crate) fn scripted(doc: &BaseDocument, ids: &[NodeId]) -> bool {
 /// The page's first load with scripts, on the style model's own document (laid out at the phone
 /// already): what scripts break, what they add or take away, and what they move when reduced motion
 /// is asked for (on a second document, only when scripts did something about motion).
-pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &str, net: Arc<MemNet>, viewports: &[[u32; 2]]) -> Probe {
+pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &str, net: Arc<MemNet>, viewports: &[[u32; 2]]) -> (Probe, Run, f64) {
     use blitz_traits::shell::{ColorScheme, Viewport};
     let phone = viewports[0];
     // Long after load, so finite CSS animations have ended (Go lfm finished them before counting).
@@ -1086,7 +1112,9 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     let on = reading(&doc, phone[1] as f64);
     // Whether the scripts changed what a frame can show: an element's display, opacity, visibility
     // or box, or an element added. Not, a data attribute or a class no rule reads.
-    let changed_view = now.len() != ids.len() || shown(&doc, ids) != shown_off;
+    let shown_on = shown(&doc, ids);
+    let changed_view = now.len() != ids.len() || shown_on != shown_off;
+    let cls = layout_shift(&shown_off, &shown_on, phone);
     let mut reads = first_load.reads.clone();
     // Where the scripts changed the page or respond to scrolling, the frames are judged with them;
     // otherwise the page as served is what every frame shows. Scripts that changed it once, without
@@ -1135,10 +1163,42 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         reads.extend(r.reads);
         out
     });
-    Probe {
-        problems: first_load.problems.into_iter().map(|p| ProblemOut { kind: p.kind, message: p.message, el: el(p.node), count: p.count }).collect(),
+    let probe = Probe {
+        problems: first_load.problems.iter().map(|p| ProblemOut { kind: p.kind, message: p.message.clone(), el: el(p.node), count: p.count }).collect(),
         off, on, reduced, empty, layouts: first_load.layouts, reads: reads.into_iter().collect(),
+    };
+    (probe, first_load, cls)
+}
+
+/// The layout shift the scripts' first load caused on the phone's first screen, scored as Chrome
+/// scores one shift: the share of the screen the moved elements cover before and after, times the
+/// share of the screen's larger side they moved. Elements that appear or disappear do not shift.
+fn layout_shift(before: &[(bool, u16, bool, [i32; 4])], after: &[(bool, u16, bool, [i32; 4])], screen: [u32; 2]) -> f64 {
+    let (w, h) = (screen[0] as f64, screen[1] as f64);
+    let clip = |[x, y, bw, bh]: [i32; 4]| -> Option<[f64; 4]> {
+        let (x0, y0) = ((x as f64).max(0.0), (y as f64).max(0.0));
+        let (x1, y1) = ((x as f64 + bw as f64).min(w), (y as f64 + bh as f64).min(h));
+        (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
+    };
+    // The moved elements' areas on screen, before and after, as a coarse grid to count overlaps once.
+    const CELL: f64 = 8.0;
+    let (cols, rows) = ((w / CELL).ceil() as usize, (h / CELL).ceil() as usize);
+    let mut grid = vec![false; cols * rows];
+    let mut distance: f64 = 0.0;
+    for (b, a) in before.iter().zip(after) {
+        if !(b.0 && a.0 && b.2 && a.2) || b.3[2] == 0 || b.3[3] == 0 { continue; }
+        let (dx, dy) = ((a.3[0] - b.3[0]) as f64, (a.3[1] - b.3[1]) as f64);
+        if dx.abs() < 3.0 && dy.abs() < 3.0 { continue; }
+        let (Some(r0), r1) = (clip(b.3), clip(a.3)) else { continue };
+        distance = distance.max(dx.abs().max(dy.abs()));
+        for r in [Some(r0), r1].into_iter().flatten() {
+            for cy in (r[1] / CELL) as usize..((r[3] / CELL).ceil() as usize).min(rows) {
+                for cx in (r[0] / CELL) as usize..((r[2] / CELL).ceil() as usize).min(cols) { grid[cy * cols + cx] = true; }
+            }
+        }
     }
+    let impact = grid.iter().filter(|&&c| c).count() as f64 / grid.len().max(1) as f64;
+    (impact * (distance / w.max(h)).min(1.0)).min(1.0)
 }
 
 /// What a reader sees of the page at the viewport: words of text that render (as `innerText` counts
@@ -1254,7 +1314,7 @@ mod tests {
         let net = Arc::new(MemNet {
             files: files.iter().map(|(u, b)| (u.to_string(), bytes::Bytes::from(b.to_string()))).collect::<HashMap<_, _>>(),
             paths: files.iter().map(|(u, _)| u.to_string()).chain(["https://x.dev/p/index.html".to_string()]).collect(),
-            scheme: false, reduce: false,
+            sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default(),
         });
         let mut doc = HtmlDocument::from_html(html, DocumentConfig {
             base_url: Some("https://x.dev/p/".into()), net_provider: Some(net.clone() as Arc<dyn NetProvider>),
@@ -1338,7 +1398,7 @@ mod tests {
         assert!(r.reads.contains("https://x.dev/d.json") && r.reads.contains("https://x.dev/gone.json"), "{:?}", r.reads);
         // Where the site's files are unknown (a page fetched by URL), a request is not a 404.
         prefs();
-        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), scheme: false, reduce: false });
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         let mut doc = HtmlDocument::from_html("<!doctype html><body><script>fetch('/gone.json')</script>", DocumentConfig {
             base_url: Some("https://x.dev/p/".into()), font_ctx: Some(font_context()), ..Default::default()
         });
@@ -1414,7 +1474,7 @@ mod tests {
     #[test]
     fn a_screen_shows_what_browsers_show_pinned_scenes_included() {
         prefs();
-        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), scheme: false, reduce: false });
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         let html = r#"<!doctype html><body style="margin:0"><header style="position:fixed;top:0;height:40px">Menu</header><p>Start</p><div style="height:1500px"></div><section style="height:3000px"><div style="position:sticky;top:100px;height:300px"><p>Pinned words</p></div></section><div style="height:1500px"></div><p style="opacity:.3">faded</p><div style="height:1500px"></div>"#;
         let (mut doc, _) = fresh_document(html, "https://x.dev/", &net, [390, 844], false);
         let at = |doc: &mut HtmlDocument, y: f64| { doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y }); screen_shows(doc, 390.0, 844.0) };

@@ -47,6 +47,8 @@ libc = "0.2"
 # Page scripts (6.5, tier 3): QuickJS-ng through rquickjs, run against a DOM bound to Blitz's document
 # on a virtual clock (src/script.rs). Approved by the owner on 2026-12-08.
 rquickjs = { version = "0.15", default-features = false, features = ["std", "loader"] }
+# Transfer sizes as hosts serve text (gzip), for the Lantern model; already linked through png.
+flate2 = "1"
 
 [profile.release]
 lto = "fat"

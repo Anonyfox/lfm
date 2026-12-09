@@ -13,6 +13,7 @@ type summary = {
   hinted : int;
   critical : int;
   briefs : Brief.page list;
+  lighthouse : (string * Lfm_check.Lighthouse.scores) list;
 }
 
 let no_work =
@@ -25,6 +26,7 @@ let no_work =
     hinted = 0;
     critical = 0;
     briefs = [];
+    lighthouse = [];
   }
 
 let add a b =
@@ -37,6 +39,7 @@ let add a b =
     hinted = a.hinted + b.hinted;
     critical = a.critical + b.critical;
     briefs = a.briefs @ b.briefs;
+    lighthouse = a.lighthouse @ b.lighthouse;
   }
 
 (* Two targets in one site would compile it twice: each site, or standalone page, runs once, with the
@@ -78,6 +81,7 @@ let held ~par project =
       hinted = r.hinted;
       critical = r.critical;
       briefs = r.briefs;
+      lighthouse = r.lighthouse;
     }
   in
   if List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings then summary
@@ -317,3 +321,81 @@ let%test
   let built = phase () in
   fresh = "research" && researched = "design" && designed = "implementation" && built <> "research"
   && built <> "design" && built <> "implementation"
+
+(* The Lighthouse line (6.4): the four scores of one page; for several, each category's lowest and
+   the page with the lowest of them. *)
+let lighthouse_line (pages : (string * Lfm_check.Lighthouse.scores) list) =
+  let module L = Lfm_check.Lighthouse in
+  let cats =
+    [
+      ("performance", fun (s : L.scores) -> s.performance);
+      ("accessibility", fun (s : L.scores) -> s.accessibility);
+      ("best practices", fun (s : L.scores) -> s.best_practices);
+      ("seo", fun (s : L.scores) -> s.seo);
+    ]
+  in
+  let lowest get =
+    List.fold_left
+      (fun acc (page, s) ->
+        match (get s, acc) with
+        | Some v, Some (w, _) when v >= w -> acc
+        | Some v, _ -> Some (v, page)
+        | None, _ -> acc)
+      None pages
+  in
+  let mins = List.map (fun (n, get) -> (n, lowest get)) cats in
+  if List.for_all (fun (_, m) -> m = None) mins then None
+  else
+    let parts =
+      List.map
+        (fun (n, m) -> match m with Some (v, _) -> Printf.sprintf "%s %d" n v | None -> n ^ " -")
+        mins
+    in
+    let worst =
+      List.fold_left
+        (fun acc (_, m) ->
+          match (m, acc) with
+          | Some (v, p), Some (w, _) when v < w -> Some (v, p)
+          | Some x, None -> Some x
+          | _ -> acc)
+        None mins
+    in
+    Some
+      ("lighthouse  " ^ String.concat " \xc2\xb7 " parts
+      ^
+      match worst with
+      | Some (_, page) when List.length pages > 1 -> "   lowest: " ^ page
+      | _ -> "")
+
+let lighthouse_json (pages : (string * Lfm_check.Lighthouse.scores) list) =
+  let module L = Lfm_check.Lighthouse in
+  let opt = function Some v -> `Int v | None -> `Null in
+  let ms v = `Int (Float.to_int (Float.round v)) in
+  `List
+    (List.map
+       (fun (page, (s : L.scores)) ->
+         `Assoc
+           ([
+              ("page", `String page);
+              ("performance", opt s.performance);
+              ("accessibility", opt s.accessibility);
+              ("bestPractices", opt s.best_practices);
+              ("seo", opt s.seo);
+            ]
+           @
+           match s.metrics with
+           | Some m ->
+               [
+                 ( "metrics",
+                   `Assoc
+                     [
+                       (* Whole milliseconds, and layout shift to three places, as Lighthouse shows them. *)
+                       ("fcp", ms m.fcp);
+                       ("lcp", ms m.lcp);
+                       ("si", ms m.si);
+                       ("tbt", ms m.tbt);
+                       ("cls", `Float (Float.round (m.cls *. 1000.) /. 1000.));
+                     ] );
+               ]
+           | None -> []))
+       pages)

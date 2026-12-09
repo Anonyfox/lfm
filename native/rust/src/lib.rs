@@ -4,6 +4,7 @@
 use std::ffi::c_char;
 
 mod critical;
+mod lantern;
 mod script;
 mod css;
 mod frames;

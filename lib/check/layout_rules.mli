@@ -10,6 +10,12 @@
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list
 
+val low_contrast :
+  (int * (float * (unit -> string) * float * Styles.variant * bool)) list Ctx.Fact.t
+(** Each element and screen where its text misses the WCAG minimum on its real ground, lowest ratio
+    first: the ratio, what it stands on (as a function, built only when said), the ratio it needs,
+    the screen, and whether the ground is a flat colour (rather than an image or gradient). *)
+
 val headless : Lfm_base.Diagnostic.t -> bool
 (** A [layout.first-screen] finding that no main heading shows: what a check that explains its cause
     (a heading that starts hidden) folds in. *)

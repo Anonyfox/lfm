@@ -9,6 +9,7 @@ type problem_kind = Uncaught | Console | Not_found | Unverified
 type problem = { kind : problem_kind; message : string; el : int; count : int }
 type moving = { el : int; label : string; how : string }
 type stretch = { width : int; height : int; from : float; upto : float; faint : bool }
+type metrics = { fcp : float; lcp : float; si : float; tbt : float; tti : float; cls : float }
 
 type script = {
   problems : problem list;
@@ -69,6 +70,7 @@ type doc = {
   texts : text array array;  (** Each variant's inline roots, laid out. *)
   critical : critical option;  (** The blocking stylesheets split, when asked. *)
   script : script option;  (** The page with its scripts run, when it has any. *)
+  metrics : (metrics, string) result;  (** Lighthouse's metrics (Lantern), or why not. *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
@@ -253,6 +255,7 @@ let read s =
     base = "";
     critical = None;
     script = None;
+    metrics = Error "not computed";
     texts;
   }
 
@@ -316,7 +319,7 @@ let read_script v =
       List.map (function `String s -> s | _ -> malformed "a read is not a URL") (list "reads" v);
   }
 
-let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ~props docs =
+let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []) ~props docs =
   if docs = [] then Ok []
   else
     let size =
@@ -336,6 +339,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ~props docs 
                     (fun f -> `Assoc [ ("url", `String f.url); ("data_blob", Frame.blob w f.data) ])
                     files) );
              ("paths", `List (List.map (fun p -> `String p) paths));
+             ("sizes", `List (List.map (fun (u, n) -> `List [ `String u; `Int n ]) sizes));
              ( "docs",
                `List
                  (List.map
@@ -365,13 +369,38 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ~props docs 
                     | Some "failed", Some why -> Some (Failed why)
                     | Some other, _ -> malformed ("an unknown critical answer " ^ other)
                   in
-                  Ok (blob x "styles_blob", critical, Option.map read_script (opt "script" x)) )))
+                  let metrics =
+                    match (opt "metrics" x, opt_str "metrics_error" x) with
+                    | Some m, _ ->
+                        let num k =
+                          match req k m with
+                          | `Int i -> float_of_int i
+                          | `Float f -> f
+                          | _ -> malformed (k ^ " is not a number")
+                        in
+                        Ok
+                          {
+                            fcp = num "fcp";
+                            lcp = num "lcp";
+                            si = num "si";
+                            tbt = num "tbt";
+                            tti = num "tti";
+                            cls = num "cls";
+                          }
+                    | None, Some e -> Error e
+                    | None, None -> malformed "no metrics"
+                  in
+                  Ok
+                    ( blob x "styles_blob",
+                      critical,
+                      Option.map read_script (opt "script" x),
+                      metrics ) )))
     |> Result.map
          (Lfm_par.map par (fun ((k, base), r) ->
               ( k,
-                Result.bind r (fun (s, critical, script) ->
+                Result.bind r (fun (s, critical, script, metrics) ->
                     match read s with
-                    | d -> Ok { d with base; critical; script }
+                    | d -> Ok { d with base; critical; script; metrics }
                     | exception Malformed what ->
                         Error ("the style engine answered malformed styles: " ^ what)) )))
 
@@ -397,6 +426,7 @@ let faces d = d.faces
 let base d = d.base
 let critical d = d.critical
 let script d = d.script
+let metrics d = d.metrics
 let hover_lifted d = (d.lifted, if d.lifted_first < 0 then None else Some d.lifted_first)
 
 type pseudo = Before | After

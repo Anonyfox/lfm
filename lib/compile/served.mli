@@ -32,6 +32,9 @@ val styles : t -> Lfm_native.Style.file list
 val paths : t -> string list
 (** Every URL the build serves, pages included: which files exist for a script's request. *)
 
+val sizes : t -> (string * int) list
+(** Every served URL with its size as it ships: what the metrics' requests transfer. *)
+
 val asset : t -> string -> string option
 (** The bytes at a URL the pages load; [None] for another origin's. *)
 

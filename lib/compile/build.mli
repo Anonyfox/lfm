@@ -26,6 +26,8 @@ type result = {
   critical : int;
       (** Pages whose blocking stylesheets were split, their first screen's rules inline
           ({!Critical_css}). *)
+  lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+      (** Each page in scope with its Lighthouse scores (6.5), in page order. *)
   images : Media.stats;
       (** The image cache, the entries this build used (swept after a full publish, 6.3), and the
           encode work (6.4). *)

@@ -30,6 +30,7 @@ val compute :
   ?par:Lfm_par.t ->
   ?files:file list ->
   ?paths:string list ->
+  ?sizes:(string * int) list ->
   props:string list ->
   ('k * input) list ->
   (('k * (doc, string) Stdlib.result) list, string) Stdlib.result
@@ -152,6 +153,25 @@ type script = {
 }
 
 val script : doc -> script option
+
+(** {2 Lighthouse's metrics (6.5, tier 3)}
+
+    Lantern, Lighthouse's load simulator, on the load lfm knows: every request the page as served
+    makes at the phone (its real size, text gzipped as hosts serve it, priority, what finds it), the
+    main thread's work (parsing, styling and layout by the page's size, scripts by their measured
+    work in the engine), with Lighthouse's mobile settings (slow 4G, a 4x slower CPU) and a static
+    host that answers at once. [sizes] are the served files' sizes. *)
+
+type metrics = {
+  fcp : float;  (** First Contentful Paint, ms. *)
+  lcp : float;  (** Largest Contentful Paint, ms. *)
+  si : float;  (** Speed Index, ms. *)
+  tbt : float;  (** Total Blocking Time, ms. *)
+  tti : float;  (** Time to Interactive, ms. *)
+  cls : float;  (** Cumulative Layout Shift: unsized images, and what scripts moved on load. *)
+}
+
+val metrics : doc -> (metrics, string) result
 (** [None] for a page without a script a browser would run. *)
 
 val realign : doc -> from:int array -> names:string array -> doc

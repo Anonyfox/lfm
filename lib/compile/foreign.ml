@@ -265,7 +265,7 @@ let previews ~shipped (files : Lfm_native.Style.file list) docs =
     files
 [@@ocamlformat "disable"]
 
-let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
+let check_scored ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
   match
     Lfm_native.Html5.parse ~par
       (List.map
@@ -273,7 +273,10 @@ let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
          site.pages)
   with
   | Error e ->
-      [ Rule.report Compile_rules.engine e ~fix:"Report this to lfm with the page that caused it." ]
+      ( [
+          Rule.report Compile_rules.engine e ~fix:"Report this to lfm with the page that caused it.";
+        ],
+        [] )
   | Ok parsed ->
       let syntax =
         List.concat_map
@@ -308,7 +311,13 @@ let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
         match
           Lfm_native.Style.compute ~par
             ~files:(previews ~shipped:site.shipped site.styles docs)
-            ~paths:site.paths ~props:Lfm_check.Styles.names
+            ~paths:site.paths
+            ~sizes:
+              (List.filter_map
+                 (fun u ->
+                   Option.map (fun (f : Lfm_check.Page.shipped) -> (u, f.bytes)) (site.shipped u))
+                 site.paths)
+            ~props:Lfm_check.Styles.names
             (List.map
                (fun ((p : page), _) ->
                  (p.file, { Lfm_native.Style.html = p.bytes; base = p.served; sheets = [] }))
@@ -327,7 +336,10 @@ let check ?(par = Lfm_par.sequential) ?(config = fun _ -> None) site =
               ~asset:site.file ~shipped:site.shipped ~file:p.file ~bytes:p.bytes d.nodes)
           docs
       in
-      syntax @ Lfm_check.Catalogue.run_site ~par ?sitemap:site.sitemap pages
+      let found, scores = Lfm_check.Catalogue.run_site_scored ~par ?sitemap:site.sitemap pages in
+      (syntax @ found, scores)
+
+let check ?par ?config site = fst (check_scored ?par ?config site)
 
 (* ── Tests ── *)
 

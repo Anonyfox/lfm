@@ -71,7 +71,7 @@ let read ~par (pages : Oracle.page list) =
             ~fix:"Report this page to lfm: compaction must never change a page.")
         fine )
 
-let run ~par ~scope ~base ~files ~paths ~asset ~shipped ~page ~served misses =
+let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served misses =
   if misses = [] then { pages = []; engine = [] }
   else
     let repairs, reads, compaction = read ~par (List.map snd misses) in
@@ -95,7 +95,7 @@ let run ~par ~scope ~base ~files ~paths ~asset ~shipped ~page ~served misses =
     let styles, engine =
       Prof.stage "styles" @@ fun () ->
       match
-        Lfm_native.Style.compute ~par ~files ~paths ~props:Lfm_check.Styles.names
+        Lfm_native.Style.compute ~par ~files ~paths ~sizes ~props:Lfm_check.Styles.names
           (List.map (fun (file, (_, input)) -> (file, input)) inputs)
       with
       | Ok docs -> (docs, [])
@@ -271,7 +271,9 @@ type page = {
 let pages ?(par = Lfm_par.sequential) ~scope ~today ~served ~page ins =
   let base = Served.base served in
   let asset = Served.asset served and shipped = Served.shipped served in
-  let files = Served.styles served and paths = Served.paths served in
+  let files = Served.styles served
+  and paths = Served.paths served
+  and sizes = Served.sizes served in
   (* Files under _assets/ are named by their content, so a page's bytes pin them; any other file a
      stylesheet can load (a public font) joins every key. What scripts read is recorded per page
      (below), so a script or data file joins only the keys of the pages that read it. *)
@@ -306,7 +308,8 @@ let pages ?(par = Lfm_par.sequential) ~scope ~today ~served ~page ins =
   List.iter (fun p -> Option.iter (Hashtbl.replace urls p.file) p.url) ins;
   let fresh =
     Prof.stage "verify" (fun () ->
-        run ~par ~scope ~base ~files ~paths ~asset ~shipped ~page ~served:(Hashtbl.find_opt urls)
+        run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page
+          ~served:(Hashtbl.find_opt urls)
           (List.filter_map
              (fun (p, k, v) ->
                match v with

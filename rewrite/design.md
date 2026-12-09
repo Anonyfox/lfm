@@ -1447,7 +1447,7 @@ Everything that needs scripts runs inside lfm. No browser is involved and no fla
   - empty stretches in scroll scenes;
   - the CPU and animation demand, measured: `requestAnimationFrame` loops that never settle, work per
     frame, listeners that read layout on scroll.
-- **Measured metrics**: Lighthouse's Lantern (Apache-2.0, bundled) simulates FCP, LCP, CLS and TBT on the
+- **Measured metrics**: Lighthouse's Lantern (BSD-3-Clause, bundled) simulates FCP, LCP, CLS and TBT on the
   dependency graph we know exactly. Its CPU nodes come from the scripts' actual execution in QuickJS,
   scaled to the simulated device, so there is no trace and no browser.
 - **Lighthouse scores, reported straight** (decided 2026-12-06): every build and every `lfm check`
@@ -3978,6 +3978,38 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **Cost**: 150 scripted pages whose scripts set only a data attribute: warm 274 → 327 ms
      against slice 7, 17.3 G instructions against 14.4 G on one core.
 
+   **Slice 9, Lantern metrics and the four Lighthouse scores** (2026-12-09):
+   - **Lantern** is the copy in Chrome DevTools' trace engine (`@paulirish/trace_engine` 0.0.70,
+     BSD-3-Clause), bundled with esbuild into `native/rust/assets/lantern.js` (`lantern-bundle.sh`
+     rebuilds it) and run in a QuickJS context of its own per worker thread, compiled once.
+   - **The load lfm knows** (`lantern.rs`): from the styled document, the requests a phone makes
+     (the document, blocking and async stylesheets and scripts, fonts the first screen uses, the
+     images Chrome would load at 412 px and DPR 1.75: `srcset` and `<picture>` media evaluated,
+     lazy images within 2500 px of the screen, preloads), their sizes as shipped and text
+     compressed as hosts serve it, what each waits for, and the main thread's work: parse, style,
+     layout and paint per element, and the scripts' tasks with the work QuickJS counted for them.
+     The driver lays out the observed load, builds Lantern's requests and trace events from it, and
+     runs Lighthouse's mobile simulation (150 ms RTT, 1.6 Mbps, CPU ×4) for FCP, LCP, Speed Index,
+     TTI and TBT. CLS is the shift lfm measures: images without a size, and what scripts move.
+     Speed Index, TTI and TBT simulate the same graph, which runs once.
+   - **Scores**: Lighthouse 13.7's log-normal curves and weights for performance; its audit lists
+     and weights for accessibility (58), best practices (13) and SEO (10), each audit answered by
+     lfm's DOM, cascade, layout and script facts. ARIA roles and attributes come from axe-core
+     4.14.1 (MPL-2.0) and the generic link texts from Lighthouse, generated into
+     `lighthouse_data.ml` by `rewrite/tools/lighthouse-data.mjs`. Audits a build cannot know (the
+     served headers, HTTPS, the console of the real network) pass.
+   - **Reported**: a `lighthouse` line after every compile and `lfm check` (the four site-wide
+     scores, the lowest page named), each page's scores and metrics in `--json`, and
+     `lighthouse.<audit>` findings for each failing audit and each metric under Lighthouse's good
+     threshold, said once per page.
+   - **Calibration** against Lighthouse 13.7 (Chrome, mobile, served gzipped) on the Horizon site:
+     every page within one point (two at 100 against 99, four equal), no false findings. FCP lands
+     within about 60 ms once Lighthouse's HTTPS handshake is allowed for. LCP differs most where a
+     script-driven tab layout lazy-loads its images.
+   - **Cost**: the 150-page bench warm 370 ms and cold 401 ms (budgets 500 and 1000), one page 29 ms.
+     Gzipped sizes are computed once per call, the audits share one list of elements and their
+     roles, and the target-size audit fetches each box once.
+
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.
@@ -4032,7 +4064,7 @@ each host several libraries; C libraries build alongside them (section 10).
 | Chrome: runtime probe and frame-by-frame layout audit (`release/runtime.go`, `layout.go`) | Overflow, covered text, empty stretches, small text, contrast, split values, missing glyphs, first screen, reduced motion, no-JS, frames for agents | **Decided (section 6.5)**: static checks; Blitz for geometry, pixels and frames; quickjs-ng with a DOM bound to Blitz and a virtual clock for everything script-driven. All in every build | Gate: spike |
 | Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (footnotes, hypher hyphenation, `target-counter`, gutter); **Krilla** writes every PDF (tagged, PDF/UA-1, PDF/A, CMYK, bleed); **lopdf** adds the PDF/X-4 output intent; **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
 | Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Decided (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
-| Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, Apache-2.0) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
+| Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, BSD-3-Clause) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
 | LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Decided (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |
 | Microsoft Word, Excel and PowerPoint on macOS (`office/`) | Repair prompts, recalculation | **Decided (section 6.6)**: the semantic checker ports the Open XML SDK constraints and every known repair trigger; **rdocx** reads our docx as an outside parser. Real Office runs only in lfm's nightly macOS canary, whose findings become checker rules | Repair detection exists today only in tests and behind env flags |
 | epubcheck (Java) | EPUB validity | **Decided (section 6.6)**: our own validator, keyed to EPUBCheck's message IDs, covering everything our writer can get wrong; epubveri as checklist and linking candidate (AGPL; quality first, section 10). EPUBCheck runs in lfm's nightly canary | Needed in CI today; stores refuse files with EPUBCheck errors |

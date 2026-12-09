@@ -59,7 +59,7 @@ struct DocIn {
 }
 
 #[derive(Deserialize)]
-pub struct Request { props: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, docs: Vec<DocIn> }
+pub struct Request { props: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, docs: Vec<DocIn> }
 
 #[derive(Serialize, Default)]
 struct DocOut {
@@ -81,7 +81,16 @@ struct DocOut {
     /// The page with its scripts run, when it has any.
     #[serde(skip_serializing_if = "Option::is_none")]
     script: Option<crate::script::Probe>,
+    /// Lighthouse's metrics on its mobile settings (Lantern), or why they could not be computed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    metrics: Option<MetricsOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    metrics_error: Option<String>,
 }
+
+/// FCP, LCP, Speed Index, TBT and TTI in milliseconds; CLS as Chrome scores it.
+#[derive(Serialize)]
+struct MetricsOut { fcp: f64, lcp: f64, si: f64, tbt: f64, tti: f64, cls: f64 }
 
 #[derive(Serialize)]
 struct Response { docs: Vec<DocOut>, variants: usize }
@@ -92,10 +101,14 @@ pub(crate) struct MemNet {
     /// Every URL the site serves, its pages included: what exists for a script's request whose
     /// body is not among the files. Empty when that is unknown (a page fetched by URL).
     pub(crate) paths: std::collections::HashSet<String>,
+    /// Every served file's size in bytes, as shipped: what a request for it transfers.
+    pub(crate) sizes: HashMap<String, u64>,
     /// Some file names the colour scheme (see `names_scheme`).
     pub(crate) scheme: bool,
     /// Some file mentions the reduced-motion preference.
     pub(crate) reduce: bool,
+    /// Text files' gzipped sizes, compressed once per call (see `lantern::transfer`).
+    pub(crate) gzipped: std::sync::Mutex<HashMap<String, u64>>,
 }
 
 /// The bytes of a `data:` URL: base64 or percent-encoded, after the first comma; `None` when it is
@@ -817,21 +830,21 @@ pub(crate) const MOTION: &[&str] = &[
 /// Each viewport in light, then in dark, then the phone in light with reduced motion.
 /// One `@font-face` rule as Stylo parsed it: what the browser would use, invalid descriptors
 /// dropped. Sources are `(local, url or name, format hint)`; URLs resolved.
-struct Face {
-    owner: u32,
-    sheet: String,
-    line: u32,
-    conditional: bool,
-    family: String,
-    display: String,
-    range: String,
-    sources: Vec<(bool, String, String)>,
+pub(crate) struct Face {
+    pub(crate) owner: u32,
+    pub(crate) sheet: String,
+    pub(crate) line: u32,
+    pub(crate) conditional: bool,
+    pub(crate) family: String,
+    pub(crate) display: String,
+    pub(crate) range: String,
+    pub(crate) sources: Vec<(bool, String, String)>,
 }
 
 fn css<T: style_traits::ToCss>(v: &T) -> String { v.to_css_string() }
 
 /// Every `@font-face` of the document's author sheets, imports and conditional blocks included.
-fn faces(doc: &BaseDocument, index: &HashMap<NodeId, u32>) -> Vec<Face> {
+pub(crate) fn faces(doc: &BaseDocument, index: &HashMap<NodeId, u32>) -> Vec<Face> {
     use style::stylesheets::CssRule;
     fn walk(rules: &[CssRule], g: &style::shared_lock::SharedRwLockReadGuard, owner: u32, sheet: &str, cond: bool, out: &mut Vec<Face>) {
         for r in rules {
@@ -1247,9 +1260,25 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
             crate::critical::Answer::Failed(why) => (Some("failed"), Some(why), Vec::new()),
         }
     };
-    // Last: the scripts change the document.
-    let script = crate::script::scripted(&doc, &ids).then(|| crate::script::probe(doc, &ids, html, base, split_net.clone(), viewports));
-    DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, script, ..Default::default() }
+    // Lighthouse's metrics: the load as lfm knows it, from the page as served at the phone (at
+    // rest); then the scripts' share from their first load. Last, as the scripts change the
+    // document.
+    doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
+    doc.set_prefers_reduced_motion(false);
+    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
+    doc.resolve(30.0);
+    settle_containers(&mut doc, &ids);
+    let mut load = crate::lantern::model(&doc, &ids, html, base, &split_net, viewports[0]);
+    let mut cls = crate::lantern::unsized_shift(&doc, &ids, viewports[0]);
+    let script = if crate::script::scripted(&doc, &ids) {
+        let (probe, first_load, shift) = crate::script::probe(doc, &ids, html, base, split_net.clone(), viewports);
+        crate::lantern::add_scripts(&mut load, &first_load, &split_net, base);
+        cls += shift;
+        Some(probe)
+    } else { None };
+    let metrics = crate::lantern::metrics(&load).map(|m| MetricsOut { fcp: m.fcp, lcp: m.lcp, si: m.si, tbt: m.tbt, tti: m.tti, cls });
+    let (metrics, metrics_error) = match metrics { Ok(m) => (Some(m), None), Err(e) => (None, Some(e)) };
+    DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, script, metrics, metrics_error, ..Default::default() }
 }
 
 pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
@@ -1267,7 +1296,7 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
     let scheme = sheets().any(|f| names_scheme(f));
     let reduce = sheets().any(|f| names_motion(f));
-    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), scheme, reduce });
+    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: req.sizes.iter().cloned().collect(), scheme, reduce, gzipped: Default::default() });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.sheets.clone())))
         .collect::<Result<Vec<_>, String>>()?;
     let painted = crate::critical::painted();
@@ -1337,7 +1366,7 @@ mod speed {
         eprintln!("font context: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         let props: Vec<LonghandId> = ["color", "display", "font-family", "background-image", "box-shadow"]
             .iter().filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id())).collect();
-        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), scheme: false, reduce: false });
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         // An inline SVG: its first one in a process once cost tens of milliseconds (system fonts).
         let page = (r#"<!doctype html><html lang="en"><head><style>.card{padding:1rem;border:1px solid #ddd;display:grid}</style></head><body><main><h1>T</h1><div class="card"><svg viewBox="0 0 1 1"><text>A</text></svg><p>One</p></div><div class="card"><p>Two</p></div><div class="card"><p>Three</p></div></main></body></html>"#.to_string(), "https://x.dev/".to_string(), Vec::new());
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];

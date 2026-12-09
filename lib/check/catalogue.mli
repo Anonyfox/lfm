@@ -9,6 +9,13 @@ val run_page : Page.t -> Lfm_base.Diagnostic.t list * Site.summary
 val site : ?sitemap:string -> Site.summary list -> Lfm_base.Diagnostic.t list
 (** The site rules over the pages' summaries, in page order. *)
 
+val run_site_scored :
+  ?par:Lfm_par.t ->
+  ?sitemap:string ->
+  Page.t list ->
+  Lfm_base.Diagnostic.t list * (string * Lighthouse.scores) list
+(** {!run_site}, with each page's Lighthouse scores. *)
+
 val run_site : ?par:Lfm_par.t -> ?sitemap:string -> Page.t list -> Lfm_base.Diagnostic.t list
 (** Every page's findings, pages in parallel, then the site rules ({!Site}) over the pages'
     summaries: what a compile or a check of a whole site reports. [sitemap]: the sitemap.xml of a

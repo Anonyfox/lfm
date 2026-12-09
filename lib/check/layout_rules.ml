@@ -816,9 +816,12 @@ let weight s =
   | "normal" | "lighter" -> 400
   | w -> Option.value ~default:400 (int_of_string_opt w)
 
-let contrast_check =
-  Check.page "layout.contrast" [ contrast ] (fun c ->
-      if Styles.available c then begin
+(* Each element whose text misses the minimum somewhere, lowest ratio first: its ratio, what it
+   says (built only for what is reported), the ratio it needs, and the screen. *)
+let low_contrast =
+  Ctx.Fact.v "layout.low-contrast" (fun c ->
+      if not (Styles.available c) then []
+      else begin
         let d = Ctx.dom c in
         let n = Dom.length d in
         (* Colours parsed once per distinct style: elements and screens alike share rows. *)
@@ -915,6 +918,7 @@ let contrast_check =
                                 then 3.
                                 else 4.5
                               in
+                              let flat = r.ground = None in
                               let ratio, said =
                                 match r.ground with
                                 | Some (lo, mid, hi) ->
@@ -952,42 +956,55 @@ let contrast_check =
                                     )
                               in
                               if ratio < need -. 0.005 then
-                                begin match Hashtbl.find_opt low el with
-                                | Some (r', _, _, _) when r' <= ratio -> ()
-                                | _ -> Hashtbl.replace low el (ratio, said, need, v)
+                                begin match Hashtbl.find_opt low (el, v) with
+                                | Some (r', _, _, _, _) when r' <= ratio -> ()
+                                | _ -> Hashtbl.replace low (el, v) (ratio, said, need, v, flat)
                                 end
                           | _ -> ()))
                   t.runs)
               (Styles.texts c v))
           Styles.all;
-        let found =
-          Hashtbl.fold (fun i x acc -> (i, x) :: acc) low []
-          |> List.sort (fun (_, (a, _, _, _)) (_, (b, _, _, _)) -> compare a b)
-        in
-        match found with
-        | [] -> ()
-        | (el, _) :: _ ->
-            let shown =
-              List.filteri (fun k _ -> k < 5) found
-              |> List.map (fun (i, (ratio, said, need, v)) ->
-                  Printf.sprintf "%s has %.2f:1 (%s), needs %.1f:1, at %s%s" (Dom.label d i)
-                    (Float.of_int (truncate (ratio *. 100.)) /. 100.)
-                    (said ()) need (screen_name v)
-                    (if Styles.dark v then " in dark" else ""))
-            in
-            let more =
-              match List.length found - 5 with
-              | k when k > 0 -> Printf.sprintf "; and %d more" k
-              | _ -> ""
-            in
-            Ctx.report c contrast ~el
-              (Printf.sprintf "Text below the WCAG contrast minimum: %s%s."
-                 (String.concat "; " shown) more)
-              ~fix:
-                "Darken or lighten the text or its ground until it reaches the ratio; large text \
-                 (24 px, or 18.7 px bold) needs 3:1, other text 4.5:1. Over an image, give the \
-                 text a scrim or a solid ground of its own."
+        Hashtbl.fold (fun (i, _) x acc -> (i, x) :: acc) low []
+        |> List.sort (fun (i, (a, _, _, v, _)) (j, (b, _, _, w, _)) -> compare (a, i, v) (b, j, w))
       end)
+
+let contrast_check =
+  Check.page "layout.contrast" [ contrast ] (fun c ->
+      let d = Ctx.dom c in
+      (* Each element once, at its lowest ratio (the list is lowest first). *)
+      let seen = Hashtbl.create 8 in
+      let found =
+        List.filter_map
+          (fun (i, (ratio, said, need, v, _)) ->
+            if Hashtbl.mem seen i then None
+            else (
+              Hashtbl.replace seen i ();
+              Some (i, (ratio, said, need, v))))
+          (Ctx.Fact.get c low_contrast)
+      in
+      match found with
+      | [] -> ()
+      | (el, _) :: _ ->
+          let shown =
+            List.filteri (fun k _ -> k < 5) found
+            |> List.map (fun (i, (ratio, said, need, v)) ->
+                Printf.sprintf "%s has %.2f:1 (%s), needs %.1f:1, at %s%s" (Dom.label d i)
+                  (Float.of_int (truncate (ratio *. 100.)) /. 100.)
+                  (said ()) need (screen_name v)
+                  (if Styles.dark v then " in dark" else ""))
+          in
+          let more =
+            match List.length found - 5 with
+            | k when k > 0 -> Printf.sprintf "; and %d more" k
+            | _ -> ""
+          in
+          Ctx.report c contrast ~el
+            (Printf.sprintf "Text below the WCAG contrast minimum: %s%s." (String.concat "; " shown)
+               more)
+            ~fix:
+              "Darken or lighten the text or its ground until it reaches the ratio; large text (24 \
+               px, or 18.7 px bold) needs 3:1, other text 4.5:1. Over an image, give the text a \
+               scrim or a solid ground of its own.")
 
 (* ── layout.unverified ── *)
 

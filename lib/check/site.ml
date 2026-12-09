@@ -90,6 +90,7 @@ type summary = {
   triplet : (string * Diagnostic.location) list;  (** Sentences ending in X, Y and Z. *)
   prose : string * (string * Diagnostic.location) list;
       (** The page's language and its own copy, block by block: what copy.machine reads. *)
+  lighthouse : Lighthouse.scores;  (** The four Lighthouse scores, and the metrics. *)
 }
 
 (* Sentences as Go lfm split them for the site: runs up to . ! ? or a line break. *)
@@ -237,6 +238,7 @@ let summarize c =
   in
   {
     file = page.file;
+    lighthouse = Lighthouse.scores c;
     level = page.level;
     indexable = (not robots) && not (error_page page.file);
     title;
@@ -844,3 +846,5 @@ let%test "copy.machine: one finding per flagged page, at its strongest passage" 
            (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule <> "copy.machine")
            (check ~model:None summaries)
   | _ -> false
+
+let lighthouse (s : summary) = (s.name, s.lighthouse)

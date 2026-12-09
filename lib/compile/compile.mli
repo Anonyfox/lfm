@@ -11,6 +11,8 @@ type summary = {
   hinted : int;  (** Images given loading hints ({!Build.result}). *)
   critical : int;  (** Pages given critical CSS ({!Build.result}). *)
   briefs : Brief.page list;  (** Each page's research, concept and phase (section 12). *)
+  lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+      (** Each page's Lighthouse scores (6.5). *)
 }
 
 type next = {
@@ -59,3 +61,11 @@ val root_of : Lfm_site.Discover.project -> string
 
 val locked_out : Lock.failure -> summary
 (** A lock that could not be taken, as the finding [lfm compile] reports. *)
+
+val lighthouse_line : (string * Lfm_check.Lighthouse.scores) list -> string option
+(** [lighthouse  performance 97 · accessibility 100 · best practices 100 · seo 100]: one page's
+    scores; for several, each category's lowest and, after [lowest:], the page with the lowest of
+    them. [None] without scores. *)
+
+val lighthouse_json : (string * Lfm_check.Lighthouse.scores) list -> Lfm_base.Json.t
+(** Every page's scores and metrics, for [--json]. *)

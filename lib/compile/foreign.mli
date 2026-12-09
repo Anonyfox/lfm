@@ -34,6 +34,13 @@ val folder : ?origin:string -> string -> (site, Lfm_base.Diagnostic.t list) resu
 type config = Settings.t
 (** What a page's config sets, when its source is known. *)
 
+val check_scored :
+  ?par:Lfm_par.t ->
+  ?config:(string -> config option) ->
+  site ->
+  Lfm_base.Diagnostic.t list * (string * Lfm_check.Lighthouse.scores) list
+(** {!check}, with each page's Lighthouse scores. *)
+
 val check :
   ?par:Lfm_par.t -> ?config:(string -> config option) -> site -> Lfm_base.Diagnostic.t list
 (** Parse errors ([html.syntax]), every page rule, the site rules, and the sitemap when there is

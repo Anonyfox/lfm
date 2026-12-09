@@ -1351,6 +1351,7 @@ dependencies = [
  "bytes",
  "encoding_rs",
  "fast_image_resize",
+ "flate2",
  "gif",
  "html5ever",
  "image",

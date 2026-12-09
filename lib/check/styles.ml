@@ -58,6 +58,8 @@ type prop =
   | Grid_template_columns
   | Grid_template_rows
   | Perspective
+  | Text_decoration_line
+  | Object_fit
 
 (* The engine's property index of each prop: its position in [names]. *)
 let index = function
@@ -118,6 +120,8 @@ let index = function
   | Grid_template_columns -> 54
   | Grid_template_rows -> 55
   | Perspective -> 56
+  | Text_decoration_line -> 57
+  | Object_fit -> 58
 
 (* Each prop's CSS name. *)
 let name = function
@@ -178,6 +182,8 @@ let name = function
   | Grid_template_columns -> "grid-template-columns"
   | Grid_template_rows -> "grid-template-rows"
   | Perspective -> "perspective"
+  | Text_decoration_line -> "text-decoration-line"
+  | Object_fit -> "object-fit"
 
 (* Every prop, in the engine's order. *)
 let props =
@@ -239,6 +245,8 @@ let props =
     Grid_template_columns;
     Grid_template_rows;
     Perspective;
+    Text_decoration_line;
+    Object_fit;
   ]
 
 let names = List.map name props

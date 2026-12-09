@@ -49,6 +49,7 @@ let run ~json (p : Args.parsed) =
             ("step", Lfm_compile.Compile.next_json step);
             ("hinted", `Int s.hinted);
             ("critical", `Int s.critical);
+            ("lighthouse", Lfm_compile.Compile.lighthouse_json s.lighthouse);
           ]
         @
         if s.briefs = [] then []
@@ -126,7 +127,8 @@ let run ~json (p : Args.parsed) =
         ]
     | _ -> []
   in
-  let body = lines (held @ unhooked @ shown_notes) in
+  let lighthouse = Option.to_list (Lfm_compile.Compile.lighthouse_line s.lighthouse) in
+  let body = lines (lighthouse @ held @ unhooked @ shown_notes) in
   let r =
     if unhooked = [] then r
     else { r with data = r.data @ [ ("hooks", `List (List.map (fun l -> `String l) unhooked)) ] }

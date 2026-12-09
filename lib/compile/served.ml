@@ -98,5 +98,11 @@ let base t = t.base
 let body t = t.body
 let styles t = t.styles
 let paths t = t.paths
+
+let sizes t =
+  List.filter_map
+    (fun u -> Option.map (fun (f : Lfm_check.Page.shipped) -> (u, f.bytes)) (t.shipped u))
+    t.paths
+
 let asset t = t.asset
 let shipped t = t.shipped

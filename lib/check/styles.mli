@@ -60,6 +60,8 @@ type prop =
   | Grid_template_columns
   | Grid_template_rows
   | Perspective
+  | Text_decoration_line
+  | Object_fit
 
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)

@@ -18,6 +18,8 @@ let run ~json (p : Args.parsed) =
       ~data:
         ([ ("target", `String s.target); ("pages", `Int s.pages) ]
         @ (match s.source with Some src -> [ ("source", `String src) ] | None -> [])
+        @ (if s.lighthouse = [] then []
+           else [ ("lighthouse", Lfm_compile.Compile.lighthouse_json s.lighthouse) ])
         @
         if s.skipped = [] then []
         else [ ("skipped", `Assoc (List.map (fun (rule, why) -> (rule, `String why)) s.skipped)) ])
@@ -32,11 +34,14 @@ let run ~json (p : Args.parsed) =
       (match s.source with Some src -> " against its source " ^ Render.relative src | None -> "")
       (plural e "error") (plural w "warning")
   in
+  let lighthouse = Lfm_compile.Compile.lighthouse_line s.lighthouse in
   let body =
-    if s.skipped = [] then None
+    if s.skipped = [] && lighthouse = None then None
     else
       Some
         (fun _ ->
+          (match lighthouse with Some l -> l ^ "\n" | None -> "")
+          ^
           (* One line per reason, its rules first. *)
           let reasons = List.sort_uniq compare (List.map snd s.skipped) in
           String.concat ""
