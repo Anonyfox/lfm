@@ -86,13 +86,14 @@ type doc = {
   metrics : (metrics, string) result;  (** Lighthouse's metrics (Lantern), or why not. *)
   selected : (int list, string) result option;  (** What the asked selector matched. *)
   asked : string array;  (** The longhands [rows] hold, in order. *)
+  variants : int;  (** {!variants} for a page; 3 for a printed document (one paper, copied). *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
 let variants = (2 * List.length viewports) + 1
 
 (* The answer's binary part, every count checked against what is left. *)
-let read s =
+let read ~variants s =
   let n = String.length s in
   let pos = ref 0 in
   let u32 () =
@@ -282,6 +283,7 @@ let read s =
     metrics = Error "not computed";
     selected = None;
     asked = [||];
+    variants;
     texts;
     glyphs;
   }
@@ -361,9 +363,12 @@ let relayout =
 [@@ocamlformat "disable"]
 
 let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = [])
-    ?(split_any = false) ?select ?(expand = false) ~props docs =
+    ?(split_any = false) ?select ?(expand = false) ?print ~props docs =
   if docs = [] then Ok []
   else
+    let viewports, variants =
+      match print with Some p -> ([ p ], 3) | None -> (viewports, variants)
+    in
     let size =
       List.fold_left (fun n (_, d) -> n + String.length d.html) 0 docs
       + List.fold_left (fun n f -> n + String.length f.data) 0 files
@@ -386,6 +391,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
              ("split_any", `Bool split_any);
              ("select", match select with Some s -> `String s | None -> `Null);
              ("expand", `Bool expand);
+             ("print", `Bool (print <> None));
              ( "docs",
                `List
                  (List.map
@@ -442,6 +448,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
                             cls = num "cls";
                           }
                     | None, Some e -> Error e
+                    | None, None when print <> None -> Error "a printed document has no load"
                     | None, None -> malformed "no metrics"
                   in
                   let selected =
@@ -466,7 +473,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
          (Lfm_par.map par (fun ((k, base, asked), r) ->
               ( k,
                 Result.bind r (fun (s, critical, script, metrics, selected) ->
-                    match read s with
+                    match read ~variants s with
                     | d when d.props <> Array.length asked ->
                         Error
                           "the style engine answered malformed styles: another number of properties"
@@ -534,7 +541,7 @@ type pseudo = Before | After
 
 let pseudo_row d ~variant i kind =
   match Hashtbl.find_opt d.pseudos ((i * 2) + match kind with Before -> 0 | After -> 1) with
-  | Some p -> d.pseudo_rows.((p * variants) + variant)
+  | Some p -> d.pseudo_rows.((p * d.variants) + variant)
   | None -> -1
 
 let pseudo_value d ~variant i kind p =
@@ -544,7 +551,7 @@ let pseudo_value d ~variant i kind p =
 let pseudo_box d ~variant i kind =
   match Hashtbl.find_opt d.pseudos ((i * 2) + match kind with Before -> 0 | After -> 1) with
   | Some p ->
-      let k = 4 * ((p * variants) + variant) in
+      let k = 4 * ((p * d.variants) + variant) in
       (d.pseudo_boxes.(k), d.pseudo_boxes.(k + 1), d.pseudo_boxes.(k + 2), d.pseudo_boxes.(k + 3))
   | None -> (0., 0., 0., 0.)
 
@@ -566,7 +573,7 @@ let realign d ~from ~names =
   let strings = Array.append d.strings names in
   let per_variant ~width ~none a =
     Array.init
-      (variants * n * width)
+      (d.variants * n * width)
       (fun k ->
         let v = k / (n * width) and j = k / width mod n and c = k mod width in
         let i = from.(j) in

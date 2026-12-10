@@ -1,0 +1,30 @@
+(** Each edition laid out as printed (rewrite/printable.md 5, steps 3–4): Blitz at the paper's size
+    in the print media type, the same engine and fonts as every page, and the checks that need the
+    layout. Every finding is grouped by where it was written, with the pages it is on. *)
+
+val origin : string
+(** The URL editions are laid out at: their folder's files are served under it. *)
+
+val px_per_mm : float
+
+type laid = {
+  edition : Build.edition;
+  doc : Lfm_native.Style.doc;
+  dom : Lfm_check.Dom.t;  (** The document's elements, in the engine's order, each with its line. *)
+  sections : int array;  (** Each page's section, by element index. *)
+}
+
+val files :
+  dir:string -> components:Lfm_tmpl.Component.t list -> (Lfm_native.Style.file * string) list
+(** What the documents load, each with its path on disk: every file in the printable's folder but
+    its template, data and listing, at {!origin}; each component's files under [_shared/<name>/]. *)
+
+val lay_out :
+  ?par:Lfm_par.t ->
+  files:(Lfm_native.Style.file * string) list ->
+  Build.edition list ->
+  (laid list, string) result
+
+val check :
+  file:string -> files:(Lfm_native.Style.file * string) list -> laid -> Lfm_base.Diagnostic.t list
+(** [file]: the template, where a finding without a line of its own points. *)

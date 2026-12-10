@@ -21,3 +21,82 @@ let refs =
        id. Page numbers in a contents page and links in the tablet edition come from these ids; a \
        wrong one prints a blank number or a dead link. Give the target its id, or fix the \
        reference."
+
+let overflow =
+  Rule.define "printable.overflow" "Everything on a page fits on its paper."
+    ~help:
+      "Errors when text or an element runs past the edge of its page. Each page is cut at the \
+       paper's size, so what runs past is not printed. Shorten the content, make it smaller, or \
+       split it over two pages."
+
+let safe_margin =
+  Rule.define "printable.safe-margin" "Text, images and lines keep 6.35 mm from the paper's edge."
+    ~help:
+      "Errors when text, an image, an SVG or a visible border comes within 6.35 mm (a quarter \
+       inch) of the paper's edge. Home printers cannot print there, so it comes out cut. Keep it \
+       inside the page's padding; a background meant to run to the edge goes on an element marked \
+       data-bleed."
+
+let text_size =
+  Rule.define "printable.text-size" "Printed text is large enough to read and write next to."
+    ~help:
+      "Errors when text prints below 10 pt on paper, or 12 pt on the tablet edition, where pages \
+       are seen smaller than printed. Smaller text is hard to read on paper and impossible to \
+       write beside. Make it larger, or say less."
+
+let lines =
+  Rule.define "printable.lines" "Printed lines are thick and dark enough to show."
+    ~help:
+      "Errors when a visible border is thinner than 0.5 pt or lighter than 35 % grey. Home \
+       printers drop such lines, so a form's write-in lines or a table's grid vanish. Make the \
+       line thicker or darker."
+
+let files =
+  Rule.define "printable.files" "Every image and font the printable uses is in its folder."
+    ~help:
+      "Errors when an image or a font the printable names is not a file lfm can find, or a font \
+       family is named that no @font-face of the printable declares. It would print without it, or \
+       in another font. Add the file, fix the path, or declare the font."
+
+let fonts =
+  Rule.define "printable.fonts" "Every character is drawn by the printable's own fonts."
+    ~help:
+      "Errors when a font of the printable lacks characters its text uses, so they print in lfm's \
+       fallback font. Use a font that has them, or add one that does after it in font-family."
+
+let resolution =
+  Rule.define "printable.resolution" "Every image has at least 150 dpi as printed."
+    ~help:
+      "Errors when a photo or raster image has fewer than 150 pixels per inch at the size it \
+       prints. It prints visibly blurred or blocky. Use a larger image, or print it smaller."
+
+let sharpness =
+  Rule.define "printable.sharpness" ~severity:Severity.Warning "Every image has 300 dpi as printed."
+    ~help:
+      "Warns when a photo or raster image has fewer than 300 pixels per inch at the size it \
+       prints. It prints softer than the text around it. Use a larger image, an SVG, or print it \
+       smaller."
+
+let contrast =
+  Rule.define "printable.contrast" ~severity:Severity.Warning
+    "Printed text stands out from what it is printed on."
+    ~help:
+      "Warns when text has less contrast with its background than WCAG asks (4.5:1, or 3:1 for \
+       large text), measured on the painted page: ink on paper fades further on home printers. \
+       Darken the text or lighten what is behind it."
+
+let cut_pages =
+  Rule.define "printable.cut-pages" ~severity:Severity.Warning
+    "An edition asks the buyer to cut out four pages or fewer."
+    ~help:
+      "Warns when more than four pages of an edition are marked data-cut. Cutting is the part \
+       buyers skip and complain about; each page to cut out costs goodwill. Combine them, or make \
+       some of them pages to fill in instead."
+
+let page_counts =
+  Rule.define "printable.page-counts" ~severity:Severity.Warning
+    "Editions of one paper have the same pages."
+    ~help:
+      "Warns when two editions of one paper size have different page counts, such as a color and \
+       an ink-saving A4. Variants change how pages look, not which pages there are; a buyer \
+       switching between them loses their place. Make the variants differ in style only."

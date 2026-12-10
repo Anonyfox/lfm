@@ -39,6 +39,7 @@ val compute :
   ?split_any:bool ->
   ?select:string ->
   ?expand:bool ->
+  ?print:int * int ->
   props:string list ->
   ('k * input) list ->
   (('k * (doc, string) Stdlib.result) list, string) Stdlib.result
@@ -47,7 +48,10 @@ val compute :
     [Error]. A build keeps a page's stylesheets blocking when its first screen needs nearly all of
     them; [split_any] (for [lfm tools critical]) splits them anyway. [select] (for
     [lfm tools inspect]) is a CSS selector each page matches, as browsers match it. A shorthand in
-    [props] is an [Error] naming its longhands; with [expand] it stands for them ({!props}). *)
+    [props] is an [Error] naming its longhands; with [expand] it stands for them ({!props}). [print]
+    (width, height in CSS px): the pages are printed documents, a printable's editions, styled in
+    the print media type at that one paper size; variant [0] is the paper, the others copies of it,
+    and they have no {!metrics}. *)
 
 val longhands : string list -> (string list, string) Stdlib.result
 (** The longhands the properties stand for, each shorthand expanded, without styling a page; [Error]

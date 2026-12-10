@@ -63,11 +63,13 @@ struct DocIn {
 }
 
 #[derive(Deserialize)]
-pub struct Request { props: Vec<String>, #[serde(default)] relayout: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, #[serde(default)] split_any: bool, #[serde(default)] select: Option<String>, #[serde(default)] expand: bool, docs: Vec<DocIn> }
+pub struct Request { props: Vec<String>, #[serde(default)] relayout: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, #[serde(default)] split_any: bool, #[serde(default)] select: Option<String>, #[serde(default)] expand: bool, #[serde(default)] print: bool, docs: Vec<DocIn> }
 
 /// What a call asks of every page besides its styles: whether a split is wanted whatever it gains
 /// (lfm tools critical), and the elements a selector matches (lfm tools inspect).
-struct Asked<'a> { split_any: bool, select: Option<&'a str> }
+/// With `print`, pages are printed documents (a printable's editions): the print media type, the one
+/// viewport the paper's size, no dark or reduced-motion styling and no load to simulate.
+struct Asked<'a> { split_any: bool, select: Option<&'a str>, print: bool }
 
 #[derive(Serialize, Default)]
 struct DocOut {
@@ -1189,6 +1191,7 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         net_provider: Some(net as Arc<dyn NetProvider>),
         font_ctx: Some(font_context()),
         viewport: Some(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light)),
+        media_type: asked.print.then(style::media_queries::MediaType::print),
         // Scripts set markup (innerHTML) through it.
         html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
         ..Default::default()
@@ -1292,8 +1295,9 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         }
         root_texts
     };
-    let dark = scheme || names_scheme(html.as_bytes());
-    let motion = reduce || names_motion(html.as_bytes());
+    // Paper has no dark mode and no motion.
+    let dark = !asked.print && (scheme || names_scheme(html.as_bytes()));
+    let motion = !asked.print && (reduce || names_motion(html.as_bytes()));
     let mut variant = 0;
     let mut dark_is_light = false;
     // What each light first screen shows, when stylesheets are to be split: the layout is the
@@ -1414,8 +1418,10 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
     let (critical, critical_why, critical_css) = critical_of(&served, &doc, &ids, &shown_by, viewports, painted, split_any);
     let (selected, select_error) = selection(&doc, &index, asked.select);
     let elements = ids.len();
-    let (script, metrics) = load_metrics(doc, &ids, &served, viewports);
-    let (metrics, metrics_error) = match metrics { Ok(m) => (Some(m), None), Err(e) => (None, Some(e)) };
+    let (script, metrics, metrics_error) = if asked.print { (None, None, None) } else {
+        let (script, metrics) = load_metrics(doc, &ids, &served, viewports);
+        match metrics { Ok(m) => (script, Some(m), None), Err(e) => (script, None, Some(e)) }
+    };
     DocOut { elements, data: out, critical, critical_why, critical_css, script, metrics, metrics_error, selected, select_error, ..Default::default() }
 }
 
@@ -1571,7 +1577,7 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let relayout: Vec<(String, PropertyDeclarationId)> = req.relayout.iter()
         .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()).map(|id| (p.clone(), PropertyDeclarationId::Longhand(id))))
         .collect();
-    let asked = Asked { split_any: req.split_any, select: req.select.as_deref() };
+    let asked = Asked { split_any: req.split_any, select: req.select.as_deref(), print: req.print };
     let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &relayout, &asked, &req.viewports),
         |_, m| DocOut { error: Some(format!("styling failed on this page: {m}")), ..Default::default() });
     let mut w = Writer::default();
@@ -1644,7 +1650,7 @@ mod speed {
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];
         for i in 0..5 {
             let t = std::time::Instant::now();
-            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &[], &Asked { split_any: false, select: None }, &viewports));
+            std::hint::black_box(one(&page, &net, &props, &crate::critical::painted(), &[], &Asked { split_any: false, select: None, print: false }, &viewports));
             eprintln!("page {i}: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         }
     }

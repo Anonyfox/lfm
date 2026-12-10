@@ -9,11 +9,16 @@
   lfm_tmpl
   lfm_site
   lfm_par
+  lfm_native
+  lfm_check
+  lfm_palette
   fennec_hunt_prop
   lfm_testkit)
  (flags
   (:standard -open Lfm_html))
  (inline_tests
-  (backend fennec_hunt_runner))
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files testdata/*)))
  (preprocess
   (pps fennec_hunt_ppx)))

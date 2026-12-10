@@ -236,6 +236,30 @@ let number ~file nodes =
   in
   (List.map fst pages, List.map snd pages, List.rev !found)
 
+let relative u =
+  u <> "" && (not (String.contains u ':')) && u.[0] <> '/' && u.[0] <> '#' && u.[0] <> '?'
+
+let resolve_components nodes =
+  let rec go comp = function
+    | Html.Origin (c, kids) -> Html.origin c (List.map (go (if c = "" then comp else Some c)) kids)
+    | Html.Element { attrs; children; _ } as n ->
+        let attrs =
+          match comp with
+          | None -> attrs
+          | Some c ->
+              List.map
+                (fun (k, v) ->
+                  match (k, v) with
+                  | ("src" | "href"), Some u when relative (Html.unescape u) ->
+                      (k, Some (Html.escape_text ("/_shared/" ^ c ^ "/" ^ Html.unescape u)))
+                  | _ -> (k, v))
+                attrs
+        in
+        Html.with_children (Html.with_attrs n attrs) (List.map (go comp) children)
+    | n -> n
+  in
+  List.map (go None) nodes
+
 let document ~lang ~name ~css (e : Edition.t) sections =
   let a k v = (k, Some (Html.escape_text v)) in
   [
@@ -251,7 +275,7 @@ let document ~lang ~name ~css (e : Edition.t) sections =
              Html.el "style" [ Html.raw (base_css e) ];
            ]
           @ match css with Some c -> [ Html.el "style" [ Html.raw c ] ] | None -> []);
-        Html.el "body" sections;
+        Html.el "body" (resolve_components sections);
       ];
   ]
 

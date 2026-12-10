@@ -286,7 +286,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                 in
                 Some
                   ( p,
-                    Lfm_printable.Build.build ~par
+                    Lfm_printable.Deliverable.make ~par
                       {
                         dir;
                         config =
@@ -493,7 +493,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               match r with Error ds when in_scope p -> ds | _ -> [])
             rendered;
           render_warnings;
-          List.concat_map (fun (_, (t : Lfm_printable.Build.t)) -> t.findings) printables;
+          List.concat_map (fun (_, (t : Lfm_printable.Deliverable.t)) -> t.findings) printables;
           link_findings;
           repairs;
           compaction;

@@ -1,0 +1,192 @@
+open Lfm_base
+
+type t = { built : Build.t; laid : Layout.laid list; findings : Diagnostic.t list }
+
+(* What the editions' pages say together: how many to cut out, and whether variants of one paper
+   have the same pages. *)
+let across ~file (editions : Build.edition list) =
+  let cut =
+    List.filter_map
+      (fun (e : Build.edition) ->
+        let cuts = List.filter (fun (p : Build.page) -> p.cut) e.pages in
+        if List.length cuts <= 4 then None
+        else
+          let at = (List.hd cuts).at in
+          let message =
+            Printf.sprintf "%d pages are to be cut out; buyers manage four." (List.length cuts)
+          and fix = "Combine them, or make some pages to fill in instead." in
+          Some
+            (if at.file = "" then Rule.at Printable_rules.cut_pages file message ~fix
+             else Rule.at Printable_rules.cut_pages at.file ~line:at.line message ~fix))
+      editions
+  in
+  let counts =
+    List.filter_map
+      (fun (paper : Edition.paper) ->
+        match List.filter (fun (e : Build.edition) -> e.edition.paper.key = paper.key) editions with
+        | first :: rest
+          when List.exists
+                 (fun (e : Build.edition) -> List.length e.pages <> List.length first.pages)
+                 rest ->
+            Some
+              (Rule.at Printable_rules.page_counts file
+                 (Printf.sprintf "The %s editions have different page counts: %s." paper.label
+                    (String.concat ", "
+                       (List.map
+                          (fun (e : Build.edition) ->
+                            Printf.sprintf "%s %d" e.edition.label (List.length e.pages))
+                          (first :: rest))))
+                 ~fix:"Let variants change how pages look, not which pages there are.")
+        | _ -> None)
+      Edition.papers
+  in
+  (* Five cut pages in each of two editions is one finding. *)
+  List.sort_uniq compare cut @ counts
+
+let make ?(par = Lfm_par.sequential) (i : Build.input) =
+  let built = Build.build ~par i in
+  if built.editions = [] then { built; laid = []; findings = built.findings }
+  else
+    let file = Filename.concat i.dir Build.file in
+    let files = Layout.files ~dir:i.dir ~components:i.components in
+    match Layout.lay_out ~par ~files built.editions with
+    | Error why ->
+        {
+          built;
+          laid = [];
+          findings =
+            built.findings
+            @ [
+                Rule.at Printable_rules.pages file
+                  ("lfm could not lay the printable out: " ^ why ^ ".")
+                  ~fix:"Report it with the printable: this is lfm's fault, not the template's.";
+              ];
+        }
+    | Ok laid ->
+        let per = List.map (fun (l : Layout.laid) -> Layout.check ~file ~files l) laid in
+        let findings =
+          built.findings @ across ~file built.editions
+          @ Build.merge (List.map (fun (l : Layout.laid) -> l.edition.edition) laid) per
+        in
+        { built; laid; findings }
+
+(* ── Tests: each layout check, its smallest case and the nearest that stays quiet ── *)
+
+let%fixture make_with ?(config = "{}") ?(css = "") ?(files = []) src =
+  Lfm_testkit.with_temp_dir "printable-layout" (fun dir ->
+      let write f body =
+        Fs.mkdir_p (Filename.dirname (Filename.concat dir f));
+        Fs.write_atomic (Filename.concat dir f) body
+      in
+      write Build.file src;
+      if css <> "" then write "printable.css" css;
+      List.iter (fun (f, body) -> write f body) files;
+      let cfg =
+        match Lfm_site.Config.parse ~file:"lfm.json" config with
+        | Ok c -> Lfm_site.Config.get c [ "deliverables"; "printable" ]
+        | Error _ -> None
+      in
+      make
+        {
+          dir;
+          config = cfg;
+          page = Lfm_tmpl.Value.Map [];
+          site = Lfm_tmpl.Value.Map [];
+          site_shape = Lfm_tmpl.Check.shape_of (Lfm_tmpl.Value.Map []);
+          components = [];
+          lang = "en";
+          title = "T";
+          seller = None;
+        })
+
+let%fixture found ?config ?css ?files src =
+  List.map
+    (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule ^ ": " ^ d.message)
+    (make_with ?config ?css ?files src).findings
+
+let%fixture photo () = In_channel.with_open_bin "testdata/photo-64x48.png" In_channel.input_all
+
+let%test "a plain page has no findings, and each edition is laid out at its paper" =
+  let t =
+    make_with ~config:{|{"deliverables":{"printable":{"papers":["a4","letter"]}}}|}
+      "<section><h1>Plan</h1><p>Write here.</p></section><section><p>Two</p></section>"
+  in
+  t.findings = []
+  && List.map
+       (fun (l : Layout.laid) ->
+         let _, _, w, h = Lfm_native.Style.box l.doc ~variant:0 l.sections.(0) in
+         (Array.length l.sections, Float.round w, Float.round h))
+       t.laid
+     = [ (2, 794., 1123.); (2, 816., 1056.) ]
+
+let%test "text in the safe margin, or off the page, is found with its pages; data-bleed is not" =
+  found
+    {|<section><p style="position:absolute;top:2mm;left:30mm;margin:0">Hi</p></section><section><p style="position:absolute;top:2mm;left:30mm;margin:0">Hi</p></section>|}
+  = [ "printable.safe-margin: Text comes within 6.35 mm of the paper's edge (pages 1, 2)." ]
+  && found {|<section><div style="height:400mm"></div><p>Gone</p></section>|}
+     = [ "printable.overflow: Text runs off the page (page 1)." ]
+  && found
+       {|<section><div data-bleed style="position:absolute;inset:0;background:#123"><p style="margin:1mm;color:#fff">Edge</p></div></section>|}
+     = []
+
+let%test "small text is found by the edition's minimum: 10 pt on paper, 12 pt on the tablet" =
+  found {|<section><p style="font-size:8pt">Tiny</p></section>|}
+  = [ "printable.text-size: Text prints at 8 pt; paper needs 10 pt (page 1)." ]
+  && found {|<section><p style="font-size:11pt">Fine on paper</p></section>|} = []
+  && found ~config:{|{"deliverables":{"printable":{"papers":["tablet"]}}}|}
+       {|<section><p style="font-size:11pt">Small on a tablet</p></section>|}
+     = [ "printable.text-size: Text prints at 11 pt; the tablet edition needs 12 pt (page 1)." ]
+
+let%test
+    "lines thinner than 0.5 pt as printed (scaled) or lighter than 35 % grey are found; a 1px grey \
+     line is not" =
+  found
+    {|<section><div style="transform:scale(0.4);transform-origin:0 0"><div style="border-bottom:1px solid #000;height:10mm"></div></div></section>|}
+  = [ "printable.lines: A line is 0.3 pt thin; printers drop lines under 0.5 pt (page 1)." ]
+  && found {|<section><div style="border-bottom:1px solid #ccc;height:10mm"></div></section>|}
+     = [
+         "printable.lines: A line in #cccccc is lighter than 35 % grey; printers drop it (page 1).";
+       ]
+  && found {|<section><div style="border-bottom:1px solid #999;height:10mm"></div></section>|} = []
+
+let%test "images: missing is an error, under 150 dpi an error, under 300 a warning, sharp is quiet"
+    =
+  let with_photo w =
+    found
+      ~files:[ ("images/photo.png", photo ()) ]
+      (Printf.sprintf {|<section><img src="images/photo.png" alt="" style="width:%dpx"></section>|}
+         w)
+  in
+  found {|<section><img src="nope.png" alt=""></section>|}
+  = [ "printable.files: The image \"nope.png\" is not in the printable's folder (page 1)." ]
+  && with_photo 100
+     = [ "printable.resolution: An image prints at 61 dpi (64 px across 2.6 cm) (page 1)." ]
+  && with_photo 30
+     = [ "printable.sharpness: An image prints at 205 dpi (64 px across 0.8 cm) (page 1)." ]
+  && with_photo 16 = []
+
+let%test "a font family no @font-face declares is found; generic families are lfm's own" =
+  found {|<section><p style="font-family:Garamond, serif">Old</p></section>|}
+  = [ "printable.files: The font \"Garamond\" is not declared by the printable (page 1)." ]
+  && found {|<section><p style="font-family:serif">Plain</p></section>|} = []
+
+let%test "text without contrast on its ground is found; dark text on paper is not" =
+  found {|<section><p style="color:#bbb">Faint</p></section>|}
+  = [
+      "printable.contrast: Text has a contrast of 1.9:1 on what it is printed on; it needs 4.5:1 \
+       (page 1).";
+    ]
+  && found {|<section style="background:#222"><p style="color:#444">Dark on dark</p></section>|}
+     <> []
+  && found {|<section><p style="color:#333">Ink</p></section>|} = []
+
+let%test "more than four pages to cut, and variants with other page counts, are warned about" =
+  found (String.concat "" (List.init 5 (fun _ -> "<section data-cut><p>Cut</p></section>")))
+  = [ "printable.cut-pages: 5 pages are to be cut out; buyers manage four." ]
+  && found (String.concat "" (List.init 4 (fun _ -> "<section data-cut><p>Cut</p></section>"))) = []
+  && found ~config:{|{"deliverables":{"printable":{"variants":{"ink":["color","ink-saver"]}}}}|}
+       {|<section><p>One</p></section>{% if edition.ink == "color" %}<section><p>Extra</p></section>{% endif %}|}
+     = [
+         "printable.page-counts: The A4 editions have different page counts: A4 · color 2, A4 · \
+          ink-saver 1.";
+       ]
