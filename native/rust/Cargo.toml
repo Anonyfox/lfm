@@ -49,6 +49,11 @@ libc = "0.2"
 rquickjs = { version = "0.15", default-features = false, features = ["std", "loader"] }
 # Transfer sizes as hosts serve text (gzip), for the Lantern model; already linked through png.
 flate2 = "1"
+# Every PDF lfm writes (6.6): Krilla, painted from the same Blitz layout as every check
+# (src/pdf.rs); hayro renders the written bytes back, so the file shows what was checked.
+# Approved by the owner on 2026-12-10.
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
+hayro = { version = "0.10.0", default-features = false }
 
 [profile.release]
 lto = "fat"

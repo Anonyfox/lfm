@@ -9,7 +9,9 @@ type config = Settings.t
 
 type result = {
   pages : int;  (** Pages compiled: the ones in scope. *)
-  deliverables : int;  (** Deliverables built for those pages (6.6). *)
+  deliverables : (string * string * (string * int) list) list;
+      (** Each deliverable built for those pages (6.6): its kind ([printable]), its name, and each
+          edition's label with its page count; no editions when its template could not render. *)
   outputs : output list;
   findings : Lfm_base.Diagnostic.t list;
   partial : bool;  (** Only part of a site was compiled; the rest of its output is kept. *)

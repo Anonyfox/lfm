@@ -778,8 +778,10 @@ let rec run b (nodes : A.node list) =
                      else_ = Option.map (sub_nodes b loc) else_;
                      loc;
                    })
-          | In_tag t when t.phase = Before_attr || t.phase = After_attr_name || t.phase = Attr_name
-            ->
+          (* Right after the tag's name too, as Jinja authors write it: <tr{% if c %} class="x"{% endif %}>. *)
+          | In_tag t
+            when t.phase = Before_attr || t.phase = After_attr_name || t.phase = Attr_name
+                 || (t.phase = Tag_name && Buffer.length t.tname > 0) ->
               finish_attr t ~valued:false;
               t.phase <- Before_attr;
               let a =

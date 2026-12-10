@@ -203,7 +203,7 @@ let rec expr c (e : expr) : shape =
       Bool
   | Binop (Concat, a, b) -> (
       match (ex a, ex b) with
-      | (Str | Unknown), (Str | Unknown) -> Str
+      | (Str | Int | Float | Unknown), (Str | Int | Float | Unknown) -> Str
       | x, y ->
           flag c e.loc (Concat_types (kind x, kind y));
           Str)
@@ -711,13 +711,13 @@ let%test "a loop's element shape is what all elements share" =
 let%test "printing, filters and loops are typed before rendering" =
   msgs
     "{{ page.tags }}{{ page.flag }}{{ page.title | join(',') }}{% for x in page.hero %}{% endfor \
-     %}{{ page.n ~ 'x' }}"
+     %}{{ page.n ~ 'x' }}{{ page.tags ~ 'x' }}"
   = [
       "Printing a list is not allowed: only strings and numbers print.";
       "Printing a boolean is not allowed: only strings and numbers print.";
       "join needs a list, not a string.";
       "A map is looped with | items.";
-      "~ joins strings, not an integer and a string.";
+      "~ joins text and numbers, not a list and a string.";
     ]
 
 let%test "component calls are checked both ways and the body against the passed shapes" =

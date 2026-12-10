@@ -72,7 +72,7 @@ Make the core loop work with real content before any polish.
      is passed as `none` and tested with `is none`.
    - `{% for item in page.items %}…{% endfor %}` with `loop.index`, `loop.first`, `loop.last`.
    - Fifteen filters: `lower upper trim replace length first last join reverse sort selectattr
-     rejectattr map items tojson`. Arithmetic is `+ - * %` on numbers; `~` joins strings; there is no
+     rejectattr map items tojson`. Arithmetic is `+ - * %` on numbers; `~` joins text and numbers; there is no
      division, so store values the page shows in config.
    - `page.offers.<key>.price.decimal` gives the price as `"9.00"`.
    - A block (`if`, `for`) wraps whole elements or whole attributes; every element is closed explicitly.

@@ -25,7 +25,7 @@ type full = {
   image : string;
   width : int;  (** In pixels. *)
   height : int;
-  cut : bool;  (** The page is taller than the format holds (WebP 16,383 px, else 65,535). *)
+  cut : bool;  (** The page is taller than the format holds (WebP 16,383 px, else 65,520). *)
 }
 
 type frames = {

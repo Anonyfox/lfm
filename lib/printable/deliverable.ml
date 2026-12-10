@@ -49,7 +49,7 @@ let make ?(par = Lfm_par.sequential) (i : Build.input) =
   else
     let file = Filename.concat i.dir Build.file in
     let files = Layout.files ~dir:i.dir ~components:i.components in
-    match Layout.lay_out ~par ~files built.editions with
+    match Layout.lay_out ~par ~file ~files built.editions with
     | Error why ->
         {
           built;
@@ -62,10 +62,10 @@ let make ?(par = Lfm_par.sequential) (i : Build.input) =
                   ~fix:"Report it with the printable: this is lfm's fault, not the template's.";
               ];
         }
-    | Ok laid ->
+    | Ok (laid, repairs) ->
         let per = List.map (fun (l : Layout.laid) -> Layout.check ~file ~files l) laid in
         let findings =
-          built.findings @ across ~file built.editions
+          built.findings @ repairs @ across ~file built.editions
           @ Build.merge (List.map (fun (l : Layout.laid) -> l.edition.edition) laid) per
         in
         { built; laid; findings }
@@ -122,9 +122,12 @@ let%test "a plain page has no findings, and each edition is laid out at its pape
 let%test "text in the safe margin, or off the page, is found with its pages; data-bleed is not" =
   found
     {|<section><p style="position:absolute;top:2mm;left:30mm;margin:0">Hi</p></section><section><p style="position:absolute;top:2mm;left:30mm;margin:0">Hi</p></section>|}
-  = [ "printable.safe-margin: Text comes within 6.35 mm of the paper's edge (pages 1, 2)." ]
+  = [
+      "printable.safe-margin: Text \"Hi\" comes within 6.35 mm of the paper's top edge, 2.7 mm \
+       from it at the closest (pages 1, 2).";
+    ]
   && found {|<section><div style="height:400mm"></div><p>Gone</p></section>|}
-     = [ "printable.overflow: Text runs off the page (page 1)." ]
+     = [ "printable.overflow: Text \"Gone\" runs off the page (page 1)." ]
   && found
        {|<section><div data-bleed style="position:absolute;inset:0;background:#123"><p style="margin:1mm;color:#fff">Edge</p></div></section>|}
      = []
@@ -189,4 +192,43 @@ let%test "more than four pages to cut, and variants with other page counts, are 
      = [
          "printable.page-counts: The A4 editions have different page counts: A4 · color 2, A4 · \
           ink-saver 1.";
+       ]
+
+let%test
+    "a table without tbody lays out, its implied tbody at the table's line; repaired markup is \
+     found" =
+  found "<section>\n<table><tr><td>a</td></tr></table></section>" = []
+  && found "<section><p><div>block in a paragraph</div></p></section>"
+     |> List.exists (fun f -> String.starts_with ~prefix:"printable.markup" f)
+
+let%test "the safe margin judges the letters, not the font's ascent or a trailing space" =
+  let at_top letter =
+    found
+      (Printf.sprintf
+         {|<section><p style="position:absolute;top:calc(6.35mm - 10px);left:30mm;margin:0;font-size:40px;line-height:40px">%s</p></section>|}
+         letter)
+  in
+  at_top "x" = []
+  && at_top "X"
+     = [
+         "printable.safe-margin: Text \"X\" comes within 6.35 mm of the paper's top edge, 5.3 mm \
+          from it at the closest (page 1).";
+       ]
+  && found
+       {|<section><p style="position:absolute;right:calc(6.35mm - 6px);top:40mm;margin:0;white-space:pre">end </p></section>|}
+     = []
+
+let%test "contrast and lines are judged on what is painted under them, a bleed panel included" =
+  let cover =
+    {|<section><div data-bleed style="position:absolute;inset:0;background:#000"></div><div style="position:relative;color:#fff"><p>White on black</p><div style="border-top:1px solid #fff;height:4mm"></div></div></section>|}
+  in
+  found cover = []
+  && found
+       {|<section><div style="background:#eaeaea;border:1px solid #eaeaea;height:20mm"></div></section>|}
+     = []
+  && found
+       {|<section style="background:#333"><div style="border-top:1px solid #3a3a3a;height:4mm"></div></section>|}
+     = [
+         "printable.lines: A line in #3a3a3a shows too faintly on #333333; printers drop it (page \
+          1).";
        ]

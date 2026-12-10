@@ -100,3 +100,10 @@ let page_counts =
       "Warns when two editions of one paper size have different page counts, such as a color and \
        an ink-saving A4. Variants change how pages look, not which pages there are; a buyer \
        switching between them loses their place. Make the variants differ in style only."
+
+let markup =
+  Rule.define "printable.markup" "The printable's HTML is read as it was written."
+    ~help:
+      "Errors when the rendered pages hold markup an HTML parser repairs: a block inside a \
+       paragraph, text directly in a table, nested links. The PDF is laid out from what the parser \
+       builds, which is not the page lfm checked. Fix the markup at the line given."

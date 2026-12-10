@@ -91,8 +91,8 @@ let describe = function
   | Cannot_negate k -> (Tmpl_rules.render, "Cannot negate " ^ k ^ ".", "Use a number.")
   | Concat_types (a, b) ->
       ( Tmpl_rules.render,
-        Printf.sprintf "~ joins strings, not %s and %s." a b,
-        "Keep numbers apart: {{ a }} {{ b }}, or store the text in config." )
+        Printf.sprintf "~ joins text and numbers, not %s and %s." a b,
+        "Join a field of it, or loop over it." )
   | Plus_strings -> (Tmpl_rules.render, "+ does not join strings.", "Use ~ to join strings.")
   | Arithmetic (a, b) ->
       ( Tmpl_rules.render,

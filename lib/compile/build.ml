@@ -8,7 +8,7 @@ type config = Settings.t
 
 type result = {
   pages : int;
-  deliverables : int;
+  deliverables : (string * string * (string * int) list) list;
   outputs : output list;
   findings : Diagnostic.t list;
   partial : bool;
@@ -301,6 +301,28 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       } ))
             model.pages)
   in
+  (* A component a printable calls is used, as one a page calls is. *)
+  let rendered =
+    let calls = List.map (fun (_, (t : Lfm_printable.Deliverable.t)) -> t.built.calls) printables in
+    if List.mem None calls then { rendered with Rendering.unused = [] }
+    else
+      let files =
+        List.filter_map
+          (fun n ->
+            List.find_map
+              (fun (c : Lfm_tmpl.Component.t) -> if c.name = n then Some c.file else None)
+              comps)
+          (List.concat_map Option.get calls)
+      in
+      {
+        rendered with
+        unused =
+          List.filter
+            (fun (d : Diagnostic.t) ->
+              match d.location with Some l -> not (List.mem l.file files) | None -> true)
+            rendered.unused;
+      }
+  in
   let read_fields = Hashtbl.create 128 in
   let note f = Hashtbl.replace read_fields f () in
   List.iter note rendered.fields;
@@ -477,7 +499,15 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   in
   {
     pages = List.length scope;
-    deliverables = List.length printables;
+    deliverables =
+      List.map
+        (fun (_, (t : Lfm_printable.Deliverable.t)) ->
+          ( "printable",
+            t.built.name,
+            List.map
+              (fun (e : Lfm_printable.Build.edition) -> (e.edition.label, List.length e.pages))
+              t.built.editions ))
+        printables;
     outputs;
     findings =
       List.concat
@@ -1131,8 +1161,8 @@ let%test
   | None -> false
 
 let%test
-    "a page's printable renders in the build, a site component included; its findings are the \
-     build's [budget 400ms: a compile]" =
+    "a page's printable renders in the build, a site component included and used; its findings are \
+     the build's [budget 400ms: a compile]" =
   Lfm_testkit.with_temp_dir "lfm-printable" @@ fun root ->
   let write rel s =
     Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
@@ -1149,7 +1179,11 @@ let%test
   match Lfm_site.Discover.discover Project.fs root with
   | Ok p ->
       let r = compile p in
-      r.deliverables = 1
+      List.length r.deliverables = 1
+      && (not
+            (List.exists
+               (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "template.unused")
+               r.findings))
       && List.exists
            (fun (d : Diagnostic.t) ->
              Rule_id.to_string d.rule = "printable.refs"

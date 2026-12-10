@@ -10,7 +10,9 @@ val px_per_mm : float
 type laid = {
   edition : Build.edition;
   doc : Lfm_native.Style.doc;
-  dom : Lfm_check.Dom.t;  (** The document's elements, in the engine's order, each with its line. *)
+  dom : Lfm_check.Dom.t;
+      (** The document as the browser builds it, in the engine's order, each element with its line.
+      *)
   sections : int array;  (** Each page's section, by element index. *)
 }
 
@@ -21,9 +23,13 @@ val files :
 
 val lay_out :
   ?par:Lfm_par.t ->
+  file:string ->
   files:(Lfm_native.Style.file * string) list ->
   Build.edition list ->
-  (laid list, string) result
+  (laid list * Lfm_base.Diagnostic.t list, string) result
+(** Each edition as the browser builds it from its bytes (implied elements such as a table's [tbody]
+    included, each at its parent's line), styled and laid out; markup the parser repairs is a
+    [printable.markup] finding. [Error]: an engine failed. *)
 
 val check :
   file:string -> files:(Lfm_native.Style.file * string) list -> laid -> Lfm_base.Diagnostic.t list

@@ -85,10 +85,11 @@ Jinja (C7). What it sees:
     repeated in one build (the puzzle page and its answer page) is made once.
   - The checker knows each result's fields, so `sudoku().puzle` is a finding before rendering.
 - **Computed numbers, never typed**: an element with `class="page-number"` gets its page's number,
-  `class="page-count"` the edition's page count, `class="page-ref" data-ref="id"` the page of the element
-  with that id. Filled after rendering, per edition.
+  `class="page-count"` the edition's page count, `class="part-count"` its number of parts,
+  `class="page-ref" data-ref="id"` (or `<a class="page-ref" href="#id">`) the page of the element with
+  that id. Filled after rendering, per edition.
 - **Parts**: `data-part="Temperature"` on a page starts a part; the pages after it belong to it until the
-  next. Parts give the tablet's bookmarks, the listing images and the facts. A page before the first
+  next. The same name on the next page continues the part, so a loop may mark every page. Parts give the tablet's bookmarks, the listing images and the facts. A page before the first
   part is the front matter.
 - **Two page attributes change how lfm treats a page**: `data-cut` (a page to cut out: dashed lines,
   counted in the facts) and `data-bleed` on any element (a background that runs to the paper's edge,
@@ -96,13 +97,19 @@ Jinja (C7). What it sees:
 - **Limits** keep a template from hanging the build: `range`, 64 MB of output and 10 s per edition,
   each a positioned error. Arithmetic needs no limit of its own: overflow is already an error.
 
+- **Jinja as written elsewhere**: `~` joins text and numbers (`"Page " ~ n`), and an attribute block
+  may follow the tag name directly (`<tr{% if row.band %} class="band"{% endif %}>`). Both hold for
+  pages too.
+
 ## 5. The build
 
 Every build, in process, no browser, no flags; only changed printables do work.
 
 1. **Render** every edition in parallel. Text outside a top-level `<section>` is an error.
 2. **Number** pages, counts and references.
-3. **Lay out** each edition with Blitz at its paper size in print media. lfm's base CSS makes every
+3. **Lay out** each edition with Blitz at its paper size in print media, from the tree an HTML parser
+   builds of its bytes (implied elements such as a table's `tbody` included; markup the parser repairs
+   is `printable.markup`). Text is measured by its glyphs' ink, not the font's line box. lfm's base CSS makes every
    section exactly one page with the 6.35 mm safe inset as padding (`--safe`).
 4. **Check** the pages (section 6).
 5. **Write** a PDF per edition with Krilla, painted from the same layout: tagged, fonts subset and
@@ -140,7 +147,9 @@ Warnings: what would print poorly.
 - A raster image between 150 and 300 dpi.
 - An ink-saving edition (a variant value containing `ink`) that keeps most of the colour edition's ink.
 - More than four cut pages in an edition; editions of one paper with different page counts.
-- Contrast on the painted ground below the WCAG minimum (as `layout.contrast`, on paper).
+- Contrast on the painted ground below the WCAG minimum: the backgrounds painted under the text,
+  data-bleed panels included, over white paper. Lines are judged on that ground too: a white rule on
+  a black cover is a line; a border in its box's own fill is not.
 - Listing and channel limits (section 7).
 
 ## 7. Selling

@@ -15,3 +15,4 @@ val sharpness : Lfm_base.Rule.t
 val contrast : Lfm_base.Rule.t
 val cut_pages : Lfm_base.Rule.t
 val page_counts : Lfm_base.Rule.t
+val markup : Lfm_base.Rule.t

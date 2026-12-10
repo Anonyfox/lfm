@@ -21,6 +21,7 @@ type t = {
   name : string;
   version : string option;
   editions : edition list;
+  calls : string list option;
   findings : Diagnostic.t list;
 }
 
@@ -191,6 +192,21 @@ let number ~file nodes =
          (Printf.sprintf "Nothing has the id %s." (Text.quote id))
          ~fix:(Printf.sprintf "Give the target id=\"%s\", or fix the reference." id))
   in
+  (* Parts: a page whose data-part differs from the part before starts one; the same name again
+     continues it, so a loop may mark every page. *)
+  let starts =
+    let prev = ref None in
+    List.map
+      (fun s ->
+        match attr "data-part" s with
+        | Some p when String.trim p <> "" && Some (String.trim p) <> !prev ->
+            prev := Some (String.trim p);
+            Some (String.trim p)
+        | _ -> None)
+      sections
+  in
+  let parts = List.length (List.filter Option.is_some starts) in
+  let starts = Array.of_list starts in
   let pages =
     List.mapi
       (fun i s ->
@@ -208,6 +224,7 @@ let number ~file nodes =
               let text t = Html.with_children n [ Html.escaped t ] in
               if has_class "page-number" n then text (string_of_int (i + 1))
               else if has_class "page-count" n then text (string_of_int count)
+              else if has_class "part-count" n then text (string_of_int parts)
               else if has_class "page-ref" n then (
                 match target n with
                 | Some id when Hashtbl.mem ids id -> text (string_of_int (Hashtbl.find ids id))
@@ -222,16 +239,7 @@ let number ~file nodes =
               else n)
             s
         in
-        ( s,
-          {
-            number = i + 1;
-            part =
-              (match attr "data-part" s with
-              | Some p when String.trim p <> "" -> Some (String.trim p)
-              | _ -> None);
-            cut = attr "data-cut" s <> None;
-            at = at_of s;
-          } ))
+        (s, { number = i + 1; part = starts.(i); cut = attr "data-cut" s <> None; at = at_of s }))
       sections
   in
   (List.map fst pages, List.map snd pages, List.rev !found)
@@ -317,7 +325,7 @@ let read_config cfg k =
 let build ?(par = Lfm_par.sequential) i =
   let name = Option.value ~default:i.title (read_config i.config "name") in
   let version = read_config i.config "version" in
-  let fail findings = { name; version; editions = []; findings } in
+  let fail ?calls findings = { name; version; editions = []; calls; findings } in
   let path = Filename.concat i.dir file in
   match (Edition.of_config ~lang:i.lang i.config, Fs.read path) with
   | Error ds, _ -> fail ds
@@ -337,14 +345,15 @@ let build ?(par = Lfm_par.sequential) i =
       let globals e = [ ("edition", Edition.value e); ("printable", printable); ("data", data) ] in
       match Result.bind (T.Parser.parse ~file:path src) T.Structure.build with
       | Error d -> fail (data_errs @ [ d ])
-      | Ok _ when data_errs <> [] -> fail data_errs
+      | Ok nodes when data_errs <> [] -> fail ~calls:(T.Check.calls nodes) data_errs
       | Ok nodes ->
           let checked =
             T.Check.page ~functions
               ~globals:(globals (List.hd editions))
               ~file:path ~page:i.page ~site:i.site_shape ~components:i.components nodes
           in
-          if checked <> [] then fail checked
+          let calls = T.Check.calls nodes in
+          if checked <> [] then fail ~calls checked
           else
             let one e =
               let bytes = ref 0 and calls = ref 0 in
@@ -386,6 +395,7 @@ let build ?(par = Lfm_par.sequential) i =
               name;
               version;
               editions = (if errors then [] else List.filter_map fst results);
+              calls = Some calls;
               findings;
             })
 
@@ -435,6 +445,17 @@ let%test "every edition renders; sections are pages, numbered, counted and refer
       && List.map (fun p -> (p.number, p.part, p.cut)) b.pages
          = [ (1, Some "Start", false); (2, Some "Temperatures", true) ]
       && t.name = "Kitchen Binder"
+  | _ -> false
+
+let%test "a repeated data-part continues its part; part-count counts the parts" =
+  let t =
+    run
+      {|<section><span class="part-count"></span></section><section data-part="A"></section><section data-part="A"></section><section data-part="B"></section>|}
+  in
+  match t.editions with
+  | [ e ] ->
+      List.map (fun p -> p.part) e.pages = [ None; Some "A"; None; Some "B" ]
+      && Lfm_base.Text.contains (body e) {|<span class="part-count">2</span>|}
   | _ -> false
 
 let%test "data files are data.<name>; the name and version come from config" =

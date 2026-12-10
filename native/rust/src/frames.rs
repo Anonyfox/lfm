@@ -105,7 +105,9 @@ pub(crate) fn scrolls(height: f64, viewport: f64) -> Vec<f64> {
 }
 
 /// The tallest image each format holds, in pixels.
-fn tallest(format: &str) -> u32 { if format == "webp" { 16_383 } else { 65_535 } }
+/// The tallest image a format holds, in pixels: WebP's 16,383; else what the painter addresses,
+/// whose tiles are counted in 16 bits (65,535 rounded up to a tile would overflow them).
+fn tallest(format: &str) -> u32 { if format == "webp" { 16_383 } else { 65_520 } }
 
 /// The page from `scroll` down, `w` by `h` CSS pixels at `scale`, its premultiplied pixels over
 /// white (as a browser without a page background shows it), as RGB.
@@ -402,6 +404,13 @@ mod tests {
         let out = one(&(tall.to_string(), "https://x.dev/".to_string(), 100, 400), &net, &o);
         let f = out.full.unwrap();
         assert_eq!((f.height, f.cut), (16383, true));
+        // PNG ends where the painter's 16-bit tiles do: a page taller than that is cut, not a crash.
+        let taller = r#"<!doctype html><body style="margin:0"><div style="height:70000px;background:#eee"></div>"#;
+        let o = Options { frames: false, full: true, scale: 1.0, format: "png".into(), ..options() };
+        let out = one(&(taller.to_string(), "https://x.dev/".to_string(), 40, 400), &net, &o);
+        assert_eq!(out.error, None);
+        let f = out.full.unwrap();
+        assert_eq!((f.height, f.cut), (65520, true));
     }
 
     #[test]
@@ -411,3 +420,4 @@ mod tests {
         assert_eq!(scrolls(1e7, 800.0).len(), 40);
     }
 }
+

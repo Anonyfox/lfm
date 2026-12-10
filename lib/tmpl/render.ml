@@ -283,7 +283,15 @@ let rec eval env sc (e : expr) : V.t =
   | Binop (Or, a, b) -> V.Bool (V.truthy (ev a) || V.truthy (ev b))
   | Binop (Concat, a, b) -> (
       match (ev a, ev b) with
-      | V.Str x, V.Str y -> V.Str (x ^ y)
+      (* As Jinja: numbers join as they print. *)
+      | ((V.Str _ | V.Int _ | V.Float _) as x), ((V.Str _ | V.Int _ | V.Float _) as y) ->
+          let text = function
+            | V.Str s -> s
+            | V.Int i -> string_of_int i
+            | V.Float f -> V.float_text f
+            | _ -> assert false
+          in
+          V.Str (text x ^ text y)
       | x, y -> refuse e.loc (Concat_types (V.kind x, V.kind y)))
   | Binop (Add, a, b) -> num_op e.loc Plus (ev a) (ev b)
   | Binop (Sub, a, b) -> num_op e.loc Minus (ev a) (ev b)
@@ -1342,3 +1350,12 @@ let%test "pages have neither range nor batch, and a printable binds none of its 
      = "data is a name templates already have; it cannot be bound."
   && msg "printable.html" "{{ sudoku(seed=1, \"hard\") }}"
      = "A positional argument follows a named one."
+
+let%test "~ joins text and numbers as Jinja does; a list or a boolean is still refused" =
+  r {|{{ "Price " ~ page.price ~ " of " ~ 3 ~ ", " ~ 0.5 }}|} = Ok "Price 990 of 3, 0.5"
+  && Result.is_error (r {|{{ "x" ~ page.tags }}|})
+  && Result.is_error (r {|{{ "x" ~ page.posts[0].draft }}|})
+
+let%test "an attribute block may follow the tag name directly, as Jinja authors write it" =
+  r {|<p{% if page.price %} class="paid"{% endif %}>x</p>|} = Ok {|<p class="paid">x</p>|}
+  && r {|<p{% if not page.price %} class="free"{% endif %}>x</p>|} = Ok {|<p>x</p>|}

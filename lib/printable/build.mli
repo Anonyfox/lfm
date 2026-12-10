@@ -31,6 +31,8 @@ type t = {
   name : string;
   version : string option;
   editions : edition list;  (** Empty when any finding is an error. *)
+  calls : string list option;
+      (** The components the template calls, in any branch; [None] when it does not parse. *)
   findings : Lfm_base.Diagnostic.t list;
 }
 

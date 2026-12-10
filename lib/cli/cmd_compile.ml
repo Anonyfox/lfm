@@ -27,7 +27,7 @@ let run ~json (p : Args.parsed) =
   let e = Report.errors r and w = Report.warnings r in
   let headline =
     Printf.sprintf "compiled %s%s in %.0f ms · %s · %s" (plural s.pages "page")
-      (if s.deliverables = 0 then "" else " · " ^ plural s.deliverables "deliverable")
+      (match s.deliverables with [] -> "" | l -> " · " ^ plural (List.length l) "deliverable")
       ((Unix.gettimeofday () -. t0) *. 1000.)
       (plural e "error") (plural w "warning")
     (* Encode work appears only when it happened (6.4). *)
@@ -48,7 +48,22 @@ let run ~json (p : Args.parsed) =
         (r.data
         @ [
             ("step", Lfm_compile.Compile.next_json step);
-            ("deliverables", `Int s.deliverables);
+            ( "deliverables",
+              `List
+                (List.map
+                   (fun (kind, name, editions) ->
+                     `Assoc
+                       [
+                         ("kind", `String kind);
+                         ("name", `String name);
+                         ( "editions",
+                           `List
+                             (List.map
+                                (fun (label, pages) ->
+                                  `Assoc [ ("label", `String label); ("pages", `Int pages) ])
+                                editions) );
+                       ])
+                   s.deliverables) );
             ("hinted", `Int s.hinted);
             ("critical", `Int s.critical);
             ("lighthouse", Lfm_compile.Compile.lighthouse_json s.lighthouse);
@@ -130,7 +145,18 @@ let run ~json (p : Args.parsed) =
     | _ -> []
   in
   let lighthouse = Option.to_list (Lfm_compile.Compile.lighthouse_line s.lighthouse) in
-  let body = lines (lighthouse @ held @ unhooked @ shown_notes) in
+  (* Each deliverable with its editions' pages: what the build made, findings or not. *)
+  let made =
+    List.map
+      (fun (kind, name, editions) ->
+        Printf.sprintf "%s  %s%s" kind name
+          (String.concat ""
+             (List.map
+                (fun (label, pages) -> Printf.sprintf " · %s %s" label (plural pages "page"))
+                editions)))
+      s.deliverables
+  in
+  let body = lines (lighthouse @ made @ held @ unhooked @ shown_notes) in
   let r =
     if unhooked = [] then r
     else { r with data = r.data @ [ ("hooks", `List (List.map (fun l -> `String l) unhooked)) ] }

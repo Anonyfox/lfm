@@ -13,7 +13,7 @@ mod layers;
 mod render;
 mod sizing;
 mod text;
-pub use text::set_paint_text;
+pub use text::{RunText, set_paint_text, set_run_text, take_run_text};
 mod text_decorations;
 
 use std::collections::HashMap;

@@ -48,6 +48,56 @@ pub fn set_paint_text(on: bool) {
     PAINT_TEXT.with(|p| p.set(on));
 }
 
+/// lfm: the text behind the glyphs of one run, for a scene that writes text (a PDF's ToUnicode map
+/// and tags): the run's text, each glyph's byte range in it (glyphs of one cluster or ligature
+/// share it), and the node the text belongs to.
+pub struct RunText {
+    pub text: String,
+    pub ranges: Vec<std::ops::Range<usize>>,
+    pub node: NodeId,
+}
+
+std::thread_local! {
+    static WANT_RUN_TEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static RUN_TEXT: std::cell::RefCell<Option<RunText>> = const { std::cell::RefCell::new(None) };
+}
+
+/// lfm: on this thread, leave each glyph run's text for the scene's next `draw_glyphs` (off by
+/// default: a painter of pixels has no use for it). To be offered upstream.
+pub fn set_run_text(on: bool) {
+    WANT_RUN_TEXT.with(|w| w.set(on));
+    RUN_TEXT.with(|r| *r.borrow_mut() = None);
+}
+
+/// lfm: the text of the glyphs the scene is drawing now, taken once.
+pub fn take_run_text() -> Option<RunText> {
+    RUN_TEXT.with(|r| r.borrow_mut().take())
+}
+
+fn leave_run_text(glyph_run: &GlyphRun<'_, TextBrush>, text: &str) {
+    let run = glyph_run.run();
+    let span = run.text_range();
+    let Some(own) = text.get(span.clone()) else { return };
+    // Glyph groups in visual order, each with the text it draws; a ligature's continuations add
+    // their text to the group that drew them.
+    let mut groups: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
+    for c in run.visual_clusters() {
+        let r = c.text_range();
+        let r = r.start.saturating_sub(span.start)..r.end.saturating_sub(span.start);
+        match c.glyphs().count() {
+            0 => {
+                if let Some(last) = groups.last_mut() {
+                    last.1 = last.1.start.min(r.start)..last.1.end.max(r.end);
+                }
+            }
+            n => groups.push((n, r)),
+        }
+    }
+    let ranges = groups.into_iter().flat_map(|(n, r)| std::iter::repeat_n(r, n)).collect();
+    let node = glyph_run.style().brush.id;
+    RUN_TEXT.with(|t| *t.borrow_mut() = Some(RunText { text: own.to_string(), ranges, node }));
+}
+
 pub(crate) fn stroke_text<'a>(
     scene: &mut impl PaintScene,
     lines: impl Iterator<Item = Line<'a, TextBrush>>,
@@ -75,6 +125,15 @@ pub(crate) fn stroke_text<'a>(
     path_scratch.clear();
     deco_boxes.clear();
     run_records.clear();
+    // lfm: the inline root's text, for scenes that write it with the glyphs (`set_run_text`).
+    let root_text = if WANT_RUN_TEXT.with(|w| w.get()) {
+        doc.get_node(inline_root_id)
+            .and_then(|n| n.element_data())
+            .and_then(|e| e.inline_layout_data.as_ref())
+            .map(|t| t.text.as_str())
+    } else {
+        None
+    };
 
     // Persistent stack mirroring the ancestor path (inline root -> current run's
     // node) as we walk the runs. The `text-decoration-*` properties are *not*
@@ -232,6 +291,11 @@ pub(crate) fn stroke_text<'a>(
 
         // Pass 3: the glyphs themselves.
         for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
+            if WANT_RUN_TEXT.with(|w| w.get()) {
+                if let Some(text) = root_text {
+                    leave_run_text(&glyph_run, text);
+                }
+            }
             draw_glyph_run(scene, &glyph_run, record.fill_color, transform);
         }
 

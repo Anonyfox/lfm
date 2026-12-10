@@ -534,7 +534,7 @@ type Pseudos = BTreeMap<(u32, u32), Vec<(u32, [f32; 4])>>;
 /// A shaping run's clusters in visual order, as (style, bytes), and how far a walk has read them.
 type Clusters = (Vec<(u16, std::ops::Range<usize>)>, usize);
 
-fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::Layout<blitz_dom::node::TextBrush>, shape: Vec<(u32, u32, u32, u32)>, owner: &dyn Fn(NodeId) -> u32) -> RootLocal {
+fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::Layout<blitz_dom::node::TextBrush>, shape: Vec<(u32, u32, u32, u32)>, owner: &dyn Fn(NodeId) -> u32, ink: bool) -> RootLocal {
     let mut misses: Vec<(u32, String, String, String)> = Vec::new();
     use parley::PositionedLayoutItem;
     // Each inline element's box: the union of its fragments on every line.
@@ -566,6 +566,17 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                     // inline box; the line's leading above and below holds no glyph.
                     let font = run.run().font_metrics();
                     let (t, b) = (run.baseline() as f64 - font.ascent as f64, run.baseline() as f64 + font.descent as f64);
+                    // Printed, what shows is the ink: the glyphs' outlines, without the font's
+                    // ascent and descent around them or a trailing space's advance.
+                    let (x0, t, x1, b) = if ink {
+                        let r = run.run();
+                        let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
+                        match blitz_dom::lfm_fonts::ink(r.font().data.data(), r.font().index, r.font_size(), &coords,
+                            run.positioned_glyphs().map(|g| (g.id, g.x, g.y))) {
+                            Some([a, b0, c, d]) => (a as f64, b0 as f64, c as f64, d as f64),
+                            None => (x0, t, x0, t),
+                        }
+                    } else { (x0, t, x1, b) };
                     // This glyph run's own bytes: the next clusters of its shaping run, in visual
                     // order, while they carry its style (one shaping run may hold several styled
                     // spans: a paragraph's text and a link inside it).
@@ -622,7 +633,9 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
 /// a span in a paragraph: the union of their fragments on every line, as `getBoundingClientRect`
 /// answers), and each root's text with its lines and runs. `cache` keeps each root's lines across
 /// the document's variants, walked again only where their shape changed.
-fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, memo: &mut HashMap<NodeId, Affine>, cache: &mut HashMap<NodeId, RootLocal>) -> (HashMap<NodeId, [f32; 5]>, Vec<RootText>) {
+/// `ink`: runs measure their glyphs' ink, not their line box (a printed document, where what
+/// shows near the paper's edge is the letters).
+fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, memo: &mut HashMap<NodeId, Affine>, cache: &mut HashMap<NodeId, RootLocal>, ink: bool) -> (HashMap<NodeId, [f32; 5]>, Vec<RootText>) {
     let mut out = HashMap::new();
     let mut texts = Vec::new();
     // This document's @font-face rules decide which family a glyph run's font belongs to.
@@ -659,7 +672,7 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
         let local = match cache.get(&root_id) {
             Some(c) if c.shape == shape => c,
             _ => {
-                let walked = walk_root(doc, root_id, &text.text, layout, shape, &owner);
+                let walked = walk_root(doc, root_id, &text.text, layout, shape, &owner, ink);
                 cache.insert(root_id, walked);
                 &cache[&root_id]
             }
@@ -1239,7 +1252,7 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
     // One variant's rows and boxes, as the document is styled now; its texts are returned.
     let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, paints: &mut Vec<u32>, variant: usize| -> Vec<RootText> {
         let mut memo = HashMap::with_capacity(ids.len());
-        let (mut inline, root_texts) = inline_layout(doc, &ids, &index, &mut memo, &mut root_cache);
+        let (mut inline, root_texts) = inline_layout(doc, &ids, &index, &mut memo, &mut root_cache, asked.print);
         let order = paint_order(doc);
         inline.extend(svg_boxes(doc, &ids, &mut memo));
         inline.extend(table_boxes(doc, &ids, &mut memo));

@@ -4138,7 +4138,11 @@ and `blitz-dom/src/lfm_inline.rs`.
   container queries from each container's last layout; an inline root that became a block; 3D
   transforms flattened; a single-line flex container sized to fit-content.
 - **Painting** (blitz-paint `lib.rs`, `render.rs`, `text.rs`): sticky boxes stick, fixed boxes can
-  scroll with the page, a region painted alone, text left out to measure the ground under it.
+  scroll with the page, a region painted alone, text left out to measure the ground under it, and
+  each glyph run's text and per-glyph ranges left for a scene that writes text (`set_run_text`: a
+  PDF's ToUnicode map and tags).
+- **Ink** (blitz-dom `lfm_fonts::ink`): the union of glyph outlines' bounds, what a printed page
+  shows of text.
 - **Preferences** (blitz-dom `stylo/prefs.rs`; stylo `rule_parser.rs`, `device/servo.rs`,
   `queries/values.rs`, `servo/media_features.rs`): container queries, `:has()`, `:nth-child(of)`,
   `@property`, `@scope`, `@starting-style`, subgrid parsing; media features Servo builds answer.

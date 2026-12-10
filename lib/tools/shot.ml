@@ -180,7 +180,7 @@ let warnings ~par ~many (site : F.site) images =
                     "%s at %s is taller than the format holds, and is cut at %d pixels."
                     (if many then p.file else "The page")
                     w.label x.height)
-                 ~fix:"Write it as .png or .jpg (65,535 pixels), or at --scale 1.")
+                 ~fix:"Write it as .png or .jpg (65,520 pixels), or at --scale 1.")
         | _ -> None)
       images,
     List.filter_map

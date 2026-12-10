@@ -250,3 +250,23 @@ fn replace_table(font: &[u8], tag: [u8; 4], table: &[u8]) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+
+/// lfm: the ink of glyphs drawn at `size` from `data`'s face `index` with variation `coords`
+/// (normalized, as parley gives them), each at its pen position (x, y, the baseline, y down): the
+/// union of their outlines' bounds as x0, y0, x1, y1, or `None` when none has ink (spaces). What
+/// a printed page shows of the text, rather than the line box around it.
+pub fn ink(data: &[u8], index: u32, size: f32, coords: &[i16], glyphs: impl Iterator<Item = (u32, f32, f32)>) -> Option<[f32; 4]> {
+    use skrifa::MetadataProvider;
+    let f = skrifa::FontRef::from_index(data, index).ok()?;
+    let coords: Vec<skrifa::instance::NormalizedCoord> = coords.iter().map(|&c| skrifa::instance::NormalizedCoord::from_bits(c)).collect();
+    let metrics = f.glyph_metrics(skrifa::instance::Size::new(size), skrifa::instance::LocationRef::new(&coords));
+    let mut b: Option<[f32; 4]> = None;
+    for (id, x, y) in glyphs {
+        let Some(g) = metrics.bounds(skrifa::GlyphId::new(id)) else { continue };
+        if g.x_max <= g.x_min && g.y_max <= g.y_min { continue; }
+        // Font units grow upwards; the page grows downwards.
+        let r = [x + g.x_min, y - g.y_max, x + g.x_max, y - g.y_min];
+        b = Some(match b { None => r, Some(o) => [o[0].min(r[0]), o[1].min(r[1]), o[2].max(r[2]), o[3].max(r[3])] });
+    }
+    b
+}
