@@ -2,6 +2,14 @@ open Ast
 module S = Structure
 open Lfm_base
 
+(* A map's fields that print (strings and numbers), for the fix of printing the map itself. *)
+let printable_fields : Shape.t -> string list = function
+  | Map fs ->
+      List.filter_map
+        (fun (k, (s : Shape.t)) -> match s with Str | Int | Float | Unknown -> Some k | _ -> None)
+        fs
+  | _ -> []
+
 type shape = Shape.t =
   | Str
   | Int
@@ -453,7 +461,7 @@ and attrs c (al : S.attr list) =
 and scalar c e s ~where =
   match s with
   | Str | Int | Float | Unknown -> ()
-  | _ -> flag c e.loc (Unprintable_in { kind = kind s; where })
+  | _ -> flag c e.loc (Unprintable_in { kind = kind s; where; fields = printable_fields s })
 
 (* Check nodes in order and return the scope after them. As in Jinja, elements and if branches are
    not scopes: a {% set %} there is visible after them (after an if, only a name every branch sets,
@@ -468,7 +476,7 @@ and nodes c (ns : S.node list) =
       | S.Print e -> (
           match expr cur e with
           | Str | Int | Float | Markup | Unknown -> ()
-          | s -> flag cur e.loc (Unprintable (kind s)))
+          | s -> flag cur e.loc (Unprintable { kind = kind s; fields = printable_fields s }))
       | S.Element { attrs = a; children; _ } ->
           attrs cur a;
           c := nodes cur children
@@ -891,3 +899,8 @@ let calls nodes =
 
 let%test "calls names each component once, nested calls and call blocks included" =
   calls (st "{{ a(x=b(y=c(z=1))) }}{% call d(k=a(x=1)) %}{% endcall %}") = [ "a"; "b"; "c"; "d" ]
+
+let%test "printing a map names the fields that print, here and in an attribute" =
+  fixes "{{ page.hero }}" = [ "Print one of its fields: .headline, .image." ]
+  && fixes "<img alt=\"{{ page.hero }}\">" = [ "Print one of its fields: .headline, .image." ]
+  && fixes "{{ page.tags }}" = [ "Print a field of it, loop over it, or test it in {% if %}." ]

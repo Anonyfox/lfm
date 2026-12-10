@@ -2,6 +2,14 @@ open Ast
 module V = Value
 open Lfm_base
 
+(* A map's keys whose values print, for the fix of printing the map itself. *)
+let printable_keys = function
+  | V.Map m ->
+      List.filter_map
+        (fun (k, v) -> match v with V.Str _ | V.Int _ | V.Float _ -> Some k | _ -> None)
+        m
+  | _ -> []
+
 type env = {
   globals : (string * V.t) list;
   components : Component.t list;
@@ -509,7 +517,7 @@ and text_of loc acc = function
   | V.Markup l -> List.rev_append l acc
   | V.Int i -> Html.escaped (string_of_int i) :: acc
   | V.Float f -> Html.escaped (V.float_text f) :: acc
-  | v -> refuse loc (Unprintable (V.kind v))
+  | v -> refuse loc (Unprintable { kind = V.kind v; fields = printable_keys v })
 
 (* A value inside an attribute or CSS: the plain text, unescaped. *)
 and scalar loc ~where = function
@@ -520,7 +528,7 @@ and scalar loc ~where = function
       fail Tmpl_rules.value loc
         ("A component's HTML cannot go into " ^ where ^ ".")
         "Pass the value itself."
-  | v -> refuse loc (Unprintable_in { kind = V.kind v; where })
+  | v -> refuse loc (Unprintable_in { kind = V.kind v; where; fields = printable_keys v })
 
 and css_check loc s =
   (* A comment opener would swallow the rest of the stylesheet: "/*" and "*/" are refused too, and

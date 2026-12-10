@@ -22,8 +22,8 @@ type t =
   | No_component of string
   | Needs_call_block of string
   | No_slot of string
-  | Unprintable of string
-  | Unprintable_in of { kind : string; where : string }
+  | Unprintable of { kind : string; fields : string list }
+  | Unprintable_in of { kind : string; where : string; fields : string list }
   | Markup_in_script
   | Map_loop
   | Loop_needs_list of string
@@ -124,15 +124,19 @@ let describe = function
       ( Tmpl_rules.render,
         name ^ " has no slot (it never uses caller()).",
         Printf.sprintf "Write {{ %s(…) }} without a body." name )
-  | Unprintable k ->
+  | Unprintable { kind; fields } ->
       ( Tmpl_rules.value,
-        Printf.sprintf "Printing %s is not allowed: only strings and numbers print." k,
-        "Print a field of it, loop over it, or test it in {% if %}." )
-  | Unprintable_in { kind; where } ->
+        Printf.sprintf "Printing %s is not allowed: only strings and numbers print." kind,
+        match fields with
+        | [] -> "Print a field of it, loop over it, or test it in {% if %}."
+        | fs -> "Print one of its fields: " ^ String.concat ", " (List.map (( ^ ) ".") fs) ^ "." )
+  | Unprintable_in { kind; where; fields } ->
       ( Tmpl_rules.value,
         Printf.sprintf "Printing %s into %s is not allowed: only strings and numbers print." kind
           where,
-        "Print a field of it." )
+        match fields with
+        | [] -> "Print a field of it."
+        | fs -> "Print one of its fields: " ^ String.concat ", " (List.map (( ^ ) ".") fs) ^ "." )
   | Markup_in_script ->
       ( Tmpl_rules.value,
         "A component's HTML cannot go into a script.",

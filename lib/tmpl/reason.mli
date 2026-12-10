@@ -27,8 +27,9 @@ type t =
   | No_component of string
   | Needs_call_block of string  (** A component with a slot, called without [{% call %}]. *)
   | No_slot of string  (** A component without a slot, called with [{% call %}]. *)
-  | Unprintable of string  (** Printing this kind into HTML text. *)
-  | Unprintable_in of { kind : string; where : string }
+  | Unprintable of { kind : string; fields : string list }
+      (** Printing this kind into HTML text; a map's fields, which print, when known. *)
+  | Unprintable_in of { kind : string; where : string; fields : string list }
       (** Printing this kind into an attribute or CSS: [where] says which. *)
   | Markup_in_script  (** A component's HTML printed into a script. *)
   | Map_loop  (** A for loop over a map. *)

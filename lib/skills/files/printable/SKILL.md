@@ -15,9 +15,9 @@ every compile. Your work goes into the content and the design.
 
 ## Rules that always hold
 
-1. **The page's concept is the brief.** The printable is planned in the page's concept.md (lfm-design),
-   in its own section: the buyer's job, the parts with their page counts, the look. There is no second
-   plan file; the parts are read from the pages themselves.
+1. **Plan before you write, in no file of its own.** The buyer's job, the parts with their page
+   counts, the look: decide them first. lfm reads the parts from the pages, so they never disagree
+   with a plan; the page's concept.md (lfm-design) describes the product in its own sections.
 2. **Compute, never type.** Dates come from `calendar`, puzzles from the generators, page numbers from
    `page-number` and `page-ref`, counts from `page-count` and `part-count`. Answer keys render from the
    same call as their puzzle.
@@ -61,7 +61,9 @@ deliverables/printable/
 
 ## The template
 
-Jinja, as every lfm template, with components from the site's `_shared/`. What it sees:
+Jinja, as every lfm template. Markup repeated across pages goes in a loop over a list, or, in a
+site, in a component from `_shared/`; there are no macros. A block holds whole elements or whole
+attributes: inside a value, write `{{ 'a' if cond else 'b' }}`. What it sees:
 
 - `edition`: `key` (`a4-color`), `label`, `paper` (`key`, `width` and `height` in mm, `digital`) and each
   axis by name (`edition.ink`). `<html>` carries the paper and every variant value as classes, so most
@@ -72,8 +74,10 @@ Jinja, as every lfm template, with components from the site's `_shared/`. What i
   - `range(stop)`, `range(start, stop, step)`, and `items | batch(3)` for rows of three.
   - `calendar("2027", months=12, start="monday")` or `calendar("2027-08", months=6)`: `weekdays`,
     `months` (`id`, `name`, `short`, `number`, `year`, `rows` of weeks, `days`), `weeks` (`id`, `number`
-    as the ISO week, `days`), `days` (`id`, `date`, `day`, `weekday`, `week`, `in_range`). Ids to link:
-    `m2027-08`, `w2027-31`, `d2027-08-01`. Names in the page's language.
+    as the ISO week, `days`), `days` (`id`, `date` as 2027-08-01, `day`, `month`, `year`, `weekday`
+    with `name` and `short`, `week`, `in_range`). Ids to link: `m2027-08`, `w2027-31`, `d2027-08-01`.
+    Names in the page's language. Write dates as buyers read them, not ISO:
+    `{{ day.weekday.short }} {{ day.day }}`, and the order your buyer's country uses.
   - `bingo(items, count, size=5, free=true, seed=1)`: `cards` (`number`, `rows`, the free centre `""`),
     `calls`, `first_win` (the call a first line typically completes on: print it as the host's tip).
   - `wordsearch(words, size=15, difficulty="medium", seed=1)`: `rows` of cells (`letter`, `hit` for the

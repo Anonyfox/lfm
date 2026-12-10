@@ -212,8 +212,19 @@ let find_root fs start =
   in
   up start []
 
+(* A folder inside a page's deliverables/ stands for that page: lfm compile deliverables/printable
+   builds the page that sells it. *)
+let page_of_deliverable fs start =
+  let rec up dir =
+    let p = parent dir in
+    if p = dir then start
+    else if base dir = "deliverables" && fs.file (join p "lfm.json") then p
+    else up p
+  in
+  up start
+
 let discover fs start =
-  let start = Fs.absolute ~cwd:(fs.cwd ()) start in
+  let start = page_of_deliverable fs (Fs.absolute ~cwd:(fs.cwd ()) start) in
   let sort = List.sort (fun a b -> compare a.path b.path) in
   match fs.list start with
   | None when fs.file start ->
@@ -347,6 +358,20 @@ let%test "a page inside a site handles itself, with the site" =
 let%test "a page without a root is standalone" =
   match discover (mem [ "lfm.json"; "page.html" ]) "s" with
   | Ok (Standalone { path = "/"; _ }) -> true
+  | _ -> false
+
+let%test "a folder in a page's deliverables stands for the page, standalone or in a site" =
+  (match
+     discover
+       (mem [ "lfm.json"; "page.html"; "deliverables/printable/printable.html" ])
+       "s/deliverables/printable"
+   with
+    | Ok (Standalone { dir = "/s"; _ }) -> true
+    | _ -> false)
+  &&
+  let site = mem [ "lfm-root.json"; "kit/lfm.json"; "kit/deliverables/printable/printable.html" ] in
+  match discover site "s/kit/deliverables/printable" with
+  | Ok (Site { scope = [ "/kit" ]; _ }) -> true
   | _ -> false
 
 let%test "violations are all reported, each with a fix" =

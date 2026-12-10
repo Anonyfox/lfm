@@ -91,12 +91,19 @@ let for_lang lang =
   | "es" -> es
   | _ -> en
 
+(* The first placeholder in the text, %s or %d, takes the value: fill again for the next. *)
 let fill template value =
   let at needle = Lfm_base.Text.find template needle in
-  match (at "%s", at "%d") with
-  | Some i, _ | None, Some i ->
+  let first =
+    match (at "%s", at "%d") with
+    | Some a, Some b -> Some (min a b)
+    | Some i, None | None, Some i -> Some i
+    | None, None -> None
+  in
+  match first with
+  | Some i ->
       String.sub template 0 i ^ value ^ String.sub template (i + 2) (String.length template - i - 2)
-  | None, None -> template
+  | None -> template
 
 let count w n = if n = 1 then "1 " ^ w.page else string_of_int n ^ " " ^ w.pages
 
@@ -105,3 +112,5 @@ let%test "texts in the buyer's language, English for others; counts and placehol
   && count (for_lang "de") 3 = "3 Seiten"
   && fill (for_lang "en").included "72" = "Everything included: 72 pages"
   && fill (for_lang "fr").heading "Plan" = "Téléchargement : Plan"
+  && fill (fill (for_lang "en").pages_per_file "135") "A4, US Letter"
+     = "135 pages per file, in A4, US Letter"
