@@ -31,6 +31,8 @@ and expr_desc =
   | Test of { arg : expr; test : test; negated : bool }
   | Call of { name : string; kwargs : (string * expr) list }
       (** A component call, named arguments only. *)
+  | Fn of { name : string; args : expr list; kwargs : (string * expr) list }
+      (** A function of the printable dialect ({!Func}): positional arguments, then named ones. *)
   | Caller  (** [caller()] inside a component. *)
 
 (** The fifteen filters (5.2), resolved by the parser with their arguments: a call that does not fit
@@ -51,6 +53,7 @@ and filter =
   | Select of { reject : bool; field : expr; test : select_test }
       (** [selectattr], or with [reject] [rejectattr]. *)
   | Map_attr of expr  (** [map(attribute=…)] *)
+  | Batch of expr  (** [batch(3)]: the printable dialect only. *)
 
 (** selectattr's test, written as a literal: none, ["defined"], ["none"], or ["eq"] with a value. *)
 and select_test = Truthy | Defined | Null | Equals of expr
@@ -60,6 +63,9 @@ and test = Is_defined | Is_none | Is_eq of expr
 
 val filter_names : string list
 (** The fifteen filters' names. *)
+
+val printable_filters : string list
+(** The filters the printable dialect adds: [batch]. *)
 
 val filter_name : filter -> string
 

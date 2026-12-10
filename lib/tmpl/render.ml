@@ -11,10 +11,12 @@ type env = {
   origin : string;  (** The component being rendered, [""] in the page. *)
   file : string;
   depth : int;  (** How many components deep this render is. *)
+  functions : Func.t list;
 }
 
-let make_env ?(components = []) ?(record = ignore) ?(warn = ignore) ~globals ~site () =
-  { globals; components; site; record; warn; origin = ""; file = ""; depth = 0 }
+let make_env ?(components = []) ?(functions = []) ?(record = ignore) ?(warn = ignore) ~globals ~site
+    () =
+  { globals; components; site; record; warn; origin = ""; file = ""; depth = 0; functions }
 
 (* A value that prints nothing, or a loop over nothing without an else: the page shows a gap. *)
 let empty_warning env (loc : loc) what fix =
@@ -311,6 +313,21 @@ let rec eval env sc (e : expr) : V.t =
       V.Bool (if negated then not r else r)
   | Filter { arg; filter = f } -> filter env sc e.loc f (ev arg)
   | Call { name; kwargs } -> V.Markup (call env sc e.loc name kwargs None)
+  | Fn { name; args; kwargs } -> (
+      match List.find_opt (fun (f : Func.t) -> f.name = name) env.functions with
+      | None ->
+          fail Tmpl_rules.render e.loc
+            (name ^ "() is not available here.")
+            "Functions are for printables (printable.html)."
+      | Some f -> (
+          match Func.bind f args kwargs with
+          | Error (what, fix) -> fail Tmpl_rules.bindings e.loc what fix
+          | Ok bound -> (
+              match
+                f.run (List.map (function Func.Given a -> ev a | Func.Default d -> d) bound)
+              with
+              | Ok v -> v
+              | Error (what, fix) -> fail Tmpl_rules.render e.loc what fix)))
   | Caller -> (
       match lookup sc "caller" with
       | Some v -> v
@@ -399,13 +416,28 @@ and filter env sc loc f v =
       let a = string_arg a in
       V.List (List.map (field_of a) l)
   | Items, V.Map m -> V.List (List.map (fun (k, x) -> V.List [ V.Str k; x ]) m)
+  | Batch n, V.List l -> (
+      match eval env sc n with
+      | V.Int n when n >= 1 ->
+          let rec go acc cur k = function
+            | [] -> List.rev (if cur = [] then acc else V.List (List.rev cur) :: acc)
+            | x :: rest ->
+                if k = n then go (V.List (List.rev cur) :: acc) [ x ] 1 rest
+                else go acc (x :: cur) (k + 1) rest
+          in
+          V.List (go [] [] 0 l)
+      | x ->
+          fail Tmpl_rules.render loc
+            (Printf.sprintf "batch's size is %s; it takes a whole number of 1 or more."
+               (match x with V.Int i -> string_of_int i | x -> V.kind x))
+            "Write batch(3).")
   | Tojson, _ -> (
       match V.to_json v with
       | Some j -> V.Str (inert_json (Json.to_string j))
       | None ->
           fail Tmpl_rules.render loc "A component's HTML cannot become JSON."
             "Pass values, not component output.")
-  | (Length | First | Last | Join _ | Sort _ | Select _ | Map_attr _), _ -> bad "a list"
+  | (Length | First | Last | Join _ | Sort _ | Select _ | Map_attr _ | Batch _), _ -> bad "a list"
   | Reverse, _ -> bad "a list or a string"
   | Items, _ -> bad "a map"
 
@@ -781,6 +813,7 @@ let%fixture env () =
     origin = "";
     file = "";
     depth = 0;
+    functions = [];
   }
 
 let%fixture r s = Result.map Html.to_string (render (env ()) ~file:"page.html" (tpl s))
@@ -969,6 +1002,7 @@ let%test "JS files get JSON literals, CSS files plain values" =
       origin = "";
       file = "";
       depth = 0;
+      functions = [];
     }
   in
   let parts s lang =
@@ -1250,3 +1284,49 @@ let%test "template.empty: a blank value and a loop over nothing without else, ea
   found := [];
   run "{% for i in page.items %}<p>{{ i }}</p>{% else %}<p>None yet.</p>{% endfor %}";
   two && !found = []
+
+(* ── The printable dialect (6.6) ── *)
+
+let%fixture printable s =
+  match Result.bind (Parser.parse ~file:"printable.html" s) Structure.build with
+  | Error d -> Error d.message
+  | Ok ns -> (
+      let env =
+        make_env ~functions:[ Func.range ]
+          ~globals:[ ("data", V.Map [ ("xs", V.List [ V.Int 1; V.Int 2; V.Int 3 ]) ]) ]
+          ~site:(V.Map []) ()
+      in
+      match
+        Check.page ~functions:[ Func.range ]
+          ~globals:[ ("data", V.Map [ ("xs", V.List [ V.Int 1; V.Int 2; V.Int 3 ]) ]) ]
+          ~file:"printable.html" ~page:(V.Map []) ~site:(Check.shape_of (V.Map [])) ~components:[]
+          ns
+      with
+      | d :: _ -> Error d.message
+      | [] ->
+          Result.map_error
+            (fun (d : Diagnostic.t) -> d.message)
+            (Result.map Html.to_string (render env ~file:"printable.html" ns)))
+
+let%test "a printable loops with range and groups with batch, as in Jinja" =
+  printable "{% for i in range(1, 4) %}<i>{{ i }}</i>{% endfor %}" = Ok "<i>1</i><i>2</i><i>3</i>"
+  && printable "{% for row in data.xs | batch(2) %}<p>{{ row | join(\",\") }}</p>{% endfor %}"
+     = Ok "<p>1,2</p><p>3</p>"
+  && printable "{% for i in range(stop=2, start=0) %}{{ i }}{% endfor %}" = Ok "01"
+
+let%test "a printable's function mistakes are findings before rendering" =
+  printable "{{ range(1, 2, 3, 4) }}" = Error "range takes at most 3 arguments, not 4."
+  && printable "{{ range(top=3) }}" = Error "range has no argument top."
+  && printable "{{ data.xs | batch(\"2\") }}"
+     = Error "batch's size is a string, not a whole number."
+  && printable "{% for i in range(20000) %}{% endfor %}"
+     = Error "range gives 20000 numbers here; a printable loops at most 10000 times."
+
+let%test "pages have neither range nor batch, and a printable binds none of its globals" =
+  let msg file s = match Parser.parse ~file s with Error d -> d.message | Ok _ -> "parsed" in
+  msg "page.html" "{{ range(3) }}" = "range() is not in the subset."
+  && msg "page.html" "{{ x | batch(3) }}" = "batch is not one of the fifteen filters."
+  && msg "printable.html" "{% set data = 1 %}"
+     = "data is a name templates already have; it cannot be bound."
+  && msg "printable.html" "{{ sudoku(seed=1, \"hard\") }}"
+     = "A positional argument follows a named one."

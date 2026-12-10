@@ -1,9 +1,8 @@
 open Ast
-module V = Value
 module S = Structure
 open Lfm_base
 
-type shape =
+type shape = Shape.t =
   | Str
   | Int
   | Float
@@ -11,45 +10,13 @@ type shape =
   | None_
   | Markup
   | Unknown
-  | List of shape  (** The shape every element shares. *)
+  | List of shape
   | Map of (string * shape) list
-  | Items of shape  (** [m | items]: pairs of a string and this. *)
+  | Items of shape
 
-let rec shape_of : V.t -> shape = function
-  | V.Str _ -> Str
-  | V.Int _ -> Int
-  | V.Float _ -> Float
-  | V.Bool _ -> Bool
-  | V.None_ -> None_
-  | V.Markup _ -> Markup
-  | V.List [] -> List Unknown
-  | V.List (x :: xs) -> List (List.fold_left (fun acc y -> common acc (shape_of y)) (shape_of x) xs)
-  | V.Map m -> Map (List.map (fun (k, v) -> (k, shape_of v)) m)
-
-(* What two values share: maps keep the keys both have; different kinds are unknown. *)
-and common a b =
-  match (a, b) with
-  | Map x, Map y ->
-      Map
-        (List.filter_map
-           (fun (k, s) -> Option.map (fun t -> (k, common s t)) (List.assoc_opt k y))
-           x)
-  | List x, List y -> List (common x y)
-  | (Int | Float), (Int | Float) -> if a = b then a else Float
-  | x, y when x = y -> x
-  | _ -> Unknown
-
-let kind = function
-  | Str -> V.describe `Str
-  | Int -> V.describe `Int
-  | Float -> V.describe `Float
-  | Bool -> V.describe `Bool
-  | None_ -> V.describe `None
-  | Markup -> V.describe `Markup
-  | List _ -> V.describe `List
-  | Map _ -> V.describe `Map
-  | Unknown -> "a value"
-  | Items _ -> "a list of pairs"
+let shape_of = Shape.of_value
+let common = Shape.common
+let kind = Shape.kind
 
 (* Names a template has without binding them, and the names no component may take. *)
 let implicit = [ "page"; "site"; "loop"; "caller" ]
@@ -115,6 +82,7 @@ type ctx = {
   via : string; (* for findings inside a component: where it was called *)
   stack : string list; (* the components being checked, innermost first *)
   asset : bool; (* a component's CSS or JS, which see only site *)
+  funcs : Func.t list; (* the dialect's functions: a printable's *)
 }
 
 let report c rule (loc : loc) message fix =
@@ -269,6 +237,7 @@ let rec expr c (e : expr) : shape =
   | Call { name; kwargs } ->
       call c e.loc name kwargs ~block:false;
       Markup
+  | Fn { name; args; kwargs } -> fn c e.loc name args kwargs
   | Caller -> Markup
 
 and access c e base f =
@@ -307,6 +276,13 @@ and filter c loc f arg =
   let value x = ignore (expr c x) in
   (match f with
   | Lower | Upper | Trim | Length | First | Last | Reverse | Items | Tojson -> ()
+  | Batch n -> (
+      match expr c n with
+      | Int | Unknown -> ()
+      | k ->
+          report c Tmpl_rules.render loc
+            (Printf.sprintf "batch's size is %s, not a whole number." (kind k))
+            "Write batch(3).")
   | Replace (a, b) ->
       string_arg a;
       string_arg b
@@ -381,6 +357,25 @@ and filter c loc f arg =
           need "a map" false;
           Unknown)
   | Tojson -> Str
+  | Batch _ ->
+      list ();
+      List s
+
+(* A function of the dialect: its arguments bound as the renderer binds them, the result's shape
+   from theirs. *)
+and fn c loc name args kwargs =
+  match List.find_opt (fun (f : Func.t) -> f.name = name) c.funcs with
+  | None ->
+      List.iter (fun a -> ignore (expr c a)) (args @ List.map snd kwargs);
+      Unknown
+  | Some f -> (
+      match Func.bind f args kwargs with
+      | Error (what, fix) ->
+          report c Tmpl_rules.bindings loc what fix;
+          Unknown
+      | Ok bound ->
+          f.shape
+            (List.map (function Func.Given a -> expr c a | Func.Default v -> shape_of v) bound))
 
 and call c loc name kwargs ~block =
   let shapes = List.map (fun (n, x) -> (n, expr c x)) kwargs in
@@ -579,17 +574,19 @@ let infer ~name ~file ns =
   if !found <> [] then Error !found
   else Ok { Component.name; file; nodes = ns; inputs; uses_caller = !caller }
 
-let page ~file ~page:pv ~site ~components ns =
+let page ?(functions = []) ?(globals = []) ~file ~page:pv ~site ~components ns =
   let c =
     {
       file;
       found = new_found ();
       comps = components;
       guards = [];
-      vars = [ ("page", shape_of pv); ("site", site) ];
+      vars =
+        List.map (fun (k, v) -> (k, shape_of v)) globals @ [ ("page", shape_of pv); ("site", site) ];
       via = "";
       stack = [];
       asset = false;
+      funcs = functions;
     }
   in
   ignore (nodes c ns);
@@ -629,6 +626,7 @@ let raw ~file ~vars ~(lang : Lit.lang) (parts : S.part list) =
       via = "";
       stack = [];
       asset = not (List.mem_assoc "page" vars);
+      funcs = [];
     }
   in
   List.iter
@@ -651,18 +649,22 @@ let%fixture st ?(file = "page.html") s =
   | Error d -> failwith d.message
 
 let%fixture pv =
-  V.Map
+  Value.Map
     [
-      ("title", V.Str "T");
-      ("hero", V.Map [ ("headline", V.Str "H"); ("image", V.Str "i.webp") ]);
+      ("title", Value.Str "T");
+      ("hero", Value.Map [ ("headline", Value.Str "H"); ("image", Value.Str "i.webp") ]);
       ( "posts",
-        V.List [ V.Map [ ("t", V.Str "a"); ("draft", V.Bool true) ]; V.Map [ ("t", V.Str "b") ] ] );
-      ("tags", V.List [ V.Str "x" ]);
-      ("flag", V.Bool true);
-      ("n", V.Int 2);
+        Value.List
+          [
+            Value.Map [ ("t", Value.Str "a"); ("draft", Value.Bool true) ];
+            Value.Map [ ("t", Value.Str "b") ];
+          ] );
+      ("tags", Value.List [ Value.Str "x" ]);
+      ("flag", Value.Bool true);
+      ("n", Value.Int 2);
     ]
 
-let%fixture site = V.Map [ ("brand", V.Str "B"); ("pages", V.List []) ]
+let%fixture site = Value.Map [ ("brand", Value.Str "B"); ("pages", Value.List []) ]
 
 let%fixture card () =
   match
@@ -783,7 +785,8 @@ let%test "a component that calls itself, directly or through another, is a cycle
   let a = comp "tree" "<ul>{{ leaf(x=x) }}</ul>" and b = comp "leaf" "<li>{{ tree(x=x) }}</li>" in
   match
     Result.bind (Parser.parse ~file:"p.html" "{{ tree(x=1) }}") Structure.build
-    |> Result.map (page ~file:"p.html" ~page:(Map []) ~site:(Map []) ~components:[ a; b ])
+    |> Result.map (fun ns ->
+        page ~file:"p.html" ~page:(Map []) ~site:(Map []) ~components:[ a; b ] ns)
   with
   | Ok [ d ] -> Lfm_base.Text.contains d.message "tree → leaf → tree"
   | _ -> false
@@ -835,7 +838,7 @@ let%test "a negated condition guards the else branch; a null's field needs a gua
       (fun (d : Diagnostic.t) -> d.message)
       (page ~file:"page.html" ~page:pv ~site:(shape_of site) ~components:[] (st s))
   in
-  let none = V.Map [ ("cta", V.None_) ] and empty = V.Map [] in
+  let none = Value.Map [ ("cta", Value.None_) ] and empty = Value.Map [] in
   chk' empty "{% if not page.cta %}x{% else %}{{ page.cta.label }}{% endif %}" = []
   && chk' empty "{% if page.cta is not defined %}x{% else %}{{ page.cta.label }}{% endif %}" = []
   && chk' empty "{% if page.a is not defined or not page.cta %}x{% else %}{{ page.cta }}{% endif %}"

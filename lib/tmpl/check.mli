@@ -1,7 +1,7 @@
 (** The static checks before rendering (5.2, 5.3): every branch is checked, taken or not, against
     the shapes of the real values. All problems are reported, not only the first. *)
 
-type shape
+type shape = Shape.t
 
 val shape_of : Value.t -> shape
 
@@ -14,6 +14,8 @@ val infer :
     Reading [page] is an error: a component sees only its inputs and [site]. *)
 
 val page :
+  ?functions:Func.t list ->
+  ?globals:(string * Value.t) list ->
   file:string ->
   page:Value.t ->
   site:shape ->
@@ -21,7 +23,8 @@ val page :
   Structure.node list ->
   Lfm_base.Diagnostic.t list
 (** Checks a page template and every component call in it. [site] is the site's shape, computed once
-    per compile with {!shape_of}. *)
+    per compile with {!shape_of}. [functions] and [globals]: a printable's (6.6), such as [edition]
+    and [data]. *)
 
 val component_name : string -> (unit, string * string) result
 (** A component folder name: [a-z][a-z0-9_]*, not a reserved name. [Error (what, fix)]. *)

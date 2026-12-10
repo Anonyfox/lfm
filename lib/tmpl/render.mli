@@ -18,10 +18,12 @@ type env = {
       (** The template being rendered, set by {!render} and by each component call: every element
           carries it with its line ({!Html.at}). *)
   depth : int;  (** How many components deep: [0] for a page. *)
+  functions : Func.t list;  (** A printable's functions (6.6); none for a page. *)
 }
 
 val make_env :
   ?components:Component.t list ->
+  ?functions:Func.t list ->
   ?record:(string -> unit) ->
   ?warn:(Lfm_base.Diagnostic.t -> unit) ->
   globals:(string * Value.t) list ->

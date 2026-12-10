@@ -117,7 +117,7 @@ and filter_args b f =
   match f with
   | Lower | Upper | Trim | Length | First | Last | Reverse | Items | Tojson | Join None -> ()
   | Replace (x, y) -> call [ (fun () -> full b x); (fun () -> full b y) ]
-  | Join (Some x) -> call [ (fun () -> full b x) ]
+  | Join (Some x) | Batch x -> call [ (fun () -> full b x) ]
   | Map_attr x -> call [ (fun () -> kwarg b ("attribute", x)) ]
   | Sort { attribute; reverse; case_sensitive } -> (
       match
@@ -221,6 +221,13 @@ and show b e =
       s name;
       s "(";
       sep_list b (kwarg b) kwargs;
+      s ")"
+  | Fn { name; args; kwargs } ->
+      s name;
+      s "(";
+      sep_list b
+        (function `Pos e -> full b e | `Named kv -> kwarg b kv)
+        (List.map (fun e -> `Pos e) args @ List.map (fun kv -> `Named kv) kwargs);
       s ")"
   | Caller -> s "caller()"
 
@@ -530,6 +537,18 @@ let%fixture expr_gen () =
                   map2 (fun a x -> mk (Filter { arg = a; filter = Join x })) sub (option sub);
                   map3 (fun a x y -> mk (Filter { arg = a; filter = Replace (x, y) })) sub sub sub;
                   map2 (fun a x -> mk (Filter { arg = a; filter = Map_attr x })) sub sub;
+                  map2 (fun a x -> mk (Filter { arg = a; filter = Batch x })) sub sub;
+                  map3
+                    (fun a b k ->
+                      mk
+                        (Fn
+                           {
+                             name = "sudoku";
+                             args = a;
+                             kwargs = (if k then [ ("seed", b) ] else []);
+                           }))
+                    (list_size (int_range 0 2) sub)
+                    sub bool;
                   map3
                     (fun a x (y, z) ->
                       mk

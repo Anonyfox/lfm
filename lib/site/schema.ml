@@ -25,6 +25,21 @@ let offer =
       ("stripe", Any);
     ]
 
+(* The paper sizes a printable is made in (rewrite/printable.md 5). *)
+let papers = [ "a4"; "letter"; "a5"; "half-letter"; "tablet" ]
+
+let printable =
+  Object_k
+    [
+      ("name", String_k);
+      ("papers", List_of (One_of papers));
+      ("variants", Map_of (List_of String_k));
+      ("version", String_k);
+      ("sell", One_of [ "page"; "shops"; "bundle" ]);
+      ("path", String_k);
+      ("offer", String_k);
+    ]
+
 (* The keys lfm itself reads by name, spelled once. *)
 module Key = struct
   let url = "url"
@@ -69,7 +84,15 @@ let spec =
     ("copyRequires", List_of Any, "Required phrases or snippets with counts.");
     ("copyAllow", List_of Any, "Justified exceptions to copy rules, each with a reason.");
     ( "deliverables",
-      Any,
+      Object_k
+        [
+          ("printable", printable);
+          ("book", Any);
+          ("spreadsheet", Any);
+          ("document", Any);
+          ("deck", Any);
+          ("bundle", Any);
+        ],
       "What the page sells besides itself: book, printable, spreadsheet, document, deck, bundle." );
   ]
 

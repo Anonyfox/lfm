@@ -10,6 +10,14 @@ val keywords : string list
 val banned_functions : string list
 (** Jinja's functions the subset refuses ([range], [dict], …). *)
 
+val printable_globals : string list
+(** What a printable's template has besides [page] and [site] (6.6): no template there binds them.
+*)
+
+val dialect_printable : string -> bool
+(** Whether a template file is a printable's ([printable.html]), which has the printable dialect:
+    {!Func.names} and the [batch] filter. *)
+
 val expression : string -> (Ast.expr, string) result
 (** One expression, as a tag holds it, or why it does not parse; where it may be used is not
     checked. *)

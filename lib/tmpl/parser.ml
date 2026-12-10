@@ -4,10 +4,15 @@ open Ast
    component can take these names. *)
 let keywords = [ "and"; "or"; "not"; "in"; "is"; "if"; "else"; "true"; "false"; "none"; "caller" ]
 let banned_functions = [ "range"; "dict"; "lipsum"; "namespace"; "cycler"; "joiner" ]
+let printable_globals = [ "edition"; "printable"; "data" ]
 
 (* A name a template may bind with set or for: not a word of the grammar, and not one of the names
    every template has (page, site, loop). *)
-let bindable x = not (List.mem x keywords || List.mem x [ "page"; "site"; "loop" ])
+let bindable ~printable x =
+  not
+    (List.mem x keywords
+    || List.mem x [ "page"; "site"; "loop" ]
+    || (printable && List.mem x (printable_globals @ Func.names)))
 
 (* The one shape of every name a template binds, with set or for: snake_case. *)
 let snake_case x =
@@ -268,7 +273,8 @@ let lex_expr (base : loc) s =
 
 (* ── Pratt parser over one tag's tokens ── *)
 
-type p = { toks : (tok * loc) array; mutable k : int; mutable depth : int }
+(* [printable]: the printable dialect (6.6), with its functions and the batch filter. *)
+type p = { toks : (tok * loc) array; mutable k : int; mutable depth : int; printable : bool }
 
 (* Nesting deeper than any template needs, far shallower than the stack. *)
 let max_depth = 128
@@ -393,6 +399,10 @@ let resolve l name args kwargs =
       | [ field; { e = Str "eq"; _ }; v ] -> select field (Equals v)
       | _ ->
           refuse (Printf.sprintf "%s tests with \"eq\" and a value, \"defined\" or \"none\"." name))
+  | "batch" -> (
+      positional 1 1;
+      keywords [];
+      match args with [ n ] -> Batch n | _ -> assert false)
   | "map" -> (
       positional 0 0;
       keywords [ "attribute" ];
@@ -567,6 +577,11 @@ and primary p =
       expect p Op.Lparen;
       expect p Op.Rparen;
       mk l Caller
+  | Name x when peek2 p = Op Op.Lparen && p.printable && List.mem x Func.names ->
+      bump p;
+      bump p;
+      let args, kwargs = arguments p in
+      mk l (Fn { name = x; args; kwargs })
   | Name x when peek2 p = Op Op.Lparen ->
       bump p;
       bump p;
@@ -623,6 +638,31 @@ and primary p =
       mk l (Map (List.rev !items))
   | Eof -> fail p "Expected an expression." "Complete the expression."
   | Op o -> fail p (Printf.sprintf "Unexpected %s." (Op.to_string o)) "Check the expression."
+
+(* A function's arguments, as in Jinja: positional ones, then named ones. *)
+and arguments p =
+  let args = ref [] and kw = ref [] in
+  if not (eat p Op.Rparen) then (
+    let one () =
+      match (peek p, peek2 p) with
+      | Name k, Op Op.Assign ->
+          if List.mem_assoc k !kw then
+            fail p (Printf.sprintf "%s is given twice." k) "Give each argument once.";
+          bump p;
+          bump p;
+          kw := (k, expr p) :: !kw
+      | _ ->
+          if !kw <> [] then
+            fail p "A positional argument follows a named one."
+              "Put positional arguments first: sudoku(\"hard\", seed=3).";
+          args := expr p :: !args
+    in
+    one ();
+    while eat p Op.Comma do
+      if peek p <> Op Op.Rparen then one ()
+    done;
+    expect p Op.Rparen);
+  (List.rev !args, List.rev !kw)
 
 and kwargs p =
   let acc = ref [] in
@@ -696,7 +736,8 @@ and filters_and_tests p a =
       let l = ploc p in
       let f = name p in
       let () =
-        if not (List.mem f Ast.filter_names) then
+        if not (List.mem f Ast.filter_names || (p.printable && List.mem f Ast.printable_filters))
+        then
           raise
             (Problem
                ( l,
@@ -708,6 +749,8 @@ and filters_and_tests p a =
                  | "safe" -> "Config text is always escaped; put markup in the HTML, not in config."
                  | "escape" | "e" -> "Escaping is automatic; remove the filter."
                  | "title" | "capitalize" -> "Write the text as it should appear in config."
+                 | "batch" ->
+                     "batch is for printables (printable.html); pages loop over config lists."
                  | _ -> "Use one of: " ^ String.concat ", " Ast.filter_names ^ "." ))
       in
       let args, kwargs =
@@ -787,22 +830,22 @@ let rec check_values ~cond (e : expr) =
       check_values ~cond:false else_
   | _ -> List.iter (check_values ~cond:false) (Ast.children e)
 
-let parse_expr_unchecked loc body =
-  let p = { toks = lex_expr loc body; k = 0; depth = 0 } in
+let parse_expr_unchecked ~printable loc body =
+  let p = { toks = lex_expr loc body; k = 0; depth = 0; printable } in
   let e = expr p in
   if peek p <> Eof then
     fail p "Unexpected text after the expression." "Remove it, or close the tag.";
   e
 
-let parse_expr ~cond loc body =
-  let e = parse_expr_unchecked loc body in
+let parse_expr ~printable ~cond loc body =
+  let e = parse_expr_unchecked ~printable loc body in
   check_values ~cond e;
   e
 
 (* One expression on its own, as a tag would hold it, without the checks of where it is used: for
    the formatter, which proves its output by parsing whole templates. *)
 let expression body =
-  match parse_expr_unchecked { line = 1; column = 1 } body with
+  match parse_expr_unchecked ~printable:true { line = 1; column = 1 } body with
   | e -> Ok e
   | exception Problem (_, w, _) -> Error w
 
@@ -835,7 +878,10 @@ let banned =
     ("continue", "Filter the list first with selectattr.");
   ]
 
+let dialect_printable file = Filename.basename file = "printable.html"
+
 let parse ~file src =
+  let printable = dialect_printable file in
   let src = Lfm_base.Text.strip_bom src in
   let to_diag (l : loc) what fix =
     Lfm_base.Rule.at Tmpl_rules.syntax file ~line:l.line ~column:l.column what ~fix
@@ -874,7 +920,7 @@ let parse ~file src =
               acc := Text (s, l) :: !acc;
               loop ()
           | Some (Lexer.Tag { kind = Print; body; body_loc; _ }) ->
-              acc := Print (parse_expr ~cond:false body_loc body) :: !acc;
+              acc := Print (parse_expr ~printable ~cond:false body_loc body) :: !acc;
               loop ()
           | Some (Lexer.Tag { kind = Stmt; body; loc; body_loc }) -> (
               let kw, rest, rest_loc = split_first body_loc body in
@@ -925,7 +971,7 @@ let parse ~file src =
         opened := loc;
         let branches = ref [] and else_ = ref None in
         let rec go cond_loc cond =
-          let c = parse_expr ~cond:true cond_loc cond in
+          let c = parse_expr ~printable ~cond:true cond_loc cond in
           let body, stop = nodes [ "elif"; "else"; "endif" ] in
           branches := (c, body) :: !branches;
           match stop with
@@ -945,7 +991,7 @@ let parse ~file src =
         opened := loc;
         (* The names and the iterable come from one token stream: the iterable is never rebuilt from
            words, so its strings and its positions stay exactly as written. *)
-        let p = { toks = lex_expr rest_loc rest; k = 0; depth = 0 } in
+        let p = { toks = lex_expr rest_loc rest; k = 0; depth = 0; printable } in
         let needs () =
           raise
             (Problem (loc, "A for loop needs: for x in list.", "Write {% for x in page.items %}."))
@@ -953,7 +999,7 @@ let parse ~file src =
         let rec names acc =
           match peek p with
           | Name x when x <> "in" ->
-              if not (bindable x) then refuse_name (ploc p) x;
+              if not (bindable ~printable x) then refuse_name (ploc p) x;
               if not (snake_case x) then
                 raise
                   (Problem
@@ -1007,7 +1053,7 @@ let parse ~file src =
             raise (Problem (loc, "Block set is not in the subset.", "Write {% set x = value %}."))
         | Some i ->
             let name = String.trim (String.sub rest 0 i) in
-            if name <> "" && not (bindable name) then refuse_name loc name;
+            if name <> "" && not (bindable ~printable name) then refuse_name loc name;
             if not (snake_case name) then
               raise
                 (Problem
@@ -1018,14 +1064,14 @@ let parse ~file src =
               {
                 name;
                 value =
-                  parse_expr ~cond:false
+                  parse_expr ~printable ~cond:false
                     (Ast.locator rest_loc rest (i + 1))
                     (String.sub rest (i + 1) (String.length rest - i - 1));
                 loc;
               }
       and call_ loc rest_loc rest =
         opened := loc;
-        let e = parse_expr ~cond:false rest_loc rest in
+        let e = parse_expr ~printable ~cond:false rest_loc rest in
         match e.e with
         | Call { name; kwargs } -> (
             let body, stop = nodes [ "endcall" ] in

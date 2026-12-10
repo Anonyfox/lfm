@@ -25,6 +25,7 @@ and expr_desc =
   | Filter of { arg : expr; filter : filter }
   | Test of { arg : expr; test : test; negated : bool }
   | Call of { name : string; kwargs : (string * expr) list }
+  | Fn of { name : string; args : expr list; kwargs : (string * expr) list }
   | Caller
 
 and filter =
@@ -42,6 +43,7 @@ and filter =
   | Sort of { attribute : expr option; reverse : expr option; case_sensitive : expr option }
   | Select of { reject : bool; field : expr; test : select_test }
   | Map_attr of expr
+  | Batch of expr
 
 and select_test = Truthy | Defined | Null | Equals of expr
 and test = Is_defined | Is_none | Is_eq of expr
@@ -65,6 +67,8 @@ let filter_names =
     "tojson";
   ]
 
+let printable_filters = [ "batch" ]
+
 let filter_name = function
   | Lower -> "lower"
   | Upper -> "upper"
@@ -81,6 +85,7 @@ let filter_name = function
   | Map_attr _ -> "map"
   | Items -> "items"
   | Tojson -> "tojson"
+  | Batch _ -> "batch"
 
 let filter_usage = function
   | "replace" -> {|replace("old", "new")|}
@@ -91,6 +96,7 @@ let filter_usage = function
   | "rejectattr" ->
       {|rejectattr("draft"), rejectattr("tag", "eq", "go") or rejectattr("tag", "none")|}
   | "map" -> {|map(attribute="name")|}
+  | "batch" -> "batch(3)"
   | name -> name
 
 let test_name = function Is_defined -> "defined" | Is_none -> "none" | Is_eq _ -> "eq"
@@ -125,7 +131,7 @@ let children (e : expr) =
       | Lower | Upper | Trim | Length | First | Last | Reverse | Items | Tojson -> [ arg ]
       | Replace (a, b) -> [ arg; a; b ]
       | Join x -> arg :: Option.to_list x
-      | Map_attr x -> [ arg; x ]
+      | Map_attr x | Batch x -> [ arg; x ]
       | Sort { attribute; reverse; case_sensitive } ->
           arg :: (Option.to_list attribute @ Option.to_list reverse @ Option.to_list case_sensitive)
       | Select { field; test = Equals v; _ } -> [ arg; field; v ]
@@ -133,6 +139,7 @@ let children (e : expr) =
   | Test { arg; test = Is_eq v; _ } -> [ arg; v ]
   | Test { arg; test = Is_defined | Is_none; _ } -> [ arg ]
   | Call { kwargs; _ } -> List.map snd kwargs
+  | Fn { args; kwargs; _ } -> args @ List.map snd kwargs
 
 let map_children f (e : expr) =
   let opt = Option.map f and kw = List.map (fun (k, v) -> (k, f v)) in
@@ -141,6 +148,7 @@ let map_children f (e : expr) =
     | Replace (a, b) -> Replace (f a, f b)
     | Join x -> Join (opt x)
     | Map_attr x -> Map_attr (f x)
+    | Batch x -> Batch (f x)
     | Sort { attribute; reverse; case_sensitive } ->
         Sort
           { attribute = opt attribute; reverse = opt reverse; case_sensitive = opt case_sensitive }
@@ -168,6 +176,7 @@ let map_children f (e : expr) =
     | Test { arg; test; negated } ->
         Test { arg = f arg; test = (match test with Is_eq v -> Is_eq (f v) | t -> t); negated }
     | Call c -> Call { c with kwargs = kw c.kwargs }
+    | Fn c -> Fn { c with args = List.map f c.args; kwargs = kw c.kwargs }
   in
   { e with e = d }
 

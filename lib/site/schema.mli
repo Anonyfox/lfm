@@ -12,6 +12,9 @@ end
 
 type key = { name : string; doc : string }
 
+val papers : string list
+(** The paper sizes a printable is made in: [deliverables.printable.papers] takes these. *)
+
 val keys : key list
 (** lfm's keys with their documentation, for [lfm config <page> <key>] and the reference. *)
 

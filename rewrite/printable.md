@@ -61,12 +61,29 @@ Jinja (C7). What it sees:
 - `<html>` carries the paper key and every variant value as classes (`a4 ink-saver`), so most variants
   are plain CSS: `.ink-saver { --band: transparent }`. The template tests an axis only when the content
   differs: `{% if edition.start == "sunday" %}`.
-- **Functions, in printables only** (design 6.6): `range(n)` up to 10,000; integer arithmetic within
-  ±100,000; `chunk(list, n)`; five seeded generators: `calendar(from, start, months)`, `bingo(items,
-  count, size, free, seed)`, `wordsearch(words, size, difficulty, seed)`, `sudoku(difficulty, seed)`,
-  `maze(width, height, seed)`. Each keeps Go's guarantees (one sudoku solution, unique balanced bingo
-  cards, every word found exactly once, a perfect maze) and its fields. A maze's SVG is a value lfm made,
-  so it prints without `safe`. Same arguments, same result on every machine.
+- **Functions and `batch`, in printables only** (design 6.6). A file named `printable.html` has the
+  printable dialect; pages have none of it. Functions are called as in Jinja, positional arguments
+  first, then named ones; every argument after the first has a default.
+  - `range(stop)`, `range(start, stop, step)`: Jinja's, at most 10,000 numbers. `items | batch(3)`:
+    Jinja's filter, rows of three.
+  - `calendar("2027-08", months=12, start="monday")` →
+    `weekdays`, `months` (`id`, `name`, `short`, `number`, `year`, `rows` of weeks, `days`), `weeks`
+    (`id`, `number`, `year`, `days`), `days` (`id`, `date`, `day`, `month`, `year`, `weekday`, `week`,
+    `in_range`). Ids to link to: `m2027-08`, `w2027-31` (the ISO week), `d2027-08-01`. Names in en, de,
+    fr, es, it, pt, nl, pl.
+  - `bingo(items, count, size=5, free=true, seed=1)` → `cards` (`number`, `rows`, the free centre
+    `""`), `calls`, `first_win` (the median call that completes a first line in 101 simulated games).
+    Unique cards, each item on about as many as any other.
+  - `wordsearch(words, size=15, difficulty="medium", seed=1)` → `rows` of cells (`letter`, `hit` for
+    the answer key), `words`, `found` (`word`, `row`, `column`, `cells`, `backwards`). Every word reads
+    exactly once in all eight directions; German umlauts and ß are spelled out.
+  - `sudoku(difficulty="medium", seed=1)` → `puzzle` and `solution` (rows, `0` empty), `clues`. Exactly
+    one solution, proven.
+  - `maze(width, height, seed=1)` → `width`, `height`, `svg`, `solved`: markup lfm made, printed
+    without `safe`. A perfect maze from the top left to the bottom right.
+  - Same arguments, same result on every machine, from lfm's own seeded generator (SplitMix64). A call
+    repeated in one build (the puzzle page and its answer page) is made once.
+  - The checker knows each result's fields, so `sudoku().puzle` is a finding before rendering.
 - **Computed numbers, never typed**: an element with `class="page-number"` gets its page's number,
   `class="page-count"` the edition's page count, `class="page-ref" data-ref="id"` the page of the element
   with that id. Filled after rendering, per edition.
@@ -76,8 +93,8 @@ Jinja (C7). What it sees:
 - **Two page attributes change how lfm treats a page**: `data-cut` (a page to cut out: dashed lines,
   counted in the facts) and `data-bleed` on any element (a background that runs to the paper's edge,
   exempt from the safe margin).
-- **Limits** keep a template from hanging the build: range, arithmetic, 64 MB of output and 10 s per
-  edition, each a positioned error.
+- **Limits** keep a template from hanging the build: `range`, 64 MB of output and 10 s per edition,
+  each a positioned error. Arithmetic needs no limit of its own: overflow is already an error.
 
 ## 5. The build
 
@@ -144,8 +161,9 @@ Warnings: what would print poorly.
 
 ## 8. Tests
 
-- Generators: Go's outputs for fixed seeds as golden files (the puzzles carry over unchanged), and the
-  guarantees as properties over many seeds.
+- Generators: each guarantee as a property over many seeds (one sudoku solution, unique balanced
+  bingo cards, each word once, a perfect maze, ISO weeks and leap years), and each stated result shape
+  equal to the shape of a real result. No Go seed parity: no printable in the corpus uses a generator.
 - The corpus: the 23 gastrorocket printables, ported to this format in a scratch copy, compile with only
   real findings; their page counts equal Go's PDFs, and their pages are compared with Go's PDFs.
 - Every check: the smallest failing case and the nearest case that must stay quiet.
@@ -172,5 +190,8 @@ Warnings: what would print poorly.
 | `<section class="page" data-role=…>` with eight roles | a top-level `<section>`, `data-part`, `data-cut`, `data-bleed` | only what changes behaviour |
 | PDFs with `--release`, layout checks with `--validate`, Chrome | every build, in process | nothing ships unchecked |
 | Advice: 300 dpi, 10 pt, 0.5 pt lines | checked | the skill's rules are the build's |
+| `seq`, `chunk`, `dict`, `add`/`sub`/`mul`/`mod` | `range`, `batch`, maps, `+ - * %` | Jinja's own; nothing to learn |
+| `$ws.Hit r c`, `$m.SVG 10 true` (methods) | `cell.hit`, `m.solved` (fields) | data, which the checker can verify |
+| Go's PCG seeding | lfm's SplitMix64 | no corpus depends on the old puzzles |
 | Dead `data-ref` left empty | error | a reference to nothing is a bug |
 | Bookmarks only on tablet from headings | tablet bookmarks from parts | parts are what a buyer navigates |

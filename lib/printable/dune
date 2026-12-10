@@ -1,0 +1,11 @@
+; The printable (6.6, rewrite/printable.md): fixed-size pages from one template, in every edition.
+
+(library
+ (name lfm_printable)
+ (libraries lfm_base lfm_html lfm_tmpl lfm_site fennec_hunt_prop lfm_testkit)
+ (flags
+  (:standard -open Lfm_html))
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))
