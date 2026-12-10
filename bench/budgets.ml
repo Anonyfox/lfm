@@ -116,7 +116,11 @@ let binder =
     {|{"title":"Kitchen binder","description":"A binder for the budget.","language":"en","url":"https://example.dev/","deliverables":{"printable":{"papers":["a4"],"variants":{"ink":["color","ink-saver"]},"version":"1","path":"k7m2xq9vbp4tw8rn5hcd"}}}|};
   write "page.html" page_html;
   write "deliverables/printable/printable.css"
-    "body{font:10pt/1.35 sans-serif;color:#111}h1{font-size:20pt;margin:0 0 3mm}h2{font-size:13pt;margin:0 0 2mm}table{border-collapse:collapse;width:100%}th,td{border:0.75pt solid #555;padding:0.6mm 2mm;text-align:left;height:6.2mm}th{background:#eee}.ink-saver th{background:none}footer{position:absolute;bottom:var(--safe);left:var(--safe);right:var(--safe);display:flex;justify-content:space-between;font-size:10pt}";
+    "body{font:10pt/1.35 sans-serif;color:#111}h1{font-size:20pt;margin:0 0 \
+     3mm}h2{font-size:13pt;margin:0 0 \
+     2mm}table{border-collapse:collapse;width:100%}th,td{border:0.75pt solid #555;padding:0.6mm \
+     2mm;text-align:left;height:6.2mm}th{background:#eee}.ink-saver \
+     th{background:none}footer{position:absolute;bottom:var(--safe);left:var(--safe);right:var(--safe);display:flex;justify-content:space-between;font-size:10pt}";
   write "deliverables/printable/printable.html"
     {|<section data-part="Contents" id="contents"><h1>Kitchen binder</h1>{% for month in calendar("2027").months %}<p>{{ month.name }}: page <span class="page-ref" data-ref="{{ month.id }}"></span></p>{% endfor %}<footer><span>Kitchen binder</span><span class="page-number"></span></footer></section>
 {% for month in calendar("2027", months=12).months %}{% for log in ["Fridges", "Freezers", "Deliveries", "Cleaning", "Hot holding", "Notes"] %}<section data-part="{{ month.name }}"{% if loop.first %} id="{{ month.id }}"{% endif %}><h2>{{ log }} · {{ month.name }} {{ month.year }}</h2><table><tr><th>Day</th><th>Reading</th><th>Time</th><th>Initials</th><th>Action</th></tr>{% for day in month.days %}<tr><td>{{ day.day }}</td><td></td><td></td><td></td><td></td></tr>{% endfor %}</table><footer><span>Kitchen binder · {{ log }}</span><span><span class="page-number"></span> / <span class="page-count"></span></span></footer></section>{% endfor %}{% endfor %}|};
