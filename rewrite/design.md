@@ -4119,7 +4119,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
 
 lfm builds on vendored copies of Blitz (blitz-dom, blitz-html, blitz-paint), Stylo and Taffy in
 `native/rust/vendor/`. Every change is marked `lfm:` where it is made; this is the list to carry
-across an upgrade, and what to offer upstream. Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`
+across an upgrade, and what to offer upstream. stylo_taffy is vendored too (`vendor/stylo_taffy`). Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`
 and `blitz-dom/src/lfm_inline.rs`.
 
 - **Fonts** (blitz-dom `lfm_fonts`, `document.rs`, `resolve.rs`, `font_metrics.rs`,
@@ -4143,6 +4143,20 @@ and `blitz-dom/src/lfm_inline.rs`.
   PDF's ToUnicode map and tags).
 - **Ink** (blitz-dom `lfm_fonts::ink`): the union of glyph outlines' bounds, what a printed page
   shows of text.
+- **Tables** (blitz-dom `layout/table.rs`, `layout/construct.rs`, `node/element.rs`, `node/node.rs`;
+  stylo_taffy `wrapper.rs`; blitz-paint `render/border.rs`, `render/background.rs`, `render.rs`): the
+  collapsing border model of CSS 2.2 §17.6.2 — every edge resolved (hidden, width, style, first),
+  each cell laid out with half of each edge it holds (`lfm_border` in stylo_taffy), each edge
+  painted in its own width, style and colour above the cells; a cell's `height` is a minimum, so
+  every cell spans its row.
+- **Vertical writing** (blitz-dom `lfm_inline::text_axes`, the `writing-mode` feature on; blitz-paint
+  `render.rs`): text laid out in its own axes is turned onto the page for `vertical-rl`,
+  `vertical-lr` (line by line), `sideways-rl` and `sideways-lr`, in paint and in lfm's run boxes.
+
+Known differences from Chrome, measured on the shop's printables (2026-12-10): a table stretched
+taller than its content shares the extra height equally among rows, Chrome in proportion to their
+heights; text in a vertical writing mode inside a table cell does not wrap at the cell's height
+unless a `max-height` gives it one. Neither overflows a page; both are next for the engine.
 - **Preferences** (blitz-dom `stylo/prefs.rs`; stylo `rule_parser.rs`, `device/servo.rs`,
   `queries/values.rs`, `servo/media_features.rs`): container queries, `:has()`, `:nth-child(of)`,
   `@property`, `@scope`, `@starting-style`, subgrid parsing; media features Servo builds answer.

@@ -353,6 +353,71 @@ mod tests {
         assert!(near(pixel(1, 50), [0, 0, 204]), "{:?}", pixel(1, 50));
     }
 
+    /// A page laid out at 400×300, painted at 1×: its pixels as RGB, and the box of each element
+    /// a selector names.
+    fn laid(html: &str) -> (HtmlDocument, Vec<u8>) {
+        prefs();
+        let mut doc = HtmlDocument::from_html(html, DocumentConfig {
+            base_url: Some("https://x.dev/".into()), font_ctx: Some(crate::style::font_context()),
+            viewport: Some(Viewport::new(400, 300, 1.0, ColorScheme::Light)), ..Default::default()
+        });
+        doc.resolve(0.0);
+        let (_, _, rgb) = pixels(&mut doc, 400, 300, 1.0, 0.0);
+        (doc, rgb)
+    }
+
+    fn rect(doc: &HtmlDocument, sel: &str) -> [f64; 4] {
+        let id = doc.query_selector(sel).unwrap().unwrap();
+        crate::style::client_rect(doc, id).unwrap()
+    }
+
+    fn at(rgb: &[u8], x: usize, y: usize) -> [u8; 3] {
+        let k = (y * 400 + x) * 3;
+        [rgb[k], rgb[k + 1], rgb[k + 2]]
+    }
+
+    #[test]
+    fn collapsed_tables_share_each_border_and_paint_each_edge_in_its_own_colour() {
+        // Four rows of 15 px with 1 px borders: each shared border counts once, as browsers lay
+        // it out (65 px, not 73); a 2 px border the same way (70 px).
+        let rows = "<tr><td>a</td></tr>".repeat(4);
+        let table = |border: &str| format!(r#"<!doctype html><body style="margin:0;font:12px/15px sans-serif"><table id=t style="border-collapse:collapse;width:200px">{rows}</table>"#)
+            .replace("<td>", &format!(r#"<td style="padding:0;border:{border}">"#));
+        assert_eq!(rect(&laid(&table("1px solid #000")).0, "#t")[3], 65.0);
+        assert_eq!(rect(&laid(&table("2px solid #000")).0, "#t")[3], 70.0);
+        // Each edge in its own colour: a red header rule over grey cell lines.
+        let page = r#"<!doctype html><body style="margin:0;font:12px/20px sans-serif"><table style="border-collapse:collapse;width:200px;margin:10px"><tr><th style="padding:0;border:4px solid #888;border-bottom:4px solid #f00">h</th></tr><tr><td style="padding:0;border:4px solid #888">a</td></tr><tr><td style="padding:0;border:4px solid #888">b</td></tr></table>"#;
+        let (doc, rgb) = laid(page);
+        let td = rect(&doc, "td");
+        // The header's red rule is the edge between the header and the first row.
+        assert_eq!(at(&rgb, 100, td[1] as usize - 1), [255, 0, 0]);
+        // The edge below the first row is grey.
+        assert_eq!(at(&rgb, 100, (td[1] + td[3]) as usize), [136, 136, 136]);
+    }
+
+    #[test]
+    fn a_cell_with_a_height_still_spans_its_row() {
+        let page = r#"<!doctype html><body style="margin:0;font:12px sans-serif"><table style="border-collapse:collapse"><tr><th id=a style="height:20px;background:#000">a</th><td id=b style="height:80px">b</td></tr></table>"#;
+        let (doc, rgb) = laid(page);
+        let (a, b) = (rect(&doc, "#a"), rect(&doc, "#b"));
+        assert_eq!(a[3], b[3]);
+        // Its background fills the whole row.
+        assert_eq!(at(&rgb, (a[0] + 2.0) as usize, (a[1] + a[3] - 3.0) as usize), [0, 0, 0]);
+    }
+
+    #[test]
+    fn vertical_text_paints_turned_inside_its_box() {
+        // A vertical label paints inside its tall, narrow box: ink below its first 20 px, none to
+        // its right where horizontal text would have run on.
+        let page = r#"<!doctype html><body style="margin:0;font:16px sans-serif"><span id=v style="display:inline-block;writing-mode:vertical-rl;color:#000">MMMMMM</span>"#;
+        let (doc, rgb) = laid(page);
+        let v = rect(&doc, "#v");
+        assert!(v[3] > v[2] * 3.0, "laid out tall: {v:?}");
+        let ink = |x0: usize, x1: usize, y0: usize, y1: usize| (y0..y1).any(|y| (x0..x1).any(|x| at(&rgb, x, y)[0] < 128));
+        assert!(ink(v[0] as usize, (v[0] + v[2]) as usize, 30, (v[1] + v[3]) as usize));
+        assert!(!ink((v[0] + v[2]) as usize + 2, 300, 0, 20));
+    }
+
     fn options() -> Options {
         Options { frames: true, full: false, scale: 1.0, dark: false, reduced: false, scripts: true, format: String::new() }
     }

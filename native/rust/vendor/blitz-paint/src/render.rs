@@ -92,24 +92,6 @@ impl<'a> PhysicalTracks<'a> {
     pub(crate) fn iter(self) -> impl ExactSizeIterator<Item = taffy::Line<f32>> + 'a {
         (0..self.positions.len()).map(move |index| self.get(index))
     }
-
-    /// The physical start position of the first track
-    pub(crate) fn origin(self) -> f32 {
-        if self.positions.is_empty() {
-            0.0
-        } else {
-            self.get(0).start
-        }
-    }
-
-    /// Total distance from the start of the first track to the end of the last track
-    pub(crate) fn span(self) -> f32 {
-        if self.positions.is_empty() {
-            0.0
-        } else {
-            self.get(self.positions.len() - 1).end - self.get(0).start
-        }
-    }
 }
 
 /// A short-lived struct which holds a bunch of parameters for rendering a scene so
@@ -702,7 +684,6 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                             cx.draw_inset_box_shadow(scene);
                         }
                         cx.draw_table_row_backgrounds(scene);
-                        cx.draw_table_borders(scene);
                         if paints_own_box {
                             cx.draw_border(scene);
                         }
@@ -744,6 +725,11 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                                 cx.draw_inline_layout(scene, content_position);
                                 cx.draw_marker(scene, content_position);
                                 cx.draw_children(scene, cx.transform, child_clip_rect);
+                                // lfm: a collapsed table's borders paint above its cells.
+                                let scrolled = cx.transform;
+                                cx.transform = unscrolled_transform;
+                                cx.draw_table_borders(scene);
+                                cx.transform = scrolled;
                             },
                         );
 
@@ -1149,6 +1135,35 @@ impl ElementCx<'_, '_> {
                 x: pos.x + subpixel_offset.x as f64,
                 y: pos.y + subpixel_offset.y as f64 + text_layout.block_offset as f64,
             };
+
+            // lfm: vertical writing: the text, laid out in its own axes, turned onto the page
+            // (blitz_dom::lfm_inline::text_axes), line by line for vertical-lr.
+            let wm = self.style.writing_mode;
+            if wm.is_vertical() {
+                let s = self.scale;
+                let lb = self.node.final_layout();
+                let w = (lb.size.width - lb.padding.left - lb.padding.right - lb.border.left - lb.border.right) as f64 * s;
+                let h = (lb.size.height - lb.padding.top - lb.padding.bottom - lb.border.top - lb.border.bottom) as f64 * s;
+                let offset = text_layout.block_offset as f64;
+                let origin = self.transform * Affine::translate((pos.x * s, (pos.y - offset) * s));
+                let shift = Affine::translate((0.0, offset * s));
+                let options = TextPaintOptions { scale: self.scale, brush_override: None };
+                let mut draw_text_context = self.context.draw_text_context.borrow_mut();
+                if blitz_dom::lfm_inline::turns_per_line(wm) {
+                    for line in text_layout.layout.lines() {
+                        let m = line.metrics();
+                        let mid = (m.block_min_coord + m.block_max_coord) as f64 / 2.0 + offset * s;
+                        let t = origin * blitz_dom::lfm_inline::text_axes(wm, w, h, mid) * shift;
+                        self.draw_inline_boxes(scene, std::iter::once(line.clone()), t);
+                        crate::text::stroke_text(scene, std::iter::once(line), self.context.dom, t, options, self.node.id, &mut draw_text_context);
+                    }
+                } else {
+                    let t = origin * blitz_dom::lfm_inline::text_axes(wm, w, h, 0.0) * shift;
+                    self.draw_inline_boxes(scene, text_layout.layout.lines(), t);
+                    crate::text::stroke_text(scene, text_layout.layout.lines(), self.context.dom, t, options, self.node.id, &mut draw_text_context);
+                }
+                return;
+            }
             let transform =
                 self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
 

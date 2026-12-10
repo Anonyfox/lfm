@@ -88,6 +88,11 @@ pub struct ElementData {
     /// Parley text layout (elements with inline inner display mode only)
     pub inline_layout_data: Option<Box<TextLayout>>,
 
+    /// lfm: a cell of a table in the collapsing border model lays out with half of each resolved
+    /// edge it holds (left, right, top, bottom) instead of its own borders (set where the table
+    /// is built).
+    pub lfm_cell_border: Option<[f32; 4]>,
+
     /// Data associated with display: list-item. Note that this display mode
     /// does not exclude inline_layout_data
     pub list_item_data: Option<Box<ListItemLayout>>,
@@ -328,6 +333,7 @@ impl Clone for ElementData {
             background_images: self.background_images.clone(),
             mask_images: self.mask_images.clone(),
             inline_layout_data: self.inline_layout_data.clone(),
+            lfm_cell_border: self.lfm_cell_border,
             list_item_data: self.list_item_data.clone(),
             template_contents: self.template_contents,
 
@@ -442,6 +448,7 @@ impl ElementData {
             style_attribute: Default::default(),
             presentational_hints: OnceLock::new(),
             inline_layout_data: None,
+            lfm_cell_border: None,
             list_item_data: None,
             special_data: SpecialElementData::None,
             template_contents: None,

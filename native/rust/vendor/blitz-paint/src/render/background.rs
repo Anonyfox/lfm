@@ -8,7 +8,6 @@ use blitz_dom::node::{ImageData, ImageResourceData, SpecialElementData};
 use kurbo::{self, Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{self, BlendMode, Compose, Fill, Mix};
 use style::{
-    computed_values::border_collapse::T as BorderCollapse,
     properties::{
         generated::longhands::{
             background_attachment::single_value::computed_value::T as StyloBackgroundAttachment,
@@ -327,25 +326,8 @@ impl ElementCx<'_, '_> {
             ))
         };
 
-        // In the collapsed borders model the borders are laid out as gutters between the
-        // cells, but a cell's border box (and so its background) extends to the middle of
-        // the borders around it. The gutter is split on a whole pixel so that the
-        // backgrounds of adjacent cells tile exactly.
-        let collapsed = table.border_collapse == BorderCollapse::Collapse;
-        let (gutter, bounds) = if collapsed {
-            let gap = table.style.gap.map(|gap| gap.into_raw().value() as f64);
-            let bounds = table
-                .cells
-                .iter()
-                .filter_map(|cell| cell_rect(cell.node_id))
-                .reduce(|a, b| a.union(b));
-            (Size::new(gap.width, gap.height), bounds)
-        } else {
-            (Size::ZERO, None)
-        };
-        let before = Size::new((gutter.width / 2.0).ceil(), (gutter.height / 2.0).ceil());
-        let after = gutter - before;
-
+        // In the collapsed borders model a cell's border box holds half of each edge around it
+        // (lfm: the table's `collapse_borders`), so its rect reaches the middle of its borders.
         for cell in &table.cells {
             let no_colors = [None, None];
             let column = column_colors
@@ -356,18 +338,9 @@ impl ElementCx<'_, '_> {
             if colors.peek().is_none() {
                 continue;
             }
-            let Some(mut rect) = cell_rect(cell.node_id) else {
+            let Some(rect) = cell_rect(cell.node_id) else {
                 continue;
             };
-            if let Some(bounds) = bounds {
-                rect = Rect::new(
-                    rect.x0 - before.width,
-                    rect.y0 - before.height,
-                    rect.x1 + after.width,
-                    rect.y1 + after.height,
-                )
-                .intersect(bounds);
-            }
 
             let shape = rect.scale_from_origin(self.scale);
             for color in colors {

@@ -319,8 +319,15 @@ let check ~file ~files (l : laid) =
       (List.rev backgrounds);
     pages
   in
+  (* Where an element paints: inline text without a box of its own paints with the block around it. *)
+  let rec order_of i =
+    if i < 0 then -1
+    else
+      let o = S.paint d ~variant:0 i in
+      if o >= 0 then o else order_of (Dom.parent dom i)
+  in
   let ground ?(except = -1) i (x, y) =
-    let mine = S.paint d ~variant:0 i in
+    let mine = order_of i in
     let k = page_of.(i) in
     List.fold_left
       (fun under (order, j, (c : C.t), (bx, by, bw, bh)) ->

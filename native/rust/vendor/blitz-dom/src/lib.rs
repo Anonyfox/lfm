@@ -88,6 +88,8 @@ mod accessibility;
 pub use crate::layout::LayoutPassState;
 pub use crate::layout::paint_tree::{HoistedPaintChild, StackingContext, hoisted_child_position};
 pub use crate::layout::replaced::IntrinsicSizes;
+// lfm: the collapsing border model, which the painter draws edge by edge.
+pub use crate::layout::table::{CollapsedBorders, CollapsedEdge};
 pub use crate::layout::text_transform::{full_size_kana, full_width};
 #[cfg(feature = "custom-widget")]
 pub use crate::node::Widget;

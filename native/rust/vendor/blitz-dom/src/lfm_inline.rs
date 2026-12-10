@@ -192,3 +192,28 @@ pub fn fragments(
     frags.sort_by_cached_key(|f| depth(f.node));
     frags
 }
+
+/// lfm: how an inline root's text, laid out in its own axes (the inline axis along x, its lines
+/// stacking down y), shows in a content box `w`×`h` on the page. Vertical writing turns it a quarter
+/// clockwise: `vertical-rl` and `sideways-rl` stack lines from the right edge, `vertical-lr` from the
+/// left, each line about its own middle `line_mid` (so the turn is per line there); `sideways-lr`
+/// turns it a quarter counter-clockwise, reading upwards. Horizontal text is as laid out. What paint
+/// draws and what lfm measures of text both go through here (to be offered upstream with the
+/// painting).
+pub fn text_axes(wm: style::logical_geometry::WritingMode, w: f64, h: f64, line_mid: f64) -> kurbo::Affine {
+    if !wm.is_vertical() {
+        kurbo::Affine::IDENTITY
+    } else if !wm.is_inline_tb() {
+        kurbo::Affine::new([0.0, -1.0, 1.0, 0.0, 0.0, h])
+    } else if wm.is_vertical_lr() {
+        kurbo::Affine::new([0.0, 1.0, -1.0, 0.0, 2.0 * line_mid, 0.0])
+    } else {
+        kurbo::Affine::new([0.0, 1.0, -1.0, 0.0, w, 0.0])
+    }
+}
+
+/// lfm: whether `text_axes` turns each line about its own middle (`vertical-lr`), so text is drawn
+/// line by line.
+pub fn turns_per_line(wm: style::logical_geometry::WritingMode) -> bool {
+    wm.is_vertical() && wm.is_inline_tb() && wm.is_vertical_lr()
+}

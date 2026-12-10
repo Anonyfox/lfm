@@ -510,6 +510,8 @@ struct RootLocal {
     spans: Vec<(NodeId, [f64; 4])>,
     /// Characters drawn in another font than their element's first family (see [`RootText`]).
     misses: Vec<(u32, String, String, String)>,
+    /// Each line's middle on its block axis, in layout units: where vertical-lr turns it.
+    mids: Vec<f64>,
 }
 
 /// A root's lines walked: every glyph run with the element it belongs to and its own bytes, and
@@ -542,6 +544,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
     let cb = blitz_dom::lfm_inline::containing_width(doc, root_id);
     let scale = doc.viewport().scale_f64();
     let mut lines = Vec::new();
+    let mut mids = Vec::new();
     let mut runs = Vec::new();
     for (k, line) in layout.lines().enumerate() {
         // A line without text (only an inline box, or nothing) answers usize::MAX..0: it is empty
@@ -549,6 +552,8 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
         let range = line.text_range();
         let range = range.start.min(range.end)..range.end;
         lines.push((range.start as u32, range.end as u32));
+        let m = line.metrics();
+        mids.push((m.block_min_coord + m.block_max_coord) as f64 / 2.0);
         for f in blitz_dom::lfm_inline::fragments(doc, root_id, &line, scale, cb) {
             let e = spans.entry(f.node).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
             *e = [e[0].min(f.rect[0]), e[1].min(f.rect[1]), e[2].max(f.rect[2]), e[3].max(f.rect[3])];
@@ -626,7 +631,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
     }
     let mut spans: Vec<(NodeId, [f64; 4])> = spans.into_iter().collect();
     spans.sort_unstable_by_key(|(id, _)| id.as_u64());
-    RootLocal { shape, lines, runs, spans, misses }
+    RootLocal { shape, lines, runs, spans, misses, mids }
 }
 
 /// Every inline root's lines: the boxes of inline elements that have none of their own (a link or
@@ -682,11 +687,29 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
         let (ox, oy) = (inset.left as f64, inset.top as f64 + text.block_offset as f64);
         let at = placed(doc, root_id, memo);
         let f = |v: f64| v / scale;
+        // Vertical writing: the text, laid out in its own axes, turned onto the page as paint
+        // turns it (blitz_dom::lfm_inline::text_axes).
+        let wm = root.primary_styles().map(|st| st.writing_mode).unwrap_or(style::logical_geometry::WritingMode::horizontal_tb());
+        let turned = |line: usize| -> Affine {
+            let l = root.unrounded_layout();
+            let w = (l.size.width - inset.left - inset.right) as f64;
+            let h = (l.size.height - inset.top - inset.bottom) as f64;
+            let mid = local.mids.get(line).copied().map(f).unwrap_or(0.0) + text.block_offset as f64;
+            at.then(Affine::translate(inset.left as f64, inset.top as f64))
+                .then(Affine(blitz_dom::lfm_inline::text_axes(wm, w, h, mid).as_coeffs()))
+                .then(Affine::translate(0.0, text.block_offset as f64))
+        };
         let runs = local.runs.iter()
-            .map(|&(s, e, el, line, r)| (s, e, el, line, at.bbox(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3]))))
+            .map(|&(s, e, el, line, r)| {
+                let b = if wm.is_vertical() { turned(line as usize).bbox(f(r[0]), f(r[1]), f(r[2]), f(r[3])) }
+                    else { at.bbox(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])) };
+                (s, e, el, line, b)
+            })
             .collect::<Vec<_>>();
         for &(id, r) in &local.spans {
-            out.insert(id, at.place(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])));
+            let b = if wm.is_vertical() { turned(0).place(f(r[0]), f(r[1]), f(r[2]), f(r[3])) }
+                else { at.place(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])) };
+            out.insert(id, b);
         }
         let k = owner(root_id);
         if k != u32::MAX {

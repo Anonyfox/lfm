@@ -14,7 +14,7 @@ path = "src/lib.rs"
 [dependencies]
 # The style model (6.5): Blitz's Stylo cascade and Taffy layout, without system fonts. blitz-dom is
 # vendored with lfm's patches (vendor/blitz-dom, each to be offered upstream).
-blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["floats", "complex-scripts", "woff", "svg", "text-transform-icu"] }
+blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["floats", "complex-scripts", "woff", "svg", "text-transform-icu", "writing-mode"] }
 blitz-html = "=0.3.0-beta.6"
 # Frames and the ground text stands on (6.5, tier 2): Blitz's painter and the CPU rasteriser.
 blitz-paint = { version = "=0.3.0-beta.6", default-features = false, features = ["svg"] }
@@ -71,5 +71,8 @@ stylo = { path = "vendor/stylo" }
 stylo_atoms = { path = "vendor/stylo_atoms" }
 # Taffy with fit-content sizing for single-line flex containers (lfm's patch, to be offered upstream).
 taffy = { path = "vendor/taffy" }
+# stylo_taffy with a flag for boxes without a border of their own: cells of a collapsed table, whose
+# borders are the table's gutters (lfm's patch, to be offered upstream).
+stylo_taffy = { path = "vendor/stylo_taffy" }
 # blitz-paint with a switch that leaves text out, to measure the ground under it (lfm's patch).
 blitz-paint = { path = "vendor/blitz-paint" }

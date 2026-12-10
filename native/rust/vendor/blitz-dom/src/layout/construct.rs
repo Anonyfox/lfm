@@ -569,6 +569,12 @@ fn collect_layout_children_with_wrap(
 
         DisplayInside::Table => {
             let (table_context, tlayout_children) = build_table_context(doc, container_node_id);
+            // lfm: cells of a collapsed table lay out with their half of each resolved edge.
+            for cell in &table_context.cells {
+                if let Some(el) = doc.nodes[cell.node_id].data.downcast_element_mut() {
+                    el.lfm_cell_border = cell.lfm_border;
+                }
+            }
             #[allow(clippy::arc_with_non_send_sync)]
             let data = SpecialElementData::TableRoot(Arc::new(table_context));
             doc.nodes[container_node_id]

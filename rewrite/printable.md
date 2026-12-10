@@ -140,6 +140,7 @@ Errors: what would print wrong.
 - A `page-ref` or `#id` link to an id that does not exist; an id used twice.
 - A raster image below 150 dpi at its printed size.
 - Text below 10 pt on paper or 12 pt on the tablet; a line thinner than 0.5 pt or lighter than 35 % grey.
+  The floor holds for all text, labels, table headers and footers included (owner, 2026-12-10).
 - The written PDF disagrees with the layout: page count, page size, or its rendering.
 - The download `path` appears on the sales page, or collides with a page.
 

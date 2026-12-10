@@ -232,3 +232,13 @@ let%test "contrast and lines are judged on what is painted under them, a bleed p
          "printable.lines: A line in #3a3a3a shows too faintly on #333333; printers drop it (page \
           1).";
        ]
+
+let%test "inline text on a panel painted under its block is judged on the panel" =
+  found
+    {|<section><div style="position:absolute;inset:0;background:#000"></div><div style="position:relative;color:#fff"><p><span>16 Teile</span> and <b>more</b></p></div></section>|}
+  = []
+
+let%test "vertical header text is measured where it prints: on its dark cell, inside the page" =
+  found
+    {|<section><table><tbody><tr><th style="height:30mm;background:#000;color:#fff;vertical-align:bottom"><span style="display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg)">chemisch</span></th></tr></tbody></table></section>|}
+  = []
