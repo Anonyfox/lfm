@@ -381,7 +381,21 @@ let check ~file ~files (l : laid) =
                    (if l.edition.edition.paper.digital then "the tablet edition" else "paper")
                    min_pt)
                 ~fix:"Make it larger, or say less."))
-        t.runs)
+        t.runs;
+      List.iter
+        (fun (w : Lfm_check.Word_break.t) ->
+          match
+            Array.find_opt (fun (r : S.run) -> r.start <= w.break && w.break < r.stop) t.runs
+          with
+          | Some r when r.owner >= 0 && r.owner < n && shows r.owner && page_of.(r.owner) >= 0 ->
+              add Printable_rules.broken_words r.owner
+                (Printf.sprintf "\"%s\" breaks inside the word, with no hyphen."
+                   (Lfm_check.Word_break.shown t.text w))
+                ~fix:
+                  "Give the word room: a wider column, a shorter word, or a smaller type size in \
+                   that column."
+          | _ -> ())
+        (Lfm_check.Word_break.broken t))
     (S.texts d ~variant:0);
   let raster src =
     not

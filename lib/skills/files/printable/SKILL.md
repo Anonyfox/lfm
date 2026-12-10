@@ -122,6 +122,8 @@ What the checks hold every page to:
   tints and keep the structure.
 - Images at 300 dpi for their printed size (150 is the floor); every glyph from a font of the
   printable; every link and `page-ref` to an id that exists, each id once.
+- Words break at a hyphen or not at all. lfm does not hyphenate, so a word too long for its column
+  breaks inside itself: give narrow columns short words, or the column more room.
 
 ## The loop
 
@@ -137,7 +139,6 @@ What the checks hold every page to:
    - Does each page do its job at a glance: where to write, how much room, what comes next?
    - Is the space used: no half-empty pages, no crammed ones, rows tall enough to write in by hand
      (at least 7 mm), boxes wide enough for what goes in them?
-   - Do words break inside themselves in narrow columns? Widen the column or shorten the label.
    - Does every key match its puzzle? Solve one of each kind yourself.
    - Is the look one system: one type scale, one accent, the same header and footer on every page?
 4. Repeat until the compile reports no finding and every page holds up.

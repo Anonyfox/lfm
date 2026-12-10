@@ -4157,6 +4157,12 @@ Known differences from Chrome, measured on the shop's printables (2026-12-10): a
 taller than its content shares the extra height equally among rows, Chrome in proportion to their
 heights; text in a vertical writing mode inside a table cell does not wrap at the cell's height
 unless a `max-height` gives it one. Neither overflows a page; both are next for the engine.
+Hyphenation is the third: Parley breaks at a soft hyphen without drawing it, and `hyphens: auto` (a
+Servo preference, off) does nothing, so a word too long for a narrow column breaks without a hyphen
+where Chrome hyphenates German. `printable.broken-words` reports each such word (seven on the bar
+binder); the fix is hypher (named above, to be approved) inserting soft hyphens for `hyphens: auto`
+in the page's language, and the hyphen drawn at a soft-hyphen break. Pages get the same rule once
+`hyphens` is computed, so a word a browser would hyphenate is not reported.
 - **Preferences** (blitz-dom `stylo/prefs.rs`; stylo `rule_parser.rs`, `device/servo.rs`,
   `queries/values.rs`, `servo/media_features.rs`): container queries, `:has()`, `:nth-child(of)`,
   `@property`, `@scope`, `@starting-style`, subgrid parsing; media features Servo builds answer.

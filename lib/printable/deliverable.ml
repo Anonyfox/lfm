@@ -352,6 +352,20 @@ let%test "small text is found by the edition's minimum: 10 pt on paper, 12 pt on
        {|<section><p style="font-size:11pt">Small on a tablet</p></section>|}
      = [ "printable.text-size: Text prints at 11 pt; the tablet edition needs 12 pt (page 1)." ]
 
+let%test "a word broken without a hyphen in a narrow column is found; one with room is not" =
+  let cell w =
+    Printf.sprintf
+      {|<section><p style="width:%s;font-size:12pt;overflow-wrap:anywhere">Schädlingsbekämpfer rufen</p></section>|}
+      w
+  in
+  (match found (cell "28mm") with
+    | [ m ] ->
+        String.starts_with ~prefix:"printable.broken-words: \"Schädlings" m
+        && Text.contains m "|"
+        && String.ends_with ~suffix:"\" breaks inside the word, with no hyphen (page 1)." m
+    | _ -> false)
+  && found (cell "60mm") = []
+
 let%test
     "lines thinner than 0.5 pt as printed (scaled) or lighter than 35 % grey are found; a 1px grey \
      line is not" =

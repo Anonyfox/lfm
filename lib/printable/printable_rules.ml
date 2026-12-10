@@ -85,6 +85,16 @@ let contrast =
        large text), measured on the painted page: ink on paper fades further on home printers. \
        Darken the text or lighten what is behind it."
 
+let broken_words =
+  Rule.define "printable.broken-words" ~severity:Severity.Warning
+    "Words break at a hyphen, or not at all."
+    ~help:
+      "Warns when a line breaks inside a word without a hyphen, as overflow-wrap: anywhere or \
+       word-break: break-all do to a word too long for its column: Schädlingsbekämp | fer reads as \
+       two words. lfm's engine does not hyphenate (hyphens: auto) and draws no hyphen at a soft \
+       hyphen yet. Give the word room: a wider column, a shorter word, or a smaller type size in \
+       that column within the floor."
+
 let cut_pages =
   Rule.define "printable.cut-pages" ~severity:Severity.Warning
     "An edition asks the buyer to cut out four pages or fewer."
