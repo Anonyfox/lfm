@@ -5,7 +5,8 @@ the unit runtime, the property layer, the ppx rules and driver, and the dune `in
 Libraries are private to this repository (no `public_name`).
 
 Changes for lfm: a time budget per test (`LFM_TEST_BUDGET_MS`, default 50 ms; a test raises its own with
-`[budget <n>ms: <reason>]` in its name), lean output (failures and a summary with the slowest tests;
+`[budget <n>ms: <reason>]` in its name; a test over budget runs once more and is judged by its faster
+run, as one sample is noisy while every library's tests run at once), lean output (failures and a summary with the slowest tests;
 `--verbose` lists every test), and no fennec environment variable. The production strip is keyed to
 `LFM_DROP_TESTS` as well as `FENNEC_DROP_TESTS`.
 

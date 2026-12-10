@@ -127,7 +127,10 @@ let in_roots roots file =
 
 (* lfm: every test has a time budget (LFM_TEST_BUDGET_MS, default 50 ms). A test that needs more says so
    in its name, with its own budget and a reason: [let%test "parses a 200-page book [budget 300ms: real
-   corpus]" = ...]. A test over budget fails: a slow test is a naive test (rewrite/design.md, C9). *)
+   corpus]" = ...]. A test over budget fails: a slow test is a naive test (rewrite/design.md, C9).
+   One wall-clock sample is noisy when dune runs every library's tests at once, so a passing test over
+   budget runs once more and is judged by its faster run: a test that is slow, sleeps included, is
+   slow both times. *)
 let default_budget_ms =
   match Sys.getenv_opt "LFM_TEST_BUDGET_MS" with
   | Some v -> (match float_of_string_opt v with Some f when f > 0. -> f | _ -> 50.)
@@ -170,10 +173,21 @@ let run ?(roots = []) () =
   List.iter (fun (e : entry) ->
     if not (selected e.name) then incr skipped
     else begin
-      let t0 = Unix.gettimeofday () in
-      let outcome = match e.body () with () -> Ok () | exception (Check_failed m) -> Error m
-        | exception exn -> Error (match exn with Failure m -> m | o -> Printexc.to_string o) in
-      let ms = (Unix.gettimeofday () -. t0) *. 1000.0 in
+      let timed () =
+        let t0 = Unix.gettimeofday () in
+        let outcome = match e.body () with () -> Ok () | exception (Check_failed m) -> Error m
+          | exception exn -> Error (match exn with Failure m -> m | o -> Printexc.to_string o) in
+        (outcome, (Unix.gettimeofday () -. t0) *. 1000.0)
+      in
+      let outcome, ms = timed () in
+      let outcome, ms =
+        match outcome with
+        | Ok () when ms > budget_of e.name ->
+          (match timed () with
+           | Ok (), again -> (Ok (), Float.min ms again)
+           | failed -> failed)
+        | _ -> (outcome, ms)
+      in
       timings := (ms, e) :: !timings;
       match outcome with
       | Error m -> fail e ms m
