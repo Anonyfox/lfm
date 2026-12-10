@@ -688,6 +688,56 @@ let%test "boxes follow each viewport; elements are in lfm's order" =
   w0 = 390. && w2 = 1440. && y > 0. && h > 0.
   && List.init (elements d) (name_of d) = [ "html"; "head"; "body"; "main"; "p"; "section"; "h1" ]
 
+let%test
+    "a table cell's height is a minimum: the row grows with a cell's content, every cell of it \
+     with the row" =
+  let d =
+    styled ~props:[ "height" ]
+      "<style>body{margin:0;font:14px/19px \
+       sans-serif;width:600px}table{border-collapse:collapse}td{padding:0;height:32px;vertical-align:top}</style><table><tr><td \
+       style=width:100px>Meldung der Kasse beim \
+       Finanzamt</td><td>x</td></tr><tr><td>y</td><td>z</td></tr></table>"
+  in
+  let tds = List.filter (fun i -> name_of d i = "td") (List.init (elements d) Fun.id) in
+  match
+    List.map
+      (fun i ->
+        let _, _, _, h = box d ~variant:0 i in
+        h)
+      tds
+  with
+  | [ a; b; c; e ] -> a >= 57. && a = b && c = 32. && e = 32.
+  | _ -> false
+
+let%test
+    "automatic table layout: every row's cell widths count, so a header row without widths keeps \
+     them; the auto column takes what is left; no column is narrower than its longest word" =
+  let narrow =
+    styled ~props:[ "width" ]
+      "<style>body{margin:0;font:14px/19px \
+       sans-serif;width:600px}table{border-collapse:collapse;width:100%}td{padding:0}</style><table><tr><td \
+       style=width:20px>Lebensmittelkontrolle</td><td>x</td></tr></table>"
+  in
+  let first = List.find (fun i -> name_of narrow i = "td") (List.init (elements narrow) Fun.id) in
+  let _, _, word, _ = box narrow ~variant:0 first in
+  word > 100.
+  &&
+  let d =
+    styled ~props:[ "width" ]
+      "<style>body{margin:0;font:14px/19px \
+       sans-serif;width:600px}table{border-collapse:collapse;width:100%}td,th{padding:0 \
+       8px}</style><table><thead><tr><th>Papier</th><th>Darauf \
+       achten</th><th>Notiz</th></tr></thead><tbody><tr><td style=width:100px>Meldung der Kasse \
+       beim Finanzamt</td><td style=width:200px>Seit 2025</td><td></td></tr></tbody></table>"
+  in
+  let tds = List.filter (fun i -> name_of d i = "td") (List.init (elements d) Fun.id) in
+  List.map
+    (fun i ->
+      let _, _, w, _ = box d ~variant:0 i in
+      w)
+    tds
+  = [ 116.; 216.; 268. ]
+
 let%test "boxes are where things show: transforms, inline fragments, SVG internals; text measures" =
   let d =
     styled ~props:[ "width" ]

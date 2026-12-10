@@ -40,17 +40,6 @@ let starter dir =
   | Some text -> text = Init.page_html
   | None -> false
 
-(* A page's rule levels applied to its brief's findings, as the catalogue applies them to the
-   page's own. *)
-let leveled level (ds : Diagnostic.t list) =
-  List.filter_map
-    (fun (d : Diagnostic.t) ->
-      match level d.rule with
-      | Some Lfm_check.Page.Off -> None
-      | Some (Lfm_check.Page.On s) -> Some { d with severity = s }
-      | None -> Some d)
-    ds
-
 (* Whether a relative link written in [file] names a regular file inside [root], links resolved. *)
 let inside ~root ~file target =
   let real p = try Some (Unix.realpath p) with Unix.Unix_error _ -> None in
@@ -107,7 +96,8 @@ let check ~today ~root
               (Some s, ds)
         in
         let research = RC.summary layers in
-        let research_ds = leveled level research_ds and concept_ds = leveled level concept_ds in
+        let research_ds = Lfm_check.Page.leveled level research_ds
+        and concept_ds = Lfm_check.Page.leveled level concept_ds in
         let starter = starter p.dir in
         let phase =
           if RC.empty research || research_ds <> [] then Research

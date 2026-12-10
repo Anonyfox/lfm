@@ -44,6 +44,7 @@ let props =
     "border-top-style"; "border-right-style"; "border-bottom-style"; "border-left-style";
     "border-top-color"; "border-right-color"; "border-bottom-color"; "border-left-color";
   ]
+  @ Lfm_check.Frames.unsupported_props
 [@@ocamlformat "disable"]
 
 let p_font_size = 0
@@ -56,6 +57,11 @@ and p_weight = 6
 and p_border_width = 7
 and p_border_style = 11
 and p_border_color = 15
+
+(* Each property's index in [props], by name. *)
+let p_named name =
+  let rec go k = function [] -> -1 | x :: r -> if x = name then k else go (k + 1) r in
+  go 0 props
 
 (* What the browser builds from an edition's bytes, each element with where it was written: implied
    elements (a table's tbody) take their parent's place; markup the parser repairs is a finding. *)
@@ -210,6 +216,23 @@ let check ~file ~files (l : laid) =
   for i = 0 to n - 1 do
     bleed.(i) <- Dom.has dom i "data-bleed" || (Dom.parent dom i >= 0 && bleed.(Dom.parent dom i))
   done;
+  (* What lfm cannot lay out yet, by element: the element that uses it heads its subtree. It moves
+     everything after it on its page too, so the other findings leave that page out (they would
+     judge wrong geometry), as the page checks leave the area out. *)
+  let gap = Array.make n None in
+  for i = 0 to n - 1 do
+    let p = Dom.parent dom i in
+    gap.(i) <-
+      (match if p >= 0 then gap.(p) else None with
+      | Some _ as g -> g
+      | None when S.rendered d ~variant:0 i -> (
+          match Lfm_check.Frames.unsupported (fun name -> v i (p_named name)) with
+          | Some (feature, true) -> Some (i, feature)
+          | _ -> None)
+      | None -> None)
+  done;
+  let gapped = Array.make (Array.length l.sections) false in
+  Array.iteri (fun i g -> if g <> None && page_of.(i) >= 0 then gapped.(page_of.(i)) <- true) gap;
   (* Findings by rule, place and wording, with the pages they are on. *)
   let groups = Hashtbl.create 16 and order = ref [] in
   let rec where i =
@@ -219,23 +242,39 @@ let check ~file ~files (l : laid) =
   (* [sample]: the text it is about, quoted from the first page found; [closest]: a distance in
      mm, the smallest over the pages. *)
   let add ?sample ?closest rule i what ~fix =
-    let at = where i in
-    let key = (rule, at, what) in
-    let page = page_of.(i) + 1 in
-    match Hashtbl.find_opt groups key with
-    | Some (pages, f, s, c) ->
-        let c =
-          match (c, closest) with
-          | Some a, Some b -> Some (Float.min a b)
-          | a, None -> a
-          | None, b -> b
-        in
-        Hashtbl.replace groups key (page :: pages, f, s, c)
-    | None ->
-        order := key :: !order;
-        Hashtbl.replace groups key ([ page ], fix, sample, closest)
+    if rule == Printable_rules.unsupported || not (page_of.(i) >= 0 && gapped.(page_of.(i))) then
+      let at = where i in
+      let key = (rule, at, what) in
+      let page = page_of.(i) + 1 in
+      match Hashtbl.find_opt groups key with
+      | Some (pages, f, s, c) ->
+          let c =
+            match (c, closest) with
+            | Some a, Some b -> Some (Float.min a b)
+            | a, None -> a
+            | None, b -> b
+          in
+          Hashtbl.replace groups key (page :: pages, f, s, c)
+      | None ->
+          order := key :: !order;
+          Hashtbl.replace groups key ([ page ], fix, sample, closest)
   in
   let shows i = S.rendered d ~variant:0 i && v i p_visibility <> "hidden" in
+  for i = 0 to n - 1 do
+    match gap.(i) with
+    | Some (root, feature) when root = i && page_of.(i) >= 0 ->
+        add Printable_rules.unsupported i
+          (Printf.sprintf
+             "This uses %s, which lfm's engine does not lay out yet: the PDF would show it \
+              otherwise than a browser."
+             feature)
+          ~fix:
+            (if String.starts_with ~prefix:"multi-column" feature then
+               "Write the columns as a grid: display: grid; grid-template-columns: 1fr 1fr, the \
+                content split into one element per column."
+             else "Reach the same design without it.")
+    | _ -> ()
+  done;
   let outside ?(by = 0.) k (x, y, w, h) =
     let px, py, pw, ph = page_box k in
     let tol = 0.5 in
@@ -569,8 +608,8 @@ let check ~file ~files (l : laid) =
     (fun (g : S.glyph) ->
       if g.drawn = "" && g.el >= 0 && g.el < n then
         add Printable_rules.fonts g.el
-          (Printf.sprintf "%s lacks %s, which print in lfm's fallback font." g.first
-             (Text.quote g.chars))
+          (Printf.sprintf "%s lacks %s: they would print in another font, or as empty boxes."
+             g.first (Text.quote g.chars))
           ~fix:"Use a font that has them, or name one that does after it in font-family.")
     (S.glyphs d);
   List.rev_map

@@ -13,6 +13,7 @@ val fonts : Lfm_base.Rule.t
 val resolution : Lfm_base.Rule.t
 val sharpness : Lfm_base.Rule.t
 val contrast : Lfm_base.Rule.t
+val unsupported : Lfm_base.Rule.t
 val broken_words : Lfm_base.Rule.t
 val cut_pages : Lfm_base.Rule.t
 val page_counts : Lfm_base.Rule.t

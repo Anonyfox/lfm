@@ -12,6 +12,8 @@ type input = {
   lang : string;  (** The page's language. *)
   title : string;  (** The page's title: the name unless [name] is set. *)
   seller : string option;  (** [seller.name]. *)
+  rules : Lfm_base.Json.t option;
+      (** The page's [rules]: its levels apply to the printable's findings as to the page's. *)
 }
 
 type page = {

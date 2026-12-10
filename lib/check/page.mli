@@ -6,6 +6,12 @@ type level =
   | On of Lfm_base.Severity.t
       (** A rule's level on this page, from config ([rules] in lfm.json): off, or at a severity. *)
 
+val leveled :
+  (Lfm_base.Rule_id.t -> level option) -> Lfm_base.Diagnostic.t list -> Lfm_base.Diagnostic.t list
+(** Findings at their configured levels: those off dropped, the others at the level set. For
+    findings made outside the page's checks (its brief, its deliverables), as the catalogue applies
+    levels to the checks' own. *)
+
 type offer = {
   key : string;  (** Its name under [offers]. *)
   sku : string;

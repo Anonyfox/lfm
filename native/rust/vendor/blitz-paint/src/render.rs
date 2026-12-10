@@ -410,6 +410,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                         brush_override: Some(Color::BLACK),
                     },
                     node.id,
+                    Some(layout.text.as_str()),
                     &mut self.draw_text_context.borrow_mut(),
                 );
             }
@@ -1155,12 +1156,12 @@ impl ElementCx<'_, '_> {
                         let mid = (m.block_min_coord + m.block_max_coord) as f64 / 2.0 + offset * s;
                         let t = origin * blitz_dom::lfm_inline::text_axes(wm, w, h, mid) * shift;
                         self.draw_inline_boxes(scene, std::iter::once(line.clone()), t);
-                        crate::text::stroke_text(scene, std::iter::once(line), self.context.dom, t, options, self.node.id, &mut draw_text_context);
+                        crate::text::stroke_text(scene, std::iter::once(line), self.context.dom, t, options, self.node.id, Some(text_layout.text.as_str()), &mut draw_text_context);
                     }
                 } else {
                     let t = origin * blitz_dom::lfm_inline::text_axes(wm, w, h, 0.0) * shift;
                     self.draw_inline_boxes(scene, text_layout.layout.lines(), t);
-                    crate::text::stroke_text(scene, text_layout.layout.lines(), self.context.dom, t, options, self.node.id, &mut draw_text_context);
+                    crate::text::stroke_text(scene, text_layout.layout.lines(), self.context.dom, t, options, self.node.id, Some(text_layout.text.as_str()), &mut draw_text_context);
                 }
                 return;
             }
@@ -1194,6 +1195,7 @@ impl ElementCx<'_, '_> {
                     brush_override: None,
                 },
                 self.node.id,
+                Some(text_layout.text.as_str()),
                 &mut draw_text_context,
             );
         }
@@ -1266,6 +1268,7 @@ impl ElementCx<'_, '_> {
                     brush_override: None,
                 },
                 self.node.id,
+                Some(input_data.editor.raw_text()),
                 &mut draw_text_context,
             );
         }
@@ -1314,6 +1317,11 @@ impl ElementCx<'_, '_> {
             let transform =
                 self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
 
+            // lfm: the marker's own text: its layout's clusters index it.
+            let marker_text = match marker {
+                Marker::Char(c) => c.to_string(),
+                Marker::String(s) => s.clone(),
+            };
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
             crate::text::stroke_text(
                 scene,
@@ -1325,6 +1333,7 @@ impl ElementCx<'_, '_> {
                     brush_override: None,
                 },
                 self.node.id,
+                Some(marker_text.as_str()),
                 &mut draw_text_context,
             );
         }

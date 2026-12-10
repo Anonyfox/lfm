@@ -1,5 +1,12 @@
 type level = Off | On of Lfm_base.Severity.t
 
+let leveled level =
+  List.filter_map (fun (d : Lfm_base.Diagnostic.t) ->
+      match level d.rule with
+      | Some Off -> None
+      | Some (On s) -> Some { d with severity = s }
+      | None -> Some d)
+
 type offer = {
   key : string;
   sku : string;

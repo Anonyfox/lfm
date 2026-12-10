@@ -4147,8 +4147,16 @@ and `blitz-dom/src/lfm_inline.rs`.
   stylo_taffy `wrapper.rs`; blitz-paint `render/border.rs`, `render/background.rs`, `render.rs`): the
   collapsing border model of CSS 2.2 §17.6.2 — every edge resolved (hidden, width, style, first),
   each cell laid out with half of each edge it holds (`lfm_border` in stylo_taffy), each edge
-  painted in its own width, style and colour above the cells; a cell's `height` is a minimum, so
-  every cell spans its row.
+  painted in its own width, style and colour above the cells. A cell's `height` is a minimum and its
+  `width` its column's hint, for every reader of its style (stylo_taffy `convert::lfm_heights` and
+  the wrapper; before, the table's grid saw the minimum but the cell's own layout a fixed height,
+  so a wrapped cell overprinted the next row). In the automatic layout every row's cell widths
+  count, the widest per column, and a width never makes a column narrower than its longest word
+  (`minmax(min-content, width)`); the first row alone decided before, so a header row without
+  widths discarded them (found on the shop's handover kit, 2026-12-10).
+- **List markers** (blitz-paint `render.rs`, `text.rs`): `stroke_text` takes the text its layout was
+  built from, so an outside marker's glyphs carry "1. " and not its item's text. They carried the
+  item's, cut "Für" inside its "ü", and Krilla's panic aborted lfm during unwinding.
 - **Vertical writing** (blitz-dom `lfm_inline::text_axes`, the `writing-mode` feature on; blitz-paint
   `render.rs`): text laid out in its own axes is turned onto the page for `vertical-rl`,
   `vertical-lr` (line by line), `sideways-rl` and `sideways-lr`, in paint and in lfm's run boxes.

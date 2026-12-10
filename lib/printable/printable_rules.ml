@@ -61,8 +61,10 @@ let files =
 let fonts =
   Rule.define "printable.fonts" "Every character is drawn by the printable's own fonts."
     ~help:
-      "Errors when a font of the printable lacks characters its text uses, so they print in lfm's \
-       fallback font. Use a font that has them, or add one that does after it in font-family."
+      "Errors when a font of the printable lacks characters its text uses: they print in lfm's \
+       fallback font, or as empty boxes where it lacks them too (Arabic, Chinese). Invisible \
+       characters (a soft hyphen, a bidi isolate) need no glyph. Use a font that has them, or add \
+       one that does after it in font-family."
 
 let resolution =
   Rule.define "printable.resolution" "Every image has at least 150 dpi as printed."
@@ -84,6 +86,14 @@ let contrast =
       "Warns when text has less contrast with its background than WCAG asks (4.5:1, or 3:1 for \
        large text), measured on the painted page: ink on paper fades further on home printers. \
        Darken the text or lighten what is behind it."
+
+let unsupported =
+  Rule.define "printable.unsupported" "Every part of the printable is one lfm can lay out."
+    ~help:
+      "Errors when a page uses CSS lfm's layout engine does not lay out yet: multi-column layout \
+       (columns, column-count), subgrid or a 3D perspective. The PDF is laid out by that engine, \
+       so it would show the area otherwise than a browser, and the other checks leave it out. \
+       Reach the same design another way: columns as a grid of one element per column."
 
 let broken_words =
   Rule.define "printable.broken-words" ~severity:Severity.Warning

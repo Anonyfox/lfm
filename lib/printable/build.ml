@@ -12,6 +12,7 @@ type input = {
   lang : string;
   title : string;
   seller : string option;
+  rules : Lfm_base.Json.t option;
 }
 
 type page = { number : int; part : string option; cut : bool; at : Html.at }
@@ -425,6 +426,7 @@ let%fixture run ?(config = "{}") ?(files = []) ?max_bytes src =
           lang = "de";
           title = "Kitchen Binder";
           seller = None;
+          rules = None;
         })
 
 let%fixture messages t = List.map (fun (d : Diagnostic.t) -> d.message) t.findings

@@ -79,10 +79,11 @@ let unverified =
     "Every part of the page is one lfm can lay out and paint, so its checks cover it."
     ~help:
       "Warns for areas that use what lfm's layout engine does not lay out or paint yet (subgrid, a \
-       3D perspective, SVG filters through filter: url()), naming the element and the feature. The \
-       layout, contrast and frame checks leave those areas out rather than judge them on wrong \
-       geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop \
-       width, or reach the same design without the feature; the warning goes once lfm covers it."
+       3D perspective, multi-column layout, SVG filters through filter: url()), naming the element \
+       and the feature. The layout, contrast and frame checks leave those areas out rather than \
+       judge them on wrong geometry, so nothing there is verified. Check them by eye in a browser \
+       at phone and desktop width, or reach the same design without the feature; the warning goes \
+       once lfm covers it."
 
 let no_script =
   Rule.define "layout.no-script" ~severity:Severity.Warning
@@ -1448,16 +1449,20 @@ let%test "contrast: over gradients and images, the painted ground with the text 
            grain</p></div>")
        "layout.contrast"
 
-let%test "unverified: subgrid, perspective and SVG filters are named, and left out of the checks" =
+let%test
+    "unverified: subgrid, perspective, multi-column layout and SVG filters are named, and left out \
+     of the checks" =
   says
     (page
        "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
         class=cards style=\"display:grid;grid-column:1/3;grid-template-columns:subgrid\"><p \
         style=\"width:900px\">wide inside the subgrid</p></div></div><div class=flip \
-        style=\"perspective:600px\">x</div><img alt=a style=\"filter:url(#warp)\" width=10 \
+        style=\"perspective:600px\">x</div><div class=rules \
+        style=\"columns:2\"><p>a</p><p>b</p></div><img alt=a style=\"filter:url(#warp)\" width=10 \
         height=10>")
     "layout.unverified"
-    "<div.cards> uses subgrid; <div.flip> uses 3D perspective; <img> uses SVG filters"
+    "<div.cards> uses subgrid; <div.flip> uses 3D perspective; <div.rules> uses multi-column \
+     layout (columns); <img> uses SVG filters"
   && quiet
        (page
           "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \

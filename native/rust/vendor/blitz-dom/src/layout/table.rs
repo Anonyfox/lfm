@@ -443,6 +443,8 @@ pub(crate) fn build_table_context(
             _ => 1,
         }
     };
+    // The columns a `<col>` gives a width: cells never override them.
+    let col_set: Vec<bool> = column_sizes.iter().map(|c| !c.max.is_auto()).collect();
     for order in 0..3 {
         for child_id in children.iter().copied() {
             if row_group_order(doc, child_id) != order {
@@ -461,6 +463,7 @@ pub(crate) fn build_table_context(
                 &mut rows,
                 &mut column_sizes,
                 &mut percent_columns,
+                &col_set,
             );
         }
     }
@@ -691,6 +694,7 @@ fn collect_table_cells(
     rows: &mut Vec<TableRow>,
     columns: &mut Vec<TrackSizingFunction>,
     percent_columns: &mut Vec<(u16, f32, f32)>,
+    col_set: &[bool],
 ) {
     let node = &mut doc.nodes[node_id];
 
@@ -740,6 +744,7 @@ fn collect_table_cells(
                     rows,
                     columns,
                     percent_columns,
+                    col_set,
                 );
             }
             doc.nodes[node_id].children = children;
@@ -780,6 +785,7 @@ fn collect_table_cells(
                     rows,
                     columns,
                     percent_columns,
+                    col_set,
                 );
             }
             doc.nodes[node_id].children = children;
@@ -812,20 +818,31 @@ fn collect_table_cells(
                 style.min_size.width = style_helpers::length(0.0);
             }
 
-            // Column widths from `<col>` elements take precedence over cell widths
-            let col_needs_width =
-                (col as usize) >= columns.len() || columns[col as usize].max.is_auto();
-            if *row == 1 && col_needs_width {
+            // Column widths from `<col>` elements take precedence over cell widths. lfm: in the
+            // automatic table layout every single-column cell's width counts, the widest per
+            // column (CSS 2.2 §17.5.2.2), not the first row's alone, which a header row without
+            // widths would leave auto (to be offered upstream). The fixed layout reads the first.
+            let col_needs_width = !col_set.get(col as usize).copied().unwrap_or(false);
+            if col_needs_width && (if is_fixed { *row == 1 } else { colspan == 1 }) {
                 let column: TrackSizingFunction = match style.size.width.tag() {
                     taffy::CompactLength::LENGTH_TAG => {
                         let len = style.size.width.value();
                         let padding = style.padding.resolve_or_zero(None, resolve_calc_value);
                         let border = style.border.resolve_or_zero(None, resolve_calc_value);
-                        match style.box_sizing {
-                            taffy::BoxSizing::ContentBox => style_helpers::length(
-                                len + padding.left + padding.right + border.left + border.right,
-                            ),
-                            taffy::BoxSizing::BorderBox => style_helpers::length(len),
+                        let width = match style.box_sizing {
+                            taffy::BoxSizing::ContentBox => {
+                                len + padding.left + padding.right + border.left + border.right
+                            }
+                            taffy::BoxSizing::BorderBox => len,
+                        };
+                        // lfm: in the automatic layout a width is the column's size unless its
+                        // content's min-content width is larger (CSS 2.2 §17.5.2.2): never
+                        // narrower than its longest word, spare width to the auto columns first
+                        // (to be offered upstream). The fixed layout takes the width as it is.
+                        if is_fixed {
+                            style_helpers::length(width)
+                        } else {
+                            style_helpers::minmax(style_helpers::min_content(), style_helpers::length(width))
                         }
                     }
                     taffy::CompactLength::PERCENT_TAG => {
@@ -854,8 +871,14 @@ fn collect_table_cells(
                     _ => style.size.width.into(),
                 };
                 if (col as usize) < columns.len() {
-                    if !column.max.is_auto() {
-                        columns[col as usize] = column;
+                    let old = columns[col as usize];
+                    let length = |t: &TrackSizingFunction| {
+                        (t.max.into_raw().tag() == taffy::CompactLength::LENGTH_TAG).then(|| t.max.into_raw().value())
+                    };
+                    match (length(&old), length(&column)) {
+                        (Some(a), Some(b)) if a >= b => {}
+                        _ if !column.max.is_auto() => columns[col as usize] = column,
+                        _ => {}
                     }
                 } else {
                     columns.resize(col as usize, style_helpers::auto());
@@ -879,20 +902,12 @@ fn collect_table_cells(
                 start: style_helpers::line(*row as i16),
                 end: style_helpers::span(rowspan),
             };
-            if rowspan == 1 && style.size.height.tag() == taffy::CompactLength::LENGTH_TAG {
+            // lfm: a cell's `height` reaches the layout as its minimum height (stylo_taffy's
+            // wrapper, CSS 2.2 §17.5.3), so a cell with a length height constrains its row.
+            if rowspan == 1 && style.min_size.height.into_raw().tag() == taffy::CompactLength::LENGTH_TAG {
                 if let Some(row) = rows.last_mut() {
                     row.is_constrained = true;
                 }
-            }
-
-            // lfm: a cell's `height` is a minimum (CSS 2.2 §17.5.3): it sizes the row, and the cell
-            // still spans the whole row, as every cell does (to be offered upstream).
-            if !style.size.height.is_auto() {
-                if style.min_size.height.is_auto() || style.min_size.height == style_helpers::length(0.0) {
-                    // SAFETY: a height (length, percentage, calc or auto) is a valid minimum height.
-                    style.min_size.height = unsafe { taffy::LengthPercentageAuto::from_raw(style.size.height.into_raw()) };
-                }
-                style.size.height = style_helpers::auto();
             }
 
             style.size.width = style_helpers::auto();

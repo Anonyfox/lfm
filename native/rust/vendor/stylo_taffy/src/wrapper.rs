@@ -256,19 +256,30 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
     #[inline]
     fn size(&self) -> taffy::Size<taffy::Dimension> {
         let position_styles = self.style.get_position();
-        self.size(taffy::Size {
-            width: convert::dimension(&position_styles.width),
-            height: convert::dimension(&position_styles.height),
-        })
+        let display = self.effective_display();
+        let (height, _) =
+            convert::lfm_heights(display, &position_styles.height, &position_styles.min_height);
+        // lfm: a table cell is as wide as its column: its own `width` is a hint the table reads
+        // when it sizes the columns (its own copy of the style), not a size for the cell's layout,
+        // which would measure its content at that width and keep a column narrower than its
+        // longest word (to be offered upstream).
+        let width = if display.inside() == stylo::DisplayInside::TableCell {
+            taffy::Dimension::auto()
+        } else {
+            convert::dimension(&position_styles.width)
+        };
+        self.size(taffy::Size { width, height })
     }
 
     #[inline]
     fn min_size(&self) -> taffy::Size<taffy::LengthPercentageAuto> {
         let position_styles = self.style.get_position();
-        self.size(taffy::Size {
-            width: convert::min_size(&position_styles.min_width),
-            height: convert::min_size(&position_styles.min_height),
-        })
+        let (_, height) = convert::lfm_heights(
+            self.effective_display(),
+            &position_styles.height,
+            &position_styles.min_height,
+        );
+        self.size(taffy::Size { width: convert::min_size(&position_styles.min_width), height })
     }
 
     #[inline]

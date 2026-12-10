@@ -203,10 +203,15 @@ let across ~file (editions : Build.edition list) =
   (* Five cut pages in each of two editions is one finding. *)
   List.sort_uniq compare cut @ counts
 
+(* The page's rule levels, as the catalogue applies them to its own findings: before the print gate,
+   so a rule set to warn does not hold the PDFs back. *)
+let leveled (i : Build.input) = Lfm_check.Page.leveled (Lfm_check.Catalogue.levels i.rules)
+
 let make_fresh ~par (i : Build.input) =
+  let leveled = leveled i in
   let built = Build.build ~par i in
   if built.editions = [] then
-    { built; laid = []; pdfs = []; listing = []; findings = built.findings }
+    { built; laid = []; pdfs = []; listing = []; findings = leveled built.findings }
   else
     let file = Filename.concat i.dir Build.file in
     let files = Layout.files ~dir:i.dir ~components:i.components in
@@ -218,7 +223,7 @@ let make_fresh ~par (i : Build.input) =
           pdfs = [];
           listing = [];
           findings =
-            built.findings
+            leveled built.findings
             @ [
                 Rule.at Printable_rules.markup file
                   ("lfm could not lay the printable out: " ^ why ^ ".")
@@ -229,8 +234,9 @@ let make_fresh ~par (i : Build.input) =
     | Ok (laid, repairs) ->
         let per = List.map (fun (l : Layout.laid) -> Layout.check ~file ~files l) laid in
         let findings =
-          built.findings @ repairs @ across ~file built.editions
-          @ Build.merge (List.map (fun (l : Layout.laid) -> l.edition.edition) laid) per
+          leveled
+            (built.findings @ repairs @ across ~file built.editions
+            @ Build.merge (List.map (fun (l : Layout.laid) -> l.edition.edition) laid) per)
         in
         let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) findings in
         (* Nothing is printed while anything would print wrong. *)
@@ -243,7 +249,7 @@ let make_fresh ~par (i : Build.input) =
               listing_images ~file ~files ~lang:i.lang ~dir:i.dir built pdfs
             else ([], [])
           in
-          { built; laid; pdfs; listing = images; findings = findings @ proven @ painted }
+          { built; laid; pdfs; listing = images; findings = findings @ leveled (proven @ painted) }
 
 (* What a printable is made from, as one digest: its config, the page's and site's values, its
    components, and the content of every file in its folder and theirs (a stamp can repeat within a
@@ -262,6 +268,7 @@ let key (i : Build.input) =
          i.page,
          i.site,
          (i.lang, i.title, i.seller),
+         Option.map Json.to_string i.rules,
          List.map
            (fun (c : Lfm_tmpl.Component.t) -> (c.name, stamps (Filename.dirname c.file)))
            i.components,
@@ -293,11 +300,9 @@ let%fixture make_with ?(config = "{}") ?(css = "") ?(files = []) src =
       write Build.file src;
       if css <> "" then write "printable.css" css;
       List.iter (fun (f, body) -> write f body) files;
-      let cfg =
-        match Lfm_site.Config.parse ~file:"lfm.json" config with
-        | Ok c -> Lfm_site.Config.get c [ "deliverables"; "printable" ]
-        | Error _ -> None
-      in
+      let parsed = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
+      let at k = Option.bind parsed (fun c -> Lfm_site.Config.get c k) in
+      let cfg = at [ "deliverables"; "printable" ] in
       make
         {
           dir;
@@ -309,6 +314,7 @@ let%fixture make_with ?(config = "{}") ?(css = "") ?(files = []) src =
           lang = "en";
           title = "T";
           seller = None;
+          rules = Option.map Lfm_site.Config.to_json (at [ "rules" ]);
         })
 
 let%fixture found ?config ?css ?files src =
@@ -351,6 +357,35 @@ let%test "small text is found by the edition's minimum: 10 pt on paper, 12 pt on
   && found ~config:{|{"deliverables":{"printable":{"papers":["tablet"]}}}|}
        {|<section><p style="font-size:11pt">Small on a tablet</p></section>|}
      = [ "printable.text-size: Text prints at 11 pt; the tablet edition needs 12 pt (page 1)." ]
+
+let%test
+    "the page's rule levels apply before the print gate: an error set to warn still prints, one \
+     set off is gone [budget 300ms: one page printed and proven]" =
+  let small = {|<section><p style="font-size:8pt">Tiny</p></section>|} in
+  let warned = make_with ~config:{|{"rules":{"printable.text-size":"warn"}}|} small in
+  (match warned.findings with
+    | [ d ] -> d.severity = Severity.Warning && warned.pdfs <> []
+    | _ -> false)
+  && (make_with ~config:{|{"rules":{"printable.text-size":"off"}}|} small).findings = []
+  && (make_with small).pdfs = []
+
+let%test
+    "multi-column layout is reported once, where it is used, with nothing judged inside; a grid of \
+     two columns is quiet" =
+  let long =
+    String.concat "" (List.init 60 (fun k -> Printf.sprintf "<p>Rule %d of the kitchen.</p>" k))
+  in
+  (match found (Printf.sprintf {|<section><div style="columns:2">%s</div></section>|} long) with
+    | [ m ] ->
+        String.starts_with ~prefix:"printable.unsupported: This uses multi-column layout (columns)"
+          m
+    | _ -> false)
+  && found
+       (Printf.sprintf
+          {|<section><div style="display:grid;grid-template-columns:1fr 1fr"><div>%s</div><div>%s</div></div></section>|}
+          (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" k)))
+          (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" (k + 20)))))
+     = []
 
 let%test "a word broken without a hyphen in a narrow column is found; one with room is not" =
   let cell w =
@@ -498,6 +533,7 @@ let%test "an unchanged printable answers from memory; a changed file makes it ag
           lang = "en";
           title = "T";
           seller = None;
+          rules = None;
         }
       in
       let a = make input in

@@ -47,18 +47,41 @@ let projective transform =
   | _ -> false
 
 (* What lfm cannot lay out or paint yet, where an element uses it: findings there would be
-   guesses, so the area is reported as unverified instead (6.5). *)
-let own_gap get =
+   guesses, so the area is reported as unverified instead (6.5). [get] reads a computed value by
+   its CSS name. *)
+let unsupported get =
   let starts p prefix = String.starts_with ~prefix (String.trim (get p)) in
-  if starts Styles.Grid_template_columns "subgrid" || starts Styles.Grid_template_rows "subgrid"
-  then Some ("subgrid", true)
-  else if String.trim (get Styles.Perspective) <> "none" || projective (get Styles.Transform) then
+  if starts "grid-template-columns" "subgrid" || starts "grid-template-rows" "subgrid" then
+    Some ("subgrid", true)
+  else if String.trim (get "perspective") <> "none" || projective (get "transform") then
     Some ("3D perspective", true)
   else if
-    Lfm_base.Text.contains (get Styles.Filter) "url("
-    || Lfm_base.Text.contains (get Styles.Backdrop_filter) "url("
+    let c = String.trim (get "column-count") and w = String.trim (get "column-width") in
+    (c <> "" && c <> "auto") || (w <> "" && w <> "auto")
+  then Some ("multi-column layout (columns)", true)
+  else if
+    Lfm_base.Text.contains (get "filter") "url("
+    || Lfm_base.Text.contains (get "backdrop-filter") "url("
   then Some ("SVG filters (filter: url())", false)
   else None
+
+let unsupported_props =
+  [
+    "grid-template-columns";
+    "grid-template-rows";
+    "perspective";
+    "transform";
+    "column-count";
+    "column-width";
+    "filter";
+    "backdrop-filter";
+  ]
+
+let own_gap get =
+  unsupported (fun name ->
+      match List.find_opt (fun p -> Styles.name p = name) Styles.props with
+      | Some p -> get p
+      | None -> "")
 
 let visible t i (x, y, w, h) =
   let x0, y0, x1, y1 = t.clip.(i) in

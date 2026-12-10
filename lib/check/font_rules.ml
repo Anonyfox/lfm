@@ -461,15 +461,16 @@ let%test "preloads: as, crossorigin, type, use and count" =
        "3 font preloads"
 
 let%test
-    "glyphs: a character the first family lacks is named with its elements; a covered one is quiet \
-     [budget 300ms: three pages styled with a real font]" =
+    "glyphs: a character the first family lacks is named with its elements; a covered one, and an \
+     invisible one (a bidi isolate), are quiet [budget 300ms: three pages styled with a real font]"
+    =
   let font = Option.get (Fs.read "testdata/atkinson-hyperlegible-next.woff2") in
   let files = [ { Lfm_native.Style.url = "https://x.dev/p/a.woff2"; data = font } ] in
   let page range =
     Printf.sprintf
       "<style>@font-face{font-family:Atk;src:url(a.woff2) \
        format('woff2');font-display:swap%s}body{font-family:Atk,serif}</style><h1>Bierg\xc3\xa4rten</h1><p>M\xc3\xbcll \
-       \xe2\x86\x97</p>"
+       \xe2\x81\xa6ok\xe2\x81\xa9 \xe2\x86\x97</p>"
       range
   in
   let ascii = found ~rule:"layout.glyphs" ~files (page ";unicode-range:U+41-5A,U+61-7A,U+20") in

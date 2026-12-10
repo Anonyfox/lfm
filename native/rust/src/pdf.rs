@@ -79,6 +79,11 @@ struct DocOut {
     #[serde(skip)]
     #[cfg_attr(not(test), allow(dead_code))]
     untexted: usize,
+    /// Glyph runs whose text ranges did not fit their text, written as artifacts: Krilla panics on
+    /// them, and its surface's drop then aborts the process. The tests hold it to zero.
+    #[serde(skip)]
+    #[cfg_attr(not(test), allow(dead_code))]
+    misplaced: usize,
 }
 
 #[derive(Serialize)]
@@ -230,12 +235,13 @@ impl Shared {
 
 /// One page's text, as Krilla's identifiers, by the node it belongs to; and whether the replay had
 /// to leave something out (a filter or a mask), which the proof then shows.
-struct Replayed { spans: Vec<(NodeId, Identifier)>, untexted: usize }
+struct Replayed { spans: Vec<(NodeId, Identifier)>, untexted: usize, misplaced: usize }
 
 /// The recorded page into the surface: every command in order, layers balanced.
 fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
     let mut spans = Vec::new();
     let mut untexted = 0;
+    let mut misplaced = 0;
     let mut layers: Vec<usize> = Vec::new();
     let mut texts = rec.texts.into_iter();
     let artifact = |s: &mut Surface| { s.start_tagged(ContentTag::Artifact(Artifact::new(ArtifactType::Other, None))); };
@@ -332,6 +338,9 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
                 let size = g.font_size;
                 let (x0, y0) = (g.glyphs[0].x, g.glyphs[0].y);
                 let text = text.filter(|t| t.ranges.len() == g.glyphs.len());
+                // Krilla's contract: each range whole characters of the text.
+                let fits = |t: &blitz_paint::RunText| t.ranges.iter().all(|r| r.start <= r.end && r.end <= t.text.len() && t.text.is_char_boundary(r.start) && t.text.is_char_boundary(r.end));
+                let text = match text { Some(t) if !fits(&t) => { misplaced += 1; None } t => t };
                 let glyphs: Vec<KrillaGlyph> = g.glyphs.iter().enumerate().map(|(i, gl)| {
                     let adv = g.glyphs.get(i + 1).map(|n| (n.x - gl.x) / size).unwrap_or(0.0);
                     let range = text.as_ref().map(|t| t.ranges[i].clone()).unwrap_or(0..0);
@@ -384,7 +393,7 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
         }
     }
     for n in layers.into_iter().rev() { for _ in 0..n { s.pop(); } }
-    Replayed { spans, untexted }
+    Replayed { spans, untexted, misplaced }
 }
 
 /// The element a text node's run belongs to for reading: its inline root (a paragraph, a heading,
@@ -430,6 +439,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     let mut previews = Vec::new();
     let mut proof_pixels: Vec<Vec<u8>> = Vec::new();
     let mut untexted = 0;
+    let mut misplaced = 0;
     // Links to #id: where each link is, and the page and height its target opens at.
     let links: Vec<(usize, [f64; 4], usize, f64, String)> = doc.query_selector_all("a[href^='#']").unwrap_or_default().into_iter().filter_map(|a| {
         let node = doc.get_node(a)?;
@@ -455,6 +465,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
         surface.push_transform(&KTransform::from_scale(PT_PER_PX, PT_PER_PX));
         let replayed = replay(&mut surface, rec, &mut shared);
         untexted += replayed.untexted;
+        misplaced += replayed.misplaced;
         surface.pop();
         surface.finish();
         // Links on this page, each tagged as a link.
@@ -510,7 +521,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     }
     let bytes = match pdf.finish() { Ok(b) => b, Err(e) => return DocOut { error: Some(format!("the PDF could not be written: {e:?}")), ..Default::default() } };
     let proof = match prove(&bytes, &proof_pixels, w, h) { Ok(p) => p, Err(e) => return DocOut { error: Some(e), ..Default::default() } };
-    DocOut { pages: tops.len(), proof, pdf: bytes, previews, untexted, ..Default::default() }
+    DocOut { pages: tops.len(), proof, pdf: bytes, previews, untexted, misplaced, ..Default::default() }
 }
 
 /// Summed-area table of an RGB(A) image, per channel: any window's sum in constant time.
@@ -671,6 +682,17 @@ mod tests {
 
     const DOC: &str = r##"<!doctype html><html lang="en"><head><style>@page{size:210mm 297mm;margin:0} *{box-sizing:border-box} body{margin:0;font:14px/1.4 sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm;overflow:hidden;position:relative} .band{background:linear-gradient(90deg,#c00,#00c);height:20mm;border-radius:4mm} table{border-collapse:collapse;width:100%} td{border:1px solid #888;padding:2mm}</style></head><body><section><h1>Kitchen binder</h1><div class="band"></div><p>See the <a href="#temps">temperature log</a> on page two.</p><table><tr><td>Fridge</td><td>7 °C</td></tr></table></section><section id="temps"><h2>Temperatures</h2><p style="box-shadow:0 2mm 4mm #0004;padding:4mm">Write each reading.</p></section></body></html>"##;
 
+    /// A list's outside markers are laid out from their own text ("1. "), not their item's: their
+    /// glyphs once took the item's text, cut "Für" inside its "ü", and Krilla's panic aborted lfm.
+    #[test]
+    fn list_markers_print_with_their_own_text() {
+        let out = print_one(r##"<!doctype html><html lang="de"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm}</style></head><body><section><ol><li>Füll alles aus</li><li>Häng es auf</li></ol><ul><li>Über uns</li></ul></section></body></html>"##);
+        assert_eq!(out.error, None);
+        assert_eq!(out.untexted, 0);
+        assert_eq!(out.misplaced, 0);
+        assert!(out.proof[0] < 0.01);
+    }
+
     #[test]
     fn an_edition_prints_as_a_tagged_pdf_whose_pages_match_what_was_laid_out() {
         let out = print_one(DOC);
@@ -678,6 +700,7 @@ mod tests {
         assert_eq!(out.pages, 2);
         // Every glyph run carries its text: the paragraph split by a link included.
         assert_eq!(out.untexted, 0);
+        assert_eq!(out.misplaced, 0);
         let pdf = String::from_utf8_lossy(&out.pdf);
         for needle in ["/StructTreeRoot", "/Outlines", "/Link", "/Lang", "Binder"] {
             assert!(pdf.contains(needle), "the PDF lacks {needle}");

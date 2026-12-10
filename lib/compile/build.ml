@@ -317,6 +317,9 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                   Option.bind cfg (fun c -> Config.get c [ "deliverables"; "printable" ])
                 in
                 let lang = Option.value ~default:"en" (at [ "language" ]) in
+                let rules =
+                  Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
+                in
                 let made =
                   Lfm_printable.Deliverable.make ~par
                     {
@@ -329,6 +332,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       lang;
                       title = Option.value ~default:"" (at [ "title" ]);
                       seller = at [ "seller"; "name" ];
+                      rules;
                     }
                 in
                 (* A download folder may not be a page, a group or a name lfm keeps ("_…"). *)
@@ -349,10 +353,16 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                 Some
                   ( p,
                     made,
-                    Lfm_printable.Sell.make
-                      ~file:(Filename.concat dir Lfm_printable.Build.file)
-                      ~dir ~lang ~config ~offer:(offer_price cfg config) ~taken ~distribution made
-                  ))
+                    let sold =
+                      Lfm_printable.Sell.make
+                        ~file:(Filename.concat dir Lfm_printable.Build.file)
+                        ~dir ~lang ~config ~offer:(offer_price cfg config) ~taken ~distribution made
+                    in
+                    {
+                      sold with
+                      findings =
+                        Lfm_check.Page.leveled (Lfm_check.Catalogue.levels rules) sold.findings;
+                    } ))
             model.pages)
   in
   (* A component a printable calls is used, as one a page calls is. *)

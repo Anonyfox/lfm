@@ -963,6 +963,27 @@ pub fn to_taffy_style_in(
     taffy_style
 }
 
+/// lfm: a box's height and minimum height as layout uses them. A table cell's `height` is a minimum
+/// (CSS 2.2 §17.5.3): the cell grows with its content, so its height is `auto` and the minimum
+/// carries it. Every reader of a cell's style uses this - the table's grid and the cell's own
+/// layout - so the row and the cell agree (to be offered upstream).
+pub fn lfm_heights(
+    display: stylo::Display,
+    height: &stylo::Size,
+    min_height: &stylo::Size,
+) -> (taffy::Dimension, taffy::LengthPercentageAuto) {
+    let (h, min) = (self::dimension(height), self::min_size(min_height));
+    if display.inside() != stylo::DisplayInside::TableCell || h.is_auto() {
+        return (h, min);
+    }
+    if min.is_auto() || min == taffy::LengthPercentageAuto::length(0.0) {
+        // SAFETY: a height (length, percentage, calc or auto) is a valid minimum height.
+        (taffy::Dimension::auto(), unsafe { taffy::LengthPercentageAuto::from_raw(h.into_raw()) })
+    } else {
+        (taffy::Dimension::auto(), min)
+    }
+}
+
 pub fn to_taffy_style(style: &stylo::ComputedValues) -> taffy::Style<Atom> {
     let display = style.clone_display();
     let pos = style.get_position();
@@ -993,11 +1014,11 @@ pub fn to_taffy_style(style: &stylo::ComputedValues) -> taffy::Style<Atom> {
 
         size: taffy::Size {
             width: self::dimension(&pos.width),
-            height: self::dimension(&pos.height),
+            height: self::lfm_heights(display, &pos.height, &pos.min_height).0,
         },
         min_size: taffy::Size {
             width: self::min_size(&pos.min_width),
-            height: self::min_size(&pos.min_height),
+            height: self::lfm_heights(display, &pos.height, &pos.min_height).1,
         },
         max_size: taffy::Size {
             width: self::max_size(&pos.max_width),

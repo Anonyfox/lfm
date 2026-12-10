@@ -303,6 +303,16 @@ pub(crate) fn system_faces(names: &[&str]) -> Vec<std::path::PathBuf> {
     }).collect()
 }
 
+/// Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties): characters a renderer draws
+/// nothing for when the font has no glyph, so no font needs one - a soft hyphen, joiners,
+/// directional marks and isolates (U+2066), variation selectors, tags.
+fn default_ignorable(c: char) -> bool {
+    matches!(c as u32,
+        0xAD | 0x34F | 0x61C | 0x115F..=0x1160 | 0x17B4..=0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F
+        | 0x202A..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFF8
+        | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
+}
+
 /// What a page needs drawn beyond lfm's own font: nothing, the machine's symbol and script faces,
 /// or those and its emoji face. Read from the page's text and its stylesheets (`content: "↗"`), so a
 /// page lfm's font covers loads no system font (they are large: reading them costs more than
@@ -610,7 +620,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                         if let Some(first) = first.filter(|f| blitz_dom::lfm_fonts::declared(f)) {
                             let font = run.run().font();
                             let used = blitz_dom::lfm_fonts::family_of_blob(font.data.id());
-                            let visible = |c: &char| !c.is_whitespace() && !c.is_control() && !matches!(*c, '\u{FFFC}' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{AD}' | '\u{FE0F}');
+                            let visible = |c: &char| !c.is_whitespace() && !c.is_control() && *c != '\u{FFFC}' && !default_ignorable(*c);
                             let own = used.as_deref().is_some_and(|u| u.eq_ignore_ascii_case(&first));
                             // Drawn in another font: every character the run holds. Drawn in the
                             // family's own: the characters it has no glyph for (an empty box).

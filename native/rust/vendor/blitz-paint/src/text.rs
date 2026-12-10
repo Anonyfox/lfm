@@ -114,6 +114,7 @@ pub(crate) fn stroke_text<'a>(
     transform: Affine,
     options: TextPaintOptions,
     inline_root_id: NodeId,
+    text: Option<&str>,
     context: &mut DrawTextContext,
 ) {
     if !PAINT_TEXT.with(|p| p.get()) {
@@ -134,15 +135,10 @@ pub(crate) fn stroke_text<'a>(
     path_scratch.clear();
     deco_boxes.clear();
     run_records.clear();
-    // lfm: the inline root's text, for scenes that write it with the glyphs (`set_run_text`).
-    let root_text = if WANT_RUN_TEXT.with(|w| w.get()) {
-        doc.get_node(inline_root_id)
-            .and_then(|n| n.element_data())
-            .and_then(|e| e.inline_layout_data.as_ref())
-            .map(|t| t.text.as_str())
-    } else {
-        None
-    };
+    // lfm: the text the layout was built from (`text`: the inline root's, a list marker's, an
+    // input's), for scenes that write it with the glyphs (`set_run_text`). Each caller passes its own:
+    // a marker's clusters index the marker's text, not its list item's.
+    let root_text = if WANT_RUN_TEXT.with(|w| w.get()) { text } else { None };
 
     // Persistent stack mirroring the ancestor path (inline root -> current run's
     // node) as we walk the runs. The `text-decoration-*` properties are *not*
