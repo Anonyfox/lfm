@@ -134,9 +134,11 @@ Papers in mm: a4 210 × 297, letter 215.9 × 279.4, a5 148 × 210, half-letter 1
 157.5 × 210 (digital). Files: `<slug>-<edition>.pdf`, the slug folded from the name (ß → ss, ä → ae),
 at most 60 characters.
 
-Budget: a 72-page binder in two editions, cold, under 1 s (measured: 0.72 s); unchanged, under 50 ms,
-from memory in the process that made it (lfm dev, the agent's hook), keyed by the content of every
-file it is made from.
+Budget: a 72-page binder in two editions, cold, under 1 s; unchanged, under 50 ms, from memory in
+the process that made it (lfm dev, the agent's hook), keyed by the content of every file it is made
+from. `dune build @bench` holds it: a generated 73-page binder of tables in two editions, laid out,
+checked, printed and proven, 0.55 s cold (2026-12-11). The shop's binders: 72 pages × 2 in 0.8 s,
+136 × 2 in 1.6 s, linear in the pages.
 
 ## 6. Checks
 
@@ -195,6 +197,13 @@ Rules: `deliver.path` and `deliver.leak` (errors), `deliver.listing` and `delive
   equal to the shape of a real result. No Go seed parity: no printable in the corpus uses a generator.
 - The corpus: the 23 gastrorocket printables, ported to this format in a scratch copy, compile with only
   real findings; their page counts equal Go's PDFs, and their pages are compared with Go's PDFs.
+  Done 2026-12-11: each printable rendered by Go lfm itself (a scratch program run with `go build
+  -overlay`, nothing written to the Go tree), every edition's body as one branch of the template,
+  compiled by the rewrite. Every page count equals Go's in every edition. Each kind of finding was
+  checked against Go's PDFs: the engine gaps it showed are closed (table rows and columns, list
+  markers' text, default-ignorable characters) or named (multi-column layout, hyphenation); what
+  remains is real (text under 10 pt, a stylesheet that picks the wrong font for Arabic, ink 4.4 mm
+  from the edge as in Go's own PDF, words broken without a hyphen).
 - Every check: the smallest failing case and the nearest case that must stay quiet.
 - Fuzz the template with the printable functions. Budgets in the test names.
 

@@ -29,6 +29,10 @@ let temp name =
   Filename.concat (Filename.get_temp_dir_name ())
     (Printf.sprintf "lfm-bench-%s-%d" name (Unix.getpid ()))
 
+(* A page as lfm init writes it in spirit: a doctype, a head with the metadata, a main. *)
+let page_html =
+  {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|}
+
 (* One standalone page with CSS and JS (C1: one page, every check included, end to end within 50 ms). *)
 let page1 =
   let dir = temp "page" in
@@ -41,8 +45,7 @@ let page1 =
     {|{"title":"One page","description":"A page for the budget.","language":"en","url":"https://example.dev/"}|};
   write "page.css" "main{display:grid;gap:1rem;& h1{margin:0}}";
   write "page.js" "document.body.dataset.ready = '1';";
-  write "page.html"
-    {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|};
+  write "page.html" page_html;
   dir
 
 (* A 64×48 PNG, generated once: bench/budgets.ml has no encoder of its own. *)
@@ -94,6 +97,31 @@ let site150 =
   done;
   dir
 
+(* A generated printable binder (rewrite/printable.md 5): 72 pages of forms in two editions, every
+   page laid out, checked, printed to PDF and proven, cold within 1 s. Twelve months of six pages
+   each, a 31-row table on every page, numbered and referenced from the contents. *)
+let binder =
+  let dir = temp "binder" in
+  let write f s =
+    let p = Filename.concat dir f in
+    let rec mk d =
+      if not (Sys.file_exists d) then (
+        mk (Filename.dirname d);
+        Sys.mkdir d 0o755)
+    in
+    mk (Filename.dirname p);
+    Out_channel.with_open_bin p (fun oc -> output_string oc s)
+  in
+  write "lfm.json"
+    {|{"title":"Kitchen binder","description":"A binder for the budget.","language":"en","url":"https://example.dev/","deliverables":{"printable":{"papers":["a4"],"variants":{"ink":["color","ink-saver"]},"version":"1","path":"k7m2xq9vbp4tw8rn5hcd"}}}|};
+  write "page.html" page_html;
+  write "deliverables/printable/printable.css"
+    "body{font:10pt/1.35 sans-serif;color:#111}h1{font-size:20pt;margin:0 0 3mm}h2{font-size:13pt;margin:0 0 2mm}table{border-collapse:collapse;width:100%}th,td{border:0.75pt solid #555;padding:0.6mm 2mm;text-align:left;height:6.2mm}th{background:#eee}.ink-saver th{background:none}footer{position:absolute;bottom:var(--safe);left:var(--safe);right:var(--safe);display:flex;justify-content:space-between;font-size:10pt}";
+  write "deliverables/printable/printable.html"
+    {|<section data-part="Contents" id="contents"><h1>Kitchen binder</h1>{% for month in calendar("2027").months %}<p>{{ month.name }}: page <span class="page-ref" data-ref="{{ month.id }}"></span></p>{% endfor %}<footer><span>Kitchen binder</span><span class="page-number"></span></footer></section>
+{% for month in calendar("2027", months=12).months %}{% for log in ["Fridges", "Freezers", "Deliveries", "Cleaning", "Hot holding", "Notes"] %}<section data-part="{{ month.name }}"{% if loop.first %} id="{{ month.id }}"{% endif %}><h2>{{ log }} · {{ month.name }} {{ month.year }}</h2><table><tr><th>Day</th><th>Reading</th><th>Time</th><th>Initials</th><th>Action</th></tr>{% for day in month.days %}<tr><td>{{ day.day }}</td><td></td><td></td><td></td><td></td></tr>{% endfor %}</table><footer><span>Kitchen binder · {{ log }}</span><span><span class="page-number"></span> / <span class="page-count"></span></span></footer></section>{% endfor %}{% endfor %}|};
+  dir
+
 (* Cold, as C1 measures: no persistent cache and no previous output before each run. *)
 let cold dir out () =
   rm_rf (Filename.concat dir ".lfm");
@@ -111,6 +139,7 @@ let budgets =
        warm path that does cold work (images probed and encoded again); the media test checks the
        index itself. *)
     ("compile a 150-page site, warm", [ "compile"; site150 ], 500., ignore);
+    ("compile a 73-page binder, 2 editions", [ "compile"; binder ], 1000., cold binder "output");
   ]
 
 (* One measurement: warm-up runs, then the median of many, each after [before] (outside the time). *)
