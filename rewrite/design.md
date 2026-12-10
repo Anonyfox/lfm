@@ -1774,14 +1774,18 @@ Today: Go templates with `.Edition.Is`, `.Option`, `.Data` (from `data/*.json`),
 `bingo`, `wordsearch`, `sudoku`, `maze`) and helpers (`seq`, `chunk`, `dict`, arithmetic). Section 5.4 has
 no functions, and 5.5 has no raw markup.
 
-- `printable.html` is Jinja like every template. Its context adds `edition` (size and variant, with
-  tests such as `edition is size("a4")`) and the printable's data from `deliverables/printable/data/`,
-  which stays because it is deliverable data, not page data.
+- `printable.html` is Jinja like every template. Its context adds `edition` (paper and each variant axis by
+  name: `edition.paper.key`, `edition.ink`; the `<html>` element carries them as classes, so most
+  variants are plain CSS) and the printable's data from `deliverables/printable/data/`, which stays
+  because it is deliverable data, not page data.
 - Printables, and only printables, get a fixed set of seeded generator functions with the same
   guarantees as today. Their SVG is a typed value lfm produced, so it prints unescaped without any `safe`
   filter.
 - `range(n)` and the arithmetic printables need are allowed there too. Limits stay (range ≤ 10000,
   64 MB, 10 s per edition).
+- Refit 2026-12-10, no Go compatibility: the printable's own `concept.md` goes (parts and page counts are
+  read from the pages; editions are `papers` and `variants` in config), every top-level `<section>` is a
+  page, and every print check runs on every build. The full spec is `rewrite/printable.md`.
 
 #### Markdown — Decided (2026-12-06)
 
