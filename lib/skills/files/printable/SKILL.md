@@ -1,0 +1,201 @@
+---
+name: lfm-printable
+description: Plans, builds and ships a printable as the deliverable of an lfm page - planners, trackers, binders of forms and checklists, party games, bingo, puzzle packs and worksheets written as one HTML template of fixed-size pages, laid out for every paper size and variant, checked page by page, printed to tagged PDFs on every compile, sold behind a download page or packaged with listing images and guides for Etsy, Gumroad, Payhip and Ko-fi. Use when the product sold is a printable or a PDF for note apps, when asked to design, build, fix or extend one, or to list it in a shop. Not for the sales page itself, nor for ebooks, documents buyers edit, spreadsheets or decks; those have their own skills.
+license: MIT
+compatibility: Needs lfm, nothing else - layout, PDFs and their proof are built in. Uses web search and a browser when available, and asks the owner for what it cannot source.
+---
+
+# Build and ship a printable with lfm
+
+Buyers of printables judge two things: does it work the moment it prints or opens, and is it more
+complete and more useful than the ten listings beside it. Clipped edges, faint lines, wrong paper
+sizes, dead links and missing answer keys are what one-star reviews name. lfm lays out every page of
+every edition, checks each one as printed, writes the PDFs and proves them by rendering them back, on
+every compile. Your work goes into the content and the design.
+
+## Rules that always hold
+
+1. **The page's concept is the brief.** The printable is planned in the page's concept.md (lfm-design),
+   in its own section: the buyer's job, the parts with their page counts, the look. There is no second
+   plan file; the parts are read from the pages themselves.
+2. **Compute, never type.** Dates come from `calendar`, puzzles from the generators, page numbers from
+   `page-number` and `page-ref`, counts from `page-count` and `part-count`. Answer keys render from the
+   same call as their puzzle.
+3. **Every top-level `<section>` is one page.** Nothing outside a section prints; lfm writes the
+   document around the template.
+4. **Own or licensed only.** Your own art and SVG, fonts under the OFL in the printable's folder, no
+   characters, brands or franchise names (describe the game instead).
+5. **Promise only what the files hold.** Page counts, papers and parts in the listing and on the sales
+   page come from the build; lfm writes them into every store guide.
+6. **Ask the owner** for the price, the shop name and anything only they can decide. Never invent
+   reviews, sales counts or testimonials.
+
+## Before you start
+
+- Read the page's research (lfm-research): what buyers complain about in the printables they bought.
+  Search Etsy for the product and open the top five listings: what they include, their papers, their
+  photos, what reviews praise and blame. Plan to beat the best of them on completeness and use.
+- Create `deliverables/printable/[[.Printable.File]]` in the page folder. The compile picks it up; the
+  config is optional until you sell:
+
+```json
+"deliverables": {"printable": {"papers": ["a4", "letter"], "variants": {"ink": ["color", "ink-saver"]}, "version": "2027.1"}}
+```
+
+```text
+deliverables/printable/
+  [[.Printable.File]]   every page, one template for every edition
+  printable.css     the look, with @font-face for the fonts beside it
+  data/*.json       word lists, items, questions: data.<name>
+  images/ fonts/    anywhere inside the folder, linked relative to the file
+  [[.Listing.File]]        the shop listing, when it sells in shops
+```
+
+- Papers: [[.Printable.Papers]]. Ship A4 and Letter for paper (Europe prints A4, North America
+  Letter); the default is the page's region. `tablet` is the 3:4 page of e-ink tablets and iPads,
+  for linked planners.
+- `variants` are named axes: `{"ink": ["color", "ink-saver"]}`, `{"start": ["monday", "sunday"]}`. Each
+  paper times each variant value is one edition and one PDF.
+- The name is the page's `title` unless `name` is set; the language is the page's; `seller.name` in the
+  page or site config is printed as the author.
+
+## The template
+
+Jinja, as every lfm template, with components from the site's `_shared/`. What it sees:
+
+- `edition`: `key` (`a4-color`), `label`, `paper` (`key`, `width` and `height` in mm, `digital`) and each
+  axis by name (`edition.ink`). `<html>` carries the paper and every variant value as classes, so most
+  variants are CSS: `.ink-saver { --band: transparent }`. Test an axis in the template only when the
+  content differs: `{% if edition.start == "sunday" %}`.
+- `printable` (`name`, `version`, `seller`), `data` (each `data/*.json` by name), `page`, `site`.
+- Functions, positional arguments first, then named ones:
+  - `range(stop)`, `range(start, stop, step)`, and `items | batch(3)` for rows of three.
+  - `calendar("2027", months=12, start="monday")` or `calendar("2027-08", months=6)`: `weekdays`,
+    `months` (`id`, `name`, `short`, `number`, `year`, `rows` of weeks, `days`), `weeks` (`id`, `number`
+    as the ISO week, `days`), `days` (`id`, `date`, `day`, `weekday`, `week`, `in_range`). Ids to link:
+    `m2027-08`, `w2027-31`, `d2027-08-01`. Names in the page's language.
+  - `bingo(items, count, size=5, free=true, seed=1)`: `cards` (`number`, `rows`, the free centre `""`),
+    `calls`, `first_win` (the call a first line typically completes on: print it as the host's tip).
+  - `wordsearch(words, size=15, difficulty="medium", seed=1)`: `rows` of cells (`letter`, `hit` for the
+    key), `words`, `found`. Easy reads right and down, medium adds diagonals, hard every direction.
+  - `sudoku(difficulty="medium", seed=1)`: `puzzle`, `solution` (rows, `0` empty), `clues`.
+  - `maze(width, height, seed=1)`: `svg` and `solved`, markup to print with `safe`.
+  - Same arguments, same result everywhere; change the seed for a new puzzle. Every result is proven
+    (one sudoku solution, every word once, a perfect maze) or the build fails.
+- Computed numbers, filled per edition: `<span class="page-number"></span>`,
+  `<span class="page-count"></span>`, `<span class="part-count"></span>`, and
+  `<span class="page-ref" data-ref="temps"></span>` (or `<a class="page-ref" href="#temps">`) for the page
+  an id is on. Every `href="#id"` becomes a link in the PDF.
+- `data-part="Temperatures"` on a section starts a part; following pages belong to it until the next
+  name, and repeating the name continues it, so a loop may mark every page. Parts become the PDF's
+  bookmarks, the listing images and the facts. Pages before the first part are front matter.
+- `data-cut` on a page buyers cut out (cards, signs, labels): keep them few and draw dashed cut lines.
+  `data-bleed` on an element whose background runs to the paper's edge.
+
+A part of one page per month, each page numbered, linked from the contents by its id:
+
+```html
+{% for month in calendar("2027").months %}
+<section data-part="Temperatures" id="{{ month.id }}">
+  <h2>{{ month.name }} {{ month.year }}</h2>
+  <table class="log">{% for day in month.days %}<tr><td>{{ day.day }}</td><td></td><td></td></tr>{% endfor %}</table>
+  <footer>{{ printable.name }} · <span class="page-number"></span> / <span class="page-count"></span></footer>
+</section>
+{% endfor %}
+```
+
+## The page box
+
+lfm makes every section exactly one page of the edition's paper, with the [[.Printable.Safe]] mm safe
+margin that printers cut or skip as padding (`var(--safe)`), `overflow: hidden` and
+`position: relative`; `display` is yours (grid and flex both work). Keep content in the padding; a
+frame goes on an inner element. Sizes in mm: A4 210 × 297, Letter 215.9 × 279.4, A5 148 × 210,
+half-letter 139.7 × 215.9, tablet 157.5 × 210. Tablet pages hold less: reduce, never shrink.
+
+What the checks hold every page to:
+
+- Text at least [[.Printable.PaperText]] pt on paper and [[.Printable.TabletText]] pt on the tablet,
+  labels, table headers and footers included. Size the type scale from that floor, not from screens.
+- Lines at least [[.Printable.Line]] pt and darker than 35 % grey on what they are printed on.
+  Writing lines, dot grids and checkboxes are real borders or SVG; CSS gradients print uneven.
+- Contrast on the painted ground, bands and covers included. Ink-saving editions drop flood fills and
+  tints and keep the structure.
+- Images at 300 dpi for their printed size (150 is the floor); every glyph from a font of the
+  printable; every link and `page-ref` to an id that exists, each id once.
+
+## The loop
+
+1. `lfm compile` (or keep `lfm dev` running). Every compile renders every edition, lays it out,
+   checks each page, writes the PDFs and proves them. A printable of 70 pages takes about a second;
+   an unchanged one is answered from memory.
+2. Fix every finding. Findings are grouped by the template line with the pages they are on;
+   `lfm rules printable.overflow` explains a rule. Overflow means the content needs another page, a
+   smaller block or fewer rows, not smaller text.
+3. **Look at every page.** The compile line names the folder the PDFs are in;
+   `lfm tools shot <file>.pdf -o pages/` paints every page as a viewer shows it (add `--scale 2` to
+   read small type). Open the pages and judge them as the buyer will:
+   - Does each page do its job at a glance: where to write, how much room, what comes next?
+   - Is the space used: no half-empty pages, no crammed ones, rows tall enough to write in by hand
+     (at least 7 mm), boxes wide enough for what goes in them?
+   - Do words break inside themselves in narrow columns? Widen the column or shorten the label.
+   - Does every key match its puzzle? Solve one of each kind yourself.
+   - Is the look one system: one type scale, one accent, the same header and footer on every page?
+4. Repeat until the compile reports no finding and every page holds up.
+
+What the best sellers include, by kind:
+
+- **Planner or tracker**: cover, how to start, contents with page numbers, year, months, weeks,
+  trackers, notes; dated and undated; Monday and Sunday start (German: Monday and ISO weeks). The
+  tablet edition links every day to its week and month and back, with month tabs on every page.
+- **Binder of forms**: a start page that says what to fill first, one form per job with its rule
+  quoted, enough rows for its period (a month of daily checks has 31), the sources cited small.
+- **Escape room or mystery game**: a quick-details block on the cover (ages, players, time, setup),
+  story, 8 to 12 puzzles of at least five kinds, a final puzzle that combines earlier answers, hint
+  cards in three levels, a host guide with solutions, invitations, a certificate; at most four pages
+  to cut.
+- **Party game bundle**: the exact game count, each game full page and as cards, an answer key for
+  every game with answers.
+- **Bingo**: 30 to 50 unique cards, calling cards, a rules page with the `first_win` tip. **Puzzle
+  pack**: three difficulties, one puzzle per page, solutions at the back.
+- **Every product**: cover first, a guide page (print at 100 %, which pages want colour or card, the
+  licence), contents, keys at the back, a footer with the name and page number.
+
+## Selling
+
+`sell` decides how buyers get the files:
+
+- `page` (the default): the PDFs and a download page land in the output at `path`, a folder of at
+  least [[.Deliver.MinPath]] lowercase letters and digits; the compile's fix prints a new one. The
+  checkout's success URL points there; no page, sitemap or link may show it.
+- `shops`: the distribution folder (never deployed) gets the PDFs, the listing images, a guide per
+  store in `stores/`, a README, and a ZIP per paper when Etsy's [[.Shops.EtsyFiles]] files do not hold
+  them. Once a listing is live, the page's offer links to it.
+- `bundle`: the files and facts go to the page's bundle.
+- `offer` names the page's offer whose price the listing states.
+
+For shops, write [[.Listing.File]] beside the template, exactly in this format:
+
+```markdown
+# Listing: <product name>
+## Title
+<what it is, for whom, the papers; the words buyers search first; up to [[.Listing.MaxTitle]] characters>
+## Description
+<the buyer's situation in their words, then the contents as a list, papers, that nothing is shipped, the licence; at least [[.Listing.MinDescription]] characters, no links or emails>
+## Tags
+- <up to [[.Listing.MaxTags]] phrases buyers type, each at most [[.Listing.MaxTag]] characters>
+## Price
+<12.00 EUR, the same as the page's offer>
+## AI
+- Text: <none | assisted | generated>
+- Images: <none | assisted | generated>
+- Tools: <the AI tools used>
+- Statement: <one sentence stores show about the AI use>
+```
+
+- lfm paints up to [[.Printable.MaxImages]] listing images from the printed pages: the cover alone
+  first, everything included, one per part, each paper at true scale. Part names caption them, so
+  name parts for buyers. Look at every image in the package's `images/`.
+- Hand the owner the README: accounts, prices, tax and uploads are theirs. With a browser and their
+  permission you may fill a shop's form from its guide.
+- A seasonal product sells from six to eight weeks before its date; a German edition of a proven
+  product is its own listing at a German price.

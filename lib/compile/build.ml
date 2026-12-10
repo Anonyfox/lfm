@@ -6,9 +6,16 @@ open Lfm_site
 type output = Output.t
 type config = Settings.t
 
+type deliverable = {
+  kind : string;
+  name : string;
+  editions : (string * int) list;
+  folder : string option;
+}
+
 type result = {
   pages : int;
-  deliverables : (string * string * (string * int) list) list;
+  deliverables : deliverable list;
   outputs : output list;
   distribution : output list;
   findings : Diagnostic.t list;
@@ -583,12 +590,27 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     pages = List.length scope;
     deliverables =
       List.map
-        (fun (_, (t : Lfm_printable.Deliverable.t), _) ->
-          ( "printable",
-            t.built.name,
-            List.map
-              (fun (e : Lfm_printable.Build.edition) -> (e.edition.label, List.length e.pages))
-              t.built.editions ))
+        (fun (_, (t : Lfm_printable.Deliverable.t), (sold : Lfm_printable.Sell.t)) ->
+          let pdf_in dir files =
+            List.find_map
+              (fun (f, _) ->
+                if Filename.check_suffix f ".pdf" then
+                  Some (Filename.concat dir (Filename.dirname f))
+                else None)
+              files
+          in
+          {
+            kind = "printable";
+            name = t.built.name;
+            editions =
+              List.map
+                (fun (e : Lfm_printable.Build.edition) -> (e.edition.label, List.length e.pages))
+                t.built.editions;
+            folder =
+              (match pdf_in (output_dir project) sold.output with
+              | Some _ as f -> f
+              | None -> pdf_in (distribution_dir project) sold.distribution);
+          })
         printables;
     outputs;
     distribution;

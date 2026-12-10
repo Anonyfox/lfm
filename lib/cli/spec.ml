@@ -243,16 +243,19 @@ let commands =
                  "lfm tools slop chapter-*.md --lang de";
                  "pbpaste | lfm tools slop -";
                ];
-           act "shot" "Screenshots without a browser: full pages, or every screen of a scroll"
+           act "shot"
+             "Screenshots without a browser: full pages, every screen of a scroll, or a PDF's pages"
              (Tools Shot) ~args:[ page ]
              ~flags:[ out; widths; scroll; dark; reduced; no_scripts; scale; origin; base ]
              ~help:
                "The full page at phone, tablet and desktop width by default, painted as a visitor \
                 leaves it after scrolling through, so content revealed on scroll shows. PNG, JPEG \
-                or WebP by the file name's extension."
+                or WebP by the file name's extension. A PDF gives every page as a reader's viewer \
+                shows it, at 96 dpi (192 with --scale 2)."
              ~examples:
                [
                  "lfm tools shot page.html -o shots/";
+                 "lfm tools shot plan-a4.pdf -o pages/";
                  "lfm tools shot https://example.com/ --width phone -o phone.png";
                  "lfm tools shot page.html --scroll -o frames/";
                ];

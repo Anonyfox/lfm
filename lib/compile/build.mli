@@ -7,11 +7,19 @@ type output = Output.t
 type config = Settings.t
 (** What a page's config sets for the checks. *)
 
+type deliverable = {
+  kind : string;  (** [printable] *)
+  name : string;
+  editions : (string * int) list;
+      (** Each edition's label with its page count; none when its template could not render. *)
+  folder : string option;
+      (** Where its files land on publish: the download folder in the output, or its package in the
+          distribution; [None] when it made none. *)
+}
+
 type result = {
   pages : int;  (** Pages compiled: the ones in scope. *)
-  deliverables : (string * string * (string * int) list) list;
-      (** Each deliverable built for those pages (6.6): its kind ([printable]), its name, and each
-          edition's label with its page count; no editions when its template could not render. *)
+  deliverables : deliverable list;  (** Each deliverable built for those pages (6.6). *)
   outputs : output list;
   distribution : output list;
       (** Store packages (6.6): written to {!distribution_dir}, never deployed. *)

@@ -266,6 +266,7 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
               "Write --scale 2 for sharp images, --scale 1 for small ones."
         | w, _
           when out = Some "-"
+               && (not (T.Shot.is_pdf (input p)))
                && (Args.has p Spec.scroll || match w with Some (Ok [ _ ]) -> false | _ -> true) ->
             usage_error ~json "shot" "-o - takes one image, and this makes several."
               "Give one --width without --scroll (--width phone -o -), or name a folder with -o."

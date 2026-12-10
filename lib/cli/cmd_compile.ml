@@ -51,11 +51,14 @@ let run ~json (p : Args.parsed) =
             ( "deliverables",
               `List
                 (List.map
-                   (fun (kind, name, editions) ->
+                   (fun ({ kind; name; editions; folder } : Lfm_compile.Build.deliverable) ->
                      `Assoc
                        [
                          ("kind", `String kind);
                          ("name", `String name);
+                         ( "folder",
+                           match folder with Some f -> `String (Render.relative f) | None -> `Null
+                         );
                          ( "editions",
                            `List
                              (List.map
@@ -148,12 +151,13 @@ let run ~json (p : Args.parsed) =
   (* Each deliverable with its editions' pages: what the build made, findings or not. *)
   let made =
     List.map
-      (fun (kind, name, editions) ->
-        Printf.sprintf "%s  %s%s" kind name
+      (fun ({ kind; name; editions; folder } : Lfm_compile.Build.deliverable) ->
+        Printf.sprintf "%s  %s%s%s" kind name
           (String.concat ""
              (List.map
                 (fun (label, pages) -> Printf.sprintf " · %s %s" label (plural pages "page"))
-                editions)))
+                editions))
+          (match folder with Some f -> " · " ^ Render.relative f ^ "/" | None -> ""))
       s.deliverables
   in
   let body = lines (lighthouse @ made @ held @ unhooked @ shown_notes) in

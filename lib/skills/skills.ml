@@ -48,6 +48,22 @@ let data ~version =
     (".Design.MinSpine", string_of_int CC.min_spine);
     (".Design.MinColors", string_of_int CC.min_colors);
     (".Design.MinCopy", string_of_int CC.min_copy);
+    (".Printable.File", Lfm_printable.Build.file);
+    (".Printable.Safe", Json.shortest_float Lfm_printable.Build.safe_mm);
+    ( ".Printable.Papers",
+      String.concat ", "
+        (List.map (fun (p : Lfm_printable.Edition.paper) -> p.key) Lfm_printable.Edition.papers) );
+    (".Printable.PaperText", Json.shortest_float (Lfm_printable.Layout.min_text_pt ~digital:false));
+    (".Printable.TabletText", Json.shortest_float (Lfm_printable.Layout.min_text_pt ~digital:true));
+    (".Printable.Line", Json.shortest_float Lfm_printable.Layout.min_line_pt);
+    (".Printable.MaxImages", string_of_int Lfm_printable.Listing.max_images);
+    (".Deliver.MinPath", string_of_int Lfm_deliver.Path.min_length);
+    (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);
+    (".Listing.File", Lfm_deliver.Shop_listing.file);
+    (".Listing.MaxTitle", string_of_int Lfm_deliver.Shop_listing.max_title);
+    (".Listing.MinDescription", string_of_int Lfm_deliver.Shop_listing.min_description);
+    (".Listing.MaxTags", string_of_int Lfm_deliver.Shop_listing.max_tags);
+    (".Listing.MaxTag", string_of_int Lfm_deliver.Shop_listing.max_tag);
   ]
 
 (* Every [[key]] replaced by its value; an unknown key is an error, as a typo must never ship. *)

@@ -122,8 +122,9 @@ Every build, in process, no browser, no flags; only changed printables do work.
    `printable.proof` when more than 0.2 % of a page differs. What PDF cannot show (a mask) is found
    here.
 7. **Listing images** when it sells in shops (section 7), painted from the pages the PDF writer
-   recorded. Page previews are not made on every build: `lfm dev` links the PDFs, which every
-   viewer shows.
+   recorded. Page previews are not made on every build: the compile line names the folder the PDFs
+   are in, `lfm dev` links them, and `lfm tools shot <pdf> -o pages/` paints every page as a viewer
+   shows it, for an agent to look at.
 8. **Publish** with the rest of the build, atomically: PDFs and the download page at `path` in the
    output, store packages in the distribution (`distribution/` beside a standalone page,
    `_distribution/` at a site's root; never deployed). `/_dev/` links each download page with its

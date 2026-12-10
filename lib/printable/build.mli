@@ -42,7 +42,8 @@ val file : string
 val folder : string -> string
 (** A page folder's printable folder. *)
 
-val build : ?par:Lfm_par.t -> input -> t
+val build : ?par:Lfm_par.t -> ?max_bytes:int -> input -> t
+(** [max_bytes]: what one edition may render before it is stopped (default 64 MiB). *)
 
 val base_css : Edition.t -> string
 (** What every edition's document starts with: each top-level section exactly one page of the paper,

@@ -6,7 +6,7 @@ open Lfm_site
 
 type summary = {
   pages : int;
-  deliverables : (string * string * (string * int) list) list;
+  deliverables : Build.deliverable list;
   findings : Diagnostic.t list;
   published : string list;
   encoded : int;

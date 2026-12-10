@@ -250,6 +250,7 @@ lfm tools shot page.html -o shots/
 lfm tools shot https://example.com/ --width phone -o phone.png
 lfm tools shot https://example.com/ --scroll -o frames/
 lfm tools shot page.html --dark --width desktop -o - | imgcat
+lfm tools shot plan-a4.pdf -o pages/
 ```
 
 - **Default** (decided 2026-12-09): **the full page at phone, tablet and desktop**, written to the
@@ -279,6 +280,10 @@ lfm tools shot page.html --dark --width desktop -o - | imgcat
   - The scripts respond at each position: reveals, sticky headers, lazy images.
   - Named `<width>-<offset>.jpg`, in folders per width with several widths.
 - **`--dark`**, **`--reduced-motion`** and **`--no-scripts`**: the page as those visitors see it.
+- **A PDF** (decided 2026-12-10, for every PDF deliverable): `lfm tools shot plan-a4.pdf -o pages/`
+  writes every page as `page-01.png` on, rendered by hayro as a reader's viewer shows it (the
+  renderer that proves lfm's own PDFs), at 96 dpi, 192 with `--scale 2`; one file with `-o` only for
+  a one-page PDF. It is how an agent looks at what the buyer gets: 72 A4 pages in about 50 ms.
 - **Honesty**: where the page uses something lfm's engine does not draw exactly yet, the summary names
   it (for example `areas lfm cannot render exactly: 3D transforms in .card`), as `check` does.
 - **Fonts as browsers match them** (built 2026-12-09, found on Horizon): a face set is chosen by

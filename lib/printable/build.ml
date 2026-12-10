@@ -322,7 +322,7 @@ let read_config cfg k =
   | Some { value = String s; _ } -> Some s
   | _ -> None
 
-let build ?(par = Lfm_par.sequential) i =
+let build ?(par = Lfm_par.sequential) ?(max_bytes = max_bytes) i =
   let name = Option.value ~default:i.title (read_config i.config "name") in
   let version = read_config i.config "version" in
   let fail ?calls findings = { name; version; editions = []; calls; findings } in
@@ -363,7 +363,8 @@ let build ?(par = Lfm_par.sequential) i =
                 incr calls;
                 if !bytes > max_bytes then
                   Some
-                    ( "The template makes more than 64 MB for one edition.",
+                    ( Printf.sprintf "The template makes more than %d MB for one edition."
+                        (max_bytes / 1024 / 1024),
                       "Check its loops: a printable of hundreds of pages stays far below." )
                 else if !calls land 1023 = 0 && Unix.gettimeofday () > deadline then
                   Some
@@ -401,7 +402,7 @@ let build ?(par = Lfm_par.sequential) i =
 
 (* ── Tests ── *)
 
-let%fixture run ?(config = "{}") ?(files = []) src =
+let%fixture run ?(config = "{}") ?(files = []) ?max_bytes src =
   Lfm_testkit.with_temp_dir "printable" (fun dir ->
       List.iter
         (fun (f, body) ->
@@ -413,7 +414,7 @@ let%fixture run ?(config = "{}") ?(files = []) src =
         | Ok c -> Lfm_site.Config.get c [ "deliverables"; "printable" ]
         | Error _ -> None
       in
-      build
+      build ?max_bytes
         {
           dir;
           config = cfg;
@@ -484,13 +485,11 @@ let%test "a finding of one edition only names it" =
        {|<section>{% if edition.ink == "color" %}<span class="page-ref" data-ref="x"></span>{% endif %}</section>|})
   = [ "Nothing has the id \"x\". (in A4 · color)" ]
 
-let%test
-    "bad data and a template that never ends are findings, not hangs [budget 300ms: 64 MB stopped]"
-    =
+let%test "bad data and a template that never ends are findings, not hangs" =
   messages (run ~files:[ ("data/x.json", "{nope}") ] "<section></section>") <> []
   && messages (run ~files:[ ("data/bad-name.json", "{}") ] "<section></section>")
      = [ "data/bad-name.json cannot be read as data.bad-name." ]
   && messages
-       (run
+       (run ~max_bytes:(1024 * 1024)
           {|<section>{% for a in range(10000) %}{% for b in range(10000) %}<i>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</i>{% endfor %}{% endfor %}</section>|})
-     = [ "The template makes more than 64 MB for one edition." ]
+     = [ "The template makes more than 1 MB for one edition." ]

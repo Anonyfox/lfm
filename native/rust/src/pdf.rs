@@ -596,6 +596,46 @@ fn differing(g: &[u8], gw: usize, gh: usize, want: &[u8], w: usize, h: usize) ->
     if bw * bh == 0 { 1.0 } else { differ as f32 / (bw * bh) as f32 }
 }
 
+#[derive(Deserialize)]
+struct PagesRequest { pdf_blob: Blob, scale: f32, format: String, quality: u8 }
+
+#[derive(Serialize)]
+struct PagesResponse { pages: Vec<PageOut> }
+
+#[derive(Serialize)]
+struct PageOut { width: u32, height: u32, image_blob: Blob }
+
+/// Any PDF's pages as images, as hayro renders them: what a reader's viewer shows. `scale` is
+/// device pixels per CSS pixel (96 per inch).
+pub fn pages(frame: &Frame) -> Result<Vec<u8>, String> {
+    use hayro::hayro_syntax::Pdf;
+    let req: PagesRequest = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
+    let data = Arc::new(frame.blob(req.pdf_blob)?.to_vec());
+    let open = || Pdf::new(hayro::hayro_syntax::PdfData::from(data.clone())).map_err(|e| format!("this is no PDF lfm can read: {e:?}"));
+    let n = open()?.pages().len();
+    let cores = std::thread::available_parallelism().map(|c| c.get()).unwrap_or(4);
+    let size = n.div_ceil(cores * 2).max(1);
+    let runs: Vec<std::ops::Range<usize>> = (0..n).step_by(size).map(|s| s..(s + size).min(n)).collect();
+    let scale = req.scale / PT_PER_PX;
+    let parts = par_map(&runs, |run| -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
+        let doc = open()?;
+        let cache = hayro::RenderCache::new();
+        let settings = hayro::hayro_interpret::InterpreterSettings::default();
+        let px = hayro::PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
+        doc.pages().iter().skip(run.start).take(run.len()).map(|page| {
+            let got = hayro::render(page, &cache, &settings, &hayro::RenderSettings::default(), &px);
+            let (w, h) = (got.width() as u32, got.height() as u32);
+            let rgb: Vec<u8> = got.data_as_u8_slice().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+            Ok((w, h, crate::frames::encode(&req.format, req.quality, w, h, &rgb)?))
+        }).collect()
+    }, |_, m| Err(format!("rendering failed: {m}")));
+    let mut images = Vec::with_capacity(n);
+    for p in parts { images.extend(p?); }
+    let mut w = Writer::default();
+    let response = PagesResponse { pages: images.iter().map(|(pw, ph, b)| PageOut { width: *pw, height: *ph, image_blob: w.place(b.len()) }).collect() };
+    w.finish(&response, images.iter().map(|(_, _, b)| b.as_slice()))
+}
+
 pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     prefs();

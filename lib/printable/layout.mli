@@ -7,6 +7,12 @@ val origin : string
 
 val px_per_mm : float
 
+val min_text_pt : digital:bool -> float
+(** The smallest text that prints legibly: 10 pt on paper, 12 pt on the tablet. *)
+
+val min_line_pt : float
+(** The thinnest line printers keep: 0.5 pt. *)
+
 type laid = {
   edition : Build.edition;
   doc : Lfm_native.Style.doc;

@@ -227,48 +227,131 @@ let image_json ((p : F.page), w, path, _, full) =
         [ ("pixels", `List [ `Int x.width; `Int x.height ]); ("cut", `Bool x.cut) ]
     | None -> [])
 
+(* A PDF: every page as a reader's viewer shows it, at 96 dpi times [scale]. *)
+let is_pdf input =
+  String.lowercase_ascii (Filename.extension input) = ".pdf" && not (Input.is_url input)
+
+let pdf_pages ?(scale = 1.) ~t0 ~pipes ~fail ~out input =
+  let several = "Name a folder with -o (pages/): this PDF has several pages." in
+  match (target_of ~several:false out, Fs.read input) with
+  | Error ds, _ -> fail ds "say where the images go with -o"
+  | _, None ->
+      fail
+        [
+          Rule.report Tool_rules.input (input ^ " cannot be read.")
+            ~fix:"Give the path of a PDF file.";
+        ]
+        "give lfm tools shot a PDF that exists"
+  | Ok target, Some bytes -> (
+      let format = match target with `File (_, f) | `Stdout f -> f | `Dir _ -> `Png in
+      match Lfm_native.Print.pages ~scale ~format bytes with
+      | Error e ->
+          fail
+            [
+              Rule.report Tool_rules.input (input ^ ": " ^ e) ~fix:"Give lfm tools shot a PDF file.";
+            ]
+            "give lfm tools shot a PDF it can read"
+      | Ok pages -> (
+          let n = List.length pages in
+          let digits = String.length (string_of_int n) in
+          let named =
+            List.mapi
+              (fun i (p : Lfm_native.Print.page) ->
+                let path =
+                  match target with
+                  | `Dir d ->
+                      Filename.concat d (Printf.sprintf "page-%0*d%s" digits (i + 1) (ext format))
+                  | `File (f, _) -> f
+                  | `Stdout _ -> "-"
+                in
+                (path, p))
+              pages
+          in
+          match target with
+          | (`File _ | `Stdout _) when n <> 1 ->
+              fail
+                [
+                  Rule.report Tool_rules.output
+                    (Printf.sprintf "%s has %d pages, and -o names one image." input n)
+                    ~fix:several;
+                ]
+                "name a folder with -o"
+          | _ ->
+              Tool.make ~pipes
+                ~body:
+                  (List.map
+                     (fun (path, (p : Lfm_native.Print.page)) ->
+                       Printf.sprintf "%s %d×%d px" (Filename.basename path) p.width p.height)
+                     named)
+                ~payload:
+                  (Tool.Files
+                     (List.map (fun (path, (p : Lfm_native.Print.page)) -> (path, p.image)) named))
+                (Report.make "tools shot"
+                   ~headline:
+                     (Printf.sprintf "painted %d page%s of %s in %.0f ms" n
+                        (if n = 1 then "" else "s")
+                        (Human.relative input)
+                        ((Unix.gettimeofday () -. t0) *. 1000.))
+                   ~data:
+                     [
+                       ( "images",
+                         `List
+                           (List.mapi
+                              (fun i (path, (p : Lfm_native.Print.page)) ->
+                                `Assoc
+                                  [
+                                    ("page", `Int (i + 1));
+                                    ("path", `String path);
+                                    ("pixels", `List [ `Int p.width; `Int p.height ]);
+                                  ])
+                              named) );
+                     ]
+                   ~next:"look at the images")))
+
 let run ~par ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = false) ?(dark = false)
     ?(reduced = false) ?(scripts = true) ?scale ?out input =
   let t0 = Unix.gettimeofday () in
   let pipes = out = Some "-" in
   let fail ds next = Tool.failed ~pipes "tools shot" ds ~next in
-  match target_of ~several:(scroll || List.length widths > 1) out with
-  | Error ds -> fail ds "say where the images go with -o"
-  | Ok target -> (
-      match Input.pages ?origin ?base input with
-      | Error ds -> fail ds "give lfm tools shot a page, a folder, a URL or -"
-      | Ok (site, notes) ->
-          let many = List.length site.pages > 1 in
-          let format = match target with `File (_, f) | `Stdout f -> f | `Dir _ -> `Png in
-          let painted = paint ~scroll ~dark ~reduced ~scripts ?scale ~format site widths in
-          let images = images_of ~scroll ~many ~format target painted in
-          let failed = engine_errors painted and cut, gaps = warnings ~par ~many site images in
-          let headline =
-            Printf.sprintf "%s %s in %.0f ms"
-              (if scroll then "painted the scroll of" else "painted")
-              (if many then Printf.sprintf "%d pages" (List.length site.pages)
-               else
-                 match site.pages with
-                 | [ p ] ->
-                     if Input.is_url p.file || input = "-" then
-                       if input = "-" then "stdin" else p.served
-                     else Human.relative input
-                 | _ -> input)
-              ((Unix.gettimeofday () -. t0) *. 1000.)
-          in
-          let next =
-            if failed <> [] then "report the failure to lfm"
-            else if gaps <> [] then
-              "look at the named areas in a browser too; everything else is as browsers draw it"
-            else "look at the images"
-          in
-          Tool.make ~pipes
-            ~body:(summary ~scroll ~many painted images @ notes)
-            ~payload:(Tool.Files (List.map (fun (_, _, path, bytes, _) -> (path, bytes)) images))
-            (Report.make "tools shot" ~headline
-               ~findings:(failed @ cut @ gaps)
-               ~data:[ ("images", `List (List.map image_json images)) ]
-               ~next))
+  if is_pdf input then pdf_pages ?scale ~t0 ~pipes ~fail ~out input
+  else
+    match target_of ~several:(scroll || List.length widths > 1) out with
+    | Error ds -> fail ds "say where the images go with -o"
+    | Ok target -> (
+        match Input.pages ?origin ?base input with
+        | Error ds -> fail ds "give lfm tools shot a page, a folder, a URL or -"
+        | Ok (site, notes) ->
+            let many = List.length site.pages > 1 in
+            let format = match target with `File (_, f) | `Stdout f -> f | `Dir _ -> `Png in
+            let painted = paint ~scroll ~dark ~reduced ~scripts ?scale ~format site widths in
+            let images = images_of ~scroll ~many ~format target painted in
+            let failed = engine_errors painted and cut, gaps = warnings ~par ~many site images in
+            let headline =
+              Printf.sprintf "%s %s in %.0f ms"
+                (if scroll then "painted the scroll of" else "painted")
+                (if many then Printf.sprintf "%d pages" (List.length site.pages)
+                 else
+                   match site.pages with
+                   | [ p ] ->
+                       if Input.is_url p.file || input = "-" then
+                         if input = "-" then "stdin" else p.served
+                       else Human.relative input
+                   | _ -> input)
+                ((Unix.gettimeofday () -. t0) *. 1000.)
+            in
+            let next =
+              if failed <> [] then "report the failure to lfm"
+              else if gaps <> [] then
+                "look at the named areas in a browser too; everything else is as browsers draw it"
+              else "look at the images"
+            in
+            Tool.make ~pipes
+              ~body:(summary ~scroll ~many painted images @ notes)
+              ~payload:(Tool.Files (List.map (fun (_, _, path, bytes, _) -> (path, bytes)) images))
+              (Report.make "tools shot" ~headline
+                 ~findings:(failed @ cut @ gaps)
+                 ~data:[ ("images", `List (List.map image_json images)) ]
+                 ~next))
 
 (* ── Tests ── *)
 
@@ -312,4 +395,51 @@ let%test
       &&
       match t2.payload with
       | Tool.Files [ (p, b) ] -> p = one && String.sub b 8 4 = "WEBP"
+      | _ -> false)
+
+let%test
+    "a PDF: every page into a folder as a viewer shows it; one file only for one page; other bytes \
+     refused [budget 300ms: two pages printed and rendered back]" =
+  Lfm_testkit.with_temp_dir "lfm-tools-shot-pdf" (fun dir ->
+      let html =
+        {|<!doctype html><html lang="en"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm;box-sizing:border-box}</style></head><body><section><h1>One</h1></section><section><p>Two</p></section></body></html>|}
+      in
+      let input : Lfm_native.Print.input =
+        {
+          html;
+          base = "https://x.dev/";
+          title = "T";
+          lang = "en";
+          author = "";
+          subject = "";
+          outline = [];
+          previews = [];
+        }
+      in
+      match
+        Lfm_native.Print.pdf ~files:[]
+          ~paper:{ px = (794, 1123); pt = (595.28, 841.89) }
+          [ ((), input) ]
+      with
+      | Ok [ ((), Ok printed) ] ->
+          let pdf = Filename.concat dir "plan.pdf" and junk = Filename.concat dir "junk.pdf" in
+          Fs.write_atomic pdf printed.pdf;
+          Fs.write_atomic junk "<html>not a pdf</html>";
+          let out = Filename.concat dir "pages" in
+          let rules (t : Tool.t) =
+            List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) t.report.findings
+          in
+          let folder = run ~par:Lfm_par.sequential ~out pdf in
+          (match folder.payload with
+            | Tool.Files [ (a, pa); (b, _) ] -> (
+                a = Filename.concat out "page-1.png"
+                && b = Filename.concat out "page-2.png"
+                &&
+                match Lfm_check.Image_head.read pa with
+                | Some { size = Some (w, h); _ } -> abs (w - 794) <= 1 && abs (h - 1123) <= 1
+                | _ -> false)
+            | _ -> false)
+          && rules (run ~par:Lfm_par.sequential ~out:(Filename.concat dir "one.png") pdf)
+             = [ "tools.output" ]
+          && rules (run ~par:Lfm_par.sequential ~out junk) = [ "tools.input" ]
       | _ -> false)

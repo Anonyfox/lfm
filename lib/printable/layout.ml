@@ -5,6 +5,8 @@ open Lfm_base
 
 let origin = "https://printable.lfm/"
 let px_per_mm = 96. /. 25.4
+let min_text_pt ~digital = if digital then 12. else 10.
+let min_line_pt = 0.5
 
 type laid = { edition : Build.edition; doc : S.doc; dom : Dom.t; sections : int array }
 
@@ -270,7 +272,7 @@ let check ~file ~files (l : laid) =
             "Keep it inside the page's padding (var(--safe)); a background meant to reach the edge \
              goes on an element with data-bleed."
   in
-  let min_pt = if l.edition.edition.paper.digital then 12. else 10. in
+  let min_pt = min_text_pt ~digital:l.edition.edition.paper.digital in
   (* Contrast as printed: the text's colour, faded by every opacity around it, on what is painted
      under it: the measured ground where there is more than flat colour, else the nearest
      background colours, over white paper. *)
@@ -442,10 +444,11 @@ let check ~file ~files (l : laid) =
               in
               let back = ground ~except:i i spot in
               let on_ground = C.over { c with alpha = c.alpha *. faded i } back in
-              if pt_of_px width < 0.5 -. 0.01 then
+              if pt_of_px width < min_line_pt -. 0.01 then
                 add Printable_rules.lines i
-                  (Printf.sprintf "A line is %s pt thin; printers drop lines under 0.5 pt."
-                     (Json.shortest_float (Float.round (pt_of_px width *. 100.) /. 100.)))
+                  (Printf.sprintf "A line is %s pt thin; printers drop lines under %s pt."
+                     (Json.shortest_float (Float.round (pt_of_px width *. 100.) /. 100.))
+                     (Json.shortest_float min_line_pt))
                   ~fix:"Make it 1px (0.75 pt) or thicker."
                 (* As faint as 35 % grey on white paper (2.4:1) or fainter, on what it is printed on. *)
               else if C.ratio (C.luminance on_ground) (C.luminance back) < 2.4 then

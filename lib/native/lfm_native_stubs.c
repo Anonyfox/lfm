@@ -24,6 +24,7 @@ extern byte *lfm_html5_parse(const byte *, size_t, size_t *);
 extern byte *lfm_style_compute(const byte *, size_t, size_t *);
 extern byte *lfm_frames_render(const byte *, size_t, size_t *);
 extern byte *lfm_pdf_print(const byte *, size_t, size_t *);
+extern byte *lfm_pdf_pages(const byte *, size_t, size_t *);
 extern byte *lfm_script_settle(const byte *, size_t, size_t *);
 extern byte *lfm_regex_scan(const byte *, size_t, size_t *);
 extern byte *lfm_predict_measure(const byte *, size_t, size_t *);
@@ -163,6 +164,7 @@ value lfm_native_frames_render(value req) {
 }
 
 value lfm_native_pdf_print(value req) { return call(req, lfm_pdf_print, lfm_rs_free); }
+value lfm_native_pdf_pages(value req) { return call(req, lfm_pdf_pages, lfm_rs_free); }
 
 value lfm_native_script_settle(value req) {
   return call(req, lfm_script_settle, lfm_rs_free);

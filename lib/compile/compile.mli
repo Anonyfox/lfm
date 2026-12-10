@@ -4,7 +4,7 @@
 
 type summary = {
   pages : int;  (** Pages compiled: the ones in scope. *)
-  deliverables : (string * string * (string * int) list) list;
+  deliverables : Build.deliverable list;
       (** Each deliverable built for them (6.6): kind, name, and each edition with its pages. *)
   findings : Lfm_base.Diagnostic.t list;
   published : string list;  (** The output folders written. *)

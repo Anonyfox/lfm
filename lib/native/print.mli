@@ -27,6 +27,13 @@ type printed = {
   previews : (int * string) list;  (** Each page asked for (from 0) as a JPEG. *)
 }
 
+type page = { width : int; height : int; image : string }
+
+val pages :
+  ?scale:float -> format:[ `Png | `Jpeg | `Webp ] -> string -> (page list, string) Stdlib.result
+(** Any PDF's pages as images, as a reader's viewer shows them (hayro). [scale]: device pixels per
+    CSS pixel, 96 to the inch (default 1). [Error] when the bytes are no PDF lfm reads. *)
+
 val pdf :
   ?preview_scale:float ->
   files:Style.file list ->

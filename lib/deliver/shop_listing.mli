@@ -24,6 +24,11 @@ type t = {
 val file : string
 (** [listing.md] *)
 
+val max_title : int
+val min_description : int
+val max_tags : int
+val max_tag : int
+
 val check : file:string -> offer:(int * string) option -> string -> t * Lfm_base.Diagnostic.t list
 (** The listing and every way a shop would refuse it ([deliver.listing]), each at its line: format,
     a title over 140 characters, a description under 200 or with links or contact details, over 13

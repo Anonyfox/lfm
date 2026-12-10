@@ -68,6 +68,9 @@ pub extern "C" fn lfm_frames_render(req: *const u8, len: usize, out_len: *mut us
 /// Print laid-out documents as tagged PDFs, proven by rendering them back (see `pdf.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_pdf_print(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, pdf::print) }
+/// Any PDF's pages as images, rendered by hayro (see `pdf.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_pdf_pages(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, pdf::pages) }
 
 /// Style and lay out pages with Blitz, at every viewport in light and dark (see `style.rs`).
 #[unsafe(no_mangle)]

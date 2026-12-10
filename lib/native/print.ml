@@ -87,6 +87,26 @@ let pdf ?(preview_scale = 2.) ~(files : Style.file list) ~paper docs =
                          List.combine preview_pages blobs);
                     } )))
 
+type page = { width : int; height : int; image : string }
+
+let pages ?(scale = 1.) ~format pdf =
+  let w = Frame.writer ~size:(String.length pdf) () in
+  let request =
+    Frame.encode w
+      (`Assoc
+         [
+           ("pdf_blob", Frame.blob w pdf);
+           ("scale", `Float scale);
+           ( "format",
+             `String (match format with `Png -> "png" | `Jpeg -> "jpeg" | `Webp -> "webp") );
+           ("quality", `Int 85);
+         ])
+  in
+  call "the PDF renderer" pdf_pages request (fun v blob ->
+      List.map
+        (fun x -> { width = int "width" x; height = int "height" x; image = blob x "image_blob" })
+        (list "pages" v))
+
 let%test
     "a document prints as a PDF of its sections, proven page by page [budget 300ms: two pages \
      printed and rendered back]" =
