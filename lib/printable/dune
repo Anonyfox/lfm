@@ -2,7 +2,15 @@
 
 (library
  (name lfm_printable)
- (libraries lfm_base lfm_html lfm_tmpl lfm_site fennec_hunt_prop lfm_testkit)
+ (libraries
+  unix
+  lfm_base
+  lfm_html
+  lfm_tmpl
+  lfm_site
+  lfm_par
+  fennec_hunt_prop
+  lfm_testkit)
  (flags
   (:standard -open Lfm_html))
  (inline_tests

@@ -6,6 +6,7 @@ open Lfm_site
 
 type summary = {
   pages : int;
+  deliverables : int;
   findings : Diagnostic.t list;
   published : string list;
   encoded : int;
@@ -19,6 +20,7 @@ type summary = {
 let no_work =
   {
     pages = 0;
+    deliverables = 0;
     findings = [];
     published = [];
     encoded = 0;
@@ -32,6 +34,7 @@ let no_work =
 let add a b =
   {
     pages = a.pages + b.pages;
+    deliverables = a.deliverables + b.deliverables;
     findings = a.findings @ b.findings;
     published = a.published @ b.published;
     encoded = a.encoded + b.encoded;
@@ -74,6 +77,7 @@ let held ~par project =
   let summary =
     {
       pages = r.pages;
+      deliverables = r.deliverables;
       findings = r.findings;
       published = [];
       encoded = r.images.encoded;

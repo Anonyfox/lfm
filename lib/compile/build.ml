@@ -8,6 +8,7 @@ type config = Settings.t
 
 type result = {
   pages : int;
+  deliverables : int;
   outputs : output list;
   findings : Diagnostic.t list;
   partial : bool;
@@ -264,6 +265,42 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               && List.for_all (fun ((p : Discover.page), _) -> in_scope p) model.pages)
             model.pages)
   in
+  (* ── Printables: every edition rendered, its pages numbered (rewrite/printable.md) ── *)
+  let printables =
+    Prof.stage "printables" (fun () ->
+        if root_errs <> [] || model.findings <> [] then []
+        else
+          let configs = Hashtbl.create 64 in
+          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
+          List.filter_map
+            (fun ((p : Discover.page), value) ->
+              let dir = Lfm_printable.Build.folder p.dir in
+              if not (in_scope p && Sys.file_exists (Filename.concat dir Lfm_printable.Build.file))
+              then None
+              else
+                let cfg = Hashtbl.find_opt configs p.path in
+                let at keys =
+                  match Option.bind cfg (fun c -> Config.get c keys) with
+                  | Some { value = String s; _ } -> Some s
+                  | _ -> None
+                in
+                Some
+                  ( p,
+                    Lfm_printable.Build.build ~par
+                      {
+                        dir;
+                        config =
+                          Option.bind cfg (fun c -> Config.get c [ "deliverables"; "printable" ]);
+                        page = value;
+                        site = model.site;
+                        site_shape;
+                        components = comps;
+                        lang = Option.value ~default:"en" (at [ "language" ]);
+                        title = Option.value ~default:"" (at [ "title" ]);
+                        seller = at [ "seller"; "name" ];
+                      } ))
+            model.pages)
+  in
   let read_fields = Hashtbl.create 128 in
   let note f = Hashtbl.replace read_fields f () in
   List.iter note rendered.fields;
@@ -440,6 +477,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   in
   {
     pages = List.length scope;
+    deliverables = List.length printables;
     outputs;
     findings =
       List.concat
@@ -455,6 +493,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               match r with Error ds when in_scope p -> ds | _ -> [])
             rendered;
           render_warnings;
+          List.concat_map (fun (_, (t : Lfm_printable.Build.t)) -> t.findings) printables;
           link_findings;
           repairs;
           compaction;
@@ -1090,3 +1129,34 @@ let%test
              && Lfm_base.Text.contains f.message "keeps blocking its first paint: at")
            r.findings
   | None -> false
+
+let%test
+    "a page's printable renders in the build, a site component included; its findings are the \
+     build's [budget 400ms: a compile]" =
+  Lfm_testkit.with_temp_dir "lfm-printable" @@ fun root ->
+  let write rel s =
+    Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
+    Fs.write_atomic (Filename.concat root rel) s
+  in
+  write "lfm-root.json"
+    {|{"url":"https://t.test","language":"de","description":"A test page.","seller":{"name":"Fox"}}|};
+  write "_shared/tab/tab.html" {|<b class="tab">{{ label }}</b>|};
+  write "a/lfm.json" {|{"title":"Mappe"}|};
+  write "a/page.html"
+    {|<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1></main></body></html>|};
+  write "a/deliverables/printable/printable.html"
+    {|<section>{{ tab(label=printable.seller) }}<a class="page-ref" href="#nope"></a></section>|};
+  match Lfm_site.Discover.discover Project.fs root with
+  | Ok p ->
+      let r = compile p in
+      r.deliverables = 1
+      && List.exists
+           (fun (d : Diagnostic.t) ->
+             Rule_id.to_string d.rule = "printable.refs"
+             && d.message = "Nothing has the id \"nope\"."
+             &&
+             match d.location with
+             | Some l -> Filename.basename l.file = "printable.html"
+             | None -> false)
+           r.findings
+  | Error _ -> false

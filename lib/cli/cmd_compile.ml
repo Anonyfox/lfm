@@ -26,7 +26,8 @@ let run ~json (p : Args.parsed) =
   in
   let e = Report.errors r and w = Report.warnings r in
   let headline =
-    Printf.sprintf "compiled %s in %.0f ms · %s · %s" (plural s.pages "page")
+    Printf.sprintf "compiled %s%s in %.0f ms · %s · %s" (plural s.pages "page")
+      (if s.deliverables = 0 then "" else " · " ^ plural s.deliverables "deliverable")
       ((Unix.gettimeofday () -. t0) *. 1000.)
       (plural e "error") (plural w "warning")
     (* Encode work appears only when it happened (6.4). *)
@@ -47,6 +48,7 @@ let run ~json (p : Args.parsed) =
         (r.data
         @ [
             ("step", Lfm_compile.Compile.next_json step);
+            ("deliverables", `Int s.deliverables);
             ("hinted", `Int s.hinted);
             ("critical", `Int s.critical);
             ("lighthouse", Lfm_compile.Compile.lighthouse_json s.lighthouse);

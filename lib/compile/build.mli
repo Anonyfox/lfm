@@ -9,6 +9,7 @@ type config = Settings.t
 
 type result = {
   pages : int;  (** Pages compiled: the ones in scope. *)
+  deliverables : int;  (** Deliverables built for those pages (6.6). *)
   outputs : output list;
   findings : Lfm_base.Diagnostic.t list;
   partial : bool;  (** Only part of a site was compiled; the rest of its output is kept. *)

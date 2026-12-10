@@ -19,11 +19,16 @@ type env = {
           carries it with its line ({!Html.at}). *)
   depth : int;  (** How many components deep: [0] for a page. *)
   functions : Func.t list;  (** A printable's functions (6.6); none for a page. *)
+  limit : int -> (string * string) option;
+      (** Asked with the bytes each node adds, and with [0] once per loop round: [Some (what, fix)]
+          stops the render with a [template.render] finding there. A printable's output and time
+          limits (6.6); pages need none. *)
 }
 
 val make_env :
   ?components:Component.t list ->
   ?functions:Func.t list ->
+  ?limit:(int -> (string * string) option) ->
   ?record:(string -> unit) ->
   ?warn:(Lfm_base.Diagnostic.t -> unit) ->
   globals:(string * Value.t) list ->

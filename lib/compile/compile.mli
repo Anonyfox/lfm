@@ -4,6 +4,7 @@
 
 type summary = {
   pages : int;  (** Pages compiled: the ones in scope. *)
+  deliverables : int;  (** Deliverables built for them (6.6). *)
   findings : Lfm_base.Diagnostic.t list;
   published : string list;  (** The output folders written. *)
   encoded : int;  (** Image files encoded now (6.4). *)

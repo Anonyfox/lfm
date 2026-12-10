@@ -4,7 +4,9 @@ module F = Lfm_tmpl.Func
 let ( let* ) = Result.bind
 
 let make ~lang =
-  let memo = Hashtbl.create 8 in
+  (* Editions render in parallel: the memo is shared under a lock, a result made outside it. Two
+     editions making the same puzzle at once make the same puzzle. *)
+  let memo = Hashtbl.create 8 and lock = Mutex.create () in
   let fn name params shape run =
     {
       F.name;
@@ -13,11 +15,11 @@ let make ~lang =
       run =
         (fun args ->
           let key = (name, args) in
-          match Hashtbl.find_opt memo key with
+          match Mutex.protect lock (fun () -> Hashtbl.find_opt memo key) with
           | Some v -> Ok v
           | None ->
               let r = run args in
-              Result.iter (Hashtbl.replace memo key) r;
+              Result.iter (fun v -> Mutex.protect lock (fun () -> Hashtbl.replace memo key v)) r;
               r);
     }
   in

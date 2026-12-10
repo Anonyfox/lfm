@@ -12,11 +12,12 @@ type env = {
   file : string;
   depth : int;  (** How many components deep this render is. *)
   functions : Func.t list;
+  limit : int -> (string * string) option;
 }
 
-let make_env ?(components = []) ?(functions = []) ?(record = ignore) ?(warn = ignore) ~globals ~site
-    () =
-  { globals; components; site; record; warn; origin = ""; file = ""; depth = 0; functions }
+let make_env ?(components = []) ?(functions = []) ?(limit = fun _ -> None) ?(record = ignore)
+    ?(warn = ignore) ~globals ~site () =
+  { globals; components; site; record; warn; origin = ""; file = ""; depth = 0; functions; limit }
 
 (* A value that prints nothing, or a loop over nothing without an else: the page shows a gap. *)
 let empty_warning env (loc : loc) what fix =
@@ -35,6 +36,10 @@ let finding_of default (f : failure) =
 (* Components nest; a cycle is refused by the checker, and this depth is the renderer's own backstop. *)
 let max_depth = 64
 let fail rule loc what fix = raise (Fail { rule; file = None; loc; what; fix })
+
+(* The caller's limit, asked with the bytes a node adds (0 for a loop round). *)
+let within env loc bytes =
+  match env.limit bytes with None -> () | Some (what, fix) -> fail Tmpl_rules.render loc what fix
 
 (* A failure the checker finds before rendering too: worded once, in Reason. *)
 let refuse loc reason =
@@ -623,11 +628,14 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
   List.iter
     (function
       (* The template's own text is HTML as the author wrote it. *)
-      | Structure.Text (s, _) -> out := Html.source_text s :: !out
+      | Structure.Text (s, loc) ->
+          within env loc (String.length s);
+          out := Html.source_text s :: !out
       | Structure.Comment s -> out := Html.comment s :: !out
       | Structure.Doctype s -> out := Html.doctype s :: !out
       | Structure.Print e ->
           let v = eval env sc e in
+          within env e.loc (match v with V.Str s -> String.length s | _ -> 16);
           (match v with
           | V.Str s when String.trim s = "" ->
               empty_warning env e.loc
@@ -636,6 +644,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
           | _ -> ());
           out := text_of e.loc !out v
       | Structure.Element { name; attrs = a; children; self_closing; loc } ->
+          within env loc (String.length name + 8);
           out :=
             Html.el ~attrs:(attrs env sc a) ~self_closing
               ~at:{ file = env.file; line = loc.line }
@@ -686,6 +695,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
           else
             List.iteri
               (fun i item ->
+                within env loc 0;
                 let inner = { vars = Hashtbl.create 1; parent = Some sc } in
                 (match (targets, item) with
                 | One x, v -> Hashtbl.replace inner.vars x v
@@ -814,6 +824,7 @@ let%fixture env () =
     file = "";
     depth = 0;
     functions = [];
+    limit = (fun _ -> None);
   }
 
 let%fixture r s = Result.map Html.to_string (render (env ()) ~file:"page.html" (tpl s))
@@ -1003,6 +1014,7 @@ let%test "JS files get JSON literals, CSS files plain values" =
       file = "";
       depth = 0;
       functions = [];
+      limit = (fun _ -> None);
     }
   in
   let parts s lang =

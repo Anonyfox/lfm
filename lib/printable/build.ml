@@ -1,0 +1,451 @@
+module V = Lfm_tmpl.Value
+module T = Lfm_tmpl
+open Lfm_base
+
+type input = {
+  dir : string;
+  config : Lfm_site.Config.t option;
+  page : V.t;
+  site : V.t;
+  site_shape : T.Check.shape;
+  components : T.Component.t list;
+  lang : string;
+  title : string;
+  seller : string option;
+}
+
+type page = { number : int; part : string option; cut : bool; at : Html.at }
+type edition = { edition : Edition.t; document : Html.node list; pages : page list }
+
+type t = {
+  name : string;
+  version : string option;
+  editions : edition list;
+  findings : Diagnostic.t list;
+}
+
+let file = "printable.html"
+let folder dir = Filename.concat (Filename.concat dir "deliverables") "printable"
+let safe_mm = 6.35
+
+(* What a template may make before it is stopped: it cannot be interrupted from outside. *)
+let max_bytes = 64 * 1024 * 1024
+let max_seconds = 10.
+let mm f = Json.shortest_float f ^ "mm"
+
+let base_css (e : Edition.t) =
+  let w = mm e.paper.width and h = mm e.paper.height in
+  String.concat "\n"
+    [
+      Printf.sprintf "@page { size: %s %s; margin: 0 }" w h;
+      Printf.sprintf ":root { --paper-width: %s; --paper-height: %s; --safe: %s }" w h (mm safe_mm);
+      "*, *::before, *::after { box-sizing: border-box }";
+      "html, body { margin: 0; padding: 0 }";
+      "body { print-color-adjust: exact }";
+      "body > section { position: relative; width: var(--paper-width); height: \
+       var(--paper-height); padding: var(--safe); overflow: hidden; break-after: page }";
+      "body > section:last-child { break-after: auto }";
+      "a { color: inherit; text-decoration: none }";
+    ]
+
+(* ── Data: data/*.json as data.<name> ── *)
+
+let rec of_json (j : Json_src.t) : V.t =
+  match j.value with
+  | Null -> V.None_
+  | Bool b -> V.Bool b
+  | Int i -> V.Int i
+  | Float f -> V.Float f
+  | String s -> V.Str s
+  | Array l -> V.List (List.map of_json l)
+  | Object l -> V.Map (List.map (fun ((k : Json_src.key), v) -> (k.name, of_json v)) l)
+
+let identifier n =
+  n <> ""
+  && (match n.[0] with 'a' .. 'z' | 'A' .. 'Z' -> true | _ -> false)
+  && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false) n
+
+let load_data dir =
+  let data = Filename.concat dir "data" in
+  let names =
+    match Sys.readdir data with
+    | a ->
+        List.sort compare (List.filter (fun f -> Filename.check_suffix f ".json") (Array.to_list a))
+    | exception Sys_error _ -> []
+  in
+  List.fold_left
+    (fun (vals, errs) f ->
+      let path = Filename.concat data f in
+      let stem = Filename.chop_suffix f ".json" in
+      if not (identifier stem) then
+        ( vals,
+          Rule.at Printable_rules.data path
+            (Printf.sprintf "data/%s cannot be read as data.%s." f stem)
+            ~fix:
+              "Name it with letters, digits and _, starting with a letter: data/temperatures.json."
+          :: errs )
+      else
+        match Fs.read path with
+        | None -> (vals, errs)
+        | Some text -> (
+            match Json_src.parse ~file:path text with
+            | Ok j -> (vals @ [ (stem, of_json j) ], errs)
+            | Error ds ->
+                ( vals,
+                  List.map
+                    (fun (d : Diagnostic.t) ->
+                      Rule.report Printable_rules.data ?at:d.location d.message ~fix:d.fix)
+                    ds
+                  @ errs )))
+    ([], []) names
+  |> fun (v, e) -> (V.Map v, List.rev e)
+
+(* ── Pages: the top-level sections, through component output ── *)
+
+let attr name = function
+  | Html.Element { attrs; _ } -> (
+      match List.assoc_opt name attrs with
+      | Some (Some v) -> Some (Html.unescape v)
+      | Some None -> Some ""
+      | None -> None)
+  | _ -> None
+
+let classes n = match attr "class" n with Some c -> String.split_on_char ' ' c | None -> []
+let has_class c n = List.mem c (classes n)
+let at_of = function Html.Element { at; _ } -> at | _ -> Html.nowhere
+
+(* The pages, in order, and what stands outside them. *)
+let rec top acc stray = function
+  | [] -> (acc, stray)
+  | (Html.Element { name = "section"; _ } as n) :: rest -> top (n :: acc) stray rest
+  | Html.Origin (_, kids) :: rest ->
+      let acc, stray = top acc stray kids in
+      top acc stray rest
+  | Html.Text t :: rest when String.trim (Html.unescape t) = "" -> top acc stray rest
+  | Html.Comment _ :: rest -> top acc stray rest
+  | n :: rest -> top acc (n :: stray) rest
+
+let rec iter f n =
+  f n;
+  match n with
+  | Html.Element { children; _ } | Html.Origin (_, children) -> List.iter (iter f) children
+  | _ -> ()
+
+let rec map f n =
+  match n with
+  | Html.Element { children; _ } -> f (Html.with_children n (List.map (map f) children))
+  | Html.Origin (o, kids) -> Html.origin o (List.map (map f) kids)
+  | n -> n
+
+let located rule file (at : Html.at) message ~fix =
+  if at.file = "" then Rule.at rule file message ~fix
+  else Rule.at rule at.file ~line:at.line message ~fix
+
+(* Numbers filled in, and every reference checked: the findings of one edition. *)
+let number ~file nodes =
+  let sections, stray = top [] [] nodes in
+  let sections = List.rev sections and stray = List.rev stray in
+  let found = ref [] in
+  let report d = found := d :: !found in
+  (match stray with
+  | [] -> ()
+  | n :: _ ->
+      report
+        (located Printable_rules.pages file (at_of n)
+           (match n with
+           | Html.Element { name; _ } -> Printf.sprintf "<%s> stands outside a page." name
+           | _ -> "Text stands outside a page.")
+           ~fix:"Every top-level <section> is a page: move it into one, or remove it."));
+  if sections = [] then
+    report
+      (Rule.at Printable_rules.pages file "This edition has no pages."
+         ~fix:"Write each page as a top-level <section>.");
+  (* Ids by page, each once. *)
+  let ids = Hashtbl.create 64 in
+  List.iteri
+    (fun i s ->
+      iter
+        (fun n ->
+          match attr "id" n with
+          | Some id when id <> "" ->
+              if Hashtbl.mem ids id then
+                report
+                  (located Printable_rules.refs file (at_of n)
+                     (Printf.sprintf "The id %s is used twice." (Text.quote id))
+                     ~fix:"Give each element its own id.")
+              else Hashtbl.replace ids id (i + 1)
+          | _ -> ())
+        s)
+    sections;
+  let count = List.length sections in
+  let target n =
+    match (attr "data-ref" n, attr "href" n) with
+    | Some r, _ -> Some r
+    | None, Some h when String.starts_with ~prefix:"#" h ->
+        Some (String.sub h 1 (String.length h - 1))
+    | _ -> None
+  in
+  let missing n id =
+    report
+      (located Printable_rules.refs file (at_of n)
+         (Printf.sprintf "Nothing has the id %s." (Text.quote id))
+         ~fix:(Printf.sprintf "Give the target id=\"%s\", or fix the reference." id))
+  in
+  let pages =
+    List.mapi
+      (fun i s ->
+        let s =
+          map
+            (fun n ->
+              (match (n, attr "href" n) with
+              | Html.Element { name = "a"; _ }, Some h
+                when String.length h > 1
+                     && h.[0] = '#'
+                     && not (Hashtbl.mem ids (String.sub h 1 (String.length h - 1))) ->
+                  if not (has_class "page-ref" n) then
+                    missing n (String.sub h 1 (String.length h - 1))
+              | _ -> ());
+              let text t = Html.with_children n [ Html.escaped t ] in
+              if has_class "page-number" n then text (string_of_int (i + 1))
+              else if has_class "page-count" n then text (string_of_int count)
+              else if has_class "page-ref" n then (
+                match target n with
+                | Some id when Hashtbl.mem ids id -> text (string_of_int (Hashtbl.find ids id))
+                | Some id ->
+                    missing n id;
+                    n
+                | None ->
+                    report
+                      (located Printable_rules.refs file (at_of n) "A page-ref names no target."
+                         ~fix:"Write data-ref=\"id\", or href=\"#id\" on a link.");
+                    n)
+              else n)
+            s
+        in
+        ( s,
+          {
+            number = i + 1;
+            part =
+              (match attr "data-part" s with
+              | Some p when String.trim p <> "" -> Some (String.trim p)
+              | _ -> None);
+            cut = attr "data-cut" s <> None;
+            at = at_of s;
+          } ))
+      sections
+  in
+  (List.map fst pages, List.map snd pages, List.rev !found)
+
+let document ~lang ~name ~css (e : Edition.t) sections =
+  let a k v = (k, Some (Html.escape_text v)) in
+  [
+    Html.doctype "html";
+    Html.el
+      ~attrs:[ a "lang" lang; a "class" (String.concat " " (Edition.classes e)) ]
+      "html"
+      [
+        Html.el "head"
+          ([
+             Html.el ~self_closing:false ~attrs:[ a "charset" "utf-8" ] "meta" [];
+             Html.el "title" [ Html.escaped name ];
+             Html.el "style" [ Html.raw (base_css e) ];
+           ]
+          @ match css with Some c -> [ Html.el "style" [ Html.raw c ] ] | None -> []);
+        Html.el "body" sections;
+      ];
+  ]
+
+(* A finding of some editions only says which; one of every edition is said once. *)
+let merge editions per =
+  let all = List.length editions in
+  let tbl = Hashtbl.create 16 and order = ref [] in
+  List.iter2
+    (fun (e : Edition.t) ds ->
+      List.iter
+        (fun (d : Diagnostic.t) ->
+          match Hashtbl.find_opt tbl d with
+          | Some l -> Hashtbl.replace tbl d (e.label :: l)
+          | None ->
+              order := d :: !order;
+              Hashtbl.replace tbl d [ e.label ])
+        (* Each once per edition, in the order found. *)
+        (let seen = Hashtbl.create 8 in
+         List.filter
+           (fun d ->
+             (not (Hashtbl.mem seen d))
+             &&
+             (Hashtbl.replace seen d ();
+              true))
+           ds))
+    editions per;
+  List.rev_map
+    (fun (d : Diagnostic.t) ->
+      let labels = List.rev (Hashtbl.find tbl d) in
+      if List.length labels = all then d
+      else { d with message = d.message ^ " (in " ^ String.concat ", " labels ^ ")" })
+    !order
+
+let read_config cfg k =
+  match Option.bind cfg (fun c -> Lfm_site.Config.get c [ k ]) with
+  | Some { value = String s; _ } -> Some s
+  | _ -> None
+
+let build ?(par = Lfm_par.sequential) i =
+  let name = Option.value ~default:i.title (read_config i.config "name") in
+  let version = read_config i.config "version" in
+  let fail findings = { name; version; editions = []; findings } in
+  let path = Filename.concat i.dir file in
+  match (Edition.of_config ~lang:i.lang i.config, Fs.read path) with
+  | Error ds, _ -> fail ds
+  | _, None -> fail []
+  | Ok editions, Some src -> (
+      let data, data_errs = load_data i.dir in
+      let css = Fs.read (Filename.concat i.dir "printable.css") in
+      let printable =
+        V.Map
+          ([ ("name", V.Str name) ]
+          @ (match version with
+            | Some v -> [ ("version", V.Str v) ]
+            | None -> [ ("version", V.None_) ])
+          @ [ ("seller", match i.seller with Some s -> V.Str s | None -> V.None_) ])
+      in
+      let functions = Functions.make ~lang:i.lang in
+      let globals e = [ ("edition", Edition.value e); ("printable", printable); ("data", data) ] in
+      match Result.bind (T.Parser.parse ~file:path src) T.Structure.build with
+      | Error d -> fail (data_errs @ [ d ])
+      | Ok _ when data_errs <> [] -> fail data_errs
+      | Ok nodes ->
+          let checked =
+            T.Check.page ~functions
+              ~globals:(globals (List.hd editions))
+              ~file:path ~page:i.page ~site:i.site_shape ~components:i.components nodes
+          in
+          if checked <> [] then fail checked
+          else
+            let one e =
+              let bytes = ref 0 and calls = ref 0 in
+              let deadline = Unix.gettimeofday () +. max_seconds in
+              let limit n =
+                bytes := !bytes + n;
+                incr calls;
+                if !bytes > max_bytes then
+                  Some
+                    ( "The template makes more than 64 MB for one edition.",
+                      "Check its loops: a printable of hundreds of pages stays far below." )
+                else if !calls land 1023 = 0 && Unix.gettimeofday () > deadline then
+                  Some
+                    ( "The template ran 10 s for one edition without finishing.",
+                      "Check its loops: nested ranges multiply." )
+                else None
+              in
+              let warnings = ref [] in
+              let env =
+                T.Render.make_env ~components:i.components ~functions ~limit
+                  ~warn:(fun d -> warnings := d :: !warnings)
+                  ~globals:([ ("page", i.page); ("site", i.site) ] @ globals e)
+                  ~site:i.site ()
+              in
+              match T.Render.render env ~file:path nodes with
+              | Error d -> (None, d :: !warnings)
+              | Ok html ->
+                  let sections, pages, found = number ~file:path html in
+                  ( Some
+                      { edition = e; document = document ~lang:i.lang ~name ~css e sections; pages },
+                    found @ List.rev !warnings )
+            in
+            let results = Lfm_par.map par one editions in
+            let findings = merge editions (List.map snd results) in
+            let errors =
+              List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) findings
+            in
+            {
+              name;
+              version;
+              editions = (if errors then [] else List.filter_map fst results);
+              findings;
+            })
+
+(* ── Tests ── *)
+
+let%fixture run ?(config = "{}") ?(files = []) src =
+  Lfm_testkit.with_temp_dir "printable" (fun dir ->
+      List.iter
+        (fun (f, body) ->
+          Fs.mkdir_p (Filename.dirname (Filename.concat dir f));
+          Fs.write_atomic (Filename.concat dir f) body)
+        ((file, src) :: files);
+      let cfg =
+        match Lfm_site.Config.parse ~file:"lfm.json" config with
+        | Ok c -> Lfm_site.Config.get c [ "deliverables"; "printable" ]
+        | Error _ -> None
+      in
+      build
+        {
+          dir;
+          config = cfg;
+          page = V.Map [ ("title", V.Str "Kitchen Binder") ];
+          site = V.Map [];
+          site_shape = T.Check.shape_of (V.Map []);
+          components = [];
+          lang = "de";
+          title = "Kitchen Binder";
+          seller = None;
+        })
+
+let%fixture messages t = List.map (fun (d : Diagnostic.t) -> d.message) t.findings
+let%fixture body e = Html.to_string e.document
+
+let%test "every edition renders; sections are pages, numbered, counted and referenced" =
+  let t =
+    run ~config:{|{"deliverables":{"printable":{"variants":{"ink":["color","ink-saver"]}}}}|}
+      {|<section data-part="Start"><a class="page-ref" href="#temps">p</a> of <span class="page-count"></span></section>
+<section id="temps" data-part="Temperatures" data-cut><b class="page-number"></b>{{ edition.ink }}</section>|}
+  in
+  match t.editions with
+  | [ a; b ] ->
+      t.findings = []
+      && Lfm_base.Text.contains (body a)
+           {|<a class="page-ref" href="#temps">2</a> of <span class="page-count">2</span>|}
+      && Lfm_base.Text.contains (body b) {|<b class="page-number">2</b>ink-saver|}
+      && Lfm_base.Text.contains (body b) {|<html lang="de" class="a4 ink-saver">|}
+      && List.map (fun p -> (p.number, p.part, p.cut)) b.pages
+         = [ (1, Some "Start", false); (2, Some "Temperatures", true) ]
+      && t.name = "Kitchen Binder"
+  | _ -> false
+
+let%test "data files are data.<name>; the name and version come from config" =
+  let t =
+    run ~config:{|{"deliverables":{"printable":{"name":"Binder","version":"2.1"}}}|}
+      ~files:[ ("data/temps.json", {|{"fridge": 7}|}) ]
+      "<section>{{ data.temps.fridge }} {{ printable.name }} {{ printable.version }}</section>"
+  in
+  t.findings = []
+  && List.exists (fun e -> Lfm_base.Text.contains (body e) "7 Binder 2.1") t.editions
+
+let%test "what prints outside a page, a dead reference and a twice-used id are errors" =
+  messages (run "<p>loose</p><section></section>") = [ "<p> stands outside a page." ]
+  && messages (run "") = [ "This edition has no pages." ]
+  && messages
+       (run
+          {|<section><span class="page-ref" data-ref="nope"></span><a href="#gone">x</a></section>|})
+     = [ "Nothing has the id \"nope\"."; "Nothing has the id \"gone\"." ]
+  && messages (run {|<section id="a"></section><section id="a"></section>|})
+     = [ "The id \"a\" is used twice." ]
+  && (run "<p>loose</p>").editions = []
+
+let%test "a finding of one edition only names it" =
+  messages
+    (run ~config:{|{"deliverables":{"printable":{"variants":{"ink":["color","ink-saver"]}}}}|}
+       {|<section>{% if edition.ink == "color" %}<span class="page-ref" data-ref="x"></span>{% endif %}</section>|})
+  = [ "Nothing has the id \"x\". (in A4 · color)" ]
+
+let%test
+    "bad data and a template that never ends are findings, not hangs [budget 300ms: 64 MB stopped]"
+    =
+  messages (run ~files:[ ("data/x.json", "{nope}") ] "<section></section>") <> []
+  && messages (run ~files:[ ("data/bad-name.json", "{}") ] "<section></section>")
+     = [ "data/bad-name.json cannot be read as data.bad-name." ]
+  && messages
+       (run
+          {|<section>{% for a in range(10000) %}{% for b in range(10000) %}<i>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</i>{% endfor %}{% endfor %}</section>|})
+     = [ "The template makes more than 64 MB for one edition." ]
