@@ -121,8 +121,9 @@ Every build, in process, no browser, no flags; only changed printables do work.
    painting of it, in 2 mm blocks, a pixel's shift forgiven (the screen painter hints text):
    `printable.proof` when more than 0.2 % of a page differs. What PDF cannot show (a mask) is found
    here.
-7. **Listing images** when it sells in shops (section 7), painted from the pages the PDF writer
-   recorded. Page previews are not made on every build: the compile line names the folder the PDFs
+7. **Listing images** when it sells in shops (section 7), painted from the pages they show, which
+   hayro renders from the written PDF (what the buyer gets) on every core, at the size the images
+   draw them and no larger. Page previews are not made on every build: the compile line names the folder the PDFs
    are in, `lfm dev` links them, and `lfm tools shot <pdf> -o pages/` paints every page as a viewer
    shows it, for an agent to look at.
 8. **Publish** with the rest of the build, atomically: PDFs and the download page at `path` in the
@@ -138,7 +139,9 @@ Budget: a 72-page binder in two editions, cold, under 1 s; unchanged, under 50 m
 the process that made it (lfm dev, the agent's hook), keyed by the content of every file it is made
 from. `dune build @bench` holds it: a generated 73-page binder of tables in two editions, laid out,
 checked, printed and proven, 0.55 s cold (2026-12-11). The shop's binders: 72 pages × 2 in 0.8 s,
-136 × 2 in 1.6 s, linear in the pages.
+136 × 2 in 1.6 s, linear in the pages. Sold in shops, its 18 listing images add 0.45 s: 1.0 s for
+the bar binder (from 1.55 s, 2026-12-11: previews from the PDF instead of painted again at 2×,
+JPEGs through libjpeg-turbo, the editions checked in parallel).
 
 ## 6. Checks
 

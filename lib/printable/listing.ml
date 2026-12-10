@@ -4,6 +4,12 @@ let max_images = 20
 let width = 1500
 let height = 1125
 
+(* Device pixels per CSS pixel the images are painted at, and the tallest a page shows in them (the
+   cover): what a page's image needs, and no more. *)
+let scale = 2.
+let tallest = 1000.
+let preview_scale ~page_height = scale *. tallest /. page_height
+
 (* Each part with the page it starts on (from 0) and how many pages it holds. *)
 let parts (e : Build.edition) =
   let rec go acc = function
@@ -80,7 +86,7 @@ let make ~lang ~css ~files ~first:((e : Build.edition), pages) ~covers =
   let doc = doc ~css ~family in
   let parts = parts e in
   let total = List.length e.pages in
-  let cover = ("01-cover.jpg", doc (page 0 1000.)) in
+  let cover = ("01-cover.jpg", doc (page 0 tallest)) in
   let included =
     let shown = List.filteri (fun i _ -> i < 12) parts in
     (* Up to four parts side by side; more in two rows. *)
@@ -160,7 +166,7 @@ let make ~lang ~css ~files ~first:((e : Build.edition), pages) ~covers =
           Lfm_native.Paint.default with
           frames = false;
           full = true;
-          scale = 2.;
+          scale;
           scripts = false;
           format = `Jpeg;
         }

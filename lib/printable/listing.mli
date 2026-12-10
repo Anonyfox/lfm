@@ -19,5 +19,9 @@ val make :
 (** [first]: the first edition with its pages' JPEGs ({!shown}); [covers]: each paper's cover. [css]
     is printable.css: its [@font-face] rules give the captions the printable's font. *)
 
+val preview_scale : page_height:float -> float
+(** Device pixels per CSS pixel a page's image needs for the images to show it sharp: a page
+    [page_height] CSS pixels tall shown at most as tall as the cover. *)
+
 val max_images : int
 (** Etsy's limit, the strictest of the shops': 20. *)

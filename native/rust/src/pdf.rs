@@ -436,7 +436,6 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     let mut pdf = Document::new_with(krilla::SerializeSettings { enable_tagging: true, ..Default::default() });
     let mut shared = Shared::default();
     let mut tree = TagTree::new().with_lang(Some(lang.clone()));
-    let mut previews = Vec::new();
     let mut proof_pixels: Vec<Vec<u8>> = Vec::new();
     let mut untexted = 0;
     let mut misplaced = 0;
@@ -502,10 +501,6 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
         // Blitz's own painting of the page: the proof's reference, and the preview.
         let (_, _, rgb) = crate::frames::pixels(&mut doc, w, h, 1.0, top);
         proof_pixels.push(rgb);
-        if req.preview_scale > 0.0 && wanted.contains(&k) {
-            let (pxw, pxh, rgb) = crate::frames::pixels(&mut doc, w, h, req.preview_scale, top);
-            match crate::frames::encode("jpeg", 82, pxw, pxh, &rgb) { Ok(j) => previews.push(j), Err(e) => return DocOut { error: Some(e), ..Default::default() } }
-        }
     }
     let mut meta = krilla::metadata::Metadata::new().title(title.clone()).language(lang.clone()).creator("lfm".into());
     if !author.is_empty() { meta = meta.authors(vec![author.clone()]); }
@@ -521,6 +516,13 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     }
     let bytes = match pdf.finish() { Ok(b) => b, Err(e) => return DocOut { error: Some(format!("the PDF could not be written: {e:?}")), ..Default::default() } };
     let proof = match prove(&bytes, &proof_pixels, w, h) { Ok(p) => p, Err(e) => return DocOut { error: Some(e), ..Default::default() } };
+    // The pages asked for as images, from the written PDF: what the buyer gets, on every core.
+    let previews = if req.preview_scale > 0.0 && !wanted.is_empty() {
+        match raster(&bytes, Some(wanted), req.preview_scale as f32, "jpeg", 82) {
+            Ok(images) => images.into_iter().map(|(_, _, j)| j).collect(),
+            Err(e) => return DocOut { error: Some(e), ..Default::default() },
+        }
+    } else { Vec::new() };
     DocOut { pages: tops.len(), proof, pdf: bytes, previews, untexted, misplaced, ..Default::default() }
 }
 
@@ -607,6 +609,36 @@ fn differing(g: &[u8], gw: usize, gh: usize, want: &[u8], w: usize, h: usize) ->
     if bw * bh == 0 { 1.0 } else { differ as f32 / (bw * bh) as f32 }
 }
 
+/// Pages of a PDF as images, as hayro renders them - what a reader's viewer shows - on every core:
+/// `which` the pages (from 0; all when `None`), `scale` device pixels per CSS pixel (96 per inch).
+fn raster(pdf: &[u8], which: Option<&[usize]>, scale: f32, format: &str, quality: u8) -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
+    use hayro::hayro_syntax::Pdf;
+    let data = Arc::new(pdf.to_vec());
+    let open = || Pdf::new(hayro::hayro_syntax::PdfData::from(data.clone())).map_err(|e| format!("this is no PDF lfm can read: {e:?}"));
+    let n = open()?.pages().len();
+    let wanted: Vec<usize> = match which { Some(w) => w.iter().copied().filter(|&k| k < n).collect(), None => (0..n).collect() };
+    let cores = std::thread::available_parallelism().map(|c| c.get()).unwrap_or(4);
+    let size = wanted.len().div_ceil(cores * 2).max(1);
+    let runs: Vec<&[usize]> = wanted.chunks(size).collect();
+    let scale = scale / PT_PER_PX;
+    let parts = par_map(&runs, |run| -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
+        let doc = open()?;
+        let pages = doc.pages();
+        let cache = hayro::RenderCache::new();
+        let settings = hayro::hayro_interpret::InterpreterSettings::default();
+        let px = hayro::PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
+        run.iter().map(|&k| {
+            let got = hayro::render(&pages[k], &cache, &settings, &hayro::RenderSettings::default(), &px);
+            let (w, h) = (got.width() as u32, got.height() as u32);
+            let rgb: Vec<u8> = got.data_as_u8_slice().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+            Ok((w, h, crate::frames::encode(format, quality, w, h, &rgb)?))
+        }).collect()
+    }, |_, m| Err(format!("rendering failed: {m}")));
+    let mut out = Vec::with_capacity(wanted.len());
+    for p in parts { out.extend(p?); }
+    Ok(out)
+}
+
 #[derive(Deserialize)]
 struct PagesRequest { pdf_blob: Blob, scale: f32, format: String, quality: u8 }
 
@@ -619,29 +651,8 @@ struct PageOut { width: u32, height: u32, image_blob: Blob }
 /// Any PDF's pages as images, as hayro renders them: what a reader's viewer shows. `scale` is
 /// device pixels per CSS pixel (96 per inch).
 pub fn pages(frame: &Frame) -> Result<Vec<u8>, String> {
-    use hayro::hayro_syntax::Pdf;
     let req: PagesRequest = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
-    let data = Arc::new(frame.blob(req.pdf_blob)?.to_vec());
-    let open = || Pdf::new(hayro::hayro_syntax::PdfData::from(data.clone())).map_err(|e| format!("this is no PDF lfm can read: {e:?}"));
-    let n = open()?.pages().len();
-    let cores = std::thread::available_parallelism().map(|c| c.get()).unwrap_or(4);
-    let size = n.div_ceil(cores * 2).max(1);
-    let runs: Vec<std::ops::Range<usize>> = (0..n).step_by(size).map(|s| s..(s + size).min(n)).collect();
-    let scale = req.scale / PT_PER_PX;
-    let parts = par_map(&runs, |run| -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
-        let doc = open()?;
-        let cache = hayro::RenderCache::new();
-        let settings = hayro::hayro_interpret::InterpreterSettings::default();
-        let px = hayro::PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
-        doc.pages().iter().skip(run.start).take(run.len()).map(|page| {
-            let got = hayro::render(page, &cache, &settings, &hayro::RenderSettings::default(), &px);
-            let (w, h) = (got.width() as u32, got.height() as u32);
-            let rgb: Vec<u8> = got.data_as_u8_slice().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
-            Ok((w, h, crate::frames::encode(&req.format, req.quality, w, h, &rgb)?))
-        }).collect()
-    }, |_, m| Err(format!("rendering failed: {m}")));
-    let mut images = Vec::with_capacity(n);
-    for p in parts { images.extend(p?); }
+    let images = raster(frame.blob(req.pdf_blob)?, None, req.scale, &req.format, req.quality)?;
     let mut w = Writer::default();
     let response = PagesResponse { pages: images.iter().map(|(pw, ph, b)| PageOut { width: *pw, height: *ph, image_blob: w.place(b.len()) }).collect() };
     w.finish(&response, images.iter().map(|(_, _, b)| b.as_slice()))

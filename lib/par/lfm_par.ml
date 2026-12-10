@@ -82,7 +82,7 @@ let min_chunk = 4
    elements is not worth handing off at all. *)
 let light_min = 64
 
-let map ?(light = false) t f l =
+let map ?(light = false) ?(heavy = false) t f l =
   match t with
   | Sequential -> List.map f l
   (* A map from inside a worker runs where it is: the pool never waits on itself. *)
@@ -91,10 +91,13 @@ let map ?(light = false) t f l =
   | Pool { pool; workers } ->
       let a = Array.of_list l in
       let n = Array.length a in
-      if n < if light then light_min else 2 * min_chunk then List.map f l
+      if n < if light then light_min else if heavy then 2 else 2 * min_chunk then List.map f l
       else
-        (* About four chunks per domain balances uneven pages without paying per element. *)
-        let chunks = min ((workers + 1) * 4) ((n + min_chunk - 1) / min_chunk) in
+        (* About four chunks per domain balances uneven pages without paying per element; heavy
+           elements are a chunk each. *)
+        let chunks =
+          if heavy then n else min ((workers + 1) * 4) ((n + min_chunk - 1) / min_chunk)
+        in
         let size = (n + chunks - 1) / chunks in
         (* Rounding the size up can leave the last chunks empty (50 elements in 12 chunks of 5):
            only as many chunks as the size needs. *)
@@ -144,7 +147,7 @@ let map ?(light = false) t f l =
           | Ok part -> Array.to_list part
           | Error (e, bt) -> Printexc.raise_with_backtrace e bt)
 
-let iter ?light t f l = ignore (map ?light t f l)
+let iter ?light ?heavy t f l = ignore (map ?light ?heavy t f l)
 
 let%test "map keeps order and matches List.map, sequential or pooled [budget 300ms: pool start]" =
   let l = List.init 1000 (fun i -> i) in
@@ -176,3 +179,18 @@ let%test
       && map p succ l = List.map succ l
       && started ()
       && map ~light:true p succ l = List.map succ l)
+
+let%test
+    "a heavy map runs even two elements on two domains; an ordinary one keeps them on one [budget \
+     300ms: pool start]" =
+  run ~domains:2 (fun p ->
+      let where ?heavy () =
+        (* Each element busy long enough that the other domain takes the second one. *)
+        List.sort_uniq compare
+          (map ?heavy p
+             (fun _ ->
+               Unix.sleepf 0.02;
+               (Domain.self () :> int))
+             [ 1; 2 ])
+      in
+      List.length (where ~heavy:true ()) = 2 && List.length (where ()) = 1)

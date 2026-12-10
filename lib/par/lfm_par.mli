@@ -13,13 +13,16 @@ val run : ?domains:int -> (t -> 'a) -> 'a
     count, even above it: tests use it to run a real pool on any machine. [LFM_DOMAINS] caps it
     otherwise. *)
 
-val map : ?light:bool -> t -> ('a -> 'b) -> 'a list -> 'b list
+val map : ?light:bool -> ?heavy:bool -> t -> ('a -> 'b) -> 'a list -> 'b list
 (** [List.map], in parallel. Short lists, and maps called from inside a worker, stay on the calling
     domain. An exception in any element is re-raised after the others finish.
 
     [light]: each element is little work (a file scanned, hashed or written), less than starting the
     pool's domains costs. Such a map never starts them; it uses them once running, for at least
-    {!light_min} elements. *)
+    {!light_min} elements.
+
+    [heavy]: each element is much work (an edition of a printable checked), so even two run in
+    parallel, one element per chunk. *)
 
 val light_min : int
-val iter : ?light:bool -> t -> ('a -> unit) -> 'a list -> unit
+val iter : ?light:bool -> ?heavy:bool -> t -> ('a -> unit) -> 'a list -> unit

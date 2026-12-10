@@ -137,9 +137,18 @@ pub(crate) fn encode(format: &str, quality: u8, w: u32, h: u32, rgb: &[u8]) -> R
             cfg.method = 2;
             out = webp::Encoder::from_rgb(rgb, w, h).encode_advanced(&cfg).map_err(|e| format!("WebP: {e:?}"))?.to_vec();
         }
-        _ => image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
-            .encode(rgb, w, h, image::ExtendedColorType::Rgb8)
-            .map_err(|e| format!("the image does not encode: {e}"))?,
+        // libjpeg-turbo's SIMD encoder through mozjpeg at its fastest settings (no trellis
+        // quantisation, baseline): screenshots and listing images are many megapixels.
+        _ => {
+            let mut c = mozjpeg::Compress::new(mozjpeg::ColorSpace::JCS_RGB);
+            c.set_fastest_defaults();
+            c.set_size(w as usize, h as usize);
+            c.set_quality(quality as f32);
+            c.set_optimize_coding(true);
+            let mut s = c.start_compress(Vec::new()).map_err(|e| format!("the image does not encode: {e}"))?;
+            s.write_scanlines(rgb).map_err(|e| format!("the image does not encode: {e}"))?;
+            out = s.finish().map_err(|e| format!("the image does not encode: {e}"))?;
+        }
     }
     Ok(out)
 }

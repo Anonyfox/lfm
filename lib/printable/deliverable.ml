@@ -111,7 +111,9 @@ let print ~file ~files ~lang ~seller ~listing (built : Build.t) =
                 } ))
             es
         in
-        Lfm_native.Print.pdf ~files:(List.map fst files) ~paper docs)
+        Lfm_native.Print.pdf
+          ~preview_scale:(Listing.preview_scale ~page_height:(float_of_int (snd paper.px)))
+          ~files:(List.map fst files) ~paper docs)
       papers
   in
   let fail why =
@@ -232,7 +234,9 @@ let make_fresh ~par (i : Build.input) =
               ];
         }
     | Ok (laid, repairs) ->
-        let per = List.map (fun (l : Layout.laid) -> Layout.check ~file ~files l) laid in
+        let per =
+          Lfm_par.map ~heavy:true par (fun (l : Layout.laid) -> Layout.check ~file ~files l) laid
+        in
         let findings =
           leveled
             (built.findings @ repairs @ across ~file built.editions
