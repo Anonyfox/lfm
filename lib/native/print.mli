@@ -1,0 +1,36 @@
+(** PDFs of laid-out documents (design 6.6, see native/rust/src/pdf.rs): each document, a
+    printable's edition, laid out in the print media type at its paper's size, every top-level
+    section a page, written by Krilla (tagged, fonts subset and embedded, title, language, author,
+    outline, links to [#id] as links to their page) and proven: hayro renders the written bytes and
+    each page is compared with Blitz's own painting of it. *)
+
+type input = {
+  html : string;
+  base : string;  (** Its URL: relative references resolve against it, among the files. *)
+  title : string;
+  lang : string;
+  author : string;  (** [""] for none. *)
+  subject : string;  (** [""] for none: the version, for a printable. *)
+  outline : (string * int) list;  (** Bookmarks: each title with the page it opens, from 0. *)
+}
+
+type paper = { px : int * int; pt : float * float }
+(** The paper as the layout's viewport (CSS px) and as the PDF's page (pt). *)
+
+type printed = {
+  pdf : string;
+  pages : int;
+  proof : float list;
+      (** Each page: the share of its area (0 to 1) that the written PDF shows otherwise than the
+          layout painted it. *)
+  previews : string list;  (** Each page as a JPEG, when asked. *)
+}
+
+val pdf :
+  ?preview_scale:float ->
+  files:Style.file list ->
+  paper:paper ->
+  ('k * input) list ->
+  (('k * (printed, string) Stdlib.result) list, string) Stdlib.result
+(** Every document in one call, printed in parallel. [preview_scale]: page images at that many
+    device pixels per CSS pixel; none without. *)

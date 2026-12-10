@@ -16,6 +16,7 @@ module Image = Image
 module Html5 = Html5
 module Style = Style
 module Paint = Paint
+module Print = Print
 module Script = Script
 module Regex = Regex
 module Predict = Predict
@@ -96,6 +97,7 @@ let%test "every engine answers a malformed request with an error frame, never a 
       html5_parse;
       style_compute;
       frames_render;
+      pdf_print;
       script_settle;
       regex_scan;
       predict_measure;

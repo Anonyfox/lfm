@@ -107,3 +107,11 @@ let markup =
       "Errors when the rendered pages hold markup an HTML parser repairs: a block inside a \
        paragraph, text directly in a table, nested links. The PDF is laid out from what the parser \
        builds, which is not the page lfm checked. Fix the markup at the line given."
+
+let proof =
+  Rule.define "printable.proof" "The PDF shows every page as it was checked."
+    ~help:
+      "Errors when the written PDF, rendered back, shows a page visibly otherwise than lfm laid it \
+       out and checked it: something the page's CSS uses prints differently (a filter, a mask, a \
+       background pattern). The buyer would get another page than the one checked. Do without that \
+       effect on the page named, or report it to lfm with the printable."

@@ -1,0 +1,654 @@
+//! PDFs from laid-out documents (design 6.6): a printable's edition is laid out by Blitz in the
+//! print media type at its paper's size, exactly as the checks saw it; each page (a top-level
+//! `<section>`) is painted into a recorded scene and replayed into Krilla. The PDF is tagged (text
+//! in reading order, grouped by block, headings as headings; the rest artifacts), carries its
+//! title, language, author and outline, and turns every link to `#id` into a link to the page that
+//! holds it. Fonts are subset and embedded by Krilla.
+//!
+//! Then the proof: hayro renders the written bytes and each page is compared with Blitz's own
+//! painting of it, so what ships is what was checked. The answer gives, per page, the share of
+//! pixels that differ visibly.
+//!
+//! A document's answer: `pdf_blob`, `pages`, `proof` (one share per page, 0 to 1), `previews`
+//! (one JPEG blob per page when asked), or `error`.
+use crate::style::{font_context, prefs, MemNet};
+use crate::util::{par_map, Blob, Frame, Writer};
+use anyrender::recording::RenderCommand;
+use anyrender::{ImageRenderer, PaintScene, Scene};
+use blitz_dom::{BaseDocument, DocumentConfig, NodeId};
+use blitz_html::HtmlDocument;
+use blitz_traits::net::NetProvider;
+use blitz_traits::shell::{ColorScheme, Viewport};
+use krilla::geom::{Path as KPath, PathBuilder, Point as KPoint, Rect as KRect, Size as KSize, Transform as KTransform};
+use krilla::paint::{Fill as KFill, FillRule, LinearGradient, RadialGradient, SpreadMethod, Stop, Stroke as KStroke, StrokeDash, SweepGradient};
+use krilla::surface::Surface;
+use krilla::tagging::{Artifact, ArtifactType, ContentTag, Identifier, SpanTag, Tag, TagGroup, TagTree};
+use krilla::text::{Font, GlyphId, KrillaGlyph};
+use krilla::Document;
+use kurbo::{Affine, BezPath, PathEl, Shape};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+#[derive(Deserialize)]
+struct FileIn { url: String, data_blob: Blob }
+
+#[derive(Deserialize)]
+struct DocIn {
+    html_blob: Blob,
+    base: String,
+    title: String,
+    lang: String,
+    #[serde(default)]
+    author: String,
+    #[serde(default)]
+    subject: String,
+    /// Bookmarks: each title with the page it opens (from 0).
+    #[serde(default)]
+    outline: Vec<(String, usize)>,
+}
+
+#[derive(Deserialize)]
+struct Request {
+    files: Vec<FileIn>,
+    /// The paper in CSS pixels (the viewport the edition was laid out at) and in points.
+    paper_px: [u32; 2],
+    paper_pt: [f32; 2],
+    /// Page images for previews, at this many device pixels per CSS pixel; none when 0.
+    #[serde(default)]
+    preview_scale: f64,
+    docs: Vec<DocIn>,
+}
+
+#[derive(Serialize, Default)]
+struct DocOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    pdf_blob: Blob,
+    pages: usize,
+    proof: Vec<f32>,
+    preview_blobs: Vec<Blob>,
+    #[serde(skip)]
+    pdf: Vec<u8>,
+    #[serde(skip)]
+    previews: Vec<Vec<u8>>,
+    /// Glyph runs written without their text (none but text shadows): what the tests hold to zero.
+    #[serde(skip)]
+    #[cfg_attr(not(test), allow(dead_code))]
+    untexted: usize,
+}
+
+#[derive(Serialize)]
+struct Response { docs: Vec<DocOut> }
+
+/// One document to print, its text read from the request.
+struct Doc { html: String, base: String, title: String, lang: String, author: String, subject: String, outline: Vec<(String, usize)> }
+
+const PT_PER_PX: f32 = 0.75;
+
+
+/// A recorded scene with the text of each glyph run, in order: what Krilla needs to write text.
+struct Recorder {
+    scene: Scene,
+    texts: Vec<Option<blitz_paint::RunText>>,
+}
+
+impl anyrender::RenderContext for Recorder {}
+
+impl PaintScene for Recorder {
+    fn reset(&mut self) { self.scene.reset(); self.texts.clear(); }
+    fn push_layer(&mut self, fill: peniko::Fill, blend: impl Into<peniko::BlendMode>, alpha: f32, transform: Affine, clip: &impl Shape, filter: Option<Arc<anyrender::Filter>>, backdrop_filter: Option<Arc<anyrender::Filter>>) {
+        self.scene.push_layer(fill, blend, alpha, transform, clip, filter, backdrop_filter);
+    }
+    fn push_clip_layer(&mut self, fill: peniko::Fill, transform: Affine, clip: &impl Shape) { self.scene.push_clip_layer(fill, transform, clip); }
+    fn push_mask_layer(&mut self, fill: peniko::Fill, mode: anyrender::MaskMode, transform: Affine, clip: &impl Shape) { self.scene.push_mask_layer(fill, mode, transform, clip); }
+    fn pop_layer(&mut self) { self.scene.pop_layer(); }
+    fn stroke<'a>(&mut self, style: &kurbo::Stroke, transform: Affine, brush: impl Into<anyrender::PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: anyrender::AntiAliasing) {
+        self.scene.stroke(style, transform, brush, brush_transform, shape, aa);
+    }
+    fn fill<'a>(&mut self, style: peniko::Fill, transform: Affine, brush: impl Into<anyrender::PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: anyrender::AntiAliasing) {
+        self.scene.fill(style, transform, brush, brush_transform, shape, aa);
+    }
+    fn draw_glyphs<'a, 's: 'a>(&'s mut self, font: &'a peniko::FontData, font_size: f32, hint: bool, normalized_coords: &'a [anyrender::NormalizedCoord], embolden: kurbo::Vec2, style: impl Into<peniko::StyleRef<'a>>, brush: impl Into<anyrender::PaintRef<'a>>, brush_alpha: f32, transform: Affine, glyph_transform: Option<Affine>, glyphs: impl Iterator<Item = anyrender::Glyph> + Clone, aa: anyrender::AntiAliasing) {
+        self.texts.push(blitz_paint::take_run_text());
+        self.scene.draw_glyphs(font, font_size, hint, normalized_coords, embolden, style, brush, brush_alpha, transform, glyph_transform, glyphs, aa);
+    }
+    fn draw_box_shadow(&mut self, transform: Affine, box_shape: &anyrender::NonUniformRoundedRect, offset: kurbo::Vec2, spread: f64, std_dev: f64, color: peniko::Color, kind: anyrender::BoxShadowKind) {
+        self.scene.draw_box_shadow(transform, box_shape, offset, spread, std_dev, color, kind);
+    }
+}
+
+fn ktransform(a: Affine) -> KTransform {
+    let [a, b, c, d, e, f] = a.as_coeffs();
+    KTransform::from_row(a as f32, b as f32, c as f32, d as f32, e as f32, f as f32)
+}
+
+/// A kurbo path as Krilla's, in the coordinates it is given.
+fn kpath(p: &BezPath) -> Option<KPath> {
+    let mut b = PathBuilder::new();
+    for el in p.elements() {
+        match *el {
+            PathEl::MoveTo(p) => b.move_to(p.x as f32, p.y as f32),
+            PathEl::LineTo(p) => b.line_to(p.x as f32, p.y as f32),
+            PathEl::QuadTo(p1, p) => b.quad_to(p1.x as f32, p1.y as f32, p.x as f32, p.y as f32),
+            PathEl::CurveTo(p1, p2, p) => b.cubic_to(p1.x as f32, p1.y as f32, p2.x as f32, p2.y as f32, p.x as f32, p.y as f32),
+            PathEl::ClosePath => b.close(),
+        }
+    }
+    b.finish()
+}
+
+fn rule(f: peniko::Fill) -> FillRule {
+    match f { peniko::Fill::NonZero => FillRule::NonZero, peniko::Fill::EvenOdd => FillRule::EvenOdd }
+}
+
+fn rgb(c: peniko::Color) -> (krilla::color::rgb::Color, f32) {
+    let [r, g, b, a] = c.to_rgba8().to_u8_array();
+    (krilla::color::rgb::Color::new(r, g, b), a as f32 / 255.0)
+}
+
+fn norm(v: f32) -> krilla::num::NormalizedF32 { krilla::num::NormalizedF32::new(v.clamp(0.0, 1.0)).unwrap() }
+
+fn spread(e: peniko::Extend) -> SpreadMethod {
+    match e { peniko::Extend::Pad => SpreadMethod::Pad, peniko::Extend::Repeat => SpreadMethod::Repeat, peniko::Extend::Reflect => SpreadMethod::Reflect }
+}
+
+/// A brush as Krilla's paint and opacity; `None` for what PDF cannot paint here (an image brush is
+/// drawn as an image instead).
+fn paint(brush: &anyrender::Paint, brush_transform: Option<Affine>, alpha: f32) -> Option<(krilla::paint::Paint, f32)> {
+    match brush {
+        anyrender::Paint::Solid(c) => { let (c, a) = rgb(*c); Some((c.into(), a * alpha)) }
+        anyrender::Paint::Gradient(g) => {
+            let stops: Vec<Stop> = g.stops.iter().map(|s| {
+                let (c, a) = rgb(s.color.to_alpha_color::<peniko::color::Srgb>());
+                Stop { offset: norm(s.offset), color: c.into(), opacity: norm(a) }
+            }).collect();
+            let transform = brush_transform.map(ktransform).unwrap_or_else(KTransform::identity);
+            let spread_method = spread(g.extend);
+            let p: krilla::paint::Paint = match &g.kind {
+                peniko::GradientKind::Linear(l) => LinearGradient { x1: l.start.x as f32, y1: l.start.y as f32, x2: l.end.x as f32, y2: l.end.y as f32, transform, spread_method, stops, anti_alias: true }.into(),
+                peniko::GradientKind::Radial(r) => RadialGradient { fx: r.start_center.x as f32, fy: r.start_center.y as f32, fr: r.start_radius, cx: r.end_center.x as f32, cy: r.end_center.y as f32, cr: r.end_radius, transform, spread_method, stops, anti_alias: true }.into(),
+                peniko::GradientKind::Sweep(s) => SweepGradient { cx: s.center.x as f32, cy: s.center.y as f32, start_angle: s.start_angle.to_degrees(), end_angle: s.end_angle.to_degrees(), transform, spread_method, stops, anti_alias: true }.into(),
+            };
+            Some((p, alpha))
+        }
+        _ => None,
+    }
+}
+
+/// A premultiplied RGBA pixel made straight.
+fn unpremultiply(p: &mut [u8]) {
+    let a = p[3] as u32;
+    if a > 0 && a < 255 {
+        for c in &mut p[..3] { *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8; }
+    }
+}
+
+/// Straight-alpha RGBA of a decoded image.
+fn straight_rgba(img: &peniko::ImageData) -> Vec<u8> {
+    let mut px = img.data.data().to_vec();
+    for p in px.chunks_exact_mut(4) {
+        if img.format == peniko::ImageFormat::Bgra8 { p.swap(0, 2); }
+        if img.alpha_type == peniko::ImageAlphaType::AlphaPremultiplied { unpremultiply(p); }
+    }
+    px
+}
+
+struct BlobData(peniko::Blob<u8>);
+impl AsRef<[u8]> for BlobData { fn as_ref(&self) -> &[u8] { self.0.data() } }
+
+/// What one document's pages share: fonts and images, each embedded once.
+#[derive(Default)]
+struct Shared {
+    fonts: HashMap<(u64, u32, Vec<i16>), Option<Font>>,
+    images: HashMap<(u64, u32, u32), Option<krilla::image::Image>>,
+}
+
+impl Shared {
+    fn font(&mut self, f: &peniko::FontData, coords: &[i16]) -> Option<Font> {
+        self.fonts.entry((f.data.id(), f.index, coords.to_vec())).or_insert_with(|| {
+            let data = krilla::Data::from(Arc::new(BlobData(f.data.clone())) as Arc<dyn AsRef<[u8]> + Send + Sync>);
+            if coords.iter().any(|&c| c != 0) {
+                let axes = blitz_dom::lfm_fonts::user_axes(f.data.data(), f.index, coords);
+                let axes: Vec<(krilla::text::Tag, f32)> = axes.iter().map(|(t, v)| (krilla::text::Tag::new(t), *v)).collect();
+                Font::new_variable(data, f.index, &axes)
+            } else {
+                Font::new(data, f.index)
+            }
+        }).clone()
+    }
+
+    fn image(&mut self, img: &peniko::ImageData) -> Option<krilla::image::Image> {
+        self.images.entry((img.data.id(), img.width, img.height))
+            .or_insert_with(|| Some(krilla::image::Image::from_rgba8(straight_rgba(img), img.width, img.height)))
+            .clone()
+    }
+}
+
+/// One page's text, as Krilla's identifiers, by the node it belongs to; and whether the replay had
+/// to leave something out (a filter or a mask), which the proof then shows.
+struct Replayed { spans: Vec<(NodeId, Identifier)>, untexted: usize }
+
+/// The recorded page into the surface: every command in order, layers balanced.
+fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
+    let mut spans = Vec::new();
+    let mut untexted = 0;
+    let mut layers: Vec<usize> = Vec::new();
+    let mut texts = rec.texts.into_iter();
+    let artifact = |s: &mut Surface| { s.start_tagged(ContentTag::Artifact(Artifact::new(ArtifactType::Other, None))); };
+    for cmd in rec.scene.commands {
+        match cmd {
+            RenderCommand::PushLayer(l) => {
+                let mut n = 0;
+                if let Some(p) = kpath(&(l.transform * l.clip.clone())) { s.push_clip_path(&p, &rule(l.fill)); n += 1; }
+                let blend = match l.blend.mix {
+                    peniko::Mix::Multiply => Some(krilla::blend::BlendMode::Multiply),
+                    peniko::Mix::Screen => Some(krilla::blend::BlendMode::Screen),
+                    peniko::Mix::Overlay => Some(krilla::blend::BlendMode::Overlay),
+                    peniko::Mix::Darken => Some(krilla::blend::BlendMode::Darken),
+                    peniko::Mix::Lighten => Some(krilla::blend::BlendMode::Lighten),
+                    peniko::Mix::ColorDodge => Some(krilla::blend::BlendMode::ColorDodge),
+                    peniko::Mix::ColorBurn => Some(krilla::blend::BlendMode::ColorBurn),
+                    peniko::Mix::HardLight => Some(krilla::blend::BlendMode::HardLight),
+                    peniko::Mix::SoftLight => Some(krilla::blend::BlendMode::SoftLight),
+                    peniko::Mix::Difference => Some(krilla::blend::BlendMode::Difference),
+                    peniko::Mix::Exclusion => Some(krilla::blend::BlendMode::Exclusion),
+                    peniko::Mix::Hue => Some(krilla::blend::BlendMode::Hue),
+                    peniko::Mix::Saturation => Some(krilla::blend::BlendMode::Saturation),
+                    peniko::Mix::Color => Some(krilla::blend::BlendMode::Color),
+                    peniko::Mix::Luminosity => Some(krilla::blend::BlendMode::Luminosity),
+                    _ => None,
+                };
+                if let Some(b) = blend { s.push_blend_mode(b); n += 1; }
+                if l.alpha < 1.0 { s.push_opacity(norm(l.alpha)); n += 1; }
+                layers.push(n);
+            }
+            RenderCommand::PushClipLayer(c) => {
+                let mut n = 0;
+                if let Some(p) = kpath(&(c.transform * c.clip.clone())) { s.push_clip_path(&p, &rule(c.fill)); n += 1; }
+                layers.push(n);
+            }
+            RenderCommand::PushMaskLayer(m) => {
+                // Masks are left to their clip; the proof shows what that changes.
+                let mut n = 0;
+                if let Some(p) = kpath(&(m.transform * m.clip.clone())) { s.push_clip_path(&p, &rule(m.fill)); n += 1; }
+                layers.push(n);
+            }
+            RenderCommand::PopLayer => {
+                for _ in 0..layers.pop().unwrap_or(0) { s.pop(); }
+            }
+            RenderCommand::Fill(f) => {
+                let Some(path) = kpath(&f.shape) else { continue };
+                artifact(s);
+                s.push_transform(&ktransform(f.transform));
+                if let anyrender::Paint::Image(img) = &f.brush {
+                    if let Some(image) = shared.image(&img.image) {
+                        s.push_clip_path(&path, &rule(f.fill));
+                        s.push_transform(&ktransform(f.brush_transform.unwrap_or(Affine::IDENTITY)));
+                        let alpha = img.sampler.alpha;
+                        if alpha < 1.0 { s.push_opacity(norm(alpha)); }
+                        if let Some(size) = KSize::from_wh(img.image.width as f32, img.image.height as f32) { s.draw_image(image, size); }
+                        if alpha < 1.0 { s.pop(); }
+                        s.pop();
+                        s.pop();
+                    }
+                } else if let Some((p, a)) = paint(&f.brush, f.brush_transform, 1.0) {
+                    s.set_fill(Some(KFill { paint: p, opacity: norm(a), rule: rule(f.fill) }));
+                    s.set_stroke(None);
+                    s.draw_path(&path);
+                }
+                s.pop();
+                s.end_tagged();
+            }
+            RenderCommand::Stroke(st) => {
+                let Some(path) = kpath(&st.shape) else { continue };
+                let Some((p, a)) = paint(&st.brush, st.brush_transform, 1.0) else { continue };
+                artifact(s);
+                s.push_transform(&ktransform(st.transform));
+                let k = &st.style;
+                s.set_fill(None);
+                s.set_stroke(Some(KStroke {
+                    paint: p,
+                    width: k.width as f32,
+                    miter_limit: k.miter_limit as f32,
+                    line_cap: match k.start_cap { kurbo::Cap::Butt => krilla::paint::LineCap::Butt, kurbo::Cap::Round => krilla::paint::LineCap::Round, kurbo::Cap::Square => krilla::paint::LineCap::Square },
+                    line_join: match k.join { kurbo::Join::Bevel => krilla::paint::LineJoin::Bevel, kurbo::Join::Miter => krilla::paint::LineJoin::Miter, kurbo::Join::Round => krilla::paint::LineJoin::Round },
+                    opacity: norm(a),
+                    dash: (!k.dash_pattern.is_empty()).then(|| StrokeDash { array: k.dash_pattern.iter().map(|d| *d as f32).collect(), offset: k.dash_offset as f32 }),
+                }));
+                s.draw_path(&path);
+                s.set_stroke(None);
+                s.pop();
+                s.end_tagged();
+            }
+            RenderCommand::GlyphRun(g) => {
+                let text = texts.next().flatten();
+                if g.glyphs.is_empty() { continue; }
+                let Some(font) = shared.font(&g.font_data, &g.normalized_coords) else { continue };
+                let Some((p, a)) = paint(&g.brush, None, g.brush_alpha) else { continue };
+                let size = g.font_size;
+                let (x0, y0) = (g.glyphs[0].x, g.glyphs[0].y);
+                let text = text.filter(|t| t.ranges.len() == g.glyphs.len());
+                let glyphs: Vec<KrillaGlyph> = g.glyphs.iter().enumerate().map(|(i, gl)| {
+                    let adv = g.glyphs.get(i + 1).map(|n| (n.x - gl.x) / size).unwrap_or(0.0);
+                    let range = text.as_ref().map(|t| t.ranges[i].clone()).unwrap_or(0..0);
+                    KrillaGlyph::new(GlyphId::new(gl.id), adv, 0.0, -(gl.y - y0) / size, 0.0, range, None)
+                }).collect();
+                match &text {
+                    Some(t) => spans.push((t.node, s.start_tagged(ContentTag::Span(SpanTag::empty())))),
+                    None => { untexted += 1; artifact(s) }
+                }
+                // A slanted face drawn upright: the run's glyphs sheared about its baseline.
+                let at = match g.glyph_transform {
+                    Some(gt) => g.transform * Affine::translate((x0 as f64, y0 as f64)) * gt * Affine::translate((-x0 as f64, -y0 as f64)),
+                    None => g.transform,
+                };
+                s.push_transform(&ktransform(at));
+                s.set_fill(Some(KFill { paint: p.clone(), opacity: norm(a), rule: FillRule::NonZero }));
+                // Synthetic bold: the outline stroked as wide as the painter widens it.
+                if g.embolden.x > 0.0 {
+                    s.set_stroke(Some(KStroke { paint: p, width: (2.0 * g.embolden.x) as f32, opacity: norm(a), ..Default::default() }));
+                } else {
+                    s.set_stroke(None);
+                }
+                let t = text.as_ref().map(|t| t.text.as_str()).unwrap_or("");
+                s.draw_glyphs(KPoint::from_xy(x0, y0), &glyphs, font, t, size, false);
+                s.set_stroke(None);
+                s.pop();
+                s.end_tagged();
+            }
+            RenderCommand::BoxShadow(b) => {
+                // Krilla has no blur: the shadow is painted by the same rasteriser as the screen,
+                // at three device pixels per CSS pixel, and placed as an image.
+                let r = b.box_shape.rect;
+                let pad = b.spread.abs() + 3.0 * b.std_dev + 1.0;
+                let area = kurbo::Rect::new(r.x0 + b.offset.x.min(0.0) - pad, r.y0 + b.offset.y.min(0.0) - pad, r.x1 + b.offset.x.max(0.0) + pad, r.y1 + b.offset.y.max(0.0) + pad);
+                let scale = 3.0;
+                let (w, h) = ((area.width() * scale).ceil() as u32, (area.height() * scale).ceil() as u32);
+                if w == 0 || h == 0 || w > 8000 || h > 8000 { continue; }
+                let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+                let mut rgba = vec![0u8; (w * h * 4) as usize];
+                let local = Affine::scale(scale) * Affine::translate((-area.x0, -area.y0));
+                renderer.render(|sc| sc.draw_box_shadow(local, &b.box_shape, b.offset, b.spread, b.std_dev, b.color, b.kind), &mut rgba);
+                rgba.chunks_exact_mut(4).for_each(unpremultiply);
+                let image = krilla::image::Image::from_rgba8(rgba, w, h);
+                artifact(s);
+                s.push_transform(&ktransform(b.transform * Affine::translate((area.x0, area.y0))));
+                if let Some(size) = KSize::from_wh(area.width() as f32, area.height() as f32) { s.draw_image(image, size); }
+                s.pop();
+                s.end_tagged();
+            }
+        }
+    }
+    for n in layers.into_iter().rev() { for _ in 0..n { s.pop(); } }
+    Replayed { spans, untexted }
+}
+
+/// The element a text node's run belongs to for reading: its inline root (a paragraph, a heading,
+/// a cell), and what that is as a tag.
+fn block_of(doc: &BaseDocument, node: NodeId) -> (NodeId, Option<u16>) {
+    let mut id = Some(node);
+    while let Some(n) = id.and_then(|i| doc.get_node(i)) {
+        if let Some(el) = n.element_data().filter(|e| e.inline_layout_data.is_some()) {
+            let level = match &*el.name.local { "h1" => Some(1), "h2" => Some(2), "h3" => Some(3), "h4" => Some(4), "h5" => Some(5), "h6" => Some(6), _ => None };
+            return (n.id, level);
+        }
+        id = n.parent;
+    }
+    (node, None)
+}
+
+/// The rect of an element in document coordinates (CSS px).
+fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> { crate::style::client_rect(doc, id) }
+
+/// One edition: laid out, every page painted and replayed, the PDF written and proven.
+fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
+    let Doc { html, base, title, lang, author, subject, outline } = d;
+    let [w, h] = req.paper_px;
+    let mut doc = HtmlDocument::from_html(html, DocumentConfig {
+        base_url: Some(base.clone()),
+        net_provider: Some(net.clone() as Arc<dyn NetProvider>),
+        font_ctx: Some(font_context()),
+        viewport: Some(Viewport::new(w, h, 1.0, ColorScheme::Light)),
+        media_type: Some(style::media_queries::MediaType::print()),
+        ..Default::default()
+    });
+    doc.handle_messages();
+    doc.resolve(0.0);
+    // Pages: the body's sections, top to bottom.
+    let sections: Vec<NodeId> = doc.query_selector_all("body > section").unwrap_or_default().into_iter().collect();
+    let tops: Vec<f64> = sections.iter().map(|&s| rect_of(&doc, s).map(|r| r[1]).unwrap_or(0.0)).collect();
+    if sections.is_empty() { return DocOut { error: Some("the document has no pages".into()), ..Default::default() }; }
+    let page_of = |y: f64| tops.iter().rposition(|&t| t <= y + 0.5).unwrap_or(0);
+    let [pw, ph] = req.paper_pt;
+    let mut pdf = Document::new_with(krilla::SerializeSettings { enable_tagging: true, ..Default::default() });
+    let mut shared = Shared::default();
+    let mut tree = TagTree::new().with_lang(Some(lang.clone()));
+    let mut previews = Vec::new();
+    let mut proof_pixels: Vec<Vec<u8>> = Vec::new();
+    let mut untexted = 0;
+    // Links to #id: where each link is, and the page and height its target opens at.
+    let links: Vec<(usize, [f64; 4], usize, f64, String)> = doc.query_selector_all("a[href^='#']").unwrap_or_default().into_iter().filter_map(|a| {
+        let node = doc.get_node(a)?;
+        let href = node.attr(blitz_dom::local_name!("href"))?.to_string();
+        let id = href.strip_prefix('#')?;
+        let target = doc.query_selector(&format!("[id=\"{}\"]", id.replace('\\', "\\\\").replace('"', "\\\""))).ok().flatten()?;
+        let r = rect_of(&doc, a)?;
+        let t = rect_of(&doc, target)?;
+        let k = page_of(r[1]);
+        let tk = page_of(t[1]);
+        Some((k, [r[0], r[1] - tops[k], r[2], r[3]], tk, t[1] - tops[tk], node.text_content()))
+    }).collect();
+    for (k, &top) in tops.iter().enumerate() {
+        // The page as the screen painter paints it, recorded with its text.
+        blitz_paint::set_run_text(true);
+        doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: top });
+        let mut rec = Recorder { scene: Scene::new(), texts: Vec::new() };
+        blitz_paint::paint_scene(&mut rec, &mut doc, 1.0, w, h, 0, 0);
+        blitz_paint::set_run_text(false);
+        let Some(size) = KSize::from_wh(pw, ph) else { return DocOut { error: Some("the paper has no size".into()), ..Default::default() } };
+        let mut page = pdf.start_page_with(krilla::page::PageSettings::new(size));
+        let mut surface = page.surface();
+        surface.push_transform(&KTransform::from_scale(PT_PER_PX, PT_PER_PX));
+        let replayed = replay(&mut surface, rec, &mut shared);
+        untexted += replayed.untexted;
+        surface.pop();
+        surface.finish();
+        // Links on this page, each tagged as a link.
+        let mut link_ids = Vec::new();
+        for (lk, r, tk, ty, text) in links.iter().filter(|l| l.0 == k) {
+            let _ = lk;
+            let Some(rect) = KRect::from_xywh(r[0] as f32 * PT_PER_PX, r[1] as f32 * PT_PER_PX, r[2] as f32 * PT_PER_PX, r[3] as f32 * PT_PER_PX) else { continue };
+            let dest = krilla::destination::XyzDestination::new(*tk, KPoint::from_xy(0.0, *ty as f32 * PT_PER_PX));
+            let link = krilla::annotation::LinkAnnotation::new(rect, krilla::annotation::Target::Destination(krilla::destination::Destination::Xyz(dest)));
+            link_ids.push(page.add_tagged_annotation(krilla::annotation::Annotation::new_link(link, Some(text.trim().to_string()).filter(|t| !t.is_empty()))));
+        }
+        page.finish();
+        // The page's reading order: its blocks in the order their text was painted.
+        let mut blocks: Vec<(NodeId, Option<u16>, TagGroup)> = Vec::new();
+        for (node, id) in replayed.spans {
+            let (block, level) = block_of(&doc, node);
+            match blocks.iter_mut().find(|b| b.0 == block) {
+                Some(b) => b.2.push(id),
+                None => {
+                    let tag: krilla::tagging::TagKind = match level {
+                        Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap(), None).into(),
+                        None => Tag::P.into(),
+                    };
+                    let mut g = TagGroup::new(tag);
+                    g.push(id);
+                    blocks.push((block, level, g));
+                }
+            }
+        }
+        let mut sect = TagGroup::new(Tag::Section);
+        for (_, _, g) in blocks { sect.push(g); }
+        for id in link_ids { let mut l = TagGroup::new(Tag::Link); l.push(id); sect.push(l); }
+        if !sect.children.is_empty() { tree.push(sect); }
+        // Blitz's own painting of the page: the proof's reference, and the preview.
+        let (_, _, rgb) = crate::frames::pixels(&mut doc, w, h, 1.0, top);
+        proof_pixels.push(rgb);
+        if req.preview_scale > 0.0 {
+            let (pxw, pxh, rgb) = crate::frames::pixels(&mut doc, w, h, req.preview_scale, top);
+            match crate::frames::encode("jpeg", 82, pxw, pxh, &rgb) { Ok(j) => previews.push(j), Err(e) => return DocOut { error: Some(e), ..Default::default() } }
+        }
+    }
+    let mut meta = krilla::metadata::Metadata::new().title(title.clone()).language(lang.clone()).creator("lfm".into());
+    if !author.is_empty() { meta = meta.authors(vec![author.clone()]); }
+    if !subject.is_empty() { meta = meta.description(subject.clone()); }
+    pdf.set_metadata(meta);
+    pdf.set_tag_tree(tree);
+    if !outline.is_empty() {
+        let mut o = krilla::outline::Outline::new();
+        for (t, p) in outline {
+            if *p < tops.len() { o.push_child(krilla::outline::OutlineNode::new(t.clone(), krilla::destination::XyzDestination::new(*p, KPoint::from_xy(0.0, 0.0)))); }
+        }
+        pdf.set_outline(o);
+    }
+    let bytes = match pdf.finish() { Ok(b) => b, Err(e) => return DocOut { error: Some(format!("the PDF could not be written: {e:?}")), ..Default::default() } };
+    let proof = match prove(&bytes, &proof_pixels, w, h) { Ok(p) => p, Err(e) => return DocOut { error: Some(e), ..Default::default() } };
+    DocOut { pages: tops.len(), proof, pdf: bytes, previews, untexted, ..Default::default() }
+}
+
+/// Summed-area table of an RGB(A) image, per channel: any window's sum in constant time.
+struct Integral { w: usize, sums: Vec<[u32; 3]> }
+
+impl Integral {
+    fn new(px: &[u8], w: usize, h: usize, stride: usize) -> Integral {
+        let mut sums = vec![[0u32; 3]; (w + 1) * (h + 1)];
+        for y in 0..h {
+            let mut row = [0u32; 3];
+            for x in 0..w {
+                let i = (y * w + x) * stride;
+                for c in 0..3 { row[c] += px[i + c] as u32; }
+                let above = sums[y * (w + 1) + x + 1];
+                sums[(y + 1) * (w + 1) + x + 1] = [above[0] + row[0], above[1] + row[1], above[2] + row[2]];
+            }
+        }
+        Integral { w, sums }
+    }
+
+    /// The sum over x0..x1, y0..y1.
+    fn window(&self, x0: usize, y0: usize, x1: usize, y1: usize) -> [i64; 3] {
+        let at = |x: usize, y: usize| self.sums[y * (self.w + 1) + x];
+        let (a, b, c, d) = (at(x1, y1), at(x0, y1), at(x1, y0), at(x0, y0));
+        [0, 1, 2].map(|k| a[k] as i64 - b[k] as i64 - c[k] as i64 + d[k] as i64)
+    }
+}
+
+/// hayro renders the written bytes; each page is compared with Blitz's painting of it in blocks of
+/// 8×8 CSS pixels (about 2 mm): the share of blocks whose average colour differs by more than an
+/// eighth in any channel from the painting's, at its place and at every place a pixel away. Glyph
+/// edges, which two rasterisers place a fraction of a pixel apart (the screen painter hints text to
+/// its pixel grid), average out or match a pixel away; a missing line of text, background or image
+/// does neither.
+fn prove(pdf: &[u8], reference: &[Vec<u8>], w: u32, h: u32) -> Result<Vec<f32>, String> {
+    use hayro::hayro_syntax::Pdf;
+    let data = Arc::new(pdf.to_vec());
+    let open = || Pdf::new(hayro::hayro_syntax::PdfData::from(data.clone())).map_err(|e| format!("the written PDF does not read back: {e:?}"));
+    let n = open()?.pages().len();
+    if n != reference.len() { return Err(format!("the written PDF has {n} pages, not {}", reference.len())); }
+    // Pages render on every core, in runs: each run reads the PDF once (hayro's caches are its own).
+    let cores = std::thread::available_parallelism().map(|c| c.get()).unwrap_or(4);
+    let size = n.div_ceil(cores * 2).max(1);
+    let runs: Vec<std::ops::Range<usize>> = (0..n).step_by(size).map(|s| s..(s + size).min(n)).collect();
+    let parts = par_map(&runs, |run| -> Result<Vec<f32>, String> {
+        let doc = open()?;
+        let cache = hayro::RenderCache::new();
+        let settings = hayro::hayro_interpret::InterpreterSettings::default();
+        let scale = 1.0 / PT_PER_PX;
+        let px = hayro::PixmapSettings { x_scale: scale, y_scale: scale, bg_color: hayro::vello_cpu::color::palette::css::WHITE };
+        Ok(doc.pages().iter().skip(run.start).take(run.len()).zip(&reference[run.clone()]).map(|(page, want)| {
+            let got = hayro::render(page, &cache, &settings, &hayro::RenderSettings::default(), &px);
+            differing(got.data_as_u8_slice(), got.width() as usize, got.height() as usize, want, w as usize, h as usize)
+        }).collect())
+    }, |_, m| Err(format!("the proof failed: {m}")));
+    let mut out = Vec::with_capacity(n);
+    for p in parts { out.extend(p?); }
+    Ok(out)
+}
+
+/// The share of 8×8 blocks of the PDF's rendering (RGBA) that match no block of the reference
+/// (RGB) at its place or a pixel away.
+fn differing(g: &[u8], gw: usize, gh: usize, want: &[u8], w: usize, h: usize) -> f32 {
+    const B: usize = 8;
+    let (cw, ch) = (gw.min(w), gh.min(h));
+    let pdf = Integral::new(g, gw, gh, 4);
+    let reference = Integral::new(want, w, h, 3);
+    let (bw, bh) = (cw / B, ch / B);
+    let mut differ = 0usize;
+    for by in 0..bh {
+        for bx in 0..bw {
+            let (x0, y0) = (bx * B, by * B);
+            let got = pdf.window(x0, y0, x0 + B, y0 + B);
+            let near = (-1i64..=1).flat_map(|dy| (-1i64..=1).map(move |dx| (dx, dy))).any(|(dx, dy)| {
+                let (x, y) = (x0 as i64 + dx, y0 as i64 + dy);
+                if x < 0 || y < 0 || x as usize + B > cw || y as usize + B > ch { return false; }
+                let r = reference.window(x as usize, y as usize, x as usize + B, y as usize + B);
+                (0..3).all(|c| ((got[c] - r[c]) / (B * B) as i64).abs() <= 32)
+            });
+            if !near { differ += 1; }
+        }
+    }
+    if bw * bh == 0 { 1.0 } else { differ as f32 / (bw * bh) as f32 }
+}
+
+pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
+    let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
+    prefs();
+    let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
+        .collect::<Result<HashMap<_, _>, String>>()?;
+    let net = Arc::new(MemNet { files, paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+    let docs = req.docs.iter().map(|d| Ok(Doc {
+        html: frame.text(d.html_blob)?.to_string(), base: d.base.clone(), title: d.title.clone(), lang: d.lang.clone(),
+        author: d.author.clone(), subject: d.subject.clone(), outline: d.outline.clone(),
+    })).collect::<Result<Vec<_>, String>>()?;
+    let mut out = par_map(&docs, |d| one(d, &net, &req),
+        |_, m| DocOut { error: Some(format!("printing failed: {m}")), ..Default::default() });
+    let mut w = Writer::default();
+    for d in &mut out {
+        d.pdf_blob = w.place(d.pdf.len());
+        d.preview_blobs = d.previews.iter().map(|p| w.place(p.len())).collect();
+    }
+    let response = Response { docs: out };
+    w.finish(&response, response.docs.iter().flat_map(|d| std::iter::once(d.pdf.as_slice()).chain(d.previews.iter().map(|p| p.as_slice()))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn print_one(html: &str) -> DocOut {
+        prefs();
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let req = Request { files: Vec::new(), paper_px: [794, 1123], paper_pt: [595.28, 841.89], preview_scale: 0.0, docs: Vec::new() };
+        let doc = Doc { html: html.into(), base: "https://x.dev/".into(), title: "Binder".into(), lang: "en".into(), author: "Fox".into(), subject: "Version 2".into(), outline: vec![("Start".into(), 0), ("Temps".into(), 1)] };
+        one(&doc, &net, &req)
+    }
+
+    const DOC: &str = r##"<!doctype html><html lang="en"><head><style>@page{size:210mm 297mm;margin:0} *{box-sizing:border-box} body{margin:0;font:14px/1.4 sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm;overflow:hidden;position:relative} .band{background:linear-gradient(90deg,#c00,#00c);height:20mm;border-radius:4mm} table{border-collapse:collapse;width:100%} td{border:1px solid #888;padding:2mm}</style></head><body><section><h1>Kitchen binder</h1><div class="band"></div><p>See the <a href="#temps">temperature log</a> on page two.</p><table><tr><td>Fridge</td><td>7 °C</td></tr></table></section><section id="temps"><h2>Temperatures</h2><p style="box-shadow:0 2mm 4mm #0004;padding:4mm">Write each reading.</p></section></body></html>"##;
+
+    #[test]
+    fn an_edition_prints_as_a_tagged_pdf_whose_pages_match_what_was_laid_out() {
+        let out = print_one(DOC);
+        assert_eq!(out.error, None);
+        assert_eq!(out.pages, 2);
+        // Every glyph run carries its text: the paragraph split by a link included.
+        assert_eq!(out.untexted, 0);
+        let pdf = String::from_utf8_lossy(&out.pdf);
+        for needle in ["/StructTreeRoot", "/Outlines", "/Link", "/Lang", "Binder"] {
+            assert!(pdf.contains(needle), "the PDF lacks {needle}");
+        }
+        if let Ok(dir) = std::env::var("LFM_PDF_OUT") { std::fs::write(format!("{dir}/test.pdf"), &out.pdf).unwrap(); }
+        for (k, p) in out.proof.iter().enumerate() { assert!(*p < 0.01, "page {k} differs on {:.2} % of its area", p * 100.0); }
+    }
+
+    #[test]
+    fn what_the_pdf_cannot_show_is_found_by_the_proof() {
+        // A mask fades a black square out on screen; the PDF writer leaves masks to their clip.
+        let html = r##"<!doctype html><html><head><style>body{margin:0} body>section{width:210mm;height:297mm}</style></head><body><section><div style="width:80mm;height:80mm;background:#000;mask-image:linear-gradient(transparent,transparent)"></div></section></body></html>"##;
+        let out = print_one(html);
+        assert_eq!(out.error, None);
+        assert!(out.proof[0] > 0.05, "the proof missed it: {:?}", out.proof);
+    }
+}

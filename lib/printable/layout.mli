@@ -34,3 +34,6 @@ val lay_out :
 val check :
   file:string -> files:(Lfm_native.Style.file * string) list -> laid -> Lfm_base.Diagnostic.t list
 (** [file]: the template, where a finding without a line of its own points. *)
+
+val pages_text : int list -> string
+(** "page 3", "pages 3–5", "pages 2, 4 and 7". *)

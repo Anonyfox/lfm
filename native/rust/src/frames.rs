@@ -111,7 +111,7 @@ fn tallest(format: &str) -> u32 { if format == "webp" { 16_383 } else { 65_520 }
 
 /// The page from `scroll` down, `w` by `h` CSS pixels at `scale`, its premultiplied pixels over
 /// white (as a browser without a page background shows it), as RGB.
-fn pixels(doc: &mut HtmlDocument, w: u32, h: u32, scale: f64, scroll: f64) -> (u32, u32, Vec<u8>) {
+pub(crate) fn pixels(doc: &mut HtmlDocument, w: u32, h: u32, scale: f64, scroll: f64) -> (u32, u32, Vec<u8>) {
     let (pw, ph) = ((w as f64 * scale).round() as u32, (h as f64 * scale).round() as u32);
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: scroll });
     let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(pw, ph);
@@ -124,7 +124,7 @@ fn pixels(doc: &mut HtmlDocument, w: u32, h: u32, scale: f64, scroll: f64) -> (u
 }
 
 /// RGB pixels as an image file: JPEG at `quality`, PNG, or WebP at `quality`.
-fn encode(format: &str, quality: u8, w: u32, h: u32, rgb: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn encode(format: &str, quality: u8, w: u32, h: u32, rgb: &[u8]) -> Result<Vec<u8>, String> {
     use image::ImageEncoder;
     let mut out = Vec::new();
     match format {

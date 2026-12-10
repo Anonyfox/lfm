@@ -17,6 +17,7 @@ module Image = Image
 module Html5 = Html5
 module Style = Style
 module Paint = Paint
+module Print = Print
 module Script = Script
 module Regex = Regex
 module Predict = Predict

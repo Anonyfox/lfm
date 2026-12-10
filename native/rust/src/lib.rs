@@ -8,6 +8,7 @@ mod lantern;
 mod script;
 mod css;
 mod frames;
+mod pdf;
 mod html5;
 mod image;
 mod predict;
@@ -63,6 +64,10 @@ pub extern "C" fn lfm_html5_parse(req: *const u8, len: usize, out_len: *mut usiz
 /// Paint pages as a visitor scrolls them, frame by frame (see `frames.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_frames_render(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, frames::render) }
+
+/// Print laid-out documents as tagged PDFs, proven by rendering them back (see `pdf.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_pdf_print(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, pdf::print) }
 
 /// Style and lay out pages with Blitz, at every viewport in light and dark (see `style.rs`).
 #[unsafe(no_mangle)]

@@ -74,26 +74,35 @@ pub fn take_run_text() -> Option<RunText> {
     RUN_TEXT.with(|r| r.borrow_mut().take())
 }
 
-fn leave_run_text(glyph_run: &GlyphRun<'_, TextBrush>, text: &str) {
+/// A shaping run's clusters in visual order (style, bytes, glyph count), and how far the glyph runs
+/// of a line have read them: one shaping run can be split into several glyph runs by style.
+type RunClusters = (Vec<(u16, std::ops::Range<usize>, usize)>, usize);
+
+fn leave_run_text(
+    glyph_run: &GlyphRun<'_, TextBrush>,
+    text: &str,
+    cursors: &mut std::collections::HashMap<usize, RunClusters>,
+) {
     let run = glyph_run.run();
-    let span = run.text_range();
-    let Some(own) = text.get(span.clone()) else { return };
-    // Glyph groups in visual order, each with the text it draws; a ligature's continuations add
-    // their text to the group that drew them.
+    let (clusters, cursor) = cursors.entry(run.index()).or_insert_with(|| {
+        let c = run.visual_clusters().map(|c| (c.style_index(), c.text_range(), c.glyphs().count())).collect();
+        (c, 0)
+    });
+    // This glyph run's clusters: the next ones that carry its style.
     let mut groups: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
-    for c in run.visual_clusters() {
-        let r = c.text_range();
-        let r = r.start.saturating_sub(span.start)..r.end.saturating_sub(span.start);
-        match c.glyphs().count() {
-            0 => {
-                if let Some(last) = groups.last_mut() {
-                    last.1 = last.1.start.min(r.start)..last.1.end.max(r.end);
-                }
-            }
-            n => groups.push((n, r)),
+    while *cursor < clusters.len() && clusters[*cursor].0 == glyph_run.style_index() {
+        let (_, r, n) = clusters[*cursor].clone();
+        *cursor += 1;
+        // A ligature's continuations add their text to the cluster that drew them.
+        match (n, groups.last_mut()) {
+            (0, Some(last)) => last.1 = last.1.start.min(r.start)..last.1.end.max(r.end),
+            (0, None) => {}
+            (n, _) => groups.push((n, r)),
         }
     }
-    let ranges = groups.into_iter().flat_map(|(n, r)| std::iter::repeat_n(r, n)).collect();
+    let (Some(start), Some(end)) = (groups.iter().map(|g| g.1.start).min(), groups.iter().map(|g| g.1.end).max()) else { return };
+    let Some(own) = text.get(start..end) else { return };
+    let ranges = groups.into_iter().flat_map(|(n, r)| std::iter::repeat_n(r.start - start..r.end - start, n)).collect();
     let node = glyph_run.style().brush.id;
     RUN_TEXT.with(|t| *t.borrow_mut() = Some(RunText { text: own.to_string(), ranges, node }));
 }
@@ -290,10 +299,11 @@ pub(crate) fn stroke_text<'a>(
         }
 
         // Pass 3: the glyphs themselves.
+        let mut cursors = std::collections::HashMap::new();
         for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
             if WANT_RUN_TEXT.with(|w| w.get()) {
                 if let Some(text) = root_text {
-                    leave_run_text(&glyph_run, text);
+                    leave_run_text(&glyph_run, text, &mut cursors);
                 }
             }
             draw_glyph_run(scene, &glyph_run, record.fill_color, transform);

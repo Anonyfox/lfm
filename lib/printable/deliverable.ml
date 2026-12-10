@@ -1,6 +1,145 @@
 open Lfm_base
 
-type t = { built : Build.t; laid : Layout.laid list; findings : Diagnostic.t list }
+type pdf = {
+  edition : Edition.t;
+  file : string;
+  bytes : string;
+  pages : int;
+  previews : string list;
+}
+
+type t = { built : Build.t; laid : Layout.laid list; pdfs : pdf list; findings : Diagnostic.t list }
+
+(* A file name from the printable's name: lowercase letters and digits joined by "-", German letters
+   spelled out, at most 60 characters, cut at a word. *)
+let slug name =
+  let s =
+    List.fold_left
+      (fun s (a, b) -> Text.replace_all s ~sub:a ~by:b)
+      (Utf8.lowercase name)
+      [
+        ("ä", "ae");
+        ("ö", "oe");
+        ("ü", "ue");
+        ("ß", "ss");
+        ("é", "e");
+        ("è", "e");
+        ("à", "a");
+        ("ç", "c");
+      ]
+  in
+  let b = Buffer.create (String.length s) in
+  String.iter
+    (fun c ->
+      match c with
+      | 'a' .. 'z' | '0' .. '9' -> Buffer.add_char b c
+      | _ ->
+          if Buffer.length b > 0 && Buffer.nth b (Buffer.length b - 1) <> '-' then
+            Buffer.add_char b '-')
+    s;
+  let s = Buffer.contents b in
+  let s = if String.ends_with ~suffix:"-" s then String.sub s 0 (String.length s - 1) else s in
+  let s =
+    if String.length s <= 60 then s
+    else
+      let cut = String.sub s 0 60 in
+      match String.rindex_opt cut '-' with Some i when i > 20 -> String.sub cut 0 i | _ -> cut
+  in
+  if s = "" then "printable" else s
+
+(* How much of a page may differ between the PDF and the layout: anti-aliasing is averaged away
+   before counting, so this is real difference. *)
+let proof_tolerance = 0.002
+
+(* Every edition printed, paper by paper, and proven. *)
+let print ~file ~files ~lang ~seller (built : Build.t) =
+  let papers =
+    List.sort_uniq compare
+      (List.map (fun (e : Build.edition) -> e.edition.paper.key) built.editions)
+  in
+  let results =
+    List.map
+      (fun key ->
+        let es =
+          List.filter (fun (e : Build.edition) -> e.edition.paper.key = key) built.editions
+        in
+        let p = (List.hd es).edition.paper in
+        let paper =
+          {
+            Lfm_native.Print.px =
+              ( int_of_float (Float.ceil (p.width *. Layout.px_per_mm)),
+                int_of_float (Float.ceil (p.height *. Layout.px_per_mm)) );
+            pt = (p.width *. 72. /. 25.4, p.height *. 72. /. 25.4);
+          }
+        in
+        let docs =
+          List.map
+            (fun (e : Build.edition) ->
+              ( e,
+                {
+                  Lfm_native.Print.html = Html.to_string e.document;
+                  base = Layout.origin;
+                  title = built.name;
+                  lang;
+                  author = Option.value ~default:"" seller;
+                  subject = (match built.version with Some v -> "Version " ^ v | None -> "");
+                  outline =
+                    List.filter_map
+                      (fun (pg : Build.page) -> Option.map (fun n -> (n, pg.number - 1)) pg.part)
+                      e.pages;
+                } ))
+            es
+        in
+        Lfm_native.Print.pdf ~files:(List.map fst files) ~paper docs)
+      papers
+  in
+  let fail why =
+    ( [],
+      [
+        Rule.at Printable_rules.proof file
+          ("lfm could not write the PDF: " ^ why ^ ".")
+          ~fix:"Report it to lfm with the printable: this is lfm's fault, not the template's.";
+      ] )
+  in
+  match List.find_map (function Error e -> Some e | Ok _ -> None) results with
+  | Some e -> fail e
+  | None -> (
+      let each = List.concat_map (function Ok l -> l | Error _ -> []) results in
+      match List.find_map (fun (_, r) -> match r with Error e -> Some e | Ok _ -> None) each with
+      | Some e -> fail e
+      | None ->
+          let pdfs, found =
+            List.split
+              (List.map
+                 (fun ((e : Build.edition), r) ->
+                   let (p : Lfm_native.Print.printed) = Result.get_ok r in
+                   let worst =
+                     List.mapi (fun k s -> (s, k + 1)) p.proof
+                     |> List.filter (fun (s, _) -> s > proof_tolerance)
+                   in
+                   ( {
+                       edition = e.edition;
+                       file = slug built.name ^ "-" ^ e.edition.key ^ ".pdf";
+                       bytes = p.pdf;
+                       pages = p.pages;
+                       previews = p.previews;
+                     },
+                     if worst = [] then []
+                     else
+                       [
+                         Rule.at Printable_rules.proof file
+                           (Printf.sprintf
+                              "The PDF shows %s otherwise than it was checked (up to %.1f %% of a \
+                               page)."
+                              (Layout.pages_text (List.map snd worst))
+                              (100. *. List.fold_left (fun a (s, _) -> Float.max a s) 0. worst))
+                           ~fix:
+                             "Do without filters, masks and background patterns on those pages, or \
+                              report it to lfm with the printable.";
+                       ] ))
+                 each)
+          in
+          (pdfs, Build.merge (List.map (fun (p : pdf) -> p.edition) pdfs) found))
 
 (* What the editions' pages say together: how many to cut out, and whether variants of one paper
    have the same pages. *)
@@ -43,9 +182,9 @@ let across ~file (editions : Build.edition list) =
   (* Five cut pages in each of two editions is one finding. *)
   List.sort_uniq compare cut @ counts
 
-let make ?(par = Lfm_par.sequential) (i : Build.input) =
+let make_fresh ~par (i : Build.input) =
   let built = Build.build ~par i in
-  if built.editions = [] then { built; laid = []; findings = built.findings }
+  if built.editions = [] then { built; laid = []; pdfs = []; findings = built.findings }
   else
     let file = Filename.concat i.dir Build.file in
     let files = Layout.files ~dir:i.dir ~components:i.components in
@@ -54,12 +193,14 @@ let make ?(par = Lfm_par.sequential) (i : Build.input) =
         {
           built;
           laid = [];
+          pdfs = [];
           findings =
             built.findings
             @ [
-                Rule.at Printable_rules.pages file
+                Rule.at Printable_rules.markup file
                   ("lfm could not lay the printable out: " ^ why ^ ".")
-                  ~fix:"Report it with the printable: this is lfm's fault, not the template's.";
+                  ~fix:
+                    "Report it to lfm with the printable: this is lfm's fault, not the template's.";
               ];
         }
     | Ok (laid, repairs) ->
@@ -68,7 +209,49 @@ let make ?(par = Lfm_par.sequential) (i : Build.input) =
           built.findings @ repairs @ across ~file built.editions
           @ Build.merge (List.map (fun (l : Layout.laid) -> l.edition.edition) laid) per
         in
-        { built; laid; findings }
+        let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) findings in
+        (* Nothing is printed while anything would print wrong. *)
+        if errors then { built; laid; pdfs = []; findings }
+        else
+          let pdfs, proven = print ~file ~files ~lang:i.lang ~seller:i.seller built in
+          { built; laid; pdfs; findings = findings @ proven }
+
+(* What a printable is made from, as one digest: its config, the page's and site's values, its
+   components, and the content of every file in its folder and theirs (a stamp can repeat within a
+   second; a few megabytes of fonts and images digest in milliseconds). *)
+let key (i : Build.input) =
+  let stamps dir =
+    List.map
+      (fun rel ->
+        (rel, try Some (Digest.file (Filename.concat dir rel)) with Sys_error _ -> None))
+      (Fs.files_under dir)
+  in
+  Digest.string
+    (Marshal.to_string
+       ( i.dir,
+         Option.map (fun c -> Json.to_string (Lfm_site.Config.to_json c)) i.config,
+         i.page,
+         i.site,
+         (i.lang, i.title, i.seller),
+         List.map
+           (fun (c : Lfm_tmpl.Component.t) -> (c.name, stamps (Filename.dirname c.file)))
+           i.components,
+         stamps i.dir )
+       [])
+
+(* Each printable's last result in this process, by folder: an unchanged printable answers at once
+   in lfm dev and the agent's hook, as pages do. *)
+let memo : (string, Digest.t * t) Hashtbl.t = Hashtbl.create 8
+let memo_lock = Mutex.create ()
+
+let make ?(par = Lfm_par.sequential) (i : Build.input) =
+  let k = key i in
+  match Mutex.protect memo_lock (fun () -> Hashtbl.find_opt memo i.dir) with
+  | Some (k', t) when k' = k -> t
+  | _ ->
+      let t = make_fresh ~par i in
+      Mutex.protect memo_lock (fun () -> Hashtbl.replace memo i.dir (k, t));
+      t
 
 (* ── Tests: each layout check, its smallest case and the nearest that stays quiet ── *)
 
@@ -183,7 +366,9 @@ let%test "text without contrast on its ground is found; dark text on paper is no
      <> []
   && found {|<section><p style="color:#333">Ink</p></section>|} = []
 
-let%test "more than four pages to cut, and variants with other page counts, are warned about" =
+let%test
+    "more than four pages to cut, and variants with other page counts, are warned about [budget \
+     200ms: three printables laid out, two printed]" =
   found (String.concat "" (List.init 5 (fun _ -> "<section data-cut><p>Cut</p></section>")))
   = [ "printable.cut-pages: 5 pages are to be cut out; buyers manage four." ]
   && found (String.concat "" (List.init 4 (fun _ -> "<section data-cut><p>Cut</p></section>"))) = []
@@ -242,3 +427,38 @@ let%test "vertical header text is measured where it prints: on its dark cell, in
   found
     {|<section><table><tbody><tr><th style="height:30mm;background:#000;color:#fff;vertical-align:bottom"><span style="display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg)">chemisch</span></th></tr></tbody></table></section>|}
   = []
+
+let%test "an edition without findings is printed and proven; one with an error is not printed" =
+  let t =
+    make_with
+      ~config:
+        {|{"deliverables":{"printable":{"name":"Küchen-Mappe: 2027","variants":{"ink":["color","ink-saver"]}}}}|}
+      {|<section data-part="Start"><h1>Plan</h1><p>Write here.</p></section><section data-part="Log"><p>Log</p></section>|}
+  in
+  List.map (fun p -> (p.file, p.pages)) t.pdfs
+  = [ ("kuechen-mappe-2027-a4-color.pdf", 2); ("kuechen-mappe-2027-a4-ink-saver.pdf", 2) ]
+  && List.for_all (fun p -> String.starts_with ~prefix:"%PDF-" p.bytes && p.previews = []) t.pdfs
+  && t.findings = []
+  && (make_with {|<section><p style="font-size:6pt">tiny</p></section>|}).pdfs = []
+
+let%test "an unchanged printable answers from memory; a changed file makes it again" =
+  Lfm_testkit.with_temp_dir "printable-memo" (fun dir ->
+      Fs.write_atomic (Filename.concat dir Build.file) "<section><p>One</p></section>";
+      let input =
+        {
+          Build.dir;
+          config = None;
+          page = Lfm_tmpl.Value.Map [];
+          site = Lfm_tmpl.Value.Map [];
+          site_shape = Lfm_tmpl.Check.shape_of (Lfm_tmpl.Value.Map []);
+          components = [];
+          lang = "en";
+          title = "T";
+          seller = None;
+        }
+      in
+      let a = make input in
+      let b = make input in
+      Fs.write_atomic (Filename.concat dir "printable.css") "p{color:#222}";
+      let c = make input in
+      a == b && c != a && List.length c.pdfs = 1)

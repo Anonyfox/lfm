@@ -112,11 +112,15 @@ Every build, in process, no browser, no flags; only changed printables do work.
    is `printable.markup`). Text is measured by its glyphs' ink, not the font's line box. lfm's base CSS makes every
    section exactly one page with the 6.35 mm safe inset as padding (`--safe`).
 4. **Check** the pages (section 6).
-5. **Write** a PDF per edition with Krilla, painted from the same layout: tagged, fonts subset and
-   embedded, title, language, author (the seller) and version; every `#id` link a PDF link; the tablet
-   edition also gets bookmarks from its parts.
-6. **Prove the file**: hayro renders the written PDF and it is compared with the layout's paint, page by
-   page, so the file shows what was checked.
+5. **Write** a PDF per edition with Krilla, painted from the same layout: each page recorded as the
+   screen painter paints it and replayed into Krilla. Tagged (text in reading order, headings as
+   headings, the rest artifacts), fonts subset and embedded (variable fonts as their instance), title,
+   language, author (the seller) and version; every `#id` link a PDF link to its page; bookmarks from
+   the parts. Only when no finding is an error.
+6. **Prove the file**: hayro renders the written PDF and each page is compared with Blitz's own
+   painting of it, in 2 mm blocks, a pixel's shift forgiven (the screen painter hints text):
+   `printable.proof` when more than 0.2 % of a page differs. What PDF cannot show (a mask) is found
+   here.
 7. **Images**: every page as a preview in `lfm dev`; listing images (section 7).
 8. **Publish** with the rest of the build, atomically: PDFs and the download page at `path` in the
    output, store packages in the distribution.
@@ -125,7 +129,9 @@ Papers in mm: a4 210 × 297, letter 215.9 × 279.4, a5 148 × 210, half-letter 1
 157.5 × 210 (digital). Files: `<slug>-<edition>.pdf`, the slug folded from the name (ß → ss, ä → ae),
 at most 60 characters.
 
-Budget: a 72-page binder in two editions, cold, under 1 s; unchanged, under 50 ms.
+Budget: a 72-page binder in two editions, cold, under 1 s (measured: 0.72 s); unchanged, under 50 ms,
+from memory in the process that made it (lfm dev, the agent's hook), keyed by the content of every
+file it is made from.
 
 ## 6. Checks
 

@@ -270,3 +270,17 @@ pub fn ink(data: &[u8], index: u32, size: f32, coords: &[i16], glyphs: impl Iter
     }
     b
 }
+
+/// lfm: a variable font's instance as user-space axis values (tag, value), from the normalized
+/// coordinates text was shaped with (F2Dot14, one per axis in `fvar` order): what a PDF writer
+/// needs to embed the same instance. `avar` remapping is not undone.
+pub fn user_axes(data: &[u8], index: u32, normalized: &[i16]) -> Vec<([u8; 4], f32)> {
+    use skrifa::MetadataProvider;
+    let Ok(f) = skrifa::FontRef::from_index(data, index) else { return Vec::new() };
+    f.axes().iter().zip(normalized.iter()).map(|(a, &n)| {
+        let n = n as f32 / 16384.0;
+        let (min, def, max) = (a.min_value(), a.default_value(), a.max_value());
+        let v = if n < 0.0 { def + n * (def - min) } else { def + n * (max - def) };
+        (a.tag().to_be_bytes(), v)
+    }).collect()
+}

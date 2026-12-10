@@ -54,6 +54,10 @@ flate2 = "1"
 # Approved by the owner on 2026-12-10.
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 hayro = { version = "0.10.0", default-features = false }
+# Geometry and paint types of the scenes Blitz records, named by the PDF writer; already linked
+# through anyrender and blitz-paint, at these versions.
+kurbo = "=0.13.1"
+peniko = "=0.6.1"
 
 [profile.release]
 lto = "fat"
