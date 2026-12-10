@@ -7,13 +7,14 @@ type pdf = {
   file : string;  (** [<slug>-<edition>.pdf] *)
   bytes : string;
   pages : int;
-  previews : string list;  (** Each page as a JPEG at 1×, for lfm dev and listing images. *)
+  previews : (int * string) list;  (** The pages listing images show (from 0), as JPEGs at 2×. *)
 }
 
 type t = {
   built : Build.t;
   laid : Layout.laid list;  (** Each edition laid out; empty when rendering found errors. *)
   pdfs : pdf list;  (** Each edition printed and proven; none while any finding is an error. *)
+  listing : Listing.image list;  (** When it sells in shops or a bundle. *)
   findings : Lfm_base.Diagnostic.t list;
       (** Every finding: the build's, the layout's, then the proof's. *)
 }

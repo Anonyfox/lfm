@@ -12,6 +12,7 @@ type input = {
   author : string;  (** [""] for none. *)
   subject : string;  (** [""] for none: the version, for a printable. *)
   outline : (string * int) list;  (** Bookmarks: each title with the page it opens, from 0. *)
+  previews : int list;  (** Pages (from 0) to answer as JPEGs too, at the call's scale. *)
 }
 
 type paper = { px : int * int; pt : float * float }
@@ -23,7 +24,7 @@ type printed = {
   proof : float list;
       (** Each page: the share of its area (0 to 1) that the written PDF shows otherwise than the
           layout painted it. *)
-  previews : string list;  (** Each page as a JPEG, when asked. *)
+  previews : (int * string) list;  (** Each page asked for (from 0) as a JPEG. *)
 }
 
 val pdf :
@@ -32,5 +33,5 @@ val pdf :
   paper:paper ->
   ('k * input) list ->
   (('k * (printed, string) Stdlib.result) list, string) Stdlib.result
-(** Every document in one call, printed in parallel. [preview_scale]: page images at that many
-    device pixels per CSS pixel; none without. *)
+(** Every document in one call, printed in parallel. [preview_scale]: device pixels per CSS pixel of
+    the page images documents ask for (default 2). *)

@@ -9,8 +9,8 @@
 //! painting of it, so what ships is what was checked. The answer gives, per page, the share of
 //! pixels that differ visibly.
 //!
-//! A document's answer: `pdf_blob`, `pages`, `proof` (one share per page, 0 to 1), `previews`
-//! (one JPEG blob per page when asked), or `error`.
+//! A document's answer: `pdf_blob`, `pages`, `proof` (one share per page, 0 to 1),
+//! `preview_blobs` (a JPEG of each page asked for, in page order), or `error`.
 use crate::style::{font_context, prefs, MemNet};
 use crate::util::{par_map, Blob, Frame, Writer};
 use anyrender::recording::RenderCommand;
@@ -46,6 +46,9 @@ struct DocIn {
     /// Bookmarks: each title with the page it opens (from 0).
     #[serde(default)]
     outline: Vec<(String, usize)>,
+    /// The pages (from 0) to answer as JPEGs too, at the request's `preview_scale`.
+    #[serde(default)]
+    preview_pages: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -54,7 +57,7 @@ struct Request {
     /// The paper in CSS pixels (the viewport the edition was laid out at) and in points.
     paper_px: [u32; 2],
     paper_pt: [f32; 2],
-    /// Page images for previews, at this many device pixels per CSS pixel; none when 0.
+    /// Device pixels per CSS pixel of the page images documents ask for: what listing images show.
     #[serde(default)]
     preview_scale: f64,
     docs: Vec<DocIn>,
@@ -82,7 +85,7 @@ struct DocOut {
 struct Response { docs: Vec<DocOut> }
 
 /// One document to print, its text read from the request.
-struct Doc { html: String, base: String, title: String, lang: String, author: String, subject: String, outline: Vec<(String, usize)> }
+struct Doc { html: String, base: String, title: String, lang: String, author: String, subject: String, outline: Vec<(String, usize)>, previews: Vec<usize> }
 
 const PT_PER_PX: f32 = 0.75;
 
@@ -403,7 +406,7 @@ fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> { crate::style::c
 
 /// One edition: laid out, every page painted and replayed, the PDF written and proven.
 fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
-    let Doc { html, base, title, lang, author, subject, outline } = d;
+    let Doc { html, base, title, lang, author, subject, outline, previews: wanted } = d;
     let [w, h] = req.paper_px;
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.clone()),
@@ -488,7 +491,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
         // Blitz's own painting of the page: the proof's reference, and the preview.
         let (_, _, rgb) = crate::frames::pixels(&mut doc, w, h, 1.0, top);
         proof_pixels.push(rgb);
-        if req.preview_scale > 0.0 {
+        if req.preview_scale > 0.0 && wanted.contains(&k) {
             let (pxw, pxh, rgb) = crate::frames::pixels(&mut doc, w, h, req.preview_scale, top);
             match crate::frames::encode("jpeg", 82, pxw, pxh, &rgb) { Ok(j) => previews.push(j), Err(e) => return DocOut { error: Some(e), ..Default::default() } }
         }
@@ -601,7 +604,7 @@ pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
     let net = Arc::new(MemNet { files, paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
     let docs = req.docs.iter().map(|d| Ok(Doc {
         html: frame.text(d.html_blob)?.to_string(), base: d.base.clone(), title: d.title.clone(), lang: d.lang.clone(),
-        author: d.author.clone(), subject: d.subject.clone(), outline: d.outline.clone(),
+        author: d.author.clone(), subject: d.subject.clone(), outline: d.outline.clone(), previews: d.preview_pages.clone(),
     })).collect::<Result<Vec<_>, String>>()?;
     let mut out = par_map(&docs, |d| one(d, &net, &req),
         |_, m| DocOut { error: Some(format!("printing failed: {m}")), ..Default::default() });
@@ -622,7 +625,7 @@ mod tests {
         prefs();
         let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         let req = Request { files: Vec::new(), paper_px: [794, 1123], paper_pt: [595.28, 841.89], preview_scale: 0.0, docs: Vec::new() };
-        let doc = Doc { html: html.into(), base: "https://x.dev/".into(), title: "Binder".into(), lang: "en".into(), author: "Fox".into(), subject: "Version 2".into(), outline: vec![("Start".into(), 0), ("Temps".into(), 1)] };
+        let doc = Doc { html: html.into(), base: "https://x.dev/".into(), title: "Binder".into(), lang: "en".into(), author: "Fox".into(), subject: "Version 2".into(), outline: vec![("Start".into(), 0), ("Temps".into(), 1)], previews: Vec::new() };
         one(&doc, &net, &req)
     }
 

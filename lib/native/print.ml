@@ -8,12 +8,13 @@ type input = {
   author : string;
   subject : string;
   outline : (string * int) list;
+  previews : int list;
 }
 
 type paper = { px : int * int; pt : float * float }
-type printed = { pdf : string; pages : int; proof : float list; previews : string list }
+type printed = { pdf : string; pages : int; proof : float list; previews : (int * string) list }
 
-let pdf ?(preview_scale = 0.) ~(files : Style.file list) ~paper docs =
+let pdf ?(preview_scale = 2.) ~(files : Style.file list) ~paper docs =
   if docs = [] then Ok []
   else
     let size =
@@ -50,13 +51,17 @@ let pdf ?(preview_scale = 0.) ~(files : Style.file list) ~paper docs =
                           ( "outline",
                             `List (List.map (fun (t, p) -> `List [ `String t; `Int p ]) d.outline)
                           );
+                          ( "preview_pages",
+                            `List (List.map (fun p -> `Int p) (List.sort_uniq compare d.previews))
+                          );
                         ])
                     docs) );
            ])
     in
     call "the PDF writer" pdf_print request (fun v blob ->
         paired "docs" docs (list "docs" v)
-        |> List.map (fun ((k, _), x) ->
+        |> List.map (fun ((k, (d : input)), x) ->
+            let preview_pages = List.sort_uniq compare d.previews in
             ( k,
               match opt_str "error" x with
               | Some e -> Error e
@@ -72,7 +77,14 @@ let pdf ?(preview_scale = 0.) ~(files : Style.file list) ~paper docs =
                       pages = int "pages" x;
                       proof = List.map share (list "proof" x);
                       previews =
-                        List.map (fun b -> blob (`Assoc [ ("b", b) ]) "b") (list "preview_blobs" x);
+                        (let blobs =
+                           List.map
+                             (fun b -> blob (`Assoc [ ("b", b) ]) "b")
+                             (list "preview_blobs" x)
+                         in
+                         if List.length blobs <> List.length preview_pages then
+                           malformed "another number of page images than asked";
+                         List.combine preview_pages blobs);
                     } )))
 
 let%test
@@ -94,6 +106,7 @@ let%test
             author = "";
             subject = "";
             outline = [ ("One", 0) ];
+            previews = [ 1 ];
           } );
       ]
   with
@@ -101,6 +114,6 @@ let%test
       p.pages = 2
       && String.starts_with ~prefix:"%PDF-" p.pdf
       && List.for_all (fun s -> s < 0.01) p.proof
-      && List.length p.previews = 2
-      && List.for_all (fun j -> String.length j > 100 && j.[0] = '\xff') p.previews
+      && List.map fst p.previews = [ 1 ]
+      && List.for_all (fun (_, j) -> String.length j > 100 && j.[0] = '\xff') p.previews
   | _ -> false

@@ -5,54 +5,74 @@ type pdf = {
   file : string;
   bytes : string;
   pages : int;
-  previews : string list;
+  previews : (int * string) list;
 }
 
-type t = { built : Build.t; laid : Layout.laid list; pdfs : pdf list; findings : Diagnostic.t list }
+type t = {
+  built : Build.t;
+  laid : Layout.laid list;
+  pdfs : pdf list;
+  listing : Listing.image list;
+  findings : Diagnostic.t list;
+}
 
-(* A file name from the printable's name: lowercase letters and digits joined by "-", German letters
-   spelled out, at most 60 characters, cut at a word. *)
-let slug name =
-  let s =
-    List.fold_left
-      (fun s (a, b) -> Text.replace_all s ~sub:a ~by:b)
-      (Utf8.lowercase name)
-      [
-        ("ä", "ae");
-        ("ö", "oe");
-        ("ü", "ue");
-        ("ß", "ss");
-        ("é", "e");
-        ("è", "e");
-        ("à", "a");
-        ("ç", "c");
-      ]
+(* Whether the printable sells where listing images are shown: in shops, or as part of a bundle. *)
+let sells_in_shops (cfg : Lfm_site.Config.t option) =
+  match Option.bind cfg (fun c -> Lfm_site.Config.get c [ "sell" ]) with
+  | Some { value = String ("shops" | "bundle"); _ } -> true
+  | _ -> false
+
+(* Listing images from the printed editions' page images. *)
+let listing_images ~file ~files ~lang ~dir (built : Build.t) pdfs =
+  let first = List.hd built.editions in
+  let of_edition (e : Build.edition) = List.find (fun (p : pdf) -> p.edition == e.edition) pdfs in
+  let covers =
+    List.filter_map
+      (fun (e : Build.edition) ->
+        let first_of =
+          List.find
+            (fun (o : Build.edition) -> o.edition.paper.key = e.edition.paper.key)
+            built.editions
+        in
+        if first_of != e then None
+        else Option.map (fun j -> (e.edition.paper, j)) (List.assoc_opt 0 (of_edition e).previews))
+      built.editions
   in
-  let b = Buffer.create (String.length s) in
-  String.iter
-    (fun c ->
-      match c with
-      | 'a' .. 'z' | '0' .. '9' -> Buffer.add_char b c
-      | _ ->
-          if Buffer.length b > 0 && Buffer.nth b (Buffer.length b - 1) <> '-' then
-            Buffer.add_char b '-')
-    s;
-  let s = Buffer.contents b in
-  let s = if String.ends_with ~suffix:"-" s then String.sub s 0 (String.length s - 1) else s in
-  let s =
-    if String.length s <= 60 then s
-    else
-      let cut = String.sub s 0 60 in
-      match String.rindex_opt cut '-' with Some i when i > 20 -> String.sub cut 0 i | _ -> cut
-  in
-  if s = "" then "printable" else s
+  match
+    Listing.make ~lang
+      ~css:(Fs.read (Filename.concat dir "printable.css"))
+      ~files
+      ~first:(first, (of_edition first).previews)
+      ~covers
+  with
+  | Ok images -> (images, [])
+  | Error why ->
+      ( [],
+        [
+          Rule.at Printable_rules.proof file
+            ("lfm could not paint the listing images: " ^ why ^ ".")
+            ~fix:"Report it to lfm with the printable: this is lfm's fault, not the template's.";
+        ] )
+
+let slug = Slug.of_name
 
 (* How much of a page may differ between the PDF and the layout: anti-aliasing is averaged away
    before counting, so this is real difference. *)
 let proof_tolerance = 0.002
 
 (* Every edition printed, paper by paper, and proven. *)
-let print ~file ~files ~lang ~seller (built : Build.t) =
+let print ~file ~files ~lang ~seller ~listing (built : Build.t) =
+  (* The pages listing images show: the first edition's, and each other paper's cover (from that
+     paper's first edition). *)
+  let first_of (e : Build.edition) =
+    List.find (fun (o : Build.edition) -> o.edition.paper.key = e.edition.paper.key) built.editions
+  in
+  let wanted (e : Build.edition) =
+    if not listing then []
+    else if e == List.hd built.editions then Listing.shown e
+    else if first_of e == e then [ 0 ]
+    else []
+  in
   let papers =
     List.sort_uniq compare
       (List.map (fun (e : Build.edition) -> e.edition.paper.key) built.editions)
@@ -87,6 +107,7 @@ let print ~file ~files ~lang ~seller (built : Build.t) =
                     List.filter_map
                       (fun (pg : Build.page) -> Option.map (fun n -> (n, pg.number - 1)) pg.part)
                       e.pages;
+                  previews = wanted e;
                 } ))
             es
         in
@@ -184,7 +205,8 @@ let across ~file (editions : Build.edition list) =
 
 let make_fresh ~par (i : Build.input) =
   let built = Build.build ~par i in
-  if built.editions = [] then { built; laid = []; pdfs = []; findings = built.findings }
+  if built.editions = [] then
+    { built; laid = []; pdfs = []; listing = []; findings = built.findings }
   else
     let file = Filename.concat i.dir Build.file in
     let files = Layout.files ~dir:i.dir ~components:i.components in
@@ -194,6 +216,7 @@ let make_fresh ~par (i : Build.input) =
           built;
           laid = [];
           pdfs = [];
+          listing = [];
           findings =
             built.findings
             @ [
@@ -211,10 +234,16 @@ let make_fresh ~par (i : Build.input) =
         in
         let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) findings in
         (* Nothing is printed while anything would print wrong. *)
-        if errors then { built; laid; pdfs = []; findings }
+        if errors then { built; laid; pdfs = []; listing = []; findings }
         else
-          let pdfs, proven = print ~file ~files ~lang:i.lang ~seller:i.seller built in
-          { built; laid; pdfs; findings = findings @ proven }
+          let listing = sells_in_shops i.config in
+          let pdfs, proven = print ~file ~files ~lang:i.lang ~seller:i.seller ~listing built in
+          let images, painted =
+            if listing && pdfs <> [] then
+              listing_images ~file ~files ~lang:i.lang ~dir:i.dir built pdfs
+            else ([], [])
+          in
+          { built; laid; pdfs; listing = images; findings = findings @ proven @ painted }
 
 (* What a printable is made from, as one digest: its config, the page's and site's values, its
    components, and the content of every file in its folder and theirs (a stamp can repeat within a
@@ -462,3 +491,39 @@ let%test "an unchanged printable answers from memory; a changed file makes it ag
       Fs.write_atomic (Filename.concat dir "printable.css") "p{color:#222}";
       let c = make input in
       a == b && c != a && List.length c.pdfs = 1)
+
+let%test
+    "a printable sold in shops gets listing images in shop order, 3000 × 2250, a cover per paper \
+     [budget 1500ms: two editions printed, eight images painted at 2×]" =
+  let t =
+    make_with
+      ~config:
+        {|{"deliverables":{"printable":{"sell":"shops","papers":["a4","letter"],"name":"Kitchen Binder"}}}|}
+      ~css:"body{font-family:serif} h1{font-size:40pt}"
+      (String.concat ""
+         [
+           "<section><h1>Kitchen Binder</h1><p>Every list a kitchen needs.</p></section>";
+           {|<section data-part="Temperatures"><h2>Fridge</h2></section><section data-part="Temperatures"><h2>Freezer</h2></section>|};
+           {|<section data-part="Cleaning"><h2>Daily</h2></section>|};
+         ])
+  in
+  (match Sys.getenv_opt "LFM_LISTING_OUT" with
+  | Some d ->
+      List.iter
+        (fun (i : Listing.image) -> Fs.write_atomic (Filename.concat d i.name) i.jpeg)
+        t.listing
+  | None -> ());
+  let size jpeg =
+    Lfm_testkit.with_temp_dir "listing" (fun d ->
+        let f = Filename.concat d "x.jpg" in
+        Fs.write_atomic f jpeg;
+        match Lfm_native.Image.probe [ ((), f) ] with
+        | Ok [ (_, Ok i) ] -> (i.width, i.height)
+        | _ -> (0, 0))
+  in
+  t.findings = []
+  && List.map (fun (i : Listing.image) -> i.name) t.listing
+     = [
+         "01-cover.jpg"; "02-included.jpg"; "03-temperatures.jpg"; "04-cleaning.jpg"; "05-sizes.jpg";
+       ]
+  && List.for_all (fun (i : Listing.image) -> size i.jpeg = (3000, 2250)) t.listing
