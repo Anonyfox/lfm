@@ -471,7 +471,7 @@ let previews ~shipped (files : Lfm_native.Style.file list) docs =
         | H.Element { name = "img"; attrs; _ } -> (
             let abs u = Result.to_option (Href.parse ~base u) |> Option.map Href.href in
             match (Option.bind (H.Attr.get attrs "src") abs, H.Attr.get attrs "srcset") with
-            | Some src, Some set ->
+            | Some src, Some set -> (
                 let candidates =
                   String.split_on_char ',' set
                   |> List.filter_map (fun c ->
@@ -488,9 +488,9 @@ let previews ~shipped (files : Lfm_native.Style.file list) docs =
                   |> List.filter (fun (_, u) -> Hashtbl.mem data u)
                   |> List.sort compare
                 in
-                (match candidates with
-                 | (_, u) :: _ when u <> src -> Hashtbl.replace smallest src u
-                 | _ -> ())
+                match candidates with
+                | (_, u) :: _ when u <> src -> Hashtbl.replace smallest src u
+                | _ -> ())
             | _ -> ())
         | H.Element e -> walk base e.children
         | H.Origin (_, l) -> walk base l
@@ -503,14 +503,16 @@ let previews ~shipped (files : Lfm_native.Style.file list) docs =
     docs;
   List.map
     (fun (f : Lfm_native.Style.file) ->
-      match (Hashtbl.find_opt smallest f.url, Option.bind (shipped f.url) (fun (s : Lfm_check.Page.shipped) -> s.pixels)) with
+      match
+        ( Hashtbl.find_opt smallest f.url,
+          Option.bind (shipped f.url) (fun (s : Lfm_check.Page.shipped) -> s.pixels) )
+      with
       | Some u, Some (width, height) -> (
           match Hashtbl.find_opt data u with
           | Some bytes -> { f with data = Served.preview ~width ~height bytes }
           | None -> f)
       | _ -> f)
     files
-[@@ocamlformat "disable"]
 
 let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?select ?(props = []) site =
   match

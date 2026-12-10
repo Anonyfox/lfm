@@ -565,13 +565,17 @@ let realign d ~from ~names =
   let moved i = if i < 0 then i else back.(i) in
   let strings = Array.append d.strings names in
   let per_variant ~width ~none a =
-    Array.init (variants * n * width) (fun k ->
+    Array.init
+      (variants * n * width)
+      (fun k ->
         let v = k / (n * width) and j = k / width mod n and c = k mod width in
         let i = from.(j) in
         if i < 0 then none else a.((((v * d.elements) + i) * width) + c))
   in
   let pseudos = Hashtbl.create (Hashtbl.length d.pseudos) in
-  Hashtbl.iter (fun key p -> Hashtbl.replace pseudos ((moved (key / 2) * 2) + (key mod 2)) p) d.pseudos;
+  Hashtbl.iter
+    (fun key p -> Hashtbl.replace pseudos ((moved (key / 2) * 2) + (key mod 2)) p)
+    d.pseudos;
   {
     d with
     elements = n;
@@ -588,10 +592,13 @@ let realign d ~from ~names =
     texts =
       Array.map
         (Array.map (fun t ->
-             { t with root = moved t.root; runs = Array.map (fun r -> { r with owner = moved r.owner }) t.runs }))
+             {
+               t with
+               root = moved t.root;
+               runs = Array.map (fun r -> { r with owner = moved r.owner }) t.runs;
+             }))
         d.texts;
   }
-[@@ocamlformat "disable"]
 
 (* ── Tests: through the real archive ── *)
 
@@ -727,6 +734,23 @@ let%test
       && wx < 1.
       && wy > 0. && ww > 60.
   | _ -> false
+
+let%test
+    "percentage padding of an inline element resolves against its paragraph, laid out and measured"
+    =
+  let d =
+    styled ~props:[ "color" ]
+      "<body style=\"margin:0;font:16px sans-serif\"><p style=\"width:200px\">a<b \
+       style=\"padding:5% 10%\">x</b><i>y</i>"
+  in
+  let b = find d "b" and i = find d "i" in
+  let bx, by, bw, bh = box d ~variant:2 b and ix, iy, _, ih = box d ~variant:2 i in
+  (* 10 % of 200 px each side (as layout moved the next text), 5 % above and below. *)
+  Float.abs (ix -. (bx +. bw)) < 0.5
+  && Float.abs (bw -. (ix -. bx)) < 0.5
+  && bw > 40.
+  && Float.abs (by -. (iy -. 10.)) < 0.5
+  && Float.abs (bh -. (ih +. 20.)) < 0.5
 
 let%test "an element inline at one width and a block at another keeps no lines of the other" =
   let d =

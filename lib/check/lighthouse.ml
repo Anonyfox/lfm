@@ -154,44 +154,83 @@ let explicit d i =
 let implicit d i =
   let in_scoped i =
     let rec up p =
-      p >= 0 && (List.mem (Dom.name d p) [ "article"; "aside"; "main"; "nav"; "section" ] || up (Dom.parent d p))
+      p >= 0
+      && (List.mem (Dom.name d p) [ "article"; "aside"; "main"; "nav"; "section" ]
+         || up (Dom.parent d p))
     in
     up (Dom.parent d i)
   in
   match Dom.name d i with
   | "a" | "area" -> if has d i "href" then "link" else "generic"
-  | "article" -> "article" | "aside" -> "complementary" | "blockquote" -> "blockquote"
-  | "button" -> "button" | "caption" -> "caption" | "code" -> "code" | "datalist" -> "listbox"
-  | "dd" -> "definition" | "del" -> "deletion" | "details" -> "group" | "dfn" -> "term"
-  | "dialog" -> "dialog" | "dt" -> "term" | "em" -> "emphasis" | "fieldset" -> "group"
-  | "figure" -> "figure" | "footer" -> if in_scoped i then "generic" else "contentinfo"
-  | "form" -> if has d i "aria-label" || has d i "aria-labelledby" || has d i "title" then "form" else ""
+  | "article" -> "article"
+  | "aside" -> "complementary"
+  | "blockquote" -> "blockquote"
+  | "button" -> "button"
+  | "caption" -> "caption"
+  | "code" -> "code"
+  | "datalist" -> "listbox"
+  | "dd" -> "definition"
+  | "del" -> "deletion"
+  | "details" -> "group"
+  | "dfn" -> "term"
+  | "dialog" -> "dialog"
+  | "dt" -> "term"
+  | "em" -> "emphasis"
+  | "fieldset" -> "group"
+  | "figure" -> "figure"
+  | "footer" -> if in_scoped i then "generic" else "contentinfo"
+  | "form" ->
+      if has d i "aria-label" || has d i "aria-labelledby" || has d i "title" then "form" else ""
   | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" -> "heading"
   | "header" -> if in_scoped i then "generic" else "banner"
-  | "hr" -> "separator" | "html" -> "document"
+  | "hr" -> "separator"
+  | "html" -> "document"
   | "img" -> if Dom.attr d i "alt" = Some "" then "presentation" else "img"
   | "input" -> (
       match lower (attr d i "type") with
       | "button" | "image" | "reset" | "submit" -> "button"
-      | "checkbox" -> "checkbox" | "radio" -> "radio" | "range" -> "slider"
+      | "checkbox" -> "checkbox"
+      | "radio" -> "radio"
+      | "range" -> "slider"
       | "number" -> "spinbutton"
       | "search" -> if has d i "list" then "combobox" else "searchbox"
       | "" | "text" | "email" | "tel" | "url" -> if has d i "list" then "combobox" else "textbox"
       | _ -> "")
-  | "ins" -> "insertion" | "li" -> "listitem" | "main" -> "main" | "math" -> "math"
-  | "menu" | "ol" | "ul" -> "list" | "meter" -> "meter" | "nav" -> "navigation"
-  | "optgroup" -> "group" | "option" -> "option" | "output" -> "status" | "p" -> "paragraph"
-  | "progress" -> "progressbar" | "search" -> "search"
-  | "section" -> if has d i "aria-label" || has d i "aria-labelledby" || has d i "title" then "region" else "generic"
+  | "ins" -> "insertion"
+  | "li" -> "listitem"
+  | "main" -> "main"
+  | "math" -> "math"
+  | "menu" | "ol" | "ul" -> "list"
+  | "meter" -> "meter"
+  | "nav" -> "navigation"
+  | "optgroup" -> "group"
+  | "option" -> "option"
+  | "output" -> "status"
+  | "p" -> "paragraph"
+  | "progress" -> "progressbar"
+  | "search" -> "search"
+  | "section" ->
+      if has d i "aria-label" || has d i "aria-labelledby" || has d i "title" then "region"
+      else "generic"
   | "select" ->
-      if has d i "multiple" || (match int_of_string_opt (attr d i "size") with Some n -> n > 1 | None -> false)
-      then "listbox" else "combobox"
-  | "strong" -> "strong" | "sub" -> "subscript" | "sup" -> "superscript"
-  | "table" -> "table" | "tbody" | "tfoot" | "thead" -> "rowgroup" | "td" -> "cell"
-  | "textarea" -> "textbox" | "th" -> "columnheader" | "time" -> "time" | "tr" -> "row"
-  | "b" | "bdi" | "bdo" | "data" | "div" | "i" | "pre" | "q" | "samp" | "small" | "span" | "u" -> "generic"
+      if
+        has d i "multiple"
+        || match int_of_string_opt (attr d i "size") with Some n -> n > 1 | None -> false
+      then "listbox"
+      else "combobox"
+  | "strong" -> "strong"
+  | "sub" -> "subscript"
+  | "sup" -> "superscript"
+  | "table" -> "table"
+  | "tbody" | "tfoot" | "thead" -> "rowgroup"
+  | "td" -> "cell"
+  | "textarea" -> "textbox"
+  | "th" -> "columnheader"
+  | "time" -> "time"
+  | "tr" -> "row"
+  | "b" | "bdi" | "bdo" | "data" | "div" | "i" | "pre" | "q" | "samp" | "small" | "span" | "u" ->
+      "generic"
   | _ -> ""
-[@@ocamlformat "disable"]
 
 (* Each element's role, worked out once per page: the audits ask for it again and again. *)
 let roles_fact = Ctx.Fact.v "lighthouse.roles" (fun c -> Array.make (Dom.length (Ctx.dom c)) None)
@@ -982,12 +1021,18 @@ let rule_of =
              ~help:
                (Printf.sprintf
                   "Warns when Lighthouse's %s audit (%s) would fail on the page: %s lfm answers it \
-                   from the page's markup, styles, layout and scripts, as Lighthouse 13 judges \
-                   it, and counts it into the %s score the report shows. %s"
+                   from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, \
+                   and counts it into the %s score the report shows. %s"
                   a.id
-                  (match a.category with Accessibility -> "accessibility" | Best_practices -> "best practices" | Seo -> "SEO")
+                  (match a.category with
+                  | Accessibility -> "accessibility"
+                  | Best_practices -> "best practices"
+                  | Seo -> "SEO")
                   (String.uncapitalize_ascii a.title ^ " is not met.")
-                  (match a.category with Accessibility -> "accessibility" | Best_practices -> "best-practices" | Seo -> "SEO")
+                  (match a.category with
+                  | Accessibility -> "accessibility"
+                  | Best_practices -> "best-practices"
+                  | Seo -> "SEO")
                   a.fix)))
     audits;
   List.iter
@@ -997,15 +1042,16 @@ let rule_of =
            (Printf.sprintf "%s is in Lighthouse's good range on its mobile settings." m.acronym)
            ~help:
              (Printf.sprintf
-                "Warns when the page's %s, simulated as Lighthouse simulates it (Lantern, slow 4G and \
-                 a 4x slower CPU) on the load lfm knows, is above %s: Lighthouse scores it under \
-                 0.9 and it weighs %g of the performance score. %s"
+                "Warns when the page's %s, simulated as Lighthouse simulates it (Lantern, slow 4G \
+                 and a 4x slower CPU) on the load lfm knows, is above %s: Lighthouse scores it \
+                 under 0.9 and it weighs %g of the performance score. %s"
                 m.acronym
-                (match m.unit_ with `Ms -> Printf.sprintf "%.1f s" (m.p10 /. 1000.) | `Score -> Printf.sprintf "%g" m.p10)
+                (match m.unit_ with
+                | `Ms -> Printf.sprintf "%.1f s" (m.p10 /. 1000.)
+                | `Score -> Printf.sprintf "%g" m.p10)
                 m.mweight m.mfix)))
     metrics_table;
   Hashtbl.find t
-[@@ocamlformat "disable"]
 
 let rules =
   List.map (fun a -> rule_of a.id) audits @ List.map (fun m -> rule_of m.mid) metrics_table
@@ -1146,10 +1192,15 @@ let check =
             (fun x ->
               if metric_score m x < 0.9 then
                 Ctx.report c (rule_of x.mid)
-                  (Printf.sprintf "%s is %s on Lighthouse's mobile simulation; good is %s or less (score %.2f)."
+                  (Printf.sprintf
+                     "%s is %s on Lighthouse's mobile simulation; good is %s or less (score %.2f)."
                      x.acronym
-                     (match x.unit_ with `Ms -> Printf.sprintf "%.1f s" (x.value m /. 1000.) | `Score -> Printf.sprintf "%.3f" (x.value m))
-                     (match x.unit_ with `Ms -> Printf.sprintf "%.1f s" (x.p10 /. 1000.) | `Score -> Printf.sprintf "%g" x.p10)
+                     (match x.unit_ with
+                     | `Ms -> Printf.sprintf "%.1f s" (x.value m /. 1000.)
+                     | `Score -> Printf.sprintf "%.3f" (x.value m))
+                     (match x.unit_ with
+                     | `Ms -> Printf.sprintf "%.1f s" (x.p10 /. 1000.)
+                     | `Score -> Printf.sprintf "%g" x.p10)
                      (metric_score m x))
                   ~fix:x.mfix)
             metrics_table
@@ -1160,7 +1211,8 @@ let check =
       List.iter
         (fun (a, v) ->
           match v with
-          | Fail items when (Styles.available c || a.category = Seo) && not (Hashtbl.mem said a.id) ->
+          | Fail items when (Styles.available c || a.category = Seo) && not (Hashtbl.mem said a.id)
+            ->
               Hashtbl.replace said a.id ();
               let first = List.find_map fst items in
               let shown = List.filteri (fun k _ -> k < 3) items |> List.map snd in
@@ -1171,7 +1223,6 @@ let check =
                 ~fix:a.fix
           | _ -> ())
         (Ctx.Fact.get c verdicts))
-  [@@ocamlformat "disable"]
 
 let checks = [ check ]
 
@@ -1182,13 +1233,18 @@ let%test "metric scores: Lighthouse 13.7's own value and score pairs, on its mob
   List.for_all
     (fun (f, v, want) -> two_decimals (f v) = want)
     [
-      (lcp, 2026.7, 0.97); (lcp, 2101.6, 0.96); (lcp, 1952.1, 0.97); (lcp, 1428.2, 1.);
-      (fcp, 787.8, 1.); (fcp, 902.1, 1.);
+      (lcp, 2026.7, 0.97);
+      (lcp, 2101.6, 0.96);
+      (lcp, 1952.1, 0.97);
+      (lcp, 1428.2, 1.);
+      (fcp, 787.8, 1.);
+      (fcp, 902.1, 1.);
       (* At the curve's anchors: 0.9 at p10, 0.5 at the median. *)
-      (lcp, 2500., 0.9); (lcp, 4000., 0.5); (fcp, 3000., 0.5);
+      (lcp, 2500., 0.9);
+      (lcp, 4000., 0.5);
+      (fcp, 3000., 0.5);
       (log_normal ~p10:200. ~median:600., 0., 1.);
     ]
-  [@@ocamlformat "disable"]
 
 let%fixture found s = Probe.found ~styled:true checks s
 let%fixture scores_of s = scores (Ctx.make (Probe.page ~styled:true s))
@@ -1196,7 +1252,9 @@ let%fixture scores_of s = scores (Ctx.make (Probe.page ~styled:true s))
 let%fixture clean =
   {|<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>A page</title><meta name=description content="What it is."></head><body><main><h1>Title</h1><p>Text of the page.</p><a href=/more>Read the details</a></main>|}
 
-let%test "audits: each failure named under its audit, a clean page at 100 in every category [budget 150ms: seventeen pages styled, scored and checked]" =
+let%test
+    "audits: each failure named under its audit, a clean page at 100 in every category [budget \
+     150ms: seventeen pages styled, scored and checked]" =
   let page body =
     {|<!doctype html><html lang=en><head><meta charset=utf-8><title>T</title><meta name=description content=D>|}
     ^ body
@@ -1214,13 +1272,18 @@ let%test "audits: each failure named under its audit, a clean page at 100 in eve
   let s = scores_of clean in
   let said = List.filter (fun (r, _) -> String.starts_with ~prefix:"lighthouse." r) (found clean) in
   let score = function Some n -> string_of_int n | None -> "none" in
-  let at_100 = s.accessibility = Some 100 && s.best_practices = Some 100 && s.seo = Some 100 && said = [] in
+  let at_100 =
+    s.accessibility = Some 100 && s.best_practices = Some 100 && s.seo = Some 100 && said = []
+  in
   if not at_100 then
-    Printf.eprintf "lighthouse audits: the clean page scores %s / %s / %s, with %s\n" (score s.accessibility)
-      (score s.best_practices) (score s.seo) (String.concat ", " (List.map fst said));
+    Printf.eprintf "lighthouse audits: the clean page scores %s / %s / %s, with %s\n"
+      (score s.accessibility) (score s.best_practices) (score s.seo)
+      (String.concat ", " (List.map fst said));
   at_100
-  && expect true "image-alt" {|<meta name=viewport content="width=device-width"></head><main><h1>T</h1><img src=a.png></main>|}
-  && expect true "meta-viewport" {|<meta name=viewport content="width=device-width, user-scalable=no"></head><main><h1>T</h1></main>|}
+  && expect true "image-alt"
+       {|<meta name=viewport content="width=device-width"></head><main><h1>T</h1><img src=a.png></main>|}
+  && expect true "meta-viewport"
+       {|<meta name=viewport content="width=device-width, user-scalable=no"></head><main><h1>T</h1></main>|}
   && expect true "label" {|</head><main><h1>T</h1><input type=text></main>|}
   && expect true "aria-required-parent" {|</head><main><h1>T</h1><div role=listitem>x</div></main>|}
   && expect true "aria-valid-attr" {|</head><main><h1>T</h1><div aria-lable=x>x</div></main>|}
@@ -1230,15 +1293,19 @@ let%test "audits: each failure named under its audit, a clean page at 100 in eve
   && expect true "tabindex" {|</head><main><h1>T</h1><button tabindex=3>Go</button></main>|}
   && expect true "list" {|</head><main><h1>T</h1><ul><div>x</div></ul></main>|}
   && expect false "html-lang-valid" {|</head><main><h1>T</h1></main>|}
-  && expect false "aria-required-children" {|</head><main><h1>T</h1><table role=table><caption>C</caption><tr><td>x</td></tr></table></main>|}
-  && (let pair gap =
-        Printf.sprintf {|<meta name=viewport content="width=device-width"><style>button{display:block;width:16px;height:16px;padding:0;border:0;margin-bottom:%dpx}</style></head><main><h1>T</h1><button aria-label=A></button><button aria-label=B></button></main>|} gap
-      in
-      expect true "target-size" (pair 2) && expect false "target-size" (pair 40)
-      (* A slide its carousel clips away is not in the way. *)
-      && expect false "target-size"
-           {|<meta name=viewport content="width=device-width"><style>button{display:block;width:16px;height:16px;padding:0;border:0;margin-bottom:2px}</style></head><main><h1>T</h1><button aria-label=A></button><div style="height:0;overflow:hidden"><button aria-label=B></button></div></main>|})
-  [@@ocamlformat "disable"]
+  && expect false "aria-required-children"
+       {|</head><main><h1>T</h1><table role=table><caption>C</caption><tr><td>x</td></tr></table></main>|}
+  &&
+  let pair gap =
+    Printf.sprintf
+      {|<meta name=viewport content="width=device-width"><style>button{display:block;width:16px;height:16px;padding:0;border:0;margin-bottom:%dpx}</style></head><main><h1>T</h1><button aria-label=A></button><button aria-label=B></button></main>|}
+      gap
+  in
+  expect true "target-size" (pair 2)
+  && expect false "target-size" (pair 40)
+  (* A slide its carousel clips away is not in the way. *)
+  && expect false "target-size"
+       {|<meta name=viewport content="width=device-width"><style>button{display:block;width:16px;height:16px;padding:0;border:0;margin-bottom:2px}</style></head><main><h1>T</h1><button aria-label=A></button><div style="height:0;overflow:hidden"><button aria-label=B></button></div></main>|}
 
 let%test "scores: a failing heavy audit lowers its category by its weight" =
   (* image-alt weighs 10 of the applicable accessibility weights. *)

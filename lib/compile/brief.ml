@@ -64,7 +64,8 @@ let inside ~root ~file target =
   | _ -> false
 
 (* [pages]: each page in scope with its effective intensity and rule levels. *)
-let check ~today ~root (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option)) list) =
+let check ~today ~root
+    (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option)) list) =
   let site_layer =
     Option.map (fun r -> read_layer ~today ~layer:R.Site (Filename.concat r "_research")) root
   in
@@ -86,7 +87,9 @@ let check ~today ~root (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.
   let results =
     List.map
       (fun ((p : D.page), intensity, level) ->
-        let own, own_findings = read_layer ~today ~layer:R.Page (Filename.concat p.dir "research") in
+        let own, own_findings =
+          read_layer ~today ~layer:R.Page (Filename.concat p.dir "research")
+        in
         let layers = { RC.site = Option.map fst site_layer; page = own } in
         let site_findings = match site_layer with Some (_, ds) -> ds | None -> [] in
         let research_ds = site_findings @ own_findings @ RC.stands_on layers in
@@ -97,7 +100,8 @@ let check ~today ~root (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.
           | Some text ->
               let root = match root with Some _ -> boundary root | None -> p.dir in
               let ds, s =
-                CC.run ~research:layers ~intensity ~source:(fun ~file t -> inside ~root ~file t)
+                CC.run ~research:layers ~intensity
+                  ~source:(fun ~file t -> inside ~root ~file t)
                   ~page:(concept_file, text) ?site:site_concept ()
               in
               (Some s, ds)
@@ -125,7 +129,6 @@ let check ~today ~root (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.
       pages
   in
   (List.concat_map fst results, List.map snd results)
-[@@ocamlformat "disable"]
 
 (* ── For the report ── *)
 

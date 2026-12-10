@@ -24,4 +24,3 @@ let%fixture site ?template d =
   write root "index/lfm.json" {|{"title":"Home"}|};
   write root "index/page.html" (match template with Some t -> t | None -> page ());
   root
-[@@ocamlformat "disable"]

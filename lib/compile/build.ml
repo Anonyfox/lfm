@@ -67,6 +67,150 @@ let public_folders : Discover.project -> (string * string) list = function
                if p.path = "/" then "" else String.sub p.path 1 (String.length p.path - 1) ^ "/" ))
            pages
 
+(* ── Pieces of the compile, each on its own inputs ── *)
+
+(* Every page's config, in scope or not (site.pages and links need all): the errors, each page with
+   its effective config, and what each page's lfm.json says itself, by path (limits are judged on
+   it). Without its root no page has an effective config: each reports only its own file's errors,
+   and the root's are reported once. *)
+let load_configs ~par ~root_errs ~root_cfg pages =
+  let configs =
+    Lfm_par.map par
+      (fun p ->
+        match (root_errs, Project.page_config ~root:root_cfg p) with
+        | [], r -> (p, r)
+        | _, Ok _ -> (p, Error [])
+        | _, (Error _ as e) -> (p, e))
+      pages
+  in
+  let errors = List.concat_map (fun (_, r) -> match r with Error ds -> ds | Ok _ -> []) configs in
+  let loaded =
+    List.filter_map
+      (fun ((page : Discover.page), r) ->
+        Result.to_option
+          (Result.map (fun (l : Project.loaded) -> ({ Model.page; config = l.effective }, l.own)) r))
+      configs
+  in
+  let own = Hashtbl.create 64 in
+  List.iter (fun ((l : Model.page_in), o) -> Hashtbl.replace own l.page.path o) loaded;
+  (errors, List.map fst loaded, own)
+
+(* What each page's config sets for the checks, read once, by its template. An offer or a copy
+   policy the root declares is reported once, not once per page. *)
+let settings_of (loaded : Model.page_in list) =
+  let t = Hashtbl.create 64 and found = ref [] in
+  List.iter
+    (fun (l : Model.page_in) ->
+      let s, ds = Settings.of_config l.config in
+      found := List.rev_append ds !found;
+      Hashtbl.replace t (Discover.template l.page) s)
+    loaded;
+  ( (fun f -> Option.value ~default:Settings.none (Hashtbl.find_opt t f)),
+    List.sort_uniq compare !found )
+
+(* Links against the page graph. Orphans are a whole-site question; a targeted run reports only
+   its own pages' links. *)
+let check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site pages rendered link_pages =
+  let template = Discover.template in
+  let scope_files = Hashtbl.create 64 in
+  List.iter
+    (fun (p : Discover.page) -> if in_scope p then Hashtbl.replace scope_files (template p) ())
+    pages;
+  (* Pages that exist and did not render: a template error, or a config that did not load. Their
+     own findings say why. *)
+  let unread =
+    let ok = Hashtbl.create 64 in
+    List.iter
+      (fun ((p : Discover.page), r) -> if Result.is_ok r then Hashtbl.replace ok p.path ())
+      rendered;
+    List.filter_map
+      (fun (p : Discover.page) ->
+        if Hashtbl.mem ok p.path then None else Some (Model.served ~base_url ~slash p.path))
+      pages
+  in
+  Links.check ~par ?base:base_url ~slash ~declared ~unread link_pages
+  |> List.filter (fun (d : Diagnostic.t) ->
+      match d.location with
+      | Some l ->
+          Hashtbl.mem scope_files l.file
+          && (whole_site || d.rule <> Rule.id Compile_rules.links_orphan)
+      | None -> true)
+
+(* The schema: types and required keys, limits that only tighten, keys nothing reads. A value
+   shared through lfm-root.json is reported once. *)
+let schema_findings ~site ~root_cfg ~own ~read ~in_scope (loaded : Model.page_in list) =
+  let seen = Hashtbl.create 64 in
+  List.concat_map
+    (fun (l : Model.page_in) ->
+      if not (in_scope l.page) then []
+      else
+        Schema.validate ~site l.config
+        @ (match (root_cfg, Hashtbl.find_opt own l.page.path) with
+          | Some r, Some o -> Schema.tighten ~root:r ~own:o ~page:l.config
+          | _ -> [])
+        @ Schema.unused ~read l.config)
+    loaded
+  |> List.filter (fun d ->
+      let fresh = not (Hashtbl.mem seen d) in
+      Hashtbl.replace seen d ();
+      fresh)
+
+(* Each built page's concept, by template: what concept.fidelity holds it to. The starter page lfm
+   init wrote has nothing to hold yet. *)
+let concepts_of (briefs : Brief.page list) =
+  let t = Hashtbl.create 16 in
+  List.iter
+    (fun (b : Brief.page) ->
+      match b.concept with
+      | Some s when not b.starter ->
+          Hashtbl.replace t
+            (Filename.concat b.dir "page.html")
+            {
+              Lfm_check.Page.colors = s.colors;
+              families = s.families;
+              imagery = s.imagery;
+              use = s.use;
+              avoid = s.avoid;
+            }
+      | _ -> ())
+    briefs;
+  Hashtbl.find_opt t
+
+(* Each page's own URL, by template, when the site has one: what its canonical must say. *)
+let urls_of pages =
+  let t = Hashtbl.create 64 in
+  List.iter
+    (fun ((p : Discover.page), v) ->
+      match v with
+      | Lfm_tmpl.Value.Map fields -> (
+          match List.assoc_opt "url" fields with
+          | Some (Lfm_tmpl.Value.Str u) when String.starts_with ~prefix:"http" u ->
+              Hashtbl.replace t (Discover.template p) u
+          | _ -> ())
+      | _ -> ())
+    pages;
+  Hashtbl.find_opt t
+
+(* Every file that ships besides the pages: [generated] (sitemap, robots, assets) and public/ and
+   _public/ verbatim (a file there may replace a generated default; any other collision is an
+   error). Pages are known by their paths here; their bytes come from verify. *)
+let other_files project ~slash (pages : Discover.page list) generated =
+  let paths = Hashtbl.create 64 in
+  List.iter
+    (fun (p : Discover.page) -> Hashtbl.replace paths (Model.output_file ~slash p.path) ())
+    pages;
+  let all, findings =
+    Public.collect
+      ~root:
+        (match (project : Discover.project) with Standalone p -> p.dir | Site { root; _ } -> root)
+      ~folders:(public_folders project)
+      (List.map
+         (fun path -> { Output.path; body = Bytes "" })
+         (List.of_seq (Hashtbl.to_seq_keys paths))
+      @ generated)
+  in
+  (List.filter (fun (o : Output.t) -> not (Hashtbl.mem paths o.path)) all, findings)
+
 let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* One day for the whole compile: research dates and every page's key agree on it. *)
   let today = Lfm_research.Day.today () in
@@ -88,47 +232,12 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     match Project.root_config project with Ok c -> (c, []) | Error ds -> (None, ds)
   in
   (* ── Config and the page model: every page's, in scope or not (site.pages and links need all) ── *)
-  let configs =
-    Prof.stage "configs" @@ fun () ->
-    Lfm_par.map par
-      (fun p ->
-        match (root_errs, Project.page_config ~root:root_cfg p) with
-        | [], r -> (p, r)
-        (* Without its root no page has an effective config: each reports only its own file's
-           errors, and the root's are reported once. *)
-        | _, Ok _ -> (p, Error [])
-        | _, (Error _ as e) -> (p, e))
-      pages
+  let cfg_errs, loaded, own =
+    Prof.stage "configs" (fun () -> load_configs ~par ~root_errs ~root_cfg pages)
   in
-  let cfg_errs =
-    List.concat_map (fun (_, r) -> match r with Error ds -> ds | Ok _ -> []) configs
-  in
-  let loaded =
-    List.filter_map
-      (fun ((page : Discover.page), r) ->
-        Result.to_option
-          (Result.map (fun (l : Project.loaded) -> ({ Model.page; config = l.effective }, l.own)) r))
-      configs
-  in
-  (* What each page's lfm.json says itself, by path: limits are judged on it. *)
-  let own = Hashtbl.create 64 in
-  List.iter (fun ((l : Model.page_in), o) -> Hashtbl.replace own l.page.path o) loaded;
-  let loaded = List.map fst loaded in
   let model = Prof.stage "model" (fun () -> Model.build ~root:root_cfg loaded) in
-  (* What each page's config sets for the checks, read once, by its template. An offer or a copy
-     policy the root declares is reported once, not once per page. *)
   let template = Discover.template in
-  let settings, settings_findings =
-    let t = Hashtbl.create 64 and found = ref [] in
-    List.iter
-      (fun (l : Model.page_in) ->
-        let s, ds = Settings.of_config l.config in
-        found := List.rev_append ds !found;
-        Hashtbl.replace t (template l.page) s)
-      loaded;
-    ( (fun f -> Option.value ~default:Settings.none (Hashtbl.find_opt t f)),
-      List.sort_uniq compare !found )
-  in
+  let settings, settings_findings = settings_of loaded in
   let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
   let site_shape = Lfm_tmpl.Check.shape_of model.site in
   let config_dirs, declared = config_strings loaded in
@@ -206,32 +315,9 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
              r))
       rendered
   in
-  let scope_files = Hashtbl.create 64 in
-  List.iter
-    (fun (p : Discover.page) -> if in_scope p then Hashtbl.replace scope_files (template p) ())
-    pages;
   let link_findings =
     Prof.stage "links" (fun () ->
-        Links.check ~par ?base:base_url ~slash ~declared
-          ~unread:
-            (* Pages that exist and did not render: a template error, or a config that did not
-               load. Their own findings say why. *)
-            (let ok = Hashtbl.create 64 in
-             List.iter
-               (fun ((p : Discover.page), r) -> if Result.is_ok r then Hashtbl.replace ok p.path ())
-               rendered;
-             List.filter_map
-               (fun (p : Discover.page) ->
-                 if Hashtbl.mem ok p.path then None else Some (Model.served ~base_url ~slash p.path))
-               pages)
-          link_pages
-        |> List.filter (fun (d : Diagnostic.t) ->
-            (* Orphans are a whole-site question; a targeted run reports only its own pages' links. *)
-            match d.location with
-            | Some l ->
-                Hashtbl.mem scope_files l.file
-                && (whole_site || d.rule <> Rule.id Compile_rules.links_orphan)
-            | None -> true))
+        check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site pages rendered link_pages)
   in
   let generated =
     List.filter_map
@@ -244,22 +330,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* ── The schema: types and required keys, limits that only tighten, keys nothing reads ── *)
   let schema =
     Prof.stage "schema" (fun () ->
-        let seen = Hashtbl.create 64 in
-        List.concat_map
-          (fun (l : Model.page_in) ->
-            if not (in_scope l.page) then []
-            else
-              Schema.validate ~site:(root <> None) l.config
-              @ (match (root_cfg, Hashtbl.find_opt own l.page.path) with
-                | Some r, Some o -> Schema.tighten ~root:r ~own:o ~page:l.config
-                | _ -> [])
-              @ Schema.unused ~read:(Hashtbl.mem read_fields) l.config)
-          loaded
-        (* A value shared through lfm-root.json is reported once. *)
-        |> List.filter (fun d ->
-            let fresh = not (Hashtbl.mem seen d) in
-            Hashtbl.replace seen d ();
-            fresh))
+        schema_findings ~site:(root <> None) ~root_cfg ~own ~read:(Hashtbl.mem read_fields)
+          ~in_scope loaded)
   in
   let empty =
     match project with
@@ -282,42 +354,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             let html = Lfm_html.Html.without_comments html in
             (p, html, Lfm_html.Html.compact html)))
   in
-  (* Each built page's concept: what concept.fidelity holds it to. The starter page lfm init wrote has
-     nothing to hold yet. *)
-  let concepts =
-    let t = Hashtbl.create 16 in
-    List.iter
-      (fun (b : Brief.page) ->
-        match b.concept with
-        | Some s when not b.starter ->
-            Hashtbl.replace t
-              (Filename.concat b.dir "page.html")
-              {
-                Lfm_check.Page.colors = s.colors;
-                families = s.families;
-                imagery = s.imagery;
-                use = s.use;
-                avoid = s.avoid;
-              }
-        | _ -> ())
-      briefs;
-    Hashtbl.find_opt t
-  in
-  (* Each page's own URL, when the site has one: what its canonical must say. *)
-  let urls =
-    let t = Hashtbl.create 64 in
-    List.iter
-      (fun ((p : Discover.page), v) ->
-        match v with
-        | Lfm_tmpl.Value.Map fields -> (
-            match List.assoc_opt "url" fields with
-            | Some (Lfm_tmpl.Value.Str u) when String.starts_with ~prefix:"http" u ->
-                Hashtbl.replace t (template p) u
-            | _ -> ())
-        | _ -> ())
-      model.pages;
-    Hashtbl.find_opt t
-  in
+  let concepts = concepts_of briefs in
+  let urls = urls_of model.pages in
   (* What each output page's config sets, for lfm check of this site's output. *)
   let configs =
     List.map
@@ -325,25 +363,11 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         (Model.output_file ~slash l.page.path, settings (template l.page)))
       loaded
   in
-  (* ── Every file that ships besides the pages: the generated ones, the assets, and public/ and
-     _public/ verbatim (a file there may replace a generated default; any other collision is an
-     error). Pages are known by their paths here; their bytes come from verify. ── *)
+  (* ── Every file that ships besides the pages ── *)
   let files, public_findings =
-    let pages = Hashtbl.create 64 in
-    List.iter
-      (fun ((p : Discover.page), _, _) ->
-        Hashtbl.replace pages (Model.output_file ~slash p.path) ())
-      shipped;
-    let all, findings =
-      Public.collect
-        ~root:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
-        ~folders:(public_folders project)
-        (List.map
-           (fun path -> { Output.path; body = Bytes "" })
-           (List.of_seq (Hashtbl.to_seq_keys pages))
-        @ generated @ assets.files)
-    in
-    (List.filter (fun (o : Output.t) -> not (Hashtbl.mem pages o.path)) all, findings)
+    other_files project ~slash
+      (List.map (fun ((p : Discover.page), _, _) -> p) shipped)
+      (generated @ assets.files)
   in
   (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
   let served = Served.make ~par ~base_url ~known:assets.shipped ~previews:assets.previews files in
@@ -404,15 +428,15 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   in
   (* ── commerce.secrets: in every config value and every text file that ships ── *)
   let secrets =
-    Prof.stage "secrets" @@ fun () ->
-    let templates = Hashtbl.create 64 in
-    List.iter
-      (fun ((p : Discover.page), _, _) ->
-        Hashtbl.replace templates (Model.output_file ~slash p.path) (template p))
-      shipped;
-    Secrets.scan ~par
-      ~configs:(List.map (fun (l : Model.page_in) -> l.config) loaded)
-      ~template:(Hashtbl.find_opt templates) ~body:(Served.body served) outputs
+    Prof.stage "secrets" (fun () ->
+        let templates = Hashtbl.create 64 in
+        List.iter
+          (fun ((p : Discover.page), _, _) ->
+            Hashtbl.replace templates (Model.output_file ~slash p.path) (template p))
+          shipped;
+        Secrets.scan ~par
+          ~configs:(List.map (fun (l : Model.page_in) -> l.config) loaded)
+          ~template:(Hashtbl.find_opt templates) ~body:(Served.body served) outputs)
   in
   {
     pages = List.length scope;
@@ -511,12 +535,13 @@ let%test "a page whose lfm.json does not load is still a page: no false links or
   write "b/page.html" "<!doctype html><html><body>{{ badge() }}</body></html>";
   match Lfm_site.Discover.discover Project.fs root with
   | Ok p ->
-      let rules = List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) (compile p).findings in
+      let rules =
+        List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) (compile p).findings
+      in
       List.mem "config.invalid" rules
       && (not (List.mem "links.unknown" rules))
       && not (List.mem "template.unused" rules)
   | Error _ -> false
-[@@ocamlformat "disable"]
 
 let%test "a broken lfm-root.json is reported once, not once per page" =
   Lfm_testkit.with_temp_dir "lfm-root-err" @@ fun root ->
@@ -912,10 +937,14 @@ let%test
      when it changes [budget 1500ms: seven compiles]" =
   Lfm_testkit.with_temp_dir "lfm-again" @@ fun root ->
   let write rel s = Fs.write_atomic (Filename.concat root rel) s in
-  write "lfm-root.json" {|{"url":"https://again.test","language":"en","description":"A test page."}|};
+  write "lfm-root.json"
+    {|{"url":"https://again.test","language":"en","description":"A test page."}|};
   write "_public/site.css" "p{color:#123456}";
   write "_public/app.js" "document.body.dataset.ready = '1';";
-  let page head = {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}">|} ^ head ^ {|</head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|} in
+  let page head =
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}">|}
+    ^ head ^ {|</head><body><main><h1>{{ page.title }}</h1><p>Text.</p></main></body></html>|}
+  in
   List.iter
     (fun d ->
       write (d ^ "/lfm.json") (Printf.sprintf {|{"title":"Page %s"}|} d);
@@ -944,13 +973,14 @@ let%test
   let script = compile () in
   write "c/lfm.json" {|{"title":"Page C, renamed"}|};
   let config = compile () in
-  first.verified = 3 && again.verified = 0 && same first again
-  && edited.verified = 1 && edited_fresh.verified = 3 && same edited edited_fresh
+  first.verified = 3 && again.verified = 0 && same first again && edited.verified = 1
+  && edited_fresh.verified = 3 && same edited edited_fresh
   (* A stylesheet not named by its content may be loaded by any page or stylesheet: all again. *)
-  && loaded.verified = 3 && loaded_again.verified = 0
+  && loaded.verified = 3
+  && loaded_again.verified = 0
   (* A script is read by the checks, recorded, and compared again: only the page that loads it. *)
-  && script.verified = 1 && config.verified = 1
-[@@ocamlformat "disable"]
+  && script.verified = 1
+  && config.verified = 1
 
 let%test
     "images get loading hints from where they render, and the report counts them [budget 400ms: \

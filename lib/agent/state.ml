@@ -33,11 +33,12 @@ let root (p : Lfm_site.Discover.project) =
 let dir root =
   let real = try Unix.realpath root with Unix.Unix_error _ -> root in
   let d =
-    Filename.concat (Filename.concat (base ()) "lfm") (String.sub (Digest.to_hex (Digest.string real)) 0 16)
+    Filename.concat
+      (Filename.concat (base ()) "lfm")
+      (String.sub (Digest.to_hex (Digest.string real)) 0 16)
   in
   Fs.mkdir_p d;
   d
-[@@ocamlformat "disable"]
 
 let file root name = Filename.concat (dir root) name
 

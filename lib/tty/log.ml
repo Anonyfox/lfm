@@ -60,14 +60,16 @@ let fit width s =
           else if String.starts_with ~prefix:"\027]8;" e then
             link := not (String.starts_with ~prefix:"\027]8;;\027" e || e = "\027]8;;\007");
           take cols rest
-      | `Char c :: rest -> if cols < width - 1 then (Buffer.add_string b c; take (cols + 1) rest)
+      | `Char c :: rest ->
+          if cols < width - 1 then (
+            Buffer.add_string b c;
+            take (cols + 1) rest)
     in
     take 0 ps;
     Buffer.add_string b "\xe2\x80\xa6";
     if !link then Buffer.add_string b "\027]8;;\027\\";
     if !styled then Buffer.add_string b "\027[0m";
     Buffer.contents b
-[@@ocamlformat "disable"]
 
 let interactive t = t.caps.links
 

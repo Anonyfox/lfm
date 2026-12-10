@@ -301,14 +301,29 @@ pub(crate) fn system_faces(names: &[&str]) -> Vec<std::path::PathBuf> {
     }).collect()
 }
 
-/// The font context screenshots paint with: lfm's own font first, as the checks measure, then the
-/// machine's symbol and CJK faces for what no page font and not lfm's has (↗, ✓, ★, other
-/// scripts), as a browser on that machine draws them; with `emoji`, its emoji face too. Text lfm's
-/// font covers lays out exactly as the checks measure it.
-pub(crate) fn painting_font_context(emoji: bool) -> parley::FontContext {
-    static CX: OnceLock<parley::FontContext> = OnceLock::new();
+/// What a page needs drawn beyond lfm's own font: nothing, the machine's symbol and script faces,
+/// or those and its emoji face. Read from the page's text and its stylesheets (`content: "↗"`), so a
+/// page lfm's font covers loads no system font (they are large: reading them costs more than
+/// painting a page).
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Faces { Own, System, Emoji }
+
+pub(crate) fn faces_for<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> Faces {
+    if texts.clone().any(|t| t.chars().any(emoji)) { return Faces::Emoji; }
+    let odd: std::collections::BTreeSet<char> = texts.flat_map(|t| t.chars()).filter(|c| !c.is_ascii() && !c.is_whitespace() && !c.is_control()).collect();
+    if blitz_dom::lfm_fonts::uncovered(FALLBACK, 0, odd.into_iter()).is_empty() { Faces::Own } else { Faces::System }
+}
+
+/// The font context screenshots paint with: lfm's own font first, as the checks measure, then (for
+/// [`Faces::System`]) the machine's symbol and CJK faces for what no page font and not lfm's has
+/// (↗, ✓, ★, other scripts), as a browser on that machine draws them, and (for [`Faces::Emoji`]) its
+/// emoji face too. Text lfm's font covers lays out exactly as the checks measure it.
+pub(crate) fn painting_font_context(faces: Faces) -> parley::FontContext {
+    static SYSTEM_CX: OnceLock<parley::FontContext> = OnceLock::new();
     static EMOJI_CX: OnceLock<parley::FontContext> = OnceLock::new();
-    (if emoji { &EMOJI_CX } else { &CX }).get_or_init(|| {
+    let emoji = faces == Faces::Emoji;
+    if faces == Faces::Own { return font_context(); }
+    (if emoji { &EMOJI_CX } else { &SYSTEM_CX }).get_or_init(|| {
         let mut cx = parley::FontContext {
             source_cache: SourceCache::new_shared(),
             collection: Collection::new(CollectionOptions { shared: true, system_fonts: false }),
@@ -511,22 +526,19 @@ pub(crate) fn emoji(c: char) -> bool {
             | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55)
 }
 
+/// Each element's ::before and ::after, by (owner, kind), with its row and box in every variant.
+type Pseudos = BTreeMap<(u32, u32), Vec<(u32, [f32; 4])>>;
+
+/// A shaping run's clusters in visual order, as (style, bytes), and how far a walk has read them.
+type Clusters = (Vec<(u16, std::ops::Range<usize>)>, usize);
+
 fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::Layout<blitz_dom::node::TextBrush>, shape: Vec<(u32, u32, u32, u32)>, owner: &dyn Fn(NodeId) -> u32) -> RootLocal {
     let mut misses: Vec<(u32, String, String, String)> = Vec::new();
     use parley::PositionedLayoutItem;
+    // Each inline element's box: the union of its fragments on every line.
     let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::new();
-    let mut edges: Vec<(NodeId, f64, f64, f64, f64)> = Vec::new();
-    let w_of = |w: f32| w as f64;
-    let mut add = |mut id: NodeId, l: f64, t: f64, r: f64, b: f64| {
-        while id != root_id {
-            let Some(n) = doc.get_node(id) else { break };
-            if n.is_non_atomic_inline() {
-                let e = spans.entry(id).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
-                *e = [e[0].min(l), e[1].min(t), e[2].max(r), e[3].max(b)];
-            }
-            match n.parent { Some(p) => id = p, None => break }
-        }
-    };
+    let cb = blitz_dom::lfm_inline::containing_width(doc, root_id);
+    let scale = doc.viewport().scale_f64();
     let mut lines = Vec::new();
     let mut runs = Vec::new();
     for (k, line) in layout.lines().enumerate() {
@@ -535,8 +547,12 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
         let range = line.text_range();
         let range = range.start.min(range.end)..range.end;
         lines.push((range.start as u32, range.end as u32));
+        for f in blitz_dom::lfm_inline::fragments(doc, root_id, &line, scale, cb) {
+            let e = spans.entry(f.node).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
+            *e = [e[0].min(f.rect[0]), e[1].min(f.rect[1]), e[2].max(f.rect[2]), e[3].max(f.rect[3])];
+        }
         // Each shaping run's clusters, in visual order, once: (style, bytes).
-        let mut cursors: HashMap<usize, (Vec<(u16, std::ops::Range<usize>)>, usize)> = HashMap::new();
+        let mut cursors: HashMap<usize, Clusters> = HashMap::new();
         for item in line.items() {
             match item {
                 PositionedLayoutItem::GlyphRun(run) => {
@@ -548,7 +564,6 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                     // inline box; the line's leading above and below holds no glyph.
                     let font = run.run().font_metrics();
                     let (t, b) = (run.baseline() as f64 - font.ascent as f64, run.baseline() as f64 + font.descent as f64);
-                    add(brush, x0, t, x1, b);
                     // This glyph run's own bytes: the next clusters of its shaping run, in visual
                     // order, while they carry its style (one shaping run may hold several styled
                     // spans: a paragraph's text and a link inside it).
@@ -592,50 +607,8 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                         }
                     }
                 }
-                PositionedLayoutItem::InlineBox(ib) => {
-                    let (x0, y0) = (ib.x as f64, ib.y as f64);
-                    match blitz_dom::lfm_inline::owner(ib.id) {
-                        // An inline element's edge: its border box starts or ends there, its margin
-                        // outside it.
-                        Some((el, end)) => {
-                            let el = NodeId::from_u64(el);
-                            let margin = doc.get_node(el).and_then(|n| n.primary_styles())
-                                .map_or(0.0, |s| blitz_dom::lfm_inline::side(&s, end, 0.0).0 as f64);
-                            let w = ib.width as f64;
-                            let (l, r) = if end { (x0, x0 + w - margin) } else { (x0 + margin, x0 + w) };
-                            let m = line.metrics();
-                            edges.push((el, l, r, m.block_min_coord as f64, m.block_max_coord as f64));
-                        }
-                        None => add(NodeId::from_u64(ib.id), x0, y0, x0 + w_of(ib.width), y0 + ib.height as f64),
-                    }
-                }
+                PositionedLayoutItem::InlineBox(_) => {}
             }
-        }
-    }
-    // Edges widen their element and the inline elements around it; an element with no text of its
-    // own takes the line's height.
-    for (el, l, r, top, bottom) in edges {
-        let mut id = el;
-        while id != root_id {
-            let Some(n) = doc.get_node(id) else { break };
-            if n.is_non_atomic_inline() {
-                let e = spans.entry(id).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
-                e[0] = e[0].min(l);
-                e[2] = e[2].max(r);
-                if e[1] == f64::MAX { e[1] = top; e[3] = bottom; }
-            }
-            match n.parent { Some(p) => id = p, None => break }
-        }
-    }
-    // An inline element's box is its content area with its own padding and border above and below
-    // (as `getBoundingClientRect` answers; the line's height does not change).
-    for (id, e) in spans.iter_mut() {
-        if let Some(s) = doc.get_node(*id).and_then(|n| n.primary_styles()) {
-            let p = s.get_padding();
-            let px = |lp: &style::values::computed::LengthPercentage| lp.resolve(style::values::computed::Length::new(0.0)).px() as f64;
-            use blitz_dom::lfm_inline::{border, Side};
-            e[1] -= px(&p.padding_top.0) + border(&s, Side::Top) as f64;
-            e[3] += px(&p.padding_bottom.0) + border(&s, Side::Bottom) as f64;
         }
     }
     let mut spans: Vec<(NodeId, [f64; 4])> = spans.into_iter().collect();
@@ -671,7 +644,7 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
         } else {
             None
         };
-        if let Some(r) = root { if known.insert(r) { roots.push(r); } }
+        if let Some(r) = root && known.insert(r) { roots.push(r); }
     }
     for root_id in roots {
         let Some(root) = doc.get_node(root_id) else { continue };
@@ -781,7 +754,12 @@ fn rich(doc: &BaseDocument, id: NodeId) -> bool {
 /// The ground under every run of text that stands on more than flat colours (anything [`rich`]
 /// around it, or under it in paint order): the runs are grouped into bands of the page, each band
 /// painted once without text at half scale, and the pixels under each run measured.
-fn measure_grounds(doc: &mut BaseDocument, ids: &[NodeId], parent: &[u32], boxes: &[f32], paints: &[u32], texts: &mut [RootText], width: f32, dark_canvas: bool) {
+/// The elements as one variant laid them out: their ids, each one's parent (by index), boxes (five
+/// numbers each) and paint order.
+struct Laid<'a> { ids: &'a [NodeId], parent: &'a [u32], boxes: &'a [f32], paints: &'a [u32] }
+
+fn measure_grounds(doc: &mut BaseDocument, laid: Laid, texts: &mut [RootText], width: f32, dark_canvas: bool) {
+    let Laid { ids, parent, boxes, paints } = laid;
     use anyrender::ImageRenderer;
     const SCALE: f64 = 0.5;
     let n = ids.len();
@@ -820,7 +798,9 @@ fn measure_grounds(doc: &mut BaseDocument, ids: &[NodeId], parent: &[u32], boxes
     if wanted.is_empty() { return; }
     wanted.sort_by(|a, b| a.2[1].total_cmp(&b.2[1]));
     // Bands: runs closer than a short gap share one painting.
-    let mut bands: Vec<(f32, f32, Vec<(usize, usize, [f32; 4])>)> = Vec::new();
+    // (top, bottom, runs as text, run and rect)
+    type Band = (f32, f32, Vec<(usize, usize, [f32; 4])>);
+    let mut bands: Vec<Band> = Vec::new();
     for w in wanted {
         let (top, bottom) = (w.2[1], w.2[1] + w.2[3]);
         match bands.last_mut() {
@@ -1145,7 +1125,7 @@ fn hover_lifted(doc: &BaseDocument) -> Vec<NodeId> {
                     });
                     if lifting {
                         // The rule as Stylo writes it: its selectors, then its block.
-                        let rule = style::shared_lock::ToCssWithGuard::to_css_string(&*st, g);
+                        let rule = style::shared_lock::ToCssWithGuard::to_css_string(st, g);
                         let list = rule.split('{').next().unwrap_or("").trim().to_string();
                         // Top-level commas only: :is(a, b) stays one selector.
                         let (mut depth, mut start) = (0usize, 0usize);
@@ -1236,7 +1216,7 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
     let nv = variants(viewports.len());
     // Each element's ::before (0) and ::after (1) that exists in some variant: its row and box in
     // every variant, none where it does not exist or has no box.
-    let mut pseudos: BTreeMap<(u32, u32), Vec<(u32, [f32; 4])>> = BTreeMap::new();
+    let mut pseudos: Pseudos = BTreeMap::new();
     let index: HashMap<NodeId, u32> = ids.iter().enumerate().map(|(k, &id)| (id, k as u32)).collect();
     // Each element's parent element, by index; u32::MAX for the root.
     let parent: Vec<u32> = ids.iter().map(|&id| {
@@ -1339,7 +1319,8 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
             let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, variant);
             let e = ids.len();
             let dark_canvas = scheme == ColorScheme::Dark && canvas_is_dark(&doc);
-            measure_grounds(&mut doc, &ids, &parent, &boxes[boxes.len() - 5 * e..], &paints[paints.len() - e..], &mut t, w as f32, dark_canvas);
+            let laid = Laid { ids: &ids, parent: &parent, boxes: &boxes[boxes.len() - 5 * e..], paints: &paints[paints.len() - e..] };
+            measure_grounds(&mut doc, laid, &mut t, w as f32, dark_canvas);
             texts.push(t);
             variant += 1;
         }
@@ -1353,7 +1334,8 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         settle_containers(&mut doc, &ids);
         let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, nv - 1);
         let e = ids.len();
-        measure_grounds(&mut doc, &ids, &parent, &boxes[boxes.len() - 5 * e..], &paints[paints.len() - e..], &mut t, viewports[0][0] as f32, false);
+        let laid = Laid { ids: &ids, parent: &parent, boxes: &boxes[boxes.len() - 5 * e..], paints: &paints[paints.len() - e..] };
+        measure_grounds(&mut doc, laid, &mut t, viewports[0][0] as f32, false);
         texts.push(t);
     } else {
         rows.extend_from_within(..ids.len());
@@ -1418,92 +1400,143 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
     let texts: Vec<Vec<(u32, RootText)>> = texts.into_iter()
         .map(|per| per.into_iter().map(|mut r| (t.string(std::mem::take(&mut r.text)), r)).collect())
         .collect();
-    let mut out = Vec::with_capacity(64 + 4 * (rows.len() * 5 + t.rows.len() * props.len()));
-    let u32s = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
-    u32s(&mut out, ids.len() as u32);
-    u32s(&mut out, variants(viewports.len()) as u32);
-    u32s(&mut out, props.len() as u32);
-    u32s(&mut out, t.strings.len() as u32);
-    for s in &t.strings { u32s(&mut out, s.len() as u32); out.extend_from_slice(s.as_bytes()); }
-    for n in names { u32s(&mut out, n); }
-    u32s(&mut out, t.rows.len() as u32);
-    for r in &t.rows { for &v in r { u32s(&mut out, v); } }
-    for r in rows { u32s(&mut out, r); }
-    for b in boxes { out.extend_from_slice(&b.to_le_bytes()); }
-    for p in paints { u32s(&mut out, p); }
-    u32s(&mut out, anims.len() as u32);
-    for (name, flags, relayout) in anims { u32s(&mut out, name); u32s(&mut out, flags); u32s(&mut out, relayout); }
-    u32s(&mut out, custom.len() as u32);
-    for (name, value) in custom { u32s(&mut out, name); u32s(&mut out, value); }
-    u32s(&mut out, faces.len() as u32);
-    for (owner, sheet, line, cond, family, display, range, sources) in faces {
-        for v in [owner, sheet, line, cond, family, display, range, sources.len() as u32] { u32s(&mut out, v); }
-        for (l, u, h) in sources { for v in [l, u, h] { u32s(&mut out, v); } }
-    }
-    // The elements :hover rules lift: how many, and the first in document order.
+    // The elements :hover rules lift, in document order.
     let lifted: Vec<u32> = {
         let mut l: Vec<u32> = hover_lifted(&doc).iter().filter_map(|id| index.get(id).copied()).collect();
         l.sort_unstable();
         l
     };
-    u32s(&mut out, lifted.len() as u32);
-    u32s(&mut out, lifted.first().copied().unwrap_or(u32::MAX));
-    // Pseudo-elements: owner, kind (0 ::before, 1 ::after), a row per variant, a box per variant.
-    u32s(&mut out, pseudos.len() as u32);
-    for ((owner, kind), per) in &pseudos {
-        u32s(&mut out, *owner);
-        u32s(&mut out, *kind);
-        for (r, _) in per { u32s(&mut out, *r); }
-        for (_, b) in per { for f in b { out.extend_from_slice(&f.to_le_bytes()); } }
+    let out = Encoded {
+        elements: ids.len(), variants: variants(viewports.len()), props: props.len(),
+        t, names, rows, boxes, paints, anims, custom, faces, lifted, pseudos, texts, misses,
+    }.bytes();
+    let served = crate::critical::Served { html, base, net: &split_net, sheets };
+    let (critical, critical_why, critical_css) = critical_of(&served, &doc, &ids, &shown_by, viewports, painted, split_any);
+    let (selected, select_error) = selection(&doc, &index, asked.select);
+    let elements = ids.len();
+    let (script, metrics) = load_metrics(doc, &ids, &served, viewports);
+    let (metrics, metrics_error) = match metrics { Ok(m) => (Some(m), None), Err(e) => (None, Some(e)) };
+    DocOut { elements, data: out, critical, critical_why, critical_css, script, metrics, metrics_error, selected, select_error, ..Default::default() }
+}
+
+/// Critical CSS (6.5, tier 2) when the page has blocking stylesheets: the split, or why not.
+fn critical_of(served: &crate::critical::Served, doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, crate::critical::Seen>], viewports: &[[u32; 2]], painted: &[LonghandId], split_any: bool) -> (Option<&'static str>, Option<String>, Vec<u8>) {
+    if served.sheets.is_empty() { return (None, None, Vec::new()); }
+    match crate::critical::decide(served, doc, ids, shown_by, viewports, painted, split_any) {
+        crate::critical::Answer::Split(css) => (Some("split"), None, css.into_bytes()),
+        crate::critical::Answer::Kept(why) => (Some("kept"), Some(why), Vec::new()),
+        crate::critical::Answer::Failed(why) => (Some("failed"), Some(why), Vec::new()),
     }
-    for per in texts {
-        u32s(&mut out, per.len() as u32);
-        for (text, r) in per {
-            for v in [r.root, text, r.lines.len() as u32] { u32s(&mut out, v); }
-            for (a, b) in r.lines { u32s(&mut out, a); u32s(&mut out, b); }
-            u32s(&mut out, r.runs.len() as u32);
-            for ((a, b, el, line, rect), g) in r.runs.into_iter().zip(r.grounds) {
-                for v in [a, b, el, line] { u32s(&mut out, v); }
-                for f in rect.into_iter().chain(g) { out.extend_from_slice(&f.to_le_bytes()); }
-            }
-        }
-    }
-    u32s(&mut out, misses.len() as u32);
-    for (el, want, used, chars) in misses { for v in [el, want, used, chars] { u32s(&mut out, v); } }
-    let (critical, critical_why, critical_css) = if sheets.is_empty() { (None, None, Vec::new()) } else {
-        match crate::critical::decide(html, base, &split_net, sheets, &doc, &ids, &shown_by, viewports, painted, split_any) {
-            crate::critical::Answer::Split(css) => (Some("split"), None, css.into_bytes()),
-            crate::critical::Answer::Kept(why) => (Some("kept"), Some(why), Vec::new()),
-            crate::critical::Answer::Failed(why) => (Some("failed"), Some(why), Vec::new()),
-        }
-    };
-    // The asked selector, as browsers match it (Stylo's own matching), on the page as served.
-    let (selected, select_error) = match asked.select {
+}
+
+/// The asked selector, as browsers match it (Stylo's own matching), on the page as served.
+fn selection(doc: &BaseDocument, index: &HashMap<NodeId, u32>, select: Option<&str>) -> (Option<Vec<u32>>, Option<String>) {
+    match select {
         None => (None, None),
         Some(sel) => match doc.query_selector_all(sel) {
             Ok(found) => (Some(found.into_iter().filter_map(|n| index.get(&n).copied()).collect()), None),
             Err(_) => (None, Some(format!("{sel} is not a selector browsers read"))),
         },
-    };
-    // Lighthouse's metrics: the load as lfm knows it, from the page as served at the phone (at
-    // rest); then the scripts' share from their first load. Last, as the scripts change the
-    // document.
+    }
+}
+
+/// Lighthouse's metrics: the load as lfm knows it, from the page as served at the phone (at rest);
+/// then the scripts' share from their first load, and what they report. Last, as the scripts
+/// change the document.
+fn load_metrics(mut doc: HtmlDocument, ids: &[NodeId], served: &crate::critical::Served, viewports: &[[u32; 2]]) -> (Option<crate::script::Probe>, Result<MetricsOut, String>) {
+    let crate::critical::Served { html, base, net, .. } = *served;
     doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
     doc.set_prefers_reduced_motion(false);
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
     doc.resolve(30.0);
-    settle_containers(&mut doc, &ids);
-    let mut load = crate::lantern::model(&doc, &ids, html, base, &split_net, viewports[0]);
-    let mut cls = crate::lantern::unsized_shift(&doc, &ids, viewports[0]);
-    let script = if crate::script::scripted(&doc, &ids) {
-        let (probe, first_load, shift) = crate::script::probe(doc, &ids, html, base, split_net.clone(), viewports);
-        crate::lantern::add_scripts(&mut load, &first_load, &split_net, base);
+    settle_containers(&mut doc, ids);
+    let mut load = crate::lantern::model(&doc, ids, html, base, net, viewports[0]);
+    let mut cls = crate::lantern::unsized_shift(&doc, ids, viewports[0]);
+    let script = if crate::script::scripted(&doc, ids) {
+        let (probe, first_load, shift) = crate::script::probe(doc, ids, html, base, net.clone(), viewports);
+        crate::lantern::add_scripts(&mut load, &first_load, net, base);
         cls += shift;
         Some(probe)
     } else { None };
     let metrics = crate::lantern::metrics(&load).map(|m| MetricsOut { fcp: m.fcp, lcp: m.lcp, si: m.si, tbt: m.tbt, tti: m.tti, cls });
-    let (metrics, metrics_error) = match metrics { Ok(m) => (Some(m), None), Err(e) => (None, Some(e)) };
-    DocOut { elements: ids.len(), data: out, critical, critical_why, critical_css, script, metrics, metrics_error, selected, select_error, ..Default::default() }
+    (script, metrics)
+}
+
+/// A face as written: owner, sheet, line, conditional, family, display, range (strings by index),
+/// and its sources (local or not, URL, format).
+type FaceRow = (u32, u32, u32, u32, u32, u32, u32, Vec<(u32, u32, u32)>);
+
+/// One page's style model as the binary answer carries it (see `Style.read` on the OCaml side).
+struct Encoded {
+    elements: usize,
+    variants: usize,
+    props: usize,
+    t: Interner,
+    names: Vec<u32>,
+    rows: Vec<u32>,
+    boxes: Vec<f32>,
+    paints: Vec<u32>,
+    anims: Vec<(u32, u32, u32)>,
+    custom: Vec<(u32, u32)>,
+    faces: Vec<FaceRow>,
+    lifted: Vec<u32>,
+    pseudos: Pseudos,
+    texts: Vec<Vec<(u32, RootText)>>,
+    misses: Vec<(u32, u32, u32, u32)>,
+}
+
+impl Encoded {
+    fn bytes(self) -> Vec<u8> {
+        let Encoded { elements, variants, props, t, names, rows, boxes, paints, anims, custom, faces, lifted, pseudos, texts, misses } = self;
+        let mut out = Vec::with_capacity(64 + 4 * (rows.len() * 5 + t.rows.len() * props));
+        let u32s = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
+        u32s(&mut out, elements as u32);
+        u32s(&mut out, variants as u32);
+        u32s(&mut out, props as u32);
+        u32s(&mut out, t.strings.len() as u32);
+        for s in &t.strings { u32s(&mut out, s.len() as u32); out.extend_from_slice(s.as_bytes()); }
+        for n in names { u32s(&mut out, n); }
+        u32s(&mut out, t.rows.len() as u32);
+        for r in &t.rows { for &v in r { u32s(&mut out, v); } }
+        for r in rows { u32s(&mut out, r); }
+        for b in boxes { out.extend_from_slice(&b.to_le_bytes()); }
+        for p in paints { u32s(&mut out, p); }
+        u32s(&mut out, anims.len() as u32);
+        for (name, flags, relayout) in anims { u32s(&mut out, name); u32s(&mut out, flags); u32s(&mut out, relayout); }
+        u32s(&mut out, custom.len() as u32);
+        for (name, value) in custom { u32s(&mut out, name); u32s(&mut out, value); }
+        u32s(&mut out, faces.len() as u32);
+        for (owner, sheet, line, cond, family, display, range, sources) in faces {
+            for v in [owner, sheet, line, cond, family, display, range, sources.len() as u32] { u32s(&mut out, v); }
+            for (l, u, h) in sources { for v in [l, u, h] { u32s(&mut out, v); } }
+        }
+        // The elements :hover rules lift: how many, and the first in document order.
+        u32s(&mut out, lifted.len() as u32);
+        u32s(&mut out, lifted.first().copied().unwrap_or(u32::MAX));
+        // Pseudo-elements: owner, kind (0 ::before, 1 ::after), a row per variant, a box per variant.
+        u32s(&mut out, pseudos.len() as u32);
+        for ((owner, kind), per) in &pseudos {
+            u32s(&mut out, *owner);
+            u32s(&mut out, *kind);
+            for (r, _) in per { u32s(&mut out, *r); }
+            for (_, b) in per { for f in b { out.extend_from_slice(&f.to_le_bytes()); } }
+        }
+        for per in texts {
+            u32s(&mut out, per.len() as u32);
+            for (text, r) in per {
+                for v in [r.root, text, r.lines.len() as u32] { u32s(&mut out, v); }
+                for (a, b) in r.lines { u32s(&mut out, a); u32s(&mut out, b); }
+                u32s(&mut out, r.runs.len() as u32);
+                for ((a, b, el, line, rect), g) in r.runs.into_iter().zip(r.grounds) {
+                    for v in [a, b, el, line] { u32s(&mut out, v); }
+                    for f in rect.into_iter().chain(g) { out.extend_from_slice(&f.to_le_bytes()); }
+                }
+            }
+        }
+        u32s(&mut out, misses.len() as u32);
+        for (el, want, used, chars) in misses { for v in [el, want, used, chars] { u32s(&mut out, v); } }
+        out
+    }
 }
 
 pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {

@@ -23,29 +23,45 @@ let warnings v = List.length v.findings - errors v
 
 let to_json v : Json.t =
   `Assoc
-    [ ("digest", `String v.digest); ("pages", `Int v.pages); ("ms", `Float v.ms);
-      ("published", `Bool v.published); ("time", `Float v.time);
-      ("next", `String v.next); ("progress", `String v.progress); ("unfinished", `String v.unfinished);
-      ("findings", `List (List.map Diagnostic.to_json v.findings)) ]
-[@@ocamlformat "disable"]
+    [
+      ("digest", `String v.digest);
+      ("pages", `Int v.pages);
+      ("ms", `Float v.ms);
+      ("published", `Bool v.published);
+      ("time", `Float v.time);
+      ("next", `String v.next);
+      ("progress", `String v.progress);
+      ("unfinished", `String v.unfinished);
+      ("findings", `List (List.map Diagnostic.to_json v.findings));
+    ]
 
 let of_json (j : Json.t) =
   let num = function `Float f -> Some f | `Int i -> Some (float_of_int i) | _ -> None in
   match j with
   | `Assoc l -> (
       match
-        ( List.assoc_opt "digest" l, List.assoc_opt "pages" l, Option.bind (List.assoc_opt "ms" l) num,
-          List.assoc_opt "published" l, Option.bind (List.assoc_opt "time" l) num, List.assoc_opt "findings" l,
+        ( List.assoc_opt "digest" l,
+          List.assoc_opt "pages" l,
+          Option.bind (List.assoc_opt "ms" l) num,
+          List.assoc_opt "published" l,
+          Option.bind (List.assoc_opt "time" l) num,
+          List.assoc_opt "findings" l,
           (List.assoc_opt "next" l, List.assoc_opt "progress" l, List.assoc_opt "unfinished" l) )
       with
-      | Some (`String digest), Some (`Int pages), Some ms, Some (`Bool published), Some time, Some (`List fs),
-        (Some (`String next), Some (`String progress), Some (`String unfinished)) ->
+      | ( Some (`String digest),
+          Some (`Int pages),
+          Some ms,
+          Some (`Bool published),
+          Some time,
+          Some (`List fs),
+          (Some (`String next), Some (`String progress), Some (`String unfinished)) ) ->
           (* A verdict from an lfm without these fields is not read: the sources compile again. *)
           let findings = List.filter_map Diagnostic.of_json fs in
-          if List.length findings = List.length fs then Some { digest; pages; ms; findings; published; time; next; progress; unfinished } else None
+          if List.length findings = List.length fs then
+            Some { digest; pages; ms; findings; published; time; next; progress; unfinished }
+          else None
       | _ -> None)
   | _ -> None
-[@@ocamlformat "disable"]
 
 (* ── The store: the newest few verdicts, one file each ── *)
 
@@ -88,7 +104,12 @@ let append root v =
   State.append root "events.jsonl"
     (Json.to_string
        (`Assoc
-          [ ("time", `Float v.time); ("digest", `String v.digest); ("pages", `Int v.pages);
-            ("errors", `Int (errors v)); ("warnings", `Int (warnings v)); ("ms", `Float v.ms);
-            ("published", `Bool v.published) ]))
-[@@ocamlformat "disable"]
+          [
+            ("time", `Float v.time);
+            ("digest", `String v.digest);
+            ("pages", `Int v.pages);
+            ("errors", `Int (errors v));
+            ("warnings", `Int (warnings v));
+            ("ms", `Float v.ms);
+            ("published", `Bool v.published);
+          ]))

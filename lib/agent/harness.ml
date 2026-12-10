@@ -84,13 +84,20 @@ let entry shape ~matcher ~command : Json.t =
   | Nested { timeout } ->
       `Assoc
         (matcher
-        @ [ ( "hooks",
+        @ [
+            ( "hooks",
               `List
-                [ `Assoc
-                    [ ("type", `String "command"); ("command", `String command); ("timeout", `Int timeout);
-                      ("statusMessage", `String status_message) ] ] ) ])
+                [
+                  `Assoc
+                    [
+                      ("type", `String "command");
+                      ("command", `String command);
+                      ("timeout", `Int timeout);
+                      ("statusMessage", `String status_message);
+                    ];
+                ] );
+          ])
   | Flat -> `Assoc ([ ("command", `String command) ] @ matcher @ [ ("timeout", `Int timeout) ])
-[@@ocamlformat "disable"]
 
 (* What a shape sets at the top of the file besides the hooks. *)
 let top = function Nested _ -> [] | Flat -> [ ("version", `Int 1) ]
@@ -153,11 +160,15 @@ let strip text =
           in
           if not !changed then Ok None
           else
-            Ok (Some (pretty (`Assoc (if hooks = [] then List.remove_assoc "hooks" fields else replace "hooks" (`Assoc hooks) fields))))
+            Ok
+              (Some
+                 (pretty
+                    (`Assoc
+                       (if hooks = [] then List.remove_assoc "hooks" fields
+                        else replace "hooks" (`Assoc hooks) fields))))
       | _ -> Ok None)
   | Ok _ -> Ok None
   | Error why -> Error ("the config is not valid JSON (" ^ why ^ ")")
-[@@ocamlformat "disable"]
 
 let result harness_id path changed message = { harness = harness_id; path; changed; message }
 

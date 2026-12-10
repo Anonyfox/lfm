@@ -8,13 +8,20 @@ open Lfm_base
 let skipped project =
   let out = Lfm_compile.Build.output_dir project in
   let root = State.root project in
-  let outs = [ out; out ^ ".next"; out ^ ".old"; Filename.concat root "distribution"; Filename.concat root "_distribution" ] in
+  let outs =
+    [
+      out;
+      out ^ ".next";
+      out ^ ".old";
+      Filename.concat root "distribution";
+      Filename.concat root "_distribution";
+    ]
+  in
   fun rel ->
     let name = Filename.basename rel in
     (name <> "" && name.[0] = '.')
     || name = "node_modules"
     || List.mem (Filename.concat root rel) outs
-[@@ocamlformat "disable"]
 
 (* What the stamps file remembers of a file: its stamp as text and its content's hash. *)
 type known = { stamp : string; hash : string }
@@ -74,10 +81,9 @@ let scan project =
     Hashtbl.length old <> List.length kept
     || List.exists (fun (rel, k) -> Hashtbl.find_opt old rel <> Some k) kept
   in
-  if changed then (try write_stamps file kept with Sys_error _ | Unix.Unix_error _ -> ());
+  (if changed then try write_stamps file kept with Sys_error _ | Unix.Unix_error _ -> ());
   let b = Buffer.create (List.length stamps * 48) in
   List.iter (fun (rel, s) -> Printf.bprintf b "%s\000%s\n" rel s.hash) stamps;
   (Digest.to_hex (Digest.string (Buffer.contents b)), stamps)
-[@@ocamlformat "disable"]
 
 let digest project = fst (scan project)

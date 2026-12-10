@@ -28,19 +28,25 @@ let without_styles html =
   let n = String.length html in
   let rec go i =
     if i >= n then ()
-    else if Text.at lower i "<style" then (
-      match Text.find ~from:i lower "</style>" with Some j -> go (j + 8) | None -> Buffer.add_substring b html i (n - i))
-    else if Text.at lower i "<link" then (
+    else if Text.at lower i "<style" then
+      match Text.find ~from:i lower "</style>" with
+      | Some j -> go (j + 8)
+      | None -> Buffer.add_substring b html i (n - i)
+    else if Text.at lower i "<link" then
       match String.index_from_opt html i '>' with
       | Some j ->
           let tag = String.sub lower i (j - i) in
-          if Text.contains tag "stylesheet" then go (j + 1) else (Buffer.add_substring b html i (j + 1 - i); go (j + 1))
-      | None -> Buffer.add_substring b html i (n - i))
-    else (Buffer.add_char b html.[i]; go (i + 1))
+          if Text.contains tag "stylesheet" then go (j + 1)
+          else (
+            Buffer.add_substring b html i (j + 1 - i);
+            go (j + 1))
+      | None -> Buffer.add_substring b html i (n - i)
+    else (
+      Buffer.add_char b html.[i];
+      go (i + 1))
   in
   go 0;
   Buffer.contents b
-[@@ocamlformat "disable"]
 
 type change = { reload : string list; css : string list }
 
@@ -66,7 +72,8 @@ let diff before after =
 
 let finding_json root (d : Diagnostic.t) : Json.t =
   `Assoc
-    [ ("rule", `String (Rule_id.to_string d.rule));
+    [
+      ("rule", `String (Rule_id.to_string d.rule));
       ( "where",
         `String
           (match d.location with
@@ -74,8 +81,9 @@ let finding_json root (d : Diagnostic.t) : Json.t =
               let f = if Fs.is_under ~dir:root file then Fs.relative ~base:root file else file in
               match at with Some p -> Printf.sprintf "%s:%d" f p.line | None -> f)
           | None -> "") );
-      ("message", `String d.message); ("fix", `String d.fix) ]
-[@@ocamlformat "disable"]
+      ("message", `String d.message);
+      ("fix", `String d.fix);
+    ]
 
 (* Each page's findings (those in its folder), the rest the site's. *)
 let findings project (v : Verdict.t option) =
@@ -88,7 +96,9 @@ let findings project (v : Verdict.t option) =
         List.fold_left
           (fun best (p : D.page) ->
             if Fs.is_under ~dir:p.dir file then
-              match best with Some (b : D.page) when String.length b.dir >= String.length p.dir -> best | _ -> Some p
+              match best with
+              | Some (b : D.page) when String.length b.dir >= String.length p.dir -> best
+              | _ -> Some p
             else best)
           None pages
     | None -> None
@@ -99,18 +109,26 @@ let findings project (v : Verdict.t option) =
   let per =
     List.map
       (fun (p : D.page) ->
-        let mine = List.filter (fun d -> match page_of d with Some q -> q.dir = p.dir | None -> false) all in
+        let mine =
+          List.filter (fun d -> match page_of d with Some q -> q.dir = p.dir | None -> false) all
+        in
         ( url p,
           `Assoc
-            [ ("errors", `List (List.map (finding_json root) (List.filter is_error mine)));
-              ("warnings", `List (List.map (finding_json root) (List.filter (fun d -> not (is_error d)) mine))) ] ))
+            [
+              ("errors", `List (List.map (finding_json root) (List.filter is_error mine)));
+              ( "warnings",
+                `List (List.map (finding_json root) (List.filter (fun d -> not (is_error d)) mine))
+              );
+            ] ))
       pages
   in
   let site = List.filter (fun d -> page_of d = None) all in
   `Assoc
-    [ ("pages", `Assoc per);
-      ("site", `Assoc [ ("errors", `List (List.map (finding_json root) (List.filter is_error site))) ]) ]
-[@@ocamlformat "disable"]
+    [
+      ("pages", `Assoc per);
+      ( "site",
+        `Assoc [ ("errors", `List (List.map (finding_json root) (List.filter is_error site))) ] );
+    ]
 
 (* ── /_dev/: every page with its findings ── *)
 
@@ -121,7 +139,8 @@ let overview project (v : Verdict.t option) ~compiling =
     match f with
     | `Assoc [ ("pages", `Assoc per); _ ] -> (
         match List.assoc_opt url per with
-        | Some (`Assoc l) -> (match List.assoc_opt k l with Some (`List x) -> List.length x | _ -> 0)
+        | Some (`Assoc l) -> (
+            match List.assoc_opt k l with Some (`List x) -> List.length x | _ -> 0)
         | _ -> 0)
     | _ -> 0
   in
@@ -134,7 +153,11 @@ let overview project (v : Verdict.t option) ~compiling =
            let e = count url "errors" and w = count url "warnings" in
            Printf.sprintf
              "<tr><td><a href=\"%s\">%s</a></td><td class=%s>%d</td><td class=%s>%d</td></tr>"
-             (esc url) (esc url) (if e > 0 then "e" else "z") e (if w > 0 then "w" else "z") w)
+             (esc url) (esc url)
+             (if e > 0 then "e" else "z")
+             e
+             (if w > 0 then "w" else "z")
+             w)
          pages)
   in
   let status =
@@ -142,12 +165,12 @@ let overview project (v : Verdict.t option) ~compiling =
     | None -> "not compiled yet"
     | Some v ->
         Printf.sprintf "%d pages · %d errors · %d warnings · compiled in %.0f ms%s" v.pages
-          (Verdict.errors v) (Verdict.warnings v) v.ms (if compiling then " · compiling…" else "")
+          (Verdict.errors v) (Verdict.warnings v) v.ms
+          (if compiling then " · compiling…" else "")
   in
   Printf.sprintf
     {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>:root{color-scheme:light;background:#fff}body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}</style><h1>lfm dev</h1><p>%s · <a href="/_dev/frames/">Frames</a></p><table><tr><th>Page</th><th>Errors</th><th>Warnings</th></tr>%s</table>%s|}
     (esc status) rows Client.script
-[@@ocamlformat "disable"]
 
 (* ── The server ── *)
 
@@ -163,45 +186,63 @@ type t = {
 
 let answer t (r : Http.request) =
   let path = Http.path_of r.target in
-  let json j = Http.respond ~headers:[ ("Content-Type", "application/json") ] 200 (Json.to_string j) in
+  let json j =
+    Http.respond ~headers:[ ("Content-Type", "application/json") ] 200 (Json.to_string j)
+  in
   if not (match r.host with Some h -> Http.local_host ~port:t.port h | None -> false) then
     Http.text 403 "lfm dev answers requests for 127.0.0.1 and localhost only."
   else if r.meth <> "GET" && r.meth <> "HEAD" then Http.text 405 "lfm dev serves GET and HEAD only."
   else if path = "/_dev" then Http.respond ~headers:[ ("Location", "/_dev/") ] 301 ""
   else if path = "/_dev/" then
-    Http.respond ~headers:[ ("Content-Type", "text/html; charset=utf-8") ] 200 (overview t.project t.verdict ~compiling:t.compiling)
+    Http.respond
+      ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
+      200
+      (overview t.project t.verdict ~compiling:t.compiling)
   else if path = "/_dev/findings.json" then json (findings t.project t.verdict)
   else if path = "/_dev/frames" then Http.respond ~headers:[ ("Location", "/_dev/frames/") ] 301 ""
-  else if String.starts_with ~prefix:"/_dev/frames/" path then (
+  else if String.starts_with ~prefix:"/_dev/frames/" path then
     let page = String.sub path 12 (String.length path - 12) in
     let q = Http.query r.target in
-    match (Option.bind (List.assoc_opt "w" q) int_of_string_opt, Option.bind (List.assoc_opt "k" q) int_of_string_opt) with
+    match
+      ( Option.bind (List.assoc_opt "w" q) int_of_string_opt,
+        Option.bind (List.assoc_opt "k" q) int_of_string_opt )
+    with
     | Some width, None when List.assoc_opt "full" q = Some "1" -> (
         match Frames_view.full ~path:page ~width with
-        | Some jpeg -> Http.respond ~headers:[ ("Content-Type", "image/jpeg"); ("Cache-Control", "no-store") ] 200 jpeg
+        | Some jpeg ->
+            Http.respond
+              ~headers:[ ("Content-Type", "image/jpeg"); ("Cache-Control", "no-store") ]
+              200 jpeg
         | None -> Http.text 404 "No such image: open the page's frames first.")
     | Some width, Some k -> (
         match Frames_view.shot ~path:page ~width k with
-        | Some jpeg -> Http.respond ~headers:[ ("Content-Type", "image/jpeg"); ("Cache-Control", "no-store") ] 200 jpeg
+        | Some jpeg ->
+            Http.respond
+              ~headers:[ ("Content-Type", "image/jpeg"); ("Cache-Control", "no-store") ]
+              200 jpeg
         | None -> Http.text 404 "No such frame: open the page's frames first.")
     | _ -> (
         let html = Http.respond ~headers:[ ("Content-Type", "text/html; charset=utf-8") ] in
         let pages = List.map fst (pages_of t.output) in
         (* Painting takes a while on a long page: off the event loop, as compiles are. *)
-        match Eio_unix.run_in_systhread (fun () -> Frames_view.view ~output:t.output ~pages page) with
+        match
+          Eio_unix.run_in_systhread (fun () -> Frames_view.view ~output:t.output ~pages page)
+        with
         | Ok body -> html 200 (body ^ Client.script)
-        | Error body -> html 404 (body ^ Client.script)))
+        | Error body -> html 404 (body ^ Client.script))
   else
     match Http.resolve ~output:t.output path with
     | Http.File f ->
         let body = Option.value ~default:"" (Fs.read f) in
         let mime = Http.mime f in
-        let body = if String.starts_with ~prefix:"text/html" mime then Http.inject body Client.script else body in
+        let body =
+          if String.starts_with ~prefix:"text/html" mime then Http.inject body Client.script
+          else body
+        in
         Http.respond ~headers:[ ("Content-Type", mime) ] 200 body
     | Http.Redirect p -> Http.respond ~headers:[ ("Location", p) ] 301 ""
     | Http.Missing when path = "/" -> Http.respond ~headers:[ ("Location", "/_dev/") ] 302 ""
     | Http.Missing -> Http.text 404 (path ^ " is not in the site's output.")
-[@@ocamlformat "disable"]
 
 let write_head flow status headers =
   Eio.Flow.copy_string
@@ -215,7 +256,9 @@ let connection t flow =
   let rec head acc = match Eio.Buf_read.line r with "" -> List.rev acc | l -> head (l :: acc) in
   match Http.parse_head (head []) with
   | None -> write_head flow 400 []
-  | Some req when Http.path_of req.target = "/_dev/events" && (match req.host with Some h -> Http.local_host ~port:t.port h | None -> false) ->
+  | Some req
+    when Http.path_of req.target = "/_dev/events"
+         && match req.host with Some h -> Http.local_host ~port:t.port h | None -> false ->
       write_head flow 200 [ ("Content-Type", "text/event-stream"); ("Cache-Control", "no-store") ];
       let s = Eio.Stream.create 16 in
       t.listeners <- s :: t.listeners;
@@ -223,18 +266,25 @@ let connection t flow =
         ~finally:(fun () -> t.listeners <- List.filter (fun x -> x != s) t.listeners)
         (fun () ->
           Eio.Flow.copy_string ": lfm dev\n\n" flow;
-          let rec loop () = Eio.Flow.copy_string (Eio.Stream.take s) flow; loop () in
+          let rec loop () =
+            Eio.Flow.copy_string (Eio.Stream.take s) flow;
+            loop ()
+          in
           loop ())
   | Some req ->
       let resp = answer t req in
-      write_head flow resp.status (("Content-Length", string_of_int (String.length resp.body)) :: resp.headers);
+      write_head flow resp.status
+        (("Content-Length", string_of_int (String.length resp.body)) :: resp.headers);
       if req.meth <> "HEAD" then Eio.Flow.copy_string resp.body flow
-[@@ocamlformat "disable"]
 
 let broadcast t (c : change) =
   let data =
     Json.to_string
-      (`Assoc [ ("reload", `List (List.map (fun p -> `String p) c.reload)); ("css", `List (List.map (fun p -> `String p) c.css)) ])
+      (`Assoc
+         [
+           ("reload", `List (List.map (fun p -> `String p) c.reload));
+           ("css", `List (List.map (fun p -> `String p) c.css));
+         ])
   in
   (* A browser that stopped reading keeps only the newest changes: its queue never blocks the others. *)
   List.iter
@@ -242,7 +292,6 @@ let broadcast t (c : change) =
       if Eio.Stream.length s >= 16 then ignore (Eio.Stream.take_nonblocking s);
       Eio.Stream.add s ("data: " ^ data ^ "\n\n"))
     t.listeners
-[@@ocamlformat "disable"]
 
 (* ── The terminal ── *)
 
@@ -269,13 +318,23 @@ let line t ~root ~paths (c : change) (v : Verdict.t) how =
     | r, css ->
         String.concat " · "
           (List.filter (( <> ) "")
-             [ (if r = [] then "" else Printf.sprintf "%d page%s reloaded" (List.length r) (if List.length r = 1 then "" else "s"));
-               (if css = [] then "" else Printf.sprintf "css swapped on %d" (List.length css)) ])
+             [
+               (if r = [] then ""
+                else
+                  Printf.sprintf "%d page%s reloaded" (List.length r)
+                    (if List.length r = 1 then "" else "s"));
+               (if css = [] then "" else Printf.sprintf "css swapped on %d" (List.length css));
+             ])
   in
-  Printf.sprintf "%s  %s → %s · %d browser%s · %.0f ms%s" (clock ()) (what_changed root paths) result
-    (List.length t.listeners) (if List.length t.listeners = 1 then "" else "s") v.ms
-    (match Verdict.errors v with 0 -> "" | n -> Printf.sprintf " · %d error%s (pages keep their last good version)" n (if n = 1 then "" else "s"))
-[@@ocamlformat "disable"]
+  Printf.sprintf "%s  %s → %s · %d browser%s · %.0f ms%s" (clock ()) (what_changed root paths)
+    result (List.length t.listeners)
+    (if List.length t.listeners = 1 then "" else "s")
+    v.ms
+    (match Verdict.errors v with
+    | 0 -> ""
+    | n ->
+        Printf.sprintf " · %d error%s (pages keep their last good version)" n
+          (if n = 1 then "" else "s"))
 
 (* ── The running server, for a second lfm dev ── *)
 
@@ -523,15 +582,25 @@ let%test "the pinned lines: each error with its place, then the counts and where
     { Diagnostic.rule = Rule_id.v rule; severity; location; message; fix = "f" }
   in
   let v findings =
-    { Verdict.digest = "d"; pages = 1; ms = 1.; findings; published = false; time = 0.; next = "";
-      progress = ""; unfinished = "" }
+    {
+      Verdict.digest = "d";
+      pages = 1;
+      ms = 1.;
+      findings;
+      published = false;
+      time = 0.;
+      next = "";
+      progress = "";
+      unfinished = "";
+    }
   in
   let caps = Lfm_tty.Tty.plain in
   let lines =
     pinned ~url:"http://127.0.0.1:8080" caps "/site"
       (v
          [
-           finding Severity.Error "html.syntax" (at "/site/pricing/page.html" 88) "A link holds a link.";
+           finding Severity.Error "html.syntax" (at "/site/pricing/page.html" 88)
+             "A link holds a link.";
            finding Severity.Warning "copy.machine" (at "/site/page.html" 3) "Reads as generated.";
          ])
   in
@@ -541,4 +610,3 @@ let%test "the pinned lines: each error with its place, then the counts and where
       "1 error \xc2\xb7 1 warning \xc2\xb7 http://127.0.0.1:8080/_dev/ lists them";
     ]
   && pinned ~url:"u" caps "/site" (v []) = []
-[@@ocamlformat "disable"]

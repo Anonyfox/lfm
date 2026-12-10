@@ -86,6 +86,7 @@ jobs:
         with:
           rust-src-dir: native/rust
           cache-workspaces: native/rust -> target
+          components: clippy
       - uses: actions/setup-go@v5
         with:
           go-version-file: native/go/go.mod
@@ -93,6 +94,10 @@ jobs:
       - name: Rust
         working-directory: native/rust
         run: cargo test --locked
+      # lfm's own engine code, not the vendored crates: any lint fails the run.
+      - name: Rust lint
+        working-directory: native/rust
+        run: cargo clippy --locked -p lfm-native --all-targets -- -D warnings
       - name: Go
         working-directory: native/go
         run: go vet ./... && go test ./...

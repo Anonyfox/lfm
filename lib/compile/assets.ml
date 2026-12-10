@@ -163,103 +163,81 @@ let bundle ~splitting ~outdir ~root ~modules entries =
   Memo.advance bundles ~scope:root;
   r
 
-let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base ~site
-    ~site_shape ~read:note (pages : page_in list) =
-  let root = Option.map (fun r -> Fs.absolute r) root and outdir = Fs.absolute outdir in
-  let pages =
-    List.map (fun p -> { p with page = { p.page with dir = Fs.absolute p.page.dir } }) pages
-  in
-  let findings = ref [] in
-  let add ds = findings := List.rev_append ds !findings in
-  let asset_url name = Lfm_site.Url.base_path base ^ Output.asset name in
-  (* Nothing outside the site is read for its CSS and JS: the site's root, or a standalone page's
-     own folder. *)
-  let bounds =
-    match (root, pages) with Some r, _ -> r | None, p :: _ -> p.page.dir | None, [] -> outdir
-  in
-  let comp_dir n = Filename.concat (Filename.concat (Option.value root ~default:"") "_shared") n in
-  (* ── Templates: components' CSS and JS see [site]; a page's see [page] and [site] ── *)
-  let used_comps = List.sort_uniq compare (List.concat_map (fun p -> p.used) pages) in
-  let comp_src ext ~lang =
-    if root = None then []
-    else
-      List.filter_map
-        (fun name ->
-          let file = Filename.concat (comp_dir name) (name ^ ext) in
-          Option.bind (Fs.read file) (fun src ->
-              match
-                template ~note ~file ~lang
-                  ~vars:[ ("site", site_shape) ]
-                  ~globals:[ ("site", site) ]
-                  ~site src
-              with
-              | Ok code -> Some (name, file, code)
-              | Error ds ->
-                  add ds;
-                  None))
-        used_comps
-  in
-  let comp_css, comp_js =
-    Prof.stage "  comp templates" (fun () -> (comp_src ".css" ~lang:Css, comp_src ".js" ~lang:Js))
-  in
-  let per_page =
-    Prof.stage "  page templates" @@ fun () ->
-    Lfm_par.map par
-      (fun p ->
-        let fields = ref [] and found = ref [] in
-        let render ~file ~lang src =
+(* ── Assembly, stage by stage: each stage returns its findings ── *)
+
+(* Components' CSS or JS templates, rendered with [site]. *)
+let component_sources ~note ~site ~site_shape ~comp_dir used ext ~lang =
+  List.fold_left
+    (fun (ok, found) name ->
+      let file = Filename.concat (comp_dir name) (name ^ ext) in
+      match Fs.read file with
+      | None -> (ok, found)
+      | Some src -> (
           match
-            template
-              ~note:(fun f -> fields := f :: !fields)
-              ~file ~lang
-              ~vars:[ ("page", Lfm_tmpl.Check.shape_of p.value); ("site", site_shape) ]
-              ~globals:[ ("page", p.value); ("site", site) ]
+            template ~note ~file ~lang
+              ~vars:[ ("site", site_shape) ]
+              ~globals:[ ("site", site) ]
               ~site src
           with
-          | Ok code -> Some code
-          | Error ds ->
-              found := List.rev_append ds !found;
-              None
+          | Ok code -> (ok @ [ (name, file, code) ], found)
+          | Error ds -> (ok, List.rev_append ds found)))
+    ([], []) used
+
+(* Each page's own page.css and script entry, rendered with [page] and [site]: (page, css, js, the
+   fields read, findings). *)
+let page_sources ~par ~site ~site_shape pages =
+  Lfm_par.map par
+    (fun p ->
+      let fields = ref [] and found = ref [] in
+      let render ~file ~lang src =
+        match
+          template
+            ~note:(fun f -> fields := f :: !fields)
+            ~file ~lang
+            ~vars:[ ("page", Lfm_tmpl.Check.shape_of p.value); ("site", site_shape) ]
+            ~globals:[ ("page", p.value); ("site", site) ]
+            ~site src
+        with
+        | Ok code -> Some code
+        | Error ds ->
+            found := List.rev_append ds !found;
+            None
+      in
+      let css =
+        let file = Filename.concat p.page.dir "page.css" in
+        Option.bind (Fs.read file) (fun src ->
+            Option.map (fun code -> (file, code)) (render ~file ~lang:Css src))
+      in
+      let js =
+        let scripts =
+          List.filter_map
+            (fun (f, loader) ->
+              let file = Filename.concat p.page.dir f in
+              Option.map (fun s -> (file, loader, s)) (Fs.read file))
+            [
+              ("page.js", N.Js.Js);
+              ("page.jsx", N.Js.Jsx);
+              ("page.ts", N.Js.Ts);
+              ("page.tsx", N.Js.Tsx);
+            ]
         in
-        let css =
-          let file = Filename.concat p.page.dir "page.css" in
-          Option.bind (Fs.read file) (fun src ->
-              Option.map (fun code -> (file, code)) (render ~file ~lang:Css src))
-        in
-        let js =
-          let scripts =
-            List.filter_map
-              (fun (f, loader) ->
-                let file = Filename.concat p.page.dir f in
-                Option.map (fun s -> (file, loader, s)) (Fs.read file))
-              [
-                ("page.js", N.Js.Js);
-                ("page.jsx", N.Js.Jsx);
-                ("page.ts", N.Js.Ts);
-                ("page.tsx", N.Js.Tsx);
-              ]
-          in
-          match scripts with
-          | [] -> None
-          | [ (file, loader, src) ] ->
-              Option.map (fun code -> (file, loader, code)) (render ~file ~lang:Js src)
-          | _ ->
-              found :=
-                Rule.at Compile_rules.js p.page.dir
-                  "The page has more than one script entry (page.js, page.jsx, page.ts, page.tsx)."
-                  ~fix:"Keep one; import the others from it."
-                :: !found;
-              None
-        in
-        (p, css, js, List.rev !fields, List.rev !found))
-      pages
-  in
-  List.iter
-    (fun (_, _, _, fields, found) ->
-      List.iter note fields;
-      add found)
-    per_page;
-  (* ── CSS: one Lightning CSS call; each answer comes back under its sheet's owner ── *)
+        match scripts with
+        | [] -> None
+        | [ (file, loader, src) ] ->
+            Option.map (fun code -> (file, loader, code)) (render ~file ~lang:Js src)
+        | _ ->
+            found :=
+              Rule.at Compile_rules.js p.page.dir
+                "The page has more than one script entry (page.js, page.jsx, page.ts, page.tsx)."
+                ~fix:"Keep one; import the others from it."
+              :: !found;
+            None
+      in
+      (p, css, js, List.rev !fields, List.rev !found))
+    pages
+
+(* One Lightning CSS call; each answer comes back under its sheet's owner. *)
+let bundle_css ~bounds comp_css per_page =
   let sheets =
     List.map (fun (n, file, code) -> (Component n, { N.Css.path = file; code })) comp_css
     @ List.filter_map
@@ -267,35 +245,33 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
           Option.map (fun (file, code) -> (Page p.page.path, { N.Css.path = file; code })) css)
         per_page
   in
-  let css =
-    match Prof.stage "  css" (fun () -> N.Css.bundle ~minify:true ~root:bounds sheets) with
-    | Ok rs -> rs
-    | Error e ->
-        add
-          [
-            Rule.report Compile_rules.engine e
-              ~fix:"Report this to lfm with the stylesheet that caused it.";
-          ];
-        []
-  in
-  List.iter
-    (fun (_, (r : N.Css.result)) ->
-      add
-        (List.map
-           (fun e -> at_line Compile_rules.css e e.message "Fix the CSS at this line.")
-           r.errors);
-      add
-        (List.map
-           (fun (e : N.problem) ->
-             at_line Compile_rules.css_dropped e
-               (e.message ^ "; browsers ignore this part of the stylesheet.")
-               "Fix the CSS here; the rules after a broken selector are lost too.")
-           r.warnings))
-    css;
-  (* An SVG template (5.5): a page's sees [page] and [site], any other [site] alone. *)
+  match Prof.stage "  css" (fun () -> N.Css.bundle ~minify:true ~root:bounds sheets) with
+  | Error e ->
+      ( [],
+        [
+          Rule.report Compile_rules.engine e
+            ~fix:"Report this to lfm with the stylesheet that caused it.";
+        ] )
+  | Ok css ->
+      ( css,
+        List.concat_map
+          (fun (_, (r : N.Css.result)) ->
+            List.map
+              (fun e -> at_line Compile_rules.css e e.message "Fix the CSS at this line.")
+              r.errors
+            @ List.map
+                (fun (e : N.problem) ->
+                  at_line Compile_rules.css_dropped e
+                    (e.message ^ "; browsers ignore this part of the stylesheet.")
+                    "Fix the CSS here; the rules after a broken selector are lost too.")
+                r.warnings)
+          css )
+
+(* An SVG template (5.5): a page's sees [page] and [site], any other [site] alone. *)
+let svg_renderer ~note ~site ~site_shape pages =
   let page_by_path = Hashtbl.create 64 in
   List.iter (fun p -> Hashtbl.replace page_by_path p.page.path p) pages;
-  let render_svg ~owner ~file =
+  fun ~owner ~file ->
     match Fs.read file with
     | None ->
         Error
@@ -321,32 +297,12 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
                 match Lfm_tmpl.Render.render env ~file nodes with
                 | Ok html -> Ok (H.to_string html)
                 | Error d -> Error [ d ])))
-  in
-  (* ── Files the pages and stylesheets reference: one probe and one encode call ── *)
-  let media =
-    Prof.stage "  media" @@ fun () ->
-    Media.run ~par ~mode
-      ~root:
-        (match (root, pages) with
-        | Some r, _ -> r
-        | None, p :: _ -> p.page.dir
-        | None, [] -> Sys.getcwd ())
-      ~outdir ~site:base ~render_svg ~comp_dir
-      (List.map
-         (fun p ->
-           {
-             Media.path = p.page.path;
-             dir = p.page.dir;
-             html = p.html;
-             config_dirs = p.config_dirs;
-           })
-         pages)
-      (List.concat_map (fun (_, (r : N.Css.result)) -> r.urls) css)
-  in
-  add media.findings;
-  (* Each sheet's final code: its url() placeholders replaced. A sheet with errors does not ship. *)
+
+(* Each sheet's final code, by owner: its url() placeholders replaced. A sheet with errors does not
+   ship. *)
+let sheet_codes css (media_css : (string * string) list) =
   let urls = Hashtbl.create 64 in
-  List.iter (fun (k, v) -> Hashtbl.replace urls k v) media.css;
+  List.iter (fun (k, v) -> Hashtbl.replace urls k v) media_css;
   let sheet_code = Hashtbl.create 64 in
   List.iter
     (fun (owner, (r : N.Css.result)) ->
@@ -359,7 +315,10 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         in
         Hashtbl.replace sheet_code owner (replace_all mine r.code))
     css;
-  (* ── JS: one esbuild call ── *)
+  sheet_code
+
+(* One esbuild call: an entry per page importing its components' scripts and its own. *)
+let bundle_js ~mode ~outdir ~bounds comp_js per_page =
   let entries =
     List.filter_map
       (fun (p, _, own, _, _) ->
@@ -392,31 +351,43 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
           Option.map (fun (file, loader, code) -> { N.Js.id = file; path = file; code; loader }) js)
         per_page
   in
-  let js =
-    match
-      Prof.stage "  js" (fun () ->
-          bundle ~splitting:(mode <> Compact)
-            ~outdir:(Filename.concat outdir Output.assets)
-            ~root:bounds ~modules entries)
-    with
-    | Ok js -> js
-    | Error e ->
-        add
-          [
-            Rule.report Compile_rules.engine e
-              ~fix:"Report this to lfm with the script that caused it.";
-          ];
-        N.Js.empty
-  in
-  add
-    (List.map
-       (fun e -> at_line Compile_rules.js e e.N.message "Fix the script at this line.")
-       js.errors);
-  add
-    (List.map
-       (fun e -> at_line Compile_rules.js_warning e e.N.message "Check the script at this line.")
-       js.warnings);
-  (* ── Placement: per page, in parallel; everything it reads is computed before ── *)
+  match
+    Prof.stage "  js" (fun () ->
+        bundle ~splitting:(mode <> Bundling.Compact)
+          ~outdir:(Filename.concat outdir Output.assets)
+          ~root:bounds ~modules entries)
+  with
+  | Error e ->
+      ( N.Js.empty,
+        [
+          Rule.report Compile_rules.engine e
+            ~fix:"Report this to lfm with the script that caused it.";
+        ] )
+  | Ok js ->
+      ( js,
+        List.map
+          (fun e -> at_line Compile_rules.js e e.N.message "Fix the script at this line.")
+          js.errors
+        @ List.map
+            (fun e ->
+              at_line Compile_rules.js_warning e e.N.message "Check the script at this line.")
+            js.warnings )
+
+(* What placing a page reads, computed once for all of them. *)
+type placing = {
+  mode : Bundling.mode;
+  asset_url : string -> string;
+  used_comps : string list;
+  comp_users : (string, int) Hashtbl.t;  (** How many pages use each component. *)
+  sheet_code : (owner, string) Hashtbl.t;
+  js_code : (string, string) Hashtbl.t;  (** Each output's code, by path. *)
+  js_entries : (string, string) Hashtbl.t;  (** Each page's entry output, by page path. *)
+  js_imports : (string, string list) Hashtbl.t;
+  media_html : (string, H.node list) Hashtbl.t;
+}
+
+let placing ~mode ~asset_url ~used_comps ~sheet_code (js : N.Js.result) (media : Media.result) pages
+    =
   let comp_users = Hashtbl.create 16 in
   List.iter
     (fun p ->
@@ -425,141 +396,207 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
           Hashtbl.replace comp_users n (1 + Option.value ~default:0 (Hashtbl.find_opt comp_users n)))
         (List.sort_uniq compare p.used))
     pages;
-  let js_code = Hashtbl.create 64 in
-  List.iter (fun (o : N.Js.output) -> Hashtbl.replace js_code o.path o.code) js.outputs;
-  let js_entries = Hashtbl.create 64 and js_imports = Hashtbl.create 64 in
-  List.iter (fun (id, out) -> Hashtbl.replace js_entries id out) js.entries;
-  List.iter (fun (out, l) -> Hashtbl.replace js_imports out l) js.imports;
-  (* Every output an entry can load, statically or through import(): chunks import chunks, and a
-     lazily loaded script is an output of its own. In first-seen order, each once. *)
-  let reachable out =
-    let seen = Hashtbl.create 8 in
-    let rec go acc o =
-      List.fold_left
-        (fun acc c ->
-          if Hashtbl.mem seen c || c = out then acc
-          else (
-            Hashtbl.replace seen c ();
-            go (c :: acc) c))
-        acc
-        (Option.value ~default:[] (Hashtbl.find_opt js_imports o))
-    in
-    List.rev (go [] out)
+  let table l =
+    let t = Hashtbl.create 64 in
+    List.iter (fun (k, v) -> Hashtbl.replace t k v) l;
+    t
   in
-  let media_html = Hashtbl.create 64 in
-  List.iter (fun (path, html) -> Hashtbl.replace media_html path html) media.pages;
-  let placed =
-    Prof.stage "  place" @@ fun () ->
-    Lfm_par.map par
-      (fun p ->
-        let files = ref [] and found = ref [] in
-        let file name bytes =
-          files := (Output.asset name, bytes) :: !files;
-          asset_url name
-        in
-        let styles =
-          List.filter_map
-            (fun n ->
-              if not (List.mem n p.used) then None
-              else
-                Option.map
-                  (fun code ->
-                    {
-                      shared = Option.value ~default:0 (Hashtbl.find_opt comp_users n) > 1;
-                      code;
-                      kind = Style (n ^ "-" ^ hash code ^ ".css");
-                    })
-                  (Hashtbl.find_opt sheet_code (Component n)))
-            used_comps
-          @ Option.to_list
-              (Option.map
-                 (fun code ->
-                   {
-                     shared = false;
-                     code;
-                     kind = Style (slug p.page.path ^ "-" ^ hash code ^ ".css");
-                   })
-                 (Hashtbl.find_opt sheet_code (Page p.page.path)))
-        in
-        let scripts =
-          match Hashtbl.find_opt js_entries p.page.path with
-          | None -> []
-          | Some out -> (
-              let chunks = reachable out in
-              match Hashtbl.find_opt js_code out with
-              | Some code -> [ { shared = chunks <> []; code; kind = Script (out, chunks) } ]
-              | None -> [])
-        in
-        (* A stylesheet or script that compiles to nothing (only comments) ships nothing. *)
-        let items = List.filter (fun i -> String.trim i.code <> "") (styles @ scripts) in
-        let html =
-          Option.value ~default:p.html (Hashtbl.find_opt media_html p.page.path)
-          |> Share.fill ~page:p.value
-        in
-        (* While the document is above its target, the largest inlined items move out. *)
-        let rec settle size inlined =
-          match inlined with
-          | first :: _ when mode = Dynamic && size > Bundling.document_target ->
-              let largest =
-                List.fold_left
-                  (fun m x -> if String.length x.code > String.length m.code then x else m)
-                  first inlined
-              in
-              settle
-                (size - String.length largest.code)
-                (List.filter (fun x -> x != largest) inlined)
-          | _ -> inlined
-        in
-        let candidates =
-          List.filter
-            (fun i -> Bundling.inline mode ~shared:i.shared ~bytes:(String.length i.code))
-            items
-        in
-        let inlined =
-          settle
-            (H.size html + List.fold_left (fun a i -> a + String.length i.code) 0 candidates)
-            candidates
-        in
-        let node i =
-          let inline = List.memq i inlined in
-          match i.kind with
-          | Style name ->
-              `Head
-                (if inline then el "style" [] [ H.raw (safe_inline ~tag:"style" i.code) ]
-                 else H.element "link" [ ("rel", "stylesheet"); ("href", file name i.code) ])
-          | Script (out, chunks) ->
-              List.iter
-                (fun c -> Option.iter (fun cc -> ignore (file c cc)) (Hashtbl.find_opt js_code c))
-                chunks;
-              `Body
-                (if inline then
-                   el "script"
-                     [ ("type", Some "module") ]
-                     [ H.raw (safe_inline ~tag:"script" i.code) ]
-                 else
-                   el "script"
-                     [ ("type", Some "module"); ("src", Some (H.escape_text (file out i.code))) ]
-                     [])
-        in
-        let nodes = List.map node items in
-        let head = List.filter_map (function `Head n -> Some n | `Body _ -> None) nodes in
-        let body = List.filter_map (function `Body n -> Some n | `Head _ -> None) nodes in
-        let html, head_ok = if head = [] then (html, true) else Refs.append_to "head" head html in
-        let html, body_ok = if body = [] then (html, true) else Refs.append_to "body" body html in
-        let page_file = Lfm_site.Discover.template p.page in
-        if not head_ok then
-          found :=
-            Rule.at Compile_rules.inject page_file "The page has CSS but no <head> to link it from."
-              ~fix:"Give page.html a <head> element."
-            :: !found;
-        if not body_ok then
-          found :=
-            Rule.at Compile_rules.inject page_file "The page has JS but no <body> to load it in."
-              ~fix:"Give page.html a <body> element."
-            :: !found;
-        (p.page.path, html, !files, List.rev !found))
-      pages
+  {
+    mode;
+    asset_url;
+    used_comps;
+    comp_users;
+    sheet_code;
+    js_code = table (List.map (fun (o : N.Js.output) -> (o.path, o.code)) js.outputs);
+    js_entries = table js.entries;
+    js_imports = table js.imports;
+    media_html = table media.pages;
+  }
+
+(* Every output an entry can load, statically or through import(): chunks import chunks, and a
+   lazily loaded script is an output of its own. In first-seen order, each once. *)
+let reachable pl out =
+  let seen = Hashtbl.create 8 in
+  let rec go acc o =
+    List.fold_left
+      (fun acc c ->
+        if Hashtbl.mem seen c || c = out then acc
+        else (
+          Hashtbl.replace seen c ();
+          go (c :: acc) c))
+      acc
+      (Option.value ~default:[] (Hashtbl.find_opt pl.js_imports o))
   in
+  List.rev (go [] out)
+
+(* One page placed: its stylesheets and scripts inlined or linked, its files, its findings. *)
+let place pl p =
+  let files = ref [] and found = ref [] in
+  let file name bytes =
+    files := (Output.asset name, bytes) :: !files;
+    pl.asset_url name
+  in
+  let styles =
+    List.filter_map
+      (fun n ->
+        if not (List.mem n p.used) then None
+        else
+          Option.map
+            (fun code ->
+              {
+                shared = Option.value ~default:0 (Hashtbl.find_opt pl.comp_users n) > 1;
+                code;
+                kind = Style (n ^ "-" ^ hash code ^ ".css");
+              })
+            (Hashtbl.find_opt pl.sheet_code (Component n)))
+      pl.used_comps
+    @ Option.to_list
+        (Option.map
+           (fun code ->
+             { shared = false; code; kind = Style (slug p.page.path ^ "-" ^ hash code ^ ".css") })
+           (Hashtbl.find_opt pl.sheet_code (Page p.page.path)))
+  in
+  let scripts =
+    match Hashtbl.find_opt pl.js_entries p.page.path with
+    | None -> []
+    | Some out -> (
+        let chunks = reachable pl out in
+        match Hashtbl.find_opt pl.js_code out with
+        | Some code -> [ { shared = chunks <> []; code; kind = Script (out, chunks) } ]
+        | None -> [])
+  in
+  (* A stylesheet or script that compiles to nothing (only comments) ships nothing. *)
+  let items = List.filter (fun i -> String.trim i.code <> "") (styles @ scripts) in
+  let html =
+    Option.value ~default:p.html (Hashtbl.find_opt pl.media_html p.page.path)
+    |> Share.fill ~page:p.value
+  in
+  (* While the document is above its target, the largest inlined items move out. *)
+  let rec settle size inlined =
+    match inlined with
+    | first :: _ when pl.mode = Dynamic && size > Bundling.document_target ->
+        let largest =
+          List.fold_left
+            (fun m x -> if String.length x.code > String.length m.code then x else m)
+            first inlined
+        in
+        settle (size - String.length largest.code) (List.filter (fun x -> x != largest) inlined)
+    | _ -> inlined
+  in
+  let candidates =
+    List.filter
+      (fun i -> Bundling.inline pl.mode ~shared:i.shared ~bytes:(String.length i.code))
+      items
+  in
+  let inlined =
+    settle
+      (H.size html + List.fold_left (fun a i -> a + String.length i.code) 0 candidates)
+      candidates
+  in
+  let node i =
+    let inline = List.memq i inlined in
+    match i.kind with
+    | Style name ->
+        `Head
+          (if inline then el "style" [] [ H.raw (safe_inline ~tag:"style" i.code) ]
+           else H.element "link" [ ("rel", "stylesheet"); ("href", file name i.code) ])
+    | Script (out, chunks) ->
+        List.iter
+          (fun c -> Option.iter (fun cc -> ignore (file c cc)) (Hashtbl.find_opt pl.js_code c))
+          chunks;
+        `Body
+          (if inline then
+             el "script" [ ("type", Some "module") ] [ H.raw (safe_inline ~tag:"script" i.code) ]
+           else
+             el "script"
+               [ ("type", Some "module"); ("src", Some (H.escape_text (file out i.code))) ]
+               [])
+  in
+  let nodes = List.map node items in
+  let head = List.filter_map (function `Head n -> Some n | `Body _ -> None) nodes in
+  let body = List.filter_map (function `Body n -> Some n | `Head _ -> None) nodes in
+  let html, head_ok = if head = [] then (html, true) else Refs.append_to "head" head html in
+  let html, body_ok = if body = [] then (html, true) else Refs.append_to "body" body html in
+  let page_file = Lfm_site.Discover.template p.page in
+  if not head_ok then
+    found :=
+      Rule.at Compile_rules.inject page_file "The page has CSS but no <head> to link it from."
+        ~fix:"Give page.html a <head> element."
+      :: !found;
+  if not body_ok then
+    found :=
+      Rule.at Compile_rules.inject page_file "The page has JS but no <body> to load it in."
+        ~fix:"Give page.html a <body> element."
+      :: !found;
+  (p.page.path, html, !files, List.rev !found)
+
+let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~base ~site
+    ~site_shape ~read:note (pages : page_in list) =
+  let root = Option.map (fun r -> Fs.absolute r) root and outdir = Fs.absolute outdir in
+  let pages =
+    List.map (fun p -> { p with page = { p.page with dir = Fs.absolute p.page.dir } }) pages
+  in
+  let findings = ref [] in
+  let add ds = findings := List.rev_append ds !findings in
+  let asset_url name = Lfm_site.Url.base_path base ^ Output.asset name in
+  (* Nothing outside the site is read for its CSS and JS: the site's root, or a standalone page's
+     own folder. *)
+  let bounds =
+    match (root, pages) with Some r, _ -> r | None, p :: _ -> p.page.dir | None, [] -> outdir
+  in
+  let comp_dir n = Filename.concat (Filename.concat (Option.value root ~default:"") "_shared") n in
+  (* ── Templates: components' CSS and JS see [site]; a page's see [page] and [site] ── *)
+  let used_comps = List.sort_uniq compare (List.concat_map (fun p -> p.used) pages) in
+  let comp_src ext ~lang =
+    if root = None then []
+    else
+      let ok, found = component_sources ~note ~site ~site_shape ~comp_dir used_comps ext ~lang in
+      add (List.rev found);
+      ok
+  in
+  let comp_css, comp_js =
+    Prof.stage "  comp templates" (fun () -> (comp_src ".css" ~lang:Css, comp_src ".js" ~lang:Js))
+  in
+  let per_page =
+    Prof.stage "  page templates" (fun () -> page_sources ~par ~site ~site_shape pages)
+  in
+  List.iter
+    (fun (_, _, _, fields, found) ->
+      List.iter note fields;
+      add found)
+    per_page;
+  let css, css_found = bundle_css ~bounds comp_css per_page in
+  add css_found;
+  (* ── Files the pages and stylesheets reference: one probe and one encode call ── *)
+  let media =
+    Prof.stage "  media" @@ fun () ->
+    Media.run ~par ~mode
+      ~root:
+        (match (root, pages) with
+        | Some r, _ -> r
+        | None, p :: _ -> p.page.dir
+        | None, [] -> Sys.getcwd ())
+      ~outdir ~site:base
+      ~render_svg:(svg_renderer ~note ~site ~site_shape pages)
+      ~comp_dir
+      (List.map
+         (fun p ->
+           {
+             Media.path = p.page.path;
+             dir = p.page.dir;
+             html = p.html;
+             config_dirs = p.config_dirs;
+           })
+         pages)
+      (List.concat_map (fun (_, (r : N.Css.result)) -> r.urls) css)
+  in
+  add media.findings;
+  let sheet_code = sheet_codes css media.css in
+  let js, js_found = bundle_js ~mode ~outdir ~bounds comp_js per_page in
+  add js_found;
+  (* ── Placement: per page, in parallel; everything it reads is computed before ── *)
+  let pl = placing ~mode ~asset_url ~used_comps ~sheet_code js media pages in
+  let placed = Prof.stage "  place" (fun () -> Lfm_par.map par (place pl) pages) in
   let files = Hashtbl.create 64 in
   List.iter
     (fun (_, _, mine, found) ->

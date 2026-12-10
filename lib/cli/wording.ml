@@ -11,19 +11,29 @@ let%test "the root SKILL.md names every skill, and only commands and topics lfm 
       | Some a ->
           let s = a + String.length prefix in
           let e = ref s in
-          while !e < String.length text && ((text.[!e] >= 'a' && text.[!e] <= 'z') || text.[!e] = '-') do incr e done;
+          while
+            !e < String.length text && ((text.[!e] >= 'a' && text.[!e] <= 'z') || text.[!e] = '-')
+          do
+            incr e
+          done;
           go !e (String.sub text s (!e - s) :: acc)
     in
     go 0 []
   in
   let commands = List.map (fun (c : Spec.command) -> c.name) Spec.commands in
   (match S.frontmatter text with
-  | Ok (name, d) -> name = "lfm" && Lfm_base.Utf8.length d >= 200 && Lfm_base.Utf8.length d <= 1024 && Lfm_base.Text.contains d "Use when" && Lfm_base.Text.contains d "Not for"
-  | Error _ -> false)
+    | Ok (name, d) ->
+        name = "lfm"
+        && Lfm_base.Utf8.length d >= 200
+        && Lfm_base.Utf8.length d <= 1024
+        && Lfm_base.Text.contains d "Use when"
+        && Lfm_base.Text.contains d "Not for"
+    | Error _ -> false)
   && List.for_all (fun t -> Lfm_base.Text.contains text ("lfm-" ^ t)) (S.topics ())
   && List.for_all (fun w -> w = "" || List.mem w commands) (words_after "`lfm ")
-  && List.for_all (fun w -> w = "" || w = "install" || List.mem w (S.topics ())) (words_after "`lfm skills ")
-[@@ocamlformat "disable"]
+  && List.for_all
+       (fun w -> w = "" || w = "install" || List.mem w (S.topics ()))
+       (words_after "`lfm skills ")
 
 (* Any concrete look in guidance becomes what a generator makes: a font, a colour, a style word or an
    example value is copied, not considered. Guidance names criteria, quantities and slots. *)
@@ -162,10 +172,16 @@ let%fixture plants ?(styles = true) text used =
     (List.mapi
        (fun n line ->
          let low = String.lowercase_ascii line in
-         let at kind what = Printf.sprintf "%s %S in line %d: %s" kind what (n + 1) (String.trim line) in
+         let at kind what =
+           Printf.sprintf "%s %S in line %d: %s" kind what (n + 1) (String.trim line)
+         in
          List.filter_map
            (fun f ->
-             if (not (String.starts_with ~prefix:"-" f)) && f <> "sans-serif" && f <> "monospace" && whole ~extra:"-" low f then Some (at "font" f) else None)
+             if
+               (not (String.starts_with ~prefix:"-" f))
+               && f <> "sans-serif" && f <> "monospace" && whole ~extra:"-" low f
+             then Some (at "font" f)
+             else None)
            (Lfm_check.Stock.families @ common_families)
          @ (if colour_value line then [ at "colour" line ] else [])
          @ (if example_value line then [ at "example value" line ] else [])
@@ -176,12 +192,18 @@ let%fixture plants ?(styles = true) text used =
              (fun w ->
                if not (whole low w) then None
                else
-                 match List.find_opt (fun (aw, phrase, _) -> aw = w && Lfm_base.Text.contains low phrase) allowed with
-                 | Some ((_, phrase, _) as a) -> Hashtbl.replace used phrase (); ignore a; None
+                 match
+                   List.find_opt
+                     (fun (aw, phrase, _) -> aw = w && Lfm_base.Text.contains low phrase)
+                     allowed
+                 with
+                 | Some ((_, phrase, _) as a) ->
+                     Hashtbl.replace used phrase ();
+                     ignore a;
+                     None
                  | None -> Some (at "style word" w))
              registers)
        (String.split_on_char '\n' text))
-[@@ocamlformat "disable"]
 
 let%test "guidance plants no defaults: skills, the root SKILL.md and the AGENTS.md lfm init writes"
     =

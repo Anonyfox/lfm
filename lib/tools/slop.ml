@@ -271,17 +271,16 @@ let%fixture generated =
    intuitive features and a user-friendly interface, it helps you stay organized, focused, and \
    productive. Whether you're managing complex projects or coordinating daily tasks, our platform \
    has you covered.\n\n\
-   It's not just a tool — it's a game-changer for modern teams. By centralizing communication, task \
-   management, and file sharing in one place, it eliminates the friction that slows teams down. The \
-   result? Faster decisions, clearer priorities, and a more engaged workforce.\n\n\
-   Moreover, our platform integrates effortlessly with the tools you already use. From calendars to \
-   cloud storage, everything works together seamlessly, so you can focus on what truly matters: \
+   It's not just a tool — it's a game-changer for modern teams. By centralizing communication, \
+   task management, and file sharing in one place, it eliminates the friction that slows teams \
+   down. The result? Faster decisions, clearer priorities, and a more engaged workforce.\n\n\
+   Moreover, our platform integrates effortlessly with the tools you already use. From calendars \
+   to cloud storage, everything works together seamlessly, so you can focus on what truly matters: \
    delivering exceptional results. Additionally, robust security features ensure your data remains \
    protected at every step.\n\n\
    Ready to elevate your team's performance? Join thousands of forward-thinking organizations that \
-   have already embraced a smarter way to work. Experience the difference today and unlock the power \
-   of true collaboration. Your journey to unparalleled productivity starts here.\n"
-[@@ocamlformat "disable"]
+   have already embraced a smarter way to work. Experience the difference today and unlock the \
+   power of true collaboration. Your journey to unparalleled productivity starts here.\n"
 
 let%fixture in_dir files f =
   Lfm_testkit.with_temp_dir "lfm-tools-slop" (fun dir ->

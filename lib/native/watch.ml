@@ -16,12 +16,14 @@ let next ?(timeout = 1.0) ?(quiet = 0.02) t =
   let request =
     Frame.encode w
       (`Assoc
-        [ ("id", `Int t); ("timeout_ms", `Int (int_of_float (timeout *. 1000.)));
-          ("quiet_ms", `Int (int_of_float (quiet *. 1000.))) ])
+         [
+           ("id", `Int t);
+           ("timeout_ms", `Int (int_of_float (timeout *. 1000.)));
+           ("quiet_ms", `Int (int_of_float (quiet *. 1000.)));
+         ])
   in
   call "the file watcher" watch_next request (fun v _ ->
       List.map (function `String s -> s | _ -> malformed "path") (list "paths" v))
-[@@ocamlformat "disable"]
 
 let stop t =
   let w = Frame.writer () in
@@ -32,8 +34,9 @@ let stop t =
 
 (* ── Tests: through the real archive ── *)
 
-let%test "a change under the site is seen once, coalesced; the skipped folder is not [budget 1500ms: \
-           file events]" =
+let%test
+    "a change under the site is seen once, coalesced; the skipped folder is not [budget 1500ms: \
+     file events]" =
   Lfm_testkit.with_temp_dir "lfm-watch" @@ fun d ->
   let d = Unix.realpath d in
   let out = Filename.concat d "output" in
@@ -49,8 +52,13 @@ let%test "a change under the site is seen once, coalesced; the skipped folder is
       let first = next ~timeout:1.0 t in
       let quiet = next ~timeout:0.1 t in
       stop t;
-      let has f = match first with Ok l -> List.exists (fun p -> Filename.basename p = f) l | Error _ -> false in
+      let has f =
+        match first with
+        | Ok l -> List.exists (fun p -> Filename.basename p = f) l
+        | Error _ -> false
+      in
       has "a.html" && has "b.css"
-      && (match first with Ok l -> not (List.exists (fun p -> Lfm_base.Fs.is_under ~dir:out p) l) | Error _ -> false)
+      && (match first with
+        | Ok l -> not (List.exists (fun p -> Lfm_base.Fs.is_under ~dir:out p) l)
+        | Error _ -> false)
       && quiet = Ok []
-[@@ocamlformat "disable"]

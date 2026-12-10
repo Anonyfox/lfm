@@ -417,12 +417,15 @@ let canonical ~file src =
         match v.value with
         | Null -> Some "null"
         | Bool x -> Some (if x then "true" else "false")
-        | Int _ | Float _ -> Some (String.sub src v.span.start.offset (v.span.stop.offset - v.span.start.offset))
+        | Int _ | Float _ ->
+            Some (String.sub src v.span.start.offset (v.span.stop.offset - v.span.start.offset))
         | String s -> Some (str s)
         | Array [] -> Some "[]"
         | Object [] -> Some "{}"
         | Array l ->
-            let parts = List.map (fun x -> match x.value with Array _ | Object _ -> None | _ -> flat x) l in
+            let parts =
+              List.map (fun x -> match x.value with Array _ | Object _ -> None | _ -> flat x) l
+            in
             if List.mem None parts then None
             else Some ("[" ^ String.concat ", " (List.filter_map Fun.id parts) ^ "]")
         | Object _ -> None
@@ -430,7 +433,8 @@ let canonical ~file src =
       let rec write indent ~used (v : t) =
         let pad n = String.make n ' ' in
         match flat v with
-        | Some s when used + String.length s <= 100 || (match v.value with Array _ -> false | _ -> true) ->
+        | Some s
+          when used + String.length s <= 100 || match v.value with Array _ -> false | _ -> true ->
             Buffer.add_string b s
         | _ -> (
             match v.value with
@@ -465,7 +469,8 @@ let canonical ~file src =
         match v.value with
         | Array l -> `A (List.map (plain text) l)
         | Object l -> `O (List.map (fun (k, x) -> (k.name, plain text x)) l)
-        | Int _ | Float _ -> `N (String.sub text v.span.start.offset (v.span.stop.offset - v.span.start.offset))
+        | Int _ | Float _ ->
+            `N (String.sub text v.span.start.offset (v.span.stop.offset - v.span.start.offset))
         | Null -> `Null
         | Bool x -> `B x
         | String s -> `S s
@@ -474,7 +479,6 @@ let canonical ~file src =
       | Ok back when plain out back = plain src doc -> ()
       | _ -> invalid_arg "Json_src.canonical: the canonical form differs from the document");
       Ok out
-[@@ocamlformat "disable"]
 
 let%test "canonical JSON: two-space objects, short plain arrays inline, numbers as written" =
   canonical ~file:"f" {|{"a":1.50,"b":[1,2,"x"],"c":{"d":[],"e":{}},"f":[{"g":true}],"u":"ü\n"}|}
@@ -510,19 +514,28 @@ let%fixture doc_gen () =
     (fun self depth ->
       let scalar =
         oneof
-          [ return `Null; map (fun b -> `Bool b) bool; map (fun i -> `Int i) (int_range (-1000) 100000);
+          [
+            return `Null;
+            map (fun b -> `Bool b) bool;
+            map (fun i -> `Int i) (int_range (-1000) 100000);
             map (fun f -> `Float (float_of_int f /. 16.)) (int_range (-999) 999);
-            map (fun s -> `String s) (oneof_list [ ""; "a"; "a \"q\" \\ b"; "line\nbreak"; "ü€😀"; "\x01" ]) ]
+            map
+              (fun s -> `String s)
+              (oneof_list [ ""; "a"; "a \"q\" \\ b"; "line\nbreak"; "ü€😀"; "\x01" ]);
+          ]
       in
       if depth = 0 then scalar
       else
         let sub = self (depth - 1) in
         oneof
-          [ scalar;
+          [
+            scalar;
             map (fun l -> `List l) (list_size (int_range 0 8) sub);
-            map (fun l -> `Assoc (List.mapi (fun i v -> (Printf.sprintf "k%d" i, v)) l)) (list_size (int_range 0 6) sub) ])
+            map
+              (fun l -> `Assoc (List.mapi (fun i v -> (Printf.sprintf "k%d" i, v)) l))
+              (list_size (int_range 0 6) sub);
+          ])
     4
-[@@ocamlformat "disable"]
 
 let%prop "any document formats, to a fixed point [budget 300ms: 300 random documents]" =
   Fennec_hunt_prop.forall ~count:300 (doc_gen ()) (fun (j : Json.t) ->

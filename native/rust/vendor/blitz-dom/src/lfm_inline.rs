@@ -75,3 +75,120 @@ pub fn has_side(style: &ComputedValues, end: bool) -> bool {
     let (m, p, b) = parts(style, end);
     matches!(m, GenericMargin::LengthPercentage(lp) if !lp.is_zero()) || !p.is_zero() || b != 0.0
 }
+
+/// The width percentages of an inline element's margin, border and padding resolve against: its
+/// inline root's content box, in CSS pixels (0 while that is unknown, as CSS treats a cyclic
+/// percentage during intrinsic sizing).
+pub fn containing_width(doc: &crate::BaseDocument, root: crate::NodeId) -> f32 {
+    doc.get_node(root).map_or(0.0, |n| {
+        let l = n.final_layout();
+        (l.size.width - l.padding.left - l.padding.right - l.border.left - l.border.right).max(0.0)
+    })
+}
+
+/// One line's piece of an inline element (a link, a span): its border box there, in the text
+/// layout's units, and whether it holds the element's start and end edges.
+#[derive(Clone, Copy, Debug)]
+pub struct Fragment {
+    pub node: crate::NodeId,
+    /// Left, top, right, bottom.
+    pub rect: [f64; 4],
+    pub start: bool,
+    pub end: bool,
+}
+
+/// The fragments of every inline element of `root` on one line, ancestors first: the content area
+/// of its text (the font's ascent and descent around the baseline), as wide as the atomic boxes in
+/// it too (an icon does not make a link taller, as in browsers), its edges (see [`id`]) where the line holds them, and its own padding and border above and below,
+/// as browsers paint an inline box and `getBoundingClientRect` measures it. An element with nothing
+/// but edges on the line takes the line's height. `scale` is layout units per CSS pixel, `cb` the
+/// width percentages resolve against ([`containing_width`]).
+pub fn fragments(
+    doc: &crate::BaseDocument,
+    root: crate::NodeId,
+    line: &parley::Line<'_, crate::node::TextBrush>,
+    scale: f64,
+    cb: f32,
+) -> Vec<Fragment> {
+    use parley::PositionedLayoutItem;
+    let mut frags: Vec<Fragment> = Vec::new();
+    // `id` and every inline element around it up to the root.
+    let inlines = |mut id: crate::NodeId| {
+        std::iter::from_fn(move || {
+            while id != root {
+                let n = doc.get_node(id)?;
+                let here = id;
+                id = n.parent?;
+                if n.is_non_atomic_inline() {
+                    return Some(here);
+                }
+            }
+            None
+        })
+    };
+    let grow = |frags: &mut Vec<Fragment>, node, r: [f64; 4], start: bool, end: bool| match frags.iter_mut().find(|f| f.node == node) {
+        Some(f) => {
+            f.rect = [f.rect[0].min(r[0]), f.rect[1].min(r[1]), f.rect[2].max(r[2]), f.rect[3].max(r[3])];
+            f.start |= start;
+            f.end |= end;
+        }
+        None => frags.push(Fragment { node, rect: r, start, end }),
+    };
+    let none = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    // Text and atomic boxes first; then the edges, which only widen.
+    let mut edges = Vec::new();
+    for item in line.items() {
+        match item {
+            PositionedLayoutItem::GlyphRun(run) => {
+                let m = run.run().font_metrics();
+                let base = run.baseline() as f64;
+                let x0 = run.offset() as f64;
+                let r = [x0, base - m.ascent as f64, x0 + run.advance() as f64, base + m.descent as f64];
+                for n in inlines(run.style().brush.id) {
+                    grow(&mut frags, n, r, false, false);
+                }
+            }
+            PositionedLayoutItem::InlineBox(ib) => match owner(ib.id) {
+                Some(edge) => edges.push((edge, ib.x as f64, ib.width as f64)),
+                None => {
+                    let x = ib.x as f64;
+                    for n in inlines(crate::NodeId::from_u64(ib.id)) {
+                        grow(&mut frags, n, [x, none[1], x + ib.width as f64, none[3]], false, false);
+                    }
+                }
+            },
+        }
+    }
+    let lm = line.metrics();
+    for ((el, end), x, w) in edges {
+        let el = crate::NodeId::from_u64(el);
+        let margin = doc.get_node(el).and_then(|n| n.primary_styles()).map_or(0.0, |s| side(&s, end, cb).0 as f64 * scale);
+        let (l, r) = if end { (x, x + w - margin) } else { (x + margin, x + w) };
+        grow(&mut frags, el, [l, none[1], r, none[3]], !end, end);
+        for n in inlines(el).skip(1) {
+            grow(&mut frags, n, [x, none[1], x + w, none[3]], false, false);
+        }
+    }
+    let cbl = Length::new(cb);
+    for f in &mut frags {
+        if f.rect[1] == f64::MAX {
+            f.rect[1] = lm.block_min_coord as f64;
+            f.rect[3] = lm.block_max_coord as f64;
+        }
+        if let Some(s) = doc.get_node(f.node).and_then(|n| n.primary_styles()) {
+            let p = s.get_padding();
+            f.rect[1] -= (p.padding_top.0.resolve(cbl).px() + border(&s, Side::Top)) as f64 * scale;
+            f.rect[3] += (p.padding_bottom.0.resolve(cbl).px() + border(&s, Side::Bottom)) as f64 * scale;
+        }
+    }
+    let depth = |mut id: crate::NodeId| {
+        let mut d = 0;
+        while let Some(p) = doc.get_node(id).and_then(|n| n.parent) {
+            d += 1;
+            id = p;
+        }
+        d
+    };
+    frags.sort_by_cached_key(|f| depth(f.node));
+    frags
+}

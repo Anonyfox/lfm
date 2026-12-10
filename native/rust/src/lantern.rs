@@ -316,8 +316,8 @@ pub(crate) fn model(doc: &BaseDocument, ids: &[NodeId], html: &str, base: &str, 
             _ => {}
         }
         // CSS background images of what renders: found at the first style.
-        if rendered(n) {
-            if let Some(st) = doc.get_node(n).and_then(|x| x.primary_styles()) {
+        if rendered(n)
+            && let Some(st) = doc.get_node(n).and_then(|x| x.primary_styles()) {
                 let bg = st.computed_value_to_string(style::properties::PropertyDeclarationId::Longhand(style::properties::LonghandId::BackgroundImage));
                 for part in bg.split("url(").skip(1) {
                     let u = part.split(')').next().unwrap_or("").trim().trim_matches(['"', '\'']);
@@ -328,7 +328,6 @@ pub(crate) fn model(doc: &BaseDocument, ids: &[NodeId], html: &str, base: &str, 
                     if visible > 0.0 { images_in_view.push((k, visible)); }
                 }
             }
-        }
     }
     // Web fonts the rendered text uses: found at the first style, VeryHigh as Chrome fetches them.
     let used: std::collections::HashSet<String> = ids.iter().filter(|&&n| rendered(n)).filter_map(|&n| doc.get_node(n))

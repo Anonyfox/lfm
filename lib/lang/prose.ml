@@ -154,7 +154,11 @@ let inline s =
 
 let of_markdown s =
   let lines = Array.of_list (String.split_on_char '\n' s) in
-  let lines = Array.map (fun l -> if String.ends_with ~suffix:"\r" l then String.sub l 0 (String.length l - 1) else l) lines in
+  let lines =
+    Array.map
+      (fun l -> if String.ends_with ~suffix:"\r" l then String.sub l 0 (String.length l - 1) else l)
+      lines
+  in
   let n = Array.length lines in
   let out = ref [] and cur = ref [] and start = ref 0 in
   let flush () =
@@ -163,11 +167,16 @@ let of_markdown s =
     | text -> out := { text; line = !start } :: !out);
     cur := []
   in
-  let add i l = if !cur = [] then start := i + 1; cur := l :: !cur in
+  let add i l =
+    if !cur = [] then start := i + 1;
+    cur := l :: !cur
+  in
   (* Front matter: a --- line first, up to the next. *)
   let first =
     if n > 0 && String.trim lines.(0) = "---" then
-      let rec close i = if i >= n then 0 else if String.trim lines.(i) = "---" then i + 1 else close (i + 1) in
+      let rec close i =
+        if i >= n then 0 else if String.trim lines.(i) = "---" then i + 1 else close (i + 1)
+      in
       close 1
     else 0
   in
@@ -178,29 +187,37 @@ let of_markdown s =
     incr i;
     if !comment then (if Lfm_base.Text.contains l "-->" then comment := false)
     else if !fenced then (if fence l then fenced := false)
-    else if fence l then (flush (); fenced := true)
+    else if fence l then (
+      flush ();
+      fenced := true)
     else if String.starts_with ~prefix:"<!--" (String.trim l) then (
       flush ();
       if not (Lfm_base.Text.contains l "-->") then comment := true)
-    else if blank l then (flush (); after_blank := true)
+    else if blank l then (
+      flush ();
+      after_blank := true)
     else if indent l >= 4 && !after_blank && !cur = [] then () (* indented code *)
     else begin
       after_blank := false;
       match heading l with
-      | Some h -> flush (); add k h; flush ()
-      | None ->
+      | Some h ->
+          flush ();
+          add k h;
+          flush ()
+      | None -> (
           if quote l || table l || definition l then flush ()
           else if setext l && !cur <> [] then flush () (* the heading above stays its own block *)
           else if rule_line l then flush ()
-          else (
+          else
             match item l with
-            | Some t -> flush (); add k t
+            | Some t ->
+                flush ();
+                add k t
             | None -> add k l)
     end
   done;
   flush ();
   List.rev !out
-[@@ocamlformat "disable"]
 
 (* ── Tests ── *)
 

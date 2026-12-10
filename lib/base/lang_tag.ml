@@ -62,10 +62,34 @@ let well_formed tag =
 
 let%test "well-formed tags pass; names, underscores and misplaced subtags do not" =
   List.for_all well_formed
-    [ "en"; "de-AT"; "zh-Hant-TW"; "sr-Latn"; "es-419"; "en-US-x-twain"; "de-CH-1996"; "x-private";
-      "i-klingon"; "zh-yue-HK"; "en-a-bbb-x-a"; "sl-rozaj-biske" ]
+    [
+      "en";
+      "de-AT";
+      "zh-Hant-TW";
+      "sr-Latn";
+      "es-419";
+      "en-US-x-twain";
+      "de-CH-1996";
+      "x-private";
+      "i-klingon";
+      "zh-yue-HK";
+      "en-a-bbb-x-a";
+      "sl-rozaj-biske";
+    ]
   && not
        (List.exists well_formed
-          [ ""; "english"; "en_US"; "en-"; "-en"; "e"; "en-US-"; "en-a"; "en-x"; "de-AT-Latn"; "en US";
-            "123"; "en-a-b" ])
-[@@ocamlformat "disable"]
+          [
+            "";
+            "english";
+            "en_US";
+            "en-";
+            "-en";
+            "e";
+            "en-US-";
+            "en-a";
+            "en-x";
+            "de-AT-Latn";
+            "en US";
+            "123";
+            "en-a-b";
+          ])

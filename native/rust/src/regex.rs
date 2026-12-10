@@ -58,7 +58,8 @@ fn build_many<'a>(patterns: impl IntoIterator<Item = &'a str>, ascii: bool) -> R
 /// another thread waits for that result instead of compiling it again.
 fn compile(patterns: &[String], ascii: bool) -> Arc<Compiled> {
     type Cell = Arc<OnceLock<Arc<Compiled>>>;
-    static CACHE: OnceLock<Mutex<HashMap<(bool, Vec<String>), Cell>>> = OnceLock::new();
+    type Cache = HashMap<(bool, Vec<String>), Cell>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     let cell = lock(CACHE.get_or_init(Default::default)).entry((ascii, patterns.to_vec())).or_default().clone();
     cell.get_or_init(|| Arc::new(build_set(patterns, ascii))).clone()
 }

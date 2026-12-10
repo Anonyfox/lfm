@@ -9,53 +9,140 @@ let window_words = 500
 
 type feature =
   (* rhythm *)
-  | Sentence_burstiness | Paragraph_burstiness | Mean_sentence | Short_sentences
-  | Mid_length_sentences | Long_sentences | One_sentence_paragraphs | Even_paragraphs
+  | Sentence_burstiness
+  | Paragraph_burstiness
+  | Mean_sentence
+  | Short_sentences
+  | Mid_length_sentences
+  | Long_sentences
+  | One_sentence_paragraphs
+  | Even_paragraphs
   (* punctuation *)
-  | Commas | Semicolons | Parentheses | Colons | Questions | Dashes | Asides | Punctuation_entropy
+  | Commas
+  | Semicolons
+  | Parentheses
+  | Colons
+  | Questions
+  | Dashes
+  | Asides
+  | Punctuation_entropy
   (* vocabulary *)
-  | Lexical_diversity | Word_length_spread | Opener_diversity | Repeated_trigrams | Top_word_share
+  | Lexical_diversity
+  | Word_length_spread
+  | Opener_diversity
+  | Repeated_trigrams
+  | Top_word_share
   (* language habits *)
-  | Participles | Nominals | Person | Fillers | Habits
+  | Participles
+  | Nominals
+  | Person
+  | Fillers
+  | Habits
   (* predictability *)
-  | Bits | Generic_gain | Current_gain | Human_gain
-[@@ocamlformat "disable"]
+  | Bits
+  | Generic_gain
+  | Current_gain
+  | Human_gain
 
 (* The position in every vector and every model: fixed, as fitted models depend on it. *)
 let to_int = function
-  | Sentence_burstiness -> 0 | Paragraph_burstiness -> 1 | Mean_sentence -> 2
-  | Short_sentences -> 3 | Mid_length_sentences -> 4 | Long_sentences -> 5
-  | One_sentence_paragraphs -> 6 | Even_paragraphs -> 7 | Commas -> 8 | Semicolons -> 9
-  | Parentheses -> 10 | Colons -> 11 | Questions -> 12 | Dashes -> 13 | Asides -> 14
-  | Punctuation_entropy -> 15 | Lexical_diversity -> 16 | Word_length_spread -> 17
-  | Opener_diversity -> 18 | Repeated_trigrams -> 19 | Top_word_share -> 20 | Participles -> 21
-  | Nominals -> 22 | Person -> 23 | Fillers -> 24 | Habits -> 25 | Bits -> 26
-  | Generic_gain -> 27 | Current_gain -> 28 | Human_gain -> 29
-[@@ocamlformat "disable"]
+  | Sentence_burstiness -> 0
+  | Paragraph_burstiness -> 1
+  | Mean_sentence -> 2
+  | Short_sentences -> 3
+  | Mid_length_sentences -> 4
+  | Long_sentences -> 5
+  | One_sentence_paragraphs -> 6
+  | Even_paragraphs -> 7
+  | Commas -> 8
+  | Semicolons -> 9
+  | Parentheses -> 10
+  | Colons -> 11
+  | Questions -> 12
+  | Dashes -> 13
+  | Asides -> 14
+  | Punctuation_entropy -> 15
+  | Lexical_diversity -> 16
+  | Word_length_spread -> 17
+  | Opener_diversity -> 18
+  | Repeated_trigrams -> 19
+  | Top_word_share -> 20
+  | Participles -> 21
+  | Nominals -> 22
+  | Person -> 23
+  | Fillers -> 24
+  | Habits -> 25
+  | Bits -> 26
+  | Generic_gain -> 27
+  | Current_gain -> 28
+  | Human_gain -> 29
 
 let features =
-  [| Sentence_burstiness; Paragraph_burstiness; Mean_sentence; Short_sentences;
-     Mid_length_sentences; Long_sentences; One_sentence_paragraphs; Even_paragraphs; Commas;
-     Semicolons; Parentheses; Colons; Questions; Dashes; Asides; Punctuation_entropy;
-     Lexical_diversity; Word_length_spread; Opener_diversity; Repeated_trigrams; Top_word_share;
-     Participles; Nominals; Person; Fillers; Habits; Bits; Generic_gain; Current_gain; Human_gain |]
-[@@ocamlformat "disable"]
+  [|
+    Sentence_burstiness;
+    Paragraph_burstiness;
+    Mean_sentence;
+    Short_sentences;
+    Mid_length_sentences;
+    Long_sentences;
+    One_sentence_paragraphs;
+    Even_paragraphs;
+    Commas;
+    Semicolons;
+    Parentheses;
+    Colons;
+    Questions;
+    Dashes;
+    Asides;
+    Punctuation_entropy;
+    Lexical_diversity;
+    Word_length_spread;
+    Opener_diversity;
+    Repeated_trigrams;
+    Top_word_share;
+    Participles;
+    Nominals;
+    Person;
+    Fillers;
+    Habits;
+    Bits;
+    Generic_gain;
+    Current_gain;
+    Human_gain;
+  |]
 
 (* The names a fitted model records, to refuse one fitted on other features. *)
 let name = function
-  | Sentence_burstiness -> "sentence-burstiness" | Paragraph_burstiness -> "paragraph-burstiness"
-  | Mean_sentence -> "mean-sentence" | Short_sentences -> "short-sentences"
-  | Mid_length_sentences -> "mid-length-sentences" | Long_sentences -> "long-sentences"
-  | One_sentence_paragraphs -> "one-sentence-paragraphs" | Even_paragraphs -> "even-paragraphs"
-  | Commas -> "commas" | Semicolons -> "semicolons" | Parentheses -> "parentheses"
-  | Colons -> "colons" | Questions -> "questions" | Dashes -> "dashes" | Asides -> "asides"
-  | Punctuation_entropy -> "punctuation-entropy" | Lexical_diversity -> "lexical-diversity"
-  | Word_length_spread -> "word-length-spread" | Opener_diversity -> "opener-diversity"
-  | Repeated_trigrams -> "repeated-trigrams" | Top_word_share -> "top-word-share"
-  | Participles -> "participles" | Nominals -> "nominals" | Person -> "person"
-  | Fillers -> "fillers" | Habits -> "habits" | Bits -> "bits" | Generic_gain -> "generic-gain"
-  | Current_gain -> "current-gain" | Human_gain -> "human-gain"
-[@@ocamlformat "disable"]
+  | Sentence_burstiness -> "sentence-burstiness"
+  | Paragraph_burstiness -> "paragraph-burstiness"
+  | Mean_sentence -> "mean-sentence"
+  | Short_sentences -> "short-sentences"
+  | Mid_length_sentences -> "mid-length-sentences"
+  | Long_sentences -> "long-sentences"
+  | One_sentence_paragraphs -> "one-sentence-paragraphs"
+  | Even_paragraphs -> "even-paragraphs"
+  | Commas -> "commas"
+  | Semicolons -> "semicolons"
+  | Parentheses -> "parentheses"
+  | Colons -> "colons"
+  | Questions -> "questions"
+  | Dashes -> "dashes"
+  | Asides -> "asides"
+  | Punctuation_entropy -> "punctuation-entropy"
+  | Lexical_diversity -> "lexical-diversity"
+  | Word_length_spread -> "word-length-spread"
+  | Opener_diversity -> "opener-diversity"
+  | Repeated_trigrams -> "repeated-trigrams"
+  | Top_word_share -> "top-word-share"
+  | Participles -> "participles"
+  | Nominals -> "nominals"
+  | Person -> "person"
+  | Fillers -> "fillers"
+  | Habits -> "habits"
+  | Bits -> "bits"
+  | Generic_gain -> "generic-gain"
+  | Current_gain -> "current-gain"
+  | Human_gain -> "human-gain"
 
 let names = Array.map name features
 
@@ -629,37 +716,80 @@ let describe feature v human =
   let more = v > human in
   let pick a b = if more then a else b in
   match feature with
-  | Sentence_burstiness -> Printf.sprintf "sentence lengths vary %s than in human writing (%.2f; human around %.2f)" (pick "more" "less") v human
-  | Paragraph_burstiness -> Printf.sprintf "paragraph lengths vary %s than usual (%.2f; human around %.2f)" (pick "more" "less") v human
+  | Sentence_burstiness ->
+      Printf.sprintf "sentence lengths vary %s than in human writing (%.2f; human around %.2f)"
+        (pick "more" "less") v human
+  | Paragraph_burstiness ->
+      Printf.sprintf "paragraph lengths vary %s than usual (%.2f; human around %.2f)"
+        (pick "more" "less") v human
   | Mean_sentence -> Printf.sprintf "sentences average %.0f words (human around %.0f)" v human
-  | Short_sentences -> Printf.sprintf "%.0f%% of sentences under six words (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | Mid_length_sentences -> Printf.sprintf "%.0f%% of sentences run 8 to 20 words (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | Long_sentences -> Printf.sprintf "%.0f%% of sentences over thirty words (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | One_sentence_paragraphs -> Printf.sprintf "%.0f%% one-sentence paragraphs (human around %.0f%%)" (v *. 100.) (human *. 100.)
-  | Even_paragraphs -> Printf.sprintf "%.0f%% of paragraphs have two to four sentences (human around %.0f%%)" (v *. 100.) (human *. 100.)
+  | Short_sentences ->
+      Printf.sprintf "%.0f%% of sentences under six words (human around %.0f%%)" (v *. 100.)
+        (human *. 100.)
+  | Mid_length_sentences ->
+      Printf.sprintf "%.0f%% of sentences run 8 to 20 words (human around %.0f%%)" (v *. 100.)
+        (human *. 100.)
+  | Long_sentences ->
+      Printf.sprintf "%.0f%% of sentences over thirty words (human around %.0f%%)" (v *. 100.)
+        (human *. 100.)
+  | One_sentence_paragraphs ->
+      Printf.sprintf "%.0f%% one-sentence paragraphs (human around %.0f%%)" (v *. 100.)
+        (human *. 100.)
+  | Even_paragraphs ->
+      Printf.sprintf "%.0f%% of paragraphs have two to four sentences (human around %.0f%%)"
+        (v *. 100.) (human *. 100.)
   | Commas -> Printf.sprintf "%.1f commas per sentence (human around %.1f)" v human
   | Semicolons -> pick "more semicolons than people use" "fewer semicolons than people use"
-  | Parentheses -> pick "more parentheses and asides than people use" "fewer parentheses and asides than people use"
-  | Colons -> Printf.sprintf "%.2f colons per sentence (human around %.2f)%s" v human (pick ": set-ups before a reveal" "")
+  | Parentheses ->
+      pick "more parentheses and asides than people use"
+        "fewer parentheses and asides than people use"
+  | Colons ->
+      Printf.sprintf "%.2f colons per sentence (human around %.2f)%s" v human
+        (pick ": set-ups before a reveal" "")
   | Questions -> Printf.sprintf "%.2f questions per sentence (human around %.2f)" v human
   | Dashes -> Printf.sprintf "%.2f dashes per sentence (human around %.2f)" v human
-  | Asides -> Printf.sprintf "%.2f asides, doubts or exclamations per sentence (human around %.2f)" v human
+  | Asides ->
+      Printf.sprintf "%.2f asides, doubts or exclamations per sentence (human around %.2f)" v human
   | Punctuation_entropy -> pick "punctuation is unusually varied" "punctuation keeps to a few marks"
-  | Lexical_diversity -> Printf.sprintf "word choice is %s varied than in human writing (%.2f; human around %.2f)" (pick "more" "less") v human
-  | Word_length_spread -> pick "word lengths are more mixed than usual" "word lengths are unusually even"
-  | Opener_diversity -> pick "sentence openings vary more than in human writing" "sentences open with the same few words"
-  | Repeated_trigrams -> pick "the same three-word phrases return" "no phrase ever returns, where people repeat themselves"
-  | Top_word_share -> pick "a few words carry much of the text" "the most common words carry less of the text than usual"
-  | Participles -> Printf.sprintf "%.2f participle clauses after a comma per sentence (human around %.2f)" v human
-  | Nominals -> Printf.sprintf "%.1f%% abstract nouns (human around %.1f%%)" (v *. 100.) (human *. 100.)
-  | Person -> Printf.sprintf "%.0f first- and second-person words per 1000 (human around %.0f)" v human
+  | Lexical_diversity ->
+      Printf.sprintf "word choice is %s varied than in human writing (%.2f; human around %.2f)"
+        (pick "more" "less") v human
+  | Word_length_spread ->
+      pick "word lengths are more mixed than usual" "word lengths are unusually even"
+  | Opener_diversity ->
+      pick "sentence openings vary more than in human writing"
+        "sentences open with the same few words"
+  | Repeated_trigrams ->
+      pick "the same three-word phrases return"
+        "no phrase ever returns, where people repeat themselves"
+  | Top_word_share ->
+      pick "a few words carry much of the text"
+        "the most common words carry less of the text than usual"
+  | Participles ->
+      Printf.sprintf "%.2f participle clauses after a comma per sentence (human around %.2f)" v
+        human
+  | Nominals ->
+      Printf.sprintf "%.1f%% abstract nouns (human around %.1f%%)" (v *. 100.) (human *. 100.)
+  | Person ->
+      Printf.sprintf "%.0f first- and second-person words per 1000 (human around %.0f)" v human
   | Fillers -> Printf.sprintf "%.0f hedges and fillers per 1000 words (human around %.0f)" v human
-  | Habits -> pick "habits of current models: corrective framing (\"It isn't X. It's Y.\"), signposting, pet words" "fewer of the habits of current models than people show"
-  | Bits -> pick "the text is less predictable than human prose" "the text is as predictable as repetitive prose"
-  | Generic_gain -> pick "its phrasing is predictable from stock generated copy" "its phrasing is less predictable from stock generated copy than people's is"
-  | Current_gain -> pick "its phrasing is predictable from what current models write" "its phrasing is less predictable from what current models write than people's is"
-  | Human_gain -> pick "its phrasing is predictable from human prose" "its phrasing is less predictable from human prose than people's is"
-[@@ocamlformat "disable"]
+  | Habits ->
+      pick
+        "habits of current models: corrective framing (\"It isn't X. It's Y.\"), signposting, pet \
+         words"
+        "fewer of the habits of current models than people show"
+  | Bits ->
+      pick "the text is less predictable than human prose"
+        "the text is as predictable as repetitive prose"
+  | Generic_gain ->
+      pick "its phrasing is predictable from stock generated copy"
+        "its phrasing is less predictable from stock generated copy than people's is"
+  | Current_gain ->
+      pick "its phrasing is predictable from what current models write"
+        "its phrasing is less predictable from what current models write than people's is"
+  | Human_gain ->
+      pick "its phrasing is predictable from human prose"
+        "its phrasing is less predictable from human prose than people's is"
 
 (* A window's standardized features and, per profile, each feature's contribution and the log-odds:
    the one computation the rule runs and the training tool calibrates. *)

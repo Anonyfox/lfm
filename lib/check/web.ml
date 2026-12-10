@@ -53,11 +53,29 @@ let public s =
 
 let%test "public: the open web; not local names, private addresses, credentials or fragments" =
   List.for_all public
-    [ "https://x.dev/"; "http://8.8.8.8/a"; "https://[2001:4860::1]/"; "https://shop.example.com:8443/p?q" ]
+    [
+      "https://x.dev/";
+      "http://8.8.8.8/a";
+      "https://[2001:4860::1]/";
+      "https://shop.example.com:8443/p?q";
+    ]
   && not
        (List.exists public
-          [ "https://localhost/"; "http://a.local/"; "https://x.test/"; "http://10.0.0.1/";
-            "http://192.168.1.1/"; "http://172.20.0.1/"; "http://127.0.0.1/"; "http://[::1]/";
-            "http://[fe80::1]/"; "http://[fd00::1]/"; "http://[::ffff:10.0.0.1]/"; "https://u:p@x.dev/";
-            "https://x.dev/#a"; "/relative"; "ftp://x.dev/"; "mailto:a@x.dev" ])
-[@@ocamlformat "disable"]
+          [
+            "https://localhost/";
+            "http://a.local/";
+            "https://x.test/";
+            "http://10.0.0.1/";
+            "http://192.168.1.1/";
+            "http://172.20.0.1/";
+            "http://127.0.0.1/";
+            "http://[::1]/";
+            "http://[fe80::1]/";
+            "http://[fd00::1]/";
+            "http://[::ffff:10.0.0.1]/";
+            "https://u:p@x.dev/";
+            "https://x.dev/#a";
+            "/relative";
+            "ftp://x.dev/";
+            "mailto:a@x.dev";
+          ])

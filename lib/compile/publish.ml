@@ -182,8 +182,13 @@ let shipped ?linked (f : Output.file) ship =
    linked), a small cached file included: it is copied, a large one linked. *)
 let put ~dir ~into (o : Build.output) =
   let f = Filename.concat into o.path and prev = Filename.concat dir o.path in
-  let expected = match o.body with Bytes b -> Some (String.length b) | Link f | Copy f -> size f.src in
-  if in_assets o.path && (match expected with Some n -> n >= 65536 | None -> false) && size prev = expected
+  let expected =
+    match o.body with Bytes b -> Some (String.length b) | Link f | Copy f -> size f.src
+  in
+  if
+    in_assets o.path
+    && (match expected with Some n -> n >= 65536 | None -> false)
+    && size prev = expected
   then link_or_copy prev f
   else
     match o.body with
@@ -191,9 +196,12 @@ let put ~dir ~into (o : Build.output) =
         let n = String.length b in
         if n >= 65536 && size prev = Some n && Fs.read prev = Some b then link_or_copy prev f
         else write f b
-    | Link src -> shipped ~linked:true src (fun () -> match expected with Some n when n < 65536 -> copy src.src f | _ -> link_or_copy src.src f)
+    | Link src ->
+        shipped ~linked:true src (fun () ->
+            match expected with
+            | Some n when n < 65536 -> copy src.src f
+            | _ -> link_or_copy src.src f)
     | Copy src -> shipped src (fun () -> copy src.src f)
-[@@ocamlformat "disable"]
 
 (* A targeted run keeps the rest of the site's output (6.3): every live file this run did not
    produce, linked from the live output. *)
@@ -276,7 +284,6 @@ let manifest_write file records =
         Printf.bprintf b "%s\t%s\t%d\t%h\t%d\t%d\n" path r.key r.size r.mtime r.ino r.dev)
     records;
   Fs.write_atomic file (Buffer.contents b)
-[@@ocamlformat "disable"]
 
 (* Everything under [root] that neither is a wanted file nor leads to one goes, read from folder
    listings: a wanted name is checked file by file afterwards, and a name that leads to one but is
@@ -427,8 +434,8 @@ let run_spare ~exchange ?rename ~par ~dir ~spare (outputs : Build.output list) =
           Ok [ Printf.sprintf "The previous output stays at %s: %s." dropped (message e) ])
 
 (* [layout], [exchange] and [rename] are the machine's, except in tests, which force each path. *)
-let run ?layout ?(exchange = Lfm_native.Files.exchange) ?rename ?(par = Lfm_par.sequential) ?(keep_rest = false)
-    ?spare ~dir (outputs : Build.output list) =
+let run ?layout ?(exchange = Lfm_native.Files.exchange) ?rename ?(par = Lfm_par.sequential)
+    ?(keep_rest = false) ?spare ~dir (outputs : Build.output list) =
   (* An output folder that is a symlink (to a deploy folder) is published where it points: the
      link stays, and nothing is ever deleted through it. A link to a folder not made yet gets that
      folder. *)
@@ -462,24 +469,25 @@ let run ?layout ?(exchange = Lfm_native.Files.exchange) ?rename ?(par = Lfm_par.
   in
   match recovered with
   | Error e -> Error e
-  | Ok () ->
-  let outputs = if keep_rest then outputs @ rest ~dir outputs else outputs in
-  (* The spare serves only where it can be exchanged with the output: beside it, on its device. *)
-  let spare =
-    match (spare, layout) with
-    | Some s, Beside -> (
-        match Fs.mkdir_p (Filename.dirname s) with
-        | () ->
-            if Sys.file_exists (Filename.dirname dir) && same_device (Filename.dirname s) (Filename.dirname dir)
-            then Some s
-            else None
-        | exception (Sys_error _ | Unix.Unix_error _) -> None)
-    | _ -> None
-  in
-  match spare with
-  | Some spare -> run_spare ~exchange ?rename ~par ~dir ~spare outputs
-  | None -> run_fresh ~layout ~exchange ?rename ~par ~dir outputs
-[@@ocamlformat "disable"]
+  | Ok () -> (
+      let outputs = if keep_rest then outputs @ rest ~dir outputs else outputs in
+      (* The spare serves only where it can be exchanged with the output: beside it, on its device. *)
+      let spare =
+        match (spare, layout) with
+        | Some s, Beside -> (
+            match Fs.mkdir_p (Filename.dirname s) with
+            | () ->
+                if
+                  Sys.file_exists (Filename.dirname dir)
+                  && same_device (Filename.dirname s) (Filename.dirname dir)
+                then Some s
+                else None
+            | exception (Sys_error _ | Unix.Unix_error _) -> None)
+        | _ -> None
+      in
+      match spare with
+      | Some spare -> run_spare ~exchange ?rename ~par ~dir ~spare outputs
+      | None -> run_fresh ~layout ~exchange ?rename ~par ~dir outputs)
 
 type failure = Changed of string | Failed of string
 
@@ -656,8 +664,11 @@ let%test "with a spare, a publish writes only what changed and deletes nothing w
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" and spare = Filename.concat d ".lfm/output" in
   let pub l = publish ~spare ~dir l = Ok [] in
-  let site v = [ bytes "index.html" ("home" ^ v); bytes "a/index.html" "a"; bytes "_assets/s.css" "s" ] in
-  pub (site "1") && pub (site "1")
+  let site v =
+    [ bytes "index.html" ("home" ^ v); bytes "a/index.html" "a"; bytes "_assets/s.css" "s" ]
+  in
+  pub (site "1")
+  && pub (site "1")
   &&
   (* The spare holds the first output now; a third publish brings it to the new one. *)
   let a = ino (Filename.concat spare "a/index.html") in
@@ -667,7 +678,6 @@ let%test "with a spare, a publish writes only what changed and deletes nothing w
   && tree spare = [ ("_assets/s.css", "s"); ("a/index.html", "a"); ("index.html", "home1") ]
   && (not (Sys.file_exists (dir ^ ".next")))
   && not (Sys.file_exists (dir ^ ".old"))
-[@@ocamlformat "disable"]
 
 let%test "with a spare, files edited, added or removed by anything else are put right" =
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
@@ -694,17 +704,17 @@ let%test "a file written after the compile took it is not shipped: the live outp
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
   let dir = Filename.concat d "output" and src = Filename.concat d "robots.txt" in
   Fs.write_atomic src "User-agent: *";
-  ignore (publish ~dir [ bytes "index.html" "one"; { Output.path = "robots.txt"; body = Copy (Output.file src) } ]);
+  ignore
+    (publish ~dir
+       [ bytes "index.html" "one"; { Output.path = "robots.txt"; body = Copy (Output.file src) } ]);
   let taken = { Output.path = "robots.txt"; body = Copy (Output.file src) } in
   (* An agent's edit lands after the checks read the file, before publish copies it. *)
   Unix.sleepf 0.01;
   Fs.write_atomic src "User-agent: *\nDisallow: /";
   match publish ~dir [ bytes "index.html" "two"; taken ] with
   | Error (Changed f) ->
-      f = src
-      && tree dir = [ ("index.html", "one"); ("robots.txt", "User-agent: *") ]
+      f = src && tree dir = [ ("index.html", "one"); ("robots.txt", "User-agent: *") ]
   | Error (Failed _) | Ok _ -> false
-[@@ocamlformat "disable"]
 
 let%test "with a spare, a cached file is kept while it is the same, brought again when not" =
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->
@@ -714,8 +724,10 @@ let%test "with a spare, a cached file is kept while it is the same, brought agai
   Fs.write_atomic large (String.make 70_000 'x');
   (* Each compile stamps the files it takes. *)
   let site () =
-    [ { Output.path = "_assets/s.png"; body = Link (Output.file small) };
-      { Output.path = "_assets/l.png"; body = Link (Output.file large) } ]
+    [
+      { Output.path = "_assets/s.png"; body = Link (Output.file small) };
+      { Output.path = "_assets/l.png"; body = Link (Output.file large) };
+    ]
   in
   ignore (publish ~spare ~dir (site ()));
   ignore (publish ~spare ~dir (site ()));
@@ -725,11 +737,9 @@ let%test "with a spare, a cached file is kept while it is the same, brought agai
   && ino (Filename.concat dir "_assets/s.png") = kept
   && ino (Filename.concat dir "_assets/s.png") <> ino small
   && ino (Filename.concat dir "_assets/l.png") = ino large
-  &&
-  (Fs.write_atomic small "png2";
-   publish ~spare ~dir (site ()) = Ok [])
+  && (Fs.write_atomic small "png2";
+      publish ~spare ~dir (site ()) = Ok [])
   && Fs.read (Filename.concat dir "_assets/s.png") = Some "png2"
-[@@ocamlformat "disable"]
 
 let%test "with a spare and no atomic exchange, two renames publish and keep the spare" =
   Lfm_testkit.with_temp_dir "lfm-pub" @@ fun d ->

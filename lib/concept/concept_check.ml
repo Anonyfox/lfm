@@ -95,20 +95,25 @@ type summary = {
 let quoted text =
   let n = String.length text in
   let rec go i acc =
-    let rec skip j = if j < n && (text.[j] = ' ' || text.[j] = '\t' || text.[j] = ',' || text.[j] = ';') then skip (j + 1) else j in
+    let rec skip j =
+      if j < n && (text.[j] = ' ' || text.[j] = '\t' || text.[j] = ',' || text.[j] = ';') then
+        skip (j + 1)
+      else j
+    in
     let i = skip i in
     if i < n && text.[i] = '"' then
       match String.index_from_opt text (i + 1) '"' with
-      | Some j when j > i + 1 -> go (j + 1) (String.trim (String.sub text (i + 1) (j - i - 1)) :: acc)
+      | Some j when j > i + 1 ->
+          go (j + 1) (String.trim (String.sub text (i + 1) (j - i - 1)) :: acc)
       | _ -> List.rev acc
     else if Text.at text i "\xe2\x80\x9c" then
       match Text.find ~from:(i + 3) text "\xe2\x80\x9d" with
-      | Some j when j > i + 3 -> go (j + 3) (String.trim (String.sub text (i + 3) (j - i - 3)) :: acc)
+      | Some j when j > i + 3 ->
+          go (j + 3) (String.trim (String.sub text (i + 3) (j - i - 3)) :: acc)
       | _ -> List.rev acc
     else List.rev acc
   in
   List.filter (( <> ) "") (go 0 [])
-[@@ocamlformat "disable"]
 
 (* Words that never appear in a font family: the cell explains instead of naming a stack. *)
 let prose_words =
@@ -135,12 +140,12 @@ let placeholder line =
         | None -> None
         | Some b ->
             let inner = String.sub line (a + 1) (b - a - 1) in
-            if (not (String.contains inner '<')) && Text.contains inner "\xe2\x80\xa6" then Some (String.sub line a (b - a + 1))
+            if (not (String.contains inner '<')) && Text.contains inner "\xe2\x80\xa6" then
+              Some (String.sub line a (b - a + 1))
             else if b + 1 < n then scan (a + 1)
             else None)
   in
   scan 0
-[@@ocamlformat "disable"]
 
 let hex_value s =
   let n = String.length s in
@@ -166,24 +171,35 @@ let local_links text =
     | None -> List.rev acc
     | Some a -> (
         match String.index_from_opt text a ']' with
-        | Some b when b + 1 < n && text.[b + 1] = '(' && not (String.contains (String.sub text a (b - a)) '\n') -> (
+        | Some b
+          when b + 1 < n
+               && text.[b + 1] = '('
+               && not (String.contains (String.sub text a (b - a)) '\n') -> (
             match String.index_from_opt text (b + 2) ')' with
             | Some e ->
                 let target = String.sub text (b + 2) (e - b - 2) in
-                if target <> "" && not (String.exists (fun c -> c = '(' || Text.is_space c) target) then go (e + 1) (target :: acc)
+                if target <> "" && not (String.exists (fun c -> c = '(' || Text.is_space c) target)
+                then go (e + 1) (target :: acc)
                 else go (b + 1) acc
             | None -> List.rev acc)
         | _ -> go (a + 1) acc)
   in
   go 0 []
-[@@ocamlformat "disable"]
 
 (* A link target as a local path: [None] for web links, [Some (Error ())] for paths that leave the
    folder, [Some (Ok path)] for a relative file. *)
 let local_path target =
   let has_scheme =
     match String.index_opt target ':' with
-    | Some i -> i > 0 && String.for_all (fun c -> (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '+' || c = '-' || c = '.') (String.sub target 0 i)
+    | Some i ->
+        i > 0
+        && String.for_all
+             (fun c ->
+               (c >= 'a' && c <= 'z')
+               || (c >= 'A' && c <= 'Z')
+               || (c >= '0' && c <= '9')
+               || c = '+' || c = '-' || c = '.')
+             (String.sub target 0 i)
     | None -> false
   in
   if has_scheme || String.starts_with ~prefix:"//" target then None
@@ -195,7 +211,6 @@ let local_path target =
       let parts = String.split_on_char '/' path in
       if String.starts_with ~prefix:"/" path || List.mem ".." parts then Some (Error ())
       else Some (Ok path)
-[@@ocamlformat "disable"]
 
 let plural = Human.plural
 
@@ -206,14 +221,22 @@ type source = file:string -> string -> bool
 
 let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option) (doc : C.t) =
   let findings = ref [] in
-  let add rule file line message hint = findings := Rule.at rule file ~line message ~fix:hint :: !findings in
+  let add rule file line message hint =
+    findings := Rule.at rule file ~line message ~fix:hint :: !findings
+  in
   let need (s : C.section) ok message hint = if not ok then add format s.file s.line message hint in
   let sec name = C.find doc name in
   let voices = Hashtbl.create 64 and peers = Hashtbl.create 32 in
   List.iter
     (fun (l : RC.layer) ->
-      Option.iter (fun (v : R.voices) -> List.iter (fun (e : R.voice) -> Hashtbl.replace voices e.id e) v.entries) l.voices;
-      Option.iter (fun (c : R.competitors) -> List.iter (fun (p : R.peer) -> Hashtbl.replace peers p.id ()) c.entries) l.competitors)
+      Option.iter
+        (fun (v : R.voices) ->
+          List.iter (fun (e : R.voice) -> Hashtbl.replace voices e.id e) v.entries)
+        l.voices;
+      Option.iter
+        (fun (c : R.competitors) ->
+          List.iter (fun (p : R.peer) -> Hashtbl.replace peers p.id ()) c.entries)
+        l.competitors)
     (Option.to_list research.site @ [ research.page ]);
   let has_research = Hashtbl.length voices > 0 || Hashtbl.length peers > 0 in
   (* A relative link in a fact or a Source cell must name a file inside the site. *)
@@ -224,10 +247,17 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
         match (local_path target, source) with
         | None, _ | _, None -> ok
         | Some (Error ()), Some _ ->
-            add format file line ("Source outside the site: " ^ target) "Link an existing file inside the site."; ok
+            add format file line
+              ("Source outside the site: " ^ target)
+              "Link an existing file inside the site.";
+            ok
         | Some (Ok path), Some exists ->
             if exists ~file path then true
-            else (add format file line ("Source missing or inaccessible: " ^ path) "Link an existing file inside the site."; ok))
+            else (
+              add format file line
+                ("Source missing or inaccessible: " ^ path)
+                "Link an existing file inside the site.";
+              ok))
       cited (local_links text)
   in
   let chosen = ref "" and colors = ref [] and families = ref [] and imagery = ref 0 in
@@ -235,24 +265,39 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
   (match sec "Voices" with
   | Some s ->
       let it = C.items s in
-      need s (List.length it >= min_voice_notes)
-        (Printf.sprintf "Voices codes %d observations; write at least %d." (List.length it) min_voice_notes)
-        "Code the voices into phrases, feelings, rituals, self-made aesthetic and complaints, each citing its voice IDs.";
-      List.iter (fun (i : C.line) -> if C.ids i.text `Voice = [] then add format s.file i.n "Observation without a voice ID." "Cite the voice IDs it comes from.") it
+      need s
+        (List.length it >= min_voice_notes)
+        (Printf.sprintf "Voices codes %d observations; write at least %d." (List.length it)
+           min_voice_notes)
+        "Code the voices into phrases, feelings, rituals, self-made aesthetic and complaints, each \
+         citing its voice IDs.";
+      List.iter
+        (fun (i : C.line) ->
+          if C.ids i.text `Voice = [] then
+            add format s.file i.n "Observation without a voice ID."
+              "Cite the voice IDs it comes from.")
+        it
   | None -> ());
   (match sec "Buyer" with
-  | Some s -> need s (C.ids (C.text s) `Voice <> []) "Buyer cites no voices." "Describe the buyer from the research and cite the voice IDs it rests on."
+  | Some s ->
+      need s
+        (C.ids (C.text s) `Voice <> [])
+        "Buyer cites no voices."
+        "Describe the buyer from the research and cite the voice IDs it rests on."
   | None -> ());
   (match sec "Decision path" with
   | Some s ->
       let it = C.items s in
-      need s (List.length it >= min_path_steps && C.numbered s)
-        (Printf.sprintf "Decision path has %d numbered steps; write at least %d." (List.length it) min_path_steps)
+      need s
+        (List.length it >= min_path_steps && C.numbered s)
+        (Printf.sprintf "Decision path has %d numbered steps; write at least %d." (List.length it)
+           min_path_steps)
         "One numbered step per question the visitor asks, in order.";
       List.iter
         (fun (i : C.line) ->
           if not (Text.contains i.text " \xe2\x86\x92 ") then
-            add format s.file i.n "Step lacks \" \xe2\x86\x92 \" between the visitor's question and the section's job."
+            add format s.file i.n
+              "Step lacks \" \xe2\x86\x92 \" between the visitor's question and the section's job."
               "Write: <question> \xe2\x86\x92 <what the section does about it>.")
         it
   | None -> ());
@@ -261,11 +306,17 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
       let chosen_m = Option.fold ~none:"" ~some:fst (C.field s "Chosen") in
       let rejected =
         List.length
-          (List.filter (fun (l : C.line) -> String.starts_with ~prefix:"Rejected: " (Option.value (Text.drop_prefix ~prefix:"- " l.text) ~default:l.text)) s.lines)
+          (List.filter
+             (fun (l : C.line) ->
+               String.starts_with ~prefix:"Rejected: "
+                 (Option.value (Text.drop_prefix ~prefix:"- " l.text) ~default:l.text))
+             s.lines)
       in
-      need s (chosen_m <> "") "Mechanism names no \"Chosen:\" mechanism." "Write \"Chosen: <mechanism and why>\".";
+      need s (chosen_m <> "") "Mechanism names no \"Chosen:\" mechanism."
+        "Write \"Chosen: <mechanism and why>\".";
       need s (rejected >= min_rejected)
-        (Printf.sprintf "Mechanism rejects %d alternatives; weigh at least %d." rejected min_rejected)
+        (Printf.sprintf "Mechanism rejects %d alternatives; weigh at least %d." rejected
+           min_rejected)
         "Add \"Rejected: <alternative>: <why>\" lines."
   | None -> ());
   (match sec "Offer" with
@@ -273,27 +324,35 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
       List.iter
         (fun f ->
           let v = Option.fold ~none:"" ~some:fst (C.field s f) in
-          need s (v <> "") ("Offer lacks \"" ^ f ^ ":\".")
-            ("State what the buyer pays for, the price and how it arrives; write \"" ^ f ^ ": Open: <question>\" when only the owner can answer."))
+          need s (v <> "")
+            ("Offer lacks \"" ^ f ^ ":\".")
+            ("State what the buyer pays for, the price and how it arrives; write \"" ^ f
+           ^ ": Open: <question>\" when only the owner can answer."))
         [ "Product"; "Price"; "Delivery" ]
   | None -> ());
   (match sec "Facts" with
   | Some s ->
       let it = C.items s in
-      need s (List.length it >= min_facts)
-        (Printf.sprintf "Facts lists %d; mine at least %d facts true of this subject." (List.length it) min_facts)
+      need s
+        (List.length it >= min_facts)
+        (Printf.sprintf "Facts lists %d; mine at least %d facts true of this subject."
+           (List.length it) min_facts)
         "Numbers, timings, materials, vocabulary, rituals, failure modes; each with its source.";
       List.iter
         (fun (i : C.line) ->
           if not (sourced ~file:s.file ~line:i.n i.text) then
-            add format s.file i.n "Fact without a source." "Cite a research ID, link the source page, or use a relative Markdown link to an existing file in the site.")
+            add format s.file i.n "Fact without a source."
+              "Cite a research ID, link the source page, or use a relative Markdown link to an \
+               existing file in the site.")
         it
   | None -> ());
   (match sec "Axes" with
   | Some s ->
       let rows, header = C.table s [ "Axis"; "Market"; "Voices"; "Chosen" ] in
-      need s header "Axes needs the table | Axis | Market | Voices | Chosen |." "One row per design axis the data separates.";
-      need s (List.length rows >= min_axes)
+      need s header "Axes needs the table | Axis | Market | Voices | Chosen |."
+        "One row per design axis the data separates.";
+      need s
+        (List.length rows >= min_axes)
         (Printf.sprintf "Axes has %d rows; find at least %d." (List.length rows) min_axes)
         "Use the axes where the market and the voices actually differ or agree.";
       List.iter
@@ -301,86 +360,127 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
           match r.cells with
           | [ axis; market; vs; ch ] ->
               if C.ids market `Peer = [] || C.ids vs `Voice = [] || ch = "" then
-                add format s.file r.rn ("Axis " ^ Md.quote axis ^ " lacks peer IDs, voice IDs or a chosen position.")
-                  "The market cell cites peer IDs, the voices cell cites voice IDs, the chosen cell decides."
+                add format s.file r.rn
+                  ("Axis " ^ Md.quote axis ^ " lacks peer IDs, voice IDs or a chosen position.")
+                  "The market cell cites peer IDs, the voices cell cites voice IDs, the chosen \
+                   cell decides."
           | _ ->
               add format s.file r.rn "Axis row needs four cells."
-                "| <axis> | <market position, peer IDs> | <voice position, voice IDs> | <chosen position> |")
+                "| <axis> | <market position, peer IDs> | <voice position, voice IDs> | <chosen \
+                 position> |")
         rows
   | None -> ());
   let spark = Hashtbl.create 16 in
   (match sec "Sparks" with
   | Some s ->
       let it = C.items s in
-      need s (List.length it >= min_sparks && List.length it <= max_sparks)
+      need s
+        (List.length it >= min_sparks && List.length it <= max_sparks)
         (Printf.sprintf "Sparks lists %d; choose %d to %d." (List.length it) min_sparks max_sparks)
         "Sparks are specific, recurring voice details no peer uses.";
       List.iter
         (fun (i : C.line) ->
           let v = C.ids i.text `Voice in
-          if List.length v < 2 then add format s.file i.n "Spark rests on fewer than two voices." "A spark recurs in the voices; cite at least two voice IDs.";
+          if List.length v < 2 then
+            add format s.file i.n "Spark rests on fewer than two voices."
+              "A spark recurs in the voices; cite at least two voice IDs.";
           List.iter (fun id -> Hashtbl.replace spark id ()) v)
         it
   | None -> ());
   (match sec "Directions" with
   | Some s ->
       let it = C.items s in
-      need s (List.length it >= min_directions && C.numbered s)
-        (Printf.sprintf "Directions lists %d numbered directions; write at least %d." (List.length it) min_directions)
+      need s
+        (List.length it >= min_directions && C.numbered s)
+        (Printf.sprintf "Directions lists %d numbered directions; write at least %d."
+           (List.length it) min_directions)
         "Write directions fast, push each further, then strike.";
       let n_chosen = ref 0 in
       List.iteri
         (fun k (i : C.line) ->
           let h = C.head s i.n in
           match Text.find h " \xe2\x86\x92 " with
-          | None -> add format s.file i.n "Direction has no verdict." "End it with \" \xe2\x86\x92 chosen\" or \" \xe2\x86\x92 struck: <reason>\"."
+          | None ->
+              add format s.file i.n "Direction has no verdict."
+                "End it with \" \xe2\x86\x92 chosen\" or \" \xe2\x86\x92 struck: <reason>\"."
           | Some at ->
-              let body = String.sub h 0 at and verdict = String.sub h (at + 5) (String.length h - at - 5) in
+              let body = String.sub h 0 at
+              and verdict = String.sub h (at + 5) (String.length h - at - 5) in
               (if String.trim verdict = "chosen" then (
                  incr n_chosen;
                  chosen := String.trim body;
                  if k < 2 then
                    add format s.file i.n "One of the first two directions is chosen."
-                     "The first two directions are the most probable ones; strike them and choose from the rest.")
+                     "The first two directions are the most probable ones; strike them and choose \
+                      from the rest.")
                else
                  match Text.drop_prefix ~prefix:"struck: " verdict with
                  | Some r when String.trim r <> "" -> ()
                  | _ ->
-                     add format s.file i.n ("Verdict " ^ Md.quote verdict ^ " is neither chosen nor struck with a reason.")
+                     add format s.file i.n
+                       ("Verdict " ^ Md.quote verdict
+                      ^ " is neither chosen nor struck with a reason.")
                        "End with \" \xe2\x86\x92 chosen\" or \" \xe2\x86\x92 struck: <reason>\".");
-              if C.ids body `Voice = [] then add format s.file i.n "Direction cites no voice." "Build each direction on a spark and cite its voice IDs.")
+              if C.ids body `Voice = [] then
+                add format s.file i.n "Direction cites no voice."
+                  "Build each direction on a spark and cite its voice IDs.")
         it;
-      need s (!n_chosen = 1) (Printf.sprintf "Directions marks %d as chosen; choose exactly one." !n_chosen) "Implementation builds one concept."
+      need s (!n_chosen = 1)
+        (Printf.sprintf "Directions marks %d as chosen; choose exactly one." !n_chosen)
+        "Implementation builds one concept."
   | None -> ());
   (match sec "Concept" with
   | Some s ->
-      need s (List.exists (Hashtbl.mem spark) (C.ids (C.text s) `Voice))
-        "Concept cites none of the sparks." "Say how the chosen direction builds on its sparks, citing their voice IDs."
+      need s
+        (List.exists (Hashtbl.mem spark) (C.ids (C.text s) `Voice))
+        "Concept cites none of the sparks."
+        "Say how the chosen direction builds on its sparks, citing their voice IDs."
   | None -> ());
   let rich = Intensity.compare intensity Balanced >= 0 in
   let planned_media = ref 0 in
   (match sec "Spine" with
   | Some s ->
       let it = C.items s in
-      need s (List.length it >= min_spine && C.numbered s)
-        (Printf.sprintf "Spine has %d numbered sections; write at least %d." (List.length it) min_spine)
+      need s
+        (List.length it >= min_spine && C.numbered s)
+        (Printf.sprintf "Spine has %d numbered sections; write at least %d." (List.length it)
+           min_spine)
         "One numbered line per page section, in order: <section>: <its job>.";
       List.iter
         (fun (i : C.line) ->
           (match Text.find i.text ": " with
-          | Some at when String.trim (String.sub i.text 0 at) <> "" && String.trim (String.sub i.text (at + 2) (String.length i.text - at - 2)) <> "" -> ()
-          | _ -> add format s.file i.n "Spine line is not \"<section>: <job>\"." "Name the section and the job it does for the visitor.");
+          | Some at
+            when String.trim (String.sub i.text 0 at) <> ""
+                 && String.trim (String.sub i.text (at + 2) (String.length i.text - at - 2)) <> ""
+            ->
+              ()
+          | _ ->
+              add format s.file i.n "Spine line is not \"<section>: <job>\"."
+                "Name the section and the job it does for the visitor.");
           (* Balanced and immersive pages plan what each section brings (section 14). *)
           if rich then (
-            let fields = List.map String.trim (Text.replace_all i.text ~sub:" \xc2\xb7 " ~by:"\000" |> String.split_on_char '\000') in
-            let value label = List.find_map (fun f -> Text.drop_prefix ~prefix:(label ^ ": ") f) fields in
-            let lacking = List.filter (fun l -> match value l with Some v -> String.trim v = "" | None -> true) [ "media"; "moment"; "interaction" ] in
+            let fields =
+              List.map String.trim
+                (Text.replace_all i.text ~sub:" \xc2\xb7 " ~by:"\000" |> String.split_on_char '\000')
+            in
+            let value label =
+              List.find_map (fun f -> Text.drop_prefix ~prefix:(label ^ ": ") f) fields
+            in
+            let lacking =
+              List.filter
+                (fun l -> match value l with Some v -> String.trim v = "" | None -> true)
+                [ "media"; "moment"; "interaction" ]
+            in
             if lacking <> [] then
               add format s.file i.n
-                (Printf.sprintf "Spine section lacks %s; at %s intensity each section plans what it brings." (String.concat ", " lacking) (Intensity.to_string intensity))
-                "Write: <section>: <job> \xc2\xb7 media: <what> \xc2\xb7 moment: <what moves> \xc2\xb7 interaction: <what responds>; none where the level allows it.";
+                (Printf.sprintf
+                   "Spine section lacks %s; at %s intensity each section plans what it brings."
+                   (String.concat ", " lacking) (Intensity.to_string intensity))
+                "Write: <section>: <job> \xc2\xb7 media: <what> \xc2\xb7 moment: <what moves> \
+                 \xc2\xb7 interaction: <what responds>; none where the level allows it.";
             match value "media" with
-            | Some v when String.trim v <> "" && String.lowercase_ascii (String.trim v) <> "none" -> incr planned_media
+            | Some v when String.trim v <> "" && String.lowercase_ascii (String.trim v) <> "none" ->
+                incr planned_media
             | _ -> ()))
         it
   | None -> ());
@@ -388,8 +488,10 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
   | Some s ->
       let rows, header = C.table s [ "Role"; "Color"; "Source" ] in
       need s header "Palette needs the table | Role | Color | Source |." "One row per color role.";
-      need s (List.length rows >= min_colors)
-        (Printf.sprintf "Palette has %d colors; declare at least %d roles." (List.length rows) min_colors)
+      need s
+        (List.length rows >= min_colors)
+        (Printf.sprintf "Palette has %d colors; declare at least %d roles." (List.length rows)
+           min_colors)
         "Ground, text and accent at least; every color the page uses belongs here.";
       List.iter
         (fun (r : C.row) ->
@@ -397,14 +499,17 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
           | [ role; hex; src ] when role <> "" && src <> "" && hex_value hex -> (
               ignore (sourced ~file:s.file ~line:r.rn src);
               match Color.hex hex with Some c -> colors := !colors @ [ c ] | None -> ())
-          | _ -> add format s.file r.rn "Palette row needs a role, a #rrggbb color and its source." "| <role> | #rrggbb | <where it comes from> |")
+          | _ ->
+              add format s.file r.rn "Palette row needs a role, a #rrggbb color and its source."
+                "| <role> | #rrggbb | <where it comes from> |")
         rows
   | None -> ());
   (match sec "Type" with
   | Some s ->
       let rows, header = C.table s [ "Role"; "Family"; "Source" ] in
       need s header "Type needs the table | Role | Family | Source |." "One row per typeface role.";
-      need s (rows <> []) "Type declares no typeface." "Name the family for each role, or a system stack.";
+      need s (rows <> []) "Type declares no typeface."
+        "Name the family for each role, or a system stack.";
       List.iter
         (fun (r : C.row) ->
           match r.cells with
@@ -412,72 +517,99 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
               ignore (sourced ~file:s.file ~line:r.rn src);
               match prose fam with
               | Some bad ->
-                  add format s.file r.rn ("Family " ^ Md.quote bad ^ " is prose, not a font name.")
-                    "Write only the stack: <family>, <fallback families>, <generic family>; reasons go in the Source column."
+                  add format s.file r.rn
+                    ("Family " ^ Md.quote bad ^ " is prose, not a font name.")
+                    "Write only the stack: <family>, <fallback families>, <generic family>; \
+                     reasons go in the Source column."
               | None -> families := !families @ [ fam ])
-          | _ -> add format s.file r.rn "Type row needs a role, a family and its source." "| <role> | <family> | <why this face> |")
+          | _ ->
+              add format s.file r.rn "Type row needs a role, a family and its source."
+                "| <role> | <family> | <why this face> |")
         rows
   | None -> ());
   (match sec "Form" with
-  | Some s -> need s (s.lines <> []) "Form is empty." "Decide shape, corners, edges, elevation and the layout idea."
+  | Some s ->
+      need s (s.lines <> []) "Form is empty."
+        "Decide shape, corners, edges, elevation and the layout idea."
   | None -> ());
   (match sec "Imagery" with
   | Some s ->
       let rows, header = C.table s [ "Image"; "Job"; "Art direction"; "Source" ] in
       let none = Option.fold ~none:"" ~some:fst (C.field s "None") in
-      need s (header || none <> "") "Imagery needs the table | Image | Job | Art direction | Source |."
-        "Plan every image and its job; write \"None: <reason>\" only for a deliberately imageless page.";
+      need s
+        (header || none <> "")
+        "Imagery needs the table | Image | Job | Art direction | Source |."
+        "Plan every image and its job; write \"None: <reason>\" only for a deliberately imageless \
+         page.";
       List.iter
         (fun (r : C.row) ->
           match r.cells with
-          | [ a; b; c; d ] when a <> "" && b <> "" && c <> "" && d <> "" -> ignore (sourced ~file:s.file ~line:r.rn d)
+          | [ a; b; c; d ] when a <> "" && b <> "" && c <> "" && d <> "" ->
+              ignore (sourced ~file:s.file ~line:r.rn d)
           | _ ->
-              add format s.file r.rn "Imagery row needs an image, its job, its art direction and how it is made."
+              add format s.file r.rn
+                "Imagery row needs an image, its job, its art direction and how it is made."
                 "| <image> | <job> | <art direction> | <generated, photographed, drawn, rendered> |")
         rows;
-      imagery := List.length (List.filter (fun (r : C.row) -> not (Text.contains (String.concat " " r.cells) "Open: ")) rows);
+      imagery :=
+        List.length
+          (List.filter
+             (fun (r : C.row) -> not (Text.contains (String.concat " " r.cells) "Open: "))
+             rows);
       if rich && List.length rows < !planned_media then
         add format s.file s.line
-          (Printf.sprintf "The Spine plans media in %s, the Imagery table %s." (plural !planned_media "section") (plural (List.length rows) "image"))
-          "Give every section that brings media its row: what it shows, its job, its art direction, how it is made."
+          (Printf.sprintf "The Spine plans media in %s, the Imagery table %s."
+             (plural !planned_media "section")
+             (plural (List.length rows) "image"))
+          "Give every section that brings media its row: what it shows, its job, its art \
+           direction, how it is made."
   | None -> ());
   (match sec "Motion" with
   | Some s ->
       (* The level lives in config (section 14); the concept keeps why. *)
       List.iter
         (fun (l : C.line) ->
-          let t = String.trim (Option.value (Text.drop_prefix ~prefix:"- " l.text) ~default:l.text) in
+          let t =
+            String.trim (Option.value (Text.drop_prefix ~prefix:"- " l.text) ~default:l.text)
+          in
           if t = "Intensity:" || String.starts_with ~prefix:"Intensity: " t then
             add format s.file l.n "The intensity level lives in config, not in the concept."
-              "Set \"intensity\" in lfm.json (or lfm-root.json for the site) and keep only \"Intensity reason:\" here.")
+              "Set \"intensity\" in lfm.json (or lfm-root.json for the site) and keep only \
+               \"Intensity reason:\" here.")
         s.lines;
       (match C.field s "Intensity reason" with
       | Some (why, n) ->
           if C.citations why = [] && not (Text.contains why "http") then
-            add format s.file n "Intensity reason cites neither research nor a fact." "Cite the voice, peer or source that calls for this level."
+            add format s.file n "Intensity reason cites neither research nor a fact."
+              "Cite the voice, peer or source that calls for this level."
       | None ->
           if intensity <> Intensity.Restrained then
             add format s.file s.line
-              (Printf.sprintf "Motion lacks \"Intensity reason:\" for a %s page." (Intensity.to_string intensity))
+              (Printf.sprintf "Motion lacks \"Intensity reason:\" for a %s page."
+                 (Intensity.to_string intensity))
               "Say why the page needs this level, citing the research that calls for it.");
       List.iter
         (fun f ->
           let v = Option.fold ~none:"" ~some:fst (C.field s f) in
-          need s (v <> "") ("Motion lacks \"" ^ f ^ ":\".")
-            "Decide the motion moments, the feedback motion and what each shows with reduced motion.")
+          need s (v <> "")
+            ("Motion lacks \"" ^ f ^ ":\".")
+            "Decide the motion moments, the feedback motion and what each shows with reduced \
+             motion.")
         [ "Moment"; "Feedback"; "Reduced motion" ]
   | None -> ());
   (match sec "Copy" with
   | Some s ->
       let it = C.items s in
-      need s (List.length it >= min_copy)
+      need s
+        (List.length it >= min_copy)
         (Printf.sprintf "Copy lists %d rules; write at least %d." (List.length it) min_copy)
         "The buyers' words to use, the tone, the words to avoid; each citing voices.";
       List.iter
         (fun (i : C.line) ->
           if C.citations i.text = [] then
             add format s.file i.n "Copy rule without a voice or peer ID."
-              "Cite the voices whose words or tone it follows, or the peers whose wording it avoids.";
+              "Cite the voices whose words or tone it follows, or the peers whose wording it \
+               avoids.";
           List.iter
             (fun f ->
               match Text.drop_prefix ~prefix:(f ^ ": ") i.text with
@@ -496,7 +628,8 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
       List.iter
         (fun (i : C.line) ->
           if not (dated i.text) then
-            add format s.file i.n "Changelog entry does not start with a date." "Write: - YYYY-MM-DD: <what changed, which batch, what was kept>.")
+            add format s.file i.n "Changelog entry does not start with a date."
+              "Write: - YYYY-MM-DD: <what changed, which batch, what was kept>.")
         (C.items s)
   | None -> ());
   (* Open questions, by section and table row. *)
@@ -513,61 +646,77 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
                 let where, q =
                   if String.starts_with ~prefix:"|" l.text then
                     let first = match Md.cells l.text with c :: _ -> c | [] -> "" in
-                    (s.name ^ " row " ^ Md.quote first, match String.index_opt q '|' with Some k -> String.sub q 0 k | None -> q)
+                    ( s.name ^ " row " ^ Md.quote first,
+                      match String.index_opt q '|' with Some k -> String.sub q 0 k | None -> q )
                   else (s.name, q)
                 in
-                add open_ s.file l.n ("Open question in " ^ where ^ ": " ^ Md.preview q)
-                  "Get the answer from the owner or a source, then replace the line with the decision.";
+                add open_ s.file l.n
+                  ("Open question in " ^ where ^ ": " ^ Md.preview q)
+                  "Get the answer from the owner or a source, then replace the line with the \
+                   decision.";
                 incr open_questions))
         s.lines)
     doc.order;
   (* Evidence: citations exist in the research this page stands on, and spread across it. *)
   let cited_voices = ref 0 and cited_peers = ref 0 in
   let platforms = Hashtbl.create 8 in
-  if not has_research then
-    add evidence page_file 1 "The concept has no research to stand on."
-      "Collect research first (lfm skills research); the concept cites it by ID."
-  else (
-    let cited = Hashtbl.create 64 in
-    List.iter
-      (fun (s : C.section) ->
-        let from_site = s.file <> page_file in
-        List.iter
-          (fun (l : C.line) ->
-            List.iter
-              (fun (id : R.Id.t) ->
-                let voice = Hashtbl.find_opt voices id in
-                if from_site && id.layer <> R.Site then
-                  add evidence s.file l.n
-                    (Printf.sprintf "The site's concept cites %s, one page's research." (R.Id.to_string id))
-                    "A section every page shares cites the site's research (SV, SP IDs) in _research/."
-                else if voice = None && not (Hashtbl.mem peers id) then
-                  add evidence s.file l.n (R.Id.to_string id ^ " does not exist in the research this page stands on.")
-                    "Cite only IDs present in research/ or the site's _research/; never cite from memory."
-                else if not (Hashtbl.mem cited id) then (
-                  Hashtbl.replace cited id ();
-                  match voice with
-                  | Some v -> incr cited_voices; Hashtbl.replace platforms (Utf8.lowercase v.platform) ()
-                  | None -> incr cited_peers))
-              (C.citations l.text))
-          s.lines)
-      doc.order;
-    let total_platforms = Hashtbl.create 8 in
-    Hashtbl.iter (fun _ (v : R.voice) -> Hashtbl.replace total_platforms (Utf8.lowercase v.platform) ()) voices;
-    let nv = Hashtbl.length voices and np = Hashtbl.length peers in
-    let want = min 20 ((nv + 2) / 3) in
-    if !cited_voices < want then
-      add evidence page_file 1 (Printf.sprintf "The concept cites %d of %d voices; cite at least %d." !cited_voices nv want)
-        "Ground every section in the voices that support it; a few quotes cannot represent the buyers.";
-    let want = min 3 (Hashtbl.length total_platforms) in
-    if Hashtbl.length platforms < want then
-      add evidence page_file 1
-        (Printf.sprintf "Cited voices come from %d platforms; the research has %d." (Hashtbl.length platforms) (Hashtbl.length total_platforms))
-        "Draw on voices from several platforms so one community does not stand for all buyers.";
-    let want = min 5 np in
-    if !cited_peers < want then
-      add evidence page_file 1 (Printf.sprintf "The concept cites %d of %d peers; cite at least %d." !cited_peers np want)
-        "The axes compare with the market; cite the peers each market position rests on.");
+  (if not has_research then
+     add evidence page_file 1 "The concept has no research to stand on."
+       "Collect research first (lfm skills research); the concept cites it by ID."
+   else
+     let cited = Hashtbl.create 64 in
+     List.iter
+       (fun (s : C.section) ->
+         let from_site = s.file <> page_file in
+         List.iter
+           (fun (l : C.line) ->
+             List.iter
+               (fun (id : R.Id.t) ->
+                 let voice = Hashtbl.find_opt voices id in
+                 if from_site && id.layer <> R.Site then
+                   add evidence s.file l.n
+                     (Printf.sprintf "The site's concept cites %s, one page's research."
+                        (R.Id.to_string id))
+                     "A section every page shares cites the site's research (SV, SP IDs) in \
+                      _research/."
+                 else if voice = None && not (Hashtbl.mem peers id) then
+                   add evidence s.file l.n
+                     (R.Id.to_string id ^ " does not exist in the research this page stands on.")
+                     "Cite only IDs present in research/ or the site's _research/; never cite from \
+                      memory."
+                 else if not (Hashtbl.mem cited id) then (
+                   Hashtbl.replace cited id ();
+                   match voice with
+                   | Some v ->
+                       incr cited_voices;
+                       Hashtbl.replace platforms (Utf8.lowercase v.platform) ()
+                   | None -> incr cited_peers))
+               (C.citations l.text))
+           s.lines)
+       doc.order;
+     let total_platforms = Hashtbl.create 8 in
+     Hashtbl.iter
+       (fun _ (v : R.voice) -> Hashtbl.replace total_platforms (Utf8.lowercase v.platform) ())
+       voices;
+     let nv = Hashtbl.length voices and np = Hashtbl.length peers in
+     let want = min 20 ((nv + 2) / 3) in
+     if !cited_voices < want then
+       add evidence page_file 1
+         (Printf.sprintf "The concept cites %d of %d voices; cite at least %d." !cited_voices nv
+            want)
+         "Ground every section in the voices that support it; a few quotes cannot represent the \
+          buyers.";
+     let want = min 3 (Hashtbl.length total_platforms) in
+     if Hashtbl.length platforms < want then
+       add evidence page_file 1
+         (Printf.sprintf "Cited voices come from %d platforms; the research has %d."
+            (Hashtbl.length platforms) (Hashtbl.length total_platforms))
+         "Draw on voices from several platforms so one community does not stand for all buyers.";
+     let want = min 5 np in
+     if !cited_peers < want then
+       add evidence page_file 1
+         (Printf.sprintf "The concept cites %d of %d peers; cite at least %d." !cited_peers np want)
+         "The axes compare with the market; cite the peers each market position rests on.");
   (* Generator defaults in the declared visual system. *)
   (match sec "Palette" with
   | Some s ->
@@ -582,21 +731,31 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
                 | Some c ->
                     (match Stock.nearest Stock.accents c with
                     | Some n ->
-                        add defaults s.file r.rn (hex ^ " is " ^ n.name ^ ", the stock generator accent.")
-                          "Take the accent from the research: what the buyers photograph, the subject's real materials."
+                        add defaults s.file r.rn
+                          (hex ^ " is " ^ n.name ^ ", the stock generator accent.")
+                          "Take the accent from the research: what the buyers photograph, the \
+                           subject's real materials."
                     | None -> ());
                     if Color.warm_light c then
-                      add ground s.file r.rn (hex ^ " is a prohibited warm-light palette color.")
-                        "Use white, cool or neutral grey, dark, or a saturated color from the subject.";
+                      add ground s.file r.rn
+                        (hex ^ " is a prohibited warm-light palette color.")
+                        "Use white, cool or neutral grey, dark, or a saturated color from the \
+                         subject.";
                     Some c)
             | _ -> None)
           rows
       in
       let best = ref 0. in
-      List.iteri (fun i a -> List.iteri (fun j b -> if j > i then best := Float.max !best (Color.contrast a b)) cs) cs;
+      List.iteri
+        (fun i a ->
+          List.iteri (fun j b -> if j > i then best := Float.max !best (Color.contrast a b)) cs)
+        cs;
       if List.length cs >= 2 && !best < 4.5 then
         add defaults s.file s.line
-          (Printf.sprintf "No two palette colors reach 4.5:1 contrast (best %.1f:1), so no text color is readable." !best)
+          (Printf.sprintf
+             "No two palette colors reach 4.5:1 contrast (best %.1f:1), so no text color is \
+              readable."
+             !best)
           "Declare a text and a ground color with at least 4.5:1 contrast."
   | None -> ());
   (match sec "Type" with
@@ -608,19 +767,23 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
         (fun (r : C.row) ->
           let fam = Stock.first_family (List.nth r.cells 1) in
           if Stock.display fam then
-            add defaults s.file r.rn (String.trim (List.hd (String.split_on_char ',' (List.nth r.cells 1))) ^ " is on the generator display roster.")
+            add defaults s.file r.rn
+              (String.trim (List.hd (String.split_on_char ',' (List.nth r.cells 1)))
+              ^ " is on the generator display roster.")
               "Choose a face from the subject's world or the buyers' own artifacts.";
           if Stock.generic_sans fam then incr generic)
         three;
       if three <> [] && !generic = List.length three then
-        add defaults s.file s.line "Every role uses a stock sans." "Give display a typeface chosen for this subject; a stock sans may stay for body text."
+        add defaults s.file s.line "Every role uses a stock sans."
+          "Give display a typeface chosen for this subject; a stock sans may stay for body text."
   | None -> ());
   (match sec "Imagery" with
   | Some s -> (
       match C.field s "None" with
       | Some (v, n) when v <> "" ->
           add defaults s.file n "The page plans no imagery."
-            "A modern page carries its concept in pixels and motion; plan at least the images that prove and explain."
+            "A modern page carries its concept in pixels and motion; plan at least the images that \
+             prove and explain."
       | _ -> ())
   | None -> ());
   (* Template placeholders anywhere. *)
@@ -629,11 +792,16 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
       List.iter
         (fun (l : C.line) ->
           match placeholder l.text with
-          | Some m -> add format s.file l.n ("Template placeholder " ^ m ^ " left in the concept.") "Replace it with the decision itself."
+          | Some m ->
+              add format s.file l.n
+                ("Template placeholder " ^ m ^ " left in the concept.")
+                "Replace it with the decision itself."
           | None -> ())
         s.lines)
     doc.order;
-  let line_of (d : Diagnostic.t) = match d.location with Some { at = Some p; _ } -> p.line | _ -> 0 in
+  let line_of (d : Diagnostic.t) =
+    match d.location with Some { at = Some p; _ } -> p.line | _ -> 0
+  in
   ( List.stable_sort (fun a b -> compare (line_of a) (line_of b)) (List.rev !findings),
     {
       chosen = !chosen;
@@ -647,7 +815,6 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
       use = !use;
       avoid = !avoid;
     } )
-[@@ocamlformat "disable"]
 
 (* A page's concept.md, over its site's when there is one: the parse of both, the sections the merged
    concept misses, and the checks. Findings of the site's file repeat for every page; the caller
@@ -675,20 +842,33 @@ let%fixture today () = Option.get (Lfm_research.Day.of_ymd 2026 10 20)
 (* 30 voices on 4 platforms and 6 peers. *)
 let%fixture fixture_research () =
   let v = Buffer.create 4096 in
-  Buffer.add_string v "# Human voices: X\n\n## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n";
+  Buffer.add_string v
+    "# Human voices: X\n\n\
+     ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n";
   let platforms = [| "Reddit"; "YouTube"; "Forum"; "App Store" |] in
   for i = 1 to 30 do
-    Printf.bprintf v "### V%03d \xc2\xb7 %s \xc2\xb7 buyer \xc2\xb7 posted 2026-0%d-01 \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n> voice %d\n<https://example.com/v%d>\n\n"
-      i platforms.(i mod 4) (1 + (i mod 9)) i i
+    Printf.bprintf v
+      "### V%03d \xc2\xb7 %s \xc2\xb7 buyer \xc2\xb7 posted 2026-0%d-01 \xc2\xb7 fetched \
+       2026-10-17 \xc2\xb7 via fetch\n\
+       > voice %d\n\
+       <https://example.com/v%d>\n\n"
+      i
+      platforms.(i mod 4)
+      (1 + (i mod 9))
+      i i
   done;
   let p = Buffer.create 4096 in
   Buffer.add_string p "# Competitor analysis: X\n\n## Batch 2026-10-17 \xc2\xb7 from zero\n\n";
   for i = 1 to 6 do
-    Printf.bprintf p "### P%03d \xc2\xb7 Peer %d \xc2\xb7 https://example.com/p%d \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via browser\n" i i i;
+    Printf.bprintf p
+      "### P%03d \xc2\xb7 Peer %d \xc2\xb7 https://example.com/p%d \xc2\xb7 fetched 2026-10-17 \
+       \xc2\xb7 via browser\n"
+      i i i;
     List.iter (fun f -> Printf.bprintf p "- %s: x\n" f) R.peer_fields
   done;
-  fst (RC.read ~today:(today ()) ~layer:R.Page ~dir:"research" ~voices:(Buffer.contents v) ~competitors:(Buffer.contents p) ())
-[@@ocamlformat "disable"]
+  fst
+    (RC.read ~today:(today ()) ~layer:R.Page ~dir:"research" ~voices:(Buffer.contents v)
+       ~competitors:(Buffer.contents p) ())
 
 let%fixture good =
   {|# Concept: X

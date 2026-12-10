@@ -77,7 +77,9 @@ let finding rule file message fix = Rule.at rule file message ~fix
    a sentence is not part of the URL. *)
 let visible_urls html =
   let out = ref [] in
-  let skip = [ "code"; "pre"; "kbd"; "samp"; "script"; "style"; "template"; "noscript"; "textarea" ] in
+  let skip =
+    [ "code"; "pre"; "kbd"; "samp"; "script"; "style"; "template"; "noscript"; "textarea" ]
+  in
   let scan line text =
     let text = H.unescape text in
     let n = String.length text in
@@ -86,10 +88,15 @@ let visible_urls html =
       | None -> ()
       | Some k ->
           let rest = String.sub text k (min 8 (n - k)) in
-          if String.starts_with ~prefix:"https://" rest || String.starts_with ~prefix:"http://" rest then begin
+          if String.starts_with ~prefix:"https://" rest || String.starts_with ~prefix:"http://" rest
+          then begin
             let e = ref k in
-            while !e < n && not (List.mem text.[!e] [ ' '; '\t'; '\n'; '\r'; '<'; '>'; '"' ]) do incr e done;
-            let rec trim e = if e > k && String.contains ".,;:!?)]'" text.[e - 1] then trim (e - 1) else e in
+            while !e < n && not (List.mem text.[!e] [ ' '; '\t'; '\n'; '\r'; '<'; '>'; '"' ]) do
+              incr e
+            done;
+            let rec trim e =
+              if e > k && String.contains ".,;:!?)]'" text.[e - 1] then trim (e - 1) else e
+            in
             let e' = trim !e in
             out := (String.sub text k (e' - k), line) :: !out;
             from !e
@@ -100,13 +107,13 @@ let visible_urls html =
   in
   let rec walk line = function
     | H.Text t -> scan line t
-    | H.Element { name; children; at; _ } when not (List.mem name skip) -> List.iter (walk at.line) children
+    | H.Element { name; children; at; _ } when not (List.mem name skip) ->
+        List.iter (walk at.line) children
     | H.Origin (_, kids) -> List.iter (walk line) kids
     | _ -> ()
   in
   List.iter (walk 0) html;
   List.rev !out
-[@@ocamlformat "disable"]
 
 let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ~slash ~declared pages =
   (* Page paths are where pages are served (Model.served): under the base URL's path, if it has one.

@@ -85,14 +85,35 @@ let hex h =
 
 (* The named colours that matter for page design; others are rare in authored styles. *)
 let named =
-  [ ("black", "000000"); ("white", "ffffff"); ("red", "ff0000"); ("green", "008000");
-    ("blue", "0000ff"); ("yellow", "ffff00"); ("orange", "ffa500"); ("purple", "800080");
-    ("gray", "808080"); ("grey", "808080"); ("beige", "f5f5dc"); ("ivory", "fffff0");
-    ("oldlace", "fdf5e6"); ("linen", "faf0e6"); ("floralwhite", "fffaf0"); ("cornsilk", "fff8dc");
-    ("antiquewhite", "faebd7"); ("seashell", "fff5ee"); ("silver", "c0c0c0"); ("navy", "000080");
-    ("teal", "008080"); ("maroon", "800000"); ("olive", "808000"); ("lime", "00ff00");
-    ("aqua", "00ffff"); ("fuchsia", "ff00ff"); ("rebeccapurple", "663399") ]
-[@@ocamlformat "disable"]
+  [
+    ("black", "000000");
+    ("white", "ffffff");
+    ("red", "ff0000");
+    ("green", "008000");
+    ("blue", "0000ff");
+    ("yellow", "ffff00");
+    ("orange", "ffa500");
+    ("purple", "800080");
+    ("gray", "808080");
+    ("grey", "808080");
+    ("beige", "f5f5dc");
+    ("ivory", "fffff0");
+    ("oldlace", "fdf5e6");
+    ("linen", "faf0e6");
+    ("floralwhite", "fffaf0");
+    ("cornsilk", "fff8dc");
+    ("antiquewhite", "faebd7");
+    ("seashell", "fff5ee");
+    ("silver", "c0c0c0");
+    ("navy", "000080");
+    ("teal", "008080");
+    ("maroon", "800000");
+    ("olive", "808000");
+    ("lime", "00ff00");
+    ("aqua", "00ffff");
+    ("fuchsia", "ff00ff");
+    ("rebeccapurple", "663399");
+  ]
 
 (* A colour function's arguments: [rgb(1, 2, 3)], [oklch(0.5 0.2 270 / 0.5)]. *)
 let func name args =

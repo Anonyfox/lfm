@@ -14,8 +14,10 @@ val tokens : string -> token list
 (** Raises [Ast.Problem] for a tag that is never closed. *)
 
 type span = {
-  opener : char;  (** ['{'], ['%'] or ['#']. *)
-  start : int;  (** Of its "{". *)
+  opener : char;
+      (** [{] for an output, [%] for a statement, [#] for a comment: the character after the opening
+          brace. *)
+  start : int;  (** Of its opening brace. *)
   stop : int;  (** Past its closer; for a raw block, past [{% endraw %}]. *)
   body_start : int;  (** The inside of the tag, without delimiters and trim markers. *)
   body_stop : int;

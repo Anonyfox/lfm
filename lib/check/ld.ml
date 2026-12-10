@@ -30,10 +30,31 @@ type ctx = {
 }
 
 let keywords =
-  [ "@base"; "@container"; "@context"; "@direction"; "@graph"; "@id"; "@import"; "@included";
-    "@index"; "@json"; "@language"; "@list"; "@nest"; "@none"; "@prefix"; "@propagate";
-    "@protected"; "@reverse"; "@set"; "@type"; "@value"; "@version"; "@vocab" ]
-[@@ocamlformat "disable"]
+  [
+    "@base";
+    "@container";
+    "@context";
+    "@direction";
+    "@graph";
+    "@id";
+    "@import";
+    "@included";
+    "@index";
+    "@json";
+    "@language";
+    "@list";
+    "@nest";
+    "@none";
+    "@prefix";
+    "@propagate";
+    "@protected";
+    "@reverse";
+    "@set";
+    "@type";
+    "@value";
+    "@version";
+    "@vocab";
+  ]
 
 let keyword s = List.mem s keywords
 
@@ -46,10 +67,16 @@ let keyword_like s =
        (String.sub s 1 (String.length s - 1))
 
 let schema_urls =
-  [ "http://schema.org"; "https://schema.org"; "http://schema.org/"; "https://schema.org/";
-    "http://schema.org/docs/jsonldcontext.json"; "https://schema.org/docs/jsonldcontext.json";
-    "http://schema.org/docs/jsonldcontext.jsonld"; "https://schema.org/docs/jsonldcontext.jsonld" ]
-[@@ocamlformat "disable"]
+  [
+    "http://schema.org";
+    "https://schema.org";
+    "http://schema.org/";
+    "https://schema.org/";
+    "http://schema.org/docs/jsonldcontext.json";
+    "https://schema.org/docs/jsonldcontext.json";
+    "http://schema.org/docs/jsonldcontext.jsonld";
+    "https://schema.org/docs/jsonldcontext.jsonld";
+  ]
 
 let plain iri = { iri = Some iri; coerce = Plain; list = false; language = None }
 

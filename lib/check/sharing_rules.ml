@@ -107,9 +107,19 @@ let unchecked =
        platform's own preview debugger."
 
 let rules =
-  [ discovery; placement; card; media; x_player; x_player_fallback; discord; discord_return;
-    farcaster; snapchat; unchecked ]
-[@@ocamlformat "disable"]
+  [
+    discovery;
+    placement;
+    card;
+    media;
+    x_player;
+    x_player_fallback;
+    discord;
+    discord_return;
+    farcaster;
+    snapchat;
+    unchecked;
+  ]
 
 (* ── Reading the head ── *)
 
@@ -178,10 +188,22 @@ let str j k = match field j k with Some (`String s) -> s | _ -> ""
 let int j k = match field j k with Some (`Int n) -> Some n | _ -> None
 
 let scalar_keys =
-  [ "twitter:player"; "twitter:player:width"; "twitter:player:height"; "twitter:player:stream";
-    "twitter:player:stream:content_type"; "snapchat:sticker"; "snapchat:app_id"; "fediverse:creator";
-    "fc:miniapp"; "fc:frame"; "twitter:label1"; "twitter:data1"; "twitter:label2"; "twitter:data2" ]
-[@@ocamlformat "disable"]
+  [
+    "twitter:player";
+    "twitter:player:width";
+    "twitter:player:height";
+    "twitter:player:stream";
+    "twitter:player:stream:content_type";
+    "snapchat:sticker";
+    "snapchat:app_id";
+    "fediverse:creator";
+    "fc:miniapp";
+    "fc:frame";
+    "twitter:label1";
+    "twitter:data1";
+    "twitter:label2";
+    "twitter:data2";
+  ]
 
 (* ── sharing.discovery and sharing.placement ── *)
 

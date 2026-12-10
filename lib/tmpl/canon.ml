@@ -145,14 +145,42 @@ and show b e =
   | Float f -> s (float f)
   | Bool v -> s (if v then "true" else "false")
   | None_ -> s "none"
-  | List l -> s "["; sep_list b (full b) l; s "]"
-  | Map l -> s "{"; sep_list b (fun (k, v) -> add_string b k; s ": "; full b v) l; s "}"
+  | List l ->
+      s "[";
+      sep_list b (full b) l;
+      s "]"
+  | Map l ->
+      s "{";
+      sep_list b
+        (fun (k, v) ->
+          add_string b k;
+          s ": ";
+          full b v)
+        l;
+      s "}"
   | Var x -> s x
-  | Attr (a, f) -> at b 10 a; s "."; s f
-  | Index (a, i) -> at b 10 a; s "["; full b i; s "]"
-  | Slice (a, x, y) -> at b 10 a; s "["; Option.iter (full b) x; s ":"; Option.iter (full b) y; s "]"
-  | Not a -> s "not "; at b 3 a
-  | Neg a -> s "-"; at b 9 a
+  | Attr (a, f) ->
+      at b 10 a;
+      s ".";
+      s f
+  | Index (a, i) ->
+      at b 10 a;
+      s "[";
+      full b i;
+      s "]"
+  | Slice (a, x, y) ->
+      at b 10 a;
+      s "[";
+      Option.iter (full b) x;
+      s ":";
+      Option.iter (full b) y;
+      s "]"
+  | Not a ->
+      s "not ";
+      at b 3 a
+  | Neg a ->
+      s "-";
+      at b 9 a
   | Binop (op, x, y) ->
       let l, r =
         match op with
@@ -163,15 +191,38 @@ and show b e =
         | Concat -> (6, 7)
         | Mul | Mod -> (7, 8)
       in
-      at b l x; s " "; s (binop op); s " "; at b r y
-  | Cond { cond; then_; else_ } -> at b 1 then_; s " if "; at b 1 cond; s " else "; at b 0 else_
-  | Filter { arg; filter } -> operand b arg; s " | "; s (filter_name filter); filter_args b filter
-  | Test { arg; test; negated } ->
-      operand b arg; s " is "; if negated then s "not "; s (test_name test);
-      (match test with Is_eq v -> s " "; at b 8 v | Is_defined | Is_none -> ())
-  | Call { name; kwargs } -> s name; s "("; sep_list b (kwarg b) kwargs; s ")"
+      at b l x;
+      s " ";
+      s (binop op);
+      s " ";
+      at b r y
+  | Cond { cond; then_; else_ } ->
+      at b 1 then_;
+      s " if ";
+      at b 1 cond;
+      s " else ";
+      at b 0 else_
+  | Filter { arg; filter } ->
+      operand b arg;
+      s " | ";
+      s (filter_name filter);
+      filter_args b filter
+  | Test { arg; test; negated } -> (
+      operand b arg;
+      s " is ";
+      if negated then s "not ";
+      s (test_name test);
+      match test with
+      | Is_eq v ->
+          s " ";
+          at b 8 v
+      | Is_defined | Is_none -> ())
+  | Call { name; kwargs } ->
+      s name;
+      s "(";
+      sep_list b (kwarg b) kwargs;
+      s ")"
   | Caller -> s "caller()"
-[@@ocamlformat "disable"]
 
 let expr e =
   let b = Buffer.create 64 in
@@ -232,21 +283,27 @@ let words s =
 let statement body =
   let body = String.trim body in
   let kw, rest =
-    match String.index_from_opt (String.map (fun c -> if Lfm_base.Text.is_space c then ' ' else c) body) 0 ' ' with
+    match
+      String.index_from_opt
+        (String.map (fun c -> if Lfm_base.Text.is_space c then ' ' else c) body)
+        0 ' '
+    with
     | Some i -> (String.sub body 0 i, String.trim (String.sub body i (String.length body - i)))
     | None -> (body, "")
   in
   match kw with
   | "if" | "elif" -> kw ^ " " ^ expr (parse_expr rest)
-  | "else" | "endif" | "endfor" | "endcall" when rest = "" -> kw
+  | ("else" | "endif" | "endfor" | "endcall") when rest = "" -> kw
   | "set" -> (
       match String.index_opt rest '=' with
       | Some i ->
-          "set " ^ String.trim (String.sub rest 0 i) ^ " = "
+          "set "
+          ^ String.trim (String.sub rest 0 i)
+          ^ " = "
           ^ expr (parse_expr (String.sub rest (i + 1) (String.length rest - i - 1)))
       | None -> raise (Unformattable "a set without a value"))
   | "call" -> "call " ^ expr (parse_expr rest)
-  | "for" -> (
+  | "for" ->
       (* The names come first and none is "in": the first word "in" ends them. *)
       let rec split before = function
         | "in" :: after -> (List.rev before, after)
@@ -262,13 +319,15 @@ let statement body =
         else if
           String.sub rest i 2 = "in"
           && (i = 0 || Lfm_base.Text.is_space rest.[i - 1] || rest.[i - 1] = ',')
-          && (i + 2 = String.length rest || Lfm_base.Text.is_space rest.[i + 2] || rest.[i + 2] = '(' || rest.[i + 2] = '[')
+          && (i + 2 = String.length rest
+             || Lfm_base.Text.is_space rest.[i + 2]
+             || rest.[i + 2] = '('
+             || rest.[i + 2] = '[')
         then String.sub rest (i + 2) (String.length rest - i - 2)
         else from_in (i + 1)
       in
-      "for " ^ String.concat ", " targets ^ " in " ^ at_level 1 (parse_expr (from_in 0)))
+      "for " ^ String.concat ", " targets ^ " in " ^ at_level 1 (parse_expr (from_in 0))
   | _ -> raise (Unformattable ("an unknown statement " ^ kw))
-[@@ocamlformat "disable"]
 
 (* ── Templates ── *)
 
@@ -277,7 +336,9 @@ let statement body =
    and raw blocks are is the lexer's to say, as it says it for the parser. *)
 let rewrite ~canonical src =
   let spans =
-    match Lexer.spans src with spans -> spans | exception Problem (_, why, _) -> raise (Unformattable why)
+    match Lexer.spans src with
+    | spans -> spans
+    | exception Problem (_, why, _) -> raise (Unformattable why)
   in
   let b = Buffer.create (String.length src + 64) in
   let from =
@@ -295,10 +356,13 @@ let rewrite ~canonical src =
            Buffer.add_string b
              (if not canonical then
                 Printf.sprintf "{%c%s%s%s%c}" opener l
-                  (if opener = '#' then body else lower_python body) r close
+                  (if opener = '#' then body else lower_python body)
+                  r close
               else
                 match opener with
-                | '#' -> if String.trim body = "" then Printf.sprintf "{#%s#}" (l ^ r) else tag (String.trim body)
+                | '#' ->
+                    if String.trim body = "" then Printf.sprintf "{#%s#}" (l ^ r)
+                    else tag (String.trim body)
                 | '{' -> tag (expr (parse_expr (lower_python body)))
                 | _ -> tag (statement (lower_python body))));
         sp.stop)
@@ -306,7 +370,6 @@ let rewrite ~canonical src =
   in
   Buffer.add_substring b src from (String.length src - from);
   Buffer.contents b
-[@@ocamlformat "disable"]
 
 (* Whether [src] is in canonical form already, without the proof: what compile asks of every
    template. A template that does not parse is not judged here; its own findings say why. *)
@@ -411,54 +474,92 @@ let%fixture expr_gen () =
   let open Fennec_hunt_prop.Gen in
   let mk e = { e; loc = no_loc } in
   let name = oneof_list [ "a"; "b"; "page"; "item_2"; "x" ] in
-  let str = oneof_list [ ""; "a b"; "it's"; {|say "hi"|}; "back\\slash"; "line\nbreak"; "ü€"; "}}" ] in
+  let str =
+    oneof_list [ ""; "a b"; "it's"; {|say "hi"|}; "back\\slash"; "line\nbreak"; "ü€"; "}}" ]
+  in
   let compare_op = oneof_list [ Eq; Ne; Lt; Le; Gt; Ge; In; Not_in ] in
   let other_op = oneof_list [ Concat; Add; Sub; Mul; Mod; And; Or ] in
-  let is_compare e = match e.e with Binop ((Eq | Ne | Lt | Le | Gt | Ge | In | Not_in), _, _) -> true | _ -> false in
+  let is_compare e =
+    match e.e with Binop ((Eq | Ne | Lt | Le | Gt | Ge | In | Not_in), _, _) -> true | _ -> false
+  in
   fix
     (fun self depth ->
       let leaf =
         oneof
-          [ map (fun s -> mk (Str s)) str; map (fun i -> mk (Int i)) (int_range 0 1000);
+          [
+            map (fun s -> mk (Str s)) str;
+            map (fun i -> mk (Int i)) (int_range 0 1000);
             map (fun f -> mk (Float (float_of_int f /. 8.))) (int_range 1 99);
-            map (fun b -> mk (Bool b)) bool; return (mk None_); map (fun x -> mk (Var x)) name;
-            return (mk Caller) ]
+            map (fun b -> mk (Bool b)) bool;
+            return (mk None_);
+            map (fun x -> mk (Var x)) name;
+            return (mk Caller);
+          ]
       in
       if depth = 0 then leaf
       else
         let sub = self (depth - 1) in
         (* Operators, filters and tests weigh most: their precedence is what printing gets wrong. *)
         oneof_weighted
-          [ (2, leaf);
+          [
+            (2, leaf);
             (12, map3 (fun o a b -> mk (Binop (o, a, b))) other_op sub sub);
-            (4, map3 (fun o a b -> mk (Binop (o, (if is_compare a then mk (List [ a ]) else a), b))) compare_op sub sub);
+            ( 4,
+              map3
+                (fun o a b -> mk (Binop (o, (if is_compare a then mk (List [ a ]) else a), b)))
+                compare_op sub sub );
             (3, map2 (fun a neg -> mk (Test { arg = a; test = Is_defined; negated = neg })) sub bool);
             (3, map (fun a -> mk (Filter { arg = a; filter = Upper })) sub);
             (2, map (fun a -> mk (Neg a)) sub);
             (2, map (fun a -> mk (Not a)) sub);
             (2, map3 (fun c t e -> mk (Cond { cond = c; then_ = t; else_ = e })) sub sub sub);
-            (8, oneof [ leaf;
-            map2 (fun a f -> mk (Attr (a, f))) sub name;
-            map2 (fun a i -> mk (Index (a, i))) sub sub;
-            map3 (fun a x y -> mk (Slice (a, x, y))) sub (option sub) (option sub);
-            map (fun a -> mk (Not a)) sub;
-            map (fun a -> mk (Neg a)) sub;
-            map3 (fun o a b -> mk (Binop (o, (if is_compare a then mk (List [ a ]) else a), b))) compare_op sub sub;
-            map3 (fun o a b -> mk (Binop (o, a, b))) other_op sub sub;
-            map3 (fun c t e -> mk (Cond { cond = c; then_ = t; else_ = e })) sub sub sub;
-            map2 (fun a x -> mk (Filter { arg = a; filter = Join x })) sub (option sub);
-            map3 (fun a x y -> mk (Filter { arg = a; filter = Replace (x, y) })) sub sub sub;
-            map2 (fun a x -> mk (Filter { arg = a; filter = Map_attr x })) sub sub;
-            map3 (fun a x (y, z) -> mk (Filter { arg = a; filter = Sort { attribute = x; reverse = y; case_sensitive = z } })) sub (option sub) (pair (option sub) (option sub));
-            map3 (fun a (reject, field) t -> mk (Filter { arg = a; filter = Select { reject; field; test = t } })) sub (pair bool sub)
-              (oneof [ return Truthy; return Defined; return Null; map (fun v -> Equals v) sub ]);
-            map3 (fun a neg v -> mk (Test { arg = a; test = Is_eq v; negated = neg })) sub bool sub;
-            map2 (fun a neg -> mk (Test { arg = a; test = Is_defined; negated = neg })) sub bool;
-            map (fun l -> mk (List l)) (list_size (int_range 0 3) sub);
-            map2 (fun a b -> mk (Map [ ("k", a); ("v", b) ])) sub sub;
-            map2 (fun a b -> mk (Call { name = "card"; kwargs = [ ("title", a); ("href", b) ] })) sub sub ]) ])
+            ( 8,
+              oneof
+                [
+                  leaf;
+                  map2 (fun a f -> mk (Attr (a, f))) sub name;
+                  map2 (fun a i -> mk (Index (a, i))) sub sub;
+                  map3 (fun a x y -> mk (Slice (a, x, y))) sub (option sub) (option sub);
+                  map (fun a -> mk (Not a)) sub;
+                  map (fun a -> mk (Neg a)) sub;
+                  map3
+                    (fun o a b -> mk (Binop (o, (if is_compare a then mk (List [ a ]) else a), b)))
+                    compare_op sub sub;
+                  map3 (fun o a b -> mk (Binop (o, a, b))) other_op sub sub;
+                  map3 (fun c t e -> mk (Cond { cond = c; then_ = t; else_ = e })) sub sub sub;
+                  map2 (fun a x -> mk (Filter { arg = a; filter = Join x })) sub (option sub);
+                  map3 (fun a x y -> mk (Filter { arg = a; filter = Replace (x, y) })) sub sub sub;
+                  map2 (fun a x -> mk (Filter { arg = a; filter = Map_attr x })) sub sub;
+                  map3
+                    (fun a x (y, z) ->
+                      mk
+                        (Filter
+                           {
+                             arg = a;
+                             filter = Sort { attribute = x; reverse = y; case_sensitive = z };
+                           }))
+                    sub (option sub)
+                    (pair (option sub) (option sub));
+                  map3
+                    (fun a (reject, field) t ->
+                      mk (Filter { arg = a; filter = Select { reject; field; test = t } }))
+                    sub (pair bool sub)
+                    (oneof
+                       [ return Truthy; return Defined; return Null; map (fun v -> Equals v) sub ]);
+                  map3
+                    (fun a neg v -> mk (Test { arg = a; test = Is_eq v; negated = neg }))
+                    sub bool sub;
+                  map2
+                    (fun a neg -> mk (Test { arg = a; test = Is_defined; negated = neg }))
+                    sub bool;
+                  map (fun l -> mk (List l)) (list_size (int_range 0 3) sub);
+                  map2 (fun a b -> mk (Map [ ("k", a); ("v", b) ])) sub sub;
+                  map2
+                    (fun a b -> mk (Call { name = "card"; kwargs = [ ("title", a); ("href", b) ] }))
+                    sub sub;
+                ] );
+          ])
     4
-[@@ocamlformat "disable"]
 
 let%prop "an expression printed canonically parses back to itself [budget 300ms: 1000 expressions]"
     =

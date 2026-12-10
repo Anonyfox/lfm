@@ -157,16 +157,30 @@ let cls s start =
       if j + 1 >= n then raise (Refused "a trailing backslash")
       else
         match s.[j + 1] with
-        | 'w' -> letters := true; Buffer.add_string ascii "a-z0-9_"; (-1, j + 2)
-        | 'd' -> Buffer.add_string ascii "0-9"; (-1, j + 2)
-        | 's' -> Buffer.add_string ascii "\\s"; (-1, j + 2)
-        | 'p' when j + 4 < n && String.sub s (j + 2) 3 = "{L}" -> letters := true; Buffer.add_string ascii "a-z"; (-1, j + 5)
+        | 'w' ->
+            letters := true;
+            Buffer.add_string ascii "a-z0-9_";
+            (-1, j + 2)
+        | 'd' ->
+            Buffer.add_string ascii "0-9";
+            (-1, j + 2)
+        | 's' ->
+            Buffer.add_string ascii "\\s";
+            (-1, j + 2)
+        | 'p' when j + 4 < n && String.sub s (j + 2) 3 = "{L}" ->
+            letters := true;
+            Buffer.add_string ascii "a-z";
+            (-1, j + 5)
         | 'x' when j + 2 < n && s.[j + 2] = '{' ->
             let e = String.index_from s j '}' in
             (int_of_string ("0x" ^ String.sub s (j + 3) (e - j - 3)), e + 1)
         | 'x' when j + 3 < n -> (int_of_string ("0x" ^ String.sub s (j + 2) 2), j + 4)
         | 'W' | 'D' | 'S' | 'P' -> raise (Refused "a negated class escape inside a class")
-        | 'n' -> (10, j + 2) | 't' -> (9, j + 2) | 'r' -> (13, j + 2) | 'f' -> (12, j + 2) | 'v' -> (11, j + 2)
+        | 'n' -> (10, j + 2)
+        | 't' -> (9, j + 2)
+        | 'r' -> (13, j + 2)
+        | 'f' -> (12, j + 2)
+        | 'v' -> (11, j + 2)
         | c when alnum c -> raise (Refused (Printf.sprintf "the escape \\%c inside a class" c))
         | c -> (Char.code c, j + 2)
     else
@@ -180,20 +194,25 @@ let cls s start =
       else if alnum c then Buffer.add_char ascii c
       else Buffer.add_string ascii (byte c)
     else if Lfm_base.Utf8.is_white cp then Buffer.add_char ascii ' '
-    else if capital cp then raise (Refused (Printf.sprintf "the capital U+%04X: folded text has none" cp))
+    else if capital cp then
+      raise (Refused (Printf.sprintf "the capital U+%04X: folded text has none" cp))
     else
       match fold_cp cp with
       | f when String.length f = 3 ->
-          if index cp = None then raise (Refused (Printf.sprintf "the letter U+%04X has no token of its own" cp));
+          if index cp = None then
+            raise (Refused (Printf.sprintf "the letter U+%04X has no token of its own" cp));
           alts := f :: !alts
       | f when f.[0] = pictograph_byte -> picto := cp :: !picto
-      | f when f.[0] = other_symbol -> raise (Refused (Printf.sprintf "U+%04X stands for a group of symbols" cp))
+      | f when f.[0] = other_symbol ->
+          raise (Refused (Printf.sprintf "U+%04X stands for a group of symbols" cp))
       | f -> Buffer.add_string ascii (byte f.[0])
   in
   let closed = ref false in
   while not !closed do
     if !i >= n then raise (Refused "an unclosed class");
-    if s.[!i] = ']' && not !first then (closed := true; incr i)
+    if s.[!i] = ']' && not !first then (
+      closed := true;
+      incr i)
     else begin
       first := false;
       let a, j = item !i in
@@ -201,8 +220,11 @@ let cls s start =
         let b, k = item (j + 1) in
         if b < 0 then raise (Refused "a range ending in a class escape");
         if a < 0x80 && b < 0x80 then begin
-          if a <= Char.code 'Z' && b >= Char.code 'A' then raise (Refused "a range across the capitals");
-          add_cp a; Buffer.add_char ascii '-'; add_cp b
+          if a <= Char.code 'Z' && b >= Char.code 'A' then
+            raise (Refused "a range across the capitals");
+          add_cp a;
+          Buffer.add_char ascii '-';
+          add_cp b
         end
         else if pictograph a && pictograph b then picto := a :: b :: !picto
         else raise (Refused "a range of non-ASCII characters other than pictographs");
@@ -216,22 +238,23 @@ let cls s start =
   done;
   if !picto <> [] then Buffer.add_string ascii (byte pictograph_byte);
   let out =
-  if negated then begin
-    if !alts <> [] then raise (Refused "a negated class that names letters");
-    (* Letters stay outside a negated class unless it names \w; a token is one character. *)
-    if !letters then "[^" ^ Buffer.contents ascii ^ "A-Z]"
-    else "(?:[^" ^ Buffer.contents ascii ^ "A-Z]|" ^ token_class ^ ")"
-  end
-  else
-    let parts =
-      (if Buffer.length ascii > 0 then [ "[" ^ Buffer.contents ascii ^ "]" ] else [])
-      @ List.rev !alts
-      @ if !letters then [ token_class ] else []
-    in
-    match parts with [] -> raise (Refused "an empty class") | _ -> "(?:" ^ String.concat "|" parts ^ ")"
+    if negated then begin
+      if !alts <> [] then raise (Refused "a negated class that names letters");
+      (* Letters stay outside a negated class unless it names \w; a token is one character. *)
+      if !letters then "[^" ^ Buffer.contents ascii ^ "A-Z]"
+      else "(?:[^" ^ Buffer.contents ascii ^ "A-Z]|" ^ token_class ^ ")"
+    end
+    else
+      let parts =
+        (if Buffer.length ascii > 0 then [ "[" ^ Buffer.contents ascii ^ "]" ] else [])
+        @ List.rev !alts
+        @ if !letters then [ token_class ] else []
+      in
+      match parts with
+      | [] -> raise (Refused "an empty class")
+      | _ -> "(?:" ^ String.concat "|" parts ^ ")"
   in
   (out, !i)
-[@@ocamlformat "disable"]
 
 let pattern p =
   let n = String.length p in
@@ -241,11 +264,21 @@ let pattern p =
     match p.[!i] with
     | '\\' when !i + 1 < n -> (
         match p.[!i + 1] with
-        | 'w' -> Buffer.add_string b word_char; i := !i + 2
-        | 'W' -> Buffer.add_string b "[^a-zA-Z0-9_]"; i := !i + 2
-        | 'S' -> Buffer.add_string b non_space; i := !i + 2
-        | 'D' -> Buffer.add_string b non_digit; i := !i + 2
-        | 'p' when !i + 4 < n && String.sub p (!i + 2) 3 = "{L}" -> Buffer.add_string b letter; i := !i + 5
+        | 'w' ->
+            Buffer.add_string b word_char;
+            i := !i + 2
+        | 'W' ->
+            Buffer.add_string b "[^a-zA-Z0-9_]";
+            i := !i + 2
+        | 'S' ->
+            Buffer.add_string b non_space;
+            i := !i + 2
+        | 'D' ->
+            Buffer.add_string b non_digit;
+            i := !i + 2
+        | 'p' when !i + 4 < n && String.sub p (!i + 2) 3 = "{L}" ->
+            Buffer.add_string b letter;
+            i := !i + 5
         | 'p' | 'P' -> raise (Refused "a Unicode property other than \\p{L}")
         | 'x' when !i + 2 < n && p.[!i + 2] = '{' ->
             let e = String.index_from p !i '}' in
@@ -260,23 +293,28 @@ let pattern p =
             let e = String.index_from p !i '}' in
             Buffer.add_string b (String.sub p !i (e - !i + 1));
             i := e + 1
-        | _ -> Buffer.add_string b (String.sub p !i 2); i := !i + 2)
+        | _ ->
+            Buffer.add_string b (String.sub p !i 2);
+            i := !i + 2)
     | '[' ->
         let c, j = cls p (!i + 1) in
         Buffer.add_string b c;
         i := j
-    | '.' -> Buffer.add_string b any_char; incr i
+    | '.' ->
+        Buffer.add_string b any_char;
+        incr i
     | '(' when !i + 2 < n && p.[!i + 1] = '?' && p.[!i + 2] <> ':' ->
         raise (Refused "flags or look-around in a group")
     | 'A' .. 'Z' -> raise (Refused "a capital letter: folded text has none")
-    | c when Char.code c < 0x80 -> Buffer.add_char b c; incr i
+    | c when Char.code c < 0x80 ->
+        Buffer.add_char b c;
+        incr i
     | _ ->
         let d = String.get_utf_8_uchar p !i in
         Buffer.add_string b (unit_of (Uchar.to_int (Uchar.utf_decode_uchar d)));
         i := !i + Uchar.utf_decode_length d
   done;
   Buffer.contents b
-[@@ocamlformat "disable"]
 
 (* ── Scanning ── *)
 
@@ -344,14 +382,31 @@ let%fixture texts =
 
 let%test "folded matching finds what Unicode matching finds, at the same offsets" =
   let ps =
-    [ {|\p{L}+|}; {|\w+|}; {|\bcaf\p{L}\b|}; {|.{3}|}; {|[^\s]{2,4}|}; {|\S+|}; {|\W+|}; {|[—–]|};
-      {|[„“”‘’«»]|}; {|[\x{1F300}-\x{1FAFF}\x{2600}-\x{26FF}\x{2705}\x{2728}]|}; {|straße|};
-      {|[äöüß]\p{L}|}; {|\b\p{L}{4}\b|}; {|[^a-z\s]+|}; {|[^\w\s]|}; {|\s+|}; {|\d+|}; {|\b(?:і|и)\b|};
-      {|…|}; {|ł\p{L}+|} ]
+    [
+      {|\p{L}+|};
+      {|\w+|};
+      {|\bcaf\p{L}\b|};
+      {|.{3}|};
+      {|[^\s]{2,4}|};
+      {|\S+|};
+      {|\W+|};
+      {|[—–]|};
+      {|[„“”‘’«»]|};
+      {|[\x{1F300}-\x{1FAFF}\x{2600}-\x{26FF}\x{2705}\x{2728}]|};
+      {|straße|};
+      {|[äöüß]\p{L}|};
+      {|\b\p{L}{4}\b|};
+      {|[^a-z\s]+|};
+      {|[^\w\s]|};
+      {|\s+|};
+      {|\d+|};
+      {|\b(?:і|и)\b|};
+      {|…|};
+      {|ł\p{L}+|};
+    ]
   in
   let u = unicode ps texts and f = folded ps texts in
   List.length u = List.length ps && u = f
-[@@ocamlformat "disable"]
 
 let%test "what cannot fold exactly is refused, never approximated" =
   List.for_all

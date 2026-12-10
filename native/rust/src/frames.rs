@@ -168,8 +168,12 @@ fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options) -> DocOut
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.clone()),
         net_provider: Some(net.clone() as Arc<dyn NetProvider>),
-        font_ctx: Some(painting_font_context(html.chars().any(crate::style::emoji))),
-        viewport: Some(Viewport::new(*w, *h, 1.0, scheme)),
+        font_ctx: Some(painting_font_context(crate::style::faces_for(
+            std::iter::once(html.as_str()).chain(net.files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).filter_map(|(_, f)| std::str::from_utf8(f).ok())),
+        ))),
+        // At the painting scale, as a HiDPI screen: text is laid out in device pixels, so it is
+        // drawn at the size of the boxes around it.
+        viewport: Some(Viewport::new((*w as f64 * o.scale).round() as u32, (*h as f64 * o.scale).round() as u32, o.scale as f32, scheme)),
         html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
         ..Default::default()
     });
@@ -286,11 +290,18 @@ mod tests {
             crate::style::client_rect(&doc, id).unwrap()[2]
         };
         let latin = "Every word lfm's own font covers, 1234 €.";
-        assert_eq!(width(crate::style::font_context(), latin), width(painting_font_context(false), latin));
+        let system = painting_font_context(crate::style::Faces::System);
+        assert_eq!(width(crate::style::font_context(), latin), width(system.clone(), latin));
         // With a system symbol face on this machine, ↗ is drawn from it, not as lfm's empty box.
         if !crate::style::system_faces(crate::style::SYSTEM_FACES).is_empty() {
-            assert_ne!(width(crate::style::font_context(), "↗"), width(painting_font_context(false), "↗"));
+            assert_ne!(width(crate::style::font_context(), "↗"), width(system, "↗"));
         }
+        // A page lfm's font covers needs no system font; one with ↗ or 日本 does, emoji their face.
+        use crate::style::{faces_for, Faces};
+        assert!(faces_for(std::iter::once("<p>Grüße, naïve café — “quotes” 1–2 € Ελληνικά Кириллица")) == Faces::Own);
+        assert!(faces_for(["<p>Go", "a::after{content:\"↗\"}"].into_iter()) == Faces::System);
+        assert!(faces_for(std::iter::once("<p>日本")) == Faces::System);
+        assert!(faces_for(std::iter::once("<p>Launch 🚀")) == Faces::Emoji);
     }
 
     #[test]
@@ -342,6 +353,28 @@ mod tests {
 
     fn options() -> Options {
         Options { frames: true, full: false, scale: 1.0, dark: false, reduced: false, scripts: true, format: String::new() }
+    }
+
+    #[test]
+    fn at_twice_the_size_text_and_its_inline_box_are_twice_as_large_where_the_boxes_are() {
+        prefs();
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        // A 100 px block, then a link with a green background 40 px from the left.
+        let page = r#"<!doctype html><body style="margin:0;font:20px sans-serif"><div style="height:100px;background:#00c"></div><p style="margin:0 0 0 40px"><a style="background:#0c0;color:#0c0;padding:0 10px">MMMMMMMM</a>"#;
+        let width_at = |scale: f64| {
+            let o = Options { frames: false, full: true, scale, format: "png".into(), ..options() };
+            let out = one(&(page.to_string(), "https://x.dev/".to_string(), 400, 300), &net, &o);
+            let img = image::load_from_memory(&out.full_bytes).unwrap().to_rgb8();
+            // The green run: where it starts and how wide it is, on a row through the text.
+            let y = (110.0 * scale) as u32;
+            let green: Vec<u32> = (0..img.width()).filter(|&x| img.get_pixel(x, y)[1] > 150 && img.get_pixel(x, y)[0] < 60).collect();
+            (green[0], green.len() as u32)
+        };
+        let (x1, w1) = width_at(1.0);
+        let (x2, w2) = width_at(2.0);
+        assert_eq!(x1, 40);
+        assert_eq!(x2, 80);
+        assert!(w2.abs_diff(2 * w1) <= 2, "{w1} at 1x, {w2} at 2x");
     }
 
     #[test]

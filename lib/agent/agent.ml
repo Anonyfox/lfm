@@ -63,17 +63,23 @@ let shapes (h : Harness.t) =
   let obj s = match Json.of_string s with Ok (`Assoc _) -> true | _ -> false in
   let out = h.render_feedback ~text:"lfm ✓ selftest · 1 ms" in
   let empty = h.render_feedback ~text:"" in
-  obj out && Text.contains out "lfm ✓ selftest"
+  obj out
+  && Text.contains out "lfm ✓ selftest"
   && (empty = "" || empty = "{}")
-  && match h.render_block with
-     | Some b -> let s = b ~reason:"selftest has 1 error" in obj s && Text.contains s "selftest has 1 error"
-     | None -> true
-[@@ocamlformat "disable"]
+  &&
+  match h.render_block with
+  | Some b ->
+      let s = b ~reason:"selftest has 1 error" in
+      obj s && Text.contains s "selftest has 1 error"
+  | None -> true
 
 (* Installs into a throwaway home holding a setting of the user's: installed, installed again with
    no change, then removed, leaving the user's setting and nothing of lfm. *)
 let%fixture in_home ?(prepare = ignore) id f =
-  let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-home-%d-%s" (Unix.getpid ()) id) in
+  let home =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "lfm-home-%d-%s" (Unix.getpid ()) id)
+  in
   Fun.protect
     ~finally:(fun () ->
       (try Unix.chmod (Filename.concat home ".codex") 0o755 with Unix.Unix_error _ -> ());
@@ -84,20 +90,32 @@ let%fixture in_home ?(prepare = ignore) id f =
       Harness.with_home home (fun () ->
           prepare home;
           f home))
-[@@ocamlformat "disable"]
 
 let round_trip (h : Harness.t) =
-  let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-selftest-%d-%s" (Unix.getpid ()) h.id) in
+  let home =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "lfm-selftest-%d-%s" (Unix.getpid ()) h.id)
+  in
   Fun.protect
     ~finally:(fun () -> Fs.rm_rf home)
     (fun () ->
       Fs.rm_rf home;
       Harness.with_home home @@ fun () ->
-      let user = [ ".claude/settings.json"; ".codex/hooks.json"; ".gemini/settings.json"; ".cursor/hooks.json" ] in
+      let user =
+        [
+          ".claude/settings.json";
+          ".codex/hooks.json";
+          ".gemini/settings.json";
+          ".cursor/hooks.json";
+        ]
+      in
       List.iter (fun rel -> Harness.write_file (Filename.concat home rel) "{\"theirs\": 1}\n") user;
       Harness.write_file (Filename.concat home ".vibe/hooks.toml") "[[hooks]]\nname = \"theirs\"\n";
       let codex_config =
-        "model = \"theirs\"\n\n[hooks.state]\n\n[hooks.state.\"elsewhere:post_tool_use:0:0\"]\ntrusted_hash = \"sha256:theirs\"\n"
+        "model = \"theirs\"\n\n\
+         [hooks.state]\n\n\
+         [hooks.state.\"elsewhere:post_tool_use:0:0\"]\n\
+         trusted_hash = \"sha256:theirs\"\n"
       in
       Harness.write_file (Filename.concat home ".codex/config.toml") codex_config;
       let first = h.install () in
@@ -105,12 +123,18 @@ let round_trip (h : Harness.t) =
       let on = h.status () in
       let removed = h.uninstall () in
       let kept =
-        List.for_all (fun rel -> match Fs.read (Filename.concat home rel) with Some t -> Text.contains t "theirs" | None -> true) (user @ [ ".vibe/hooks.toml" ])
+        List.for_all
+          (fun rel ->
+            match Fs.read (Filename.concat home rel) with
+            | Some t -> Text.contains t "theirs"
+            | None -> true)
+          (user @ [ ".vibe/hooks.toml" ])
       in
       (* Codex's trust lines go with the hooks: its config is as it was, byte for byte. *)
       let config_back = Fs.read (Filename.concat home ".codex/config.toml") = Some codex_config in
-      first.changed && (not second.changed) && on && removed.changed && (not (h.status ())) && kept && config_back)
-[@@ocamlformat "disable"]
+      first.changed && (not second.changed) && on && removed.changed
+      && (not (h.status ()))
+      && kept && config_back)
 
 let selftest (h : Harness.t) =
   (try shapes h with _ -> false) && try round_trip h with _ -> false

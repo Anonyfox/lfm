@@ -26,7 +26,7 @@ val warm_light : t -> bool
 val chroma : t -> float
 
 val hue : t -> float
-(** OKLCH hue in degrees, [0, 360). *)
+(** OKLCH hue in degrees, from 0 up to 360 (exclusive). *)
 
 val distance : t -> t -> float
 (** Euclidean in OKLab, alpha ignored. *)

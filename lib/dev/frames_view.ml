@@ -108,7 +108,8 @@ let view ~output ~pages path =
     String.concat ""
       (List.map
          (fun p ->
-           Printf.sprintf {|<a href="%s"%s>%s</a>|} (esc (href p))
+           Printf.sprintf {|<a href="%s"%s>%s</a>|}
+             (esc (href p))
              (if p = path then " aria-current=page" else "")
              (esc p))
          pages)
@@ -117,31 +118,38 @@ let view ~output ~pages path =
   let page ?(open_ = false) body =
     Printf.sprintf
       {|<!doctype html><html lang=en><meta charset=utf-8><title>lfm dev · frames · %s</title><style>%s</style><h1>Frames of %s</h1><p>The whole page, then the page as a visitor scrolls it, half a screen at a time, at phone, tablet and desktop width. <a href="%s">The page</a> · <a href="/_dev/">Findings</a></p><details%s><summary>All pages (%d)</summary><nav aria-label=Pages>%s</nav></details>%s|}
-      (esc path) style (esc path) (esc (Http.encode path))
+      (esc path) style (esc path)
+      (esc (Http.encode path))
       (if open_ then " open" else "")
       (List.length pages) nav body
   in
   match frames ~output path with
-  | Error e -> Error (page ~open_:true (Printf.sprintf "<p>%s Pick one of the pages above.</p>" (esc e)))
+  | Error e ->
+      Error (page ~open_:true (Printf.sprintf "<p>%s Pick one of the pages above.</p>" (esc e)))
   | Ok all ->
       let col ((w, h), (f : Paint.frames)) =
         (* Shown at half size: a desktop frame stays readable beside the phone's. *)
-        Printf.sprintf {|<div class=col><h2>%d×%d · %d frames</h2>%s%s</div>|} w h (List.length f.shots)
+        Printf.sprintf {|<div class=col><h2>%d×%d · %d frames</h2>%s%s</div>|} w h
+          (List.length f.shots)
           (match f.full with
-           | Some x ->
-               Printf.sprintf {|<a href="%s?w=%d&amp;full=1"><img src="%s?w=%d&amp;full=1" width=%d height=%d alt="%s at %d×%d, the whole page" loading=lazy></a>|}
-                 (esc (href path)) w (esc (href path)) w (w / 2) (x.height / 2) (esc path) w h
-           | None -> "")
+          | Some x ->
+              Printf.sprintf
+                {|<a href="%s?w=%d&amp;full=1"><img src="%s?w=%d&amp;full=1" width=%d height=%d alt="%s at %d×%d, the whole page" loading=lazy></a>|}
+                (esc (href path))
+                w
+                (esc (href path))
+                w (w / 2) (x.height / 2) (esc path) w h
+          | None -> "")
           (String.concat ""
              (List.mapi
                 (fun k (scroll, _) ->
                   Printf.sprintf
                     {|<img src="%s?w=%d&amp;k=%d" width=%d height=%d alt="%s at %d×%d from %.0f px" loading=lazy>|}
-                    (esc (href path)) w k (w / 2) (h / 2) (esc path) w h scroll)
+                    (esc (href path))
+                    w k (w / 2) (h / 2) (esc path) w h scroll)
                 f.shots))
       in
       Ok (page (Printf.sprintf "<div class=cols>%s</div>" (String.concat "" (List.map col all))))
-[@@ocamlformat "disable"]
 
 (* ── Tests ── *)
 

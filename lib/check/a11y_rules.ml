@@ -78,9 +78,22 @@ let input_type d i = lower_trim (attr d i "type")
 (* ── a11y.images ── *)
 
 let generic_alt =
-  [ "image"; "picture"; "photo"; "photograph"; "graphic"; "img"; "icon"; "illustration";
-    "placeholder"; "untitled"; "bild"; "foto"; "grafik"; "abbildung" ]
-[@@ocamlformat "disable"]
+  [
+    "image";
+    "picture";
+    "photo";
+    "photograph";
+    "graphic";
+    "img";
+    "icon";
+    "illustration";
+    "placeholder";
+    "untitled";
+    "bild";
+    "foto";
+    "grafik";
+    "abbildung";
+  ]
 
 (* A file name ("hero.jpg") or a camera's ("IMG_2041", "DSC 0042"). *)
 let file_like alt =

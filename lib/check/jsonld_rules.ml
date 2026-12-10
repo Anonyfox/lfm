@@ -89,9 +89,18 @@ type node = {
 type facts = { blocks : (int * Json.t list * Ld.finding list) list; nodes : node list }
 
 let related_props =
-  [ "parentOrganization"; "subOrganization"; "memberOf"; "member"; "affiliation"; "funder";
-    "sponsor"; "brand"; "manufacturer"; "department" ]
-[@@ocamlformat "disable"]
+  [
+    "parentOrganization";
+    "subOrganization";
+    "memberOf";
+    "member";
+    "affiliation";
+    "funder";
+    "sponsor";
+    "brand";
+    "manufacturer";
+    "department";
+  ]
 
 let schema name = [ "http://schema.org/" ^ name; "https://schema.org/" ^ name ]
 let is_prop key names = List.exists (fun n -> List.mem key (schema n)) names
@@ -323,10 +332,25 @@ let identities c =
     (Ctx.Fact.get c fact).nodes
 
 let page_types =
-  [ "AboutPage"; "CheckoutPage"; "CollectionPage"; "ContactPage"; "FAQPage"; "ImageGallery"; "ItemPage";
-    "MediaGallery"; "MedicalWebPage"; "ProfilePage"; "QAPage"; "RealEstateListing"; "SearchResultsPage";
-    "VideoGallery"; "WebPage"; "Article"; "BlogPosting" ]
-[@@ocamlformat "disable"]
+  [
+    "AboutPage";
+    "CheckoutPage";
+    "CollectionPage";
+    "ContactPage";
+    "FAQPage";
+    "ImageGallery";
+    "ItemPage";
+    "MediaGallery";
+    "MedicalWebPage";
+    "ProfilePage";
+    "QAPage";
+    "RealEstateListing";
+    "SearchResultsPage";
+    "VideoGallery";
+    "WebPage";
+    "Article";
+    "BlogPosting";
+  ]
 
 (* Each dateModified the page's own document states (WebPage, Article and kin): what sitemap lastmod
    must agree with. *)

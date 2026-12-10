@@ -85,9 +85,9 @@ let import ~add ~today ~batch ~line ~fetched (imp : R.import) =
   date_window ~add ~today ~label:"Imported" ~batch ~line (Some imp.date);
   match fetched with
   | Some f when f > imp.date ->
-      add substance line "Fetched after it was imported." "Keep the original fetch date and use the actual import date."
+      add substance line "Fetched after it was imported."
+        "Keep the original fetch date and use the actual import date."
   | _ -> ()
-[@@ocamlformat "disable"]
 
 (* ── One layer's own files ── *)
 
@@ -144,15 +144,17 @@ let sequence ~add entries =
   List.iteri
     (fun k ((id : R.Id.t), line) ->
       if Hashtbl.mem seen id then
-        add format line (R.Id.to_string id ^ " is used twice.")
+        add format line
+          (R.Id.to_string id ^ " is used twice.")
           "IDs are never reused; give the later entry the next free number."
       else if id.n <> k + 1 then
         add format line
-          (Printf.sprintf "Expected %s here, found %s." (R.Id.to_string (R.Id.make id.layer id.kind (k + 1))) (R.Id.to_string id))
+          (Printf.sprintf "Expected %s here, found %s."
+             (R.Id.to_string (R.Id.make id.layer id.kind (k + 1)))
+             (R.Id.to_string id))
           "IDs continue without gaps across batches and are never renumbered once cited.";
       Hashtbl.replace seen id ())
     entries
-[@@ocamlformat "disable"]
 
 (* A quote compared case- and spacing-blind: reposts differ in little more. *)
 let quote_key q =
@@ -175,28 +177,38 @@ let own_voices ~add ~today (v : R.voices) =
       (* An import keeps its original fetch date, outside the batch that imported it. *)
       let batch =
         match e.imported with
-        | Some imp -> import ~add ~today ~batch:e.batch ~line:e.line ~fetched:e.fetched imp; None
+        | Some imp ->
+            import ~add ~today ~batch:e.batch ~line:e.line ~fetched:e.fetched imp;
+            None
         | None -> e.batch
       in
       dates ~add ~today ~batch ~line:e.line ~posted:(Option.map fst e.posted) ~fetched:e.fetched;
       (match placeholder (String.concat " " [ e.quote; e.platform; e.place; e.url ]) with
-      | Some p -> add substance e.line ("Template placeholder " ^ p ^ " left in an entry.") "Replace it with the real text or source, or remove the entry."
+      | Some p ->
+          add substance e.line
+            ("Template placeholder " ^ p ^ " left in an entry.")
+            "Replace it with the real text or source, or remove the entry."
       | None -> ());
       made_up ~add ~line:e.line e.url;
       let key = quote_key e.quote in
       if key <> "" then
         match Hashtbl.find_opt quotes key with
-        | Some first -> add substance e.line ("Same quote as " ^ R.Id.to_string first ^ ".") "Keep the original source once; reposts are not new voices."
+        | Some first ->
+            add substance e.line
+              ("Same quote as " ^ R.Id.to_string first ^ ".")
+              "Keep the original source once; reposts are not new voices."
         | None -> Hashtbl.replace quotes key e.id)
     v.entries;
   sequence ~add (List.map (fun (e : R.voice) -> (e.id, e.line)) v.entries);
   List.iter
     (fun (b : R.batch) ->
       match placeholder (String.concat " " [ b.queries; b.unreachable; trigger b ]) with
-      | Some p -> add substance b.line ("Template placeholder " ^ p ^ " left in a batch heading.") "Write the actual queries and unreachable platforms."
+      | Some p ->
+          add substance b.line
+            ("Template placeholder " ^ p ^ " left in a batch heading.")
+            "Write the actual queries and unreachable platforms."
       | None -> ())
     v.batches
-[@@ocamlformat "disable"]
 
 let own_competitors ~add ~today (c : R.competitors) =
   let urls = Hashtbl.create 32 in
@@ -204,48 +216,63 @@ let own_competitors ~add ~today (c : R.competitors) =
     (fun (p : R.peer) ->
       let batch =
         match p.imported with
-        | Some imp -> import ~add ~today ~batch:p.batch ~line:p.line ~fetched:p.fetched imp; None
+        | Some imp ->
+            import ~add ~today ~batch:p.batch ~line:p.line ~fetched:p.fetched imp;
+            None
         | None -> p.batch
       in
       dates ~add ~today ~batch ~line:p.line ~posted:None ~fetched:p.fetched;
       (match List.filter (fun f -> not (List.mem_assoc f p.facts)) R.peer_fields with
       | [] -> ()
       | missing ->
-          add format p.line (Printf.sprintf "%s lacks %s." (R.Id.to_string p.id) (String.concat ", " missing))
-            "Record every fact on its own \"- Fact: value\" line; write none when the page shows nothing.");
+          add format p.line
+            (Printf.sprintf "%s lacks %s." (R.Id.to_string p.id) (String.concat ", " missing))
+            "Record every fact on its own \"- Fact: value\" line; write none when the page shows \
+             nothing.");
       (match placeholder (String.concat " " (p.name :: p.url :: List.map snd p.facts)) with
-      | Some ph -> add substance p.line ("Template placeholder " ^ ph ^ " left in an entry.") "Replace it with what the page shows."
+      | Some ph ->
+          add substance p.line
+            ("Template placeholder " ^ ph ^ " left in an entry.")
+            "Replace it with what the page shows."
       | None -> ());
       made_up ~add ~line:p.line p.url;
       let key = url_key p.url in
       match Hashtbl.find_opt urls key with
       | Some first ->
-          add substance p.line ("Same page as " ^ R.Id.to_string first ^ ".")
-            "Analyze each competitor once; later changes belong in an ongoing batch as a new entry only if the page changed."
+          add substance p.line
+            ("Same page as " ^ R.Id.to_string first ^ ".")
+            "Analyze each competitor once; later changes belong in an ongoing batch as a new entry \
+             only if the page changed."
       | None -> Hashtbl.replace urls key p.id)
     c.entries;
   sequence ~add (List.map (fun (p : R.peer) -> (p.id, p.line)) c.entries);
   match List.rev c.entries with
   | [] -> ()
   | last :: _ ->
-      if c.grid = [] then
-        add format last.line "Peers without a grid."
-          "Add \"### Grid after this batch\" with one | Fact | Value | Peers | row per value."
-      else (
-        let sums = Hashtbl.create 10 in
-        List.iter (fun (r : R.grid_row) -> Hashtbl.replace sums r.column (r.peers + Option.value ~default:0 (Hashtbl.find_opt sums r.column))) c.grid;
-        let n = List.length c.entries in
-        List.iter
-          (fun f ->
-            let s = Option.value ~default:0 (Hashtbl.find_opt sums f) in
-            if s <> n then
-              add substance c.grid_line (Printf.sprintf "Grid counts %d peers for %s; the file has %d." s f n)
-                "Recount the grid across all peers after every batch.")
-          R.peer_fields);
+      (if c.grid = [] then
+         add format last.line "Peers without a grid."
+           "Add \"### Grid after this batch\" with one | Fact | Value | Peers | row per value."
+       else
+         let sums = Hashtbl.create 10 in
+         List.iter
+           (fun (r : R.grid_row) ->
+             Hashtbl.replace sums r.column
+               (r.peers + Option.value ~default:0 (Hashtbl.find_opt sums r.column)))
+           c.grid;
+         let n = List.length c.entries in
+         List.iter
+           (fun f ->
+             let s = Option.value ~default:0 (Hashtbl.find_opt sums f) in
+             if s <> n then
+               add substance c.grid_line
+                 (Printf.sprintf "Grid counts %d peers for %s; the file has %d." s f n)
+                 "Recount the grid across all peers after every batch.")
+           R.peer_fields);
       if String.trim c.baseline = "" then
-        add format last.line "Peers without a baseline." "Add \"### Baseline\" with one paragraph naming the most frequent value per fact.";
-      if c.gaps = [] then add format last.line "Peers without gaps." "Add \"### Gaps\" listing values no peer uses."
-[@@ocamlformat "disable"]
+        add format last.line "Peers without a baseline."
+          "Add \"### Baseline\" with one paragraph naming the most frequent value per fact.";
+      if c.gaps = [] then
+        add format last.line "Peers without gaps." "Add \"### Gaps\" listing values no peer uses."
 
 (* A layer read from its texts: the parse, and the findings of its own files. *)
 let read ~today ~layer ~dir ?voices ?competitors () =
@@ -313,25 +340,41 @@ let nearest s has = List.find_opt has (s.page :: Option.to_list s.site)
 (* Balance, minimums and cross-layer duplicates of the research one page stands on. *)
 let stands_on stack =
   let findings = ref [] in
-  let add rule file line message hint = findings := finding rule file line message hint :: !findings in
+  let add rule file line message hint =
+    findings := finding rule file line message hint :: !findings
+  in
   let waived = shortfalls stack <> [] in
-  let voices = List.concat_map (fun l -> match l.voices with Some v -> v.entries | None -> []) (layers stack) in
-  let peers = List.concat_map (fun l -> match l.competitors with Some c -> c.entries | None -> []) (layers stack) in
+  let voices =
+    List.concat_map (fun l -> match l.voices with Some v -> v.entries | None -> []) (layers stack)
+  in
+  let peers =
+    List.concat_map
+      (fun l -> match l.competitors with Some c -> c.entries | None -> [])
+      (layers stack)
+  in
   let page = stack.page in
   (* A page repeating its site's research. *)
   (match stack.site with
   | Some site ->
       let quotes = Hashtbl.create 64 and urls = Hashtbl.create 32 in
-      Option.iter (fun (v : R.voices) -> List.iter (fun (e : R.voice) -> Hashtbl.replace quotes (quote_key e.quote) e.id) v.entries) site.voices;
-      Option.iter (fun (c : R.competitors) -> List.iter (fun (p : R.peer) -> Hashtbl.replace urls (url_key p.url) p.id) c.entries) site.competitors;
+      Option.iter
+        (fun (v : R.voices) ->
+          List.iter (fun (e : R.voice) -> Hashtbl.replace quotes (quote_key e.quote) e.id) v.entries)
+        site.voices;
+      Option.iter
+        (fun (c : R.competitors) ->
+          List.iter (fun (p : R.peer) -> Hashtbl.replace urls (url_key p.url) p.id) c.entries)
+        site.competitors;
       Option.iter
         (fun (v : R.voices) ->
           List.iter
             (fun (e : R.voice) ->
               match Hashtbl.find_opt quotes (quote_key e.quote) with
               | Some id when quote_key e.quote <> "" ->
-                  add substance (voices_path page) e.line ("Same quote as " ^ R.Id.to_string id ^ " of the site.")
-                    "The site's research already holds it, and every page stands on it; remove it here."
+                  add substance (voices_path page) e.line
+                    ("Same quote as " ^ R.Id.to_string id ^ " of the site.")
+                    "The site's research already holds it, and every page stands on it; remove it \
+                     here."
               | _ -> ())
             v.entries)
         page.voices;
@@ -341,8 +384,10 @@ let stands_on stack =
             (fun (p : R.peer) ->
               match Hashtbl.find_opt urls (url_key p.url) with
               | Some id ->
-                  add substance (competitors_path page) p.line ("Same page as " ^ R.Id.to_string id ^ " of the site.")
-                    "The site's research already analyzes it, and every page stands on it; remove it here."
+                  add substance (competitors_path page) p.line
+                    ("Same page as " ^ R.Id.to_string id ^ " of the site.")
+                    "The site's research already analyzes it, and every page stands on it; remove \
+                     it here."
               | None -> ())
             c.entries)
         page.competitors
@@ -360,20 +405,27 @@ let stands_on stack =
           let k = Utf8.lowercase e.platform in
           Hashtbl.replace platforms k (1 + Option.value ~default:0 (Hashtbl.find_opt platforms k));
           match e.posted with
-          | Some (d, `Day) -> incr dated; Hashtbl.replace days d (1 + Option.value ~default:0 (Hashtbl.find_opt days d))
+          | Some (d, `Day) ->
+              incr dated;
+              Hashtbl.replace days d (1 + Option.value ~default:0 (Hashtbl.find_opt days d))
           | _ -> ())
         voices;
       let total = List.length voices and np = Hashtbl.length platforms in
       if (total < R.min_voices || np < R.min_platforms) && not waived then
         add balance file line
-          (Printf.sprintf "%d voices from %d platforms; the research this page stands on needs %d from %d." total np R.min_voices R.min_platforms)
-          "Collect more, preferring platforms not yet covered, or add \"\xc2\xb7 shortfall: <what and why>\" to the batch heading.";
+          (Printf.sprintf
+             "%d voices from %d platforms; the research this page stands on needs %d from %d." total
+             np R.min_voices R.min_platforms)
+          "Collect more, preferring platforms not yet covered, or add \"\xc2\xb7 shortfall: <what \
+           and why>\" to the batch heading.";
       if total >= 10 then
         List.iter
           (fun (name, n) ->
             if n * 5 > total * 2 then
               add balance file line
-                (Printf.sprintf "%d of %d voices (%d%%) come from %s." n total (100 * n / total) name)
+                (Printf.sprintf "%d of %d voices (%d%%) come from %s." n total
+                   (100 * n / total)
+                   name)
                 "Keep any one platform at or below 40% so one corner of the market cannot dominate.")
           (List.sort compare (List.of_seq (Hashtbl.to_seq platforms)));
       if !dated >= 10 then
@@ -381,13 +433,15 @@ let stands_on stack =
           (fun (d, n) ->
             if n * 10 > !dated * 3 then
               add balance file line
-                (Printf.sprintf "%d of %d dated voices were posted on %s." n !dated (Day.to_string d))
+                (Printf.sprintf "%d of %d dated voices were posted on %s." n !dated
+                   (Day.to_string d))
                 "One thread or campaign dominates; spread across sources and time.")
           (List.sort compare (List.of_seq (Hashtbl.to_seq days))));
   (match nearest stack (fun l -> cbatches l <> []) with
   | Some at when List.length peers < R.min_peers && not waived ->
       add balance (competitors_path at) (List.hd (cbatches at)).line
-        (Printf.sprintf "%d peers; the research this page stands on needs %d." (List.length peers) R.min_peers)
+        (Printf.sprintf "%d peers; the research this page stands on needs %d." (List.length peers)
+           R.min_peers)
         "Add pages the buyer compares against, including some that rank in search."
   | _ -> ());
   (* Design needs both files: research with one side filled is reported at the empty side. *)
@@ -398,7 +452,6 @@ let stands_on stack =
     add balance (voices_path page) 1 "Competitors are analyzed but no voice is collected yet."
       "Collect verbatim buyer voices; design needs both files.";
   List.rev !findings
-[@@ocamlformat "disable"]
 
 (* ── The summary ── *)
 
@@ -425,8 +478,16 @@ let mino l =
 
 let summary stack =
   let layers = layers stack in
-  let voices = List.concat_map (fun (l : layer) -> match l.voices with Some v -> v.entries | None -> []) layers in
-  let peers = List.concat_map (fun (l : layer) -> match l.competitors with Some c -> c.entries | None -> []) layers in
+  let voices =
+    List.concat_map
+      (fun (l : layer) -> match l.voices with Some v -> v.entries | None -> [])
+      layers
+  in
+  let peers =
+    List.concat_map
+      (fun (l : layer) -> match l.competitors with Some c -> c.entries | None -> [])
+      layers
+  in
   let batches =
     List.concat_map
       (fun (l : layer) ->
@@ -460,7 +521,6 @@ let summary stack =
     recent = List.length (List.filter recent posted);
     latest = maxo (List.map (fun (b : R.batch) -> b.date) batches);
   }
-[@@ocamlformat "disable"]
 
 (* ── Tests (Go lfm's research tests, carried over) ── *)
 
@@ -540,16 +600,25 @@ let%test "valid files parse with no problem, quotes kept verbatim, the summary c
   let v, vp = R.parse_voices good_voices and c, cp = R.parse_competitors good_competitors in
   let ds, s, _ = check ~voices:good_voices ~competitors:good_competitors () in
   vp = [] && cp = []
-  && List.length v.batches = 1 && List.length v.entries = 2
-  && (List.hd v.entries).platform = "Reddit" && (List.hd v.entries).place = "r/nightshift"
-  && (List.hd v.entries).quote = "Blackout curtains changed my life.\n\n### This line is part of the quote \xc2\xb7 not a heading"
-  && (List.nth v.entries 1).posted = None && (List.nth v.entries 1).observer <> ""
+  && List.length v.batches = 1
+  && List.length v.entries = 2
+  && (List.hd v.entries).platform = "Reddit"
+  && (List.hd v.entries).place = "r/nightshift"
+  && (List.hd v.entries).quote
+     = "Blackout curtains changed my life.\n\n\
+        ### This line is part of the quote \xc2\xb7 not a heading"
+  && (List.nth v.entries 1).posted = None
+  && (List.nth v.entries 1).observer <> ""
   && (List.hd v.batches).unreachable = "Instagram (login wall)"
-  && List.length c.entries = 1 && List.length c.grid = 10 && c.baseline <> "" && List.length c.gaps = 1
+  && List.length c.entries = 1
+  && List.length c.grid = 10
+  && c.baseline <> ""
+  && List.length c.gaps = 1
   && List.assoc "Price" (List.hd c.entries).facts = "subscription"
   && List.for_all (fun (d : Diagnostic.t) -> d.rule = Rule.id balance) ds
-  && s.voices = 2 && s.peers = 1 && List.length s.platforms = 2 && s.dated = 1 && s.recent = 1
-[@@ocamlformat "disable"]
+  && s.voices = 2 && s.peers = 1
+  && List.length s.platforms = 2
+  && s.dated = 1 && s.recent = 1
 
 let%test "CRLF line endings are read like LF" =
   snd (R.parse_voices (Text.replace_all good_voices ~sub:"\n" ~by:"\r\n")) = []
@@ -579,12 +648,12 @@ let%test "every format defect is named" =
        [
          (replace c "- Tone: calm\n" "", "lacks Tone");
          (replace c "- Tone: calm" "- Mood: calm", "Unknown peer fact");
-         (replace c "- Palette: navy, white" "- Palette: navy \xc2\xb7 Type: sans", "also holds Type");
+         ( replace c "- Palette: navy, white" "- Palette: navy \xc2\xb7 Type: sans",
+           "also holds Type" );
          (replace c "| Tone | calm | 1 |" "| Tone | calm | one |", "Grid row");
          (replace c "Navy app pages that promise better sleep.\n" "", "without a baseline");
          (replace c "https://www.sleepnights.app/" "example.com", "not an absolute web URL");
        ]
-[@@ocamlformat "disable"]
 
 let%test "implausible entries are named" =
   let v = good_voices and c = good_competitors in
@@ -595,45 +664,72 @@ let%test "implausible entries are named" =
       (Some (replace v "posted 2026-03-02" "posted 2026-10-19"), None, "Posted after it was fetched");
       (Some (replace v "fetched 2026-10-18" "fetched 2025-01-01"), None, "outside its batch");
       (Some (replace v "> POV: you're asleep" "> <exact text>"), None, "placeholder");
-      ( Some (replace v "> POV: you're asleep at 3pm and the doorbell rings"
-                "> Blackout curtains changed my life.\n>\n> ### This line is part of the quote \xc2\xb7 not a heading"),
-        None, "Same quote as V001" );
-      (None, Some (replace c "| Tone | calm | 1 |" "| Tone | calm | 3 |"), "Grid counts 3 peers for Tone");
+      ( Some
+          (replace v "> POV: you're asleep at 3pm and the doorbell rings"
+             "> Blackout curtains changed my life.\n\
+              >\n\
+              > ### This line is part of the quote \xc2\xb7 not a heading"),
+        None,
+        "Same quote as V001" );
+      ( None,
+        Some (replace c "| Tone | calm | 1 |" "| Tone | calm | 3 |"),
+        "Grid counts 3 peers for Tone" );
     ]
-[@@ocamlformat "disable"]
 
 let%fixture voices_of ~platform ~posted n =
   let b = Buffer.create 4096 in
-  Buffer.add_string b "# Human voices: X\n\n## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"x\" \xc2\xb7 unreachable: none\n\n";
+  Buffer.add_string b
+    "# Human voices: X\n\n\
+     ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"x\" \xc2\xb7 unreachable: none\n\n";
   for i = 1 to n do
-    Printf.bprintf b "### V%03d \xc2\xb7 %s \xc2\xb7 buyer \xc2\xb7 posted %s \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n> voice number %d\n<https://www.forum-espresso.net/%d>\n\n"
+    Printf.bprintf b
+      "### V%03d \xc2\xb7 %s \xc2\xb7 buyer \xc2\xb7 posted %s \xc2\xb7 fetched 2026-10-17 \
+       \xc2\xb7 via fetch\n\
+       > voice number %d\n\
+       <https://www.forum-espresso.net/%d>\n\n"
       i (platform i) (posted i) i i
   done;
   Buffer.contents b
-[@@ocamlformat "disable"]
 
 let%test "balance: minimums, a dominant platform and a dominant day, across all batches" =
-  let text = voices_of ~platform:(fun i -> if i > 15 then "Forum" else "Reddit") ~posted:(fun _ -> "2026-05-01") 20 in
-  let ongoing = replace text "\xc2\xb7 from zero \xc2\xb7" "\xc2\xb7 ongoing: new reviews \xc2\xb7" in
+  let text =
+    voices_of
+      ~platform:(fun i -> if i > 15 then "Forum" else "Reddit")
+      ~posted:(fun _ -> "2026-05-01")
+      20
+  in
+  let ongoing =
+    replace text "\xc2\xb7 from zero \xc2\xb7" "\xc2\xb7 ongoing: new reviews \xc2\xb7"
+  in
   List.for_all
     (fun t ->
       let r = check ~voices:t () in
-      found r balance "20 voices from 2 platforms" && found r balance "come from reddit" && found r balance "posted on 2026-05-01")
+      found r balance "20 voices from 2 platforms"
+      && found r balance "come from reddit"
+      && found r balance "posted on 2026-05-01")
     [ text; ongoing ]
-[@@ocamlformat "disable"]
 
 let%test "both files are needed, and a fetch tomorrow in UTC is today somewhere" =
   let voices =
-    "# Human voices: X\n\n## Batch 2026-10-18 \xc2\xb7 ongoing: launch \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: none\n\n\
-     ### V001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted 2026-10-01 \xc2\xb7 fetched 2026-10-18 \xc2\xb7 via fetch\n> a voice\n<https://www.forum-espresso.net/1>\n"
+    "# Human voices: X\n\n\
+     ## Batch 2026-10-18 \xc2\xb7 ongoing: launch \xc2\xb7 queries: \"q\" \xc2\xb7 unreachable: \
+     none\n\n\
+     ### V001 \xc2\xb7 Reddit \xc2\xb7 buyer \xc2\xb7 posted 2026-10-01 \xc2\xb7 fetched \
+     2026-10-18 \xc2\xb7 via fetch\n\
+     > a voice\n\
+     <https://www.forum-espresso.net/1>\n"
   in
   let late = Option.get (Day.of_ymd 2026 10 17) in
   let r = check ~today:late ~voices ~competitors:"# Competitor analysis: X\n" () in
   (not (found r substance "future"))
   && found r balance "no competitor"
-  && found (check ~today:late ~competitors:"# Competitor analysis: X\n\n## Batch 2026-10-18 \xc2\xb7 from zero\n" ()) balance "0 peers"
-  && found (check ~today:late ~voices:(Text.replace_all voices ~sub:"2026-10-18" ~by:"2026-10-20") ()) substance "future"
-[@@ocamlformat "disable"]
+  && found
+       (check ~today:late
+          ~competitors:"# Competitor analysis: X\n\n## Batch 2026-10-18 \xc2\xb7 from zero\n" ())
+       balance "0 peers"
+  && found
+       (check ~today:late ~voices:(Text.replace_all voices ~sub:"2026-10-18" ~by:"2026-10-20") ())
+       substance "future"
 
 let%test "the files lfm init writes are clean and empty" =
   let ds, s, _ =
@@ -644,17 +740,22 @@ let%test "the files lfm init writes are clean and empty" =
 let%test "a year, an adjacent author and a named shortfall" =
   let t = replace good_voices "posted 2026-03-02" "posted 2021" in
   let t = replace t "\xc2\xb7 creator \xc2\xb7" "\xc2\xb7 adjacent \xc2\xb7" in
-  let t = replace t "unreachable: Instagram (login wall)" "unreachable: Instagram (login wall) \xc2\xb7 shortfall: niche has few public voices" in
+  let t =
+    replace t "unreachable: Instagram (login wall)"
+      "unreachable: Instagram (login wall) \xc2\xb7 shortfall: niche has few public voices"
+  in
   let v, ps = R.parse_voices t in
-  ps = [] && Option.map snd (List.hd v.entries).posted = Some `Year && (List.hd v.batches).shortfall = "niche has few public voices"
+  ps = []
+  && Option.map snd (List.hd v.entries).posted = Some `Year
+  && (List.hd v.batches).shortfall = "niche has few public voices"
   && (not (found (check ~voices:t ()) balance "needs"))
   && not (found (check ~voices:(replace t "posted 2021" "posted 2026-10") ()) substance "")
-[@@ocamlformat "disable"]
 
 let%test "a shortfall in either file waives both minimums, and the summary shows it" =
   List.for_all
     (fun mode ->
-      let v = Text.replace_all good_voices ~sub:"from zero" ~by:mode and c = Text.replace_all good_competitors ~sub:"from zero" ~by:mode in
+      let v = Text.replace_all good_voices ~sub:"from zero" ~by:mode
+      and c = Text.replace_all good_competitors ~sub:"from zero" ~by:mode in
       let r = check ~voices:v ~competitors:c () in
       found r balance "2 voices" && found r balance "1 peers"
       && List.for_all
@@ -662,60 +763,101 @@ let%test "a shortfall in either file waives both minimums, and the summary shows
              let note = "only two public discussions" in
              let add t =
                String.split_on_char '\n' t
-               |> List.fold_left (fun (acc, done_) l -> if (not done_) && String.starts_with ~prefix:"## Batch " l then (acc @ [ l ^ " \xc2\xb7 shortfall: " ^ note ], true) else (acc @ [ l ], done_)) ([], false)
+               |> List.fold_left
+                    (fun (acc, done_) l ->
+                      if (not done_) && String.starts_with ~prefix:"## Batch " l then
+                        (acc @ [ l ^ " \xc2\xb7 shortfall: " ^ note ], true)
+                      else (acc @ [ l ], done_))
+                    ([], false)
                |> fst |> String.concat "\n"
              in
-             let voices = if waive_voices then add v else v and competitors = if waive_voices then c else add c in
-             let (_, s, _) as r = check ~voices ~competitors () in
+             let voices = if waive_voices then add v else v
+             and competitors = if waive_voices then c else add c in
+             let ((_, s, _) as r) = check ~voices ~competitors () in
              (not (found r balance "needs")) && s.shortfalls = [ note ])
            [ true; false ])
     [ "from zero"; "ongoing: refresh" ]
-[@@ocamlformat "disable"]
 
 let%test "imports keep their original fetch date and are counted" =
-  let v = replace good_voices "fetched 2026-10-18" "fetched 2025-01-01" ^ "Imported: 2026-10-17 from home V014\n" in
-  let c = replace (replace good_competitors "fetched 2026-10-17" "fetched 2025-01-01") "- Opening:" "Imported: 2026-10-17 from home P003\n- Opening:" in
-  let (_, s, l) as r = check ~voices:v ~competitors:c () in
-  (not (found r format "")) && (not (found r substance "outside its batch"))
+  let v =
+    replace good_voices "fetched 2026-10-18" "fetched 2025-01-01"
+    ^ "Imported: 2026-10-17 from home V014\n"
+  in
+  let c =
+    replace
+      (replace good_competitors "fetched 2026-10-17" "fetched 2025-01-01")
+      "- Opening:" "Imported: 2026-10-17 from home P003\n- Opening:"
+  in
+  let ((_, s, l) as r) = check ~voices:v ~competitors:c () in
+  (not (found r format ""))
+  && (not (found r substance "outside its batch"))
   && s.voices = 2 && s.peers = 1
-  && (match l.voices with Some vs -> (match (List.nth vs.entries 1).imported with Some i -> i.origin = "home V014" | None -> false) | None -> false)
+  && (match l.voices with
+    | Some vs -> (
+        match (List.nth vs.entries 1).imported with
+        | Some i -> i.origin = "home V014"
+        | None -> false)
+    | None -> false)
   && List.for_all
        (fun (a, b, want) -> found (check ~voices:(replace v a b) ~competitors:c ()) substance want)
        [
          ("Imported: 2026-10-17", "Imported: 2026-12-01", "future");
          ("Imported: 2026-10-17", "Imported: 2024-01-01", "Fetched after");
-         ("> POV: you're asleep at 3pm and the doorbell rings", "> Blackout curtains changed my life.\n>\n> ### This line is part of the quote \xc2\xb7 not a heading", "Same quote");
+         ( "> POV: you're asleep at 3pm and the doorbell rings",
+           "> Blackout curtains changed my life.\n\
+            >\n\
+            > ### This line is part of the quote \xc2\xb7 not a heading",
+           "Same quote" );
        ]
-[@@ocamlformat "disable"]
 
 let%test "a refresh is judged on the totals of every batch" =
   let v = Buffer.create 8192 and c = Buffer.create 8192 in
-  Buffer.add_string v "# Human voices: X\n## Batch 2026-10-17 \xc2\xb7 ongoing: imported sample \xc2\xb7 queries: x \xc2\xb7 unreachable: none\n";
-  Buffer.add_string c "# Competitor analysis: X\n## Batch 2026-10-17 \xc2\xb7 ongoing: imported sample\n";
+  Buffer.add_string v
+    "# Human voices: X\n\
+     ## Batch 2026-10-17 \xc2\xb7 ongoing: imported sample \xc2\xb7 queries: x \xc2\xb7 \
+     unreachable: none\n";
+  Buffer.add_string c
+    "# Competitor analysis: X\n## Batch 2026-10-17 \xc2\xb7 ongoing: imported sample\n";
   for i = 1 to 61 do
-    if i = 61 then Buffer.add_string v "## Batch 2026-10-18 \xc2\xb7 ongoing: new question \xc2\xb7 queries: x \xc2\xb7 unreachable: none\n";
-    Printf.bprintf v "### V%03d \xc2\xb7 Platform%d \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n> unique %d\n<https://www.forum-espresso.net/v%d>\n" i (i mod 5) i i
+    if i = 61 then
+      Buffer.add_string v
+        "## Batch 2026-10-18 \xc2\xb7 ongoing: new question \xc2\xb7 queries: x \xc2\xb7 \
+         unreachable: none\n";
+    Printf.bprintf v
+      "### V%03d \xc2\xb7 Platform%d \xc2\xb7 buyer \xc2\xb7 posted unknown \xc2\xb7 fetched \
+       2026-10-17 \xc2\xb7 via fetch\n\
+       > unique %d\n\
+       <https://www.forum-espresso.net/v%d>\n"
+      i (i mod 5) i i
   done;
   for i = 1 to 13 do
     if i = 13 then Buffer.add_string c "## Batch 2026-10-18 \xc2\xb7 ongoing: new comparison\n";
-    Printf.bprintf c "### P%03d \xc2\xb7 Peer \xc2\xb7 https://www.forum-espresso.net/p%d \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\n" i i;
+    Printf.bprintf c
+      "### P%03d \xc2\xb7 Peer \xc2\xb7 https://www.forum-espresso.net/p%d \xc2\xb7 fetched \
+       2026-10-17 \xc2\xb7 via fetch\n"
+      i i;
     List.iter (fun f -> Printf.bprintf c "- %s: none\n" f) R.peer_fields
   done;
   not (found (check ~voices:(Buffer.contents v) ~competitors:(Buffer.contents c) ()) balance "")
-[@@ocamlformat "disable"]
 
 let%test "an invalid or repeated import line, and a duplicate peer behind an import" =
   List.for_all
     (fun t -> found (check ~competitors:t ()) format "")
     [
       replace good_competitors "- Opening:" "Imported: invalid\n- Opening:";
-      replace good_competitors "- Opening:" "Imported: 2026-10-17 from home P001\nImported: 2026-10-17 from home P001\n- Opening:";
+      replace good_competitors "- Opening:"
+        "Imported: 2026-10-17 from home P001\nImported: 2026-10-17 from home P001\n- Opening:";
     ]
   && found
-       (check ~competitors:(replace good_competitors "### Grid after this batch"
-                              "### P002 \xc2\xb7 Copy \xc2\xb7 https://www.sleepnights.app/ \xc2\xb7 fetched 2026-10-17 \xc2\xb7 via fetch\nImported: 2026-10-17 from home P001\n\n### Grid after this batch") ())
+       (check
+          ~competitors:
+            (replace good_competitors "### Grid after this batch"
+               "### P002 \xc2\xb7 Copy \xc2\xb7 https://www.sleepnights.app/ \xc2\xb7 fetched \
+                2026-10-17 \xc2\xb7 via fetch\n\
+                Imported: 2026-10-17 from home P001\n\n\
+                ### Grid after this batch")
+          ())
        substance "Same page as P001"
-[@@ocamlformat "disable"]
 
 (* ── Fuzzed: any text, and texts stitched from real research lines ── *)
 

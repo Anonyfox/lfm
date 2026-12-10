@@ -48,7 +48,7 @@ let has_initial ?skip nodes =
   | exception Exit -> true
 
 let%test "a reader's initial text: hidden, scripts, media and closed parts left out" =
-  let el ?(attrs = []) name children = H.el ~attrs:(attrs) (name) (children) in
+  let el ?(attrs = []) name children = H.el ~attrs name children in
   let texts nodes =
     let l = ref [] in
     initial (fun t -> l := t :: !l) nodes;
@@ -67,4 +67,3 @@ let%test "a reader's initial text: hidden, scripts, media and closed parts left 
   = [ "a"; "d"; "f" ]
   && has_initial [ el "p" [ H.source_text "x" ] ]
   && not (has_initial [ el "p" [ H.source_text "  " ]; el "template" [ H.source_text "y" ] ])
-[@@ocamlformat "disable"]

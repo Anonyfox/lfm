@@ -67,9 +67,19 @@ let thin_lines v =
   let stops = ref [] in
   let i = ref 0 in
   while !i < n do
-    if (v.[!i] >= '0' && v.[!i] <= '9') && (!i = 0 || not (Char.code v.[!i - 1] >= 97 && Char.code v.[!i - 1] <= 122 || v.[!i - 1] = '-' || (v.[!i - 1] >= '0' && v.[!i - 1] <= '9') || v.[!i - 1] = '.')) then begin
+    if
+      (v.[!i] >= '0' && v.[!i] <= '9')
+      && (!i = 0
+         || not
+              ((Char.code v.[!i - 1] >= 97 && Char.code v.[!i - 1] <= 122)
+              || v.[!i - 1] = '-'
+              || (v.[!i - 1] >= '0' && v.[!i - 1] <= '9')
+              || v.[!i - 1] = '.'))
+    then begin
       let j = ref !i in
-      while !j < n && ((v.[!j] >= '0' && v.[!j] <= '9') || v.[!j] = '.') do incr j done;
+      while !j < n && ((v.[!j] >= '0' && v.[!j] <= '9') || v.[!j] = '.') do
+        incr j
+      done;
       let num = float_of_string_opt (String.sub v !i (!j - !i)) in
       let unit =
         if Text.at v !j "px" then Some ("px", 1.)
@@ -77,7 +87,9 @@ let thin_lines v =
         else if Text.at v !j "em" then Some ("em", 16.)
         else None
       in
-      (match (num, unit) with Some x, Some (u, scale) -> stops := (x, u, scale) :: !stops | _ -> ());
+      (match (num, unit) with
+      | Some x, Some (u, scale) -> stops := (x, u, scale) :: !stops
+      | _ -> ());
       i := !j
     end
     else incr i
@@ -87,11 +99,14 @@ let thin_lines v =
   ||
   let rec pairs = function
     | (a, u, scale) :: ((b, u', _) :: _ as rest) ->
-        (u = u' && let d = Float.abs (b -. a) *. scale in d > 0. && d <= 2.) || pairs rest
+        (u = u'
+        &&
+        let d = Float.abs (b -. a) *. scale in
+        d > 0. && d <= 2.)
+        || pairs rest
     | _ -> false
   in
   pairs stops
-[@@ocamlformat "disable"]
 
 let paper_words = [ "paper"; "parchment"; "grain"; "noise"; "notebook" ]
 
@@ -295,9 +310,26 @@ let ground_check =
 (* ── design.media: text walls ── *)
 
 let breakers =
-  [ "h1"; "h2"; "h3"; "h4"; "h5"; "h6"; "ul"; "ol"; "menu"; "dl"; "table"; "figure"; "blockquote";
-    "details"; "form"; "picture"; "video"; "canvas" ]
-[@@ocamlformat "disable"]
+  [
+    "h1";
+    "h2";
+    "h3";
+    "h4";
+    "h5";
+    "h6";
+    "ul";
+    "ol";
+    "menu";
+    "dl";
+    "table";
+    "figure";
+    "blockquote";
+    "details";
+    "form";
+    "picture";
+    "video";
+    "canvas";
+  ]
 
 let media_check =
   Check.page "design.media" [ media ] (fun c ->

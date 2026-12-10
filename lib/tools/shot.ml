@@ -57,50 +57,182 @@ let page_dir ~many (p : F.page) =
     in
     if d = "." then "" else d
 
+(* ── The run, stage by stage ── *)
+
+(* Where the images go, decided before any is painted: a mistake costs nothing. *)
+let target_of ~several out =
+  let one_image = "Name a folder with -o (shots/), or give one --width without --scroll." in
+  match out with
+  | None ->
+      Error
+        [
+          Rule.report Tool_rules.output "Screenshots are images, and -o does not say where they go."
+            ~fix:"Add -o shots/ for a folder, -o page.png for one image, or -o - to pipe one on.";
+        ]
+  | Some "-" when several ->
+      Error
+        [
+          Rule.report Tool_rules.output "-o - takes one image, and this makes several."
+            ~fix:"Give one --width without --scroll, or name a folder with -o.";
+        ]
+  | Some "-" -> Ok (`Stdout (match format_of "" with Some f -> f | None -> `Png))
+  | Some o when (not (Sys.file_exists o && Sys.is_directory o)) && format_of o <> None ->
+      if several then
+        Error
+          [
+            Rule.report Tool_rules.output
+              (Printf.sprintf "%s names one image, and this makes several." o)
+              ~fix:one_image;
+          ]
+      else Ok (`File (o, Option.get (format_of o)))
+  | Some o
+    when (not (Sys.file_exists o))
+         && Filename.extension o <> ""
+         && not (String.ends_with ~suffix:"/" o) ->
+      Error
+        [
+          Rule.report Tool_rules.output
+            (Printf.sprintf "%s is no image format lfm writes." (Filename.extension o))
+            ~fix:"End the file name in .png, .jpg or .webp, or name a folder.";
+        ]
+  | Some o -> Ok (`Dir o)
+
+(* One painter call per width, every page of it painted in parallel. *)
+let paint ~scroll ~dark ~reduced ~scripts ?scale ~format (site : F.site) widths =
+  List.map
+    (fun w ->
+      let options =
+        {
+          P.frames = scroll;
+          full = not scroll;
+          scale = (match scale with Some s -> s | None -> if w.w < 600 then 2. else 1.);
+          dark;
+          reduced;
+          scripts;
+          format;
+        }
+      in
+      ( w,
+        P.frames ~options ~paths:site.paths ~files:site.styles
+          (List.map
+             (fun (p : F.page) ->
+               (p, { P.html = p.bytes; base = p.served; width = w.w; height = w.h }))
+             site.pages) ))
+    widths
+
+let engine_errors painted =
+  let failed m =
+    Rule.report Lfm_compile.Compile_rules.engine m ~fix:"Report this to lfm with the page."
+  in
+  List.concat_map
+    (fun (_, r) ->
+      match r with
+      | Error e -> [ failed ("The painter failed: " ^ e) ]
+      | Ok l ->
+          List.filter_map
+            (fun ((p : F.page), x) ->
+              match x with
+              | Error e -> Some (failed (Printf.sprintf "The painter failed on %s: %s" p.file e))
+              | Ok _ -> None)
+            l)
+    painted
+
+(* Every image with where it goes: (page, width, path, bytes, the full page's facts). *)
+let images_of ~scroll ~many ~format target painted =
+  List.concat_map
+    (fun (w, r) ->
+      match r with
+      | Error _ -> []
+      | Ok l ->
+          List.concat_map
+            (fun ((p : F.page), x) ->
+              match x with
+              | Error _ -> []
+              | Ok (f : P.frames) -> (
+                  let place name =
+                    match target with
+                    | `Dir d -> Filename.concat (Filename.concat d (page_dir ~many p)) name
+                    | `File (o, _) -> o
+                    | `Stdout _ -> "-"
+                  in
+                  if scroll then
+                    List.map
+                      (fun (s, jpeg) ->
+                        (p, w, place (Printf.sprintf "%s-%05.0f.jpg" w.label s), jpeg, None))
+                      f.shots
+                  else
+                    match f.full with
+                    | Some full -> [ (p, w, place (w.label ^ ext format), full.image, Some full) ]
+                    | None -> []))
+            l)
+    painted
+
+(* Pages taller than the format holds; and what lfm's engine does not draw exactly yet, as lfm check
+   names it. *)
+let warnings ~par ~many (site : F.site) images =
+  ( List.filter_map
+      (fun ((p : F.page), w, _, _, full) ->
+        match full with
+        | Some (x : P.full) when x.cut ->
+            Some
+              (Rule.report Tool_rules.shot
+                 (Printf.sprintf
+                    "%s at %s is taller than the format holds, and is cut at %d pixels."
+                    (if many then p.file else "The page")
+                    w.label x.height)
+                 ~fix:"Write it as .png or .jpg (65,535 pixels), or at --scale 1.")
+        | _ -> None)
+      images,
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        if Rule_id.to_string d.rule = "layout.unverified" then
+          Some
+            (Rule.report Tool_rules.shot ?at:d.location
+               ("Not drawn exactly yet: " ^ d.message)
+               ~fix:d.fix)
+        else None)
+      (F.check ~par site) )
+
+(* The lines between the headline and the findings: each image, or each width's frame count. *)
+let summary ~scroll ~many painted images =
+  if scroll then
+    List.map
+      (fun (w, r) ->
+        let frames (_, x) =
+          match x with Ok (f : P.frames) -> List.length f.shots | Error _ -> 0
+        in
+        let n =
+          match r with Ok l -> List.fold_left (fun a x -> a + frames x) 0 l | Error _ -> 0
+        in
+        Printf.sprintf "%s %d frames" w.label n)
+      painted
+  else
+    List.map
+      (fun ((p : F.page), w, path, bytes, full) ->
+        Printf.sprintf "%s%s %s%s"
+          (if many then p.file ^ "  " else "")
+          w.label
+          (match full with
+          | Some (x : P.full) -> Printf.sprintf "%d×%d px" x.width x.height
+          | None -> Filename.basename path)
+          (if path = "-" then Printf.sprintf " · %d bytes to stdout" (String.length bytes) else ""))
+      images
+
+let image_json ((p : F.page), w, path, _, full) =
+  `Assoc
+    ([ ("page", `String p.file); ("width", `String w.label); ("path", `String path) ]
+    @
+    match full with
+    | Some (x : P.full) ->
+        [ ("pixels", `List [ `Int x.width; `Int x.height ]); ("cut", `Bool x.cut) ]
+    | None -> [])
+
 let run ~par ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = false) ?(dark = false)
     ?(reduced = false) ?(scripts = true) ?scale ?out input =
   let t0 = Unix.gettimeofday () in
   let pipes = out = Some "-" in
   let fail ds next = Tool.failed ~pipes "tools shot" ds ~next in
-  (* Where the images go, before any is painted: a mistake costs nothing. *)
-  let target =
-    match out with
-    | None ->
-        Error
-          [
-            Rule.report Tool_rules.output
-              "Screenshots are images, and -o does not say where they go."
-              ~fix:"Add -o shots/ for a folder, -o page.png for one image, or -o - to pipe one on.";
-          ]
-    | Some "-" when scroll || List.length widths > 1 ->
-        Error
-          [
-            Rule.report Tool_rules.output "-o - takes one image, and this makes several."
-              ~fix:"Give one --width without --scroll, or name a folder with -o.";
-          ]
-    | Some "-" -> Ok (`Stdout (match format_of "" with Some f -> f | None -> `Png))
-    | Some o when (not (Sys.file_exists o && Sys.is_directory o)) && format_of o <> None ->
-        if scroll || List.length widths > 1 then
-          Error
-            [
-              Rule.report Tool_rules.output
-                (Printf.sprintf "%s names one image, and this makes several." o)
-                ~fix:"Name a folder with -o (shots/), or give one --width without --scroll.";
-            ]
-        else Ok (`File (o, Option.get (format_of o)))
-    | Some o
-      when (not (Sys.file_exists o))
-           && Filename.extension o <> ""
-           && not (String.ends_with ~suffix:"/" o) ->
-        Error
-          [
-            Rule.report Tool_rules.output
-              (Printf.sprintf "%s is no image format lfm writes." (Filename.extension o))
-              ~fix:"End the file name in .png, .jpg or .webp, or name a folder.";
-          ]
-    | Some o -> Ok (`Dir o)
-  in
-  match target with
+  match target_of ~several:(scroll || List.length widths > 1) out with
   | Error ds -> fail ds "say where the images go with -o"
   | Ok target -> (
       match Input.pages ?origin ?base input with
@@ -108,148 +240,9 @@ let run ~par ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = fal
       | Ok (site, notes) ->
           let many = List.length site.pages > 1 in
           let format = match target with `File (_, f) | `Stdout f -> f | `Dir _ -> `Png in
-          (* One call per width: every page of it painted in parallel. *)
-          let painted =
-            List.map
-              (fun w ->
-                let options =
-                  {
-                    P.frames = scroll;
-                    full = not scroll;
-                    scale = (match scale with Some s -> s | None -> if w.w < 600 then 2. else 1.);
-                    dark;
-                    reduced;
-                    scripts;
-                    format;
-                  }
-                in
-                ( w,
-                  P.frames ~options ~paths:site.paths ~files:site.styles
-                    (List.map
-                       (fun (p : F.page) ->
-                         (p, { P.html = p.bytes; base = p.served; width = w.w; height = w.h }))
-                       site.pages) ))
-              widths
-          in
-          let engine_errors =
-            List.concat_map
-              (fun (_, r) ->
-                match r with
-                | Error e ->
-                    [
-                      Rule.report Lfm_compile.Compile_rules.engine ("The painter failed: " ^ e)
-                        ~fix:"Report this to lfm with the page.";
-                    ]
-                | Ok l ->
-                    List.filter_map
-                      (fun ((p : F.page), x) ->
-                        match x with
-                        | Error e ->
-                            Some
-                              (Rule.report Lfm_compile.Compile_rules.engine
-                                 (Printf.sprintf "The painter failed on %s: %s" p.file e)
-                                 ~fix:"Report this to lfm with the page.")
-                        | Ok _ -> None)
-                      l)
-              painted
-          in
-          (* Every image with where it goes. *)
-          let images =
-            List.concat_map
-              (fun (w, r) ->
-                match r with
-                | Error _ -> []
-                | Ok l ->
-                    List.concat_map
-                      (fun ((p : F.page), x) ->
-                        match x with
-                        | Error _ -> []
-                        | Ok (f : P.frames) -> (
-                            let dir = page_dir ~many p in
-                            let place name =
-                              match target with
-                              | `Dir d -> Filename.concat (Filename.concat d dir) name
-                              | `File (o, _) -> o
-                              | `Stdout _ -> "-"
-                            in
-                            if scroll then
-                              List.map
-                                (fun (s, jpeg) ->
-                                  ( p,
-                                    w,
-                                    place (Printf.sprintf "%s-%05.0f.jpg" w.label s),
-                                    jpeg,
-                                    None ))
-                                f.shots
-                            else
-                              match f.full with
-                              | Some full ->
-                                  [ (p, w, place (w.label ^ ext format), full.image, Some full) ]
-                              | None -> []))
-                      l)
-              painted
-          in
-          let cut =
-            List.filter_map
-              (fun ((p : F.page), w, _, _, full) ->
-                match full with
-                | Some (x : P.full) when x.cut ->
-                    Some
-                      (Rule.report Tool_rules.shot
-                         (Printf.sprintf
-                            "%s at %s is taller than the format holds, and is cut at %d pixels."
-                            (if many then p.file else "The page")
-                            w.label x.height)
-                         ~fix:"Write it as .png or .jpg (65,535 pixels), or at --scale 1.")
-                | _ -> None)
-              images
-          in
-          (* What lfm's engine does not draw exactly yet, as lfm check names it. *)
-          let gaps =
-            let found = F.check ~par site in
-            List.filter_map
-              (fun (d : Diagnostic.t) ->
-                if Rule_id.to_string d.rule = "layout.unverified" then
-                  Some
-                    (Rule.report Tool_rules.shot ?at:d.location
-                       ("Not drawn exactly yet: " ^ d.message)
-                       ~fix:d.fix)
-                else None)
-              found
-          in
-          let body =
-            List.map
-              (fun ((p : F.page), w, path, bytes, full) ->
-                Printf.sprintf "%s%s %s%s"
-                  (if many then p.file ^ "  " else "")
-                  w.label
-                  (match full with
-                  | Some (x : P.full) -> Printf.sprintf "%d×%d px" x.width x.height
-                  | None -> Filename.basename path)
-                  (if path = "-" then Printf.sprintf " · %d bytes to stdout" (String.length bytes)
-                   else ""))
-              (if scroll then [] else images)
-            @ (if scroll then
-                 List.map
-                   (fun (w, r) ->
-                     let n =
-                       match r with
-                       | Ok l ->
-                           List.fold_left
-                             (fun a (_, x) ->
-                               a
-                               +
-                               match x with
-                               | Ok (f : P.frames) -> List.length f.shots
-                               | Error _ -> 0)
-                             0 l
-                       | Error _ -> 0
-                     in
-                     Printf.sprintf "%s %d frames" w.label n)
-                   painted
-               else [])
-            @ notes
-          in
+          let painted = paint ~scroll ~dark ~reduced ~scripts ?scale ~format site widths in
+          let images = images_of ~scroll ~many ~format target painted in
+          let failed = engine_errors painted and cut, gaps = warnings ~par ~many site images in
           let headline =
             Printf.sprintf "%s %s in %.0f ms"
               (if scroll then "painted the scroll of" else "painted")
@@ -263,38 +256,18 @@ let run ~par ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = fal
                  | _ -> input)
               ((Unix.gettimeofday () -. t0) *. 1000.)
           in
-          let findings = engine_errors @ cut @ gaps in
           let next =
-            if engine_errors <> [] then "report the failure to lfm"
+            if failed <> [] then "report the failure to lfm"
             else if gaps <> [] then
               "look at the named areas in a browser too; everything else is as browsers draw it"
             else "look at the images"
           in
-          Tool.make ~pipes ~body
+          Tool.make ~pipes
+            ~body:(summary ~scroll ~many painted images @ notes)
             ~payload:(Tool.Files (List.map (fun (_, _, path, bytes, _) -> (path, bytes)) images))
-            (Report.make "tools shot" ~headline ~findings
-               ~data:
-                 [
-                   ( "images",
-                     `List
-                       (List.map
-                          (fun ((p : F.page), w, path, _, full) ->
-                            `Assoc
-                              ([
-                                 ("page", `String p.file);
-                                 ("width", `String w.label);
-                                 ("path", `String path);
-                               ]
-                              @
-                              match full with
-                              | Some (x : P.full) ->
-                                  [
-                                    ("pixels", `List [ `Int x.width; `Int x.height ]);
-                                    ("cut", `Bool x.cut);
-                                  ]
-                              | None -> []))
-                          images) );
-                 ]
+            (Report.make "tools shot" ~headline
+               ~findings:(failed @ cut @ gaps)
+               ~data:[ ("images", `List (List.map image_json images)) ]
                ~next))
 
 (* ── Tests ── *)

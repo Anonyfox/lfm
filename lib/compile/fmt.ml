@@ -126,7 +126,8 @@ let unformatted ?(par = Lfm_par.sequential) project =
 
 (* ── Tests ── *)
 
-let%test "fmt rewrites what is not canonical, leaves what does not parse, and then has nothing to do" =
+let%test
+    "fmt rewrites what is not canonical, leaves what does not parse, and then has nothing to do" =
   Lfm_testkit.with_temp_dir "lfm-fmt" @@ fun root ->
   let w rel s = Fs.write_atomic (Filename.concat root rel) s in
   w "lfm-root.json" {|{"url":"https://x.dev","language":"en","description":"A site."}|};
@@ -141,7 +142,10 @@ let%test "fmt rewrites what is not canonical, leaves what does not parse, and th
       let before_b = Fs.read (Filename.concat root "b/page.html") in
       let rel (d : Diagnostic.t) =
         match d.location with
-        | Some l -> String.sub l.file (String.length root + 1) (String.length l.file - String.length root - 1)
+        | Some l ->
+            String.sub l.file
+              (String.length root + 1)
+              (String.length l.file - String.length root - 1)
         | None -> ""
       in
       let flagged = List.sort compare (List.map rel (unformatted project)) in
@@ -155,4 +159,3 @@ let%test "fmt rewrites what is not canonical, leaves what does not parse, and th
          = Some {|<h1>{{ page.title }}</h1>{{ card(title="x") }}|}
       && again.changed = []
       && unformatted project = []
-[@@ocamlformat "disable"]

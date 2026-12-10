@@ -33,12 +33,16 @@ let rec work p =
 
 let start workers =
   let p =
-    { jobs = Queue.create (); lock = Mutex.create (); ready = Condition.create (); stop = false;
-      domains = [] }
+    {
+      jobs = Queue.create ();
+      lock = Mutex.create ();
+      ready = Condition.create ();
+      stop = false;
+      domains = [];
+    }
   in
   p.domains <- List.init workers (fun _ -> Domain.spawn (fun () -> work p));
   p
-[@@ocamlformat "disable"]
 
 let finish p =
   Mutex.protect p.lock (fun () ->

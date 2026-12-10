@@ -56,7 +56,5 @@ let measure windows =
 let%test "bits per paragraph, alone and after the language's references" =
   let w = { paragraphs = [ "the cat sat on the mat."; "the cat sat." ]; lang = Some "en" } in
   match measure [ w; w; { w with lang = None }; { w with lang = Some "xx" } ] with
-  | Ok [ a; b; c; d ] ->
-      Array.length a = 4 && a = b && Array.length c = 1 && c.(0) = a.(0) && d = c
+  | Ok [ a; b; c; d ] -> Array.length a = 4 && a = b && Array.length c = 1 && c.(0) = a.(0) && d = c
   | _ -> false
-[@@ocamlformat "disable"]

@@ -4084,7 +4084,16 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      with.
    - **`target-size` counts only targets that show**, as axe does: a carousel's clipped slides had
      crowded the text link beside them (Stripe: 90, now 93 again).
-   - **`lfm tools inspect --after <ms>`**: a page's scripts run at each width up to that time after
+   - **2× screenshots drew text at half size** (found in the cleanup after slice 12): frames laid the
+     page out at 1× and only painted at 2×, so text, which Blitz lays out in device pixels, came
+     out at half the size of the boxes around it. The page is now laid out as a HiDPI screen at the
+     painting scale; lfm reads Blitz's scrollable overflow, kept in device pixels, in CSS pixels.
+   - **One inline fragment function** (`lfm_inline::fragments`) serves lfm's box model and the
+     painter; percentages of an inline element's edges resolve against its inline root's content
+     box in layout, measuring and painting alike (they had resolved against the root's parent, and
+     against 0).
+   - System fonts are read only for a page with characters lfm's font lacks.
+ a page's scripts run at each width up to that time after
      load, the document written back as HTML (`script_settle`, its doctype kept) and read as any
      page.
    - `accessible_name` names headings from their content and images from `alt` (HTML-AAM);
@@ -4101,6 +4110,36 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    OCaml version is done, when the shape of a project is known in detail.
 
 ## Engines: heavy tools and their replacements
+
+### Patches to the vendored engine
+
+lfm builds on vendored copies of Blitz (blitz-dom, blitz-html, blitz-paint), Stylo and Taffy in
+`native/rust/vendor/`. Every change is marked `lfm:` where it is made; this is the list to carry
+across an upgrade, and what to offer upstream. Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`
+and `blitz-dom/src/lfm_inline.rs`.
+
+- **Fonts** (blitz-dom `lfm_fonts`, `document.rs`, `resolve.rs`, `font_metrics.rs`,
+  `stylo_to_parley.rs`, `net.rs`): `@font-face` `unicode-range`, and face sets matched by weight and
+  style as CSS does, recorded per document; one shared collection. `util.rs`: the fonts SVG text is
+  drawn with.
+- **Inline boxes** (blitz-dom `lfm_inline`, `layout/inline/build.rs`, `layout/inline/layout.rs`,
+  `node/node.rs`; blitz-paint `render.rs`): horizontal margin, border and padding laid out as edge
+  boxes glued to their text; each line's fragment painted with its background, border, radii and
+  shadow.
+- **Images** (blitz-dom `net.rs`, `node/element.rs`; blitz-paint `render.rs`, `render/background.rs`):
+  pixels the compiler holds arrive raw, or as a smaller rendition with the natural size.
+- **Scripting on** (blitz-html `html_sink.rs`): `<noscript>` holds text, as in browsers.
+- **SVG** (blitz-dom `node/serialize.rs`, `node/svg.rs`): ids that tie usvg's nodes to the DOM's.
+- **Layout** (blitz-dom `stylo/dom.rs`, `resolve.rs`, `stylo_to_kurbo.rs`; taffy `flexbox.rs`):
+  container queries from each container's last layout; an inline root that became a block; 3D
+  transforms flattened; a single-line flex container sized to fit-content.
+- **Painting** (blitz-paint `lib.rs`, `render.rs`, `text.rs`): sticky boxes stick, fixed boxes can
+  scroll with the page, a region painted alone, text left out to measure the ground under it.
+- **Preferences** (blitz-dom `stylo/prefs.rs`; stylo `rule_parser.rs`, `device/servo.rs`,
+  `queries/values.rs`, `servo/media_features.rs`): container queries, `:has()`, `:nth-child(of)`,
+  `@property`, `@scope`, `@starting-style`, subgrid parsing; media features Servo builds answer.
+- **Filters** (stylo `values/*/effects.rs`): `filter: url()` kept in Servo builds, so the checks see
+  it.
 
 Rule: the default path links everything statically. We decide case by case: link the proven native
 library, write it in OCaml when it is small and central, or engineer the browser-grade part ourselves.

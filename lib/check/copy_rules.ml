@@ -111,11 +111,46 @@ type segment = {
 }
 
 let blocks =
-  [ "address"; "article"; "aside"; "button"; "caption"; "dd"; "details"; "dialog"; "div"; "dl"; "dt";
-    "fieldset"; "figcaption"; "figure"; "footer"; "form"; "h1"; "h2"; "h3"; "h4"; "h5"; "h6";
-    "header"; "label"; "legend"; "li"; "main"; "nav"; "ol"; "option"; "p"; "section"; "summary";
-    "table"; "td"; "th"; "tr"; "ul" ]
-[@@ocamlformat "disable"]
+  [
+    "address";
+    "article";
+    "aside";
+    "button";
+    "caption";
+    "dd";
+    "details";
+    "dialog";
+    "div";
+    "dl";
+    "dt";
+    "fieldset";
+    "figcaption";
+    "figure";
+    "footer";
+    "form";
+    "h1";
+    "h2";
+    "h3";
+    "h4";
+    "h5";
+    "h6";
+    "header";
+    "label";
+    "legend";
+    "li";
+    "main";
+    "nav";
+    "ol";
+    "option";
+    "p";
+    "section";
+    "summary";
+    "table";
+    "td";
+    "th";
+    "tr";
+    "ul";
+  ]
 
 let roles d i = Text.words (String.lowercase_ascii (Option.value ~default:"" (Dom.attr d i "role")))
 
@@ -419,10 +454,12 @@ let without_file_names s =
 (* Matched folded to ASCII, so in any case (Lfm_lang.Fold); TODO, TBD and FIXME count only in
    capitals, which [placeholders] checks in the text itself. *)
 let placeholder_patterns =
-  [ {|\blorem ipsum\b|}; {|\b(?:todo|tbd|fixme)\b|};
+  [
+    {|\blorem ipsum\b|};
+    {|\b(?:todo|tbd|fixme)\b|};
     {|\byour (?:headline|tagline|title|text|copy|name|company|product|description|logo) (?:goes )?here\b|};
-    {|\[(?:insert|add|your|placeholder)[^\]]{0,40}\]|} ]
-[@@ocamlformat "disable"]
+    {|\[(?:insert|add|your|placeholder)[^\]]{0,40}\]|};
+  ]
 
 let folded_placeholders = Lfm_lang.Fold.once placeholder_patterns
 let marker = 1
@@ -514,11 +551,37 @@ let placeholder_check =
 (* ── copy.actions ── *)
 
 let generic =
-  [ "click here"; "here"; "learn more"; "read more"; "more"; "more…"; "submit"; "send"; "go";
-    "get started"; "start now"; "start here"; "details"; "more info"; "discover more"; "mehr";
-    "weiter"; "weiterlesen"; "mehr erfahren"; "hier"; "hier klicken"; "klicken sie hier";
-    "absenden"; "senden"; "jetzt starten"; "los geht's"; "loslegen"; "mehr entdecken"; "zum angebot" ]
-[@@ocamlformat "disable"]
+  [
+    "click here";
+    "here";
+    "learn more";
+    "read more";
+    "more";
+    "more…";
+    "submit";
+    "send";
+    "go";
+    "get started";
+    "start now";
+    "start here";
+    "details";
+    "more info";
+    "discover more";
+    "mehr";
+    "weiter";
+    "weiterlesen";
+    "mehr erfahren";
+    "hier";
+    "hier klicken";
+    "klicken sie hier";
+    "absenden";
+    "senden";
+    "jetzt starten";
+    "los geht's";
+    "loslegen";
+    "mehr entdecken";
+    "zum angebot";
+  ]
 
 (* A label without what may follow it: spaces, full stops, exclamation marks and arrows. *)
 let rec trim_label s =

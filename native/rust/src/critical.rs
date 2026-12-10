@@ -150,7 +150,7 @@ fn keep(list: &[CssRule], m: &mut Matcher, out: &mut String, keyframes: &mut Vec
         match rule {
             CssRule::Style(r) => {
                 let sel = r.selectors.to_css_string(PrinterOptions::default()).unwrap_or_default();
-                if m.any(&sel) { if let Some(s) = print(rule) { out.push_str(&s); } }
+                if m.any(&sel) && let Some(s) = print(rule) { out.push_str(&s); }
             }
             CssRule::Media(r) => wrap(rule, &r.rules.0, m, out, keyframes, |c, rules| if let CssRule::Media(x) = c { x.rules.0 = rules; }),
             CssRule::Supports(r) => wrap(rule, &r.rules.0, m, out, keyframes, |c, rules| if let CssRule::Supports(x) = c { x.rules.0 = rules; }),
@@ -186,16 +186,13 @@ fn wrap<'i>(rule: &CssRule<'i>, children: &[CssRule<'i>], m: &mut Matcher, out: 
     // Children that are themselves conditional keep only what stays: print them filtered.
     let mut filtered = rule.clone();
     set(&mut filtered, kept);
-    match print(&filtered) {
-        Some(s) => {
-            // The wrapper with filtered children printed as kept; nested conditionals inside were
-            // filtered when printed above, so take the wrapper's prelude and the filtered body.
-            match s.find('{') {
-                Some(k) => { out.push_str(&s[..=k]); out.push_str(&inner); out.push('}'); }
-                None => out.push_str(&s),
-            }
+    if let Some(s) = print(&filtered) {
+        // The wrapper with filtered children printed as kept; nested conditionals inside were
+        // filtered when printed above, so take the wrapper's prelude and the filtered body.
+        match s.find('{') {
+            Some(k) => { out.push_str(&s[..=k]); out.push_str(&inner); out.push('}'); }
+            None => out.push_str(&s),
         }
-        None => {}
     }
 }
 
@@ -259,7 +256,7 @@ fn paints_alike(a: &str, b: &str) -> bool {
         !n.is_empty() && n.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') && n.contains('0')
     }
     fn canon(v: &str) -> String {
-        v.split(|c: char| c == ' ' || c == ',').filter(|t| !t.is_empty()).map(|t| if zero(t) { "0" } else { t }).collect::<Vec<_>>().join(" ")
+        v.split([' ', ',']).filter(|t| !t.is_empty()).map(|t| if zero(t) { "0" } else { t }).collect::<Vec<_>>().join(" ")
     }
     // A transform's functions in one spelling: translate3d(x, y, 0), translateX(x) and
     // translate(x, 0) are translate(x, y); scale3d(a, b, 1) and scale(a, a) are scale(a, b).
@@ -380,7 +377,11 @@ fn place_style(html: &str, base: &str, sheet: &str, css: &str) -> Option<String>
     None
 }
 
-pub(crate) fn decide(html: &str, base: &str, net: &Arc<MemNet>, sheets: &[String], doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, Seen>], viewports: &[[u32; 2]], props: &[LonghandId], split_any: bool) -> Answer {
+/// The page as served: its HTML and URL, what it loads, and its blocking stylesheets.
+pub(crate) struct Served<'a> { pub html: &'a str, pub base: &'a str, pub net: &'a Arc<MemNet>, pub sheets: &'a [String] }
+
+pub(crate) fn decide(served: &Served, doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, Seen>], viewports: &[[u32; 2]], props: &[LonghandId], split_any: bool) -> Answer {
+    let Served { html, base, net, sheets } = *served;
     let mut fulls = Vec::with_capacity(sheets.len());
     for sheet in sheets {
         match net.files.get(sheet) {

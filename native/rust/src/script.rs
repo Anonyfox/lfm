@@ -386,7 +386,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         }
     });
     let h = host.clone();
-    op!("parent", move |n: f64| h.borrow().doc().get_node(id(n)).and_then(|x| x.parent).map_or(-1.0, |p| num(p)));
+    op!("parent", move |n: f64| h.borrow().doc().get_node(id(n)).and_then(|x| x.parent).map_or(-1.0, num));
     let h = host.clone();
     op!("kids", move |n: f64| -> Vec<f64> {
         let x = h.borrow();
@@ -511,8 +511,8 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
     let h = host.clone();
     op!("query", move |scope: f64, sel: String, all: bool| -> Option<Vec<f64>> {
         let x = h.borrow();
-        let r = if all { x.doc().query_selector_all_in(id(scope), &sel).map(|v| v.into_iter().map(|n| num(n)).collect()) }
-            else { x.doc().query_selector_in(id(scope), &sel).map(|v| v.into_iter().map(|n| num(n)).collect()) };
+        let r = if all { x.doc().query_selector_all_in(id(scope), &sel).map(|v| v.into_iter().map(num).collect()) }
+            else { x.doc().query_selector_in(id(scope), &sel).map(|v| v.into_iter().map(num).collect()) };
         r.ok()
     });
     let h = host.clone();
@@ -522,7 +522,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         x.doc().query_selector_all_in(root, &sel).ok().map(|v| v.contains(&id(n)))
     });
     let h = host.clone();
-    op!("byId", move |s: String| h.borrow().doc().get_element_by_id(&s).map_or(-1.0, |n| num(n)));
+    op!("byId", move |s: String| h.borrow().doc().get_element_by_id(&s).map_or(-1.0, num));
     let h = host.clone();
     op!("inDocument", move |n: f64| in_document(h.borrow().doc(), id(n)));
     let h = host.clone();
@@ -579,8 +579,8 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         x.flush();
         let [w, vh] = x.viewport;
         let (pw, ph) = x.doc().try_root_element().map_or((w as f64, vh as f64), |r| {
-            let o = r.scrollable_overflow();
-            ((r.final_layout().size.width as f64).max(o.x1), (r.final_layout().size.height as f64).max(o.y1))
+            let (ox, oy) = overflow(x.doc(), r);
+            ((r.final_layout().size.width as f64).max(ox), (r.final_layout().size.height as f64).max(oy))
         });
         let cx = sx.clamp(0.0, (pw - w as f64).max(0.0));
         let cy = sy.clamp(0.0, (ph - vh as f64).max(0.0));
@@ -594,10 +594,10 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         let Some(node) = x.doc().get_node(id(n)) else { return vec![0.0; 6] };
         let s = node.scroll_offset();
         let l = node.final_layout();
-        let o = node.scrollable_overflow();
+        let (ox, oy) = overflow(x.doc(), node);
         let cw = (l.size.width - l.border.left - l.border.right - l.scrollbar_size.width) as f64;
         let ch = (l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height) as f64;
-        vec![s.x, s.y, o.x1.max(cw), o.y1.max(ch), cw.max(0.0), ch.max(0.0)]
+        vec![s.x, s.y, ox.max(cw), oy.max(ch), cw.max(0.0), ch.max(0.0)]
     });
     let h = host.clone();
     op!("setElScroll", move |n: f64, sx: f64, sy: f64| {
@@ -688,9 +688,8 @@ fn drain(ctx: &Context, failed: &std::cell::Cell<bool>) {
         }
     });
     ctx.with(|ctx| {
-        if let Ok(l) = ctx.globals().get::<_, Object>("__lfm") {
-            if l.get::<_, Function>("settleRejections").and_then(|f| f.call::<_, ()>(())).is_err() { let _ = ctx.catch(); }
-        }
+        if let Ok(l) = ctx.globals().get::<_, Object>("__lfm")
+            && l.get::<_, Function>("settleRejections").and_then(|f| f.call::<_, ()>(())).is_err() { let _ = ctx.catch(); }
     });
 }
 
@@ -701,15 +700,17 @@ fn fail(ctx: &Ctx<'_>, how: Option<&str>) {
 }
 
 fn report_value<'js>(ctx: &Ctx<'js>, e: Value<'js>, how: Option<&str>) {
-    if let Ok(l) = ctx.globals().get::<_, Object>("__lfm") {
-        if let Ok(f) = l.get::<_, Function>("fail") {
+    if let Ok(l) = ctx.globals().get::<_, Object>("__lfm")
+        && let Ok(f) = l.get::<_, Function>("fail") {
             let _ = f.call::<_, ()>((e, how));
             let _ = ctx.catch();
         }
-    }
 }
 
 /// How a run starts: the viewport, and whether reduced motion is asked for.
+/// What a walk hands each scroll position: the document, laid out, and the offset.
+pub(crate) type Walk<'a> = &'a mut dyn FnMut(&mut HtmlDocument, f64);
+
 pub(crate) struct Setup<'a> {
     pub base: &'a str,
     pub net: Arc<MemNet>,
@@ -722,7 +723,7 @@ pub(crate) struct Setup<'a> {
     /// After the first load: scrolled as a visitor scrolls (every half screen, as frames are), the
     /// scripts given a second at each position, then the document handed to this with the scroll
     /// offset, laid out.
-    pub walk: Option<&'a mut dyn FnMut(&mut HtmlDocument, f64)>,
+    pub walk: Option<Walk<'a>>,
 }
 
 /// Runs the page's scripts on `doc` (laid out and styled at the setup's viewport) through its first
@@ -734,11 +735,10 @@ pub(crate) fn run(doc: HtmlDocument, ids: &[NodeId], mut setup: Setup<'_>) -> (H
         until: setup.until, time: 0.0, dirty: true, run: Run::default(),
     }));
     let scripts = page_scripts(&mut host.borrow_mut(), ids);
-    if !scripts.is_empty() {
-        if let Err(e) = execute(&host, scripts, setup.walk.take()) {
+    if !scripts.is_empty()
+        && let Err(e) = execute(&host, scripts, setup.walk.take()) {
             host.borrow_mut().report("error", format!("The scripts could not run in lfm's engine: {e}."), None);
         }
-    }
     let host = Rc::try_unwrap(host).ok().expect("the engine is gone").into_inner();
     let mut run = host.run;
     run.time = host.time;
@@ -785,7 +785,7 @@ impl Loader for Nothing {
     }
 }
 
-fn execute(host: &Shared, scripts: Vec<PageScript>, walk: Option<&mut dyn FnMut(&mut HtmlDocument, f64)>) -> rquickjs::Result<()> {
+fn execute(host: &Shared, scripts: Vec<PageScript>, walk: Option<Walk<'_>>) -> rquickjs::Result<()> {
     let rt = take_runtime()?;
     let failed = std::cell::Cell::new(false);
     let result = execute_in(&rt, host, scripts, &failed, walk);
@@ -795,7 +795,7 @@ fn execute(host: &Shared, scripts: Vec<PageScript>, walk: Option<&mut dyn FnMut(
     result
 }
 
-fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &std::cell::Cell<bool>, walk: Option<&mut dyn FnMut(&mut HtmlDocument, f64)>) -> rquickjs::Result<()> {
+fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &std::cell::Cell<bool>, walk: Option<Walk<'_>>) -> rquickjs::Result<()> {
     // Once the budget is spent every script stops: the interrupt cannot be caught.
     let spent = Rc::new(std::cell::Cell::new(false));
     let flag = spent.clone();
@@ -819,9 +819,8 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     };
     rt.set_loader(Files(host.clone()), Files(host.clone()));
     rt.set_host_promise_rejection_tracker(Some(Box::new(|ctx: Ctx<'_>, promise: Value<'_>, reason: Value<'_>, handled: bool| {
-        if let Ok(f) = ctx.globals().get::<_, Object>("__lfm").and_then(|l| l.get::<_, Function>("rejected")) {
-            if f.call::<_, ()>((promise, reason, handled)).is_err() { let _ = ctx.catch(); }
-        }
+        if let Ok(f) = ctx.globals().get::<_, Object>("__lfm").and_then(|l| l.get::<_, Function>("rejected"))
+            && f.call::<_, ()>((promise, reason, handled)).is_err() { let _ = ctx.catch(); }
     })));
     let ctx = Context::full(rt)?;
     ctx.with(|ctx| -> rquickjs::Result<()> {
@@ -860,16 +859,15 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
         let mut k = 0;
         for n in doc.query_selector_all("script[src]").unwrap_or_default() {
             let src = doc.get_node(n).and_then(|n| n.attr(local_name!("src")).map(str::to_string)).unwrap_or_default();
-            if let Ok(u) = base.join(&src) {
-                if u.origin() != base.origin() { ext.set(k, u.host_str().unwrap_or("").to_string())?; k += 1; }
-            }
+            if let Ok(u) = base.join(&src)
+                && u.origin() != base.origin() { ext.set(k, u.host_str().unwrap_or("").to_string())?; k += 1; }
         }
         Ok(())
     })?;
     let mut loaded = false;
     for s in scripts {
         if s.when > 0 && !loaded {
-            ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "loaded") { if f.call::<_, ()>((0,)).is_err() { let _ = ctx.catch(); } } });
+            ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "loaded") && f.call::<_, ()>((0,)).is_err() { let _ = ctx.catch(); } });
             drain(&ctx, failed);
             loaded = true;
         }
@@ -880,7 +878,7 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
                 let l: Object = ctx.globals().get("__lfm").unwrap();
                 let _ = l.set("current", num(s.node));
                 match Module::evaluate(ctx.clone(), s.name.clone(), code) {
-                    Ok(p) => { if let Ok(f) = lfm(&ctx, "module") { if f.call::<_, ()>((p,)).is_err() { let _ = ctx.catch(); } } }
+                    Ok(p) => { if let Ok(f) = lfm(&ctx, "module") && f.call::<_, ()>((p,)).is_err() { let _ = ctx.catch(); } }
                     Err(_) => fail(&ctx, None),
                 }
             });
@@ -890,7 +888,7 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
             host.borrow_mut().run.evals.push((s.node, after.0 - before.0, after.1 - before.1));
         } else {
             ctx.with(|ctx| {
-                if let Ok(f) = lfm(&ctx, "runScript") { if f.call::<_, ()>((code, s.name.clone(), num(s.node))).is_err() { let _ = ctx.catch(); } }
+                if let Ok(f) = lfm(&ctx, "runScript") && f.call::<_, ()>((code, s.name.clone(), num(s.node))).is_err() { let _ = ctx.catch(); }
             });
             drain(&ctx, failed);
             if stop(&ctx) { return Ok(()); }
@@ -899,10 +897,10 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
         }
     }
     if !loaded {
-        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "loaded") { if f.call::<_, ()>((0,)).is_err() { let _ = ctx.catch(); } } });
+        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "loaded") && f.call::<_, ()>((0,)).is_err() { let _ = ctx.catch(); } });
         drain(&ctx, failed);
     }
-    ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "loaded") { if f.call::<_, ()>((1,)).is_err() { let _ = ctx.catch(); } } });
+    ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "loaded") && f.call::<_, ()>((1,)).is_err() { let _ = ctx.catch(); } });
     drain(&ctx, failed);
     if stop(&ctx) { return Ok(()); }
     // The clock runs until nothing is scheduled within the settling time.
@@ -923,16 +921,15 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     host.borrow_mut().run.reactive = reactive;
     // What the scripts still keep running as the run ends.
     let demand = || ctx.with(|ctx| {
-        if let Ok(f) = lfm(&ctx, "demand") {
-            if f.call::<_, ()>((crate::lantern::MS_PER_WORK * crate::lantern::PHONE_SLOWDOWN,)).is_err() { let _ = ctx.catch(); }
-        }
+        if let Ok(f) = lfm(&ctx, "demand")
+            && f.call::<_, ()>((crate::lantern::MS_PER_WORK * crate::lantern::PHONE_SLOWDOWN,)).is_err() { let _ = ctx.catch(); }
     });
     let Some(visit) = walk else { demand(); return Ok(()) };
     let height = { let mut x = host.borrow_mut(); x.flush(); page_height(x.doc(), x.viewport) };
     let vh = host.borrow().viewport[1] as f64;
     for s in crate::frames::scrolls(height, vh) {
         host.borrow_mut().doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: s });
-        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "scrolledTo") { if f.call::<_, ()>(()).is_err() { let _ = ctx.catch(); } } });
+        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "scrolledTo") && f.call::<_, ()>(()).is_err() { let _ = ctx.catch(); } });
         let until = host.borrow().time + STEP_MS;
         for _ in 0..TASKS {
             let next = ctx.with(|ctx| lfm(&ctx, "next").and_then(|f| f.call::<_, f64>((until,))).unwrap_or(-1.0));
@@ -950,7 +947,7 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
         x.flush();
         if animating { x.dirty = true; x.flush(); }
         drop(x);
-        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "offscreen") { if f.call::<_, ()>(()).is_err() { let _ = ctx.catch(); } } });
+        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "offscreen") && f.call::<_, ()>(()).is_err() { let _ = ctx.catch(); } });
         let mut x = host.borrow_mut();
         visit(&mut x.doc, s);
     }
@@ -958,11 +955,17 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     Ok(())
 }
 
+/// How far a node's scrollable overflow reaches right and down, in CSS pixels (Blitz keeps it in
+/// device pixels).
+fn overflow(doc: &BaseDocument, node: &blitz_dom::Node) -> (f64, f64) {
+    let (o, scale) = (node.scrollable_overflow(), doc.viewport().scale_f64());
+    (o.x1 / scale, o.y1 / scale)
+}
+
 /// How tall the page is, at least a screen.
 pub(crate) fn page_height(doc: &BaseDocument, viewport: [u32; 2]) -> f64 {
     doc.try_root_element().map_or(viewport[1] as f64, |r| {
-        let o = r.scrollable_overflow();
-        (r.final_layout().size.height as f64).max(o.y1).max(viewport[1] as f64)
+        (r.final_layout().size.height as f64).max(overflow(doc, r).1).max(viewport[1] as f64)
     })
 }
 
@@ -1379,7 +1382,7 @@ pub fn settle(frame: &crate::util::Frame) -> Result<Vec<u8>, String> {
     #[derive(Serialize)]
     struct Response { docs: Vec<DocOut> }
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
-    if !(req.after >= 0.0) { return Err("after is not a time".into()); }
+    if req.after.is_nan() || req.after < 0.0 { return Err("after is not a time".into()); }
     crate::style::prefs();
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
         .collect::<Result<std::collections::HashMap<_, _>, String>>()?;
@@ -1647,7 +1650,7 @@ mod tests {
             let t1 = t.elapsed();
             ctx.with(|ctx| {
                 let n = Object::new(ctx.clone()).unwrap();
-                for name in ["reduce"] { n.set(name, Function::new(ctx.clone(), || false).unwrap()).unwrap(); }
+                n.set("reduce", Function::new(ctx.clone(), || false).unwrap()).unwrap();
                 ctx.globals().set("__n", n).unwrap();
                 let m = unsafe { Module::load(ctx.clone(), prelude()) }.unwrap();
                 let t2 = t.elapsed();

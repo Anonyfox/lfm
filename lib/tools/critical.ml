@@ -184,366 +184,346 @@ let href_of_served (p : F.page) =
   | Ok h -> h
   | Error _ -> Result.get_ok (Href.parse "https://lfm.invalid/")
 
+(* ── The run, stage by stage ── *)
+
+(* --css: each stylesheet read (a file or a URL); the ones that did not load are findings. *)
+let read_extra css =
+  List.fold_left
+    (fun (ok, bad) arg ->
+      let body =
+        if Input.is_url arg then
+          match Lfm_compile.Inspect.with_io (fun io -> Lfm_net.Http.get io [ arg ]) with
+          | [ { body = Ok b; status; _ } ] when status >= 200 && status < 300 -> Ok b
+          | [ { body = Error e; _ } ] -> Error e
+          | [ { status; _ } ] -> Error (Printf.sprintf "HTTP %d" status)
+          | _ -> Error "no answer"
+        else match Fs.read arg with Some b -> Ok b | None -> Error "it cannot be read"
+      in
+      match body with
+      | Ok b -> (ok @ [ (arg, b) ], bad)
+      | Error e ->
+          ( ok,
+            bad
+            @ [
+                Rule.report Tool_rules.input
+                  (Printf.sprintf "--css %s did not load: %s." arg e)
+                  ~fix:"Name a stylesheet file or URL that exists.";
+              ] ))
+    ([], []) css
+
+(* The site with the --css stylesheets linked from every page, served where each page links them:
+   a URL as it is; a file by its path from the page's folder, as the page would link it. *)
+let with_extra ~input ?base (site : F.site) extra =
+  let href_of (p : F.page) arg =
+    if Input.is_url arg then arg
+    else
+      let page_dir =
+        if input <> "-" && Sys.file_exists input && not (Sys.is_directory input) then
+          Filename.dirname (Fs.absolute input)
+        else if Sys.file_exists input && Sys.is_directory input then
+          Filename.dirname (Filename.concat (Fs.absolute input) p.file)
+        else
+          match base with
+          | Some d when (not (Input.is_url d)) && Sys.file_exists d -> Fs.absolute d
+          | _ -> Sys.getcwd ()
+      in
+      Fs.relative ~base:page_dir (Fs.absolute arg)
+  in
+  let absolute (p : F.page) h =
+    match Href.parse ~base:(href_of_served p) h with Ok u -> Href.href u | Error _ -> h
+  in
+  let pages =
+    List.map
+      (fun (p : F.page) ->
+        {
+          p with
+          bytes =
+            List.fold_left (fun html (arg, _) -> add_link ~href:(href_of p arg) html) p.bytes extra;
+        })
+      site.pages
+  in
+  let extra_files =
+    List.concat_map
+      (fun (p : F.page) -> List.map (fun (arg, b) -> (absolute p (href_of p arg), b)) extra)
+      site.pages
+  in
+  let file u = match List.assoc_opt u extra_files with Some b -> Some b | None -> site.file u in
+  let styles =
+    site.styles
+    @ List.map (fun (u, data) -> { S.url = u; data }) (List.sort_uniq compare extra_files)
+  in
+  (pages, file, styles)
+
+(* A page with no blocking stylesheet: why nothing blocks its first paint. *)
+let unblocked_why (p : F.page) =
+  let async =
+    List.exists
+      (fun (_, _, attrs) ->
+        let get k = Option.join (List.assoc_opt k attrs) in
+        let rel = String.split_on_char ' ' (lower (Option.value ~default:"" (get "rel"))) in
+        List.mem "stylesheet" rel
+        && get "media" <> None
+        && not (List.mem (lower (Option.value ~default:"" (get "media"))) [ "all"; "screen" ])
+        || (List.mem "preload" rel && get "as" = Some "style"))
+      (head_links p.bytes)
+  in
+  if async then "loads its stylesheets without blocking already"
+  else "links no stylesheet: its CSS is in the page already"
+
+(* Each page's outcome: its blocking stylesheets that loaded, split and verified by the style
+   model; the ones that did not load keep blocking. *)
+let split_pages ~par ~inline_out ~file ~styles (site : F.site) pages =
+  let parsed =
+    match
+      Lfm_native.Html5.parse
+        (List.map
+           (fun (p : F.page) -> (p, { Lfm_native.Html5.bytes = p.bytes; charset = p.charset }))
+           pages)
+    with
+    | Ok l -> List.filter_map (fun (p, r) -> match r with Ok d -> Some (p, d) | Error _ -> None) l
+    | Error _ -> []
+  in
+  let inputs =
+    List.map
+      (fun ((p : F.page), (d : Lfm_native.Html5.doc)) ->
+        let all =
+          Lfm_compile.Critical_css.blocking ~base:(href_of_served p) ~local:(fun _ -> true) d.nodes
+        in
+        (p, d, List.filter (fun u -> file u <> None) all, List.filter (fun u -> file u = None) all))
+      parsed
+  in
+  S.compute ~par ~split_any:true
+    ~files:(F.previews ~shipped:site.shipped styles (List.map (fun (p, d, _, _) -> (p, d)) inputs))
+    ~paths:site.paths ~props:[ "display" ]
+    (List.filter_map
+       (fun ((p : F.page), _, sheets, _) ->
+         if sheets = [] then None else Some (p.file, { S.html = p.bytes; base = p.served; sheets }))
+       inputs)
+  |> Result.map (fun styled ->
+      List.map
+        (fun ((p : F.page), _, sheets, unloaded) ->
+          let whole =
+            List.fold_left
+              (fun n u -> n + match file u with Some b -> String.length b | None -> 0)
+              0 sheets
+          in
+          let result =
+            match (sheets, unloaded, List.assoc_opt p.file styled) with
+            | [], [], _ -> Unblocked (unblocked_why p)
+            | [], u :: _, _ -> Unsplit (Printf.sprintf "links %s, which did not load" u)
+            | _, _, Some (Error e) -> Unsplit ("could not be styled: " ^ e)
+            | _, _, None -> Unsplit "could not be styled"
+            | _, _, Some (Ok d) -> (
+                match S.critical d with
+                | Some (S.Split css) ->
+                    let html =
+                      if inline_out then
+                        Some (fst (inline ~base:(href_of_served p) ~sheets css p.bytes))
+                      else None
+                    in
+                    Split { css; html; whole; sheets = List.length sheets }
+                | Some (S.Kept why) -> Unsplit ("cannot drop its stylesheets: " ^ why)
+                | Some (S.Failed why) -> Unsplit ("could not be split: " ^ why)
+                | None -> Unsplit "could not be split")
+          in
+          (p, result, unloaded))
+        inputs)
+
+(* Where the results go: one page's to stdout or the -o file; several pages' into the -o folder,
+   by their own paths. *)
+let place ~input ~inline_out ~single ?out ~count split unblocked =
+  let ext_for = if inline_out then ".html" else ".css" in
+  match (split, out) with
+  | [], _ when single && inline_out && unblocked <> [] -> (
+      let html = (fst (List.hd unblocked) : F.page).bytes in
+      match out with
+      | None | Some "-" -> (Tool.Text html, [])
+      | Some f -> (Tool.Files [ (f, html) ], []))
+  | [], _ -> (Tool.Nothing, [])
+  | [ (_, x) ], _ when single -> (
+      let text = match x.html with Some h -> h | None -> x.css ^ "\n" in
+      match out with
+      | None | Some "-" -> (Tool.Text text, [])
+      | Some f when Sys.file_exists f && Sys.is_directory f ->
+          let n =
+            if input = "-" || Input.is_url input then "index" ^ ext_for
+            else if inline_out then Filename.basename input
+            else Filename.remove_extension (Filename.basename input) ^ ".critical.css"
+          in
+          (Tool.Files [ (Filename.concat f n, text) ], [])
+      | Some f -> (Tool.Files [ (f, text) ], []))
+  | _, None | _, Some "-" ->
+      ( Tool.Nothing,
+        [
+          Rule.report Tool_rules.output
+            (Printf.sprintf "%d pages each have their own %s." count
+               (if inline_out then "page" else "critical CSS"))
+            ~fix:
+              (Printf.sprintf "Add -o <folder>: %s"
+                 (if inline_out then
+                    "the pages are written there by their paths (the input folder itself rewrites \
+                     them in place)."
+                  else "each page's CSS is written there as <page>.critical.css."));
+        ] )
+  | _, Some dir ->
+      ( Tool.Files
+          (List.map
+             (fun ((p : F.page), x) ->
+               match x.html with
+               | Some h -> (Filename.concat dir p.file, h)
+               | None ->
+                   ( Filename.concat dir (Filename.remove_extension p.file ^ ".critical.css"),
+                     x.css ^ "\n" ))
+             split),
+        [] )
+
+(* The lines between the headline and the findings. *)
+let summary ~inline_out ~single ~name results split unblocked =
+  let only = match split with [ s ] -> [ s ] | _ -> [] in
+  List.map
+    (fun ((p : F.page), x) ->
+      Printf.sprintf "%s%s of %s (%.0f %%) · verified at 390, 768 and 1440 px%s"
+        (if single then "" else name p ^ "  ")
+        (kb (String.length x.css))
+        (kb x.whole)
+        (100. *. Float.of_int (String.length x.css) /. Float.of_int (max 1 x.whole))
+        (if inline_out then
+           Printf.sprintf " · %d stylesheet%s loaded without blocking" x.sheets
+             (if x.sheets = 1 then "" else "s")
+         else ""))
+    split
+  @ List.concat_map
+      (fun ((p : F.page), r, unloaded) ->
+        match (r, unloaded) with
+        | Split _, u :: rest ->
+            [
+              Printf.sprintf "%s%s did not load%s and keeps blocking"
+                (if single then "" else name p ^ "  ")
+                u
+                (if rest = [] then "" else Printf.sprintf " (and %d more)" (List.length rest));
+            ]
+        | _ -> [])
+      results
+  @ List.filter_map
+      (fun ((_ : F.page), x) ->
+        if x.whole > 0 && String.length x.css * 10 >= x.whole * 9 then
+          Some
+            "the first screen needs nearly all of the CSS: inlining it gains little over the \
+             stylesheet"
+        else None)
+      only
+  @ (match unblocked with
+    | [] -> []
+    | [ (_, why) ] when single ->
+        [
+          Printf.sprintf "nothing blocks the first paint: the page %s%s" why
+            (if inline_out then ", so it is given as it is" else "");
+        ]
+    | [ (p, why) ] -> [ Printf.sprintf "%s %s, and is left as it is" (name p) why ]
+    | (p, _) :: rest ->
+        [
+          Printf.sprintf "%s and %d more pages block nothing already, and are left as they are"
+            (name p) (List.length rest);
+        ])
+  @ List.filter_map
+      (fun ((_ : F.page), x) ->
+        if String.length x.css > 50 * 1024 then
+          Some
+            (Printf.sprintf
+               "%s inline makes every page's HTML that much heavier: the first screen matches \
+                rules meant for most of the site; a stylesheet split by page would shrink it"
+               (kb (String.length x.css)))
+        else None)
+      only
+
+let page_json ~name ((p : F.page), r, _) =
+  `Assoc
+    ([ ("page", `String (name p)) ]
+    @
+    match r with
+    | Split x ->
+        [
+          ("critical", `Int (String.length x.css));
+          ("stylesheets", `Int x.whole);
+          ("verified", `Bool true);
+        ]
+    | Unblocked why -> [ ("blocking", `Bool false); ("why", `String why) ]
+    | Unsplit why -> [ ("verified", `Bool false); ("why", `String why) ])
+
 let run ~par ?origin ?base ?(css = []) ?(inline_out = false) ?out input =
   let t0 = Unix.gettimeofday () in
+  let fail ds next = Tool.failed ~pipes:true "tools critical" ds ~next in
   match Input.pages ?origin ?base input with
-  | Error ds ->
-      Tool.failed ~pipes:true "tools critical" ds
-        ~next:"give lfm tools critical a page, a folder, a URL or -"
+  | Error ds -> fail ds "give lfm tools critical a page, a folder, a URL or -"
   | Ok (site, notes) -> (
-      (* --css: each stylesheet read (a file or a URL), served where the page links it. *)
-      let extra, extra_errors =
-        List.fold_left
-          (fun (ok, bad) arg ->
-            let body =
-              if Input.is_url arg then
-                match Lfm_compile.Inspect.with_io (fun io -> Lfm_net.Http.get io [ arg ]) with
-                | [ { body = Ok b; status; _ } ] when status >= 200 && status < 300 -> Ok b
-                | [ { body = Error e; _ } ] -> Error e
-                | [ { status; _ } ] -> Error (Printf.sprintf "HTTP %d" status)
-                | _ -> Error "no answer"
-              else match Fs.read arg with Some b -> Ok b | None -> Error "it cannot be read"
-            in
-            match body with
-            | Ok b -> (ok @ [ (arg, b) ], bad)
-            | Error e ->
-                ( ok,
-                  bad
-                  @ [
-                      Rule.report Tool_rules.input
-                        (Printf.sprintf "--css %s did not load: %s." arg e)
-                        ~fix:"Name a stylesheet file or URL that exists.";
-                    ] ))
-          ([], []) css
-      in
-      if extra_errors <> [] then
-        Tool.failed ~pipes:true "tools critical" extra_errors ~next:"fix --css and run it again"
-      else
-        (* How the page links an extra stylesheet: a URL as it is; a file by its path from the
-           page's folder, as the page would link it. *)
-        let href_of (p : F.page) arg =
-          if Input.is_url arg then arg
-          else
-            let page_dir =
-              if input <> "-" && Sys.file_exists input && not (Sys.is_directory input) then
-                Filename.dirname (Fs.absolute input)
-              else if Sys.file_exists input && Sys.is_directory input then
-                Filename.dirname (Filename.concat (Fs.absolute input) p.file)
-              else
-                match base with
-                | Some d when (not (Input.is_url d)) && Sys.file_exists d -> Fs.absolute d
-                | _ -> Sys.getcwd ()
-            in
-            Fs.relative ~base:page_dir (Fs.absolute arg)
-        in
-        let absolute (p : F.page) h =
-          match Href.parse ~base:(href_of_served p) h with Ok u -> Href.href u | Error _ -> h
-        in
-        let pages =
-          List.map
-            (fun (p : F.page) ->
-              {
-                p with
-                bytes =
-                  List.fold_left
-                    (fun html (arg, _) -> add_link ~href:(href_of p arg) html)
-                    p.bytes extra;
-              })
-            site.pages
-        in
-        let extra_files =
-          List.concat_map
-            (fun (p : F.page) -> List.map (fun (arg, b) -> (absolute p (href_of p arg), b)) extra)
-            site.pages
-        in
-        let file u =
-          match List.assoc_opt u extra_files with Some b -> Some b | None -> site.file u
-        in
-        let styles =
-          site.styles
-          @ List.map (fun (u, data) -> { S.url = u; data }) (List.sort_uniq compare extra_files)
-        in
-        let parsed =
-          match
-            Lfm_native.Html5.parse
-              (List.map
-                 (fun (p : F.page) ->
-                   (p, { Lfm_native.Html5.bytes = p.bytes; charset = p.charset }))
-                 pages)
-          with
-          | Ok l ->
-              List.filter_map (fun (p, r) -> match r with Ok d -> Some (p, d) | Error _ -> None) l
-          | Error _ -> []
-        in
-        (* Each page's blocking stylesheets that loaded; the ones that did not keep blocking. *)
-        let inputs =
-          List.map
-            (fun ((p : F.page), (d : Lfm_native.Html5.doc)) ->
-              let base_h = href_of_served p in
-              let all =
-                Lfm_compile.Critical_css.blocking ~base:base_h ~local:(fun _ -> true) d.nodes
+      match read_extra css with
+      | _, (_ :: _ as errors) -> fail errors "fix --css and run it again"
+      | extra, [] -> (
+          let pages, file, styles = with_extra ~input ?base site extra in
+          match split_pages ~par ~inline_out ~file ~styles site pages with
+          | Error e ->
+              fail
+                [
+                  Rule.report Lfm_compile.Compile_rules.engine ("The style engine failed: " ^ e)
+                    ~fix:"Report this to lfm with the page.";
+                ]
+                "report it to lfm"
+          | Ok results ->
+              let single = match results with [ _ ] -> true | _ -> false in
+              let name (p : F.page) =
+                if input = "-" then "stdin"
+                else if Input.is_url input then p.served
+                else if single then Human.relative input
+                else p.file
               in
-              let sheets = List.filter (fun u -> file u <> None) all in
-              (p, d, sheets, List.filter (fun u -> file u = None) all))
-            parsed
-        in
-        let styled =
-          match
-            S.compute ~par ~split_any:true
-              ~files:
-                (F.previews ~shipped:site.shipped styles
-                   (List.map (fun (p, d, _, _) -> (p, d)) inputs))
-              ~paths:site.paths ~props:[ "display" ]
-              (List.filter_map
-                 (fun ((p : F.page), _, sheets, _) ->
-                   if sheets = [] then None
-                   else Some (p.file, { S.html = p.bytes; base = p.served; sheets }))
-                 inputs)
-          with
-          | Ok l -> Ok l
-          | Error e -> Error e
-        in
-        match styled with
-        | Error e ->
-            Tool.failed ~pipes:true "tools critical"
-              [
-                Rule.report Lfm_compile.Compile_rules.engine ("The style engine failed: " ^ e)
-                  ~fix:"Report this to lfm with the page.";
-              ]
-              ~next:"report it to lfm"
-        | Ok styled ->
-            let results =
-              List.map
-                (fun ((p : F.page), _, sheets, unloaded) ->
-                  let whole =
-                    List.fold_left
-                      (fun n u -> n + match file u with Some b -> String.length b | None -> 0)
-                      0 sheets
-                  in
-                  let result =
-                    match (sheets, unloaded, List.assoc_opt p.file styled) with
-                    | [], [], _ ->
-                        (* Stylesheets loaded without blocking already (as lfm builds them, or a
-                           preload switched to a stylesheet), or none at all. *)
-                        let async =
-                          List.exists
-                            (fun (_, _, attrs) ->
-                              let get k = Option.join (List.assoc_opt k attrs) in
-                              let rel =
-                                String.split_on_char ' '
-                                  (lower (Option.value ~default:"" (get "rel")))
-                              in
-                              List.mem "stylesheet" rel
-                              && get "media" <> None
-                              && not
-                                   (List.mem
-                                      (lower (Option.value ~default:"" (get "media")))
-                                      [ "all"; "screen" ])
-                              || (List.mem "preload" rel && get "as" = Some "style"))
-                            (head_links p.bytes)
-                        in
-                        Unblocked
-                          (if async then "loads its stylesheets without blocking already"
-                           else "links no stylesheet: its CSS is in the page already")
-                    | [], u :: _, _ -> Unsplit (Printf.sprintf "links %s, which did not load" u)
-                    | _, _, Some (Error e) -> Unsplit ("could not be styled: " ^ e)
-                    | _, _, None -> Unsplit "could not be styled"
-                    | _, _, Some (Ok d) -> (
-                        match S.critical d with
-                        | Some (S.Split css) ->
-                            let html =
-                              if inline_out then
-                                Some (fst (inline ~base:(href_of_served p) ~sheets css p.bytes))
-                              else None
-                            in
-                            Split { css; html; whole; sheets = List.length sheets }
-                        | Some (S.Kept why) -> Unsplit ("cannot drop its stylesheets: " ^ why)
-                        | Some (S.Failed why) -> Unsplit ("could not be split: " ^ why)
-                        | None -> Unsplit "could not be split")
-                  in
-                  (p, result, unloaded))
-                inputs
-            in
-            let single = match results with [ _ ] -> true | _ -> false in
-            let name (p : F.page) =
-              if input = "-" then "stdin"
-              else if Input.is_url input then p.served
-              else if single then Human.relative input
-              else p.file
-            in
-            (* A page where nothing blocks the first paint has what the tool is for: a note. A page
-               that blocks and could not be split is an error. *)
-            let findings =
-              List.filter_map
-                (fun ((p : F.page), r, _) ->
-                  match r with
-                  | Unsplit why -> Some (fail_finding (Printf.sprintf "%s %s." (name p) why))
-                  | _ -> None)
-                results
-            in
-            let unblocked =
-              List.filter_map
-                (fun ((p : F.page), r, _) ->
-                  match r with Unblocked why -> Some (p, why) | _ -> None)
-                results
-            in
-            let split =
-              List.filter_map
-                (fun (p, r, _) -> match r with Split x -> Some (p, x) | _ -> None)
-                results
-            in
-            (* Where each result goes: one page's to stdout or the -o file; several pages' into the
-               -o folder, by their own paths. *)
-            let ext_for = if inline_out then ".html" else ".css" in
-            let payload, place_errors =
-              match (split, out) with
-              | [], _ when single && inline_out && unblocked <> [] -> (
-                  let html = (fst (List.hd unblocked)).bytes in
-                  match out with
-                  | None | Some "-" -> (Tool.Text html, [])
-                  | Some f -> (Tool.Files [ (f, html) ], []))
-              | [], _ -> (Tool.Nothing, [])
-              | [ (_, x) ], _ when single -> (
-                  let text = match x.html with Some h -> h | None -> x.css ^ "\n" in
-                  match out with
-                  | None | Some "-" -> (Tool.Text text, [])
-                  | Some f when Sys.file_exists f && Sys.is_directory f ->
-                      let n =
-                        if input = "-" || Input.is_url input then "index" ^ ext_for
-                        else if inline_out then Filename.basename input
-                        else Filename.remove_extension (Filename.basename input) ^ ".critical.css"
-                      in
-                      (Tool.Files [ (Filename.concat f n, text) ], [])
-                  | Some f -> (Tool.Files [ (f, text) ], []))
-              | _, None | _, Some "-" ->
-                  ( Tool.Nothing,
-                    [
-                      Rule.report Tool_rules.output
-                        (Printf.sprintf "%d pages each have their own %s." (List.length results)
-                           (if inline_out then "page" else "critical CSS"))
-                        ~fix:
-                          (Printf.sprintf "Add -o <folder>: %s"
-                             (if inline_out then
-                                "the pages are written there by their paths (the input folder \
-                                 itself rewrites them in place)."
-                              else "each page's CSS is written there as <page>.critical.css."));
-                    ] )
-              | _, Some dir ->
-                  ( Tool.Files
-                      (List.map
-                         (fun ((p : F.page), x) ->
-                           match x.html with
-                           | Some h -> (Filename.concat dir p.file, h)
-                           | None ->
-                               ( Filename.concat dir
-                                   (Filename.remove_extension p.file ^ ".critical.css"),
-                                 x.css ^ "\n" ))
-                         split),
-                    [] )
-            in
-            let body =
-              List.map
-                (fun ((p : F.page), x) ->
-                  Printf.sprintf "%s%s of %s (%.0f %%) · verified at 390, 768 and 1440 px%s"
-                    (if single then "" else name p ^ "  ")
-                    (kb (String.length x.css))
-                    (kb x.whole)
-                    (100. *. Float.of_int (String.length x.css) /. Float.of_int (max 1 x.whole))
-                    (if inline_out then
-                       Printf.sprintf " · %d stylesheet%s loaded without blocking" x.sheets
-                         (if x.sheets = 1 then "" else "s")
-                     else ""))
-                split
-              @ List.concat_map
-                  (fun ((p : F.page), r, unloaded) ->
-                    match (r, unloaded) with
-                    | Split _, u :: rest ->
-                        [
-                          Printf.sprintf "%s%s did not load%s and keeps blocking"
-                            (if single then "" else name p ^ "  ")
-                            u
-                            (if rest = [] then ""
-                             else Printf.sprintf " (and %d more)" (List.length rest));
-                        ]
-                    | _ -> [])
+              (* A page where nothing blocks the first paint has what the tool is for: a note. A
+                 page that blocks and could not be split is an error. *)
+              let findings =
+                List.filter_map
+                  (fun ((p : F.page), r, _) ->
+                    match r with
+                    | Unsplit why -> Some (fail_finding (Printf.sprintf "%s %s." (name p) why))
+                    | _ -> None)
                   results
-              @ List.filter_map
-                  (fun ((_ : F.page), x) ->
-                    if x.whole > 0 && String.length x.css * 10 >= x.whole * 9 then
-                      Some
-                        "the first screen needs nearly all of the CSS: inlining it gains little \
-                         over the stylesheet"
-                    else None)
-                  (match split with [ s ] -> [ s ] | _ -> [])
-              @ (match unblocked with
-                | [] -> []
-                | [ (_, why) ] when single ->
-                    [
-                      Printf.sprintf "nothing blocks the first paint: the page %s%s" why
-                        (if inline_out then ", so it is given as it is" else "");
-                    ]
-                | [ (p, why) ] -> [ Printf.sprintf "%s %s, and is left as it is" (name p) why ]
-                | (p, _) :: rest ->
-                    [
-                      Printf.sprintf
-                        "%s and %d more pages block nothing already, and are left as they are"
-                        (name p) (List.length rest);
-                    ])
-              @ List.filter_map
-                  (fun ((_ : F.page), x) ->
-                    if String.length x.css > 50 * 1024 then
-                      Some
-                        (Printf.sprintf
-                           "%s inline makes every page's HTML that much heavier: the first screen \
-                            matches rules meant for most of the site; a stylesheet split by page \
-                            would shrink it"
-                           (kb (String.length x.css)))
-                    else None)
-                  (match split with [ s ] -> [ s ] | _ -> [])
-              @ notes
-            in
-            let headline =
-              Printf.sprintf "critical CSS of %s in %.0f ms"
-                (if single then match results with [ (p, _, _) ] -> name p | _ -> input
-                 else Printf.sprintf "%d pages, %d split" (List.length results) (List.length split))
-                ((Unix.gettimeofday () -. t0) *. 1000.)
-            in
-            let next =
-              if place_errors <> [] then "add -o <folder> and run it again"
-              else if split = [] && findings = [] then
-                "nothing to do: the first paint waits for no stylesheet"
-              else if split = [] then "nothing was written: the finding above says why"
-              else if inline_out then
-                "deploy the page; its first screen paints before the stylesheet arrives"
-              else
-                "put the CSS in a <style> in the head, and load the stylesheet without blocking \
-                 (or use --inline)"
-            in
-            Tool.make ~pipes:true ~body ~payload
-              (Report.make "tools critical" ~headline ~findings:(findings @ place_errors)
-                 ~data:
-                   [
-                     ( "pages",
-                       `List
-                         (List.map
-                            (fun ((p : F.page), r, _) ->
-                              `Assoc
-                                ([ ("page", `String (name p)) ]
-                                @
-                                match r with
-                                | Split x ->
-                                    [
-                                      ("critical", `Int (String.length x.css));
-                                      ("stylesheets", `Int x.whole);
-                                      ("verified", `Bool true);
-                                    ]
-                                | Unblocked why ->
-                                    [ ("blocking", `Bool false); ("why", `String why) ]
-                                | Unsplit why -> [ ("verified", `Bool false); ("why", `String why) ]
-                                ))
-                            results) );
-                   ]
-                 ~next))
+              in
+              let unblocked =
+                List.filter_map
+                  (fun ((p : F.page), r, _) ->
+                    match r with Unblocked why -> Some (p, why) | _ -> None)
+                  results
+              in
+              let split =
+                List.filter_map
+                  (fun (p, r, _) -> match r with Split x -> Some (p, x) | _ -> None)
+                  results
+              in
+              let payload, place_errors =
+                place ~input ~inline_out ~single ?out ~count:(List.length results) split unblocked
+              in
+              let headline =
+                Printf.sprintf "critical CSS of %s in %.0f ms"
+                  (if single then match results with [ (p, _, _) ] -> name p | _ -> input
+                   else
+                     Printf.sprintf "%d pages, %d split" (List.length results) (List.length split))
+                  ((Unix.gettimeofday () -. t0) *. 1000.)
+              in
+              let next =
+                if place_errors <> [] then "add -o <folder> and run it again"
+                else if split = [] && findings = [] then
+                  "nothing to do: the first paint waits for no stylesheet"
+                else if split = [] then "nothing was written: the finding above says why"
+                else if inline_out then
+                  "deploy the page; its first screen paints before the stylesheet arrives"
+                else
+                  "put the CSS in a <style> in the head, and load the stylesheet without blocking \
+                   (or use --inline)"
+              in
+              Tool.make ~pipes:true
+                ~body:(summary ~inline_out ~single ~name results split unblocked @ notes)
+                ~payload
+                (Report.make "tools critical" ~headline ~findings:(findings @ place_errors)
+                   ~data:[ ("pages", `List (List.map (page_json ~name) results)) ]
+                   ~next)))
 
 (* ── Tests ── *)
 

@@ -437,14 +437,29 @@ let content_check =
 let prefixed k = String.starts_with ~prefix:"og:" k || String.starts_with ~prefix:"twitter:" k
 
 let single_fields =
-  [ "og:title"; "og:type"; "og:url"; "og:description"; "twitter:card"; "twitter:title";
-    "twitter:description"; "twitter:image"; "twitter:image:src"; "twitter:url" ]
-[@@ocamlformat "disable"]
+  [
+    "og:title";
+    "og:type";
+    "og:url";
+    "og:description";
+    "twitter:card";
+    "twitter:title";
+    "twitter:description";
+    "twitter:image";
+    "twitter:image:src";
+    "twitter:url";
+  ]
 
 let url_fields =
-  [ "og:url"; "twitter:url"; "og:image"; "og:image:url"; "og:image:secure_url"; "twitter:image";
-    "twitter:image:src" ]
-[@@ocamlformat "disable"]
+  [
+    "og:url";
+    "twitter:url";
+    "og:image";
+    "og:image:url";
+    "og:image:secure_url";
+    "twitter:image";
+    "twitter:image:src";
+  ]
 
 let social_check =
   Check.elements "seo.social" [ social; social_url ] ~tags:[ "meta"; "link" ] (fun c ->

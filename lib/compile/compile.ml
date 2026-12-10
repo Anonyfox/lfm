@@ -153,47 +153,84 @@ let unfinished (s : summary) =
     None s.briefs
 
 let next (s : summary) =
-  let errors = List.length (List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings) in
+  let errors =
+    List.length (List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings)
+  in
   let warnings = List.length s.findings - errors in
   let earliest = unfinished s in
   (* A standalone page, or a site's only page, is the page; in a site the pages are named. *)
   let named phase =
-    let paths = List.filter_map (fun (b : Brief.page) -> if b.phase = phase then Some b.path else None) s.briefs in
+    let paths =
+      List.filter_map
+        (fun (b : Brief.page) -> if b.phase = phase then Some b.path else None)
+        s.briefs
+    in
     let who =
       if List.length s.briefs <= 1 then ""
       else
         let name p = if p = "/" then "home" else String.sub p 1 (String.length p - 1) in
         String.concat ", " (List.map name (List.filteri (fun i _ -> i < 3) paths))
-        ^ (if List.length paths > 3 then Printf.sprintf " and %d more" (List.length paths - 3) else "")
+        ^ (if List.length paths > 3 then Printf.sprintf " and %d more" (List.length paths - 3)
+           else "")
         ^ ": "
     in
     (paths, who)
   in
   let step phase skill text =
     let paths, who = named phase in
-    { phase = Brief.phase_name phase; skill = Some skill; pages = paths; text = who ^ text ^ " (" ^ skill ^ ")" }
+    {
+      phase = Brief.phase_name phase;
+      skill = Some skill;
+      pages = paths;
+      text = who ^ text ^ " (" ^ skill ^ ")";
+    }
   in
-  if errors > 0 then { phase = "fix"; skill = None; pages = []; text = "fix the first error above and compile again" }
+  if errors > 0 then
+    {
+      phase = "fix";
+      skill = None;
+      pages = [];
+      text = "fix the first error above and compile again";
+    }
   else
     match earliest with
     | Some ({ phase = Brief.Research; _ } as b) ->
         step Brief.Research "lfm-research"
           (if Lfm_research.Research_check.empty b.research then
-             if b.in_site then "collect real buyer voices and competitor pages into research/, what every page shares into the site's _research/"
+             if b.in_site then
+               "collect real buyer voices and competitor pages into research/, what every page \
+                shares into the site's _research/"
              else "collect real buyer voices and competitor pages into research/"
            else "complete the research: resolve its findings above")
-    | Some { phase = Brief.Design; _ } -> step Brief.Design "lfm-design" "write concept.md from the research"
+    | Some { phase = Brief.Design; _ } ->
+        step Brief.Design "lfm-design" "write concept.md from the research"
     | Some { phase = Brief.Implementation; _ } ->
-        step Brief.Implementation "lfm-implementation" "replace the starter page with the page concept.md describes"
+        step Brief.Implementation "lfm-implementation"
+          "replace the starter page with the page concept.md describes"
     | _ when warnings > 0 ->
-        { phase = "fix"; skill = None; pages = []; text = "resolve the warnings; a page is done at 0 errors and 0 warnings" }
+        {
+          phase = "fix";
+          skill = None;
+          pages = [];
+          text = "resolve the warnings; a page is done at 0 errors and 0 warnings";
+        }
     | _ when s.published = [] ->
-        { phase = "init"; skill = None; pages = [];
-          text = "nothing was published: create a page with lfm init <folder>, then compile again" }
+        {
+          phase = "init";
+          skill = None;
+          pages = [];
+          text = "nothing was published: create a page with lfm init <folder>, then compile again";
+        }
     | _ ->
-        { phase = "deploy"; skill = None; pages = [];
-          text = "deploy " ^ String.concat ", " (List.map (fun p -> Fs.relative ~base:(Sys.getcwd ()) p) s.published) }
-[@@ocamlformat "disable"]
+        {
+          phase = "deploy";
+          skill = None;
+          pages = [];
+          text =
+            "deploy "
+            ^ String.concat ", "
+                (List.map (fun p -> Fs.relative ~base:(Sys.getcwd ()) p) s.published);
+        }
 
 (* Where the research of the first page still in the research phase stands, against its minimums:
    "research 42/60 voices · 4/5 platforms · 8/12 peers". *)
@@ -203,11 +240,13 @@ let progress (s : summary) =
   | Some b ->
       let module R = Lfm_research.Research in
       let r = b.research in
-      let who = if List.length s.briefs <= 1 then "" else (if b.path = "/" then "home" else String.sub b.path 1 (String.length b.path - 1)) ^ " " in
-      Printf.sprintf "%sresearch %d/%d voices \xc2\xb7 %d/%d platforms \xc2\xb7 %d/%d peers%s" who r.voices R.min_voices
-        (List.length r.platforms) R.min_platforms r.peers R.min_peers
+      let who =
+        if List.length s.briefs <= 1 then ""
+        else (if b.path = "/" then "home" else String.sub b.path 1 (String.length b.path - 1)) ^ " "
+      in
+      Printf.sprintf "%sresearch %d/%d voices \xc2\xb7 %d/%d platforms \xc2\xb7 %d/%d peers%s" who
+        r.voices R.min_voices (List.length r.platforms) R.min_platforms r.peers R.min_peers
         (if r.shortfalls = [] then "" else " (shortfall named)")
-[@@ocamlformat "disable"]
 
 let next_json n =
   `Assoc

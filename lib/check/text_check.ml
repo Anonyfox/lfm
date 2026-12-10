@@ -23,7 +23,8 @@ let check ~file ?lang (blocks : Lfm_lang.Prose.block list) =
     | Ok hs -> hs
     | Error e ->
         found :=
-          Rule.report Base_rules.internal ("The copy rules could not read the text: " ^ e)
+          Rule.report Base_rules.internal
+            ("The copy rules could not read the text: " ^ e)
             ~fix:"Report this to lfm with the file."
           :: !found;
         []);
@@ -36,15 +37,23 @@ let check ~file ?lang (blocks : Lfm_lang.Prose.block list) =
     (Copy_rules.placeholders texts);
   (* Triplet endings past ten, as for one page. *)
   (let sentences =
-     List.concat (List.mapi (fun k t -> List.map (fun s -> (k, s)) (Site.site_sentences t)) (Array.to_list texts))
+     List.concat
+       (List.mapi
+          (fun k t -> List.map (fun s -> (k, s)) (Site.site_sentences t))
+          (Array.to_list texts))
    in
-   let ends = List.filter_map (fun ((k, s), e) -> if e then Some (k, s) else None)
-       (List.combine sentences (Site.triplet_endings (List.map snd sentences))) in
+   let ends =
+     List.filter_map
+       (fun ((k, s), e) -> if e then Some (k, s) else None)
+       (List.combine sentences (Site.triplet_endings (List.map snd sentences)))
+   in
    let total = List.length ends in
    if total > 10 then
      List.iter
        (fun (k, s) ->
-         add Site.triplets k (Site.triplet_message ~total ~scope:"this file" ~limit:10 s) ~fix:Site.triplet_fix)
+         add Site.triplets k
+           (Site.triplet_message ~total ~scope:"this file" ~limit:10 s)
+           ~fix:Site.triplet_fix)
        ends);
   (* copy.machine. *)
   (match Lfm_lang.Machine.analyze [ (lang, Array.to_list texts) ] with
@@ -56,13 +65,11 @@ let check ~file ?lang (blocks : Lfm_lang.Prose.block list) =
   | Ok _ -> ()
   | Error e ->
       found :=
-        Rule.report Base_rules.internal ("copy.machine could not read the text: " ^ e)
+        Rule.report Base_rules.internal
+          ("copy.machine could not read the text: " ^ e)
           ~fix:"Report this to lfm with the file that caused it."
         :: !found);
-  List.sort
-    (fun (a : Diagnostic.t) (b : Diagnostic.t) -> compare a.location b.location)
-    !found
-[@@ocamlformat "disable"]
+  List.sort (fun (a : Diagnostic.t) (b : Diagnostic.t) -> compare a.location b.location) !found
 
 (* ── Tests ── *)
 

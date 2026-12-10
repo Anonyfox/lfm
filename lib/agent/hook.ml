@@ -42,7 +42,6 @@ let cwd j =
       match List.find_map (fun k -> field [ k ] j) [ "workspace_roots"; "workspaceRoots" ] with
       | Some (`List (`String d :: _)) -> d
       | _ -> Sys.getcwd ())
-[@@ocamlformat "disable"]
 
 (* ── The site ── *)
 
@@ -64,9 +63,10 @@ let project_of dir =
 let start_dir file cwd =
   let abs f = if Filename.is_relative f then Filename.concat cwd f else f in
   match file with
-  | Some f -> let f = abs f in if Sys.file_exists f && Sys.is_directory f then f else Filename.dirname f
+  | Some f ->
+      let f = abs f in
+      if Sys.file_exists f && Sys.is_directory f then f else Filename.dirname f
   | None -> cwd
-[@@ocamlformat "disable"]
 
 (* How the agent calls the place: the page it edited, else the site's folder. *)
 let place root project file =
@@ -140,7 +140,6 @@ let touch harness session root =
     State.sweep (Filename.dirname file) ~older_than:week;
     State.sweep (Filename.concat (State.dir root) "cursors") ~older_than:week
   end
-[@@ocamlformat "disable"]
 
 (* ── The text ── *)
 
@@ -197,23 +196,30 @@ let feedback ~root ~name ~(cursor : cursor option) (v : Verdict.t) =
     | first :: rest ->
         cap
           (finding root first
-          ^ if rest = [] then "" else Printf.sprintf "\n+%s \xc2\xb7 lfm compile shows all" (plural (List.length rest) "more error"))
+          ^
+          if rest = [] then ""
+          else
+            Printf.sprintf "\n+%s \xc2\xb7 lfm compile shows all"
+              (plural (List.length rest) "more error"))
     | [] ->
         let fresh = List.filter (fun d -> not (List.mem (key d) seen)) v.findings in
         let fixed = List.length (List.filter (fun k -> not (List.mem k keys)) seen) in
         let head =
           if fresh = [] && fixed = 0 then Printf.sprintf "lfm \xe2\x9c\x93 %s \xc2\xb7 %s" name ms
           else
-            Printf.sprintf "lfm %s \xc2\xb7 0 errors \xc2\xb7 %s (fixed %d, new %d) \xc2\xb7 %s" name
-              (plural (List.length v.findings) "warning") fixed (List.length fresh) ms
+            Printf.sprintf "lfm %s \xc2\xb7 0 errors \xc2\xb7 %s (fixed %d, new %d) \xc2\xb7 %s"
+              name
+              (plural (List.length v.findings) "warning")
+              fixed (List.length fresh) ms
         in
         let was f = match cursor with Some c -> f c | None -> "" in
-        let progress = if v.progress <> "" && v.progress <> was (fun c -> c.progress) then [ v.progress ] else [] in
+        let progress =
+          if v.progress <> "" && v.progress <> was (fun c -> c.progress) then [ v.progress ] else []
+        in
         let next = if v.next <> was (fun c -> c.next) then [ "next  " ^ v.next ] else [] in
         let first_new = match fresh with d :: _ -> [ finding root d ] | [] -> [] in
         (* The step and the progress first: the cap may cut the finding's fix, never the direction. *)
         cap (String.concat "\n" ((head :: progress) @ next @ first_new))
-[@@ocamlformat "disable"]
 
 (* ── The answer log ── *)
 
@@ -224,12 +230,16 @@ let log root ~(harness : Harness.t) ~session ~event ~tool ~t0 text =
     State.append root "answers.jsonl"
       (Json.to_string
          (`Assoc
-            [ ("time", `Float (Unix.gettimeofday ())); ("harness", `String harness.id);
-              ("session", `String session); ("event", `String event);
+            [
+              ("time", `Float (Unix.gettimeofday ()));
+              ("harness", `String harness.id);
+              ("session", `String session);
+              ("event", `String event);
               ("tool", match tool with Some t -> `String t | None -> `Null);
-              ("ms", `Float ((Unix.gettimeofday () -. t0) *. 1000.)); ("answer", `String text) ]))
+              ("ms", `Float ((Unix.gettimeofday () -. t0) *. 1000.));
+              ("answer", `String text);
+            ]))
   with Sys_error _ | Unix.Unix_error _ -> ()
-[@@ocamlformat "disable"]
 
 (* ── The two events ── *)
 
@@ -246,58 +256,76 @@ let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
       let cursor = read_cursor cf in
       touch harness.id s root;
       let text =
-      match verdict root with
-      | Ok (project, (v : Verdict.t), _) ->
-          write_cursor cf
-            { digest = v.digest; seen = List.map key v.findings; blocked = (match cursor with Some c -> c.blocked | None -> "");
-              next = v.next; progress = v.progress };
-          feedback ~root ~name:(place root project file) ~cursor v
-      | Error why ->
-          (* The cursor stays: what this tool changed is told with the next one. *)
-          Printf.sprintf "lfm %s · not checked: %s The next tool's answer includes this change; lfm agent wait shows the verdict." (place root None file) why
+        match verdict root with
+        | Ok (project, (v : Verdict.t), _) ->
+            write_cursor cf
+              {
+                digest = v.digest;
+                seen = List.map key v.findings;
+                blocked = (match cursor with Some c -> c.blocked | None -> "");
+                next = v.next;
+                progress = v.progress;
+              };
+            feedback ~root ~name:(place root project file) ~cursor v
+        | Error why ->
+            (* The cursor stays: what this tool changed is told with the next one. *)
+            Printf.sprintf
+              "lfm %s · not checked: %s The next tool's answer includes this change; lfm agent \
+               wait shows the verdict."
+              (place root None file) why
       in
       log root ~harness ~session:s ~event:"tool" ~tool:(str [ "tool_name" ] json) ~t0 text;
       text
-[@@ocamlformat "disable"]
 
 (* At the end of a turn: the first touched site with errors, once per verdict. *)
 let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
   let s = session json in
   let block =
-  List.find_map
-    (fun root ->
-      match verdict root with
-      | Error _ -> None
-      | Ok (project, (v : Verdict.t), _) ->
-          let cf = cursor_file root harness.id s in
-          let cursor = read_cursor cf in
-          let blocked = match cursor with Some c -> c.blocked | None -> "" in
-          if (Verdict.errors v = 0 && v.unfinished = "") || blocked = v.digest then None
-          else (
-            write_cursor cf
-              { digest = v.digest; seen = List.map key v.findings; blocked = v.digest; next = v.next; progress = v.progress };
-            if Verdict.errors v > 0 then
-              let first = List.find (fun (d : Diagnostic.t) -> d.severity = Severity.Error) v.findings in
-              Some
-                (cap
-                   (Printf.sprintf "%s has %s: %s %s %s Fix it before finishing; lfm compile shows all."
-                      (place root project None) (plural (Verdict.errors v) "error") (Rule_id.to_string first.rule)
-                      (where root first) first.message))
-            else
-              (* No errors, but a page short of built: done is the deploy step, not a clean report. *)
-              Some
-                (cap
-                   (Printf.sprintf
-                      "%s is still in the %s phase, so it is not done. next  %s. Continue with it; if only \
-                       the user can unblock it, say what they need to decide and finish."
-                      (place root project None) v.unfinished v.next))))
-    (touched harness.id s)
+    List.find_map
+      (fun root ->
+        match verdict root with
+        | Error _ -> None
+        | Ok (project, (v : Verdict.t), _) ->
+            let cf = cursor_file root harness.id s in
+            let cursor = read_cursor cf in
+            let blocked = match cursor with Some c -> c.blocked | None -> "" in
+            if (Verdict.errors v = 0 && v.unfinished = "") || blocked = v.digest then None
+            else (
+              write_cursor cf
+                {
+                  digest = v.digest;
+                  seen = List.map key v.findings;
+                  blocked = v.digest;
+                  next = v.next;
+                  progress = v.progress;
+                };
+              if Verdict.errors v > 0 then
+                let first =
+                  List.find (fun (d : Diagnostic.t) -> d.severity = Severity.Error) v.findings
+                in
+                Some
+                  (cap
+                     (Printf.sprintf
+                        "%s has %s: %s %s %s Fix it before finishing; lfm compile shows all."
+                        (place root project None)
+                        (plural (Verdict.errors v) "error")
+                        (Rule_id.to_string first.rule) (where root first) first.message))
+              else
+                (* No errors, but a page short of built: done is the deploy step, not a clean report. *)
+                Some
+                  (cap
+                     (Printf.sprintf
+                        "%s is still in the %s phase, so it is not done. next  %s. Continue with \
+                         it; if only the user can unblock it, say what they need to decide and \
+                         finish."
+                        (place root project None) v.unfinished v.next))))
+      (touched harness.id s)
   in
   List.iter
-    (fun root -> log root ~harness ~session:s ~event:"stop" ~tool:None ~t0 (Option.value block ~default:""))
+    (fun root ->
+      log root ~harness ~session:s ~event:"stop" ~tool:None ~t0 (Option.value block ~default:""))
     (touched harness.id s);
   block
-[@@ocamlformat "disable"]
 
 (* Cursor runs its own hooks and Claude Code's user hooks, from whichever files it read when the
    session started. With lfm in both, two hooks answer the same tool call; which of them Cursor
@@ -316,7 +344,9 @@ let claimed json ~stop =
       | None -> false
       | Some call -> (
           let dir = State.shared "claims" in
-          let file = Filename.concat dir (Digest.to_hex (Digest.string (session json ^ "\000" ^ call))) in
+          let file =
+            Filename.concat dir (Digest.to_hex (Digest.string (session json ^ "\000" ^ call)))
+          in
           match
             Fs.mkdir_p dir;
             Unix.openfile file [ Unix.O_CREAT; Unix.O_EXCL; Unix.O_WRONLY; Unix.O_CLOEXEC ] 0o644
@@ -327,7 +357,6 @@ let claimed json ~stop =
               false
           | exception Unix.Unix_error (Unix.EEXIST, _, _) -> true
           | exception Unix.Unix_error _ -> false))
-[@@ocamlformat "disable"]
 
 (* How long a hook waits for another compile of its site (lfm dev, a parallel tool's hook): well
    inside the harness's own timeout ({!Harness.timeout}), so the hook always answers itself and is
@@ -437,14 +466,19 @@ let%test
      300ms: a compile]" =
   Testsite.with_state @@ fun d ->
   let root = Testsite.site ~template:"<h1>{{ page.nope }}</h1>" d in
-  let claude = Option.get (Registry.find "claude") and cursor = Option.get (Registry.find "cursor") in
+  let claude = Option.get (Registry.find "claude")
+  and cursor = Option.get (Registry.find "cursor") in
   let payload call =
-    Printf.sprintf {|{"conversation_id":"c9","tool_use_id":"%s","cursor_version":"1","workspace_roots":[%s]}|} call
-      (Harness.json_string root)
+    Printf.sprintf
+      {|{"conversation_id":"c9","tool_use_id":"%s","cursor_version":"1","workspace_roots":[%s]}|}
+      call (Harness.json_string root)
   in
   let first = run ~harness:claude ~stop:false ~input:(payload "t1") () in
   let second = run ~harness:cursor ~stop:false ~input:(payload "t1") () in
   (* Outside Cursor nothing is claimed: Claude Code alone runs its hook. *)
-  let plain = run ~harness:claude ~stop:false ~input:(Printf.sprintf {|{"session_id":"s9","cwd":%s}|} (Harness.json_string root)) () in
+  let plain =
+    run ~harness:claude ~stop:false
+      ~input:(Printf.sprintf {|{"session_id":"s9","cwd":%s}|} (Harness.json_string root))
+      ()
+  in
   Text.contains first "page.nope" && second = "" && Text.contains plain "page.nope"
-[@@ocamlformat "disable"]

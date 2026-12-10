@@ -355,10 +355,50 @@ let small_check =
 (* ── layout.split ── *)
 
 let units =
-  [ "€"; "EUR"; "USD"; "CHF"; "GBP"; "%"; "‰"; "°C"; "°F"; "°"; "kg"; "g"; "mg"; "ml"; "cl"; "l";
-    "km"; "m"; "cm"; "mm"; "m²"; "m³"; "h"; "min"; "s"; "ms"; "kWh"; "kW"; "W"; "V"; "Hz"; "px";
-    "KB"; "MB"; "GB"; "TB"; "km/h"; "mph"; "x"; "×"; "Std."; "Min." ]
-[@@ocamlformat "disable"]
+  [
+    "€";
+    "EUR";
+    "USD";
+    "CHF";
+    "GBP";
+    "%";
+    "‰";
+    "°C";
+    "°F";
+    "°";
+    "kg";
+    "g";
+    "mg";
+    "ml";
+    "cl";
+    "l";
+    "km";
+    "m";
+    "cm";
+    "mm";
+    "m²";
+    "m³";
+    "h";
+    "min";
+    "s";
+    "ms";
+    "kWh";
+    "kW";
+    "W";
+    "V";
+    "Hz";
+    "px";
+    "KB";
+    "MB";
+    "GB";
+    "TB";
+    "km/h";
+    "mph";
+    "x";
+    "×";
+    "Std.";
+    "Min.";
+  ]
 
 (* A number with its unit, a currency with its number, and short compounds (E-Mail, U-Bahn). Rust's
    regex has no lookaround: the boundaries are checked against [letters], and the longest unit is
@@ -388,10 +428,13 @@ let rec previous text i =
   else i - 1
 
 let line_of (lines : (int * int) array) b =
-  let rec go k = if k >= Array.length lines then -1 else
-    let a, e = lines.(k) in if b >= a && b < e then k else go (k + 1) in
+  let rec go k =
+    if k >= Array.length lines then -1
+    else
+      let a, e = lines.(k) in
+      if b >= a && b < e then k else go (k + 1)
+  in
   go 0
-[@@ocamlformat "disable"]
 
 (* Where values break: each match of [text] whose first and last byte lie on different lines, as
    its byte range. *)
@@ -475,9 +518,11 @@ let split_check =
 
 (* Text with at least two characters that are not white space, without copying it. *)
 let wordy text start stop =
-  let rec go i k = k >= 2 || (i < stop && go (i + 1) (match text.[i] with ' ' | '\t' | '\n' | '\r' -> k | _ -> k + 1)) in
+  let rec go i k =
+    k >= 2
+    || (i < stop && go (i + 1) (match text.[i] with ' ' | '\t' | '\n' | '\r' -> k | _ -> k + 1))
+  in
   go start 0
-[@@ocamlformat "disable"]
 
 (* Each element's runs of text worth reading: at least two characters, and what of the run its
    clipping boxes let show at least 4 px each way, as that part. *)

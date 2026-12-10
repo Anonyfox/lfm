@@ -33,8 +33,14 @@ let decide c =
     let d = Lfm_check.Ctx.dom c in
     let imgs = List.mapi (fun k i -> (k, i)) (images d) in
     let screens = List.filter (fun v -> not (Styles.dark v)) Styles.all in
-    let src i = String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "src"))) in
-    let candidates = List.filter (fun (_, i) -> src i <> "" && not (String.starts_with ~prefix:"data:" (src i))) imgs in
+    let src i =
+      String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "src")))
+    in
+    let candidates =
+      List.filter
+        (fun (_, i) -> src i <> "" && not (String.starts_with ~prefix:"data:" (src i)))
+        imgs
+    in
     let lazy_ =
       List.filter_map
         (fun (k, i) ->
@@ -62,7 +68,6 @@ let decide c =
         | _ -> None
     in
     { lazy_; high }
-[@@ocamlformat "disable"]
 
 let apply t nodes =
   if t = none then nodes
@@ -75,8 +80,12 @@ let apply t nodes =
           | Html.Element e as n when e.name = "img" ->
               let here = !k in
               incr k;
-              let attrs = if List.mem here t.lazy_ then Html.Attr.set "loading" "lazy" e.attrs else e.attrs in
-              let attrs = if t.high = Some here then Html.Attr.set "fetchpriority" "high" attrs else attrs in
+              let attrs =
+                if List.mem here t.lazy_ then Html.Attr.set "loading" "lazy" e.attrs else e.attrs
+              in
+              let attrs =
+                if t.high = Some here then Html.Attr.set "fetchpriority" "high" attrs else attrs
+              in
               if attrs == e.attrs then n else Html.with_attrs n attrs
           | Html.Element e as n -> Html.with_children n (go e.children)
           | Html.Origin (o, l) -> Html.origin o (go l)
@@ -84,7 +93,6 @@ let apply t nodes =
         nodes
     in
     go nodes
-[@@ocamlformat "disable"]
 
 (* ── Tests ── *)
 

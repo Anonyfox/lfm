@@ -33,7 +33,6 @@ let%test "a stamp round-trips as text; a file changed just now is not settled" =
   && stamp_of_text "1:2" = None
   && settled ~now:10. s
   && not (settled ~now:3. s)
-[@@ocamlformat "disable"]
 
 (* A component that exists as a file is an error here, where it is, not a confusing one later. *)
 let rec mkdir_p d =

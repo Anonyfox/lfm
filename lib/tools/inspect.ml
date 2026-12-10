@@ -492,6 +492,138 @@ let views ~par ~after ~select ~props ~widths (site : F.site) (page : Lfm_check.P
             @ List.filter (fun (f : Diagnostic.t) -> Rule_id.to_string f.rule <> "html.syntax") read
           ))
 
+(* With a selector: each match at each width, paired by their order on the page. *)
+let selector_report ~input ~(page : Lfm_check.Page.t) ~read ~notes ~props ~at ~elapsed views sel =
+  let first = List.hd views in
+  let d = Ctx.dom first.c in
+  let matched v = Option.bind v.styles Lfm_native.Style.selected in
+  match matched first with
+  | Some (Error _) ->
+      Tool.make
+        (Report.make "tools inspect"
+           ~headline:(Text.quote sel ^ " is not a selector")
+           ~findings:
+             (read
+             @ [
+                 Rule.report Tool_rules.inspect
+                   (Printf.sprintf "%s is not a selector browsers read." (Text.quote sel))
+                   ~fix:
+                     "Write a CSS selector such as h1, .cta, #signup or main > p:first-of-type, \
+                      quoted for the shell.";
+               ])
+           ~next:"run it again with a valid selector")
+  | _ ->
+      (* Each width's matches; with --after the widths may differ, and the k-th
+                     match of each is paired. *)
+      let per = List.map (fun v -> (v, match matched v with Some (Ok l) -> l | _ -> [])) views in
+      let counts = List.map (fun (_, l) -> List.length l) per in
+      let total = List.fold_left max 0 counts in
+      if total = 0 then
+        let near = nearest d sel in
+        Tool.make ~body:notes
+          (Report.make "tools inspect"
+             ~headline:(Text.quote sel ^ " matches nothing")
+             ~findings:
+               (read
+               @ [
+                   Rule.report Tool_rules.inspect
+                     (Printf.sprintf "No element of %s matches %s." page.file (Text.quote sel))
+                     ~fix:
+                       (match near with
+                       | [] ->
+                           "Check the selector against the page's markup; lfm tools inspect \
+                            without a selector lists what the first screen shows."
+                       | l -> "The page has " ^ String.concat ", " l ^ ".");
+                 ])
+             ~data:[ ("selector", `String sel); ("matches", `Int 0) ]
+             ~next:
+               (match near with
+               | n :: _ ->
+                   Printf.sprintf "lfm tools inspect %s %s" (Text.shell input) (Text.shell n)
+               | [] -> "run it again with a selector the page has"))
+      else
+        let one k =
+          let head =
+            List.find_map
+              (fun (v, l) ->
+                Option.map
+                  (fun i ->
+                    let d = Ctx.dom v.c in
+                    ( (match announced v.c i with
+                      | "" -> Dom.label d i
+                      | a -> Dom.label d i ^ " · " ^ a),
+                      `Assoc
+                        [
+                          ("element", `String (Dom.label d i));
+                          ("role", `String (A.exposed_role v.c i));
+                          ("name", `String (Text.squash (A.accessible_name v.c i)));
+                        ] ))
+                  (List.nth_opt l k))
+              per
+          in
+          let widths =
+            List.map
+              (fun (v, l) ->
+                match List.nth_opt l k with
+                | Some i -> element_at ~props v i
+                | None ->
+                    ( [ label v.w ^ "not in the page at this width once its scripts ran" ],
+                      `Assoc [ ("width", `String (width_name v.w)); ("present", `Bool false) ] ))
+              per
+          in
+          let line, json = Option.get head in
+          ( line :: List.concat_map fst widths,
+            match json with
+            | `Assoc l -> `Assoc (l @ [ ("at", `List (List.map snd widths)) ])
+            | j -> j )
+        in
+        (* Five read; fifty in the JSON, for a program to search. *)
+        let listed = List.init (min total json_at) one in
+        let shown = List.filteri (fun k _ -> k < shown_at) listed in
+        let body =
+          List.concat_map fst shown
+          @ (if total > shown_at then
+               [
+                 Printf.sprintf
+                   "and %d more: narrow the selector (a parent, :nth-of-type) to see them"
+                   (total - shown_at);
+               ]
+             else [])
+          @ notes
+        in
+        let matches =
+          if List.for_all (( = ) total) counts then
+            Printf.sprintf "%d element%s" total (if total = 1 then "" else "s")
+          else
+            String.concat ", "
+              (List.map2 (fun (v, _) n -> Printf.sprintf "%d at %s" n (width_name v.w)) per counts)
+        in
+        Tool.make ~body
+          (Report.make "tools inspect"
+             ~headline:
+               (Printf.sprintf "%s matches %s · %s · %.0f ms" (Text.quote sel) matches at
+                  (elapsed ()))
+             ~findings:read
+             ~data:
+               [
+                 ("selector", `String sel);
+                 ("matches", `Int total);
+                 ("elements", `List (List.map snd listed));
+               ]
+             ~next:"change the page and run it again to see the effect")
+
+(* Without a selector: what each width's first screen shows. *)
+let first_screen_report ~input ~read ~notes ~at ~elapsed views =
+  let per = List.map first_screen views in
+  Tool.make
+    ~body:(List.concat_map fst per @ notes)
+    (Report.make "tools inspect"
+       ~headline:(Printf.sprintf "the first screen · %s · %.0f ms" at (elapsed ()))
+       ~findings:read
+       ~data:[ ("firstScreens", `List (List.map snd per)) ]
+       ~next:
+         (Printf.sprintf "inspect one element: lfm tools inspect %s '<selector>'" (Text.shell input)))
+
 let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) ?after ?select input
     =
   let t0 = Unix.gettimeofday () in
@@ -531,7 +663,6 @@ let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) 
           let views, more = views ~par ~after ~select ~props ~widths site page in
           let read = read @ more in
           let first = List.hd views in
-          let d = Ctx.dom first.c in
           (* How these boxes relate to the page's scripts. *)
           let notes =
             repaired
@@ -553,147 +684,8 @@ let run ~par ?origin ?base ?(widths = [ Phone; Tablet; Desktop ]) ?(props = []) 
           in
           let at = String.concat ", " (List.map width_name widths) in
           match select with
-          | Some sel -> (
-              let matched v = Option.bind v.styles Lfm_native.Style.selected in
-              match matched first with
-              | Some (Error _) ->
-                  Tool.make
-                    (Report.make "tools inspect"
-                       ~headline:(Text.quote sel ^ " is not a selector")
-                       ~findings:
-                         (read
-                         @ [
-                             Rule.report Tool_rules.inspect
-                               (Printf.sprintf "%s is not a selector browsers read."
-                                  (Text.quote sel))
-                               ~fix:
-                                 "Write a CSS selector such as h1, .cta, #signup or main > \
-                                  p:first-of-type, quoted for the shell.";
-                           ])
-                       ~next:"run it again with a valid selector")
-              | _ ->
-                  (* Each width's matches; with --after the widths may differ, and the k-th
-                     match of each is paired. *)
-                  let per =
-                    List.map (fun v -> (v, match matched v with Some (Ok l) -> l | _ -> [])) views
-                  in
-                  let counts = List.map (fun (_, l) -> List.length l) per in
-                  let total = List.fold_left max 0 counts in
-                  if total = 0 then
-                    let near = nearest d sel in
-                    Tool.make ~body:notes
-                      (Report.make "tools inspect"
-                         ~headline:(Text.quote sel ^ " matches nothing")
-                         ~findings:
-                           (read
-                           @ [
-                               Rule.report Tool_rules.inspect
-                                 (Printf.sprintf "No element of %s matches %s." page.file
-                                    (Text.quote sel))
-                                 ~fix:
-                                   (match near with
-                                   | [] ->
-                                       "Check the selector against the page's markup; lfm tools \
-                                        inspect without a selector lists what the first screen \
-                                        shows."
-                                   | l -> "The page has " ^ String.concat ", " l ^ ".");
-                             ])
-                         ~data:[ ("selector", `String sel); ("matches", `Int 0) ]
-                         ~next:
-                           (match near with
-                           | n :: _ ->
-                               Printf.sprintf "lfm tools inspect %s %s" (Text.shell input)
-                                 (Text.shell n)
-                           | [] -> "run it again with a selector the page has"))
-                  else
-                    let one k =
-                      let head =
-                        List.find_map
-                          (fun (v, l) ->
-                            Option.map
-                              (fun i ->
-                                let d = Ctx.dom v.c in
-                                ( (match announced v.c i with
-                                  | "" -> Dom.label d i
-                                  | a -> Dom.label d i ^ " · " ^ a),
-                                  `Assoc
-                                    [
-                                      ("element", `String (Dom.label d i));
-                                      ("role", `String (A.exposed_role v.c i));
-                                      ("name", `String (Text.squash (A.accessible_name v.c i)));
-                                    ] ))
-                              (List.nth_opt l k))
-                          per
-                      in
-                      let widths =
-                        List.map
-                          (fun (v, l) ->
-                            match List.nth_opt l k with
-                            | Some i -> element_at ~props v i
-                            | None ->
-                                ( [
-                                    label v.w ^ "not in the page at this width once its scripts ran";
-                                  ],
-                                  `Assoc
-                                    [
-                                      ("width", `String (width_name v.w)); ("present", `Bool false);
-                                    ] ))
-                          per
-                      in
-                      let line, json = Option.get head in
-                      ( line :: List.concat_map fst widths,
-                        match json with
-                        | `Assoc l -> `Assoc (l @ [ ("at", `List (List.map snd widths)) ])
-                        | j -> j )
-                    in
-                    (* Five read; fifty in the JSON, for a program to search. *)
-                    let listed = List.init (min total json_at) one in
-                    let shown = List.filteri (fun k _ -> k < shown_at) listed in
-                    let body =
-                      List.concat_map fst shown
-                      @ (if total > shown_at then
-                           [
-                             Printf.sprintf
-                               "and %d more: narrow the selector (a parent, :nth-of-type) to see \
-                                them"
-                               (total - shown_at);
-                           ]
-                         else [])
-                      @ notes
-                    in
-                    let matches =
-                      if List.for_all (( = ) total) counts then
-                        Printf.sprintf "%d element%s" total (if total = 1 then "" else "s")
-                      else
-                        String.concat ", "
-                          (List.map2
-                             (fun (v, _) n -> Printf.sprintf "%d at %s" n (width_name v.w))
-                             per counts)
-                    in
-                    Tool.make ~body
-                      (Report.make "tools inspect"
-                         ~headline:
-                           (Printf.sprintf "%s matches %s · %s · %.0f ms" (Text.quote sel) matches
-                              at (elapsed ()))
-                         ~findings:read
-                         ~data:
-                           [
-                             ("selector", `String sel);
-                             ("matches", `Int total);
-                             ("elements", `List (List.map snd listed));
-                           ]
-                         ~next:"change the page and run it again to see the effect"))
-          | None ->
-              let per = List.map first_screen views in
-              Tool.make
-                ~body:(List.concat_map fst per @ notes)
-                (Report.make "tools inspect"
-                   ~headline:(Printf.sprintf "the first screen · %s · %.0f ms" at (elapsed ()))
-                   ~findings:read
-                   ~data:[ ("firstScreens", `List (List.map snd per)) ]
-                   ~next:
-                     (Printf.sprintf "inspect one element: lfm tools inspect %s '<selector>'"
-                        (Text.shell input)))))
+          | Some sel -> selector_report ~input ~page ~read ~notes ~props ~at ~elapsed views sel
+          | None -> first_screen_report ~input ~read ~notes ~at ~elapsed views))
 
 (* ── Tests: a page on disk, read as the command reads it ── *)
 
@@ -793,7 +785,8 @@ let%test
 
 let%test
     "--after: the page as its scripts leave it at each width, matches paired by their order; \
-     without, a note says the scripts change it" =
+     without, a note says the scripts change it [budget 300ms: three inspections, scripts run at \
+     two widths]" =
   let page =
     "<!doctype html><html \
      lang=en><title>t</title><style>body{margin:0}.b{display:none;height:50px}.b.on{display:block}</style><div \

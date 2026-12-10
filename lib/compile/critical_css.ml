@@ -138,10 +138,10 @@ let findings ~file = function
   | Kept _ | Split _ -> []
   | Failed e ->
       [
-        Rule.at Compile_rules.engine file ("The critical CSS pass failed: " ^ e)
+        Rule.at Compile_rules.engine file
+          ("The critical CSS pass failed: " ^ e)
           ~fix:"Report this to lfm with the page.";
       ]
-[@@ocamlformat "disable"]
 
 let%test "align: the rewrite's insertions found by place, an author's own noscript kept as theirs" =
   let base = Result.get_ok (Href.parse "https://x.dev/") in
@@ -149,7 +149,12 @@ let%test "align: the rewrite's insertions found by place, an author's own noscri
   let page head = [ Html.el "html" [ Html.el "head" head; Html.el "body" [ Html.el "p" [] ] ] ] in
   let before =
     page
-      [ link "/a.css"; Html.el "noscript" [ link "/a.css" ]; link "/b.css"; Html.el "style" [ Html.raw "p{}" ] ]
+      [
+        link "/a.css";
+        Html.el "noscript" [ link "/a.css" ];
+        link "/b.css";
+        Html.el "style" [ Html.raw "p{}" ];
+      ]
   in
   let sheets = [ "https://x.dev/a.css"; "https://x.dev/b.css" ] in
   let after = rewrite ~base ~sheets "p{color:red}" before in
@@ -157,9 +162,26 @@ let%test "align: the rewrite's insertions found by place, an author's own noscri
   | Some (from, names) ->
       (* html head [style] link [noscript link] noscript link link [noscript link] style body p *)
       Array.to_list names
-      = [ "html"; "head"; "style"; "link"; "noscript"; "link"; "noscript"; "link"; "link"; "noscript"; "link"; "style"; "body"; "p" ]
+      = [
+          "html";
+          "head";
+          "style";
+          "link";
+          "noscript";
+          "link";
+          "noscript";
+          "link";
+          "link";
+          "noscript";
+          "link";
+          "style";
+          "body";
+          "p";
+        ]
       && Array.to_list from = [ 0; 1; -1; 2; -1; -1; 3; 4; 5; -1; -1; 6; 7; 8 ]
-      && align ~base ~sheets ~before ~after:before = Some (Array.init 9 Fun.id, [| "html"; "head"; "link"; "noscript"; "link"; "link"; "style"; "body"; "p" |])
+      && align ~base ~sheets ~before ~after:before
+         = Some
+             ( Array.init 9 Fun.id,
+               [| "html"; "head"; "link"; "noscript"; "link"; "link"; "style"; "body"; "p" |] )
       && align ~base ~sheets ~before ~after:(page []) = None
   | None -> false
-[@@ocamlformat "disable"]

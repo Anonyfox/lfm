@@ -80,14 +80,15 @@ let frontmatter text =
   | Some rest -> (
       match Text.find rest "\n---\n" with
       | None -> Error "missing --- frontmatter"
-      | Some e ->
+      | Some e -> (
           let field k =
-            List.find_map (fun l -> Text.drop_prefix ~prefix:(k ^ ": ") l) (String.split_on_char '\n' (String.sub rest 0 e))
+            List.find_map
+              (fun l -> Text.drop_prefix ~prefix:(k ^ ": ") l)
+              (String.split_on_char '\n' (String.sub rest 0 e))
           in
           match (field "name", field "description") with
           | Some n, Some d when n <> "" && d <> "" -> Ok (n, d)
-          | _ -> Error "frontmatter needs name and description")
-[@@ocamlformat "disable"]
+          | _ -> Error "frontmatter needs name and description"))
 
 let version_key = "lfm-version"
 let digest_key = "lfm-sha256"
@@ -193,10 +194,12 @@ let scan ~version dir =
                     match In_channel.with_open_bin file In_channel.input_all with
                     | exception Sys_error m -> Error m
                     | text ->
-                        let version, state = inspect text ~want:(Option.value ~default:"" (List.assoc_opt n current)) in
+                        let version, state =
+                          inspect text ~want:(Option.value ~default:"" (List.assoc_opt n current))
+                        in
                         Ok (copies @ [ { name = n; path = file; version; state } ]))))
-        (Ok []) (List.sort compare (Array.to_list names))
-[@@ocamlformat "disable"]
+        (Ok [])
+        (List.sort compare (Array.to_list names))
 
 (* The lfm skills an agent working in [dir] may load: the skill folders of [dir] and every folder
    above it, the home folder included. A folder reached twice through links counts once. *)
@@ -223,14 +226,15 @@ let find ~version dir =
 (* One note per folder holding copies an older lfm wrote, with the command that updates them. *)
 let outdated_notes ?(show = Fun.id) copies =
   List.filter_map
-    (fun (c : copy) -> if c.state = Outdated then Some (Filename.dirname (Filename.dirname c.path)) else None)
+    (fun (c : copy) ->
+      if c.state = Outdated then Some (Filename.dirname (Filename.dirname c.path)) else None)
     copies
   |> List.sort_uniq compare
   |> List.map (fun folder ->
-         ( folder,
-           Printf.sprintf "lfm skills in %s are outdated; lfm skills install %s updates them" (show folder)
-             (show (Filename.dirname (Filename.dirname folder))) ))
-[@@ocamlformat "disable"]
+      ( folder,
+        Printf.sprintf "lfm skills in %s are outdated; lfm skills install %s updates them"
+          (show folder)
+          (show (Filename.dirname (Filename.dirname folder))) ))
 
 type action = Created | Unchanged | Updated | Replaced | Kept | Removed
 
@@ -274,11 +278,14 @@ let install ~version ~force dir =
                 match List.find_opt (fun (c : copy) -> c.name = s.name) existing with
                 | None -> (Created, "")
                 | Some { state = Current; _ } -> (Unchanged, "")
-                | Some ({ state = Outdated; _ } as c) -> (Updated, if c.version <> version then "was lfm " ^ c.version else "")
+                | Some ({ state = Outdated; _ } as c) ->
+                    (Updated, if c.version <> version then "was lfm " ^ c.version else "")
                 | Some c when force -> (Replaced, describe c.state)
                 | Some c -> (Kept, describe c.state ^ "; --force replaces it")
               in
-              (match action with Created | Updated | Replaced -> write file s.text | Unchanged | Kept | Removed -> ());
+              (match action with
+              | Created | Updated | Replaced -> write file s.text
+              | Unchanged | Kept | Removed -> ());
               { cname = s.name; cpath = file; action; reason })
             (all ~version)
         in
@@ -290,12 +297,19 @@ let install ~version ~force dir =
               else (
                 Sys.remove c.path;
                 (try Unix.rmdir (Filename.dirname c.path) with Unix.Unix_error _ -> ());
-                Some { cname = c.name; cpath = c.path; action = Removed; reason = "no longer part of lfm" }))
+                Some
+                  {
+                    cname = c.name;
+                    cpath = c.path;
+                    action = Removed;
+                    reason = "no longer part of lfm";
+                  }))
             existing
         in
         Ok (changes @ removed)
-      with Sys_error m | Failure m -> Error m | Unix.Unix_error (e, _, p) -> Error (p ^ ": " ^ Unix.error_message e))
-[@@ocamlformat "disable"]
+      with
+      | Sys_error m | Failure m -> Error m
+      | Unix.Unix_error (e, _, p) -> Error (p ^ ": " ^ Unix.error_message e))
 
 (* ── Where an install writes ── *)
 
@@ -310,7 +324,10 @@ let readers rel =
    .agents/skills, the shared default. *)
 let choose ~version ~agents ~claude ~claude_code base =
   let f rel why = { rel; readers = readers rel; why } in
-  let asked = (if agents then [ f agents_dir "as asked" ] else []) @ if claude then [ f claude_dir "as asked" ] else [] in
+  let asked =
+    (if agents then [ f agents_dir "as asked" ] else [])
+    @ if claude then [ f claude_dir "as asked" ] else []
+  in
   if asked <> [] then asked
   else
     let holding =
@@ -323,10 +340,11 @@ let choose ~version ~agents ~claude ~claude_code base =
     in
     if holding <> [] then holding
     else if claude_code then [ f claude_dir "since Claude Code runs this" ]
-    else if Sys.file_exists (Filename.concat base ".claude") && not (Sys.file_exists (Filename.concat base ".agents")) then
-      [ f claude_dir "since the project has a .claude folder" ]
+    else if
+      Sys.file_exists (Filename.concat base ".claude")
+      && not (Sys.file_exists (Filename.concat base ".agents"))
+    then [ f claude_dir "since the project has a .claude folder" ]
     else [ f agents_dir "the shared default" ]
-[@@ocamlformat "disable"]
 
 (* ── Tests ── *)
 

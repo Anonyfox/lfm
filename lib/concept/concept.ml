@@ -48,14 +48,17 @@ let citations text =
       let j = if text.[start] = 'S' then start + 1 else start in
       if j < n && (text.[j] = 'V' || text.[j] = 'P') then (
         let k = ref (j + 1) in
-        while !k < n && text.[!k] >= '0' && text.[!k] <= '9' do incr k done;
+        while !k < n && text.[!k] >= '0' && text.[!k] <= '9' do
+          incr k
+        done;
         match Id.of_string (String.sub text start (!k - start)) with
-        | Some id when !k = n || not (word text.[!k]) -> out := id :: !out; i := !k
+        | Some id when !k = n || not (word text.[!k]) ->
+            out := id :: !out;
+            i := !k
         | _ -> incr i)
       else incr i
   done;
   List.rev !out
-[@@ocamlformat "disable"]
 
 let ids text kind =
   List.fold_left
@@ -80,11 +83,25 @@ let parse ~file:path text =
   let doc_title =
     match Text.drop_prefix ~prefix:"# Concept: " ls.(0) with
     | Some name when String.trim name <> "" -> String.trim name
-    | _ -> add 1 "The file must start with \"# Concept: <project>\"." "Restore the title line."; ""
+    | _ ->
+        add 1 "The file must start with \"# Concept: <project>\"." "Restore the title line.";
+        ""
   in
-  let index name = let rec go i = function [] -> None | (s : spec) :: r -> if s.name = name then Some i else go (i + 1) r in go 0 sections in
+  let index name =
+    let rec go i = function
+      | [] -> None
+      | (s : spec) :: r -> if s.name = name then Some i else go (i + 1) r
+    in
+    go 0 sections
+  in
   let order = ref [] and current = ref None and last = ref (-1) in
-  let close () = match !current with Some s -> order := { s with lines = List.rev s.lines } :: !order; current := None | None -> () in
+  let close () =
+    match !current with
+    | Some s ->
+        order := { s with lines = List.rev s.lines } :: !order;
+        current := None
+    | None -> ()
+  in
   for i = 1 to Array.length ls - 1 do
     let line = rstrip ls.(i) and n = i + 1 in
     match Text.drop_prefix ~prefix:"## " line with
@@ -92,23 +109,32 @@ let parse ~file:path text =
         close ();
         let name = String.trim name in
         match index name with
-        | None -> add n ("Unknown section " ^ Md.quote name ^ ".") "Use only the sections of the format, in order; put this content into the closest one."
+        | None ->
+            add n
+              ("Unknown section " ^ Md.quote name ^ ".")
+              "Use only the sections of the format, in order; put this content into the closest \
+               one."
         | Some _ when List.exists (fun (s : section) -> s.name = name) !order ->
             add n ("Section " ^ name ^ " appears twice.") "Merge both into one section."
         | Some k ->
-            if k < !last then add n ("Section " ^ name ^ " is out of order.") "Keep the sections in the order of the format.";
+            if k < !last then
+              add n
+                ("Section " ^ name ^ " is out of order.")
+                "Keep the sections in the order of the format.";
             last := k;
             current := Some { name; file = path; line = n; lines = [] })
-    | None ->
+    | None -> (
         if String.trim line = "" then ()
-        else (
+        else
           match !current with
           | Some s -> current := Some { s with lines = { n; text = line } :: s.lines }
-          | None -> add n ("Text outside any section: " ^ Md.preview line) "Move it under the section it belongs to.")
+          | None ->
+              add n
+                ("Text outside any section: " ^ Md.preview line)
+                "Move it under the section it belongs to.")
   done;
   close ();
   ({ title = doc_title; order = List.rev !order }, List.rev !problems, Array.length ls)
-[@@ocamlformat "disable"]
 
 (* Every required section, in a concept judged whole. *)
 let missing t ~last_line =
@@ -205,7 +231,6 @@ let field (s : section) label =
       let t = Option.value (Text.drop_prefix ~prefix:"- " l.text) ~default:l.text in
       Option.map (fun v -> (String.trim v, l.n)) (Text.drop_prefix ~prefix:(label ^ ": ") t))
     s.lines
-[@@ocamlformat "disable"]
 
 let%test "citations are whole-word research IDs, by layer and kind" =
   List.map Id.to_string (citations "V012, SP003 (SV0004) xV001 V12 V000 P1234567 P002.")

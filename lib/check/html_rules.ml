@@ -117,20 +117,74 @@ let parents =
 let phrasing_only =
   set
     [
-      "p"; "h1"; "h2"; "h3"; "h4"; "h5"; "h6"; "pre"; "span"; "strong"; "em"; "b"; "i"; "u";
-      "small"; "sub"; "sup"; "s"; "mark"; "q"; "cite"; "code"; "samp"; "kbd"; "var"; "abbr";
-      "time"; "data"; "label"; "button";
+      "p";
+      "h1";
+      "h2";
+      "h3";
+      "h4";
+      "h5";
+      "h6";
+      "pre";
+      "span";
+      "strong";
+      "em";
+      "b";
+      "i";
+      "u";
+      "small";
+      "sub";
+      "sup";
+      "s";
+      "mark";
+      "q";
+      "cite";
+      "code";
+      "samp";
+      "kbd";
+      "var";
+      "abbr";
+      "time";
+      "data";
+      "label";
+      "button";
     ]
-[@@ocamlformat "disable"]
 
 let flow_only =
   set
     [
-      "address"; "article"; "aside"; "blockquote"; "details"; "dialog"; "div"; "dl"; "fieldset";
-      "figcaption"; "figure"; "footer"; "form"; "h1"; "h2"; "h3"; "h4"; "h5"; "h6"; "header";
-      "hgroup"; "hr"; "main"; "menu"; "nav"; "ol"; "p"; "pre"; "search"; "section"; "table"; "ul";
+      "address";
+      "article";
+      "aside";
+      "blockquote";
+      "details";
+      "dialog";
+      "div";
+      "dl";
+      "fieldset";
+      "figcaption";
+      "figure";
+      "footer";
+      "form";
+      "h1";
+      "h2";
+      "h3";
+      "h4";
+      "h5";
+      "h6";
+      "header";
+      "hgroup";
+      "hr";
+      "main";
+      "menu";
+      "nav";
+      "ol";
+      "p";
+      "pre";
+      "search";
+      "section";
+      "table";
+      "ul";
     ]
-[@@ocamlformat "disable"]
 
 let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
 let blank s = String.for_all space s

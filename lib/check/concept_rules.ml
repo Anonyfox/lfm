@@ -20,11 +20,31 @@ let rules = [ fidelity ]
 
 (* Keywords and emoji faces, not typefaces anyone declares. *)
 let generic =
-  [ "serif"; "sans-serif"; "monospace"; "cursive"; "fantasy"; "math"; "emoji"; "fangsong";
-    "system-ui"; "ui-serif"; "ui-sans-serif"; "ui-monospace"; "ui-rounded"; "-apple-system";
-    "blinkmacsystemfont"; "inherit"; "initial"; "unset"; "revert"; "revert-layer";
-    "apple color emoji"; "segoe ui emoji"; "noto color emoji" ]
-[@@ocamlformat "disable"]
+  [
+    "serif";
+    "sans-serif";
+    "monospace";
+    "cursive";
+    "fantasy";
+    "math";
+    "emoji";
+    "fangsong";
+    "system-ui";
+    "ui-serif";
+    "ui-sans-serif";
+    "ui-monospace";
+    "ui-rounded";
+    "-apple-system";
+    "blinkmacsystemfont";
+    "inherit";
+    "initial";
+    "unset";
+    "revert";
+    "revert-layer";
+    "apple color emoji";
+    "segoe ui emoji";
+    "noto color emoji";
+  ]
 
 (* The typefaces of a font-family stack, normalised; generic families and var() left out. *)
 let families stack =
@@ -47,12 +67,21 @@ let declared palette (c : Color.t) =
 let words s =
   let s = Text.replace_all (Utf8.lowercase s) ~sub:"\xe2\x80\x99" ~by:"'" in
   let out = ref [] and b = Buffer.create 16 in
-  let flush () = if Buffer.length b > 0 then (out := Buffer.contents b :: !out; Buffer.clear b) in
+  let flush () =
+    if Buffer.length b > 0 then (
+      out := Buffer.contents b :: !out;
+      Buffer.clear b)
+  in
   let n = String.length s in
   let i = ref 0 in
   while !i < n do
     let c = s.[!i] in
-    let len = if Char.code c < 0x80 then 1 else if Char.code c < 0xe0 then 2 else if Char.code c < 0xf0 then 3 else 4 in
+    let len =
+      if Char.code c < 0x80 then 1
+      else if Char.code c < 0xe0 then 2
+      else if Char.code c < 0xf0 then 3
+      else 4
+    in
     let len = min len (n - !i) in
     if Char.code c >= 0x80 || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '\'' then
       Buffer.add_string b (String.sub s !i len)
@@ -61,7 +90,6 @@ let words s =
   done;
   flush ();
   Array.of_list (List.rev !out)
-[@@ocamlformat "disable"]
 
 (* The phrase's words in order in the text, at most [gap] words apart: German moves verb parts and
    inserts words ("geht nicht mehr auf" is said "geht er seit Tag 3 nicht mehr auf"). *)
@@ -77,13 +105,16 @@ let in_order ?(gap = 5) text phrase =
       let rec next at k =
         if k = m then true
         else
-          let rec find j = if j >= n || j > at + 1 + gap then None else if ws.(j) = want.(k) then Some j else find (j + 1) in
+          let rec find j =
+            if j >= n || j > at + 1 + gap then None
+            else if ws.(j) = want.(k) then Some j
+            else find (j + 1)
+          in
           match find (at + 1) with Some j -> next j (k + 1) | None -> false
       in
       next start 1 || from (start + 1)
   in
   from 0
-[@@ocamlformat "disable"]
 
 (* English inflections of the phrase's last word: plan, plans, planned, planning. *)
 let inflections phrase =
@@ -95,17 +126,27 @@ let inflections phrase =
       let vowel c = String.contains "aeiou" c in
       let forms =
         [ last ^ "s"; last ^ "es"; last ^ "ed"; last ^ "ing" ]
-        @ (if n > 0 && last.[n - 1] = 'e' then [ last ^ "d"; String.sub last 0 (n - 1) ^ "ing" ] else [])
-        @ (if n > 0 && last.[n - 1] = 'y' then let s = String.sub last 0 (n - 1) in [ s ^ "ies"; s ^ "ied" ] else [])
+        @ (if n > 0 && last.[n - 1] = 'e' then [ last ^ "d"; String.sub last 0 (n - 1) ^ "ing" ]
+           else [])
+        @ (if n > 0 && last.[n - 1] = 'y' then
+             let s = String.sub last 0 (n - 1) in
+             [ s ^ "ies"; s ^ "ied" ]
+           else [])
         @
         (* A final consonant doubles before ed and ing after one vowel. *)
-        if n >= 3 && last.[n - 1] >= 'a' && last.[n - 1] <= 'z' && (not (String.contains "aeiouwxy" last.[n - 1]))
-           && vowel last.[n - 2] && not (vowel last.[n - 3])
-        then let e = String.make 1 last.[n - 1] in [ last ^ e ^ "ed"; last ^ e ^ "ing" ]
+        if
+          n >= 3
+          && last.[n - 1] >= 'a'
+          && last.[n - 1] <= 'z'
+          && (not (String.contains "aeiouwxy" last.[n - 1]))
+          && vowel last.[n - 2]
+          && not (vowel last.[n - 3])
+        then
+          let e = String.make 1 last.[n - 1] in
+          [ last ^ e ^ "ed"; last ^ e ^ "ing" ]
         else []
       in
       List.map (fun f -> String.concat " " (List.rev (f :: before))) forms
-[@@ocamlformat "disable"]
 
 let size_attr v =
   let v = String.trim v in
@@ -121,11 +162,16 @@ let fidelity_check =
           let n = Dom.length d in
           let styled = Styles.available c in
           let shown i =
-            (not (Dom.in_template d i)) && (not (Dom.closed d i))
-            && if styled then List.exists (fun v -> Styles.rendered c v i) Styles.all else not (Dom.hidden d i)
+            (not (Dom.in_template d i))
+            && (not (Dom.closed d i))
+            &&
+            if styled then List.exists (fun v -> Styles.rendered c v i) Styles.all
+            else not (Dom.hidden d i)
           in
           let own_text i =
-            List.exists (function Lfm_html.Html.Text s -> String.trim s <> "" | _ -> false) (Dom.children d i)
+            List.exists
+              (function Lfm_html.Html.Text s -> String.trim s <> "" | _ -> false)
+              (Dom.children d i)
           in
           (* ── Typefaces ── *)
           let declared_faces = List.sort_uniq compare (List.concat_map families concept.families) in
@@ -141,16 +187,21 @@ let fidelity_check =
             Hashtbl.fold (fun f i acc -> (f, i) :: acc) used []
             |> List.sort compare
             |> List.iter (fun (f, i) ->
-                   if not (List.mem f declared_faces) then
-                     Ctx.report c fidelity ~el:i
-                       (Printf.sprintf "Typeface %s sets %s but is not declared in concept.md." (Text.quote f) (Dom.label d i))
-                       ~fix:"Use the typefaces the concept declares, or add this one to its Type table with the reason it serves the concept.");
+                if not (List.mem f declared_faces) then
+                  Ctx.report c fidelity ~el:i
+                    (Printf.sprintf "Typeface %s sets %s but is not declared in concept.md."
+                       (Text.quote f) (Dom.label d i))
+                    ~fix:
+                      "Use the typefaces the concept declares, or add this one to its Type table \
+                       with the reason it serves the concept.");
             List.iter
               (fun f ->
                 if not (Hashtbl.mem used f) then
                   Ctx.report c fidelity
-                    (Printf.sprintf "Typeface %s is declared in concept.md but sets no text." (Text.quote f))
-                    ~fix:"Set it where the concept assigns its role, or remove it from the Type table.")
+                    (Printf.sprintf "Typeface %s is declared in concept.md but sets no text."
+                       (Text.quote f))
+                    ~fix:
+                      "Set it where the concept assigns its role, or remove it from the Type table.")
               declared_faces
           end;
           (* ── Palette ── *)
@@ -161,13 +212,23 @@ let fidelity_check =
                 List.iter
                   (fun v ->
                     let r = Styles.row c v i and foreign = Dom.foreign d i in
-                    if Styles.rendered c v i && r >= 0 && not (Hashtbl.mem rows (r, foreign, own_text i)) then begin
+                    if
+                      Styles.rendered c v i && r >= 0
+                      && not (Hashtbl.mem rows (r, foreign, own_text i))
+                    then begin
                       Hashtbl.replace rows (r, foreign, own_text i) ();
                       let get p = Styles.get c v i p in
                       let values =
                         (if own_text i then [ get Styles.Color ] else [])
-                        @ [ get Styles.Background_color; get Styles.Background_image; get Styles.Box_shadow; get Styles.Text_shadow ]
-                        @ (if Value.px0 (get Styles.Border_left_width) > 0. then [ get Styles.Border_left_color ] else [])
+                        @ [
+                            get Styles.Background_color;
+                            get Styles.Background_image;
+                            get Styles.Box_shadow;
+                            get Styles.Text_shadow;
+                          ]
+                        @ (if Value.px0 (get Styles.Border_left_width) > 0. then
+                             [ get Styles.Border_left_color ]
+                           else [])
                         @ if foreign then [ get Styles.Fill; get Styles.Stroke ] else []
                       in
                       List.iter
@@ -187,7 +248,8 @@ let fidelity_check =
             if Hashtbl.length undeclared > 0 then begin
               let all =
                 Hashtbl.fold (fun k (count, el) acc -> (k, count, el) :: acc) undeclared []
-                |> List.sort (fun (a, x, _) (b, y, _) -> if x <> y then compare y x else compare a b)
+                |> List.sort (fun (a, x, _) (b, y, _) ->
+                    if x <> y then compare y x else compare a b)
               in
               let shown_list =
                 List.filteri (fun k _ -> k < 6) all
@@ -199,15 +261,20 @@ let fidelity_check =
                    (String.concat ", " shown_list)
                    (if more > 0 then Printf.sprintf ", %d more" more else ""))
                 ~fix:
-                  "Use the declared palette roles, or add the colour to the Palette table with its role and source. Tints \
-                   of a declared colour pass; translucent black or white pass only as shading."
+                  "Use the declared palette roles, or add the colour to the Palette table with its \
+                   role and source. Tints of a declared colour pass; translucent black or white \
+                   pass only as shading."
             end
           end;
           (* ── Imagery: the distinct images a visitor sees ── *)
           let seen = Hashtbl.create 16 and canvases = ref 0 in
           (* The share image counts as imagery the buyer sees. *)
           List.iter
-            (fun k -> List.iter (fun i -> Hashtbl.replace seen (Option.value ~default:"" (Dom.attr d i "content")) ()) (Head.meta c k))
+            (fun k ->
+              List.iter
+                (fun i ->
+                  Hashtbl.replace seen (Option.value ~default:"" (Dom.attr d i "content")) ())
+                (Head.meta c k))
             [ "og:image"; "twitter:image" ];
           for i = 0 to n - 1 do
             let name = Dom.name d i in
@@ -223,8 +290,10 @@ let fidelity_check =
                   in
                   Hashtbl.replace seen key ()
               | "canvas" when not (Dom.foreign d i) -> incr canvases
-              | "svg" when Dom.foreign d i && (Dom.parent d i < 0 || not (Dom.foreign d (Dom.parent d i))) ->
-                  if Dom.has d i "viewBox" || Dom.has d i "width" then (
+              | "svg"
+                when Dom.foreign d i && (Dom.parent d i < 0 || not (Dom.foreign d (Dom.parent d i)))
+                -> (
+                  if Dom.has d i "viewBox" || Dom.has d i "width" then
                     match Option.bind (Dom.attr d i "width") size_attr with
                     | Some w when w < 64 -> ()
                     | _ -> Hashtbl.replace seen ("#" ^ string_of_int i) ())
@@ -234,7 +303,9 @@ let fidelity_check =
                 let rec urls k =
                   match Text.find ~from:k bg "url(" with
                   | Some j ->
-                      let e = Option.value ~default:(String.length bg) (String.index_from_opt bg j ')') in
+                      let e =
+                        Option.value ~default:(String.length bg) (String.index_from_opt bg j ')')
+                      in
                       Hashtbl.replace seen ("url:" ^ String.sub bg (j + 4) (e - j - 4)) ();
                       urls (e + 1)
                   | None -> ()
@@ -248,19 +319,28 @@ let fidelity_check =
               (Printf.sprintf "concept.md plans %d images, but the page shows %s." concept.imagery
                  (if shown_images = 0 then "none" else string_of_int shown_images))
               ~fix:
-                "Produce the missing images and place them where the concept gives them a job. An image that waits for the \
-                 owner gets an \"Open:\" line in its Imagery row; a changed plan is changed in concept.md first.";
+                "Produce the missing images and place them where the concept gives them a job. An \
+                 image that waits for the owner gets an \"Open:\" line in its Imagery row; a \
+                 changed plan is changed in concept.md first.";
           (* ── Copy ── *)
           if concept.use <> [] || concept.avoid <> [] then begin
             let own = Array.of_list (Copy_rules.segments d) in
             let all = Copy_rules.segments ~quotes:true d in
             List.iter
               (fun phrase ->
-                match Copy_rules.answered c (Copy_engine.bans [ { Copy_engine.phrase; regex = "" } ] (Array.map (fun (s : Copy_rules.segment) -> s.text) own)) with
+                match
+                  Copy_rules.answered c
+                    (Copy_engine.bans
+                       [ { Copy_engine.phrase; regex = "" } ]
+                       (Array.map (fun (s : Copy_rules.segment) -> s.text) own))
+                with
                 | (_, block, _) :: _ ->
                     Ctx.report c fidelity ~el:own.(block).el
-                      (Printf.sprintf "concept.md says to avoid %s; the page uses it." (Text.quote phrase))
-                      ~fix:"Say it in the buyers' words the Copy section gives; quotes of real buyers in <blockquote> or <q> are exempt."
+                      (Printf.sprintf "concept.md says to avoid %s; the page uses it."
+                         (Text.quote phrase))
+                      ~fix:
+                        "Say it in the buyers' words the Copy section gives; quotes of real buyers \
+                         in <blockquote> or <q> are exempt."
                 | [] -> ())
               concept.avoid;
             let english =
@@ -270,41 +350,50 @@ let fidelity_check =
             List.iter
               (fun phrase ->
                 let says (s : Copy_rules.segment) =
-                  in_order s.text phrase || (english && List.exists (in_order s.text) (inflections phrase))
+                  in_order s.text phrase
+                  || (english && List.exists (in_order s.text) (inflections phrase))
                 in
                 if not (List.exists says all) then
                   let near =
                     List.find_map
-                      (fun (s : Copy_rules.segment) -> List.find_opt (in_order s.text) (inflections phrase))
+                      (fun (s : Copy_rules.segment) ->
+                        List.find_opt (in_order s.text) (inflections phrase))
                       all
                   in
                   Ctx.report c fidelity
-                    (Printf.sprintf "concept.md says to use %s; the page never does." (Text.quote phrase))
+                    (Printf.sprintf "concept.md says to use %s; the page never does."
+                       (Text.quote phrase))
                     ~fix:
-                      ("Use the buyers' phrase where it fits the section's job, or change the Copy section if the decision \
-                        changed."
-                      ^ match near with
-                        | Some f when not english -> Printf.sprintf " Near match: %s; inflections count only on English pages." (Text.quote f)
-                        | _ -> ""))
+                      ("Use the buyers' phrase where it fits the section's job, or change the Copy \
+                        section if the decision changed."
+                      ^
+                      match near with
+                      | Some f when not english ->
+                          Printf.sprintf " Near match: %s; inflections count only on English pages."
+                            (Text.quote f)
+                      | _ -> ""))
               concept.use
           end)
-[@@ocamlformat "disable"]
 
 let checks = [ fidelity_check ]
 
 (* ── Tests ── *)
 
-let%fixture held ?(families = [ "Recursive, system-ui, sans-serif" ]) ?(colors = [ "#1b1f2a"; "#f3f4f6"; "#e8a33d" ])
-    ?(imagery = 0) ?(use = []) ?(avoid = []) body =
+let%fixture held ?(families = [ "Recursive, system-ui, sans-serif" ])
+    ?(colors = [ "#1b1f2a"; "#f3f4f6"; "#e8a33d" ]) ?(imagery = 0) ?(use = []) ?(avoid = []) body =
   let html =
     {|<!doctype html><html lang="en"><head><style>:root{--display:Recursive, system-ui, sans-serif}
       body{background:#1b1f2a;color:#f3f4f6;font-family:var(--display)} a{color:#e8a33d}</style></head><body>|}
     ^ body ^ "</body></html>"
   in
   let p = Probe.page ~styled:true html in
-  let p = { p with concept = Some { colors = List.filter_map Color.hex colors; families; imagery; use; avoid } } in
+  let p =
+    {
+      p with
+      concept = Some { colors = List.filter_map Color.hex colors; families; imagery; use; avoid };
+    }
+  in
   List.map (fun (d : Diagnostic.t) -> d.message) (Engine.run (Engine.plan checks) p)
-[@@ocamlformat "disable"]
 
 let%fixture says ms part = List.exists (fun m -> Text.contains m part) ms
 

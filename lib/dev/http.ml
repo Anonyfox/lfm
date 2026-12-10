@@ -7,10 +7,15 @@ type request = { meth : string; target : string; host : string option }
 type response = { status : int; headers : (string * string) list; body : string }
 
 let reason = function
-  | 200 -> "OK" | 301 -> "Moved Permanently" | 302 -> "Found" | 304 -> "Not Modified"
-  | 400 -> "Bad Request" | 403 -> "Forbidden" | 404 -> "Not Found" | 405 -> "Method Not Allowed"
+  | 200 -> "OK"
+  | 301 -> "Moved Permanently"
+  | 302 -> "Found"
+  | 304 -> "Not Modified"
+  | 400 -> "Bad Request"
+  | 403 -> "Forbidden"
+  | 404 -> "Not Found"
+  | 405 -> "Method Not Allowed"
   | _ -> "Error"
-[@@ocamlformat "disable"]
 
 (* The request line and headers, as far as the server reads them. *)
 let parse_head lines =
@@ -35,12 +40,13 @@ let parse_head lines =
 let local_host ~port h =
   let name =
     match String.rindex_opt h ':' with
-    | Some i when String.length h > 0 && h.[0] <> '[' || (h.[0] = '[' && Text.contains h "]:") ->
-        if String.sub h (i + 1) (String.length h - i - 1) = string_of_int port then Some (String.sub h 0 i) else None
+    | Some i when (String.length h > 0 && h.[0] <> '[') || (h.[0] = '[' && Text.contains h "]:") ->
+        if String.sub h (i + 1) (String.length h - i - 1) = string_of_int port then
+          Some (String.sub h 0 i)
+        else None
     | _ -> Some h
   in
   match name with Some ("127.0.0.1" | "localhost" | "[::1]") -> true | _ -> false
-[@@ocamlformat "disable"]
 
 let mime path =
   match String.lowercase_ascii (Filename.extension path) with
@@ -118,7 +124,8 @@ type found = File of string | Redirect of string | Missing
 
 let resolve ~output path =
   let segments = List.filter (( <> ) "") (String.split_on_char '/' path) in
-  if List.exists (fun s -> s = ".." || s = "." || String.contains s '\000' || s.[0] = '.') segments then Missing
+  if List.exists (fun s -> s = ".." || s = "." || String.contains s '\000' || s.[0] = '.') segments
+  then Missing
   else
     let file = List.fold_left Filename.concat output segments in
     match Unix.stat file with
@@ -130,7 +137,6 @@ let resolve ~output path =
         else if Sys.file_exists (Filename.concat file "index.html") then Redirect (path ^ "/")
         else Missing
     | _ | (exception Unix.Unix_error _) -> Missing
-[@@ocamlformat "disable"]
 
 (* The client goes at the end of <body>, else at the end: served pages only, never the output. *)
 let inject html snippet =

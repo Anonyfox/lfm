@@ -43,10 +43,28 @@ let ms s =
 let nth l i = match l with [] -> None | l -> Some (List.nth l (i mod List.length l))
 
 let motion_props =
-  [ "transform"; "translate"; "rotate"; "scale"; "offset"; "offset-path"; "offset-distance"; "top";
-    "left"; "right"; "bottom"; "inset"; "inset-inline"; "inset-block"; "margin"; "margin-top";
-    "margin-left"; "margin-right"; "margin-bottom"; "background-position" ]
-[@@ocamlformat "disable"]
+  [
+    "transform";
+    "translate";
+    "rotate";
+    "scale";
+    "offset";
+    "offset-path";
+    "offset-distance";
+    "top";
+    "left";
+    "right";
+    "bottom";
+    "inset";
+    "inset-inline";
+    "inset-block";
+    "margin";
+    "margin-top";
+    "margin-left";
+    "margin-right";
+    "margin-bottom";
+    "background-position";
+  ]
 
 (* How an element moves in a variant, if it does. *)
 let moves c v i =

@@ -522,7 +522,10 @@ impl LayoutPassState<'_> {
             inline_layout.layout.edit_inline_box(index, |ibox| {
                 // lfm: an inline element's edge (see lfm_inline): its margin, border and padding.
                 if let Some((owner, end)) = crate::lfm_inline::owner(ibox.id) {
-                    let cb = inputs.parent_size.width.unwrap_or(0.0);
+                    // The inline root's content box (see `lfm_inline::containing_width`).
+                    let cb = known_dimensions
+                        .width
+                        .map_or(0.0, |w| (w - container_pb.horizontal_components().sum()).max(0.0));
                     let (m, b, p) = self.nodes[NodeId::from_u64(owner)]
                         .primary_styles()
                         .map(|s| crate::lfm_inline::side(&s, end, cb))
