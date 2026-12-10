@@ -1,0 +1,35 @@
+(** listing.md (design 6.6): what digital shops ask for a product, written once for all of them.
+
+    {v
+    # Listing: <product name>
+    ## Title
+    ## Description
+    ## Tags
+    ## Price
+    ## AI
+    v}
+
+    Title in one line, Description in Markdown, Tags as a list, Price as [12.00 EUR], AI as
+    [- Text: none | assisted | generated], [- Images: …], [- Tools: …], [- Statement: …]. *)
+
+type t = {
+  title : string;
+  description : string;  (** Markdown. *)
+  tags : string list;
+  price : (int * string) option;  (** Minor units and currency. *)
+  ai_used : bool;
+  ai_statement : string;
+}
+
+val file : string
+(** [listing.md] *)
+
+val check : file:string -> offer:(int * string) option -> string -> t * Lfm_base.Diagnostic.t list
+(** The listing and every way a shop would refuse it ([deliver.listing]), each at its line: format,
+    a title over 140 characters, a description under 200 or with links or contact details, over 13
+    tags or a tag over 20 characters, a price that is not one or differs from the page's [offer], an
+    AI level that is not one, AI use without tools and statement. *)
+
+val plain : string -> string
+(** The Markdown as the plain text Etsy shows: emphasis and heading marks gone, list items as [•].
+*)

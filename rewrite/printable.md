@@ -121,9 +121,13 @@ Every build, in process, no browser, no flags; only changed printables do work.
    painting of it, in 2 mm blocks, a pixel's shift forgiven (the screen painter hints text):
    `printable.proof` when more than 0.2 % of a page differs. What PDF cannot show (a mask) is found
    here.
-7. **Images**: every page as a preview in `lfm dev`; listing images (section 7).
+7. **Listing images** when it sells in shops (section 7), painted from the pages the PDF writer
+   recorded. Page previews are not made on every build: `lfm dev` links the PDFs, which every
+   viewer shows.
 8. **Publish** with the rest of the build, atomically: PDFs and the download page at `path` in the
-   output, store packages in the distribution.
+   output, store packages in the distribution (`distribution/` beside a standalone page,
+   `_distribution/` at a site's root; never deployed). `/_dev/` links each download page with its
+   PDFs, and each store package's files with its listing images, served at `/_dev/distribution/`.
 
 Papers in mm: a4 210 × 297, letter 215.9 × 279.4, a5 148 × 210, half-letter 139.7 × 215.9, tablet
 157.5 × 210 (digital). Files: `<slug>-<edition>.pdf`, the slug folded from the name (ß → ss, ä → ae),
@@ -160,6 +164,12 @@ Warnings: what would print poorly.
 - Listing and channel limits (section 7).
 
 ## 7. Selling
+
+`sell` in the printable's config: `page` (the default) puts the PDFs and the download page in the
+output at `path`; `shops` writes the store package to the distribution; `bundle` hands the files and
+facts to the bundle. The download page and the packages are OCaml in `lib/deliver` (download page,
+path, ZIP, store guides, listing check), shared with every later deliverable; no template language.
+Rules: `deliver.path` and `deliver.leak` (errors), `deliver.listing` and `deliver.shops` (warnings).
 
 - **Download page**: lfm's built-in template (6.6), `noindex` and `no-referrer`, the files with sizes and
   a line each (paper: print at 100 %; tablet: open read-only to use the links), in en, de, fr, es.

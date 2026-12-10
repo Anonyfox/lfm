@@ -13,6 +13,8 @@ type result = {
       (** Each deliverable built for those pages (6.6): its kind ([printable]), its name, and each
           edition's label with its page count; no editions when its template could not render. *)
   outputs : output list;
+  distribution : output list;
+      (** Store packages (6.6): written to {!distribution_dir}, never deployed. *)
   findings : Lfm_base.Diagnostic.t list;
   partial : bool;  (** Only part of a site was compiled; the rest of its output is kept. *)
   configs : (string * config) list;
@@ -40,4 +42,7 @@ val compile : ?par:Lfm_par.t -> Lfm_site.Discover.project -> result
 (** [par] spreads per-page work over cores; the result is the same with or without it. *)
 
 val output_dir : Lfm_site.Discover.project -> string
+
+val distribution_dir : Lfm_site.Discover.project -> string
+(** [distribution/] of a standalone page, [_distribution/] of a site's root. *)
 (** [output/] of a standalone page, [_output/] of a site's root. *)

@@ -130,9 +130,64 @@ let findings project (v : Verdict.t option) =
         `Assoc [ ("errors", `List (List.map (finding_json root) (List.filter is_error site))) ] );
     ]
 
+(* ── Deliverables: download pages and store packages, found where the compile wrote them ── *)
+
+(* Store packages are written beside the output, never deployed; dev serves them here. *)
+let distribution_prefix = "/_dev/distribution/"
+let ext f = String.lowercase_ascii (Filename.extension f)
+
+(* Links to every download page (an output folder that holds PDFs) and every file of the
+   distribution, images shown as thumbnails. Empty when the site sells no deliverable. *)
+let deliverables ~output ~distribution =
+  let esc s = Lfm_html.Html.escape_text s in
+  let by_dir files =
+    List.fold_left
+      (fun acc f ->
+        let d = Filename.dirname f in
+        match acc with
+        | (d', fs) :: rest when d' = d -> (d, f :: fs) :: rest
+        | _ -> (d, [ f ]) :: acc)
+      [] (List.sort compare files)
+    |> List.rev_map (fun (d, fs) -> (d, List.rev fs))
+  in
+  let link href name = Printf.sprintf "<a href=\"%s\">%s</a>" (esc href) (esc name) in
+  let downloads =
+    by_dir (List.filter (fun f -> ext f = ".pdf") (Fs.files_under output))
+    |> List.map (fun (d, pdfs) ->
+        let base = if d = "." then "/" else "/" ^ d ^ "/" in
+        Printf.sprintf "<li>%s · %s</li>" (link base base)
+          (String.concat " · " (List.map (fun f -> link ("/" ^ f) (Filename.basename f)) pdfs)))
+  in
+  let shipped =
+    by_dir (Fs.files_under distribution)
+    |> List.map (fun (d, fs) ->
+        let images, rest = List.partition (fun f -> List.mem (ext f) [ ".png"; ".jpg" ]) fs in
+        Printf.sprintf "<li>%s/%s%s</li>" (esc d)
+          (String.concat ""
+             (List.map (fun f -> " · " ^ link (distribution_prefix ^ f) (Filename.basename f)) rest))
+          (match images with
+          | [] -> ""
+          | _ ->
+              "<div class=shots>"
+              ^ String.concat ""
+                  (List.map
+                     (fun f ->
+                       let u = esc (distribution_prefix ^ f) in
+                       Printf.sprintf "<a href=\"%s\"><img src=\"%s\" alt=\"%s\" loading=lazy></a>"
+                         u u
+                         (esc (Filename.basename f)))
+                     images)
+              ^ "</div>"))
+  in
+  let section title = function
+    | [] -> ""
+    | items -> Printf.sprintf "<h2>%s</h2><ul>%s</ul>" title (String.concat "" items)
+  in
+  section "Download pages" downloads ^ section "Store packages" shipped
+
 (* ── /_dev/: every page with its findings ── *)
 
-let overview project (v : Verdict.t option) ~compiling =
+let overview ~output project (v : Verdict.t option) ~compiling =
   let pages = match project with D.Standalone p -> [ p ] | D.Site { pages; _ } -> pages in
   let f = findings project v in
   let count url k =
@@ -169,8 +224,10 @@ let overview project (v : Verdict.t option) ~compiling =
           (if compiling then " · compiling…" else "")
   in
   Printf.sprintf
-    {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>:root{color-scheme:light;background:#fff}body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}</style><h1>lfm dev</h1><p>%s · <a href="/_dev/frames/">Frames</a></p><table><tr><th>Page</th><th>Errors</th><th>Warnings</th></tr>%s</table>%s|}
-    (esc status) rows Client.script
+    {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>:root{color-scheme:light;background:#fff}body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}h2{font-size:17px;margin-top:32px}li{margin:6px 0}.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}.shots img{width:100%%;display:block;border:1px solid #e4e4e7}</style><h1>lfm dev</h1><p>%s · <a href="/_dev/frames/">Frames</a></p><table><tr><th>Page</th><th>Errors</th><th>Warnings</th></tr>%s</table>%s%s|}
+    (esc status) rows
+    (deliverables ~output ~distribution:(Lfm_compile.Build.distribution_dir project))
+    Client.script
 
 (* ── The server ── *)
 
@@ -197,8 +254,18 @@ let answer t (r : Http.request) =
     Http.respond
       ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
       200
-      (overview t.project t.verdict ~compiling:t.compiling)
+      (overview ~output:t.output t.project t.verdict ~compiling:t.compiling)
   else if path = "/_dev/findings.json" then json (findings t.project t.verdict)
+  else if String.starts_with ~prefix:distribution_prefix path then
+    let n = String.length distribution_prefix in
+    let rel = String.sub path n (String.length path - n) in
+    match Http.resolve ~output:(Lfm_compile.Build.distribution_dir t.project) ("/" ^ rel) with
+    | Http.File f ->
+        Http.respond
+          ~headers:[ ("Content-Type", Http.mime f) ]
+          200
+          (Option.value ~default:"" (Fs.read f))
+    | Http.Redirect _ | Http.Missing -> Http.text 404 (path ^ " is not in the store packages.")
   else if path = "/_dev/frames" then Http.respond ~headers:[ ("Location", "/_dev/frames/") ] 301 ""
   else if String.starts_with ~prefix:"/_dev/frames/" path then
     let page = String.sub path 12 (String.length path - 12) in
@@ -610,3 +677,26 @@ let%test "the pinned lines: each error with its place, then the counts and where
       "1 error \xc2\xb7 1 warning \xc2\xb7 http://127.0.0.1:8080/_dev/ lists them";
     ]
   && pinned ~url:"u" caps "/site" (v []) = []
+
+let%test "the deliverables: each download page with its PDFs, each store package with its images" =
+  Lfm_testkit.with_temp_dir "dev" @@ fun dir ->
+  let put rel = Fs.write_atomic (Filename.concat dir rel) "x" in
+  List.iter put
+    [
+      "out/k7m2/index.html";
+      "out/k7m2/plan-a4.pdf";
+      "out/index.html";
+      "dist/plan/printable/plan-a4.pdf";
+      "dist/plan/printable/listing-01.png";
+      "dist/plan/printable/stores/etsy.md";
+    ];
+  let html =
+    deliverables ~output:(Filename.concat dir "out") ~distribution:(Filename.concat dir "dist")
+  in
+  let has s = Text.contains html s in
+  has {|<a href="/k7m2/">/k7m2/</a> · <a href="/k7m2/plan-a4.pdf">plan-a4.pdf</a>|}
+  && has {|<a href="/_dev/distribution/plan/printable/plan-a4.pdf">|}
+  && has {|<img src="/_dev/distribution/plan/printable/listing-01.png"|}
+  && has {|<a href="/_dev/distribution/plan/printable/stores/etsy.md">etsy.md</a>|}
+  && deliverables ~output:(Filename.concat dir "out/none") ~distribution:(Filename.concat dir "no")
+     = ""

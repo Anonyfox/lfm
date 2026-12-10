@@ -1,0 +1,28 @@
+(** How a printable reaches buyers (rewrite/printable.md 7), from [sell] in its config: on its page
+    (the default), its PDFs and download page in the output under its unlisted [path]; in shops, a
+    package in the distribution; in a bundle, its files handed to the bundle. *)
+
+type t = {
+  output : (string * string) list;  (** Paths inside the output and their bytes. *)
+  distribution : (string * string) list;  (** Paths inside the distribution folder. *)
+  path : string option;  (** The download folder, when it sells on its page. *)
+  facts : string list;  (** What the files hold, as proven: for guides and the bundle. *)
+  findings : Lfm_base.Diagnostic.t list;
+}
+
+val make :
+  file:string ->
+  dir:string ->
+  lang:string ->
+  config:Lfm_site.Config.t option ->
+  offer:(int * string) option ->
+  taken:(string -> bool) ->
+  distribution:string ->
+  Deliverable.t ->
+  t
+(** [config]: [deliverables.printable]; [offer]: the price of the offer it names; [taken path]:
+    whether a page, group or [_] name of the site already uses that first path segment;
+    [distribution]: the folder its package goes to inside the distribution ([printable], or
+    [<page>/printable] in a site). *)
+
+val sell : Lfm_site.Config.t option -> [ `Page | `Shops | `Bundle ]

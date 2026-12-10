@@ -12,6 +12,7 @@
   lfm_native
   lfm_check
   lfm_palette
+  lfm_deliver
   fennec_hunt_prop
   lfm_testkit)
  (flags

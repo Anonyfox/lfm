@@ -10,6 +10,7 @@ type result = {
   pages : int;
   deliverables : (string * string * (string * int) list) list;
   outputs : output list;
+  distribution : output list;
   findings : Diagnostic.t list;
   partial : bool;
   configs : (string * config) list;
@@ -24,6 +25,27 @@ type result = {
 let output_dir : Discover.project -> string = function
   | Standalone p -> Filename.concat p.dir "output"
   | Site { root; _ } -> Filename.concat root "_output"
+
+let distribution_dir : Discover.project -> string = function
+  | Standalone p -> Filename.concat p.dir "distribution"
+  | Site { root; _ } -> Filename.concat root "_distribution"
+
+(* The price of the offer a deliverable names ([offer] in its config), from the page's [offers]. *)
+let offer_price (cfg : Config.t option) (deliverable : Config.t option) =
+  let str c k =
+    match Option.bind c (fun c -> Config.get c k) with
+    | Some { Config.value = String s; _ } -> Some s
+    | _ -> None
+  in
+  match str deliverable [ "offer" ] with
+  | None -> None
+  | Some name -> (
+      match
+        ( Option.bind cfg (fun c -> Config.get c [ "offers"; name; "price"; "amountMinor" ]),
+          str cfg [ "offers"; name; "price"; "currency" ] )
+      with
+      | Some { Config.value = Int m; _ }, Some c -> Some (m, c)
+      | _ -> None)
 
 (* ── Components: each named as a template identifier, parsed, structured, its inputs inferred ── *)
 
@@ -284,26 +306,53 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                   | Some { value = String s; _ } -> Some s
                   | _ -> None
                 in
+                let config =
+                  Option.bind cfg (fun c -> Config.get c [ "deliverables"; "printable" ])
+                in
+                let lang = Option.value ~default:"en" (at [ "language" ]) in
+                let made =
+                  Lfm_printable.Deliverable.make ~par
+                    {
+                      dir;
+                      config;
+                      page = value;
+                      site = model.site;
+                      site_shape;
+                      components = comps;
+                      lang;
+                      title = Option.value ~default:"" (at [ "title" ]);
+                      seller = at [ "seller"; "name" ];
+                    }
+                in
+                (* A download folder may not be a page, a group or a name lfm keeps ("_…"). *)
+                let taken path =
+                  String.starts_with ~prefix:"_" path
+                  || List.exists
+                       (fun ((q : Discover.page), _) ->
+                         match String.split_on_char '/' q.path with
+                         | _ :: first :: _ -> first = path
+                         | _ -> false)
+                       model.pages
+                in
+                let distribution =
+                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
+                  | [] -> "printable"
+                  | segs -> String.concat "/" segs ^ "/printable"
+                in
                 Some
                   ( p,
-                    Lfm_printable.Deliverable.make ~par
-                      {
-                        dir;
-                        config =
-                          Option.bind cfg (fun c -> Config.get c [ "deliverables"; "printable" ]);
-                        page = value;
-                        site = model.site;
-                        site_shape;
-                        components = comps;
-                        lang = Option.value ~default:"en" (at [ "language" ]);
-                        title = Option.value ~default:"" (at [ "title" ]);
-                        seller = at [ "seller"; "name" ];
-                      } ))
+                    made,
+                    Lfm_printable.Sell.make
+                      ~file:(Filename.concat dir Lfm_printable.Build.file)
+                      ~dir ~lang ~config ~offer:(offer_price cfg config) ~taken ~distribution made
+                  ))
             model.pages)
   in
   (* A component a printable calls is used, as one a page calls is. *)
   let rendered =
-    let calls = List.map (fun (_, (t : Lfm_printable.Deliverable.t)) -> t.built.calls) printables in
+    let calls =
+      List.map (fun (_, (t : Lfm_printable.Deliverable.t), _) -> t.built.calls) printables
+    in
     if List.mem None calls then { rendered with Rendering.unused = [] }
     else
       let files =
@@ -484,6 +533,39 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         { Output.path = Model.output_file ~slash p.path; body = Bytes bytes })
       shipped
     @ files
+    @ List.concat_map
+        (fun (_, _, (s : Lfm_printable.Sell.t)) ->
+          List.map (fun (path, b) -> { Output.path; body = Bytes b }) s.output)
+        printables
+  in
+  (* deliver.leak: a download folder named by any page or by the sitemap. *)
+  let leaks =
+    List.concat_map
+      (fun (_, _, (s : Lfm_printable.Sell.t)) ->
+        match s.path with
+        | None -> []
+        | Some path ->
+            List.filter_map
+              (fun ((p : Discover.page), _, bytes) ->
+                if Text.contains bytes path then
+                  Some
+                    (Rule.at Lfm_deliver.Deliver_rules.leak (template p)
+                       (Printf.sprintf
+                          "The page names the download folder %s: anyone could take the files \
+                           without paying."
+                          (Text.quote path))
+                       ~fix:
+                         "Remove the link or text; buyers reach the download page from the \
+                          checkout's success URL only.")
+                else None)
+              shipped)
+      printables
+  in
+  let distribution =
+    List.concat_map
+      (fun (_, _, (s : Lfm_printable.Sell.t)) ->
+        List.map (fun (path, b) -> { Output.path; body = Bytes b }) s.distribution)
+      printables
   in
   (* ── commerce.secrets: in every config value and every text file that ships ── *)
   let secrets =
@@ -501,7 +583,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     pages = List.length scope;
     deliverables =
       List.map
-        (fun (_, (t : Lfm_printable.Deliverable.t)) ->
+        (fun (_, (t : Lfm_printable.Deliverable.t), _) ->
           ( "printable",
             t.built.name,
             List.map
@@ -509,6 +591,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               t.built.editions ))
         printables;
     outputs;
+    distribution;
     findings =
       List.concat
         [
@@ -523,13 +606,17 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               match r with Error ds when in_scope p -> ds | _ -> [])
             rendered;
           render_warnings;
-          List.concat_map (fun (_, (t : Lfm_printable.Deliverable.t)) -> t.findings) printables;
+          List.concat_map
+            (fun (_, (t : Lfm_printable.Deliverable.t), (s : Lfm_printable.Sell.t)) ->
+              t.findings @ s.findings)
+            printables;
           link_findings;
           repairs;
           compaction;
           checked;
           style_errors;
           secrets;
+          leaks;
           assets.findings;
           public_findings;
           Prof.stage "formatting" (fun () -> Fmt.unformatted ~par project);
@@ -1194,3 +1281,40 @@ let%test
              | None -> false)
            r.findings
   | Error _ -> false
+
+let%test
+    "a printable sold on its page ships its PDFs and download page at its path; no path, or a page \
+     naming it, is an error [budget 1000ms: three compiles, two printed]" =
+  Lfm_testkit.with_temp_dir "lfm-sell" @@ fun root ->
+  let write rel s =
+    Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
+    Fs.write_atomic (Filename.concat root rel) s
+  in
+  let page body =
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1>|}
+    ^ body ^ {|</main></body></html>|}
+  in
+  write "lfm-root.json" {|{"url":"https://t.test","language":"en","description":"A test page."}|};
+  write "plan/page.html" (page "");
+  write "plan/deliverables/printable/printable.html"
+    "<section><h1>Plan</h1><p>Write here.</p></section>";
+  let run cfg =
+    write "plan/lfm.json" cfg;
+    match Lfm_site.Discover.discover Project.fs root with
+    | Ok p ->
+        let r = compile p in
+        ( List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) r.findings,
+          List.map (fun (o : Output.t) -> o.path) r.outputs )
+    | Error _ -> ([ "discover" ], [])
+  in
+  let no_path, _ = run {|{"title":"Plan"}|} in
+  let ok, outputs =
+    run {|{"title":"Plan","deliverables":{"printable":{"path":"q7m2xk9vbp4tw8rn"}}}|}
+  in
+  write "plan/page.html" (page {|<a href="/q7m2xk9vbp4tw8rn/">free</a>|});
+  let leak, _ = run {|{"title":"Plan","deliverables":{"printable":{"path":"q7m2xk9vbp4tw8rn"}}}|} in
+  List.mem "deliver.path" no_path
+  && (not (List.mem "deliver.path" ok))
+  && List.mem "q7m2xk9vbp4tw8rn/index.html" outputs
+  && List.mem "q7m2xk9vbp4tw8rn/plan-a4.pdf" outputs
+  && List.mem "deliver.leak" leak

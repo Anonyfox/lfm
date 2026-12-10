@@ -1,0 +1,23 @@
+(** Packages for digital shops (design 6.6): Etsy, Gumroad, Payhip and Ko-fi. One folder holds every
+    file and listing image once; each shop's guide in [stores/] names the files and images it takes
+    and every field ready to paste; the README says what the files hold and what to decide once.
+    Never deployed. *)
+
+type package = {
+  name : string;
+  source : string;  (** The folder it is built from, as the guides name it. *)
+  listing : Shop_listing.t option;
+  files : (string * string) list;  (** Each download (name, bytes), in order. *)
+  groups : (string * string list) list;
+      (** When Etsy's five files do not hold [files]: each ZIP's name and the files in it. *)
+  images : (string * string) list;  (** Listing images (name, JPEG), in order. *)
+  facts : string list;  (** What the files hold, as the build proved it. *)
+  external_links : string list;  (** Addresses outside the product inside the files. *)
+}
+
+val pack : file:string -> package -> (string * string) list * Lfm_base.Diagnostic.t list
+(** The package's files (path inside it, bytes) and what a shop would refuse ([deliver.shops], at
+    [file]). *)
+
+val etsy_files : int
+val etsy_file_bytes : int

@@ -76,15 +76,17 @@ let rstrip s =
 
 (* One concept.md: its sections in the format's order. Missing sections are judged on the merged
    concept: a page's concept inherits what it omits from its site's. *)
-let parse ~file:path text =
+let parse_format ~heading ~what ~specs ~file:path text =
   let problems = ref [] in
   let add line message hint = problems := { Md.line; message; hint } :: !problems in
   let ls = Md.lines text in
   let doc_title =
-    match Text.drop_prefix ~prefix:"# Concept: " ls.(0) with
+    match Text.drop_prefix ~prefix:heading ls.(0) with
     | Some name when String.trim name <> "" -> String.trim name
     | _ ->
-        add 1 "The file must start with \"# Concept: <project>\"." "Restore the title line.";
+        add 1
+          (Printf.sprintf "The file must start with \"%s%s\"." heading what)
+          "Restore the title line.";
         ""
   in
   let index name =
@@ -92,7 +94,7 @@ let parse ~file:path text =
       | [] -> None
       | (s : spec) :: r -> if s.name = name then Some i else go (i + 1) r
     in
-    go 0 sections
+    go 0 specs
   in
   let order = ref [] and current = ref None and last = ref (-1) in
   let close () =
@@ -135,6 +137,9 @@ let parse ~file:path text =
   done;
   close ();
   ({ title = doc_title; order = List.rev !order }, List.rev !problems, Array.length ls)
+
+let parse ~file text =
+  parse_format ~heading:"# Concept: " ~what:"<project>" ~specs:sections ~file text
 
 (* Every required section, in a concept judged whole. *)
 let missing t ~last_line =

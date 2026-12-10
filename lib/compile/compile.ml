@@ -100,9 +100,21 @@ let held ~par project =
     | Ok warnings ->
         (* After a full build, the cache keeps only what this site uses (6.3). *)
         if not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
+        (* Store packages (6.6), published the same way beside the output; a folder left from an
+           earlier build is brought up to date too, emptied when nothing sells in shops now. *)
+        let shelf = Build.distribution_dir project in
+        let shelf_published, shelf_warnings =
+          if r.distribution = [] && not (Sys.file_exists shelf) then ([], [])
+          else
+            match Publish.publish ~par ~keep_rest:r.partial ~dir:shelf r.distribution with
+            | Ok w -> ([ shelf ], w)
+            | Error (Publish.Changed f | Publish.Failed f) ->
+                ([], [ Printf.sprintf "The store packages were not written: %s." f ])
+        in
+        let warnings = warnings @ shelf_warnings in
         {
           summary with
-          published = [ dir ];
+          published = dir :: shelf_published;
           findings =
             summary.findings
             @ List.map

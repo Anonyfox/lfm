@@ -21,6 +21,18 @@ type section = {
 
 type t = { title : string; order : section list }
 
+val parse_format :
+  heading:string ->
+  what:string ->
+  specs:spec list ->
+  file:string ->
+  string ->
+  t * Lfm_research.Md.problem list * int
+(** A file of fixed sections in a fixed order under a title line [heading ^ name]: concept.md, a
+    shop's listing.md. Its sections, its format problems (a missing title, order, unknown and
+    repeated sections, text outside a section) and its number of lines; [what] names the title's
+    placeholder in the message. *)
+
 val parse : file:string -> string -> t * Lfm_research.Md.problem list * int
 (** One file's sections (each recording [file]), its format problems (order, unknown and repeated
     sections, text outside a section) and its number of lines. Missing sections are judged on the

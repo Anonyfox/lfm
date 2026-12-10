@@ -1,0 +1,18 @@
+; What every deliverable a page sells shares (design 6.6, Selling): the unlisted download folder,
+; the download page, shop listings and the packages for digital shops.
+
+(library
+ (name lfm_deliver)
+ (libraries
+  lfm_base
+  lfm_html
+  lfm_research
+  lfm_concept
+  fennec_hunt_prop
+  lfm_testkit)
+ (flags
+  (:standard -open Lfm_html))
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

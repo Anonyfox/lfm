@@ -66,7 +66,7 @@ let mime path =
   | ".woff" -> "font/woff"
   | ".ttf" -> "font/ttf"
   | ".otf" -> "font/otf"
-  | ".txt" -> "text/plain; charset=utf-8"
+  | ".txt" | ".md" -> "text/plain; charset=utf-8"
   | ".xml" -> "application/xml"
   | ".pdf" -> "application/pdf"
   | ".mp4" -> "video/mp4"

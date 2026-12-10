@@ -1,0 +1,104 @@
+type file = { name : string; label : string; note : string; size : int }
+
+type t = {
+  lang : string;
+  heading : string;
+  title : string;
+  subtitle : string;
+  thanks : string;
+  files : file list;
+  keep : string;
+}
+
+let size n =
+  if n < 1000 * 1000 then Printf.sprintf "%d KB" (max 1 ((n + 500) / 1000))
+  else Printf.sprintf "%.1f MB" (float_of_int n /. 1e6)
+
+let css =
+  {|body{margin:0;font:17px/1.55 system-ui,sans-serif;color:#1a1a1a;background:#fafaf8}
+main{max-width:34rem;margin:0 auto;padding:3rem 1.25rem}
+h1{font-size:1.7rem;line-height:1.2;margin:0 0 .3rem}
+.sub{margin:0 0 2rem;color:#4a4a4a}
+ul{list-style:none;padding:0;margin:0 0 2rem}
+li{margin:0 0 1rem}
+a.file{display:inline-block;padding:.7rem 1rem;color:#fff;background:#222;text-decoration:none;font-weight:600}
+a.file:focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}
+.note{display:block;margin-top:.3rem;font-size:.9rem;color:#4a4a4a}|}
+
+let html d =
+  let a k v = (k, Some (Html.escape_text v)) in
+  let el = Html.el and txt = Html.escaped in
+  Html.to_string
+    [
+      Html.doctype "html";
+      el
+        ~attrs:[ a "lang" d.lang ]
+        "html"
+        [
+          el "head"
+            [
+              el ~attrs:[ a "charset" "utf-8" ] "meta" [];
+              el
+                ~attrs:[ a "name" "viewport"; a "content" "width=device-width, initial-scale=1" ]
+                "meta" [];
+              el ~attrs:[ a "name" "robots"; a "content" "noindex, nofollow" ] "meta" [];
+              el ~attrs:[ a "name" "referrer"; a "content" "no-referrer" ] "meta" [];
+              el "title" [ txt d.heading ];
+              el "style" [ Html.raw css ];
+            ];
+          el "body"
+            [
+              el "main"
+                ([ el "h1" [ txt d.title ] ]
+                @ (if d.subtitle = "" then []
+                   else [ el ~attrs:[ a "class" "sub" ] "p" [ txt d.subtitle ] ])
+                @ [
+                    el "p" [ txt d.thanks ];
+                    el "ul"
+                      (List.map
+                         (fun f ->
+                           el "li"
+                             [
+                               el
+                                 ~attrs:[ a "class" "file"; a "href" f.name; ("download", None) ]
+                                 "a"
+                                 [ txt (Printf.sprintf "%s (%s)" f.label (size f.size)) ];
+                               el ~attrs:[ a "class" "note" ] "span" [ txt f.note ];
+                             ])
+                         d.files);
+                    el "p" [ txt d.keep ];
+                  ]);
+            ];
+        ];
+    ]
+
+let%test
+    "the download page lists each file with its size, stays out of search and sends no referrer" =
+  let page =
+    html
+      {
+        lang = "de";
+        heading = "Download: Mappe";
+        title = "Mappe <1>";
+        subtitle = "Version 2";
+        thanks = "Danke.";
+        files =
+          [
+            {
+              name = "mappe-a4.pdf";
+              label = "A4";
+              note = "In Originalgröße drucken.";
+              size = 1_400_000;
+            };
+          ];
+        keep = "Behalte diese Seite.";
+      }
+  in
+  List.for_all (Lfm_base.Text.contains page)
+    [
+      {|<meta name="robots" content="noindex, nofollow">|};
+      {|<meta name="referrer" content="no-referrer">|};
+      {|<a class="file" href="mappe-a4.pdf" download>A4 (1.4 MB)</a>|};
+      "Mappe &lt;1&gt;";
+      {|<html lang="de">|};
+    ]
