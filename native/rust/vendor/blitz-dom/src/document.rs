@@ -3513,9 +3513,12 @@ mod hover_invalidation_tests {
 
         let mut mutator = doc.mutate();
         let html = mutator.create_element(qual_name!("html"), vec![]);
-        let body = mutator.create_element(qual_name!("body"), vec![style("margin:0")]);
-        let div =
-            mutator.create_element(qual_name!("div"), vec![style("width:300px;height:100px")]);
+        // lfm: display stated, as no user-agent stylesheet makes these blocks here.
+        let body = mutator.create_element(qual_name!("body"), vec![style("display:block;margin:0")]);
+        let div = mutator.create_element(
+            qual_name!("div"),
+            vec![style("display:block;width:300px;height:100px")],
+        );
         let span = mutator.create_element(qual_name!("span"), vec![]);
         let text = mutator.create_text_node("some text");
         mutator.append_children(span, &[text]);
@@ -4141,6 +4144,7 @@ mod font_face_override_tests {
                     weight: Some(800.0),
                     style: Some(parley::fontique::FontStyle::Italic),
                     width: None,
+                    unicode_range: None,
                 },
             )),
         };

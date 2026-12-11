@@ -1054,8 +1054,24 @@ mod tests {
     use parley::{FontContext, LayoutContext};
 
     /// Build a [`TextInputData`] with the given text laid out at scale 1.0.
+    /// lfm: a font context with a font in it: builds without system fonts have none, and text
+    /// without a font has no line height to overflow with.
+    fn test_fonts() -> FontContext {
+        let mut cx = FontContext::new();
+        let ids: Vec<_> = cx
+            .collection
+            .register_fonts(parley::fontique::Blob::new(std::sync::Arc::new(crate::BULLET_FONT)), None)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        for &generic in parley::fontique::GenericFamily::all() {
+            cx.collection.set_generic_families(generic, ids.iter().copied());
+        }
+        cx
+    }
+
     fn make_input(is_multiline: bool, text: &str) -> TextInputData {
-        let mut font_ctx = FontContext::new();
+        let mut font_ctx = test_fonts();
         let mut layout_ctx = LayoutContext::new();
         let mut data = TextInputData::new(is_multiline);
         data.editor.set_scale(1.0);
@@ -1083,7 +1099,7 @@ mod tests {
 
         // Caret at the end of a string that overflows a narrow input should scroll right.
         data.editor
-            .driver(&mut FontContext::new(), &mut LayoutContext::new())
+            .driver(&mut test_fonts(), &mut LayoutContext::new())
             .move_to_text_end();
         data.clamp_scroll_offset(content_box_width, content_box_height);
 
@@ -1101,7 +1117,7 @@ mod tests {
 
         // Moving the caret back to the start should reset the scroll offset.
         data.editor
-            .driver(&mut FontContext::new(), &mut LayoutContext::new())
+            .driver(&mut test_fonts(), &mut LayoutContext::new())
             .move_to_text_start();
         data.clamp_scroll_offset(content_box_width, content_box_height);
         assert_eq!(data.scroll_offset, 0.0);
@@ -1117,14 +1133,14 @@ mod tests {
         // Constrain the width so wrapping is well-defined.
         data.editor.set_width(Some(200.0));
         data.editor
-            .driver(&mut FontContext::new(), &mut LayoutContext::new())
+            .driver(&mut test_fonts(), &mut LayoutContext::new())
             .refresh_layout();
 
         let content_box_width = 200.0;
         let content_box_height = 30.0;
 
         data.editor
-            .driver(&mut FontContext::new(), &mut LayoutContext::new())
+            .driver(&mut test_fonts(), &mut LayoutContext::new())
             .move_to_text_end();
         data.clamp_scroll_offset(content_box_width, content_box_height);
 
@@ -1146,7 +1162,7 @@ mod tests {
         let mut data = make_input(true, &text);
         data.editor.set_width(Some(200.0));
         data.editor
-            .driver(&mut FontContext::new(), &mut LayoutContext::new())
+            .driver(&mut test_fonts(), &mut LayoutContext::new())
             .refresh_layout();
 
         let content_box_width = 200.0;

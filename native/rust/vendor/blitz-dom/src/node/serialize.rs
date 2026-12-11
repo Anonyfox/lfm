@@ -365,13 +365,19 @@ mod tests {
         doc.mutate().append_children(svg, &[foreign, rect]);
 
         let source = doc.get_node(svg).unwrap().svg_source();
+        // lfm: SVG elements without an id get `lfm-<node id>` (see above); the foreign one does not.
+        let id = super::super::svg::lfm_id;
         assert_eq!(
             source,
-            concat!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" style="background-color:initial!important">"#,
-                r#"<rect xmlns="urn:notsvg" />"#,
-                r##"<rect xmlns:svg="http://www.w3.org/2000/svg" svg:href="#a" xmlns:ns="urn:notxlink" ns:href="#b" />"##,
-                "</svg>",
+            format!(
+                concat!(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" id="{}" style="background-color:initial!important">"#,
+                    r#"<rect xmlns="urn:notsvg" />"#,
+                    r##"<rect xmlns:svg="http://www.w3.org/2000/svg" svg:href="#a" xmlns:ns="urn:notxlink" ns:href="#b" id="{}" />"##,
+                    "</svg>",
+                ),
+                id(svg),
+                id(rect)
             )
         );
         assert!(crate::util::parse_svg(source.as_bytes(), None).is_ok());
