@@ -10,10 +10,27 @@ let run ~json (p : Args.parsed) =
   let changed = ref [] and unchanged = ref 0 and findings = ref [] in
   List.iter
     (fun t ->
-      match Lfm_site.Discover.discover Lfm_compile.Project.fs t with
+      (* A file is formatted alone, in the project of the folder it is in. *)
+      let only =
+        if Sys.file_exists t && not (Sys.is_directory t) then
+          Some (Fs.absolute ~cwd:(Sys.getcwd ()) t)
+        else None
+      in
+      (* The page or site the file belongs to: the nearest folder above it with lfm.json or
+         lfm-root.json. *)
+      let rec owner dir =
+        if
+          Sys.file_exists (Filename.concat dir "lfm.json")
+          || Sys.file_exists (Filename.concat dir "lfm-root.json")
+          || Filename.dirname dir = dir
+        then dir
+        else owner (Filename.dirname dir)
+      in
+      let start = match only with Some f -> owner (Filename.dirname f) | None -> t in
+      match Lfm_site.Discover.discover Lfm_compile.Project.fs start with
       | Error ds -> findings := !findings @ ds
       | Ok project ->
-          let r = Lfm_compile.Fmt.run project in
+          let r = Lfm_compile.Fmt.run ?only project in
           changed := !changed @ r.changed;
           unchanged := !unchanged + r.unchanged;
           findings := !findings @ r.findings)

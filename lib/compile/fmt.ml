@@ -5,7 +5,17 @@ open Lfm_base
 module D = Lfm_site.Discover
 
 let page_files =
-  [ "page.html"; "page.css"; "page.js"; "page.jsx"; "page.ts"; "page.tsx"; "lfm.json" ]
+  [
+    "page.html";
+    "page.css";
+    "page.js";
+    "page.jsx";
+    "page.ts";
+    "page.tsx";
+    "lfm.json";
+    "deliverables/printable/printable.html";
+    "deliverables/printable/printable.css";
+  ]
 
 (* Every template and config file of the pages a run covers, the site's root and components with
    them, in a stable order. *)
@@ -52,7 +62,20 @@ type result = { changed : string list; unchanged : int; findings : Diagnostic.t 
 
 (* Rewrites every file of the project not in canonical form; one that cannot be formatted is left as
    it is, with its findings. *)
-let run project =
+let run ?only project =
+  let all = files project in
+  let chosen, outside =
+    match only with
+    | None -> (all, [])
+    | Some f when List.mem f all -> ([ f ], [])
+    | Some f ->
+        ( [],
+          [
+            Rule.at Base_rules.config_invalid f
+              "lfm fmt formats the templates and config of pages; this is neither."
+              ~fix:"Name a page's lfm.json, a template or a component, or a folder.";
+          ] )
+  in
   List.fold_left
     (fun r file ->
       match Fs.read file with
@@ -80,8 +103,8 @@ let run project =
                         ~fix:"Check that it is writable."
                       :: r.findings;
                   })))
-    { changed = []; unchanged = 0; findings = [] }
-    (files project)
+    { changed = []; unchanged = 0; findings = outside }
+    chosen
   |> fun r -> { r with changed = List.rev r.changed; findings = List.rev r.findings }
 
 (* What compile tells about formatting: each file fmt would change, one finding each, the same
@@ -159,3 +182,23 @@ let%test
          = Some {|<h1>{{ page.title }}</h1>{{ card(title="x") }}|}
       && again.changed = []
       && unformatted project = []
+
+let%test "one file formats alone, its printable included; a file fmt does not format is named" =
+  Lfm_testkit.with_temp_dir "lfm-fmt-one" @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  let at rel = Filename.concat root rel in
+  w "lfm.json" {|{"title":"A"}|};
+  w "page.html" "<h1>{{page.title}}</h1>";
+  w "deliverables/printable/printable.html" "<section><h1>{{printable.name|upper}}</h1></section>";
+  w "research/human-voices.md" "# Human voices: A\n";
+  match D.discover Project.fs root with
+  | Error _ -> false
+  | Ok project ->
+      let config = run ~only:(at "lfm.json") project in
+      let printable = run ~only:(at "deliverables/printable/printable.html") project in
+      let other = run ~only:(at "research/human-voices.md") project in
+      config.changed = [ at "lfm.json" ]
+      && Fs.read (at "page.html") = Some "<h1>{{page.title}}</h1>"
+      && printable.changed = [ at "deliverables/printable/printable.html" ]
+      && other.changed = []
+      && List.length other.findings = 1
