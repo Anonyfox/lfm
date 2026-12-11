@@ -8,10 +8,44 @@
 (env
  ; Development: every warning is an error, so nothing slips in "for now".
  (dev
+  ; No action sees an agent harness lfm would hook: tests run inside agent sessions, and a hook
+  ; written from a test would reach the user's home (lib/agent's test holds this list whole).
+  (env-vars
+   (CLAUDECODE "")
+   (CLAUDE_CODE_ENTRYPOINT "")
+   (CLAUDE_SESSION_ID "")
+   (CODEX_THREAD_ID "")
+   (CODEX_CI "")
+   (GEMINI_CLI "")
+   (GEMINI_CLI_VERSION "")
+   (CLINE "")
+   (CLINE_ACTIVE "")
+   (CURSOR_AGENT "")
+   (CURSOR_CONVERSATION_ID "")
+   (CURSOR_TRACE_ID "")
+   (VIBE_SESSION_ID "")
+   (MISTRAL_VIBE ""))
   (flags
    (:standard -w +a-4-40-41-42-44-45-70 -warn-error +a)))
  ; The edit loop: dev without -g, so relinks stay fast (fennec measured about 7x).
  (fastdev
+  ; No action sees an agent harness lfm would hook: tests run inside agent sessions, and a hook
+  ; written from a test would reach the user's home (lib/agent's test holds this list whole).
+  (env-vars
+   (CLAUDECODE "")
+   (CLAUDE_CODE_ENTRYPOINT "")
+   (CLAUDE_SESSION_ID "")
+   (CODEX_THREAD_ID "")
+   (CODEX_CI "")
+   (GEMINI_CLI "")
+   (GEMINI_CLI_VERSION "")
+   (CLINE "")
+   (CLINE_ACTIVE "")
+   (CURSOR_AGENT "")
+   (CURSOR_CONVERSATION_ID "")
+   (CURSOR_TRACE_ID "")
+   (VIBE_SESSION_ID "")
+   (MISTRAL_VIBE ""))
   (flags
    (:standard -w +a-4-40-41-42-44-45-70 -warn-error +a))
   (ocamlc_flags
@@ -21,6 +55,20 @@
  ; Release: inline tests are stripped to nothing; flambda -O3 where the switch has flambda.
  (release
   (env-vars
-   (LFM_DROP_TESTS true))
+   (LFM_DROP_TESTS true)
+   (CLAUDECODE "")
+   (CLAUDE_CODE_ENTRYPOINT "")
+   (CLAUDE_SESSION_ID "")
+   (CODEX_THREAD_ID "")
+   (CODEX_CI "")
+   (GEMINI_CLI "")
+   (GEMINI_CLI_VERSION "")
+   (CLINE "")
+   (CLINE_ACTIVE "")
+   (CURSOR_AGENT "")
+   (CURSOR_CONVERSATION_ID "")
+   (CURSOR_TRACE_ID "")
+   (VIBE_SESSION_ID "")
+   (MISTRAL_VIBE ""))
   (ocamlopt_flags
    (:standard -O3))))

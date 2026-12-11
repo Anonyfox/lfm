@@ -12,8 +12,9 @@ let usage ~json message fix =
        ~next:"run lfm skills for the list")
 
 (* Install the skills under [base] ([shown] as the user wrote it): the body to print and the
-   report. *)
-let install_into ~agents ~claude ~force ~base ~shown =
+   report. [hooks]: what hooking the harness lfm runs in said, for the notes; the command hooks it,
+   never this, so nothing here reaches the user's home. *)
+let install_into ~agents ~claude ~force ~hooks ~base ~shown =
   let claude_code =
     match Lfm_agent.Registry.find "claude" with Some h -> h.detect () | None -> false
   in
@@ -36,10 +37,6 @@ let install_into ~agents ~claude ~force ~base ~shown =
                  ~fix:"Run it where the folder is writable, or name another folder.")
         | Ok _ -> None)
       results
-  in
-  (* Inside a harness, its hooks come with the skills (section 8). *)
-  let hooks =
-    List.map (fun (h, s) -> Lfm_agent.Agent.here_message h s) (Lfm_agent.Agent.hook_here ())
   in
   let both =
     List.for_all
@@ -155,9 +152,13 @@ let install ~json (p : Args.parsed) =
       if not (Sys.file_exists base && Sys.is_directory base) then
         usage ~json (shown ^ " is no directory.") "Name an existing directory."
       else
+        (* Inside a harness, its hooks come with the skills (section 8). *)
+        let hooks =
+          List.map (fun (h, s) -> Lfm_agent.Agent.here_message h s) (Lfm_agent.Agent.hook_here ())
+        in
         let body, r =
           install_into ~agents:(flag Spec.agents) ~claude:(flag Spec.claude)
-            ~force:(flag Spec.force) ~base ~shown
+            ~force:(flag Spec.force) ~hooks ~base ~shown
         in
         print_report ~json ~strict:false ~body r
 
@@ -240,7 +241,9 @@ let%test
     "install says what happened: into a folder it cannot write, no skills, and how to read them" =
   Lfm_testkit.with_temp_dir "skills-ro" (fun dir ->
       Unix.chmod dir 0o500;
-      let _, r = install_into ~agents:true ~claude:false ~force:false ~base:dir ~shown:dir in
+      let _, r =
+        install_into ~agents:true ~claude:false ~force:false ~hooks:[] ~base:dir ~shown:dir
+      in
       Unix.chmod dir 0o700;
       r.headline = Some "installed no skills"
       && r.findings <> []

@@ -277,3 +277,6 @@ let%test "Codex's trust hash is the one Codex computes (pinned to a hash Codex w
        (Lfm_base.Text.contains
           (Codex.identity ~event:"stop" ~matcher:None ~command:"x" ())
           "matcher")
+
+let%test "no test sees an agent harness: the root dune blanks every variable that detects one" =
+  List.for_all (fun (h : Harness.t) -> not (h.detect ())) all
