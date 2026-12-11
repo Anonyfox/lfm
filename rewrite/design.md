@@ -2460,6 +2460,17 @@ behind them for duplex, recipes paired by a shared purchase. What it met in lfm,
 - **Findings read once.** Editions join the pages note: "(page 2, in US Letter)", a whole paper by
   its name.
 
+Fourth round, from codex run 5 (2026-12-11): 136 pages, art of its own per part (a jar, an apple, a
+bowl, a basket) after the review question on art, a kids' task on every recipe. What it met:
+- **Drawings take their paint from the document's CSS.** An inline `<svg>` is drawn by usvg from its
+  serialized source, which never saw the page's stylesheet: CSS fills printed as black silhouettes,
+  and the proof agreed, reading the same drawing. The serializer now writes each SVG element's
+  computed paint (fill, stroke, their opacities, width, caps and joins) into its `style`; paint
+  servers keep their attribute. A test paints the written PDF back and reads the colour.
+- **Messages name the medium**: "this printable" and "buyers" on paper.
+- Left as designed: `data-reason` on a recipe index of equal rows and on stove-side imperatives (true
+  peers, a genre), each decision visible in the template.
+
 ## 13. Generator defaults ("slop") — Decided (2026-12-06)
 
 Detecting and blocking the look and the wording of generated pages is a core promise of lfm. Everything

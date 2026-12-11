@@ -856,6 +856,22 @@ mod tests {
         assert_eq!(out.unlinked, vec!["gone".to_string()]);
     }
 
+    /// A drawing styled by the document's CSS prints in its colours, as browsers paint it; the
+    /// drawing once printed as black silhouettes, the proof agreeing since both read it alike.
+    #[test]
+    fn inline_svg_takes_its_paint_from_the_document_css() {
+        let out = print_one(r##"<!doctype html><html lang="en"><head><style>body{margin:0} body>section{width:210mm;height:297mm;padding:0} .leaf{fill:#116451;stroke:#c0392b;stroke-width:4}</style></head><body><section><svg viewBox="0 0 100 100" style="display:block;width:100mm;height:100mm"><rect class="leaf" x="10" y="10" width="80" height="80"/></svg></section></body></html>"##);
+        assert_eq!(out.error, None);
+        let pages = raster_rgb(&out.pdf, Some(&[0]), 1.0).unwrap();
+        let (w, _, rgb) = &pages[0];
+        // The middle of the square (50 mm in): CSS's green, not black.
+        let px = (50.0 * 96.0 / 25.4) as usize;
+        let at = (px * *w as usize + px) * 3;
+        let (r, g, b) = (rgb[at], rgb[at + 1], rgb[at + 2]);
+        assert!(r < 40 && (90..120).contains(&g) && (65..95).contains(&b), "the fill printed as rgb({r}, {g}, {b})");
+        for (k, p) in out.proof.iter().enumerate() { assert!(*p < 0.01, "page {k} differs on {:.2} % of its area", p * 100.0); }
+    }
+
     /// Pictures are read: an image with alt text and a drawing with a title are figures carrying it;
     /// a decorative image (alt="") stays decoration.
     #[test]

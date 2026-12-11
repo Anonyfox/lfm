@@ -99,6 +99,8 @@ module Fact = struct
 end
 
 let paper c = c.page.paper
+let this c = if c.page.paper = None then "this page" else "this printable"
+let readers c = if c.page.paper = None then "visitors" else "buyers"
 
 (* "page 3", "pages 3–5", "pages 2, 4 and 7". *)
 let pages_text ps =

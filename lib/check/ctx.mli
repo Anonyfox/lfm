@@ -25,6 +25,12 @@ val location : t -> int option -> Lfm_base.Diagnostic.location
 val paper : t -> Page.paper option
 (** The printed document's paper, when the page is one. *)
 
+val this : t -> string
+(** What findings call it: "this page", or "this printable" on paper. *)
+
+val readers : t -> string
+(** Who reads it: "visitors" of a page, "buyers" of a printable. *)
+
 val page_of : t -> int array
 (** Each element's printed page, from 0; [-1] outside every page, and everywhere on a screen. *)
 

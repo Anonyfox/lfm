@@ -1291,8 +1291,8 @@ let chrome_check a =
   | first :: _ :: _ :: _ :: _ ->
       add a ~el:first ~strong:true chrome "middot meta strings"
         ~message:
-          (Printf.sprintf "%d 'A · B · C' meta strings: template chrome repeated across the page."
-             (List.length meta))
+          (Printf.sprintf "%d 'A · B · C' meta strings: template chrome repeated across %s."
+             (List.length meta) (Ctx.this a.c))
         ~fix:"Write the information as a sentence, a labelled value or a list."
   | first :: _ :: _ -> add a ~el:first chrome "middot meta strings"
   | _ -> ());
@@ -1725,11 +1725,12 @@ let check =
         if total >= 4 && (strong <> [] || List.length weak >= 5) then
           Ctx.report c defaults
             (Printf.sprintf
-               "%d generator-default signals combine on this page%s%s. The combination is what \
-                visitors recognise as generated.%s"
-               total
+               "%d generator-default signals combine on %s%s%s. The combination is what %s \
+                recognise as generated.%s"
+               total (Ctx.this c)
                (if strong = [] then "" else "; reported: " ^ kinds strong)
                (if weak = [] then "" else "; weaker, review in context: " ^ kinds weak)
+               (Ctx.readers c)
                (if f.justified > 0 then
                   Printf.sprintf " %d further signals are justified by data-reason." f.justified
                 else ""))

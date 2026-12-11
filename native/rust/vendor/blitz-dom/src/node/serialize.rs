@@ -28,6 +28,9 @@ struct SerializeOpts {
     /// lfm: give every SVG element without an `id` the id `lfm-<node id>`, so the nodes of the
     /// tree usvg builds from the source can be traced back to the document's elements
     tag_ids: bool,
+    /// lfm: write each SVG element's computed paint (fill, stroke and theirs) into its `style`, so
+    /// the drawing usvg builds alone looks as the document's CSS styles it, as browsers paint it
+    computed_paint: bool,
 }
 
 impl SerializeOpts {
@@ -39,6 +42,7 @@ impl SerializeOpts {
             skip_root_transform: false,
             skip_root_background: false,
             tag_ids: false,
+            computed_paint: false,
         }
     }
 }
@@ -168,6 +172,7 @@ impl Node {
             skip_root_transform: true,
             skip_root_background: true,
             tag_ids: true,
+            computed_paint: true,
         };
         self.write_outer_html_in_style(&mut output, opts, 0);
         output
@@ -183,6 +188,33 @@ impl Node {
             .flatten()
             .map(|style| style.clone_color())
             .map(|color| color.to_css_string());
+
+        // The element's computed paint as declarations; a paint server (`url(#gradient)`) is left
+        // to the attribute that names it, which resolves inside the drawing.
+        let paint = (opts.computed_paint
+            && self.element_data().is_some_and(|e| e.name.ns == ns!(svg)))
+        .then(|| self.primary_styles())
+        .flatten()
+        .map(|style| {
+            let svg = style.get_inherited_svg();
+            let mut out = String::new();
+            let mut put = |name: &str, value: String| {
+                if !value.contains("url(") && !value.contains("context-") {
+                    out.push_str(name);
+                    out.push(':');
+                    out.push_str(&value);
+                    out.push(';');
+                }
+            };
+            put("fill", svg.fill.to_css_string());
+            put("fill-opacity", svg.fill_opacity.to_css_string());
+            put("stroke", svg.stroke.to_css_string());
+            put("stroke-opacity", svg.stroke_opacity.to_css_string());
+            put("stroke-width", svg.stroke_width.to_css_string());
+            put("stroke-linecap", svg.stroke_linecap.to_css_string());
+            put("stroke-linejoin", svg.stroke_linejoin.to_css_string());
+            out
+        });
 
         match &self.data {
             NodeData::Document(_) => {}
@@ -285,6 +317,10 @@ impl Node {
                         }
                         writer.push_str("background-color:initial!important");
                     }
+                    if let Some(p) = paint.as_ref().filter(|_| attr.name.ns == ns!() && attr.name.local == local_name!("style")) {
+                        writer.push(';');
+                        encode_quoted_attribute_to_string(p, writer);
+                    }
                     writer.push('"');
                 }
                 if opts.tag_ids && data.name.ns == ns!(svg) && data.attr(local_name!("id")).is_none() {
@@ -292,11 +328,21 @@ impl Node {
                     writer.push_str(&crate::node::svg::lfm_id(self.id));
                     writer.push('"');
                 }
-                if opts.skip_root_background
-                    && nesting == 0
-                    && data.attr(local_name!("style")).is_none()
-                {
-                    writer.push_str(" style=\"background-color:initial!important\"");
+                if data.attr(local_name!("style")).is_none() {
+                    let root_reset = opts.skip_root_background && nesting == 0;
+                    if root_reset || paint.is_some() {
+                        writer.push_str(" style=\"");
+                        if root_reset {
+                            writer.push_str("background-color:initial!important");
+                            if paint.is_some() {
+                                writer.push(';');
+                            }
+                        }
+                        if let Some(p) = &paint {
+                            encode_quoted_attribute_to_string(p, writer);
+                        }
+                        writer.push('"');
+                    }
                 }
                 if !has_children {
                     writer.push_str(" /");
