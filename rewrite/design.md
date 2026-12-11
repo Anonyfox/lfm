@@ -2352,6 +2352,37 @@ imports 51 of its 64. On anonyfox.com 106 leaf pages declare a `shortfall:` only
 - `lfm check --source` reports research and concept findings instead of discarding them.
 - Any `research.*` finding keeps the project in the research phase; today only empty research does.
 
+### Addition 3: deliverables are planned like the page (2026-12-11)
+
+Why. The shop's pages and Horizon were judged against their process (2026-12-11). Pages got distinct
+from one detail of the buyer's world made the centre (the bar binder's line plan from one buyer's "4
+taps and the kegs in the cellar"), from striking the obvious, from measured gates for each complaint,
+and from a second, stake-free look at the frames; long citation lists and directions written after the
+fact did nothing. Deliverables were asked only to be correct: their Go concepts were a quarter of the
+page's, a "Look" of three lines, a deck citing no voice, and they came out flat. A codex agent given a
+printable brief went straight from brief to template in 17 commands and landed on the marketplace
+default. Agents build what is checked; nothing checked a product's craft.
+
+What, lean (no new minimums, no second concept file):
+- **`concept.deliverables`** (error, fixed): every folder in `deliverables/` has a `### <Kind>` block in
+  the concept's optional `Deliverables` section: `Spark:` (its organizing idea, citing a voice),
+  `Better:` (what buyers miss in the products they have, cited) and at least two obvious versions
+  struck with a reason. Before the page has a concept its phase holds it, as for the page.
+- **The concept's look holds for the product**: `printable.look` (warning, fixed) holds a printable's
+  typefaces and colours to the concept's Type and Palette, as `concept.fidelity` holds the page's;
+  greys pass on paper (black ink at a lower density).
+- **Measured gates from what shipped badly**: `printable.space` (a page after the cover leaving over a
+  third of its height empty: one page in five of the shop's binders, each visibly so in Go's PDFs).
+- **Seeing the whole product**: `lfm tools shot <pdf> -o dir/` writes contact sheets of twelve pages
+  beside the pages; the skills ask for a craft review by a second agent with only the concept, the
+  research and the sheets (where does the Spark show; which page could sit in a competitor's product).
+- **No planted structure**: the printable skill's lists of what best sellers include by kind went; what
+  buyers expect comes from the listings and reviews the agent opens, into `Better:`.
+
+Not done, on purpose: prescribed signatures (they made the most generic page), volume minimums per
+product, naming any cliché in guidance. Watch: one correct rule repeated in the same shape on every
+product is the next template.
+
 ## 13. Generator defaults ("slop") — Decided (2026-12-06)
 
 Detecting and blocking the look and the wording of generated pages is a core promise of lfm. Everything

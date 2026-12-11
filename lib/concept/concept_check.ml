@@ -23,6 +23,17 @@ let min_spine = 3
 let min_colors = 3
 let min_copy = 3
 
+let deliverables =
+  Rule.define "concept.deliverables" ~severity:Severity.Error ~fixed:true
+    ~help:
+      "Errors when the page sells a deliverable (a folder in deliverables/) that concept.md does \
+       not plan: its Deliverables section needs a ### block per deliverable with a Spark (the \
+       product's organizing idea, from a detail of the buyer's world, citing a voice), a Better \
+       line (what buyers miss in the products they have, citing research) and at least two obvious \
+       versions struck with a reason. A product planned from no research is the typical product; \
+       its look comes from the concept's Palette and Type."
+    "Every product the page sells is planned in concept.md from the research."
+
 let format =
   Rule.define "concept.format" ~severity:Severity.Warning ~fixed:true
     ~help:
@@ -848,10 +859,102 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
       avoid;
     } )
 
+(* ── Deliverables: each product the page sells, planned like the page ── *)
+
+let min_struck = 2
+
+(* The ### blocks of the Deliverables section: each name (lowercased) with its line and lines. *)
+let deliverable_blocks (s : C.section) =
+  List.fold_left
+    (fun acc (l : C.line) ->
+      match Text.drop_prefix ~prefix:"### " l.text with
+      | Some name -> (String.lowercase_ascii (String.trim name), l.n, []) :: acc
+      | None -> ( match acc with (n, at, ls) :: rest -> (n, at, l :: ls) :: rest | [] -> acc))
+    [] s.lines
+  |> List.rev_map (fun (n, at, ls) -> (n, at, List.rev ls))
+
+let arrow_struck = "\xe2\x86\x92 struck:"
+
+let deliverable_findings ~kinds ~page_file ~last (doc : C.t) =
+  let found = ref [] in
+  let add file line message fix = found := Rule.at deliverables file ~line message ~fix :: !found in
+  let title k = String.capitalize_ascii k in
+  (match (kinds, C.find doc "Deliverables") with
+  | [], _ -> ()
+  | _, None ->
+      List.iter
+        (fun k ->
+          add page_file last
+            (Printf.sprintf "The page sells a %s that concept.md does not plan." k)
+            (Printf.sprintf
+               "Add ## Deliverables after Copy with ### %s: Spark (cite a voice), Better (cite \
+                research) and two struck obvious versions."
+               (title k)))
+        kinds
+  | _, Some s ->
+      let blocks = deliverable_blocks s in
+      List.iter
+        (fun k ->
+          match List.find_opt (fun (n, _, _) -> n = k) blocks with
+          | None ->
+              add s.file s.line
+                (Printf.sprintf "Deliverables plans no %s." (title k))
+                (Printf.sprintf "Add ### %s with its Spark, Better and struck versions." (title k))
+          | Some (_, at, lines) ->
+              let field label =
+                List.find_map
+                  (fun (l : C.line) ->
+                    Option.map
+                      (fun v -> (String.trim v, l.n))
+                      (Text.drop_prefix ~prefix:(label ^ ":") l.text))
+                  lines
+              in
+              (match field "Spark" with
+              | Some (v, n) when C.ids v `Voice = [] ->
+                  add s.file n "The Spark cites no voice."
+                    "The organizing idea comes from a detail of the buyer's world: cite the voice \
+                     it comes from."
+              | Some _ -> ()
+              | None ->
+                  add s.file at
+                    (Printf.sprintf "%s has no Spark." (title k))
+                    "Spark: the one idea that organizes the product, from a detail a buyer named \
+                     (cite the voice).");
+              (match field "Better" with
+              | Some (v, n) when C.citations v = [] ->
+                  add s.file n "Better cites no research."
+                    "Name what buyers miss in the products they have, citing their voices or the \
+                     peers."
+              | Some _ -> ()
+              | None ->
+                  add s.file at
+                    (Printf.sprintf "%s has no Better line." (title k))
+                    "Better: what buyers miss in the products they have now, cited.");
+              let struck =
+                List.filter
+                  (fun (l : C.line) ->
+                    String.starts_with ~prefix:"- " l.text
+                    &&
+                    match Text.find l.text arrow_struck with
+                    | Some i ->
+                        let r = i + String.length arrow_struck in
+                        String.trim (String.sub l.text r (String.length l.text - r)) <> ""
+                    | None -> false)
+                  lines
+              in
+              if List.length struck < min_struck then
+                add s.file at
+                  (Printf.sprintf "%s strikes %d obvious versions; strike at least %d." (title k)
+                     (List.length struck) min_struck)
+                  "List the versions anyone would make first, each as - <version> \xe2\x86\x92 \
+                   struck: <why>, before the one you build.")
+        kinds);
+  List.rev !found
+
 (* A page's concept.md, over its site's when there is one: the parse of both, the sections the merged
    concept misses, and the checks. Findings of the site's file repeat for every page; the caller
    reports each once. *)
-let run ~research ~intensity ?source ~page:(page_file, page_text) ?site () =
+let run ~research ~intensity ?source ?(deliverables = []) ~page:(page_file, page_text) ?site () =
   let at file =
     List.map (fun (p : Md.problem) -> Rule.at format file ~line:p.line p.message ~fix:p.hint)
   in
@@ -864,7 +967,10 @@ let run ~research ~intensity ?source ~page:(page_file, page_text) ?site () =
     | None -> (page, [])
   in
   let ds, summary = check ~page_file ~research ~intensity ?source doc in
-  ( at page_file page_problems @ site_problems @ at page_file (C.missing doc ~last_line:last) @ ds,
+  ( at page_file page_problems @ site_problems
+    @ at page_file (C.missing doc ~last_line:last)
+    @ ds
+    @ deliverable_findings ~kinds:deliverables ~page_file ~last doc,
     summary )
 
 (* ── Tests (Go lfm's concept tests, carried over) ── *)
@@ -1282,3 +1388,44 @@ let%prop "checking never raises and every finding points inside its file [budget
     (fun (d : Diagnostic.t) ->
       match d.location with Some { at = Some p; _ } -> p.line >= 1 && p.line <= lines | _ -> true)
     (fst (check_text ("# Concept: X\n" ^ text)) @ fst (check_text text))
+
+let%test
+    "a product the page sells is planned: a Spark from a voice, a cited Better, two obvious \
+     versions struck" =
+  let with_plan plan =
+    run
+      ~research:{ RC.site = None; page = fixture_research () }
+      ~intensity:Intensity.Restrained ~deliverables:[ "printable" ]
+      ~page:("concept.md", replace good "## Changelog" (plan ^ "\n## Changelog"))
+      ()
+  in
+  let planned =
+    "## Deliverables\n\n\
+     ### Printable\n\n\
+     Spark: the rota is the unit, one sheet per rotation V003\n\
+     Better: planners assume nine to five V007 P002\n\
+     - a monthly calendar \xe2\x86\x92 struck: every planner has one\n\
+     - a habit tracker \xe2\x86\x92 struck: nights break streaks V008\n"
+  in
+  fst (with_plan planned) = []
+  && has
+       (run
+          ~research:{ RC.site = None; page = fixture_research () }
+          ~intensity:Intensity.Restrained ~deliverables:[ "printable" ] ~page:("concept.md", good)
+          ())
+       (Some deliverables) "The page sells a printable that concept.md does not plan."
+  && has
+       (with_plan
+          "## Deliverables\n\n### Printable\n\nSpark: a weekly grid\nBetter: nicer\n- a calendar\n")
+       (Some deliverables) "The Spark cites no voice."
+  && has
+       (with_plan
+          "## Deliverables\n\n### Printable\n\nSpark: a weekly grid\nBetter: nicer\n- a calendar\n")
+       (Some deliverables) "Better cites no research."
+  && has
+       (with_plan
+          "## Deliverables\n\n### Printable\n\nSpark: a weekly grid\nBetter: nicer\n- a calendar\n")
+       (Some deliverables) "Printable strikes 0 obvious versions; strike at least 2."
+  && has
+       (with_plan "## Deliverables\n\n### Book\n\nSpark: x V001\n")
+       (Some deliverables) "Deliverables plans no Printable."

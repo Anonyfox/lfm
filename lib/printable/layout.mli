@@ -38,8 +38,13 @@ val lay_out :
     [printable.markup] finding. [Error]: an engine failed. *)
 
 val check :
-  file:string -> files:(Lfm_native.Style.file * string) list -> laid -> Lfm_base.Diagnostic.t list
-(** [file]: the template, where a finding without a line of its own points. *)
+  ?look:Build.look ->
+  file:string ->
+  files:(Lfm_native.Style.file * string) list ->
+  laid ->
+  Lfm_base.Diagnostic.t list
+(** [file]: the template, where a finding without a line of its own points; [look]: the page
+    concept's typefaces and palette, which the pages hold to ([printable.look]). *)
 
 val pages_text : int list -> string
 (** "page 3", "pages 3–5", "pages 2, 4 and 7". *)

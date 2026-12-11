@@ -2,6 +2,8 @@ module V = Lfm_tmpl.Value
 module T = Lfm_tmpl
 open Lfm_base
 
+type look = { families : string list; colors : Lfm_palette.Color.t list }
+
 type input = {
   dir : string;
   config : Lfm_site.Config.t option;
@@ -13,6 +15,7 @@ type input = {
   title : string;
   seller : string option;
   rules : Lfm_base.Json.t option;
+  look : look option;
 }
 
 type page = { number : int; part : string option; cut : bool; at : Html.at }
@@ -427,6 +430,7 @@ let%fixture run ?(config = "{}") ?(files = []) ?max_bytes src =
           title = "Kitchen Binder";
           seller = None;
           rules = None;
+          look = None;
         })
 
 let%fixture messages t = List.map (fun (d : Diagnostic.t) -> d.message) t.findings

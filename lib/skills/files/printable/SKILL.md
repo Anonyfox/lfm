@@ -11,13 +11,15 @@ Buyers of printables judge two things: does it work the moment it prints or open
 complete and more useful than the ten listings beside it. Clipped edges, faint lines, wrong paper
 sizes, dead links and missing answer keys are what one-star reviews name. lfm lays out every page of
 every edition, checks each one as printed, writes the PDFs and proves them by rendering them back, on
-every compile. Your work goes into the content and the design.
+every compile. Your work goes into the content and the design, and a printable designed from no research
+is the typical printable: the plan comes from what buyers wrote, like the page's.
 
 ## Rules that always hold
 
-1. **Plan before you write, in no file of its own.** The buyer's job, the parts with their page
-   counts, the look: decide them first. lfm reads the parts from the pages, so they never disagree
-   with a plan; the page's concept.md (lfm-design) describes the product in its own sections.
+1. **Plan it in the page's concept first.** concept.md's `Deliverables` section (lfm-design) holds the
+   printable's Spark (the idea that organizes it, from a detail of the buyer's world), what it does
+   Better than what buyers have, and the obvious versions struck. lfm refuses a printable the concept
+   does not plan, and reads the parts and page counts from the pages themselves.
 2. **Compute, never type.** Dates come from `calendar`, puzzles from the generators, page numbers from
    `page-number` and `page-ref`, counts from `page-count` and `part-count`. Answer keys render from the
    same call as their puzzle.
@@ -34,7 +36,8 @@ every compile. Your work goes into the content and the design.
 
 - Read the page's research (lfm-research): what buyers complain about in the printables they bought.
   Search Etsy for the product and open the top five listings: what they include, their papers, their
-  photos, what reviews praise and blame. Plan to beat the best of them on completeness and use.
+  photos, what reviews praise and blame. What buyers expect comes from there, recorded in `Better:`;
+  the Spark decides how yours is organized, so it is not one more of them.
 - Create `deliverables/printable/[[.Printable.File]]` in the page folder. The compile picks it up; the
   config is optional until you sell:
 
@@ -114,7 +117,8 @@ lfm makes every section exactly one page of the edition's paper, with the [[.Pri
 margin that printers cut or skip as padding (`var(--safe)`), `overflow: hidden` and
 `position: relative`; `display` is yours (grid and flex both work). Keep content in the padding; a
 frame goes on an inner element. Sizes in mm: A4 210 × 297, Letter 215.9 × 279.4, A5 148 × 210,
-half-letter 139.7 × 215.9, tablet 157.5 × 210. Tablet pages hold less: reduce, never shrink.
+half-letter 139.7 × 215.9, tablet 157.5 × 210. Tablet pages hold less: reduce, never shrink. Set it
+in the concept's Palette and Type (greys are ink and always pass); lfm holds it to them.
 
 What the checks hold every page to:
 
@@ -128,6 +132,8 @@ What the checks hold every page to:
   printable; every link and `page-ref` to an id that exists, each id once.
 - Words break at a hyphen or not at all. Narrow columns and long words (German) want
   `hyphens: auto`: lfm hyphenates in the page's language and prints the hyphen, as browsers do.
+- Every page after the cover uses its paper: one that leaves over a third of its height empty is
+  reported. Give its job the room, or join it with another thin page.
 
 ## The loop
 
@@ -138,32 +144,20 @@ What the checks hold every page to:
    `lfm rules printable.overflow` explains a rule. Overflow means the content needs another page, a
    smaller block or fewer rows, not smaller text.
 3. **Look at every page.** The compile line names the folder the PDFs are in;
-   `lfm tools shot <file>.pdf -o pages/` paints every page as a viewer shows it (add `--scale 2` to
-   read small type). Open the pages and judge them as the buyer will:
-   - Does each page do its job at a glance: where to write, how much room, what comes next?
-   - Is the space used: no half-empty pages, no crammed ones, rows tall enough to write in by hand
-     (at least 7 mm), boxes wide enough for what goes in them?
-   - Does every key match its puzzle? Solve one of each kind yourself.
-   - Is the look one system: one type scale, one accent, the same header and footer on every page?
-4. Repeat until the compile reports no finding and every page holds up.
+   `lfm tools shot <file>.pdf -o pages/` paints every page as a viewer shows it, and contact sheets of
+   twelve pages each (`--scale 2` to read small type). Read the sheets first, then single pages. Does
+   each page do its job at a glance, with room to write by hand (rows of 7 mm or more)? Does every key
+   match its puzzle? Solve one of each kind yourself.
+4. **Judge the craft, not only the defects,** with a second agent that sees only concept.md, the
+   research and the sheets, so it judges what is there and not what you meant:
+   - Where does the Spark show? A page it does not shape is a page any seller could make.
+   - Which page could sit unchanged in a competitor's product? Which would a buyer photograph for a
+     review, and which skip? Rework the weakest page and the strongest each round.
+   - Is it one system with the page that sold it, and with itself?
+5. Repeat until no finding remains and the review finds nothing it would rework.
 
-What the best sellers include, by kind:
-
-- **Planner or tracker**: cover, how to start, contents with page numbers, year, months, weeks,
-  trackers, notes; dated and undated; Monday and Sunday start (German: Monday and ISO weeks). The
-  tablet edition links every day to its week and month and back, with month tabs on every page.
-- **Binder of forms**: a start page that says what to fill first, one form per job with its rule
-  quoted, enough rows for its period (a month of daily checks has 31), the sources cited small.
-- **Escape room or mystery game**: a quick-details block on the cover (ages, players, time, setup),
-  story, 8 to 12 puzzles of at least five kinds, a final puzzle that combines earlier answers, hint
-  cards in three levels, a host guide with solutions, invitations, a certificate; at most four pages
-  to cut.
-- **Party game bundle**: the exact game count, each game full page and as cards, an answer key for
-  every game with answers.
-- **Bingo**: 30 to 50 unique cards, calling cards, a rules page with the `first_win` tip. **Puzzle
-  pack**: three difficulties, one puzzle per page, solutions at the back.
-- **Every product**: cover first, a guide page (print at 100 %, which pages want colour or card, the
-  licence), contents, keys at the back, a footer with the name and page number.
+Every product has a cover first, a guide page (print at 100 %, which pages want colour or card, the
+licence), contents, keys at the back, and a footer with the name and page number.
 
 ## Selling
 

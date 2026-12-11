@@ -30,9 +30,15 @@ type printed = {
 type page = { width : int; height : int; image : string }
 
 val pages :
-  ?scale:float -> format:[ `Png | `Jpeg | `Webp ] -> string -> (page list, string) Stdlib.result
-(** Any PDF's pages as images, as a reader's viewer shows them (hayro). [scale]: device pixels per
-    CSS pixel, 96 to the inch (default 1). [Error] when the bytes are no PDF lfm reads. *)
+  ?scale:float ->
+  ?sheets:bool ->
+  format:[ `Png | `Jpeg | `Webp ] ->
+  string ->
+  (page list * page list, string) Stdlib.result
+(** Any PDF's pages as images, as a reader's viewer shows them (hayro), and with [sheets] its
+    contact sheets: twelve pages to a sheet at half size, in order, to see a product's pages
+    together. [scale]: device pixels per CSS pixel, 96 to the inch (default 1). [Error] when the
+    bytes are no PDF lfm reads. *)
 
 val pdf :
   ?preview_scale:float ->

@@ -171,6 +171,12 @@ Warnings: what would print poorly.
   data-bleed panels included, over white paper. Lines are judged on that ground too: a white rule on
   a black cover is a line; a border in its box's own fill is not.
 - Listing and channel limits (section 7).
+- A typeface or colour the page concept's Type and Palette do not hold (`printable.look`; greys pass).
+- A page after the cover leaving over a third of its height empty (`printable.space`).
+
+Planned like the page (design 12, addition 3): the page concept's `Deliverables` section holds the
+printable's Spark, Better and struck versions (`concept.deliverables`, an error once there is a
+concept).
 
 ## 7. Selling
 

@@ -333,6 +333,16 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       title = Option.value ~default:"" (at [ "title" ]);
                       seller = at [ "seller"; "name" ];
                       rules;
+                      look =
+                        List.find_map
+                          (fun (b : Brief.page) ->
+                            if b.dir = p.dir then
+                              Option.map
+                                (fun (c : Lfm_concept.Concept_check.summary) ->
+                                  { Lfm_printable.Build.families = c.families; colors = c.colors })
+                                b.concept
+                            else None)
+                          briefs;
                     }
                 in
                 (* A download folder may not be a page, a group or a name lfm keeps ("_…"). *)

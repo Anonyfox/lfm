@@ -40,6 +40,19 @@ let starter dir =
   | Some text -> text = Init.page_html
   | None -> false
 
+(* The products a page sells: its folders in deliverables/, by name (printable, book, …). *)
+let deliverables dir =
+  let d = Filename.concat dir "deliverables" in
+  match Sys.readdir d with
+  | names ->
+      Array.to_list names
+      |> List.filter (fun n ->
+          n.[0] <> '.'
+          && n.[0] <> '_'
+          && try Sys.is_directory (Filename.concat d n) with Sys_error _ -> false)
+      |> List.sort compare
+  | exception Sys_error _ -> []
+
 (* Whether a relative link written in [file] names a regular file inside [root], links resolved. *)
 let inside ~root ~file target =
   let real p = try Some (Unix.realpath p) with Unix.Unix_error _ -> None in
@@ -89,7 +102,7 @@ let check ~today ~root
           | Some text ->
               let root = match root with Some _ -> boundary root | None -> p.dir in
               let ds, s =
-                CC.run ~research:layers ~intensity
+                CC.run ~research:layers ~intensity ~deliverables:(deliverables p.dir)
                   ~source:(fun ~file t -> inside ~root ~file t)
                   ~page:(concept_file, text) ?site:site_concept ()
               in

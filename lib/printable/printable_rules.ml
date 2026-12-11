@@ -87,6 +87,26 @@ let contrast =
        large text), measured on the painted page: ink on paper fades further on home printers. \
        Darken the text or lighten what is behind it."
 
+let look =
+  Rule.define "printable.look" ~severity:Severity.Warning ~fixed:true
+    "The printable is set in the concept's typefaces and colours."
+    ~help:
+      "Warns when, once the page has a concept, the printable sets text in a typeface its Type \
+       table does not declare, or prints a colour its Palette does not hold (tints of a declared \
+       colour pass, and greys, which are black ink at a lower density). The product a buyer gets \
+       after paying looks like the page that sold it, and its look comes from the research like \
+       the page's, not from what a planner usually looks like. Use the concept's typefaces and \
+       colours, or change the concept first."
+
+let space =
+  Rule.define "printable.space" ~severity:Severity.Warning ~fixed:true "Every page uses its paper."
+    ~help:
+      "Warns when a page after the cover leaves more than a third of its height empty: no text, no \
+       lines to write on, no picture, no filled box in one stretch. Buyers pay for pages that \
+       work, and a half-empty page reads as filler. Give the page's job the room: more rows or \
+       lines to write on, larger boxes, the next part moved up; or join two thin pages into one. A \
+       page-wide background does not count as filled."
+
 let unsupported =
   Rule.define "printable.unsupported" "Every part of the printable is one lfm can lay out."
     ~help:

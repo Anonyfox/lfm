@@ -235,7 +235,9 @@ let make_fresh ~par (i : Build.input) =
         }
     | Ok (laid, repairs) ->
         let per =
-          Lfm_par.map ~heavy:true par (fun (l : Layout.laid) -> Layout.check ~file ~files l) laid
+          Lfm_par.map ~heavy:true par
+            (fun (l : Layout.laid) -> Layout.check ?look:i.look ~file ~files l)
+            laid
         in
         let findings =
           leveled
@@ -272,6 +274,7 @@ let key (i : Build.input) =
          i.page,
          i.site,
          (i.lang, i.title, i.seller),
+         i.look,
          Option.map Json.to_string i.rules,
          List.map
            (fun (c : Lfm_tmpl.Component.t) -> (c.name, stamps (Filename.dirname c.file)))
@@ -295,36 +298,49 @@ let make ?(par = Lfm_par.sequential) (i : Build.input) =
 
 (* ── Tests: each layout check, its smallest case and the nearest that stays quiet ── *)
 
-let%fixture make_with ?(config = "{}") ?(css = "") ?(files = []) src =
-  Lfm_testkit.with_temp_dir "printable-layout" (fun dir ->
-      let write f body =
-        Fs.mkdir_p (Filename.dirname (Filename.concat dir f));
-        Fs.write_atomic (Filename.concat dir f) body
-      in
-      write Build.file src;
-      if css <> "" then write "printable.css" css;
-      List.iter (fun (f, body) -> write f body) files;
-      let parsed = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
-      let at k = Option.bind parsed (fun c -> Lfm_site.Config.get c k) in
-      let cfg = at [ "deliverables"; "printable" ] in
-      make
-        {
-          dir;
-          config = cfg;
-          page = Lfm_tmpl.Value.Map [];
-          site = Lfm_tmpl.Value.Map [];
-          site_shape = Lfm_tmpl.Check.shape_of (Lfm_tmpl.Value.Map []);
-          components = [];
-          lang = "en";
-          title = "T";
-          seller = None;
-          rules = Option.map Lfm_site.Config.to_json (at [ "rules" ]);
-        })
+(* [space]: keep printable.space findings; the other tests' tiny pages are half empty by design. *)
+let%fixture make_with ?(space = false) ?look ?(config = "{}") ?(css = "") ?(files = []) src =
+  let t =
+    Lfm_testkit.with_temp_dir "printable-layout" (fun dir ->
+        let write f body =
+          Fs.mkdir_p (Filename.dirname (Filename.concat dir f));
+          Fs.write_atomic (Filename.concat dir f) body
+        in
+        write Build.file src;
+        if css <> "" then write "printable.css" css;
+        List.iter (fun (f, body) -> write f body) files;
+        let parsed = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
+        let at k = Option.bind parsed (fun c -> Lfm_site.Config.get c k) in
+        let cfg = at [ "deliverables"; "printable" ] in
+        make
+          {
+            dir;
+            config = cfg;
+            page = Lfm_tmpl.Value.Map [];
+            site = Lfm_tmpl.Value.Map [];
+            site_shape = Lfm_tmpl.Check.shape_of (Lfm_tmpl.Value.Map []);
+            components = [];
+            lang = "en";
+            title = "T";
+            seller = None;
+            rules = Option.map Lfm_site.Config.to_json (at [ "rules" ]);
+            look;
+          })
+  in
+  if space then t
+  else
+    {
+      t with
+      findings =
+        List.filter
+          (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule <> "printable.space")
+          t.findings;
+    }
 
-let%fixture found ?config ?css ?files src =
+let%fixture found ?space ?look ?config ?css ?files src =
   List.map
     (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule ^ ": " ^ d.message)
-    (make_with ?config ?css ?files src).findings
+    (make_with ?space ?look ?config ?css ?files src).findings
 
 let%fixture photo () = In_channel.with_open_bin "testdata/photo-64x48.png" In_channel.input_all
 
@@ -389,6 +405,43 @@ let%test
           {|<section><div style="display:grid;grid-template-columns:1fr 1fr"><div>%s</div><div>%s</div></div></section>|}
           (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" k)))
           (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" (k + 20)))))
+     = []
+
+let%test
+    "a page after the cover that leaves over a third of its height empty is found; a filled one, a \
+     sparse cover and a page of lines are not" =
+  let rows n =
+    String.concat ""
+      (List.init n (fun _ -> {|<div style="height:8mm;border-bottom:1px solid #555"></div>|}))
+  in
+  found ~space:true
+    ("<section><h1>Cover</h1></section><section><h2>Notes</h2><p>One \
+      line.</p></section><section><h2>Log</h2>" ^ rows 30 ^ "</section>")
+  = [ "printable.space: The page leaves over a third of its height empty (page 2)." ]
+
+let%test
+    "the printable keeps the concept's look: its typefaces and palette, tints and greys pass; \
+     anything else is named" =
+  let look =
+    {
+      Build.families = [ "Atkinson Hyperlegible, sans-serif" ];
+      colors = Lfm_palette.Color.parse "#1d4e89";
+    }
+  in
+  let got =
+    found ~look
+      {|<section style="font-family:'Atkinson Hyperlegible',sans-serif"><h1 style="color:#1d4e89">Plan</h1><p style="color:#1e508c;border-bottom:1px solid #777">Tint and grey</p><p style="color:#c0392b;font-family:Lobster,serif">Off palette</p></section>|}
+    |> List.filter (String.starts_with ~prefix:"printable.look")
+  in
+  got
+  = [
+      "printable.look: Typeface \"lobster\" is not in concept.md's Type (page 1).";
+      "printable.look: Text colour #c0392b is not in concept.md's Palette (page 1).";
+    ]
+  && List.filter
+       (String.starts_with ~prefix:"printable.look")
+       (found
+          {|<section><p style="color:#c0392b;font-family:Lobster,serif">No concept yet</p></section>|})
      = []
 
 let%test
@@ -544,6 +597,7 @@ let%test "an unchanged printable answers from memory; a changed file makes it ag
           title = "T";
           seller = None;
           rules = None;
+          look = None;
         }
       in
       let a = make input in

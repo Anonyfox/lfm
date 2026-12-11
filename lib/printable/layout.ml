@@ -199,7 +199,7 @@ let pages_text ps =
       in
       "pages " ^ join parts
 
-let check ~file ~files (l : laid) =
+let check ?look ~file ~files (l : laid) =
   let d = l.doc and dom = l.dom in
   let v = S.value d ~variant:0 in
   let n = Dom.length dom in
@@ -612,6 +612,112 @@ let check ~file ~files (l : laid) =
              g.first (Text.quote g.chars))
           ~fix:"Use a font that has them, or name one that does after it in font-family.")
     (S.glyphs d);
+  (* Paper used: on each page after the cover, the largest stretch of its height inside the safe
+     margin that nothing is printed on (text, a line, a picture, a filled box; a page-wide
+     background does not fill a page). *)
+  let ink = Array.make (Array.length l.sections) [] in
+  let mark i (y, h) =
+    let k = page_of.(i) in
+    if k >= 0 && h > 0. then ink.(k) <- (y, y +. h) :: ink.(k)
+  in
+  Array.iter
+    (fun (t : S.text) ->
+      Array.iter
+        (fun (r : S.run) ->
+          if r.owner >= 0 && r.owner < n && r.w > 0. && shows r.owner then mark r.owner (r.y, r.h))
+        t.runs)
+    (S.texts d ~variant:0);
+  for i = 0 to n - 1 do
+    let k = page_of.(i) in
+    if k >= 0 && shows i && i <> l.sections.(k) then begin
+      let x, y, w, h = S.box d ~variant:0 i in
+      let _, _, pw, ph = page_box k in
+      let picture = List.mem (Dom.name dom i) [ "img"; "svg"; "canvas"; "picture"; "video" ] in
+      let filled = match C.parse (v i p_background) with c :: _ -> c.alpha > 0. | [] -> false in
+      let lined =
+        List.exists
+          (fun side ->
+            px (v i (p_border_width + side)) > 0.
+            && not (List.mem (v i (p_border_style + side)) [ "none"; "hidden" ]))
+          [ 0; 1; 2; 3 ]
+      in
+      ignore x;
+      if (picture || lined || filled) && w *. h < 0.8 *. pw *. ph then mark i (y, h)
+    end
+  done;
+  Array.iteri
+    (fun k spans ->
+      if k > 0 then begin
+        let _, py, _, ph = page_box k in
+        let top = py +. safe_px and bottom = py +. ph -. safe_px in
+        let spans = List.sort compare spans in
+        let gap, _ =
+          List.fold_left
+            (fun (gap, reached) (a, b) ->
+              let a = Float.max a top and b = Float.min b bottom in
+              if b <= a then (gap, reached) else (Float.max gap (a -. reached), Float.max reached b))
+            (0., top) spans
+        in
+        let gap =
+          Float.max gap
+            (bottom -. List.fold_left (fun r (_, b) -> Float.max r (Float.min b bottom)) top spans)
+        in
+        let share = gap /. (bottom -. top) in
+        if share > 1. /. 3. then
+          add Printable_rules.space l.sections.(k)
+            "The page leaves over a third of its height empty."
+            ~fix:
+              "Give its job the room: more rows or lines, larger boxes, or the next part moved up; \
+               or join it with another thin page."
+      end)
+    ink;
+  (* The page concept's look: typefaces from its Type, colours from its Palette (greys are black
+     ink at a lower density, so they pass on paper). *)
+  (match look with
+  | None -> ()
+  | Some (lk : Build.look) ->
+      let faces =
+        List.sort_uniq compare (List.concat_map Lfm_check.Concept_rules.families lk.families)
+      in
+      let allowed (c : C.t) = C.chroma c < 0.02 || Lfm_check.Concept_rules.declared lk.colors c in
+      let has_text = Array.make n false in
+      Array.iter
+        (fun (t : S.text) ->
+          Array.iter
+            (fun (r : S.run) ->
+              if r.owner >= 0 && r.owner < n && r.w > 0. then has_text.(r.owner) <- true)
+            t.runs)
+        (S.texts d ~variant:0);
+      let colour i what value =
+        match C.parse value with
+        | c :: _ when c.alpha > 0. && lk.colors <> [] && not (allowed c) ->
+            add Printable_rules.look i
+              (Printf.sprintf "%s %s is not in concept.md's Palette." what (C.to_hex c))
+              ~fix:"Use a colour of the concept's Palette, a tint of one, or a grey."
+        | _ -> ()
+      in
+      for i = 0 to n - 1 do
+        if shows i && page_of.(i) >= 0 then begin
+          if has_text.(i) then begin
+            if faces <> [] then
+              List.iter
+                (fun f ->
+                  if not (List.mem f faces) then
+                    add Printable_rules.look i
+                      (Printf.sprintf "Typeface %s is not in concept.md's Type." (Text.quote f))
+                      ~fix:
+                        "Set the text in a typeface the concept declares, or add it to Type first.")
+                (Lfm_check.Concept_rules.families (v i p_font_family));
+            colour i "Text colour" (v i p_color)
+          end;
+          colour i "Background" (v i p_background);
+          for side = 0 to 3 do
+            let style = v i (p_border_style + side) in
+            if px (v i (p_border_width + side)) > 0. && style <> "none" && style <> "hidden" then
+              colour i "Line colour" (v i (p_border_color + side))
+          done
+        end
+      done);
   List.rev_map
     (fun ((rule, (at : Html.at), what) as key) ->
       let pages, fix, sample, closest = Hashtbl.find groups key in

@@ -16,7 +16,7 @@ let sections =
     [ ("Diagnosis", true); ("Voices", false); ("Buyer", false); ("Decision path", false);
       ("Mechanism", false); ("Offer", false); ("Facts", false); ("Axes", false); ("Sparks", false);
       ("Directions", false); ("Concept", false); ("Spine", false); ("Palette", false); ("Type", false);
-      ("Form", false); ("Imagery", false); ("Motion", false); ("Copy", false); ("Qualities", true);
+      ("Form", false); ("Imagery", false); ("Motion", false); ("Copy", false); ("Deliverables", true); ("Qualities", true);
       ("Changelog", true) ]
 [@@ocamlformat "disable"]
 

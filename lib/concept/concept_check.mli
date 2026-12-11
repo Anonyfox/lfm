@@ -6,6 +6,8 @@ val evidence : Lfm_base.Rule.t
 val open_ : Lfm_base.Rule.t
 val defaults : Lfm_base.Rule.t
 val ground : Lfm_base.Rule.t
+val deliverables : Lfm_base.Rule.t
+val min_struck : int
 val min_voice_notes : int
 val min_path_steps : int
 val min_rejected : int
@@ -38,6 +40,7 @@ val run :
   research:Lfm_research.Research_check.stack ->
   intensity:Lfm_base.Intensity.t ->
   ?source:source ->
+  ?deliverables:string list ->
   page:string * string ->
   ?site:string * string ->
   unit ->
@@ -45,7 +48,9 @@ val run :
 (** A page's concept.md ([path, text]) over its site's: format, evidence, open questions, defaults
     and ground, against the research the page stands on and its effective [intensity]. A balanced or
     immersive page's Spine plans media, moment and interaction per section; a raised level needs a
-    cited [Intensity reason:]. Without [source], relative links are not checked. *)
+    cited [Intensity reason:]. Without [source], relative links are not checked. [deliverables]: the
+    products the page sells (its folders in deliverables/), each planned in the Deliverables section
+    ([concept.deliverables]). *)
 
 val quoted : string -> string list
 (** The phrases in straight or typographic double quotes at the start of a text. *)

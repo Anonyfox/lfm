@@ -2,6 +2,10 @@
     template checked once, rendered for every edition in parallel, its top-level sections the pages,
     page numbers, counts and references filled in, each edition wrapped in its document. *)
 
+type look = { families : string list; colors : Lfm_palette.Color.t list }
+(** The page concept's Type (as written: a family or a stack) and Palette: what the printable is
+    set in. *)
+
 type input = {
   dir : string;  (** The printable's folder: [<page>/deliverables/printable]. *)
   config : Lfm_site.Config.t option;  (** [deliverables.printable]. *)
@@ -13,6 +17,8 @@ type input = {
   title : string;  (** The page's title: the name unless [name] is set. *)
   seller : string option;  (** [seller.name]. *)
   rules : Lfm_base.Json.t option;
+  look : look option;
+      (** The page concept's look, once the page has a concept: the printable holds to it. *)
       (** The page's [rules]: its levels apply to the printable's findings as to the page's. *)
 }
 

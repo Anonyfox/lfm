@@ -18,10 +18,9 @@ write; it is the whole brief for implementation, so a decision missing from it i
    site its `_research/` too, and cite them by ID (`V012`, `P003`, `SV004`, `SP001`) wherever a decision
    rests on them. Your own preferences, other projects and example pages are not evidence; they pull
    every page toward the same average.
-2. **Derive, do not recall.** Work from the files as they are now. When a concept exists, read it, but
-   re-derive the voices and axes from the research rather than copying the old interpretation forward.
-3. **Write only [[.ConceptFile]].** No markup, styles or assets in this phase; implementation follows the
-   file.
+2. **Derive, do not recall.** When a concept exists, re-derive voices and axes from the research as it
+   is now instead of copying the old interpretation forward.
+3. **Write only [[.ConceptFile]].** No markup, styles or assets in this phase.
 4. **Strike before you choose.** The first two directions you write are the most probable ones; they are
    always struck. Choose by recorded criteria, never by which direction feels best, because preference
    favours the typical.
@@ -36,10 +35,9 @@ write; it is the whole brief for implementation, so a decision missing from it i
 - lfm's answer must show no `research.*` finding, and the research the page stands on must meet its
   minimums ([[.MinVoices]] voices from [[.MinPlatforms]] platforms, [[.MinPeers]] peers) or name a
   shortfall. Otherwise collect research first (`lfm skills research`).
-- Read `intensity` in the page's config (`lfm config <page> intensity`): `restrained` (the default),
-  `balanced` or `immersive`. The owner sets it in `lfm.json`, a site's floor in `lfm-root.json`, and pages
-  only raise it. If the research calls for more than the config says, ask the owner; the level lives in
-  config, the concept says why.
+- Read `intensity` (`lfm config <page> intensity`): `restrained` (the default), `balanced` or
+  `immersive`, set by the owner in `lfm.json` (a site's floor in `lfm-root.json`, pages only raise it). If
+  the research calls for more, ask the owner; the level lives in config, the concept says why.
 - Choose the mode:
   - **New**: no concept yet. Write every section.
   - **Rebuild**: a page exists without a concept (the starter page of `lfm init` does not count). Write
@@ -54,9 +52,7 @@ write; it is the whole brief for implementation, so a decision missing from it i
     usually Palette, Type, Form, Imagery and Copy, citing only site research (`SV`, `SP`). A page's
     concept inherits each section it omits; a section it writes replaces the site's whole.
 
-## Workflow
-
-Work through the sections in order; each builds on the one before.
+## Workflow (the sections in order, each building on the one before)
 
 1. **Voices.** Code the voices: the phrases buyers use, the feelings they want and dread, their rituals
    and in-jokes, what they photograph and film and how, their complaints about current options.
@@ -124,13 +120,19 @@ Work through the sections in order; each builds on the one before.
     list counts on an Avoid line; explanation text or IDs end the list. On English pages, simple s, es, ed
     and ing forms of the final Use word count too; other languages keep exact word forms.
 
+14. **Deliverables.** A product the page sells (a folder in `deliverables/`) is planned here before it
+    is built, one `### <Kind>` block each: `Spark:` the idea that organizes it, from a detail of the
+    buyer's world (the unit they think in, a ritual, a number they live by), citing the voice;
+    `Better:` what buyers miss in the products they have, cited; the versions anyone would build first,
+    struck with reasons. It is set in this Palette and Type, as the page that sells it.
+
 A hub that routes to other pages and sells nothing itself lists them from `site.pages`, one named link
 each, with ItemList JSON-LD in the `jsonld` config; offers stay on the pages that sell.
 
 ## [[.ConceptFile]] format
 
 Use exactly these headings in this order; the words under them are yours. `Diagnosis`, `Qualities` and
-`Changelog` are optional; every other section is required in a page's concept, inherited or written.
+`Changelog` are optional, `Deliverables` too while the page sells no product; every other section is required in a page's concept, inherited or written.
 Replace every `<…>`.
 
 ```markdown
@@ -209,6 +211,13 @@ Reduced motion: <what each moment shows instead …>
 - Avoid: "<word the page must not say …>" V030
 - <tone and other rules …> V005
 
+## Deliverables
+### <Kind of product: one block per folder in deliverables/ …>
+Spark: <the idea that organizes the product, from a detail of the buyer's world …> V004
+Better: <what buyers miss in the products they have now …> V031 P012
+- <the version anyone would build first …> → struck: <why …>
+- <the next obvious version …> → struck: <why …>
+
 ## Qualities
 - <approved quality implementation must keep …>
 
@@ -227,18 +236,14 @@ Reduced motion: <what each moment shows instead …>
 
 ## Checked on every save
 
-lfm reads [[.ConceptFile]] (merged with the site's) on every save and names each `concept.*` finding: the
-sections, the citations and their spread across voices, platforms and peers, the generator defaults in
-palette, type and imagery, and the grounds the palette may not use. `concept.open` findings stay until the owner answers them;
-hand them over with the file. Then reread [[.ConceptFile]] as the implementer will:
+lfm names each `concept.*` finding on every save (sections, citations and their spread, generator
+defaults, grounds, deliverables); `concept.open` stays until the owner answers. Reread it as the implementer:
 
 - Could someone build the page from this file alone, asking only the `Open:` questions?
 - Does every axis's chosen position show up in the spine, the visual system or the copy?
 - Would the concept still work with a competitor's product swapped in? Then it is a theme; go back to the
   directions.
 - Is anything justified by taste, another project or an example page rather than an ID or a fact?
-
-When the concept is complete, lfm's next step is implementation (`lfm skills implementation`).
 
 ## Gotchas
 

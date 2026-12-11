@@ -612,6 +612,14 @@ fn differing(g: &[u8], gw: usize, gh: usize, want: &[u8], w: usize, h: usize) ->
 /// Pages of a PDF as images, as hayro renders them - what a reader's viewer shows - on every core:
 /// `which` the pages (from 0; all when `None`), `scale` device pixels per CSS pixel (96 per inch).
 fn raster(pdf: &[u8], which: Option<&[usize]>, scale: f32, format: &str, quality: u8) -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
+    raster_rgb(pdf, which, scale)?
+        .into_iter()
+        .map(|(w, h, rgb)| Ok((w, h, crate::frames::encode(format, quality, w, h, &rgb)?)))
+        .collect()
+}
+
+/// The pages as RGB pixels (see [`raster`]).
+fn raster_rgb(pdf: &[u8], which: Option<&[usize]>, scale: f32) -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
     use hayro::hayro_syntax::Pdf;
     let data = Arc::new(pdf.to_vec());
     let open = || Pdf::new(hayro::hayro_syntax::PdfData::from(data.clone())).map_err(|e| format!("this is no PDF lfm can read: {e:?}"));
@@ -631,7 +639,7 @@ fn raster(pdf: &[u8], which: Option<&[usize]>, scale: f32, format: &str, quality
             let got = hayro::render(&pages[k], &cache, &settings, &hayro::RenderSettings::default(), &px);
             let (w, h) = (got.width() as u32, got.height() as u32);
             let rgb: Vec<u8> = got.data_as_u8_slice().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
-            Ok((w, h, crate::frames::encode(format, quality, w, h, &rgb)?))
+            Ok((w, h, rgb))
         }).collect()
     }, |_, m| Err(format!("rendering failed: {m}")));
     let mut out = Vec::with_capacity(wanted.len());
@@ -640,10 +648,42 @@ fn raster(pdf: &[u8], which: Option<&[usize]>, scale: f32, format: &str, quality
 }
 
 #[derive(Deserialize)]
-struct PagesRequest { pdf_blob: Blob, scale: f32, format: String, quality: u8 }
+struct PagesRequest { pdf_blob: Blob, scale: f32, format: String, quality: u8, #[serde(default)] sheets: bool }
 
 #[derive(Serialize)]
-struct PagesResponse { pages: Vec<PageOut> }
+struct PagesResponse { pages: Vec<PageOut>, sheets: Vec<PageOut> }
+
+/// Pages on a contact sheet: four across, three down, on a grey ground so white pages show.
+const SHEET_COLUMNS: usize = 4;
+const SHEET_ROWS: usize = 3;
+/// Half the CSS pixel size: an A4 page about 400 px wide, a sheet about 1700 px.
+const SHEET_SCALE: f32 = 0.5;
+
+/// Contact sheets of the pages, twelve to a sheet, in page order, each encoded.
+fn sheets(pdf: &[u8], format: &str, quality: u8) -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
+    let thumbs = raster_rgb(pdf, None, SHEET_SCALE)?;
+    let gap = 16usize;
+    thumbs
+        .chunks(SHEET_COLUMNS * SHEET_ROWS)
+        .map(|group| {
+            let cw = group.iter().map(|t| t.0 as usize).max().unwrap_or(1);
+            let ch = group.iter().map(|t| t.1 as usize).max().unwrap_or(1);
+            let cols = group.len().min(SHEET_COLUMNS);
+            let rows = group.len().div_ceil(SHEET_COLUMNS);
+            let (w, h) = (gap + cols * (cw + gap), gap + rows * (ch + gap));
+            let mut rgb = vec![0xd4u8; w * h * 3];
+            for (k, (tw, th, px)) in group.iter().enumerate() {
+                let (x0, y0) = (gap + (k % SHEET_COLUMNS) * (cw + gap), gap + (k / SHEET_COLUMNS) * (ch + gap));
+                for y in 0..*th as usize {
+                    let src = &px[y * *tw as usize * 3..(y + 1) * *tw as usize * 3];
+                    let at = ((y0 + y) * w + x0) * 3;
+                    rgb[at..at + src.len()].copy_from_slice(src);
+                }
+            }
+            Ok((w as u32, h as u32, crate::frames::encode(format, quality, w as u32, h as u32, &rgb)?))
+        })
+        .collect()
+}
 
 #[derive(Serialize)]
 struct PageOut { width: u32, height: u32, image_blob: Blob }
@@ -652,10 +692,13 @@ struct PageOut { width: u32, height: u32, image_blob: Blob }
 /// device pixels per CSS pixel (96 per inch).
 pub fn pages(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: PagesRequest = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
-    let images = raster(frame.blob(req.pdf_blob)?, None, req.scale, &req.format, req.quality)?;
+    let pdf = frame.blob(req.pdf_blob)?;
+    let images = raster(pdf, None, req.scale, &req.format, req.quality)?;
+    let sheets = if req.sheets { sheets(pdf, &req.format, req.quality)? } else { Vec::new() };
     let mut w = Writer::default();
-    let response = PagesResponse { pages: images.iter().map(|(pw, ph, b)| PageOut { width: *pw, height: *ph, image_blob: w.place(b.len()) }).collect() };
-    w.finish(&response, images.iter().map(|(_, _, b)| b.as_slice()))
+    let mut out = |list: &[(u32, u32, Vec<u8>)]| list.iter().map(|(pw, ph, b)| PageOut { width: *pw, height: *ph, image_blob: w.place(b.len()) }).collect();
+    let response = PagesResponse { pages: out(&images), sheets: out(&sheets) };
+    w.finish(&response, images.iter().chain(sheets.iter()).map(|(_, _, b)| b.as_slice()))
 }
 
 pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {

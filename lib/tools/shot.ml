@@ -244,14 +244,15 @@ let pdf_pages ?(scale = 1.) ~t0 ~pipes ~fail ~out input =
         "give lfm tools shot a PDF that exists"
   | Ok target, Some bytes -> (
       let format = match target with `File (_, f) | `Stdout f -> f | `Dir _ -> `Png in
-      match Lfm_native.Print.pages ~scale ~format bytes with
+      let sheets = match target with `Dir _ -> true | _ -> false in
+      match Lfm_native.Print.pages ~scale ~sheets ~format bytes with
       | Error e ->
           fail
             [
               Rule.report Tool_rules.input (input ^ ": " ^ e) ~fix:"Give lfm tools shot a PDF file.";
             ]
             "give lfm tools shot a PDF it can read"
-      | Ok pages -> (
+      | Ok (pages, sheet_images) -> (
           let n = List.length pages in
           let digits = String.length (string_of_int n) in
           let named =
@@ -266,6 +267,16 @@ let pdf_pages ?(scale = 1.) ~t0 ~pipes ~fail ~out input =
                 in
                 (path, p))
               pages
+            @ List.mapi
+                (fun i (p : Lfm_native.Print.page) ->
+                  let path =
+                    match target with
+                    | `Dir d ->
+                        Filename.concat d (Printf.sprintf "sheet-%02d%s" (i + 1) (ext format))
+                    | _ -> "-"
+                  in
+                  (path, p))
+                sheet_images
           in
           match target with
           | (`File _ | `Stdout _) when n <> 1 ->
@@ -300,13 +311,18 @@ let pdf_pages ?(scale = 1.) ~t0 ~pipes ~fail ~out input =
                               (fun i (path, (p : Lfm_native.Print.page)) ->
                                 `Assoc
                                   [
-                                    ("page", `Int (i + 1));
+                                    (if i < n then ("page", `Int (i + 1))
+                                     else ("sheet", `Int (i - n + 1)));
                                     ("path", `String path);
                                     ("pixels", `List [ `Int p.width; `Int p.height ]);
                                   ])
                               named) );
                      ]
-                   ~next:"look at the images")))
+                   ~next:
+                     (if sheet_images = [] then "look at the images"
+                      else
+                        "look at the sheets, every page together, then at the pages that need a \
+                         closer look"))))
 
 let run ~par ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = false) ?(dark = false)
     ?(reduced = false) ?(scripts = true) ?scale ?out input =
@@ -398,8 +414,8 @@ let%test
       | _ -> false)
 
 let%test
-    "a PDF: every page into a folder as a viewer shows it; one file only for one page; other bytes \
-     refused [budget 300ms: two pages printed and rendered back]" =
+    "a PDF: every page into a folder as a viewer shows it, with its contact sheet; one file only \
+     for one page; other bytes refused [budget 300ms: two pages printed and rendered back]" =
   Lfm_testkit.with_temp_dir "lfm-tools-shot-pdf" (fun dir ->
       let html =
         {|<!doctype html><html lang="en"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm;box-sizing:border-box}</style></head><body><section><h1>One</h1></section><section><p>Two</p></section></body></html>|}
@@ -431,12 +447,17 @@ let%test
           in
           let folder = run ~par:Lfm_par.sequential ~out pdf in
           (match folder.payload with
-            | Tool.Files [ (a, pa); (b, _) ] -> (
+            | Tool.Files [ (a, pa); (b, _); (c, sheet) ] -> (
                 a = Filename.concat out "page-1.png"
                 && b = Filename.concat out "page-2.png"
+                && c = Filename.concat out "sheet-01.png"
+                && (match Lfm_check.Image_head.read pa with
+                  | Some { size = Some (w, h); _ } -> abs (w - 794) <= 1 && abs (h - 1123) <= 1
+                  | _ -> false)
                 &&
-                match Lfm_check.Image_head.read pa with
-                | Some { size = Some (w, h); _ } -> abs (w - 794) <= 1 && abs (h - 1123) <= 1
+                (* Two half-size pages side by side on the sheet. *)
+                match Lfm_check.Image_head.read sheet with
+                | Some { size = Some (w, _); _ } -> w > 794 && w < 900
                 | _ -> false)
             | _ -> false)
           && rules (run ~par:Lfm_par.sequential ~out:(Filename.concat dir "one.png") pdf)
