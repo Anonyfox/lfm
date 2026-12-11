@@ -3771,6 +3771,13 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - **Checked against Chrome on horizon**: "48 Std." breaks in a narrow column (Chrome agrees);
      "450,40 €" breaks in the HTML as shipped, where a script adds the no-break space only later
      (Chrome agrees once the script's change is undone). Finding messages print UTF-8 as written.
+   - **`layout.broken-words`** (warning, 2026-12-11): a word a line breaks inside without a hyphen
+     (`overflow-wrap: anywhere` or `break-word`, `word-break: break-all`), the page twin of
+     `printable.broken-words`, one detector (`Word_break`) for both. Not addresses, paths, numbers or
+     scripts that break between any letters. A break at a soft hyphen is a hyphenation, and lfm
+     hyphenates `hyphens: auto` as browsers do, so the fix it names is real. On the shop's 24 built
+     pages: two, both cut by Chrome too ("Übergabeprotoko | ll" in a phone-width button,
+     "Kalkulation | s-Mappe" in a heading at 768 px).
 
    **Slice 3, paint order and frames** (2026-12-08):
    - **Paint order from Blitz**: each element's index in the order blitz-paint walks the paint tree
@@ -4169,8 +4176,8 @@ Hyphenation, closed 2026-12-11 (blitz-dom `layout/hyphenate.rs`, blitz-paint `te
 approved): `hyphens` computes (its Servo preference on); text with `hyphens: auto` gets a soft hyphen
 between the syllables of its words in its `lang` before layout; a line broken at a soft hyphen draws
 the font's hyphen, which the PDF maps back to the soft hyphen; and a line whose hyphen would cross
-its end is broken again narrower by the hyphen (text beside floats keeps Parley's break). Pages could
-now get `printable.broken-words`' page twin, which leaves `hyphens: auto` text to the browser.
+its end is broken again narrower by the hyphen (text beside floats keeps Parley's break). Pages report the same as
+`layout.broken-words`.
 - **Preferences** (blitz-dom `stylo/prefs.rs`; stylo `rule_parser.rs`, `device/servo.rs`,
   `queries/values.rs`, `servo/media_features.rs`): container queries, `:has()`, `:nth-child(of)`,
   `@property`, `@scope`, `@starting-style`, subgrid parsing; media features Servo builds answer.

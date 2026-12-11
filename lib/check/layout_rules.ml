@@ -40,6 +40,17 @@ let split =
        Mail). The two halves read as two values. Put a no-break space (&nbsp;) or a non-breaking \
        hyphen (U+2011) inside it, or white-space: nowrap on it."
 
+let broken_words =
+  Rule.define "layout.broken-words" ~severity:Severity.Warning
+    "Words break at a hyphen, or not at all."
+    ~help:
+      "Warns when, laid out at 390, 768 or 1440 px wide, a line breaks inside a word without a \
+       hyphen, as overflow-wrap: anywhere or word-break: break-all do to a word too long for its \
+       box: Versicherungs | vergleich reads as two words, and browsers draw it so. Let it \
+       hyphenate: hyphens: auto with the page's lang breaks at a syllable and draws the hyphen \
+       (lfm hyphenates as browsers do, so such breaks are not reported). Or give the word room: a \
+       wider box, a shorter word, a smaller size at that width."
+
 let covered =
   Rule.define "layout.covered" ~severity:Severity.Warning
     "No pinned layer covers text in every frame that shows it."
@@ -97,7 +108,18 @@ let no_script =
        compute and enhance."
 
 let rules =
-  [ overflow; first_screen; small_text; split; covered; empty; contrast; unverified; no_script ]
+  [
+    overflow;
+    first_screen;
+    small_text;
+    split;
+    broken_words;
+    covered;
+    empty;
+    contrast;
+    unverified;
+    no_script;
+  ]
 
 (* What a finding says when the first screen lacks a heading: other checks that explain the cause
    (a heading that starts hidden, a page that is only a script's shell) match on it. *)
@@ -513,6 +535,62 @@ let split_check =
                 "Keep a number with its unit, or a short compound like E-Mail, on one line: a \
                  no-break space (&nbsp;) or non-breaking hyphen (U+2011) inside it, or \
                  white-space: nowrap on it."
+      end)
+
+(* ── layout.broken-words: a word broken without its hyphen ── *)
+
+let broken_check =
+  Check.page "layout.broken-words" [ broken_words ] (fun c ->
+      if Styles.available c then begin
+        let d = Ctx.dom c in
+        let found = ref [] and seen = Hashtbl.create 8 in
+        List.iter
+          (fun v ->
+            let m = Frames.make c v in
+            Array.iter
+              (fun (t : Lfm_native.Style.text) ->
+                if Array.length t.lines > 1 then
+                  List.iter
+                    (fun (w : Word_break.t) ->
+                      let owner =
+                        Array.fold_left
+                          (fun acc (r : Lfm_native.Style.run) ->
+                            if acc < 0 && r.start <= w.break && w.break < r.stop then r.owner
+                            else acc)
+                          (-1) t.runs
+                      in
+                      let el = if owner >= 0 then owner else t.root in
+                      let word = Word_break.shown t.text w in
+                      if
+                        Frames.alpha m el >= 0.15
+                        && settled m el
+                        && not (Hashtbl.mem seen (word, el))
+                      then begin
+                        Hashtbl.replace seen (word, el) ();
+                        found := (el, word, v) :: !found
+                      end)
+                    (Word_break.broken t))
+              (Styles.texts c v))
+          screens;
+        match List.rev !found with
+        | [] -> ()
+        | (el, _, _) :: _ as all ->
+            let shown =
+              List.filteri (fun k _ -> k < 5) all
+              |> List.map (fun (i, word, v) ->
+                  Printf.sprintf "\"%s\" in %s at %s" word (Dom.label d i) (screen_name v))
+            in
+            let more =
+              match List.length all - 5 with
+              | k when k > 0 -> Printf.sprintf "; and %d more" k
+              | _ -> ""
+            in
+            Ctx.report c broken_words ~el
+              (Printf.sprintf "A word breaks without a hyphen: %s%s." (String.concat "; " shown)
+                 more)
+              ~fix:
+                "Let it hyphenate: hyphens: auto where it breaks, with the page's lang; or give \
+                 the word room at that width."
       end)
 
 (* ── layout.covered and layout.empty: the page frame by frame ── *)
@@ -1133,6 +1211,7 @@ let checks =
     first_screen_check;
     small_check;
     split_check;
+    broken_check;
     covered_check;
     empty_check;
     contrast_check;
@@ -1280,6 +1359,22 @@ let%test "split: a number torn from its unit, a compound torn at its hyphen" =
            style=\"width:2ch;white-space:nowrap\">3 kg</p><p>a roomy line with 49 € and E-Mail on \
            it</p><p style=\"width:3ch;opacity:.1\">7 %</p>")
        "layout.split"
+
+let%test
+    "broken words: a word cut without a hyphen is named with its element and width; hyphenated, or \
+     with room, it is quiet" =
+  says
+    (page
+       "<h1>T</h1><p class=deal \
+        style=\"width:60px;overflow-wrap:anywhere\">Versicherungsvergleich</p>")
+    "layout.broken-words" "<p.deal> at 390×844"
+  && quiet
+       (page
+          "<h1>T</h1><p lang=de \
+           style=\"width:60px;hyphens:auto\">Versicherungsvergleich</p><p>Versicherungsvergleich \
+           in a roomy line</p><p \
+           style=\"width:40px;overflow-wrap:anywhere\">https://example.com/a/long/path</p>")
+       "layout.broken-words"
 
 let%test "split: matched only on lines that break, with the boundaries of the original" =
   let t lines text = { Lfm_native.Style.root = 0; text; lines; runs = [||] } in

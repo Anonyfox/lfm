@@ -2,10 +2,11 @@
     the boxes, lines and pixels Blitz computes. Without scripts: [layout.overflow] (the page scrolls
     sideways), [layout.first-screen] (no legible h1 or no way to act before scrolling),
     [layout.small-text] (text under 9 px, SVG drawings scaled), [layout.split] (a value broken
-    across lines), [layout.covered] (text under a pinned layer), [layout.empty] (a stretch with
-    nothing legible), [layout.contrast] (text below the WCAG minimum on its real ground) and
-    [layout.unverified] (an area the engine cannot lay out yet). With scripts run:
-    [layout.no-script] (the heading or most words appear only with JavaScript). *)
+    across lines), [layout.broken-words] (a word broken without a hyphen), [layout.covered] (text
+    under a pinned layer), [layout.empty] (a stretch with nothing legible), [layout.contrast] (text
+    below the WCAG minimum on its real ground) and [layout.unverified] (an area the engine cannot
+    lay out yet). With scripts run: [layout.no-script] (the heading or most words appear only with
+    JavaScript). *)
 
 val rules : Lfm_base.Rule.t list
 val checks : Check.t list
