@@ -20,6 +20,7 @@
  (inline_tests
   (backend fennec_hunt_runner)
   (deps
-   (glob_files testdata/*)))
+   (glob_files testdata/*)
+   ../check/testdata/atkinson-hyperlegible-next.woff2))
  (preprocess
   (pps fennec_hunt_ppx)))

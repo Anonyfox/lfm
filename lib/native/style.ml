@@ -507,11 +507,14 @@ let longhands props =
 let elements d = d.elements
 let name_of d i = d.strings.(d.names.(i))
 let name = name_of
-let rendered d ~variant i = d.row_of.((variant * d.elements) + i) >= 0
-let row d ~variant i = d.row_of.((variant * d.elements) + i)
+
+(* A printed document is one paper: every variant a page has reads it. *)
+let on d variant = if d.variants = variants then variant else 0
+let rendered d ~variant i = d.row_of.((on d variant * d.elements) + i) >= 0
+let row d ~variant i = d.row_of.((on d variant * d.elements) + i)
 
 let value d ~variant i p =
-  let r = d.row_of.((variant * d.elements) + i) in
+  let r = d.row_of.((on d variant * d.elements) + i) in
   if r < 0 then "" else d.strings.(d.rows.((r * d.props) + p))
 
 type animation = { moves : bool; starts_hidden : bool; relayout : string option }
@@ -541,7 +544,7 @@ type pseudo = Before | After
 
 let pseudo_row d ~variant i kind =
   match Hashtbl.find_opt d.pseudos ((i * 2) + match kind with Before -> 0 | After -> 1) with
-  | Some p -> d.pseudo_rows.((p * d.variants) + variant)
+  | Some p -> d.pseudo_rows.((p * d.variants) + on d variant)
   | None -> -1
 
 let pseudo_value d ~variant i kind p =
@@ -551,17 +554,17 @@ let pseudo_value d ~variant i kind p =
 let pseudo_box d ~variant i kind =
   match Hashtbl.find_opt d.pseudos ((i * 2) + match kind with Before -> 0 | After -> 1) with
   | Some p ->
-      let k = 4 * ((p * d.variants) + variant) in
+      let k = 4 * ((p * d.variants) + on d variant) in
       (d.pseudo_boxes.(k), d.pseudo_boxes.(k + 1), d.pseudo_boxes.(k + 2), d.pseudo_boxes.(k + 3))
   | None -> (0., 0., 0., 0.)
 
 let box d ~variant i =
-  let k = 5 * ((variant * d.elements) + i) in
+  let k = 5 * ((on d variant * d.elements) + i) in
   (d.boxes.(k), d.boxes.(k + 1), d.boxes.(k + 2), d.boxes.(k + 3))
 
-let texts d ~variant = d.texts.(variant)
-let paint d ~variant i = d.paints.((variant * d.elements) + i)
-let scale d ~variant i = d.boxes.((5 * ((variant * d.elements) + i)) + 4)
+let texts d ~variant = d.texts.(on d variant)
+let paint d ~variant i = d.paints.((on d variant * d.elements) + i)
+let scale d ~variant i = d.boxes.((5 * ((on d variant * d.elements) + i)) + 4)
 
 (* The model of a tree an edit only inserted elements into: [from.(j)] is new element [j]'s index
    before the edit, or [-1] for an inserted one, named [names.(j)]. *)

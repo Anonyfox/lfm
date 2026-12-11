@@ -29,11 +29,19 @@ val min_description : int
 val max_tags : int
 val max_tag : int
 
-val check : file:string -> offer:(int * string) option -> string -> t * Lfm_base.Diagnostic.t list
+val check :
+  ?lang:string ->
+  ?copy:Lfm_check.Page.copy ->
+  file:string ->
+  offer:(int * string) option ->
+  string ->
+  t * Lfm_base.Diagnostic.t list
 (** The listing and every way a shop would refuse it ([deliver.listing]), each at its line: format,
     a title over 140 characters, a description under 200 or with links or contact details, over 13
     tags or a tag over 20 characters, a price that is not one or differs from the page's [offer], an
-    AI level that is not one, AI use without tools and statement. *)
+    AI level that is not one, AI use without tools and statement. And the copy rules on its title
+    and description, as on the page ({!Lfm_check.Text_check.check_blocks}): [lang] the page's,
+    [copy] the project's policy. *)
 
 val plain : string -> string
 (** The Markdown as the plain text Etsy shows: emphasis and heading marks gone, list items as [•].

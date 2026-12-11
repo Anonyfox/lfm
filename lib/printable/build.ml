@@ -16,6 +16,7 @@ type input = {
   seller : string option;
   rules : Lfm_base.Json.t option;
   look : look option;
+  copy : Lfm_check.Page.copy;
 }
 
 type page = { number : int; part : string option; cut : bool; at : Html.at }
@@ -165,21 +166,20 @@ let number ~file nodes =
     report
       (Rule.at Printable_rules.pages file "This edition has no pages."
          ~fix:"Write each page as a top-level <section>.");
-  (* Ids by page, each once. *)
-  let ids = Hashtbl.create 64 in
+  (* Ids by page, each once, judged as on pages. *)
+  let ids = Lfm_check.Ids.seen () in
+  let page_of_id = Hashtbl.create 64 in
   List.iteri
     (fun i s ->
       iter
         (fun n ->
           match attr "id" n with
-          | Some id when id <> "" ->
-              if Hashtbl.mem ids id then
-                report
-                  (located Printable_rules.refs file (at_of n)
-                     (Printf.sprintf "The id %s is used twice." (Text.quote id))
-                     ~fix:"Give each element its own id.")
-              else Hashtbl.replace ids id (i + 1)
-          | _ -> ())
+          | Some id -> (
+              match Lfm_check.Ids.add ids id with
+              | Some (message, fix) ->
+                  report (located Printable_rules.refs file (at_of n) message ~fix)
+              | None -> Hashtbl.replace page_of_id id (i + 1))
+          | None -> ())
         s)
     sections;
   let count = List.length sections in
@@ -221,7 +221,7 @@ let number ~file nodes =
               | Html.Element { name = "a"; _ }, Some h
                 when String.length h > 1
                      && h.[0] = '#'
-                     && not (Hashtbl.mem ids (String.sub h 1 (String.length h - 1))) ->
+                     && not (Lfm_check.Ids.has ids (String.sub h 1 (String.length h - 1))) ->
                   if not (has_class "page-ref" n) then
                     missing n (String.sub h 1 (String.length h - 1))
               | _ -> ());
@@ -230,11 +230,18 @@ let number ~file nodes =
               else if has_class "page-count" n then text (string_of_int count)
               else if has_class "part-count" n then text (string_of_int parts)
               else if has_class "page-ref" n then (
+                let page id =
+                  match Hashtbl.find_opt page_of_id id with
+                  | Some k -> Some k
+                  | None -> Hashtbl.find_opt page_of_id (Href.percent_decode id)
+                in
                 match target n with
-                | Some id when Hashtbl.mem ids id -> text (string_of_int (Hashtbl.find ids id))
-                | Some id ->
-                    missing n id;
-                    n
+                | Some id -> (
+                    match page id with
+                    | Some k -> text (string_of_int k)
+                    | None ->
+                        missing n id;
+                        n)
                 | None ->
                     report
                       (located Printable_rules.refs file (at_of n) "A page-ref names no target."
@@ -431,6 +438,7 @@ let%fixture run ?(config = "{}") ?(files = []) ?max_bytes src =
           seller = None;
           rules = None;
           look = None;
+          copy = Lfm_check.Page.no_copy;
         })
 
 let%fixture messages t = List.map (fun (d : Diagnostic.t) -> d.message) t.findings
@@ -482,8 +490,16 @@ let%test "what prints outside a page, a dead reference and a twice-used id are e
           {|<section><span class="page-ref" data-ref="nope"></span><a href="#gone">x</a></section>|})
      = [ "Nothing has the id \"nope\"."; "Nothing has the id \"gone\"." ]
   && messages (run {|<section id="a"></section><section id="a"></section>|})
-     = [ "The id \"a\" is used twice." ]
+     = [ "The id \"a\" is used more than once." ]
+  && messages (run {|<section id="a b"></section>|})
+     = [ "The id \"a b\" is empty or contains spaces." ]
   && (run "<p>loose</p>").editions = []
+
+let%test "ids and links are judged as on pages: a percent-encoded link finds its id" =
+  messages
+    (run
+       {|<section><a href="#caf%C3%A9">x</a> <span class="page-ref" data-ref="caf%C3%A9"></span></section><section id="café"></section>|})
+  = []
 
 let%test "a finding of one edition only names it" =
   messages

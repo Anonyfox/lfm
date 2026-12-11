@@ -145,7 +145,10 @@ JPEGs through libjpeg-turbo, the editions checked in parallel).
 
 ## 6. Checks
 
-All under `printable.*`, all on every build. An error stops the publish; a warning is shown.
+All on every build. An error stops the publish; a warning is shown. The `printable.*` rules below
+share their detectors with the page's rules (design 12, addition 4); the page's own rules that hold on
+paper (copy, design, content model, references, `layout.glyphs`) run on the first edition under their
+own IDs, once per template line.
 
 Errors: what would print wrong.
 - The template or a generator fails; a limit is hit; a data file is not JSON.
@@ -153,7 +156,8 @@ Errors: what would print wrong.
 - Content overflows its page; text, an image, an SVG or a visible border reaches into the 6.35 mm safe
   margin (`data-bleed` exempt).
 - An image or font that does not load; a glyph no font of the printable draws.
-- A `page-ref` or `#id` link to an id that does not exist; an id used twice.
+- A `page-ref` or `#id` link to an id that does not exist (as written or percent-decoded); an id used
+  twice, empty or with spaces.
 - A raster image below 150 dpi at its printed size.
 - Text below 10 pt on paper or 12 pt on the tablet; a line thinner than 0.5 pt or lighter than 35 % grey.
   The floor holds for all text, labels, table headers and footers included (owner, 2026-12-10).
@@ -168,7 +172,7 @@ Warnings: what would print poorly.
   `overflow-wrap: anywhere` prints "Thermomet | er". `hyphens: auto` hyphenates in the text's
   language (hypher's patterns) and prints the hyphen, room for it kept on the line.
 - Contrast on the painted ground below the WCAG minimum: the backgrounds painted under the text,
-  data-bleed panels included, over white paper. Lines are judged on that ground too: a white rule on
+  data-bleed panels included, over white paper; on an image or gradient, its worst part, as on pages. Lines are judged on that ground too: a white rule on
   a black cover is a line; a border in its box's own fill is not.
 - Listing and channel limits (section 7).
 - A typeface or colour the page concept's Type and Palette do not hold (`printable.look`; greys pass).

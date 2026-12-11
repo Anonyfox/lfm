@@ -450,7 +450,9 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
         let node = doc.get_node(a)?;
         let href = node.attr(blitz_dom::local_name!("href"))?.to_string();
         let id = href.strip_prefix('#')?;
-        let target = doc.query_selector(&format!("[id=\"{}\"]", id.replace('\\', "\\\\").replace('"', "\\\""))).ok().flatten()?;
+        // As browsers do: the fragment as written, then percent-decoded (#caf%C3%A9 finds id="café").
+        let find = |id: &str| doc.query_selector(&format!("[id=\"{}\"]", id.replace('\\', "\\\\").replace('"', "\\\""))).ok().flatten();
+        let target = find(id).or_else(|| percent_decode(id).and_then(|d| find(&d)))?;
         let r = rect_of(&doc, a)?;
         let t = rect_of(&doc, target)?;
         let k = page_of(r[1]);
@@ -728,6 +730,29 @@ pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
     w.finish(&response, response.docs.iter().flat_map(|d| std::iter::once(d.pdf.as_slice()).chain(d.previews.iter().map(|p| p.as_slice()))))
 }
 
+/// A fragment with its %XX escapes decoded, when it has any and the result is UTF-8.
+fn percent_decode(s: &str) -> Option<String> {
+    if !s.contains('%') {
+        return None;
+    }
+    let b = s.as_bytes();
+    let hex = |c: u8| (c as char).to_digit(16);
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,6 +769,14 @@ mod tests {
 
     /// A list's outside markers are laid out from their own text ("1. "), not their item's: their
     /// glyphs once took the item's text, cut "Für" inside its "ü", and Krilla's panic aborted lfm.
+    #[test]
+    fn fragments_decode_as_browsers_try_them() {
+        assert_eq!(percent_decode("caf%C3%A9").as_deref(), Some("café"));
+        assert_eq!(percent_decode("plain"), None);
+        assert_eq!(percent_decode("50%"), Some("50%".to_string()));
+        assert_eq!(percent_decode("%FF"), None);
+    }
+
     #[test]
     fn list_markers_print_with_their_own_text() {
         let out = print_one(r##"<!doctype html><html lang="de"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm}</style></head><body><section><ol><li>Füll alles aus</li><li>Häng es auf</li></ol><ul><li>Über uns</li></ul></section></body></html>"##);

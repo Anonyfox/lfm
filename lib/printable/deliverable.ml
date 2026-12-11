@@ -209,6 +209,26 @@ let across ~file (editions : Build.edition list) =
    so a rule set to warn does not hold the PDFs back. *)
 let leveled (i : Build.input) = Lfm_check.Page.leveled (Lfm_check.Catalogue.levels i.rules)
 
+(* Findings of the page's checks, one per rule and template line: a line in a loop prints on many
+   pages, and is fixed once. *)
+let by_line (fs : Diagnostic.t list) =
+  let groups = Hashtbl.create 16 and order = ref [] in
+  List.iter
+    (fun (d : Diagnostic.t) ->
+      let k = (d.rule, d.location) in
+      match Hashtbl.find_opt groups k with
+      | Some (first, n) -> Hashtbl.replace groups k (first, n + 1)
+      | None ->
+          order := k :: !order;
+          Hashtbl.replace groups k (d, 1))
+    fs;
+  List.rev_map
+    (fun k ->
+      let (d : Diagnostic.t), n = Hashtbl.find groups k in
+      if n = 1 then d
+      else { d with message = Printf.sprintf "%s %d more from this line." d.message (n - 1) })
+    !order
+
 let make_fresh ~par (i : Build.input) =
   let leveled = leveled i in
   let built = Build.build ~par i in
@@ -239,10 +259,22 @@ let make_fresh ~par (i : Build.input) =
             (fun (l : Layout.laid) -> Layout.check ?look:i.look ~file ~files l)
             laid
         in
+        (* The copy rules on the prose and the page's checks that hold on paper, as on the page
+           that sells it: on the first edition, as the editions' words and markup are the same and
+           the first is the one in colour. *)
+        let copy =
+          match laid with
+          | l :: _ ->
+              let prose, justified = Layout.prose ~file l in
+              Lfm_check.Text_check.check_blocks ~lang:i.lang ~copy:i.copy ~justified prose
+              @ by_line (Lfm_check.Engine.run Lfm_check.Catalogue.paper_engine l.page)
+          | [] -> []
+        in
         let findings =
           leveled
             (built.findings @ repairs @ across ~file built.editions
-            @ Build.merge (List.map (fun (l : Layout.laid) -> l.edition.edition) laid) per)
+            @ Build.merge (List.map (fun (l : Layout.laid) -> l.edition.edition) laid) per
+            @ copy)
         in
         let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) findings in
         (* Nothing is printed while anything would print wrong. *)
@@ -275,6 +307,7 @@ let key (i : Build.input) =
          i.site,
          (i.lang, i.title, i.seller),
          i.look,
+         i.copy,
          Option.map Json.to_string i.rules,
          List.map
            (fun (c : Lfm_tmpl.Component.t) -> (c.name, stamps (Filename.dirname c.file)))
@@ -299,7 +332,8 @@ let make ?(par = Lfm_par.sequential) (i : Build.input) =
 (* ── Tests: each layout check, its smallest case and the nearest that stays quiet ── *)
 
 (* [space]: keep printable.space findings; the other tests' tiny pages are half empty by design. *)
-let%fixture make_with ?(space = false) ?look ?(config = "{}") ?(css = "") ?(files = []) src =
+let%fixture make_with ?(space = false) ?look ?(copy = Lfm_check.Page.no_copy) ?(config = "{}")
+    ?(css = "") ?(files = []) src =
   let t =
     Lfm_testkit.with_temp_dir "printable-layout" (fun dir ->
         let write f body =
@@ -325,6 +359,7 @@ let%fixture make_with ?(space = false) ?look ?(config = "{}") ?(css = "") ?(file
             seller = None;
             rules = Option.map Lfm_site.Config.to_json (at [ "rules" ]);
             look;
+            copy;
           })
   in
   if space then t
@@ -337,10 +372,10 @@ let%fixture make_with ?(space = false) ?look ?(config = "{}") ?(css = "") ?(file
           t.findings;
     }
 
-let%fixture found ?space ?look ?config ?css ?files src =
+let%fixture found ?space ?look ?copy ?config ?css ?files src =
   List.map
     (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule ^ ": " ^ d.message)
-    (make_with ?space ?look ?config ?css ?files src).findings
+    (make_with ?space ?look ?copy ?config ?css ?files src).findings
 
 let%fixture photo () = In_channel.with_open_bin "testdata/photo-64x48.png" In_channel.input_all
 
@@ -372,11 +407,11 @@ let%test "text in the safe margin, or off the page, is found with its pages; dat
 
 let%test "small text is found by the edition's minimum: 10 pt on paper, 12 pt on the tablet" =
   found {|<section><p style="font-size:8pt">Tiny</p></section>|}
-  = [ "printable.text-size: Text prints at 8 pt; paper needs 10 pt (page 1)." ]
+  = [ "printable.text-size: Text prints at 8.0 pt; paper needs 10 pt (page 1)." ]
   && found {|<section><p style="font-size:11pt">Fine on paper</p></section>|} = []
   && found ~config:{|{"deliverables":{"printable":{"papers":["tablet"]}}}|}
        {|<section><p style="font-size:11pt">Small on a tablet</p></section>|}
-     = [ "printable.text-size: Text prints at 11 pt; the tablet edition needs 12 pt (page 1)." ]
+     = [ "printable.text-size: Text prints at 11.0 pt; the tablet edition needs 12 pt (page 1)." ]
 
 let%test
     "the page's rule levels apply before the print gate: an error set to warn still prints, one \
@@ -390,21 +425,60 @@ let%test
   && (make_with small).pdfs = []
 
 let%test
+    "the printable's prose gets the page's copy rules under their own IDs: tells, placeholders, \
+     the project's bans; a form's table is no prose" =
+  let copy =
+    {
+      Lfm_check.Page.no_copy with
+      bans =
+        [
+          {
+            ban = { Lfm_check.Copy_engine.phrase = "super easy"; regex = "" };
+            scope = None;
+            error = true;
+            hint = "";
+          };
+        ];
+    }
+  in
+  let rules =
+    found ~copy
+      {|<section><h1>Plan the week</h1><p>Unlock your full potential with our planner.</p><p>Lorem ipsum dolor sit amet.</p><p>Meal prep made super easy.</p><table><tr><td>Unlock your full potential</td></tr></table></section>|}
+    |> List.map (fun m -> String.sub m 0 (String.index m ':'))
+    |> List.sort_uniq compare
+  in
+  List.mem "copy.tells" rules && List.mem "copy.placeholder" rules && List.mem "copy.banned" rules
+  && not (List.exists (String.starts_with ~prefix:"printable.") rules)
+
+let%test "in a printable as on a page, data-reason excuses copy but never a leak" =
+  found
+    {|<section><p data-reason="R2: the buyer's words">Unlock your full potential.</p></section>|}
+  = []
+  && found {|<section><p data-reason="R2: kept">As an AI language model I cannot.</p></section>|}
+     |> List.exists (fun m ->
+         String.starts_with ~prefix:"copy.internal-leak" m && Text.contains m "cannot excuse")
+
+let%test
     "multi-column layout is reported once, where it is used, with nothing judged inside; a grid of \
      two columns is quiet" =
   let long =
     String.concat "" (List.init 60 (fun k -> Printf.sprintf "<p>Rule %d of the kitchen.</p>" k))
   in
-  (match found (Printf.sprintf {|<section><div style="columns:2">%s</div></section>|} long) with
+  (* Layout only: the copy rules judge words wherever they stand. *)
+  let layout l = List.filter (String.starts_with ~prefix:"printable.") l in
+  (match
+     layout (found (Printf.sprintf {|<section><div style="columns:2">%s</div></section>|} long))
+   with
     | [ m ] ->
         String.starts_with ~prefix:"printable.unsupported: This uses multi-column layout (columns)"
           m
     | _ -> false)
-  && found
-       (Printf.sprintf
-          {|<section><div style="display:grid;grid-template-columns:1fr 1fr"><div>%s</div><div>%s</div></div></section>|}
-          (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" k)))
-          (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" (k + 20)))))
+  && layout
+       (found
+          (Printf.sprintf
+             {|<section><div style="display:grid;grid-template-columns:1fr 1fr"><div>%s</div><div>%s</div></div></section>|}
+             (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" k)))
+             (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" (k + 20))))))
      = []
 
 let%test
@@ -492,6 +566,55 @@ let%test "images: missing is an error, under 150 dpi an error, under 300 a warni
      = [ "printable.sharpness: An image prints at 205 dpi (64 px across 0.8 cm) (page 1)." ]
   && with_photo 16 = []
 
+let%test
+    "a character the named font lacks is the page's glyph warning when another of the printable's \
+     fonts draws it [budget 150ms: two printables with a real font]" =
+  let font = Option.get (Fs.read "../check/testdata/atkinson-hyperlegible-next.woff2") in
+  let css second =
+    Printf.sprintf
+      "@font-face{font-family:Atk;src:url(fonts/a.woff2);unicode-range:U+20-7E}@font-face{font-family:Full;src:url(fonts/a.woff2)}p{font-family:Atk%s}"
+      second
+  in
+  let src = "<section><p>Biergärten</p></section>" in
+  found ~css:(css ",Full") ~files:[ ("fonts/a.woff2", font) ] src
+  = [ "layout.glyphs: Atk has no glyph for \xc3\xa4, so Full draws it (page 1)." ]
+  && found ~css:(css ",Atk") ~files:[ ("fonts/a.woff2", font) ] src
+     |> List.exists (fun m -> String.starts_with ~prefix:"printable.fonts: Atk lacks" m)
+
+let%test
+    "the page's design checks run on paper: generator defaults found as on a page, data-reason \
+     honoured" =
+  let css =
+    "h1{background:linear-gradient(90deg,#6366f1,#a855f7);-webkit-background-clip:text;background-clip:text;color:transparent} \
+     .c{border-left:4px solid #0f766e;padding:4mm}"
+  in
+  let card e = Printf.sprintf {|<div class="c"><h3>%s Plan</h3><p>Write.</p></div>|} e in
+  let rules src =
+    found ~css src
+    |> List.map (fun m -> String.sub m 0 (String.index m ':'))
+    |> List.sort_uniq compare
+  in
+  let src = "<section><h1>Meal Planner</h1>" ^ card "🥗" ^ card "🛒" ^ card "🍳" ^ "</section>" in
+  let sloppy = rules src in
+  (* One per rule and template line: the three cards are written on one line. *)
+  List.filter (String.starts_with ~prefix:"design.emoji") (found ~css src)
+  = [
+      "design.emoji: Emoji 🥗 in <h3> \"🥗 Plan\": emoji as interface decoration reads as generated. \
+       2 more from this line.";
+    ]
+  && List.for_all
+       (fun r -> List.mem r sloppy)
+       [
+         "design.gradient-text";
+         "design.palette";
+         "design.stripes";
+         "design.emoji";
+         "design.defaults";
+       ]
+  && not
+       (List.mem "design.gradient-text"
+          (rules {|<section><h1 data-reason="R3: the brand's wordmark">Meal Planner</h1></section>|}))
+
 let%test "a font family no @font-face declares is found; generic families are lfm's own" =
   found {|<section><p style="font-family:Garamond, serif">Old</p></section>|}
   = [ "printable.files: The font \"Garamond\" is not declared by the printable (page 1)." ]
@@ -500,12 +623,24 @@ let%test "a font family no @font-face declares is found; generic families are lf
 let%test "text without contrast on its ground is found; dark text on paper is not" =
   found {|<section><p style="color:#bbb">Faint</p></section>|}
   = [
-      "printable.contrast: Text has a contrast of 1.9:1 on what it is printed on; it needs 4.5:1 \
-       (page 1).";
+      "printable.contrast: Text has a contrast of 1.9:1 (#bbbbbb on #ffffff); it needs 4.5:1 (page \
+       1).";
     ]
   && found {|<section style="background:#222"><p style="color:#444">Dark on dark</p></section>|}
      <> []
   && found {|<section><p style="color:#333">Ink</p></section>|} = []
+
+let%test "text on a varied ground is judged against its darkest part, not its median, as on pages" =
+  (* Mostly paper, with a dark band under the start of the line: the median is white, the worst is not. *)
+  found
+    {|<section><p style="padding:2mm;background:linear-gradient(90deg,#555 0 25%,#fff 25% 100%);color:#222">Dark text running over a light and a dark ground, long enough to fill whole lines across the page from edge to edge, so the band under the start of each line is a quarter of what is under it.</p></section>|}
+  = [
+      "printable.contrast: Text has a contrast of 2.1:1 (#222222 on an image or gradient, as dark \
+       as #555555 in places); it needs 4.5:1 (page 1).";
+    ]
+  && found
+       {|<section><p style="padding:2mm;background:linear-gradient(90deg,#eee 0 25%,#fff 25% 100%);color:#222">Dark text running over two light grounds, long enough to fill whole lines across the page from edge to edge, so the band under the start of each line is a quarter of what is under it.</p></section>|}
+     = []
 
 let%test
     "more than four pages to cut, and variants with other page counts, are warned about [budget \
@@ -598,6 +733,7 @@ let%test "an unchanged printable answers from memory; a changed file makes it ag
           seller = None;
           rules = None;
           look = None;
+          copy = Lfm_check.Page.no_copy;
         }
       in
       let a = make input in

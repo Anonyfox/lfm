@@ -57,6 +57,14 @@ let avoided =
       "Warns for copy that matches a copyBans entry in lfm.json with severity warning. The project \
        prefers other wording here. Replace it, using the entry's hint, or change copyBans."
 
+let ban_rule (b : Page.ban) = if b.error then banned else avoided
+
+let ban_message (b : Page.ban) found =
+  ( Printf.sprintf "The project %s this wording: %s."
+      (if b.error then "bans" else "discourages")
+      (Text.quote found),
+    if b.hint <> "" then b.hint else "Replace it with a concrete fact." )
+
 let required =
   Rule.define "copy.required" "Each page holds the copy and markup the project requires."
     ~help:
@@ -286,6 +294,15 @@ let engine_finding (h : Copy_engine.hit) =
   | Some (r, data) -> (r, Printf.sprintf "%s: %s." data.reason (Text.quote h.text), data.fix)
   | None -> (tells, h.text, "Say the concrete fact, capability or situation instead.")
 
+let unexcused (h : Copy_engine.hit) =
+  if h.rule = "copy.internal-leak" then
+    let r, data = List.assoc h.rule engine_rules in
+    Some
+      ( r,
+        Printf.sprintf "%s, and data-reason cannot excuse it: %s." data.reason (Text.quote h.text),
+        data.fix )
+  else None
+
 let engine_check =
   Check.page "copy"
     (rules |> List.filter (fun r -> r != placeholder && r != actions && r != config))
@@ -335,12 +352,9 @@ let engine_check =
       if justified <> [||] then
         List.iter
           (fun (h : Copy_engine.hit) ->
-            if h.rule = "copy.internal-leak" then
-              let r, data = List.assoc h.rule engine_rules in
-              Ctx.report c r ~el:justified.(h.block).el
-                (Printf.sprintf "%s, and data-reason cannot excuse it: %s." data.reason
-                   (Text.quote h.text))
-                ~fix:data.fix)
+            Option.iter
+              (fun (r, message, fix) -> Ctx.report c r ~el:justified.(h.block).el message ~fix)
+              (unexcused h))
           (answered c (Copy_engine.analyze ~lang (Array.map (fun s -> s.text) justified)));
       (* Bans: each over the copy, or over the copy inside its selector. *)
       List.iter
@@ -350,13 +364,8 @@ let engine_check =
           in
           List.iter
             (fun (_, block, found) ->
-              Ctx.report c
-                (if b.error then banned else avoided)
-                ~el:segs.(block).el
-                (Printf.sprintf "The project %s this wording: %s."
-                   (if b.error then "bans" else "discourages")
-                   (Text.quote found))
-                ~fix:(if b.hint <> "" then b.hint else "Replace it with a concrete fact."))
+              let message, fix = ban_message b found in
+              Ctx.report c (ban_rule b) ~el:segs.(block).el message ~fix)
             (answered c (Copy_engine.bans [ b.ban ] (Array.map (fun s -> s.text) segs))))
         copy.bans;
       (* Requirements: counted in the copy, or in the page's bytes. *)

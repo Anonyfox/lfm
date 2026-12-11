@@ -3,23 +3,24 @@
    not apply; its language is the one given, else German or English by their function words. *)
 open Lfm_base
 
-let check ~file ?lang (blocks : Lfm_lang.Prose.block list) =
+let check_blocks ?lang ?(copy = Page.no_copy) ?(justified = [])
+    (blocks : (string * Diagnostic.location) list) =
   let blocks = Array.of_list blocks in
-  let texts = Array.map (fun (b : Lfm_lang.Prose.block) -> b.text) blocks in
+  let texts = Array.map fst blocks in
   let lang =
     match lang with
-    | Some l -> String.lowercase_ascii l
-    | None -> Copy_engine.language "" (String.concat " " (Array.to_list texts))
+    | Some l when l <> "" -> Copy_engine.language l ""
+    | _ -> Copy_engine.language "" (String.concat " " (Array.to_list texts))
   in
-  let at k = Diagnostic.file ~line:blocks.(k).line file in
+  let at k = snd blocks.(k) in
   let found = ref [] in
   let add rule k message ~fix = found := Rule.report rule ~at:(at k) message ~fix :: !found in
-  (* The shared engine's rules and the tells. *)
+  (* The shared engine's rules and the tells, with the project's allowances. *)
   List.iter
     (fun (h : Copy_engine.hit) ->
       let r, message, fix = Copy_rules.engine_finding h in
       add r h.block message ~fix)
-    (match Copy_engine.analyze ~lang texts with
+    (match Copy_engine.analyze ~allow:copy.allow ~lang texts with
     | Ok hs -> hs
     | Error e ->
         found :=
@@ -28,6 +29,32 @@ let check ~file ?lang (blocks : Lfm_lang.Prose.block list) =
             ~fix:"Report this to lfm with the file."
           :: !found;
         []);
+  (* The project's bans; one scoped to a page's selector has no meaning outside its page. *)
+  (* Copy whose author documented a reason: only what no reason excuses. *)
+  (if justified <> [] then
+     let j = Array.of_list justified in
+     match Copy_engine.analyze ~lang (Array.map fst j) with
+     | Ok hs ->
+         List.iter
+           (fun (h : Copy_engine.hit) ->
+             Option.iter
+               (fun (r, message, fix) ->
+                 found := Rule.report r ~at:(snd j.(h.block)) message ~fix :: !found)
+               (Copy_rules.unexcused h))
+           hs
+     | Error _ -> ());
+  List.iter
+    (fun (b : Page.ban) ->
+      if b.scope = None then
+        match Copy_engine.bans [ b.ban ] texts with
+        | Ok hits ->
+            List.iter
+              (fun (_, k, wording) ->
+                let message, fix = Copy_rules.ban_message b wording in
+                add (Copy_rules.ban_rule b) k message ~fix)
+              hits
+        | Error _ -> ())
+    copy.bans;
   (* Placeholders. *)
   List.iter
     (fun (k, m) ->
@@ -70,6 +97,12 @@ let check ~file ?lang (blocks : Lfm_lang.Prose.block list) =
           ~fix:"Report this to lfm with the file that caused it."
         :: !found);
   List.sort (fun (a : Diagnostic.t) (b : Diagnostic.t) -> compare a.location b.location) !found
+
+let check ~file ?lang (blocks : Lfm_lang.Prose.block list) =
+  check_blocks ?lang
+    (List.map
+       (fun (b : Lfm_lang.Prose.block) -> (b.text, Diagnostic.file ~line:b.line file))
+       blocks)
 
 (* ── Tests ── *)
 

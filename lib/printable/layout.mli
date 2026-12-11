@@ -20,6 +20,9 @@ type laid = {
       (** The document as the browser builds it, in the engine's order, each element with its line.
       *)
   sections : int array;  (** Each page's section, by element index. *)
+  page : Lfm_check.Page.t;
+      (** The edition as the page checks read a page: its tree, lines and styles, the paper as every
+          screen. *)
 }
 
 val files :
@@ -45,6 +48,14 @@ val check :
   Lfm_base.Diagnostic.t list
 (** [file]: the template, where a finding without a line of its own points; [look]: the page
     concept's typefaces and palette, which the pages hold to ([printable.look]). *)
+
+val prose :
+  file:string ->
+  laid ->
+  (string * Lfm_base.Diagnostic.location) list * (string * Lfm_base.Diagnostic.location) list
+(** The edition's prose for the copy rules: each block of text with where it was written, each
+    distinct text once, tables left out; then the blocks whose author documented a reason
+    ([data-reason]), apart. *)
 
 val pages_text : int list -> string
 (** "page 3", "pages 3–5", "pages 2, 4 and 7". *)

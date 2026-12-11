@@ -135,6 +135,10 @@ What the checks hold every page to:
   `hyphens: auto`: lfm hyphenates in the page's language and prints the hyphen, as browsers do.
 - Every page after the cover uses its paper: one that leaves over a third of its height empty is
   reported. Give its job the room, or join it with another thin page.
+- The sales page's rules wherever they hold on paper: its copy rules on every line, and its design
+  checks for generator defaults (eyebrow labels over headings, stock accents, gradient text, emoji
+  as bullets, `A · B · C` strings). A deliberate choice, the Device included, carries
+  `data-reason="…"` as on the page.
 
 ## The loop
 

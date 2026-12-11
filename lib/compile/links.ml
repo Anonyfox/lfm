@@ -158,10 +158,7 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ~slash ~declared page
               match frag with
               (* Browsers try the fragment as written, then percent-decoded: #caf%C3%A9 finds
                  id="café". *)
-              | Some f
-                when f <> ""
-                     && (not (Hashtbl.mem target_ids f))
-                     && not (Hashtbl.mem target_ids (Lfm_base.Href.percent_decode f)) ->
+              | Some f when f <> "" && not (Lfm_check.Ids.finds target_ids f) ->
                   add
                     (err Compile_rules.links_fragments p.file
                        (Printf.sprintf "%s links to #%s, but %s has no element with id=\"%s\"."

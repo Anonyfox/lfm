@@ -106,3 +106,71 @@ let%test "every family's checks are in the catalogue" =
     ]
   && List.length checks
      = List.length (List.sort_uniq compare (List.map (fun (c : Check.t) -> c.name) checks))
+
+(* ── Paper ── *)
+
+type medium = Paper | Shared of { rule : string; how : string } | Screen of string
+
+(* Every check above, and what it means for a printable: run on the paper by this engine, judged
+   by the same detector under the printable's own rule, or a matter of screens only. A check missing
+   here fails the tests, so a new rule is decided for printables when it is added. *)
+let media =
+  let screen why names = List.map (fun n -> (n, Screen why)) names in
+  let shared rule how n = (n, Shared { rule; how }) in
+  [
+    ("design", Paper);
+    ("design.media", Paper);
+    ("html.content-model", Paper);
+    ("html.references", Paper);
+    shared "printable.refs" "Ids: one id judgement, fragments decoded as browsers do" "html.ids";
+    shared "printable.contrast" "Contrast: one threshold and ground judgement" "layout.contrast";
+    shared "printable.text-size" "Text_size, at 10 pt on paper and 12 pt on the tablet"
+      "layout.small-text";
+    shared "printable.broken-words" "Word_break" "layout.broken-words";
+    shared "printable.fonts" "Glyph_gaps; another of its fonts drawing them is layout.glyphs"
+      "layout.glyphs";
+    shared "printable.unsupported" "Frames.unsupported" "layout.unverified";
+    shared "copy.tells" "Text_check.check_blocks: the copy engine, bans, placeholders, triplets                          and copy.machine" "copy";
+    shared "copy.placeholder" "Text_check.check_blocks" "copy.placeholder";
+    shared "printable.look" "the concept's palette and type, held per medium" "concept.fidelity";
+    shared "printable.overflow" "content that does not fit its page" "layout.overflow";
+    shared "printable.space" "an empty stretch of a page" "layout.empty";
+  ]
+  @ screen "lfm writes a printable's document, its charset and its head"
+      [ "html.document doctype"; "html.document encoding"; "html.client-shell" ]
+  @ screen "a printable has no scripts" [ "html.json"; "script.first-load"; "perf.script-demand" ]
+  @ screen "search engines, social cards and structured data read the page that sells it"
+      [ "seo.metadata"; "seo.robots"; "seo.headings"; "seo.content"; "seo.social";
+        "jsonld.structure"; "jsonld.graph"; "jsonld.faq"; "sharing" ]
+  @ screen "nothing on paper is interactive, focused or announced"
+      [ "a11y.controls"; "a11y.relationships"; "a11y.aria"; "a11y.focus"; "a11y.link-purpose";
+        "ux.forms"; "ux.disclosures details"; "ux.disclosures commands"; "ux.media";
+        "ux.hidden-start"; "copy.actions"; "links.behavior"; "lighthouse" ]
+  @ screen "the PDF does not tag images with their alt text yet" [ "a11y.images" ]
+  @ screen "downloads, weight and motion are a screen's: a PDF embeds what it prints"
+      [ "perf.html-size"; "perf.inline-assets"; "perf.images"; "perf.viewport"; "perf.budgets";
+        "perf.image-assets"; "perf.video"; "perf.css-demand"; "perf.fonts"; "perf.font-assets";
+        "ux.reduced-motion" ]
+  @ screen "checkout and legal pages belong to the page that sells it"
+      [ "commerce.legal"; "commerce.checkout" ]
+  @ screen "screens scroll in frames; paper is judged page by page (printable.overflow,             printable.space, printable.safe-margin)"
+      [ "layout.no-script"; "layout.no-script-words"; "layout.first-screen"; "layout.split";
+        "layout.covered" ]
+  @ screen "ruled lines and the sheet are a printable's job; its tints answer to printable.look"
+      [ "design.ground" ]
+[@@ocamlformat "disable"]
+
+let on_paper = List.filter (fun (c : Check.t) -> List.assoc_opt c.name media = Some Paper) checks
+let paper_engine = Engine.plan on_paper
+
+let%test
+    "every check is decided for paper: run there, shared under the printable's rule, or screen \
+     only with a reason" =
+  let names = List.map (fun (c : Check.t) -> c.name) checks in
+  let decided = List.map fst media in
+  List.for_all (fun n -> List.mem n decided) names
+  && List.for_all (fun n -> List.mem n names) decided
+  && List.length decided = List.length (List.sort_uniq compare decided)
+  && List.for_all
+       (fun (_, m) -> match m with Screen why -> String.length why > 20 | _ -> true)
+       media

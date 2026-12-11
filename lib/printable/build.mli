@@ -19,6 +19,9 @@ type input = {
   rules : Lfm_base.Json.t option;
   look : look option;
       (** The page concept's look, once the page has a concept: the printable holds to it. *)
+  copy : Lfm_check.Page.copy;
+      (** The page's copy policy ([copyAllow], [copyBans]): the copy rules hold the printable's
+          prose to it as they hold the page's. *)
       (** The page's [rules]: its levels apply to the printable's findings as to the page's. *)
 }
 

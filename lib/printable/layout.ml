@@ -8,7 +8,13 @@ let px_per_mm = 96. /. 25.4
 let min_text_pt ~digital = if digital then 12. else 10.
 let min_line_pt = 0.5
 
-type laid = { edition : Build.edition; doc : S.doc; dom : Dom.t; sections : int array }
+type laid = {
+  edition : Build.edition;
+  doc : S.doc;
+  dom : Dom.t;
+  sections : int array;
+  page : Lfm_check.Page.t;
+}
 
 (* ── Files ── *)
 
@@ -37,31 +43,44 @@ let files ~dir ~components =
 
 (* ── Layout ── *)
 
+(* The page's properties first, so the page's checks read a printable's styles as they read a
+   page's; then what only the printable checks read. *)
 let props =
-  [
-    "font-size"; "font-family"; "visibility"; "color"; "background-color"; "opacity"; "font-weight";
-    "border-top-width"; "border-right-width"; "border-bottom-width"; "border-left-width";
-    "border-top-style"; "border-right-style"; "border-bottom-style"; "border-left-style";
-    "border-top-color"; "border-right-color"; "border-bottom-color"; "border-left-color";
-  ]
-  @ Lfm_check.Frames.unsupported_props
+  let own =
+    [
+      "border-top-style"; "border-right-style"; "border-bottom-style";
+      "border-top-color"; "border-right-color"; "border-bottom-color";
+      "border-left-width"; "border-top-width"; "border-right-width"; "border-bottom-width";
+      "border-left-style"; "border-left-color";
+    ]
+    @ Lfm_check.Frames.unsupported_props
+  in
+  let names = Lfm_check.Styles.names in
+  names @ List.sort_uniq compare (List.filter (fun p -> not (List.mem p names)) own)
 [@@ocamlformat "disable"]
-
-let p_font_size = 0
-and p_font_family = 1
-and p_visibility = 2
-and p_color = 3
-and p_background = 4
-and p_opacity = 5
-and p_weight = 6
-and p_border_width = 7
-and p_border_style = 11
-and p_border_color = 15
 
 (* Each property's index in [props], by name. *)
 let p_named name =
   let rec go k = function [] -> -1 | x :: r -> if x = name then k else go (k + 1) r in
   go 0 props
+
+let p_font_size = p_named "font-size"
+and p_font_family = p_named "font-family"
+and p_visibility = p_named "visibility"
+and p_color = p_named "color"
+and p_background = p_named "background-color"
+and p_opacity = p_named "opacity"
+and p_weight = p_named "font-weight"
+
+(* A box's four sides, top, right, bottom, left, as CSS lists them. *)
+let sides what =
+  Array.map
+    (fun s -> p_named (Printf.sprintf "border-%s-%s" s what))
+    [| "top"; "right"; "bottom"; "left" |]
+
+let p_border_width = sides "width"
+and p_border_style = sides "style"
+and p_border_color = sides "color"
 
 (* What the browser builds from an edition's bytes, each element with where it was written: implied
    elements (a table's tbody) take their parent's place; markup the parser repairs is a finding. *)
@@ -89,7 +108,7 @@ let browser_tree ~file (e : Build.edition) html =
             [ Rule.at Printable_rules.markup file what ~fix ]
       in
       let dom = Dom.build ~at:(Array.get ats) d.nodes in
-      Ok (dom, found)
+      Ok (dom, d.nodes, Array.get ats, found)
   | Ok _ -> Error "the HTML parser answered another number of documents"
 
 let lay_out ?(par = Lfm_par.sequential) ~file ~files editions =
@@ -122,7 +141,7 @@ let lay_out ?(par = Lfm_par.sequential) ~file ~files editions =
             List.map
               (fun (((e : Build.edition), html), r) ->
                 Result.bind r (fun doc ->
-                    Result.bind (browser_tree ~file e html) (fun (dom, found) ->
+                    Result.bind (browser_tree ~file e html) (fun (dom, nodes, at, found) ->
                         let n = Dom.length dom in
                         let aligned =
                           n = S.elements doc
@@ -144,7 +163,17 @@ let lay_out ?(par = Lfm_par.sequential) ~file ~files editions =
                                   (fun i -> Dom.parent dom i = body && Dom.name dom i = "section")
                                   (List.init n Fun.id)
                           in
-                          Ok ({ edition = e; doc; dom; sections = Array.of_list sections }, found))))
+                          let page =
+                            Lfm_check.Page.v ~at ~styles:doc ~served:origin
+                              ~asset:(fun u ->
+                                List.find_map
+                                  (fun ((f : S.file), _) -> if f.url = u then Some f.data else None)
+                                  files)
+                              ~file ~bytes:html nodes
+                          in
+                          Ok
+                            ( { edition = e; doc; dom; sections = Array.of_list sections; page },
+                              found ))))
               styled)
       (List.rev by_paper)
   in
@@ -198,6 +227,43 @@ let pages_text ps =
         | x :: rest -> x ^ ", " ^ join rest
       in
       "pages " ^ join parts
+
+(* The printable's prose for the copy rules: each block of text as laid out, with the line it was
+   written on, once (53 weeks print the same headings); tables are forms, not prose, as on pages. *)
+let prose ~file (l : laid) =
+  let dom = l.dom in
+  let n = Dom.length dom in
+  let rec where i =
+    let a = Dom.at dom i in
+    if a.line > 0 || Dom.parent dom i < 0 then a else where (Dom.parent dom i)
+  in
+  let rec in_table i = i >= 0 && (Dom.name dom i = "table" || in_table (Dom.parent dom i)) in
+  let seen = Hashtbl.create 64 in
+  let copy, justified =
+    Array.fold_left
+      (fun ((copy, justified) as acc) (t : S.text) ->
+        let i = t.root in
+        if i < 0 || i >= n || in_table i then acc
+        else
+          let text =
+            Text.squash
+              (Text.replace_all
+                 (Text.replace_all t.text ~sub:"\xc2\xad" ~by:"")
+                 ~sub:"\xef\xbf\xbc" ~by:" ")
+          in
+          if String.trim text = "" || Hashtbl.mem seen text then acc
+          else (
+            Hashtbl.replace seen text ();
+            let at = where i in
+            let block =
+              ( text,
+                if at.file = "" then Diagnostic.file file else Diagnostic.file ~line:at.line at.file
+              )
+            in
+            if Dom.reasoned dom i then (copy, block :: justified) else (block :: copy, justified)))
+      ([], []) (S.texts l.doc ~variant:0)
+  in
+  (List.rev copy, List.rev justified)
 
 let check ?look ~file ~files (l : laid) =
   let d = l.doc and dom = l.dom in
@@ -378,25 +444,34 @@ let check ?look ~file ~files (l : laid) =
       C.white
       (if k >= 0 then by_page.(k) else backgrounds)
   in
-  let contrast i (r : S.run) size =
+  let contrast i (r : S.run) px =
     match colour (v i p_color) with
     | None -> ()
     | Some c ->
-        let back = ground i (r.x +. (r.w /. 2.), r.y +. (r.h /. 2.)) in
-        let back_l =
-          match r.ground with Some (_, median, _) -> median | None -> C.luminance back
+        let fg = { c with alpha = c.alpha *. faded i } in
+        let verdict =
+          match r.ground with
+          | Some g -> Lfm_check.Contrast.judge ~fg ~flat:C.white ~varied:g ()
+          | None ->
+              Lfm_check.Contrast.judge ~fg
+                ~flat:(ground i (r.x +. (r.w /. 2.), r.y +. (r.h /. 2.)))
+                ()
         in
-        let ink = C.over { c with alpha = c.alpha *. faded i } back in
-        let ratio = C.ratio (C.luminance ink) back_l in
         let bold =
           match int_of_string_opt (v i p_weight) with Some w -> w >= 700 | None -> false
         in
-        let large = size >= 18. || (bold && size >= 14.) in
-        let need = if large then 3. else 4.5 in
-        if ratio < need -. 0.005 then
+        let need = Lfm_check.Contrast.need ~px ~bold in
+        if verdict.ratio < need -. 0.005 then
+          let on =
+            if verdict.varied then
+              Printf.sprintf "%s on an image or gradient, as %s as %s in places" (C.to_hex c)
+                (if verdict.lighter then "light" else "dark")
+                (C.to_hex verdict.ground)
+            else Printf.sprintf "%s on %s" (C.to_hex verdict.ink) (C.to_hex verdict.ground)
+          in
           add Printable_rules.contrast i
-            (Printf.sprintf "Text has a contrast of %.1f:1 on what it is printed on; it needs %g:1."
-               ratio need)
+            (Printf.sprintf "Text has a contrast of %.1f:1 (%s); it needs %g:1." verdict.ratio on
+               need)
             ~fix:"Darken the text, or lighten what is behind it."
   in
   Array.iter
@@ -411,12 +486,13 @@ let check ?look ~file ~files (l : laid) =
             let words = String.trim (String.sub t.text r.start (r.stop - r.start)) in
             let sample = if Utf8.length words <= 32 then words else Utf8.sub words 0 31 ^ "…" in
             place ~sample i (r.x, r.y, r.w, r.h) "Text";
-            let size = pt_of_px (px (v i p_font_size) *. S.scale d ~variant:0 i) in
-            contrast i r size;
-            if size < min_pt -. 0.05 && page_of.(i) >= 0 then
+            let px = px (v i p_font_size) *. S.scale d ~variant:0 i in
+            let size = pt_of_px px in
+            contrast i r px;
+            if Lfm_check.Text_size.under ~min:min_pt size && page_of.(i) >= 0 then
               add Printable_rules.text_size i
                 (Printf.sprintf "Text prints at %s pt; %s needs %g pt."
-                   (Json.shortest_float (Float.round (size *. 10.) /. 10.))
+                   (Lfm_check.Text_size.shown size)
                    (if l.edition.edition.paper.digital then "the tablet edition" else "paper")
                    min_pt)
                 ~fix:"Make it larger, or say less."))
@@ -471,11 +547,11 @@ let check ?look ~file ~files (l : laid) =
       (* Visible borders: thick and dark enough to print. *)
       for side = 0 to 3 do
         (* As printed: a border inside a scaled element prints scaled. *)
-        let width = px (v i (p_border_width + side)) *. S.scale d ~variant:0 i in
-        let style = v i (p_border_style + side) in
+        let width = px (v i p_border_width.(side)) *. S.scale d ~variant:0 i in
+        let style = v i p_border_style.(side) in
         if width > 0. && style <> "none" && style <> "hidden" then
           let colour =
-            match C.parse (v i (p_border_color + side)) with c :: _ -> Some c | [] -> None
+            match C.parse (v i p_border_color.(side)) with c :: _ -> Some c | [] -> None
           in
           let opaque (c : C.t) = { c with alpha = 1. } in
           let fill =
@@ -604,14 +680,23 @@ let check ?look ~file ~files (l : laid) =
           | _ -> ())
         f.sources)
     faces;
+  (* Characters the named font lacks, judged as on pages: another of the printable's fonts drawing
+     them is the page's warning; none of its fonts having them prints lfm's fallback or empty boxes. *)
   List.iter
-    (fun (g : S.glyph) ->
-      if g.drawn = "" && g.el >= 0 && g.el < n then
-        add Printable_rules.fonts g.el
-          (Printf.sprintf "%s lacks %s: they would print in another font, or as empty boxes."
-             g.first (Text.quote g.chars))
-          ~fix:"Use a font that has them, or name one that does after it in font-family.")
-    (S.glyphs d);
+    (fun (g : Lfm_check.Glyph_gaps.group) ->
+      List.iter
+        (fun i ->
+          if g.drawn = "" then
+            add Printable_rules.fonts i
+              (Printf.sprintf "%s lacks %s: they would print in another font, or as empty boxes."
+                 g.first (Text.quote g.chars))
+              ~fix:"Use a font that has them, or name one that does after it in font-family."
+          else
+            add Lfm_check.Glyph_gaps.rule i
+              (Lfm_check.Glyph_gaps.says g ^ ".")
+              ~fix:Lfm_check.Glyph_gaps.fix)
+        g.els)
+    (Lfm_check.Glyph_gaps.groups dom (S.glyphs d));
   (* Paper used: on each page after the cover, the largest stretch of its height inside the safe
      margin that nothing is printed on (text, a line, a picture, a filled box; a page-wide
      background does not fill a page). *)
@@ -637,8 +722,8 @@ let check ?look ~file ~files (l : laid) =
       let lined =
         List.exists
           (fun side ->
-            px (v i (p_border_width + side)) > 0.
-            && not (List.mem (v i (p_border_style + side)) [ "none"; "hidden" ]))
+            px (v i p_border_width.(side)) > 0.
+            && not (List.mem (v i p_border_style.(side)) [ "none"; "hidden" ]))
           [ 0; 1; 2; 3 ]
       in
       ignore x;
@@ -712,9 +797,9 @@ let check ?look ~file ~files (l : laid) =
           end;
           colour i "Background" (v i p_background);
           for side = 0 to 3 do
-            let style = v i (p_border_style + side) in
-            if px (v i (p_border_width + side)) > 0. && style <> "none" && style <> "hidden" then
-              colour i "Line colour" (v i (p_border_color + side))
+            let style = v i p_border_style.(side) in
+            if px (v i p_border_width.(side)) > 0. && style <> "none" && style <> "hidden" then
+              colour i "Line colour" (v i p_border_color.(side))
           done
         end
       done);

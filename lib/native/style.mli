@@ -50,8 +50,8 @@ val compute :
     [lfm tools inspect]) is a CSS selector each page matches, as browsers match it. A shorthand in
     [props] is an [Error] naming its longhands; with [expand] it stands for them ({!props}). [print]
     (width, height in CSS px): the pages are printed documents, a printable's editions, styled in
-    the print media type at that one paper size; variant [0] is the paper, the others copies of it,
-    and they have no {!metrics}. *)
+    the print media type at that one paper size; every variant a page has reads the paper, so the
+    page checks read a printed document as they read a page, and they have no {!metrics}. *)
 
 val longhands : string list -> (string list, string) Stdlib.result
 (** The longhands the properties stand for, each shorthand expanded, without styling a page; [Error]

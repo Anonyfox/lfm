@@ -333,6 +333,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       title = Option.value ~default:"" (at [ "title" ]);
                       seller = at [ "seller"; "name" ];
                       rules;
+                      copy = (settings (template p)).copy;
                       look =
                         List.find_map
                           (fun (b : Brief.page) ->
@@ -364,7 +365,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                   ( p,
                     made,
                     let sold =
-                      Lfm_printable.Sell.make
+                      Lfm_printable.Sell.make ~copy:(settings (template p)).copy
                         ~file:(Filename.concat dir Lfm_printable.Build.file)
                         ~dir ~lang ~config ~offer:(offer_price cfg config) ~taken ~distribution made
                     in

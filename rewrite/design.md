@@ -2394,6 +2394,35 @@ stood on 15 voices behind a `shortfall:` note and looked like any planner.
   a PDF keeps its exact geometry. Cells of a collapsing table no longer paint their half of each edge
   under the table's (invisible until snapping split them into lines of one and two pixels).
 
+### Addition 4: one detector per concern, every pathway (2026-12-11)
+
+Why. The owner asked whether every rule for technical failures and generator defaults also reaches
+the deliverables. It did not: printables had their own copies of contrast (judging a varied ground by
+its median where pages take its worst part), ids and `#id` links (no percent-decoding, no empty or
+spaced ids), glyph gaps (silent when another of the printable's fonts drew a character mid-word) and
+text size (0.05 pt of slack, rounded); and neither the copy rules nor any design check ran on a
+printable or a shop listing. A pattern added to a page rule reached no product.
+
+What:
+- **One judgement, each medium its own measurement.** `Contrast` (threshold by size and weight, the
+  text's opacity over its ground, the worst part of a varied ground), `Ids` (empty, spaced, repeated;
+  fragments found as written or percent-decoded, in the check and in the PDF's links), `Glyph_gaps`,
+  `Text_size` and `Word_break` serve pages and printables. Each medium keeps only how it finds what is
+  under the text (screen frames, paper) and its own floor (9 px, 10 pt, 12 pt on the tablet).
+- **The copy rules on every prose lfm ships.** `Text_check.check_blocks` runs the copy engine with the
+  project's `copyAllow`, its unscoped `copyBans`, placeholders, triplets and copy.machine on a
+  printable's text (one edition, tables left out) and on `listing.md`'s title and description, at
+  their lines, under the copy rules' own IDs. `data-reason` excuses copy as on pages, never a leak.
+- **The page's checks on paper, by the same engine.** A printed document reads as the paper in every
+  variant a page has, so the catalogue runs on an edition as on a page. `Catalogue.media` decides
+  every check: run on paper (design, design.media, html.content-model, html.references), judged by a
+  shared detector under the printable's rule, or screen only with its reason. A check missing there
+  fails the tests, so a new rule is decided for printables when it is added. Findings come once per
+  rule and template line, with how many more the line printed.
+
+Found at once on the three codex planners: eyebrow labels over nearly every heading, the planned
+Device as `A · B · C` chrome (excused by `data-reason`, as a deliberate choice is on a page).
+
 ## 13. Generator defaults ("slop") — Decided (2026-12-06)
 
 Detecting and blocking the look and the wording of generated pages is a core promise of lfm. Everything

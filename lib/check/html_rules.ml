@@ -423,29 +423,22 @@ let content_check =
 
 (* ── html.ids ── *)
 
-let short s = if String.length s > 60 then String.sub s 0 60 ^ "…" else s
+let short = Ids.short
 
 let ids_check =
   Check.elements "html.ids" [ ids ] (fun c ->
       let d = Ctx.dom c in
-      let seen = Hashtbl.create 64 in
+      let seen = Ids.seen () in
       {
         visit =
           (fun i ->
             if not (Dom.in_template d i) then
               match Dom.attr d i "id" with
               | None -> ()
-              | Some id ->
-                  if id = "" || String.exists space id then
-                    Ctx.report c ids ~el:i
-                      (Printf.sprintf "The id %s is empty or contains spaces."
-                         (Text.quote (short id)))
-                      ~fix:"Use a non-empty id without spaces."
-                  else if Hashtbl.mem seen id then
-                    Ctx.report c ids ~el:i
-                      (Printf.sprintf "The id %s is used more than once." (Text.quote (short id)))
-                      ~fix:"Give each element its own id, and update the references to it."
-                  else Hashtbl.replace seen id ());
+              | Some id -> (
+                  match Ids.add seen id with
+                  | Some (message, fix) -> Ctx.report c ids ~el:i message ~fix
+                  | None -> ()));
         finish = ignore;
       })
 

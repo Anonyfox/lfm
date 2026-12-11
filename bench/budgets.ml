@@ -116,8 +116,8 @@ let binder =
     {|{"title":"Kitchen binder","description":"A binder for the budget.","language":"en","url":"https://example.dev/","deliverables":{"printable":{"papers":["a4"],"variants":{"ink":["color","ink-saver"]},"version":"1","path":"k7m2xq9vbp4tw8rn5hcd"}}}|};
   write "page.html" page_html;
   write "deliverables/printable/printable.css"
-    "body{font:10pt/1.35 sans-serif;color:#111}h1{font-size:20pt;margin:0 0 \
-     3mm}h2{font-size:13pt;margin:0 0 \
+    "body{font:10pt/1.35 sans-serif;color:#111}h1,h2{font-family:serif}h1{font-size:20pt;margin:0 \
+     0 3mm}h2{font-size:13pt;margin:0 0 \
      2mm}table{border-collapse:collapse;width:100%}th,td{border:0.75pt solid #555;padding:0.6mm \
      2mm;text-align:left;height:6.2mm}th{background:#eee}.ink-saver \
      th{background:none}footer{position:absolute;bottom:var(--safe);left:var(--safe);right:var(--safe);display:flex;justify-content:space-between;font-size:10pt}";

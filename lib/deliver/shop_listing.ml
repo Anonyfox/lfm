@@ -37,7 +37,7 @@ let link text =
               '.')
     words
 
-let check ~file:path ~offer text =
+let check ?lang ?copy ~file:path ~offer text =
   let found = ref [] in
   let add line message hint =
     found := Rule.at Deliver_rules.listing path ~line message ~fix:hint :: !found
@@ -170,7 +170,20 @@ let check ~file:path ~offer text =
             "Name the tools and write the one sentence shops show.";
         (used, statement)
   in
-  ({ title; description; tags; price; ai_used; ai_statement }, List.rev !found)
+  (* The copy rules on the title and the description, as on the page: buyers read both, and a
+     marketplace text is where generated copy is likeliest. *)
+  let prose =
+    let block (l : C.line) =
+      let t = String.trim (Option.value ~default:l.text (Text.drop_prefix ~prefix:"- " l.text)) in
+      if t = "" then None else Some (t, Diagnostic.file ~line:l.n path)
+    in
+    List.concat_map
+      (fun name ->
+        match C.find doc name with Some s -> List.filter_map block s.lines | None -> [])
+      [ "Title"; "Description" ]
+  in
+  let copied = Lfm_check.Text_check.check_blocks ?lang ?copy prose in
+  ({ title; description; tags; price; ai_used; ai_statement }, List.rev !found @ copied)
 
 let plain md =
   String.split_on_char '\n' md
@@ -239,3 +252,21 @@ let%test "the AI fields may be plain lines too" =
 let%test "Markdown becomes the plain text Etsy shows" =
   plain "## What you get\n- **72** pages\n- A4 and Letter"
   = "What you get\n• 72 pages\n• A4 and Letter"
+
+let%test "the title and description get the page's copy rules, at their lines in listing.md" =
+  let sloppy =
+    Text.replace_all (good ()) ~sub:(String.make 210 'x')
+      ~by:
+        ("Unlock your full potential with this binder. " ^ String.make 170 'y'
+       ^ "\n\nLorem ipsum dolor sit amet.")
+  in
+  let _, found = check ~lang:"en" ~file:"listing.md" ~offer:(Some (2900, "EUR")) sloppy in
+  let at rule =
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        match d.location with
+        | Some { at = Some p; _ } when Rule_id.to_string d.rule = rule -> Some p.line
+        | _ -> None)
+      found
+  in
+  at "copy.tells" = [ 5 ] && at "copy.placeholder" = [ 7 ]

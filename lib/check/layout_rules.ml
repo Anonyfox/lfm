@@ -344,7 +344,7 @@ let small_check =
                     let size =
                       Value.px0 (Styles.get c v i Styles.Font_size) *. Styles.scale c v i
                     in
-                    if size > 0. && size < 9. then
+                    if Text_size.under ~min:9. size then
                       match Hashtbl.find_opt small i with
                       | Some (s', _, _) when s' <= size -> ()
                       | _ -> Hashtbl.replace small i (size, v, Text.squash text)
@@ -358,10 +358,8 @@ let small_check =
               List.filteri (fun k _ -> k < 3) found
               |> List.map (fun (i, (size, v, text)) ->
                   let text = if String.length text > 30 then String.sub text 0 30 ^ "…" else text in
-                  (* Cut, never rounded, to a tenth: 8.96 px reads 8.9, under the limit. *)
-                  Printf.sprintf "%s (\"%s\") at %.1f px on %s" (Dom.label d i) text
-                    (Float.of_int (truncate (size *. 10.)) /. 10.)
-                    (screen_name v))
+                  Printf.sprintf "%s (\"%s\") at %s px on %s" (Dom.label d i) text
+                    (Text_size.shown size) (screen_name v))
             in
             let more =
               match List.length found - 3 with
@@ -926,12 +924,6 @@ module C = Lfm_palette.Color
 (* Chrome's canvas when a page allows dark and dark is asked for. *)
 let dark_canvas = C.of_srgb (18. /. 255.) (18. /. 255.) (18. /. 255.) 1.
 
-(* A gray of the given relative luminance, to name a measured ground. *)
-let gray l =
-  let s = if l <= 0.0031308 then 12.92 *. l else (1.055 *. Float.pow l (1. /. 2.4)) -. 0.055 in
-  let s = Float.max 0. (Float.min 1. s) in
-  C.of_srgb s s s 1.
-
 let weight s =
   match String.trim s with
   | "bold" | "bolder" -> 700
@@ -1036,26 +1028,12 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                           let fg = { fg with alpha = fg.alpha *. Frames.alpha m el } in
                           let size = Value.px0 (get el Styles.Font_size) *. Styles.scale c v el in
                           let need =
-                            if
-                              size >= 24.
-                              || (size >= 18.66 && weight (get el Styles.Font_weight) >= 700)
-                            then 3.
-                            else 4.5
+                            Contrast.need ~px:size ~bold:(weight (get el Styles.Font_weight) >= 700)
                           in
                           let flat = r.ground = None in
-                          let ratio, said =
+                          let verdict =
                             match r.ground with
-                            | Some (lo, mid, hi) ->
-                                let lf = C.luminance fg in
-                                let lf = (fg.alpha *. lf) +. ((1. -. fg.alpha) *. mid) in
-                                let worst = if lf > mid then hi else lo in
-                                ( C.ratio lf worst,
-                                  fun () ->
-                                    Printf.sprintf
-                                      "%s on an image or gradient, as %s as %s in places"
-                                      (C.to_hex fg)
-                                      (if lf > mid then "light" else "dark")
-                                      (C.to_hex (gray worst)) )
+                            | Some g -> Contrast.judge ~fg ~flat:canvas ~varied:g ()
                             | None ->
                                 let cx = r.x +. (r.w /. 2.) and cy = r.y +. (r.h /. 2.) in
                                 let own = Frames.paint m el in
@@ -1073,10 +1051,18 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                                       compare (Frames.paint m a, a) (Frames.paint m b, b))
                                   |> List.fold_left (fun g (_, col) -> C.over col g) canvas
                                 in
-                                let text = C.over fg ground in
-                                ( C.contrast text ground,
-                                  fun () ->
-                                    Printf.sprintf "%s on %s" (C.to_hex text) (C.to_hex ground) )
+                                Contrast.judge ~fg ~flat:ground ()
+                          in
+                          let ratio = verdict.ratio in
+                          let said () =
+                            if verdict.varied then
+                              Printf.sprintf "%s on an image or gradient, as %s as %s in places"
+                                (C.to_hex fg)
+                                (if verdict.lighter then "light" else "dark")
+                                (C.to_hex verdict.ground)
+                            else
+                              Printf.sprintf "%s on %s" (C.to_hex verdict.ink)
+                                (C.to_hex verdict.ground)
                           in
                           if all || ratio < need -. 0.005 then begin
                             let key = (el * 8) + Styles.variant_index v in
