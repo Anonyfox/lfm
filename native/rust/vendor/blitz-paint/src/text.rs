@@ -304,6 +304,15 @@ pub(crate) fn stroke_text<'a>(
             }
             draw_glyph_run(scene, &glyph_run, record.fill_color, transform);
         }
+        // lfm: a line that ends at a soft hyphen shows the hyphen, as browsers draw it.
+        if let Some(text) = text {
+            let end = line.text_range().end.min(text.len());
+            if text.get(..end).is_some_and(|t| t.trim_end().ends_with('\u{AD}')) {
+                if let (Some(glyph_run), Some(record)) = (glyph_runs(&line).last(), run_records.get(glyph_runs(&line).count().saturating_sub(1))) {
+                    draw_soft_hyphen(scene, &glyph_run, record.fill_color, transform);
+                }
+            }
+        }
 
         // Pass 4: decorations, on top of the glyphs.
         flush_line_decorations(
@@ -329,6 +338,39 @@ pub(crate) fn stroke_text<'a>(
             );
         }
     }
+}
+
+/// lfm: the hyphen a line broken at a soft hyphen shows, after the line's last glyph run, in its
+/// font, size and colour: U+2010 where the font has it, else the hyphen-minus. A scene that writes
+/// text gets the soft hyphen as its text, so copied text has no hyphen in the middle of a word.
+fn draw_soft_hyphen(scene: &mut impl PaintScene, glyph_run: &GlyphRun<'_, TextBrush>, color: Color, transform: Affine) {
+    use skrifa::MetadataProvider as _;
+    let run = glyph_run.run();
+    let font = run.font();
+    let Ok(face) = skrifa::FontRef::from_index(font.data.as_ref(), font.index) else { return };
+    let charmap = face.charmap();
+    let Some(id) = charmap.map('\u{2010}').or_else(|| charmap.map('-')) else { return };
+    if run.font_size() <= 0.0 || color.components[3] <= 0.0 {
+        return;
+    }
+    if WANT_RUN_TEXT.with(|w| w.get()) {
+        RUN_TEXT.with(|t| *t.borrow_mut() = Some(RunText { text: "\u{AD}".to_string(), ranges: vec![0..2], node: glyph_run.style().brush.id }));
+    }
+    let normalized_coords: &[i16] = bytemuck::cast_slice(run.normalized_coords());
+    scene.draw_glyphs(
+        font,
+        run.font_size(),
+        !FONT_EMBOLDEN_ENABLED,
+        normalized_coords,
+        kurbo::Vec2::default(),
+        Fill::NonZero,
+        &anyrender::Paint::from(color),
+        1.0,
+        transform,
+        None,
+        std::iter::once(anyrender::Glyph { id: id.to_u32(), x: glyph_run.offset() + glyph_run.advance(), y: glyph_run.baseline() }),
+        AntiAliasing::Enabled,
+    );
 }
 
 /// The glyph runs of a line, in order (matching the order of the recorded `RunRecord`s).

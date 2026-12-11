@@ -164,8 +164,9 @@ Warnings: what would print poorly.
 - A raster image between 150 and 300 dpi.
 - An ink-saving edition (a variant value containing `ink`) that keeps most of the colour edition's ink.
 - More than four cut pages in an edition; editions of one paper with different page counts.
-- A word a line breaks inside without a hyphen (`printable.broken-words`): lfm's engine does not
-  hyphenate yet, so a narrow column with `overflow-wrap: anywhere` prints "Thermomet | er".
+- A word a line breaks inside without a hyphen (`printable.broken-words`): a narrow column with
+  `overflow-wrap: anywhere` prints "Thermomet | er". `hyphens: auto` hyphenates in the text's
+  language (hypher's patterns) and prints the hyphen, room for it kept on the line.
 - Contrast on the painted ground below the WCAG minimum: the backgrounds painted under the text,
   data-bleed panels included, over white paper. Lines are judged on that ground too: a white rule on
   a black cover is a line; a border in its box's own fill is not.

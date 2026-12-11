@@ -339,7 +339,14 @@ pub(crate) fn build_inline_layout_into(
 
                 let text =
                     text_transformer.transform(&data.content, parent_text_transform, builder);
-                builder.push_text(text);
+                // lfm: `hyphens: auto` (see hyphenate.rs).
+                match parent_text_transform.hyphens {
+                    Some(lang) => {
+                        let text = crate::layout::hyphenate::hyphenate(text, lang).into_owned();
+                        builder.push_text(&text);
+                    }
+                    None => builder.push_text(text),
+                }
             }
             NodeData::Comment { .. } => {
                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);

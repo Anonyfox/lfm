@@ -126,8 +126,8 @@ What the checks hold every page to:
   tints and keep the structure.
 - Images at 300 dpi for their printed size (150 is the floor); every glyph from a font of the
   printable; every link and `page-ref` to an id that exists, each id once.
-- Words break at a hyphen or not at all. lfm does not hyphenate, so a word too long for its column
-  breaks inside itself: give narrow columns short words, or the column more room.
+- Words break at a hyphen or not at all. Narrow columns and long words (German) want
+  `hyphens: auto`: lfm hyphenates in the page's language and prints the hyphen, as browsers do.
 
 ## The loop
 

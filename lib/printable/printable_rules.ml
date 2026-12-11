@@ -101,9 +101,9 @@ let broken_words =
     ~help:
       "Warns when a line breaks inside a word without a hyphen, as overflow-wrap: anywhere or \
        word-break: break-all do to a word too long for its column: Schädlingsbekämp | fer reads as \
-       two words. lfm's engine does not hyphenate (hyphens: auto) and draws no hyphen at a soft \
-       hyphen yet. Give the word room: a wider column, a shorter word, or a smaller type size in \
-       that column within the floor."
+       two words. Let it hyphenate instead: hyphens: auto, with the page's language (lang), breaks \
+       at a syllable and prints the hyphen, as does a soft hyphen (&shy;) written into the word. \
+       Or give the word room: a wider column or a shorter word."
 
 let cut_pages =
   Rule.define "printable.cut-pages" ~severity:Severity.Warning

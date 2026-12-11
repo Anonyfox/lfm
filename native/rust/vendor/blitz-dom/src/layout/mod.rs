@@ -26,6 +26,7 @@ use taffy::{
 
 pub(crate) mod construct;
 pub(crate) mod damage;
+pub(crate) mod hyphenate;
 pub(crate) mod inline;
 pub(crate) mod list;
 pub(crate) mod paint_tree;

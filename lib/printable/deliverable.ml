@@ -391,7 +391,9 @@ let%test
           (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" (k + 20)))))
      = []
 
-let%test "a word broken without a hyphen in a narrow column is found; one with room is not" =
+let%test
+    "a word broken without a hyphen in a narrow column is found; one with room, or hyphenated, is \
+     not" =
   let cell w =
     Printf.sprintf
       {|<section><p style="width:%s;font-size:12pt;overflow-wrap:anywhere">Schädlingsbekämpfer rufen</p></section>|}
@@ -404,6 +406,10 @@ let%test "a word broken without a hyphen in a narrow column is found; one with r
         && String.ends_with ~suffix:"\" breaks inside the word, with no hyphen (page 1)." m
     | _ -> false)
   && found (cell "60mm") = []
+  (* Hyphenated in its language instead: a syllable break with its hyphen, nothing to report. *)
+  && found
+       {|<section><p lang="de" style="width:28mm;font-size:12pt;hyphens:auto">Schädlingsbekämpfer rufen</p></section>|}
+     = []
 
 let%test
     "lines thinner than 0.5 pt as printed (scaled) or lighter than 35 % grey are found; a 1px grey \

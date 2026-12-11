@@ -431,8 +431,8 @@ let check ~file ~files (l : laid) =
                 (Printf.sprintf "\"%s\" breaks inside the word, with no hyphen."
                    (Lfm_check.Word_break.shown t.text w))
                 ~fix:
-                  "Give the word room: a wider column, a shorter word, or a smaller type size in \
-                   that column."
+                  "Let it hyphenate: hyphens: auto on the column (the language comes from lang); \
+                   or give the word room: a wider column, a shorter word."
           | _ -> ())
         (Lfm_check.Word_break.broken t))
     (S.texts d ~variant:0);

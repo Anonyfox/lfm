@@ -1,6 +1,6 @@
 (** Words a line breaks inside, with no hyphen drawn: what [overflow-wrap: anywhere] or
-    [word-break: break-all] does to a word too long for its box, and what a soft hyphen does in
-    lfm's engine, which breaks there without drawing the hyphen yet. *)
+    [word-break: break-all] does to a word too long for its box. A break at a soft hyphen (written,
+    or put there by [hyphens: auto]) shows its hyphen and is not one. *)
 
 type t = { start : int; break : int; stop : int }
 (** Byte offsets in the text: the word, without the punctuation around it, and where it breaks. *)

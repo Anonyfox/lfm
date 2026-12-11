@@ -166,6 +166,10 @@ version = "1"
 version = "0.43.0"
 package = "selectors"
 
+# lfm: hyphenation patterns for `hyphens: auto` (approved 2026-12-11).
+[dependencies.hypher]
+version = "0.1.8"
+
 [dependencies.skrifa]
 version = "0.49"
 features = ["std"]

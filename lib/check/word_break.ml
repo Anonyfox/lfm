@@ -74,13 +74,8 @@ let broken (t : Lfm_native.Style.text) =
       let _, end_k = t.lines.(k) and b, _ = t.lines.(k + 1) in
       if end_k <> b || b <= 0 || b >= String.length text then None
       else
-        (* A soft hyphen draws nothing in lfm's engine: a break after it is a break inside. *)
-        let rec before i =
-          if i <= 0 then None
-          else
-            let p = Utf8.prev text i in
-            if code_at text p = shy then before p else Some (code_at text p)
-        in
+        (* A break at a soft hyphen shows its hyphen: hyphenated, not broken. *)
+        let before i = if i <= 0 then None else Some (code_at text (Utf8.prev text i)) in
         match before b with
         | Some prev when letter prev && letter (code_at text b) ->
             let s, e = core text (token text b) in
@@ -118,7 +113,7 @@ let%test "breaks at spaces, at hyphens, inside addresses and in CJK stay quiet" 
   && quiet "請在這裡寫" (String.length "請在")
   && quiet "+7 °C" (String.length "+7 ")
 
-let%test "a soft hyphen breaks without its hyphen, so it counts, shown without it" =
+let%test "a break at a soft hyphen shows its hyphen, so it stays quiet" =
   let s = "Schädlings\xc2\xadbekämpfer" in
   let b = String.length "Schädlings\xc2\xad" in
-  words s [ (0, b); (b, String.length s) ] = [ "Schädlings|bekämpfer" ]
+  words s [ (0, b); (b, String.length s) ] = []

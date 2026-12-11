@@ -42,6 +42,8 @@ pub(crate) struct CaseTransform {
     /// Determines which spaces `full-width` maps.
     white_space_collapse: WhiteSpaceCollapse,
     lang: LanguageIdentifier,
+    /// lfm: the patterns `hyphens: auto` hyphenates the text with (see hyphenate.rs).
+    pub(crate) hyphens: Option<hypher::Lang>,
 }
 
 impl CaseTransform {
@@ -49,12 +51,14 @@ impl CaseTransform {
         text_transform: TextTransform::NONE,
         white_space_collapse: WhiteSpaceCollapse::Collapse,
         lang: LanguageIdentifier::UNKNOWN,
+        hyphens: None,
     };
 
     pub(crate) fn from_style(style: &ComputedValues) -> Self {
         let text_transform = style.clone_text_transform();
+        let hyphens = crate::layout::hyphenate::language(style);
         if text_transform.is_empty() {
-            return Self::NONE;
+            return Self { hyphens, ..Self::NONE };
         }
         let white_space_collapse = style.clone_white_space_collapse();
         let lang = match text_transform.case() {
@@ -67,6 +71,7 @@ impl CaseTransform {
             text_transform,
             white_space_collapse,
             lang,
+            hyphens,
         }
     }
 

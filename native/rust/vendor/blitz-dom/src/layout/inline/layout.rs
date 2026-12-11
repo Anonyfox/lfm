@@ -883,6 +883,10 @@ impl LayoutPassState<'_> {
             // `None` if the line can't be retried (no floats beside it, or a float was placed
             // part way through it).
             let mut line_start_state = has_active_floats.then(|| breaker.state().clone());
+            // lfm: the line geometry without floats, and whether a float ever took part, for the
+            // soft-hyphen pass after breaking (see `fit_soft_hyphens`).
+            let (plain_line_x, plain_line_max) = (breaker.state().line_x(), breaker.state().line_max_advance());
+            let mut had_floats = has_active_floats;
 
             while let Some(yield_data) = breaker.break_next() {
                 match yield_data {
@@ -943,6 +947,7 @@ impl LayoutPassState<'_> {
                         continue;
                     }
                     YieldData::InlineBoxBreak(box_break_data) => {
+                        had_floats = true;
                         let state = breaker.state_mut();
                         let node_id = NodeId::from_u64(box_break_data.inline_box_id);
 
@@ -1024,6 +1029,9 @@ impl LayoutPassState<'_> {
                 }
             }
             breaker.finish();
+            if !had_floats && inline_layout.text.contains('\u{AD}') {
+                crate::layout::hyphenate::fit_soft_hyphens(&mut inline_layout.layout, &inline_layout.text, max_advance, plain_line_x, plain_line_max);
+            }
         }
 
         // Propagate the height consumed by floats placed within this container to the
