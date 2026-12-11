@@ -119,7 +119,9 @@ let file_like alt =
        [ "img"; "dsc"; "dscn"; "pxl"; "screenshot" ]
 
 let images_check =
-  Check.elements "a11y.images" [ images ] ~tags:[ "img"; "area"; "input" ] (fun c ->
+  Check.elements "a11y.images"
+    ~media:(Check.Screen "the PDF does not tag images with their alt text yet") [ images ]
+    ~tags:[ "img"; "area"; "input" ] (fun c ->
       let d = Ctx.dom c in
       let by_alt = Hashtbl.create 16 and order = ref [] in
       let visit i =
@@ -198,7 +200,9 @@ let control_tags =
 let named_by_tag = [ "dialog"; "iframe"; "progress"; "meter" ]
 
 let controls_check =
-  Check.each "a11y.controls" [ controls ] (fun c i ->
+  Check.each "a11y.controls"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ controls ]
+    (fun c i ->
       let d = Ctx.dom c in
       (* Cheap tests first: most elements are neither controls nor have a role. *)
       let by_tag = control_tags.(Tag.to_int (Dom.tag d i)) in
@@ -231,7 +235,9 @@ let nearest_table d i =
   up (Dom.parent d i)
 
 let relationships_check =
-  Check.each "a11y.relationships" [ relationships ] (fun c i ->
+  Check.each "a11y.relationships"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ relationships ]
+    (fun c i ->
       let d = Ctx.dom c in
       if (not (Dom.foreign d i)) && not (Dom.in_template d i) then begin
         if Dom.is d i t_label then begin
@@ -312,7 +318,9 @@ let number s =
 let is_aria k = String.length k > 5 && String.starts_with ~prefix:"aria-" k
 
 let aria_check =
-  Check.each "a11y.aria" [ aria ] (fun c i ->
+  Check.each "a11y.aria"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ aria ]
+    (fun c i ->
       let d = Ctx.dom c in
       let attrs = Dom.attrs d i in
       (* Only elements with an ARIA attribute or a role have anything to check. *)
@@ -410,7 +418,9 @@ let has_control d i =
 let not_controls = [ "a"; "area"; "label"; "details"; "option"; "body"; "html"; "form" ]
 
 let focus_check =
-  Check.elements "a11y.focus" [ focus ] (fun c ->
+  Check.elements "a11y.focus"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ focus ]
+    (fun c ->
       let d = Ctx.dom c in
       let autofocus = Hashtbl.create 4 in
       let visit i =
@@ -494,7 +504,9 @@ let lower s =
   if String.exists (fun c -> c >= 'A' && c <= 'Z') s then String.lowercase_ascii s else s
 
 let link_purpose_check =
-  Check.elements "a11y.link-purpose" [ link_purpose ] ~tags:[ "a"; "area" ] (fun c ->
+  Check.elements "a11y.link-purpose"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ link_purpose ]
+    ~tags:[ "a"; "area" ] (fun c ->
       let d = Ctx.dom c in
       let groups = Hashtbl.create 16 and order = ref [] in
       let visit i =

@@ -4,6 +4,10 @@
 
 type segment = { el : int; text : string; timed : bool }
 
+val written : Ctx.t -> segment list -> segment list
+(** The copy as its author wrote it: on paper, where a loop prints the same text on many pages, each
+    distinct text once; on screens, as it is. *)
+
 val segments :
   ?quotes:bool ->
   ?tables:bool ->

@@ -52,7 +52,7 @@ let rules = [ error; console; request; unverified ]
 let shown = 8
 
 let check =
-  Check.page "script.first-load" rules (fun c ->
+  Check.page "script.first-load" ~media:(Check.Screen "a printable has no scripts") rules (fun c ->
       match Styles.script c with
       | None -> ()
       | Some s ->

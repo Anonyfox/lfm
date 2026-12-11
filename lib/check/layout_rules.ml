@@ -208,7 +208,8 @@ let wide c v =
   end
 
 let overflow_check =
-  Check.page "layout.overflow" [ overflow ] (fun c ->
+  Check.page "layout.overflow" ~media:(Check.Screen "paper: printable.overflow, page by page")
+    [ overflow ] (fun c ->
       if Styles.available c then
         let d = Ctx.dom c in
         let over =
@@ -269,7 +270,11 @@ let on_first_screen m c v i =
   || (w > 2. && h > 2. && x < vw && x +. w > 0. && y < vh && y +. h > 0. && legible m c v i)
 
 let first_screen_check =
-  Check.page "layout.first-screen" [ first_screen ] (fun c ->
+  Check.page "layout.first-screen"
+    ~media:
+      (Check.Screen
+         "screens scroll in frames; paper is judged page by page (printable.overflow, \
+          printable.space, printable.safe-margin)") [ first_screen ] (fun c ->
       if Styles.available c then begin
         let d = Ctx.dom c in
         let n = Dom.length d in
@@ -323,7 +328,9 @@ let own_text d i =
   Buffer.contents b
 
 let small_check =
-  Check.page "layout.small-text" [ small_text ] (fun c ->
+  Check.page "layout.small-text"
+    ~media:(Check.Screen "paper: printable.text-size, with Text_size at 10 pt, 12 pt on the tablet")
+    [ small_text ] (fun c ->
       if Styles.available c then begin
         let d = Ctx.dom c in
         let n = Dom.length d in
@@ -469,7 +476,11 @@ let breaks (t : Lfm_native.Style.text) ~units ~compounds ~letters =
     @ List.filter (fun (s, _) -> before_ok s) compounds)
 
 let split_check =
-  Check.page "layout.split" [ split ] (fun c ->
+  Check.page "layout.split"
+    ~media:
+      (Check.Screen
+         "screens scroll in frames; paper is judged page by page (printable.overflow, \
+          printable.space, printable.safe-margin)") [ split ] (fun c ->
       if Styles.available c then begin
         let d = Ctx.dom c in
         let found = ref [] and seen = Hashtbl.create 8 in
@@ -538,7 +549,9 @@ let split_check =
 (* ── layout.broken-words: a word broken without its hyphen ── *)
 
 let broken_check =
-  Check.page "layout.broken-words" [ broken_words ] (fun c ->
+  Check.page "layout.broken-words"
+    ~media:(Check.Screen "paper: printable.broken-words, with Word_break") [ broken_words ]
+    (fun c ->
       if Styles.available c then begin
         let d = Ctx.dom c in
         let found = ref [] and seen = Hashtbl.create 8 in
@@ -654,7 +667,11 @@ let solid c v i =
 let fully_on_screen (vw, vh) (x, y, w, h) = x >= 0. && y >= 0. && x +. w <= vw && y +. h <= vh
 
 let covered_check =
-  Check.page "layout.covered" [ covered ] (fun c ->
+  Check.page "layout.covered"
+    ~media:
+      (Check.Screen
+         "screens scroll in frames; paper is judged page by page (printable.overflow, \
+          printable.space, printable.safe-margin)") [ covered ] (fun c ->
       if Styles.available c then begin
         let d = Ctx.dom c in
         let n = Dom.length d in
@@ -825,7 +842,8 @@ let report_empty c all =
            pinned parts."
 
 let empty_check =
-  Check.page "layout.empty" [ empty ] (fun c ->
+  Check.page "layout.empty" ~media:(Check.Screen "paper: printable.space, page by page") [ empty ]
+    (fun c ->
       (* A page whose scripts change it or respond to scrolling is judged as they leave each
          frame; one whose scripts do neither, as served. *)
       match Styles.script c with
@@ -1088,7 +1106,9 @@ let low_contrast =
       |> List.sort (fun (i, a) (j, b) -> compare (a.ratio, i, a.variant) (b.ratio, j, b.variant)))
 
 let contrast_check =
-  Check.page "layout.contrast" [ contrast ] (fun c ->
+  Check.page "layout.contrast"
+    ~media:(Check.Screen "paper: printable.contrast, with Contrast on the paper's ground")
+    [ contrast ] (fun c ->
       let d = Ctx.dom c in
       (* Each element once, at its lowest ratio (the list is lowest first). *)
       let seen = Hashtbl.create 8 in
@@ -1128,7 +1148,9 @@ let contrast_check =
 (* ── layout.unverified ── *)
 
 let unverified_check =
-  Check.page "layout.unverified" [ unverified ] (fun c ->
+  Check.page "layout.unverified"
+    ~media:(Check.Screen "paper: printable.unsupported, with Frames.unsupported") [ unverified ]
+    (fun c ->
       if Styles.available c then begin
         let d = Ctx.dom c in
         let n = Dom.length d in
@@ -1168,7 +1190,11 @@ let unverified_check =
 (* Scripts that reveal the heading: what the first screen lacks without them is this, not a page
    without a heading. *)
 let no_script_heading =
-  Check.page ~explains:headless "layout.no-script" [ no_script ] (fun c ->
+  Check.page ~explains:headless "layout.no-script"
+    ~media:
+      (Check.Screen
+         "screens scroll in frames; paper is judged page by page (printable.overflow, \
+          printable.space, printable.safe-margin)") [ no_script ] (fun c ->
       match Styles.script c with
       | Some { off = _, false; on = _, true; _ } ->
           Ctx.report c no_script
@@ -1178,7 +1204,11 @@ let no_script_heading =
       | _ -> ())
 
 let no_script_words =
-  Check.page "layout.no-script-words" [ no_script ] (fun c ->
+  Check.page "layout.no-script-words"
+    ~media:
+      (Check.Screen
+         "screens scroll in frames; paper is judged page by page (printable.overflow, \
+          printable.space, printable.safe-margin)") [ no_script ] (fun c ->
       match Styles.script c with
       | Some { off = off, _; on = on, _; _ } when on >= 40 && off * 2 < on ->
           Ctx.report c no_script

@@ -22,6 +22,14 @@ let refs =
        wrong one prints a blank number or a dead link. Give the target its id, or fix the \
        reference."
 
+let art =
+  Rule.define "printable.art" "The pictures the plan calls for are in the printable."
+    ~help:
+      "Errors when concept.md's Art line for the printable names pictures and no page holds one at \
+       least 20 mm on each side (an image or a drawing, not an icon or a rule). A product planned \
+       with art and shipped without it is the typed form buyers scroll past. Add the art where the \
+       Spark shows, the cover first, or decide Art: none: and why."
+
 let overflow =
   Rule.define "printable.overflow" "Everything on a page fits on its paper."
     ~help:

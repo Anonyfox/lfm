@@ -259,7 +259,21 @@ let segments ?(quotes = false) ?(tables = false) ?(furniture = true) ?(reasoned 
       List.rev !out
 
 (* The page's own copy as the copy rules read it, walked once per page for every rule that needs it. *)
-let page_segments = Ctx.Fact.v "copy.segments" (fun c -> segments (Ctx.dom c))
+(* The copy as written. On paper a loop prints the same text on many pages, written once: each
+   distinct text counts once, as the author wrote it. *)
+let written c segs =
+  if Ctx.paper c = None then segs
+  else
+    let seen = Hashtbl.create 64 in
+    List.filter
+      (fun s ->
+        (not (Hashtbl.mem seen s.text))
+        &&
+        (Hashtbl.replace seen s.text ();
+         true))
+      segs
+
+let page_segments = Ctx.Fact.v "copy.segments" (fun c -> written c (segments (Ctx.dom c)))
 
 (* Whether any element is under data-reason: justified copy is walked for only where there is some. *)
 let any_reasoned d =
@@ -304,7 +318,7 @@ let unexcused (h : Copy_engine.hit) =
   else None
 
 let engine_check =
-  Check.page "copy"
+  Check.page "copy" ~media:Check.Both
     (rules |> List.filter (fun r -> r != placeholder && r != actions && r != config))
     (fun c ->
       let d = Ctx.dom c in
@@ -360,7 +374,9 @@ let engine_check =
       List.iter
         (fun (b : Page.ban) ->
           let segs =
-            match b.scope with Some s -> Array.of_list (segments ~scope:s d) | None -> all
+            match b.scope with
+            | Some s -> Array.of_list (written c (segments ~scope:s d))
+            | None -> all
           in
           List.iter
             (fun (_, block, found) ->
@@ -368,69 +384,73 @@ let engine_check =
               Ctx.report c (ban_rule b) ~el:segs.(block).el message ~fix)
             (answered c (Copy_engine.bans [ b.ban ] (Array.map (fun s -> s.text) segs))))
         copy.bans;
-      (* Requirements: counted in the copy, or in the page's bytes. *)
-      List.iter
-        (fun (r : Page.require) ->
-          let count =
-            match r.target with
-            | Markup { what; before } -> (
-                let raw = (Ctx.page c).bytes in
-                let raw =
-                  match before with
-                  | Some at -> (
-                      let tag = match at with `Head -> "</head>" | `Body -> "</body>" in
-                      match Text.find (String.lowercase_ascii raw) tag with
-                      | Some k -> String.sub raw 0 k
-                      | None -> raw)
-                  | None -> raw
-                in
-                match what with
-                | `Snippet s | `Phrase s ->
-                    let rec n k acc =
-                      match Text.find ~from:k raw s with
-                      | Some j -> n (j + String.length s) (acc + 1)
-                      | None -> acc
-                    in
-                    if s = "" then 0 else n 0 0
-                | `Regex re -> (
-                    match Lfm_native.Regex.scan [ re ] [ raw ] with
-                    | Ok [| Ok [| ms |] |] -> List.length ms
-                    | _ -> 0))
-            | Copy { what; scope } ->
-                let segs =
-                  match scope with Some s -> Array.of_list (segments ~scope:s d) | None -> all
-                in
-                let ban =
-                  match what with
-                  | `Regex re -> { Copy_engine.phrase = ""; regex = re }
-                  | `Phrase p -> { phrase = p; regex = "" }
-                in
-                List.length
-                  (answered c (Copy_engine.bans [ ban ] (Array.map (fun s -> s.text) segs)))
-          in
-          let ok, expected =
-            match r.count with
-            | Exactly e -> (count = e, "exactly " ^ times e)
-            | Range { min; max = Some hi } ->
-                (count >= min && count <= hi, Printf.sprintf "between %d and %d times" min hi)
-            | Range { min; max = None } -> (count >= min, "at least " ^ times min)
-          in
-          if not ok then
-            let kind, entry =
+      (* Requirements: counted in the copy, or in the page's bytes; each page of the site holds them,
+         a printed document is none. *)
+      if Ctx.paper c = None then
+        List.iter
+          (fun (r : Page.require) ->
+            let count =
               match r.target with
-              | Copy { what = `Phrase p; _ } | Markup { what = `Phrase p; _ } -> ("phrase", p)
-              | Copy { what = `Regex x; _ } | Markup { what = `Regex x; _ } -> ("regex", x)
-              | Markup { what = `Snippet s; _ } -> ("snippet", s)
+              | Markup { what; before } -> (
+                  let raw = (Ctx.page c).bytes in
+                  let raw =
+                    match before with
+                    | Some at -> (
+                        let tag = match at with `Head -> "</head>" | `Body -> "</body>" in
+                        match Text.find (String.lowercase_ascii raw) tag with
+                        | Some k -> String.sub raw 0 k
+                        | None -> raw)
+                    | None -> raw
+                  in
+                  match what with
+                  | `Snippet s | `Phrase s ->
+                      let rec n k acc =
+                        match Text.find ~from:k raw s with
+                        | Some j -> n (j + String.length s) (acc + 1)
+                        | None -> acc
+                      in
+                      if s = "" then 0 else n 0 0
+                  | `Regex re -> (
+                      match Lfm_native.Regex.scan [ re ] [ raw ] with
+                      | Ok [| Ok [| ms |] |] -> List.length ms
+                      | _ -> 0))
+              | Copy { what; scope } ->
+                  let segs =
+                    match scope with
+                    | Some s -> Array.of_list (written c (segments ~scope:s d))
+                    | None -> all
+                  in
+                  let ban =
+                    match what with
+                    | `Regex re -> { Copy_engine.phrase = ""; regex = re }
+                    | `Phrase p -> { phrase = p; regex = "" }
+                  in
+                  List.length
+                    (answered c (Copy_engine.bans [ ban ] (Array.map (fun s -> s.text) segs)))
             in
-            Ctx.report c
-              (if r.error then required else wanted)
-              (Printf.sprintf "The project %s the %s %s %s on each page; this page has it %s."
-                 (if r.error then "requires" else "asks for")
-                 kind (Text.quote entry) expected (times count))
-              ~fix:
-                (if r.hint <> "" then r.hint
-                 else "Add or remove occurrences, or change copyRequires in lfm.json."))
-        copy.requires)
+            let ok, expected =
+              match r.count with
+              | Exactly e -> (count = e, "exactly " ^ times e)
+              | Range { min; max = Some hi } ->
+                  (count >= min && count <= hi, Printf.sprintf "between %d and %d times" min hi)
+              | Range { min; max = None } -> (count >= min, "at least " ^ times min)
+            in
+            if not ok then
+              let kind, entry =
+                match r.target with
+                | Copy { what = `Phrase p; _ } | Markup { what = `Phrase p; _ } -> ("phrase", p)
+                | Copy { what = `Regex x; _ } | Markup { what = `Regex x; _ } -> ("regex", x)
+                | Markup { what = `Snippet s; _ } -> ("snippet", s)
+              in
+              Ctx.report c
+                (if r.error then required else wanted)
+                (Printf.sprintf "The project %s the %s %s %s on each page; this page has it %s."
+                   (if r.error then "requires" else "asks for")
+                   kind (Text.quote entry) expected (times count))
+                ~fix:
+                  (if r.hint <> "" then r.hint
+                   else "Add or remove occurrences, or change copyRequires in lfm.json."))
+          copy.requires)
 
 (* ── copy.placeholder ── *)
 
@@ -517,7 +537,7 @@ let placeholders (texts : string array) =
         (List.init (Array.length texts) Fun.id)
 
 let placeholder_check =
-  Check.page "copy.placeholder" [ placeholder ] (fun c ->
+  Check.page "copy.placeholder" ~media:Check.Both [ placeholder ] (fun c ->
       let d = Ctx.dom c in
       let places =
         List.map (fun s -> (s.el, "text", s.text)) (Ctx.Fact.get c page_segments)
@@ -611,7 +631,9 @@ let rec trim_label s =
 let longest_generic = 3 * List.fold_left (fun m g -> max m (String.length g)) 0 generic
 
 let actions_check =
-  Check.elements "copy.actions" [ actions ] ~tags:[ "a"; "button"; "input"; "summary" ] (fun c ->
+  Check.elements "copy.actions"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ actions ]
+    ~tags:[ "a"; "button"; "input"; "summary" ] (fun c ->
       let d = Ctx.dom c in
       let seen = Hashtbl.create 4 in
       let visit i =

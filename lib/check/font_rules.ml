@@ -73,7 +73,9 @@ let rel d i token =
 let without_fragment u = match String.index_opt u '#' with Some k -> String.sub u 0 k | None -> u
 
 let check =
-  Check.page "perf.fonts" [ fonts ] (fun c ->
+  Check.page "perf.fonts"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ fonts ] (fun c ->
       (* Faces come from the styles: without them, a preloaded font has nothing to be held to. *)
       if Ctx.styles c = None then ()
       else
@@ -238,7 +240,9 @@ let check =
 (* ── perf.font-assets: the files themselves ── *)
 
 let assets_check =
-  Check.page "perf.font-assets" [ font_assets ] (fun c ->
+  Check.page "perf.font-assets"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ font_assets ] (fun c ->
       let seen = Hashtbl.create 4 in
       let files =
         List.concat_map
@@ -304,7 +308,9 @@ let assets_check =
 (* What a first family lacks, from the layout (Lfm_native.Style.glyphs): one finding per family and
    the font that draws instead, naming the characters and the first elements. *)
 let glyphs_check =
-  Check.page "layout.glyphs" [ glyphs ] (fun c ->
+  Check.page "layout.glyphs"
+    ~media:(Check.Screen "paper: printable.fonts, with Glyph_gaps, reports layout.glyphs as well")
+    [ glyphs ] (fun c ->
       match Ctx.styles c with
       | None -> ()
       | Some st ->

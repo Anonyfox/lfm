@@ -27,7 +27,8 @@ is the typical printable: the plan comes from what buyers wrote, like the page's
 3. **Every top-level `<section>` is one page.** Nothing outside a section prints; lfm writes the
    document around the template.
 4. **Own or licensed only.** Your own art and SVG, fonts under the OFL in the printable's folder, no
-   characters, brands or franchise names (describe the game instead).
+   characters, brands or franchise names (describe the game instead). Licensed art keeps its licence
+   text beside it in `licenses/`.
 5. **Promise only what the files hold.** Page counts, papers and parts in the listing and on the sales
    page come from the build; lfm writes them into every store guide.
 6. **Ask the owner** for the price, the shop name and anything only they can decide. Never invent
@@ -62,6 +63,15 @@ deliverables/printable/
   paper times each variant value is one edition and one PDF.
 - The name is the page's `title` unless `name` is set; the language is the page's; `seller.name` in the
   page or site config is printed as the author.
+
+## Art
+
+The plan's `Art:` line decides the pictures; lfm holds the printable to it (`printable.art`) and a
+shop listing to declaring AI-made pictures. Draw from the Spark: the objects of the buyer's world, the
+ones the voices name, never generic icons. One hand throughout: one stroke weight, the Palette's ink,
+the same level of detail, so the art reads as one product with the Device. Drawn as SVG, keep shapes
+few and deliberate and look at them at print size on the sheets; generated or raster art needs 300
+dpi as printed. The ink-saving edition keeps line art and drops large fills.
 
 ## The template
 

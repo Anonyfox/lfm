@@ -1637,7 +1637,7 @@ let analyse c =
     Array.init n (fun i ->
         (not (Dom.in_template d i))
         && (not (Dom.closed d i))
-        && List.exists (fun v -> Styles.rendered c v i) Styles.all)
+        && List.exists (fun v -> Styles.rendered c v i) (Styles.variants c))
   in
   let same v k =
     let rec go i = i >= n || (Styles.row c v i = Styles.row c k i && go (i + 1)) in
@@ -1647,7 +1647,7 @@ let analyse c =
     List.rev
       (List.fold_left
          (fun kept v -> if List.exists (same v) kept then kept else v :: kept)
-         [] Styles.all)
+         [] (Styles.variants c))
   in
   let a =
     {
@@ -1700,7 +1700,7 @@ let facts = Ctx.Fact.v "design" analyse
 let kinds l = String.concat ", " (List.sort_uniq compare l)
 
 let check =
-  Check.page "design" rules (fun c ->
+  Check.page "design" ~media:Check.Both rules (fun c ->
       if Styles.available c then begin
         let f = Ctx.Fact.get c facts in
         List.iter

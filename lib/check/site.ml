@@ -91,6 +91,7 @@ type summary = {
   prose : string * (string * Diagnostic.location) list;
       (** The page's language and its own copy, block by block: what copy.machine reads. *)
   lighthouse : Lighthouse.scores;  (** The four Lighthouse scores, and the metrics. *)
+  printed : bool;  (** A printed document: one edition of a printable. *)
 }
 
 (* Sentences as Go lfm split them for the site: runs up to . ! ? or a line break. *)
@@ -135,7 +136,7 @@ let sentence_key s =
 
 let copy_summary c =
   let d = Ctx.dom c in
-  let segs = Copy_rules.segments ~furniture:false d in
+  let segs = Copy_rules.written c (Copy_rules.segments ~furniture:false d) in
   let blocks =
     List.map (fun (s : Copy_rules.segment) -> (s.text, Ctx.location c (Some s.el))) segs
   in
@@ -242,7 +243,8 @@ let summarize c =
   in
   {
     file = page.file;
-    lighthouse = Lighthouse.scores c;
+    lighthouse = (if Ctx.paper c <> None then Lighthouse.none else Lighthouse.scores c);
+    printed = Ctx.paper c <> None;
     level = page.level;
     indexable = (not robots) && not (error_page page.file);
     title;
@@ -418,7 +420,10 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
             add
               (report s triplets at
                  (triplet_message ~total
-                    ~scope:(if pages = 1 then "this page" else Printf.sprintf "%d pages" pages)
+                    ~scope:
+                      (if pages > 1 then Printf.sprintf "%d pages" pages
+                       else if s.printed then "this printable"
+                       else "this page")
                     ~limit:(10 * pages) t)
                  ~fix:triplet_fix))
           s.triplet)

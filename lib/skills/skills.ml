@@ -53,9 +53,11 @@ let data ~version =
     ( ".Printable.Papers",
       String.concat ", "
         (List.map (fun (p : Lfm_printable.Edition.paper) -> p.key) Lfm_printable.Edition.papers) );
-    (".Printable.PaperText", Json.shortest_float (Lfm_printable.Layout.min_text_pt ~digital:false));
-    (".Printable.TabletText", Json.shortest_float (Lfm_printable.Layout.min_text_pt ~digital:true));
-    (".Printable.Line", Json.shortest_float Lfm_printable.Layout.min_line_pt);
+    ( ".Printable.PaperText",
+      Json.shortest_float (Lfm_printable.Paper_checks.min_text_pt ~digital:false) );
+    ( ".Printable.TabletText",
+      Json.shortest_float (Lfm_printable.Paper_checks.min_text_pt ~digital:true) );
+    (".Printable.Line", Json.shortest_float Lfm_printable.Paper_checks.min_line_pt);
     (".Printable.MaxImages", string_of_int Lfm_printable.Listing.max_images);
     (".Deliver.MinPath", string_of_int Lfm_deliver.Path.min_length);
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);

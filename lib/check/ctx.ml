@@ -6,7 +6,7 @@ type t = {
   page : Page.t;
   dom : Dom.t;
   styles : Lfm_native.Style.doc option;
-  mutable found : Diagnostic.t list;
+  mutable found : (Diagnostic.t * int option) list;
   mutable facts : binding array;
 }
 
@@ -36,6 +36,7 @@ let make (page : Page.t) =
           ] )
     | s -> (s, [])
   in
+  let found = List.map (fun d -> (d, None)) found in
   { page; dom; styles; found; facts = Array.make (Atomic.get defined) Empty }
 
 let page c = c.page
@@ -48,7 +49,12 @@ let location c el =
   match el with
   | None -> Diagnostic.file c.page.file
   | Some i ->
-      let (a : Lfm_html.Html.at) = Dom.at c.dom i in
+      (* An element without a line of its own (one the parser implied) is where its parent is. *)
+      let rec written i =
+        let (a : Lfm_html.Html.at) = Dom.at c.dom i in
+        if a.line > 0 || Dom.parent c.dom i < 0 then a else written (Dom.parent c.dom i)
+      in
+      let a = written i in
       let file = if a.file = "" then c.page.file else a.file in
       if a.line > 0 then Diagnostic.file ~line:a.line file else Diagnostic.file file
 
@@ -57,9 +63,7 @@ let report c r ?el what ~fix =
   | Some Page.Off -> ()
   | l ->
       let severity = match l with Some (Page.On s) -> Some s | _ -> None in
-      c.found <- Rule.report r ?severity ~at:(location c el) what ~fix :: c.found
-
-let findings c = List.rev c.found
+      c.found <- (Rule.report r ?severity ~at:(location c el) what ~fix, el) :: c.found
 
 module Fact = struct
   type ctx = t
@@ -93,6 +97,109 @@ module Fact = struct
         c.facts.(f.slot) <- Value (f.id, v);
         v
 end
+
+let paper c = c.page.paper
+
+(* "page 3", "pages 3–5", "pages 2, 4 and 7". *)
+let pages_text ps =
+  let ps = List.sort_uniq compare ps in
+  let rec runs = function
+    | [] -> []
+    | x :: rest -> (
+        match runs rest with (a, b) :: more when a = x + 1 -> (x, b) :: more | r -> (x, x) :: r)
+  in
+  let one (a, b) =
+    if a = b then string_of_int a
+    else if b = a + 1 then Printf.sprintf "%d, %d" a b
+    else Printf.sprintf "%d–%d" a b
+  in
+  match runs ps with
+  | [ (a, b) ] when a = b -> "page " ^ string_of_int a
+  | rs when List.length rs > 4 ->
+      Printf.sprintf "%d pages from %d to %d" (List.length ps) (List.hd ps)
+        (List.nth ps (List.length ps - 1))
+  | rs -> (
+      let parts = List.map one rs in
+      match List.rev parts with
+      | [ p ] -> "pages " ^ p
+      | last :: rest -> "pages " ^ String.concat ", " (List.rev rest) ^ " and " ^ last
+      | [] -> "")
+
+(* Each element's printed page (0-based), -1 outside every page or on a screen. *)
+let page_of_fact =
+  Fact.v "page_of" @@ fun c ->
+  let n = Dom.length c.dom in
+  let pages = Array.make n (-1) in
+  (match c.page.paper with
+  | Some p ->
+      Array.iteri
+        (fun k s ->
+          if s >= 0 && s < n then
+            for i = s to Dom.last c.dom s do
+              pages.(i) <- k
+            done)
+        p.sections
+  | None -> ());
+  pages
+
+let page_of c = Fact.get c page_of_fact
+
+(* A fix with its numbers left out: findings that ask for the same fix are one finding about other
+   data, as a loop prints it ("an image of 1200 px across", "of 900 px"). *)
+let remedy fix =
+  let b = Buffer.create (String.length fix) in
+  String.iteri
+    (fun i ch ->
+      match ch with
+      | '0' .. '9' ->
+          if i = 0 || not (match fix.[i - 1] with '0' .. '9' -> true | _ -> false) then
+            Buffer.add_char b '0'
+      | ch -> Buffer.add_char b ch)
+    fix;
+  Buffer.contents b
+
+(* On paper, a template line in a loop prints on many pages and is fixed once: one finding per rule,
+   line and fix, naming its pages, and how many more like it the line printed. *)
+let grouped c found =
+  let pages = page_of c in
+  let groups = Hashtbl.create 16 and order = ref [] in
+  List.iter
+    (fun ((d : Diagnostic.t), el) ->
+      let k = (d.rule, d.location, remedy d.fix) in
+      let page =
+        match el with Some i when i >= 0 && i < Array.length pages -> pages.(i) | _ -> -1
+      in
+      let ps0 = if page >= 0 then [ page + 1 ] else [] in
+      match Hashtbl.find_opt groups k with
+      | Some (first, messages, ps) ->
+          Hashtbl.replace groups k
+            ( first,
+              (if List.mem d.message messages then messages else d.message :: messages),
+              ps0 @ ps )
+      | None ->
+          order := k :: !order;
+          Hashtbl.replace groups k (d, [ d.message ], ps0))
+    found;
+  List.rev_map
+    (fun k ->
+      let (d : Diagnostic.t), messages, ps = Hashtbl.find groups k in
+      let base =
+        if String.ends_with ~suffix:"." d.message then
+          String.sub d.message 0 (String.length d.message - 1)
+        else d.message
+      in
+      let more =
+        match List.length messages - 1 with
+        | 0 -> ""
+        | k -> Printf.sprintf "; %d more like it from this line" k
+      in
+      let on = if ps = [] then "" else Printf.sprintf " (%s)" (pages_text ps) in
+      if more = "" && on = "" then d else { d with message = base ^ more ^ on ^ "." })
+    !order
+
+let findings c =
+  let found = List.rev c.found in
+  match c.page.paper with Some _ -> grouped c found | None -> List.map fst found
 
 (* ── Where the page is: what its references resolve against ── *)
 
@@ -173,3 +280,14 @@ let%test "a finding lands at the element's file and line, else the page's; level
   && findings off = []
   && (not (enabled off rule))
   && List.map (fun (d : Diagnostic.t) -> d.severity) (findings up) = [ Severity.Error ]
+
+let%test "on paper, findings merge when they ask for the same fix, numbers aside" =
+  remedy "Use an image of 1200 px across or more." = remedy "Use an image of 900 px across or more."
+  && remedy "Set the text in a typeface the concept declares."
+     <> remedy "Use a colour of the concept's Palette."
+
+let%test "pages as findings name them" =
+  pages_text [ 3 ] = "page 3"
+  && pages_text [ 3; 4; 5 ] = "pages 3–5"
+  && pages_text [ 2; 4; 7 ] = "pages 2, 4 and 7"
+  && pages_text (List.init 52 (fun k -> 4 + (2 * k))) = "52 pages from 4 to 106"

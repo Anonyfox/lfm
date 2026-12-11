@@ -160,10 +160,16 @@ let%test "lfm rules never offers to switch off a fixed rule" =
   | Some (`Assoc f) -> List.assoc_opt "fixed" f = Some (`Bool true)
   | _ -> false
 
-let%test "a page check shared with printables names a printable rule that exists" =
+let%test "a check that leaves paper to another rule names a rule that exists" =
   let exists id =
     match Rule_id.of_string id with Ok id -> Rule.find id <> None | Error _ -> false
   in
   List.for_all
-    (fun (_, m) -> match m with Lfm_check.Catalogue.Shared { rule; _ } -> exists rule | _ -> true)
-    Lfm_check.Catalogue.media
+    (fun (c : Lfm_check.Check.t) ->
+      match c.media with
+      | Lfm_check.Check.Screen why when String.starts_with ~prefix:"paper: " why ->
+          let rest = String.sub why 7 (String.length why - 7) in
+          let id = List.hd (String.split_on_char ',' (List.hd (String.split_on_char ' ' rest))) in
+          exists id
+      | _ -> true)
+    Lfm_check.Catalogue.checks

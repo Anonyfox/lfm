@@ -3,8 +3,7 @@
    not apply; its language is the one given, else German or English by their function words. *)
 open Lfm_base
 
-let check_blocks ?lang ?(copy = Page.no_copy) ?(justified = [])
-    (blocks : (string * Diagnostic.location) list) =
+let check_blocks ?lang ?(copy = Page.no_copy) (blocks : (string * Diagnostic.location) list) =
   let blocks = Array.of_list blocks in
   let texts = Array.map fst blocks in
   let lang =
@@ -30,19 +29,6 @@ let check_blocks ?lang ?(copy = Page.no_copy) ?(justified = [])
           :: !found;
         []);
   (* The project's bans; one scoped to a page's selector has no meaning outside its page. *)
-  (* Copy whose author documented a reason: only what no reason excuses. *)
-  (if justified <> [] then
-     let j = Array.of_list justified in
-     match Copy_engine.analyze ~lang (Array.map fst j) with
-     | Ok hs ->
-         List.iter
-           (fun (h : Copy_engine.hit) ->
-             Option.iter
-               (fun (r, message, fix) ->
-                 found := Rule.report r ~at:(snd j.(h.block)) message ~fix :: !found)
-               (Copy_rules.unexcused h))
-           hs
-     | Error _ -> ());
   List.iter
     (fun (b : Page.ban) ->
       if b.scope = None then

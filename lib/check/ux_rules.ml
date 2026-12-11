@@ -89,7 +89,9 @@ let form_owner c i =
     up (Dom.parent d i)
 
 let forms_check =
-  Check.each "ux.forms" [ forms ] ~tags:[ "button"; "input" ] (fun c i ->
+  Check.each "ux.forms"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ forms ]
+    ~tags:[ "button"; "input" ] (fun c i ->
       let d = Ctx.dom c in
       if not (Dom.in_template d i) then begin
         let report m fix = Ctx.report c forms ~el:i m ~fix in
@@ -147,7 +149,9 @@ let forms_check =
 (* ── ux.disclosures and ux.summary ── *)
 
 let details_check =
-  Check.each "ux.disclosures details" [ disclosures; summary ] ~tags:[ "details" ] (fun c i ->
+  Check.each "ux.disclosures details"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced")
+    [ disclosures; summary ] ~tags:[ "details" ] (fun c i ->
       let d = Ctx.dom c in
       if not (Dom.in_template d i) then begin
         let rec summaries k acc =
@@ -170,7 +174,9 @@ let details_check =
       end)
 
 let commands_check =
-  Check.each "ux.disclosures commands" [ disclosures ] ~tags:[ "button" ] (fun c i ->
+  Check.each "ux.disclosures commands"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ disclosures ]
+    ~tags:[ "button" ] (fun c i ->
       let d = Ctx.dom c in
       if Dom.has d i "commandfor" && not (Dom.in_template d i) then
         match A11y.target c (attr d i "commandfor") with
@@ -199,7 +205,9 @@ let commands_check =
 (* ── ux.media ── *)
 
 let media_check =
-  Check.each "ux.media" [ media ] ~tags:[ "audio"; "video" ] (fun c i ->
+  Check.each "ux.media"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ media ]
+    ~tags:[ "audio"; "video" ] (fun c i ->
       let d = Ctx.dom c in
       if Dom.has d i "autoplay" && (not (Dom.has d i "muted")) && not (Dom.in_template d i) then
         Ctx.report c media ~el:i

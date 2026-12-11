@@ -64,6 +64,15 @@ type shipped = {
 }
 (** A file the page loads, as it ships. *)
 
+type paper = {
+  label : string;  (** The edition, as findings name it: ["A4 · color"]. *)
+  digital : bool;  (** For a tablet, not for paper. *)
+  sections : int array;  (** Each printed page's top-level section, by element index. *)
+  files : (string * string) list;  (** What the document loads: each URL with its path on disk. *)
+  pictures : bool;  (** Its plan calls for pictures. *)
+}
+(** A printed document: one edition of a printable, its pages fixed-size sections. *)
+
 type t = {
   file : string;
       (** The page's template, or the file [lfm check] reads: where a finding goes when its element
@@ -91,6 +100,7 @@ type t = {
       (** A file the page loads, by its absolute URL: its size, and a raster's pixels. *)
   copy : copy;  (** A rule's configured level; [None]: its default. *)
   concept : concept option;  (** Its concept's decisions, once the page is built from it. *)
+  paper : paper option;  (** When it is printed, not shown on screens. *)
 }
 
 val v :
@@ -106,6 +116,7 @@ val v :
   ?shipped:(string -> shipped option) ->
   ?copy:copy ->
   ?concept:concept ->
+  ?paper:paper ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->

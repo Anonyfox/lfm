@@ -149,15 +149,15 @@ let%test "one walk dispatches each element to the checks that asked for it, in o
   let e =
     plan
       [
-        Check.each "links" [ r ] ~tags:[ "a" ] (fun c i ->
+        Check.each "links" ~media:Check.Both [ r ] ~tags:[ "a" ] (fun c i ->
             Ctx.report c r ~el:i ("a " ^ Dom.text (Ctx.dom c) i) ~fix:"f");
-        Check.elements "count" [ r ] (fun c ->
+        Check.elements "count" ~media:Check.Both [ r ] (fun c ->
             let n = ref 0 in
             {
               visit = (fun _ -> incr n);
               finish = (fun () -> Ctx.report c r (string_of_int !n) ~fix:"f");
             });
-        Check.page "whole" [ r ] (fun c -> Ctx.report c r "page" ~fix:"f");
+        Check.page "whole" ~media:Check.Both [ r ] (fun c -> Ctx.report c r "page" ~fix:"f");
       ]
   in
   messages (run e (page "<a>1</a><p><a>2</a></p>")) = [ "a 1"; "a 2"; "6"; "page" ]
@@ -168,8 +168,8 @@ let%test "a check whose rules are all off does not start; one with a rule on doe
   let e =
     plan
       [
-        Check.page "off" [ a ] (fun _ -> started := "off" :: !started);
-        Check.page "mixed" [ a; b ] (fun _ -> started := "mixed" :: !started);
+        Check.page "off" ~media:Check.Both [ a ] (fun _ -> started := "off" :: !started);
+        Check.page "mixed" ~media:Check.Both [ a; b ] (fun _ -> started := "mixed" :: !started);
       ]
   in
   let level id = if id = Rule.id a then Some Page.Off else None in
@@ -181,8 +181,9 @@ let%test "a failing check is one lfm.internal finding; the others still report" 
   let e =
     plan
       [
-        Check.each "boom" [ r ] ~tags:[ "p" ] (fun _ _ -> failwith "bug");
-        Check.each "fine" [ r ] ~tags:[ "p" ] (fun c i -> Ctx.report c r ~el:i "ok" ~fix:"f");
+        Check.each "boom" ~media:Check.Both [ r ] ~tags:[ "p" ] (fun _ _ -> failwith "bug");
+        Check.each "fine" ~media:Check.Both [ r ] ~tags:[ "p" ] (fun c i ->
+            Ctx.report c r ~el:i "ok" ~fix:"f");
       ]
   in
   match run e (page "<p>1<p>2") with
@@ -193,11 +194,17 @@ let%test "a failing check is one lfm.internal finding; the others still report" 
 
 let%test "checks are named once; their tags exist" =
   let r = rule "test.engine-names" in
-  (match plan [ Check.page "x" [ r ] ignore; Check.page "x" [ r ] ignore ] with
+  (match
+     plan
+       [
+         Check.page "x" ~media:Check.Both [ r ] ignore;
+         Check.page "x" ~media:Check.Both [ r ] ignore;
+       ]
+   with
     | exception Invalid_argument _ -> true
     | _ -> false)
   &&
-  match Check.each "t" [ r ] ~tags:[ "dvi" ] (fun _ _ -> ()) with
+  match Check.each "t" ~media:Check.Both [ r ] ~tags:[ "dvi" ] (fun _ _ -> ()) with
   | exception Invalid_argument _ -> true
   | _ -> false
 
@@ -206,7 +213,7 @@ let%test "pages run in parallel give what they give in turn [budget 300ms: pool 
   let e =
     plan
       [
-        Check.each "p" [ r ] ~tags:[ "p" ] (fun c i ->
+        Check.each "p" ~media:Check.Both [ r ] ~tags:[ "p" ] (fun c i ->
             Ctx.report c r ~el:i (Dom.text (Ctx.dom c) i) ~fix:"f");
       ]
   in

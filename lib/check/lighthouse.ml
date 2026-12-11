@@ -1184,8 +1184,19 @@ let scores_fact =
 
 let scores c = Ctx.Fact.get c scores_fact
 
+let none =
+  {
+    performance = None;
+    accessibility = None;
+    best_practices = None;
+    seo = None;
+    metrics = None;
+    audits = [];
+  }
+
 let check =
-  Check.page "lighthouse" rules (fun c ->
+  Check.page "lighthouse"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") rules (fun c ->
       (match (scores c).metrics with
       | Some m ->
           List.iter

@@ -170,7 +170,9 @@ let stripe_checkout href =
 let contains_any s words = List.exists (Text.contains s) words
 
 let legal_check =
-  Check.elements "commerce.legal" [ legal ] ~tags:[ "a" ] (fun c ->
+  Check.elements "commerce.legal"
+    ~media:(Check.Screen "checkout and legal pages belong to the page that sells it") [ legal ]
+    ~tags:[ "a" ] (fun c ->
       let d = Ctx.dom c in
       let sells = ref ((Ctx.page c).offers <> []) in
       let privacy = ref false and imprint = ref false and links = ref [] in
@@ -215,8 +217,9 @@ let legal_check =
 (* ── Checkout links on the page ── *)
 
 let checkout_check =
-  Check.page "commerce.checkout" [ checkout; payment_link; discovery; structured_data; offer_data ]
-    (fun c ->
+  Check.page "commerce.checkout"
+    ~media:(Check.Screen "checkout and legal pages belong to the page that sells it")
+    [ checkout; payment_link; discovery; structured_data; offer_data ] (fun c ->
       let d = Ctx.dom c in
       let offers = (Ctx.page c).offers in
       let by_identity = Hashtbl.create 4 in

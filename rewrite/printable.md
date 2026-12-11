@@ -145,10 +145,11 @@ JPEGs through libjpeg-turbo, the editions checked in parallel).
 
 ## 6. Checks
 
-All on every build. An error stops the publish; a warning is shown. The `printable.*` rules below
-share their detectors with the page's rules (design 12, addition 4); the page's own rules that hold on
-paper (copy, design, content model, references, `layout.glyphs`) run on the first edition under their
-own IDs, once per template line.
+All on every build, on every edition, as engine checks on a printed page (design 12, addition 4).
+An error stops the publish; a warning is shown. The `printable.*` rules below share their detectors
+with the page's rules; the page's own rules that hold on paper (copy, design, content model,
+references, `layout.glyphs`) run beside them under their own IDs. A finding comes once per rule,
+template line and fix, naming its pages.
 
 Errors: what would print wrong.
 - The template or a generator fails; a limit is hit; a data file is not JSON.
@@ -159,6 +160,8 @@ Errors: what would print wrong.
 - A `page-ref` or `#id` link to an id that does not exist (as written or percent-decoded); an id used
   twice, empty or with spaces.
 - A raster image below 150 dpi at its printed size.
+- The concept's Art line plans pictures and no page holds one at least 20 mm on each side
+  (`printable.art`).
 - Text below 10 pt on paper or 12 pt on the tablet; a line thinner than 0.5 pt or lighter than 35 % grey.
   The floor holds for all text, labels, table headers and footers included (owner, 2026-12-10).
 - The written PDF disagrees with the layout: page count, page size, or its rendering.

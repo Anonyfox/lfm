@@ -41,6 +41,9 @@ val metric_results : Lfm_native.Style.metrics -> metric_result list
 
 val scores : Ctx.t -> scores
 
+val none : scores
+(** No score: what a printed document has, which no browser loads. *)
+
 val log_normal : p10:float -> median:float -> float -> float
 (** Lighthouse's metric score: 1 down to 0 along a log-normal curve, 0.9 at [p10], 0.5 at the
     median. *)

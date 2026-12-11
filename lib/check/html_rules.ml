@@ -273,7 +273,9 @@ let declared d i =
       | _ -> None)
 
 let doctype_check =
-  Check.page "html.document doctype" [ document ] (fun c ->
+  Check.page "html.document doctype"
+    ~media:(Check.Screen "lfm writes a printable's document, its charset and its head") [ document ]
+    (fun c ->
       let doctypes =
         List.filter_map
           (function Lfm_html.Html.Doctype t -> Some t | _ -> None)
@@ -294,7 +296,9 @@ let doctype_check =
               ~fix:"Keep one <!doctype html>, at the very start.")
 
 let encoding_check =
-  Check.elements "html.document encoding" [ document; charset ] ~tags:[ "meta" ] (fun c ->
+  Check.elements "html.document encoding"
+    ~media:(Check.Screen "lfm writes a printable's document, its charset and its head")
+    [ document; charset ] ~tags:[ "meta" ] (fun c ->
       let d = Ctx.dom c in
       let seen = ref [] in
       {
@@ -336,7 +340,7 @@ let encoding_check =
 (* ── html.content-model ── *)
 
 let content_check =
-  Check.elements "html.content-model" [ content_model ] (fun c ->
+  Check.elements "html.content-model" ~media:Check.Both [ content_model ] (fun c ->
       let d = Ctx.dom c in
       let near = Array.init 6 (fun _ -> Scope.create d) in
       let template = near.(0) and form = near.(1) and label = near.(2) and a = near.(3) in
@@ -426,7 +430,10 @@ let content_check =
 let short = Ids.short
 
 let ids_check =
-  Check.elements "html.ids" [ ids ] (fun c ->
+  Check.elements "html.ids"
+    ~media:
+      (Check.Screen "paper: printable.refs judges ids with Ids at build, where page-refs resolve")
+    [ ids ] (fun c ->
       let d = Ctx.dom c in
       let seen = Ids.seen () in
       {
@@ -481,7 +488,7 @@ let tokens s =
     (String.split_on_char ' ' (String.map (fun c -> if space c then ' ' else c) s))
 
 let references_check =
-  Check.elements "html.references" [ references ] (fun c ->
+  Check.elements "html.references" ~media:Check.Both [ references ] (fun c ->
       let d = Ctx.dom c in
       let ids = Hashtbl.create 64 and refs = ref [] in
       {
@@ -516,7 +523,8 @@ let references_check =
 (* ── html.json ── *)
 
 let json_check =
-  Check.each "html.json" [ json ] ~tags:[ "script" ] (fun c i ->
+  Check.each "html.json" ~media:(Check.Screen "a printable has no scripts") [ json ]
+    ~tags:[ "script" ] (fun c i ->
       let d = Ctx.dom c in
       match Dom.attr d i "type" with
       | Some t -> (

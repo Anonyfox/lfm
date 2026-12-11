@@ -87,8 +87,8 @@ let print ~file ~files ~lang ~seller ~listing (built : Build.t) =
         let paper =
           {
             Lfm_native.Print.px =
-              ( int_of_float (Float.ceil (p.width *. Layout.px_per_mm)),
-                int_of_float (Float.ceil (p.height *. Layout.px_per_mm)) );
+              ( int_of_float (Float.ceil (p.width *. Paper_checks.px_per_mm)),
+                int_of_float (Float.ceil (p.height *. Paper_checks.px_per_mm)) );
             pt = (p.width *. 72. /. 25.4, p.height *. 72. /. 25.4);
           }
         in
@@ -154,7 +154,7 @@ let print ~file ~files ~lang ~seller ~listing (built : Build.t) =
                            (Printf.sprintf
                               "The PDF shows %s otherwise than it was checked (up to %.1f %% of a \
                                page)."
-                              (Layout.pages_text (List.map snd worst))
+                              (Lfm_check.Ctx.pages_text (List.map snd worst))
                               (100. *. List.fold_left (fun a (s, _) -> Float.max a s) 0. worst))
                            ~fix:
                              "Do without filters, masks and background patterns on those pages, or \
@@ -209,26 +209,6 @@ let across ~file (editions : Build.edition list) =
    so a rule set to warn does not hold the PDFs back. *)
 let leveled (i : Build.input) = Lfm_check.Page.leveled (Lfm_check.Catalogue.levels i.rules)
 
-(* Findings of the page's checks, one per rule and template line: a line in a loop prints on many
-   pages, and is fixed once. *)
-let by_line (fs : Diagnostic.t list) =
-  let groups = Hashtbl.create 16 and order = ref [] in
-  List.iter
-    (fun (d : Diagnostic.t) ->
-      let k = (d.rule, d.location) in
-      match Hashtbl.find_opt groups k with
-      | Some (first, n) -> Hashtbl.replace groups k (first, n + 1)
-      | None ->
-          order := k :: !order;
-          Hashtbl.replace groups k (d, 1))
-    fs;
-  List.rev_map
-    (fun k ->
-      let (d : Diagnostic.t), n = Hashtbl.find groups k in
-      if n = 1 then d
-      else { d with message = Printf.sprintf "%s %d more from this line." d.message (n - 1) })
-    !order
-
 let make_fresh ~par (i : Build.input) =
   let leveled = leveled i in
   let built = Build.build ~par i in
@@ -237,7 +217,7 @@ let make_fresh ~par (i : Build.input) =
   else
     let file = Filename.concat i.dir Build.file in
     let files = Layout.files ~dir:i.dir ~components:i.components in
-    match Layout.lay_out ~par ~file ~files built.editions with
+    match Layout.lay_out ~par ?look:i.look ~copy:i.copy ~file ~files built.editions with
     | Error why ->
         {
           built;
@@ -254,22 +234,20 @@ let make_fresh ~par (i : Build.input) =
               ];
         }
     | Ok (laid, repairs) ->
+        (* Every edition through the checks that hold on paper, the page's and the printable's,
+           copy included; the first also through what the site rules read of a whole page
+           (triplets, copy.machine), as the editions' words are the same. *)
         let per =
           Lfm_par.map ~heavy:true par
-            (fun (l : Layout.laid) -> Layout.check ?look:i.look ~file ~files l)
+            (fun (l : Layout.laid) -> Lfm_check.Engine.run_ctx Paper_checks.engine l.page)
             laid
         in
-        (* The copy rules on the prose and the page's checks that hold on paper, as on the page
-           that sells it: on the first edition, as the editions' words and markup are the same and
-           the first is the one in colour. *)
         let copy =
-          match laid with
-          | l :: _ ->
-              let prose, justified = Layout.prose ~file l in
-              Lfm_check.Text_check.check_blocks ~lang:i.lang ~copy:i.copy ~justified prose
-              @ by_line (Lfm_check.Engine.run Lfm_check.Catalogue.paper_engine l.page)
+          match per with
+          | (_, ctx) :: _ -> Lfm_check.Site.check [ Lfm_check.Site.summarize ctx ]
           | [] -> []
         in
+        let per = List.map fst per in
         let findings =
           leveled
             (built.findings @ repairs @ across ~file built.editions
@@ -426,7 +404,7 @@ let%test
 
 let%test
     "the printable's prose gets the page's copy rules under their own IDs: tells, placeholders, \
-     the project's bans; a form's table is no prose" =
+     the project's bans, as on the page that sells it" =
   let copy =
     {
       Lfm_check.Page.no_copy with
@@ -500,6 +478,7 @@ let%test
     {
       Build.families = [ "Atkinson Hyperlegible, sans-serif" ];
       colors = Lfm_palette.Color.parse "#1d4e89";
+      art = None;
     }
   in
   let got =
@@ -599,8 +578,8 @@ let%test
   (* One per rule and template line: the three cards are written on one line. *)
   List.filter (String.starts_with ~prefix:"design.emoji") (found ~css src)
   = [
-      "design.emoji: Emoji 🥗 in <h3> \"🥗 Plan\": emoji as interface decoration reads as generated. \
-       2 more from this line.";
+      "design.emoji: Emoji 🥗 in <h3> \"🥗 Plan\": emoji as interface decoration reads as generated; \
+       2 more like it from this line (page 1).";
     ]
   && List.for_all
        (fun r -> List.mem r sloppy)
@@ -614,6 +593,28 @@ let%test
   && not
        (List.mem "design.gradient-text"
           (rules {|<section><h1 data-reason="R3: the brand's wordmark">Meal Planner</h1></section>|}))
+
+let%test "a printable whose plan names pictures holds one at least 20 mm across; none: holds none" =
+  let look art = { Build.families = []; colors = []; art = Some art } in
+  let art src =
+    List.filter (String.starts_with ~prefix:"printable.art") (found ~look:(look Build.Drawn) src)
+  in
+  let drawing mm =
+    Printf.sprintf
+      {|<section><h1>Plan</h1><svg viewBox="0 0 10 10" style="width:%dmm;height:%dmm"><circle cx="5" cy="5" r="4"/></svg></section>|}
+      mm mm
+  in
+  art "<section><h1>Plan</h1><p>Only words.</p></section>"
+  = [
+      "printable.art: concept.md's Art line plans pictures, and no page holds one at least 20 mm \
+       across (page 1).";
+    ]
+  && art (drawing 6) <> []
+  && art (drawing 40) = []
+  && List.filter
+       (String.starts_with ~prefix:"printable.art")
+       (found ~look:(look Build.No_art) "<section><h1>Plan</h1><p>Only words.</p></section>")
+     = []
 
 let%test "a font family no @font-face declares is found; generic families are lfm's own" =
   found {|<section><p style="font-family:Garamond, serif">Old</p></section>|}

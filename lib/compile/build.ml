@@ -320,6 +320,29 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                 let rules =
                   Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
                 in
+                let look =
+                  List.find_map
+                    (fun (b : Brief.page) ->
+                      if b.dir = p.dir then
+                        Option.map
+                          (fun (c : Lfm_concept.Concept_check.summary) ->
+                            {
+                              Lfm_printable.Build.families = c.families;
+                              colors = c.colors;
+                              art =
+                                Option.map
+                                  (function
+                                    | Lfm_concept.Concept_check.Drawn -> Lfm_printable.Build.Drawn
+                                    | Owner -> Owner
+                                    | Licensed -> Licensed
+                                    | Generated -> Generated
+                                    | No_art -> No_art)
+                                  (List.assoc_opt "printable" c.art);
+                            })
+                          b.concept
+                      else None)
+                    briefs
+                in
                 let made =
                   Lfm_printable.Deliverable.make ~par
                     {
@@ -334,16 +357,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       seller = at [ "seller"; "name" ];
                       rules;
                       copy = (settings (template p)).copy;
-                      look =
-                        List.find_map
-                          (fun (b : Brief.page) ->
-                            if b.dir = p.dir then
-                              Option.map
-                                (fun (c : Lfm_concept.Concept_check.summary) ->
-                                  { Lfm_printable.Build.families = c.families; colors = c.colors })
-                                b.concept
-                            else None)
-                          briefs;
+                      look;
                     }
                 in
                 (* A download folder may not be a page, a group or a name lfm keeps ("_…"). *)
@@ -366,6 +380,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                     made,
                     let sold =
                       Lfm_printable.Sell.make ~copy:(settings (template p)).copy
+                        ?art:(Option.bind look (fun (l : Lfm_printable.Build.look) -> l.art))
                         ~file:(Filename.concat dir Lfm_printable.Build.file)
                         ~dir ~lang ~config ~offer:(offer_price cfg config) ~taken ~distribution made
                     in

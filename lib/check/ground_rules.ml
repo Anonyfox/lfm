@@ -211,7 +211,11 @@ let paper_edge image size repeat =
 (* ── The check ── *)
 
 let ground_check =
-  Check.page "design.ground" [ ground ] (fun c ->
+  Check.page "design.ground"
+    ~media:
+      (Check.Screen
+         "ruled lines and the sheet are a printable's job; its tints answer to printable.look")
+    [ ground ] (fun c ->
       if Styles.available c then begin
         let d = Ctx.dom c in
         let n = Dom.length d in
@@ -332,7 +336,7 @@ let breakers =
   ]
 
 let media_check =
-  Check.page "design.media" [ media ] (fun c ->
+  Check.page "design.media" ~media:Check.Both [ media ] (fun c ->
       let d = Ctx.dom c in
       let s = Ctx.Fact.get c Sections.fact in
       let shown i =

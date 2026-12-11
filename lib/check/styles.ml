@@ -295,6 +295,7 @@ let variant_index = variant
 
 module S = Lfm_native.Style
 
+let variants c = if Ctx.paper c <> None then [ phone ] else all
 let available c = Ctx.styles c <> None
 let script c = Option.bind (Ctx.styles c) S.script
 let animation c name = Option.bind (Ctx.styles c) (fun d -> S.animation d name)

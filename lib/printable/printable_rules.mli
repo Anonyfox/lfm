@@ -4,6 +4,7 @@
 val data : Lfm_base.Rule.t
 val pages : Lfm_base.Rule.t
 val refs : Lfm_base.Rule.t
+val art : Lfm_base.Rule.t
 val overflow : Lfm_base.Rule.t
 val safe_margin : Lfm_base.Rule.t
 val text_size : Lfm_base.Rule.t

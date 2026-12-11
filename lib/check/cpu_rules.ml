@@ -187,7 +187,9 @@ let report_all c rule ~intro ~fix = function
         ~fix
 
 let css_check =
-  Check.page "perf.css-demand" [ layout_animation; transition_all; will_change ] (fun c ->
+  Check.page "perf.css-demand"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ layout_animation; transition_all; will_change ] (fun c ->
       if Styles.available c then begin
         let d = Ctx.dom c in
         report_all c layout_animation
@@ -258,7 +260,7 @@ let script_name d el =
     | _ -> "an inline script"
 
 let script_check =
-  Check.page "perf.script-demand"
+  Check.page "perf.script-demand" ~media:(Check.Screen "a printable has no scripts")
     [ passive_listener; scroll_layout; frame_loop; interval; offscreen_video ] (fun c ->
       match Styles.script c with
       | None -> ()

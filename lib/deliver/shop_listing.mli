@@ -32,6 +32,7 @@ val max_tag : int
 val check :
   ?lang:string ->
   ?copy:Lfm_check.Page.copy ->
+  ?ai_art:bool ->
   file:string ->
   offer:(int * string) option ->
   string ->
@@ -41,7 +42,8 @@ val check :
     tags or a tag over 20 characters, a price that is not one or differs from the page's [offer], an
     AI level that is not one, AI use without tools and statement. And the copy rules on its title
     and description, as on the page ({!Lfm_check.Text_check.check_blocks}): [lang] the page's,
-    [copy] the project's policy. *)
+    [copy] the project's policy. [ai_art]: the pictures are drawn or generated with AI, so Images
+    may not be none. *)
 
 val plain : string -> string
 (** The Markdown as the plain text Etsy shows: emphasis and heading marks gone, list items as [•].

@@ -30,7 +30,9 @@ let count nodes =
 let check =
   Check.page
     ~explains:(fun d -> Seo_rules.absent d || Layout_rules.blank_first_screen d)
-    "html.client-shell" [ client_shell ]
+    "html.client-shell"
+    ~media:(Check.Screen "lfm writes a printable's document, its charset and its head")
+    [ client_shell ]
     (fun c ->
       let d = Ctx.dom c in
       let module_ = ref false and mount = ref false and body = ref (-1) and heading = ref false in

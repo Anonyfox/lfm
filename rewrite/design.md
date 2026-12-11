@@ -2423,6 +2423,30 @@ What:
 Found at once on the three codex planners: eyebrow labels over nearly every heading, the planned
 Device as `A · B · C` chrome (excused by `data-reason`, as a deliberate choice is on a page).
 
+Second round, one pipeline (2026-12-11). The first round left two finding pipelines (the printable's
+own checks in one function with their own grouping, the page's checks on paper beside them), a table of
+check names as the guard, every screen variant judged again on paper, and copy orchestrated twice.
+- **Media at the definition.** `Check.t` carries `media`: `Both`, `Screen of why` or `Paper`; every
+  constructor requires it, so a check is decided for paper where it is written. A screen check that
+  another rule judges on paper says so as `paper: <rule>, …`, and a test holds that rule to exist.
+- **A printed document is a page.** `Page.paper` (edition, tablet or paper, the sections, the files, and
+  whether the plan calls for pictures) makes `Ctx` read it as paper: `Styles.variants` is the paper
+  alone, `Ctx.page_of` maps elements to pages. The printable's rules are engine checks
+  (`Paper_checks`) beside the page's that hold on paper, run on every edition, ink-saving ones
+  included.
+- **One grouping.** On paper `Ctx.findings` gives one finding per rule, template line and fix (numbers
+  aside), naming its pages ("52 pages from 4 to 106") and how many more like it a loop printed. Two
+  findings on one element that ask for different fixes stay two.
+- **Copy once.** The page's copy checks run on paper; the copy as written counts each distinct text
+  once there (a loop's instruction on every page is written once), so repetition and copy.machine read
+  the author's prose, not the loop. Triplets and copy.machine come from `Site.check` on the edition,
+  scoped "this printable"; `copyRequires` stay a site page's. Text files and listings keep
+  `Text_check`, built from the same steps.
+- **Art is planned and held.** Each deliverable block names `Art:`: the pictures and their source
+  (drawn by the agent, the owner's, licensed, generated) or `none:` with a reason. `printable.art`
+  (error) holds a printable whose plan names pictures to one at least 20 mm on each side; a shop
+  listing declares AI-made pictures (`Images:` not none for drawn or generated art).
+
 ## 13. Generator defaults ("slop") — Decided (2026-12-06)
 
 Detecting and blocking the look and the wording of generated pages is a core promise of lfm. Everything

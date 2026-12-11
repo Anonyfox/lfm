@@ -16,14 +16,12 @@ write; it is the whole brief for implementation, so a decision missing from it i
 
 1. **The research is the only source of taste.** Read [[.Voices]] and [[.Competitors]] in full, and in a
    site its `_research/` too, and cite them by ID (`V012`, `P003`, `SV004`, `SP001`) wherever a decision
-   rests on them. Your own preferences, other projects and example pages are not evidence; they pull
-   every page toward the same average.
+   rests on them. Your preferences, other pages and examples are no evidence: they pull to the average.
 2. **Derive, do not recall.** When a concept exists, re-derive voices and axes from the research as it
    is now instead of copying the old interpretation forward.
 3. **Write only [[.ConceptFile]].** No markup, styles or assets in this phase.
-4. **Strike before you choose.** The first two directions you write are the most probable ones; they are
-   always struck. Choose by recorded criteria, never by which direction feels best, because preference
-   favours the typical.
+4. **Strike before you choose.** The first two directions you write are the most probable; they are
+   always struck. Choose by recorded criteria, never by feel: preference favours the typical.
 5. **Check defaults after choosing, never before.** lfm reports generator defaults in palette, type and
    imagery once the concept is written; naming them while ideating makes them likelier.
 6. **Never invent what the owner decides.** The product, price and delivery come from the owner, the
@@ -124,8 +122,9 @@ write; it is the whole brief for implementation, so a decision missing from it i
     is built, one `### <Kind>` block each: `Spark:` the idea that organizes it, from a detail of the
     buyer's world (the unit they think in, a ritual, a number they live by), citing the voice;
     `Device:` the visual mark drawn from the Spark that recurs on every page, so one page alone names
-    the product; `Better:` what buyers miss in the products they have, cited; the versions anyone would
-    build first, struck with reasons. It is set in this Palette and Type, as the page that sells it.
+    the product; `Art:` its pictures and their source (drawn by you, the owner's, licensed, generated),
+    or `none:` and why; `Better:` what buyers miss, cited; the versions anyone would build first,
+    struck with reasons. It is set in this Palette and Type, as the page that sells it.
 
 A hub that routes to other pages and sells nothing itself lists them from `site.pages`, one named link
 each, with ItemList JSON-LD in the `jsonld` config; offers stay on the pages that sell.
@@ -216,6 +215,7 @@ Reduced motion: <what each moment shows instead …>
 ### <Kind of product: one block per folder in deliverables/ …>
 Spark: <the idea that organizes the product, from a detail of the buyer's world …> V004
 Device: <the visual mark from the Spark that recurs on every page …>
+Art: <the pictures, and drawn | the owner's | licensed | generated; or none: why …>
 Better: <what buyers miss in the products they have now …> V031 P012
 - <the version anyone would build first …> → struck: <why …>
 - <the next obvious version …> → struck: <why …>

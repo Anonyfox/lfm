@@ -2,7 +2,11 @@
     template checked once, rendered for every edition in parallel, its top-level sections the pages,
     page numbers, counts and references filled in, each edition wrapped in its document. *)
 
-type look = { families : string list; colors : Lfm_palette.Color.t list }
+type art = Drawn | Owner | Licensed | Generated | No_art
+(** Where the plan's pictures come from ([Art:] in its Deliverables block): drawn by the agent,
+    the owner's, licensed, generated with an image model, or none. *)
+
+type look = { families : string list; colors : Lfm_palette.Color.t list; art : art option }
 (** The page concept's Type (as written: a family or a stack) and Palette: what the printable is
     set in. *)
 

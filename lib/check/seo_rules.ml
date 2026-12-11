@@ -104,8 +104,10 @@ let in_head d i =
 (* ── seo.metadata and seo.listing ── *)
 
 let head_check =
-  Check.elements "seo.metadata" [ metadata; listing ] ~tags:[ "title"; "meta"; "link"; "html" ]
-    (fun c ->
+  Check.elements "seo.metadata"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    [ metadata; listing ] ~tags:[ "title"; "meta"; "link"; "html" ] (fun c ->
       let d = Ctx.dom c in
       let titles = ref [] and descriptions = ref [] and canonicals = ref [] in
       let visit i =
@@ -278,7 +280,10 @@ let header_directives lines =
     lines
 
 let robots_check =
-  Check.elements "seo.robots" [ indexability; snippets ] ~tags:[ "meta" ] (fun c ->
+  Check.elements "seo.robots"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    [ indexability; snippets ] ~tags:[ "meta" ] (fun c ->
       let d = Ctx.dom c in
       let found = ref [] in
       let visit i =
@@ -341,7 +346,10 @@ let robots_check =
 let unshown d i = A11y.unexposed d i || Dom.closed d i
 
 let headings_check =
-  Check.elements "seo.headings" [ headings ] ~tags:[ "h1"; "h2"; "h3"; "h4"; "h5"; "h6" ] (fun c ->
+  Check.elements "seo.headings"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    [ headings ] ~tags:[ "h1"; "h2"; "h3"; "h4"; "h5"; "h6" ] (fun c ->
       let d = Ctx.dom c in
       let previous = ref 0 and main = ref false in
       let visit i =
@@ -382,7 +390,10 @@ let initial_text ~snippets nodes =
   Readable.has_initial ?skip:(if snippets then Some nosnippet else None) nodes
 
 let content_check =
-  Check.elements "seo.content" [ content ] (fun c ->
+  Check.elements "seo.content"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    [ content ] (fun c ->
       let d = Ctx.dom c in
       let mains = ref [] and body = ref (-1) in
       let visit i =
@@ -462,7 +473,10 @@ let url_fields =
   ]
 
 let social_check =
-  Check.elements "seo.social" [ social; social_url ] ~tags:[ "meta"; "link" ] (fun c ->
+  Check.elements "seo.social"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    [ social; social_url ] ~tags:[ "meta"; "link" ] (fun c ->
       let d = Ctx.dom c in
       let fields = Hashtbl.create 16 and canonical = ref None in
       let content i = Option.value ~default:"" (Dom.attr d i "content") in

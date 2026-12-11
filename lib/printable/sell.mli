@@ -12,6 +12,7 @@ type t = {
 
 val make :
   ?copy:Lfm_check.Page.copy ->
+  ?art:Build.art ->
   file:string ->
   dir:string ->
   lang:string ->
@@ -24,6 +25,7 @@ val make :
 (** [config]: [deliverables.printable]; [offer]: the price of the offer it names; [taken path]:
     whether a page, group or [_] name of the site already uses that first path segment;
     [distribution]: the folder its package goes to inside the distribution ([printable], or
-    [<page>/printable] in a site); [copy]: the project's copy policy, for the listing's copy. *)
+    [<page>/printable] in a site); [copy]: the project's copy policy, for the listing's copy; [art]:
+    where the plan's pictures come from, which the listing's AI line declares. *)
 
 val sell : Lfm_site.Config.t option -> [ `Page | `Shops | `Bundle ]

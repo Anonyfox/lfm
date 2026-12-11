@@ -63,7 +63,9 @@ let resources d i =
     | _ -> []
 
 let check =
-  Check.elements "links.behavior" [ behavior ] (fun c ->
+  Check.elements "links.behavior"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ behavior ]
+    (fun c ->
       let d = Ctx.dom c in
       (* The page's own URL, parsed once. *)
       let base = Ctx.url c in

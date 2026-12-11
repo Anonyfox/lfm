@@ -20,6 +20,14 @@ val min_spine : int
 val min_colors : int
 val min_copy : int
 
+(** Where a deliverable's pictures come from, as its plan's [Art:] line says. *)
+type art =
+  | Drawn  (** Drawn for it: SVG or raster made by the author or the agent. *)
+  | Owner  (** The owner's own pictures. *)
+  | Licensed  (** Under a licence that allows selling it, recorded beside it. *)
+  | Generated  (** Made with an image model. *)
+  | No_art  (** None, for a reason the plan gives. *)
+
 type summary = {
   chosen : string;  (** The chosen direction. *)
   voices : int;  (** Distinct voice IDs cited. *)
@@ -31,6 +39,7 @@ type summary = {
   open_questions : int;
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)
+  art : (string * art) list;  (** Each planned deliverable's art, by kind (lowercase). *)
 }
 
 type source = file:string -> string -> bool

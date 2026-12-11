@@ -87,6 +87,9 @@ let ground =
 
 (* ── The summary the compile report and the page checks use ── *)
 
+(** Where a deliverable's pictures come from, as its plan's [Art:] line says. *)
+type art = Drawn | Owner | Licensed | Generated | No_art
+
 type summary = {
   chosen : string;  (** The chosen direction. *)
   voices : int;  (** Distinct voice IDs cited. *)
@@ -98,6 +101,7 @@ type summary = {
   open_questions : int;
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)
+  art : (string * art) list;
 }
 
 (* ── Small readers ── *)
@@ -858,6 +862,7 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
       open_questions;
       use;
       avoid;
+      art = [];
     } )
 
 (* ── Deliverables: each product the page sells, planned like the page ── *)
@@ -876,6 +881,47 @@ let deliverable_blocks (s : C.section) =
 
 let arrow_struck = "\xe2\x86\x92 struck:"
 
+(* A field of a deliverable block: [Label: value], with its line. *)
+let block_field lines label =
+  List.find_map
+    (fun (l : C.line) ->
+      Option.map (fun v -> (String.trim v, l.n)) (Text.drop_prefix ~prefix:(label ^ ":") l.text))
+    lines
+
+(* The art an [Art:] line decides: its source, by the first source word it names; "none" with a
+   reason after it. *)
+let art_of v =
+  let v = String.lowercase_ascii v in
+  let words =
+    String.split_on_char ' '
+      (String.map
+         (fun c ->
+           if c = ',' || c = ':' || c = '(' || c = ')' || c = '.' || c = ';' then ' ' else c)
+         v)
+  in
+  if String.starts_with ~prefix:"none" v then
+    if String.length (String.trim (String.sub v 4 (String.length v - 4))) >= 8 then Some No_art
+    else None
+  else
+    List.find_map
+      (function
+        | "drawn" -> Some Drawn
+        | "owner" | "owner's" -> Some Owner
+        | "licensed" | "licence" | "license" -> Some Licensed
+        | "generated" -> Some Generated
+        | _ -> None)
+      words
+
+let arts (doc : C.t) =
+  match C.find doc "Deliverables" with
+  | None -> []
+  | Some s ->
+      List.filter_map
+        (fun (name, _, lines) ->
+          Option.bind (block_field lines "Art") (fun (v, _) ->
+              Option.map (fun a -> (name, a)) (art_of v)))
+        (deliverable_blocks s)
+
 let deliverable_findings ~kinds ~page_file ~last (doc : C.t) =
   let found = ref [] in
   let add file line message fix = found := Rule.at deliverables file ~line message ~fix :: !found in
@@ -888,8 +934,8 @@ let deliverable_findings ~kinds ~page_file ~last (doc : C.t) =
           add page_file last
             (Printf.sprintf "The page sells a %s that concept.md does not plan." k)
             (Printf.sprintf
-               "Add ## Deliverables after Copy with ### %s: Spark (cite a voice), Better (cite \
-                research) and two struck obvious versions."
+               "Add ## Deliverables after Copy with ### %s: Spark (cite a voice), Device, Art, \
+                Better (cite research) and two struck obvious versions."
                (title k)))
         kinds
   | _, Some s ->
@@ -900,7 +946,8 @@ let deliverable_findings ~kinds ~page_file ~last (doc : C.t) =
           | None ->
               add s.file s.line
                 (Printf.sprintf "Deliverables plans no %s." (title k))
-                (Printf.sprintf "Add ### %s with its Spark, Better and struck versions." (title k))
+                (Printf.sprintf
+                   "Add ### %s with its Spark, Device, Art, Better and struck versions." (title k))
           | Some (_, at, lines) ->
               let field label =
                 List.find_map
@@ -932,6 +979,18 @@ let deliverable_findings ~kinds ~page_file ~last (doc : C.t) =
                     (Printf.sprintf "%s has no Device." (title k))
                     "Device: the visual mark that recurs on every page, drawn from the Spark, so \
                      one page alone identifies the product.");
+              (match field "Art" with
+              | Some (v, _) when art_of v <> None -> ()
+              | Some (_, n) ->
+                  add s.file n "Art names no source."
+                    "Say what the pictures are and where they come from: drawn (by you, as SVG or \
+                     raster), the owner's, licensed (with the licence beside the files) or \
+                     generated (with an image model); or none: and why the product needs none."
+              | None ->
+                  add s.file at
+                    (Printf.sprintf "%s has no Art line." (title k))
+                    "Art: what the pictures are and where they come from (drawn, the owner's, \
+                     licensed or generated), or none: and why.");
               (match field "Better" with
               | Some (v, n) when C.citations v = [] ->
                   add s.file n "Better cites no research."
@@ -979,6 +1038,7 @@ let run ~research ~intensity ?source ?(deliverables = []) ~page:(page_file, page
     | None -> (page, [])
   in
   let ds, summary = check ~page_file ~research ~intensity ?source doc in
+  let summary = { summary with art = arts doc } in
   ( at page_file page_problems @ site_problems
     @ at page_file (C.missing doc ~last_line:last)
     @ ds
@@ -1402,8 +1462,8 @@ let%prop "checking never raises and every finding points inside its file [budget
     (fst (check_text ("# Concept: X\n" ^ text)) @ fst (check_text text))
 
 let%test
-    "a product the page sells is planned: a Spark from a voice, a cited Better, two obvious \
-     versions struck" =
+    "a product the page sells is planned: a Spark from a voice, a Device, its Art and where it \
+     comes from, a cited Better, two obvious versions struck" =
   let with_plan plan =
     run
       ~research:{ RC.site = None; page = fixture_research () }
@@ -1416,11 +1476,24 @@ let%test
      ### Printable\n\n\
      Spark: the rota is the unit, one sheet per rotation V003\n\
      Device: a rotation strip along the top of every sheet\n\
+     Art: drawn, one ink drawing of the walk-in per part opener, as SVG\n\
      Better: planners assume nine to five V007 P002\n\
      - a monthly calendar \xe2\x86\x92 struck: every planner has one\n\
      - a habit tracker \xe2\x86\x92 struck: nights break streaks V008\n"
   in
   fst (with_plan planned) = []
+  && (snd (with_plan planned)).art = [ ("printable", Drawn) ]
+  && has
+       (with_plan
+          "## Deliverables\n\n### Printable\n\nSpark: a weekly grid\nArt: some nice pictures\n")
+       (Some deliverables) "Art names no source."
+  && (snd
+        (with_plan
+           (Text.replace_all planned
+              ~sub:"Art: drawn, one ink drawing of the walk-in per part opener, as SVG"
+              ~by:"Art: none: a log sheet is read at a glance, pictures would crowd it")))
+       .art
+     = [ ("printable", No_art) ]
   && has
        (run
           ~research:{ RC.site = None; page = fixture_research () }

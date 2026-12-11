@@ -106,7 +106,9 @@ let moves c v i =
           else None)
 
 let reduced_check =
-  Check.page "ux.reduced-motion" [ reduced_motion ] (fun c ->
+  Check.page "ux.reduced-motion"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ reduced_motion ] (fun c ->
       let d = Ctx.dom c in
       if Styles.available c then begin
         (* Judged as the scripts leave the page when they did anything about motion; else as
@@ -149,7 +151,9 @@ let reduced_check =
       end)
 
 let hidden_check =
-  Check.page ~explains:Layout_rules.headless "ux.hidden-start" [ hidden_start ] (fun c ->
+  Check.page ~explains:Layout_rules.headless "ux.hidden-start"
+    ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ hidden_start ]
+    (fun c ->
       let d = Ctx.dom c in
       if Styles.available c then
         let rec first i =

@@ -74,7 +74,7 @@ let facts ~lang (built : Build.t) (pdfs : Deliverable.pdf list) =
       (if cut = 0 then [] else [ Wording.fill w.to_cut (string_of_int cut) ]);
     ]
 
-let make ?copy ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : Deliverable.t) =
+let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : Deliverable.t) =
   let none = { output = []; distribution = []; path = None; facts = []; findings = [] } in
   if d.pdfs = [] then none
   else
@@ -147,7 +147,10 @@ let make ?copy ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : Deliver
         let listing, listed =
           match Fs.read listing_file with
           | Some text ->
-              let l, f = D.Shop_listing.check ~lang ?copy ~file:listing_file ~offer text in
+              let ai_art =
+                match art with Some (Build.Drawn | Build.Generated) -> true | _ -> false
+              in
+              let l, f = D.Shop_listing.check ~lang ?copy ~ai_art ~file:listing_file ~offer text in
               (Some l, f)
           | None ->
               ( None,

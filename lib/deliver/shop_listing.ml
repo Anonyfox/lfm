@@ -37,7 +37,7 @@ let link text =
               '.')
     words
 
-let check ?lang ?copy ~file:path ~offer text =
+let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
   let found = ref [] in
   let add line message hint =
     found := Rule.at Deliver_rules.listing path ~line message ~fix:hint :: !found
@@ -163,6 +163,11 @@ let check ?lang ?copy ~file:path ~offer text =
         if not (level text && level images) then
           add s.line "Text and Images must each be none, assisted or generated."
             "Declare AI use honestly: Etsy asks, and some shops refuse generated work.";
+        if ai_art && images = "none" then
+          add s.line
+            "The pictures are drawn or generated with AI, and the listing says Images: none."
+            "Declare them: Images: generated (or assisted, when a person reworked them), with the \
+             tools and the statement.";
         let used = (text <> "none" && text <> "") || (images <> "none" && images <> "") in
         let tools = field "Tools" and statement = field "Statement" in
         if used && (tools = "" || statement = "") then
@@ -270,3 +275,10 @@ let%test "the title and description get the page's copy rules, at their lines in
       found
   in
   at "copy.tells" = [ 5 ] && at "copy.placeholder" = [ 7 ]
+
+let%test "pictures drawn or generated with AI are declared: Images is not none" =
+  let says (_, found) =
+    List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "Images: none") found
+  in
+  says (check ~ai_art:true ~file:"listing.md" ~offer:(Some (2900, "EUR")) (good ()))
+  && not (says (check ~file:"listing.md" ~offer:(Some (2900, "EUR")) (good ())))

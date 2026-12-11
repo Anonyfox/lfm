@@ -160,7 +160,9 @@ let embeds =
 (* ── perf.html-size, perf.html-heavy and perf.inline-assets ── *)
 
 let size_check =
-  Check.page "perf.html-size" [ html_size; html_heavy ] (fun c ->
+  Check.page "perf.html-size"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ html_size; html_heavy ] (fun c ->
       let n = String.length (Ctx.page c).bytes in
       if n >= html_warning then begin
         let largest =
@@ -179,7 +181,9 @@ let size_check =
       end)
 
 let inline_check =
-  Check.elements "perf.inline-assets" [ inline_assets ] ~tags:[ "img"; "source" ] (fun c ->
+  Check.elements "perf.inline-assets"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ inline_assets ] ~tags:[ "img"; "source" ] (fun c ->
       let d = Ctx.dom c in
       let visit i =
         match Dom.attr d i "srcset" with
@@ -206,7 +210,9 @@ let inline_check =
 let dimension s = match Text.natural s with Some v -> v > 0 | None -> false
 
 let images_check =
-  Check.each "perf.images" [ images ] ~tags:[ "img" ] (fun c i ->
+  Check.each "perf.images"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ images ] ~tags:[ "img" ] (fun c i ->
       let d = Ctx.dom c in
       let report m fix = Ctx.report c images ~el:i m ~fix in
       if not (dimension (attr d i "width") && dimension (attr d i "height")) then
@@ -228,7 +234,9 @@ let images_check =
 (* ── perf.viewport ── *)
 
 let viewport_check =
-  Check.elements "perf.viewport" [ viewport ] ~tags:[ "meta" ] (fun c ->
+  Check.elements "perf.viewport"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ viewport ] ~tags:[ "meta" ] (fun c ->
       let d = Ctx.dom c in
       let found = ref [] in
       let visit i =
@@ -268,7 +276,9 @@ let viewport_check =
 (* ── perf.budgets: the DOM's part ── *)
 
 let budgets_check =
-  Check.page "perf.budgets" [ budgets ] (fun c ->
+  Check.page "perf.budgets"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ budgets ] (fun c ->
       let d = Ctx.dom c in
       let page = Ctx.page c in
       let limit name default =
@@ -343,7 +353,9 @@ let budgets_check =
 (* ── perf.image-assets ── *)
 
 let image_assets_check =
-  Check.page "perf.image-assets" [ image_assets ] (fun c ->
+  Check.page "perf.image-assets"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ image_assets ] (fun c ->
       let d = Ctx.dom c in
       let page = Ctx.page c in
       let t = Ctx.Fact.get c Transfer.fact in
@@ -403,7 +415,9 @@ let image_assets_check =
 (* ── perf.video ── *)
 
 let video_check =
-  Check.each "perf.video" [ video ] ~tags:[ "video" ] (fun c i ->
+  Check.each "perf.video"
+    ~media:(Check.Screen "downloads, weight and motion are a screen's: a PDF embeds what it prints")
+    [ video ] ~tags:[ "video" ] (fun c i ->
       let d = Ctx.dom c in
       if not (Dom.in_template d i) then begin
         let first = (Ctx.Fact.get c Sections.fact).of_el.(i) = 0 in

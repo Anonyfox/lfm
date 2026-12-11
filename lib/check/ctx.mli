@@ -22,8 +22,18 @@ val report : t -> Lfm_base.Rule.t -> ?el:int -> string -> fix:string -> unit
 val location : t -> int option -> Lfm_base.Diagnostic.location
 (** Where a finding at this element goes (see {!report}); the page's file without one. *)
 
+val paper : t -> Page.paper option
+(** The printed document's paper, when the page is one. *)
+
+val page_of : t -> int array
+(** Each element's printed page, from 0; [-1] outside every page, and everywhere on a screen. *)
+
+val pages_text : int list -> string
+(** Pages counted from 1 as findings name them: "page 3", "pages 3–5", "pages 2, 4 and 7"; past four
+    stretches, "52 pages from 4 to 106". *)
+
 val findings : t -> Lfm_base.Diagnostic.t list
-(** In the order reported. *)
+(** In the order reported; on paper, one per rule and template line, naming its pages. *)
 
 (** A fact: something about the page, computed by one module from explicit inputs (the page and
     other facts), once per page, and only when a rule asks for it. *)

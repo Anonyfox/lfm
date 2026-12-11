@@ -154,7 +154,9 @@ let size_attr v =
   Text.natural v
 
 let fidelity_check =
-  Check.page "concept.fidelity" [ fidelity ] (fun c ->
+  Check.page "concept.fidelity"
+    ~media:(Check.Screen "paper: printable.look holds the concept's palette and type") [ fidelity ]
+    (fun c ->
       match (Ctx.page c).concept with
       | None -> ()
       | Some concept ->

@@ -790,7 +790,10 @@ let snapchat_check p =
     (meta p "snapchat:sticker")
 
 let check =
-  Check.page "sharing" rules (fun c ->
+  Check.page "sharing"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    rules (fun c ->
       let d = Ctx.dom c in
       let p = { c; d; metas = Head.metas c } in
       discovery_check p;

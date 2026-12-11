@@ -367,7 +367,10 @@ let modified c =
 (* ── The checks ── *)
 
 let structure_check =
-  Check.page "jsonld.structure" [ block; structure; context; dropped ] (fun c ->
+  Check.page "jsonld.structure"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    [ block; structure; context; dropped ] (fun c ->
       let d = Ctx.dom c in
       let f = Ctx.Fact.get c fact in
       (match List.filter (is_block d) (List.init (Dom.length d) Fun.id) with
@@ -473,7 +476,10 @@ let same_language a b =
   a = b || (x = y && ((not (region xs)) || not (region ys)))
 
 let graph_check =
-  Check.page "jsonld.graph" [ graph; identity ] (fun c ->
+  Check.page "jsonld.graph"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    [ graph; identity ] (fun c ->
       let f = Ctx.Fact.get c fact in
       if f.nodes <> [] then begin
         let warn rule (n : node) m fix = Ctx.report c rule ~el:n.el m ~fix in
@@ -701,7 +707,10 @@ let faq_text nodes =
   Buffer.contents b
 
 let faq_check =
-  Check.page "jsonld.faq" [ faq ] (fun c ->
+  Check.page "jsonld.faq"
+    ~media:
+      (Check.Screen "search engines, social cards and structured data read the page that sells it")
+    [ faq ] (fun c ->
       let f = Ctx.Fact.get c fact in
       let pages = List.filter (fun n -> Ld.has_type n.value [ "FAQPage" ]) f.nodes in
       if pages <> [] then begin

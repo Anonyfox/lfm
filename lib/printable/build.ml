@@ -2,7 +2,8 @@ module V = Lfm_tmpl.Value
 module T = Lfm_tmpl
 open Lfm_base
 
-type look = { families : string list; colors : Lfm_palette.Color.t list }
+type art = Drawn | Owner | Licensed | Generated | No_art
+type look = { families : string list; colors : Lfm_palette.Color.t list; art : art option }
 
 type input = {
   dir : string;
