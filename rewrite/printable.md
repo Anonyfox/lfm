@@ -159,6 +159,8 @@ Errors: what would print wrong.
 - An image or font that does not load; a glyph no font of the printable draws.
 - A `page-ref` or `#id` link to an id that does not exist (as written or percent-decoded); an id used
   twice, empty or with spaces.
+- A link the PDF cannot place. Links to an empty marker open where it stands; every `page-ref` links
+  to its page.
 - A raster image below 150 dpi at its printed size.
 - The concept's Art line plans pictures and no page holds one at least 20 mm on each side
   (`printable.art`).

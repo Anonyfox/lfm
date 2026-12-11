@@ -69,6 +69,24 @@ pub fn set_run_text(on: bool) {
     RUN_TEXT.with(|r| *r.borrow_mut() = None);
 }
 
+std::thread_local! {
+    static FIGURE: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
+}
+
+/// lfm: while a scene that writes text paints an image or a drawing, the element it belongs to, so
+/// a PDF can tag it as a figure with its alternative text. To be offered upstream.
+pub fn current_figure() -> Option<NodeId> {
+    FIGURE.with(|f| f.get())
+}
+
+/// lfm: marks the element whose image or drawing is painted until the mark is cleared; only when
+/// run text is wanted (see `set_run_text`).
+pub(crate) fn mark_figure(node: Option<NodeId>) {
+    if WANT_RUN_TEXT.with(|w| w.get()) {
+        FIGURE.with(|f| f.set(node));
+    }
+}
+
 /// lfm: the text of the glyphs the scene is drawing now, taken once.
 pub fn take_run_text() -> Option<RunText> {
     RUN_TEXT.with(|r| r.borrow_mut().take())

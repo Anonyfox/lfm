@@ -300,6 +300,19 @@ let document ~lang ~name ~css (e : Edition.t) sections =
   ]
 
 (* A finding of some editions only says which; one of every edition is said once. *)
+(* The editions a finding is in, as few names as say it: a paper whose every edition has it by the
+   paper's name ("US Letter"), else each edition's ("A4 · ink-saver"). *)
+let named (editions : Edition.t list) (found : Edition.t list) =
+  let papers = List.sort_uniq compare (List.map (fun (e : Edition.t) -> e.paper.key) editions) in
+  List.concat_map
+    (fun key ->
+      let of_paper l = List.filter (fun (e : Edition.t) -> e.paper.key = key) l in
+      match (of_paper editions, of_paper found) with
+      | _, [] -> []
+      | every, (e :: _ as here) when List.length every = List.length here -> [ e.paper.label ]
+      | _, here -> List.map (fun (e : Edition.t) -> e.label) here)
+    papers
+
 let merge editions per =
   let all = List.length editions in
   let tbl = Hashtbl.create 16 and order = ref [] in
@@ -308,10 +321,10 @@ let merge editions per =
       List.iter
         (fun (d : Diagnostic.t) ->
           match Hashtbl.find_opt tbl d with
-          | Some l -> Hashtbl.replace tbl d (e.label :: l)
+          | Some l -> Hashtbl.replace tbl d (e :: l)
           | None ->
               order := d :: !order;
-              Hashtbl.replace tbl d [ e.label ])
+              Hashtbl.replace tbl d [ e ])
         (* Each once per edition, in the order found. *)
         (let seen = Hashtbl.create 8 in
          List.filter
@@ -324,9 +337,20 @@ let merge editions per =
     editions per;
   List.rev_map
     (fun (d : Diagnostic.t) ->
-      let labels = List.rev (Hashtbl.find tbl d) in
-      if List.length labels = all then d
-      else { d with message = d.message ^ " (in " ^ String.concat ", " labels ^ ")" })
+      let found = List.rev (Hashtbl.find tbl d) in
+      if List.length found = all then d
+      else
+        let names = Lfm_base.Text.list_and (named editions found) in
+        let m = d.message in
+        let message =
+          (* Into the pages it names: "(page 2, in US Letter)." *)
+          if String.ends_with ~suffix:")." m then
+            String.sub m 0 (String.length m - 2) ^ ", in " ^ names ^ ")."
+          else
+            (if String.ends_with ~suffix:"." m then String.sub m 0 (String.length m - 1) else m)
+            ^ " (in " ^ names ^ ")."
+        in
+        { d with message })
     !order
 
 let read_config cfg k =
@@ -502,11 +526,33 @@ let%test "ids and links are judged as on pages: a percent-encoded link finds its
        {|<section><a href="#caf%C3%A9">x</a> <span class="page-ref" data-ref="caf%C3%A9"></span></section><section id="café"></section>|})
   = []
 
+let%test "a finding of some editions names them, a whole paper by its name, inside the pages" =
+  let a4 : Edition.paper =
+    { key = "a4"; label = "A4"; width = 210.; height = 297.; digital = false }
+  and letter : Edition.paper =
+    { key = "letter"; label = "US Letter"; width = 216.; height = 279.; digital = false }
+  in
+  let ed (paper : Edition.paper) ink : Edition.t =
+    {
+      key = paper.key ^ "-" ^ ink;
+      label = paper.label ^ " · " ^ ink;
+      paper;
+      axes = [ ("ink", ink) ];
+    }
+  in
+  let editions = [ ed a4 "color"; ed a4 "ink-saver"; ed letter "color"; ed letter "ink-saver" ] in
+  let d m = Rule.at Printable_rules.overflow "p.html" m ~fix:"f" in
+  let only = d "Text runs off the page (page 2)." in
+  List.map (fun (d : Diagnostic.t) -> d.message) (merge editions [ []; []; [ only ]; [ only ] ])
+  = [ "Text runs off the page (page 2, in US Letter)." ]
+  && List.map (fun (d : Diagnostic.t) -> d.message) (merge editions [ [ only ]; []; []; [] ])
+     = [ "Text runs off the page (page 2, in A4 · color)." ]
+
 let%test "a finding of one edition only names it" =
   messages
     (run ~config:{|{"deliverables":{"printable":{"variants":{"ink":["color","ink-saver"]}}}}|}
        {|<section>{% if edition.ink == "color" %}<span class="page-ref" data-ref="x"></span>{% endif %}</section>|})
-  = [ "Nothing has the id \"x\". (in A4 · color)" ]
+  = [ "Nothing has the id \"x\" (in A4 · color)." ]
 
 let%test "bad data and a template that never ends are findings, not hangs" =
   messages (run ~files:[ ("data/x.json", "{nope}") ] "<section></section>") <> []

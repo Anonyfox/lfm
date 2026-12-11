@@ -2447,6 +2447,19 @@ check names as the guard, every screen variant judged again on paper, and copy o
   (error) holds a printable whose plan names pictures to one at least 20 mm on each side; a shop
   listing declares AI-made pictures (`Images:` not none for drawn or generated art).
 
+Third round, from codex run 4 (gpt-6.3-astra, 2026-12-11): 138 pages built in eight minutes with a
+drawn Device and art (added after `printable.art` fired), a week finder, menus with their grocery list
+behind them for duplex, recipes paired by a shared purchase. What it met in lfm, fixed:
+- **Every link goes somewhere.** A link to an empty marker (`<span id>`) was dropped from the PDF
+  without a word; it now opens where the marker stands, and a link the PDF cannot place is a
+  `printable.refs` error. A `page-ref` written as a span links like one written as a link.
+- **Figures in the tagged PDF.** Images with alt text and drawings with a title or aria-label are
+  `Figure` tags carrying it, in reading order; decorative ones stay artifacts.
+- **Honest CLI.** `lfm skills install` says when it installed nothing and points to
+  `lfm skills <topic>`; `lfm config <dir> <key>` shows an unset key's default instead of an error.
+- **Findings read once.** Editions join the pages note: "(page 2, in US Letter)", a whole paper by
+  its name.
+
 ## 13. Generator defaults ("slop") — Decided (2026-12-06)
 
 Detecting and blocking the look and the wording of generated pages is a core promise of lfm. Everything

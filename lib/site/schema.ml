@@ -1,6 +1,6 @@
 open Lfm_base
 
-type key = { name : string; doc : string }
+type key = { name : string; doc : string; default : Lfm_base.Json.t option }
 
 type kind =
   | String_k
@@ -96,7 +96,16 @@ let spec =
       "What the page sells besides itself: book, printable, spreadsheet, document, deck, bundle." );
   ]
 
-let keys = List.map (fun (name, _, doc) -> { name; doc }) spec
+(* What lfm uses while the config leaves a key out. *)
+let defaults =
+  [
+    ("intensity", `String (Intensity.to_string Intensity.Restrained));
+    (Key.trailing_slash, `Bool true);
+    (Key.assets, `String "dynamic");
+  ]
+
+let keys =
+  List.map (fun (name, _, doc) -> { name; doc; default = List.assoc_opt name defaults }) spec
 
 (* Keys that hold for the whole site, so in a site only lfm-root.json sets them. *)
 let site_wide = [ Key.url; Key.trailing_slash; Key.assets ]
@@ -588,3 +597,13 @@ let%test "a page's copyBans and copyRequires keep the site's entries" =
      = [
          "copyRequires is null here, which removes the site's requirements; pages only add to them.";
        ]
+
+let%test "every default is a value its key accepts" =
+  let base = {|"title":"T","description":"D","language":"en","url":"https://x.dev/"|} in
+  List.for_all
+    (fun (k, v) ->
+      fixes
+        (validate ~site:true
+           (cfg "lfm.json" (Printf.sprintf "{%s,%S:%s}" base k (Lfm_base.Json.to_string v))))
+      = [])
+    defaults

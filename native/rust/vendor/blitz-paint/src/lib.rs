@@ -15,7 +15,7 @@ mod sizing;
 mod snap;
 mod text;
 pub use snap::set_pixel_snap;
-pub use text::{RunText, set_paint_text, set_run_text, take_run_text};
+pub use text::{RunText, current_figure, set_paint_text, set_run_text, take_run_text};
 mod text_decorations;
 
 use std::collections::HashMap;

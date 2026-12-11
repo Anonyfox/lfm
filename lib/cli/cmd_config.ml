@@ -70,8 +70,31 @@ let run ~json (p : Args.parsed) =
                             (Lfm_site.Config.flatten v))
                     shown
                 in
-                match leaves with
-                | Error k ->
+                let default =
+                  Option.bind key (fun k ->
+                      List.find_map
+                        (fun (d : Lfm_site.Schema.key) ->
+                          if d.name = k then Option.map (fun v -> (d, v)) d.default else None)
+                        Lfm_site.Schema.keys)
+                in
+                match (leaves, default) with
+                | Error k, Some ((d : Lfm_site.Schema.key), v) ->
+                    (* Left out: lfm's default, said to be one. *)
+                    print_report ~json ~strict:false
+                      ~body:(fun caps ->
+                        Printf.sprintf "  %s\n\n  %s  %s  %s\n" d.doc k (Json.to_string v)
+                          (T.styled caps T.Dim "default: the config leaves it out"))
+                      (Report.make "config" ~headline:("config of " ^ pg.path)
+                         ~data:
+                           [
+                             ("page", `String pg.path);
+                             ("config", v);
+                             ("default", `Bool true);
+                             ("doc", `String d.doc);
+                           ]
+                         ~next:
+                           (Printf.sprintf "set %s in lfm.json to change it, then run lfm compile" k))
+                | Error k, None ->
                     fail
                       [
                         Rule.report Cli_rules.unknown_key
@@ -79,7 +102,7 @@ let run ~json (p : Args.parsed) =
                           ~fix:("Run lfm config " ^ dir ^ " to see every key.");
                       ]
                       "run lfm config without a key"
-                | Ok leaves ->
+                | Ok leaves, _ ->
                     (* Origins relative to the site's root (or the page), as an agent would type them. *)
                     let base =
                       match project with Site { root; _ } -> root | Standalone pg -> pg.dir

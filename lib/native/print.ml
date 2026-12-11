@@ -12,7 +12,14 @@ type input = {
 }
 
 type paper = { px : int * int; pt : float * float }
-type printed = { pdf : string; pages : int; proof : float list; previews : (int * string) list }
+
+type printed = {
+  pdf : string;
+  pages : int;
+  proof : float list;
+  previews : (int * string) list;
+  unlinked : string list;
+}
 
 let pdf ?(preview_scale = 2.) ~(files : Style.file list) ~paper docs =
   if docs = [] then Ok []
@@ -76,6 +83,10 @@ let pdf ?(preview_scale = 2.) ~(files : Style.file list) ~paper docs =
                       pdf = blob x "pdf_blob";
                       pages = int "pages" x;
                       proof = List.map share (list "proof" x);
+                      unlinked =
+                        List.map
+                          (function `String s -> s | _ -> malformed "an unlinked id")
+                          (list "unlinked" x);
                       previews =
                         (let blobs =
                            List.map

@@ -118,12 +118,7 @@ let pages_text ps =
   | rs when List.length rs > 4 ->
       Printf.sprintf "%d pages from %d to %d" (List.length ps) (List.hd ps)
         (List.nth ps (List.length ps - 1))
-  | rs -> (
-      let parts = List.map one rs in
-      match List.rev parts with
-      | [ p ] -> "pages " ^ p
-      | last :: rest -> "pages " ^ String.concat ", " (List.rev rest) ^ " and " ^ last
-      | [] -> "")
+  | rs -> "pages " ^ Text.list_and (List.map one rs)
 
 (* Each element's printed page (0-based), -1 outside every page or on a screen. *)
 let page_of_fact =

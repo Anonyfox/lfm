@@ -10,7 +10,11 @@ module Key : sig
   val pages : string
 end
 
-type key = { name : string; doc : string }
+type key = {
+  name : string;
+  doc : string;
+  default : Lfm_base.Json.t option;  (** What lfm uses while the config leaves the key out. *)
+}
 
 val papers : string list
 (** The paper sizes a printable is made in: [deliverables.printable.papers] takes these. *)

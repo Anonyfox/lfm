@@ -25,6 +25,9 @@ type printed = {
       (** Each page: the share of its area (0 to 1) that the written PDF shows otherwise than the
           layout painted it. *)
   previews : (int * string) list;  (** Each page asked for (from 0) as a JPEG. *)
+  unlinked : string list;
+      (** Links to #id, and page references, the PDF found no place for, by id: never dropped
+          silently. *)
 }
 
 type page = { width : int; height : int; image : string }

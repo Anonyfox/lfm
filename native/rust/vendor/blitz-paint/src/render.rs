@@ -715,9 +715,12 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                                 };
 
                                 cx.transform = self.scrolled_transform(node, cx.transform);
+                                // lfm: an image or a drawing is marked as a figure while it paints.
+                                crate::text::mark_figure(Some(node.id));
                                 cx.draw_image(scene);
                                 #[cfg(feature = "svg")]
                                 cx.draw_svg(scene);
+                                crate::text::mark_figure(None);
                                 #[cfg(feature = "custom-widget")]
                                 cx.draw_custom_widget(scene);
                                 cx.draw_sub_document(scene);

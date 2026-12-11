@@ -170,6 +170,8 @@ What the checks hold every page to:
    - Which page could sit unchanged in a competitor's product? Which would a buyer photograph for a
      review, and which skip? Rework the weakest page and the strongest each round.
    - Is it one system with the page that sold it, and with itself?
+   - Does the art show the buyer's world, part by part, or one mark stamped on every page? The
+     Device recurs; the pictures are what each part is about.
 5. Repeat until no finding remains and the review finds nothing it would rework.
 
 Every product has a cover first, a guide page (print at 100 %, which pages want colour or card, the

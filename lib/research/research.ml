@@ -668,8 +668,12 @@ let parse_competitors ?(layer = Page) text =
     else
       add n
         ("Unexpected line: " ^ preview line)
-        "Peers are a heading plus one \"- Fact: value\" line per fact; then the grid table, the \
-         baseline paragraph and the gaps list."
+        (if !section = Peer then
+           "A peer is a heading plus one \"- Fact: value\" line per fact. A caveat about what you \
+            could see goes into the fact it limits: \"- Type: not visible in the gallery\"."
+         else
+           "Peers are a heading plus one \"- Fact: value\" line per fact; then the grid table, the \
+            baseline paragraph and the gaps list.")
   done;
   flush ();
   ( {

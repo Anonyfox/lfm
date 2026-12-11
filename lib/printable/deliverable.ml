@@ -147,6 +147,15 @@ let print ~file ~files ~lang ~seller ~listing (built : Build.t) =
                        pages = p.pages;
                        previews = p.previews;
                      },
+                     List.map
+                       (fun id ->
+                         Rule.at Printable_rules.refs file
+                           (Printf.sprintf "The PDF has no place to link #%s to." id)
+                           ~fix:
+                             "Give the id to an element that prints, or report it to lfm with the \
+                              printable.")
+                       (List.sort_uniq compare p.unlinked)
+                     @
                      if worst = [] then []
                      else
                        [

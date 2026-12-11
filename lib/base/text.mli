@@ -51,3 +51,6 @@ val natural : string -> int option
 (** HTML's valid non-negative integer, white space around it allowed: ASCII digits only, so not
     [0x40], [+5], [1_0] or [-1] as OCaml's integer reading would take them; [None] past nine digits.
 *)
+
+val list_and : string list -> string
+(** A list as a sentence names it: "a", "a and b", "a, b and c". *)

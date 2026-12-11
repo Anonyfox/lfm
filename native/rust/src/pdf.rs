@@ -75,6 +75,8 @@ struct DocOut {
     pdf: Vec<u8>,
     #[serde(skip)]
     previews: Vec<Vec<u8>>,
+    /// Links to #id the PDF could not place, by id: lfm reports them.
+    unlinked: Vec<String>,
     /// Glyph runs written without their text (none but text shadows): what the tests hold to zero.
     #[serde(skip)]
     #[cfg_attr(not(test), allow(dead_code))]
@@ -99,12 +101,14 @@ const PT_PER_PX: f32 = 0.75;
 struct Recorder {
     scene: Scene,
     texts: Vec<Option<blitz_paint::RunText>>,
+    /// Each fill and stroke in order: the element whose image or drawing it paints, if any.
+    figures: Vec<Option<NodeId>>,
 }
 
 impl anyrender::RenderContext for Recorder {}
 
 impl PaintScene for Recorder {
-    fn reset(&mut self) { self.scene.reset(); self.texts.clear(); }
+    fn reset(&mut self) { self.scene.reset(); self.texts.clear(); self.figures.clear(); }
     fn push_layer(&mut self, fill: peniko::Fill, blend: impl Into<peniko::BlendMode>, alpha: f32, transform: Affine, clip: &impl Shape, filter: Option<Arc<anyrender::Filter>>, backdrop_filter: Option<Arc<anyrender::Filter>>) {
         self.scene.push_layer(fill, blend, alpha, transform, clip, filter, backdrop_filter);
     }
@@ -112,9 +116,11 @@ impl PaintScene for Recorder {
     fn push_mask_layer(&mut self, fill: peniko::Fill, mode: anyrender::MaskMode, transform: Affine, clip: &impl Shape) { self.scene.push_mask_layer(fill, mode, transform, clip); }
     fn pop_layer(&mut self) { self.scene.pop_layer(); }
     fn stroke<'a>(&mut self, style: &kurbo::Stroke, transform: Affine, brush: impl Into<anyrender::PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: anyrender::AntiAliasing) {
+        self.figures.push(blitz_paint::current_figure());
         self.scene.stroke(style, transform, brush, brush_transform, shape, aa);
     }
     fn fill<'a>(&mut self, style: peniko::Fill, transform: Affine, brush: impl Into<anyrender::PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: anyrender::AntiAliasing) {
+        self.figures.push(blitz_paint::current_figure());
         self.scene.fill(style, transform, brush, brush_transform, shape, aa);
     }
     fn draw_glyphs<'a, 's: 'a>(&'s mut self, font: &'a peniko::FontData, font_size: f32, hint: bool, normalized_coords: &'a [anyrender::NormalizedCoord], embolden: kurbo::Vec2, style: impl Into<peniko::StyleRef<'a>>, brush: impl Into<anyrender::PaintRef<'a>>, brush_alpha: f32, transform: Affine, glyph_transform: Option<Affine>, glyphs: impl Iterator<Item = anyrender::Glyph> + Clone, aa: anyrender::AntiAliasing) {
@@ -235,16 +241,26 @@ impl Shared {
 
 /// One page's text, as Krilla's identifiers, by the node it belongs to; and whether the replay had
 /// to leave something out (a filter or a mask), which the proof then shows.
-struct Replayed { spans: Vec<(NodeId, Identifier)>, untexted: usize, misplaced: usize }
+/// What the page's content is, for its tags, in the order it was painted.
+enum Marked { Text(NodeId, Identifier), Figure(NodeId, Identifier) }
+
+struct Replayed { marked: Vec<Marked>, untexted: usize, misplaced: usize }
 
 /// The recorded page into the surface: every command in order, layers balanced.
-fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
-    let mut spans = Vec::new();
+fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(NodeId) -> bool) -> Replayed {
+    let mut marked = Vec::new();
+    let mut figures = rec.figures.into_iter();
     let mut untexted = 0;
     let mut misplaced = 0;
     let mut layers: Vec<usize> = Vec::new();
     let mut texts = rec.texts.into_iter();
     let artifact = |s: &mut Surface| { s.start_tagged(ContentTag::Artifact(Artifact::new(ArtifactType::Other, None))); };
+    // A fill or stroke of an image or a drawing that has alternative text is part of its figure;
+    // anything else painted is decoration.
+    let graphic = |s: &mut Surface, marked: &mut Vec<Marked>, figure: Option<NodeId>| match figure {
+        Some(node) if alt(node) => marked.push(Marked::Figure(node, s.start_tagged(ContentTag::Other))),
+        _ => artifact(s),
+    };
     for cmd in rec.scene.commands {
         match cmd {
             RenderCommand::PushLayer(l) => {
@@ -287,8 +303,9 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
                 for _ in 0..layers.pop().unwrap_or(0) { s.pop(); }
             }
             RenderCommand::Fill(f) => {
+                let figure = figures.next().flatten();
                 let Some(path) = kpath(&f.shape) else { continue };
-                artifact(s);
+                graphic(s, &mut marked, figure);
                 s.push_transform(&ktransform(f.transform));
                 if let anyrender::Paint::Image(img) = &f.brush {
                     if let Some(image) = shared.image(&img.image) {
@@ -310,9 +327,10 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
                 s.end_tagged();
             }
             RenderCommand::Stroke(st) => {
+                let figure = figures.next().flatten();
                 let Some(path) = kpath(&st.shape) else { continue };
                 let Some((p, a)) = paint(&st.brush, st.brush_transform, 1.0) else { continue };
-                artifact(s);
+                graphic(s, &mut marked, figure);
                 s.push_transform(&ktransform(st.transform));
                 let k = &st.style;
                 s.set_fill(None);
@@ -347,7 +365,7 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
                     KrillaGlyph::new(GlyphId::new(gl.id), adv, 0.0, -(gl.y - y0) / size, 0.0, range, None)
                 }).collect();
                 match &text {
-                    Some(t) => spans.push((t.node, s.start_tagged(ContentTag::Span(SpanTag::empty())))),
+                    Some(t) => marked.push(Marked::Text(t.node, s.start_tagged(ContentTag::Span(SpanTag::empty())))),
                     None => { untexted += 1; artifact(s) }
                 }
                 // A slanted face drawn upright: the run's glyphs sheared about its baseline.
@@ -393,7 +411,7 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared) -> Replayed {
         }
     }
     for n in layers.into_iter().rev() { for _ in 0..n { s.pop(); } }
-    Replayed { spans, untexted, misplaced }
+    Replayed { marked, untexted, misplaced }
 }
 
 /// The element a text node's run belongs to for reading: its inline root (a paragraph, a heading,
@@ -408,6 +426,46 @@ fn block_of(doc: &BaseDocument, node: NodeId) -> (NodeId, Option<u16>) {
         id = n.parent;
     }
     (node, None)
+}
+
+/// An image or a drawing: what is tagged as a figure.
+fn is_figure(doc: &BaseDocument, id: NodeId) -> bool {
+    doc.get_node(id).and_then(|n| n.element_data()).is_some_and(|e| matches!(&*e.name.local, "img" | "svg"))
+}
+
+/// A figure's alternative text: an image's alt, a drawing's aria-label or <title>. None for an
+/// image marked decorative (alt="", aria-hidden, role presentation or none): it stays decoration.
+fn alt_of(doc: &BaseDocument, id: NodeId) -> Option<String> {
+    let node = doc.get_node(id)?;
+    let el = node.element_data()?;
+    let attr = |name: &str| el.attrs().iter().find(|a| &*a.name.local == name).map(|a| a.value.trim().to_string());
+    if attr("aria-hidden").as_deref() == Some("true") || matches!(attr("role").as_deref(), Some("presentation" | "none")) { return None; }
+    let text = match &*el.name.local {
+        "img" => attr("alt"),
+        "svg" => attr("aria-label").or_else(|| {
+            node.children.iter().filter_map(|&c| doc.get_node(c)).find(|c| c.element_data().is_some_and(|e| &*e.name.local == "title")).map(|t| t.text_content().trim().to_string())
+        }),
+        _ => None,
+    };
+    text.filter(|t| !t.is_empty())
+}
+
+/// Where a link to an element opens: its own box, else (an empty marker such as `<span id>`) where
+/// its content continues: its first descendant with a box, the next content after it, its parent.
+fn position_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> {
+    fn first_in(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> {
+        rect_of(doc, id).or_else(|| doc.get_node(id)?.children.iter().find_map(|&c| first_in(doc, c)))
+    }
+    if let Some(r) = first_in(doc, id) { return Some(r); }
+    let mut cur = id;
+    while let Some(parent) = doc.get_node(cur)?.parent {
+        let sibs = &doc.get_node(parent)?.children;
+        let at = sibs.iter().position(|&c| c == cur)?;
+        if let Some(r) = sibs[at + 1..].iter().find_map(|&c| first_in(doc, c)) { return Some(r); }
+        if let Some(r) = rect_of(doc, parent) { return Some(r); }
+        cur = parent;
+    }
+    None
 }
 
 /// The rect of an element in document coordinates (CSS px).
@@ -445,16 +503,23 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     let mut proof_pixels: Vec<Vec<u8>> = Vec::new();
     let mut untexted = 0;
     let mut misplaced = 0;
-    // Links to #id: where each link is, and the page and height its target opens at.
-    let links: Vec<(usize, [f64; 4], usize, f64, String)> = doc.query_selector_all("a[href^='#']").unwrap_or_default().into_iter().filter_map(|a| {
+    // Links to #id: where each link is, and the page and height its target opens at. A link whose
+    // target cannot be found or placed is named, never dropped silently.
+    let mut unlinked: Vec<String> = Vec::new();
+    // A page reference links to its page as a link to its id does: buyers tap page numbers.
+    let links: Vec<(usize, [f64; 4], usize, f64, String)> = doc.query_selector_all("a[href^='#'], .page-ref[data-ref]").unwrap_or_default().into_iter().filter_map(|a| {
         let node = doc.get_node(a)?;
-        let href = node.attr(blitz_dom::local_name!("href"))?.to_string();
-        let id = href.strip_prefix('#')?;
+        let id = match (node.attr(blitz_dom::local_name!("href")), node.attr(blitz_dom::LocalName::from("data-ref"))) {
+            (Some(h), _) if h.starts_with('#') => h[1..].to_string(),
+            (_, Some(r)) => r.to_string(),
+            _ => return None,
+        };
+        let id = id.as_str();
         // As browsers do: the fragment as written, then percent-decoded (#caf%C3%A9 finds id="café").
         let find = |id: &str| doc.query_selector(&format!("[id=\"{}\"]", id.replace('\\', "\\\\").replace('"', "\\\""))).ok().flatten();
-        let target = find(id).or_else(|| percent_decode(id).and_then(|d| find(&d)))?;
+        let Some(target) = find(id).or_else(|| percent_decode(id).and_then(|d| find(&d))) else { unlinked.push(id.to_string()); return None };
         let r = rect_of(&doc, a)?;
-        let t = rect_of(&doc, target)?;
+        let Some(t) = position_of(&doc, target) else { unlinked.push(id.to_string()); return None };
         let k = page_of(r[1]);
         let tk = page_of(t[1]);
         Some((k, [r[0], r[1] - tops[k], r[2], r[3]], tk, t[1] - tops[tk], node.text_content()))
@@ -463,14 +528,14 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
         // The page as the screen painter paints it, recorded with its text.
         blitz_paint::set_run_text(true);
         doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: top });
-        let mut rec = Recorder { scene: Scene::new(), texts: Vec::new() };
+        let mut rec = Recorder { scene: Scene::new(), texts: Vec::new(), figures: Vec::new() };
         blitz_paint::paint_scene(&mut rec, &mut doc, 1.0, w, h, 0, 0);
         blitz_paint::set_run_text(false);
         let Some(size) = KSize::from_wh(pw, ph) else { return DocOut { error: Some("the paper has no size".into()), ..Default::default() } };
         let mut page = pdf.start_page_with(krilla::page::PageSettings::new(size));
         let mut surface = page.surface();
         surface.push_transform(&KTransform::from_scale(PT_PER_PX, PT_PER_PX));
-        let replayed = replay(&mut surface, rec, &mut shared);
+        let replayed = replay(&mut surface, rec, &mut shared, &|node| alt_of(&doc, node).is_some());
         untexted += replayed.untexted;
         misplaced += replayed.misplaced;
         surface.pop();
@@ -485,25 +550,30 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
             link_ids.push(page.add_tagged_annotation(krilla::annotation::Annotation::new_link(link, Some(text.trim().to_string()).filter(|t| !t.is_empty()))));
         }
         page.finish();
-        // The page's reading order: its blocks in the order their text was painted.
-        let mut blocks: Vec<(NodeId, Option<u16>, TagGroup)> = Vec::new();
-        for (node, id) in replayed.spans {
-            let (block, level) = block_of(&doc, node);
-            match blocks.iter_mut().find(|b| b.0 == block) {
-                Some(b) => b.2.push(id),
+        // The page's reading order: its blocks and figures in the order they were painted, each
+        // figure with its alternative text.
+        let mut blocks: Vec<(NodeId, TagGroup)> = Vec::new();
+        for m in replayed.marked {
+            let (key, id) = match m { Marked::Text(node, id) => (block_of(&doc, node).0, id), Marked::Figure(node, id) => (node, id) };
+            match blocks.iter_mut().find(|b| b.0 == key) {
+                Some(b) => b.1.push(id),
                 None => {
-                    let tag: krilla::tagging::TagKind = match level {
-                        Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap(), None).into(),
-                        None => Tag::P.into(),
+                    let tag: krilla::tagging::TagKind = if is_figure(&doc, key) {
+                        Tag::Figure(alt_of(&doc, key)).into()
+                    } else {
+                        match block_of(&doc, key).1 {
+                            Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap(), None).into(),
+                            None => Tag::P.into(),
+                        }
                     };
                     let mut g = TagGroup::new(tag);
                     g.push(id);
-                    blocks.push((block, level, g));
+                    blocks.push((key, g));
                 }
             }
         }
         let mut sect = TagGroup::new(Tag::Section);
-        for (_, _, g) in blocks { sect.push(g); }
+        for (_, g) in blocks { sect.push(g); }
         for id in link_ids { let mut l = TagGroup::new(Tag::Link); l.push(id); sect.push(l); }
         if !sect.children.is_empty() { tree.push(sect); }
         // Blitz's own painting of the page: the proof's reference, and the preview.
@@ -531,7 +601,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
             Err(e) => return DocOut { error: Some(e), ..Default::default() },
         }
     } else { Vec::new() };
-    DocOut { pages: tops.len(), proof, pdf: bytes, previews, untexted, misplaced, ..Default::default() }
+    DocOut { pages: tops.len(), proof, pdf: bytes, previews, untexted, misplaced, unlinked, ..Default::default() }
 }
 
 /// Summed-area table of an RGB(A) image, per channel: any window's sum in constant time.
@@ -767,8 +837,6 @@ mod tests {
 
     const DOC: &str = r##"<!doctype html><html lang="en"><head><style>@page{size:210mm 297mm;margin:0} *{box-sizing:border-box} body{margin:0;font:14px/1.4 sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm;overflow:hidden;position:relative} .band{background:linear-gradient(90deg,#c00,#00c);height:20mm;border-radius:4mm} table{border-collapse:collapse;width:100%} td{border:1px solid #888;padding:2mm}</style></head><body><section><h1>Kitchen binder</h1><div class="band"></div><p>See the <a href="#temps">temperature log</a> on page two.</p><table><tr><td>Fridge</td><td>7 °C</td></tr></table></section><section id="temps"><h2>Temperatures</h2><p style="box-shadow:0 2mm 4mm #0004;padding:4mm">Write each reading.</p></section></body></html>"##;
 
-    /// A list's outside markers are laid out from their own text ("1. "), not their item's: their
-    /// glyphs once took the item's text, cut "Für" inside its "ü", and Krilla's panic aborted lfm.
     #[test]
     fn fragments_decode_as_browsers_try_them() {
         assert_eq!(percent_decode("caf%C3%A9").as_deref(), Some("café"));
@@ -777,6 +845,35 @@ mod tests {
         assert_eq!(percent_decode("%FF"), None);
     }
 
+    /// Every link goes somewhere: to an empty marker (`<span id>`) where it stands, from a page
+    /// reference written as a span as from a link; one with nowhere to go is named.
+    #[test]
+    fn links_reach_empty_markers_and_page_refs_link_too() {
+        let out = print_one(r##"<!doctype html><html lang="en"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm}</style></head><body><section><p><a href="#cards">Cards</a> on page <span class="page-ref" data-ref="cards">2</span>; <a href="#gone">gone</a></p></section><section><span id="cards"></span><h2>Recipe cards</h2></section></body></html>"##);
+        assert_eq!(out.error, None);
+        let pdf = String::from_utf8_lossy(&out.pdf);
+        assert_eq!(pdf.matches("/Subtype /Link").count() + pdf.matches("/Subtype/Link").count(), 2, "two links to the marker");
+        assert_eq!(out.unlinked, vec!["gone".to_string()]);
+    }
+
+    /// Pictures are read: an image with alt text and a drawing with a title are figures carrying it;
+    /// a decorative image (alt="") stays decoration.
+    #[test]
+    fn images_and_drawings_with_alternative_text_are_tagged_figures() {
+        let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        let html = format!(r##"<!doctype html><html lang="en"><head><style>body{{margin:0;font:14px sans-serif}} body>section{{width:210mm;height:297mm;padding:6.35mm}}</style></head><body><section><h1>Pantry</h1><img src="{png}" alt="A jar of oats on a shelf" style="width:30mm;height:30mm"><svg viewBox="0 0 10 10" style="width:30mm;height:30mm"><title>A wooden spoon</title><circle cx="5" cy="5" r="4"/></svg><img src="{png}" alt="" style="width:10mm;height:10mm"><p>Stock list.</p></section></body></html>"##);
+        let out = print_one(&html);
+        assert_eq!(out.error, None);
+        let pdf = String::from_utf8_lossy(&out.pdf);
+        assert_eq!(pdf.matches("/Figure").count(), 2, "two figures, the decorative image none");
+        for alt in ["A jar of oats on a shelf", "A wooden spoon"] {
+            assert!(pdf.contains(alt), "the PDF lacks the alt text {alt}");
+        }
+        for (k, p) in out.proof.iter().enumerate() { assert!(*p < 0.01, "page {k} differs on {:.2} % of its area", p * 100.0); }
+    }
+
+    /// A list's outside markers are laid out from their own text ("1. "), not their item's: their
+    /// glyphs once took the item's text, cut "Für" inside its "ü", and Krilla's panic aborted lfm.
     #[test]
     fn list_markers_print_with_their_own_text() {
         let out = print_one(r##"<!doctype html><html lang="de"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm}</style></head><body><section><ol><li>Füll alles aus</li><li>Häng es auf</li></ol><ul><li>Über uns</li></ul></section></body></html>"##);
