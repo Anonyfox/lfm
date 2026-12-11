@@ -17,8 +17,9 @@ is the typical printable: the plan comes from what buyers wrote, like the page's
 ## Rules that always hold
 
 1. **Plan it in the page's concept first.** concept.md's `Deliverables` section (lfm-design) holds the
-   printable's Spark (the idea that organizes it, from a detail of the buyer's world), what it does
-   Better than what buyers have, and the obvious versions struck. lfm refuses a printable the concept
+   printable's Spark (the idea that organizes it, from a detail of the buyer's world), its Device (the
+   mark from the Spark on every page), what it does Better than what buyers have, and the obvious
+   versions struck. lfm refuses a printable the concept
    does not plan, and reads the parts and page counts from the pages themselves.
 2. **Compute, never type.** Dates come from `calendar`, puzzles from the generators, page numbers from
    `page-number` and `page-ref`, counts from `page-count` and `part-count`. Answer keys render from the
@@ -150,7 +151,8 @@ What the checks hold every page to:
    match its puzzle? Solve one of each kind yourself.
 4. **Judge the craft, not only the defects,** with a second agent that sees only concept.md, the
    research and the sheets, so it judges what is there and not what you meant:
-   - Where does the Spark show? A page it does not shape is a page any seller could make.
+   - Where does the Spark show, and is the Device on every page? A page they do not shape is a page
+     any seller could make.
    - Which page could sit unchanged in a competitor's product? Which would a buyer photograph for a
      review, and which skip? Rework the weakest page and the strongest each round.
    - Is it one system with the page that sold it, and with itself?

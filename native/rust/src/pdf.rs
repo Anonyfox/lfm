@@ -416,6 +416,12 @@ fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> { crate::style::c
 /// One edition: laid out, every page painted and replayed, the PDF written and proven.
 fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     let Doc { html, base, title, lang, author, subject, outline, previews: wanted } = d;
+    // A PDF keeps the geometry as laid out: no snapping to a screen's pixels, in the recorded
+    // vectors or in the proof's reference painting.
+    blitz_paint::set_pixel_snap(false);
+    struct Snap;
+    impl Drop for Snap { fn drop(&mut self) { blitz_paint::set_pixel_snap(true); } }
+    let _snap = Snap;
     let [w, h] = req.paper_px;
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.clone()),

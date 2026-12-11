@@ -147,6 +147,11 @@ fn sample_points_along_path(path: &BezPath, spacing: f64, count: usize) -> Vec<P
 impl ElementCx<'_, '_> {
     /// Draw all borders for a node
     pub(crate) fn draw_border(&self, scene: &mut impl PaintScene) {
+        // lfm: in a collapsing table the table paints every edge (`draw_table_borders`); a cell's
+        // own border would paint its half of each edge a second time.
+        if self.element.lfm_cell_border.is_some() {
+            return;
+        }
         let style = &*self.style;
         let border = style.get_border();
         let current_color = style.clone_color();
@@ -184,6 +189,16 @@ impl ElementCx<'_, '_> {
                 let bb = self.frame.border_box;
                 let pb = self.frame.padding_box();
                 let width = (bb.width() - pb.width()) / 2.0;
+                // lfm: a square-cornered border on the device pixel grid, as browsers paint it.
+                let square = self.frame.is_uniform_corner_border()
+                    && self.frame.border_radii.top_left.x == 0.0
+                    && self.frame.border_radii.top_right.x == 0.0
+                    && self.frame.border_radii.bottom_right.x == 0.0
+                    && self.frame.border_radii.bottom_left.x == 0.0;
+                let (bb, width) = match square.then(|| crate::snap::frame(self.transform, bb, width)).flatten() {
+                    Some(snapped) => snapped,
+                    None => (bb, width),
+                };
                 // Miter join keeps sharp corners square. It has no effect on rounded
                 // corners, whose arcs meet the straight edges tangentially.
                 let stroke = Stroke::new(width).with_join(Join::Miter);
@@ -601,7 +616,9 @@ impl ElementCx<'_, '_> {
                         } else {
                             Rect::new(x0 + a * w, y0, x0 + b * w, y1)
                         };
-                        scene.fill(Fill::NonZero, self.transform, color, None, &rect.scale_from_origin(self.scale), AntiAliasing::Enabled);
+                        // lfm: on the device pixel grid, as browsers paint thin lines.
+                        let rect = crate::snap::line(self.transform, rect.scale_from_origin(self.scale), horizontal);
+                        scene.fill(Fill::NonZero, self.transform, color, None, &rect, AntiAliasing::Enabled);
                     }
                 }
             }

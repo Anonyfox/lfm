@@ -33,8 +33,8 @@ write; it is the whole brief for implementation, so a decision missing from it i
 ## Before you start
 
 - lfm's answer must show no `research.*` finding, and the research the page stands on must meet its
-  minimums ([[.MinVoices]] voices from [[.MinPlatforms]] platforms, [[.MinPeers]] peers) or name a
-  shortfall. Otherwise collect research first (`lfm skills research`).
+  minimums ([[.MinVoices]] voices from [[.MinPlatforms]] platforms, [[.MinPeers]] peers), or half of
+  them under a named shortfall. Otherwise collect research first (`lfm skills research`).
 - Read `intensity` (`lfm config <page> intensity`): `restrained` (the default), `balanced` or
   `immersive`, set by the owner in `lfm.json` (a site's floor in `lfm-root.json`, pages only raise it). If
   the research calls for more, ask the owner; the level lives in config, the concept says why.
@@ -123,8 +123,9 @@ write; it is the whole brief for implementation, so a decision missing from it i
 14. **Deliverables.** A product the page sells (a folder in `deliverables/`) is planned here before it
     is built, one `### <Kind>` block each: `Spark:` the idea that organizes it, from a detail of the
     buyer's world (the unit they think in, a ritual, a number they live by), citing the voice;
-    `Better:` what buyers miss in the products they have, cited; the versions anyone would build first,
-    struck with reasons. It is set in this Palette and Type, as the page that sells it.
+    `Device:` the visual mark drawn from the Spark that recurs on every page, so one page alone names
+    the product; `Better:` what buyers miss in the products they have, cited; the versions anyone would
+    build first, struck with reasons. It is set in this Palette and Type, as the page that sells it.
 
 A hub that routes to other pages and sells nothing itself lists them from `site.pages`, one named link
 each, with ItemList JSON-LD in the `jsonld` config; offers stay on the pages that sell.
@@ -214,6 +215,7 @@ Reduced motion: <what each moment shows instead …>
 ## Deliverables
 ### <Kind of product: one block per folder in deliverables/ …>
 Spark: <the idea that organizes the product, from a detail of the buyer's world …> V004
+Device: <the visual mark from the Spark that recurs on every page …>
 Better: <what buyers miss in the products they have now …> V031 P012
 - <the version anyone would build first …> → struck: <why …>
 - <the next obvious version …> → struck: <why …>
@@ -248,8 +250,6 @@ defaults, grounds, deliverables); `concept.open` stays until the owner answers. 
 ## Gotchas
 
 - A spark that appears in a peer is the market, not a spark.
-- Citing many IDs on one line does not make a weak claim strong; cite the voices that actually say it.
-- Colours from the tool or kit you would normally use are not research; trace each one to a source.
+- Many IDs on a line do not make a weak claim strong; colours from your usual kit are not research.
 - Research voices are evidence, not customers: the page never shows them as testimonials or reviews.
-- Once the page is built from it, lfm holds the page to this file's palette, typefaces, imagery and
-  phrases (`concept.fidelity`). Change the concept first, with a changelog entry, when a decision changes.
+- lfm holds the page and its products to this file (`concept.fidelity`); change it first, logged.

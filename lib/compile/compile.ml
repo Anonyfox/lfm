@@ -260,9 +260,12 @@ let progress (s : summary) =
         if List.length s.briefs <= 1 then ""
         else (if b.path = "/" then "home" else String.sub b.path 1 (String.length b.path - 1)) ^ " "
       in
+      (* A named shortfall halves the minimums, never lower. *)
+      let need n = if r.shortfalls = [] then n else (n + 1) / 2 in
       Printf.sprintf "%sresearch %d/%d voices \xc2\xb7 %d/%d platforms \xc2\xb7 %d/%d peers%s" who
-        r.voices R.min_voices (List.length r.platforms) R.min_platforms r.peers R.min_peers
-        (if r.shortfalls = [] then "" else " (shortfall named)")
+        r.voices (need R.min_voices) (List.length r.platforms) (need R.min_platforms) r.peers
+        (need R.min_peers)
+        (if r.shortfalls = [] then "" else " (shortfall named: half the minimums)")
 
 let next_json n =
   `Assoc
@@ -349,23 +352,39 @@ let%test
   let w rel s = Fs.write_atomic (Filename.concat dir rel) s in
   let phase () = (next (targets [ dir ])).phase in
   let fresh = phase () in
+  (* Half the minimums, the most a named shortfall lowers them to: 30 voices on 3 platforms, 6
+     peers. *)
+  let platforms = [| "Reddit (r/espresso)"; "YouTube"; "Home-Barista" |] in
   w "research/human-voices.md"
-    "# Human voices: Brew\n\n\
-     ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"espresso log\" \xc2\xb7 \
-     unreachable: none \xc2\xb7 shortfall: a niche with few public voices\n\n\
-     ### V001 \xc2\xb7 Reddit (r/espresso) \xc2\xb7 buyer \xc2\xb7 posted 2026-03-02 \xc2\xb7 \
-     fetched 2026-10-17 \xc2\xb7 via fetch\n\
-     > I log every shot in a notebook.\n\
-     <https://www.reddit.com/r/espresso/comments/a/>\n";
-  w "research/competitor-analysis.md"
-    ("# Competitor analysis: Brew\n\n\
-      ## Batch 2026-10-17 \xc2\xb7 from zero\n\n\
-      ### P001 \xc2\xb7 Shot app \xc2\xb7 https://www.shotlog.app/ \xc2\xb7 fetched 2026-10-17 \
-      \xc2\xb7 via browser\n"
-    ^ String.concat "" (List.map (fun f -> "- " ^ f ^ ": none\n") Lfm_research.Research.peer_fields)
-    ^ "\n### Grid after this batch\n\n| Column | Value | Peers |\n| --- | --- | --- |\n"
+    ("# Human voices: Brew\n\n\
+      ## Batch 2026-10-17 \xc2\xb7 from zero \xc2\xb7 queries: \"espresso log\" \xc2\xb7 \
+      unreachable: none \xc2\xb7 shortfall: a niche with few public voices\n\n"
     ^ String.concat ""
-        (List.map (fun f -> "| " ^ f ^ " | none | 1 |\n") Lfm_research.Research.peer_fields)
+        (List.init 30 (fun i ->
+             Printf.sprintf
+               "### V%03d \xc2\xb7 %s \xc2\xb7 buyer \xc2\xb7 posted 2026-%02d-%02d \xc2\xb7 \
+                fetched 2026-10-17 \xc2\xb7 via fetch\n\
+                > Shot %d went sour again, so I log every one.\n\
+                <https://www.reddit.com/r/espresso/comments/b%d/>\n\n"
+               (i + 1)
+               platforms.(i mod 3)
+               (1 + (i mod 9))
+               (1 + (i mod 27))
+               (i + 1) (i + 1))));
+  let peer i =
+    Printf.sprintf
+      "### P%03d \xc2\xb7 Shot app %d \xc2\xb7 https://www.shotlog%d.app/ \xc2\xb7 fetched \
+       2026-10-17 \xc2\xb7 via browser\n"
+      i i i
+    ^ String.concat "" (List.map (fun f -> "- " ^ f ^ ": none\n") Lfm_research.Research.peer_fields)
+    ^ "\n"
+  in
+  w "research/competitor-analysis.md"
+    ("# Competitor analysis: Brew\n\n## Batch 2026-10-17 \xc2\xb7 from zero\n\n"
+    ^ String.concat "" (List.init 6 (fun i -> peer (i + 1)))
+    ^ "### Grid after this batch\n\n| Column | Value | Peers |\n| --- | --- | --- |\n"
+    ^ String.concat ""
+        (List.map (fun f -> "| " ^ f ^ " | none | 6 |\n") Lfm_research.Research.peer_fields)
     ^ "\n### Baseline\n\nNone shown.\n\n### Gaps\n\n- everything\n");
   let researched = phase () in
   w "concept.md" "# Concept: Brew\n";

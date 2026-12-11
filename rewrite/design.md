@@ -2383,6 +2383,17 @@ Not done, on purpose: prescribed signatures (they made the most generic page), v
 product, naming any cliché in guidance. Watch: one correct rule repeated in the same shape on every
 product is the next template.
 
+Second round, after a codex run that followed the new process (2026-12-11): the plan came from the
+buyers and the product got specific (readable dates, a cited organizing idea on every week), but it
+stood on 15 voices behind a `shortfall:` note and looked like any planner.
+- **A shortfall halves the minimums, never lower** (`research.balance`): an agent's own note waived
+  everything before. The research progress line shows the halved targets.
+- **`Device:`** in each deliverable plan: the visual mark from the Spark that recurs on every page, so
+  one page alone names the product; the craft review asks whether it is on every page.
+- **Thin lines on the pixel grid** in raster painting (blitz-paint `snap.rs`), as browsers paint them;
+  a PDF keeps its exact geometry. Cells of a collapsing table no longer paint their half of each edge
+  under the table's (invisible until snapping split them into lines of one and two pixels).
+
 ## 13. Generator defaults ("slop") — Decided (2026-12-06)
 
 Detecting and blocking the look and the wording of generated pages is a core promise of lfm. Everything

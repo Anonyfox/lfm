@@ -106,8 +106,8 @@ the page this market already has) and list gaps no peer uses.
 [[.MinPeers]] peers. **Stop** when the minimums hold and the last 10 voices you found, in the order you
 found them, brought no new platform and no new kind of problem or wish (a new detail of a known problem
 does not count), or at twice the minimums, whichever comes first. If the market truly cannot meet them,
-add `shortfall: <what and why>` to a batch heading; it waives the minimums, never the limits on one
-platform or one day, and stays visible in every report. Ongoing batches only add to the totals.
+add `shortfall: <what and why>` to a batch heading; it halves the minimums, never lower and never
+the limits on one platform or one day, and stays visible in every report. Ongoing batches only add to the totals.
 
 ## [[.Voices]] format
 

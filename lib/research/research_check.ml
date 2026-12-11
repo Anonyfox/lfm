@@ -34,8 +34,9 @@ let balance =
        misses its minimums or is dominated by one source: 60 voices from 5 platforms and 12 \
        competitor pages, no platform above 40% of the voices, no single day holding 30% of the \
        dated voices. A narrow sample makes every design decision rest on one corner of the market. \
-       Collect more from underrepresented platforms, or name the shortfall in a batch heading to \
-       waive the minimums (never the dominance limits) when the market is truly that small."
+       Collect more from underrepresented platforms. When the market is truly that small, name the \
+       shortfall in a batch heading: it halves the minimums, never lower, and never the dominance \
+       limits."
     "The research a page stands on meets its minimums and is not dominated by one source."
 
 type layer = {
@@ -343,7 +344,13 @@ let stands_on stack =
   let add rule file line message hint =
     findings := finding rule file line message hint :: !findings
   in
+  (* A shortfall lowers the minimums to half, never further: an agent's own note is no waiver for
+     a sample a quarter of the size (a codex run stopped at 15 voices behind one, 2026-12-11). *)
   let waived = shortfalls stack <> [] in
+  let floor n = if waived then (n + 1) / 2 else n in
+  let min_voices = floor R.min_voices
+  and min_platforms = floor R.min_platforms
+  and min_peers = floor R.min_peers in
   let voices =
     List.concat_map (fun l -> match l.voices with Some v -> v.entries | None -> []) (layers stack)
   in
@@ -411,13 +418,17 @@ let stands_on stack =
           | _ -> ())
         voices;
       let total = List.length voices and np = Hashtbl.length platforms in
-      if (total < R.min_voices || np < R.min_platforms) && not waived then
+      if total < min_voices || np < min_platforms then
         add balance file line
           (Printf.sprintf
-             "%d voices from %d platforms; the research this page stands on needs %d from %d." total
-             np R.min_voices R.min_platforms)
-          "Collect more, preferring platforms not yet covered, or add \"\xc2\xb7 shortfall: <what \
-           and why>\" to the batch heading.";
+             "%d voices from %d platforms; the research this page stands on needs %d from %d%s."
+             total np min_voices min_platforms
+             (if waived then ", half the minimums, which a shortfall lowers them to at most" else ""))
+          (if waived then "Collect more, preferring platforms not yet covered."
+           else
+             "Collect more, preferring platforms not yet covered, or, where the market is truly \
+              that small, add \"\xc2\xb7 shortfall: <what and why>\" to the batch heading: it \
+              halves the minimums.");
       if total >= 10 then
         List.iter
           (fun (name, n) ->
@@ -438,17 +449,17 @@ let stands_on stack =
                 "One thread or campaign dominates; spread across sources and time.")
           (List.sort compare (List.of_seq (Hashtbl.to_seq days))));
   (match nearest stack (fun l -> cbatches l <> []) with
-  | Some at when List.length peers < R.min_peers && not waived ->
+  | Some at when List.length peers < min_peers ->
       add balance (competitors_path at) (List.hd (cbatches at)).line
         (Printf.sprintf "%d peers; the research this page stands on needs %d." (List.length peers)
-           R.min_peers)
+           min_peers)
         "Add pages the buyer compares against, including some that rank in search."
   | _ -> ());
   (* Design needs both files: research with one side filled is reported at the empty side. *)
-  if voices <> [] && peers = [] && not waived then
+  if voices <> [] && peers = [] then
     add balance (competitors_path page) 1 "Voices are collected but no competitor is analyzed yet."
       "Visit the pages buyers compare against and record them; design needs both files.";
-  if peers <> [] && voices = [] && not waived then
+  if peers <> [] && voices = [] then
     add balance (voices_path page) 1 "Competitors are analyzed but no voice is collected yet."
       "Collect verbatim buyer voices; design needs both files.";
   List.rev !findings
@@ -748,10 +759,10 @@ let%test "a year, an adjacent author and a named shortfall" =
   ps = []
   && Option.map snd (List.hd v.entries).posted = Some `Year
   && (List.hd v.batches).shortfall = "niche has few public voices"
-  && (not (found (check ~voices:t ()) balance "needs"))
+  && found (check ~voices:t ()) balance "half the minimums"
   && not (found (check ~voices:(replace t "posted 2021" "posted 2026-10") ()) substance "")
 
-let%test "a shortfall in either file waives both minimums, and the summary shows it" =
+let%test "a shortfall in either file halves both minimums, never lower, and the summary shows it" =
   List.for_all
     (fun mode ->
       let v = Text.replace_all good_voices ~sub:"from zero" ~by:mode
@@ -774,7 +785,10 @@ let%test "a shortfall in either file waives both minimums, and the summary shows
              let voices = if waive_voices then add v else v
              and competitors = if waive_voices then c else add c in
              let ((_, s, _) as r) = check ~voices ~competitors () in
-             (not (found r balance "needs")) && s.shortfalls = [ note ])
+             (* Two voices and one peer are below half of the minimums too. *)
+             found r balance "half the minimums"
+             && found r balance (Printf.sprintf "needs %d." ((R.min_peers + 1) / 2))
+             && s.shortfalls = [ note ])
            [ true; false ])
     [ "from zero"; "ongoing: refresh" ]
 

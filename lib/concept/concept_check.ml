@@ -28,10 +28,11 @@ let deliverables =
     ~help:
       "Errors when the page sells a deliverable (a folder in deliverables/) that concept.md does \
        not plan: its Deliverables section needs a ### block per deliverable with a Spark (the \
-       product's organizing idea, from a detail of the buyer's world, citing a voice), a Better \
-       line (what buyers miss in the products they have, citing research) and at least two obvious \
-       versions struck with a reason. A product planned from no research is the typical product; \
-       its look comes from the concept's Palette and Type."
+       product's organizing idea, from a detail of the buyer's world, citing a voice), a Device \
+       (the visual mark from the Spark that recurs on every page), a Better line (what buyers miss \
+       in the products they have, citing research) and at least two obvious versions struck with a \
+       reason. A product planned from no research is the typical product; its look comes from the \
+       concept's Palette and Type."
     "Every product the page sells is planned in concept.md from the research."
 
 let format =
@@ -920,6 +921,17 @@ let deliverable_findings ~kinds ~page_file ~last (doc : C.t) =
                     (Printf.sprintf "%s has no Spark." (title k))
                     "Spark: the one idea that organizes the product, from a detail a buyer named \
                      (cite the voice).");
+              (match field "Device" with
+              | Some (v, _) when String.length v >= 12 -> ()
+              | Some (_, n) ->
+                  add s.file n "The Device names no mark."
+                    "Name the visual mark that recurs on every page, drawn from the Spark, so one \
+                     page alone identifies the product."
+              | None ->
+                  add s.file at
+                    (Printf.sprintf "%s has no Device." (title k))
+                    "Device: the visual mark that recurs on every page, drawn from the Spark, so \
+                     one page alone identifies the product.");
               (match field "Better" with
               | Some (v, n) when C.citations v = [] ->
                   add s.file n "Better cites no research."
@@ -1403,6 +1415,7 @@ let%test
     "## Deliverables\n\n\
      ### Printable\n\n\
      Spark: the rota is the unit, one sheet per rotation V003\n\
+     Device: a rotation strip along the top of every sheet\n\
      Better: planners assume nine to five V007 P002\n\
      - a monthly calendar \xe2\x86\x92 struck: every planner has one\n\
      - a habit tracker \xe2\x86\x92 struck: nights break streaks V008\n"
@@ -1426,6 +1439,10 @@ let%test
        (with_plan
           "## Deliverables\n\n### Printable\n\nSpark: a weekly grid\nBetter: nicer\n- a calendar\n")
        (Some deliverables) "Printable strikes 0 obvious versions; strike at least 2."
+  && has
+       (with_plan
+          "## Deliverables\n\n### Printable\n\nSpark: a weekly grid\nBetter: nicer\n- a calendar\n")
+       (Some deliverables) "Printable has no Device."
   && has
        (with_plan "## Deliverables\n\n### Book\n\nSpark: x V001\n")
        (Some deliverables) "Deliverables plans no Printable."
