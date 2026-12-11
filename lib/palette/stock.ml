@@ -64,9 +64,11 @@ let generic_sans_list =
 
 let generic_sans = set generic_sans_list
 
+(* Playfair Display joined 2026-12-11: the stock "elegant serif", picked by a codex run told to
+   choose below a tenth of a generator's probability. *)
 let display_list =
     [ "space grotesk"; "instrument serif"; "fraunces"; "syne"; "geist"; "clash display";
-      "cabinet grotesk"; "satoshi"; "general sans" ]
+      "cabinet grotesk"; "satoshi"; "general sans"; "playfair display" ]
 [@@ocamlformat "disable"]
 
 let display = set display_list
