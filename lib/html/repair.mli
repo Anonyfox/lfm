@@ -14,7 +14,9 @@ type kind =
   | Added of { element : string; parent : string }
       (** The browser has an element the page lacks. *)
   | Text_added of { parent : string }
-  | Attributes of { element : string }  (** A repeated tag's attributes went to the first. *)
+  | Attributes of { element : string; added : string list; dropped : string list }
+      (** The browser's attributes differ: those it has that the page does not write there ([added]:
+          a repeated tag's, gone to the first), and the page's it has not. *)
 
 type t = {
   path : string list;  (** Element names from the root to where it happens. *)

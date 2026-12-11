@@ -406,10 +406,11 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
+/// A name as written: `xlink:href`; an empty prefix is none (the parser gives `xmlns` on <svg> one).
 fn qualified(n: &QualName) -> Cow<'_, str> {
     match &n.prefix {
-        Some(p) => Cow::Owned(format!("{p}:{}", n.local)),
-        None => Cow::Borrowed(&n.local),
+        Some(p) if !p.is_empty() => Cow::Owned(format!("{p}:{}", n.local)),
+        _ => Cow::Borrowed(&n.local),
     }
 }
 

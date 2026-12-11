@@ -2471,6 +2471,14 @@ bowl, a basket) after the review question on art, a kids' task on every recipe. 
 - Left as designed: `data-reason` on a recipe index of equal rows and on stove-side imperatives (true
   peers, a genre), each decision visible in the template.
 
+Fifth round, from codex run 6 (2026-12-12): 138 pages, a drawn harvest bowl on the cover and a picture
+per section after the craft review, a two-inch and a five-centimetre print check. One defect of lfm's:
+- **SVG written as XML is no repair.** html5ever gives `xmlns` on an inline `<svg>` an empty prefix,
+  which the native tree wrote as `:xmlns`; the repair check then saw attributes differ and blamed a
+  repeated tag, an error that sent the agent after the wrong cause. Names with an empty prefix are
+  written bare, and an attribute difference now names what the browser lost and has instead; only
+  extra attributes alone are a repeated tag's.
+
 ## 13. Generator defaults ("slop") — Decided (2026-12-06)
 
 Detecting and blocking the look and the wording of generated pages is a core promise of lfm. Everything

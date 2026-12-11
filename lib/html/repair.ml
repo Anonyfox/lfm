@@ -10,7 +10,7 @@ type kind =
   | Text_moved of { parent : string }
   | Added of { element : string; parent : string }
   | Text_added of { parent : string }
-  | Attributes of { element : string }
+  | Attributes of { element : string; added : string list; dropped : string list }
 
 type t = { path : string list; kind : kind }
 
@@ -180,7 +180,18 @@ let compare ~matched ~ours ~browser =
         matched !seen o.el_at;
         incr seen;
         if not (same_attrs o.attrs b.attrs) then
-          Some { path = path d @ [ lower o.name ]; kind = Attributes { element = lower o.name } }
+          let only a b = List.filter_map (fun (k, _) -> if has k b then None else Some k) a in
+          Some
+            {
+              path = path d @ [ lower o.name ];
+              kind =
+                Attributes
+                  {
+                    element = lower o.name;
+                    added = only b.attrs o.attrs;
+                    dropped = only o.attrs b.attrs;
+                  };
+            }
         else
           match
             if raw_text o.name then (
@@ -265,12 +276,21 @@ let message r =
   | Text_added { parent } ->
       ( Printf.sprintf "The browser moves text into <%s> here%s." parent at,
         "Nest the text as HTML allows." )
-  | Attributes { element } ->
+  | Attributes { element; added; dropped = [] } ->
       ( Printf.sprintf
-          "The browser keeps other attributes on <%s> than the page writes: a repeated <%s> tag's \
-           attributes go to the first%s."
-          element element at,
+          "The browser gives <%s> attributes the page does not write there (%s): a repeated <%s> \
+           tag's attributes go to the first%s."
+          element (String.concat ", " added) element at,
         Printf.sprintf "Write <%s> once, with all its attributes." element )
+  | Attributes { element; added; dropped } ->
+      ( Printf.sprintf
+          "The browser reads the attributes of <%s> otherwise than the page writes them: %s%s%s."
+          element
+          (Lfm_base.Text.list_and (List.map (fun a -> a ^ " is lost") dropped))
+          (if added = [] then "" else "; it has " ^ String.concat ", " added ^ " instead")
+          at,
+        "Write the attributes as HTML reads them; if the page's markup is right, report it to lfm \
+         with the template." )
 
 (* ── Tests: browser trees written by hand; the real parser's are tested where lfm compiles ── *)
 
@@ -326,7 +346,9 @@ let%test "repeated attributes merged into the first tag are found" =
       ~ours:[ el ~attrs:[ "class" ] "body" [] ]
       ~browser:[ el ~attrs:[ "class"; "id" ] "body" [] ]
   with
-  | Some { kind = Attributes { element = "body" }; _ } -> true
+  | Some ({ kind = Attributes { element = "body"; added = [ "id" ]; dropped = [] }; _ } as r) ->
+      Lfm_base.Text.contains (fst (message r)) "(id)"
+      && Lfm_base.Text.contains (fst (message r)) "repeated <body> tag"
   | _ -> false
 
 let%test "content the browser adds, or the page lacks, is found" =
@@ -377,3 +399,12 @@ let%test "alignment tells each browser element the page wrote, by pre-order inde
         ]
   in
   r = None && List.rev !told = [ (2, 1); (3, 2); (6, 3); (7, 4) ]
+
+let%test "attributes the browser reads otherwise are named, not blamed on a repeated tag" =
+  match
+    first ~ours:[ el ~attrs:[ "xmlns" ] "svg" [] ] ~browser:[ el ~attrs:[ "x:xmlns" ] "svg" [] ]
+  with
+  | Some ({ kind = Attributes { dropped = [ "xmlns" ]; added = [ "x:xmlns" ]; _ }; _ } as r) ->
+      let m = fst (message r) in
+      Lfm_base.Text.contains m "xmlns is lost" && not (Lfm_base.Text.contains m "repeated")
+  | _ -> false

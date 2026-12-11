@@ -625,6 +625,12 @@ let%test "a printable whose plan names pictures holds one at least 20 mm across;
        (found ~look:(look Build.No_art) "<section><h1>Plan</h1><p>Only words.</p></section>")
      = []
 
+let%test "an inline drawing written as XML (xmlns, viewBox) is no repaired markup" =
+  found
+    {|<section><svg viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" style="width:30mm;height:30mm"><path d="M1 1H9V9Z"/></svg></section>|}
+  |> List.filter (String.starts_with ~prefix:"printable.markup")
+  = []
+
 let%test "a font family no @font-face declares is found; generic families are lfm's own" =
   found {|<section><p style="font-family:Garamond, serif">Old</p></section>|}
   = [ "printable.files: The font \"Garamond\" is not declared by the printable (page 1)." ]
