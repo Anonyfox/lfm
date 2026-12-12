@@ -13,9 +13,6 @@ type here =
   | Hooked_next_session  (** Hooked now; the harness reads hooks when a session starts. *)
   | Refused of string  (** Its config could not be written (a sandbox), and why. *)
 
-val hook : Harness.t -> here
-(** One harness hooked when it is not yet, and what that means for the running session. *)
-
 val hook_here : unit -> (Harness.t * here) list
 (** The harnesses lfm runs inside ({!Harness.t.detect}), hooked when they are not yet. *)
 
@@ -25,10 +22,6 @@ val here_message : Harness.t -> here -> string
 
 val unhooked : unit -> Harness.t list
 (** The harnesses lfm runs inside that have no lfm hooks. *)
-
-val selftest : Harness.t -> bool
-(** Offline: the adapter installs into a throwaway home, reinstalls with no change, removes itself
-    keeping the user's settings, and renders the JSON its harness reads. *)
 
 type status = { harness : Harness.t; on_machine : bool; hooked : bool; works : bool }
 

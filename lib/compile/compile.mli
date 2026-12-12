@@ -26,15 +26,11 @@ type next = {
   text : string;  (** The step, as the report's next line says it. *)
 }
 
-val unfinished : summary -> Brief.page option
-(** The page in the earliest phase short of built, if any: research, design and implementation come
-    before a page is done, whatever its findings. [--strict-warnings] and the agent's Stop gate hold
-    to it. *)
-
 val pending : summary -> [ `Deliverable of string | `Page of Brief.page ] option
 (** What stands between the project and done: a deliverable still being made (a book being written,
-    by its kind), else the page {!unfinished} names, unless a finished book is the product, which
-    needs no page. The agent's Stop gate and [--strict-warnings] hold to it. *)
+    by its kind), else the page in the earliest phase short of built (research, design and
+    implementation come before a page is done, whatever its findings), unless a finished book is the
+    product, which needs no page. The agent's Stop gate and [--strict-warnings] hold to it. *)
 
 val next : summary -> next
 (** Errors first; then the earliest phase a page in scope is in (research while it has no research
@@ -56,14 +52,9 @@ val targets :
 (** [on_wait] is called once when another compile holds a site's lock; [around] wraps each project's
     compile (the agent service records its verdict there). *)
 
-val projects : string list -> (Lfm_site.Discover.project, Lfm_base.Diagnostic.t list) result list
-(** The projects the targets name, targets in one site merged, in mention order. *)
-
-val one : par:Lfm_par.t -> on_wait:(unit -> unit) -> Lfm_site.Discover.project -> summary
-(** One project compiled under its lock, published when it has no errors. *)
-
 val held : par:Lfm_par.t -> Lfm_site.Discover.project -> summary
-(** [one] for a caller that already holds the project's {!Lock}. *)
+(** One project compiled, published when it has no errors, for a caller that already holds the
+    project's {!Lock}. *)
 
 val root_of : Lfm_site.Discover.project -> string
 (** The folder a project's lock, state and output belong to. *)

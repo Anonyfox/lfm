@@ -17,7 +17,3 @@ val line : ?pin:string list -> t -> string -> unit
 
 val pin : t -> string list -> unit
 (** The lines pinned below the log, replacing the previous ones; [[]] clears them. *)
-
-val fit : int -> string -> string
-(** [fit width s]: [s] cut to [width] visible columns with an ellipsis, its escape sequences
-    (colour, links) kept whole and closed. *)

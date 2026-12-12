@@ -1,10 +1,6 @@
 (** lfm fmt (section 7): the templates and config of a site or page in canonical form, and what
     compile reports about it. *)
 
-val files : Lfm_site.Discover.project -> string list
-(** The template and config files of the pages a run covers, with the site's root config and
-    components. *)
-
 type result = {
   changed : string list;  (** Files rewritten. *)
   unchanged : int;  (** Files canonical already. *)

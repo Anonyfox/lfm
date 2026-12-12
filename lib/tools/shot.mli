@@ -3,10 +3,6 @@
 
 type width = { label : string; w : int; h : int }
 
-val phone : width
-val tablet : width
-val desktop : width
-
 val parse_widths : string -> (width list, string) result
 (** ["phone,1280"]: phone, tablet and desktop by name, or pixels from 200 to 3840 with the height of
     the nearest screen. [Error] says what is wrong, for a usage finding. *)

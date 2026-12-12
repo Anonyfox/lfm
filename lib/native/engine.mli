@@ -9,7 +9,7 @@ external go_version : unit -> string = "lfm_native_go_version"
 (** Go's version and esbuild's, on two lines. *)
 
 type answer
-(** An engine's answer, still in its memory: read with [answer_sub], given back with
+(** An engine's answer, still in its memory: read through {!Frame.of_answer}, given back with
     [answer_release] or, failing that, by the GC. *)
 
 external css_bundle : string -> answer = "lfm_native_css_bundle"
@@ -27,12 +27,10 @@ external predict_measure : string -> answer = "lfm_native_predict_measure"
 external watch_start : string -> answer = "lfm_native_watch_start"
 external watch_next : string -> answer = "lfm_native_watch_next"
 external watch_stop : string -> answer = "lfm_native_watch_stop"
-external answer_length : answer -> int = "lfm_native_answer_length" [@@noalloc]
 
-external answer_sub : answer -> int -> int -> string = "lfm_native_answer_sub"
-(** [len] bytes at [off], copied once; out of bounds, or released, is [Invalid_argument]. *)
-
-external answer_release : answer -> unit = "lfm_native_answer_release" [@@noalloc]
+external answer_release : answer -> unit = "lfm_native_answer_release"
+[@@noalloc]
+(** Gives an answer's memory back now rather than at the next collection. *)
 
 type problem = { message : string; file : string; line : int; column : int }
 (** A problem an engine found in the author's code, at their file when it knows one ([line] 0: no
@@ -79,14 +77,6 @@ module Frame : sig
     src -> (Lfm_base.Json.t * (Lfm_base.Json.t -> string -> string), string) Stdlib.result
   (** The header, and a reader of the blobs it names (by field); every bound checked. *)
 end
-
-val answered :
-  string ->
-  Frame.src ->
-  (Lfm_base.Json.t -> (Lfm_base.Json.t -> string -> string) -> 'a) ->
-  ('a, string) Stdlib.result
-(** An answer decoded by the function, or why there is none: an unreadable frame, the engine's own
-    error, or a malformed header. *)
 
 val call :
   string ->

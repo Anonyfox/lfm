@@ -132,9 +132,9 @@ let judge ?par ?on_wait ?wait ?fresh root =
 (* A one-page site with its own state folder. *)
 let%fixture site f =
   Testsite.with_state @@ fun d ->
-  match Lfm_compile.Compile.projects [ Testsite.site d ] with
-  | [ Ok project ] -> f project
-  | _ -> false
+  match Lfm_site.Discover.discover Lfm_compile.Project.fs (Testsite.site d) with
+  | Ok project -> f project
+  | Error _ -> false
 
 let%test "a lock held past the wait: an error, and no verdict stored for the sources" =
   site @@ fun project ->

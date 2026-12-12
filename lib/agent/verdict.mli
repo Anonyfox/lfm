@@ -28,8 +28,6 @@ type t = {
 
 val errors : t -> int
 val warnings : t -> int
-val to_json : t -> Lfm_base.Json.t
-val of_json : Lfm_base.Json.t -> t option
 
 val find : string -> string -> t option
 (** [find root digest]: the stored verdict of those sources, if any. *)

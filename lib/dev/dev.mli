@@ -3,11 +3,6 @@
     when their page changed, swap stylesheets in place when only those changed, and show a page's
     errors over its last good version; /_dev/ lists every page with its findings. *)
 
-type change = { reload : string list; css : string list }
-
-val diff : (string * string) list -> (string * string) list -> change
-(** What a compile did to the pages, given each page's URL path and HTML before and after. *)
-
 type outcome =
   | Served  (** Until stopped. *)
   | Already of string  (** Another lfm dev serves the site, at this URL. *)
