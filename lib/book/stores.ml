@@ -83,7 +83,6 @@ let channels =
         [
           "tolino reaches Thalia, Hugendubel, Weltbild and the libraries' Onleihe: the main German \
            ebook market beside Amazon.";
-          "AI: tolino requires the AI use named in the imprint.";
         ];
     };
     {
@@ -248,7 +247,16 @@ let package ?only ~title ~(listing : Lfm_deliver.Shop_listing.t) files =
       listing.title (price listing) (String.concat ", " listing.tags) listing.description;
     if List.mem `Paperback c.takes && listing.back_cover <> "" then
       Printf.bprintf b "\n- Back cover:\n\n%s\n" listing.back_cover;
-    if listing.ai_used then Printf.bprintf b "\n%s\n" listing.ai_statement;
+    (* Etsy asks for AI use in the description; every other store asks in its own form, and the
+       description stays the selling text. *)
+    if listing.ai_used then
+      if c.key = "etsy" then Printf.bprintf b "\n%s\n" listing.ai_statement
+      else
+        Printf.bprintf b
+          "\n\
+           - AI use, for the store's own questions and never the description: text %s, images %s; \
+           %s.\n"
+          listing.ai_text listing.ai_images listing.ai_tools;
     Printf.bprintf b "\n## Notes\n\n%s\n"
       (String.concat "\n" (List.map (fun n -> "- " ^ n) c.notes));
     ("stores/" ^ c.key ^ ".md", Buffer.contents b)
@@ -294,6 +302,7 @@ let%test
       price = Some (499, "EUR");
       ai_used = true;
       ai_text = "generated";
+      ai_images = "none";
       ai_tools = "Codex";
       ai_statement = "Mit KI geschrieben.";
     }
@@ -304,5 +313,7 @@ let%test
   && Lfm_base.Text.contains readme "IngramSpark's catalog guidelines"
   && Lfm_base.Text.contains (List.assoc "stores/kdp.md" p) "`die-probe.epub`"
   && Lfm_base.Text.contains (List.assoc "stores/etsy.md" p) "4.99 EUR"
-  && Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "Mit KI geschrieben."
+  && Lfm_base.Text.contains (List.assoc "stores/etsy.md" p) "Mit KI geschrieben."
+  && (not (Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "Mit KI geschrieben."))
+  && Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "text generated, images none; Codex"
   && List.mem_assoc "die-probe.epub" p

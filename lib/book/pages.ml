@@ -66,14 +66,13 @@ let document ~lang ~title ~subtitle ~author ~imprint ~front ~back ~extra ~number
     "<!DOCTYPE html><html lang=\"%s\"><head><meta \
      charset=\"utf-8\"/><style>%s%s%s</style></head><body>\n\
      <section class=\"titlepage nonumber\"><h1>%s</h1>%s<p>%s</p></section>\n\
-     <section class=\"imprint nonumber\">%s</section>\n\
      %s<section class=\"contents nonumber\" id=\"contents\"><h1>%s</h1><ol>%s</ol></section>\n\
      %s\n\
-     %s</body></html>"
+     %s\n\
+     <section class=\"imprint nonumber\">%s</section></body></html>"
     lang (Lazy.force font_face) css extra (esc title)
     (if subtitle = "" then "" else Printf.sprintf "<p>%s</p>" (esc subtitle))
     (esc author)
-    (String.concat "" (List.map (fun l -> Printf.sprintf "<p>%s</p>" (esc l)) imprint))
     (String.concat ""
        (List.map
           (fun (t, body) ->
@@ -108,6 +107,7 @@ let document ~lang ~title ~subtitle ~author ~imprint ~front ~back ~extra ~number
             Printf.sprintf "<section class=\"matter\" id=\"back%d\"><h1>%s</h1>\n%s</section>" i
               (esc t) body)
           back))
+    (String.concat "" (List.map (fun l -> Printf.sprintf "<p>%s</p>" (esc l)) imprint))
 
 (* KDP's minimum inside margin by page count, in points. *)
 let gutter pages =

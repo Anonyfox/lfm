@@ -21,6 +21,7 @@ type t = {
   price : (int * string) option;  (** Minor units and currency. *)
   ai_used : bool;
   ai_text : string;  (** none, assisted or generated: some stores refuse generated text. *)
+  ai_images : string;  (** none, assisted or generated. *)
   ai_tools : string;
   ai_statement : string;
 }

@@ -195,9 +195,9 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
   advice, that its people or examples are fictional, that it is general information. Readers meet
   it mid-story and stop believing. Measured: 0 of 1,190 human chapters, all 7 such sentences in the
   trial books. It reads the front and back matter too: the second guide trial moved its disclaimers
-  into a "Start Here" page, the first thing a reader met. The AI statement lives in listing.md and a
-  needed disclaimer in `Notice:` (Book section, at most 50 words); both print in small type on the
-  copyright page, where published books keep them.
+  into a "Start Here" page, the first thing a reader met. How the book was made lives in listing.md's AI
+  section and goes to the stores, which ask; it is never printed in the book. A needed disclaimer
+  goes in `Notice:` (Book section, at most 50 words) and prints on the copyright page.
 - `copy.machine` on nonfiction chapters, where it is calibrated. Not on fiction until its corpus covers
   fiction.
 
@@ -244,8 +244,13 @@ Unchanged in substance from Go: EPUB 3, screen PDF, paperback interior and cover
 AI disclosure. Ported onto the rewrite's engines: the paginator over Blitz and Krilla (design.md §6.6),
 and the EPUB writer and validator. Front and back matter follow Go's Matter table.
 
-The copyright page carries the year, author, publisher and the listing's AI statement: the one place
-in the book where how it was made is said. Footnotes (`[^n]`) close each chapter in the EPUB and the
+The copyright page carries the year, author, publisher and the `Notice:`, and closes the book, in
+the EPUB and the print alike, as in most ebooks: the first pages, and a store's sample, open on the
+title and the first chapter. The AI declaration is not in the book. KDP asks it in its upload form
+and does not show it to readers; Etsy asks it in the description, so its guide carries the
+statement; every other guide gives the levels and tools for the store's own questions. The EU AI
+Act's labelling duty (Art. 50) reaches deepfakes and AI text published to inform the public on
+matters of public interest under no human editorial responsibility, not books. Footnotes (`[^n]`) close each chapter in the EPUB and the
 print.
 
 The cover is `images/cover.jpg` or `.png`, designed as a page and shot with `lfm tools shot`.
@@ -311,8 +316,7 @@ What the trials found, all fixed:
 - the EPUB had no author and the plan's text as its description;
 - there was no store choice;
 - the Next line sent a finished book back to page research;
-- a first-person narrator was expected by name;
-- the AI statement never reached the book's own copyright page.
+- a first-person narrator was expected by name.
 
 **The second guide trial** (same brief, after `book.meta`, footnotes and covers) came back
 sellable in substance: 15,150 words, 40 footnotes in place of signposted sources, two useful
@@ -328,13 +332,12 @@ that sell, its fiction notice in `Notice:` unprompted, no matter and no talk abo
 it found, fixed: the ledger missed a first-person narrator who is named only there; the Next line
 called the store guides built before listing.md existed (it now asks for the listing and the
 cover); and `book.reader` gave one finding per measure, 19 in all, now one per chapter. Seven of
-eight chapters still warn, on restrained but strong prose: the open question below.
+eight chapters still warn on reader measures: below.
 
-**One judgement against the numbers.** The novella reads well, comic and specific, while its
-intensity sits below the human range in every chapter. Light comedy is low in arousal words without
-being flat, and the reference set is mostly classic literature. Intensity therefore stays one of two
-measures needed to warn, and is never a warning on its own. Validating against modern human fiction,
-across registers, comes before any measure is made stricter.
+**The reader measures stand.** Seven of eight novella chapters warn on low arousal, contrast and
+mood swing. The owner's reading: what the model calls restrained, today's buyers read as flat, so
+the warnings are right and the skill now asks for stakes on the first page and feelings on the
+page. Intensity still needs a second measure to warn, and no threshold moved.
 
 ## 11. Order of work
 

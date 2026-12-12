@@ -315,8 +315,9 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
             | None -> "")
       in
       let author = if author <> "" then author else plan.author in
-      (* The copyright page: author and year, publisher, and the AI statement stores require in
-         the book itself (tolino names it in the imprint, KDP asks for it to be true). *)
+      (* The copyright page, at the back where a reader never has to pass it: author and year,
+         publisher and the subject's notice. How the book was made is declared to the stores
+         (listing.md's AI section), which ask for it; no store or law asks for it in the book. *)
       let imprint =
         List.filter (( <> ) "")
           [
@@ -324,7 +325,6 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
              else
                Printf.sprintf "\xc2\xa9 %s %s" (String.sub (modified dir [ Plan.file ]) 0 4) author);
             publisher;
-            (match listing with Some l when l.ai_used -> l.ai_statement | _ -> "");
             plan.notice;
           ]
       in
@@ -765,10 +765,10 @@ let%test
        ## Price\n\
        4.99 EUR\n\
        ## AI\n\
-       - Text: none\n\
+       - Text: generated\n\
        - Images: none\n\
-       - Tools: \n\
-       - Statement: \n"
+       - Tools: Codex (gpt-6.3-astra)\n\
+       - Statement: Mit KI geschrieben.\n"
   in
   let run ~cover ~back =
     in_book
@@ -812,7 +812,10 @@ let%test
   in
   let full = run ~cover:true ~back:true in
   let names = List.map fst full.files in
+  let epub = List.find (fun (n, _) -> Filename.check_suffix n ".epub") full.files |> snd in
   errors full = []
+  && (not (Text.contains epub "Mit KI geschrieben."))
+  && Text.contains (List.assoc "stores/kdp.md" full.files) "text generated, images none"
   && List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "no author yet") full.findings
   && List.mem "cover.jpg" names
   && List.mem "paperback-cover-kdp.pdf" names

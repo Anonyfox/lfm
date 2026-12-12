@@ -37,7 +37,7 @@ type t = {
   subtitle : string;
   notice : string;
       (** [Notice:] in Book: the disclaimer the subject needs (not advice, invented people), for the
-          copyright page; [""] for none. *)
+          copyright page at the back; [""] for none. *)
   cast : (string * string) list;  (** Name and the rest of its line. *)
   canon : (string * string * string) list;  (** Fact, value, source. *)
   arc : beat list;

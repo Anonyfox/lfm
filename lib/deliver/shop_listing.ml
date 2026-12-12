@@ -9,6 +9,7 @@ type t = {
   price : (int * string) option;
   ai_used : bool;
   ai_text : string;
+  ai_images : string;
   ai_tools : string;
   ai_statement : string;
 }
@@ -160,9 +161,9 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
             Some (m, c)
         | Some p, _ -> Some p)
   in
-  let ai_used, ai_text, ai_tools, ai_statement =
+  let ai_used, ai_text, ai_images, ai_tools, ai_statement =
     match C.find doc "AI" with
-    | None -> (false, "", "", "")
+    | None -> (false, "", "", "", "")
     | Some s ->
         (* "Text: none", as a list item or a plain line. *)
         let field k =
@@ -189,7 +190,7 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
         if used && (tools = "" || statement = "") then
           add s.line "AI use is declared without Tools and Statement."
             "Name the tools and write the one sentence shops show.";
-        (used, text, tools, statement)
+        (used, text, images, tools, statement)
   in
   (* The copy rules on the title and the description, as on the page: buyers read both, and a
      marketplace text is where generated copy is likeliest. *)
@@ -204,7 +205,18 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
       [ "Title"; "Description"; "Back cover" ]
   in
   let copied = Lfm_check.Text_check.check_blocks ?lang ?copy prose in
-  ( { title; description; back_cover; tags; price; ai_used; ai_text; ai_tools; ai_statement },
+  ( {
+      title;
+      description;
+      back_cover;
+      tags;
+      price;
+      ai_used;
+      ai_text;
+      ai_images;
+      ai_tools;
+      ai_statement;
+    },
     List.rev !found @ copied )
 
 let plain md =

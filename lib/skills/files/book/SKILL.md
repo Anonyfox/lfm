@@ -28,13 +28,13 @@ misconception, the hardest objection) as much as a novel needs conflict.
    number, never swap a word for a synonym to clear a finding, never loop until nothing is left.
 5. **The owner decides** the title, author name, price, content limits, ISBN and where it sells.
    Reading along is their choice; the process never waits for it.
-6. **The book is about its subject, never about itself.** How it was made goes in the AI section of
-   [[.Book.Listing]], truthfully (if you drafted the text, it is generated); lfm prints its statement
-   on the copyright page and passes it to every store. A chapter never mentions AI, its sources in
-   general or that its people are invented, and neither does the front or back matter. When the
-   subject needs a disclaimer (law, health, money, invented people), write it as `Notice:` in the
-   concept's Book section, at most [[.Book.MaxNotice]] words; lfm prints it in small type on the
-   copyright page, where readers expect it. The chapters state their facts plainly.
+6. **The book is about its subject, never about itself.** It opens like any book on the shelf: the
+   title page, perhaps a dedication, then the first chapter. No chapter and no front or back matter
+   mentions AI, its sources in general or that its people are invented. How the book was made goes
+   in the AI section of [[.Book.Listing]], truthfully, for the stores that ask; it is never printed
+   in the book. When the subject needs a disclaimer (law, health, money, invented people), write it
+   as `Notice:` in the concept's Book section, at most [[.Book.MaxNotice]] words; lfm prints it on
+   the copyright page, which closes the book. The chapters state their facts plainly.
 7. **Cite like a book.** A claim states its fact in the sentence and carries a footnote at its end
    (`[^1]`, and `[^1]: author, title, year, link` at the chapter's end), or links the words it
    rests on. Never a sentence that sends the reader away to read a source; never a research ID.
@@ -57,7 +57,7 @@ Language: <only when the book's language is not the page's: de, en, fr …>
 Title: "<title>"
 Subtitle: "<optional>"
 Author: <the name on the cover; Open: until the owner decides>
-Notice: <optional: the disclaimer the subject needs, for the copyright page>
+Notice: <optional: the disclaimer the subject needs, for the copyright page at the back>
 ## Reader
 <who reads it, what they already read or tried, what they want from this book> V001
 Not for: <who should not pick it up>
@@ -145,6 +145,9 @@ For the chapter the Next line names:
    book's cast, world or research could produce. Write the one that is not obvious.
 3. Write the chapter whole, scene by scene, `# <the row's title>` first, into its file. What readers
    finish books for, and what generated chapters lack most:
+   - **Write for today's reader**: something at stake on the first page, feelings on the page
+     rather than implied, scenes that end on a turn or a question. Understatement reads flat to
+     most buyers; holding back is a choice for one moment, never the book's register.
    - **Stay in the moments that cost something** (fear, desire, anger, shame, danger, a hard truth)
      and give them their length; summarise the routine around them, not the other way round.
    - **Let something resist in every scene**: a refusal, a cost, a want that pulls the other way.
@@ -207,11 +210,14 @@ Write [[.Book.Listing]] for the stores, in exactly this format:
 - Text: <none | assisted | generated>
 - Images: <none | assisted | generated>
 - Tools: <every AI tool used, each with its model in parentheses>
-- Statement: <one sentence for the copyright page and the stores>
+- Statement: <one plain sentence for the stores that show one>
 ```
 
 Title, description and back cover sell the book: what the reader gets and why it is worth their
-evening. No disclaimers and no word about AI there; the AI section says that once. The store
+evening. No disclaimers and no word about AI there. The AI section answers the stores' own
+questions, in the stores' terms: text a person wrote and AI only edited is `assisted`; text an AI
+drafted is `generated`, however much it was steered or edited afterwards. If you drafted the
+chapters, it is `generated`. A false answer costs the owner their store account. The store
 description is the book's description everywhere, in the EPUB too.
 
 Every store shows the cover first, as a thumbnail. Design it as a page of 1600 by 2560 pixels in

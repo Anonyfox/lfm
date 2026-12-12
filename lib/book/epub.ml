@@ -260,9 +260,11 @@ let write (t : input) =
               t.images)
       in
       let spine =
-        "<itemref idref=\"title\"/>\n<itemref idref=\"copyright\"/>\n<itemref idref=\"nav\"/>\n"
+        "<itemref idref=\"title\"/>\n<itemref idref=\"nav\"/>\n"
         ^ String.concat ""
             (List.mapi (fun i _ -> Printf.sprintf "<itemref idref=\"p%d\"/>\n" i) parts)
+        (* The copyright page closes the book, as in most ebooks: the sample opens on the story. *)
+        ^ "<itemref idref=\"copyright\"/>\n"
       in
       let opf =
         Printf.sprintf
@@ -341,7 +343,7 @@ let write (t : input) =
 
 let%fixture book ?(images = []) parts =
   {
-    imprint = [ "\xc2\xa9 2026 A. Autorin"; "Mit KI geschrieben." ];
+    imprint = [ "\xc2\xa9 2026 A. Autorin" ];
     lang = "de";
     title = "Die Probe & mehr";
     subtitle = "Ein Test";
@@ -362,8 +364,8 @@ let%fixture book ?(images = []) parts =
   }
 
 let%test
-    "an EPUB: mimetype first and stored, every XHTML well-formed, the same bytes twice [budget \
-     400ms: unzip and xmllint processes]" =
+    "an EPUB: mimetype first and stored, every XHTML well-formed, the same bytes twice, the \
+     copyright page last [budget 400ms: unzip and xmllint processes]" =
   let b =
     book
       ~images:[ ("map.png", "\x89PNG") ]
@@ -387,7 +389,13 @@ let%test
                (Printf.sprintf
                   "xmllint --noout %s/x/OEBPS/text/*.xhtml %s/x/OEBPS/content.opf 2>/dev/null"
                   (Filename.quote d) (Filename.quote d))
-             = 0)
+             = 0
+          &&
+          match Fs.read (Filename.concat d "x/OEBPS/content.opf") with
+          | Some opf ->
+              let at sub = Option.value ~default:(-1) (Text.find opf sub) in
+              at "idref=\"p1\"" > at "idref=\"nav\"" && at "idref=\"copyright\"" > at "idref=\"p1\""
+          | None -> false)
   | _ -> false
 
 let%test "a missing image, a link to no chapter and a dangling footnote are problems, not a file" =

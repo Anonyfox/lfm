@@ -86,9 +86,9 @@ let meta =
       "Errors when a chapter or the front or back matter talks about the book instead of its \
        subject: that AI wrote it, that it is not legal, medical or financial advice, that its \
        people or examples are fictional, that it is general information. Readers meet it on the \
-       way in and stop believing. The AI statement belongs in listing.md and a needed disclaimer \
-       in Notice: in the concept's Book section; lfm prints both in small type on the copyright \
-       page, where readers expect them. Delete it from the text."
+       way in and stop believing. How the book was made is declared in listing.md, which lfm hands \
+       to the stores; a needed disclaimer goes in Notice: in the concept's Book section, which lfm \
+       prints on the copyright page at the back. Delete it from the text."
 
 let matter =
   Rule.define "book.matter" "Front and back matter is listed and short where it must be."

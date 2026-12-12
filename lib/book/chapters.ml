@@ -240,9 +240,9 @@ let talk ~lang ~kind source =
   |> List.filteri (fun i _ -> i < 3)
 
 let meta_fix =
-  "Delete it. The AI statement goes in listing.md and a needed disclaimer into Notice: in the \
-   concept's Book section; lfm prints both in small type on the copyright page, where readers \
-   expect them."
+  "Delete it. How the book was made goes in listing.md's AI section, for the stores; a needed \
+   disclaimer goes in Notice: in the concept's Book section, printed on the copyright page at the \
+   back."
 
 (* The Markdown paragraph a prose block comes from: its line to the next blank line, links and
    footnote markers still in it. *)
