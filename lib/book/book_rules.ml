@@ -81,14 +81,17 @@ let epub =
        an id repeats. Apple, Kobo and Google refuse such files. Fix the chapter named."
 
 let meta =
-  Rule.define "book.meta" "The book tells its subject, never how the book was made."
+  Rule.define "book.meta" "The book never names AI, hedges or talks about how it was made."
     ~help:
-      "Errors when a chapter or the front or back matter talks about the book instead of its \
-       subject: that AI wrote it, that it is not legal, medical or financial advice, that its \
-       people or examples are fictional, that it is general information. Readers meet it on the \
-       way in and stop believing. How the book was made is declared in listing.md, which lfm hands \
-       to the stores; a needed disclaimer goes in Notice: in the concept's Book section, which lfm \
-       prints on the copyright page at the back. Delete it from the text."
+      "Errors, in every book language, wherever a reader or buyer meets the text: chapters, front \
+       and back matter, title, subtitle, author, Notice:, listing.md outside its AI section, and \
+       cover.html. Errors on naming AI (unless the concept's Promise, Cast or Canon makes AI the \
+       subject), saying how the book was made, a hedge or disclaimer (not advice, consult a \
+       professional, at your own risk, not exhaustive), saying the people are invented, and text \
+       left from drafting. In fiction a character may hedge in dialogue; the narration may not. \
+       How the book was made is declared in listing.md's AI section, which goes to the stores. A \
+       disclaimer the subject truly needs goes in Notice:, printed on the copyright page at the \
+       back. Delete the sentence and state what holds."
 
 let matter =
   Rule.define "book.matter" "Front and back matter is listed and short where it must be."

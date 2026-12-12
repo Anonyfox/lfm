@@ -184,6 +184,30 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
             ]
         | _ -> []
       in
+      let fiction = plan.kind = Plan.Fiction and ai = Leak.about_ai ~lang plan in
+      (* The concept's lines that reach the book: title, subtitle and author on the cover and the
+         title page, Notice: on the copyright page, where a disclaimer may stand. *)
+      let field_findings =
+        let only keys =
+          String.split_on_char '\n' concept
+          |> List.map (fun l ->
+              let t = String.trim l in
+              match List.find_map (fun k -> Text.drop_prefix ~prefix:(k ^ ":") t) keys with
+              | Some v -> v
+              | None -> "")
+          |> String.concat "\n"
+        in
+        let at = shown ^ "/" ^ Plan.file in
+        Leak.findings ~file:at ~what:"The concept's Book section"
+          (Leak.scan ~lang ~fiction ~ai ~hedges:true (only [ "Title"; "Subtitle"; "Author" ]))
+        @ Leak.findings ~file:at ~what:"Notice:"
+            (Leak.scan ~lang ~fiction ~ai ~hedges:false (only [ "Notice" ]))
+        @
+        if author = "" then []
+        else
+          Leak.findings ~file:"lfm.json" ~what:"The author"
+            (Leak.scan ~lang ~fiction ~ai ~hedges:true author)
+      in
       (* Front and back matter: each file exists and starts with its part's heading; a front note
          stays short. *)
       let matter, matter_findings =
@@ -217,14 +241,10 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                       else []
                     in
                     let talk =
-                      List.map
-                        (fun (line, s) ->
-                          Rule.at Book_rules.meta
-                            (shown ^ "/" ^ m.mfile)
-                            ~line
-                            (Printf.sprintf "%s talks about the book: %s" m.part (Text.quote s))
-                            ~fix:Chapters.meta_fix)
-                        (Chapters.talk ~lang ~kind:plan.kind src)
+                      Leak.findings
+                        ~file:(shown ^ "/" ^ m.mfile)
+                        ~what:m.part
+                        (Leak.scan ~lang ~fiction ~ai ~hedges:true src)
                     in
                     ((m, r) :: ok, long @ talk @ fs)
                 | _ ->
@@ -235,7 +255,9 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                       :: fs )))
           plan.matter ([], [])
       in
-      let all = findings @ sample @ r.findings @ ledger_findings @ matter_findings in
+      let all =
+        findings @ sample @ r.findings @ ledger_findings @ matter_findings @ field_findings
+      in
       let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) all in
       let listing, listing_findings =
         match read dir Lfm_deliver.Shop_listing.file with
@@ -300,10 +322,72 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
             :: cover_findings
         | _ -> cover_findings
       in
+      (* What buyers read before the book: the listing (store page, EPUB description, back
+         cover) without its AI section, which exists to say it, and the cover's own text. *)
+      let leak_findings =
+        let blank_from ~open_ ~close text =
+          (* Blanks every line from one that holds [open_] to one that holds [close], keeping the
+             line count. *)
+          let inside = ref false in
+          String.split_on_char '\n' text
+          |> List.map (fun l ->
+              let low = String.lowercase_ascii (String.trim l) in
+              if !inside then (
+                if close low then inside := false;
+                "")
+              else if open_ low then (
+                inside := not (close low);
+                "")
+              else l)
+          |> String.concat "\n"
+        in
+        (match read dir Lfm_deliver.Shop_listing.file with
+          | Some text ->
+              Leak.findings
+                ~file:(shown ^ "/" ^ Lfm_deliver.Shop_listing.file)
+                ~what:"The listing"
+                (Leak.scan ~lang ~fiction ~ai ~hedges:true
+                   (blank_from
+                      ~open_:(fun l -> l = "## ai")
+                      ~close:(fun l -> String.starts_with ~prefix:"## " l && l <> "## ai")
+                      text))
+          | None -> [])
+        @
+        match read dir "cover.html" with
+        | Some html ->
+            (* Styles and scripts are not text: dropped, their line breaks kept. *)
+            let low = String.lowercase_ascii html in
+            let b = Buffer.create (String.length html) in
+            let rec go i =
+              let next =
+                List.filter_map
+                  (fun (o, c) -> Option.map (fun j -> (j, c)) (Text.find ~from:i low o))
+                  [ ("<style", "</style>"); ("<script", "</script>") ]
+                |> List.sort compare
+              in
+              match next with
+              | [] -> Buffer.add_string b (String.sub html i (String.length html - i))
+              | (j, close) :: _ ->
+                  Buffer.add_string b (String.sub html i (j - i));
+                  let e =
+                    match Text.find ~from:j low close with
+                    | Some e -> e + String.length close
+                    | None -> String.length html
+                  in
+                  String.iter
+                    (fun c -> if c = '\n' then Buffer.add_char b c)
+                    (String.sub html j (e - j));
+                  go e
+            in
+            go 0;
+            Leak.findings ~file:(shown ^ "/cover.html") ~what:"The cover"
+              (Leak.scan ~lang ~fiction ~ai ~hedges:true (Buffer.contents b))
+        | None -> []
+      in
       let blocked =
         List.exists
           (fun (d : Diagnostic.t) -> d.severity = Severity.Error)
-          (listing_findings @ cover_findings)
+          (listing_findings @ cover_findings @ leak_findings)
       in
       (* The store description, else the promise's first line: never the plan's fields. *)
       let description =
@@ -437,7 +521,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
         plan = Some plan;
         files;
         findings =
-          all @ epub_findings @ listing_findings @ cover_findings @ print_findings
+          all @ epub_findings @ listing_findings @ leak_findings @ cover_findings @ print_findings
           @ List.rev_map
               (fun e ->
                 Rule.at Book_rules.cover (shown ^ "/images") ~line:1 e
@@ -865,6 +949,49 @@ let%test "a disclaimer in the front matter is book.meta; Notice: goes on the cop
   match clean.files with
   | [ (_, epub) ] -> Text.contains epub "Marie und Thomas sind erfunden."
   | _ -> false
+
+let%test "AI and hedges are errors on every surface a buyer reads: listing, cover, Notice:, title" =
+  let run ~leaky =
+    in_book
+      [
+        ( "concept.md",
+          Text.replace_all (concept ()) ~sub:"Title: \"Test\""
+            ~by:
+              (if leaky then
+                 "Title: \"Test: The AI Edition\"\nNotice: Der Text wurde mit KI erstellt."
+               else "Title: \"Test\"\nNotice: Personen und Orte sind frei erfunden.") );
+        ("voice.md", "Marie sah auf.");
+        ("chapters/01.md", chapter_one ());
+        ("ledger.md", ledger "");
+        ( "listing.md",
+          "# Listing: Test\n## Title\nTest\n## Description\n"
+          ^ (if leaky then "Ein Roman. Dieses Buch ersetzt keine Beratung.\n"
+             else "Ein Roman über einen Umzug.\n")
+          ^ "## AI\n\
+             - Text: generated\n\
+             - Images: none\n\
+             - Tools: Codex\n\
+             - Statement: Mit KI geschrieben.\n" );
+        ( "cover.html",
+          "<html><style>\n.ai{color:red}\n</style><body><h1>Test</h1>"
+          ^ (if leaky then "<p>Written by AI</p>" else "<p>Marie West</p>")
+          ^ "</body></html>" );
+      ]
+      (fun dir -> check ~lang:"de" ~dir ~shown:"deliverables/book" ())
+  in
+  let meta (s : state) =
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        match d.location with
+        | Some { file; at = Some { line; _ } } when Rule_id.to_string d.rule = "book.meta" ->
+            Some (Filename.basename file, line)
+        | _ -> None)
+      s.findings
+    |> List.sort compare
+  in
+  meta (run ~leaky:false) = []
+  && meta (run ~leaky:true)
+     = [ ("concept.md", 4); ("concept.md", 5); ("cover.html", 3); ("listing.md", 5) ]
 
 let%test "a first-person narrator named in the ledger is never missing from the chapter" =
   let first = Text.replace_all (concept ()) ~sub:"Person: third, close" ~by:"Person: first" in

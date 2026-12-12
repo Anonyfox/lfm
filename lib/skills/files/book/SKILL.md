@@ -34,7 +34,9 @@ misconception, the hardest objection) as much as a novel needs conflict.
    in the AI section of [[.Book.Listing]], truthfully, for the stores that ask; it is never printed
    in the book. When the subject needs a disclaimer (law, health, money, invented people), write it
    as `Notice:` in the concept's Book section, at most [[.Book.MaxNotice]] words; lfm prints it on
-   the copyright page, which closes the book. The chapters state their facts plainly.
+   the copyright page, which closes the book. The chapters state their facts plainly: no hedging,
+   no "this is not advice", no sending the reader elsewhere to be safe. `book.meta` errs on all of it, in the
+   chapters, matter, title, listing and cover alike; a character may hedge in dialogue.
 7. **Cite like a book.** A claim states its fact in the sentence and carries a footnote at its end
    (`[^1]`, and `[^1]: author, title, year, link` at the chapter's end), or links the words it
    rests on. Never a sentence that sends the reader away to read a source; never a research ID.

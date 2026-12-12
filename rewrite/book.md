@@ -191,13 +191,35 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
   Ported from Go's value checks, which were calibrated on nonfiction. A research ID is the owner's
   note, never a citation: one left in a chapter is a `book.chapter` error, because the reader would
   see it as it is.
-- `book.meta`: a sentence about the book instead of its subject: that AI wrote it, that it is not
-  advice, that its people or examples are fictional, that it is general information. Readers meet
-  it mid-story and stop believing. Measured: 0 of 1,190 human chapters, all 7 such sentences in the
-  trial books. It reads the front and back matter too: the second guide trial moved its disclaimers
-  into a "Start Here" page, the first thing a reader met. How the book was made lives in listing.md's AI
-  section and goes to the stores, which ask; it is never printed in the book. A needed disclaimer
-  goes in `Notice:` (Book section, at most 50 words) and prints on the copyright page.
+- `book.meta` (lib/book/leak.ml): what a book never prints, an error wherever a reader or buyer
+  meets the text. That covers chapters, front and back matter, title, subtitle, author,
+  `Notice:`, listing.md outside its AI section, and cover.html. Five kinds, in all eight book
+  languages:
+  - naming AI, unless the concept's Promise, Cast or Canon makes it the subject;
+  - saying how the book was made;
+  - hedges and liability boilerplate;
+  - saying its people are invented;
+  - text left from drafting ("I hope this helps", "[insert …]").
+
+  Each leaked into the trials unprompted: an AI credit as a novella's last line, a guide's opening
+  disclaimers, then the same disclaimers moved whole into a "Start Here" page. Matching is by
+  phrase, word by word over the text as read: emphasis, quotations, tables, captions and footnotes
+  count; link targets, code and comments do not. Short acronyms count only in capitals ("AI",
+  "KI", "IA"), since "ai" is Italian for "to the". In fiction a character may hedge in dialogue;
+  only the narration may not. Measured:
+  - 0 hits in 1,190 human chapters and in the story text of 149 Gutenberg novels (en, de);
+  - all 9 leaks in the trial books, with none in the clean ones (the second novella, the Grok
+    romantasy);
+  - 11 ms for 60,000 words at a load average of 28. One pass over the whole source finds the
+    lines a phrase might start on; only their paragraphs get the Markdown-aware sentence reading,
+    so a clean book is never split into sentences.
+
+  The phrase lists for fr, es, it, nl, pt and pl have no human corpus behind them yet. They stay
+  multi-word boilerplate for that reason.
+
+  How the book was made lives in listing.md's AI section and goes to the stores; it is never
+  printed in the book. A needed disclaimer goes in `Notice:` (Book section, at most 50 words) and
+  prints on the copyright page at the back.
 - `copy.machine` on nonfiction chapters, where it is calibrated. Not on fiction until its corpus covers
   fiction.
 

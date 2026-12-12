@@ -28,14 +28,6 @@ val check :
 (** [concept] is concept.md's text, for [book.bleed]; [known] adds names beyond the plan's (the
     ledger's). *)
 
-val talk : lang:string -> kind:Plan.kind -> string -> (int * string) list
-(** [book.meta]: up to three sentences of a Markdown text that talk about the book instead of its
-    subject (that AI wrote it, that it is not advice, that its people are fictional), with their
-    lines. *)
-
-val meta_fix : string
-(** Where such a sentence belongs instead. *)
-
 val words : string -> int
 (** A chapter's words, as its target counts them: running prose, without headings' markup. *)
 
