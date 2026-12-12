@@ -128,9 +128,10 @@ let binder =
 
 (* A generated book (rewrite/book.md): 20 chapters of about 3,000 words with their plan and ledger.
    [written] chapters are written: below 20 it is the compile an agent runs after each chapter
-   (checks, ledger, a preview EPUB); at 20 the book is whole and prints its PDF and paperback too. *)
-let book ~written =
-  let dir = temp (Printf.sprintf "book%d" written) in
+   (checks, ledger, a preview EPUB); at 20 the book is whole and prints its PDF and paperback too.
+   A nonfiction book also gets the AI-text estimate on every chapter (copy.machine). *)
+let book ?(kind = "fiction") ~written () =
+  let dir = temp (Printf.sprintf "book%d%s" written kind) in
   let write f s =
     let p = Filename.concat dir f in
     let rec mk d =
@@ -159,7 +160,7 @@ let book ~written =
        [
          "# Book: Harbour";
          "## Book";
-         "Kind: fiction";
+         "Kind: " ^ kind;
          "Title: \"Harbour\"";
          "## Reader";
          "Readers of quiet mysteries.";
@@ -208,10 +209,19 @@ let book ~written =
       [| "mended"; "folded"; "hauled"; "dried" |].((k mod 4 / 2) + (k mod 2))
       [| "rose"; "fell"; "turned"; "held" |].(k mod 4)
   in
+  (* Nonfiction is Bennett's essay twice, about 3,400 words: the AI-text estimate runs on prose it
+     passes, so the compile does all its work, the preview EPUB included. *)
+  let bennett =
+    lazy
+      (let t = In_channel.with_open_bin "bennett.txt" In_channel.input_all in
+       String.split_on_char '\n' t |> List.filter (fun l -> String.trim l <> ""))
+  in
   for i = 1 to written do
     let paras =
-      List.init 30 (fun p ->
-          String.concat " " (List.init 6 (fun j -> sentence ((i * 31) + (p * 7) + j))))
+      if kind = "nonfiction" then Lazy.force bennett @ Lazy.force bennett
+      else
+        List.init 30 (fun p ->
+            String.concat " " (List.init 6 (fun j -> sentence ((i * 31) + (p * 7) + j))))
     in
     write
       (Printf.sprintf "deliverables/book/chapters/%02d.md" i)
@@ -224,12 +234,15 @@ let book ~written =
       | --- | --- | --- | --- | --- | --- |\n"
     ^ String.concat "\n"
         (List.init written (fun i ->
-             Printf.sprintf "| %d | Mara counts boats. | nothing |  |  | day %d |" (i + 1) (i + 1)))
+             Printf.sprintf "| %d | %s | nothing |  |  | day %d |" (i + 1)
+               (if kind = "nonfiction" then "The evenings are claimed." else "Mara counts boats.")
+               (i + 1)))
     ^ "\n");
   dir
 
-let book_writing = book ~written:18
-let book_whole = book ~written:20
+let book_writing = book ~written:18 ()
+let guide_writing = book ~kind:"nonfiction" ~written:18 ()
+let book_whole = book ~written:20 ()
 
 (* Cold, as C1 measures: no persistent cache and no previous output before each run. *)
 let cold dir out () =
@@ -254,6 +267,10 @@ let budgets =
       [ "compile"; book_writing ],
       150.,
       cold book_writing "output" );
+    ( "compile a 61,000-word nonfiction book while writing, with copy.machine",
+      [ "compile"; guide_writing ],
+      150.,
+      cold guide_writing "output" );
     (* The whole book: the EPUB, and the PDF and paperback, each laid out twice or three times. *)
     ( "compile a whole 60,000-word book: EPUB, PDF, paperback",
       [ "compile"; book_whole ],

@@ -6,8 +6,13 @@
  (modules budgets)
  (libraries unix))
 
+; bennett.txt: Arnold Bennett, "How to Live on 24 Hours a Day" (1908, public domain, Project
+; Gutenberg), the human nonfiction a nonfiction book's chapters are made of, so copy.machine reads
+; prose it passes, as a finished book's would.
+
 (rule
  (alias bench)
+ (deps bennett.txt)
  (action
   (run %{exe:budgets.exe} %{exe:../bin/main.exe})))
 
