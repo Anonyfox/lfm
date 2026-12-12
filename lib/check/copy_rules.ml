@@ -658,7 +658,7 @@ let actions_check =
               (* Normalising shortens a character to no less than a third of its bytes: a name
                  longer than that past its trimmed end cannot be a generic label. *)
               if String.length (trim_label raw) > longest_generic then raw
-              else trim_label (Copy_engine.normalize raw)
+              else trim_label (Lfm_lang.Split.normalise raw)
           in
           if List.mem name generic && not (Hashtbl.mem seen name) then begin
             Hashtbl.replace seen name ();

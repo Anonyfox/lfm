@@ -16,8 +16,6 @@ let fidelity =
        page."
     "The built page holds to its concept: typefaces, palette, imagery and copy."
 
-let rules = [ fidelity ]
-
 (* Keywords and emoji faces, not typefaces anyone declares. *)
 let generic =
   [
@@ -63,33 +61,8 @@ let declared palette (c : Color.t) =
        (fun p -> Color.distance { c with alpha = 1. } { p with Color.alpha = 1. } < 0.04)
        palette
 
-(* Words for phrase matching: letters, digits and apostrophes, lowercase, straight quotes. *)
-let words s =
-  let s = Text.replace_all (Utf8.lowercase s) ~sub:"\xe2\x80\x99" ~by:"'" in
-  let out = ref [] and b = Buffer.create 16 in
-  let flush () =
-    if Buffer.length b > 0 then (
-      out := Buffer.contents b :: !out;
-      Buffer.clear b)
-  in
-  let n = String.length s in
-  let i = ref 0 in
-  while !i < n do
-    let c = s.[!i] in
-    let len =
-      if Char.code c < 0x80 then 1
-      else if Char.code c < 0xe0 then 2
-      else if Char.code c < 0xf0 then 3
-      else 4
-    in
-    let len = min len (n - !i) in
-    if Char.code c >= 0x80 || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '\'' then
-      Buffer.add_string b (String.sub s !i len)
-    else flush ();
-    i := !i + len
-  done;
-  flush ();
-  Array.of_list (List.rev !out)
+(* Words for phrase matching, lowercase, apostrophes straight. *)
+let words s = Array.of_list (Lfm_lang.Split.words (Lfm_lang.Split.normalise s))
 
 (* The phrase's words in order in the text, at most [gap] words apart: German moves verb parts and
    inserts words ("geht nicht mehr auf" is said "geht er seit Tag 3 nicht mehr auf"). *)

@@ -2,17 +2,65 @@ open Lfm_base
 
 (* ── Words ── *)
 
+(* Text as phrases are matched in it, in one pass: ASCII is copied byte by byte, and only other code
+   points are decoded. Every mapping keeps or shortens a code point's bytes, so the result fits in
+   the input's length. *)
+let normalise s =
+  let n = String.length s in
+  let b = Bytes.create n in
+  let rec go i o =
+    if i >= n then o
+    else
+      let c = String.unsafe_get s i in
+      if Char.code c < 0x80 then (
+        Bytes.unsafe_set b o
+          (if c >= 'A' && c <= 'Z' then Char.unsafe_chr (Char.code c + 32) else c);
+        go (i + 1) (o + 1))
+      else
+        let d = String.get_utf_8_uchar s i in
+        let l = Uchar.utf_decode_length d in
+        if not (Uchar.utf_decode_is_valid d) then (
+          Bytes.blit_string s i b o l;
+          go (i + l) (o + l))
+        else
+          match Uchar.to_int (Uchar.utf_decode_uchar d) with
+          | 0x2019 | 0x2018 | 0x2bc ->
+              Bytes.unsafe_set b o '\'';
+              go (i + l) (o + 1)
+          | 0xa0 ->
+              Bytes.unsafe_set b o ' ';
+              go (i + l) (o + 1)
+          | u -> go (i + l) (o + Bytes.set_utf_8_uchar b o (Uchar.of_int (Utf8.lower_cp u)))
+  in
+  let o = go 0 0 in
+  if o = n then Bytes.unsafe_to_string b else Bytes.sub_string b 0 o
+
 let apostrophe c = c = 0x27 || c = 0x2019
+
+(* Whether the code point at byte [i] is a word character: ASCII without decoding. *)
+let word_at s i =
+  let c = String.unsafe_get s i in
+  match c with
+  | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true
+  | c when Char.code c < 0x80 -> false
+  | _ -> Utf8.word (Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s i)))
 
 let fold_words f init s =
   let n = String.length s in
   let rec go acc start i =
     if i >= n then if start >= 0 then f acc start n else acc
     else
-      let c, l = Utf8.decode s i in
-      let w =
-        Utf8.word c
-        || (apostrophe c && start >= 0 && i + l < n && Utf8.word (fst (Utf8.decode s (i + l))))
+      let c = String.unsafe_get s i in
+      let w, l =
+        match c with
+        | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> (true, 1)
+        | '\'' -> (start >= 0 && i + 1 < n && word_at s (i + 1), 1)
+        | c when Char.code c < 0x80 -> (false, 1)
+        | _ ->
+            let d = String.get_utf_8_uchar s i in
+            let l = Uchar.utf_decode_length d in
+            let c = Uchar.to_int (Uchar.utf_decode_uchar d) in
+            (Utf8.word c || (apostrophe c && start >= 0 && i + l < n && word_at s (i + l)), l)
       in
       if w then go acc (if start < 0 then i else start) (i + l)
       else if start >= 0 then go (f acc start i) (-1) (i + l)
@@ -32,6 +80,10 @@ let ender c = c = 0x2e || c = 0x21 || c = 0x3f || c = 0x2026
 let closer c =
   c = 0x22 || c = 0x29 || c = 0x5d || c = 0xbb || c = 0x201d || c = 0x2019 || c = 0x201c
   || c = 0x2018 || c = 0x203a
+
+let quote_mark c =
+  c = 0x22 || c = 0xab || c = 0xbb || c = 0x201c || c = 0x201d || c = 0x201e || c = 0x2039
+  || c = 0x203a
 
 let space c = c = 0x20 || c = 0x09 || c = 0x0d || c = 0xa0 || c = 0x2009 || c = 0x202f || c = 0x200a
 
@@ -236,6 +288,51 @@ let%test "words keep inner apostrophes, not a closing quote" =
   = [ "It's"; "a"; "dog’s"; "life"; "42"; "times"; "quoted"; "rock'n'roll" ]
   && word_count "It's a dog’s life" = 4
   && words "" = []
+
+let%test "normalise lowercases, straightens apostrophes and no-break spaces, byte for byte" =
+  normalise
+    "\xc3\x84HNLICHKEITEN \xc5\x81\xc3\x93D\xc5\xb9 \xc3\x89T\xc3\x89 I\xe2\x80\x99M \xc3\x97"
+  = "\xc3\xa4hnlichkeiten \xc5\x82\xc3\xb3d\xc5\xba \xc3\xa9t\xc3\xa9 i'm \xc3\x97"
+  && normalise "\xe2\x80\x98A\xca\xbcB\xc2\xa0\xce\x91\xd0\x96 \xc4\xb0\xff"
+     = "'a'b \xce\xb1\xd0\xb6 i\xff"
+  && normalise "plain" = "plain"
+
+let%prop "normalise is Utf8.lowercase with apostrophes and no-break spaces straight" =
+  let pieces =
+    [
+      "A";
+      "z";
+      "\xe2\x80\x99";
+      "\xe2\x80\x98";
+      "\xca\xbc";
+      "\xc2\xa0";
+      "\xc3\x84";
+      "\xc4\xb0";
+      "\xce\x91";
+      "\xd0\x81";
+      "\xe2\x80";
+      "\xff";
+      " ";
+    ]
+  in
+  let gen =
+    QCheck2.Gen.(
+      map (String.concat "")
+        (list_size (int_range 0 30) (oneof [ oneof_list pieces; string_small ])))
+  in
+  Fennec_hunt_prop.forall ~count:300 gen (fun s ->
+      let straight =
+        List.fold_left
+          (fun acc (a, b) -> Lfm_base.Text.replace_all acc ~sub:a ~by:b)
+          s
+          [ ("\xe2\x80\x99", "'"); ("\xe2\x80\x98", "'"); ("\xca\xbc", "'"); ("\xc2\xa0", " ") ]
+      in
+      normalise s = Utf8.lowercase straight)
+
+let%prop "fold_words gives the spans of words" =
+  Fennec_hunt_prop.forall ~count:300 QCheck2.Gen.string_small (fun s ->
+      List.rev (fold_words (fun acc a b -> String.sub s a (b - a) :: acc) [] s)
+      |> List.for_all (fun w -> w <> "" && Utf8.word (fst (Utf8.decode w 0))))
 
 let%test "sentences end at a mark and white space, behind closing quotes" =
   sentence_texts "One. Two?! \"Three.\" Four… Five 3.5 six"

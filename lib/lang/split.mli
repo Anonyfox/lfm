@@ -1,6 +1,15 @@
 (** Words and sentences, split one way for all of lfm: the copy rules, copy.machine, the site rules
     and the reader model read the same units. *)
 
+val normalise : string -> string
+(** Text as lfm matches phrases in it: lowercase ({!Lfm_base.Utf8.lowercase}), curly and modifier
+    apostrophes straight, no-break spaces plain. One pass that decodes only non-ASCII bytes; the
+    result is never longer than the text. *)
+
+val fold_words : ('a -> int -> int -> 'a) -> 'a -> string -> 'a
+(** [fold_words f init s] folds [f] over the byte spans [\[start, stop)] of {!words}, in order,
+    without copying them. *)
+
 val words : string -> string list
 (** Runs of letters and digits, apostrophes inside them included: ["it's"] is one word. *)
 
@@ -21,6 +30,11 @@ val sentence_texts : ?lang:string -> string -> string list
 val closer : int -> bool
 (** Closing quotes and brackets that may follow a sentence's end: straight and curly double quotes,
     the right single quote, closing parenthesis and bracket, and the German and French closers. *)
+
+val quote_mark : int -> bool
+(** The marks that open or close a quotation, whatever the language: straight and curly double
+    quotes, the low German opener, and single and double guillemets. Not the single curly quotes,
+    which are apostrophes too. *)
 
 val ender : int -> bool
 (** The marks that end a sentence: [. ! ?] and the ellipsis. *)

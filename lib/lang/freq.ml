@@ -9,7 +9,6 @@ let attribution =
    lfm"
 
 (* A language's list, parsed on first use: word to centibels. *)
-(* A language's list, parsed on first use: word to centibels. *)
 let table =
   Once.table (fun lang ->
       Option.map
@@ -31,8 +30,7 @@ let table =
         (List.assoc_opt lang Freq_data.files))
 
 let normalise w =
-  let w = Utf8.lowercase w in
-  let w = Text.replace_all w ~sub:"\xe2\x80\x99" ~by:"'" in
+  let w = Split.normalise w in
   (* wordfreq case-folds: "straße" is listed as "strasse". *)
   let w = Text.replace_all w ~sub:"\xc3\x9f" ~by:"ss" in
   String.map (fun c -> if c >= '0' && c <= '9' then '0' else c) w
