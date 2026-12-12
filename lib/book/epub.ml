@@ -124,8 +124,10 @@ let elements name text =
 (* The package as EPUBCheck reads it, keyed to its message IDs: the mimetype first and exact
    (PKG-006, PKG-007), the container naming the package (RSC-001), every manifest item a file
    (RSC-001) and named once (RSC-005), every spine item in the manifest (OPF-049), one navigation
-   document with a table of contents (RSC-005), and no file in the package the manifest does not
-   name (OPF-003). [files]: the package's files in order, by path. *)
+   document with a table of contents (RSC-005), no file in the package the manifest does not name
+   (OPF-003), every image the type it is declared (OPF-029) and one a reading system shows
+   (RSC-032); and the accessibility metadata, under Ace's rule names. [files]: the package's files
+   in order, by path. *)
 let package files =
   let problems = ref [] in
   let problem s = problems := s :: !problems in
@@ -193,6 +195,44 @@ let package files =
           | Some _ -> problem "RSC-005: the navigation document has no toc nav."
           | None -> ())
       | _ -> problem "RSC-005: the manifest does not name exactly one navigation document.");
+      (* OPF-029: an image's bytes are the media type the manifest declares. *)
+      let looks_like media b =
+        let starts p = String.starts_with ~prefix:p b in
+        match media with
+        | "image/jpeg" -> starts "\xff\xd8"
+        | "image/png" -> starts "\x89PNG"
+        | "image/gif" -> starts "GIF87a" || starts "GIF89a"
+        | "image/webp" -> String.length b >= 12 && starts "RIFF" && String.sub b 8 4 = "WEBP"
+        | "image/svg+xml" -> Text.contains b "<svg"
+        | _ -> true
+      in
+      List.iter
+        (fun (_, href, tag) ->
+          match (attr "media-type" tag, List.assoc_opt (root ^ unescape href) files) with
+          | Some "application/octet-stream", Some _ ->
+              problem
+                (Printf.sprintf
+                   "RSC-032: %s is no type a reading system shows; use JPEG, PNG, WebP, GIF or SVG."
+                   href)
+          | Some media, Some bytes when not (looks_like media bytes) ->
+              problem
+                (Printf.sprintf "OPF-029: %s is not the %s its name says; save it again as one."
+                   href media)
+          | _ -> ())
+        items;
+      (* The accessibility metadata EPUB Accessibility 1.1 asks for, under the rule names of DAISY's
+         Ace checker: stores and the European Accessibility Act read it. *)
+      List.iter
+        (fun (rule, property) ->
+          if not (Text.contains opf (Printf.sprintf "property=\"%s\"" property)) then
+            problem (Printf.sprintf "%s: the package has no %s." rule property))
+        [
+          ("metadata-accessmode", "schema:accessMode");
+          ("metadata-accessmodesufficient", "schema:accessModeSufficient");
+          ("metadata-accessibilityfeature", "schema:accessibilityFeature");
+          ("metadata-accessibilityhazard", "schema:accessibilityHazard");
+          ("metadata-accessibilitysummary", "schema:accessibilitySummary");
+        ];
       let declared = List.map (fun (_, href, _) -> root ^ unescape href) items in
       List.iter
         (fun (path, _) ->
@@ -208,7 +248,11 @@ let package files =
 
 (* The package's own problems (its files, manifest and spine), which lfm writes, against the
    chapters' (RSC-005, RSC-007, RSC-012 from {!write}'s reading of the XHTML). *)
-let ours p = List.exists (fun prefix -> String.starts_with ~prefix p) [ "PKG-"; "OPF-"; "RSC-001" ]
+let ours p =
+  (not (String.starts_with ~prefix:"OPF-029" p || String.starts_with ~prefix:"RSC-032" p))
+  && List.exists
+       (fun prefix -> String.starts_with ~prefix p)
+       [ "PKG-"; "OPF-"; "RSC-001"; "metadata-" ]
 
 let write (t : input) =
   let label, contents, title_page, start = words t.lang in
@@ -516,12 +560,28 @@ let%test "a missing image, a link to no chapter and a dangling footnote are prob
       && List.exists (fun p -> Text.contains p "03.md" && String.starts_with ~prefix:"RSC-007" p) ps
       && List.exists (fun p -> Text.contains p "#fn-9" && String.starts_with ~prefix:"RSC-012" p) ps
 
-let%test "the package is checked as EPUBCheck reads it: each problem under its message ID" =
-  let opf manifest spine =
-    Printf.sprintf "<package><manifest>\n%s</manifest><spine>%s</spine></package>" manifest spine
+let%test
+    "the package is checked as EPUBCheck reads it: each problem under its message ID, images by \
+     their bytes, the accessibility metadata under Ace's names" =
+  let a11y =
+    String.concat ""
+      (List.map
+         (fun p -> Printf.sprintf "<meta property=\"schema:%s\">x</meta>" p)
+         [
+           "accessMode";
+           "accessModeSufficient";
+           "accessibilityFeature";
+           "accessibilityHazard";
+           "accessibilitySummary";
+         ])
   in
-  let item ?(props = "") id href =
-    Printf.sprintf "<item id=\"%s\" href=\"%s\" media-type=\"x\"%s/>\n" id href
+  let opf ?(meta = a11y) manifest spine =
+    Printf.sprintf
+      "<package><metadata>%s</metadata><manifest>\n%s</manifest><spine>%s</spine></package>" meta
+      manifest spine
+  in
+  let item ?(props = "") ?(media = "x") id href =
+    Printf.sprintf "<item id=\"%s\" href=\"%s\" media-type=\"%s\"%s/>\n" id href media
       (if props = "" then "" else Printf.sprintf " properties=\"%s\"" props)
   in
   let container = "<rootfile full-path=\"OEBPS/content.opf\"/>" in
@@ -563,6 +623,41 @@ let%test "the package is checked as EPUBCheck reads it: each problem under its m
          ("OEBPS/text/nav.xhtml", "<nav epub:type=\"landmarks\"></nav>");
        ]
      = [ "PKG-007"; "RSC-001"; "RSC-005" ]
+  &&
+  let nav_item = item ~props:"nav" "nav" "text/nav.xhtml" in
+  let with_ manifest files meta =
+    [
+      ("mimetype", "application/epub+zip");
+      ("META-INF/container.xml", container);
+      ("OEBPS/content.opf", opf ~meta (nav_item ^ manifest) "<itemref idref=\"nav\"/>");
+      ("OEBPS/text/nav.xhtml", nav);
+    ]
+    @ files
+  in
+  package
+    (with_
+       (item ~media:"image/png" "i" "images/a.png"
+       ^ item ~media:"image/jpeg" "j" "images/b.jpg"
+       ^ item ~media:"application/octet-stream" "k" "images/c.tif")
+       [
+         ("OEBPS/images/a.png", "\xff\xd8\xffjpeg");
+         ("OEBPS/images/b.jpg", "\xff\xd8\xff");
+         ("OEBPS/images/c.tif", "II*");
+       ]
+       a11y)
+  = [
+      "OPF-029: images/a.png is not the image/png its name says; save it again as one.";
+      "RSC-032: images/c.tif is no type a reading system shows; use JPEG, PNG, WebP, GIF or SVG.";
+    ]
+  && package (with_ "" [] "<meta property=\"schema:accessMode\">textual</meta>")
+     = [
+         "metadata-accessmodesufficient: the package has no schema:accessModeSufficient.";
+         "metadata-accessibilityfeature: the package has no schema:accessibilityFeature.";
+         "metadata-accessibilityhazard: the package has no schema:accessibilityHazard.";
+         "metadata-accessibilitysummary: the package has no schema:accessibilitySummary.";
+       ]
+  && (not (ours "OPF-029: x"))
+  && ours "metadata-accessmode: x"
 
 let%test "a written book's package has no problem, its images and cover included" =
   match

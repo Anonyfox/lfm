@@ -1673,8 +1673,11 @@ spreadsheets stay `workbook.json`.
   nothing), RSC-012 (an undefined fragment) and RSC-005 (a repeated id, no chapters); the package
   before it is zipped as PKG-006/007 (mimetype first and exact), RSC-001 (the container names the
   OPF, every manifest item is a file), RSC-005 (unique manifest ids, one nav with a toc), OPF-049
-  (every spine idref in the manifest) and OPF-003 (no file outside the manifest). HTM, MED and ACC
-  have no checks of their own yet; the nightly EPUBCheck canary would cover them.
+  (every spine idref in the manifest) and OPF-003 (no file outside the manifest). Images are read by
+  their bytes: OPF-029 when they are not the type their name declares, RSC-032 for a type no reading
+  system shows. The accessibility metadata EPUB Accessibility 1.1 asks for is checked under the rule
+  names of DAISY's Ace (`metadata-accessmode` and its siblings). XHTML (HTM) is what the writer
+  produces, held well-formed by its xmllint test.
 
 #### Office files: our writers, four verification layers in every build
 
