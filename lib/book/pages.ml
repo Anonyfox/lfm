@@ -11,7 +11,13 @@ let trims =
 let default_trim = "5x8in"
 
 type part = { n : int; title : string; body : string }
-type printed = { screen : string; paperback : string; pages : int }
+
+type printed = {
+  screen : string;
+  paperback : string;
+  pages : int;
+  x1a : Lfm_native.Print.x1a option;
+}
 
 let esc = Markdown.escape
 
@@ -117,16 +123,16 @@ let gutter pages =
   else if pages <= 700 then 54.
   else 63.
 
-let print ~lang ~title ~subtitle ~author ?(imprint = []) ?(front = []) ?(back = []) ~base ~trim
+let print ~lang ~title ~subtitle ~author ?(imprint = []) ?(front = []) ?(back = []) ?x1a ~base ~trim
     ~css:extra parts =
   let size = Option.value (List.assoc_opt trim trims) ~default:(List.assoc default_trim trims) in
-  let run ~profile ~margins numbers =
-    Lfm_native.Print.book
+  let run ?x1a ~profile ~margins numbers =
+    Lfm_native.Print.book ?x1a
       ~html:
         (document ~lang ~title ~subtitle ~author ~imprint ~front ~back
            ~extra:(if profile = `Paperback then paper_css ^ extra else extra)
            ~numbers parts)
-      ~base ~lang ~title ~author ~size ~margins ~profile ~numbers:true
+      ~base ~lang ~title ~author ~size ~margins ~profile ~numbers:true ()
   in
   let ( let* ) = Result.bind in
   (* Twice each: the contents page's numbers come from the first pass, and its length does not
@@ -136,13 +142,14 @@ let print ~lang ~title ~subtitle ~author ?(imprint = []) ?(front = []) ?(back = 
   let* s2 = run ~profile:`Screen ~margins:screen_margins s1.starts in
   let paper g = { Lfm_native.Print.top = 45.; bottom = 50.; inner = g; outer = 36. } in
   let* p1 = run ~profile:`Paperback ~margins:(paper (gutter 0)) [] in
-  let* p2 = run ~profile:`Paperback ~margins:(paper (gutter p1.pages)) p1.starts in
+  (* IngramSpark's interior comes from the pass that may be the last: the same pages, replayed. *)
+  let* p2 = run ?x1a ~profile:`Paperback ~margins:(paper (gutter p1.pages)) p1.starts in
   (* A wider gutter can add pages, and more pages can need a wider gutter: settle it once more. *)
   let* p3 =
     if gutter p2.pages = gutter p1.pages then Ok p2
-    else run ~profile:`Paperback ~margins:(paper (gutter p2.pages)) p2.starts
+    else run ?x1a ~profile:`Paperback ~margins:(paper (gutter p2.pages)) p2.starts
   in
-  Ok { screen = s2.pdf; paperback = p3.pdf; pages = p3.pages }
+  Ok { screen = s2.pdf; paperback = p3.pdf; pages = p3.pages; x1a = p3.x1a }
 
 (* ── Tests ── *)
 

@@ -81,7 +81,10 @@ let epub =
        chapter (RSC-007), a footnote has no definition (RSC-012), an id repeats (RSC-005); and the \
        package lfm writes, its mimetype, manifest, spine and navigation (PKG, OPF, RSC-001). \
        Apple, Kobo and Google refuse such files. Fix the chapter named; report a package problem \
-       to lfm."
+       to lfm. The prints are reported here too: a PDF that is not accessible (PDF/UA-1), and \
+       IngramSpark's black-and-white interior, which errs when it fails lfm's own PDF/X-1a:2001 \
+       checks and warns when transparency had to be flattened onto white or small text is not 100% \
+       black."
 
 let meta =
   Rule.define "book.meta" "The book never names AI, hedges or talks about how it was made."

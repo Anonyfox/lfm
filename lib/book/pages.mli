@@ -13,7 +13,15 @@ val font_face : string Lazy.t
 (** The bundled Lora faces as CSS [@font-face] rules, with the fonts inline. *)
 
 type part = { n : int; title : string; body : string  (** XHTML from {!Markdown.render}. *) }
-type printed = { screen : string; paperback : string; pages : int  (** The paperback's. *) }
+
+type printed = {
+  screen : string;
+  paperback : string;
+  pages : int;  (** The paperback's. *)
+  x1a : Lfm_native.Print.x1a option;
+      (** IngramSpark's interior from the same pages, when asked for: black and white,
+          PDF/X-1a:2001. *)
+}
 
 val print :
   lang:string ->
@@ -23,10 +31,12 @@ val print :
   ?imprint:string list ->
   ?front:(string * string) list ->
   ?back:(string * string) list ->
+  ?x1a:string ->
   base:string ->
   trim:string ->
   css:string ->
   part list ->
   (printed, string) result
 (** [front] and [back] are the matter's parts, by title and XHTML: front before the contents,
-    unnumbered; back after the last chapter, in the contents. *)
+    unnumbered; back after the last chapter, in the contents. [x1a]: IngramSpark's interior too,
+    dated with this ISO 8601 UTC date (the book's source date), from the paperback's last pass. *)
