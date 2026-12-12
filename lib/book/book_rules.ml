@@ -76,9 +76,12 @@ let ledger =
 let epub =
   Rule.define "book.epub" "The EPUB stores accept is built."
     ~help:
-      "Errors when the book's EPUB would fail the checks stores run (EPUBCheck): an image a \
-       chapter shows is not in images/, a link points at no chapter, a footnote has no definition, \
-       an id repeats. Apple, Kobo and Google refuse such files. Fix the chapter named."
+      "Errors when the book's EPUB would fail the checks stores run (EPUBCheck), each under \
+       EPUBCheck's message ID: an image a chapter shows is not in images/ or a link points at no \
+       chapter (RSC-007), a footnote has no definition (RSC-012), an id repeats (RSC-005); and the \
+       package lfm writes, its mimetype, manifest, spine and navigation (PKG, OPF, RSC-001). \
+       Apple, Kobo and Google refuse such files. Fix the chapter named; report a package problem \
+       to lfm."
 
 let meta =
   Rule.define "book.meta" "The book never names AI, hedges or talks about how it was made."

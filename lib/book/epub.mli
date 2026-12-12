@@ -1,7 +1,9 @@
 (** The book as EPUB 3 (rewrite/book.md §7): XHTML chapters with front and back matter, navigation,
     EPUB Accessibility 1.1 metadata, stored in order with the mimetype first, the same bytes for the
-    same book. Checked before it is written, as EPUBCheck would: every image, link and footnote
-    resolves, ids are unique, the package names every file. *)
+    same book. Checked before it is written, as EPUBCheck would and under its message IDs: every
+    image, link and footnote resolves, ids are unique, the mimetype comes first, every manifest item
+    is a file and every file a manifest item, the spine names only manifest items, and the
+    navigation document has a table of contents. *)
 
 type part = {
   title : string;
@@ -27,10 +29,12 @@ type input = {
 }
 
 val write : input -> (string, string list) result
-(** The EPUB's bytes, or the problems that would make stores refuse it. *)
+(** The EPUB's bytes, or the problems that would make stores refuse it, each starting with the
+    EPUBCheck message ID it would raise ([RSC-007: ch01.xhtml shows ...]). *)
 
-val chapter_file : int -> string
-(** [ch01.xhtml]: where chapter [n] lives in the package. *)
+val ours : string -> bool
+(** Whether a problem is the package's (PKG, OPF, RSC-001: its files, manifest, spine and
+    navigation), which lfm writes, rather than a chapter's. *)
 
 val words : string -> string * string * string * string
 (** The language's words for chapter, contents, title page and start. *)

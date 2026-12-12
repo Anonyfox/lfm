@@ -15,11 +15,12 @@
 //! Pages carry their number in the bottom margin (centred on screen, in the outer corner in
 //! print), except blank pages and the first page of a `nonumber` section (a title page); paperback
 //! margins mirror, the inner one at the binding. The screen PDF has an outline (each section with
-//! an `h1`) and links to `#id` that open their page; the paperback has neither (KDP wants plain).
+//! an `h1`) and links to `#id` that open their page, and is validated as PDF/UA-1; the paperback
+//! has neither (KDP wants plain) and is tagged only.
 //!
 //! The answer: `pdf_blob`, `pages`, `starts` (each section with an id and the number of its first
 //! page, from 1: the caller fills a contents page with them), `unlinked`, or `error`.
-use crate::pdf::{alt_of, block_of, is_figure, links_of, replay, Marked, Recorder, Shared, PT_PER_PX};
+use crate::pdf::{alt_of, block_of, failure, heading_title, is_figure, links_of, replay, settings, Marked, Recorder, Shared, PT_PER_PX};
 use crate::style::{data_url, font_context, prefs};
 use crate::util::{Blob, Frame, Writer};
 use blitz_dom::{BaseDocument, DocumentConfig, NodeId};
@@ -453,7 +454,9 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
         links.entry(p).or_default().push((rect, dest, l.text.trim().to_string()));
     }
 
-    let mut pdf = Document::new_with(krilla::SerializeSettings { enable_tagging: true, ..Default::default() });
+    // The screen PDF is validated as PDF/UA-1; the paperback is the printer's file, without the
+    // outline UA asks for (KDP wants it plain).
+    let mut pdf = Document::new_with(settings(book.profile == Profile::Screen));
     let mut shared = Shared::default();
     let mut folio_face = if book.numbers { Folio::of(&doc) } else { None };
     // The tag tree: a section per top-level section, holding its blocks in reading order, a block
@@ -494,7 +497,7 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
                     Tag::Figure(alt_of(&doc, key)).into()
                 } else {
                     match block_of(&doc, key).1 {
-                        Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap_or(std::num::NonZeroU16::MIN), None).into(),
+                        Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap_or(std::num::NonZeroU16::MIN), heading_title(&doc, key)).into(),
                         None => Tag::P.into(),
                     }
                 };
@@ -526,7 +529,7 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
     }
     match pdf.finish() {
         Ok(bytes) => BookOut { pages: leaves.len(), starts, unlinked, pdf: bytes, leaves, bands: columns, untexted, ..Default::default() },
-        Err(e) => fail(format!("the PDF could not be written: {e:?}")),
+        Err(e) => fail(failure(&e)),
     }
 }
 

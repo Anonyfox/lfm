@@ -1,7 +1,8 @@
 //! PDFs from laid-out documents (design 6.6): a printable's edition is laid out by Blitz in the
 //! print media type at its paper's size, exactly as the checks saw it; each page (a top-level
 //! `<section>`) is painted into a recorded scene and replayed into Krilla. The PDF is tagged (text
-//! in reading order, grouped by block, headings as headings; the rest artifacts), carries its
+//! in reading order, grouped by block, headings as headings; the rest artifacts) and validated as
+//! PDF/UA-1 ([`settings`]: what it misses is the document's error, never written), carries its
 //! title, language, author and outline, and turns every link to `#id` into a link to the page that
 //! holds it. Fonts are subset and embedded by Krilla.
 //!
@@ -442,6 +443,56 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
     Replayed { marked, untexted, misplaced }
 }
 
+/// What Krilla writes a PDF with: tagged, and for a document a reader reads on screen (a
+/// printable, the screen book), validated as PDF/UA-1, so a PDF that misses what assistive
+/// technology needs (a title, a heading's text, a figure's or a link's alternative text, a glyph's
+/// text, the outline) is not written. PDF/A is not claimed: PDF/A-2 needs a document date, which
+/// the same document would then not write as the same bytes, and forbids the PostScript functions
+/// that repeating and conic CSS gradients become.
+pub(crate) fn settings(accessible: bool) -> krilla::SerializeSettings {
+    let mut s = krilla::SerializeSettings { enable_tagging: true, ..Default::default() };
+    if accessible {
+        // PDF/UA-1 alone always builds (PDF 1.7); the default is never reached.
+        s.configuration = krilla::configure::ConfigurationBuilder::new()
+            .with_accessibility_validator(krilla::configure::Accessibility::UA1)
+            .finish()
+            .unwrap_or_default();
+    }
+    s
+}
+
+/// Why Krilla would not write a PDF, in words lfm reports: each kind of validation failure once,
+/// with the text it concerns where Krilla names it.
+pub(crate) fn failure(e: &krilla::error::KrillaError) -> String {
+    use krilla::configure::ValidationError as V;
+    let krilla::error::KrillaError::Validation(errors) = e else { return format!("the PDF could not be written: {e:?}") };
+    let mut said: Vec<String> = Vec::new();
+    for (v, _) in errors {
+        let line = match v {
+            V::ContainsNotDefGlyph(_, _, text) => format!("a font has no glyph for {:?}: set it in a font that has one", text.trim()),
+            V::NoCodepointMapping(..) | V::InvalidCodepointMapping(..) | V::UnicodePrivateArea(..) => "a glyph has no text a reader can extract (an icon font or a private-use character): give it text, or mark it aria-hidden".into(),
+            V::RestrictedLicense(_) => "a font's licence forbids embedding it: use a font that may be embedded".into(),
+            V::NoDocumentTitle => "the document has no title".into(),
+            V::NoDocumentLanguage => "the document has no language".into(),
+            V::MissingAltText(_) => "a figure has no alternative text".into(),
+            V::MissingAnnotationAltText(_) => "a link has no text: give it words, or an image inside it alt text".into(),
+            V::MissingHeadingTitle => "a heading has no text".into(),
+            V::MissingDocumentOutline => "the document has no outline".into(),
+            V::MissingTagging => "the document is not tagged".into(),
+            other => format!("{other:?}"),
+        };
+        if !said.contains(&line) { said.push(line); }
+    }
+    let n = said.len();
+    let shown: Vec<String> = said.into_iter().take(5).collect();
+    format!("the PDF is not accessible as PDF/UA-1 requires: {}{}", shown.join("; "), if n > 5 { format!("; and {} more", n - 5) } else { String::new() })
+}
+
+/// A heading's text, as its tag's title: what PDF/UA-1 asks of every heading.
+pub(crate) fn heading_title(doc: &BaseDocument, id: NodeId) -> Option<String> {
+    doc.get_node(id).map(|n| n.text_content().split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty())
+}
+
 /// The element a text node's run belongs to for reading: its inline root (a paragraph, a heading,
 /// a cell), and what that is as a tag.
 pub(crate) fn block_of(doc: &BaseDocument, node: NodeId) -> (NodeId, Option<u16>) {
@@ -553,7 +604,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     if sections.is_empty() { return DocOut { error: Some("the document has no pages".into()), ..Default::default() }; }
     let page_of = |y: f64| tops.iter().rposition(|&t| t <= y + 0.5).unwrap_or(0);
     let [pw, ph] = req.paper_pt;
-    let mut pdf = Document::new_with(krilla::SerializeSettings { enable_tagging: true, ..Default::default() });
+    let mut pdf = Document::new_with(settings(true));
     let mut shared = Shared::default();
     let mut tree = TagTree::new().with_lang(Some(lang.clone()));
     let mut proof_pixels: Vec<Vec<u8>> = Vec::new();
@@ -603,7 +654,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
                         Tag::Figure(alt_of(&doc, key)).into()
                     } else {
                         match block_of(&doc, key).1 {
-                            Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap(), None).into(),
+                            Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap(), heading_title(&doc, key)).into(),
                             None => Tag::P.into(),
                         }
                     };
@@ -626,14 +677,13 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     if !subject.is_empty() { meta = meta.description(subject.clone()); }
     pdf.set_metadata(meta);
     pdf.set_tag_tree(tree);
-    if !outline.is_empty() {
-        let mut o = krilla::outline::Outline::new();
-        for (t, p) in outline {
-            if *p < tops.len() { o.push_child(krilla::outline::OutlineNode::new(t.clone(), krilla::destination::XyzDestination::new(*p, KPoint::from_xy(0.0, 0.0)))); }
-        }
-        pdf.set_outline(o);
+    // Always an outline, empty without bookmarks: PDF/UA-1 wants one to be there.
+    let mut o = krilla::outline::Outline::new();
+    for (t, p) in outline {
+        if *p < tops.len() { o.push_child(krilla::outline::OutlineNode::new(t.clone(), krilla::destination::XyzDestination::new(*p, KPoint::from_xy(0.0, 0.0)))); }
     }
-    let bytes = match pdf.finish() { Ok(b) => b, Err(e) => return DocOut { error: Some(format!("the PDF could not be written: {e:?}")), ..Default::default() } };
+    pdf.set_outline(o);
+    let bytes = match pdf.finish() { Ok(b) => b, Err(e) => return DocOut { error: Some(failure(&e)), ..Default::default() } };
     let proof = match prove(&bytes, &proof_pixels, w, h) { Ok(p) => p, Err(e) => return DocOut { error: Some(e), ..Default::default() } };
     // The pages asked for as images, from the written PDF: what the buyer gets, on every core.
     let previews = if req.preview_scale > 0.0 && !wanted.is_empty() {
@@ -959,6 +1009,21 @@ mod tests {
         }
         if let Ok(dir) = std::env::var("LFM_PDF_OUT") { std::fs::write(format!("{dir}/test.pdf"), &out.pdf).unwrap(); }
         for (k, p) in out.proof.iter().enumerate() { assert!(*p < 0.01, "page {k} differs on {:.2} % of its area", p * 100.0); }
+    }
+
+    /// An edition is written as PDF/UA-1, headings carrying their text; what assistive technology
+    /// would miss (here a link with no words) is the document's error, in words, and no PDF.
+    #[test]
+    fn an_edition_is_pdf_ua_1_and_what_it_misses_is_named() {
+        let out = print_one(DOC);
+        assert_eq!(out.error, None);
+        let pdf = String::from_utf8_lossy(&out.pdf);
+        assert!(pdf.contains("pdfuaid"), "the PDF does not claim PDF/UA-1");
+        assert!(pdf.contains("Kitchen binder"), "the heading's tag lacks its title");
+        let out = print_one(r##"<!doctype html><html lang="en"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm}</style></head><body><section><p>Go <a href="#b" style="display:inline-block;width:10mm;height:10mm"></a></p></section><section id="b"><p>Here.</p></section></body></html>"##);
+        let e = out.error.unwrap_or_default();
+        assert!(e.starts_with("the PDF is not accessible") && e.contains("a link has no text"), "{e}");
+        assert!(out.pdf.is_empty());
     }
 
     #[test]

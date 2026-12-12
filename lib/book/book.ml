@@ -125,7 +125,11 @@ let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (pl
           (fun p ->
             Rule.at Book_rules.epub
               (shown ^ "/" ^ Plan.file)
-              ~line:1 p ~fix:"Fix the chapter it names, then compile again.")
+              ~line:1 p
+              ~fix:
+                (if Epub.ours p then
+                   "Report this to lfm with the book: the package is lfm's to write."
+                 else "Fix the chapter it names, then compile again."))
           problems )
 
 let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown () =
@@ -447,7 +451,12 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                     (shown ^ "/" ^ Plan.file)
                     ~line:1
                     ("The book could not be printed: " ^ e)
-                    ~fix:"Report this to lfm with the book.";
+                    ~fix:
+                      (if String.starts_with ~prefix:"the PDF is not accessible" e then
+                         "Fix what it names in the chapters or book.css: a font that has every \
+                          character the book sets, text in every heading and link, alternative \
+                          text on every image."
+                       else "Report this to lfm with the book.");
                 ] )
       in
       let cover_problems = ref [] in
@@ -553,6 +562,83 @@ let first_sentence ~lang source =
   | b :: _ -> ( match S.sentence_texts ~lang b.text with s :: _ -> s | [] -> b.text)
   | [] -> ""
 
+(* How many of the latest ledger rows a cast member may miss before the packet names them as absent
+   (rewrite/book.md §6: "anyone absent for a long time"). Five: the packet already looks back five
+   chapters for repeated openings, and a person gone that long has left a reader's working memory of
+   the book; a shorter book names nobody, since five chapters there are most of it. *)
+let absent_after = 5
+
+(* Whether a ledger row mentions a name: any of its words, in any column. *)
+let mentions name (l : Ledger.row) =
+  let low =
+    Utf8.lowercase (String.concat " " ([ l.summary; l.changed; l.time ] @ l.opened @ l.closed))
+  in
+  List.exists
+    (fun w -> String.length w >= 2 && Text.contains low (Utf8.lowercase w))
+    (Lfm_lang.Split.words name)
+
+(* Cast members no ledger row has mentioned in the last {!absent_after} chapters, with the last
+   chapter that did (None: none yet). The narrator is "I" and never named, so never absent. *)
+let absent ~narrator cast (rows : Ledger.row list) =
+  let k = List.length rows in
+  if k < absent_after then []
+  else
+    let recent = List.filteri (fun i _ -> i >= k - absent_after) rows in
+    List.filter_map
+      (fun (n, _) ->
+        if Some n = narrator || List.exists (mentions n) recent then None
+        else
+          Some
+            ( n,
+              List.fold_left
+                (fun last (l : Ledger.row) -> if mentions n l then Some l.n else last)
+                None rows ))
+      cast
+
+(* What the plan and the ledger hold on one name: its cast and canon entries, and every ledger row
+   that mentions it. *)
+let show ~dir name =
+  match load ~dir ~shown:folder () with
+  | None -> Error (Printf.sprintf "%s/%s does not exist: write the concept first." folder Plan.file)
+  | Some (_, plan, _, _, ledger) -> (
+      let low = Utf8.lowercase (String.trim name) in
+      let has s = low <> "" && Text.contains (Utf8.lowercase s) low in
+      let cast = List.filter (fun (n, d) -> has n || has d) plan.cast in
+      let canon = List.filter (fun (f, v, _) -> has f || has v) plan.canon in
+      let rows =
+        List.filter
+          (fun (l : Ledger.row) ->
+            has (String.concat " " ([ l.summary; l.changed; l.time ] @ l.opened @ l.closed)))
+          (List.sort (fun (a : Ledger.row) b -> compare a.n b.n) ledger.rows)
+      in
+      match (cast, canon, rows) with
+      | [], [], [] ->
+          Error (Printf.sprintf "Neither the plan nor the ledger mentions %s." (Text.quote name))
+      | _ ->
+          let b = Buffer.create 2048 in
+          let say fmt = Printf.bprintf b fmt in
+          say "# %s\n\n" (String.trim name);
+          if cast <> [] then begin
+            say "## Cast\n\n";
+            List.iter (fun (n, d) -> say "- %s: %s\n" n d) cast;
+            say "\n"
+          end;
+          if canon <> [] then begin
+            say "## Canon\n\n";
+            List.iter (fun (f, v, src) -> say "- %s: %s (%s)\n" f v src) canon;
+            say "\n"
+          end;
+          if rows <> [] then begin
+            say "## Ledger\n\n";
+            List.iter
+              (fun (l : Ledger.row) ->
+                say "- %d. %s Changed: %s. Opened: %s. Closed: %s. %s\n" l.n l.summary l.changed
+                  (String.concat "; " l.opened) (String.concat "; " l.closed) l.time)
+              rows;
+            say "\n"
+          end;
+          Ok (Buffer.contents b))
+
 let packet ~lang ~dir ?row () =
   match load ~dir ~shown:folder () with
   | None -> Error (Printf.sprintf "%s/%s does not exist: write the concept first." folder Plan.file)
@@ -615,6 +701,17 @@ let packet ~lang ~dir ?row () =
           | l ->
               say "## Open threads\n\n";
               List.iter (fun (t, n) -> say "- %s (since chapter %d)\n" t n) l;
+              say "\n");
+          (match absent ~narrator:plan.narrator plan.cast rows with
+          | [] -> ()
+          | away ->
+              say "## Absent for %d chapters or more\n\n" absent_after;
+              List.iter
+                (fun (n, last) ->
+                  match last with
+                  | Some k -> say "- %s, last in chapter %d\n" n k
+                  | None -> say "- %s, in no chapter yet\n" n)
+                away;
               say "\n");
           let earlier = List.filter (fun (t : Chapters.text) -> t.row.n < r.n) texts in
           let sources = List.map (fun (t : Chapters.text) -> t.source) earlier in
@@ -998,3 +1095,35 @@ let%test "a first-person narrator named in the ledger is never missing from the 
         (List.exists
            (fun (d : Diagnostic.t) -> Text.contains d.message "never mentions")
            s.findings))
+
+let%test "absent: cast no ledger row names in the last five chapters, with where they were last" =
+  let row n summary =
+    { Ledger.n; summary; changed = ""; opened = []; closed = []; time = ""; line = n }
+  in
+  let rows =
+    List.init 6 (fun i -> row (i + 1) (if i = 0 then "Marie und Thomas ziehen ein." else "Marie."))
+  in
+  let cast = [ ("Marie", "x"); ("Thomas Berg", "y"); ("Ana", "z"); ("Ich", "w") ] in
+  absent ~narrator:(Some "Ich") cast rows = [ ("Thomas Berg", Some 1); ("Ana", None) ]
+  && absent ~narrator:None cast (List.filteri (fun i _ -> i < 4) rows) = []
+
+let%test "show: a name's cast and canon entries and the ledger rows that mention it" =
+  in_book
+    [
+      ("concept.md", concept ());
+      ("voice.md", "Marie sah auf.");
+      ("chapters/01.md", chapter_one ());
+      ("ledger.md", ledger "");
+    ]
+    (fun dir ->
+      (match show ~dir "marie" with
+        | Ok s ->
+            Text.contains s "- Marie: Sachbearbeiterin"
+            && Text.contains s "- Marie: 47 (invented)"
+            && Text.contains s "- 1. Marie zieht ein"
+            && not (Text.contains s "Thomas")
+        | Error _ -> false)
+      && (match show ~dir "Thomas" with
+        | Ok s -> Text.contains s "## Cast" && not (Text.contains s "## Ledger")
+        | Error _ -> false)
+      && Result.is_error (show ~dir "Zorro"))

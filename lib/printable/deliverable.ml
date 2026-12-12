@@ -16,6 +16,9 @@ type t = {
   findings : Diagnostic.t list;
 }
 
+(* How the PDF writer begins a PDF/UA-1 refusal (native/rust/src/pdf.rs): the template's to fix. *)
+let accessible = "the PDF is not accessible"
+
 (* Whether the printable sells where listing images are shown: in shops, or as part of a bundle. *)
 let sells_in_shops (cfg : Lfm_site.Config.t option) =
   match Option.bind cfg (fun c -> Lfm_site.Config.get c [ "sell" ]) with
@@ -119,9 +122,16 @@ let print ~file ~files ~lang ~seller ~listing (built : Build.t) =
   let fail why =
     ( [],
       [
-        Rule.at Printable_rules.proof file
-          ("lfm could not write the PDF: " ^ why ^ ".")
-          ~fix:"Report it to lfm with the printable: this is lfm's fault, not the template's.";
+        (if String.starts_with ~prefix:accessible why then
+           Rule.at Printable_rules.proof file
+             (String.capitalize_ascii why ^ ".")
+             ~fix:
+               "Fix what it names in the template: a font that has every character it sets, text \
+                in every heading and link, alternative text on every meaningful image."
+         else
+           Rule.at Printable_rules.proof file
+             ("lfm could not write the PDF: " ^ why ^ ".")
+             ~fix:"Report it to lfm with the printable: this is lfm's fault, not the template's.");
       ] )
   in
   match List.find_map (function Error e -> Some e | Ok _ -> None) results with

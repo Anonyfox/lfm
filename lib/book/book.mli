@@ -39,3 +39,7 @@ val check :
 val packet : lang:string -> dir:string -> ?row:int -> unit -> (string, string) result
 (** The context packet for the next chapter (or chapter [row]): everything the writer needs, in the
     order recall favours (rewrite/book.md §6), as Markdown. *)
+
+val show : dir:string -> string -> (string, string) result
+(** What the plan and the ledger hold on one name ([lfm book next --show]): its cast and canon
+    entries and every ledger row that mentions it, as Markdown; [Error] when none does. *)

@@ -48,10 +48,6 @@ type t = {
 }
 
 val file : string
-
-val beats : string list
-(** Opening, Turn, Worst, Climax, Ending: the Arc's rows, in this order. *)
-
 val min_words : int
 val max_words : int
 

@@ -23,27 +23,54 @@ let language dir =
   in
   if String.length l > 2 then String.sub l 0 2 else l
 
-(* lfm book next [page] [--chapter N]: the context packet for the next chapter. *)
-let run ~json (p : Args.parsed) =
-  let page = match p.positionals with d :: _ -> d | [] -> "." in
-  let row = Option.bind (Args.value p Spec.chapter) int_of_string_opt in
-  let dir = Filename.concat page Lfm_book.Book.folder in
-  match Lfm_book.Book.packet ~lang:(language page) ~dir ?row () with
+(* lfm book next [page] --show NAME: what the plan and the ledger hold on one name. *)
+let show ~json ~dir name =
+  match Lfm_book.Book.show ~dir name with
   | Error e ->
       print_report ~json ~strict:false
         (Report.make "book"
            ~findings:
              [
-               Rule.report Lfm_book.Book_rules.concept e
-                 ~fix:"Write the concept from the lfm-book skill.";
+               Rule.report Lfm_book.Book_rules.canon e
+                 ~fix:
+                   "Check the spelling against Cast and Canon in concept.md, or add the name there \
+                    first.";
              ]
-           ~next:"write deliverables/book/concept.md (lfm skills book)")
-  | Ok packet ->
+           ~next:"lfm book next, for the whole packet")
+  | Ok text ->
       if json then
         print_report ~json ~strict:false
-          (Report.make "book" ~headline:"context packet"
-             ~data:[ ("packet", `String packet) ]
+          (Report.make "book" ~headline:"name"
+             ~data:[ ("show", `String text) ]
              ~next:"write the chapter, then lfm compile")
       else (
-        print_string packet;
+        print_string text;
         0)
+
+(* lfm book next [page] [--chapter N]: the context packet for the next chapter. *)
+let run ~json (p : Args.parsed) =
+  let page = match p.positionals with d :: _ -> d | [] -> "." in
+  let row = Option.bind (Args.value p Spec.chapter) int_of_string_opt in
+  let dir = Filename.concat page Lfm_book.Book.folder in
+  match Args.value p Spec.show with
+  | Some name -> show ~json ~dir name
+  | None -> (
+      match Lfm_book.Book.packet ~lang:(language page) ~dir ?row () with
+      | Error e ->
+          print_report ~json ~strict:false
+            (Report.make "book"
+               ~findings:
+                 [
+                   Rule.report Lfm_book.Book_rules.concept e
+                     ~fix:"Write the concept from the lfm-book skill.";
+                 ]
+               ~next:"write deliverables/book/concept.md (lfm skills book)")
+      | Ok packet ->
+          if json then
+            print_report ~json ~strict:false
+              (Report.make "book" ~headline:"context packet"
+                 ~data:[ ("packet", `String packet) ]
+                 ~next:"write the chapter, then lfm compile")
+          else (
+            print_string packet;
+            0))

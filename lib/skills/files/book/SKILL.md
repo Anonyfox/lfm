@@ -141,8 +141,9 @@ For the chapter the Next line names:
 
 1. Run `lfm book next`. It prints the context packet: the voice and its sample, the promise, change,
    spark and arc with this chapter's place, the ledger so far, the cast and canon on stage, open
-   threads, what the book already uses too often, how the last chapter ended, and this chapter's row
-   last. Write from it; ask for more only when you need it.
+   threads and who has been absent for five chapters, what the book already uses too often, how the
+   last chapter ended, and this chapter's row last. Write from it; ask for more only when you need
+   it: `lfm book next --show <name>` prints what the plan and the ledger hold on one name.
 2. In your notes, write the obvious version of this chapter in two lines. Then two versions only this
    book's cast, world or research could produce. Write the one that is not obvious.
 3. Write the chapter whole, scene by scene, `# <the row's title>` first, into its file. What readers
@@ -173,10 +174,14 @@ For the chapter the Next line names:
    Left open: <threads the book leaves open on purpose>
    ```
 
-5. Run `lfm compile`. Fix every `book.chapter`, `book.meta`, `book.ledger` and `book.epub` error. For warnings
-   (`book.reader`, `book.bleed`, `book.canon`, `book.sources`): redraft the scenes named, once, then go
-   to the next chapter even if a warning remains. `lfm tools read chapters/<n>.md --kind fiction` shows
-   every measure and the passages behind it. The numbers diagnose; they are never targets.
+5. Run `lfm compile`. Fix every `book.chapter`, `book.meta`, `book.ledger` and `book.epub` error, and in
+   nonfiction every `copy.machine` error: rewrite the passages it names with what only this book
+   knows. For warnings (`book.reader`, `book.bleed`, `book.canon`, `book.sources`): redraft the scenes
+   named, once, then go to the next chapter even if a warning remains.
+   `lfm tools read chapters/<n>.md --kind fiction` shows every measure and the passages behind it.
+   The numbers diagnose; they are never targets. Check a passage while you draft it, before it
+   reaches a chapter: `lfm tools slop draft.md` (or `-` for piped text) scores it and names the lines
+   that read as generated.
 
 ## Phase 5: the whole book
 

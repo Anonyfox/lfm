@@ -163,8 +163,10 @@ What the checks hold every page to:
    twelve pages each (`--scale 2` to read small type). Read the sheets first, then single pages. Does
    each page do its job at a glance, with room to write by hand (rows of 7 mm or more)? Does every key
    match its puzzle? Solve one of each kind yourself.
-4. **Judge the craft, not only the defects,** with a second agent that sees only concept.md, the
-   research and the sheets, so it judges what is there and not what you meant:
+4. **Judge the craft, not only the defects,** with a second agent, if you have one, that sees only
+   concept.md, the research and the sheets, so it judges what is there and not what you meant.
+   Without one, review it yourself in a new context that reads only those three, as if someone else
+   had built it:
    - Where does the Spark show, and is the Device on every page? A page they do not shape is a page
      any seller could make.
    - Which page could sit unchanged in a competitor's product? Which would a buyer photograph for a

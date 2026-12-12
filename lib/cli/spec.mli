@@ -93,6 +93,7 @@ val scale : flag
 val max_score : flag
 val kind : flag
 val chapter : flag
+val show : flag
 val shown_at : flag
 val sizes : flag
 val name : flag

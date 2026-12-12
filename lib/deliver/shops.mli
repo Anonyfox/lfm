@@ -20,4 +20,3 @@ val pack : file:string -> package -> (string * string) list * Lfm_base.Diagnosti
     [file]). *)
 
 val etsy_files : int
-val etsy_file_bytes : int

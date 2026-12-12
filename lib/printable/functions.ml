@@ -124,3 +124,57 @@ let%test "the checker knows each generator's result: a misspelled field is found
 let%test "a generator's refusal is a finding with the fix" =
   render "{{ sudoku(\"tricky\").clues }}"
   = Error "sudoku's difficulty is \"tricky\", not easy, medium or hard."
+
+let%prop
+    "never raises on templates calling the generators with any arguments; the same call renders \
+     the same twice [budget 1500ms: 60 generated templates, each rendered twice with fresh \
+     generators]" =
+  let open QCheck2.Gen in
+  let int_in lo hi = map string_of_int (int_range lo hi) in
+  let str l =
+    map (Printf.sprintf "%S") (oneof [ oneof_list l; string_size ~gen:printable (int_range 0 6) ])
+  in
+  (* Each generator called with arguments in and out of range, and read as a template reads it. *)
+  let fragment =
+    oneof
+      [
+        map3
+          (fun first months start ->
+            Printf.sprintf
+              "{%% for m in calendar(%s, months=%s, start=%s).months %%}{{ m.name }}{{ m.id }}{%% \
+               endfor %%}"
+              first months start)
+          (str [ "2027"; "2027-02"; "2024-12"; "1"; "2027-13"; "9999-12" ])
+          (int_in (-1) 40)
+          (str [ "monday"; "sunday"; "friday" ]);
+        map4
+          (fun n count size seed ->
+            Printf.sprintf
+              "{%% set b = bingo(range(%s), count=%s, size=%s, seed=%s) %%}{{ b.cards | length }} \
+               {{ b.first_win }}"
+              n count size seed)
+          (int_in 0 40) (int_in (-1) 8) (int_in 0 6) (int_in (-3) 1000);
+        map2
+          (fun difficulty seed -> Printf.sprintf "{{ sudoku(%s, seed=%s).clues }}" difficulty seed)
+          (str [ "easy"; "medium"; "hard" ])
+          (int_in (-3) 1000);
+        map3
+          (fun w h seed -> Printf.sprintf "{{ maze(%s, %s, seed=%s).svg | length }}" w h seed)
+          (int_in (-1) 25) (int_in (-1) 25) (int_in 0 1000);
+        map4
+          (fun words size difficulty seed ->
+            Printf.sprintf "{{ wordsearch([%s], size=%s, difficulty=%s, seed=%s).found | length }}"
+              (String.concat ", " words) size difficulty seed)
+          (list_size (int_range 0 8) (str [ "apple"; "pear"; "\xc3\x84pfel"; "x"; "kiwi fruit" ]))
+          (int_in 0 20)
+          (str [ "easy"; "medium"; "hard" ])
+          (int_in 0 1000);
+        map2
+          (fun a b -> Printf.sprintf "{{ range(%s, %s) | length }}" a b)
+          (int_in (-5) 50) (int_in (-5) 50);
+      ]
+  in
+  let gen = map (String.concat " ") (list_size (int_range 1 3) fragment) in
+  Fennec_hunt_prop.forall ~count:60 gen (fun src ->
+      let lang = if String.length src mod 2 = 0 then "de" else "en" in
+      render ~lang src = render ~lang src)

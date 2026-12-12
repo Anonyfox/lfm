@@ -105,6 +105,111 @@ let attrs name body =
   in
   go 0 []
 
+(* An element's attribute in a tag's text: [attr "href" "<item id=\"a\" href=\"b\"/>"]. *)
+let attr name tag = match attrs name tag with v :: _ -> Some v | [] -> None
+
+(* Each element [<name ...>] in a text, as its tag's text. *)
+let elements name text =
+  let opening = "<" ^ name ^ " " in
+  let rec go i acc =
+    match Text.find ~from:i text opening with
+    | None -> List.rev acc
+    | Some j -> (
+        match String.index_from_opt text j '>' with
+        | Some e -> go e (String.sub text j (e - j + 1) :: acc)
+        | None -> List.rev acc)
+  in
+  go 0 []
+
+(* The package as EPUBCheck reads it, keyed to its message IDs: the mimetype first and exact
+   (PKG-006, PKG-007), the container naming the package (RSC-001), every manifest item a file
+   (RSC-001) and named once (RSC-005), every spine item in the manifest (OPF-049), one navigation
+   document with a table of contents (RSC-005), and no file in the package the manifest does not
+   name (OPF-003). [files]: the package's files in order, by path. *)
+let package files =
+  let problems = ref [] in
+  let problem s = problems := s :: !problems in
+  (match files with
+  | ("mimetype", m) :: _ ->
+      if m <> "application/epub+zip" then
+        problem "PKG-007: the mimetype file holds something other than application/epub+zip."
+  | _ -> problem "PKG-006: the mimetype file is not the package's first file.");
+  let root = "OEBPS/" in
+  let opf_path = root ^ "content.opf" in
+  (match List.assoc_opt "META-INF/container.xml" files with
+  | Some c when Text.contains c ("full-path=\"" ^ opf_path ^ "\"") -> ()
+  | _ -> problem (Printf.sprintf "RSC-001: META-INF/container.xml does not name %s." opf_path));
+  (match List.assoc_opt opf_path files with
+  | None -> problem (Printf.sprintf "RSC-001: the package document %s is missing." opf_path)
+  | Some opf ->
+      let items =
+        List.filter_map
+          (fun tag ->
+            match (attr "id" tag, attr "href" tag) with
+            | Some id, Some href -> Some (id, href, tag)
+            | _ -> None)
+          (elements "item" opf)
+      in
+      let ids = List.map (fun (id, _, _) -> id) items in
+      let rec dup = function
+        | a :: (b :: _ as r) ->
+            if a = b then problem (Printf.sprintf "RSC-005: the manifest names the id %s twice." a);
+            dup r
+        | _ -> ()
+      in
+      dup (List.sort compare ids);
+      (* What [esc] wrote, read back: &amp; last, so "&amp;lt;" stays "&lt;". *)
+      let unescape h =
+        List.fold_left
+          (fun h (sub, by) -> Text.replace_all h ~sub ~by)
+          h
+          [ ("&lt;", "<"); ("&gt;", ">"); ("&quot;", "\""); ("&amp;", "&") ]
+      in
+      List.iter
+        (fun (_, href, _) ->
+          if not (List.mem_assoc (root ^ unescape href) files) then
+            problem
+              (Printf.sprintf "RSC-001: the manifest names %s, which is not in the package." href))
+        items;
+      List.iter
+        (fun tag ->
+          match attr "idref" tag with
+          | Some idref when not (List.mem idref ids) ->
+              problem
+                (Printf.sprintf "OPF-049: the spine names %s, which is not in the manifest." idref)
+          | _ -> ())
+        (elements "itemref" opf);
+      (match
+         List.filter
+           (fun (_, _, tag) ->
+             match attr "properties" tag with
+             | Some p -> List.mem "nav" (String.split_on_char ' ' p)
+             | None -> false)
+           items
+       with
+      | [ (_, href, _) ] -> (
+          match List.assoc_opt (root ^ unescape href) files with
+          | Some nav when Text.contains nav "epub:type=\"toc\"" -> ()
+          | Some _ -> problem "RSC-005: the navigation document has no toc nav."
+          | None -> ())
+      | _ -> problem "RSC-005: the manifest does not name exactly one navigation document.");
+      let declared = List.map (fun (_, href, _) -> root ^ unescape href) items in
+      List.iter
+        (fun (path, _) ->
+          if
+            path <> "mimetype"
+            && (not (String.starts_with ~prefix:"META-INF/" path))
+            && path <> opf_path
+            && not (List.mem path declared)
+          then
+            problem (Printf.sprintf "OPF-003: %s is in the package but not in the manifest." path))
+        files);
+  List.rev !problems
+
+(* The package's own problems (its files, manifest and spine), which lfm writes, against the
+   chapters' (RSC-005, RSC-007, RSC-012 from {!write}'s reading of the XHTML). *)
+let ours p = List.exists (fun prefix -> String.starts_with ~prefix p) [ "PKG-"; "OPF-"; "RSC-001" ]
+
 let write (t : input) =
   let label, contents, title_page, start = words t.lang in
   let files = List.mapi (fun i p -> (file_of i p, p)) t.parts in
@@ -154,26 +259,31 @@ let write (t : input) =
             not
               (List.mem (Filename.basename src) image_names
               && String.starts_with ~prefix:"../images/" src)
-          then problem (Printf.sprintf "%s shows %s, which is not in the book's images/." f src))
+          then
+            problem
+              (Printf.sprintf "RSC-007: %s shows %s, which is not in the book's images/." f src))
         (attrs "src" body);
       let ids = ids_in body in
       List.iter
         (fun href ->
           if String.starts_with ~prefix:"#" href then (
             if not (List.mem (String.sub href 1 (String.length href - 1)) ids) then
-              problem (Printf.sprintf "%s links to %s, which it does not define." f href))
+              problem (Printf.sprintf "RSC-012: %s links to %s, which it does not define." f href))
           else if Filename.check_suffix href ".md" then
-            problem (Printf.sprintf "%s links to %s, which is not a chapter of the book." f href)
+            problem
+              (Printf.sprintf "RSC-007: %s links to %s, which is not a chapter of the book." f href)
           else if
             not
               (String.contains href ':'
               || List.exists (fun (g, _, _) -> String.starts_with ~prefix:g href) parts)
-          then problem (Printf.sprintf "%s links to %s, which the book does not contain." f href))
+          then
+            problem
+              (Printf.sprintf "RSC-007: %s links to %s, which the book does not contain." f href))
         (attrs "href" body);
       let sorted = List.sort compare ids in
       let rec dup = function
         | a :: (b :: _ as r) ->
-            if a = b then problem (Printf.sprintf "%s defines the id %s twice." f a);
+            if a = b then problem (Printf.sprintf "RSC-005: %s defines the id %s twice." f a);
             dup r
         | _ -> ()
       in
@@ -181,12 +291,12 @@ let write (t : input) =
     parts;
   (match t.cover with
   | Some c when not (List.mem c image_names) ->
-      problem (Printf.sprintf "The cover %s is not in images/." c)
+      problem (Printf.sprintf "RSC-007: the cover %s is not in images/." c)
   | _ -> ());
-  if t.parts = [] then problem "The book has no chapters.";
+  if t.parts = [] then problem "RSC-005: the book has no chapters.";
   match !problems with
   | _ :: _ as ps -> Error (List.rev ps)
-  | [] ->
+  | [] -> (
       let id = uuid t.title t.author in
       let copyright_xhtml =
         xhtml ~lang:t.lang ~title:t.title
@@ -276,7 +386,7 @@ let write (t : input) =
            <dc:title>%s</dc:title>\n\
            <dc:language>%s</dc:language>\n\
            <dc:creator>%s</dc:creator>\n\
-           %s%s%s<meta property=\"dcterms:modified\">%s</meta>\n\
+           %s%s<meta property=\"dcterms:modified\">%s</meta>\n\
            <meta property=\"schema:accessMode\">textual</meta>\n\
            <meta property=\"schema:accessModeSufficient\">textual</meta>\n\
            <meta property=\"schema:accessibilityFeature\">tableOfContents</meta>\n\
@@ -299,7 +409,6 @@ let write (t : input) =
            else Printf.sprintf "<dc:publisher>%s</dc:publisher>\n" (esc t.publisher))
           (if t.description = "" then ""
            else Printf.sprintf "<dc:description>%s</dc:description>\n" (esc t.description))
-          (match t.isbn with Some _ -> "" | None -> "")
           t.modified
           "Text in reading order with a navigable table of contents and headings; images carry \
            text alternatives."
@@ -322,22 +431,23 @@ let write (t : input) =
          </rootfiles>\n\
          </container>\n"
       in
-      Ok
-        (Lfm_deliver.Zip.ordered
-           ([
-              ("mimetype", "application/epub+zip");
-              ("META-INF/container.xml", container);
-              ("OEBPS/content.opf", opf);
-              ("OEBPS/css/book.css", base_css ^ t.css);
-              ("OEBPS/text/nav.xhtml", nav);
-              ("OEBPS/text/title.xhtml", title_xhtml);
-              ("OEBPS/text/copyright.xhtml", copyright_xhtml);
-            ]
-           @ List.map
-               (fun (f, (p : part), body) ->
-                 ("OEBPS/text/" ^ f, xhtml ~lang:t.lang ~title:p.title ~body))
-               parts
-           @ List.map (fun (n, data) -> ("OEBPS/images/" ^ n, data)) t.images))
+      let files =
+        [
+          ("mimetype", "application/epub+zip");
+          ("META-INF/container.xml", container);
+          ("OEBPS/content.opf", opf);
+          ("OEBPS/css/book.css", base_css ^ t.css);
+          ("OEBPS/text/nav.xhtml", nav);
+          ("OEBPS/text/title.xhtml", title_xhtml);
+          ("OEBPS/text/copyright.xhtml", copyright_xhtml);
+        ]
+        @ List.map
+            (fun (f, (p : part), body) ->
+              ("OEBPS/text/" ^ f, xhtml ~lang:t.lang ~title:p.title ~body))
+            parts
+        @ List.map (fun (n, data) -> ("OEBPS/images/" ^ n, data)) t.images
+      in
+      match package files with [] -> Ok (Lfm_deliver.Zip.ordered files) | ps -> Error ps)
 
 (* ── Tests ── *)
 
@@ -402,6 +512,115 @@ let%test "a missing image, a link to no chapter and a dangling footnote are prob
   match write (book [ "# Eins\n\n![x](../images/none.png) [drei](03.md) und[^9]." ]) with
   | Ok _ -> false
   | Error ps ->
-      List.exists (fun p -> Text.contains p "none.png") ps
-      && List.exists (fun p -> Text.contains p "03.md") ps
-      && List.exists (fun p -> Text.contains p "#fn-9") ps
+      List.exists (fun p -> Text.contains p "none.png" && String.starts_with ~prefix:"RSC-007" p) ps
+      && List.exists (fun p -> Text.contains p "03.md" && String.starts_with ~prefix:"RSC-007" p) ps
+      && List.exists (fun p -> Text.contains p "#fn-9" && String.starts_with ~prefix:"RSC-012" p) ps
+
+let%test "the package is checked as EPUBCheck reads it: each problem under its message ID" =
+  let opf manifest spine =
+    Printf.sprintf "<package><manifest>\n%s</manifest><spine>%s</spine></package>" manifest spine
+  in
+  let item ?(props = "") id href =
+    Printf.sprintf "<item id=\"%s\" href=\"%s\" media-type=\"x\"%s/>\n" id href
+      (if props = "" then "" else Printf.sprintf " properties=\"%s\"" props)
+  in
+  let container = "<rootfile full-path=\"OEBPS/content.opf\"/>" in
+  let nav = "<nav epub:type=\"toc\"></nav>" in
+  let ok =
+    [
+      ("mimetype", "application/epub+zip");
+      ("META-INF/container.xml", container);
+      ( "OEBPS/content.opf",
+        opf
+          (item ~props:"nav" "nav" "text/nav.xhtml" ^ item "a" "text/a&amp;b.xhtml")
+          "<itemref idref=\"a\"/>" );
+      ("OEBPS/text/nav.xhtml", nav);
+      ("OEBPS/text/a&b.xhtml", "");
+    ]
+  in
+  let ids files = List.map (fun p -> String.sub p 0 7) (package files) in
+  ids ok = []
+  && ids (List.tl ok) = [ "PKG-006" ]
+  && ids
+       [
+         ("mimetype", "application/epub+zip");
+         ("META-INF/container.xml", container);
+         ( "OEBPS/content.opf",
+           opf
+             (item "nav" "text/nav.xhtml" ^ item "a" "text/gone.xhtml" ^ item "a" "text/a.xhtml")
+             "<itemref idref=\"b\"/>" );
+         ("OEBPS/text/nav.xhtml", nav);
+         ("OEBPS/text/a.xhtml", "");
+         ("OEBPS/stray.css", "");
+       ]
+     = [ "RSC-005"; "RSC-001"; "OPF-049"; "RSC-005"; "OPF-003" ]
+  && ids
+       [
+         ("mimetype", "text/plain");
+         ("META-INF/container.xml", "");
+         ( "OEBPS/content.opf",
+           opf (item ~props:"nav" "nav" "text/nav.xhtml") "<itemref idref=\"nav\"/>" );
+         ("OEBPS/text/nav.xhtml", "<nav epub:type=\"landmarks\"></nav>");
+       ]
+     = [ "PKG-007"; "RSC-001"; "RSC-005" ]
+
+let%test "a written book's package has no problem, its images and cover included" =
+  match
+    write
+      {
+        (book ~images:[ ("a & b.png", "\x89PNG"); ("cover.jpg", "\xff\xd8") ] [ "# Eins\n\nText." ]) with
+        cover = Some "cover.jpg";
+      }
+  with
+  | Ok _ -> true
+  | Error ps ->
+      List.iter print_endline ps;
+      false
+
+let%prop
+    "never raises on any chapters; an EPUB is a zip with its mimetype first, a refusal names \
+     EPUBCheck IDs [budget 400ms: 200 generated books]" =
+  let pieces =
+    [
+      "# ";
+      "## ";
+      "\n\n";
+      "\n";
+      "![a](../images/a.png)";
+      "![b](../images/none.png)";
+      "[next](02.md)";
+      "[far](09.md)";
+      "[here](#fn-1)";
+      "[web](https://example.org/x)";
+      "[^1]";
+      "[^1]: note";
+      "&";
+      "<";
+      "\"";
+      "*em*";
+      "> ";
+      "- ";
+      "***";
+      "<!-- x -->";
+      " id=\"x\"";
+      "\xc3";
+    ]
+  in
+  let md =
+    QCheck2.Gen.(
+      map (String.concat "")
+        (list_size (int_range 0 30) (oneof [ oneof_list pieces; string_small ])))
+  in
+  let gen = QCheck2.Gen.(pair string_small (list_size (int_range 0 4) md)) in
+  let id p =
+    String.length p > 8
+    && String.for_all (fun c -> c >= 'A' && c <= 'Z') (String.sub p 0 3)
+    && p.[3] = '-'
+    && String.for_all (fun c -> c >= '0' && c <= '9') (String.sub p 4 3)
+    && String.sub p 7 2 = ": "
+  in
+  Fennec_hunt_prop.forall ~count:200 gen (fun (title, chapters) ->
+      let b = book ~images:[ ("a.png", "\x89PNG") ] chapters in
+      match write { b with title; cover = Some "a.png" } with
+      | Ok z -> String.length z > 58 && String.sub z 30 28 = "mimetypeapplication/epub+zip"
+      | Error ps -> ps <> [] && List.for_all id ps)
