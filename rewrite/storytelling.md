@@ -242,6 +242,8 @@ AUC is the share of human/romantasy pairs in which the human sample scores highe
 | Time connectives per 1,000 words | 12.5/18.0/24.0 | 24.1/29.0/32.6 | 0.03 (romantasy higher) |
 | Consequence connectives per 1,000 words | 4.9/9.2/15.4 | 2.6/5.1/7.5 | 0.83 |
 | Restating phrases per 1,000 words | 0.3/1.0/2.3 | 0.9/1.7/2.8 | 0.31 |
+| Semantic speed: meaning moved per 250-word passage (1 - cosine) | 0.28/0.36/0.45 | 0.18/0.22/0.27 | 0.98 |
+| Meaning similarity of neighbouring sentences | 0.18/0.22/0.26 | 0.19/0.21/0.22 | 0.64 |
 | Neighbouring sentences sharing a word | 0.12/0.18/0.30 | 0.04/0.07/0.11 | 0.98, but confounded |
 | Mean sentence length | 13.4/17.6/26.5 | 9.0/9.8/11.0 | 1.00 |
 
@@ -251,6 +253,13 @@ What the evidence says about each measure:
   at every length from 12 to 30 words. It also separates human from generated web text (AUC 0.84 in
   German, 0.91 in English). It measures the generated-text habit of naming the same thing with a new
   word each time, and readers follow what a passage is about by repetition.
+- **Semantic speed is the second measure to keep.** The romantasy book's 90th percentile sits below
+  human fiction's 10th: its story stands still, which is "the same stalemate again" in the studio's
+  own diagnosis. Its direction flips for exposition (Toubia et al.), so it applies to stories only.
+  English human fiction sits at 0.33, close to German, once each language's vectors are centred on
+  their own mean.
+- **Meaning similarity of neighbouring sentences is out for fiction.** It does not separate (AUC
+  0.64).
 - **Shared words between neighbouring sentences is out.** Most of its signal comes from sentence length,
   so it reports nothing that sentence length does not already.
 - **Contrast and time connectives work best as a pair.** The romantasy book scaffolds time heavily and

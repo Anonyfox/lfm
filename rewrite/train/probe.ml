@@ -48,6 +48,14 @@ let folder_docs name lang dir =
       else None)
     (List.sort compare (Array.to_list (Sys.readdir dir)))
 
+let mean l =
+  match l with [] -> nan | _ -> List.fold_left ( +. ) 0. l /. float_of_int (List.length l)
+
+let frac p l =
+  match l with
+  | [] -> nan
+  | _ -> float_of_int (List.length (List.filter p l)) /. float_of_int (List.length l)
+
 let median l = match List.sort compare l with [] -> nan | s -> List.nth s (List.length s / 2)
 
 let () =
@@ -93,6 +101,10 @@ let () =
               conn Consequence;
               per1k t.restating;
               float_of_int t.echoes /. float_of_int (max 1 t.content);
+              mean t.similar;
+              frac (fun x -> x < 0.15) t.similar;
+              frac (fun x -> x > 0.8) t.similar;
+              mean t.steps;
             |]
           in
           let k = (lang, group) in

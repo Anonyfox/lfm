@@ -14,3 +14,6 @@ val zipf : lang:string -> string -> float option
 
 val attribution : string
 (** The credit CC BY-SA asks for, in one line: what, by whom, under which licence, changed how. *)
+
+val normalise : string -> string
+(** A word as the lists hold it: lowercase, digits as 0, curly apostrophes straight. *)

@@ -8,6 +8,8 @@ type t = {
   restated : int;
   content : int;
   echoes : int;
+  similar : float list;
+  steps : float list;
   connectives : (Classes.kind * int) list;
   restating : int;
 }
@@ -32,11 +34,19 @@ let measure ~lang paragraphs =
   let pron = ref 0 and gap = ref 0 and longest = ref 0 and restated = ref 0 and restating = ref 0 in
   let conn = Hashtbl.create 8 in
   let content_n = ref 0 and echoes = ref 0 in
+  let similar = ref [] and passage = ref [] and passage_words = ref 0 and passages = ref [] in
+  let close_passage () =
+    if !passage <> [] then begin
+      Option.iter (fun v -> passages := v :: !passages) (Vectors.mean ~lang (List.rev !passage));
+      passage := [];
+      passage_words := 0
+    end
+  in
   let window = ref [] in
   List.iter
     (fun p ->
       let ss = Split.sentence_texts ~lang p in
-      let prev = ref None in
+      let prev = ref None and prev_meaning = ref None in
       (* The last 25 words of the paragraph so far, as keys of the content words among them. *)
       let recent = Queue.create () in
       List.iter
@@ -56,6 +66,14 @@ let measure ~lang paragraphs =
               S.empty ws
           in
           let has_pronoun = Array.exists (Classes.mem ~lang Pronoun) ws in
+          let meaning = Vectors.mean ~lang (Array.to_list ws) in
+          (match (!prev_meaning, meaning) with
+          | Some a, Some b when !prev <> None -> similar := Vectors.cosine a b :: !similar
+          | _ -> ());
+          prev_meaning := meaning;
+          passage := List.rev_append (Array.to_list ws) !passage;
+          passage_words := !passage_words + Array.length ws;
+          if !passage_words >= 250 then close_passage ();
           Array.iter
             (fun w ->
               let c = content ~lang w in
@@ -103,6 +121,15 @@ let measure ~lang paragraphs =
     pronoun_linked = !pron;
     longest_gap = !longest;
     restated = !restated;
+    similar = List.rev !similar;
+    steps =
+      (close_passage ();
+       let ps = List.rev !passages in
+       let rec go = function
+         | a :: (b :: _ as rest) -> (1. -. Vectors.cosine a b) :: go rest
+         | _ -> []
+       in
+       go ps);
     content = !content_n;
     echoes = !echoes;
     connectives =

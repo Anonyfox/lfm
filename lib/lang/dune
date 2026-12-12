@@ -19,6 +19,15 @@
    classes_data.ml
    (run gen/embed.exe %{deps}))))
 
+(rule
+ (targets vectors_data.ml)
+ (deps
+  (glob_files data/vectors/*.bin))
+ (action
+  (with-stdout-to
+   vectors_data.ml
+   (run gen/embed.exe %{deps}))))
+
 (library
  (name lfm_lang)
  (libraries lfm_base lfm_native fennec_hunt_prop lfm_testkit)
