@@ -60,6 +60,14 @@ let data ~version =
     (".Printable.Line", Json.shortest_float Lfm_printable.Paper_checks.min_line_pt);
     (".Printable.MaxImages", string_of_int Lfm_printable.Listing.max_images);
     (".Deliver.MinPath", string_of_int Lfm_deliver.Path.min_length);
+    (".Book.Concept", Lfm_book.Book.folder ^ "/" ^ Lfm_book.Plan.file);
+    (".Book.Ledger", Lfm_book.Book.folder ^ "/" ^ Lfm_book.Ledger.file);
+    (".Book.Sample", Lfm_book.Book.folder ^ "/voice.md");
+    (".Book.MaxRow", string_of_int Lfm_book.Plan.max_row_words);
+    (".Book.MaxShare", string_of_int (int_of_float (Lfm_book.Plan.max_share *. 100.)));
+    (".Book.MinWords", string_of_int Lfm_book.Plan.min_words);
+    (".Book.MaxWords", string_of_int Lfm_book.Plan.max_words);
+    (".Book.Tolerance", string_of_int (int_of_float (Lfm_book.Plan.tolerance *. 100.)));
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);
     (".Listing.File", Lfm_deliver.Shop_listing.file);
     (".Listing.MaxTitle", string_of_int Lfm_deliver.Shop_listing.max_title);
@@ -511,6 +519,24 @@ let%test
                  "3 to 5 details";
                  "at least 8 directions";
                ])
+
+let%test "the book skill's concept template parses with the book's parser: every section, no format problem" =
+  match get ~version:v "book" with
+  | None -> false
+  | Some (s : skill) -> (
+      match Text.find s.text "```markdown\n# Book:" with
+      | None -> false
+      | Some a ->
+          let start = a + 12 in
+          let e = Option.get (Text.find ~from:start s.text "\n```") in
+          let template = String.sub s.text start (e - start + 1) in
+          let _, ds = Lfm_book.Plan.parse ~file:"concept.md" template in
+          (* The template's placeholders are not values; only the format must hold. *)
+          not
+            (List.exists
+               (fun (d : Diagnostic.t) ->
+                 Text.contains d.message "Missing section" || Text.contains d.message "is not | ")
+               ds))
 
 (* ── Copies and installs ── *)
 
