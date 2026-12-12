@@ -295,6 +295,17 @@ and Lulu, a one-piece cover per spine formula (KDP white paper: 0.002252 in a pa
 the spine (titled from 79 pages), the front with bleed. Barnes & Noble and IngramSpark get their
 own templates' instructions. A whole book with its covers compiles in about 0.5 s.
 
+IngramSpark takes no interior but PDF/X-1a:2001 or PDF/X-3:2002, without ICC profiles. When its
+channel is prepared (never for generated text, which it refuses), the paperback's last layout pass
+is replayed once more into `paperback-interior-ingramspark.pdf`: the same pages in gray from each
+colour's luminance (black text 100 % K), transparency and blend modes flattened over white, written
+as PDF/X-1a:2001 with the SWOP output condition and no profile, and checked by lfm itself (no open
+PDF/X validator exists; design.md, "Print and PDF"). Its guide lists that file instead of
+`paperback-interior.pdf` and says it is the black-and-white interior; colour interiors are not
+prepared. A failed check is a `book.epub` error and the file is left out; what was flattened, and
+text of 24 pt or less that is not black, are warnings. KDP, Lulu and Barnes & Noble keep
+`paperback-interior.pdf`.
+
 ## 8. What goes, and what is deliberately not built
 
 **Removed from Go:**
