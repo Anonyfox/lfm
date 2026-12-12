@@ -87,6 +87,17 @@ let decide ~shipped c =
                    | shown -> if List.for_all (fits size i) shown then [ (k, size) ] else []))
            (images d))
 
+let rec unsized nodes =
+  List.exists
+    (function
+      | Html.Element e when e.name = "template" -> false
+      | Html.Element e when e.name = "img" ->
+          not (Html.Attr.mem e.attrs "width" || Html.Attr.mem e.attrs "height")
+      | Html.Element e -> unsized e.children
+      | Html.Origin (_, l) -> unsized l
+      | _ -> false)
+    nodes
+
 let apply t nodes =
   if t = none then nodes
   else
@@ -199,3 +210,10 @@ let%test "sizes: density candidates give the 1x size; width descriptors leave it
       {|<!doctype html><html lang=en><body><img src=a.png srcset="a.png 1x, a2.png 2x"><img src=a.png srcset="a2.png 2x"><img src=a.png srcset="a.png 300w, a2.png 600w">|}
   in
   t = [ (0, (300, 200)); (1, (300, 200)) ]
+
+let%test "unsized: an image with neither attribute, outside templates" =
+  let el name attrs kids = Html.with_children (Html.element name attrs) kids in
+  let img attrs = Html.element "img" (("src", "a.png") :: attrs) in
+  unsized [ el "p" [] [ img [] ] ]
+  && (not (unsized [ img [ ("height", "2") ]; el "template" [] [ img [] ] ]))
+  && not (unsized [ el "p" [] [] ])

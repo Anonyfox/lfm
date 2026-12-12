@@ -130,7 +130,7 @@ let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served mis
         Lfm_par.map par
           (fun (r : Oracle.read) ->
             match List.assoc_opt r.page.file styles with
-            | Some (Ok d) ->
+            | Some (Ok d) when Sizes.unsized r.browser ->
                 let asset', shipped' = recorder r.page.file in
                 let t =
                   Sizes.decide ~shipped:shipped'

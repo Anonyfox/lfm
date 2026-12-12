@@ -22,6 +22,10 @@ val props : string list
 val decide : shipped:(string -> Lfm_check.Page.shipped option) -> Lfm_check.Ctx.t -> t
 (** From the page as styled; [shipped] gives each file's pixels by its absolute URL. *)
 
+val unsized : Lfm_html.Html.node list -> bool
+(** The tree has an image {!decide} may size: one with neither attribute, outside templates. A page
+    without one need not be read for it. *)
+
 val apply : t -> Lfm_html.Html.node list -> Lfm_html.Html.node list
 (** The tree with the dimensions written; any tree of the same page, as {!Hints.apply}. *)
 
