@@ -320,3 +320,49 @@ let%test "Back cover is optional, keeps its paragraphs and is capped" =
   let l, found = with_back "One.\n\nTwo." in
   let _, long = with_back (String.make 1300 'x') in
   found = [] && l.back_cover = "One.\n\nTwo." && List.length long = 1
+
+let%prop
+    "never raises on listing-like input; findings sit at lines, prices and tags are what shops \
+     take [budget 500ms: 200 generated listings, the copy rules on each]" =
+  let lines = Array.of_list (String.split_on_char '\n' (good ())) in
+  let pieces =
+    [
+      "## Back cover";
+      "## Price";
+      "## Tags";
+      "-1.00 EUR";
+      "12,5 EUR";
+      "99999999999999999999.99 USD";
+      "12.00";
+      "- Text: generated";
+      "- Text: maybe";
+      "- " ^ String.make 30 't';
+      "[link](https://example.org)";
+      "Mail me at a@b.c";
+      "**";
+      "";
+    ]
+  in
+  let gen =
+    QCheck2.Gen.(
+      map (String.concat "\n")
+        (list_size (int_range 0 30)
+           (oneof
+              [
+                map (fun i -> lines.(i)) (int_bound (Array.length lines - 1));
+                oneof_list pieces;
+                string_small;
+              ])))
+  in
+  Fennec_hunt_prop.forall ~count:200 gen (fun text ->
+      let n = List.length (String.split_on_char '\n' text) in
+      let l, found = check ~file:"listing.md" ~offer:None text in
+      ignore (plain l.description);
+      List.for_all
+        (fun (d : Diagnostic.t) ->
+          match d.location with
+          | Some { at = Some p; _ } -> p.line >= 1 && p.line <= n + 1
+          | _ -> true)
+        found
+      && (match l.price with Some (minor, _) -> minor >= 0 | None -> true)
+      && List.for_all (fun t -> String.trim t = t) l.tags)

@@ -137,3 +137,42 @@ let names t =
           Utf8.lower_cp c <> c)
         (Lfm_lang.Split.words l.changed))
     t.rows
+
+let%prop
+    "never raises on ledger-like input; rows sit at lines and open threads were opened [budget \
+     300ms: 500 generated ledgers]" =
+  let pieces =
+    [
+      "# Ledger: Test";
+      "## Chapters";
+      "| # | Summary | Changed | Opened | Closed | Time |";
+      "| --- | --- | --- | --- | --- | --- |";
+      "| 1 | Marie zieht ein. | Marie wohnt oben | Der Schlüssel; Der Brief | | Montag |";
+      "| 2 | x | y | | der schlüssel | Dienstag |";
+      "| 2 | x | y | A;;B | A | |";
+      "| x | a | b | c | d | e |";
+      "| 1 | a |";
+      "Left open: Der Brief; Die Tür";
+      "Left open:";
+      "|";
+      "\xe2\x80";
+      "";
+    ]
+  in
+  let gen =
+    QCheck2.Gen.(
+      map (String.concat "\n")
+        (list_size (int_range 0 30) (oneof [ oneof_list pieces; string_small ])))
+  in
+  Fennec_hunt_prop.forall ~count:500 gen (fun text ->
+      let n = List.length (String.split_on_char '\n' text) in
+      let t, ds = parse ~file:"ledger.md" text in
+      let opened = List.concat_map (fun r -> List.map key r.opened) t.rows in
+      List.for_all (fun r -> r.line >= 1 && r.line <= n) t.rows
+      && List.for_all
+           (fun (d : Diagnostic.t) ->
+             match d.location with
+             | Some { at = Some p; _ } -> p.line >= 1 && p.line <= n + 1
+             | _ -> true)
+           ds
+      && List.for_all (fun (th, _) -> List.mem (key th) opened) (open_threads t))

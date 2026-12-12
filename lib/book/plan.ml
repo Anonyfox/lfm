@@ -622,3 +622,56 @@ let%test "a plan longer than a tenth of the book is warned" =
   List.exists
     (fun (d : Diagnostic.t) -> Text.contains d.message "a plan this long writes the book")
     ds
+
+(* Every finding at a line of the text, or the one after its last (a section missing at the end). *)
+let%fixture lines_within text (ds : Diagnostic.t list) =
+  let n = List.length (String.split_on_char '\n' text) in
+  List.for_all
+    (fun (d : Diagnostic.t) ->
+      match d.location with Some { at = Some p; _ } -> p.line >= 1 && p.line <= n + 1 | _ -> true)
+    ds
+
+let%prop
+    "never raises on concept-like input; findings and rows sit at lines of the text [budget 400ms: \
+     300 generated concepts]" =
+  let lines = Array.of_list (String.split_on_char '\n' (concept ~kind:"nonfiction" ())) in
+  let pieces =
+    [
+      "## Chapters";
+      "## Arc";
+      "## Cast";
+      "## Canon";
+      "## Matter";
+      "## Look";
+      "| 1 | x | y | z | Marie | 0 | [01](chapters/01.md) | done |";
+      "| -3 | | | | | 99999999999999999999 | [](../x.md) | maybe |";
+      "| Worst | 9 | z |";
+      "| a | b |";
+      "|";
+      "Kind: fiction";
+      "Kind:";
+      "Trim: 6x9in";
+      "Language: xx";
+      "Notice: " ^ String.make 400 'a';
+      "Open: who";
+      "- Obvious: - struck:";
+      "(V001)";
+      "\xc3";
+      "";
+    ]
+  in
+  let gen =
+    QCheck2.Gen.(
+      map (String.concat "\n")
+        (list_size (int_range 0 70)
+           (oneof
+              [
+                map (fun i -> lines.(i)) (int_bound (Array.length lines - 1));
+                oneof_list pieces;
+                string_small;
+              ])))
+  in
+  Fennec_hunt_prop.forall ~count:300 gen (fun text ->
+      let n = List.length (String.split_on_char '\n' text) in
+      let p, ds = parse ~known:(fun _ -> false) ~file:"concept.md" text in
+      lines_within text ds && List.for_all (fun (r : row) -> r.line >= 1 && r.line <= n) p.chapters)
