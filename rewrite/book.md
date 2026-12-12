@@ -323,6 +323,13 @@ copyright page); footnotes printed their labels out of order and the notes had n
 placeholder "Anonymous" stood in for an undecided author; the Stop hook held the finished book to
 its optional page.
 
+**The second novella trial** ("Die zweite Stimme", 20,093 words) came back with a cover and listing
+that sell, its fiction notice in `Notice:` unprompted, no matter and no talk about the book. What
+it found, fixed: the ledger missed a first-person narrator who is named only there; the Next line
+called the store guides built before listing.md existed (it now asks for the listing and the
+cover); and `book.reader` gave one finding per measure, 19 in all, now one per chapter. Seven of
+eight chapters still warn, on restrained but strong prose: the open question below.
+
 **One judgement against the numbers.** The novella reads well, comic and specific, while its
 intensity sits below the human range in every chapter. Light comedy is low in arousal words without
 being flat, and the reference set is mostly classic literature. Intensity therefore stays one of two

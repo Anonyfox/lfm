@@ -862,3 +862,24 @@ let%test "a disclaimer in the front matter is book.meta; Notice: goes on the cop
   match clean.files with
   | [ (_, epub) ] -> Text.contains epub "Marie und Thomas sind erfunden."
   | _ -> false
+
+let%test "a first-person narrator named in the ledger is never missing from the chapter" =
+  let first = Text.replace_all (concept ()) ~sub:"Person: third, close" ~by:"Person: first" in
+  let one =
+    "# Eins\n\n"
+    ^ String.concat " "
+        (List.init 70 (fun i -> Printf.sprintf "Ich trug die Kiste %d die Treppe hinauf." i))
+  in
+  in_book
+    [
+      ("concept.md", first);
+      ("voice.md", "Ich sah auf.");
+      ("chapters/01.md", one);
+      ("ledger.md", ledger "");
+    ]
+    (fun dir ->
+      let s = check ~lang:"de" ~dir ~shown:"deliverables/book" () in
+      not
+        (List.exists
+           (fun (d : Diagnostic.t) -> Text.contains d.message "never mentions")
+           s.findings))

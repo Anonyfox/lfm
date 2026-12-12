@@ -725,14 +725,23 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                     (if b.files = [] then None
                      else Some (Filename.concat (distribution_dir project) distribution));
                   step =
-                    Option.map
-                      (fun (r : Lfm_book.Plan.row) ->
-                        Printf.sprintf
-                          "write chapter %d of %d, %s, about %d words, from its context packet: \
-                           lfm book next %s; redraft what warnings name once, then move on"
-                          r.n (List.length plan.chapters) (Lfm_base.Text.quote r.title) r.words
-                          (Filename.dirname (Filename.dirname b.dir)))
-                      b.next;
+                    ( Option.map
+                        (fun (r : Lfm_book.Plan.row) ->
+                          Printf.sprintf
+                            "write chapter %d of %d, %s, about %d words, from its context packet: \
+                             lfm book next %s; redraft what warnings name once, then move on"
+                            r.n (List.length plan.chapters) (Lfm_base.Text.quote r.title) r.words
+                            (Filename.dirname (Filename.dirname b.dir)))
+                        b.next
+                    |> function
+                      (* Written, but no store package yet: the listing and the cover are left. *)
+                      | None when b.complete && not (List.mem_assoc "README.md" b.files) ->
+                          Some
+                            (Printf.sprintf
+                               "every chapter is written: write %s/%s for the stores and design \
+                                the cover, then compile"
+                               Lfm_book.Book.folder Lfm_deliver.Shop_listing.file)
+                      | step -> step );
                 })
               b.plan)
           books;

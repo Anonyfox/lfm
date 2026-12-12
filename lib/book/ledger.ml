@@ -79,7 +79,11 @@ let check ~file:path ~(plan : Plan.t) ~written ~complete t =
           let low = Utf8.lowercase text in
           List.iter
             (fun name ->
-              if Text.contains l.summary name && not (Text.contains low (Utf8.lowercase name)) then
+              (* A first-person narrator is "I" on the page, named only in the ledger. *)
+              if
+                Some name <> plan.narrator && Text.contains l.summary name
+                && not (Text.contains low (Utf8.lowercase name))
+              then
                 add l.line
                   (Printf.sprintf "Chapter %d's summary names %s, whom the chapter never mentions."
                      r.n name)

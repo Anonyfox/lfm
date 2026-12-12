@@ -363,21 +363,25 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
     let kind = match plan.kind with Plan.Fiction -> R.Fiction | Plan.Nonfiction -> R.Prose in
     let co = Lfm_lang.Cohesion.measure ~lang (List.map (fun (b : P.block) -> b.text) prose) in
     let ms = R.read ~lang ~kind co in
-    List.iter
-      (fun (m : R.measure) ->
-        let lo, mid, hi = m.band in
+    (* One finding per chapter: the measures are one reading, not separate faults. *)
+    (match R.warned ms with
+    | [] -> ()
+    | warned ->
+        let one (m : R.measure) =
+          let lo, _, hi = m.band in
+          Printf.sprintf "%s %s (%.2f; human %.2f to %.2f)" m.name
+            (if m.verdict = R.Low then "low" else "high")
+            m.value lo hi
+        in
         add ~rule:Book_rules.reader 1
-          (Printf.sprintf "%s is %s: %.2f where human %s lies from %.2f to %.2f (typically %.2f)."
-             m.name
-             (if m.verdict = R.Low then "low" else "high")
-             m.value
+          (Printf.sprintf "The chapter reads outside human %s on %d measures: %s."
              (match kind with R.Fiction -> "fiction" | R.Prose -> "prose")
-             lo hi mid)
+             (List.length warned)
+             (String.concat ", " (List.map one warned)))
           (Printf.sprintf
              "Run lfm tools read %s for the passages and what to do; redraft the scenes, never \
               toward the number."
-             t.path))
-      (R.warned ms);
+             (Fs.relative ~base:(Sys.getcwd ()) t.path)));
     let unknown = names_in ~lang ~known:known_tbl prose in
     (List.rev !found, (t.row.n, ms), unknown)
   in
