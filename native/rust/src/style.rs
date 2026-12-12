@@ -128,7 +128,7 @@ pub(crate) struct MemNet {
 
 /// The bytes of a `data:` URL: base64 or percent-encoded, after the first comma; `None` when it is
 /// not one or does not decode. lfm ships small images and fonts inline as these.
-fn data_url(url: &str) -> Option<Vec<u8>> {
+pub(crate) fn data_url(url: &str) -> Option<Vec<u8>> {
     let rest = url.get(..5).filter(|s| s.eq_ignore_ascii_case("data:")).map(|_| &url[5..])?;
     let (meta, body) = rest.split_once(',')?;
     let base64 = meta.split(';').any(|p| p.trim().eq_ignore_ascii_case("base64"));

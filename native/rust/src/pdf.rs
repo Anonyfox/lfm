@@ -94,15 +94,18 @@ struct Response { docs: Vec<DocOut> }
 /// One document to print, its text read from the request.
 struct Doc { html: String, base: String, title: String, lang: String, author: String, subject: String, outline: Vec<(String, usize)>, previews: Vec<usize> }
 
-const PT_PER_PX: f32 = 0.75;
-
+pub(crate) const PT_PER_PX: f32 = 0.75;
 
 /// A recorded scene with the text of each glyph run, in order: what Krilla needs to write text.
-struct Recorder {
-    scene: Scene,
-    texts: Vec<Option<blitz_paint::RunText>>,
+pub(crate) struct Recorder {
+    pub(crate) scene: Scene,
+    pub(crate) texts: Vec<Option<blitz_paint::RunText>>,
     /// Each fill and stroke in order: the element whose image or drawing it paints, if any.
-    figures: Vec<Option<NodeId>>,
+    pub(crate) figures: Vec<Option<NodeId>>,
+}
+
+impl Recorder {
+    pub(crate) fn new() -> Recorder { Recorder { scene: Scene::new(), texts: Vec::new(), figures: Vec::new() } }
 }
 
 impl anyrender::RenderContext for Recorder {}
@@ -213,13 +216,13 @@ impl AsRef<[u8]> for BlobData { fn as_ref(&self) -> &[u8] { self.0.data() } }
 
 /// What one document's pages share: fonts and images, each embedded once.
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     fonts: HashMap<(u64, u32, Vec<i16>), Option<Font>>,
     images: HashMap<(u64, u32, u32), Option<krilla::image::Image>>,
 }
 
 impl Shared {
-    fn font(&mut self, f: &peniko::FontData, coords: &[i16]) -> Option<Font> {
+    pub(crate) fn font(&mut self, f: &peniko::FontData, coords: &[i16]) -> Option<Font> {
         self.fonts.entry((f.data.id(), f.index, coords.to_vec())).or_insert_with(|| {
             let data = krilla::Data::from(Arc::new(BlobData(f.data.clone())) as Arc<dyn AsRef<[u8]> + Send + Sync>);
             if coords.iter().any(|&c| c != 0) {
@@ -239,21 +242,36 @@ impl Shared {
     }
 }
 
-/// One page's text, as Krilla's identifiers, by the node it belongs to; and whether the replay had
-/// to leave something out (a filter or a mask), which the proof then shows.
-/// What the page's content is, for its tags, in the order it was painted.
-enum Marked { Text(NodeId, Identifier), Figure(NodeId, Identifier) }
+/// What the page's content is, for its tags, in the order it was painted: text by the node it
+/// belongs to, figures by their element, as Krilla's identifiers.
+pub(crate) enum Marked { Text(NodeId, Identifier), Figure(NodeId, Identifier) }
 
-struct Replayed { marked: Vec<Marked>, untexted: usize, misplaced: usize }
+/// One page's marked content, and the glyph runs written without their text or with text that did
+/// not fit them (both held to zero by the tests).
+pub(crate) struct Replayed { pub(crate) marked: Vec<Marked>, pub(crate) untexted: usize, pub(crate) misplaced: usize }
 
 /// The recorded page into the surface: every command in order, layers balanced.
-fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(NodeId) -> bool) -> Replayed {
+///
+/// `cut`: the page is the span of heights from top to bottom of a longer column (a book's). Its
+/// painter paints whole paragraphs, so a glyph run whose baseline lies outside the span is left
+/// out: lines on other pages must not be written here too, hidden, where text extraction and screen
+/// readers would still find them. Everything else is clipped to the span (a background that runs on
+/// over the next page); text is not, so a descender or an accent that reaches past its line box is
+/// never shaved off.
+pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(NodeId) -> bool, cut: Option<(f64, f64)>) -> Replayed {
     let mut marked = Vec::new();
     let mut figures = rec.figures.into_iter();
     let mut untexted = 0;
     let mut misplaced = 0;
     let mut layers: Vec<usize> = Vec::new();
     let mut texts = rec.texts.into_iter();
+    let strip = cut.and_then(|(top, bottom)| {
+        let mut b = PathBuilder::new();
+        b.push_rect(KRect::from_ltrb(-1e5, top as f32, 1e5, bottom as f32)?);
+        b.finish()
+    });
+    let clip = |s: &mut Surface| if let Some(p) = &strip { s.push_clip_path(p, &FillRule::NonZero) };
+    let unclip = |s: &mut Surface| if strip.is_some() { s.pop() };
     let artifact = |s: &mut Surface| { s.start_tagged(ContentTag::Artifact(Artifact::new(ArtifactType::Other, None))); };
     // A fill or stroke of an image or a drawing that has alternative text is part of its figure;
     // anything else painted is decoration.
@@ -306,6 +324,7 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(Node
                 let figure = figures.next().flatten();
                 let Some(path) = kpath(&f.shape) else { continue };
                 graphic(s, &mut marked, figure);
+                clip(s);
                 s.push_transform(&ktransform(f.transform));
                 if let anyrender::Paint::Image(img) = &f.brush {
                     if let Some(image) = shared.image(&img.image) {
@@ -324,6 +343,7 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(Node
                     s.draw_path(&path);
                 }
                 s.pop();
+                unclip(s);
                 s.end_tagged();
             }
             RenderCommand::Stroke(st) => {
@@ -331,6 +351,7 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(Node
                 let Some(path) = kpath(&st.shape) else { continue };
                 let Some((p, a)) = paint(&st.brush, st.brush_transform, 1.0) else { continue };
                 graphic(s, &mut marked, figure);
+                clip(s);
                 s.push_transform(&ktransform(st.transform));
                 let k = &st.style;
                 s.set_fill(None);
@@ -346,11 +367,16 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(Node
                 s.draw_path(&path);
                 s.set_stroke(None);
                 s.pop();
+                unclip(s);
                 s.end_tagged();
             }
             RenderCommand::GlyphRun(g) => {
                 let text = texts.next().flatten();
                 if g.glyphs.is_empty() { continue; }
+                if let Some((top, bottom)) = cut {
+                    let y = (g.transform * kurbo::Point::new(g.glyphs[0].x as f64, g.glyphs[0].y as f64)).y;
+                    if y < top || y >= bottom { continue; }
+                }
                 let Some(font) = shared.font(&g.font_data, &g.normalized_coords) else { continue };
                 let Some((p, a)) = paint(&g.brush, None, g.brush_alpha) else { continue };
                 let size = g.font_size;
@@ -403,9 +429,11 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(Node
                 rgba.chunks_exact_mut(4).for_each(unpremultiply);
                 let image = krilla::image::Image::from_rgba8(rgba, w, h);
                 artifact(s);
+                clip(s);
                 s.push_transform(&ktransform(b.transform * Affine::translate((area.x0, area.y0))));
                 if let Some(size) = KSize::from_wh(area.width() as f32, area.height() as f32) { s.draw_image(image, size); }
                 s.pop();
+                unclip(s);
                 s.end_tagged();
             }
         }
@@ -416,7 +444,7 @@ fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(Node
 
 /// The element a text node's run belongs to for reading: its inline root (a paragraph, a heading,
 /// a cell), and what that is as a tag.
-fn block_of(doc: &BaseDocument, node: NodeId) -> (NodeId, Option<u16>) {
+pub(crate) fn block_of(doc: &BaseDocument, node: NodeId) -> (NodeId, Option<u16>) {
     let mut id = Some(node);
     while let Some(n) = id.and_then(|i| doc.get_node(i)) {
         if let Some(el) = n.element_data().filter(|e| e.inline_layout_data.is_some()) {
@@ -429,13 +457,13 @@ fn block_of(doc: &BaseDocument, node: NodeId) -> (NodeId, Option<u16>) {
 }
 
 /// An image or a drawing: what is tagged as a figure.
-fn is_figure(doc: &BaseDocument, id: NodeId) -> bool {
+pub(crate) fn is_figure(doc: &BaseDocument, id: NodeId) -> bool {
     doc.get_node(id).and_then(|n| n.element_data()).is_some_and(|e| matches!(&*e.name.local, "img" | "svg"))
 }
 
 /// A figure's alternative text: an image's alt, a drawing's aria-label or <title>. None for an
 /// image marked decorative (alt="", aria-hidden, role presentation or none): it stays decoration.
-fn alt_of(doc: &BaseDocument, id: NodeId) -> Option<String> {
+pub(crate) fn alt_of(doc: &BaseDocument, id: NodeId) -> Option<String> {
     let node = doc.get_node(id)?;
     let el = node.element_data()?;
     let attr = |name: &str| el.attrs().iter().find(|a| &*a.name.local == name).map(|a| a.value.trim().to_string());
@@ -468,8 +496,36 @@ fn position_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> {
     None
 }
 
+/// A link to `#id` (or a page reference) in document coordinates: the id, its own box, where its
+/// target opens, and its text.
+pub(crate) struct Link { pub(crate) id: String, pub(crate) rect: [f64; 4], pub(crate) target: [f64; 4], pub(crate) text: String }
+
+/// Every link to `#id`, and every page reference, with the box its target opens at; and the ids of
+/// those whose target cannot be found or placed: named, never dropped silently. A page reference
+/// links to its page as a link to its id does: buyers tap page numbers. Read before the viewport
+/// scrolls: the boxes are the document's.
+pub(crate) fn links_of(doc: &BaseDocument) -> (Vec<Link>, Vec<String>) {
+    let mut unlinked: Vec<String> = Vec::new();
+    let links = doc.query_selector_all("a[href^='#'], .page-ref[data-ref]").unwrap_or_default().into_iter().filter_map(|a| {
+        let node = doc.get_node(a)?;
+        let id = match (node.attr(blitz_dom::local_name!("href")), node.attr(blitz_dom::LocalName::from("data-ref"))) {
+            (Some(h), _) if h.starts_with('#') => h[1..].to_string(),
+            (_, Some(r)) => r.to_string(),
+            _ => return None,
+        };
+        let id = id.as_str();
+        // As browsers do: the fragment as written, then percent-decoded (#caf%C3%A9 finds id="café").
+        let find = |id: &str| doc.query_selector(&format!("[id=\"{}\"]", id.replace('\\', "\\\\").replace('"', "\\\""))).ok().flatten();
+        let Some(target) = find(id).or_else(|| percent_decode(id).and_then(|d| find(&d))) else { unlinked.push(id.to_string()); return None };
+        let rect = rect_of(doc, a)?;
+        let Some(target) = position_of(doc, target) else { unlinked.push(id.to_string()); return None };
+        Some(Link { id: id.to_string(), rect, target, text: node.text_content() })
+    }).collect();
+    (links, unlinked)
+}
+
 /// The rect of an element in document coordinates (CSS px).
-fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> { crate::style::client_rect(doc, id) }
+pub(crate) fn rect_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> { crate::style::client_rect(doc, id) }
 
 /// One edition: laid out, every page painted and replayed, the PDF written and proven.
 fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
@@ -503,39 +559,24 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     let mut proof_pixels: Vec<Vec<u8>> = Vec::new();
     let mut untexted = 0;
     let mut misplaced = 0;
-    // Links to #id: where each link is, and the page and height its target opens at. A link whose
-    // target cannot be found or placed is named, never dropped silently.
-    let mut unlinked: Vec<String> = Vec::new();
-    // A page reference links to its page as a link to its id does: buyers tap page numbers.
-    let links: Vec<(usize, [f64; 4], usize, f64, String)> = doc.query_selector_all("a[href^='#'], .page-ref[data-ref]").unwrap_or_default().into_iter().filter_map(|a| {
-        let node = doc.get_node(a)?;
-        let id = match (node.attr(blitz_dom::local_name!("href")), node.attr(blitz_dom::LocalName::from("data-ref"))) {
-            (Some(h), _) if h.starts_with('#') => h[1..].to_string(),
-            (_, Some(r)) => r.to_string(),
-            _ => return None,
-        };
-        let id = id.as_str();
-        // As browsers do: the fragment as written, then percent-decoded (#caf%C3%A9 finds id="café").
-        let find = |id: &str| doc.query_selector(&format!("[id=\"{}\"]", id.replace('\\', "\\\\").replace('"', "\\\""))).ok().flatten();
-        let Some(target) = find(id).or_else(|| percent_decode(id).and_then(|d| find(&d))) else { unlinked.push(id.to_string()); return None };
-        let r = rect_of(&doc, a)?;
-        let Some(t) = position_of(&doc, target) else { unlinked.push(id.to_string()); return None };
-        let k = page_of(r[1]);
-        let tk = page_of(t[1]);
-        Some((k, [r[0], r[1] - tops[k], r[2], r[3]], tk, t[1] - tops[tk], node.text_content()))
+    // Links to #id: where each link is, and the page and height its target opens at.
+    let (found, unlinked) = links_of(&doc);
+    let links: Vec<(usize, [f64; 4], usize, f64, String)> = found.into_iter().map(|l| {
+        let (k, tk) = (page_of(l.rect[1]), page_of(l.target[1]));
+        (k, [l.rect[0], l.rect[1] - tops[k], l.rect[2], l.rect[3]], tk, l.target[1] - tops[tk], l.text)
     }).collect();
     for (k, &top) in tops.iter().enumerate() {
         // The page as the screen painter paints it, recorded with its text.
         blitz_paint::set_run_text(true);
         doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: top });
-        let mut rec = Recorder { scene: Scene::new(), texts: Vec::new(), figures: Vec::new() };
+        let mut rec = Recorder::new();
         blitz_paint::paint_scene(&mut rec, &mut doc, 1.0, w, h, 0, 0);
         blitz_paint::set_run_text(false);
         let Some(size) = KSize::from_wh(pw, ph) else { return DocOut { error: Some("the paper has no size".into()), ..Default::default() } };
         let mut page = pdf.start_page_with(krilla::page::PageSettings::new(size));
         let mut surface = page.surface();
         surface.push_transform(&KTransform::from_scale(PT_PER_PX, PT_PER_PX));
-        let replayed = replay(&mut surface, rec, &mut shared, &|node| alt_of(&doc, node).is_some());
+        let replayed = replay(&mut surface, rec, &mut shared, &|node| alt_of(&doc, node).is_some(), None);
         untexted += replayed.untexted;
         misplaced += replayed.misplaced;
         surface.pop();
@@ -779,7 +820,12 @@ pub fn pages(frame: &Frame) -> Result<Vec<u8>, String> {
     w.finish(&response, images.iter().chain(sheets.iter()).map(|(_, _, b)| b.as_slice()))
 }
 
+/// The engine's entry: a request with a `book` is a book to paginate (see `book.rs`), sharing this
+/// writer's replay, tags and links; any other is documents of fixed pages.
 pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
+    #[derive(Deserialize)]
+    struct Kind { book: Option<serde::de::IgnoredAny> }
+    if serde_json::from_slice::<Kind>(frame.header).is_ok_and(|k| k.book.is_some()) { return crate::book::print(frame); }
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     prefs();
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))

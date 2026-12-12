@@ -9,6 +9,7 @@ mod script;
 mod css;
 mod frames;
 mod pdf;
+mod book;
 mod html5;
 mod image;
 mod predict;

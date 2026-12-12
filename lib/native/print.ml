@@ -1,5 +1,51 @@
 open Engine
 
+type margins = { top : float; bottom : float; inner : float; outer : float }
+type book = { pdf : string; pages : int; starts : (string * int) list; unlinked : string list }
+
+(* The PDF writer's book request (pdf.rs hands it to book.rs). *)
+let book ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~numbers =
+  let wr = Frame.writer ~size:(String.length html) () in
+  let request =
+    Frame.encode wr
+      (`Assoc
+         [
+           ( "book",
+             `Assoc
+               [
+                 ("html_blob", Frame.blob wr html);
+                 ("base", `String base);
+                 ("lang", `String lang);
+                 ("title", `String title);
+                 ("author", `String author);
+                 ("size", `List [ `Float w; `Float h ]);
+                 ( "margins",
+                   `Assoc
+                     [
+                       ("top", `Float margins.top);
+                       ("bottom", `Float margins.bottom);
+                       ("inner", `Float margins.inner);
+                       ("outer", `Float margins.outer);
+                     ] );
+                 ( "profile",
+                   `String (match profile with `Screen -> "screen" | `Paperback -> "paperback") );
+                 ("numbers", `Bool numbers);
+               ] );
+         ])
+  in
+  call "the book's PDF writer" pdf_print request (fun v blob ->
+      let start = function
+        | `List [ `String id; `Int n ] -> (id, n)
+        | _ -> malformed "a section's first page"
+      in
+      {
+        pdf = blob v "pdf_blob";
+        pages = int "pages" v;
+        starts = List.map start (list "starts" v);
+        unlinked =
+          List.map (function `String s -> s | _ -> malformed "an unlinked id") (list "unlinked" v);
+      })
+
 type input = {
   html : string;
   base : string;
@@ -152,3 +198,100 @@ let%test
       && List.map fst p.previews = [ 1 ]
       && List.for_all (fun (_, j) -> String.length j > 100 && j.[0] = '\xff') p.previews
   | _ -> false
+
+(* ── Books ── *)
+
+(* [n] words of prose, the same on every run; [seed] varies where the sentence starts. *)
+let%fixture prose n seed =
+  let words =
+    [|
+      "the";
+      "quiet";
+      "river";
+      "carried";
+      "stories";
+      "past";
+      "every";
+      "village";
+      "and";
+      "nobody";
+      "listened";
+      "twice";
+      "although";
+      "evenings";
+      "were";
+      "long";
+    |]
+  in
+  String.concat " " (List.init n (fun k -> words.(((k * 7) + seed) mod Array.length words)))
+
+(* A chapter of [words] words in paragraphs of 90 to 150, with a heading. *)
+let%fixture chapter ?(cls = "chapter") id words =
+  let rec paras left k =
+    if left <= 0 then []
+    else
+      let n = min left (90 + (k * 13 mod 61)) in
+      Printf.sprintf "<p>%s.</p>" (prose n k) :: paras (left - n) (k + 1)
+  in
+  Printf.sprintf {|<section id="%s" class="%s"><h1>Chapter %s</h1>%s</section>|} id cls id
+    (String.concat "" (paras words 0))
+
+let%fixture bound ?(profile = `Screen) sections =
+  book
+    ~html:
+      ({|<!doctype html><html lang="en"><head><style>body{margin:0;font:11pt/1.4 serif} h1{font-size:20pt;margin:0 0 1em} p{margin:0;text-indent:1.5em;text-align:justify}</style></head><body>|}
+     ^ String.concat "" sections ^ "</body></html>")
+    ~base:(Sys.getcwd ()) ~lang:"en" ~title:"A book" ~author:"Fox" ~size:(396., 612.)
+    ~margins:{ top = 54.; bottom = 54.; inner = 54.; outer = 40. }
+    ~profile ~numbers:true
+
+let%test
+    "a long section flows over pages, and every section starts its own [budget 200ms: a 3 000-word \
+     chapter laid out and written]" =
+  match bound [ chapter "one" 3000; {|<section id="end"><p>The end.</p></section>|} ] with
+  | Ok b ->
+      String.starts_with ~prefix:"%PDF-" b.pdf
+      (* About 330 words a page at this size. *)
+      && b.pages >= 8
+      && b.pages <= 14
+      && b.starts = [ ("one", 1); ("end", b.pages) ]
+      && b.unlinked = []
+  | Error _ -> false
+
+let%test
+    "a paperback opens chapters on right-hand pages and ends on an even count; a screen PDF needs \
+     no blanks [budget 200ms: two books]" =
+  let sections =
+    [
+      {|<section id="title" class="nonumber"><h1>A book</h1><p><a href="#two">Two</a></p></section>|};
+      chapter "one" 400;
+      chapter "two" 400;
+    ]
+  in
+  match (bound ~profile:`Paperback sections, bound sections) with
+  | Ok paper, Ok screen ->
+      (* Title 1, blank 2, chapter one 3 and 4, chapter two 5 and 6. *)
+      paper.starts = [ ("title", 1); ("one", 3); ("two", 5) ]
+      && paper.pages = 6
+      && screen.starts = [ ("title", 1); ("one", 2); ("two", 4) ]
+      && screen.pages = 5
+  | _ -> false
+
+let%test "section ids name their first pages, the same on a second call [budget 200ms: two books]" =
+  let sections = [ chapter "a" 900; chapter "b" 50; chapter ~cls:"" "c" 700 ] in
+  match (bound ~profile:`Paperback sections, bound ~profile:`Paperback sections) with
+  | Ok first, Ok again ->
+      (match first.starts with
+        | [ ("a", 1); ("b", b); ("c", c) ] ->
+            (* b is a chapter: it opens on an odd page; c is not, and follows b at once. *)
+            b mod 2 = 1 && c = b + 1
+        | _ -> false)
+      && first.starts = again.starts && first.pdf = again.pdf
+  | _ -> false
+
+(* The paginator's budget (design 6.6): a 200-page book well under 300 ms. Twenty chapters of
+   3 000 words, laid out once, cut, and written with tags, outline and numbers. *)
+let%test "a 60 000-word book prints in a fraction of a second [budget 300ms: about 200 pages]" =
+  match bound (List.init 20 (fun k -> chapter (string_of_int k) 3000)) with
+  | Ok b -> b.pages >= 180 && b.pages <= 260 && List.length b.starts = 20
+  | Error _ -> false

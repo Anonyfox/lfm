@@ -4,6 +4,48 @@
     outline, links to [#id] as links to their page) and proven: hayro renders the written bytes and
     each page is compared with Blitz's own painting of it. *)
 
+type margins = { top : float; bottom : float; inner : float; outer : float }
+(** A book's margins in points. [inner] is at the binding: left on right-hand (odd) pages of a
+    paperback, right on left-hand pages; on screen there is no binding and [inner] is the left
+    margin of every page (pass [inner = outer] for symmetric margins). *)
+
+type book = {
+  pdf : string;
+  pages : int;
+  starts : (string * int) list;
+      (** Each top-level section with an id, and the number of its first page (from 1): what a
+          contents page shows. *)
+  unlinked : string list;  (** Links to #id the PDF found no place for, by id. *)
+}
+
+val book :
+  html:string ->
+  base:string ->
+  lang:string ->
+  title:string ->
+  author:string ->
+  size:float * float ->
+  margins:margins ->
+  profile:[ `Screen | `Paperback ] ->
+  numbers:bool ->
+  (book, string) Stdlib.result
+(** A book's PDF (design 6.6, see native/rust/src/book.rs): [html]'s body is top-level sections,
+    laid out in the print media type as one column at the text block's width and cut into pages of
+    [size] (width, height in points). Every section starts a page; text flows over pages, never
+    cutting a line, an image, a figure, a row or what the CSS keeps whole ([break-inside: avoid]);
+    headings stay with what follows; a paragraph leaves at least two lines on each side of a break
+    when moving it can. [base] is the book's folder: images, stylesheets and [@font-face] fonts are
+    read from it, and from nowhere else. [author]: [""] for none.
+
+    [`Screen]: page numbers centred in the bottom margin, an outline of the sections with an [h1],
+    links to [#id] opening their page. [`Paperback]: mirrored margins, numbers in the outer corner,
+    sections with class [chapter] open on a right-hand page (after a blank page when needed), an
+    even page count, and a plain PDF (no outline, no link annotations). [numbers]: whether pages
+    carry numbers; blank pages and the first page of a section with class [nonumber] (a title page)
+    never do. Numbers count from the first page. The PDF is tagged and carries title, author and
+    language. Calling it twice gives the same pages when the contents page keeps its length, so a
+    contents page can be filled from [starts] of a first call. *)
+
 type input = {
   html : string;
   base : string;  (** Its URL: relative references resolve against it, among the files. *)
