@@ -4,6 +4,7 @@ type channel = {
   url : string;
   takes : [ `Epub | `Pdf | `Paperback ] list;
   refuses_generated : string option;
+  wrap : string option;
   notes : string list;
 }
 
@@ -15,8 +16,12 @@ let channels =
       url = "https://kdp.amazon.com";
       takes = [ `Epub; `Paperback ];
       refuses_generated = None;
+      wrap = Some "kdp";
       notes =
         [
+          "Paperback: upload the interior and paperback-cover-kdp.pdf, choose white paper and no \
+           bleed for the interior, tell KDP the cover has no barcode (it places its own), and \
+           order a proof copy before you publish.";
           "KDP Select (Kindle Unlimited) makes the ebook exclusive to Amazon for 90 days, \
            including your own page. Stay out of Select to sell everywhere.";
           "At the 70% royalty KDP deducts a delivery fee per MB of the file.";
@@ -30,6 +35,7 @@ let channels =
       url = "https://authors.apple.com";
       takes = [ `Epub ];
       refuses_generated = None;
+      wrap = None;
       notes =
         [
           "Apple validates every upload with EPUBCheck; lfm checks the package itself before it \
@@ -43,6 +49,7 @@ let channels =
       url = "https://play.google.com/books/publish";
       takes = [ `Epub; `Pdf ];
       refuses_generated = None;
+      wrap = None;
       notes =
         [
           "Google ignores the accessibility metadata inside the EPUB: in Book settings, \
@@ -57,6 +64,7 @@ let channels =
       url = "https://www.kobo.com/writinglife";
       takes = [ `Epub ];
       refuses_generated = None;
+      wrap = None;
       notes =
         [
           "Kobo rejects many AI-heavy and low-effort submissions; the book's concept and research \
@@ -70,6 +78,7 @@ let channels =
       url = "https://www.tolino-media.de";
       takes = [ `Epub ];
       refuses_generated = None;
+      wrap = None;
       notes =
         [
           "tolino reaches Thalia, Hugendubel, Weltbild and the libraries' Onleihe: the main German \
@@ -83,7 +92,13 @@ let channels =
       url = "https://press.barnesandnoble.com";
       takes = [ `Epub; `Paperback ];
       refuses_generated = None;
-      notes = [ "Barnes & Noble's free ISBN only works on Barnes & Noble." ];
+      wrap = None;
+      notes =
+        [
+          "Barnes & Noble's free ISBN only works on Barnes & Noble.";
+          "Paperback cover: download this channel's cover template for the page count and paper, \
+           put cover.jpg on the front and the back cover text below on the back.";
+        ];
     };
     {
       key = "draft2digital";
@@ -91,6 +106,7 @@ let channels =
       url = "https://www.draft2digital.com";
       takes = [ `Epub ];
       refuses_generated = Some "Draft2Digital does not accept content generated entirely by AI.";
+      wrap = None;
       notes =
         [
           "Draft2Digital forwards the ebook to Apple, Kobo, Barnes & Noble, tolino and libraries \
@@ -106,7 +122,13 @@ let channels =
         Some
           "IngramSpark's catalog guidelines prohibit content created by automated means, including \
            AI.";
-      notes = [ "Revisions after approval cost a fee; order a proof first." ];
+      wrap = None;
+      notes =
+        [
+          "Revisions after approval cost a fee; order a proof first.";
+          "Paperback cover: download this channel's cover template for the page count and paper, \
+           put cover.jpg on the front and the back cover text below on the back.";
+        ];
     };
     {
       key = "lulu";
@@ -114,7 +136,13 @@ let channels =
       url = "https://www.lulu.com";
       takes = [ `Epub; `Paperback ];
       refuses_generated = None;
-      notes = [ "Order a print proof before enabling global distribution." ];
+      wrap = Some "lulu";
+      notes =
+        [
+          "Paperback: choose 6x9 or the book's trim, perfect bound, white paper, and upload \
+           paperback-cover-lulu.pdf as a one-piece cover.";
+          "Order a print proof before enabling global distribution.";
+        ];
     };
     {
       key = "etsy";
@@ -122,6 +150,7 @@ let channels =
       url = "https://www.etsy.com/your/shops/me/tools/listings";
       takes = [ `Epub; `Pdf ];
       refuses_generated = None;
+      wrap = None;
       notes =
         [
           "Etsy takes up to 5 files of at most 20 MB each.";
@@ -135,6 +164,7 @@ let channels =
       url = "https://gumroad.com/products/new";
       takes = [ `Epub; `Pdf ];
       refuses_generated = None;
+      wrap = None;
       notes =
         [
           "Gumroad is the merchant of record: it collects and remits sales tax and VAT, and keeps \
@@ -148,6 +178,7 @@ let channels =
       url = "https://payhip.com";
       takes = [ `Epub; `Pdf ];
       refuses_generated = None;
+      wrap = None;
       notes =
         [
           "Payhip remits EU and UK VAT, but payments run through your own Stripe or PayPal, so you \
@@ -158,13 +189,35 @@ let channels =
   ]
 
 let keys = List.map (fun c -> c.key) channels
+let wrap_file key = "paperback-cover-" ^ key ^ ".pdf"
+let cover_file = "cover.jpg"
 
-let kind name =
-  match String.lowercase_ascii (Filename.extension name) with
-  | ".epub" -> Some `Epub
-  | ".pdf" when Lfm_base.Text.contains name "paperback" -> Some `Paperback
-  | ".pdf" -> Some `Pdf
-  | _ -> None
+let wraps ?only ~generated () =
+  List.filter_map
+    (fun c ->
+      if
+        (match only with Some keys -> List.mem c.key keys | None -> true)
+        && not (generated && c.refuses_generated <> None)
+      then c.wrap
+      else None)
+    channels
+  |> List.sort_uniq compare
+
+(* Which channel takes a file: every one the cover, one formula's channels its wrap, the rest by
+   format. *)
+let takes c name =
+  if name = cover_file then true
+  else
+    match c.wrap with
+    | Some k when name = wrap_file k -> true
+    | _ -> (
+        if String.starts_with ~prefix:"paperback-cover-" name then false
+        else
+          match String.lowercase_ascii (Filename.extension name) with
+          | ".epub" -> List.mem `Epub c.takes
+          | ".pdf" when Lfm_base.Text.contains name "paperback" -> List.mem `Paperback c.takes
+          | ".pdf" -> List.mem `Pdf c.takes
+          | _ -> false)
 
 let price (l : Lfm_deliver.Shop_listing.t) =
   match l.price with
@@ -182,11 +235,7 @@ let package ?only ~title ~(listing : Lfm_deliver.Shop_listing.t) files =
     List.partition (fun c -> not (generated && c.refuses_generated <> None)) chosen
   in
   let guide c =
-    let mine =
-      List.filter
-        (fun (n, _, _) -> match kind n with Some k -> List.mem k c.takes | None -> false)
-        files
-    in
+    let mine = List.filter (fun (n, _, _) -> takes c n) files in
     let b = Buffer.create 2048 in
     Printf.bprintf b "# %s: %s\n\n%s\n\n## Upload\n\n" c.name title c.url;
     (match mine with
@@ -197,6 +246,8 @@ let package ?only ~title ~(listing : Lfm_deliver.Shop_listing.t) files =
     Printf.bprintf b
       "\n## Fields\n\n- Title: %s\n- Price: %s\n- Keywords: %s\n- Description:\n\n%s\n"
       listing.title (price listing) (String.concat ", " listing.tags) listing.description;
+    if List.mem `Paperback c.takes && listing.back_cover <> "" then
+      Printf.bprintf b "\n- Back cover:\n\n%s\n" listing.back_cover;
     if listing.ai_used then Printf.bprintf b "\n%s\n" listing.ai_statement;
     Printf.bprintf b "\n## Notes\n\n%s\n"
       (String.concat "\n" (List.map (fun n -> "- " ^ n) c.notes));
@@ -238,6 +289,7 @@ let%test
     {
       Lfm_deliver.Shop_listing.title = "Die Probe";
       description = "Ein Roman.";
+      back_cover = "";
       tags = [ "roman" ];
       price = Some (499, "EUR");
       ai_used = true;

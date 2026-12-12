@@ -234,8 +234,15 @@ let raw lines (b : P.block) =
   in
   String.concat "\n" (go (max 0 (b.line - 1)) [])
 
-let sourced raw =
-  Text.contains raw "http" || Text.contains raw "[^" || Lfm_concept.Concept.citations raw <> []
+(* A reader can follow a link or a footnote; a research ID means nothing to them. *)
+(* Research IDs left in a chapter's source, with their lines. *)
+let ids source =
+  List.concat
+    (List.mapi
+       (fun i line -> List.map (fun id -> (i + 1, id)) (Lfm_concept.Concept.citations line))
+       (String.split_on_char '\n' source))
+
+let sourced raw = Text.contains raw "http" || Text.contains raw "[^"
 
 let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known texts =
   let known_tbl = Hashtbl.create 64 in
@@ -288,6 +295,16 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
             (Printf.sprintf "%s is on stage in the row but never appears." name)
             "Bring them in, or take them off the row.")
       t.row.on_stage;
+    (* Research IDs are the owner's notes; the reader would see them as they are. *)
+    List.iteri
+      (fun k (line, id) ->
+        if k < 3 then
+          add line
+            (Printf.sprintf "The research ID %s is in the text, where readers see it as it is."
+               (Lfm_research.Research.Id.to_string id))
+            "Cite the source itself in a footnote ([^1] at the claim, [^1]: author, title, year, \
+             link below), then delete the ID.")
+      (ids t.source);
     (* Plan text in the prose. *)
     let bled = ref 0 in
     List.iter
@@ -331,7 +348,8 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
           if claim b.text && not (sourced (raw lines b)) then
             add ~rule:Book_rules.sources b.line
               "A number, study or quotation with no source in its paragraph."
-              "Link the source in this paragraph or cite its research ID, or cut the claim.")
+              "Put a footnote at the claim ([^1], and [^1]: author, title, year, link at the end), \
+               or link the words the claim rests on; or cut the claim.")
         (List.filter (fun (b : P.block) -> S.word_count b.text >= 8) prose)
     end;
     (* The reader model. *)
@@ -436,3 +454,7 @@ let%test "a paragraph with a link or a footnote reference is sourced" =
   sourced "As [the state guide](https://example.org/x) says, 30 % keep it."
   && sourced "Most keep it.[^3]"
   && not (sourced "Most keep it.")
+
+let%test "research IDs in the text are found by line; look-alikes are not" =
+  List.map fst (ids "# One\n\nMost keep it (V012).\n\n[^1]: See P003.") = [ 3; 5 ]
+  && ids "A V8 engine, the P90 model, VP0 and DV012 stay." = []

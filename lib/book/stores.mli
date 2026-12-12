@@ -9,6 +9,9 @@ type channel = {
   url : string;
   takes : [ `Epub | `Pdf | `Paperback ] list;
   refuses_generated : string option;
+  wrap : string option;
+      (** The spine formula of the one-piece paperback cover lfm lays out for it ([kdp], [lulu]);
+          [None]: it takes the paperback on its own cover template. *)
   notes : string list;
 }
 
@@ -16,6 +19,15 @@ val channels : channel list
 
 val keys : string list
 (** Every channel's key, in order. *)
+
+val cover_file : string
+(** [cover.jpg]: the store cover, which every channel takes. *)
+
+val wrap_file : string -> string
+(** [paperback-cover-<formula>.pdf] *)
+
+val wraps : ?only:string list -> generated:bool -> unit -> string list
+(** The spine formulas the chosen channels that take the book need a cover laid out with. *)
 
 val package :
   ?only:string list ->

@@ -237,6 +237,51 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
             (Some l, ds)
         | _ -> (None, [])
       in
+      (* The cover and the paperback's back, once the book goes to stores. *)
+      let trim =
+        Option.value
+          (List.assoc_opt plan.trim Pages.trims)
+          ~default:(List.assoc Pages.default_trim Pages.trims)
+      in
+      let generated = match listing with Some l -> l.ai_text = "generated" | None -> false in
+      let paperback =
+        List.exists
+          (fun (c : Stores.channel) ->
+            List.mem `Paperback c.takes
+            && (match stores with Some keys -> List.mem c.key keys | None -> true)
+            && not (generated && c.refuses_generated <> None))
+          Stores.channels
+      in
+      let cover =
+        match listing with
+        | Some _ -> Option.map (fun (n, p) -> (n, p, Cover.probe p)) (Cover.find dir)
+        | None -> None
+      in
+      let cover_findings =
+        match listing with
+        | None -> []
+        | Some l ->
+            Cover.check ~shown:(shown ^ "/images") ~trim ~paperback
+              (Option.map (fun (n, _, r) -> (n, Result.map snd r)) cover)
+            @
+            if paperback && l.back_cover = "" then
+              [
+                Rule.at Book_rules.cover
+                  (shown ^ "/" ^ Lfm_deliver.Shop_listing.file)
+                  ~line:1 "The paperback's back has no text."
+                  ~fix:
+                    (Printf.sprintf
+                       "Add ## Back cover after ## Description in listing.md: what the book \
+                        promises, in a few short paragraphs, at most %d characters."
+                       Lfm_deliver.Shop_listing.max_back_cover);
+              ]
+            else []
+      in
+      let blocked =
+        List.exists
+          (fun (d : Diagnostic.t) -> d.severity = Severity.Error)
+          (listing_findings @ cover_findings)
+      in
       (* The store description, else the promise's first line: never the plan's fields. *)
       let description =
         match listing with
@@ -266,6 +311,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
             complete
       in
       (* Print once the book is whole: writing a chapter stays a fast compile. *)
+      let paper_pages = ref 0 in
       let printed, print_findings =
         if errors || (not complete) || epub = None then ([], [])
         else
@@ -293,6 +339,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
               parts
           with
           | Ok p ->
+              paper_pages := p.pages;
               ( [
                   (slug plan.title ^ ".pdf", p.screen, "the PDF, with contents, outline and links");
                   ( "paperback-interior.pdf",
@@ -310,11 +357,54 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                     ~fix:"Report this to lfm with the book.";
                 ] )
       in
+      let cover_problems = ref [] in
       let files =
         match (epub, listing) with
-        | Some (name, bytes), Some l when complete ->
+        | Some (name, bytes), Some l when complete && not blocked ->
+            let store_cover, wraps =
+              match cover with
+              | Some (cname, path, Ok (cbytes, info)) ->
+                  ( (match Cover.store path info cbytes with
+                    | Ok jpg ->
+                        [
+                          ( Stores.cover_file,
+                            jpg,
+                            Printf.sprintf "the store cover, RGB JPEG, %d by %d pixels" info.width
+                              info.height );
+                        ]
+                    | Error e ->
+                        cover_problems :=
+                          ("The store cover could not be made: " ^ e) :: !cover_problems;
+                        []),
+                    if !paper_pages = 0 then []
+                    else
+                      List.filter_map
+                        (fun formula ->
+                          match
+                            Cover.wrap ~lang ~title:plan.title ~author ~back:l.back_cover ~trim
+                              ~pages:!paper_pages ~formula ~cover:cname ~base:dir
+                              ~css:(Option.value (read dir "book.css") ~default:"")
+                          with
+                          | Ok (pdf, spine) ->
+                              Some
+                                ( Stores.wrap_file formula,
+                                  pdf,
+                                  Printf.sprintf
+                                    "the paperback's one-piece cover for %s: back, a %.3f in \
+                                     spine, front, with bleed"
+                                    (if formula = "kdp" then "KDP" else "Lulu")
+                                    spine )
+                          | Error e ->
+                              cover_problems :=
+                                ("The paperback cover could not be laid out: " ^ e)
+                                :: !cover_problems;
+                              None)
+                        (Stores.wraps ?only:stores ~generated ()) )
+              | _ -> ([], [])
+            in
             Stores.package ?only:stores ~title:plan.title ~listing:l
-              ((name, bytes, "the ebook, EPUB 3 with accessibility metadata") :: printed)
+              (((name, bytes, "the ebook, EPUB 3 with accessibility metadata") :: printed)
+              @ store_cover @ wraps)
         | Some e, _ -> e :: List.map (fun (n, b, _) -> (n, b)) printed
         | None, _ -> []
       in
@@ -322,7 +412,13 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
         dir;
         plan = Some plan;
         files;
-        findings = all @ epub_findings @ listing_findings @ print_findings;
+        findings =
+          all @ epub_findings @ listing_findings @ cover_findings @ print_findings
+          @ List.rev_map
+              (fun e ->
+                Rule.at Book_rules.cover (shown ^ "/images") ~line:1 e
+                  ~fix:"Save the cover as an RGB JPEG or PNG of 1600 by 2560 pixels.")
+              !cover_problems;
         next = List.find_opt (fun (r : Plan.row) -> r.status = Plan.Planned) plan.chapters;
         written = List.length texts;
         complete;
@@ -614,3 +710,91 @@ let%test "matter: a short front note goes before chapter one; a long one warns; 
   && (match short.files with [ (_, epub) ] -> Text.contains epub "matter01.xhtml" | _ -> false)
   && List.mem "book.matter" (rules (run (Some long)))
   && List.mem "book.matter" (rules (run None))
+
+let%test
+    "a finished book in stores: a PNG cover becomes the store JPEG and each paperback's wrap; no \
+     cover or no back text errs [budget 1500ms: three whole books printed, one with its covers]" =
+  let done_concept =
+    Text.replace_all (concept ()) ~sub:"[02](chapters/02.md) | planned"
+      ~by:"[02](chapters/02.md) | draft"
+  in
+  let two =
+    "# Zwei\n\n"
+    ^ String.concat " "
+        (List.init 70 (fun i -> Printf.sprintf "Thomas sah Marie an, dann nickte er %d." i))
+  in
+  let ledger =
+    ledger "" ^ "| 2 | Thomas nickt, Marie bleibt. | Marie bleibt | | Der Schlüssel | Dienstag |\n"
+  in
+  let listing back =
+    "# Listing: Test\n\
+     ## Title\n\
+     Test: ein Roman über einen Umzug und einen Nachbarn\n\
+     ## Description\n"
+    ^ String.concat " " (List.init 12 (fun _ -> "Marie zieht in den dritten Stock und bleibt."))
+    ^ "\n"
+    ^ (if back then
+         "## Back cover\nMarie zieht ein. Thomas zögert.\n\nEin Jahr später bleibt sie.\n"
+       else "")
+    ^ "## Tags\n\
+       - Roman\n\
+       ## Price\n\
+       4.99 EUR\n\
+       ## AI\n\
+       - Text: none\n\
+       - Images: none\n\
+       - Tools: \n\
+       - Statement: \n"
+  in
+  let run ~cover ~back =
+    in_book
+      [
+        ("concept.md", done_concept);
+        ("voice.md", "Marie sah auf.");
+        ("chapters/01.md", chapter_one ());
+        ("chapters/02.md", two);
+        ("ledger.md", ledger);
+        ("listing.md", listing back);
+        ( "images/cover.svg",
+          "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"2560\"><rect \
+           width=\"1600\" height=\"2560\" fill=\"#345\"/></svg>" );
+      ]
+      (fun dir ->
+        let img = Filename.concat dir "images" in
+        if cover then
+          ignore
+            (Lfm_native.Image.encode
+               [
+                 {
+                   Lfm_native.Image.src = Filename.concat img "cover.svg";
+                   outs =
+                     [
+                       ( (),
+                         Lfm_native.Image.out ~kind:Lfm_native.Image.Png ~width:1600 ~height:2560
+                           (Filename.concat img "cover.png") );
+                     ];
+                   fonts = [];
+                   images = None;
+                 };
+               ]);
+        Sys.remove (Filename.concat img "cover.svg");
+        check ~lang:"de" ~dir ~shown:"deliverables/book" ~stores:[ "kdp"; "lulu"; "apple" ] ())
+  in
+  let errors (s : state) =
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        if d.severity = Severity.Error then Some (Rule_id.to_string d.rule) else None)
+      s.findings
+  in
+  let full = run ~cover:true ~back:true in
+  let names = List.map fst full.files in
+  errors full = []
+  && List.mem "cover.jpg" names
+  && List.mem "paperback-cover-kdp.pdf" names
+  && List.mem "paperback-cover-lulu.pdf" names
+  && String.starts_with ~prefix:"\xff\xd8" (List.assoc "cover.jpg" full.files)
+  && (not (Text.contains (List.assoc "stores/apple.md" full.files) "paperback-cover"))
+  && Text.contains (List.assoc "stores/kdp.md" full.files) "paperback-cover-kdp.pdf"
+  && (not (Text.contains (List.assoc "stores/kdp.md" full.files) "paperback-cover-lulu.pdf"))
+  && errors (run ~cover:false ~back:true) = [ "book.cover" ]
+  && errors (run ~cover:true ~back:false) = [ "book.cover" ]

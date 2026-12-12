@@ -61,8 +61,9 @@ let sources =
     "Numbers, studies and quotes say where from."
     ~help:
       "Warns, in nonfiction, when a paragraph gives a number, a study or a quotation with no link \
-       and no research ID. Readers check; a claim they cannot trace costs the whole book trust. \
-       Link the source in that paragraph, or cut the claim."
+       and no footnote. Readers check; a claim they cannot trace costs the whole book trust, and \
+       one that sends them away to read the source costs the flow. Cite at the claim with a \
+       footnote, or link the words the claim rests on, and state the fact itself in the text."
 
 let ledger =
   Rule.define "book.ledger" "The ledger keeps up with the chapters."

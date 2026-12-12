@@ -205,7 +205,15 @@ let numbered (s : section) =
       | None -> true)
     s.lines
 
-let text (s : section) = String.concat "\n" (List.map (fun (l : line) -> l.text) s.lines)
+(* The section's lines, with a blank line where the file had one: Markdown keeps its paragraphs. *)
+let text (s : section) =
+  let rec go prev = function
+    | [] -> []
+    | (l : line) :: rest ->
+        let rest = l.text :: go l.n rest in
+        if prev > 0 && l.n > prev + 1 then "" :: rest else rest
+  in
+  String.concat "\n" (go 0 s.lines)
 
 type row = { rn : int; cells : string list }
 
@@ -241,3 +249,11 @@ let%test "citations are whole-word research IDs, by layer and kind" =
   List.map Id.to_string (citations "V012, SP003 (SV0004) xV001 V12 V000 P1234567 P002.")
   = [ "V012"; "SP003"; "SV004"; "P002" ]
   && List.map Id.to_string (ids "V001 P001 V001 SV002" `Voice) = [ "V001"; "SV002" ]
+
+let%test "a section's text keeps its paragraphs" =
+  let doc, _, _ =
+    parse_format ~heading:"# L: " ~what:"x"
+      ~specs:[ { name = "A"; optional = false } ]
+      ~file:"l.md" "# L: x\n## A\nOne\nline.\n\n\nTwo.\n"
+  in
+  match find doc "A" with Some s -> text s = "One\nline.\n\nTwo." | None -> false

@@ -9,6 +9,9 @@ val trims : (string * (float * float)) list
 
 val default_trim : string
 
+val font_face : string Lazy.t
+(** The bundled Lora faces as CSS [@font-face] rules, with the fonts inline. *)
+
 type part = { n : int; title : string; body : string  (** XHTML from {!Markdown.render}. *) }
 type printed = { screen : string; paperback : string; pages : int  (** The paperback's. *) }
 

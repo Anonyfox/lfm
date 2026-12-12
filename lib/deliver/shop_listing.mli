@@ -4,6 +4,7 @@
     # Listing: <product name>
     ## Title
     ## Description
+    ## Back cover   (optional: a paperback's back)
     ## Tags
     ## Price
     ## AI
@@ -15,6 +16,7 @@
 type t = {
   title : string;
   description : string;  (** Markdown. *)
+  back_cover : string;  (** Markdown; [""] when the optional section is left out. *)
   tags : string list;
   price : (int * string) option;  (** Minor units and currency. *)
   ai_used : bool;
@@ -28,6 +30,7 @@ val file : string
 
 val max_title : int
 val min_description : int
+val max_back_cover : int
 val max_tags : int
 val max_tag : int
 

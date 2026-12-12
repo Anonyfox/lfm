@@ -4,6 +4,7 @@ module C = Lfm_concept.Concept
 type t = {
   title : string;
   description : string;
+  back_cover : string;
   tags : string list;
   price : (int * string) option;
   ai_used : bool;
@@ -16,11 +17,12 @@ let file = "listing.md"
 
 let specs =
   List.map
-    (fun name -> { C.name; optional = false })
-    [ "Title"; "Description"; "Tags"; "Price"; "AI" ]
+    (fun name -> { C.name; optional = name = "Back cover" })
+    [ "Title"; "Description"; "Back cover"; "Tags"; "Price"; "AI" ]
 
 let max_title = 140
 let min_description = 200
+let max_back_cover = 1200
 let max_tags = 13
 let max_tag = 20
 
@@ -50,7 +52,7 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
   List.iter (fun (p : Lfm_research.Md.problem) -> add p.line p.message p.hint) problems;
   List.iter
     (fun (s : C.spec) ->
-      if C.find doc s.name = None then
+      if (not s.optional) && C.find doc s.name = None then
         add last ("Missing section " ^ s.name ^ ".") "Write every section; shops ask for each.")
     specs;
   let first (s : C.section) =
@@ -93,6 +95,18 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
                  (Text.quote w))
               "Remove it; Etsy also forbids sending buyers off Etsy."
         | None -> ());
+        d
+  in
+  let back_cover =
+    match C.find doc "Back cover" with
+    | None -> ""
+    | Some s ->
+        let d = C.text s in
+        let n = Utf8.length d in
+        if n = 0 || n > max_back_cover then
+          add s.line
+            (Printf.sprintf "Back cover has %d characters; write 1 to %d." n max_back_cover)
+            "A few short paragraphs fit the paperback's back beside the barcode.";
         d
   in
   let tags =
@@ -187,10 +201,10 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
     List.concat_map
       (fun name ->
         match C.find doc name with Some s -> List.filter_map block s.lines | None -> [])
-      [ "Title"; "Description" ]
+      [ "Title"; "Description"; "Back cover" ]
   in
   let copied = Lfm_check.Text_check.check_blocks ?lang ?copy prose in
-  ( { title; description; tags; price; ai_used; ai_text; ai_tools; ai_statement },
+  ( { title; description; back_cover; tags; price; ai_used; ai_text; ai_tools; ai_statement },
     List.rev !found @ copied )
 
 let plain md =
@@ -285,3 +299,12 @@ let%test "pictures drawn or generated with AI are declared: Images is not none" 
   in
   says (check ~ai_art:true ~file:"listing.md" ~offer:(Some (2900, "EUR")) (good ()))
   && not (says (check ~file:"listing.md" ~offer:(Some (2900, "EUR")) (good ())))
+
+let%test "Back cover is optional, keeps its paragraphs and is capped" =
+  let with_back b =
+    check ~file:"listing.md" ~offer:None
+      (Text.replace_all (good ()) ~sub:"## Tags" ~by:("## Back cover\n" ^ b ^ "\n## Tags"))
+  in
+  let l, found = with_back "One.\n\nTwo." in
+  let _, long = with_back (String.make 1300 'x') in
+  found = [] && l.back_cover = "One.\n\nTwo." && List.length long = 1
