@@ -11,7 +11,7 @@ type state = {
   written : int;
   complete : bool;
   measures : (int * Lfm_lang.Reader.measure list) list;
-  epub : (string * string) option;
+  files : (string * string) list;
 }
 
 let read dir f = Fs.read (Filename.concat dir f)
@@ -141,7 +141,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ~lang ~dir ~shown () =
         written = 0;
         complete = false;
         measures = [];
-        epub = None;
+        files = [];
       }
   | Some (concept, plan, findings, texts, ledger) ->
       let lang = Option.value plan.language ~default:lang in
@@ -177,11 +177,30 @@ let check ?par ?known ?(author = "") ?(publisher = "") ~lang ~dir ~shown () =
         if errors || texts = [] then (None, [])
         else build ~lang ~author ~publisher ~dir ~shown plan texts complete
       in
+      let listing, listing_findings =
+        match read dir Lfm_deliver.Shop_listing.file with
+        | Some text when complete ->
+            let l, ds =
+              Lfm_deliver.Shop_listing.check ~lang
+                ~file:(shown ^ "/" ^ Lfm_deliver.Shop_listing.file)
+                ~offer:None text
+            in
+            (Some l, ds)
+        | _ -> (None, [])
+      in
+      let files =
+        match (epub, listing) with
+        | Some (name, bytes), Some l when complete ->
+            Stores.package ~title:plan.title ~listing:l
+              ~files:[ (name, bytes, "the ebook, EPUB 3 with accessibility metadata") ]
+        | Some e, _ -> [ e ]
+        | None, _ -> []
+      in
       {
         dir;
         plan = Some plan;
-        epub;
-        findings = all @ epub_findings;
+        files;
+        findings = all @ epub_findings @ listing_findings;
         next = List.find_opt (fun (r : Plan.row) -> r.status = Plan.Planned) plan.chapters;
         written = List.length texts;
         complete;

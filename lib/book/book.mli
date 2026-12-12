@@ -12,9 +12,10 @@ type state = {
   written : int;
   complete : bool;  (** Every row is written. *)
   measures : (int * Lfm_lang.Reader.measure list) list;
-  epub : (string * string) option;
-      (** Its EPUB's file name and bytes, when the book has no errors: the whole book once every
-          chapter is written, a preview of the written ones before. *)
+  files : (string * string) list;
+      (** Its distribution, by path, when the book has no errors: the EPUB of the written chapters
+          (a preview until every chapter is written); once complete with a listing.md, the store
+          packages (README.md, stores/<key>.md) beside it. *)
 }
 
 val check :

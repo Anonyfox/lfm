@@ -18,6 +18,8 @@ type t = {
   tags : string list;
   price : (int * string) option;  (** Minor units and currency. *)
   ai_used : bool;
+  ai_text : string;  (** none, assisted or generated: some stores refuse generated text. *)
+  ai_tools : string;
   ai_statement : string;
 }
 

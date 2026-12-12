@@ -520,7 +520,9 @@ let%test
                  "at least 8 directions";
                ])
 
-let%test "the book skill's concept template parses with the book's parser: every section, no format problem" =
+let%test
+    "the book skill's concept template parses with the book's parser: every section, no format \
+     problem" =
   match get ~version:v "book" with
   | None -> false
   | Some (s : skill) -> (

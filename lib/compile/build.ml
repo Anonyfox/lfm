@@ -650,11 +650,11 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       (fun (_, _, (s : Lfm_printable.Sell.t)) ->
         List.map (fun (path, b) -> { Output.path; body = Bytes b }) s.distribution)
       printables
-    @ List.filter_map
+    @ List.concat_map
         (fun ((b : Lfm_book.Book.state), distribution) ->
-          Option.map
+          List.map
             (fun (name, bytes) -> { Output.path = distribution ^ "/" ^ name; body = Bytes bytes })
-            b.epub)
+            b.files)
         books
   in
   (* ── commerce.secrets: in every config value and every text file that ships ── *)
@@ -709,9 +709,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       ("chapters planned", List.length plan.chapters);
                     ];
                   folder =
-                    Option.map
-                      (fun _ -> Filename.concat (distribution_dir project) distribution)
-                      b.epub;
+                    (if b.files = [] then None
+                     else Some (Filename.concat (distribution_dir project) distribution));
                   step =
                     Option.map
                       (fun (r : Lfm_book.Plan.row) ->
