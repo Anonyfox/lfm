@@ -71,11 +71,13 @@ let data ~version =
     (".Book.MaxShare", string_of_int (int_of_float (Lfm_book.Plan.max_share *. 100.)));
     (".Book.MinWords", string_of_int Lfm_book.Plan.min_words);
     (".Book.MaxWords", string_of_int Lfm_book.Plan.max_words);
+    (".Book.MaxFrontNote", string_of_int Lfm_book.Book.max_front_note);
     (".Book.Tolerance", string_of_int (int_of_float (Lfm_book.Plan.tolerance *. 100.)));
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);
     (".Listing.File", Lfm_deliver.Shop_listing.file);
     (".Listing.MaxTitle", string_of_int Lfm_deliver.Shop_listing.max_title);
     (".Listing.MinDescription", string_of_int Lfm_deliver.Shop_listing.min_description);
+    (".Listing.MaxBackCover", string_of_int Lfm_deliver.Shop_listing.max_back_cover);
     (".Listing.MaxTags", string_of_int Lfm_deliver.Shop_listing.max_tags);
     (".Listing.MaxTag", string_of_int Lfm_deliver.Shop_listing.max_tag);
   ]

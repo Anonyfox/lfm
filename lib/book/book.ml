@@ -1,6 +1,9 @@
 open Lfm_base
 module S = Lfm_lang.Split
 
+(* Readers skip front matter longer than this; a disclaimer that long reads as fear. *)
+let max_front_note = 150
+
 let folder = "deliverables/book"
 
 type state = {
@@ -203,7 +206,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                 | Some (h, _) when Text.equal_ci h m.part ->
                     let words = Chapters.words src in
                     let long =
-                      if m.front && words > 150 then
+                      if m.front && words > max_front_note then
                         [
                           Rule.at Book_rules.matter ~severity:Severity.Warning
                             (shown ^ "/" ^ m.mfile)

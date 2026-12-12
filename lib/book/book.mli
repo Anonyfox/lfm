@@ -2,6 +2,9 @@
     checked together, and the context packet for the next chapter. *)
 
 val folder : string
+
+val max_front_note : int
+(** Words a part of the front matter may run before [book.matter] warns. *)
 (** [deliverables/book], relative to the page. *)
 
 type state = {

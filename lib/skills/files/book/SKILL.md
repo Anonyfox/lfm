@@ -28,7 +28,15 @@ misconception, the hardest objection) as much as a novel needs conflict.
    number, never swap a word for a synonym to clear a finding, never loop until nothing is left.
 5. **The owner decides** the title, author name, price, content limits, ISBN and where it sells.
    Reading along is their choice; the process never waits for it.
-6. **Declare AI use truthfully** where stores ask: if you drafted the text, it is generated.
+6. **The book is about its subject, never about itself.** How it was made goes in the AI section of
+   [[.Book.Listing]], truthfully (if you drafted the text, it is generated); lfm prints its statement
+   on the copyright page and passes it to every store. A chapter never mentions AI, its sources in
+   general or that its people are invented. When the subject needs a disclaimer (law, health,
+   money), it stands once in the front matter, in at most [[.Book.MaxFrontNote]] words, and the
+   chapters state their facts plainly.
+7. **Cite like a book.** A claim states its fact in the sentence and carries a footnote at its end
+   (`[^1]`, and `[^1]: author, title, year, link` at the chapter's end), or links the words it
+   rests on. Never a sentence that sends the reader away to read a source; never a research ID.
 
 ## Phase 1: what the book stands on
 
@@ -86,6 +94,10 @@ Sample: [voice](voice.md)
 | # | Title | Change | Resists | On stage | Words | File | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | <title> | <what is different at its end> | <what pushes back> | <names> | 3000 | [01](chapters/01.md) | planned |
+## Matter
+| Part | Place | File |
+| --- | --- | --- |
+| <the part's title: a dedication, a note, acknowledgments, about the author> | <front or back> | [<name>](matter/<name>.md) |
 ## Look
 Trim: <[[.Book.Trims]]; [[.Book.Trim]] when left out>
 ```
@@ -102,6 +114,8 @@ How to fill it so the book is not the average of its genre:
   nearly wins. A book where nothing goes wrong reads flat, whatever its sentences do.
 - **Resists** in every row: a person, a cost, a fear, a misconception, a constraint. If nothing resists
   a chapter, it does not need to exist yet.
+- **Matter** is optional; each file starts with `# <its Part>`. Front matter is read before chapter
+  one, so keep it to what the reader needs there; everything else goes in the back.
 - **Rows stay short**: at most [[.Book.MaxRow]] words for Change, Resists and On stage together, and the
   whole concept under [[.Book.MaxShare]]% of the book's words. Word targets from [[.Book.MinWords]] to
   [[.Book.MaxWords]]; a chapter lands within [[.Book.Tolerance]]% of its target, on both sides.
@@ -137,6 +151,9 @@ For the chapter the Next line names:
    - **Say it once**, at its best. Do not explain a moment after showing it, and do not withhold every
      feeling either; name one when naming it makes the moment sharper.
    - **Let time pass without announcing it** in every sentence; start scenes inside the moment.
+   - **Say what holds.** Where a fact truly varies (by place, by contract), say once what it
+     depends on and how to find the version that applies, then go on as if the reader had. Never
+     end a step with a caveat, and never repeat one.
 4. Set the row's Status to `draft` and add its ledger row to [[.Book.Ledger]]:
 
    ```markdown
@@ -148,7 +165,7 @@ For the chapter the Next line names:
    Left open: <threads the book leaves open on purpose>
    ```
 
-5. Run `lfm compile`. Fix every `book.chapter`, `book.ledger` and `book.epub` error. For warnings
+5. Run `lfm compile`. Fix every `book.chapter`, `book.meta`, `book.ledger` and `book.epub` error. For warnings
    (`book.reader`, `book.bleed`, `book.canon`, `book.sources`): redraft the scenes named, once, then go
    to the next chapter even if a warning remains. `lfm tools read chapters/<n>.md --kind fiction` shows
    every measure and the passages behind it. The numbers diagnose; they are never targets.
@@ -177,6 +194,8 @@ Write [[.Book.Listing]] for the stores, in exactly this format:
 <the store title: what it is and for whom, the words readers search>
 ## Description
 <what the reader gets, in Markdown, at least [[.Listing.MinDescription]] characters; no links, no prices>
+## Back cover
+<only when a paperback sells: the back's text, a few short paragraphs, at most [[.Listing.MaxBackCover]] characters>
 ## Tags
 - <a phrase readers search, at most [[.Listing.MaxTag]] characters; at most [[.Listing.MaxTags]] tags, the first 7 go to KDP>
 ## Price
@@ -188,7 +207,17 @@ Write [[.Book.Listing]] for the stores, in exactly this format:
 - Statement: <one sentence for the copyright page and the stores>
 ```
 
-The store description is the book's description everywhere, in the EPUB too. Once every chapter is
+Title, description and back cover sell the book: what the reader gets and why it is worth their
+evening. No disclaimers and no word about AI there; the AI section says that once. The store
+description is the book's description everywhere, in the EPUB too.
+
+Every store shows the cover first, as a thumbnail. Design it as a page of 1600 by 2560 pixels in
+`cover.html` beside the concept, with title and author readable at that small size, shoot it with
+`lfm tools shot deliverables/book/cover.html --width 1600 -o deliverables/book/images/cover.jpg`,
+and look at it. Compile passes it to the stores as cover.jpg and lays out the paperback's one-piece
+cover from it: the back cover text, a spine as wide as the page count, the front. Give `.wrap` the
+cover's background and ink in `book.css` so back and front belong together; `book.cover` names what
+a store or printer would refuse. Once every chapter is
 written, compile adds a README and a guide per store beside the EPUB. To prepare only the stores the
 owner sells in, list them in `lfm.json`: `"deliverables": {"book": {"stores": ["kdp", "apple",
 "kobo"]}}` (any of [[.Book.Stores]]). Stores that refuse generated text are named in the README only.
