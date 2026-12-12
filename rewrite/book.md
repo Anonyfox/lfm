@@ -1,7 +1,13 @@
 # Books: one process for every book
 
-Status: proposed 2026-12-12; replaces Go's two book processes (lfm-book and lfm-fiction) and the
-fiction design in `fiction.md`. Breaking changes are allowed. Builds on `storytelling.md` (the reader
+Status: built 2026-12-12:
+- `lib/book`: the plan, chapter and ledger checks, the context packet, Markdown to XHTML, the EPUB
+  and the store packages;
+- `lfm book next`;
+- the `lfm-book` skill.
+
+The paginator for the PDF and paperback is in progress. This replaces Go's two book processes
+(lfm-book and lfm-fiction) and the fiction design in `fiction.md`. Breaking changes are allowed. Builds on `storytelling.md` (the reader
 model) and design.md's "deliverables are planned like the page".
 
 ## 1. Why one process
@@ -252,7 +258,23 @@ and the EPUB writer and validator. Front and back matter follow Go's Matter tabl
   the next template.
 - **Ceilings from the romantasy case:** they stay ceilings until other books confirm them.
 
-## 9. Order of work
+## 9. Measured while building (2026-12-12)
+
+- **Cross-chapter repetition and opening shapes** do not separate human from generated books (§5.2),
+  so they are context-packet material, not findings.
+- **`book.canon` precision**: English Claude chapters 6 of 6, German 9 of 10. In a German book whose
+  planned names are known, only 2 of 9 reports were names, so German names are listed in the packet
+  instead.
+- **Sharp s.** wordfreq lists "ß" as "ss", and lfm did not fold it, so German words with ß had no
+  frequency, vector or rating. Fixed; the ranges were regenerated and the held-out validation is
+  unchanged.
+- **The ledger's "story time never runs backwards"** cannot be checked from free text: the column feeds
+  the packet only.
+- **A book's own `Language:`** is needed when it differs from the page's. Without it the first
+  end-to-end compile read a German book as English.
+- **Compile of a page with a book:** 55 ms end to end, EPUB included.
+
+## 10. Order of work
 
 1. The concept parser and plan checks; the chapter and book checks reading the existing reader model.
 2. `lfm book next` and the ledger checks.

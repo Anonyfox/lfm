@@ -1,6 +1,7 @@
 # Fiction on rails: what one expensive novel taught us, and the lean design that follows
 
-Status: research done 2026-12-12; design proposed, not built. **Superseded in part by `storytelling.md`:**
+Status: research kept as the record of the romantasy case. The design is superseded by `book.md` (one
+process for every book) and `storytelling.md`. **Superseded in part by `storytelling.md`:**
 lfm targets unsupervised production by one agent harness, so every owner read below is optional, never a
 step the loop waits for; quality signal lives in lfm's deterministic reader model. Source of truth stays `design.md`; this file
 feeds its book section once decided.
