@@ -1,0 +1,223 @@
+# The spreadsheet: spec
+
+Status: designed 2026-12-13, building. Step 7 of design.md's order of work, after the printable and the book.
+Inputs: Go lfm's `internal/spreadsheet` and `internal/formula` (about 5,000 lines, surveyed whole), the
+spike's Formualizer run settled cell by cell, and buyer research (section 2). design.md 6.6 decided the
+shape: `workbook.json` stays the input, Office files get our own writer and four verification layers.
+
+## 1. What a spreadsheet is
+
+A template a buyer fills in: a budget, bookkeeping, a pricing calculator, a tracker. It sells as `.xlsx`
+files (Excel, and Google Sheets and Numbers by import) and a Google Sheets copy link, through the page's
+own checkout, Etsy, Gumroad, Payhip and Ko-fi.
+
+What the buyer pays for, in order:
+
+1. **It computes right, everywhere.** No `#NAME?`, `#REF!` or `#DIV/0!` in any app the listing names,
+   blank or filled, and no repair prompt when Excel opens it.
+2. **It survives use.** Rows can be added, categories renamed, inputs typed wrong, without the totals
+   breaking.
+3. **It does one job well.** A paycheck budget, an Etsy seller's profit, a menu's prices; not "a budget
+   spreadsheet". It opens on a short start tab and a filled example shows what it does.
+
+The agent writes `workbook.json`; lfm computes every formula on every build, writes the files, proves them
+with a second engine, renders the listing images from the real cells, and packages the stores.
+
+## 2. What this rests on
+
+- **Go lfm** (surveyed 2026-12-13): `workbook.json` with editions (language × currency), four sheet kinds
+  (guide, form, table, report), named cells and `[placeholders]`, 67 functions every app computes alike,
+  datasets for the filled example and `expect` values, nine rules. Proven in production on 11 workbooks
+  for gastrorocket-shop (84 to 3,126 formulas each).
+- **The second engine agrees.** Formualizer recalculated all 22 of those files (mean 20 ms, worst 32 ms).
+  The 27 "differing" cached values are all `PMT` and the cells reading it, apart in the 13th to 14th
+  significant digit: floating point, not semantics. Compared at a relative 1e-12, every file agrees. One
+  real defect: every sheet declares `<dimension ref="A1">`, which Formualizer refuses.
+- **Buyer research** (2026-12-13; Etsy and Reddit refuse automated reading, so complaints come from indexed
+  review snippets and seller guides, a sample and not a tally; compatibility facts come from Google,
+  Microsoft, Apple and LibreOffice documentation):
+  - Budgets lead (paycheck budgets, debt payoff, sinking funds, net worth), then small-business
+    bookkeeping, calculators (mortgage, pricing, profit), planners and trackers. Specific jobs beat generic
+    ones. Prices: $3–8 entry items, $12–29 focused tools, $29–75 professional niches; bundles at 60–70 %.
+  - Complaints and refunds: formulas "broke" moving between Sheets and Excel; errors before anything is
+    typed; text in number cells zeroing totals; typing over formulas; rows that cannot be added or whose
+    deletion loses totals; password-locked sheets; "too complicated"; dates that only work in English
+    format; old Excel showing `#NAME?`; links that do not work; macro warnings.
+  - Compatibility: Excel 2016/2019 lack XLOOKUP, FILTER, UNIQUE, SORT, SEQUENCE, LET; Numbers drops data
+    validation and sparklines; Sheets has no icon sets or data bars; validation lists over 255 characters,
+    escaped quotes and shared validation sources trigger Excel's repair prompt; Excel tables and structured
+    references do not travel; Sheets opens encrypted files read-only.
+  - Delivery: buyers cannot download in the Etsy app (about 46 % of Etsy's sales); Sheets copy links
+    (`/copy`) from a Viewer-shared master; Etsy takes 5 files of 20 MB.
+  - Etsy's rules from 2026-10-22: AI-made items disclosed and "Designed by a seller"; bot-made listings
+    and AI-generated "functional guides" banned; previews must show the real item, one photo unedited.
+
+## 3. Files
+
+```
+deliverables/spreadsheet/
+  concept.md      buyer, promise, the tabs and their jobs, look (accent)
+  workbook.json   editions, words, sheets, datasets, expect
+  listing.md      the shared shop listing (deliver/shop_listing)
+```
+
+`lfm.json`'s `deliverables.spreadsheet`: `sell`, `path`, `offer`, `language`, `version`, `sheets` (edition
+key or `<key>-example` → Google Sheets URL), as in Go.
+
+### 3.1 workbook.json
+
+Go's schema, kept whole (Go survey §1), with these changes:
+
+- **Locales.** Editions stay language × currency. Currencies grow from six to the ones buyers in lfm's
+  eight languages pay in where they have their own currency: USD, EUR, GBP, CHF, CAD, AUD, plus PLN
+  (Polish), BRL (Portuguese in Brazil) and MXN (Spanish in Mexico). Each has one
+  money format with its symbol pinned by locale tag, zero shown as a dash. Dates: one table for the file,
+  the preview and the images (Go had two that disagreed).
+- **`check` type** in Go's comments never existed: not ported.
+- **Tables state their headroom.** `rows` stays; a table's formulas are written on every row up front, so
+  a buyer types into prepared rows and never has to copy a formula. Aggregates over a table column must
+  cover all its rows (checked, 6.3).
+- Everything else as Go: guide, form, table and report sheets; named cells; `[sheet.col]`, `[.col]`,
+  `[name]`, `[@word]` placeholders; highlights; charts (pie, doughnut, column, bar, line); datasets;
+  `expect` within 0.005.
+
+## 4. The formula language
+
+The 67 functions Go allows, unchanged: every one computes the same in Excel 2016+, Microsoft 365, Excel for
+the web, Google Sheets, LibreOffice and Numbers. Anything else is refused with Go's hint (INDEX/MATCH for
+XLOOKUP, SUMPRODUCT or SUMIFS for FILTER, cell formats for TEXT). No dynamic arrays, no LET/LAMBDA, no
+TEXT, no structured references, no macros. A formula whose result is a list is an error.
+
+The evaluator is ported, and fixed where Go differs from Excel. Each fix is pinned by a fixture whose
+expected value is recorded from Excel, the reference every buyer's app follows:
+
+- MIN, MAX, AVERAGE (and the other aggregates) skip blanks and text in references, including a single
+  cell passed alone: `MAX(A1,B1)` with A1 empty and B1 −5 is −5 (Go: 0).
+- A formula landing on an empty cell (`=A1`, INDEX on an empty cell) is 0, cached as a number (Go: empty
+  text).
+- `IF(TRUE,)` is 0; `INDEX(a,0)` takes the whole row or column; ROUND, ROUNDUP and ROUNDDOWN without
+  Go's epsilon fudges, matching Excel's results on the fixtures.
+- Kept from Go: TODAY evaluated at `today` and volatile (excluded from the second opinion), cycles named
+  once, the 2^20-cell and 32,767-character limits from fuzzing, the folded-text index for the *IFS
+  functions, `_xlfn.` on MAXIFS, MINIFS, IFS, IFNA, ISOWEEKNUM and DAYS, `;` refused with a hint.
+
+## 5. The writer
+
+Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema order to repair afterwards.
+
+- Parts: content types, workbook, sheets, shared strings, styles, theme, comments with their VML,
+  drawings and charts, defined names, core and app properties. Written in schema order by construction.
+- Every sheet's `<dimension>` is its true used range.
+- Every formula carries its cached value with its type: a number with no `t`, `b`, `e`, or `str` for
+  text; an empty result is the number 0. `fullCalcOnLoad` stays, so apps recompute on open.
+- Styles from Go's set (title, heading, label, input, output, note, total, ruled), Arial 10, the concept's
+  accent; money and date formats per edition (3.1); percent built in.
+- Validation: dropdowns from a list or a range, warning style (buyers may type their own category), the
+  note as input prompt. A list longer than 255 characters is written as a range on a hidden list sheet,
+  never inline.
+- Conditional formats: value and formula rules, never an empty formula, printed relative to the range's
+  first cell without `=` (Go's repair-prompt lesson); colour fills only (no icon sets or data bars).
+- Charts: pie, single-ring doughnut, column, bar, line, series in schema order.
+- Page setup per edition (Letter for USD and CAD, A4 otherwise), fit to width, landscape over 110
+  characters of width, print titles and a print area that grows with the data.
+- No password and no locking: buyers resent locks, Sheets and Numbers ignore or break them, and the
+  formulas they could type over are protected by design instead (section 6.3: inputs and outputs are
+  visibly different, outputs sit apart from where buyers type).
+- Deterministic: fixed zip time, created date from `today`, sorted content types, names and styles,
+  stable style ids. Same input, same bytes.
+- Files: `<slug>-<edition>.xlsx` (blank) and `<slug>-<edition>-example.xlsx` (filled from the `example`
+  dataset).
+
+## 6. Verification, in every build
+
+### 6.1 Our evaluator
+
+Computes every formula of every edition, blank and with every dataset, and checks `expect`.
+
+### 6.2 The package and repair triggers (OCaml)
+
+Content types and relationships complete, no orphan part; sheet names (31 characters, no `: \ / ? * [ ]`,
+not "History", unique per edition); defined names valid and resolving; `<dimension>` true; validation
+formulas under 255 characters with balanced quotes; conditional-format formulas non-empty; every style
+index in range; schema order of the parts Excel is strict about (styles, charts). Each known repair
+trigger is a check with the failure it caused named in its test.
+
+### 6.3 What buyers break
+
+New in the rewrite, from the complaints in section 2:
+
+- **Clean when blank and when filled.** No formula shows an error in the blank file or with any dataset
+  (Go had this for datasets).
+- **Wrong input stays local.** Each numeric input is set to text and to empty in turn; an error that then
+  reaches a total or report cell is a finding (a guard such as `N()` or `IF(cell="",…)` belongs at the
+  input's first use). Measured on the corpus before it is an error.
+- **Rows grow without breaking.** An aggregate over part of a table column is an error; totals cover the
+  table's full prepared rows.
+- **Inputs look like inputs.** Every input cell carries the input style, no formula cell does.
+
+### 6.4 Second opinion: Formualizer (pending the owner's approval, section 11)
+
+Formualizer recalculates the written bytes in memory and must agree with our cached values: numbers within
+a relative 1e-12, text, logicals and errors exactly; volatile cells skipped. A disagreement is an error
+naming the cell, both values and the formula. It replaces Go's LibreOffice CSV pass.
+
+### 6.5 Schema validation: libxml2 (pending the owner's approval, section 11)
+
+Every part against ECMA-376 transitional and Microsoft's extension schemas.
+
+### 6.6 Google Sheets and Numbers
+
+The function list is the Sheets rule. Numbers: dropdowns become plain cells there, so nothing depends on
+validation, and the start guide says so.
+
+## 7. Outputs
+
+- The `.xlsx` files per edition, blank and example.
+- **Start guide** `<slug>-<edition>-start.pdf`, printed by lfm's own pages (no Chrome), from the guide
+  sheet: the Sheets copy button and link, the example link, then the setup. It names what the buyer needs
+  ("a free Google account" or "Excel 2016 or newer, Microsoft 365, Excel for the web"), says to download
+  in a browser rather than the Etsy app, to set up on a computer, and what Numbers and LibreOffice do. It
+  is short and specific to the product. A risk we name: Etsy's 2026 ban on AI-generated "functional
+  guides" reads as aimed at instructions for a task (patterns, recipes), not at a file's own setup
+  sheet, but Etsy has not said so; the guide stays factual and about this file only. Wording in en, de,
+  fr, es.
+- **Listing images** rendered from the real computed cells (the preview HTML laid out by Blitz, painted to
+  JPEG): the report tab, a grid of every tab, each tab, and a works-with image. They show the real file,
+  as Etsy now requires.
+- **Download page** with the copy links first, then the files; **store packages** for Etsy, Gumroad,
+  Payhip and Ko-fi with ZIPs per edition when there are more than five files, the AI disclosure and
+  Etsy's "Designed by a seller" setting in the guide.
+- A preview at `/_dev/` while developing.
+
+## 8. Checks (rule ids)
+
+Go's nine kept: `spreadsheet.config`, `spreadsheet.concept`, `spreadsheet.workbook`,
+`spreadsheet.formulas`, `spreadsheet.sheets`, `spreadsheet.delivery`, `spreadsheet.listing`,
+`spreadsheet.channels`; `spreadsheet.compat` becomes the Formualizer agreement. New: `spreadsheet.package`
+(6.2) and `spreadsheet.use` (6.3). Copy rules run on the guide sheet, the start guide and the listing, as
+on pages.
+
+## 9. Budgets
+
+A workbook of 3,000 formulas: evaluated, written and checked in under 30 ms; with the second opinion under
+60 ms. Only changed workbooks rebuild. Listing images cached by their content.
+
+## 10. Order of work
+
+1. The formula parser, printer and evaluator, with Excel-recorded fixtures and fuzzing.
+2. workbook.json reading and validation, layout and placement, datasets and `expect`.
+3. The writer, the package checks, and determinism.
+4. The second opinion (once approved) on the shop corpus.
+5. The use checks (6.3), measured on the corpus first.
+6. Start guide, preview, listing images, download page, store packages.
+7. The `lfm-spreadsheet` skill rewritten for the unsupervised agent.
+8. An end-to-end Codex trial from `lfm init`, then fixes.
+
+## 11. Open decisions for the owner
+
+- **Formualizer** as the second opinion: MIT/Apache, about 20 ms a workbook, but about 53 new crates,
+  Apache Arrow among them (its evaluator is built on Arrow, so it cannot be cut). Without it, the
+  evaluator is checked only by Excel-recorded fixtures and the nightly canary.
+- **libxml2** for schema validation: one C library, MIT, plus the ECMA-376 and Microsoft extension schema
+  files (a download, about 2 MB). Without it, schema order is ours by construction and the package
+  checks cover the known repair triggers.
