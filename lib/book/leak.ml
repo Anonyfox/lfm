@@ -1064,7 +1064,7 @@ let findings ~file ~what hits =
 
 (* ── Tests ── *)
 
-let kinds ?(lang = "en") ?(fiction = false) ?(ai = false) ?(hedges = true) s =
+let%fixture kinds ?(lang = "en") ?(fiction = false) ?(ai = false) ?(hedges = true) s =
   List.map (fun h -> h.kind) (scan ~lang ~fiction ~ai ~hedges s)
 
 let%test "AI is named only when it is the subject; how the book was made never" =
