@@ -105,6 +105,11 @@ let max_score = flag ~value:"N" "max" "flag from this score instead of 50"
 let kind = flag ~value:"KIND" "kind" "fiction, or prose (copy and nonfiction; the default)"
 let chapter = flag ~value:"N" "chapter" "the chapter to prepare, instead of the next planned one"
 
+let show =
+  flag ~value:"NAME" "show"
+    "what the plan and the ledger hold on one name, instead of the packet: its cast or canon entry \
+     and the ledger rows that mention it"
+
 let shown_at =
   flag ~value:"PX" "width" "the width the image shows at, in CSS px: 1× and 2× variants"
 
@@ -200,13 +205,16 @@ let commands =
         [
           act "next" "the packet for the next planned chapter, to write it from" (Book Next)
             ~args:[ pos "page" "the page folder that sells the book (default: here)" ]
-            ~flags:[ chapter ]
+            ~flags:[ chapter; show ]
             ~help:
               "Prints, as Markdown and in this order: the voice and its sample, the book's \
                promise, change, spark and arc, the ledger so far, the cast and canon on stage, \
-               open threads, what the book already uses often, how the last chapter ended, and \
-               last this chapter's row. Write the chapter whole from it, then compile."
-            ~examples:[ "lfm book next"; "lfm book next shop/ --chapter 7" ];
+               open threads and the cast absent for five chapters or more, what the book already \
+               uses often, how the last chapter ended, and last this chapter's row. Write the \
+               chapter whole from it, then compile. --show prints only what the plan and the \
+               ledger hold on one name, when the packet leaves someone out."
+            ~examples:
+              [ "lfm book next"; "lfm book next shop/ --chapter 7"; "lfm book next --show Marie" ];
         ]
       ~doc:"The book's plan lives in deliverables/book/concept.md; lfm compile checks it all."
       None;

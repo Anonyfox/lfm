@@ -141,8 +141,9 @@ For the chapter the Next line names:
 
 1. Run `lfm book next`. It prints the context packet: the voice and its sample, the promise, change,
    spark and arc with this chapter's place, the ledger so far, the cast and canon on stage, open
-   threads, what the book already uses too often, how the last chapter ended, and this chapter's row
-   last. Write from it; ask for more only when you need it.
+   threads and who has been absent for five chapters, what the book already uses too often, how the
+   last chapter ended, and this chapter's row last. Write from it; ask for more only when you need
+   it: `lfm book next --show <name>` prints what the plan and the ledger hold on one name.
 2. In your notes, write the obvious version of this chapter in two lines. Then two versions only this
    book's cast, world or research could produce. Write the one that is not obvious.
 3. Write the chapter whole, scene by scene, `# <the row's title>` first, into its file. What readers
