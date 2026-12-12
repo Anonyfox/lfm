@@ -2237,7 +2237,7 @@ unavailable.
 | Archive | Holds |
 | --- | --- |
 | Go c-archive | esbuild, and nothing else. (`lfm check <url>` fetches in OCaml, see below: amended 2026-12-07 with the owner.) |
-| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2. Planned, not linked yet (`native/rust/Cargo.toml`): lopdf, Formualizer, rdocx, BLAKE3 |
+| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Planned, not linked yet (`native/rust/Cargo.toml`): lopdf, Formualizer, rdocx, BLAKE3 |
 | C, built with the archives | quickjs-ng (by rquickjs). Planned, not linked yet: libxml2 |
 
 **Selection: the best result first, the licence second.** A library is chosen because it is genuinely
@@ -3302,8 +3302,10 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
          (`Style.compute`, scripts stripped, five runs per page, ten interleaved rounds on a loaded
          machine) went from a median 774.8 to 667.9 ms a round (−13.8 %, 9 of 10 rounds faster),
          every page faster (−0.8 to −20 %);
-       - better scaling across cores (3.8× on 10). mimalloc gave about 20 % and was not
-         adopted without the owner's approval of the dependency.
+       - better scaling across cores (3.8× on 10). mimalloc gave about 20 % on styling
+         alone; adopted 2026-12-12 with the owner's approval as Rust's global allocator. A whole
+         cold 150-page compile: 937 → 858 ms (−8.4 %, faster in 9 of 10 interleaved rounds at load
+         7–10), warm unchanged within noise, peak memory 291 → 324 MB.
    - **Stylo vendored too, for `prefers-reduced-motion`.**
      - Servo's Stylo lacks the media feature, so every `@media (prefers-reduced-motion: …)` rule
        was dropped. A page that animates only under `no-preference`, the common pattern, got

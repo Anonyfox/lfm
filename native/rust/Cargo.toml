@@ -12,6 +12,9 @@ crate-type = ["staticlib"]
 path = "src/lib.rs"
 
 [dependencies]
+# Rust's allocator (owner's approval 2026-12-12): Stylo, Taffy and the encoders allocate in many
+# small pieces from every core; mimalloc's per-thread heaps measured about 20 % on styling.
+mimalloc = { version = "0.1", default-features = false }
 # The style model (6.5): Blitz's Stylo cascade and Taffy layout, without system fonts. blitz-dom is
 # vendored with lfm's patches (vendor/blitz-dom, each to be offered upstream).
 blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["floats", "complex-scripts", "woff", "svg", "text-transform-icu", "writing-mode"] }
