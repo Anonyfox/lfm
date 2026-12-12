@@ -2,6 +2,23 @@
     labels, and which elements take keyboard focus. A focused static computation of the accessible
     name, not the whole algorithm. *)
 
+val role_spec : string -> Lighthouse_data.role option
+(** A role as axe-core defines it (Lighthouse_data): the one table of roles every check reads. *)
+
+val attr_spec : string -> Lighthouse_data.attr option
+(** An ARIA attribute as axe-core defines it. *)
+
+val aria_role : string -> bool
+(** A role axe-core knows that is not abstract. *)
+
+val axe_explicit_role : Dom.t -> int -> string option
+(** The explicit role as axe reads [role]: the first lowercased, space-separated token that
+    {!aria_role} knows. *)
+
+val axe_implicit_role : Dom.t -> int -> string
+(** The role HTML gives the element as axe maps it (HTML-AAM): [generic] for generic elements, a
+    form or section named by attribute only. *)
+
 val role : Dom.t -> int -> string
 (** The first known ARIA role in [role], or [""]. *)
 

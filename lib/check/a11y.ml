@@ -12,19 +12,40 @@ let set l =
   List.iter (fun w -> Hashtbl.replace t w ()) l;
   Hashtbl.mem t
 
-(* ARIA 1.2 concrete roles and the newer document roles. Unknown tokens are skipped: the first
-   known one is the element's role, as browsers fall back. *)
+(* ── Roles: axe-core's table (Lighthouse_data), the one source of what roles exist ── *)
+
+let role_specs =
+  let t = Hashtbl.create 160 in
+  List.iter (fun (r : Lighthouse_data.role) -> Hashtbl.replace t r.name r) Lighthouse_data.roles;
+  t
+
+let attr_specs =
+  let t = Hashtbl.create 64 in
+  List.iter (fun (a : Lighthouse_data.attr) -> Hashtbl.replace t a.aname a) Lighthouse_data.attrs;
+  t
+
+let role_spec r = Hashtbl.find_opt role_specs r
+let attr_spec k = Hashtbl.find_opt attr_specs k
+
+let aria_role r =
+  match Hashtbl.find_opt role_specs r with Some x -> x.kind <> "abstract" | None -> false
+
+(* The roles the a11y rules recognise: ARIA 1.2's concrete roles as browsers ship them, which is
+   axe's table without the DPUB and Graphics modules, ARIA 1.3's drafts (image, mark,
+   sectionheader, sectionfooter) and axe's own text; plus generic, which axe leaves out. Unknown
+   tokens are skipped: the first known one is the element's role, as browsers fall back. *)
 let known_role =
-  set
-    (words
-       "alert alertdialog application article banner blockquote button caption cell checkbox code \
-        columnheader combobox comment complementary contentinfo definition deletion dialog \
-        directory document emphasis feed figure form generic grid gridcell group heading img \
-        insertion link list listbox listitem log main marquee math menu menubar menuitem \
-        menuitemcheckbox menuitemradio meter navigation none note option paragraph presentation \
-        progressbar radio radiogroup region row rowgroup rowheader scrollbar search searchbox \
-        separator slider spinbutton status strong subscript suggestion superscript switch tab \
-        table tablist tabpanel term textbox time timer toolbar tooltip tree treegrid treeitem")
+  let t = Hashtbl.create 96 in
+  Hashtbl.replace t "generic" ();
+  Hashtbl.iter
+    (fun r _ ->
+      if
+        aria_role r
+        && (not (String.starts_with ~prefix:"doc-" r || String.starts_with ~prefix:"graphics-" r))
+        && not (List.mem r [ "image"; "mark"; "sectionheader"; "sectionfooter"; "text" ])
+      then Hashtbl.replace t r ())
+    role_specs;
+  Hashtbl.mem t
 
 (* Roles named by their content, roles that need a name, roles a keyboard user operates alone. *)
 let content_named =
@@ -47,6 +68,97 @@ let role d i =
   match Dom.attr d i "role" with
   | None -> ""
   | Some r -> ( match List.find_opt known_role (words r) with Some r -> r | None -> "")
+
+(* ── Roles as axe-core reads them, for Lighthouse's audits ── *)
+
+let lower s = String.lowercase_ascii (String.trim s)
+let attr_or_empty d i k = Option.value ~default:"" (Dom.attr d i k)
+
+(* The explicit role: the first space-separated token, lowercased, that names a role. *)
+let axe_explicit_role d i =
+  List.find_opt aria_role
+    (String.split_on_char ' ' (lower (attr_or_empty d i "role")) |> List.filter (( <> ) ""))
+
+(* The role HTML gives an element (HTML-AAM, as axe maps it). *)
+let axe_implicit_role d i =
+  let has = Dom.has d i in
+  let in_scoped i =
+    let rec up p =
+      p >= 0
+      && (List.mem (Dom.name d p) [ "article"; "aside"; "main"; "nav"; "section" ]
+         || up (Dom.parent d p))
+    in
+    up (Dom.parent d i)
+  in
+  match Dom.name d i with
+  | "a" | "area" -> if has "href" then "link" else "generic"
+  | "article" -> "article"
+  | "aside" -> "complementary"
+  | "blockquote" -> "blockquote"
+  | "button" -> "button"
+  | "caption" -> "caption"
+  | "code" -> "code"
+  | "datalist" -> "listbox"
+  | "dd" -> "definition"
+  | "del" -> "deletion"
+  | "details" -> "group"
+  | "dfn" -> "term"
+  | "dialog" -> "dialog"
+  | "dt" -> "term"
+  | "em" -> "emphasis"
+  | "fieldset" -> "group"
+  | "figure" -> "figure"
+  | "footer" -> if in_scoped i then "generic" else "contentinfo"
+  | "form" -> if has "aria-label" || has "aria-labelledby" || has "title" then "form" else ""
+  | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" -> "heading"
+  | "header" -> if in_scoped i then "generic" else "banner"
+  | "hr" -> "separator"
+  | "html" -> "document"
+  | "img" -> if Dom.attr d i "alt" = Some "" then "presentation" else "img"
+  | "input" -> (
+      match lower (attr_or_empty d i "type") with
+      | "button" | "image" | "reset" | "submit" -> "button"
+      | "checkbox" -> "checkbox"
+      | "radio" -> "radio"
+      | "range" -> "slider"
+      | "number" -> "spinbutton"
+      | "search" -> if has "list" then "combobox" else "searchbox"
+      | "" | "text" | "email" | "tel" | "url" -> if has "list" then "combobox" else "textbox"
+      | _ -> "")
+  | "ins" -> "insertion"
+  | "li" -> "listitem"
+  | "main" -> "main"
+  | "math" -> "math"
+  | "menu" | "ol" | "ul" -> "list"
+  | "meter" -> "meter"
+  | "nav" -> "navigation"
+  | "optgroup" -> "group"
+  | "option" -> "option"
+  | "output" -> "status"
+  | "p" -> "paragraph"
+  | "progress" -> "progressbar"
+  | "search" -> "search"
+  | "section" ->
+      if has "aria-label" || has "aria-labelledby" || has "title" then "region" else "generic"
+  | "select" ->
+      if
+        has "multiple"
+        || match int_of_string_opt (attr_or_empty d i "size") with Some n -> n > 1 | None -> false
+      then "listbox"
+      else "combobox"
+  | "strong" -> "strong"
+  | "sub" -> "subscript"
+  | "sup" -> "superscript"
+  | "table" -> "table"
+  | "tbody" | "tfoot" | "thead" -> "rowgroup"
+  | "td" -> "cell"
+  | "textarea" -> "textbox"
+  | "th" -> "columnheader"
+  | "time" -> "time"
+  | "tr" -> "row"
+  | "b" | "bdi" | "bdo" | "data" | "div" | "i" | "pre" | "q" | "samp" | "small" | "span" | "u" ->
+      "generic"
+  | _ -> ""
 
 (* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
 let t_a = Tag.v "a"
@@ -318,60 +430,23 @@ let tabbable d i =
            let rec up p = p < 0 || ((not (Dom.has d p "contenteditable")) && up (Dom.parent d p)) in
            up (Dom.parent d i)
 
+(* The elements whose implicit role the browser view names; the rest it leaves generic. *)
+let browser_mapped =
+  set
+    (words
+       "a area button h1 h2 h3 h4 h5 h6 img input select textarea nav main aside search header \
+        footer ul ol menu li table dialog details fieldset article figure blockquote p hr progress \
+        meter option output")
+
 (* The role an element has without a [role] attribute, as browsers map HTML to the accessibility
-   tree (HTML-AAM), for the elements a page's reader meets; [""] for a generic one. *)
+   tree (HTML-AAM), for the elements a page's reader meets: axe's mapping, with a form or section a
+   region only when it has an accessible name; [""] for a generic one. *)
 let implicit_role c i =
   let d = Ctx.dom c in
-  let named () = accessible_name c i <> "" in
-  let rec within names p =
-    p >= 0 && (List.mem (Dom.name d p) names || within names (Dom.parent d p))
-  in
-  let sectioning = [ "article"; "aside"; "main"; "nav"; "section" ] in
   match Dom.name d i with
-  | "a" | "area" -> if Dom.has d i "href" then "link" else ""
-  | "button" -> "button"
-  | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" -> "heading"
-  | "img" -> if Dom.attr d i "alt" = Some "" then "presentation" else "img"
-  | "input" -> (
-      match input_type d i with
-      | "button" | "submit" | "reset" | "image" -> "button"
-      | "checkbox" -> "checkbox"
-      | "radio" -> "radio"
-      | "range" -> "slider"
-      | "number" -> "spinbutton"
-      | ("" | "text" | "email" | "tel" | "url" | "search") when Dom.has d i "list" -> "combobox"
-      | "search" -> "searchbox"
-      | "" | "text" | "email" | "tel" | "url" -> "textbox"
-      | _ -> "")
-  | "select" ->
-      if
-        Dom.has d i "multiple"
-        || Option.bind (Dom.attr d i "size") int_of_string_opt |> Option.value ~default:0 > 1
-      then "listbox"
-      else "combobox"
-  | "textarea" -> "textbox"
-  | "nav" -> "navigation"
-  | "main" -> "main"
-  | "aside" -> "complementary"
-  | "search" -> "search"
-  | "header" -> if within sectioning (Dom.parent d i) then "" else "banner"
-  | "footer" -> if within sectioning (Dom.parent d i) then "" else "contentinfo"
-  | "form" -> if named () then "form" else ""
-  | "section" -> if named () then "region" else ""
-  | "ul" | "ol" | "menu" -> "list"
-  | "li" -> "listitem"
-  | "table" -> "table"
-  | "dialog" -> "dialog"
-  | "details" | "fieldset" -> "group"
-  | "article" -> "article"
-  | "figure" -> "figure"
-  | "blockquote" -> "blockquote"
-  | "p" -> "paragraph"
-  | "hr" -> "separator"
-  | "progress" -> "progressbar"
-  | "meter" -> "meter"
-  | "option" -> "option"
-  | "output" -> "status"
+  | "form" -> if accessible_name c i <> "" then "form" else ""
+  | "section" -> if accessible_name c i <> "" then "region" else ""
+  | n when browser_mapped n -> ( match axe_implicit_role d i with "generic" -> "" | r -> r)
   | _ -> ""
 
 let exposed_role c i = match role (Ctx.dom c) i with "" -> implicit_role c i | r -> r
@@ -422,3 +497,12 @@ let%test "roles as browsers expose them: implicit by element and context, explic
           "h2:heading";
         ]
   | _ -> false
+
+let%test
+    "one role table, read two ways: browsers' ARIA 1.2 roles for the rules, axe's for Lighthouse" =
+  known_role "button" && aria_role "button" && known_role "generic"
+  && (not (aria_role "generic"))
+  && aria_role "doc-chapter"
+  && (not (known_role "doc-chapter"))
+  && (not (aria_role "widget"))
+  && not (known_role "widget")

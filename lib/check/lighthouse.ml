@@ -128,109 +128,7 @@ let by_name_fact =
 
 let elements c = Ctx.Fact.get c elements_fact
 let named c n = Option.value ~default:[] (Hashtbl.find_opt (Ctx.Fact.get c by_name_fact) n)
-let role_table = Hashtbl.create 160
-
-let () =
-  List.iter
-    (fun (r : Lighthouse_data.role) -> Hashtbl.replace role_table r.name r)
-    Lighthouse_data.roles
-
-let attr_table = Hashtbl.create 64
-
-let () =
-  List.iter
-    (fun (a : Lighthouse_data.attr) -> Hashtbl.replace attr_table a.aname a)
-    Lighthouse_data.attrs
-
-let known_role r =
-  match Hashtbl.find_opt role_table r with Some x -> x.kind <> "abstract" | None -> false
-
-(* The explicit role: the first token that names a role. *)
-let explicit d i =
-  List.find_opt known_role
-    (String.split_on_char ' ' (lower (attr d i "role")) |> List.filter (( <> ) ""))
-
-(* The role HTML gives an element (HTML-AAM, as axe maps it). *)
-let implicit d i =
-  let in_scoped i =
-    let rec up p =
-      p >= 0
-      && (List.mem (Dom.name d p) [ "article"; "aside"; "main"; "nav"; "section" ]
-         || up (Dom.parent d p))
-    in
-    up (Dom.parent d i)
-  in
-  match Dom.name d i with
-  | "a" | "area" -> if has d i "href" then "link" else "generic"
-  | "article" -> "article"
-  | "aside" -> "complementary"
-  | "blockquote" -> "blockquote"
-  | "button" -> "button"
-  | "caption" -> "caption"
-  | "code" -> "code"
-  | "datalist" -> "listbox"
-  | "dd" -> "definition"
-  | "del" -> "deletion"
-  | "details" -> "group"
-  | "dfn" -> "term"
-  | "dialog" -> "dialog"
-  | "dt" -> "term"
-  | "em" -> "emphasis"
-  | "fieldset" -> "group"
-  | "figure" -> "figure"
-  | "footer" -> if in_scoped i then "generic" else "contentinfo"
-  | "form" ->
-      if has d i "aria-label" || has d i "aria-labelledby" || has d i "title" then "form" else ""
-  | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" -> "heading"
-  | "header" -> if in_scoped i then "generic" else "banner"
-  | "hr" -> "separator"
-  | "html" -> "document"
-  | "img" -> if Dom.attr d i "alt" = Some "" then "presentation" else "img"
-  | "input" -> (
-      match lower (attr d i "type") with
-      | "button" | "image" | "reset" | "submit" -> "button"
-      | "checkbox" -> "checkbox"
-      | "radio" -> "radio"
-      | "range" -> "slider"
-      | "number" -> "spinbutton"
-      | "search" -> if has d i "list" then "combobox" else "searchbox"
-      | "" | "text" | "email" | "tel" | "url" -> if has d i "list" then "combobox" else "textbox"
-      | _ -> "")
-  | "ins" -> "insertion"
-  | "li" -> "listitem"
-  | "main" -> "main"
-  | "math" -> "math"
-  | "menu" | "ol" | "ul" -> "list"
-  | "meter" -> "meter"
-  | "nav" -> "navigation"
-  | "optgroup" -> "group"
-  | "option" -> "option"
-  | "output" -> "status"
-  | "p" -> "paragraph"
-  | "progress" -> "progressbar"
-  | "search" -> "search"
-  | "section" ->
-      if has d i "aria-label" || has d i "aria-labelledby" || has d i "title" then "region"
-      else "generic"
-  | "select" ->
-      if
-        has d i "multiple"
-        || match int_of_string_opt (attr d i "size") with Some n -> n > 1 | None -> false
-      then "listbox"
-      else "combobox"
-  | "strong" -> "strong"
-  | "sub" -> "subscript"
-  | "sup" -> "superscript"
-  | "table" -> "table"
-  | "tbody" | "tfoot" | "thead" -> "rowgroup"
-  | "td" -> "cell"
-  | "textarea" -> "textbox"
-  | "th" -> "columnheader"
-  | "time" -> "time"
-  | "tr" -> "row"
-  | "b" | "bdi" | "bdo" | "data" | "div" | "i" | "pre" | "q" | "samp" | "small" | "span" | "u" ->
-      "generic"
-  | _ -> ""
+let explicit = A11y.axe_explicit_role
 
 (* Each element's role, worked out once per page: the audits ask for it again and again. *)
 let roles_fact = Ctx.Fact.v "lighthouse.roles" (fun c -> Array.make (Dom.length (Ctx.dom c)) None)
@@ -241,7 +139,7 @@ let role c i =
   | Some r -> r
   | None ->
       let d = Ctx.dom c in
-      let r = match explicit d i with Some r -> r | None -> implicit d i in
+      let r = match explicit d i with Some r -> r | None -> A11y.axe_implicit_role d i in
       known.(i) <- Some r;
       r
 
@@ -362,13 +260,13 @@ let accessibility : audit list =
           (fun i ->
             let r = role c i in
             let allowed =
-              match Hashtbl.find_opt role_table r with
+              match A11y.role_spec r with
               | Some x -> x.allowed_attrs @ x.required_attrs
               | None -> []
             in
             List.find_map
               (fun (k, _) ->
-                match Hashtbl.find_opt attr_table k with
+                match A11y.attr_spec k with
                 | Some x when (not x.global) && not (List.mem k allowed) ->
                     el i (Printf.sprintf "%s is not allowed on role %s" k (if r = "" then "none" else r))
                 | _ -> None)
@@ -391,7 +289,7 @@ let accessibility : audit list =
           (List.filter (fun i -> explicit d i <> None) (elements c))
           (fun i ->
             match explicit d i with
-            | Some r when (Hashtbl.find role_table r).deprecated -> el i ("the role " ^ r ^ " is deprecated")
+            | Some r when (Option.get (A11y.role_spec r)).deprecated -> el i ("the role " ^ r ^ " is deprecated")
             | _ -> None));
     a "aria-dialog-name" 7. "Elements with role=\"dialog\" or role=\"alertdialog\" have accessible names"
       "Name the dialog with aria-label or aria-labelledby." (named_role [ "dialog"; "alertdialog" ] "accessible name");
@@ -424,7 +322,7 @@ let accessibility : audit list =
         judge_each
           (List.filter (fun i -> aria_attrs d i <> []) (elements c))
           (fun i ->
-            match Hashtbl.find_opt role_table (role c i) with
+            match A11y.role_spec (role c i) with
             | Some r ->
                 List.find_map
                   (fun (k, v) ->
@@ -438,7 +336,7 @@ let accessibility : audit list =
         judge_each
           (List.filter (fun i -> explicit d i <> None) (elements c))
           (fun i ->
-            let r = Hashtbl.find role_table (Option.get (explicit d i)) in
+            let r = Option.get (A11y.role_spec (Option.get (explicit d i))) in
             List.find_map
               (fun k -> if not (has d i k) then el i (Printf.sprintf "role %s needs %s" r.name k) else None)
               r.required_attrs));
@@ -447,10 +345,10 @@ let accessibility : audit list =
         let d = Ctx.dom c in
         judge_each
           (List.filter
-             (fun i -> match explicit d i with Some r -> (Hashtbl.find role_table r).required_owned <> [] | None -> false)
+             (fun i -> match explicit d i with Some r -> (Option.get (A11y.role_spec r)).required_owned <> [] | None -> false)
              (elements c))
           (fun i ->
-            let r = Hashtbl.find role_table (Option.get (explicit d i)) in
+            let r = Option.get (A11y.role_spec (Option.get (explicit d i))) in
             if lower (attr d i "aria-busy") = "true" then None
             else
               let kids = owned c d i in
@@ -458,7 +356,7 @@ let accessibility : audit list =
               else
                 let fits k =
                   List.mem (role c k) r.required_owned
-                  || (match Hashtbl.find_opt role_table (role c k) with Some x -> List.mem r.name x.required_context | None -> false)
+                  || (match A11y.role_spec (role c k) with Some x -> List.mem r.name x.required_context | None -> false)
                 in
                 match List.find_opt (fun k -> not (fits k)) kids with
                 | Some k -> el k (Printf.sprintf "%s may not be inside role %s" (Dom.label d k) r.name)
@@ -468,10 +366,10 @@ let accessibility : audit list =
         let d = Ctx.dom c in
         judge_each
           (List.filter
-             (fun i -> match explicit d i with Some r -> (Hashtbl.find role_table r).required_context <> [] | None -> false)
+             (fun i -> match explicit d i with Some r -> (Option.get (A11y.role_spec r)).required_context <> [] | None -> false)
              (elements c))
           (fun i ->
-            let r = Hashtbl.find role_table (Option.get (explicit d i)) in
+            let r = Option.get (A11y.role_spec (Option.get (explicit d i))) in
             let rec up p =
               if p < 0 then None
               else match role c p with "" | "generic" | "none" | "presentation" -> up (Dom.parent d p) | x -> Some x
@@ -507,7 +405,7 @@ let accessibility : audit list =
           (fun i ->
             List.find_map
               (fun (k, v) ->
-                match Hashtbl.find_opt attr_table k with
+                match A11y.attr_spec k with
                 | Some x when not (value_ok c x v) -> el i (Printf.sprintf "%s=\"%s\" is not a valid value" k v)
                 | _ -> None)
               (aria_attrs d i)));
@@ -517,7 +415,7 @@ let accessibility : audit list =
           (List.filter (fun i -> aria_attrs d i <> []) (elements c))
           (fun i ->
             List.find_map
-              (fun (k, _) -> if Hashtbl.mem attr_table k then None else el i (k ^ " is not an ARIA attribute"))
+              (fun (k, _) -> if A11y.attr_spec k <> None then None else el i (k ^ " is not an ARIA attribute"))
               (aria_attrs d i)));
     a "button-name" 10. "Buttons have an accessible name" "Give each button visible text or an aria-label." (fun c ->
         let d = Ctx.dom c in
@@ -800,7 +698,7 @@ let accessibility : audit list =
       "Drop the presentational role, or the focusability and ARIA attributes." (fun c ->
         let d = Ctx.dom c in
         judge_each (List.filter (fun i -> List.mem (lower (attr d i "role")) [ "none"; "presentation" ]) (elements c)) (fun i ->
-            let global = List.exists (fun (k, _) -> match Hashtbl.find_opt attr_table k with Some x -> x.global | None -> false) (aria_attrs d i) in
+            let global = List.exists (fun (k, _) -> match A11y.attr_spec k with Some x -> x.global | None -> false) (aria_attrs d i) in
             if A11y.tabbable d i || global then el i (Dom.label d i ^ " is presentational but focusable or named") else None));
     a "svg-img-alt" 1. "Elements with an img role have an alternative text" "Name the SVG (a <title> or aria-label)." (fun c ->
         let d = Ctx.dom c in
