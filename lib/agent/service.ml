@@ -34,6 +34,18 @@ let record project ~digest ~ms (s : C.summary) =
         | Some (`Page b) -> Lfm_compile.Brief.phase_name b.phase
         | Some (`Deliverable kind) -> kind
         | None -> "");
+      scores =
+        List.map
+          (fun (p : Lfm_compile.Build.scored) ->
+            {
+              Verdict.path = p.path;
+              intensity = p.intensity;
+              performance = p.scores.performance;
+              accessibility = p.scores.accessibility;
+              best_practices = p.scores.best_practices;
+              seo = p.scores.seo;
+            })
+          s.scored;
     }
   in
   let root = State.root project in
@@ -111,6 +123,7 @@ let judge ?par ?on_wait ?wait ?fresh root =
             next = "fix the first error above and compile again";
             progress = "";
             unfinished = "";
+            scores = [];
           },
           `Compiled )
 
@@ -119,9 +132,9 @@ let judge ?par ?on_wait ?wait ?fresh root =
 (* A one-page site with its own state folder. *)
 let%fixture site f =
   Testsite.with_state @@ fun d ->
-  match Lfm_compile.Compile.projects [ Testsite.site d ] with
-  | [ Ok project ] -> f project
-  | _ -> false
+  match Lfm_site.Discover.discover Lfm_compile.Project.fs (Testsite.site d) with
+  | Ok project -> f project
+  | Error _ -> false
 
 let%test "a lock held past the wait: an error, and no verdict stored for the sources" =
   site @@ fun project ->
@@ -156,6 +169,11 @@ let%test
   match held with
   | Ok (s, other) -> (
       match Domain.join other with
-      | Ok (v, `Stored) -> s.findings = v.findings && Verdict.errors v = 0
+      | Ok (v, `Stored) ->
+          s.findings = v.findings
+          && Verdict.errors v = 0
+          && List.map (fun (p : Verdict.score) -> (p.path, p.intensity)) v.scores
+             = [ ("/", Lfm_base.Intensity.Restrained) ]
+          && List.for_all (fun (p : Verdict.score) -> p.seo <> None) v.scores
       | _ -> false)
   | Error _ -> false

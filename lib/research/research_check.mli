@@ -3,10 +3,6 @@
     where they are; the minimums, the balance rules and the summary judge the research a page stands
     on: its site's layer and its own together. *)
 
-val format : Lfm_base.Rule.t
-val substance : Lfm_base.Rule.t
-val balance : Lfm_base.Rule.t
-
 type layer = {
   layer : Research.layer;
   dir : string;  (** The folder of the files, as findings name it. *)

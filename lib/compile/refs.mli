@@ -14,9 +14,6 @@ val append_to :
 (** [append_to name extra tree]: [extra] appended to the first element called [name]; [false] when
     there is none. *)
 
-val attr : (string * string option) list -> string -> string option
-(** An attribute's value; [None] when absent or boolean. *)
-
 val local : string -> bool
 (** A path into the project: relative, without a scheme or a template brace. *)
 

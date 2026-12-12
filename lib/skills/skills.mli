@@ -2,20 +2,11 @@
     from lfm's own constants, stamped with the version and a digest of their text, printed and
     installed where agents load skills. *)
 
-val lifecycle : string list
-
 val topics : unit -> string list
 (** Every skill's topic, in the order a project uses them. *)
 
-val data : version:string -> (string * string) list
-(** What [[.Name]] placeholders stand for. *)
-
-val fill : data:(string * string) list -> string -> (string, string) result
-(** Every [[key]] replaced; an unknown key or an unclosed placeholder is an error. *)
-
 type skill = { topic : string; name : string; description : string; text : string }
 
-val render : version:string -> string -> (skill, string) result
 val all : version:string -> skill list
 val get : version:string -> string -> skill option
 
@@ -24,8 +15,6 @@ val root : string
 
 val frontmatter : string -> (string * string, string) result
 (** A SKILL.md's name and description. *)
-
-val stamp : string -> version:string -> string
 
 (** {1 Copies on disk} *)
 
@@ -44,7 +33,6 @@ type state =
 type copy = { name : string; path : string; version : string; state : state }
 
 val state_name : state -> string
-val inspect : string -> want:string -> string * state
 
 val scan : version:string -> string -> (copy list, string) result
 (** The lfm-* skills in one skills folder; an unreadable copy is an error. *)

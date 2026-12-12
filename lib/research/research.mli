@@ -18,9 +18,6 @@ val peer_fields : string list
     independently and never collide. *)
 type layer = Page | Site
 
-val voice_prefix : layer -> string
-val peer_prefix : layer -> string
-
 (** A research ID: [V012] is a page's voice 12, [SP003] a site's peer 3. *)
 module Id : sig
   type t = private { layer : layer; kind : [ `Voice | `Peer ]; n : int  (** Above zero. *) }

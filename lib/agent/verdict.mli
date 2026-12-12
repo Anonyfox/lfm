@@ -1,6 +1,16 @@
 (** A compile's verdict (section 8): what the sources with one digest compile to, stored per digest
     in the state directory (the newest few) and announced on the event stream. *)
 
+type score = {
+  path : string;  (** The page's path, ["/pricing"]. *)
+  intensity : Lfm_base.Intensity.t;
+  performance : int option;  (** Lighthouse's four scores, 0–100; [None] where not judged. *)
+  accessibility : int option;
+  best_practices : int option;
+  seo : int option;
+}
+(** A page as /_dev/ lists it. *)
+
 type t = {
   digest : string;  (** The sources it is the verdict of. *)
   pages : int;
@@ -13,12 +23,11 @@ type t = {
   unfinished : string;
       (** The earliest phase a page is still in (research, design, implementation), or [""] once
           every page is built: the Stop gate holds a turn to it. *)
+  scores : score list;  (** Each page compiled, with its Lighthouse scores and intensity. *)
 }
 
 val errors : t -> int
 val warnings : t -> int
-val to_json : t -> Lfm_base.Json.t
-val of_json : Lfm_base.Json.t -> t option
 
 val find : string -> string -> t option
 (** [find root digest]: the stored verdict of those sources, if any. *)

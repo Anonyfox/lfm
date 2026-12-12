@@ -10,12 +10,8 @@
   tls
   tls-eio
   ca-certs
-  x509
   domain-name
-  mirage-crypto-rng
-  mirage-crypto-rng.unix
-  fennec_hunt_prop
-  lfm_testkit)
+  mirage-crypto-rng.unix)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

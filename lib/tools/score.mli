@@ -22,7 +22,3 @@ val run :
     [tools.score] error for each score below [min]. With [lhr_out], one report goes to stdout (or
     the [out] file), several into the [out] folder as Lighthouse CI names them
     ([lhr-<ms>-<n>.json]). *)
-
-val lhr :
-  version:string -> fetch_time:float -> url:string -> Lfm_check.Lighthouse.scores -> Lfm_base.Json.t
-(** Lighthouse's report JSON (LHR) for one page. *)

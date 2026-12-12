@@ -84,7 +84,6 @@ val lhr : flag
 val css : flag
 val inline : flag
 val widths : flag
-val named_widths : flag
 val after : flag
 val scroll : flag
 val dark : flag

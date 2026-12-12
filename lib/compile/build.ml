@@ -14,6 +14,8 @@ type deliverable = {
   step : string option;
 }
 
+type scored = { path : string; intensity : Intensity.t; scores : Lfm_check.Lighthouse.scores }
+
 type result = {
   pages : int;
   deliverables : deliverable list;
@@ -25,8 +27,10 @@ type result = {
   briefs : Brief.page list;
   verified : int;
   hinted : int;
+  sized : int;
   critical : int;
   lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+  scored : scored list;
   images : Media.stats;
 }
 
@@ -784,9 +788,19 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     verified = fresh;
     images = assets.images;
     hinted = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.hinted) 0 verified;
+    sized = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.sized) 0 verified;
     critical = List.length (List.filter (fun (_, (v : Verified.t)) -> v.critical) verified);
     lighthouse =
       List.map (fun (_, (v : Verified.t)) -> Lfm_check.Site.lighthouse v.summary) verified;
+    scored =
+      List.map2
+        (fun ((p : Discover.page), _, _) (_, (v : Verified.t)) ->
+          {
+            path = p.path;
+            intensity = (settings (template p)).intensity;
+            scores = snd (Lfm_check.Site.lighthouse v.summary);
+          })
+        shipped verified;
   }
 
 (* ── The result never depends on scheduling ── *)
@@ -1326,6 +1340,61 @@ let%test
              | Link _ | Copy _ -> false)
            r.outputs
   | None -> false
+
+let%test
+    "an unsized image gets its file's size, the report counts it, and a fresh compile ships the \
+     same bytes [budget 600ms: two compiles]" =
+  Lfm_testkit.with_temp_dir "lfm-sized" @@ fun root ->
+  let png =
+    Option.get
+      (Base64.decode
+         "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAaElEQVR4nNXOQREAIAzAsFJJaEIsshCxB9coyLpnUyZxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEufvwNQDZ/IBvpuR8cQAAAAASUVORK5CYII=")
+  in
+  List.iter
+    (fun (rel, s) -> Fs.write_atomic (Filename.concat root rel) (canonical rel s))
+    [
+      ( "lfm.json",
+        {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","assets":"efficient"}|}
+      );
+      ("a.png", png);
+      ( "page.html",
+        {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body><main><h1>T</h1><img src="a.png" alt="Unsized"><img src="a.png" alt="Half" width="64"></main></body></html>|}
+      );
+    ];
+  let run () =
+    match Lfm_site.Discover.discover Project.fs root with
+    | Ok p -> Some (compile p)
+    | Error _ -> None
+  in
+  let pages (r : result) =
+    List.filter_map
+      (fun (o : Output.t) ->
+        match o.body with Bytes b -> Some (o.path, b) | Link _ | Copy _ -> None)
+      r.outputs
+  in
+  match run () with
+  | None -> false
+  | Some first -> (
+      Verified.forget ~scope:root;
+      match run () with
+      | None -> false
+      | Some again ->
+          (* The metrics simulate the load that ships: the sized image shifts nothing. *)
+          let named id =
+            List.filter (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = id) first.findings
+          in
+          first.sized = 1 && again.sized = 1
+          && pages first = pages again
+          && List.length (named "perf.images") = 1
+          && (not
+                (List.exists
+                   (fun (d : Diagnostic.t) -> String.starts_with ~prefix:"CLS" d.message)
+                   first.findings))
+          && List.exists
+               (fun (_, b) ->
+                 Text.contains b {|alt=Unsized width=64 height=48|}
+                 && Text.contains b {|alt=Half width=64>|})
+               (pages first))
 
 let%test
     "a blocking stylesheet ships its first screen's rules inline, verified [budget 600ms: one \

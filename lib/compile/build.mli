@@ -19,6 +19,13 @@ type deliverable = {
   step : string option;  (** Its own next step, when it has one: a book's next chapter. *)
 }
 
+type scored = {
+  path : string;  (** The page's path, ["/pricing"]. *)
+  intensity : Lfm_base.Intensity.t;  (** Its effective intensity (section 14). *)
+  scores : Lfm_check.Lighthouse.scores;
+}
+(** A page verified, as /_dev/ lists it. *)
+
 type result = {
   pages : int;  (** Pages compiled: the ones in scope. *)
   deliverables : deliverable list;  (** Each deliverable built for those pages (6.6). *)
@@ -38,11 +45,15 @@ type result = {
   hinted : int;
       (** Images given loading hints from where they render (lazy below the first screen, a high
           fetch priority for the phone's largest first image), in the pages verified now. *)
+  sized : int;
+      (** Images given the width and height of the file they show, where that changes no layout
+          ({!Sizes}). *)
   critical : int;
       (** Pages whose blocking stylesheets were split, their first screen's rules inline
           ({!Critical_css}). *)
   lighthouse : (string * Lfm_check.Lighthouse.scores) list;
       (** Each page in scope with its Lighthouse scores (6.5), in page order. *)
+  scored : scored list;  (** The same pages by their path, with their intensity. *)
   images : Media.stats;
       (** The image cache, the entries this build used (swept after a full publish, 6.3), and the
           encode work (6.4). *)

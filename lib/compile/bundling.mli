@@ -7,9 +7,6 @@ type mode =
 
 val of_config : Lfm_site.Config.t option -> mode
 
-val inline_limit : int
-(** About 24 KiB raw per inlined item in [Dynamic]. *)
-
 val document_target : int
 (** About 256 KiB: above it, [Dynamic] moves the largest inlined items out. *)
 

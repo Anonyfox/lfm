@@ -1,8 +1,5 @@
 (** The document head's sharing and icon tags, read and written as plain text. *)
 
-val key : Lfm_html.Html.Attr.t -> string option
-(** A [<meta>]'s property, else its name, lowercase. *)
-
 val metas : Lfm_html.Html.node list -> (string, string) Hashtbl.t
 (** Every [<meta>]'s content by key; the first wins. *)
 

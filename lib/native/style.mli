@@ -22,10 +22,6 @@ type doc
 val viewports : (int * int) list
 (** Phone, tablet and desktop: 390×844, 768×1024, 1440×900. *)
 
-val variants : int
-(** Each viewport in light (0 to 2), then each in dark (3 to 5), then the phone in light with
-    reduced motion requested (6). *)
-
 val relayout : string list
 (** What makes the browser lay the page out again on every frame an animation or transition changes
     it: sizes, positions, spacing, border widths and text metrics, shorthands with their longhands.

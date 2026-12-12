@@ -24,7 +24,6 @@ type t = {
 
 (** {1 The kit} *)
 
-val getenv : string -> string option
 val home : unit -> string
 
 val with_home : string -> (unit -> 'a) -> 'a
@@ -51,13 +50,6 @@ val timeout : int
     seconds or milliseconds) or flat (Cursor). *)
 type shape = Nested of { timeout : int } | Flat
 
-val install_hooks :
-  shape -> harness_id:string -> path:string -> (string * string option * string) list -> result
-(** Our entries [(event, matcher, command)] in a hooks file of this shape, everything else kept. A
-    file that is not a JSON object, or whose hooks are not as the shape says, is left alone. *)
-
-val uninstall_json : harness_id:string -> path:string -> result
-val has_marker : string -> bool
 val install_script : harness_id:string -> path:string -> command:string -> result
 val uninstall_script : harness_id:string -> path:string -> result
 val result : string -> string -> bool -> string -> result
