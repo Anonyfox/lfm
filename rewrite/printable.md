@@ -226,7 +226,8 @@ Rules: `deliver.path` and `deliver.leak` (errors), `deliver.listing` and `delive
   remains is real (text under 10 pt, a stylesheet that picks the wrong font for Arabic, ink 4.4 mm
   from the edge as in Go's own PDF, words broken without a hyphen).
 - Every check: the smallest failing case and the nearest case that must stay quiet.
-- Fuzz the template with the printable functions. Budgets in the test names.
+- Fuzz the template with the printable functions (built: generated templates calling calendar,
+  bingo, sudoku, maze, wordsearch and range render the same twice). Budgets in the test names.
 
 ## 9. Building order
 

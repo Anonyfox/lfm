@@ -1647,8 +1647,13 @@ spreadsheets stay `workbook.json`.
   - **KDP**: plain PDF 1.7, no outline or annotations, bleed from KDP's table.
   - **IngramSpark**: PDF/X-4. Krilla writes CMYK, **lopdf** adds the output intent (FOGRA39 or SWOP).
   Built so far (2026-12-12): tagged PDFs with subset, embedded fonts, a screen profile (outline,
-  links) and a plain paperback profile (no outline or links). PDF/UA-1 and PDF/A conformance, CMYK
-  and the IngramSpark profile are not built; lopdf is not linked.
+  links) and a plain paperback profile (no outline or links). Printables and the screen book are
+  validated as PDF/UA-1 by Krilla: headings carry their text as the tag's title, every PDF has an
+  outline, and a failure names what is missing (a character no font has, a link or heading without
+  text, an image without alt) under `printable.proof` or `book.epub`. The paperback stays tagged
+  only: UA-1 needs an outline, which KDP wants absent. Not built: PDF/A (PDF/A-2 needs a document
+  date, which breaks byte-identical output, and forbids the PostScript functions repeating and
+  conic gradients become), CMYK and the IngramSpark profile; lopdf is not linked.
 - **Page images** (previews, listing images) are rendered by **hayro** from the written PDF, what the
   buyer gets (`native/rust/src/pdf.rs`). hayro also renders every page for the proof, compared with
   Blitz's own painting of it with vello_cpu, which proves the file shows what was checked.
@@ -1664,6 +1669,12 @@ spreadsheets stay `workbook.json`.
 - The validator is native and keyed to EPUBCheck's message IDs (PKG, OPF, RSC, NAV, HTM, MED, ACC). It
   covers everything our writer could get wrong. epubveri's coverage matrix is the checklist; its code is
   AGPL; under section 10's selection rule it is a candidate to link if it is the best validator. Apple, Kobo and Google refuse files with EPUBCheck errors, so zero is the bar.
+  Built (2026-12-12, `lib/book/epub.ml`): chapter problems as RSC-007 (a missing image, a link to
+  nothing), RSC-012 (an undefined fragment) and RSC-005 (a repeated id, no chapters); the package
+  before it is zipped as PKG-006/007 (mimetype first and exact), RSC-001 (the container names the
+  OPF, every manifest item is a file), RSC-005 (unique manifest ids, one nav with a toc), OPF-049
+  (every spine idref in the manifest) and OPF-003 (no file outside the manifest). HTM, MED and ACC
+  are left to the writer, which produces only what they would check.
 
 #### Office files: our writers, four verification layers in every build
 
@@ -4415,7 +4426,7 @@ each host several libraries; C libraries build alongside them (section 10).
 | — | CSS parsing, minifying, lowering, bundling; the facts behind palette and contrast checks | Lightning CSS staticlib, with full error detail, plus its AST or a token stream for our checks | fennec |
 | Chrome: critical CSS (`release/browser.go`, `critical.js`) | First-screen CSS split | **Decided (section 6.5)**: Blitz layout at three viewports, Stylo's matched rules, verified by Blitz renders; deterministic because nothing is asynchronous. Only when CSS ships as a file and is large | Kit page FCP 1.7 → 1.2 s in Chrome; seven determinism fixes, all from async loading |
 | Chrome: runtime probe and frame-by-frame layout audit (`release/runtime.go`, `layout.go`) | Overflow, covered text, empty stretches, small text, contrast, split values, missing glyphs, first screen, reduced motion, no-JS, frames for agents | **Decided (section 6.5)**: static checks; Blitz for geometry, pixels and frames; quickjs-ng with a DOM bound to Blitz and a virtual clock for everything script-driven. All in every build | Gate: spike |
-| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (built: notes at chapter end, hypher hyphenation, contents page numbers by two passes, gutter); **Krilla** writes every PDF (tagged; PDF/UA-1, PDF/A and CMYK planned); **lopdf** adds the PDF/X-4 output intent (planned, not linked); **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
+| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (built: notes at chapter end, hypher hyphenation, contents page numbers by two passes, gutter); **Krilla** writes every PDF (tagged; PDF/UA-1 for printables and the screen book; PDF/A and CMYK planned); **lopdf** adds the PDF/X-4 output intent (planned, not linked); **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
 | Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Decided (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
 | Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, BSD-3-Clause) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
 | LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Decided (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |

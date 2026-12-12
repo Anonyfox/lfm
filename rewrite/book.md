@@ -222,8 +222,12 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
   How the book was made lives in listing.md's AI section and goes to the stores; it is never
   printed in the book. A needed disclaimer goes in `Notice:` (Book section, at most 50 words) and
   prints on the copyright page at the back.
-- `copy.machine` on nonfiction chapters, where it is calibrated. Not on fiction until its corpus covers
-  fiction.
+- `copy.machine` on nonfiction chapters, where it is calibrated: the page's AI-text estimate, one
+  finding per chapter at its strongest passage, with `lfm tools slop <chapter>` in the fix. Not on
+  fiction until its corpus covers fiction. It is an error, as on pages: the second guide trial's
+  chapters score 61 to 90 on four of six, so an agent-written guide is rewritten until it passes.
+  It costs about 200 ms of CPU on a 61,000-word book, most of it the predictability model in
+  parallel; the bench's nonfiction book (Bennett's essay) holds the while-writing budget.
 
 ### 5.3 The whole book
 - `book.ledger`: every thread opened is closed, or marked open on purpose. This is read from the
@@ -257,13 +261,15 @@ best:
 2. Promise, Change, Spark, and the Arc with this chapter's place in it.
 3. The ledger as a ladder: one line per chapter, the last two at full length.
 4. Cast and Canon for the names on stage and in the ledger's open threads.
-5. Open threads, and anyone absent for a long time.
+5. Open threads, and the cast no ledger row names in the last five chapters, with the chapter each
+   was last in (the narrator excepted).
 6. What this book already uses too often: repeated opening shapes and the most repeated phrases. Kept
    short, and named as things to avoid.
 7. The previous chapter's last 1,500 words, verbatim.
 8. This chapter's row, last.
 
-The agent may ask for more (`lfm book next --show <name>`) rather than lfm loading everything.
+The agent may ask for more (`lfm book next --show <name>`: the name's cast and canon entries and
+every ledger row that mentions it) rather than lfm loading everything.
 
 ## 7. Outputs
 
