@@ -9,38 +9,8 @@ let languages = List.sort compare (List.map fst Vectors_data.files)
 
 type table = { index : (string, int) Hashtbl.t; codes : string; offset : int; scale : float }
 
-let unbase64 s =
-  let value c =
-    match c with
-    | 'A' .. 'Z' -> Char.code c - 65
-    | 'a' .. 'z' -> Char.code c - 71
-    | '0' .. '9' -> Char.code c + 4
-    | '+' -> 62
-    | '/' -> 63
-    | _ -> 0
-  in
-  let n = String.length s in
-  let pad = if n >= 2 && s.[n - 2] = '=' then 2 else if n >= 1 && s.[n - 1] = '=' then 1 else 0 in
-  let out = Bytes.create ((n / 4 * 3) - pad) in
-  let len = Bytes.length out in
-  let i = ref 0 and o = ref 0 in
-  while !i < n do
-    let v =
-      (value s.[!i] lsl 18)
-      lor (value s.[!i + 1] lsl 12)
-      lor (value s.[!i + 2] lsl 6)
-      lor value s.[!i + 3]
-    in
-    if !o < len then Bytes.set out !o (Char.chr ((v lsr 16) land 255));
-    if !o + 1 < len then Bytes.set out (!o + 1) (Char.chr ((v lsr 8) land 255));
-    if !o + 2 < len then Bytes.set out (!o + 2) (Char.chr (v land 255));
-    i := !i + 4;
-    o := !o + 3
-  done;
-  Bytes.unsafe_to_string out
-
 let parse encoded =
-  let data = unbase64 encoded in
+  let data = Option.get (Lfm_base.Base64.decode encoded) in
   let nl = String.index data '\n' in
   match String.split_on_char ' ' (String.sub data 0 nl) with
   | [ "LFMV1"; d; n; scale ] ->
