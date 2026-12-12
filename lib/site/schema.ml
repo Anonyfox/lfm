@@ -40,6 +40,10 @@ let printable =
       ("offer", String_k);
     ]
 
+(* A book (rewrite/book.md): what the plan in its concept does not hold. Its title, kind and
+   language live in deliverables/book/concept.md. *)
+let book = Object_k [ ("author", String_k) ]
+
 (* The keys lfm itself reads by name, spelled once. *)
 module Key = struct
   let url = "url"
@@ -87,7 +91,7 @@ let spec =
       Object_k
         [
           ("printable", printable);
-          ("book", Any);
+          ("book", book);
           ("spreadsheet", Any);
           ("document", Any);
           ("deck", Any);
