@@ -62,6 +62,13 @@ let escape_text s =
 (* The named references authors type: the five lfm writes, HTML 4's Latin-1 letters and symbols,
    and its punctuation and arrows. A name outside them stays as written. *)
 
+let quoted v =
+  "\""
+  ^ Lfm_base.Text.replace_all
+      (Lfm_base.Text.replace_all v ~sub:"&" ~by:"&amp;")
+      ~sub:"\"" ~by:"&quot;"
+  ^ "\""
+
 let escaped s = Text (escape_text s)
 let source_text s = Text s
 

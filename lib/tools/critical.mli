@@ -15,12 +15,3 @@ val run :
 (** [css]: stylesheets (files or URLs) the page uses but does not link; they are linked at the end
     of its head, a file by its path from the page's folder. One page's result goes to stdout or the
     [out] file; several pages' into the [out] folder by their paths. *)
-
-val inline : base:Lfm_base.Href.t -> sheets:string list -> string -> string -> string * int
-(** [inline ~base ~sheets css html]: the page with [css] in a [<style>] before the first of
-    [sheets], each of them loaded without blocking and kept in [<noscript>]; every other byte as
-    written. Also how many links it rewrote. *)
-
-val head_links : string -> (int * int * (string * string option) list) list
-(** Each [<link>] start tag of the head: its byte span and attributes, outside comments, scripts,
-    styles, noscript and templates. *)

@@ -107,14 +107,12 @@ let head_links html =
   in
   go 0 []
 
-let quote v =
-  "\"" ^ Text.replace_all (Text.replace_all v ~sub:"&" ~by:"&amp;") ~sub:"\"" ~by:"&quot;" ^ "\""
-
 let tag attrs =
   "<link"
   ^ String.concat ""
       (List.map
-         (fun (k, v) -> match v with Some v -> " " ^ k ^ "=" ^ quote v | None -> " " ^ k)
+         (fun (k, v) ->
+           match v with Some v -> " " ^ k ^ "=" ^ Lfm_html.Html.quoted v | None -> " " ^ k)
          attrs)
   ^ ">"
 
@@ -158,7 +156,7 @@ let inline ~base ~sheets css html =
 (* A stylesheet --css names, linked at the end of the head as the page would link it. *)
 let add_link ~href html =
   let k = head_end html in
-  String.sub html 0 k ^ "<link rel=\"stylesheet\" href=" ^ quote href ^ ">"
+  String.sub html 0 k ^ "<link rel=\"stylesheet\" href=" ^ Lfm_html.Html.quoted href ^ ">"
   ^ String.sub html k (String.length html - k)
 
 (* ── The tool ── *)

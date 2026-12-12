@@ -4,9 +4,6 @@
 
 val is_url : string -> bool
 
-val stdin_text : unit -> (string, Lfm_base.Diagnostic.t list) result
-(** Stdin, at most 8 MiB. A terminal is no input: [-] there is an error, never a wait. *)
-
 val pages :
   ?origin:string ->
   ?base:string ->
@@ -27,6 +24,3 @@ type text = { name : string; kind : kind; body : string }
 val texts : string list -> text list * Lfm_base.Diagnostic.t list
 (** Each input's text, by its name's extension ([.md], [.txt], [.html]); a URL is fetched as HTML;
     [-] is stdin. The inputs that could not be read are findings; the others are read anyway. *)
-
-val locs : string -> string list
-(** Every [<loc>] of a sitemap, unescaped. *)

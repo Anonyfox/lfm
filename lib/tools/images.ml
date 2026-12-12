@@ -49,9 +49,6 @@ let sources inputs =
             ] ))
     ([], []) inputs
 
-let attr v =
-  "\"" ^ Text.replace_all (Text.replace_all v ~sub:"&" ~by:"&amp;") ~sub:"\"" ~by:"&quot;" ^ "\""
-
 let run ?width ?sizes ~out inputs =
   let t0 = Unix.gettimeofday () in
   let found, bad = sources inputs in
@@ -172,15 +169,16 @@ let run ?width ?sizes ~out inputs =
           | None -> (i.width, i.height)
         in
         Printf.sprintf "<img src=%s%s%s width=%d height=%d alt=\"\">"
-          (attr (rel src_file))
+          (Lfm_html.Html.quoted (rel src_file))
           (match cands with
           | [ _ ] -> ""
           | _ ->
               " srcset="
-              ^ attr (String.concat ", " (List.map (fun (_, d, f) -> rel f ^ " " ^ d) cands)))
+              ^ Lfm_html.Html.quoted
+                  (String.concat ", " (List.map (fun (_, d, f) -> rel f ^ " " ^ d) cands)))
           (match width with
           | Some _ -> ""
-          | None -> " sizes=" ^ attr (Option.value ~default:"100vw" sizes))
+          | None -> " sizes=" ^ Lfm_html.Html.quoted (Option.value ~default:"100vw" sizes))
           w h)
       plans
   in
