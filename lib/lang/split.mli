@@ -35,10 +35,5 @@ val closer : int -> bool
 (** Closing quotes and brackets that may follow a sentence's end: straight and curly double quotes,
     the right single quote, closing parenthesis and bracket, and the German and French closers. *)
 
-val quote_mark : int -> bool
-(** The marks that open or close a quotation, whatever the language: straight and curly double
-    quotes, the low German opener, and single and double guillemets. Not the single curly quotes,
-    which are apostrophes too. *)
-
 val ender : int -> bool
 (** The marks that end a sentence: [. ! ?] and the ellipsis. *)

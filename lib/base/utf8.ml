@@ -202,6 +202,10 @@ let word c =
           || (c >= 0x1f000 && c <= 0x1faff)
           || (c >= 0xe000 && c <= 0xf8ff))
 
+let quote_mark c =
+  c = 0x22 || c = 0xab || c = 0xbb || c = 0x201c || c = 0x201d || c = 0x201e || c = 0x2039
+  || c = 0x203a
+
 let%test "decode, prev and code points step by code point; invalid bytes are units" =
   decode "a\xc3\xa9" 1 = (0xe9, 2)
   && decode "\xff" 0 = (0xfffd, 1)

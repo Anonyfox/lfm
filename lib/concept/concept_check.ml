@@ -106,10 +106,19 @@ type summary = {
 
 (* ── Small readers ── *)
 
-(* Phrases in straight or typographic double quotes at the start of a text, separated only by
-   spaces, commas or semicolons: what follows is explanation. *)
+(* Phrases in quotes at the start of a text, separated only by spaces, commas or semicolons: what
+   follows is explanation. Any quote mark opens a phrase, and the next one closes it. *)
 let quoted text =
   let n = String.length text in
+  let mark i =
+    if i >= n then None
+    else
+      let c, l = Utf8.decode text i in
+      if Utf8.quote_mark c then Some l else None
+  in
+  let rec next_mark j =
+    if j >= n then None else match mark j with Some l -> Some (j, l) | None -> next_mark (j + 1)
+  in
   let rec go i acc =
     let rec skip j =
       if j < n && (text.[j] = ' ' || text.[j] = '\t' || text.[j] = ',' || text.[j] = ';') then
@@ -117,17 +126,13 @@ let quoted text =
       else j
     in
     let i = skip i in
-    if i < n && text.[i] = '"' then
-      match String.index_from_opt text (i + 1) '"' with
-      | Some j when j > i + 1 ->
-          go (j + 1) (String.trim (String.sub text (i + 1) (j - i - 1)) :: acc)
-      | _ -> List.rev acc
-    else if Text.at text i "\xe2\x80\x9c" then
-      match Text.find ~from:(i + 3) text "\xe2\x80\x9d" with
-      | Some j when j > i + 3 ->
-          go (j + 3) (String.trim (String.sub text (i + 3) (j - i - 3)) :: acc)
-      | _ -> List.rev acc
-    else List.rev acc
+    match mark i with
+    | None -> List.rev acc
+    | Some l -> (
+        match next_mark (i + l) with
+        | Some (j, l') when j > i + l ->
+            go (j + l') (String.trim (String.sub text (i + l) (j - i - l)) :: acc)
+        | _ -> List.rev acc)
   in
   List.filter (( <> ) "") (go 0 [])
 
@@ -1350,6 +1355,7 @@ let%test "quoted phrases stop where the explanation starts" =
         search\xe2\x80\x9d"
      = [ "full-text body search" ]
   && List.length (quoted "\"one\", \xe2\x80\x9ctwo\xe2\x80\x9d; \"three\" V030") = 3
+  && quoted "\xe2\x80\x9eeins\xe2\x80\x9c, \xc2\xabdeux\xc2\xbb sagt man" = [ "eins"; "deux" ]
 
 (* ── What the rewrite adds (sections 12 and 14) ── *)
 

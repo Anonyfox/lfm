@@ -81,10 +81,6 @@ let closer c =
   c = 0x22 || c = 0x29 || c = 0x5d || c = 0xbb || c = 0x201d || c = 0x2019 || c = 0x201c
   || c = 0x2018 || c = 0x203a
 
-let quote_mark c =
-  c = 0x22 || c = 0xab || c = 0xbb || c = 0x201c || c = 0x201d || c = 0x201e || c = 0x2039
-  || c = 0x203a
-
 let space c = c = 0x20 || c = 0x09 || c = 0x0d || c = 0xa0 || c = 0x2009 || c = 0x202f || c = 0x200a
 
 (* Abbreviations that end in a full stop and never end a sentence, lowercased, without the stop.

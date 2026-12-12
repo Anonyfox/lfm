@@ -44,3 +44,8 @@ val begins : char -> bool
 val word : int -> bool
 (** A letter or digit at a code point, for the copy rules: ASCII letters and digits, and every code
     point from Latin-1's letters on that is not punctuation, a symbol, an arrow or a pictograph. *)
+
+val quote_mark : int -> bool
+(** A mark that opens or closes a quotation, whatever the language: straight and curly double
+    quotes, the low German opener, single and double guillemets. Not the single curly quotes, which
+    are apostrophes too. *)

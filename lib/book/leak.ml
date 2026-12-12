@@ -266,7 +266,7 @@ let narration text =
   let i = ref 0 in
   while !i < n do
     let c, w = Utf8.decode text !i in
-    if S.quote_mark c then (
+    if Utf8.quote_mark c then (
       inside := not !inside;
       Bytes.fill b !i w ' ')
     else if !inside then Bytes.fill b !i w ' ';
