@@ -23,6 +23,7 @@ type t = {
   language : string option;
   author : string;
   trim : string;
+  narrator : string option;
   title : string;
   subtitle : string;
   cast : (string * string) list;
@@ -376,6 +377,15 @@ let parse ?known ~file:path text =
         order beats;
         List.map fst got
   in
+  (* A first-person book's narrator is "I", never named on the page: Change's Whose when Person is
+     first. *)
+  let narrator =
+    let get sec k = Option.bind (C.find doc sec) (fun s -> Option.map fst (C.field s k)) in
+    match (get "Voice" "Person", get "Change" "Whose") with
+    | Some p, Some w when Text.starts_with_ci ~prefix:"first" (String.trim p) ->
+        Some (String.trim w)
+    | _ -> None
+  in
   let sample =
     match C.find doc "Voice" with
     | Some s -> Option.map (fun (v, _) -> link v) (C.field s "Sample")
@@ -418,6 +428,7 @@ let parse ?known ~file:path text =
       language;
       author;
       trim;
+      narrator;
       title;
       subtitle;
       cast;

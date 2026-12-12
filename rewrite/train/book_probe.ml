@@ -41,6 +41,7 @@ let () =
       language = None;
       author = "";
       trim = "5x8in";
+      narrator = None;
       title = "";
       subtitle = "";
       cast = [];

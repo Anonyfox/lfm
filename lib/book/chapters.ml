@@ -191,7 +191,10 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
     List.iter
       (fun name ->
         let ws = S.words name in
-        if ws <> [] && not (List.exists (fun w -> Text.contains low (lower w)) ws) then
+        if
+          ws <> [] && Some name <> plan.narrator
+          && not (List.exists (fun w -> Text.contains low (lower w)) ws)
+        then
           add ~severity:Severity.Warning 1
             (Printf.sprintf "%s is on stage in the row but never appears." name)
             "Bring them in, or take them off the row.")

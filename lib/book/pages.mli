@@ -17,6 +17,7 @@ val print :
   title:string ->
   subtitle:string ->
   author:string ->
+  ?imprint:string list ->
   base:string ->
   trim:string ->
   css:string ->

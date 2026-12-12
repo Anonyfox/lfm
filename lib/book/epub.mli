@@ -22,6 +22,8 @@ type input = {
   images : (string * string) list;  (** Name under images/ and bytes. *)
   cover : string option;  (** The cover's name under images/. *)
   css : string;  (** The book's own CSS, after lfm's base. *)
+  imprint : string list;
+      (** The copyright page's lines: the author and year, the publisher, the AI statement. *)
 }
 
 val write : input -> (string, string list) result

@@ -274,7 +274,31 @@ and the EPUB writer and validator. Front and back matter follow Go's Matter tabl
   end-to-end compile read a German book as English.
 - **Compile of a page with a book:** 55 ms end to end, EPUB included.
 
-## 10. Order of work
+## 10. The first trials (2026-12-12, Codex gpt-6.3-astra, unsupervised, from lfm init)
+
+| | German novella "Die fremden Gäste" | English guide "Get Your Deposit Back" |
+| --- | --- | --- |
+| Result | 8 chapters, 19,800 words, 0 errors, EPUB, PDF, paperback, store guides | 6 chapters, 15,900 words, 0 errors, sourced legal facts, the same files |
+| Prose | Alive: first person, comic, specific objects and subtext | Concrete, with worked cases and checklists, sources linked in place |
+| Reader model | Intensity low in all 8 chapters; warned only on chapters 1 and 8 (contrast also low) | Shown, not judged (nonfiction) |
+
+What the trials found, all fixed:
+- the skill lacked the listing format;
+- `book.sources` read links away and flagged every number (48 warnings, then 2);
+- a nonfiction composite case could not be `invented`;
+- the EPUB had no author and the plan's text as its description;
+- there was no store choice;
+- the Next line sent a finished book back to page research;
+- a first-person narrator was expected by name;
+- the AI statement never reached the book's own copyright page.
+
+**One judgement against the numbers.** The novella reads well, comic and specific, while its
+intensity sits below the human range in every chapter. Light comedy is low in arousal words without
+being flat, and the reference set is mostly classic literature. Intensity therefore stays one of two
+measures needed to warn, and is never a warning on its own. Validating against modern human fiction,
+across registers, comes before any measure is made stricter.
+
+## 11. Order of work
 
 1. The concept parser and plan checks; the chapter and book checks reading the existing reader model.
 2. `lfm book next` and the ledger checks.

@@ -84,7 +84,7 @@ let images dir =
           if n.[0] = '.' then None else Option.map (fun b -> (n, b)) (Fs.read (Filename.concat d n)))
   | exception Sys_error _ -> []
 
-let build ~lang ~author ~publisher ~description ~dir ~shown (plan : Plan.t)
+let build ~lang ~author ~publisher ~description ~imprint ~dir ~shown (plan : Plan.t)
     (texts : Chapters.text list) complete =
   let parts =
     List.map
@@ -117,6 +117,7 @@ let build ~lang ~author ~publisher ~description ~dir ~shown (plan : Plan.t)
       images = imgs;
       cover;
       css = Option.value (Fs.read (Filename.concat dir "book.css")) ~default:"";
+      imprint;
     }
   in
   match Epub.write input with
@@ -194,9 +195,21 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
             | None -> "")
       in
       let author = if author <> "" then author else plan.author in
+      (* The copyright page: author and year, publisher, and the AI statement stores require in
+         the book itself (tolino names it in the imprint, KDP asks for it to be true). *)
+      let imprint =
+        List.filter (( <> ) "")
+          [
+            (if author = "" then ""
+             else
+               Printf.sprintf "\xc2\xa9 %s %s" (String.sub (modified dir [ Plan.file ]) 0 4) author);
+            publisher;
+            (match listing with Some l when l.ai_used -> l.ai_statement | _ -> "");
+          ]
+      in
       let epub, epub_findings =
         if errors || texts = [] then (None, [])
-        else build ~lang ~author ~publisher ~description ~dir ~shown plan texts complete
+        else build ~lang ~author ~publisher ~description ~imprint ~dir ~shown plan texts complete
       in
       (* Print once the book is whole: writing a chapter stays a fast compile. *)
       let printed, print_findings =
@@ -214,7 +227,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
               texts
           in
           match
-            Pages.print ~lang ~title:plan.title ~subtitle:plan.subtitle ~author ~base:dir
+            Pages.print ~lang ~title:plan.title ~subtitle:plan.subtitle ~author ~imprint ~base:dir
               ~trim:plan.trim
               ~css:(Option.value (read dir "book.css") ~default:"")
               parts

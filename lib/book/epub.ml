@@ -15,6 +15,7 @@ type input = {
   images : (string * string) list;
   cover : string option;
   css : string;
+  imprint : string list;
 }
 
 let esc = Markdown.escape
@@ -187,6 +188,14 @@ let write (t : input) =
   | _ :: _ as ps -> Error (List.rev ps)
   | [] ->
       let id = uuid t.title t.author in
+      let copyright_xhtml =
+        xhtml ~lang:t.lang ~title:t.title
+          ~body:
+            (Printf.sprintf
+               "<section epub:type=\"copyright-page\" aria-label=\"Copyright\">\n%s</section>\n"
+               (String.concat ""
+                  (List.map (fun l -> Printf.sprintf "<p>%s</p>\n" (esc l)) t.imprint)))
+      in
       let title_xhtml =
         xhtml ~lang:t.lang ~title:t.title
           ~body:
@@ -235,6 +244,8 @@ let write (t : input) =
               properties=\"nav\"/>\n";
              "<item id=\"css\" href=\"css/book.css\" media-type=\"text/css\"/>\n";
              "<item id=\"title\" href=\"text/title.xhtml\" media-type=\"application/xhtml+xml\"/>\n";
+             "<item id=\"copyright\" href=\"text/copyright.xhtml\" \
+              media-type=\"application/xhtml+xml\"/>\n";
            ]
           @ List.mapi
               (fun i (f, _, _) ->
@@ -249,7 +260,7 @@ let write (t : input) =
               t.images)
       in
       let spine =
-        "<itemref idref=\"title\"/>\n<itemref idref=\"nav\"/>\n"
+        "<itemref idref=\"title\"/>\n<itemref idref=\"copyright\"/>\n<itemref idref=\"nav\"/>\n"
         ^ String.concat ""
             (List.mapi (fun i _ -> Printf.sprintf "<itemref idref=\"p%d\"/>\n" i) parts)
       in
@@ -318,6 +329,7 @@ let write (t : input) =
               ("OEBPS/css/book.css", base_css ^ t.css);
               ("OEBPS/text/nav.xhtml", nav);
               ("OEBPS/text/title.xhtml", title_xhtml);
+              ("OEBPS/text/copyright.xhtml", copyright_xhtml);
             ]
            @ List.map
                (fun (f, (p : part), body) ->
@@ -329,6 +341,7 @@ let write (t : input) =
 
 let%fixture book ?(images = []) parts =
   {
+    imprint = [ "\xc2\xa9 2026 A. Autorin"; "Mit KI geschrieben." ];
     lang = "de";
     title = "Die Probe & mehr";
     subtitle = "Ein Test";
