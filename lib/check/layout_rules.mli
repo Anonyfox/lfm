@@ -10,7 +10,7 @@
 
 val checks : Check.t list
 
-type contrast = {
+type contrast = Layout_contrast.contrast = {
   ratio : float;
       (** Its text's lowest ratio on that screen, against the ground painted under it. *)
   said : unit -> string;
