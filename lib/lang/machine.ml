@@ -161,70 +161,10 @@ let capped_at = Array.map capped features
 
 (* ── Text: words and sentences ── *)
 
-(* Runs of letters and digits, apostrophes inside them included: "it's" is one word. *)
-let words s =
-  let out = ref [] and start = ref (-1) and i = ref 0 in
-  let n = String.length s in
-  while !i < n do
-    let c, l = Utf8.decode s !i in
-    let w = Utf8.word c || ((c = 0x27 || c = 0x2019) && !start >= 0) in
-    if w && !start < 0 then start := !i
-    else if (not w) && !start >= 0 then begin
-      out := String.sub s !start (!i - !start) :: !out;
-      start := -1
-    end;
-    i := !i + l
-  done;
-  if !start >= 0 then out := String.sub s !start (n - !start) :: !out;
-  List.rev !out
-
-let ender c = c = 0x2e || c = 0x21 || c = 0x3f || c = 0x2026
-
-(* Closing quotes and brackets after a sentence's end: straight and curly double quotes, ’ » ),
-   and the German “ ‘ › . *)
-let closer c =
-  c = 0x22 || c = 0x29 || c = 0xbb || c = 0x201d || c = 0x2019 || c = 0x201c || c = 0x2018
-  || c = 0x203a
-
-(* The white space a sentence ends at: fewer than Utf8.is_white knows, as the model was fitted. *)
-let space c = c = 0x20 || c = 0x09 || c = 0x0a || c = 0x0d || c = 0xa0 || c = 0x2009 || c = 0x202f
+let words = Split.words
 let cp s i = fst (Utf8.decode s i)
-
-(* Sentences: up to a run of . ! ? …, closing quotes and brackets, then white space or the end. *)
-let sentences p =
-  let n = String.length p in
-  let out = ref [] and last = ref 0 and i = ref 0 in
-  let emit stop =
-    let t = String.trim (String.sub p !last (stop - !last)) in
-    if t <> "" then out := t :: !out;
-    last := stop
-  in
-  (* Past the code points from [j] on that satisfy [pred]. *)
-  let rec past pred j =
-    if j >= n then j
-    else
-      let c, l = Utf8.decode p j in
-      if pred c then past pred (j + l) else j
-  in
-  while !i < n do
-    let c, l = Utf8.decode p !i in
-    if ender c then begin
-      let j = past closer (past ender !i) in
-      if j >= n then (
-        emit n;
-        i := n)
-      else if space (cp p j) then begin
-        let j = past space j in
-        emit j;
-        i := j
-      end
-      else i := j
-    end
-    else i := !i + l
-  done;
-  if !last < n then emit n;
-  List.rev !out
-
+let closer = Split.closer
+let ender = Split.ender
 let lower = Utf8.lowercase
 
 (* ── Paragraphs, counted once ── *)
@@ -232,6 +172,7 @@ let lower = Utf8.lowercase
 (* A language's word lists as sets, built once. Entries ending in an apostrophe are elisions (j', m',
    n') and match as prefixes: "j'ai" is one word. *)
 type lists = {
+  code : string;
   pack : Machine_lang.t;
   fillers : (string, unit) Hashtbl.t;
   person : (string, unit) Hashtbl.t;
@@ -261,6 +202,7 @@ let lists =
                 List.filter_map (fun w -> if elided w then Some (w, kind) else None) l
               in
               {
+                code = lang;
                 pack;
                 fillers = set pack.fillers;
                 person = set pack.person;
@@ -314,7 +256,7 @@ type para = {
 let read_para (l : lists option) (v : vocabulary) ~matches p =
   let ws = Array.of_list (words p) in
   let lowered = Array.map lower ws in
-  let ss = sentences p in
+  let ss = Split.sentence_texts ?lang:(Option.map (fun l -> l.code) l) p in
   let per =
     List.filter_map (fun s -> match words s with [] -> None | w :: _ as l -> Some (s, w, l)) ss
   in
@@ -923,14 +865,6 @@ let analyze ?(model = Machine_model.fitted) ?(limit = 3) texts =
 
 (* ── Tests ── *)
 
-let%test "words keep inner apostrophes; sentences end at a mark and white space" =
-  words "It's a dog’s life, 42 times." = [ "It's"; "a"; "dog’s"; "life"; "42"; "times" ]
-  |> fun ok ->
-  ok
-  && sentences "One. Two?! \"Three.\" Four… five 3.5 six"
-     = [ "One."; "Two?!"; "\"Three.\""; "Four…"; "five 3.5 six" ]
-  && sentences "" = []
-
 let%test "every feature has its own position and name, in the order of the names" =
   Array.length features = 30
   && Array.for_all Fun.id (Array.mapi (fun i f -> to_int f = i) features)
@@ -1046,5 +980,3 @@ let%test "questions behind closing quotes; German quotes end sentences; French e
   && (read_para (lists "en") (Hashtbl.create 16) ~matches:(0, 0)
         "She asked, \"Is it ready?\u{201D} Nobody knew.")
        .questions = 1
-  && sentences "Sie fragte: \u{201E}Kommt er?\u{201C} Dann ging sie."
-     = [ "Sie fragte: \u{201E}Kommt er?\u{201C}"; "Dann ging sie." ]

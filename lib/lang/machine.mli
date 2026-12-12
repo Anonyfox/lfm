@@ -55,8 +55,6 @@ val names : string array
 val language_specific : feature -> bool
 (** Features that need the language's pack or references: left out for other languages. *)
 
-val words : string -> string list
-
 val measure : (string * string list) list -> ((string * float array * int) list list, string) result
 (** For each text (its language, its paragraphs), each window's language, features and words: what
     the training tool fits on, with the code the rule runs. *)

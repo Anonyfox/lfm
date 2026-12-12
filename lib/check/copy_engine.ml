@@ -39,45 +39,27 @@ let cp_before s i =
 
 let letter_before s i = i > 0 && word_cp (cp_before s i)
 let letter_after s i = i < String.length s && word_cp (cp_at s i)
-
-(* Runs of letters and digits: [\p{L}\p{N}]+. *)
-let words s =
-  let out = ref [] and start = ref (-1) and i = ref 0 in
-  let n = String.length s in
-  while !i < n do
-    let d = String.get_utf_8_uchar s !i in
-    let len = Uchar.utf_decode_length d in
-    let w = word_cp (Uchar.to_int (Uchar.utf_decode_uchar d)) in
-    if w && !start < 0 then start := !i
-    else if (not w) && !start >= 0 then (
-      out := String.sub s !start (!i - !start) :: !out;
-      start := -1);
-    i := !i + len
-  done;
-  if !start >= 0 then out := String.sub s !start (n - !start) :: !out;
-  List.rev !out
+let words = Lfm_lang.Split.words
 
 let fields s =
   List.filter (( <> ) "")
     (String.split_on_char ' ' (String.map (function '\t' | '\n' | '\r' -> ' ' | c -> c) s))
 
-(* Sentences as Go split them: [^.!?\n]+[.!?]?, as byte spans. *)
-let sentences s =
-  let n = String.length s in
-  let stop c = c = '.' || c = '!' || c = '?' || c = '\n' in
-  let out = ref [] and i = ref 0 in
-  while !i < n do
-    if stop s.[!i] then incr i
-    else begin
-      let a = !i in
-      while !i < n && not (stop s.[!i]) do
-        incr i
-      done;
-      if !i < n && s.[!i] <> '\n' then incr i;
-      out := (a, !i) :: !out
-    end
-  done;
-  List.rev !out
+(* Sentence spans in the normalised text. The breaks are found in the original, where case and curly
+   quotes still tell them apart; normalising maps code point by code point, so each piece keeps its
+   own length and the spans add up. *)
+let sentences ~lang original =
+  let norm a b = String.length (normalize (String.sub original a (b - a))) in
+  let _, _, out =
+    List.fold_left
+      (fun (pos, npos, acc) (a, b) ->
+        let na = npos + norm pos a in
+        let nb = na + norm a b in
+        (b, nb, (na, nb) :: acc))
+      (0, 0, [])
+      (Lfm_lang.Split.sentences ~lang original)
+  in
+  List.rev out
 
 (* A prose sentence ends in . ! or ? after a letter, and is no data row (no middle dot). *)
 let prose_sentence s =
@@ -208,14 +190,14 @@ let cuts_word text (a, b) =
   || (b < String.length text && letter_before text b && letter_after text b)
 
 (* The hits in normalised texts, from every pattern's matches per text. *)
-let hits ~allow ?sentence_blocks ~lang texts (found : (int * int) list array array) =
+let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) list array array) =
   let sentence_blocks =
     match sentence_blocks with Some s -> s | None -> Array.make (Array.length texts) true
   in
   let matches i = found.(i) in
   let source = matches (n_rules + n_tells) in
   (* Each text's sentences, split once for every rule that reads them. *)
-  let sentences_of = Array.map sentences texts in
+  let sentences_of = Array.map (sentences ~lang) originals in
   let hits = ref [] in
   let add h = hits := h :: !hits in
   (* The rules. *)
@@ -380,7 +362,7 @@ let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
       | Some e -> Error e
       | None ->
           Ok
-            (hits ~allow ?sentence_blocks ~lang texts
+            (hits ~allow ?sentence_blocks ~lang ~originals:blocks texts
                (Array.map (function Ok per -> per | Error _ -> [||]) found)))
 
 (* ── Project bans: phrases or patterns the config names ── *)

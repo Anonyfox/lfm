@@ -22,7 +22,7 @@ type doc = {
   paragraphs : string list;
 }
 
-let words s = List.length (Lfm_lang.Machine.words s)
+let words s = Lfm_lang.Split.word_count s
 
 (* Percent-encoding for query values: everything but unreserved characters. *)
 let enc s =

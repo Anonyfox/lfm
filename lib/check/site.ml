@@ -94,20 +94,8 @@ type summary = {
   printed : bool;  (** A printed document: one edition of a printable. *)
 }
 
-(* Sentences as Go lfm split them for the site: runs up to . ! ? or a line break. *)
-let site_sentences text =
-  let n = String.length text in
-  let out = ref [] and i = ref 0 in
-  while !i < n do
-    let a = !i in
-    while !i < n && not (String.contains ".!?\n" text.[!i]) do
-      incr i
-    done;
-    if !i < n && text.[!i] <> '\n' then incr i;
-    if !i > a then out := Text.squash (String.sub text a (!i - a)) :: !out;
-    if !i < n && text.[!i] = '\n' then incr i
-  done;
-  List.filter (( <> ) "") (List.rev !out)
+(* Sentences for the site rules: the shared splitter's, white space squashed. *)
+let site_sentences text = List.map Text.squash (Lfm_lang.Split.sentence_texts text)
 
 (* Matched folded to ASCII (Lfm_lang.Fold): a word is lfm's letters and digits, "and" in any case. *)
 let triplet_ending =
@@ -125,7 +113,7 @@ let triplet_endings sentences =
 
 (* The comparison key: lowercase words, numbers as #, or None below nine words. *)
 let sentence_key s =
-  let words = Copy_engine.words (Utf8.lowercase s) in
+  let words = Lfm_lang.Split.words (Utf8.lowercase s) in
   if List.length words < 9 then None
   else
     Some
@@ -737,8 +725,9 @@ let%fixture copy_site pages =
   site (List.map (fun (f, body) -> (f, "<html><body>" ^ body ^ "</body></html>")) pages)
   |> List.filter (fun (r, _) -> String.starts_with ~prefix:"copy." r)
 
-let%test "sentences split as Go lfm split them" =
-  site_sentences "One two. Three!\nFour?  five" = [ "One two."; "Three!"; "Four?"; "five" ]
+let%test "sentences split by the shared splitter, white space squashed" =
+  site_sentences "One  two. Three!\nFour?  Five, e.g. six"
+  = [ "One two."; "Three!"; "Four?"; "Five, e.g. six" ]
   && sentence_key "The 3 quick brown foxes jump over the 12 lazy dogs."
      = Some "the # quick brown foxes jump over the # lazy dogs"
   && sentence_key "Too short to count." = None

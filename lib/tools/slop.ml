@@ -55,7 +55,8 @@ let quote t =
   let t = String.trim t in
   Text.quote (if Utf8.length t > 60 then Utf8.sub t 0 57 ^ "…" else t)
 
-let words_of (d : doc) = Array.fold_left (fun n (t, _) -> n + List.length (M.words t)) 0 d.blocks
+let words_of (d : doc) =
+  Array.fold_left (fun n (t, _) -> n + Lfm_lang.Split.word_count t) 0 d.blocks
 
 (* 1,240 words: thousands grouped, as people read counts. *)
 let thousands n =

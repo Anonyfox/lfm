@@ -41,7 +41,7 @@ let language text =
               Hashtbl.replace score l (share +. Option.value ~default:0. (Hashtbl.find_opt score l)))
             langs
       | None -> ())
-    (Machine.words (Lfm_base.Utf8.lowercase text));
+    (Split.words (Lfm_base.Utf8.lowercase text));
   match
     List.sort
       (fun (_, a) (_, b) -> compare b a)

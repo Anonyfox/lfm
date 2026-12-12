@@ -152,10 +152,21 @@ replications), certainty quotas, headline-length targets (vendor data contradict
 grades tied to conversion claims, negativity for sales copy, "you" stuffing (reader-directed language
 *lowered* clicks).
 
-## 5. Data: what lfm ships, license-clean
+## 5. Data: what lfm ships
 
-lfm is MIT. CC BY-SA data ships as separate embedded files with a NOTICE; non-commercial data never
-ships, and is not used to train what ships.
+Decided with the owner (2026-12-12): the best data first, the licence second (as for libraries,
+design.md §10), and the binary may grow for it; size is measured and optimised later.
+
+- **Free licences of every kind are fine**, copyleft included: CC BY and CC BY-SA data ships as embedded
+  files with a NOTICE beside lfm's MIT code; lfm is open source and sells no software.
+- **Non-commercial (NC) and research-only data is the one exception.** NC restricts how the data is
+  *used*, not only how it is sold, and lfm's users sell what they make with it (books, pages, products).
+  Bundling NC data would put every user in breach while the MIT licence told them they were fine. The
+  artifacts themselves never contain the data, so the risk sits with the use, not the output.
+- **NC costs little here.** The best NC resources (the Köper and Schulte im Walde norms, SentiWS) are
+  themselves projections or small hand lists. The same projection from a free seed gives a lexicon of
+  the same kind under our own terms. An author's written permission (as wordfreq got from SUBTLEX)
+  lifts the exception for that resource.
 
 | Component | Source and license | Size (8 languages) |
 | --- | --- | --- |
@@ -228,8 +239,7 @@ measures before and after.
 
 ## 9. Open points
 
-- **The data bundle** (wordfreq, fastText aligned, Glasgow): about 20–30 MB in the binary. This is a
-  dependency decision for the owner.
+- **The data bundle** (wordfreq, fastText aligned, Glasgow): approved by the owner 2026-12-12.
 - **The Glasgow Norms' data license** must be confirmed. Brysbaert's 40k English concreteness norms would
   be better, but only with the author's written permission; the owner would have to ask for it.
 - **A native stemmer** (Snowball rules; BSD-licensed algorithms) is either a small Rust crate or our own

@@ -34,12 +34,6 @@ val language : string -> string -> string
 val normalize : string -> string
 (** Lowercase, straight quotes and apostrophes, plain spaces: as every pattern is written. *)
 
-val sentences : string -> (int * int) list
-(** Byte spans of sentences, split as Go lfm split them. *)
-
-val words : string -> string list
-(** Runs of letters and digits. *)
-
 val dashes : string -> int
 (** Em dashes used as breaks; one between two numbers is a range. *)
 
