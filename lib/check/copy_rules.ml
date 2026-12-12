@@ -308,6 +308,8 @@ let engine_finding (h : Copy_engine.hit) =
   | Some (r, data) -> (r, Printf.sprintf "%s: %s." data.reason (Text.quote h.text), data.fix)
   | None -> (tells, h.text, "Say the concrete fact, capability or situation instead.")
 
+(* A hit in copy whose author documented a reason (data-reason) that still counts: a leaked prompt
+   or model disclaimer, which no reason excuses. *)
 let unexcused (h : Copy_engine.hit) =
   if h.rule = "copy.internal-leak" then
     let r, data = List.assoc h.rule engine_rules in

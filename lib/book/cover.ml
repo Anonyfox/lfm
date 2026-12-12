@@ -26,6 +26,7 @@ let ideal = (1600, 2560)
 let bleed = 0.125
 let max_bytes = 5 lsl 20
 
+(* The spine width in inches for a formula (kdp: white paper; lulu) and a page count. *)
 let spine formula pages =
   match formula with
   | "lulu" -> (float_of_int pages /. 444.) +. 0.06

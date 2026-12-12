@@ -10,9 +10,6 @@ val identity : string -> string option
     (paths, trailing slashes and the test-mode prefix stay as they are); [None] for anything else.
 *)
 
-val placeholder : string -> bool
-(** A stand-in: a template marker, an example.com host, or TODO, XXX, REPLACE, CHANGEME, YOUR_. *)
-
 type finding = { error : bool; message : string; fix : string }
 
 val check : string -> finding list

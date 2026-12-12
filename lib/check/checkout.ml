@@ -23,6 +23,7 @@ let identity s =
 
 let word c = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
 
+(* A stand-in: a template marker, an example.com host, or one of Placeholder.in_links. *)
 let placeholder raw =
   Text.contains raw "{{" || Text.contains raw "}}" || Text.contains raw "${"
   ||

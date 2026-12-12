@@ -37,10 +37,6 @@ val placeholders : string array -> (int * string) list
 (** Each text's first placeholder (lorem ipsum, TODO, "your headline here"), by index; one already
     found in an earlier text is not told again. File names are not read as placeholders. *)
 
-val unexcused : Copy_engine.hit -> (Lfm_base.Rule.t * string * string) option
-(** A hit in copy whose author documented a reason ([data-reason]) that still counts: a leaked
-    prompt or model disclaimer, which no reason excuses. *)
-
 val ban_rule : Page.ban -> Lfm_base.Rule.t
 (** The rule a [copyBans] entry reports under: [copy.banned] for an error, [copy.avoided] else. *)
 
@@ -53,5 +49,4 @@ val placeholder_fix : string
 val page_language : Ctx.t -> string
 (** The page's [lang], or [""]. *)
 
-val rules : Lfm_base.Rule.t list
 val checks : Check.t list
