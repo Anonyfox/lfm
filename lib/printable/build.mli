@@ -2,13 +2,18 @@
     template checked once, rendered for every edition in parallel, its top-level sections the pages,
     page numbers, counts and references filled in, each edition wrapped in its document. *)
 
-type art = Drawn | Owner | Licensed | Generated | No_art
-(** Where the plan's pictures come from ([Art:] in its Deliverables block): drawn by the agent,
-    the owner's, licensed, generated with an image model, or none. *)
+type art =
+  | Drawn
+  | Owner
+  | Licensed
+  | Generated
+  | No_art
+      (** Where the plan's pictures come from ([Art:] in its Deliverables block): drawn by the
+          agent, the owner's, licensed, generated with an image model, or none. *)
 
 type look = { families : string list; colors : Lfm_palette.Color.t list; art : art option }
-(** The page concept's Type (as written: a family or a stack) and Palette: what the printable is
-    set in. *)
+(** The page concept's Type (as written: a family or a stack) and Palette: what the printable is set
+    in. *)
 
 type input = {
   dir : string;  (** The printable's folder: [<page>/deliverables/printable]. *)
@@ -21,12 +26,12 @@ type input = {
   title : string;  (** The page's title: the name unless [name] is set. *)
   seller : string option;  (** [seller.name]. *)
   rules : Lfm_base.Json.t option;
+      (** The page's [rules]: its levels apply to the printable's findings as to the page's. *)
   look : look option;
       (** The page concept's look, once the page has a concept: the printable holds to it. *)
   copy : Lfm_check.Page.copy;
       (** The page's copy policy ([copyAllow], [copyBans]): the copy rules hold the printable's
           prose to it as they hold the page's. *)
-      (** The page's [rules]: its levels apply to the printable's findings as to the page's. *)
 }
 
 type page = {

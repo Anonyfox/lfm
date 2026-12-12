@@ -11,8 +11,8 @@ type deliverable = {
   kind : string;  (** [printable] *)
   name : string;
   editions : (string * int) list;
-      (** A printable's editions with their page counts (none when its template could not render);
-          a book's chapters written and planned. *)
+      (** A printable's editions with their page counts (none when its template could not render); a
+          book's chapters written and planned. *)
   folder : string option;
       (** Where its files land on publish: the download folder in the output, or its package in the
           distribution; [None] when it made none. *)
@@ -52,7 +52,7 @@ val compile : ?par:Lfm_par.t -> Lfm_site.Discover.project -> result
 (** [par] spreads per-page work over cores; the result is the same with or without it. *)
 
 val output_dir : Lfm_site.Discover.project -> string
+(** [output/] of a standalone page, [_output/] of a site's root. *)
 
 val distribution_dir : Lfm_site.Discover.project -> string
 (** [distribution/] of a standalone page, [_distribution/] of a site's root. *)
-(** [output/] of a standalone page, [_output/] of a site's root. *)

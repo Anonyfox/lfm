@@ -18,7 +18,13 @@ type result = {
 }
 
 val check :
-  ?par:Lfm_par.t -> lang:string -> plan:Plan.t -> concept:string -> known:string list -> text list -> result
+  ?par:Lfm_par.t ->
+  lang:string ->
+  plan:Plan.t ->
+  concept:string ->
+  known:string list ->
+  text list ->
+  result
 (** [concept] is concept.md's text, for [book.bleed]; [known] adds names beyond the plan's (the
     ledger's). *)
 

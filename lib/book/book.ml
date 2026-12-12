@@ -3,7 +3,6 @@ module S = Lfm_lang.Split
 
 (* Readers skip front matter longer than this; a disclaimer that long reads as fear. *)
 let max_front_note = 150
-
 let folder = "deliverables/book"
 
 type state = {
