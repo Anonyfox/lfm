@@ -407,17 +407,8 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
           build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown plan texts
             complete
       in
-      (* Print once the book is whole: writing a chapter stays a fast compile. IngramSpark's
-         interior only when its package is built: dated with the sources, as the EPUB is. *)
+      (* Print once the book is whole: writing a chapter stays a fast compile. *)
       let paper_pages = ref 0 in
-      let x1a =
-        match listing with
-        | Some _ when (not blocked) && Stores.x1a ?only:stores ~generated () ->
-            Some
-              (modified dir (Plan.file :: List.map (fun (t : Chapters.text) -> t.row.file) texts))
-        | _ -> None
-      in
-      let x1a_file = ref [] in
       let printed, print_findings =
         if errors || (not complete) || epub = None then ([], [])
         else
@@ -440,55 +431,19 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                 matter
             in
             Pages.print ~lang ~title:plan.title ~subtitle:plan.subtitle ~author ~imprint
-              ~front:(side true) ~back:(side false) ?x1a ~base:dir ~trim:plan.trim
+              ~front:(side true) ~back:(side false) ~base:dir ~trim:plan.trim
               ~css:(Option.value (read dir "book.css") ~default:"")
               parts
           with
           | Ok p ->
               paper_pages := p.pages;
-              let at ?severity m ~fix =
-                Rule.at Book_rules.epub ?severity (shown ^ "/" ^ Plan.file) ~line:1 m ~fix
-              in
-              let x1a_findings =
-                match p.x1a with
-                | None -> []
-                | Some x ->
-                    Option.iter
-                      (fun pdf ->
-                        x1a_file :=
-                          [
-                            ( Stores.x1a_file "ingramspark",
-                              pdf,
-                              Printf.sprintf
-                                "the paperback interior for IngramSpark, black and white, \
-                                 PDF/X-1a:2001, %s, %d pages"
-                                plan.trim p.pages );
-                          ])
-                      x.pdf;
-                    List.map
-                      (fun e ->
-                        at
-                          ("IngramSpark's interior is not written: " ^ e)
-                          ~fix:"Report this to lfm with the book: lfm writes this file.")
-                      x.problems
-                    @ List.map
-                        (fun n ->
-                          at ~severity:Severity.Warning
-                            (String.capitalize_ascii n ^ ".")
-                            ~fix:
-                              "Look at those pages in paperback-interior-ingramspark.pdf; where \
-                               they print wrong, make what is transparent opaque and set text in \
-                               black (#000) in book.css or the images. The other prints keep their \
-                               colours.")
-                        x.notes
-              in
               ( [
                   (slug plan.title ^ ".pdf", p.screen, "the PDF, with contents, outline and links");
-                  ( Stores.interior_file,
+                  ( "paperback-interior.pdf",
                     p.paperback,
                     Printf.sprintf "the paperback interior, %s, %d pages" plan.trim p.pages );
                 ],
-                x1a_findings )
+                [] )
           | Error e ->
               ( [],
                 [
@@ -551,7 +506,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
             in
             Stores.package ?only:stores ~title:plan.title ~listing:l
               (((name, bytes, "the ebook, EPUB 3 with accessibility metadata") :: printed)
-              @ !x1a_file @ store_cover @ wraps)
+              @ store_cover @ wraps)
         | Some e, _ -> e :: List.map (fun (n, b, _) -> (n, b)) printed
         | None, _ -> []
       in
@@ -1037,92 +992,6 @@ let%test
   && (not (Text.contains (List.assoc "stores/kdp.md" full.files) "paperback-cover-lulu.pdf"))
   && errors (run ~cover:false ~back:true) = [ "book.cover" ]
   && errors (run ~cover:true ~back:false) = [ "book.cover" ]
-
-let%test
-    "IngramSpark's package gets its black-and-white PDF/X-1a interior, and no other channel does; \
-     generated text gets none [budget 1500ms: two whole books printed with their covers]" =
-  let done_concept =
-    Text.replace_all (concept ()) ~sub:"[02](chapters/02.md) | planned"
-      ~by:"[02](chapters/02.md) | draft"
-  in
-  let two =
-    "# Zwei\n\n"
-    ^ String.concat " "
-        (List.init 70 (fun i -> Printf.sprintf "Thomas sah Marie an, dann nickte er %d." i))
-  in
-  let ledger =
-    ledger "" ^ "| 2 | Thomas nickt, Marie bleibt. | Marie bleibt | | Der Schlüssel | Dienstag |\n"
-  in
-  let listing text =
-    "# Listing: Test\n\
-     ## Title\n\
-     Test: ein Roman über einen Umzug und einen Nachbarn\n\
-     ## Description\n"
-    ^ String.concat " " (List.init 12 (fun _ -> "Marie zieht in den dritten Stock und bleibt."))
-    ^ "\n\
-       ## Back cover\n\
-       Marie zieht ein. Thomas zögert.\n\n\
-       ## Tags\n\
-       - Roman\n\
-       ## Price\n\
-       4.99 EUR\n\
-       ## AI\n\
-       - Text: " ^ text
-    ^ "\n- Images: none\n- Tools: Codex (gpt-6.3-astra)\n- Statement: Mit KI geschrieben.\n"
-  in
-  let run text =
-    in_book
-      [
-        ("concept.md", done_concept);
-        ("voice.md", "Marie sah auf.");
-        ("chapters/01.md", chapter_one ());
-        ("chapters/02.md", two);
-        ("ledger.md", ledger);
-        ("listing.md", listing text);
-        ( "images/cover.svg",
-          "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"2560\"><rect \
-           width=\"1600\" height=\"2560\" fill=\"#345\"/></svg>" );
-      ]
-      (fun dir ->
-        let img = Filename.concat dir "images" in
-        ignore
-          (Lfm_native.Image.encode
-             [
-               {
-                 Lfm_native.Image.src = Filename.concat img "cover.svg";
-                 outs =
-                   [
-                     ( (),
-                       Lfm_native.Image.out ~kind:Lfm_native.Image.Png ~width:1600 ~height:2560
-                         (Filename.concat img "cover.png") );
-                   ];
-                 fonts = [];
-                 images = None;
-               };
-             ]);
-        Sys.remove (Filename.concat img "cover.svg");
-        check ~lang:"de" ~dir ~shown:"deliverables/book" ~author:"Ann Autorin"
-          ~stores:[ "kdp"; "ingramspark" ] ())
-  in
-  let x1a = Stores.x1a_file "ingramspark" in
-  let assisted = run "assisted" in
-  let guide k = List.assoc ("stores/" ^ k ^ ".md") assisted.files in
-  let errors (s : state) =
-    List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings
-  in
-  let generated = run "generated" in
-  errors assisted = []
-  && (match List.assoc_opt x1a assisted.files with
-    | Some pdf -> String.starts_with ~prefix:"%PDF-1.3" pdf && Text.contains pdf "PDF/X-1a:2001"
-    | None -> false)
-  && Text.contains (guide "ingramspark") ("`" ^ x1a ^ "`")
-  && (not (Text.contains (guide "ingramspark") "`paperback-interior.pdf`"))
-  && (not (Text.contains (guide "kdp") x1a))
-  && Text.contains (guide "kdp") "`paperback-interior.pdf`"
-  && List.mem_assoc "paperback-interior.pdf" assisted.files
-  && errors generated = []
-  && (not (List.mem_assoc x1a generated.files))
-  && List.mem_assoc "paperback-interior.pdf" generated.files
 
 let%test "a disclaimer in the front matter is book.meta; Notice: goes on the copyright page" =
   let matter =

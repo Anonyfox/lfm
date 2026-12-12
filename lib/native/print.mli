@@ -9,20 +9,6 @@ type margins = { top : float; bottom : float; inner : float; outer : float }
     paperback, right on left-hand pages; on screen there is no binding and [inner] is the left
     margin of every page (pass [inner = outer] for symmetric margins). *)
 
-type x1a = {
-  pdf : string option;  (** [None] when it failed a check: [problems] say which. *)
-  problems : string list;
-      (** Why it was not written: each a rule of PDF/X-1a:2001 or IngramSpark's that lfm's own
-          checks found broken, in words. *)
-  notes : string list;
-      (** What printing in gray without transparency changed, in words: warnings for the author. *)
-}
-(** IngramSpark's paperback interior (see native/rust/src/x1a.rs): the paperback's pages replayed in
-    gray, DeviceGray from each colour's luminance (black is 100 % K), transparency and blend modes
-    flattened over white, written as PDF/X-1a:2001 (PDF 1.3, the SWOP output condition CGATS TR 001
-    without an ICC profile, trim box equal to the media box), then read back and checked against
-    every rule, and rendered by hayro, which must show only grays. *)
-
 type book = {
   pdf : string;
   pages : int;
@@ -30,11 +16,9 @@ type book = {
       (** Each top-level section with an id, and the number of its first page (from 1): what a
           contents page shows. *)
   unlinked : string list;  (** Links to #id the PDF found no place for, by id. *)
-  x1a : x1a option;  (** Asked for with [x1a] and printed as a paperback. *)
 }
 
 val book :
-  ?x1a:string ->
   html:string ->
   base:string ->
   lang:string ->
@@ -44,7 +28,6 @@ val book :
   margins:margins ->
   profile:[ `Screen | `Paperback ] ->
   numbers:bool ->
-  unit ->
   (book, string) Stdlib.result
 (** A book's PDF (design 6.6, see native/rust/src/book.rs): [html]'s body is top-level sections,
     laid out in the print media type as one column at the text block's width and cut into pages of
@@ -61,10 +44,7 @@ val book :
     carry numbers; blank pages and the first page of a section with class [nonumber] (a title page)
     never do. Numbers count from the first page. The PDF is tagged and carries title, author and
     language. Calling it twice gives the same pages when the contents page keeps its length, so a
-    contents page can be filled from [starts] of a first call.
-
-    [x1a] (a paperback only): IngramSpark's interior too, from the same pages, dated with this ISO
-    8601 UTC date (the book's source date: the same book gives the same bytes). *)
+    contents page can be filled from [starts] of a first call. *)
 
 type input = {
   html : string;

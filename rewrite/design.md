@@ -1643,30 +1643,16 @@ spreadsheets stay `workbook.json`.
   - right-hand chapter starts, even page counts, and a gutter that grows with the page count, settled
     in memory by laying the paperback out again (at most three passes), never by printing twice.
 - **Krilla writes every PDF**: tagged PDF, PDF/UA-1 and PDF/A, font subsetting and embedding, CMYK with
-  ICC profiles, bleed and trim boxes. Krilla has no PDF/X validator and writes output intents for
-  PDF/A only; lopdf finishes the PDF/X file. Two print profiles:
-  - **KDP**: plain PDF 1.7, no outline or annotations, bleed from KDP's table.
-  - **IngramSpark**: PDF/X-1a:2001, black and white. IngramSpark's File Creation Guide accepts only
-    PDF/X-1a:2001 or PDF/X-3:2002 (not PDF/X-4), and forbids ICC profiles and spot colours: an ICC
-    profile on black text prints it grey. Built (2026-12-12, `native/rust/src/x1a.rs`): the
-    paperback's last pass replays each page's recording a second time, into a second Krilla
-    document, so the interior has exactly the paperback's pages, laid out once. Every colour,
-    gradient stop and glyph is DeviceGray from its sRGB luminance (re-encoded, so mid-grey stays
-    mid-grey; black is 0, 100 % K); there is no transparency: opacity of colours and layers is
-    multiplied down and composited over white, blend modes are painted as normal, images become
-    8-bit gray composited over white without a soft mask. Krilla writes it untagged without XMP;
-    **lopdf** rewrites it as PDF 1.3 with a classic cross-reference table, the Info keys
-    (`GTS_PDFXVersion`, `GTS_PDFXConformance`, `Trapped`, dates from the book's sources, so the
-    bytes repeat), one output intent naming the registered SWOP condition (`CGATS TR 001`,
-    color.org) without `DestOutputProfile`, and a trim box equal to the media box on every page.
-    No open PDF/X validator exists, so lfm's own check reads the file back with lopdf and holds it
-    to every one of those rules, content streams included (no `rg`/`k`, no colour space but gray,
-    no soft mask, opacity or blend mode, every font embedded, FontFile3 only as Type1C or
-    CIDFontType0C, no annotations, outline, JavaScript, metadata or object streams), and hayro
-    renders every page, which must read and show only grays. A failure is a `book.epub` error and
-    the file is not shipped; flattened transparency and text of 24 pt or less that is not 100 %
-    black are `book.epub` warnings. Built only when the IngramSpark channel is prepared (not for
-    generated text, which it refuses). Colour interiors and the X-3 route are not built.
+  ICC profiles, bleed and trim boxes. One print profile: plain PDF 1.7, no outline or annotations,
+  bleed from KDP's table, for KDP, Lulu and Barnes & Noble.
+  - **No PDF/X** (decided 2026-12-12). IngramSpark's file creation guide (dated 2026-08-24) accepts
+    only PDF/X-1a:2001 or PDF/X-3:2002, not X-4, with no ICC profiles, grayscale images in black
+    and white interiors and text in 100 % black. A black and white X-1a interior was built (gray
+    from the paperback's own pages, transparency flattened over white, lopdf finishing the file with
+    the SWOP output intent, lfm's own checks) and removed the same day: IngramSpark refuses books
+    made mostly by AI, so the agent-drafted books lfm produces cannot go there, and KDP, Lulu and
+    KDP's Expanded Distribution cover the reach. It is in git history (commits 32f43b5, 7b89b7c)
+    if a human-written title ever needs it.
   Built so far (2026-12-12): tagged PDFs with subset, embedded fonts, a screen profile (outline,
   links) and a plain paperback profile (no outline or links). Printables and the screen book are
   validated as PDF/UA-1 by Krilla: headings carry their text as the tag's title, every PDF has an
@@ -1726,7 +1712,7 @@ spreadsheets stay `workbook.json`.
 #### Real Office is lfm's canary, never the product's
 
 A nightly macOS job in lfm's own CI opens a corpus in Word, Excel and PowerPoint (today's AppleScript
-repair detection) and runs the Open XML SDK, EPUBCheck, veraPDF (PDF/X) and LibreOffice. Their findings
+repair detection) and runs the Open XML SDK, EPUBCheck, veraPDF (PDF/UA, PDF/A) and LibreOffice. Their findings
 tune layers 2–4 and the paginator. Agents and users never run them.
 
 #### Budgets, with no flags
@@ -1740,9 +1726,6 @@ re-paginates from that chapter on. To prove in the spike: the deliverable budget
 - Undocumented Word or Excel repair prompts: the canary finds new ones; each becomes a layer-2 rule.
 - Our evaluator and Formualizer sharing a misconception: fixtures recorded from Excel pin them.
 - Fit models PowerPoint and Word; it is not them: margins absorb the difference, the canary measures it.
-- No open validator for PDF/X (veraPDF checks PDF/A and PDF/UA only): lfm checks its PDF/X-1a file
-  itself, rule by rule, and renders it with hayro; a commercial preflight (Acrobat, callas) in the
-  canary would be the second opinion.
 - The paginator is the largest piece of engineering here.
 
 #### The spike grows by three items
@@ -2260,7 +2243,7 @@ unavailable.
 | Archive | Holds |
 | --- | --- |
 | Go c-archive | esbuild, and nothing else. (`lfm check <url>` fetches in OCaml, see below: amended 2026-12-07 with the owner.) |
-| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; lopdf (PDF/X-1a post-pass and its checks); `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Planned, not linked yet (`native/rust/Cargo.toml`): Formualizer, rdocx, BLAKE3 |
+| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Planned, not linked yet (`native/rust/Cargo.toml`): Formualizer, rdocx, BLAKE3 |
 | C, built with the archives | quickjs-ng (by rquickjs). Planned, not linked yet: libxml2 |
 
 **Selection: the best result first, the licence second.** A library is chosen because it is genuinely
@@ -4454,7 +4437,7 @@ each host several libraries; C libraries build alongside them (section 10).
 | — | CSS parsing, minifying, lowering, bundling; the facts behind palette and contrast checks | Lightning CSS staticlib, with full error detail, plus its AST or a token stream for our checks | fennec |
 | Chrome: critical CSS (`release/browser.go`, `critical.js`) | First-screen CSS split | **Decided (section 6.5)**: Blitz layout at three viewports, Stylo's matched rules, verified by Blitz renders; deterministic because nothing is asynchronous. Only when CSS ships as a file and is large | Kit page FCP 1.7 → 1.2 s in Chrome; seven determinism fixes, all from async loading |
 | Chrome: runtime probe and frame-by-frame layout audit (`release/runtime.go`, `layout.go`) | Overflow, covered text, empty stretches, small text, contrast, split values, missing glyphs, first screen, reduced motion, no-JS, frames for agents | **Decided (section 6.5)**: static checks; Blitz for geometry, pixels and frames; quickjs-ng with a DOM bound to Blitz and a virtual clock for everything script-driven. All in every build | Gate: spike |
-| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (built: notes at chapter end, hypher hyphenation, contents page numbers by two passes, gutter); **Krilla** writes every PDF (tagged; PDF/UA-1 for printables and the screen book; PDF/A and CMYK planned); **lopdf** turns IngramSpark's gray interior into PDF/X-1a:2001 (PDF 1.3, SWOP output condition without a profile) and reads it back for lfm's own checks (built); **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
+| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (built: notes at chapter end, hypher hyphenation, contents page numbers by two passes, gutter); **Krilla** writes every PDF (tagged; PDF/UA-1 for printables and the screen book; PDF/A and CMYK planned); no PDF/X (IngramSpark, the one store that asks for it, refuses AI-drafted books; decided 2026-12-12); **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
 | Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Decided (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
 | Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, BSD-3-Clause) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
 | LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Decided (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |
@@ -4476,8 +4459,7 @@ each host several libraries; C libraries build alongside them (section 10).
 
 ### New engines (section 6.6, deliverables)
 
-- **Krilla** (Rust, MIT/Apache): the only PDF writer. **lopdf** (Rust, MIT): IngramSpark's PDF/X-1a:2001
-  post-pass and lfm's own PDF/X checks.
+- **Krilla** (Rust, MIT/Apache): the only PDF writer.
 - **hayro** (Rust): renders shipped PDFs to compare them with the layout they came from.
 - **hypher** (Rust): hyphenation patterns for the paginator.
 - **harfrust** and the **ICU4X segmenter** (Rust): shaping and line breaking for fit checks in Office files.

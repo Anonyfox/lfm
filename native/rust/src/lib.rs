@@ -15,7 +15,6 @@ mod css;
 mod frames;
 mod pdf;
 mod book;
-mod x1a;
 mod html5;
 mod image;
 mod predict;

@@ -12,9 +12,6 @@ type channel = {
   wrap : string option;
       (** The spine formula of the one-piece paperback cover lfm lays out for it ([kdp], [lulu]);
           [None]: it takes the paperback on its own cover template. *)
-  x1a : bool;
-      (** It takes the paperback's interior as PDF/X-1a:2001 in black and white, {!x1a_file} of its
-          key, instead of {!interior_file} (IngramSpark). *)
   notes : string list;
 }
 
@@ -28,15 +25,6 @@ val cover_file : string
 
 val wrap_file : string -> string
 (** [paperback-cover-<formula>.pdf] *)
-
-val interior_file : string
-(** [paperback-interior.pdf]: the paperback interior the channels without their own take. *)
-
-val x1a_file : string -> string
-(** [paperback-interior-<key>.pdf]: a channel's own interior, PDF/X-1a:2001 in black and white. *)
-
-val x1a : ?only:string list -> generated:bool -> unit -> bool
-(** Whether a chosen channel that takes the book as declared wants the PDF/X-1a interior. *)
 
 val wraps : ?only:string list -> generated:bool -> unit -> string list
 (** The spine formulas the chosen channels that take the book need a cover laid out with. *)

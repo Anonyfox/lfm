@@ -181,7 +181,7 @@ let wrap ~lang ~title ~author ~back ~trim ~pages ~formula ~cover ~base ~css =
         (html ~lang ~title ~author ~back ~trim ~spine:s ~spine_text:(spine_text pages) ~cover ~css)
       ~base ~lang ~title ~author ~size
       ~margins:{ Lfm_native.Print.top = 0.; bottom = 0.; inner = 0.; outer = 0. }
-      ~profile:`Screen ~numbers:false ()
+      ~profile:`Screen ~numbers:false
   with
   | Ok b when b.pages = 1 -> Ok (b.pdf, s)
   | Ok b -> Error (Printf.sprintf "the cover ran over %d pages" b.pages)

@@ -1,18 +1,10 @@
 open Engine
 
 type margins = { top : float; bottom : float; inner : float; outer : float }
-type x1a = { pdf : string option; problems : string list; notes : string list }
-
-type book = {
-  pdf : string;
-  pages : int;
-  starts : (string * int) list;
-  unlinked : string list;
-  x1a : x1a option;
-}
+type book = { pdf : string; pages : int; starts : (string * int) list; unlinked : string list }
 
 (* The PDF writer's book request (pdf.rs hands it to book.rs). *)
-let book ?x1a ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~numbers () =
+let book ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~numbers =
   let wr = Frame.writer ~size:(String.length html) () in
   let request =
     Frame.encode wr
@@ -20,29 +12,25 @@ let book ?x1a ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~n
          [
            ( "book",
              `Assoc
-               ([
-                  ("html_blob", Frame.blob wr html);
-                  ("base", `String base);
-                  ("lang", `String lang);
-                  ("title", `String title);
-                  ("author", `String author);
-                  ("size", `List [ `Float w; `Float h ]);
-                  ( "margins",
-                    `Assoc
-                      [
-                        ("top", `Float margins.top);
-                        ("bottom", `Float margins.bottom);
-                        ("inner", `Float margins.inner);
-                        ("outer", `Float margins.outer);
-                      ] );
-                  ( "profile",
-                    `String (match profile with `Screen -> "screen" | `Paperback -> "paperback") );
-                  ("numbers", `Bool numbers);
-                ]
-               @
-               match x1a with
-               | Some date -> [ ("x1a", `Assoc [ ("date", `String date) ]) ]
-               | None -> []) );
+               [
+                 ("html_blob", Frame.blob wr html);
+                 ("base", `String base);
+                 ("lang", `String lang);
+                 ("title", `String title);
+                 ("author", `String author);
+                 ("size", `List [ `Float w; `Float h ]);
+                 ( "margins",
+                   `Assoc
+                     [
+                       ("top", `Float margins.top);
+                       ("bottom", `Float margins.bottom);
+                       ("inner", `Float margins.inner);
+                       ("outer", `Float margins.outer);
+                     ] );
+                 ( "profile",
+                   `String (match profile with `Screen -> "screen" | `Paperback -> "paperback") );
+                 ("numbers", `Bool numbers);
+               ] );
          ])
   in
   call "the book's PDF writer" pdf_print request (fun v blob ->
@@ -50,27 +38,12 @@ let book ?x1a ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~n
         | `List [ `String id; `Int n ] -> (id, n)
         | _ -> malformed "a section's first page"
       in
-      let strings k =
-        List.map (function `String s -> s | _ -> malformed ("an entry of " ^ k)) (list k v)
-      in
       {
         pdf = blob v "pdf_blob";
         pages = int "pages" v;
         starts = List.map start (list "starts" v);
-        unlinked = strings "unlinked";
-        x1a =
-          (match (x1a, profile) with
-          | Some _, `Paperback ->
-              Some
-                {
-                  pdf =
-                    (match opt "x1a_blob" v with
-                    | Some _ -> Some (blob v "x1a_blob")
-                    | None -> None);
-                  problems = strings "x1a_problems";
-                  notes = strings "x1a_notes";
-                }
-          | _ -> None);
+        unlinked =
+          List.map (function `String s -> s | _ -> malformed "an unlinked id") (list "unlinked" v);
       })
 
 type input = {
@@ -270,7 +243,7 @@ let%fixture bound ?(profile = `Screen) sections =
      ^ String.concat "" sections ^ "</body></html>")
     ~base:(Sys.getcwd ()) ~lang:"en" ~title:"A book" ~author:"Fox" ~size:(396., 612.)
     ~margins:{ top = 54.; bottom = 54.; inner = 54.; outer = 40. }
-    ~profile ~numbers:true ()
+    ~profile ~numbers:true
 
 let%test
     "a long section flows over pages, and every section starts its own [budget 200ms: a 3 000-word \
@@ -314,30 +287,6 @@ let%test "section ids name their first pages, the same on a second call [budget 
             b mod 2 = 1 && c = b + 1
         | _ -> false)
       && first.starts = again.starts && first.pdf = again.pdf
-  | _ -> false
-
-let%test
-    "a paperback asked for IngramSpark's interior gets it from the same pages, PDF/X-1a and \
-     checked; a screen PDF never does [budget 200ms: two books, one replayed twice]" =
-  let sections = [ chapter "one" 600; chapter "two" 300 ] in
-  let paper x1a =
-    book ?x1a
-      ~html:
-        ({|<!doctype html><html lang="en"><head><style>body{margin:0;font:11pt/1.4 serif}</style></head><body>|}
-       ^ String.concat "" sections ^ "</body></html>")
-      ~base:(Sys.getcwd ()) ~lang:"en" ~title:"A book" ~author:"Fox" ~size:(396., 612.)
-      ~margins:{ top = 54.; bottom = 54.; inner = 54.; outer = 40. }
-      ~profile:`Paperback ~numbers:true ()
-  in
-  match (paper (Some "2026-12-12T10:30:00Z"), paper None) with
-  | Ok with_x1a, Ok plain -> (
-      plain.x1a = None && with_x1a.pdf = plain.pdf
-      &&
-      match with_x1a.x1a with
-      | Some { pdf = Some pdf; problems = []; notes = [] } ->
-          String.starts_with ~prefix:"%PDF-1.3" pdf
-          && Lfm_base.Text.contains pdf "/GTS_PDFXConformance(PDF/X-1a:2001)"
-      | _ -> false)
   | _ -> false
 
 (* The paginator's budget (design 6.6): a 200-page book well under 300 ms. Twenty chapters of

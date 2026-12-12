@@ -5,7 +5,6 @@ type channel = {
   takes : [ `Epub | `Pdf | `Paperback ] list;
   refuses_generated : string option;
   wrap : string option;
-  x1a : bool;
   notes : string list;
 }
 
@@ -18,7 +17,6 @@ let channels =
       takes = [ `Epub; `Paperback ];
       refuses_generated = None;
       wrap = Some "kdp";
-      x1a = false;
       notes =
         [
           "Paperback: upload the interior and paperback-cover-kdp.pdf, choose white paper and no \
@@ -38,7 +36,6 @@ let channels =
       takes = [ `Epub ];
       refuses_generated = None;
       wrap = None;
-      x1a = false;
       notes =
         [
           "Apple validates every upload with EPUBCheck; lfm checks the package itself before it \
@@ -53,7 +50,6 @@ let channels =
       takes = [ `Epub; `Pdf ];
       refuses_generated = None;
       wrap = None;
-      x1a = false;
       notes =
         [
           "Google ignores the accessibility metadata inside the EPUB: in Book settings, \
@@ -69,7 +65,6 @@ let channels =
       takes = [ `Epub ];
       refuses_generated = None;
       wrap = None;
-      x1a = false;
       notes =
         [
           "Kobo rejects many AI-heavy and low-effort submissions; the book's concept and research \
@@ -84,7 +79,6 @@ let channels =
       takes = [ `Epub ];
       refuses_generated = None;
       wrap = None;
-      x1a = false;
       notes =
         [
           "tolino reaches Thalia, Hugendubel, Weltbild and the libraries' Onleihe: the main German \
@@ -98,7 +92,6 @@ let channels =
       takes = [ `Epub; `Paperback ];
       refuses_generated = None;
       wrap = None;
-      x1a = false;
       notes =
         [
           "Barnes & Noble's free ISBN only works on Barnes & Noble.";
@@ -113,7 +106,6 @@ let channels =
       takes = [ `Epub ];
       refuses_generated = Some "Draft2Digital does not accept content generated entirely by AI.";
       wrap = None;
-      x1a = false;
       notes =
         [
           "Draft2Digital forwards the ebook to Apple, Kobo, Barnes & Noble, tolino and libraries \
@@ -130,14 +122,8 @@ let channels =
           "IngramSpark's catalog guidelines prohibit content created by automated means, including \
            AI.";
       wrap = None;
-      x1a = true;
       notes =
         [
-          "Paperback interior: upload paperback-interior-ingramspark.pdf, the interior for a black \
-           and white book, PDF/X-1a:2001 as IngramSpark asks: gray only, no transparency, no ICC \
-           profile, no printer marks; lfm warns when text is not 100% black. Choose black and \
-           white on white or cream paper: a colour interior is not prepared. IngramSpark adds its \
-           own barcode page.";
           "Revisions after approval cost a fee; order a proof first.";
           "Paperback cover: download this channel's cover template for the page count and paper, \
            put cover.jpg on the front and the back cover text below on the back.";
@@ -150,7 +136,6 @@ let channels =
       takes = [ `Epub; `Paperback ];
       refuses_generated = None;
       wrap = Some "lulu";
-      x1a = false;
       notes =
         [
           "Paperback: choose 6x9 or the book's trim, perfect bound, white paper, and upload \
@@ -165,7 +150,6 @@ let channels =
       takes = [ `Epub; `Pdf ];
       refuses_generated = None;
       wrap = None;
-      x1a = false;
       notes =
         [
           "Etsy takes up to 5 files of at most 20 MB each.";
@@ -180,7 +164,6 @@ let channels =
       takes = [ `Epub; `Pdf ];
       refuses_generated = None;
       wrap = None;
-      x1a = false;
       notes =
         [
           "Gumroad is the merchant of record: it collects and remits sales tax and VAT, and keeps \
@@ -195,7 +178,6 @@ let channels =
       takes = [ `Epub; `Pdf ];
       refuses_generated = None;
       wrap = None;
-      x1a = false;
       notes =
         [
           "Payhip remits EU and UK VAT, but payments run through your own Stripe or PayPal, so you \
@@ -207,25 +189,21 @@ let channels =
 
 let keys = List.map (fun c -> c.key) channels
 let wrap_file key = "paperback-cover-" ^ key ^ ".pdf"
-let interior_file = "paperback-interior.pdf"
-let x1a_file key = "paperback-interior-" ^ key ^ ".pdf"
 let cover_file = "cover.jpg"
 
-(* The channels chosen ([only], else all) that take the book as declared. *)
-let ready ?only ~generated () =
-  List.filter
-    (fun c ->
-      (match only with Some keys -> List.mem c.key keys | None -> true)
-      && not (generated && c.refuses_generated <> None))
-    channels
-
-let x1a ?only ~generated () = List.exists (fun c -> c.x1a) (ready ?only ~generated ())
-
 let wraps ?only ~generated () =
-  List.filter_map (fun c -> c.wrap) (ready ?only ~generated ()) |> List.sort_uniq compare
+  List.filter_map
+    (fun c ->
+      if
+        (match only with Some keys -> List.mem c.key keys | None -> true)
+        && not (generated && c.refuses_generated <> None)
+      then c.wrap
+      else None)
+    channels
+  |> List.sort_uniq compare
 
-(* Which channel takes a file: every one the cover, one formula's channels its wrap, a channel
-   with an interior of its own that one instead of the shared one, the rest by format. *)
+(* Which channel takes a file: every one the cover, one formula's channels its wrap, the rest by
+   format. *)
 let takes c name =
   if name = cover_file then true
   else
@@ -233,9 +211,6 @@ let takes c name =
     | Some k when name = wrap_file k -> true
     | _ -> (
         if String.starts_with ~prefix:"paperback-cover-" name then false
-        else if String.starts_with ~prefix:"paperback-interior-" name then
-          c.x1a && name = x1a_file c.key
-        else if name = interior_file && c.x1a then false
         else
           match String.lowercase_ascii (Filename.extension name) with
           | ".epub" -> List.mem `Epub c.takes
@@ -342,44 +317,3 @@ let%test
   && (not (Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "Mit KI geschrieben."))
   && Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "text generated, images none; Codex"
   && List.mem_assoc "die-probe.epub" p
-
-let%test
-    "IngramSpark takes its own black-and-white interior, and only it does; nobody does when the \
-     text is generated" =
-  let listing generated =
-    {
-      Lfm_deliver.Shop_listing.title = "Die Probe";
-      description = "Ein Roman.";
-      back_cover = "Hinten.";
-      tags = [ "roman" ];
-      price = Some (499, "EUR");
-      ai_used = generated;
-      ai_text = (if generated then "generated" else "none");
-      ai_images = "none";
-      ai_tools = "";
-      ai_statement = "";
-    }
-  in
-  let files =
-    [
-      ("die-probe.epub", "EPUB", "the ebook");
-      (interior_file, "PDF", "the paperback interior");
-      (x1a_file "ingramspark", "PDF/X", "the IngramSpark interior");
-    ]
-  in
-  let p = package ~title:"Die Probe" ~listing:(listing false) files in
-  let guide k = List.assoc ("stores/" ^ k ^ ".md") p in
-  let has k f = Lfm_base.Text.contains (guide k) ("`" ^ f ^ "`") in
-  has "ingramspark" "paperback-interior-ingramspark.pdf"
-  && (not (has "ingramspark" "paperback-interior.pdf"))
-  && List.for_all
-       (fun k -> has k "paperback-interior.pdf" && not (has k "paperback-interior-ingramspark.pdf"))
-       [ "kdp"; "lulu"; "barnes-noble" ]
-  && (not (has "etsy" "paperback-interior-ingramspark.pdf"))
-  && x1a ~generated:false ()
-  && x1a ~only:[ "kdp"; "ingramspark" ] ~generated:false ()
-  && (not (x1a ~only:[ "kdp"; "lulu" ] ~generated:false ()))
-  && (not (x1a ~generated:true ()))
-  && not
-       (List.mem_assoc "stores/ingramspark.md"
-          (package ~title:"Die Probe" ~listing:(listing true) files))
