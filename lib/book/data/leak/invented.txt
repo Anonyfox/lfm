@@ -1,0 +1,51 @@
+# Saying something is invented.
+# Lowercase, one phrase per line, word by word; a word ending in * matches every word it
+# starts and keeps three letters before the *. Every language at once: a phrase of one language
+# does not turn up in another's prose.
+are fictional
+is fictional
+are fictitious
+is fictitious
+are invented
+are made up
+purely coincidental
+product* of the author's imagination
+used fictitiously
+frei erfunden
+sind erfunden
+ist erfunden
+sind fiktiv
+ist fiktiv
+rein zufällig
+sont fictifs
+sont fictives
+sont imaginaires
+purement fortuite
+pure coïncidence
+fruit de l'imagination
+son ficticios
+son ficticias
+producto de la imaginación
+fruto de la imaginación
+pura coincidencia
+mera coincidencia
+sono immaginari
+sono frutto della fantasia
+frutto della fantasia
+puramente casuale
+sono fittizi
+zijn fictief
+zijn verzonnen
+berust op toeval
+louter toeval
+zuiver toeval
+são fictícios
+são fictícias
+fruto da imaginação
+mera coincidência
+pura coincidência
+są fikcyjne
+są fikcyjni
+czysto przypadkowe
+jest przypadkowe
+wytworem wyobraźni

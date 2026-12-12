@@ -18,9 +18,6 @@ val scan : lang:string -> fiction:bool -> ai:bool -> hedges:bool -> string -> hi
     not. [ai]: the book is about AI, so naming it is fine. [hedges]: whether disclaimers count,
     false only for the [Notice:] that exists to hold one. *)
 
-val names_ai : lang:string -> string -> bool
-(** The text names AI: a term or tool, or the language's acronym in capitals. *)
-
 val about_ai : lang:string -> Plan.t -> bool
 (** AI is the book's subject: the Promise, a Cast line or a Canon fact names it. *)
 

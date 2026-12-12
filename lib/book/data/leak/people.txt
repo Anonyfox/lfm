@@ -1,0 +1,46 @@
+# What a fiction notice calls invented: characters, names, events.
+# Lowercase, one phrase per line, word by word; a word ending in * matches every word it
+# starts and keeps three letters before the *. Every language at once: a phrase of one language
+# does not turn up in another's prose.
+characters
+names
+events
+persons
+people
+places
+incidents
+figuren
+personen
+namen
+handlung
+ereignisse
+orte
+personnages
+noms
+événements
+personnes
+lieux
+personajes
+nombres
+hechos
+personas
+lugares
+acontecimientos
+personaggi
+nomi
+eventi
+persone
+luoghi
+fatti
+personages
+gebeurtenissen
+plaatsen
+personagens
+nomes
+eventos
+pessoas
+postacie
+imiona
+wydarzenia
+osoby
+miejsca

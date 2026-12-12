@@ -1,0 +1,48 @@
+# Phrases that name AI: terms and tools, in all eight book languages.
+# Lowercase, one phrase per line, word by word; a word ending in * matches every word it
+# starts and keeps three letters before the *. Every language at once: a phrase of one language
+# does not turn up in another's prose.
+artificial intelligence
+artificially intelligent
+language model*
+machine learning
+neural network*
+chatbot*
+chatgpt
+openai
+llm
+llms
+gpt
+midjourney
+dall e
+stable diffusion
+künstlich* intelligenz
+sprachmodell*
+maschinell* lern*
+neuronal* netz*
+intelligence* artificielle*
+modèle* de langage
+modèle* de langue
+apprentissage automatique
+réseau* de neurones
+réseaux neuronaux
+inteligencia* artificial*
+modelo* de lenguaje
+aprendizaje automático
+red* neuronal*
+intelligenz* artificial*
+modell* linguistic*
+apprendimento automatico
+ret* neural*
+kunstmatige intelligentie
+taalmodel*
+neura* netwerk*
+inteligência* artificia*
+modelo* de linguagem
+aprendizado de máquina
+aprendizagem automática
+rede* neura*
+sztuczn* inteligencj*
+model* językow*
+uczeni* maszynow*
+sie* neuronow*
