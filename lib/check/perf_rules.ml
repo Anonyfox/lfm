@@ -37,7 +37,8 @@ let images =
       "Warns for img elements without a valid width and height, images both loading=lazy and \
        fetchpriority=high, and lazy images whose bytes are embedded in the HTML. Without \
        dimensions the page jumps as images load, which hurts reading and Core Web Vitals. Set \
-       width and height (lfm fills them for files it knows), and drop lazy on the hero image."
+       width and height (lfm fills them for a local raster image when author CSS sizes both axes \
+       or neither), and drop lazy on the hero image."
 
 let viewport =
   Rule.define "perf.viewport" ~severity:Severity.Warning "One mobile viewport that keeps zoom."
