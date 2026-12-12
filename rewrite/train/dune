@@ -3,7 +3,7 @@
 (library
  (name lfm_train)
  (modules model_source gopher)
- (libraries lfm_base lfm_lang fennec_hunt_prop lfm_testkit)
+ (libraries lfm_base lfm_lang)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

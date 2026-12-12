@@ -22,7 +22,6 @@
   lfm_book
   digestif
   unix
-  fennec_hunt_prop
   lfm_testkit)
  (inline_tests
   (backend fennec_hunt_runner))
