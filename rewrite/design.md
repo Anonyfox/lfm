@@ -1674,7 +1674,7 @@ spreadsheets stay `workbook.json`.
   before it is zipped as PKG-006/007 (mimetype first and exact), RSC-001 (the container names the
   OPF, every manifest item is a file), RSC-005 (unique manifest ids, one nav with a toc), OPF-049
   (every spine idref in the manifest) and OPF-003 (no file outside the manifest). HTM, MED and ACC
-  are left to the writer, which produces only what they would check.
+  have no checks of their own yet; the nightly EPUBCheck canary would cover them.
 
 #### Office files: our writers, four verification layers in every build
 
