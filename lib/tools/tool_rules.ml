@@ -62,8 +62,9 @@ let read =
     "Prose keeps the reader with it: it names things consistently and moves."
     ~help:
       "Warns when lfm tools read finds a text past the range of 90 % of human text of the same \
-       kind and language on two measures or more (about 5 % of human chapters): words for the same \
-       thing that keep changing (echo), a story whose passages say much the same (speed), little \
-       that stands against anything (contrast), time signposted in nearly every sentence \
-       (temporal), sentences far shorter or longer than human ones, or many restating phrases. \
-       Each finding names the passage to redraft; the numbers are for diagnosis, not targets."
+       kind and language on three measures or more for fiction, two for prose (1 to 2 % of human \
+       chapters): words for the same thing that keep changing (echo), a story whose passages say \
+       much the same (speed), little that stands against anything (contrast), time signposted in \
+       nearly every sentence (temporal), sentences far shorter or longer than human ones, or many \
+       restating phrases. Each finding names the passage to redraft; the numbers are for \
+       diagnosis, not targets."

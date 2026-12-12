@@ -30,5 +30,8 @@ val weight : lang:string -> string -> float
 val add : lang:string -> float array -> int -> float -> unit
 (** [add acc i w] adds word [i]'s vector times [w] to [acc] ({!dim} long). *)
 
+val add2 : lang:string -> float array -> float -> float array -> float -> int -> unit
+(** [add2 a wa b wb i]: {!add} into two sums at once, the word decoded once. *)
+
 val unit : float array -> float array option
 (** The sum scaled to length 1; [None] when it is zero. *)

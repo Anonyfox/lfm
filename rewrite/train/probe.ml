@@ -56,6 +56,24 @@ let frac p l =
   | [] -> nan
   | _ -> float_of_int (List.length (List.filter p l)) /. float_of_int (List.length l)
 
+(* A rating's curve over the text's passages of 150 words or more. *)
+let curve sc (t : C.t) =
+  List.filter_map
+    (fun (p : C.passage) -> if p.rated >= 30 then List.assoc_opt sc p.ratings else None)
+    t.passages
+
+(* How much the curve moves from passage to passage: the spread of its steps (Berger et al.). *)
+let volatility l =
+  let rec steps = function a :: (b :: _ as r) -> (b -. a) :: steps r | _ -> [] in
+  match steps l with
+  | [] | [ _ ] -> nan
+  | d ->
+      let m = mean d in
+      sqrt (mean (List.map (fun x -> (x -. m) ** 2.) d))
+
+let spread l =
+  match l with [] -> nan | _ -> List.fold_left max neg_infinity l -. List.fold_left min infinity l
+
 let median l = match List.sort compare l with [] -> nan | s -> List.nth s (List.length s / 2)
 
 let () =
@@ -108,6 +126,14 @@ let () =
               frac (fun x -> x < 0.15) t.similar;
               frac (fun x -> x > 0.8) t.similar;
               mean (List.filter_map (fun (p : C.passage) -> p.step) t.passages);
+              mean (curve Lfm_lang.Norms.Valence t);
+              volatility (curve Lfm_lang.Norms.Valence t);
+              spread (curve Lfm_lang.Norms.Valence t);
+              mean (curve Lfm_lang.Norms.Arousal t);
+              volatility (curve Lfm_lang.Norms.Arousal t);
+              mean (curve Lfm_lang.Norms.Concreteness t);
+              mean (curve Lfm_lang.Norms.Imageability t);
+              mean (curve Lfm_lang.Norms.Dominance t);
             |]
           in
           let k = (lang, group) in
@@ -138,6 +164,10 @@ let () =
           ("contrast", 6);
           ("temporal", 7);
           ("restating", 9);
+          ("valence", 15);
+          ("valence_swing", 16);
+          ("arousal", 18);
+          ("concreteness", 20);
         ]
       in
       let pct l q =

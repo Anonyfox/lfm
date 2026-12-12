@@ -370,10 +370,16 @@ The reader model of storytelling.md, as a tool. Every measure below was validate
   | time signposts | Time words per 1,000 words | fiction |
   | sentence length | Average words per sentence | both |
   | restating | Restating phrases per 1,000 words | both |
+  | intensity | Mean predicted arousal of content words | fiction |
+  | mood swing | How much predicted valence moves from passage to passage (Berger et al.) | fiction |
+  | mood, concreteness | Shown, never judged: they depend on genre | fiction, and concreteness for prose |
 
-- **Warnings:** only when two or more measures fall outside the human range. One measure outside
-  happens in about a fifth of human chapters; two happen in about 5 %, and in every chapter of the
-  generated romantasy novel. Each warning names the passage to redraft (the least echo, the
+- **Warnings:** only when three or more fiction measures fall outside the human range (two for
+  prose). That happens in 1–2 % of human chapters and in every chapter of the generated romantasy
+  novel.
+- **Book arc:** with eight or more fiction texts, read as chapters in order, the tool shows where the
+  mood is lowest and highest and how much it moves from chapter to chapter. It is never judged:
+  where the low point belongs depends on the plan and the genre. Each warning names the passage to redraft (the least echo, the
   smallest step), and its fix says what to do to the scene, never which number to reach.
 - **Short texts:** under 1,000 words there is no verdict.
 - **Exit:** 0, because these are warnings.

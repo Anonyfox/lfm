@@ -1,4 +1,12 @@
-type passage = { first : int; words : int; content : int; echoes : int; step : float option }
+type passage = {
+  first : int;
+  words : int;
+  content : int;
+  echoes : int;
+  step : float option;
+  rated : int;
+  ratings : (Norms.scale * float) list;
+}
 
 type t = {
   sentences : int;
@@ -33,11 +41,20 @@ let measure ~lang paragraphs =
   (* The passage being read: where it starts, its counts, its summed meaning. *)
   let p_first = ref 0 and p_n = ref 0 and p_content = ref 0 and p_echoes = ref 0 in
   let p_acc = Array.make Vectors.dim 0. in
+  (* The plain sum of its content words' vectors, which the ratings read. *)
+  let p_plain = Array.make Vectors.dim 0. and p_rated = ref 0 in
   let close_passage () =
     if !p_n > 0 then begin
+      let ratings =
+        if !p_rated = 0 then []
+        else List.map (fun sc -> (sc, Norms.of_sum sc p_plain !p_rated)) Norms.scales
+      in
       passages :=
-        (!p_first, !p_n, !p_content, !p_echoes, Vectors.unit (Array.copy p_acc)) :: !passages;
+        (!p_first, !p_n, !p_content, !p_echoes, Vectors.unit (Array.copy p_acc), !p_rated, ratings)
+        :: !passages;
       Array.fill p_acc 0 Vectors.dim 0.;
+      Array.fill p_plain 0 Vectors.dim 0.;
+      p_rated := 0;
       p_n := 0;
       p_content := 0;
       p_echoes := 0
@@ -91,7 +108,12 @@ let measure ~lang paragraphs =
               r_at := (!r_at + 1) mod 25;
               if not (fn || pr) then
                 Option.iter
-                  (fun i -> Vectors.add ~lang s_acc i (Vectors.weight ~lang w))
+                  (fun i ->
+                    if k <> "" then begin
+                      Vectors.add2 ~lang s_acc (Vectors.weight ~lang w) p_plain 1. i;
+                      incr p_rated
+                    end
+                    else Vectors.add ~lang s_acc i (Vectors.weight ~lang w))
                   (Vectors.index ~lang w))
             ws;
           let keys = !keys in
@@ -142,13 +164,13 @@ let measure ~lang paragraphs =
       (close_passage ();
        let rec go prev = function
          | [] -> []
-         | (first, words, content, echoes, meaning) :: rest ->
+         | (first, words, content, echoes, meaning, rated, ratings) :: rest ->
              let step =
                match (prev, meaning) with
                | Some a, Some b -> Some (1. -. Vectors.cosine a b)
                | _ -> None
              in
-             { first; words; content; echoes; step }
+             { first; words; content; echoes; step; rated; ratings }
              :: go (match meaning with Some _ -> meaning | None -> prev) rest
        in
        go None (List.rev !passages));

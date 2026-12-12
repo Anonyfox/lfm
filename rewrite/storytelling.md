@@ -264,6 +264,28 @@ What the evidence says about each measure:
   so it reports nothing that sentence length does not already.
 - **Contrast and time connectives work best as a pair.** The romantasy book scaffolds time heavily and
   rarely sets one thing against another, which fits the research on tension-free generated fiction.
+- **The emotional measures** (added 2026-12-12) are the word ratings of `Norms`, predicted from the
+  vectors by weights fitted on English human ratings. The ratings come from the Glasgow Norms and
+  the Lancaster Sensorimotor Norms, both CC BY 4.0. Cross-validated r: concreteness 0.85,
+  imageability 0.81, valence 0.79, arousal 0.66, dominance 0.64, perceptual strength 0.57. On German
+  fiction:
+
+  | Measure | Human p10/p50/p90 | Romantasy p10/p50/p90 | AUC |
+  | --- | --- | --- | --- |
+  | Arousal of content words | 4.66/4.73/4.79 | 4.46/4.55/4.63 | 0.98 |
+  | Valence swing between passages | 0.14/0.21/0.28 | 0.09/0.14/0.19 | 0.81 |
+  | Valence (mean) | 5.21/5.38/5.48 | 5.41/5.46/5.57 | 0.18 |
+  | Concreteness | 4.08/4.21/4.37 | 4.28/4.45/4.63 | 0.08 |
+
+  - Arousal and valence swing are judged.
+  - Valence and concreteness are shown only. The generated novel is more positive (the positivity
+    bias), but the right mood depends on the genre. It is also *more* concrete, full of office
+    objects, so concreteness is no fiction defect.
+  - With eight judged fiction measures, warnings need three out of range: 1–2 % of human chapters
+    and every romantasy chapter.
+  - The book arc does not separate fairly. In the human novels (classics, many tragic) the low point
+    mostly falls in the second half; a romance ends high by design. It is shown, and the book check
+    will compare it with the plan's own worst moment.
 - **These numbers are not thresholds yet.** There is one generated novel, in one language, against
   modernist and realist classics. English generated fiction and modern commercial prose come from the
   end-to-end trial before any band is set.
@@ -288,9 +310,8 @@ What the evidence says about each measure:
 
    The rules in page, listing and book checks follow once the end-to-end trial has confirmed the
    ranges.
-3. **Vectors and the norms lexicon.** The vectors and semantic speed are done (2026-12-12).
-   Concreteness and the valence and arousal curves are still to come, from the Glasgow Norms seed
-   projected through the vectors.
+3. **Vectors and the norms lexicon.** Done 2026-12-12: the vectors, semantic speed, `Norms` (six
+   rating scales for 8 languages from 65 weights each) and the arc measures in `lfm tools read`.
 4. **Long-form:** canon, ledger, packet (`lfm next`), echo and template checks, plan checks. Book EPUB
    and PDF ride on the printable pipeline.
 5. **Copy-conversion checks,** calibrated on Upworthy.

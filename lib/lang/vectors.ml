@@ -84,6 +84,17 @@ let add ~lang acc i w =
           acc.(j) +. (k *. float_of_int (Char.code (String.unsafe_get t.codes (base + j)) - 128))
       done
 
+let add2 ~lang a wa b wb i =
+  match table lang with
+  | None -> ()
+  | Some t ->
+      let base = t.offset + (i * dim) and ka = wa /. t.scale and kb = wb /. t.scale in
+      for j = 0 to dim - 1 do
+        let x = float_of_int (Char.code (String.unsafe_get t.codes (base + j)) - 128) in
+        a.(j) <- a.(j) +. (ka *. x);
+        b.(j) <- b.(j) +. (kb *. x)
+      done
+
 let unit acc =
   let n = ref 0. in
   Array.iter (fun x -> n := !n +. (x *. x)) acc;

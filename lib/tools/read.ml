@@ -11,6 +11,10 @@ let label = function
   | "temporal" -> "time signposts"
   | "words_per_sentence" -> "sentence length"
   | "restating" -> "restating"
+  | "arousal" -> "intensity"
+  | "valence_swing" -> "mood swing"
+  | "valence" -> "mood"
+  | "concreteness" -> "concreteness"
   | n -> n
 
 (* How a value reads, in the unit people know. *)
@@ -19,6 +23,7 @@ let shown name v =
   | "echo" -> Printf.sprintf "%.1f%%" (v *. 100.)
   | "speed" -> Printf.sprintf "%.2f" v
   | "words_per_sentence" -> Printf.sprintf "%.1f words" v
+  | "arousal" | "valence" | "valence_swing" | "concreteness" -> Printf.sprintf "%.2f" v
   | _ -> Printf.sprintf "%.1f per 1,000 words" v
 
 (* A human range, its unit said once: "8.3 to 22.7 per 1,000 words". *)
@@ -27,6 +32,7 @@ let range name lo hi =
   | "echo" -> Printf.sprintf "%.1f to %.1f%%" (lo *. 100.) (hi *. 100.)
   | "speed" -> Printf.sprintf "%.2f to %.2f" lo hi
   | "words_per_sentence" -> Printf.sprintf "%.1f to %.1f words" lo hi
+  | "arousal" | "valence" | "valence_swing" | "concreteness" -> Printf.sprintf "%.2f to %.2f" lo hi
   | _ -> Printf.sprintf "%.1f to %.1f per 1,000 words" lo hi
 
 let message kind (m : R.measure) =
@@ -59,6 +65,14 @@ let message kind (m : R.measure) =
   | "restating", _ ->
       Printf.sprintf "The text restates itself: phrases like \"in other words\" at %s (%s)."
         (shown m.name m.value) human
+  | "arousal", _ ->
+      Printf.sprintf
+        "The words stay calm: their emotional intensity averages %s on a 1 to 9 scale (%s)."
+        (shown m.name m.value) human
+  | "valence_swing", _ ->
+      Printf.sprintf
+        "The mood hardly moves: from passage to passage it shifts by %s on a 1 to 9 scale (%s)."
+        (shown m.name m.value) human
   | n, _ -> n
 
 let fix (m : R.measure) =
@@ -80,6 +94,12 @@ let fix (m : R.measure) =
       "Let thoughts that belong together share a sentence; keep short sentences for the turns."
   | "words_per_sentence", _ -> "Split sentences that carry more than one turn."
   | "restating", _ -> "Say it once, at its best; cut the sentence that says it again."
+  | "arousal", _ ->
+      "Stay in the moments that cost something (fear, desire, anger, danger) and give them their \
+       full length; summarise the routine around them instead of the other way round."
+  | "valence_swing", _ ->
+      "Let things go wrong as well as right: a setback after a gain, a loss inside a good scene. \
+       Stories readers finish swing; this one keeps one temperature."
   | _ -> ""
 
 (* The passage that carries a measure most: the least echo, or the smallest step. *)
@@ -104,6 +124,20 @@ let worst name (t : C.t) =
       with
       | (_, first) :: _ -> Some first
       | [] -> None)
+  | "arousal" -> (
+      match
+        List.sort compare
+          (List.filter_map
+             (fun (p : C.passage) ->
+               if p.rated >= 30 then
+                 Option.map
+                   (fun a -> (a, p.first))
+                   (List.assoc_opt Lfm_lang.Norms.Arousal p.ratings)
+               else None)
+             ps)
+      with
+      | (_, first) :: _ -> Some first
+      | [] -> None)
   | _ -> None
 
 let run ?(par = Lfm_par.sequential) ?lang ~kind inputs =
@@ -120,7 +154,7 @@ let run ?(par = Lfm_par.sequential) ?lang ~kind inputs =
   let line_of (d : Texts.doc) k =
     if k >= 0 && k < Array.length d.blocks then snd d.blocks.(k) else 0
   in
-  let flagged (_, _, ms) = R.warned ms in
+  let flagged (_, _, ms) = R.warned kind ms in
   let findings =
     errors
     @ List.concat_map
@@ -167,6 +201,59 @@ let run ?(par = Lfm_par.sequential) ?lang ~kind inputs =
                ms)
       per
   in
+  (* The arc across texts read in order, as a book's chapters: where the mood is lowest and highest
+     (each text's mean, smoothed over its neighbours) and how much it moves from text to text. Shown,
+     never judged: where a low point belongs depends on the story's plan and genre. *)
+  let arc =
+    let moods =
+      List.filter_map
+        (fun ((d : Texts.doc), _, ms) ->
+          List.find_map
+            (fun (m : R.measure) -> if m.name = "valence" then Some (d, m.value) else None)
+            ms)
+        per
+    in
+    if kind <> R.Fiction || List.length moods < 8 then None
+    else
+      let a = Array.of_list moods in
+      let n = Array.length a in
+      let smooth i =
+        let lo = max 0 (i - 1) and hi = min (n - 1) (i + 1) in
+        let s = ref 0. in
+        for j = lo to hi do
+          s := !s +. snd a.(j)
+        done;
+        !s /. float_of_int (hi - lo + 1)
+      in
+      let sm = Array.init n smooth in
+      let pick better =
+        let k = ref 0 in
+        Array.iteri (fun i v -> if better v sm.(!k) then k := i) sm;
+        !k
+      in
+      let low = pick ( < ) and high = pick ( > ) in
+      let steps = List.init (n - 1) (fun i -> snd a.(i + 1) -. snd a.(i)) in
+      let m = List.fold_left ( +. ) 0. steps /. float_of_int (n - 1) in
+      let swing =
+        sqrt (List.fold_left (fun acc x -> acc +. ((x -. m) ** 2.)) 0. steps /. float_of_int (n - 1))
+      in
+      Some (n, low, high, swing, (fst a.(low)).Texts.name, (fst a.(high)).Texts.name)
+  in
+  let body =
+    body
+    @
+    match arc with
+    | None -> []
+    | Some (n, low, high, swing, low_name, high_name) ->
+        let pct i = 100 * i / max 1 (n - 1) in
+        [
+          Printf.sprintf
+            "arc across %d texts in order: mood lowest at %d (%d%%, %s), highest at %d (%d%%, %s); \
+             text to text it moves %.2f (16 human novels: 0.05 to 0.13)"
+            n (low + 1) (pct low) (Filename.basename low_name) (high + 1) (pct high)
+            (Filename.basename high_name) swing;
+        ]
+  in
   let n_flagged = List.length (List.filter (fun x -> flagged x <> []) per) in
   let headline =
     Printf.sprintf "read %s in %.0f ms"
@@ -180,37 +267,50 @@ let run ?(par = Lfm_par.sequential) ?lang ~kind inputs =
     else "nothing stands out against human text"
   in
   let data =
-    [
-      ( "texts",
-        `List
-          (List.map
-             (fun ((d : Texts.doc), (t : C.t), ms) ->
-               `Assoc
-                 [
-                   ("name", `String d.name);
-                   ("language", `String d.lang);
-                   ("words", `Int t.words);
-                   ( "measures",
-                     `List
-                       (List.map
-                          (fun (m : R.measure) ->
-                            let lo, mid, hi = m.band in
-                            `Assoc
-                              [
-                                ("name", `String m.name);
-                                ("value", `Float m.value);
-                                ("human", `List [ `Float lo; `Float mid; `Float hi ]);
-                                ( "verdict",
-                                  `String
-                                    (match m.verdict with
-                                    | R.Low -> "low"
-                                    | R.High -> "high"
-                                    | R.Within -> "within") );
-                              ])
-                          ms) );
-                 ])
-             per) );
-    ]
+    (match arc with
+      | None -> []
+      | Some (n, low, high, swing, _, _) ->
+          [
+            ( "arc",
+              `Assoc
+                [
+                  ("texts", `Int n);
+                  ("lowest", `Int (low + 1));
+                  ("highest", `Int (high + 1));
+                  ("swing", `Float swing);
+                ] );
+          ])
+    @ [
+        ( "texts",
+          `List
+            (List.map
+               (fun ((d : Texts.doc), (t : C.t), ms) ->
+                 `Assoc
+                   [
+                     ("name", `String d.name);
+                     ("language", `String d.lang);
+                     ("words", `Int t.words);
+                     ( "measures",
+                       `List
+                         (List.map
+                            (fun (m : R.measure) ->
+                              let lo, mid, hi = m.band in
+                              `Assoc
+                                [
+                                  ("name", `String m.name);
+                                  ("value", `Float m.value);
+                                  ("human", `List [ `Float lo; `Float mid; `Float hi ]);
+                                  ( "verdict",
+                                    `String
+                                      (match m.verdict with
+                                      | R.Low -> "low"
+                                      | R.High -> "high"
+                                      | R.Within -> "within") );
+                                ])
+                            ms) );
+                   ])
+               per) );
+      ]
   in
   Tool.make ~body (Report.make "tools read" ~headline ~findings ~data ~next)
 

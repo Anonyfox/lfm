@@ -9,6 +9,10 @@ type passage = {
   content : int;
   echoes : int;  (** As {!t.echoes}, inside this passage. *)
   step : float option;  (** How far its meaning moved from the passage before (1 - cosine). *)
+  rated : int;  (** Content words with a vector, which its ratings average. *)
+  ratings : (Norms.scale * float) list;
+      (** Its content words' mean predicted rating on each {!Norms.scale}; empty when none has a
+          vector. *)
 }
 (** About 250 words of running text, from a sentence's start to a sentence's end. *)
 

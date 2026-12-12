@@ -22,8 +22,15 @@ let checked = function
         ("temporal", `High);
         ("words_per_sentence", `Both);
         ("restating", `High);
+        ("arousal", `Low);
+        ("valence_swing", `Low);
+        ("valence", `Shown);
+        ("concreteness", `Shown);
       ]
-  | Prose -> [ ("echo", `Low); ("words_per_sentence", `Both); ("restating", `High) ]
+  | Prose ->
+      [
+        ("echo", `Low); ("words_per_sentence", `Both); ("restating", `High); ("concreteness", `Shown);
+      ]
 
 let band kind lang name =
   List.find_map
@@ -31,6 +38,29 @@ let band kind lang name =
     Reader_bands.bands
 
 let has_bands kind lang = band kind lang "echo" <> None
+
+(* A rating's curve over the passages with 30 rated words or more. *)
+let curve sc (t : Cohesion.t) =
+  List.filter_map
+    (fun (p : Cohesion.passage) -> if p.rated >= 30 then List.assoc_opt sc p.ratings else None)
+    t.passages
+
+let mean = function
+  | [] -> None
+  | l -> Some (List.fold_left ( +. ) 0. l /. float_of_int (List.length l))
+
+(* How much a curve moves from passage to passage: the spread of its steps (Berger, Kim and Meyer
+   2021). *)
+let volatility l =
+  let rec steps = function a :: (b :: _ as r) -> (b -. a) :: steps r | _ -> [] in
+  match steps l with
+  | [] | [ _ ] -> None
+  | d ->
+      Option.map
+        (fun m ->
+          sqrt
+            (List.fold_left (fun a x -> a +. ((x -. m) ** 2.)) 0. d /. float_of_int (List.length d)))
+        (mean d)
 
 let value (t : Cohesion.t) name =
   let per1k n = 1000. *. float_of_int n /. float_of_int (max 1 t.words) in
@@ -44,6 +74,10 @@ let value (t : Cohesion.t) name =
   | "temporal" -> Some (per1k (List.assoc Classes.Temporal t.connectives))
   | "restating" -> Some (per1k t.restating)
   | "words_per_sentence" -> Some (float_of_int t.words /. float_of_int (max 1 t.sentences))
+  | "valence" -> mean (curve Norms.Valence t)
+  | "valence_swing" -> volatility (curve Norms.Valence t)
+  | "arousal" -> mean (curve Norms.Arousal t)
+  | "concreteness" -> mean (curve Norms.Concreteness t)
   | _ -> None
 
 let read ~lang ~kind (t : Cohesion.t) =
@@ -57,7 +91,7 @@ let read ~lang ~kind (t : Cohesion.t) =
               match dir with
               | (`Low | `Both) when v < lo -> Low
               | (`High | `Both) when v > hi -> High
-              | _ -> Within
+              | `Low | `High | `Both | `Shown -> Within
             in
             Some { name; value = v; band = b; verdict }
         | _ -> None)
@@ -81,10 +115,15 @@ let%test "short texts are not judged; a long flat text is" =
        (fun m -> m.name = "temporal" && m.verdict = High)
        (read ~lang:"de" ~kind:Fiction long)
 
-let warned ms =
-  match List.filter (fun m -> m.verdict <> Within) ms with _ :: _ :: _ as out -> out | _ -> []
+let needed = function Fiction -> 3 | Prose -> 2
 
-let%test "one measure out is shown, not warned; two are warned" =
+let warned kind ms =
+  let out = List.filter (fun m -> m.verdict <> Within) ms in
+  if List.length out >= needed kind then out else []
+
+let%test "below the needed count a measure is shown, not warned" =
   let m name verdict = { name; value = 0.; band = (0., 0., 0.); verdict } in
-  warned [ m "echo" Low; m "speed" Within ] = []
-  && List.length (warned [ m "echo" Low; m "speed" Low; m "contrast" Within ]) = 2
+  warned Prose [ m "echo" Low; m "speed" Within ] = []
+  && List.length (warned Prose [ m "echo" Low; m "speed" Low; m "contrast" Within ]) = 2
+  && warned Fiction [ m "echo" Low; m "speed" Low; m "contrast" Within ] = []
+  && List.length (warned Fiction [ m "echo" Low; m "speed" Low; m "arousal" Low ]) = 3
