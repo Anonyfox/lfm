@@ -14,6 +14,8 @@ type deliverable = {
   step : string option;
 }
 
+type scored = { path : string; intensity : Intensity.t; scores : Lfm_check.Lighthouse.scores }
+
 type result = {
   pages : int;
   deliverables : deliverable list;
@@ -28,6 +30,7 @@ type result = {
   sized : int;
   critical : int;
   lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+  scored : scored list;
   images : Media.stats;
 }
 
@@ -789,6 +792,15 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     critical = List.length (List.filter (fun (_, (v : Verified.t)) -> v.critical) verified);
     lighthouse =
       List.map (fun (_, (v : Verified.t)) -> Lfm_check.Site.lighthouse v.summary) verified;
+    scored =
+      List.map2
+        (fun ((p : Discover.page), _, _) (_, (v : Verified.t)) ->
+          {
+            path = p.path;
+            intensity = (settings (template p)).intensity;
+            scores = snd (Lfm_check.Site.lighthouse v.summary);
+          })
+        shipped verified;
   }
 
 (* ── The result never depends on scheduling ── *)

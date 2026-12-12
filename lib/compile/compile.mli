@@ -16,6 +16,7 @@ type summary = {
   briefs : Brief.page list;  (** Each page's research, concept and phase (section 12). *)
   lighthouse : (string * Lfm_check.Lighthouse.scores) list;
       (** Each page's Lighthouse scores (6.5). *)
+  scored : Build.scored list;  (** Each page by its path, with its intensity and scores. *)
 }
 
 type next = {

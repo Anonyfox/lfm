@@ -3,6 +3,15 @@
    and appended to the event stream. *)
 open Lfm_base
 
+type score = {
+  path : string;
+  intensity : Intensity.t;
+  performance : int option;
+  accessibility : int option;
+  best_practices : int option;
+  seo : int option;
+}
+
 type t = {
   digest : string;
   pages : int;
@@ -14,12 +23,47 @@ type t = {
   progress : string;  (** The research a page in the research phase has, or [""]. *)
   unfinished : string;
       (** The earliest phase a page is still in, or [""] once every page is built. *)
+  scores : score list;  (** Each page's Lighthouse scores and intensity, for /_dev/. *)
 }
 
 let errors v =
   List.length (List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) v.findings)
 
 let warnings v = List.length v.findings - errors v
+let opt_int = function Some n -> `Int n | None -> `Null
+
+let score_json s : Json.t =
+  `Assoc
+    [
+      ("path", `String s.path);
+      ("intensity", `String (Intensity.to_string s.intensity));
+      ("performance", opt_int s.performance);
+      ("accessibility", opt_int s.accessibility);
+      ("bestPractices", opt_int s.best_practices);
+      ("seo", opt_int s.seo);
+    ]
+
+let score_of_json : Json.t -> score option = function
+  | `Assoc l -> (
+      let num k =
+        match List.assoc_opt k l with
+        | Some (`Int n) -> Ok (Some n)
+        | Some `Null -> Ok None
+        | _ -> Error ()
+      in
+      match
+        ( List.assoc_opt "path" l,
+          Option.bind
+            (match List.assoc_opt "intensity" l with Some (`String s) -> Some s | _ -> None)
+            Intensity.of_string,
+          (num "performance", num "accessibility", num "bestPractices", num "seo") )
+      with
+      | ( Some (`String path),
+          Some intensity,
+          (Ok performance, Ok accessibility, Ok best_practices, Ok seo) ) ->
+          Some { path; intensity; performance; accessibility; best_practices; seo }
+      | _ -> None)
+  | _ -> None
 
 let to_json v : Json.t =
   `Assoc
@@ -33,6 +77,7 @@ let to_json v : Json.t =
       ("progress", `String v.progress);
       ("unfinished", `String v.unfinished);
       ("findings", `List (List.map Diagnostic.to_json v.findings));
+      ("scores", `List (List.map score_json v.scores));
     ]
 
 let of_json (j : Json.t) =
@@ -46,7 +91,8 @@ let of_json (j : Json.t) =
           List.assoc_opt "published" l,
           Option.bind (List.assoc_opt "time" l) num,
           List.assoc_opt "findings" l,
-          (List.assoc_opt "next" l, List.assoc_opt "progress" l, List.assoc_opt "unfinished" l) )
+          (List.assoc_opt "next" l, List.assoc_opt "progress" l, List.assoc_opt "unfinished" l),
+          List.assoc_opt "scores" l )
       with
       | ( Some (`String digest),
           Some (`Int pages),
@@ -54,11 +100,14 @@ let of_json (j : Json.t) =
           Some (`Bool published),
           Some time,
           Some (`List fs),
-          (Some (`String next), Some (`String progress), Some (`String unfinished)) ) ->
+          (Some (`String next), Some (`String progress), Some (`String unfinished)),
+          Some (`List ss) ) ->
           (* A verdict from an lfm without these fields is not read: the sources compile again. *)
-          let findings = List.filter_map Diagnostic.of_json fs in
-          if List.length findings = List.length fs then
-            Some { digest; pages; ms; findings; published; time; next; progress; unfinished }
+          let findings = List.filter_map Diagnostic.of_json fs
+          and scores = List.filter_map score_of_json ss in
+          if List.length findings = List.length fs && List.length scores = List.length ss then
+            Some
+              { digest; pages; ms; findings; published; time; next; progress; unfinished; scores }
           else None
       | _ -> None)
   | _ -> None
@@ -113,3 +162,35 @@ let append root v =
             ("ms", `Float v.ms);
             ("published", `Bool v.published);
           ]))
+
+(* ── Tests ── *)
+
+let%test "a verdict reads back with its scores; one written without them compiles again" =
+  let v =
+    {
+      digest = "d";
+      pages = 1;
+      ms = 3.;
+      findings = [];
+      published = true;
+      time = 1.;
+      next = "deploy";
+      progress = "";
+      unfinished = "";
+      scores =
+        [
+          {
+            path = "/";
+            intensity = Intensity.Immersive;
+            performance = Some 98;
+            accessibility = Some 100;
+            best_practices = None;
+            seo = Some 91;
+          };
+        ];
+    }
+  in
+  let without =
+    match to_json v with `Assoc l -> `Assoc (List.filter (fun (k, _) -> k <> "scores") l) | j -> j
+  in
+  of_json (to_json v) = Some v && of_json without = None

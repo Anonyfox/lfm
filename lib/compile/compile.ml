@@ -16,6 +16,7 @@ type summary = {
   critical : int;
   briefs : Brief.page list;
   lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+  scored : Build.scored list;
 }
 
 let no_work =
@@ -31,6 +32,7 @@ let no_work =
     critical = 0;
     briefs = [];
     lighthouse = [];
+    scored = [];
   }
 
 let add a b =
@@ -46,6 +48,7 @@ let add a b =
     critical = a.critical + b.critical;
     briefs = a.briefs @ b.briefs;
     lighthouse = a.lighthouse @ b.lighthouse;
+    scored = a.scored @ b.scored;
   }
 
 (* Two targets in one site would compile it twice: each site, or standalone page, runs once, with the
@@ -90,6 +93,7 @@ let held ~par project =
       critical = r.critical;
       briefs = r.briefs;
       lighthouse = r.lighthouse;
+      scored = r.scored;
     }
   in
   if List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings then summary

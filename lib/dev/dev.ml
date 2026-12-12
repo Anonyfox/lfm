@@ -185,7 +185,28 @@ let deliverables ~output ~distribution =
   in
   section "Download pages" downloads ^ section "Store packages" shipped
 
-(* ── /_dev/: every page with its findings ── *)
+(* ── /_dev/: every page with its findings, Lighthouse scores and intensity ── *)
+
+(* One page's row. A score is coloured as Lighthouse colours it: below 50 red, below 90 amber. *)
+let page_row ~url ~errors ~warnings (s : Verdict.score option) =
+  let esc s = Lfm_html.Html.escape_text s in
+  let count n cls = Printf.sprintf "<td class=%s>%d</td>" (if n > 0 then cls else "z") n in
+  let score = function
+    | Some n ->
+        Printf.sprintf "<td%s>%d</td>"
+          (if n < 50 then " class=e" else if n < 90 then " class=w" else "")
+          n
+    | None -> "<td class=z>–</td>"
+  in
+  let cells =
+    match s with
+    | Some s ->
+        score s.performance ^ score s.accessibility ^ score s.best_practices ^ score s.seo
+        ^ Printf.sprintf "<td>%s</td>" (Lfm_base.Intensity.to_string s.intensity)
+    | None -> String.concat "" (List.init 5 (fun _ -> "<td class=z>–</td>"))
+  in
+  Printf.sprintf "<tr><td><a href=\"%s\">%s</a></td>%s%s%s</tr>" (esc url) (esc url)
+    (count errors "e") (count warnings "w") cells
 
 let overview ~output project (v : Verdict.t option) ~compiling =
   let pages = match project with D.Standalone p -> [ p ] | D.Site { pages; _ } -> pages in
@@ -200,19 +221,14 @@ let overview ~output project (v : Verdict.t option) ~compiling =
     | _ -> 0
   in
   let esc s = Lfm_html.Html.escape_text s in
+  let scores = match v with Some v -> v.scores | None -> [] in
   let rows =
     String.concat ""
       (List.map
          (fun (p : D.page) ->
            let url = if p.path = "/" then "/" else p.path ^ "/" in
-           let e = count url "errors" and w = count url "warnings" in
-           Printf.sprintf
-             "<tr><td><a href=\"%s\">%s</a></td><td class=%s>%d</td><td class=%s>%d</td></tr>"
-             (esc url) (esc url)
-             (if e > 0 then "e" else "z")
-             e
-             (if w > 0 then "w" else "z")
-             w)
+           page_row ~url ~errors:(count url "errors") ~warnings:(count url "warnings")
+             (List.find_opt (fun (s : Verdict.score) -> s.path = p.path) scores))
          pages)
   in
   let status =
@@ -224,7 +240,7 @@ let overview ~output project (v : Verdict.t option) ~compiling =
           (if compiling then " · compiling…" else "")
   in
   Printf.sprintf
-    {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>:root{color-scheme:light;background:#fff}body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}h2{font-size:17px;margin-top:32px}li{margin:6px 0}.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}.shots img{width:100%%;display:block;border:1px solid #e4e4e7}</style><h1>lfm dev</h1><p>%s · <a href="/_dev/frames/">Frames</a></p><table><tr><th>Page</th><th>Errors</th><th>Warnings</th></tr>%s</table>%s%s|}
+    {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>:root{color-scheme:light;background:#fff}body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}h2{font-size:17px;margin-top:32px}li{margin:6px 0}.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}.shots img{width:100%%;display:block;border:1px solid #e4e4e7}.t{overflow-x:auto}</style><h1>lfm dev</h1><p>%s · <a href="/_dev/frames/">Frames</a></p><div class=t><table><tr><th>Page</th><th>Errors</th><th>Warnings</th><th>Performance</th><th>Accessibility</th><th>Best practices</th><th>SEO</th><th>Intensity</th></tr>%s</table></div>%s%s|}
     (esc status) rows
     (deliverables ~output ~distribution:(Lfm_compile.Build.distribution_dir project))
     Client.script
@@ -659,6 +675,7 @@ let%test "the pinned lines: each error with its place, then the counts and where
       next = "";
       progress = "";
       unfinished = "";
+      scores = [];
     }
   in
   let caps = Lfm_tty.Tty.plain in
@@ -700,3 +717,22 @@ let%test "the deliverables: each download page with its PDFs, each store package
   && has {|<a href="/_dev/distribution/plan/printable/stores/etsy.md">etsy.md</a>|}
   && deliverables ~output:(Filename.concat dir "out/none") ~distribution:(Filename.concat dir "no")
      = ""
+
+let%test
+    "a page's row: its counts, the four Lighthouse scores coloured as Lighthouse does, its \
+     intensity" =
+  let s =
+    {
+      Verdict.path = "/pricing";
+      intensity = Lfm_base.Intensity.Balanced;
+      performance = Some 97;
+      accessibility = Some 72;
+      best_practices = Some 40;
+      seo = None;
+    }
+  in
+  page_row ~url:"/pricing/" ~errors:1 ~warnings:0 (Some s)
+  = {|<tr><td><a href="/pricing/">/pricing/</a></td><td class=e>1</td><td class=z>0</td><td>97</td><td class=w>72</td><td class=e>40</td><td class=z>–</td><td>balanced</td></tr>|}
+  && Text.contains
+       (page_row ~url:"/" ~errors:0 ~warnings:2 None)
+       {|<td class=w>2</td><td class=z>–</td>|}
