@@ -216,6 +216,13 @@ pub trait GridContainerStyle: CoreStyle {
     /// Defines the size of implicitly created rows
     fn grid_template_row_names(&self) -> Option<Self::TemplateLineNames<'_>>;
 
+    /// lfm: whether the container is a table's grid, whose rows share extra height in proportion to
+    /// their heights (CSS 2.1 §17.5.3, as browsers do) instead of equally.
+    #[inline(always)]
+    fn lfm_is_table(&self) -> bool {
+        false
+    }
+
     /// Controls how items get placed into the grid for auto-placed items
     #[inline(always)]
     fn grid_auto_flow(&self) -> GridAutoFlow {

@@ -1726,6 +1726,146 @@ impl Stylist {
         origins
     }
 
+    /// lfm: invalidate after a change of the device, restyling only what it affects. Where only
+    /// `@media` rules of author sheets change their result, each style rule inside them (and the
+    /// style rule a nested `@media` sits in) is notified as inserted, so only the elements its
+    /// selectors may match restyle, as when a stylesheet is added; selectors the invalidation
+    /// cannot narrow still restyle the whole tree. Returns the origins that must be forced dirty
+    /// instead (`force_stylesheet_origins_dirty`): any origin but the author's, a whole sheet or an
+    /// `@import` changing, or a changed `@media` holding a rule other than style rules and the
+    /// conditional groups around them (fonts, keyframes, layers, scopes, properties).
+    pub fn lfm_invalidate_for_device_change(&mut self, guards: &StylesheetGuards) -> OriginSet {
+        let origins = self.media_features_change_changed_style(guards, &self.device);
+        if origins != OriginSet::ORIGIN_AUTHOR {
+            return origins;
+        }
+        let guard = guards.author;
+        let mut changed: Vec<(StylistSheet, CssRule)> = Vec::new();
+        for (sheet, origin) in self.stylesheets.iter() {
+            if origin != Origin::Author {
+                continue;
+            }
+            let data = self.cascade_data.borrow_for_origin(origin);
+            let now = sheet.is_effective_for_device(&self.device, &data.custom_media, guard);
+            if now != data.effective_media_query_results.was_effective(sheet.contents(guard)) {
+                return origins;
+            }
+            if !now {
+                continue;
+            }
+            let mut found = Vec::new();
+            let mut ancestors = Vec::new();
+            if !self.lfm_changed_media(
+                sheet.contents(guard).rules(guard),
+                guard,
+                &mut ancestors,
+                &mut found,
+            ) {
+                return origins;
+            }
+            changed.extend(found.into_iter().map(|rule| (sheet.clone(), rule)));
+        }
+        if changed.is_empty() {
+            return origins;
+        }
+        for (sheet, rule) in &changed {
+            self.rule_changed(sheet, rule, guard, RuleChangeKind::Insertion, &[]);
+        }
+        OriginSet::empty()
+    }
+
+    /// lfm: the style rules to notify for every `@media` among `rules` whose result the device
+    /// changed (see `lfm_invalidate_for_device_change`); false when a change cannot be narrowed.
+    fn lfm_changed_media(
+        &self,
+        rules: &[CssRule],
+        guard: &SharedRwLockReadGuard,
+        ancestors: &mut Vec<CssRule>,
+        found: &mut Vec<CssRule>,
+    ) -> bool {
+        let data = self.cascade_data.borrow_for_origin(Origin::Author);
+        for rule in rules {
+            match *rule {
+                CssRule::Media(ref media_rule) => {
+                    let now = media_rule.media_queries.read_with(guard).evaluate(
+                        &self.device,
+                        self.quirks_mode,
+                        &mut CustomMediaEvaluator::new(&data.custom_media, guard),
+                    );
+                    if now != data.effective_media_query_results.was_effective(&**media_rule) {
+                        if !Self::lfm_style_rules_in(rule.children(guard), guard, found) {
+                            return false;
+                        }
+                        // Declarations nested in a style rule apply to that rule's elements.
+                        if let Some(parent) = ancestors.last() {
+                            found.push(parent.clone());
+                        }
+                    } else if now
+                        && !self.lfm_changed_media(rule.children(guard), guard, ancestors, found)
+                    {
+                        return false;
+                    }
+                },
+                CssRule::Import(ref lock) => {
+                    let import_rule = lock.read_with(guard);
+                    let now = match import_rule.stylesheet.media(guard) {
+                        Some(m) => m.evaluate(
+                            &self.device,
+                            self.quirks_mode,
+                            &mut CustomMediaEvaluator::new(&data.custom_media, guard),
+                        ),
+                        None => true,
+                    };
+                    if now != data.effective_media_query_results.was_effective(import_rule) {
+                        return false;
+                    }
+                    if now && !self.lfm_changed_media(rule.children(guard), guard, ancestors, found)
+                    {
+                        return false;
+                    }
+                },
+                CssRule::Style(..) => {
+                    ancestors.push(rule.clone());
+                    let ok = self.lfm_changed_media(rule.children(guard), guard, ancestors, found);
+                    ancestors.pop();
+                    if !ok {
+                        return false;
+                    }
+                },
+                _ => {
+                    if !self.lfm_changed_media(rule.children(guard), guard, ancestors, found) {
+                        return false;
+                    }
+                },
+            }
+        }
+        true
+    }
+
+    /// lfm: every style rule among `rules` and the groups nested in them, or false when they hold
+    /// a rule whose change is not an element's style alone.
+    fn lfm_style_rules_in(
+        rules: &[CssRule],
+        guard: &SharedRwLockReadGuard,
+        found: &mut Vec<CssRule>,
+    ) -> bool {
+        for rule in rules {
+            match *rule {
+                CssRule::Style(..) => found.push(rule.clone()),
+                CssRule::NestedDeclarations(..) => {},
+                CssRule::Media(..)
+                | CssRule::Supports(..)
+                | CssRule::Container(..)
+                | CssRule::StartingStyle(..) => {},
+                _ => return false,
+            }
+            if !Self::lfm_style_rules_in(rule.children(guard), guard, found) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Returns the Quirks Mode of the document.
     pub fn quirks_mode(&self) -> QuirksMode {
         self.quirks_mode

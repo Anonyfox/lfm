@@ -524,7 +524,8 @@ pub(crate) fn build_table_context(
     style.grid_template_columns = column_sizes.into_iter().map(|dim| dim.into()).collect();
     // A row's `height` is a minimum: the row grows to fit the content of its cells.
     // Excess table height is distributed to unconstrained rows (via the stretching of
-    // `auto` tracks) if there are any, and to all rows otherwise. So constrained rows
+    // `auto` tracks) if there are any, and to all rows otherwise. lfm: in proportion to the rows'
+    // heights, as browsers do (taffy `stretch_auto_tracks`, for a container with `item_is_table`). So constrained rows
     // use a `max-content` (rather than `auto`) maximum when there are unconstrained rows.
     let has_unconstrained_rows = rows.iter().any(|row| !row.is_constrained);
     style.grid_template_rows = rows

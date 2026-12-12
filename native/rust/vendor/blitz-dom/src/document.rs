@@ -2678,8 +2678,10 @@ impl BaseDocument {
                 author: &guard.read(),
                 ua_or_user: &guard.read(),
             };
-            self.stylist
-                .media_features_change_changed_style(&guards, self.stylist.device())
+            // lfm: where only author `@media` results changed, the rules inside them are notified
+            // one by one and only the elements they may match restyle; `origins` is what Stylo
+            // could not narrow so.
+            self.stylist.lfm_invalidate_for_device_change(&guards)
         };
 
         // Only fully invalidate element styles when the media query results of
