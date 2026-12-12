@@ -741,6 +741,76 @@ let%test
     tds
   = [ 116.; 216.; 268. ]
 
+let%test
+    "a table taller than its rows shares the extra height in proportion to the rows' heights, as \
+     in Chrome; a row with a height keeps it while the others take the rest" =
+  let heights html =
+    let d = styled ~props:[ "height" ] html in
+    List.filter_map
+      (fun i ->
+        if name_of d i = "tr" then
+          let _, _, _, h = box d ~variant:0 i in
+          Some h
+        else None)
+      (List.init (elements d) Fun.id)
+  in
+  let style =
+    "<style>body{margin:0;font:14px/20px \
+     sans-serif;width:600px}table{border-collapse:collapse;height:400px}td{padding:0;vertical-align:top}</style>"
+  in
+  (* Chrome: 57.1, 114.3, 228.6 and 30, 123.3, 246.7. *)
+  heights
+    (style
+   ^ "<table><tr><td>a</td></tr><tr><td>a<br>b</td></tr><tr><td>a<br>b<br>c<br>d</td></tr></table>"
+    )
+  = [ 57.; 114.; 229. ]
+  && heights
+       (style
+      ^ "<table><tr \
+         style=height:30px><td>a</td></tr><tr><td>a<br>b</td></tr><tr><td>a<br>b<br>c<br>d</td></tr></table>"
+       )
+     = [ 30.; 123.; 247. ]
+
+let%test
+    "vertical text in a table cell with a height wraps at it, as in Chrome: a vertical child at \
+     the cell's content box, a vertical cell at its own border box, both at a taller row's height" =
+  let long = "Lebensmittel Kontrolle der Kasse beim Finanzamt und so weiter" in
+  let size html name =
+    let d =
+      styled ~props:[ "height" ]
+        ("<style>body{margin:0;font:14px/20px \
+          sans-serif;width:600px}table{border-collapse:collapse}td{padding:0;vertical-align:top}</style><table><tr>"
+       ^ html ^ "</tr></table>")
+    in
+    let _, _, w, h = box d ~variant:0 (find d name) in
+    (w, h)
+  in
+  let vertical = "writing-mode:vertical-rl" in
+  let child_w, child_h =
+    size
+      ("<td style=\"height:100px;padding:10px\"><div style=" ^ vertical ^ ">" ^ long ^ "</div></td>")
+      "div"
+  and _, cell_h =
+    size
+      ("<td style=\"height:100px;padding:10px\"><div style=" ^ vertical ^ ">" ^ long ^ "</div></td>")
+      "td"
+  and own_w, own_h =
+    size ("<td style=\"height:100px;padding:10px;" ^ vertical ^ "\">" ^ long ^ "</td>") "td"
+  and _, bordered_h =
+    size
+      ("<td style=\"height:100px;padding:10px;border:2px solid;" ^ vertical ^ "\">" ^ long ^ "</td>")
+      "td"
+  and tall_w, tall_h =
+    size
+      ("<td style=height:100px><div style=" ^ vertical ^ ">" ^ long
+     ^ "</div></td><td><p style=\"height:300px;margin:0\"></p></td>")
+      "div"
+  in
+  (* Chrome: the child 100 × 100 in a 120 high cell; the vertical cell 120 × 120, bordered 122 high
+     (half of each collapsed edge); in a 300 high row the child 40 × 300. Before, neither wrapped. *)
+  child_h = 100. && child_w >= 60. && cell_h = 120. && own_h = 120. && own_w >= 80.
+  && bordered_h = 122. && tall_h = 300. && tall_w >= 40.
+
 let%test "boxes are where things show: transforms, inline fragments, SVG internals; text measures" =
   let d =
     styled ~props:[ "width" ]

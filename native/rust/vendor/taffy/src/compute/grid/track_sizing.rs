@@ -270,6 +270,7 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
     items: &mut [GridItem],
     get_track_size_estimate: fn(&GridTrack, Option<f32>, &Tree) -> Option<f32>,
     has_baseline_aligned_item: bool,
+    lfm_proportional_stretch: bool,
 ) {
     // 11.4 Initialise Track sizes
     // Initialize each track’s base size and growth limit.
@@ -367,7 +368,7 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
     // 11.8. Stretch auto Tracks
     // This step expands tracks that have an auto max track sizing function by dividing any remaining positive, definite free space equally amongst them.
     if axis_alignment == AlignContent::STRETCH {
-        stretch_auto_tracks(axis_tracks, axis_min_size, axis_available_space_for_expansion);
+        stretch_auto_tracks(axis_tracks, axis_min_size, axis_available_space_for_expansion, lfm_proportional_stretch);
     }
 }
 
@@ -1406,6 +1407,7 @@ fn stretch_auto_tracks(
     axis_tracks: &mut [GridTrack],
     axis_min_size: Option<f32>,
     axis_available_space_for_expansion: AvailableSpace,
+    lfm_proportional: bool,
 ) {
     let num_auto_tracks = axis_tracks.iter().filter(|track| track.max_track_sizing_function.is_auto()).count();
     if num_auto_tracks > 0 {
@@ -1421,7 +1423,19 @@ fn stretch_auto_tracks(
                 None => 0.0,
             }
         };
-        if free_space > 0.0 {
+        // lfm: a table's rows share the extra height in proportion to their heights, as browsers
+        // distribute a table's excess block size (equally only when every row is empty).
+        let auto_base_sum: f32 = axis_tracks
+            .iter()
+            .filter(|track| track.max_track_sizing_function.is_auto())
+            .map(|track| track.base_size)
+            .sum();
+        if free_space > 0.0 && lfm_proportional && auto_base_sum > 0.0 {
+            axis_tracks
+                .iter_mut()
+                .filter(|track| track.max_track_sizing_function.is_auto())
+                .for_each(|track| track.base_size += free_space * track.base_size / auto_base_sum);
+        } else if free_space > 0.0 {
             let extra_space_per_auto_track = free_space / num_auto_tracks as f32;
             axis_tracks
                 .iter_mut()

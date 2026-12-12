@@ -4294,11 +4294,22 @@ and `blitz-dom/src/lfm_inline.rs`.
 - **Vertical writing** (blitz-dom `lfm_inline::text_axes`, the `writing-mode` feature on; blitz-paint
   `render.rs`): text laid out in its own axes is turned onto the page for `vertical-rl`,
   `vertical-lr` (line by line), `sideways-rl` and `sideways-lr`, in paint and in lfm's run boxes.
+- **Table rows share extra height in proportion** (taffy `compute/grid/track_sizing.rs`
+  `stretch_auto_tracks`, `compute/grid/mod.rs`, `style/grid.rs` `lfm_is_table`, `style/mod.rs`):
+  a table taller than its rows gives the extra height to its rows without a `height`, else to all,
+  in proportion to their heights, as Chrome does (CSS 2.1 §17.5.3); equally only when every such row
+  is empty. Taffy's grid stretches `auto` tracks equally, which is right for grids and still applies
+  to them and to a table's columns.
+- **Vertical text in a table cell wraps at the cell's height** (blitz-dom `layout/writing_mode.rs`
+  `lfm_cell_block_size`): while a row is measured, a cell with a definite length `height` lends it
+  as the available inline size of an orthogonal flow, as Chrome does: a vertical cell fits its text
+  into its own border box (its intrinsic contributions too, which the row is sized from), a
+  vertical child of a horizontal cell into the cell's content box (`box-sizing` respected, a side
+  without a border style counting nothing, half of each edge in the collapsing model). A
+  percentage, a row's height, the table's or a cell further up give none; the final pass wraps at
+  the row's height, as before.
 
-Known differences from Chrome, measured on the shop's printables (2026-12-10): a table stretched
-taller than its content shares the extra height equally among rows, Chrome in proportion to their
-heights; text in a vertical writing mode inside a table cell does not wrap at the cell's height
-unless a `max-height` gives it one. Neither overflows a page; both are next for the engine.
+Both were measured against Chrome on the shop's printables (2026-12-10) and closed 2026-12-12.
 Hyphenation, closed 2026-12-11 (blitz-dom `layout/hyphenate.rs`, blitz-paint `text.rs`, hypher
 approved): `hyphens` computes (its Servo preference on); text with `hyphens: auto` gets a soft hyphen
 between the syllables of its words in its `lang` before layout; a line broken at a soft hyphen draws

@@ -164,9 +164,24 @@ impl LayoutPassState<'_> {
                 AvailableSpace::MinContent | AvailableSpace::MaxContent
             );
 
+        // lfm: a table cell with a definite `height` (or `width` across a vertical table) has that
+        // block size while its row is measured, as in browsers: an orthogonal cell takes it as its
+        // inline size, its intrinsic contributions included; an orthogonal child of the cell wraps
+        // at the cell's content box.
+        let lfm_cell = if inputs.run_mode != RunMode::PerformHiddenLayout
+            && inputs.known_dimensions.width.is_none()
+        {
+            self.lfm_cell_block_size(dom_node_id(node_id), parent_wm)
+        } else {
+            None
+        };
+        let lfm_intrinsic_cell = lfm_cell
+            .filter(|&(_, own)| own && is_intrinsic_inline_measurement)
+            .map(|(size, _)| size);
+
         if inputs.run_mode != RunMode::PerformHiddenLayout
             && inputs.known_dimensions.width.is_none()
-            && !is_intrinsic_inline_measurement
+            && (!is_intrinsic_inline_measurement || lfm_intrinsic_cell.is_some())
         {
             let inline_size_is_auto =
                 taffy::CoreStyle::size(&self.nodes[dom_node_id(node_id)].layout_style())
@@ -177,16 +192,23 @@ impl LayoutPassState<'_> {
                 // fit-content against the available space in that axis: the containing block's
                 // block size if definite, else the initial containing block (nearest fixed-size
                 // scroll container not implemented).
-                let available = match (inputs.available_space.width, inputs.parent_size.width) {
-                    (AvailableSpace::Definite(size), _) => size,
-                    (_, Some(size)) => size,
+                let available = match (
+                    lfm_intrinsic_cell,
+                    inputs.available_space.width,
+                    inputs.parent_size.width,
+                ) {
+                    (Some(size), _, _) => size,
+                    (None, AvailableSpace::Definite(size), _) => size,
+                    (None, _, Some(size)) => size,
                     _ => {
                         let viewport = self.stylist.device().au_viewport_size();
-                        if parent_wm.is_vertical() {
-                            viewport.width.to_f32_px()
-                        } else {
-                            viewport.height.to_f32_px()
-                        }
+                        lfm_cell
+                            .map(|(size, _)| size)
+                            .unwrap_or(if parent_wm.is_vertical() {
+                                viewport.width.to_f32_px()
+                            } else {
+                                viewport.height.to_f32_px()
+                            })
                     }
                 };
                 let measure = |doc: &mut Self, available_space: AvailableSpace| {
@@ -218,6 +240,86 @@ impl LayoutPassState<'_> {
         self.orthogonal_percent_basis = percent_basis;
         transpose_static_positions(&mut output, self.layout_wm, parent_wm);
         output.transpose()
+    }
+
+    /// lfm: the block size an orthogonal box may fill while no layout has given one, from a table
+    /// cell's specified length, and whether the box is the cell: its own border box if so, else
+    /// the content box of the cell it sits in. Browsers treat a cell's definite `height` as its
+    /// block size while its row is measured; a percentage, or a cell further up, gives none.
+    fn lfm_cell_block_size(
+        &self,
+        node_id: crate::NodeId,
+        parent_wm: WritingMode,
+    ) -> Option<(f32, bool)> {
+        use style::values::specified::box_::DisplayInside;
+        use stylo_taffy::CopyStyleGetters;
+        let node = &self.nodes[node_id];
+        let is_cell = |node: &Node| {
+            node.primary_styles()
+                .is_some_and(|s| s.clone_display().inside() == DisplayInside::TableCell)
+        };
+        let (cell, own) = if is_cell(node) {
+            (node, true)
+        } else {
+            let parent = &self.nodes[node.layout_parent.get()?];
+            (parent, false)
+        };
+        if !own && !is_cell(cell) {
+            return None;
+        }
+        let styles = cell.primary_styles()?;
+        // The cell's block axis: its own writing mode for its content, its table's for itself.
+        let cell_block_is_width = if own {
+            parent_wm.is_vertical()
+        } else {
+            cell.writing_mode().is_vertical()
+        };
+        let pos = styles.get_position();
+        let size = if cell_block_is_width {
+            &pos.width
+        } else {
+            &pos.height
+        };
+        let size = stylo_taffy::convert::dimension(size);
+        if size.tag() != taffy::CompactLength::LENGTH_TAG {
+            return None;
+        }
+        let padding = styles.get_padding();
+        let border = styles.get_border();
+        let px = |lp: &style::values::computed::LengthPercentage| {
+            lp.to_length().map(|l| l.px()).unwrap_or(0.0)
+        };
+        // A side without a style has no width, whatever `border-*-width` says; in the collapsing
+        // border model the cell holds half of each edge (its own, as an estimate of the resolved).
+        let share = match styles.clone_border_collapse() {
+            style::computed_values::border_collapse::T::Collapse => 0.5,
+            style::computed_values::border_collapse::T::Separate => 1.0,
+        };
+        let side = |width, style| {
+            stylo_taffy::convert::border(width, style)
+                .into_raw()
+                .value()
+                * share
+        };
+        let edges = if cell_block_is_width {
+            px(&padding.padding_left.0)
+                + px(&padding.padding_right.0)
+                + side(&border.border_left_width, border.border_left_style)
+                + side(&border.border_right_width, border.border_right_style)
+        } else {
+            px(&padding.padding_top.0)
+                + px(&padding.padding_bottom.0)
+                + side(&border.border_top_width, border.border_top_style)
+                + side(&border.border_bottom_width, border.border_bottom_style)
+        };
+        let border_box =
+            styles.clone_box_sizing() == style::computed_values::box_sizing::T::BorderBox;
+        let content = if border_box {
+            (size.value() - edges).max(0.0)
+        } else {
+            size.value()
+        };
+        Some((if own { content + edges } else { content }, own))
     }
 
     /// Convert every `unrounded_layout` (written in the writing mode of the box that placed it) to

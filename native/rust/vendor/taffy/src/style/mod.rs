@@ -1414,6 +1414,11 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
         Self: 'a;
 
     #[inline(always)]
+    fn lfm_is_table(&self) -> bool {
+        self.item_is_table
+    }
+
+    #[inline(always)]
     fn grid_template_rows(&self) -> Option<Self::TemplateTrackList<'_>> {
         Some(self.grid_template_rows.iter().map(|c| c.as_component_ref()))
     }
@@ -1511,6 +1516,11 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
         = T::GridTemplateAreas<'a>
     where
         Self: 'a;
+
+    #[inline(always)]
+    fn lfm_is_table(&self) -> bool {
+        (*self).lfm_is_table()
+    }
 
     #[inline(always)]
     fn grid_template_rows(&self) -> Option<Self::TemplateTrackList<'_>> {
