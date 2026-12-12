@@ -45,6 +45,7 @@ let () =
       matter = [];
       title = "";
       subtitle = "";
+      notice = "";
       cast = [];
       canon = [];
       arc = [];

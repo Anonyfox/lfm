@@ -31,9 +31,10 @@ misconception, the hardest objection) as much as a novel needs conflict.
 6. **The book is about its subject, never about itself.** How it was made goes in the AI section of
    [[.Book.Listing]], truthfully (if you drafted the text, it is generated); lfm prints its statement
    on the copyright page and passes it to every store. A chapter never mentions AI, its sources in
-   general or that its people are invented. When the subject needs a disclaimer (law, health,
-   money), it stands once in the front matter, in at most [[.Book.MaxFrontNote]] words, and the
-   chapters state their facts plainly.
+   general or that its people are invented, and neither does the front or back matter. When the
+   subject needs a disclaimer (law, health, money, invented people), write it as `Notice:` in the
+   concept's Book section, at most [[.Book.MaxNotice]] words; lfm prints it in small type on the
+   copyright page, where readers expect it. The chapters state their facts plainly.
 7. **Cite like a book.** A claim states its fact in the sentence and carries a footnote at its end
    (`[^1]`, and `[^1]: author, title, year, link` at the chapter's end), or links the words it
    rests on. Never a sentence that sends the reader away to read a source; never a research ID.
@@ -56,6 +57,7 @@ Language: <only when the book's language is not the page's: de, en, fr …>
 Title: "<title>"
 Subtitle: "<optional>"
 Author: <the name on the cover; Open: until the owner decides>
+Notice: <optional: the disclaimer the subject needs, for the copyright page>
 ## Reader
 <who reads it, what they already read or tried, what they want from this book> V001
 Not for: <who should not pick it up>
@@ -115,7 +117,8 @@ How to fill it so the book is not the average of its genre:
 - **Resists** in every row: a person, a cost, a fear, a misconception, a constraint. If nothing resists
   a chapter, it does not need to exist yet.
 - **Matter** is optional; each file starts with `# <its Part>`. Front matter is read before chapter
-  one, so keep it to what the reader needs there; everything else goes in the back.
+  one: a dedication, or how to use the book in at most [[.Book.MaxFrontNote]] words, never a
+  disclaimer. Everything else goes in the back.
 - **Rows stay short**: at most [[.Book.MaxRow]] words for Change, Resists and On stage together, and the
   whole concept under [[.Book.MaxShare]]% of the book's words. Word targets from [[.Book.MinWords]] to
   [[.Book.MaxWords]]; a chapter lands within [[.Book.Tolerance]]% of its target, on both sides.

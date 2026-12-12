@@ -74,6 +74,11 @@ type acc = {
 }
 
 (* Inline Markdown to XHTML. *)
+(* A note's number: its place among the notes referred to so far, from 1. *)
+let note_number acc id =
+  let rec go i = function [] -> 0 | x :: r -> if x = id then i else go (i + 1) r in
+  go 1 (List.rev acc.notes)
+
 let rec inline ~lang acc s =
   let b = Buffer.create (String.length s * 2) in
   let n = String.length s in
@@ -118,10 +123,14 @@ let rec inline ~lang acc s =
           | Some j ->
               flush ();
               let id = String.sub s (i + 2) (j - i - 2) in
-              acc.notes <- id :: acc.notes;
-              Printf.bprintf b
-                "<sup><a epub:type=\"noteref\" href=\"#fn-%s\" id=\"fnref-%s\">%s</a></sup>"
-                (escape id) (escape id) (escape id);
+              (* Numbered by first reference, whatever the label; the first carries the id the
+                 note links back to. *)
+              let first = not (List.mem id acc.notes) in
+              if first then acc.notes <- id :: acc.notes;
+              Printf.bprintf b "<sup><a epub:type=\"noteref\" href=\"#fn-%s\"%s>%d</a></sup>"
+                (escape id)
+                (if first then Printf.sprintf " id=\"fnref-%s\"" (escape id) else "")
+                (note_number acc id);
               go (j + 1) (j + 1)
           | None -> go (i + 1) run)
       | '[' -> (
@@ -283,15 +292,26 @@ let render ~lang source =
     | ls -> ([], ls)
   in
   blocks (uncommented source);
-  (match List.rev !notes_def with
+  (* The notes in the order they are first referred to, each led by its number, linked back. *)
+  let referred = List.rev acc.notes in
+  let rank (id, _) =
+    let rec go i = function [] -> max_int | x :: r -> if x = id then i else go (i + 1) r in
+    go 0 referred
+  in
+  (match List.stable_sort (fun a b -> compare (rank a) (rank b)) (List.rev !notes_def) with
   | [] -> ()
   | ns ->
       Buffer.add_string b "<section epub:type=\"footnotes\" class=\"footnotes\">\n";
       List.iter
         (fun (id, t) ->
           ids := ("fn-" ^ id) :: !ids;
-          Printf.bprintf b "<aside epub:type=\"footnote\" id=\"fn-%s\"><p>%s</p></aside>\n"
-            (escape id) (inline ~lang acc t))
+          let mark =
+            if List.mem id referred then
+              Printf.sprintf "<a href=\"#fnref-%s\">%d</a>. " (escape id) (note_number acc id)
+            else ""
+          in
+          Printf.bprintf b "<aside epub:type=\"footnote\" id=\"fn-%s\"><p>%s%s</p></aside>\n"
+            (escape id) mark (inline ~lang acc t))
         ns;
       Buffer.add_string b "</section>\n");
   ids := List.map (fun n -> "fnref-" ^ n) acc.notes @ !ids;
@@ -345,3 +365,14 @@ let%test "inline: emphasis, strong, code, escapes; an underscore inside a word s
   Text.contains t.body
     "<em>a</em> <strong>b</strong> <em>c</em> <code>x&lt;y</code> snake_case_name *not* &amp; \
      &lt;b&gt;"
+
+let%test "footnotes are numbered by first reference, whatever their labels, and lead their notes" =
+  let t =
+    render ~lang:"en" "# T\n\nOne[^b] and two[^a], one again[^b].\n\n[^a]: Note a.\n[^b]: Note b.\n"
+  in
+  let at s = Option.value (Text.find t.body s) ~default:(-1) in
+  Text.contains t.body "href=\"#fn-b\" id=\"fnref-b\">1</a>"
+  && Text.contains t.body "href=\"#fn-a\" id=\"fnref-a\">2</a>"
+  && Text.contains t.body "href=\"#fn-b\">1</a>"
+  && at "<a href=\"#fnref-b\">1</a>. Note b." < at "<a href=\"#fnref-a\">2</a>. Note a."
+  && at "<a href=\"#fnref-b\">1</a>. Note b." > 0

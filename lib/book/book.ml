@@ -212,12 +212,21 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                             ~line:1
                             (Printf.sprintf "%s runs %d words before chapter one." m.part words)
                             ~fix:
-                              "Say it in a few lines; readers skip long notes, and a long \
-                               disclaimer reads as fear.";
+                              "Say it in a few lines; readers skip long notes before chapter one.";
                         ]
                       else []
                     in
-                    ((m, r) :: ok, long @ fs)
+                    let talk =
+                      List.map
+                        (fun (line, s) ->
+                          Rule.at Book_rules.meta
+                            (shown ^ "/" ^ m.mfile)
+                            ~line
+                            (Printf.sprintf "%s talks about the book: %s" m.part (Text.quote s))
+                            ~fix:Chapters.meta_fix)
+                        (Chapters.talk ~lang ~kind:plan.kind src)
+                    in
+                    ((m, r) :: ok, long @ talk @ fs)
                 | _ ->
                     ( ok,
                       at
@@ -279,6 +288,18 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
               ]
             else []
       in
+      let cover_findings =
+        match listing with
+        | Some _ when (if author <> "" then author else plan.author) = "" ->
+            Rule.at Book_rules.concept ~severity:Severity.Warning
+              (shown ^ "/" ^ Plan.file)
+              ~line:1 "The book has no author yet; stores print the name on every listing."
+              ~fix:
+                "Ask the owner, and write it as Author: in the Book section or                  \
+                 deliverables.book.author in lfm.json."
+            :: cover_findings
+        | _ -> cover_findings
+      in
       let blocked =
         List.exists
           (fun (d : Diagnostic.t) -> d.severity = Severity.Error)
@@ -304,6 +325,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                Printf.sprintf "\xc2\xa9 %s %s" (String.sub (modified dir [ Plan.file ]) 0 4) author);
             publisher;
             (match listing with Some l when l.ai_used -> l.ai_statement | _ -> "");
+            plan.notice;
           ]
       in
       let epub, epub_findings =
@@ -791,6 +813,7 @@ let%test
   let full = run ~cover:true ~back:true in
   let names = List.map fst full.files in
   errors full = []
+  && List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "no author yet") full.findings
   && List.mem "cover.jpg" names
   && List.mem "paperback-cover-kdp.pdf" names
   && List.mem "paperback-cover-lulu.pdf" names
@@ -800,3 +823,42 @@ let%test
   && (not (Text.contains (List.assoc "stores/kdp.md" full.files) "paperback-cover-lulu.pdf"))
   && errors (run ~cover:false ~back:true) = [ "book.cover" ]
   && errors (run ~cover:true ~back:false) = [ "book.cover" ]
+
+let%test "a disclaimer in the front matter is book.meta; Notice: goes on the copyright page" =
+  let matter =
+    "## Matter\n\
+     | Part | Place | File |\n\
+     | --- | --- | --- |\n\
+     | Start Here | front | [s](matter/s.md) |\n"
+  in
+  let run ~notice note =
+    in_book
+      [
+        ( "concept.md",
+          Text.replace_all (concept ()) ~sub:"Title: \"Test\""
+            ~by:
+              ("Title: \"Test\""
+              ^ if notice then "\nNotice: Marie und Thomas sind erfunden." else "")
+          ^ matter );
+        ("voice.md", "Marie sah auf.");
+        ("chapters/01.md", chapter_one ());
+        ("ledger.md", ledger "");
+        ("matter/s.md", "# Start Here\n\n" ^ note);
+      ]
+      (fun dir -> check ~lang:"en" ~dir ~shown:"deliverables/book" ())
+  in
+  let rules (s : state) =
+    List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) s.findings
+  in
+  let slop =
+    run ~notice:false
+      "This guide provides general education for US residential renters, not legal advice. If you \
+       already have deductions, start with chapter five."
+  in
+  let clean = run ~notice:true "If you already have deductions, start with chapter five." in
+  List.mem "book.meta" (rules slop)
+  && (not (List.mem "book.meta" (rules clean)))
+  &&
+  match clean.files with
+  | [ (_, epub) ] -> Text.contains epub "Marie und Thomas sind erfunden."
+  | _ -> false

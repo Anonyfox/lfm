@@ -138,14 +138,16 @@ let run ~json (p : Args.parsed) =
   (* The release gate also holds a page short of built: a clean report on research alone is not done. *)
   let strict = Args.has p Spec.strict in
   let held =
-    match Lfm_compile.Compile.unfinished s with
-    | Some b when strict ->
+    match Lfm_compile.Compile.pending s with
+    | Some (`Page b) when strict ->
         let module B = Lfm_compile.Brief in
         [
           Printf.sprintf "not done: %s is still in the %s phase"
             (if b.path = "/" && List.length s.briefs <= 1 then "the page" else b.path)
             (B.phase_name b.phase);
         ]
+    | Some (`Deliverable kind) when strict ->
+        [ Printf.sprintf "not done: the %s is still being made" kind ]
     | _ -> []
   in
   let lighthouse = Option.to_list (Lfm_compile.Compile.lighthouse_line s.lighthouse) in

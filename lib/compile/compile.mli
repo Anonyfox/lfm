@@ -29,6 +29,11 @@ val unfinished : summary -> Brief.page option
     before a page is done, whatever its findings. [--strict-warnings] and the agent's Stop gate hold
     to it. *)
 
+val pending : summary -> [ `Deliverable of string | `Page of Brief.page ] option
+(** What stands between the project and done: a deliverable still being made (a book being written,
+    by its kind), else the page {!unfinished} names, unless a finished book is the product, which
+    needs no page. The agent's Stop gate and [--strict-warnings] hold to it. *)
+
 val next : summary -> next
 (** Errors first; then the earliest phase a page in scope is in (research while it has no research
     or research findings, design without its own concept.md, implementation while page.html is the

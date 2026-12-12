@@ -225,6 +225,25 @@ let meta_sentence ~kind sentence =
              words)
   || (kind = Plan.Nonfiction && (Text.contains low "fictional" || Text.contains low "fiktiv"))
 
+(* Up to three sentences of a text that talk about the book instead of its subject, with their
+   lines, cut to 140 characters. *)
+let talk ~lang ~kind source =
+  List.concat_map
+    (fun (b : P.block) ->
+      List.filter_map
+        (fun s ->
+          if meta_sentence ~kind s then
+            Some (b.line, if Utf8.length s > 140 then Utf8.sub s 0 137 ^ "…" else s)
+          else None)
+        (S.sentence_texts ~lang b.text))
+    (P.of_markdown source)
+  |> List.filteri (fun i _ -> i < 3)
+
+let meta_fix =
+  "Delete it. The AI statement goes in listing.md and a needed disclaimer into Notice: in the \
+   concept's Book section; lfm prints both in small type on the copyright page, where readers \
+   expect them."
+
 (* The Markdown paragraph a prose block comes from: its line to the next blank line, links and
    footnote markers still in it. *)
 let raw lines (b : P.block) =
@@ -322,24 +341,12 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
           | None -> ())
       prose;
     (* Talk about the book itself. *)
-    let meta = ref 0 in
     List.iter
-      (fun (b : P.block) ->
-        List.iter
-          (fun sentence ->
-            if !meta < 3 && meta_sentence ~kind:plan.kind sentence then begin
-              incr meta;
-              add ~rule:Book_rules.meta b.line
-                (Printf.sprintf "The chapter talks about the book: %s"
-                   (Text.quote
-                      (if Utf8.length sentence > 140 then Utf8.sub sentence 0 137 ^ "…"
-                       else sentence)))
-                "Delete it here. The AI statement goes in listing.md (lfm prints it on the \
-                 copyright page and in the stores); a needed disclaimer goes once into the front \
-                 matter, in a few lines."
-            end)
-          (S.sentence_texts ~lang b.text))
-      prose;
+      (fun (line, sentence) ->
+        add ~rule:Book_rules.meta line
+          (Printf.sprintf "The chapter talks about the book: %s" (Text.quote sentence))
+          meta_fix)
+      (talk ~lang ~kind:plan.kind t.source);
     (* Sources, in nonfiction. *)
     if plan.kind = Plan.Nonfiction then begin
       let lines = Array.of_list (String.split_on_char '\n' t.source) in

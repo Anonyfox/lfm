@@ -81,21 +81,21 @@ let epub =
        an id repeats. Apple, Kobo and Google refuse such files. Fix the chapter named."
 
 let meta =
-  Rule.define "book.meta" "The chapters tell the story, never how the book was made."
+  Rule.define "book.meta" "The book tells its subject, never how the book was made."
     ~help:
-      "Errors when a chapter talks about the book instead of its subject: that AI wrote it, that \
-       it is not legal, medical or financial advice, that its people or examples are fictional, \
-       that it is general information. Readers meet it mid-story and stop believing. The AI \
-       statement belongs in listing.md, which lfm prints on the copyright page and in every store; \
-       a needed disclaimer belongs once in the front matter (Matter), in a few lines. Delete it \
-       from the chapter."
+      "Errors when a chapter or the front or back matter talks about the book instead of its \
+       subject: that AI wrote it, that it is not legal, medical or financial advice, that its \
+       people or examples are fictional, that it is general information. Readers meet it on the \
+       way in and stop believing. The AI statement belongs in listing.md and a needed disclaimer \
+       in Notice: in the concept's Book section; lfm prints both in small type on the copyright \
+       page, where readers expect them. Delete it from the text."
 
 let matter =
   Rule.define "book.matter" "Front and back matter is listed and short where it must be."
     ~help:
       "Errors when a Matter row names a file that does not exist or does not start with its # \
        heading, and warns when a note in the front matter runs past 150 words: readers skip long \
-       notes before chapter one, and a disclaimer that long reads as fear. Say it in a few lines."
+       notes before chapter one. Say it in a few lines."
 
 let cover =
   Rule.define "book.cover" "A book sold in stores has a cover they accept."

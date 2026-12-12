@@ -71,6 +71,7 @@ let data ~version =
     (".Book.MaxShare", string_of_int (int_of_float (Lfm_book.Plan.max_share *. 100.)));
     (".Book.MinWords", string_of_int Lfm_book.Plan.min_words);
     (".Book.MaxWords", string_of_int Lfm_book.Plan.max_words);
+    (".Book.MaxNotice", string_of_int Lfm_book.Plan.max_notice_words);
     (".Book.MaxFrontNote", string_of_int Lfm_book.Book.max_front_note);
     (".Book.Tolerance", string_of_int (int_of_float (Lfm_book.Plan.tolerance *. 100.)));
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);

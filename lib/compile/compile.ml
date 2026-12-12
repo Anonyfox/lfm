@@ -168,6 +168,22 @@ let unfinished (s : summary) =
         | _ -> Some b)
     None s.briefs
 
+(* A deliverable still being made (a book being written), and a finished book: a book sold in stores
+   needs no page, so once it is built the page is optional. *)
+let book_step (s : summary) =
+  List.find_opt (fun (d : Build.deliverable) -> d.step <> None) s.deliverables
+
+let book_done (s : summary) =
+  List.find_opt
+    (fun (d : Build.deliverable) -> d.kind = "book" && d.step = None && d.folder <> None)
+    s.deliverables
+
+let pending (s : summary) =
+  match book_step s with
+  | Some d -> Some (`Deliverable d.kind)
+  | None -> (
+      match book_done s with Some _ -> None | None -> Option.map (fun b -> `Page b) (unfinished s))
+
 let next (s : summary) =
   let errors =
     List.length (List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings)
@@ -211,13 +227,8 @@ let next (s : summary) =
   else
     (* A book in progress comes before the page: a book sold in stores needs no page, and its plan
        already stands on research (rewrite/book.md §4). *)
-    let book_step = List.find_opt (fun (d : Build.deliverable) -> d.step <> None) s.deliverables in
-    let book_done =
-      List.find_opt
-        (fun (d : Build.deliverable) -> d.kind = "book" && d.step = None && d.folder <> None)
-        s.deliverables
-    in
-    match (book_step, earliest) with
+    let book_done = book_done s in
+    match (book_step s, earliest) with
     | Some d, _ ->
         {
           phase = d.kind;
@@ -504,3 +515,40 @@ let lighthouse_json (pages : (string * Lfm_check.Lighthouse.scores) list) =
                ]
            | None -> []))
        pages)
+
+let%test "pending: a book being written, never the optional page once the book is built" =
+  let research =
+    {
+      Lfm_research.Research_check.shortfalls = [];
+      voices = 0;
+      peers = 0;
+      batches = 0;
+      platforms = [];
+      dated = 0;
+      oldest = None;
+      newest = None;
+      recent = 0;
+      latest = None;
+    }
+  in
+  let page =
+    {
+      Brief.path = "/";
+      dir = ".";
+      research;
+      research_findings = 0;
+      concept = None;
+      starter = true;
+      in_site = false;
+      phase = Brief.Research;
+    }
+  in
+  let book step =
+    { Build.kind = "book"; name = "book"; editions = []; folder = Some "distribution/book"; step }
+  in
+  let with_book step = { no_work with briefs = [ page ]; deliverables = [ book step ] } in
+  (match pending (with_book (Some "write chapter 3")) with
+    | Some (`Deliverable "book") -> true
+    | _ -> false)
+  && pending (with_book None) = None
+  && match pending { no_work with briefs = [ page ] } with Some (`Page _) -> true | _ -> false

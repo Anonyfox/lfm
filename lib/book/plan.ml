@@ -28,6 +28,7 @@ type t = {
   matter : matter list;
   title : string;
   subtitle : string;
+  notice : string;
   cast : (string * string) list;
   canon : (string * string * string) list;
   arc : beat list;
@@ -44,6 +45,7 @@ let max_words = 20000
 let tolerance = 0.25
 let max_share = 0.10
 let max_row_words = 60
+let max_notice_words = 50
 
 let specs =
   List.map
@@ -153,7 +155,11 @@ let parse ?known ~file:path text =
   in
   let author =
     match C.find doc "Book" with
-    | Some s -> ( match C.field s "Author" with Some (v, _) -> unquote v | None -> "")
+    | Some s -> (
+        (* "Open: …" is the owner's question, never a name to print. *)
+        match C.field s "Author" with
+        | Some (v, _) when not (Text.starts_with_ci ~prefix:"Open:" (String.trim v)) -> unquote v
+        | _ -> "")
     | None -> ""
   in
   let trim =
@@ -170,6 +176,22 @@ let parse ?known ~file:path text =
               Pages.default_trim)
         | None -> Pages.default_trim)
     | None -> Pages.default_trim
+  in
+  let notice =
+    match C.find doc "Book" with
+    | Some s -> (
+        match C.field s "Notice" with
+        | Some (v, n) ->
+            let v = unquote v in
+            let w = Lfm_lang.Split.word_count v in
+            if w > max_notice_words then
+              add n
+                (Printf.sprintf "Notice has %d words; the copyright page takes %d." w
+                   max_notice_words)
+                "Say only what the subject requires, in a sentence or two.";
+            v
+        | None -> "")
+    | None -> ""
   in
   let subtitle =
     match C.find doc "Book" with
@@ -464,6 +486,7 @@ let parse ?known ~file:path text =
       matter;
       title;
       subtitle;
+      notice;
       cast;
       canon;
       arc;

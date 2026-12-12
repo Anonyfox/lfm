@@ -194,8 +194,10 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
 - `book.meta`: a sentence about the book instead of its subject: that AI wrote it, that it is not
   advice, that its people or examples are fictional, that it is general information. Readers meet
   it mid-story and stop believing. Measured: 0 of 1,190 human chapters, all 7 such sentences in the
-  trial books. The AI statement lives in listing.md (copyright page and stores); a needed disclaimer
-  once in the front matter, where `book.matter` warns past 150 words.
+  trial books. It reads the front and back matter too: the second guide trial moved its disclaimers
+  into a "Start Here" page, the first thing a reader met. The AI statement lives in listing.md and a
+  needed disclaimer in `Notice:` (Book section, at most 50 words); both print in small type on the
+  copyright page, where published books keep them.
 - `copy.machine` on nonfiction chapters, where it is calibrated. Not on fiction until its corpus covers
   fiction.
 

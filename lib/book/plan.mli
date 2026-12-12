@@ -35,6 +35,9 @@ type t = {
   matter : matter list;  (** Matter's rows, in order. *)
   title : string;
   subtitle : string;
+  notice : string;
+      (** [Notice:] in Book: the disclaimer the subject needs (not advice, invented people), for the
+          copyright page; [""] for none. *)
   cast : (string * string) list;  (** Name and the rest of its line. *)
   canon : (string * string * string) list;  (** Fact, value, source. *)
   arc : beat list;
@@ -59,6 +62,8 @@ val max_share : float
 (** The concept's ceiling as a share of the book's target words (0.10). *)
 
 val max_row_words : int
+
+val max_notice_words : int
 (** A chapter row's ceiling: Change, Resists and On stage together (60 words). *)
 
 val parse :
