@@ -126,6 +126,111 @@ let binder =
 {% for month in calendar("2027", months=12).months %}{% for log in ["Fridges", "Freezers", "Deliveries", "Cleaning", "Hot holding", "Notes"] %}<section data-part="{{ month.name }}"{% if loop.first %} id="{{ month.id }}"{% endif %}><h2>{{ log }} · {{ month.name }} {{ month.year }}</h2><table><tr><th>Day</th><th>Reading</th><th>Time</th><th>Initials</th><th>Action</th></tr>{% for day in month.days %}<tr><td>{{ day.day }}</td><td></td><td></td><td></td><td></td></tr>{% endfor %}</table><footer><span>Kitchen binder · {{ log }}</span><span><span class="page-number"></span> / <span class="page-count"></span></span></footer></section>{% endfor %}{% endfor %}|};
   dir
 
+(* A generated book (rewrite/book.md): 20 chapters of about 3,000 words with their plan and ledger.
+   [written] chapters are written: below 20 it is the compile an agent runs after each chapter
+   (checks, ledger, a preview EPUB); at 20 the book is whole and prints its PDF and paperback too. *)
+let book ~written =
+  let dir = temp (Printf.sprintf "book%d" written) in
+  let write f s =
+    let p = Filename.concat dir f in
+    let rec mk d =
+      if not (Sys.file_exists d) then (
+        mk (Filename.dirname d);
+        Sys.mkdir d 0o755)
+    in
+    mk (Filename.dirname p);
+    Out_channel.with_open_bin p (fun oc -> output_string oc s)
+  in
+  write "lfm.json"
+    {|{"title":"Book","description":"A book for the budget.","language":"en","url":"https://example.dev/","deliverables":{"book":{"author":"A. Writer"}}}|};
+  write "page.html" page_html;
+  let n = 20 in
+  let rows =
+    String.concat "\n"
+      (List.init n (fun i ->
+           Printf.sprintf
+             "| %d | Part %d | Mara learns what the harbour hides | The harbour master lies | \
+              Mara, Tobin | 3000 | [%02d](chapters/%02d.md) | %s |"
+             (i + 1) (i + 1) (i + 1) (i + 1)
+             (if i < written then "draft" else "planned")))
+  in
+  write "deliverables/book/concept.md"
+    (String.concat "\n"
+       [
+         "# Book: Harbour";
+         "## Book";
+         "Kind: fiction";
+         "Title: \"Harbour\"";
+         "## Reader";
+         "Readers of quiet mysteries.";
+         "Not for: thriller readers.";
+         "## Promise";
+         "A year at the harbour.";
+         "Won't cover: crime procedure.";
+         "## Change";
+         "Whose: Mara";
+         "Before: alone with the lie.";
+         "After: free of it.";
+         "## Spark";
+         "The tide tables tell the story.";
+         "- Obvious: a detective arrives - struck: too familiar";
+         "- Obvious: a storm - struck: weather as plot";
+         "## Cast";
+         "- Mara: harbour clerk; wants the truth";
+         "- Tobin: fisherman; wants peace";
+         "## Canon";
+         "| Fact | Value | Source |";
+         "| --- | --- | --- |";
+         "| Mara | 41 | invented |";
+         "## Arc";
+         "| Beat | Chapter | What happens |";
+         "| --- | --- | --- |";
+         "| Opening | 1 | a |";
+         "| Turn | 6 | b |";
+         "| Worst | 14 | c |";
+         "| Climax | 18 | d |";
+         "| Ending | 20 | e |";
+         "## Voice";
+         "Person: third, close";
+         "Tense: past";
+         "Sample: [voice](voice.md)";
+         "## Chapters";
+         "| # | Title | Change | Resists | On stage | Words | File | Status |";
+         "| --- | --- | --- | --- | --- | --- | --- | --- |";
+         rows;
+         "";
+       ]);
+  write "deliverables/book/voice.md" "Mara looked at the water.";
+  let sentence k =
+    Printf.sprintf
+      "Mara counted the boats at the %s quay while Tobin %s the nets, and the tide %s again."
+      [| "north"; "south"; "old"; "new" |].(k mod 4)
+      [| "mended"; "folded"; "hauled"; "dried" |].((k mod 4 / 2) + (k mod 2))
+      [| "rose"; "fell"; "turned"; "held" |].(k mod 4)
+  in
+  for i = 1 to written do
+    let paras =
+      List.init 30 (fun p ->
+          String.concat " " (List.init 6 (fun j -> sentence ((i * 31) + (p * 7) + j))))
+    in
+    write
+      (Printf.sprintf "deliverables/book/chapters/%02d.md" i)
+      (Printf.sprintf "# Part %d\n\n%s\n" i (String.concat "\n\n" paras))
+  done;
+  write "deliverables/book/ledger.md"
+    ("# Ledger: Harbour\n\n\
+      ## Chapters\n\n\
+      | # | Summary | Changed | Opened | Closed | Time |\n\
+      | --- | --- | --- | --- | --- | --- |\n"
+    ^ String.concat "\n"
+        (List.init written (fun i ->
+             Printf.sprintf "| %d | Mara counts boats. | nothing |  |  | day %d |" (i + 1) (i + 1)))
+    ^ "\n");
+  dir
+
+let book_writing = book ~written:18
+let book_whole = book ~written:20
+
 (* Cold, as C1 measures: no persistent cache and no previous output before each run. *)
 let cold dir out () =
   rm_rf (Filename.concat dir ".lfm");
@@ -144,6 +249,16 @@ let budgets =
        index itself. *)
     ("compile a 150-page site, warm", [ "compile"; site150 ], 500., ignore);
     ("compile a 73-page binder, 2 editions", [ "compile"; binder ], 1000., cold binder "output");
+    (* An agent compiles after every chapter: the checks, the ledger and a preview EPUB. *)
+    ( "compile a 60,000-word book while writing (18 of 20 chapters)",
+      [ "compile"; book_writing ],
+      150.,
+      cold book_writing "output" );
+    (* The whole book: the EPUB, and the PDF and paperback, each laid out twice or three times. *)
+    ( "compile a whole 60,000-word book: EPUB, PDF, paperback",
+      [ "compile"; book_whole ],
+      2000.,
+      cold book_whole "output" );
   ]
 
 (* One measurement: warm-up runs, then the median of many, each after [before] (outside the time). *)
