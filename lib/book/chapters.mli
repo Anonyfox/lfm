@@ -23,7 +23,7 @@ val check :
     ledger's). *)
 
 val words : string -> int
+(** A chapter's words, as its target counts them: running prose, without headings' markup. *)
 
 val first_heading : string -> (string * string) option
 (** The first "# " heading's text, and its line. *)
-(** A chapter's words, as its target counts them: running prose, without headings' markup. *)

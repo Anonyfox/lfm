@@ -187,8 +187,15 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
   and mood swing catch. Repeated phrases and opening shapes go to the context packet instead.
 - `book.reader`: the reader model as `lfm tools read` reads it. Fiction is judged on its validated
   measures; nonfiction is shown until it gets its own held-out test.
-- `book.sources` (nonfiction): a number, study or quote with no link or source ID in its paragraph.
-  Ported from Go's value checks, which were calibrated on nonfiction.
+- `book.sources` (nonfiction): a number, study or quote with no link or footnote in its paragraph.
+  Ported from Go's value checks, which were calibrated on nonfiction. A research ID is the owner's
+  note, never a citation: one left in a chapter is a `book.chapter` error, because the reader would
+  see it as it is.
+- `book.meta`: a sentence about the book instead of its subject: that AI wrote it, that it is not
+  advice, that its people or examples are fictional, that it is general information. Readers meet
+  it mid-story and stop believing. Measured: 0 of 1,190 human chapters, all 7 such sentences in the
+  trial books. The AI statement lives in listing.md (copyright page and stores); a needed disclaimer
+  once in the front matter, where `book.matter` warns past 150 words.
 - `copy.machine` on nonfiction chapters, where it is calibrated. Not on fiction until its corpus covers
   fiction.
 
@@ -234,6 +241,19 @@ The agent may ask for more (`lfm book next --show <name>`) rather than lfm loadi
 Unchanged in substance from Go: EPUB 3, screen PDF, paperback interior and cover wrap, store packages,
 AI disclosure. Ported onto the rewrite's engines: the paginator over Blitz and Krilla (design.md §6.6),
 and the EPUB writer and validator. Front and back matter follow Go's Matter table.
+
+The copyright page carries the year, author, publisher and the listing's AI statement: the one place
+in the book where how it was made is said. Footnotes (`[^n]`) close each chapter in the EPUB and the
+print.
+
+The cover is `images/cover.jpg` or `.png`, designed as a page and shot with `lfm tools shot`.
+`book.cover` errs, once a finished book has a listing, without one or under 1000×1600 pixels, and
+warns under 1600×2560, off the 1:1.6 shape, or under 300 dpi on the paperback's front panel. The
+store package gets `cover.jpg` (the source when it already is an RGB JPEG under 5 MB) and, for KDP
+and Lulu, a one-piece cover per spine formula (KDP white paper: 0.002252 in a page; Lulu: pages/444
++ 0.06 in): back with the listing's optional `Back cover` text and room for the printer's barcode,
+the spine (titled from 79 pages), the front with bleed. Barnes & Noble and IngramSpark get their
+own templates' instructions. A whole book with its covers compiles in about 0.5 s.
 
 ## 8. What goes, and what is deliberately not built
 

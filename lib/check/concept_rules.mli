@@ -12,8 +12,8 @@ val inflections : string -> string list
 (** English inflections of the phrase's last word. *)
 
 val families : string -> string list
+(** The typefaces of a font-family stack, normalised; generic families and [var()] left out. *)
 
 val declared : Lfm_palette.Color.t list -> Lfm_palette.Color.t -> bool
 (** A colour the palette allows: a declared one in any opacity, a close tint of one, or translucent
     black or white as shading. *)
-(** The typefaces of a font-family stack, normalised; generic families and [var()] left out. *)
