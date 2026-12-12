@@ -40,6 +40,7 @@ let () =
       kind = (if kind = "nonfiction" then Nonfiction else Fiction);
       language = None;
       author = "";
+      trim = "5x8in";
       title = "";
       subtitle = "";
       cast = [];

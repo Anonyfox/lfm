@@ -29,3 +29,6 @@ val write : input -> (string, string list) result
 
 val chapter_file : int -> string
 (** [ch01.xhtml]: where chapter [n] lives in the package. *)
+
+val words : string -> string * string * string * string
+(** The language's words for chapter, contents, title page and start. *)

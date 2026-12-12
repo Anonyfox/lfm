@@ -25,7 +25,8 @@ let file_of i (p : part) =
   | `Chapter n -> chapter_file n
   | `Front | `Back -> Printf.sprintf "matter%02d.xhtml" (i + 1)
 
-let words = function
+let words lang =
+  match lang with
   | "de" -> ("Kapitel", "Inhalt", "Titelseite", "Beginn")
   | "fr" -> ("Chapitre", "Sommaire", "Page de titre", "Début")
   | "es" -> ("Capítulo", "Índice", "Portada", "Inicio")

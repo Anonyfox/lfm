@@ -198,19 +198,58 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
         if errors || texts = [] then (None, [])
         else build ~lang ~author ~publisher ~description ~dir ~shown plan texts complete
       in
+      (* Print once the book is whole: writing a chapter stays a fast compile. *)
+      let printed, print_findings =
+        if errors || (not complete) || epub = None then ([], [])
+        else
+          let parts =
+            List.map
+              (fun (t : Chapters.text) ->
+                let m = Markdown.render ~lang t.source in
+                {
+                  Pages.n = t.row.n;
+                  title = (if m.title = "" then t.row.title else m.title);
+                  body = m.body;
+                })
+              texts
+          in
+          match
+            Pages.print ~lang ~title:plan.title ~subtitle:plan.subtitle ~author ~base:dir
+              ~trim:plan.trim
+              ~css:(Option.value (read dir "book.css") ~default:"")
+              parts
+          with
+          | Ok p ->
+              ( [
+                  (slug plan.title ^ ".pdf", p.screen, "the PDF, with contents, outline and links");
+                  ( "paperback-interior.pdf",
+                    p.paperback,
+                    Printf.sprintf "the paperback interior, %s, %d pages" plan.trim p.pages );
+                ],
+                [] )
+          | Error e ->
+              ( [],
+                [
+                  Rule.at Book_rules.epub
+                    (shown ^ "/" ^ Plan.file)
+                    ~line:1
+                    ("The book could not be printed: " ^ e)
+                    ~fix:"Report this to lfm with the book.";
+                ] )
+      in
       let files =
         match (epub, listing) with
         | Some (name, bytes), Some l when complete ->
             Stores.package ?only:stores ~title:plan.title ~listing:l
-              [ (name, bytes, "the ebook, EPUB 3 with accessibility metadata") ]
-        | Some e, _ -> [ e ]
+              ((name, bytes, "the ebook, EPUB 3 with accessibility metadata") :: printed)
+        | Some e, _ -> e :: List.map (fun (n, b, _) -> (n, b)) printed
         | None, _ -> []
       in
       {
         dir;
         plan = Some plan;
         files;
-        findings = all @ epub_findings @ listing_findings;
+        findings = all @ epub_findings @ listing_findings @ print_findings;
         next = List.find_opt (fun (r : Plan.row) -> r.status = Plan.Planned) plan.chapters;
         written = List.length texts;
         complete;

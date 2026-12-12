@@ -65,6 +65,8 @@ let data ~version =
     (".Book.Sample", Lfm_book.Book.folder ^ "/voice.md");
     (".Book.Listing", Lfm_book.Book.folder ^ "/" ^ Lfm_deliver.Shop_listing.file);
     (".Book.Stores", String.concat ", " Lfm_book.Stores.keys);
+    (".Book.Trims", String.concat " | " (List.map fst Lfm_book.Pages.trims));
+    (".Book.Trim", Lfm_book.Pages.default_trim);
     (".Book.MaxRow", string_of_int Lfm_book.Plan.max_row_words);
     (".Book.MaxShare", string_of_int (int_of_float (Lfm_book.Plan.max_share *. 100.)));
     (".Book.MinWords", string_of_int Lfm_book.Plan.min_words);

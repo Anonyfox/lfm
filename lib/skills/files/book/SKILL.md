@@ -86,6 +86,8 @@ Sample: [voice](voice.md)
 | # | Title | Change | Resists | On stage | Words | File | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | <title> | <what is different at its end> | <what pushes back> | <names> | 3000 | [01](chapters/01.md) | planned |
+## Look
+Trim: <[[.Book.Trims]]; [[.Book.Trim]] when left out>
 ```
 
 How to fill it so the book is not the average of its genre:
@@ -159,8 +161,11 @@ arc against the concept's Worst and Climax. Close every thread the ledger still 
 under `Left open:`. Redraft what the read names, once.
 
 `lfm compile` builds the EPUB into the distribution folder with every chapter: a preview while
-chapters are still planned, the book once all are written. The PDF and paperback follow when lfm
-builds them.
+chapters are still planned, the book once all are written. Once all are written it also prints the
+PDF (contents with page numbers, outline, links) and the paperback interior (the Look's trim, mirrored
+margins and a gutter for the page count, chapters on right-hand pages), set in lfm's bundled book face
+unless `book.css` beside the concept names other fonts. Look at the pages: `lfm tools shot
+<the pdf> -o sheets/` writes contact sheets.
 
 ## Phase 6: the stores
 

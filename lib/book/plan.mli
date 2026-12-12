@@ -22,6 +22,7 @@ type t = {
   kind : kind;
   language : string option;  (** The book's own language, when it differs from the page's. *)
   author : string;  (** As the book names its author; an Open: line until the owner decides. *)
+  trim : string;  (** The print size, from Look's Trim: line ({!Pages.trims}); 5x8in by default. *)
   title : string;
   subtitle : string;
   cast : (string * string) list;  (** Name and the rest of its line. *)

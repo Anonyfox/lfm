@@ -1,6 +1,15 @@
 ; The book (rewrite/book.md): one process for fiction and nonfiction. A plan in concept.md, chapters
 ; written one at a time with a context packet and a ledger, checked in milliseconds, then built.
 
+(rule
+ (targets fonts_data.ml)
+ (deps
+  (glob_files data/fonts/*.bin))
+ (action
+  (with-stdout-to
+   fonts_data.ml
+   (run ../lang/gen/embed.exe %{deps}))))
+
 (library
  (name lfm_book)
  (libraries
@@ -10,6 +19,7 @@
   lfm_research
   lfm_par
   lfm_deliver
+  lfm_native
   unix
   fennec_hunt_prop
   lfm_testkit)

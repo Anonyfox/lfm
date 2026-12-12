@@ -22,6 +22,7 @@ type t = {
   kind : kind;
   language : string option;
   author : string;
+  trim : string;
   title : string;
   subtitle : string;
   cast : (string * string) list;
@@ -151,6 +152,21 @@ let parse ?known ~file:path text =
     match C.find doc "Book" with
     | Some s -> ( match C.field s "Author" with Some (v, _) -> unquote v | None -> "")
     | None -> ""
+  in
+  let trim =
+    match C.find doc "Look" with
+    | Some sec -> (
+        match C.field sec "Trim" with
+        | Some (v, n) ->
+            let v = String.trim v in
+            if List.mem_assoc v Pages.trims then v
+            else (
+              add n
+                (Printf.sprintf "Trim %s is not one lfm prints." (Text.quote v))
+                ("Use one of " ^ String.concat ", " (List.map fst Pages.trims) ^ ".");
+              Pages.default_trim)
+        | None -> Pages.default_trim)
+    | None -> Pages.default_trim
   in
   let subtitle =
     match C.find doc "Book" with
@@ -397,7 +413,21 @@ let parse ?known ~file:path text =
          target)
       "Cut the plan to what changes, what resists and the facts; the chapters hold the rest.";
   let sections = List.map (fun (s : C.section) -> (s.name, C.text s)) doc.order in
-  ( { kind; language; author; title; subtitle; cast; canon; arc; sample; chapters; sections; words },
+  ( {
+      kind;
+      language;
+      author;
+      trim;
+      title;
+      subtitle;
+      cast;
+      canon;
+      arc;
+      sample;
+      chapters;
+      sections;
+      words;
+    },
     List.rev !found )
 
 let names t =
