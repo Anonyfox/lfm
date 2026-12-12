@@ -302,7 +302,7 @@ let () =
   let keep = Sys.getenv_opt "LFM_BENCH_KEEP" = Some "1" in
   at_exit (fun () ->
       if keep then Printf.printf "  site kept at %s\n%!" site150
-      else List.iter rm_rf [ site150; page1 ]);
+      else List.iter rm_rf [ site150; page1; binder; book_writing; guide_writing; book_whole ]);
   (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
      in the log next to the numbers it inflates. *)
   let floor = measure "/usr/bin/true" [] in
