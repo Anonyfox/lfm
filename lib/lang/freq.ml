@@ -33,6 +33,8 @@ let table =
 let normalise w =
   let w = Utf8.lowercase w in
   let w = Text.replace_all w ~sub:"\xe2\x80\x99" ~by:"'" in
+  (* wordfreq case-folds: "straße" is listed as "strasse". *)
+  let w = Text.replace_all w ~sub:"\xc3\x9f" ~by:"ss" in
   String.map (fun c -> if c >= '0' && c <= '9' then '0' else c) w
 
 let zipf_normal ~lang w =
@@ -53,6 +55,9 @@ let%test "the eight languages, common words high, rare words absent" =
     | _ -> false)
   && zipf ~lang:"en" "qzxwvj" = None
   && zipf ~lang:"xx" "the" = None
+
+let%test "sharp s is looked up case-folded, as wordfreq lists it" =
+  zipf ~lang:"de" "Straße" <> None && zipf ~lang:"de" "Fuß" = zipf ~lang:"de" "fuss"
 
 let%test "curly apostrophes and digits are looked up as wordfreq writes them" =
   zipf ~lang:"en" "don’t" = zipf ~lang:"en" "don't"

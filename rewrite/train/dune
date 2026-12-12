@@ -28,3 +28,8 @@
  (name probe)
  (modules probe)
  (libraries lfm_base lfm_lang))
+
+(executable
+ (name book_probe)
+ (modules book_probe)
+ (libraries unix lfm_base lfm_par lfm_book))

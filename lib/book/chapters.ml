@@ -1,0 +1,281 @@
+open Lfm_base
+module P = Lfm_lang.Prose
+module S = Lfm_lang.Split
+module R = Lfm_lang.Reader
+
+type text = { row : Plan.row; path : string; source : string }
+
+type result = {
+  findings : Diagnostic.t list;
+  measures : (int * R.measure list) list;
+  unknown : (string * int) list;
+}
+
+let words source =
+  List.fold_left (fun a (b : P.block) -> a + S.word_count b.text) 0 (P.of_markdown source)
+
+let first_heading source =
+  List.find_map
+    (fun l ->
+      let l = String.trim l in
+      if String.starts_with ~prefix:"# " l then
+        Some (String.trim (String.sub l 2 (String.length l - 2)), l)
+      else None)
+    (String.split_on_char '\n' source)
+
+let lower = Lfm_lang.Freq.normalise
+
+(* Runs of [n] normalised words, as keys. *)
+let grams n ws =
+  let a = Array.of_list ws in
+  List.init
+    (max 0 (Array.length a - n + 1))
+    (fun i -> String.concat " " (Array.to_list (Array.sub a i n)))
+
+let bleed_n = 6
+
+(* A common word of the language in some form: listed itself, listed without an inflection ending
+   ("Tellern", "Stuhls"), or a compound ending in a listed word of four letters or more ("Großvater",
+   "Glastür" does not: three). German writes most nouns this way; a name rarely ends in one. *)
+let common ~lang w =
+  let listed x = Lfm_lang.Freq.zipf ~lang x <> None in
+  let n = Utf8.length w in
+  let endings =
+    match lang with "de" -> [ "es"; "en"; "er"; "e"; "n"; "s" ] | _ -> [ "es"; "s" ]
+  in
+  let stem x =
+    List.exists
+      (fun e ->
+        String.ends_with ~suffix:e x
+        && String.length x > String.length e + 2
+        && listed (String.sub x 0 (String.length x - String.length e)))
+      endings
+  in
+  let rec tail k =
+    k <= n - 4
+    &&
+    let t = Utf8.sub w k (n - k) in
+    listed t || stem t || tail (k + 1)
+  in
+  listed w || stem w || (n >= 7 && tail 3)
+
+(* "Sabines", "Konrad's": a known name with its possessive ending. *)
+let possessive known w =
+  let strip suffix =
+    String.ends_with ~suffix w
+    && Hashtbl.mem known (lower (String.sub w 0 (String.length w - String.length suffix)))
+  in
+  strip "s" || strip "'s" || strip "\xe2\x80\x99s"
+
+(* The name without a possessive ending, so "Isolde's" counts as Isolde. *)
+let base w =
+  List.fold_left
+    (fun w suffix ->
+      if String.ends_with ~suffix w then String.sub w 0 (String.length w - String.length suffix)
+      else w)
+    w [ "'s"; "\xe2\x80\x99s" ]
+
+let names_are_capitalised lang = lang <> "de"
+
+(* A name recurs across the book; a rare capitalised noun mostly does not. *)
+let min_mentions = 3
+
+(* Capitalised words used mid-sentence that are names: not a common word of the language in any
+   case, not known to the plan. *)
+let names_in ~lang ~known blocks =
+  let counts = Hashtbl.create 16 in
+  List.iter
+    (fun (b : P.block) ->
+      List.iter
+        (fun s ->
+          match S.words s with
+          | [] | [ _ ] -> ()
+          | _ :: rest ->
+              List.iter
+                (fun w ->
+                  let c, _ = Utf8.decode w 0 in
+                  if
+                    Utf8.lower_cp c <> c
+                    && String.length w >= 3
+                    && (not (Hashtbl.mem known (lower w)))
+                    && (not (common ~lang w))
+                    && not (possessive known w)
+                  then
+                    let w = base w in
+                    Hashtbl.replace counts w
+                      (1 + Option.value (Hashtbl.find_opt counts w) ~default:0))
+                rest)
+        (S.sentence_texts ~lang b.text))
+    blocks;
+  Hashtbl.fold (fun w n acc -> (w, n) :: acc) counts []
+
+(* A paragraph with a number, a study or a long quotation and no link or research ID. *)
+let unsourced block =
+  let t = block in
+  let has_number =
+    let ws = S.words t in
+    List.exists
+      (fun w ->
+        String.length w >= 2
+        && String.for_all (fun c -> c >= '0' && c <= '9') w
+        && not (String.length w = 4 && (w.[0] = '1' || w.[0] = '2')))
+      ws
+    || Text.contains t "%"
+  in
+  let study =
+    List.exists
+      (fun k -> Text.contains (String.lowercase_ascii t) k)
+      [ "study"; "studie"; "survey"; "umfrage"; "researchers"; "forscher"; "according to"; "laut " ]
+  in
+  (has_number || study) && (not (Text.contains t "http")) && Lfm_concept.Concept.citations t = []
+
+let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known texts =
+  let known_tbl = Hashtbl.create 64 in
+  List.iter
+    (fun n -> List.iter (fun w -> Hashtbl.replace known_tbl (lower w) ()) (S.words n))
+    (Plan.names plan @ known @ [ plan.title ]);
+  (* The concept's word runs, without the rows of names. *)
+  let concept_grams = Hashtbl.create 1024 in
+  List.iter
+    (fun (b : P.block) ->
+      List.iter
+        (fun g -> Hashtbl.replace concept_grams g ())
+        (grams bleed_n (List.map lower (S.words b.text))))
+    (P.of_markdown concept);
+  let one (t : text) =
+    let found = ref [] in
+    let add ?severity ?(rule = Book_rules.chapter) line msg fix =
+      found := Rule.at rule ?severity t.path ~line msg ~fix :: !found
+    in
+    let blocks = P.of_markdown t.source in
+    let prose = List.filter (fun (b : P.block) -> S.word_count b.text > 0) blocks in
+    let n = List.fold_left (fun a (b : P.block) -> a + S.word_count b.text) 0 prose in
+    (match first_heading t.source with
+    | Some (h, _) when Text.equal_ci h t.row.title -> ()
+    | Some (h, _) ->
+        add 1
+          (Printf.sprintf "The chapter's title %s differs from its row's %s." (Text.quote h)
+             (Text.quote t.row.title))
+          "Use the row's title, or change the row first."
+    | None ->
+        add 1 "The chapter has no # title line." (Printf.sprintf "Start it with # %s." t.row.title));
+    let lo = int_of_float (float_of_int t.row.words *. (1. -. Plan.tolerance))
+    and hi = int_of_float (float_of_int t.row.words *. (1. +. Plan.tolerance)) in
+    if n < lo || n > hi then
+      add 1
+        (Printf.sprintf "The chapter has %d words; its row plans %d (%d to %d)." n t.row.words lo hi)
+        (if n < lo then
+           "Write the scenes the row needs, or lower the row's target if the plan changed."
+         else "Cut what the row does not need, or split the chapter in the plan first.");
+    let text = String.concat "\n" (List.map (fun (b : P.block) -> b.text) prose) in
+    let low = lower text in
+    List.iter
+      (fun name ->
+        let ws = S.words name in
+        if ws <> [] && not (List.exists (fun w -> Text.contains low (lower w)) ws) then
+          add ~severity:Severity.Warning 1
+            (Printf.sprintf "%s is on stage in the row but never appears." name)
+            "Bring them in, or take them off the row.")
+      t.row.on_stage;
+    (* Plan text in the prose. *)
+    let bled = ref 0 in
+    List.iter
+      (fun (b : P.block) ->
+        if !bled < 3 then
+          match
+            List.find_opt (Hashtbl.mem concept_grams)
+              (grams bleed_n (List.map lower (S.words b.text)))
+          with
+          | Some g ->
+              incr bled;
+              add ~rule:Book_rules.bleed b.line
+                (Printf.sprintf "The prose repeats the plan word for word: %s." (Text.quote g))
+                "Write the moment the plan describes in the chapter's own words."
+          | None -> ())
+      prose;
+    (* Sources, in nonfiction. *)
+    if plan.kind = Plan.Nonfiction then
+      List.iter
+        (fun (b : P.block) ->
+          if unsourced b.text then
+            add ~rule:Book_rules.sources b.line
+              "A number, study or quotation with no source in its paragraph."
+              "Link the source in this paragraph or cite its research ID, or cut the claim.")
+        (List.filter (fun (b : P.block) -> S.word_count b.text >= 8) prose);
+    (* The reader model. *)
+    let kind = match plan.kind with Plan.Fiction -> R.Fiction | Plan.Nonfiction -> R.Prose in
+    let co = Lfm_lang.Cohesion.measure ~lang (List.map (fun (b : P.block) -> b.text) prose) in
+    let ms = R.read ~lang ~kind co in
+    List.iter
+      (fun (m : R.measure) ->
+        let lo, mid, hi = m.band in
+        add ~rule:Book_rules.reader 1
+          (Printf.sprintf "%s is %s: %.2f where human %s lies from %.2f to %.2f (typically %.2f)."
+             m.name
+             (if m.verdict = R.Low then "low" else "high")
+             m.value
+             (match kind with R.Fiction -> "fiction" | R.Prose -> "prose")
+             lo hi mid)
+          (Printf.sprintf
+             "Run lfm tools read %s for the passages and what to do; redraft the scenes, never \
+              toward the number."
+             t.path))
+      (R.warned ms);
+    let unknown = names_in ~lang ~known:known_tbl prose in
+    (List.rev !found, (t.row.n, ms), unknown)
+  in
+  let results = Lfm_par.map ~heavy:true par one texts in
+  let unknown = Hashtbl.create 16 in
+  List.iter
+    (fun (_, _, u) ->
+      List.iter
+        (fun (w, n) ->
+          Hashtbl.replace unknown w (n + Option.value (Hashtbl.find_opt unknown w) ~default:0))
+        u)
+    results;
+  (* "Deryas" is Derya's genitive: counted as Derya when both are candidates. *)
+  Hashtbl.iter
+    (fun w n ->
+      if String.ends_with ~suffix:"s" w then
+        let b = String.sub w 0 (String.length w - 1) in
+        match Hashtbl.find_opt unknown b with
+        | Some m ->
+            Hashtbl.replace unknown b (m + n);
+            Hashtbl.replace unknown w 0
+        | None -> ())
+    (Hashtbl.copy unknown);
+  let unknown =
+    List.sort
+      (fun (a, x) (b, y) -> compare (y, a) (x, b))
+      (Hashtbl.fold (fun w n acc -> if n >= min_mentions then (w, n) :: acc else acc) unknown [])
+  in
+  (* German capitalises every noun, so a rare noun and a name look alike: its unknown names go to
+     the context packet, not to a finding (rewrite/book.md §5.2: measured precision 2 of 9). *)
+  let canon =
+    if not (names_are_capitalised lang) then []
+    else
+      List.map
+        (fun (t : text) ->
+          let mine = List.filter (fun (w, _) -> Text.contains t.source w) unknown in
+          (mine, t))
+        texts
+      |> List.filter_map (fun (mine, (t : text)) ->
+          match mine with
+          | [] -> None
+          | _ ->
+              Some
+                (Rule.at Book_rules.canon t.path ~line:1
+                   (Printf.sprintf "Names the plan does not know: %s."
+                      (String.concat ", "
+                         (List.map
+                            (fun (w, n) -> Printf.sprintf "%s (%d× in the book)" w n)
+                            (List.filteri (fun i _ -> i < 6) mine))))
+                   ~fix:
+                     "Add each to Canon (or Cast) with what the reader must not see contradicted, \
+                      or correct the spelling."))
+  in
+  {
+    findings = List.concat_map (fun (f, _, _) -> f) results @ canon;
+    measures = List.map (fun (_, m, _) -> m) results;
+    unknown;
+  }

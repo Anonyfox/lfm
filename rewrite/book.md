@@ -48,13 +48,14 @@ decision is a ceiling or a report, never a rule that shapes prose.
 
 ```markdown
 # Book: <working name>
+## Book
 Kind: <fiction | nonfiction>
+Title: "<title>"
+Subtitle: "<optional>"
 ## Reader
 <who reads it, what they already read or tried, what they want from this book> V001 V014
 Not for: <who should not pick it up>
 ## Promise
-- Title: "<title>"
-- Subtitle: "<optional>"
 <what the reader has after it: can do, understands, has lived through> V003
 Won't cover: <what it leaves out>
 ## Change
@@ -165,12 +166,18 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
   - its title;
   - its length within the row's target ± tolerance, both sides;
   - the names in On stage appear.
-- `book.canon`: a capitalised name used mid-sentence that is not in Cast, Canon or the ledger, and is
-  not a common word of the language (wordfreq). Catches a new character or a misspelling. Precision is
-  untested, so it is a warning until measured.
+- `book.canon`: a capitalised word used mid-sentence three times or more in the book. It must not be in
+  Cast, Canon or the ledger, and must not be a common word in any form (listed, an inflection of a
+  listed word, or a compound ending in one).
+
+  Measured: the English Claude chapters gave 6 of 6 real names, the German 9 of 10. German capitalises
+  every noun, so once the planned names are known, what is left is mostly rare nouns (2 of 9 in the
+  romantasy book). German's unknown names therefore go to the context packet, never to a finding.
 - `book.bleed`: a run of 6 or more words copied from the concept, beyond names and the title.
-- `book.repeat`: a passage of 6 or more words repeated from another chapter; a deliberate callback is
-  marked `<!-- callback -->`.
+- No repetition finding. Measured (2026-12-12): great human novels repeat 6-word passages across
+  chapters more than the generated one did (Buddenbrooks 29 per 10k words, Königliche Hoheit 33,
+  romantasy 4). Their refrains are craft. The romantasy book's repetition was structural, which pace
+  and mood swing catch. Repeated phrases and opening shapes go to the context packet instead.
 - `book.reader`: the reader model as `lfm tools read` reads it. Fiction is judged on its validated
   measures; nonfiction is shown until it gets its own held-out test.
 - `book.sources` (nonfiction): a number, study or quote with no link or source ID in its paragraph.
@@ -181,8 +188,8 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
 ### 5.3 The whole book
 - `book.ledger`: every thread opened is closed, or marked open on purpose. This is read from the
   ledger, not judged from the prose; whether the Change is reached stays the agent's whole-book read.
-- `book.repeat` across the book: the same opening or ending shape in many chapters. The shape is the
-  first four tokens with names and numbers masked.
+- Opening shapes do not separate either: at most 3 of 36 romantasy chapters share one, against 1–2
+  in human books. They go to the context packet.
 - `book.arc`: shown, never judged. The measured mood curve is set against the concept's Worst and
   Climax chapters. Genre decides where a low point belongs (storytelling.md §7.2), so the plan is the
   reference, not a norm.

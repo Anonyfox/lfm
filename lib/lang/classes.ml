@@ -1,4 +1,3 @@
-open Lfm_base
 
 type kind = Function | Pronoun | Causal | Contrast | Temporal | Additive | Consequence | Restate
 
@@ -16,7 +15,7 @@ let name = function
 
 let of_name n = List.find_opt (fun k -> name k = n) kinds
 let languages = List.sort compare (List.map fst Classes_data.files)
-let lower w = Text.replace_all (Utf8.lowercase w) ~sub:"\xe2\x80\x99" ~by:"'"
+let lower = Freq.normalise
 
 type entries = {
   words : (string, unit) Hashtbl.t;  (** One-word entries. *)

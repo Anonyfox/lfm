@@ -1,0 +1,73 @@
+open Lfm_base
+
+let concept =
+  Rule.define "book.concept" "The book's concept is complete in its one format."
+    ~help:
+      "Errors when deliverables/book/concept.md is missing a section, a field or a table column of \
+       its format, when the Arc's beats are missing or out of order, or when a chapter row lacks \
+       what changes, what resists or who is on stage. The concept is the plan every chapter is \
+       written from; a gap in it becomes a gap in the book. Fill the part named."
+
+let plan =
+  Rule.define "book.plan" ~severity:Severity.Warning "The plan plans; it does not write the book."
+    ~help:
+      "Warns when the concept is longer than a tenth of the book's word target, when a chapter row \
+       runs past 60 words, or when a row quotes a line of dialogue. Writers given a script copy \
+       it: dictated lines, mandated gestures and fact lists show up verbatim in the chapters. Say \
+       what changes and what resists; leave the words to the chapter."
+
+let evidence =
+  Rule.define "book.evidence" "Every fact the plan relies on has a source."
+    ~help:
+      "Errors when a research ID the concept cites does not exist, or, in nonfiction, when a Canon \
+       fact has no source (a research ID or a link). A fact without a source is a guess the reader \
+       pays for. Cite it, or mark it Open: for the owner."
+
+let chapter =
+  Rule.define "book.chapter" "Each chapter is the one its row plans."
+    ~help:
+      "Errors when a chapter file is missing for a written row, its title differs from the row's, \
+       or its length is outside its target's band (both too short and too long), and warns when a \
+       name the row puts on stage never appears. Write the chapter its row describes, or change \
+       the row first."
+
+let canon =
+  Rule.define "book.canon" ~severity:Severity.Warning
+    "Every name in the book is one the plan knows."
+    ~help:
+      "Warns when a chapter uses a capitalised name mid-sentence that is not in Cast, Canon or the \
+       ledger and is not a common word of the language: a new person or place nobody planned, or a \
+       misspelling. Add it to Canon, or correct it."
+
+let bleed =
+  Rule.define "book.bleed" ~severity:Severity.Warning "Plan text stays in the plan."
+    ~help:
+      "Warns when a chapter repeats six or more words in a row from concept.md, beyond names and \
+       titles. Plan wording in prose reads as a summary of the plan, not a scene. Write the moment \
+       the row describes in the chapter's own words."
+
+let reader =
+  Rule.define "book.reader" ~severity:Severity.Warning
+    "The prose keeps the reader with it: it moves, it resists, it feels."
+    ~help:
+      "Warns when a chapter of fiction lies past the outer 2.5 % of human fiction on two of the \
+       reader model's judged measures (lfm tools read): calm words throughout, little that \
+       resists, a mood that never swings, a story that stays in place, time signposted again and \
+       again, restating, very short sentences. Nonfiction's measures are shown until validated. \
+       Redraft the passage named; the numbers are for diagnosis, not targets."
+
+let sources =
+  Rule.define "book.sources" ~severity:Severity.Warning
+    "Numbers, studies and quotes say where from."
+    ~help:
+      "Warns, in nonfiction, when a paragraph gives a number, a study or a quotation with no link \
+       and no research ID. Readers check; a claim they cannot trace costs the whole book trust. \
+       Link the source in that paragraph, or cut the claim."
+
+let ledger =
+  Rule.define "book.ledger" "The ledger keeps up with the chapters."
+    ~help:
+      "Errors when a written chapter has no ledger row, a row names someone its chapter never \
+       mentions, a thread is closed that was never opened, or, at the end, a thread is still open \
+       without being marked open on purpose. The ledger is the book's memory between chapters; a \
+       wrong one makes the next chapter contradict the last."

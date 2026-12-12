@@ -1,0 +1,17 @@
+; The book (rewrite/book.md): one process for fiction and nonfiction. A plan in concept.md, chapters
+; written one at a time with a context packet and a ledger, checked in milliseconds, then built.
+
+(library
+ (name lfm_book)
+ (libraries
+  lfm_base
+  lfm_lang
+  lfm_concept
+  lfm_research
+  lfm_par
+  fennec_hunt_prop
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

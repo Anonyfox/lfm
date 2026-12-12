@@ -16,7 +16,8 @@ val attribution : string
 (** The credit CC BY-SA asks for, in one line: what, by whom, under which licence, changed how. *)
 
 val normalise : string -> string
-(** A word as the lists hold it: lowercase, digits as 0, curly apostrophes straight. *)
+(** A word as the lists hold it: lowercase, sharp s as ss, digits as 0, curly apostrophes straight.
+*)
 
 val zipf_normal : lang:string -> string -> float option
 (** {!zipf} for a word already in {!normalise}'s form. *)
