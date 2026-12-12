@@ -1597,7 +1597,8 @@ Further results:
     both.
 - **Next optimisation**, measured as the largest remaining cost: Stylo restyles the whole tree on each
   viewport change (about 4 ms on the heaviest page). A restyle limited to what the media and viewport
-  change affects is the target.
+  change affects is the target. Done for viewport changes on 2026-12-12 (see 6.5's style stage and
+  the engine's patch list); restyle after script mutations is still the next one.
 
 ### 6.6 Deliverables — Decided after the spike (2026-12-06)
 
@@ -3260,7 +3261,15 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        The stage now takes 40 to 60 ms in the compile (one page about 1 ms on one thread), and
        the warm 150-page compile is within budget.
      - **Next:**
-       - restyle only what a viewport change affects (the spike's next optimisation);
+       - ~~restyle only what a viewport change affects~~, done 2026-12-12: where a device change
+         flips only author `@media` results, each style rule inside them is notified as inserted
+         and only the elements its selectors may match restyle (Stylo's stylesheet invalidation),
+         instead of the whole tree. Every variant's values and boxes are byte for byte the same on
+         horizon's 22 pages and on edge pages (nested `@media`, `:root` custom properties, `@import`
+         with media, keyframes and `*` inside `@media`); styling the 22 pages one by one
+         (`Style.compute`, scripts stripped, five runs per page, ten interleaved rounds on a loaded
+         machine) went from a median 774.8 to 667.9 ms a round (−13.8 %, 9 of 10 rounds faster),
+         every page faster (−0.8 to −20 %);
        - better scaling across cores (3.8× on 10). mimalloc gave about 20 % and was not
          adopted without the owner's approval of the dependency.
    - **Stylo vendored too, for `prefers-reduced-motion`.**
@@ -4316,6 +4325,15 @@ between the syllables of its words in its `lang` before layout; a line broken at
 the font's hyphen, which the PDF maps back to the soft hyphen; and a line whose hyphen would cross
 its end is broken again narrower by the hyphen (text beside floats keeps Parley's break). Pages report the same as
 `layout.broken-words`.
+- **Restyle after a device change** (stylo `stylist.rs` `lfm_invalidate_for_device_change`;
+  blitz-dom `document.rs` `restyle_for_device_change`): where only author `@media` results flip, the
+  style rules inside each flipped `@media` (and the style rule a nested `@media` sits in) are passed
+  to `rule_changed` as insertions, so Stylo's stylesheet invalidation restyles only the elements
+  they may match; a selector it cannot narrow (`*`, `:root`, attributes alone) still restyles the
+  whole tree. A whole sheet or an `@import` flipping, another origin changing, or a flipped `@media`
+  holding anything but style rules and the conditional groups around them (fonts, keyframes,
+  layers, scopes, properties) falls back to forcing the origin dirty, as before. The cascade data
+  is rebuilt either way.
 - **Preferences** (blitz-dom `stylo/prefs.rs`; stylo `rule_parser.rs`, `device/servo.rs`,
   `queries/values.rs`, `servo/media_features.rs`): container queries, `:has()`, `:nth-child(of)`,
   `@property`, `@scope`, `@starting-style`, subgrid parsing; media features Servo builds answer.
