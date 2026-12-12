@@ -3322,7 +3322,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - Torn edges are checked on any element's background or mask.
        - `data-reason` does not exempt it.
      - **`design.media`** finds text walls over 300 words per content section, from `Sections`.
-       - The immersive-media half waits for the concept input.
+       - Its immersive half is not this rule's: it becomes `intensity.section`, part of the
+         intensity contract (step 8).
      - `Base64.decode` joins the base library, for data URLs.
    - **`perf.fonts` reads `@font-face` as the browser parsed it.**
      - The style call walks each page's author sheets in Stylo and answers every `@font-face` rule:

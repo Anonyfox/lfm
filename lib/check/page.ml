@@ -68,13 +68,12 @@ type t = {
   shipped : string -> shipped option;
   copy : copy;
   concept : concept option;
-  intensity : Lfm_base.Intensity.t;
   paper : paper option;
 }
 
 let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget = fun _ -> None)
     ?(offers = []) ?styles ?(asset = fun _ -> None) ?(shipped = fun _ -> None) ?(copy = no_copy)
-    ?concept ?(intensity = Lfm_base.Intensity.Restrained) ?paper ~file ~bytes nodes =
+    ?concept ?paper ~file ~bytes nodes =
   {
     file;
     nodes;
@@ -91,7 +90,6 @@ let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget =
     shipped;
     copy;
     concept;
-    intensity;
     paper;
   }
 

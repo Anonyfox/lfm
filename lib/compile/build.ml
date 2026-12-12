@@ -595,8 +595,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         let f = r.page.file in
         let s = settings f in
         Lfm_check.Page.v ?at:r.at ~level:s.level ?url:(urls f) ~budget:s.budget ~offers:s.offers
-          ~copy:s.copy ?concept:(concepts f) ~intensity:s.intensity ?styles ~asset ~shipped ~file:f
-          ~bytes:r.page.bytes r.browser)
+          ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped ~file:f ~bytes:r.page.bytes
+          r.browser)
       (List.map
          (fun ((p : Discover.page), tree, bytes) ->
            let f = template p in
