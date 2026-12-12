@@ -65,8 +65,6 @@ let faq =
        text. Search engines expect marked-up answers to be there for readers, and drop or penalise \
        those that are not. Render the same questions and answers in both places."
 
-let rules = [ block; structure; context; dropped; graph; identity; faq ]
-
 (* ── The page's blocks, expanded ── *)
 
 let is_block d i =

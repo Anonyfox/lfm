@@ -130,7 +130,9 @@ let run_ctx e (page : Page.t) =
   (fold e (Ctx.findings ctx), ctx)
 
 let run e page = fst (run_ctx e page)
-let run_all ?(par = Lfm_par.sequential) e pages = List.concat (Lfm_par.map par (run e) pages)
+
+let%fixture run_all ?(par = Lfm_par.sequential) e pages =
+  List.concat (Lfm_par.map par (run e) pages)
 
 (* ── Tests ── *)
 

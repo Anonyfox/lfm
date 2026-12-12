@@ -26,8 +26,6 @@ let media =
        templates and hidden text are not content. Long runs are hard to scan, and visitors leave \
        them. Break the text with a subheading, a list, a table or a visual, or cut it."
 
-let rules = [ ground; media ]
-
 let fix =
   "Use white, a cool or neutral grey, dark, or a saturated colour from the subject; remove paper, \
    parchment and notebook decoration."

@@ -1,9 +1,6 @@
 (* Headers by the formats' specifications: PNG's IHDR, GIF's screen descriptor, WebP's VP8, VP8L
    and VP8X chunks, JPEG's first start-of-frame marker. *)
 type format = Png | Jpeg | Gif | Webp | Svg
-
-let name = function Png -> "png" | Jpeg -> "jpeg" | Gif -> "gif" | Webp -> "webp" | Svg -> "svg"
-
 type t = { format : format; size : (int * int) option }
 
 let byte b k = Char.code b.[k]

@@ -79,7 +79,6 @@ let video =
        autoplay video full screen without playsinline. Use a poster, preload=\"none\" and start \
        playback when it scrolls into view; set muted and playsinline."
 
-let rules = [ html_size; html_heavy; inline_assets; images; viewport; budgets; image_assets; video ]
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
 let ci = Text.equal_ci
 

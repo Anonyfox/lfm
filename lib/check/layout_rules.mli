@@ -8,7 +8,6 @@
     lay out yet). With scripts run: [layout.no-script] (the heading or most words appear only with
     JavaScript). *)
 
-val rules : Lfm_base.Rule.t list
 val checks : Check.t list
 
 type contrast = {

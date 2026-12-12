@@ -21,7 +21,7 @@ type t = {
 
 let inside d outer i = i >= outer && i <= Dom.last d outer
 let viewport t = (t.vw, t.vh)
-let height t = t.height
+let%fixture height t = t.height
 let alpha t i = t.alpha.(i)
 let pinned t i = t.pinned.(i)
 let chrome t i = t.chrome.(i)
@@ -238,7 +238,6 @@ let offsets t ~scroll =
 type frame = { model : t; at : float; moved : (int, float) Hashtbl.t }
 
 let frame t ~scroll = { model = t; at = scroll; moved = offsets t ~scroll }
-let scroll f = f.at
 
 let shift f i =
   let t = f.model in

@@ -13,7 +13,6 @@ let behavior =
        origin. Use <a href> for navigation and <button> for actions, serve resources over HTTPS, \
        and offer downloads from the page's own origin."
 
-let rules = [ behavior ]
 let attr d i k = Option.value ~default:"" (Dom.attr d i k)
 
 (* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)

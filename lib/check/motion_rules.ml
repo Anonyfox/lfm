@@ -25,8 +25,6 @@ let reduced_motion =
        script animates (element.animate) or scrolls smoothly counts too, and a script that stops \
        the motion itself is trusted for what it stops."
 
-let rules = [ hidden_start; reduced_motion ]
-
 let names s =
   List.filter (fun n -> n <> "" && n <> "none") (List.map String.trim (String.split_on_char ',' s))
 

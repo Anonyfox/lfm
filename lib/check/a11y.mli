@@ -13,9 +13,6 @@ val implicit_role : Ctx.t -> int -> string
 val exposed_role : Ctx.t -> int -> string
 (** Its [role], else its implicit role: what assistive technology announces. *)
 
-val content_named : string -> bool
-(** Roles named by their content (button, link, tab…). *)
-
 val needs_name : string -> bool
 (** Roles that must have an accessible name. *)
 
@@ -23,15 +20,10 @@ val standalone : string -> bool
 (** Roles a keyboard user operates on their own (button, checkbox, textbox…). *)
 
 val labelable : Dom.t -> int -> bool
-val first_labelable : Dom.t -> int -> int
-val first_summary : Dom.t -> int -> int
 val native_keyboard : Dom.t -> int -> bool
 
 val unexposed : Dom.t -> int -> bool
 (** Hidden from everyone ([hidden]) or from assistive technology ([aria-hidden]), here or above. *)
-
-val ids : (string, int) Hashtbl.t Ctx.Fact.t
-(** The first element (outside templates) with each id. *)
 
 val target : Ctx.t -> string -> int option
 

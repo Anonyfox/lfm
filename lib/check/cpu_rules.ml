@@ -92,18 +92,6 @@ let offscreen_video =
      ^ " A playing video decodes frames on every refresh, seen or not. Pause it when it leaves the \
         screen and play it when it comes back, with an IntersectionObserver.")
 
-let rules =
-  [
-    layout_animation;
-    transition_all;
-    will_change;
-    passive_listener;
-    scroll_layout;
-    frame_loop;
-    interval;
-    offscreen_video;
-  ]
-
 (* ── The CSS ── *)
 
 let names s =

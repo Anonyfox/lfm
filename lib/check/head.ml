@@ -31,7 +31,7 @@ let lang c =
 
 let meta c k = List.filter_map (fun (k', i) -> if k' = k then Some i else None) (metas c)
 
-let content c k =
+let%fixture content c k =
   match meta c k with
   | i :: _ -> String.trim (Option.value ~default:"" (Dom.attr (Ctx.dom c) i "content"))
   | [] -> ""

@@ -36,8 +36,6 @@ let media =
        and sound that starts on its own startles visitors and covers screen readers. Add muted, or \
        start playback on a gesture."
 
-let rules = [ forms; disclosures; summary; media ]
-
 (* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
 let t_dialog = Tag.v "dialog"
 let t_form = Tag.v "form"

@@ -30,5 +30,4 @@ val modified : Ctx.t -> (string * int) list
 val calendar : string -> (string * float) option
 (** An ISO 8601 calendar date or date-time: its day and its instant. *)
 
-val rules : Lfm_base.Rule.t list
 val checks : Check.t list

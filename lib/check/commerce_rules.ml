@@ -111,22 +111,6 @@ let fields =
        dropdowns without 1 to 200 distinct options. A field Stripe rejects breaks the Payment Link \
        or asks buyers the wrong question. Copy the Payment Link's custom_fields, or omit them."
 
-let rules =
-  [
-    secrets;
-    legal;
-    checkout;
-    payment_link;
-    discovery;
-    structured_data;
-    offer_data;
-    config;
-    sku;
-    price;
-    price_unchecked;
-    fields;
-  ]
-
 (* ── commerce.secrets ── *)
 
 let prefixes = [ "sk_live_"; "sk_test_"; "rk_live_"; "rk_test_"; "whsec_" ]

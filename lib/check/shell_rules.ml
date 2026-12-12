@@ -13,8 +13,6 @@ let client_shell =
        are folded into this finding; errors stay their own. Prerender the content and the head's \
        metadata."
 
-let rules = [ client_shell ]
-
 (* Text a reader sees without scripts (Readable, as seo.absent reads it), counted as words and
    characters. *)
 let count nodes =

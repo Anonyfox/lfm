@@ -2,9 +2,6 @@
     language, its [<body>], and every [<meta>] by key. Rules ask here instead of scanning the page
     each in its own way. *)
 
-val html : Ctx.t -> int option
-(** The first HTML [<html>] element. *)
-
 val lang : Ctx.t -> string
 (** Its [lang] as written, trimmed; [""] when there is none. *)
 
@@ -17,6 +14,3 @@ val metas : Ctx.t -> (string * int) list
 
 val meta : Ctx.t -> string -> int list
 (** The [<meta>] elements with this key. *)
-
-val content : Ctx.t -> string -> string
-(** The first one's [content], trimmed; [""] when there is none. *)

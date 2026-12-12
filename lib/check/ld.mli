@@ -17,8 +17,6 @@ val run : base:string option -> Lfm_base.Json.t -> Lfm_base.Json.t list * findin
 val values : Lfm_base.Json.t -> string -> Lfm_base.Json.t list
 (** A Schema.org property's values ([name]), under the HTTP or HTTPS vocabulary. *)
 
-val types : Lfm_base.Json.t -> string list
-
 val has_type : Lfm_base.Json.t -> string list -> bool
 (** One of these Schema.org types ([Organization]). *)
 

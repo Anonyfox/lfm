@@ -107,20 +107,6 @@ let no_script =
        the first version. Put the heading, the offer and the explanations in the HTML; let scripts \
        compute and enhance."
 
-let rules =
-  [
-    overflow;
-    first_screen;
-    small_text;
-    split;
-    broken_words;
-    covered;
-    empty;
-    contrast;
-    unverified;
-    no_script;
-  ]
-
 (* What a finding says when the first screen lacks a heading: other checks that explain the cause
    (a heading that starts hidden, a page that is only a script's shell) match on it. *)
 let no_heading = "The first screen shows no legible main heading"

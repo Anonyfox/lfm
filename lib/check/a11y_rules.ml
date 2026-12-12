@@ -58,8 +58,6 @@ let link_purpose =
        list a page's links (screen reader users do) cannot tell them apart. Name each link by \
        where it goes or what it does; a short visible label can carry the full name in aria-label."
 
-let rules = [ images; controls; relationships; aria; focus; link_purpose ]
-
 (* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
 let t_datalist = Tag.v "datalist"
 let t_dialog = Tag.v "dialog"

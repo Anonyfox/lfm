@@ -33,5 +33,4 @@ let each name ~media rules ?tags f =
 let page ?explains name ~media rules f =
   make ?explains name rules media Page (fun c -> { visit = ignore; finish = (fun () -> f c) })
 
-let on_screen c = match c.media with Paper -> false | Both | Screen _ -> true
 let on_paper c = match c.media with Screen _ -> false | Both | Paper -> true
