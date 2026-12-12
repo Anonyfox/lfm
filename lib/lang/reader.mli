@@ -23,15 +23,8 @@ type measure = {
 val min_words : int
 (** Below this a text is too short to read for pace and continuity (1,000 words). *)
 
-val has_bands : kind -> string -> bool
-(** Whether human ranges exist for this kind and language. *)
-
 val read : lang:string -> kind:kind -> Cohesion.t -> measure list
 (** The measures with a human range for this kind and language; none below {!min_words}. *)
 
-val needed : int
-(** Judged measures out of range together before a warning: 2. Validated by leaving out whole books
-    (storytelling.md §7.2): 2 to 3 % of human chapters. *)
-
 val warned : measure list -> measure list
-(** The judged measures out of range, when {!needed} or more are; else none. *)
+(** The judged measures out of range, when two or more are; else none. *)

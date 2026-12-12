@@ -18,6 +18,9 @@ type measure = {
 }
 
 let min_words = 1000
+
+(* Judged measures out of range together before a warning. Validated by leaving out whole books
+   (storytelling.md §7.2): 2 to 3 % of human chapters. *)
 let needed = 2
 
 (* Each measure and, per kind, the direction that harms reading or [`Shown]. Judged only what held
@@ -44,8 +47,6 @@ let band kind lang name =
   List.find_map
     (fun (k, l, m, b) -> if k = kind_name kind && l = lang && m = name then Some b else None)
     Reader_bands.bands
-
-let has_bands kind lang = band kind lang "words_per_sentence" <> None
 
 (* A rating's curve over the passages with 30 rated words or more. *)
 let curve sc (t : Cohesion.t) =

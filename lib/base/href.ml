@@ -27,7 +27,7 @@ let default_port = function
   | _ -> None
 
 let is_special = function "http" | "https" | "ws" | "wss" | "ftp" | "file" -> true | _ -> false
-let special u = is_special u.scheme
+let%fixture special u = is_special u.scheme
 let alpha c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 let digit c = c >= '0' && c <= '9'
 let hex c = digit c || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
@@ -591,10 +591,6 @@ let parse_exn ?base s =
 
 let parse ?base s = match parse_exn ?base s with u -> Ok u | exception Fail m -> Error m
 let host_string u = match u.host with Some h -> host_text h | None -> ""
-
-let unicode_host u =
-  match u.host with Some (Domain d) -> String.exists (fun c -> c >= '\128') d | _ -> false
-
 let without_fragment u = { u with fragment = None }
 
 let href u =

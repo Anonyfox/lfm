@@ -13,7 +13,7 @@ let name = function
   | Restate -> "restate"
 
 let of_name n = List.find_opt (fun k -> name k = n) kinds
-let languages = List.sort compare (List.map fst Classes_data.files)
+let%fixture languages () = List.sort compare (List.map fst Classes_data.files)
 let lower = Freq.normalise
 
 type entries = {
@@ -79,9 +79,7 @@ let mem_normal ~lang k w =
 
 let mem ~lang k w = mem_normal ~lang k (lower w)
 
-let rec find ~lang k words = find_normal ~lang k (Array.map lower words)
-
-and find_normal ~lang k ws =
+let find_normal ~lang k ws =
   match entries ~lang k with
   | None -> []
   | Some e ->
@@ -112,6 +110,8 @@ and find_normal ~lang k ws =
       in
       go 0 []
 
+let%fixture find ~lang k words = find_normal ~lang k (Array.map lower words)
+
 (* ── Tests ── *)
 
 let%fixture words s = Array.of_list (Split.words s)
@@ -125,7 +125,7 @@ let%test "every language file parses into all eight classes" =
           | Some e -> Hashtbl.length e.words + Hashtbl.length e.phrases > 0
           | None -> false)
         kinds)
-    languages
+    (languages ())
 
 let%test "phrases before words, longest first, whole words only" =
   find ~lang:"en" Restate (words "In other words, that is the point. That is to say: no.")

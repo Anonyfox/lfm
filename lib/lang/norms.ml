@@ -20,10 +20,6 @@ let entry s =
   | Some e -> e
   | None -> failwith ("norms: no weights for " ^ name s)
 
-let fit s =
-  let _, n, r, _ = entry s in
-  (n, r)
-
 let of_sum s sum n =
   let _, _, _, w = entry s in
   let d = Array.length sum in
@@ -33,7 +29,8 @@ let of_sum s sum n =
   done;
   (!acc /. float_of_int (max 1 n)) +. w.(d)
 
-let word ~lang s w =
+(* One word's predicted rating; [None] without a vector. *)
+let%fixture word ~lang s w =
   Option.map
     (fun i ->
       let acc = Array.make Vectors.dim 0. in

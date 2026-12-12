@@ -356,7 +356,8 @@ evaluation it warns 2.2 % (de) and 3.2 % (en) of reference chapters. As shipped,
    - `Lfm_lang.Split` is one splitter for all of lfm. It replaced the copy engine's, the site rules' and
      copy.machine's own, and copy.machine was refit on it with neutral results.
    - `Freq` holds wordfreq for the 8 languages.
-   - `Syllables` is Go's vowel-group count.
+   - `Syllables`, Go's vowel-group count, was ported and then removed unused (2026-12-12); a measure
+     that needs syllables counts them with hypher.
    - `Classes` holds function words, pronouns, connectives by kind and restating phrases for the 8
      languages.
 

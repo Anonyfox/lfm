@@ -1,7 +1,7 @@
 open Lfm_base
 
 let languages = List.sort compare (List.map fst Freq_data.files)
-let floor = 3.0
+let%fixture floor () = 3.0
 
 let attribution =
   "word frequencies: wordfreq 3.2.0 by Robyn Speer (with SUBTLEX by Marc Brysbaert et al., freely \
@@ -49,7 +49,7 @@ let%test "the eight languages, common words high, rare words absent" =
   && (match zipf ~lang:"de" "Die" with Some z -> z > 7. | None -> false)
   && (match zipf ~lang:"en" "the" with Some z -> z > 7. | None -> false)
   && (match (zipf ~lang:"en" "house", zipf ~lang:"en" "abridged") with
-    | Some a, Some b -> a > b && b >= floor
+    | Some a, Some b -> a > b && b >= floor ()
     | _ -> false)
   && zipf ~lang:"en" "qzxwvj" = None
   && zipf ~lang:"xx" "the" = None

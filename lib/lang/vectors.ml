@@ -5,8 +5,6 @@ let attribution =
    CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/, reduced to 64 dimensions and \
    quantized by lfm"
 
-let languages = List.sort compare (List.map fst Vectors_data.files)
-
 type table = { index : (string, int) Hashtbl.t; codes : string; offset : int; scale : float }
 
 let parse encoded =
@@ -29,11 +27,12 @@ let parse encoded =
 
 let table = Once.table (fun lang -> Option.map parse (List.assoc_opt lang Vectors_data.files))
 
-let row t i =
+let%fixture row t i =
   Array.init dim (fun j ->
       float_of_int (Char.code t.codes.[t.offset + (i * dim) + j] - 128) /. t.scale)
 
-let word ~lang w =
+(* A word's vector, looked up as Freq normalises. *)
+let%fixture word ~lang w =
   match table lang with
   | None -> None
   | Some t -> Option.map (row t) (Hashtbl.find_opt t.index (Freq.normalise w))
@@ -80,7 +79,9 @@ let cosine a b =
   done;
   !s
 
-let mean ~lang words =
+(* The meaning of a run of words, as Cohesion sums it: vectors weighted by rarity, summed and
+   normalised; function words and pronouns left out. *)
+let%fixture mean ~lang words =
   match table lang with
   | None -> None
   | Some t ->
