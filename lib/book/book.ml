@@ -84,18 +84,28 @@ let images dir =
           if n.[0] = '.' then None else Option.map (fun b -> (n, b)) (Fs.read (Filename.concat d n)))
   | exception Sys_error _ -> []
 
-let build ~lang ~author ~publisher ~description ~imprint ~dir ~shown (plan : Plan.t)
+let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (plan : Plan.t)
     (texts : Chapters.text list) complete =
+  let side front =
+    List.filter_map
+      (fun ((m : Plan.matter), (r : Markdown.t)) ->
+        if m.front = front then
+          Some { Epub.title = m.part; body = r.body; kind = (if front then `Front else `Back) }
+        else None)
+      matter
+  in
   let parts =
-    List.map
-      (fun (t : Chapters.text) ->
-        let m = Markdown.render ~lang t.source in
-        {
-          Epub.title = (if m.title = "" then t.row.title else m.title);
-          body = m.body;
-          kind = `Chapter t.row.n;
-        })
-      texts
+    side true
+    @ List.map
+        (fun (t : Chapters.text) ->
+          let m = Markdown.render ~lang t.source in
+          {
+            Epub.title = (if m.title = "" then t.row.title else m.title);
+            body = m.body;
+            kind = `Chapter t.row.n;
+          })
+        texts
+    @ side false
   in
   let imgs = images dir in
   let cover =
@@ -172,7 +182,49 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
             ]
         | _ -> []
       in
-      let all = findings @ sample @ r.findings @ ledger_findings in
+      (* Front and back matter: each file exists and starts with its part's heading; a front note
+         stays short. *)
+      let matter, matter_findings =
+        List.fold_right
+          (fun (m : Plan.matter) (ok, fs) ->
+            let at msg fix =
+              Rule.at Book_rules.matter (shown ^ "/" ^ Plan.file) ~line:m.mline msg ~fix
+            in
+            match read dir m.mfile with
+            | None ->
+                ( ok,
+                  at
+                    (Printf.sprintf "%s names %s, which does not exist." m.part m.mfile)
+                    "Write the file, or remove the row."
+                  :: fs )
+            | Some src -> (
+                let r = Markdown.render ~lang src in
+                match Chapters.first_heading src with
+                | Some (h, _) when Text.equal_ci h m.part ->
+                    let words = Chapters.words src in
+                    let long =
+                      if m.front && words > 150 then
+                        [
+                          Rule.at Book_rules.matter ~severity:Severity.Warning
+                            (shown ^ "/" ^ m.mfile)
+                            ~line:1
+                            (Printf.sprintf "%s runs %d words before chapter one." m.part words)
+                            ~fix:
+                              "Say it in a few lines; readers skip long notes, and a long \
+                               disclaimer reads as fear.";
+                        ]
+                      else []
+                    in
+                    ((m, r) :: ok, long @ fs)
+                | _ ->
+                    ( ok,
+                      at
+                        (Printf.sprintf "%s does not start with # %s." m.mfile m.part)
+                        (Printf.sprintf "Start it with # %s." m.part)
+                      :: fs )))
+          plan.matter ([], [])
+      in
+      let all = findings @ sample @ r.findings @ ledger_findings @ matter_findings in
       let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) all in
       let listing, listing_findings =
         match read dir Lfm_deliver.Shop_listing.file with
@@ -209,7 +261,9 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
       in
       let epub, epub_findings =
         if errors || texts = [] then (None, [])
-        else build ~lang ~author ~publisher ~description ~imprint ~dir ~shown plan texts complete
+        else
+          build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown plan texts
+            complete
       in
       (* Print once the book is whole: writing a chapter stays a fast compile. *)
       let printed, print_findings =
@@ -227,8 +281,14 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
               texts
           in
           match
-            Pages.print ~lang ~title:plan.title ~subtitle:plan.subtitle ~author ~imprint ~base:dir
-              ~trim:plan.trim
+            let side front =
+              List.filter_map
+                (fun ((m : Plan.matter), (r : Markdown.t)) ->
+                  if m.front = front then Some (m.part, r.body) else None)
+                matter
+            in
+            Pages.print ~lang ~title:plan.title ~subtitle:plan.subtitle ~author ~imprint
+              ~front:(side true) ~back:(side false) ~base:dir ~trim:plan.trim
               ~css:(Option.value (read dir "book.css") ~default:"")
               parts
           with
@@ -519,3 +579,38 @@ let%test
           && at "## How chapter 1 ended" > at "## Open threads"
           && at "## This chapter: 2" > at "## How chapter 1 ended"
           && Text.contains p "Resists: Thomas zögert")
+
+let%test "matter: a short front note goes before chapter one; a long one warns; a missing file errs"
+    =
+  let matter =
+    "## Matter\n\
+     | Part | Place | File |\n\
+     | --- | --- | --- |\n\
+     | Vorbemerkung | front | [note](matter/note.md) |\n\
+     | Dank | back | [dank](matter/dank.md) |\n"
+  in
+  let long = "# Vorbemerkung\n\n" ^ String.concat " " (List.init 200 (fun _ -> "Wort")) in
+  let run note =
+    in_book
+      ([
+         ("concept.md", concept () ^ matter);
+         ("voice.md", "Marie sah auf.");
+         ("chapters/01.md", chapter_one ());
+         ("ledger.md", ledger "");
+       ]
+      @
+      match note with
+      | Some n -> [ ("matter/note.md", n); ("matter/dank.md", "# Dank\n\nDanke.") ]
+      | None -> [])
+      (fun dir -> check ~lang:"de" ~dir ~shown:"deliverables/book" ())
+  in
+  let short = run (Some "# Vorbemerkung\n\nDie Orte gibt es.") in
+  (* The tiny test book's plan is a large share of it: that warning is not this test's. *)
+  let rules (s : state) =
+    List.filter (( <> ) "book.plan")
+      (List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) s.findings)
+  in
+  rules short = []
+  && (match short.files with [ (_, epub) ] -> Text.contains epub "matter01.xhtml" | _ -> false)
+  && List.mem "book.matter" (rules (run (Some long)))
+  && List.mem "book.matter" (rules (run None))

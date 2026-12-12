@@ -17,6 +17,7 @@ type row = {
 }
 
 type beat = { beat : string; chapter : int; what : string }
+type matter = { part : string; front : bool; mfile : string; mline : int }
 
 type t = {
   kind : kind;
@@ -24,6 +25,7 @@ type t = {
   author : string;
   trim : string;
   narrator : string option;
+  matter : matter list;
   title : string;
   subtitle : string;
   cast : (string * string) list;
@@ -386,6 +388,36 @@ let parse ?known ~file:path text =
         Some (String.trim w)
     | _ -> None
   in
+  let matter =
+    match C.find doc "Matter" with
+    | None -> []
+    | Some sec ->
+        let rows, ok = C.table sec [ "Part"; "Place"; "File" ] in
+        if not ok then
+          add sec.line "Matter's table is not | Part | Place | File |."
+            "Write the table with exactly these columns.";
+        List.filter_map
+          (fun (r : C.row) ->
+            match r.cells with
+            | [ part; place; f ] ->
+                let place = String.lowercase_ascii (String.trim place) in
+                if place <> "front" && place <> "back" then (
+                  add r.rn
+                    (Printf.sprintf "Matter %s is placed %s, not front or back." (String.trim part)
+                       (Text.quote place))
+                    "Write front (before chapter one) or back (after the last chapter).";
+                  None)
+                else
+                  Some
+                    {
+                      part = String.trim part;
+                      front = place = "front";
+                      mfile = link f;
+                      mline = r.rn;
+                    }
+            | _ -> None)
+          rows
+  in
   let sample =
     match C.find doc "Voice" with
     | Some s -> Option.map (fun (v, _) -> link v) (C.field s "Sample")
@@ -429,6 +461,7 @@ let parse ?known ~file:path text =
       author;
       trim;
       narrator;
+      matter;
       title;
       subtitle;
       cast;

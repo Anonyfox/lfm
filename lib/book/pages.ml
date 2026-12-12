@@ -51,6 +51,7 @@ let css =
    .titlepage{text-align:center;padding-top:28%}\n\
    .titlepage h1{margin:0 0 .6em}.titlepage p{text-indent:0;text-align:center}\n\
    .imprint{padding-top:120%;font-size:.85em}.imprint p{text-indent:0;text-align:left;margin:.3em 0}\n\
+   .matter p{text-indent:0;margin:0 0 .6em}\n\
    .contents ol{list-style:none;padding:0;margin:0}\n\
    .contents li{display:flex;margin:.25em 0}\n\
    .contents .t{flex:1}\n"
@@ -58,31 +59,40 @@ let css =
 (* On paper a link is text: no colour, no underline. *)
 let paper_css = "a{color:inherit;text-decoration:none}\n"
 
-let document ~lang ~title ~subtitle ~author ~imprint ~extra ~numbers parts =
+let document ~lang ~title ~subtitle ~author ~imprint ~front ~back ~extra ~numbers parts =
   let label, contents, _, _ = Epub.words lang in
-  let page n =
-    match List.assoc_opt (Printf.sprintf "ch%02d" n) numbers with
-    | Some p -> string_of_int p
-    | None -> "000"
-  in
+  let page n = match List.assoc_opt n numbers with Some p -> string_of_int p | None -> "000" in
   Printf.sprintf
     "<!DOCTYPE html><html lang=\"%s\"><head><meta \
      charset=\"utf-8\"/><style>%s%s%s</style></head><body>\n\
      <section class=\"titlepage nonumber\"><h1>%s</h1>%s<p>%s</p></section>\n\
      <section class=\"imprint nonumber\">%s</section>\n\
-     <section class=\"contents nonumber\" id=\"contents\"><h1>%s</h1><ol>%s</ol></section>\n\
+     %s<section class=\"contents nonumber\" id=\"contents\"><h1>%s</h1><ol>%s</ol></section>\n\
+     %s\n\
      %s</body></html>"
     lang (Lazy.force font_face) css extra (esc title)
     (if subtitle = "" then "" else Printf.sprintf "<p>%s</p>" (esc subtitle))
     (esc author)
     (String.concat "" (List.map (fun l -> Printf.sprintf "<p>%s</p>" (esc l)) imprint))
+    (String.concat ""
+       (List.map
+          (fun (t, body) ->
+            Printf.sprintf "<section class=\"matter nonumber\"><h1>%s</h1>\n%s</section>\n" (esc t)
+              body)
+          front))
     (esc contents)
     (String.concat ""
        (List.map
           (fun p ->
             Printf.sprintf "<li><span class=\"t\">%s %d: %s</span><span>%s</span></li>" (esc label)
-              p.n (esc p.title) (page p.n))
-          parts))
+              p.n (esc p.title)
+              (page (Printf.sprintf "ch%02d" p.n)))
+          parts
+       @ List.mapi
+           (fun i (t, _) ->
+             Printf.sprintf "<li><span class=\"t\">%s</span><span>%s</span></li>" (esc t)
+               (page (Printf.sprintf "back%d" i)))
+           back))
     (String.concat "\n"
        (List.map
           (fun p ->
@@ -92,6 +102,12 @@ let document ~lang ~title ~subtitle ~author ~imprint ~extra ~numbers parts =
                %s</section>"
               p.n (esc label) p.n (esc p.title) p.body)
           parts))
+    (String.concat "\n"
+       (List.mapi
+          (fun i (t, body) ->
+            Printf.sprintf "<section class=\"matter\" id=\"back%d\"><h1>%s</h1>\n%s</section>" i
+              (esc t) body)
+          back))
 
 (* KDP's minimum inside margin by page count, in points. *)
 let gutter pages =
@@ -101,12 +117,13 @@ let gutter pages =
   else if pages <= 700 then 54.
   else 63.
 
-let print ~lang ~title ~subtitle ~author ?(imprint = []) ~base ~trim ~css:extra parts =
+let print ~lang ~title ~subtitle ~author ?(imprint = []) ?(front = []) ?(back = []) ~base ~trim
+    ~css:extra parts =
   let size = Option.value (List.assoc_opt trim trims) ~default:(List.assoc default_trim trims) in
   let run ~profile ~margins numbers =
     Lfm_native.Print.book
       ~html:
-        (document ~lang ~title ~subtitle ~author ~imprint
+        (document ~lang ~title ~subtitle ~author ~imprint ~front ~back
            ~extra:(if profile = `Paperback then paper_css ^ extra else extra)
            ~numbers parts)
       ~base ~lang ~title ~author ~size ~margins ~profile ~numbers:true

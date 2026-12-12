@@ -18,8 +18,12 @@ val print :
   subtitle:string ->
   author:string ->
   ?imprint:string list ->
+  ?front:(string * string) list ->
+  ?back:(string * string) list ->
   base:string ->
   trim:string ->
   css:string ->
   part list ->
   (printed, string) result
+(** [front] and [back] are the matter's parts, by title and XHTML: front before the contents,
+    unnumbered; back after the last chapter, in the contents. *)

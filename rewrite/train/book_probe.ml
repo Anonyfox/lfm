@@ -42,6 +42,7 @@ let () =
       author = "";
       trim = "5x8in";
       narrator = None;
+      matter = [];
       title = "";
       subtitle = "";
       cast = [];

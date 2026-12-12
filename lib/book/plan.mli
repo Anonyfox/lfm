@@ -18,6 +18,13 @@ type row = {
 
 type beat = { beat : string; chapter : int; what : string }
 
+type matter = {
+  part : string;  (** Its heading: Dedication, A note on the law, About the author. *)
+  front : bool;  (** Before chapter one, else after the last. *)
+  mfile : string;  (** Relative to the book folder: matter/note.md. *)
+  mline : int;
+}
+
 type t = {
   kind : kind;
   language : string option;  (** The book's own language, when it differs from the page's. *)
@@ -25,6 +32,7 @@ type t = {
   trim : string;  (** The print size, from Look's Trim: line ({!Pages.trims}); 5x8in by default. *)
   narrator : string option;
       (** In a first-person book, the narrator (Change's Whose), who is "I" and never named. *)
+  matter : matter list;  (** Matter's rows, in order. *)
   title : string;
   subtitle : string;
   cast : (string * string) list;  (** Name and the rest of its line. *)
