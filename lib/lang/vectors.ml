@@ -57,16 +57,7 @@ let parse encoded =
       { index; codes = data; offset = !pos + 1; scale }
   | _ -> failwith "vectors: not an LFMV1 file"
 
-let table =
-  let cache = Hashtbl.create 8 and lock = Mutex.create () in
-  fun lang ->
-    Mutex.protect lock @@ fun () ->
-    match Hashtbl.find_opt cache lang with
-    | Some t -> t
-    | None ->
-        let t = Option.map parse (List.assoc_opt lang Vectors_data.files) in
-        Hashtbl.replace cache lang t;
-        t
+let table = Once.table (fun lang -> Option.map parse (List.assoc_opt lang Vectors_data.files))
 
 let row t i =
   Array.init dim (fun j ->
@@ -76,6 +67,30 @@ let word ~lang w =
   match table lang with
   | None -> None
   | Some t -> Option.map (row t) (Hashtbl.find_opt t.index (Freq.normalise w))
+
+let index ~lang w = Option.bind (table lang) (fun t -> Hashtbl.find_opt t.index w)
+
+let weight ~lang w =
+  let p = match Freq.zipf_normal ~lang w with Some z -> 10. ** (z -. 9.) | None -> 1e-7 in
+  1e-4 /. (1e-4 +. p)
+
+let add ~lang acc i w =
+  match table lang with
+  | None -> ()
+  | Some t ->
+      let base = t.offset + (i * dim) and k = w /. t.scale in
+      for j = 0 to dim - 1 do
+        acc.(j) <-
+          acc.(j) +. (k *. float_of_int (Char.code (String.unsafe_get t.codes (base + j)) - 128))
+      done
+
+let unit acc =
+  let n = ref 0. in
+  Array.iter (fun x -> n := !n +. (x *. x)) acc;
+  if !n = 0. then None
+  else
+    let n = sqrt !n in
+    Some (Array.map (fun x -> x /. n) acc)
 
 let cosine a b =
   let s = ref 0. in

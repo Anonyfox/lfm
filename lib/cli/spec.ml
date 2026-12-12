@@ -9,7 +9,7 @@ type flag = {
 type positional = { pname : string; doc : string; many : bool; optional : bool }
 type agent = Attach | Detach | Status | Hook | Wait
 type skills = Print | Install
-type tool = Score | Critical | Slop | Shot | Images | Icons | Inspect
+type tool = Score | Critical | Slop | Read | Shot | Images | Icons | Inspect
 
 type verb =
   | Init
@@ -100,6 +100,7 @@ let scale =
   flag ~value:"N" "scale" "1 or 2 device pixels per CSS pixel (default: 2 on phone, else 1)"
 
 let max_score = flag ~value:"N" "max" "flag from this score instead of 50"
+let kind = flag ~value:"KIND" "kind" "fiction, or prose (copy and nonfiction; the default)"
 
 let shown_at =
   flag ~value:"PX" "width" "the width the image shows at, in CSS px: 1× and 2× variants"
@@ -242,6 +243,25 @@ let commands =
                  "lfm tools slop draft.md";
                  "lfm tools slop chapter-*.md --lang de";
                  "pbpaste | lfm tools slop -";
+               ];
+           act "read"
+             "Does this keep the reader? Continuity, pace and signposting against human text"
+             (Tools Read)
+             ~args:
+               [
+                 pos ~optional:false ~many:true "input" "Markdown, text or HTML files, a URL, or -";
+               ]
+             ~flags:[ lang; kind ]
+             ~help:
+               "The reader model: whether things keep their names, whether a story moves, whether \
+                anything stands against anything, how often time is signposted, and sentence \
+                length, each set against the range of human fiction or prose in the same language, \
+                with the passage to redraft. Warnings only. Texts of 1,000 words or more; offline."
+             ~examples:
+               [
+                 "lfm tools read chapters/*.md --kind fiction";
+                 "lfm tools read page.html";
+                 "pbpaste | lfm tools read - --kind fiction --lang de";
                ];
            act "shot"
              "Screenshots without a browser: full pages, every screen of a scroll, or a PDF's pages"

@@ -247,6 +247,15 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
             usage_error ~json "slop" "--max takes a score from 1 to 100."
               "Write --max 40 to flag from 40 instead of 50."
         | None -> finish ~json (T.Slop.run ?lang:(value Spec.lang) p.positionals))
+    | Read -> (
+        match Option.map Lfm_lang.Reader.kind_of_string (value Spec.kind) with
+        | Some None ->
+            usage_error ~json "read" "--kind is fiction or prose."
+              "Write --kind fiction for stories and chapters, --kind prose for copy and nonfiction."
+        | k ->
+            let kind = match k with Some (Some k) -> k | _ -> Lfm_lang.Reader.Prose in
+            Lfm_par.run @@ fun par ->
+            finish ~json (T.Read.run ~par ?lang:(value Spec.lang) ~kind p.positionals))
     | Shot when out = None ->
         usage_error ~json "shot" "Screenshots are images, and -o does not say where they go."
           "Add -o shots/ for a folder, -o page.png for one image, or -o - to pipe one on."

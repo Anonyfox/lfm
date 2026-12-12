@@ -17,3 +17,10 @@ val mem : lang:string -> kind -> string -> bool
 val find : lang:string -> kind -> string array -> (int * int) list
 (** The entries found in a sequence of words (as {!Split.words} gives them, any case): each as
     [(first, past)] word indexes, longest entry first, none overlapping, in order. *)
+
+val mem_normal : lang:string -> kind -> string -> bool
+(** {!mem} for a word already lowercased, curly apostrophes straight ({!Freq.normalise} does both).
+*)
+
+val find_normal : lang:string -> kind -> string array -> (int * int) list
+(** {!find} for words already lowercased, curly apostrophes straight. *)

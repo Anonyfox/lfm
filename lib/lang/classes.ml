@@ -70,31 +70,23 @@ let parse data =
   Option.iter (fun k -> flush k buf) !current;
   t
 
-let table =
-  let cache = Hashtbl.create 8 and lock = Mutex.create () in
-  fun lang ->
-    Mutex.protect lock @@ fun () ->
-    match Hashtbl.find_opt cache lang with
-    | Some t -> t
-    | None ->
-        let t = Option.map parse (List.assoc_opt lang Classes_data.files) in
-        Hashtbl.replace cache lang t;
-        t
-
+let table = Once.table (fun lang -> Option.map parse (List.assoc_opt lang Classes_data.files))
 let entries ~lang k = Option.bind (table lang) (fun t -> Hashtbl.find_opt t k)
 
-let mem ~lang k w =
+let mem_normal ~lang k w =
   match entries ~lang k with
   | None -> false
   | Some e ->
-      let w = lower w in
       Hashtbl.mem e.words w || List.exists (fun p -> String.starts_with ~prefix:p w) e.elisions
 
-let find ~lang k words =
+let mem ~lang k w = mem_normal ~lang k (lower w)
+
+let rec find ~lang k words = find_normal ~lang k (Array.map lower words)
+
+and find_normal ~lang k ws =
   match entries ~lang k with
   | None -> []
   | Some e ->
-      let ws = Array.map lower words in
       let n = Array.length ws in
       let matches_at i p =
         let m = Array.length p in

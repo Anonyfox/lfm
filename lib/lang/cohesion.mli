@@ -3,6 +3,15 @@
     restating phrases. Counts only: what is too little or too much is decided against human text of
     the same kind, by the rules that read these. *)
 
+type passage = {
+  first : int;  (** The paragraph it starts in, counted from 0. *)
+  words : int;
+  content : int;
+  echoes : int;  (** As {!t.echoes}, inside this passage. *)
+  step : float option;  (** How far its meaning moved from the passage before (1 - cosine). *)
+}
+(** About 250 words of running text, from a sentence's start to a sentence's end. *)
+
 type t = {
   sentences : int;
   words : int;
@@ -18,9 +27,9 @@ type t = {
   similar : float list;
       (** For each neighbouring pair inside a paragraph whose sentences both have meaning vectors:
           how close their meanings are ({!Vectors.cosine}). *)
-  steps : float list;
-      (** How far meaning moves from each passage of about 250 words to the next (1 - cosine):
-          semantic speed (Toubia, Berger and Eliashberg 2021). *)
+  passages : passage list;
+      (** The text in passages of about 250 words; their steps are its semantic speed (Toubia,
+          Berger and Eliashberg 2021). *)
   connectives : (Classes.kind * int) list;
       (** Causal, contrast, temporal, additive, consequence. *)
   restating : int;  (** Restating phrases ("in other words", "das heißt"). *)

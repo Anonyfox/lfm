@@ -8,3 +8,4 @@ val slop : Lfm_base.Rule.t
 val shot : Lfm_base.Rule.t
 val image : Lfm_base.Rule.t
 val inspect : Lfm_base.Rule.t
+val read : Lfm_base.Rule.t

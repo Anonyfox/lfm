@@ -19,3 +19,16 @@ val mean : lang:string -> string list -> float array option
 
 val cosine : float array -> float array -> float
 (** For unit vectors: from -1 (opposed) through 0 (unrelated) to 1 (the same). *)
+
+(** {2 Allocation-free accumulation, for words already in {!Freq.normalise}'s form} *)
+
+val index : lang:string -> string -> int option
+
+val weight : lang:string -> string -> float
+(** The rarity weight {!mean} gives a word. *)
+
+val add : lang:string -> float array -> int -> float -> unit
+(** [add acc i w] adds word [i]'s vector times [w] to [acc] ({!dim} long). *)
+
+val unit : float array -> float array option
+(** The sum scaled to length 1; [None] when it is zero. *)

@@ -279,8 +279,18 @@ What the evidence says about each measure:
      languages.
 
    Porting the Go book checks moves to phase 4.
-2. **Coherence and redundancy** (two-sided) on pages, listings, documents and books.
-3. **Vectors and the norms lexicon:** concreteness, curves, arcs, semantic speed.
+2. **Coherence and redundancy** (two-sided) on pages, listings, documents and books. Started
+   2026-12-12:
+   - `Cohesion` counts echo, connectives, restating and passages.
+   - `Vectors` gives semantic speed.
+   - `Reader` judges against human ranges.
+   - `lfm tools read` reports it all, with warnings when two measures fall outside the human range.
+
+   The rules in page, listing and book checks follow once the end-to-end trial has confirmed the
+   ranges.
+3. **Vectors and the norms lexicon.** The vectors and semantic speed are done (2026-12-12).
+   Concreteness and the valence and arousal curves are still to come, from the Glasgow Norms seed
+   projected through the vectors.
 4. **Long-form:** canon, ledger, packet (`lfm next`), echo and template checks, plan checks. Book EPUB
    and PDF ride on the printable pipeline.
 5. **Copy-conversion checks,** calibrated on Upworthy.

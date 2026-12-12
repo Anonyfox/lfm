@@ -9,46 +9,38 @@ let attribution =
    lfm"
 
 (* A language's list, parsed on first use: word to centibels. *)
+(* A language's list, parsed on first use: word to centibels. *)
 let table =
-  let cache = Hashtbl.create 8 and lock = Mutex.create () in
-  fun lang ->
-    Mutex.protect lock @@ fun () ->
-    match Hashtbl.find_opt cache lang with
-    | Some t -> t
-    | None ->
-        let t =
-          Option.map
-            (fun data ->
-              let words = Hashtbl.create 50_000 in
-              List.iter
-                (fun line ->
-                  if line <> "" && line.[0] <> '#' then
-                    match String.index_opt line '\t' with
-                    | None -> ()
-                    | Some tab ->
-                        let cb = int_of_string (String.sub line 0 tab) in
-                        List.iter
-                          (fun w ->
-                            if w <> "" && not (Hashtbl.mem words w) then Hashtbl.add words w cb)
-                          (String.split_on_char ' '
-                             (String.sub line (tab + 1) (String.length line - tab - 1))))
-                (String.split_on_char '\n' data);
-              words)
-            (List.assoc_opt lang Freq_data.files)
-        in
-        Hashtbl.replace cache lang t;
-        t
+  Once.table (fun lang ->
+      Option.map
+        (fun data ->
+          let words = Hashtbl.create 50_000 in
+          List.iter
+            (fun line ->
+              if line <> "" && line.[0] <> '#' then
+                match String.index_opt line '\t' with
+                | None -> ()
+                | Some tab ->
+                    let cb = int_of_string (String.sub line 0 tab) in
+                    List.iter
+                      (fun w -> if w <> "" && not (Hashtbl.mem words w) then Hashtbl.add words w cb)
+                      (String.split_on_char ' '
+                         (String.sub line (tab + 1) (String.length line - tab - 1))))
+            (String.split_on_char '\n' data);
+          words)
+        (List.assoc_opt lang Freq_data.files))
 
 let normalise w =
   let w = Utf8.lowercase w in
   let w = Text.replace_all w ~sub:"\xe2\x80\x99" ~by:"'" in
   String.map (fun c -> if c >= '0' && c <= '9' then '0' else c) w
 
-let zipf ~lang w =
+let zipf_normal ~lang w =
   match table lang with
   | None -> None
-  | Some t ->
-      Option.map (fun cb -> 9. -. (float_of_int cb /. 100.)) (Hashtbl.find_opt t (normalise w))
+  | Some t -> Option.map (fun cb -> 9. -. (float_of_int cb /. 100.)) (Hashtbl.find_opt t w)
+
+let zipf ~lang w = zipf_normal ~lang (normalise w)
 
 (* ── Tests ── *)
 
