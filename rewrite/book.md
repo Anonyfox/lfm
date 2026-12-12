@@ -1,0 +1,254 @@
+# Books: one process for every book
+
+Status: proposed 2026-12-12; replaces Go's two book processes (lfm-book and lfm-fiction) and the
+fiction design in `fiction.md`. Breaking changes are allowed. Builds on `storytelling.md` (the reader
+model) and design.md's "deliverables are planned like the page".
+
+## 1. Why one process
+
+A novel and a guide fail the same ways:
+- a plan that writes the prose;
+- facts that drift between chapters;
+- a middle that repeats itself;
+- flat, conflict-free text;
+- generated habits.
+
+They succeed the same ways:
+- a reader and a change worth reading for;
+- something that resists the change;
+- true or consistent facts;
+- a voice;
+- chapters that each move.
+
+Accuracy matters for both: a historical novel's facts, a guide's numbers. Storytelling matters for both
+too: a guide's cases, scenes and objections. So there is one concept format, one loop and one rule
+family. A book's kind changes only two things:
+- the human ranges its prose is read against;
+- which facts must carry a source.
+
+## 2. What this rests on, and how sure we are
+
+Each decision below names its evidence. Where the evidence is one case (the romantasy book), the
+decision is a ceiling or a report, never a rule that shapes prose.
+
+| Lesson | Evidence | Strength |
+| --- | --- | --- |
+| Instructions in the plan show up in the prose (dictated lines, mandated gestures, fact-drops) | Romantasy case; instruction-following is how these models work | Strong in kind, one case in detail |
+| A plan with turning points and even granularity helps coherence and suspense | Tian et al. 2024 (+40 % suspense), DOC and CONCOCT | Several studies |
+| More outline detail can *help* (DOC); what hurt was dictated prose and contradicting rules | DOC vs the romantasy case | Mixed, so plan size gets a ceiling, not a target |
+| A writer cannot judge its own prose; same-family judges agree with experts at about chance | Chakrabarty et al. 2024, LitBench, the romantasy critics (94 % of scores were 9) | Strong |
+| A number handed to the writer is gamed; one-directional rules breed their opposite | Romantasy (synonym swaps, recaps after "say less") | Strong in that case; Goodhart is general |
+| Facts drift mid-book unless kept as data | ConStory, FlawedFictions, practitioners' ledgers | Several sources |
+| Repeated self-revision homogenises and drifts | LLM Review 2026, Huang et al. 2024 | Several studies |
+| Generated fiction reads emotionally calm, with little resistance | Reader model on held-out GPT and Claude text (storytelling.md §7.2) | Two model families, two languages |
+
+## 3. The concept: one file, one format
+
+`deliverables/book/concept.md`. The sections replace both Go formats; what went is listed in §8.
+
+```markdown
+# Book: <working name>
+Kind: <fiction | nonfiction>
+## Reader
+<who reads it, what they already read or tried, what they want from this book> V001 V014
+Not for: <who should not pick it up>
+## Promise
+- Title: "<title>"
+- Subtitle: "<optional>"
+<what the reader has after it: can do, understands, has lived through> V003
+Won't cover: <what it leaves out>
+## Change
+Whose: <the reader (most nonfiction) | a named person in Cast (fiction, memoir, case-led books)>
+Before: <their situation at the start, observable>
+After: <their situation at the end, observable>
+## Spark
+<what comparable books all do, and the one idea this book organises around instead> P002 V019
+- Obvious: <a version any writer would produce> - struck: <why not>
+- Obvious: <…> - struck: <…>
+## Cast
+- <Name>: <role>; wants <…>; stands in the way: <…>; speaks <how, in one line>
+## Canon
+| Fact | Value | Source |
+| --- | --- | --- |
+| <a name, age, place, date, term, number> | <value> | <research ID, link, or "invented"> |
+## Arc
+| Beat | Chapter | What happens |
+| --- | --- | --- |
+| Opening | 1 | <what is wrong at the start> |
+| Turn | <n> | <what changes direction> |
+| Worst | <n> | <the hardest setback or objection> |
+| Climax | <n> | <where the change is won or lost> |
+| Ending | <n> | <the After, and what it cost> |
+## Voice
+Person: <first | second | third, close or wide>
+Tense: <past | present>
+Sample: [voice](voice.md)
+- <up to eight plain decisions: rhythm, humour, how much is said outright>
+- Avoid: "<a phrase the book never says>"
+## Chapters
+| # | Title | Change | Resists | On stage | Words | File | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | <title> | <what is different at its end> | <what pushes back: a person, a cost, an objection, a misconception> | <cast and canon names> | 3000 | [01](chapters/01.md) | planned |
+## Matter
+## Imagery
+## Look
+## Changelog
+```
+
+**Shared by both kinds:**
+- **Reader, Promise, Change, Spark.** The Spark is design.md's Addition 3, kept identical for every
+  deliverable.
+- **Cast.** For nonfiction this is the people the book follows, the experts it quotes and its running
+  case.
+- **Canon.** Names and facts as data. Nonfiction facts carry a source; invented fiction facts say
+  "invented".
+- **Arc.** Nonfiction has one too: the reader's misconception, the turn, the hardest objection, the
+  proof, the After.
+- **Resists in every chapter row.** In a novel it is conflict, in a guide an objection or a common
+  failure. It is the plan-level answer to the "calm, nothing resists" finding.
+- **Voice from a sample** (`voice.md`). The agent writes three versions of page one, keeps the one that
+  fits the Spark, and the owner may swap it. Few-shot exemplars beat rules (Wang et al. 2025), and a
+  style described in plain words beats "write like X".
+
+What the format leaves out on purpose:
+- **Beats lists.** They became dictated sequences.
+- **Quoted closing lines.** Go required its Hook text verbatim in a chapter's last 300 words.
+- **Per-type hook rotation.**
+- **Prescribed gestures.**
+- **Any field asking for dialogue.**
+
+## 4. The loop: one agent, unsupervised
+
+1. **Research.** The page's research skill, with the book's peers and readers' voices. Nonfiction also
+   needs sources for its claims. Fiction runs with fewer voices, and the halved minimums apply.
+2. **Concept, then plan checks** (§5.1), until clean.
+3. **Voice sample.** Three openings; one becomes `voice.md`.
+4. **For each chapter, in order:**
+   1. `lfm book next` prints the context packet (§6).
+   2. The agent writes the obvious version in its notes, then two unlikely ones that only this book's
+      cast or research could produce, and plans the one it picks. This is about content, never word
+      choice (Verbalized Sampling).
+   3. It writes the whole chapter, scene by scene, about 2,500 words per write at most.
+   4. `lfm compile` runs the chapter checks (§5.2). At most one redraft of the scenes they name; then
+      move on.
+   5. It adds the chapter's ledger entry (§6); `lfm compile` checks it against the prose.
+5. **Whole-book pass.** Book checks (§5.3), one redraft round of what they name, then the files and
+   store packages, as Go builds them today.
+
+**Budget:** about 3 model calls per chapter plus the plan, so roughly 120 for 36 chapters. Romantasy's
+studio made about 7,600 judge calls.
+
+**The owner.** The owner decides title, author, price, content limits, ISBN and stores (`Open:` lines,
+as today). Reading is optional; nothing in the loop waits for it.
+
+## 5. Checks: deterministic, milliseconds, report-or-redraft
+
+Rule family `book.*`. Each finding names a place and an action on the text, never a number to hit
+(storytelling.md §3).
+
+### 5.1 The plan
+- `book.concept`:
+  - the format;
+  - Kind;
+  - every chapter has Change, Resists and On stage;
+  - the Arc's beats exist, in chapter order, with Worst before Climax;
+  - Canon rows parse.
+- `book.plan`:
+  - **A ceiling, not a target.** It flags a concept over 10 % of the book's word target and a chapter
+    row over 60 words: either is a plan writing the book. Evidence: one case, so it only catches
+    runaway plans.
+  - Quoted dialogue in a row.
+- `book.evidence`: research IDs cited exist. In nonfiction every Canon fact has a source.
+
+### 5.2 Each chapter
+- `book.chapter`:
+  - its title;
+  - its length within the row's target ± tolerance, both sides;
+  - the names in On stage appear.
+- `book.canon`: a capitalised name used mid-sentence that is not in Cast, Canon or the ledger, and is
+  not a common word of the language (wordfreq). Catches a new character or a misspelling. Precision is
+  untested, so it is a warning until measured.
+- `book.bleed`: a run of 6 or more words copied from the concept, beyond names and the title.
+- `book.repeat`: a passage of 6 or more words repeated from another chapter; a deliberate callback is
+  marked `<!-- callback -->`.
+- `book.reader`: the reader model as `lfm tools read` reads it. Fiction is judged on its validated
+  measures; nonfiction is shown until it gets its own held-out test.
+- `book.sources` (nonfiction): a number, study or quote with no link or source ID in its paragraph.
+  Ported from Go's value checks, which were calibrated on nonfiction.
+- `copy.machine` on nonfiction chapters, where it is calibrated. Not on fiction until its corpus covers
+  fiction.
+
+### 5.3 The whole book
+- `book.ledger`: every thread opened is closed, or marked open on purpose. This is read from the
+  ledger, not judged from the prose; whether the Change is reached stays the agent's whole-book read.
+- `book.repeat` across the book: the same opening or ending shape in many chapters. The shape is the
+  first four tokens with names and numbers masked.
+- `book.arc`: shown, never judged. The measured mood curve is set against the concept's Worst and
+  Climax chapters. Genre decides where a low point belongs (storytelling.md §7.2), so the plan is the
+  reference, not a norm.
+
+## 6. The context packet and the ledger
+
+**The ledger.** `deliverables/book/ledger.md` has one row per written chapter:
+
+| # | Summary (50 words or fewer) | Changed facts | Threads opened | Threads closed | Time or terms |
+| --- | --- | --- | --- | --- | --- |
+
+Fiction tracks story time; nonfiction tracks the terms introduced.
+
+`lfm compile` checks each row against its chapter:
+- names in the summary appear in the chapter;
+- a closed thread was opened earlier;
+- story time does not run backwards.
+
+**The packet.** `lfm book next` prints it in this order, so the most-used parts sit where recall is
+best:
+1. The contract: Kind, Voice, the voice sample and the word target.
+2. Promise, Change, Spark, and the Arc with this chapter's place in it.
+3. The ledger as a ladder: one line per chapter, the last two at full length.
+4. Cast and Canon for the names on stage and in the ledger's open threads.
+5. Open threads, and anyone absent for a long time.
+6. What this book already uses too often: repeated opening shapes and the most repeated phrases. Kept
+   short, and named as things to avoid.
+7. The previous chapter's last 1,500 words, verbatim.
+8. This chapter's row, last.
+
+The agent may ask for more (`lfm book next --show <name>`) rather than lfm loading everything.
+
+## 7. Outputs
+
+Unchanged in substance from Go: EPUB 3, screen PDF, paperback interior and cover wrap, store packages,
+AI disclosure. Ported onto the rewrite's engines: the paginator over Blitz and Krilla (design.md §6.6),
+and the EPUB writer and validator. Front and back matter follow Go's Matter table.
+
+## 8. What goes, and what is deliberately not built
+
+**Removed from Go:**
+- the separate fiction skill and concept;
+- Objections, Hooks (except Title and Subtitle, which move into Promise), Devices, Cases and Beats;
+- the verbatim chapter Hook;
+- "concrete over named feelings";
+- nonfiction-only checks applied to fiction (`book.value`'s first usable step, Use-phrases in prose).
+
+**Not built, and why:**
+- **LLM judges and persona critics:** chance-level agreement on craft.
+- **Scores or targets given to the writer:** Goodhart.
+- **Mandated beats, gestures, hook types or scene shapes:** they leak into the prose.
+- **A plan validator with hundreds of checks:** 997 checks caught nothing a reader cared about.
+- **Genre templates and lists of what best sellers include:** they make the most generic book.
+- **Required owner reads:** the loop is unsupervised.
+- **Floors without ceilings:** length bands are two-sided.
+
+**Watch for:**
+- **One correct rule applied in the same shape to every book** (design.md's warning): that rule becomes
+  the next template.
+- **Ceilings from the romantasy case:** they stay ceilings until other books confirm them.
+
+## 9. Order of work
+
+1. The concept parser and plan checks; the chapter and book checks reading the existing reader model.
+2. `lfm book next` and the ledger checks.
+3. The EPUB writer and validator; the paginator for the PDF and paperback; store packages.
+4. One `book` skill replacing both Go skills.
+5. An end-to-end Codex trial (astra): a German novel and an English nonfiction guide, both through
+   this loop. It validates the nonfiction reader ranges and `book.canon`'s precision.
