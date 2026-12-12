@@ -20,3 +20,7 @@ type t = {
 }
 
 val make : ?par:Lfm_par.t -> Build.input -> t
+
+val slug : string -> string
+(** A printable's name as a file name: {!Lfm_base.Slug.make} at most 60 bytes, ["printable"] when
+    nothing is left. The PDFs and the shop ZIPs share it. *)
