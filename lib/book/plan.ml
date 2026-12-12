@@ -20,6 +20,7 @@ type beat = { beat : string; chapter : int; what : string }
 
 type t = {
   kind : kind;
+  language : string option;
   title : string;
   subtitle : string;
   cast : (string * string) list;
@@ -135,6 +136,16 @@ let parse ?known ~file:path text =
         Fiction
   in
   let title = field "Book" "Title" ~fix:"Write Title: \"<the title>\"." in
+  let language =
+    match C.find doc "Book" with
+    | Some s -> (
+        match C.field s "Language" with
+        | Some (v, _) when String.trim v <> "" ->
+            let v = String.lowercase_ascii (String.trim v) in
+            Some (if String.length v > 2 then String.sub v 0 2 else v)
+        | _ -> None)
+    | None -> None
+  in
   let subtitle =
     match C.find doc "Book" with
     | Some s -> ( match C.field s "Subtitle" with Some (v, _) -> unquote v | None -> "")
@@ -374,7 +385,8 @@ let parse ?known ~file:path text =
          target)
       "Cut the plan to what changes, what resists and the facts; the chapters hold the rest.";
   let sections = List.map (fun (s : C.section) -> (s.name, C.text s)) doc.order in
-  ({ kind; title; subtitle; cast; canon; arc; sample; chapters; sections; words }, List.rev !found)
+  ( { kind; language; title; subtitle; cast; canon; arc; sample; chapters; sections; words },
+    List.rev !found )
 
 let names t =
   List.map fst t.cast @ List.filter_map (fun (f, _, _) -> if f = "" then None else Some f) t.canon

@@ -15,6 +15,7 @@ type deliverable = {
   folder : string option;
       (** Where its files land on publish: the download folder in the output, or its package in the
           distribution; [None] when it made none. *)
+  step : string option;  (** Its own next step, when it has one: a book's next chapter. *)
 }
 
 type result = {

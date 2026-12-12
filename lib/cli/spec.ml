@@ -10,6 +10,7 @@ type positional = { pname : string; doc : string; many : bool; optional : bool }
 type agent = Attach | Detach | Status | Hook | Wait
 type skills = Print | Install
 type tool = Score | Critical | Slop | Read | Shot | Images | Icons | Inspect
+type book = Next
 
 type verb =
   | Init
@@ -22,6 +23,7 @@ type verb =
   | Skills of skills
   | Agent of agent
   | Tools of tool
+  | Book of book
   | Version
 
 type action = {
@@ -101,6 +103,7 @@ let scale =
 
 let max_score = flag ~value:"N" "max" "flag from this score instead of 50"
 let kind = flag ~value:"KIND" "kind" "fiction, or prose (copy and nonfiction; the default)"
+let chapter = flag ~value:"N" "chapter" "the chapter to prepare, instead of the next planned one"
 
 let shown_at =
   flag ~value:"PX" "width" "the width the image shows at, in CSS px: 1× and 2× variants"
@@ -191,6 +194,21 @@ let commands =
         ]
       ~flags:[ harness; stop ]
       ~doc:"Hooks compile in process and report only what changed since the agent last looked."
+      None;
+    cmd "book" ~summary:"Prepare a book's next chapter: its context packet"
+      ~actions:
+        [
+          act "next" "the packet for the next planned chapter, to write it from" (Book Next)
+            ~args:[ pos "page" "the page folder that sells the book (default: here)" ]
+            ~flags:[ chapter ]
+            ~help:
+              "Prints, as Markdown and in this order: the voice and its sample, the book's \
+               promise, change, spark and arc, the ledger so far, the cast and canon on stage, \
+               open threads, what the book already uses often, how the last chapter ended, and \
+               last this chapter's row. Write the chapter whole from it, then compile."
+            ~examples:[ "lfm book next"; "lfm book next shop/ --chapter 7" ];
+        ]
+      ~doc:"The book's plan lives in deliverables/book/concept.md; lfm compile checks it all."
       None;
     cmd "tools"
       ~summary:

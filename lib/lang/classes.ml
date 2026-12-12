@@ -1,4 +1,3 @@
-
 type kind = Function | Pronoun | Causal | Contrast | Temporal | Additive | Consequence | Restate
 
 let kinds = [ Function; Pronoun; Causal; Contrast; Temporal; Additive; Consequence; Restate ]

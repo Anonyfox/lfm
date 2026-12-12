@@ -40,7 +40,8 @@ let starter dir =
   | Some text -> text = Init.page_html
   | None -> false
 
-(* The products a page sells: its folders in deliverables/, by name (printable, book, …). *)
+(* The products a page plans in its concept's Deliverables: its folders in deliverables/, by name.
+   A book plans its Spark in its own concept (rewrite/book.md §3), so it is not asked twice. *)
 let deliverables dir =
   let d = Filename.concat dir "deliverables" in
   match Sys.readdir d with
@@ -49,6 +50,7 @@ let deliverables dir =
       |> List.filter (fun n ->
           n.[0] <> '.'
           && n.[0] <> '_'
+          && n <> "book"
           && try Sys.is_directory (Filename.concat d n) with Sys_error _ -> false)
       |> List.sort compare
   | exception Sys_error _ -> []

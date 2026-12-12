@@ -223,6 +223,14 @@ let next (s : summary) =
     | Some { phase = Brief.Implementation; _ } ->
         step Brief.Implementation "lfm-implementation"
           "replace the starter page with the page concept.md describes"
+    | _ when List.exists (fun (d : Build.deliverable) -> d.step <> None) s.deliverables ->
+        let d = List.find (fun (d : Build.deliverable) -> d.step <> None) s.deliverables in
+        {
+          phase = d.kind;
+          skill = Some ("lfm-" ^ d.kind);
+          pages = [];
+          text = Option.get d.step ^ " (lfm-" ^ d.kind ^ ")";
+        }
     | _ when warnings > 0 ->
         {
           phase = "fix";

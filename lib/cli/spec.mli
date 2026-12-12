@@ -20,6 +20,8 @@ type skills = Print | Install
 (** What [lfm tools] does: one tool (rewrite/tools.md). *)
 type tool = Score | Critical | Slop | Read | Shot | Images | Icons | Inspect
 
+type book = Next
+
 (** What a command line asks for: the command, and its action where it has some. Dispatch matches on
     it, so every command and action has its handler by construction. *)
 type verb =
@@ -33,6 +35,7 @@ type verb =
   | Skills of skills
   | Agent of agent
   | Tools of tool
+  | Book of book
   | Version
 
 type action = {
@@ -90,6 +93,7 @@ val no_scripts : flag
 val scale : flag
 val max_score : flag
 val kind : flag
+val chapter : flag
 val shown_at : flag
 val sizes : flag
 val name : flag

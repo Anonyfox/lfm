@@ -1,0 +1,338 @@
+open Lfm_base
+module S = Lfm_lang.Split
+
+let folder = "deliverables/book"
+
+type state = {
+  dir : string;
+  plan : Plan.t option;
+  findings : Diagnostic.t list;
+  next : Plan.row option;
+  written : int;
+  complete : bool;
+  measures : (int * Lfm_lang.Reader.measure list) list;
+}
+
+let read dir f = Fs.read (Filename.concat dir f)
+
+(* The plan, its findings and the written chapters' texts. *)
+let load ?known ~dir ~shown () =
+  match read dir Plan.file with
+  | None -> None
+  | Some concept ->
+      let plan, findings = Plan.parse ?known ~file:(shown ^ "/" ^ Plan.file) concept in
+      let chapters = List.filter (fun (r : Plan.row) -> r.status <> Plan.Planned) plan.chapters in
+      let missing, texts =
+        List.partition_map
+          (fun (r : Plan.row) ->
+            match read dir r.file with
+            | Some source -> Right { Chapters.row = r; path = shown ^ "/" ^ r.file; source }
+            | None ->
+                Left
+                  (Rule.at Book_rules.chapter
+                     (shown ^ "/" ^ Plan.file)
+                     ~line:r.line
+                     (Printf.sprintf "Chapter %d is marked written, but %s does not exist." r.n
+                        r.file)
+                     ~fix:"Write the chapter, or set its Status back to planned."))
+          chapters
+      in
+      let ledger, ledger_findings =
+        match read dir Ledger.file with
+        | Some t -> Ledger.parse ~file:(shown ^ "/" ^ Ledger.file) t
+        | None -> (Ledger.empty, [])
+      in
+      Some (concept, plan, findings @ missing @ ledger_findings, texts, ledger)
+
+let check ?par ?known ~lang ~dir ~shown () =
+  match load ?known ~dir ~shown () with
+  | None ->
+      { dir; plan = None; findings = []; next = None; written = 0; complete = false; measures = [] }
+  | Some (concept, plan, findings, texts, ledger) ->
+      let lang = Option.value plan.language ~default:lang in
+      let r = Chapters.check ?par ~lang ~plan ~concept ~known:(Ledger.names ledger) texts in
+      let complete =
+        plan.chapters <> []
+        && List.for_all (fun (r : Plan.row) -> r.status <> Plan.Planned) plan.chapters
+      in
+      let ledger_findings =
+        Ledger.check
+          ~file:(shown ^ "/" ^ Ledger.file)
+          ~plan
+          ~written:(List.map (fun (t : Chapters.text) -> (t.row, t.source)) texts)
+          ~complete ledger
+      in
+      let sample =
+        match plan.sample with
+        | Some s when read dir s = None ->
+            [
+              Rule.at Book_rules.concept
+                (shown ^ "/" ^ Plan.file)
+                ~line:1
+                (Printf.sprintf "The voice sample %s does not exist." s)
+                ~fix:
+                  "Write three versions of page one and keep the one that fits the Spark as the \
+                   sample.";
+            ]
+        | _ -> []
+      in
+      {
+        dir;
+        plan = Some plan;
+        findings = findings @ sample @ r.findings @ ledger_findings;
+        next = List.find_opt (fun (r : Plan.row) -> r.status = Plan.Planned) plan.chapters;
+        written = List.length texts;
+        complete;
+        measures = r.measures;
+      }
+
+(* The last [n] words of a text, from a paragraph's start. *)
+let tail_words n source =
+  let paras = List.filter (fun p -> String.trim p <> "") (Str_split.paragraphs source) in
+  let rec take acc count = function
+    | [] -> acc
+    | p :: rest ->
+        let c = S.word_count p in
+        if count + c > n && acc <> [] then acc else take (p :: acc) (count + c) rest
+  in
+  String.concat "\n\n" (take [] 0 (List.rev paras))
+
+(* Phrases of five words used three times or more in the written chapters: what to avoid next. *)
+let worn texts =
+  let counts = Hashtbl.create 1024 in
+  List.iter
+    (fun t ->
+      let ws = Array.of_list (List.map Lfm_lang.Freq.normalise (S.words t)) in
+      for i = 0 to Array.length ws - 5 do
+        let g = String.concat " " (Array.to_list (Array.sub ws i 5)) in
+        Hashtbl.replace counts g (1 + Option.value (Hashtbl.find_opt counts g) ~default:0)
+      done)
+    texts;
+  Hashtbl.fold (fun g n acc -> if n >= 3 then (g, n) :: acc else acc) counts []
+  |> List.sort (fun (a, x) (b, y) -> compare (y, a) (x, b))
+  |> List.filteri (fun i _ -> i < 10)
+
+let first_sentence ~lang source =
+  match
+    List.filter
+      (fun (b : Lfm_lang.Prose.block) -> S.word_count b.text >= 4)
+      (Lfm_lang.Prose.of_markdown source)
+  with
+  | b :: _ -> ( match S.sentence_texts ~lang b.text with s :: _ -> s | [] -> b.text)
+  | [] -> ""
+
+let packet ~lang ~dir ?row () =
+  match load ~dir ~shown:folder () with
+  | None -> Error (Printf.sprintf "%s/%s does not exist: write the concept first." folder Plan.file)
+  | Some (_, plan, _, texts, ledger) -> (
+      let lang = Option.value plan.language ~default:lang in
+      let target =
+        match row with
+        | Some n -> List.find_opt (fun (r : Plan.row) -> r.n = n) plan.chapters
+        | None -> List.find_opt (fun (r : Plan.row) -> r.status = Plan.Planned) plan.chapters
+      in
+      match target with
+      | None -> Error "Every chapter is written: run lfm compile for the whole-book findings."
+      | Some r ->
+          let b = Buffer.create 16384 in
+          let say fmt = Printf.bprintf b fmt in
+          let section name = Option.value (List.assoc_opt name plan.sections) ~default:"" in
+          let total = List.length plan.chapters in
+          say "# Next: chapter %d of %d, %s\n\n" r.n total (Text.quote r.title);
+          say
+            "Write it whole, about %d words, from this packet. The last section is this chapter's \
+             plan.\n\n"
+            r.words;
+          say "## Voice\n\n%s\n\n" (section "Voice");
+          (match Option.bind plan.sample (read dir) with
+          | Some s -> say "### The voice sample\n\n%s\n\n" (String.trim s)
+          | None -> ());
+          say "## The book\n\n### Promise\n\n%s\n\n### Change\n\n%s\n\n### Spark\n\n%s\n\n"
+            (section "Promise") (section "Change") (section "Spark");
+          say "### Arc\n\n";
+          List.iter
+            (fun (a : Plan.beat) ->
+              say "- %s, chapter %d%s: %s\n" a.beat a.chapter
+                (if a.chapter = r.n then " (this one)" else "")
+                a.what)
+            plan.arc;
+          say "\n";
+          let rows = List.sort (fun (a : Ledger.row) b -> compare a.n b.n) ledger.rows in
+          if rows <> [] then begin
+            say "## So far\n\n";
+            let k = List.length rows in
+            List.iteri
+              (fun i (l : Ledger.row) ->
+                if i >= k - 2 then
+                  say "- %d. %s Changed: %s. Opened: %s. Closed: %s. %s\n" l.n l.summary l.changed
+                    (String.concat "; " l.opened) (String.concat "; " l.closed) l.time
+                else say "- %d. %s\n" l.n l.summary)
+              rows;
+            say "\n"
+          end;
+          let scope = r.on_stage @ List.map fst (Ledger.open_threads ledger) in
+          let relevant name =
+            List.exists (fun s -> Text.contains s name || Text.contains name s) scope
+          in
+          say "## Who and what\n\n";
+          List.iter (fun (n, d) -> if relevant n then say "- %s: %s\n" n d) plan.cast;
+          List.iter (fun (f, v, _) -> if relevant f then say "- %s: %s\n" f v) plan.canon;
+          say "\n";
+          (match Ledger.open_threads ledger with
+          | [] -> ()
+          | l ->
+              say "## Open threads\n\n";
+              List.iter (fun (t, n) -> say "- %s (since chapter %d)\n" t n) l;
+              say "\n");
+          let earlier = List.filter (fun (t : Chapters.text) -> t.row.n < r.n) texts in
+          let sources = List.map (fun (t : Chapters.text) -> t.source) earlier in
+          (match (worn sources, List.rev earlier) with
+          | [], [] -> ()
+          | phrases, recent ->
+              say
+                "## Already used\n\n\
+                 Do not reach for these again; find what only this chapter has.\n\n";
+              List.iter (fun (g, n) -> say "- \"%s\" (%d times)\n" g n) phrases;
+              List.iteri
+                (fun i (t : Chapters.text) ->
+                  if i < 5 then
+                    say "- Chapter %d opened: %s\n" t.row.n
+                      (Text.quote (first_sentence ~lang t.source)))
+                recent;
+              say "\n");
+          (match List.rev earlier with
+          | p :: _ -> say "## How chapter %d ended\n\n%s\n\n" p.row.n (tail_words 1500 p.source)
+          | [] -> ());
+          say "## This chapter: %d, %s\n\n" r.n (Text.quote r.title);
+          say "- Change: %s\n- Resists: %s\n- On stage: %s\n- Words: about %d (%d to %d)\n" r.change
+            r.resists (String.concat ", " r.on_stage) r.words
+            (int_of_float (float_of_int r.words *. (1. -. Plan.tolerance)))
+            (int_of_float (float_of_int r.words *. (1. +. Plan.tolerance)));
+          say
+            "\n\
+             Before writing: note the obvious version of this chapter, then two only this book \
+             could have, and write the one that is not obvious.\n";
+          Ok (Buffer.contents b))
+
+(* ── Tests ── *)
+
+let%fixture in_book files f =
+  Lfm_testkit.with_temp_dir "lfm-book" (fun dir ->
+      List.iter
+        (fun (name, body) ->
+          let p = Filename.concat dir name in
+          (try Unix.mkdir (Filename.dirname p) 0o755
+           with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+          Out_channel.with_open_bin p (fun oc -> output_string oc body))
+        files;
+      f dir)
+
+let%fixture concept () =
+  String.concat "\n"
+    [
+      "# Book: Test";
+      "## Book";
+      "Kind: fiction";
+      "Title: \"Test\"";
+      "## Reader";
+      "Leser.";
+      "Not for: Niemand.";
+      "## Promise";
+      "Ein Jahr.";
+      "Won't cover: Magie.";
+      "## Change";
+      "Whose: Marie";
+      "Before: allein.";
+      "After: zu zweit.";
+      "## Spark";
+      "Idee.";
+      "- Obvious: a - struck: b";
+      "- Obvious: c - struck: d";
+      "## Cast";
+      "- Marie: Sachbearbeiterin";
+      "- Thomas: Nachbar";
+      "## Canon";
+      "| Fact | Value | Source |";
+      "| --- | --- | --- |";
+      "| Marie | 47 | invented |";
+      "## Arc";
+      "| Beat | Chapter | What happens |";
+      "| --- | --- | --- |";
+      "| Opening | 1 | a |";
+      "| Turn | 1 | b |";
+      "| Worst | 2 | c |";
+      "| Climax | 2 | d |";
+      "| Ending | 2 | e |";
+      "## Voice";
+      "Person: third, close";
+      "Tense: past";
+      "Sample: [voice](voice.md)";
+      "## Chapters";
+      "| # | Title | Change | Resists | On stage | Words | File | Status |";
+      "| --- | --- | --- | --- | --- | --- | --- | --- |";
+      "| 1 | Eins | Marie zieht ein | Der Vermieter | Marie | 600 | [01](chapters/01.md) | draft |";
+      "| 2 | Zwei | Marie bleibt | Thomas zögert | Marie, Thomas | 600 | [02](chapters/02.md) | \
+       planned |";
+      "";
+    ]
+
+let%fixture chapter_one () =
+  "# Eins\n\n"
+  ^ String.concat " "
+      (List.init 70 (fun i -> Printf.sprintf "Marie trug die Kiste %d die Treppe hinauf." i))
+
+let%fixture ledger closed =
+  "# Ledger: Test\n\n\
+   ## Chapters\n\n\
+   | # | Summary | Changed | Opened | Closed | Time |\n\
+   | --- | --- | --- | --- | --- | --- |\n\
+   | 1 | Marie zieht ein und trägt Kisten. | Marie wohnt im dritten Stock | Der Schlüssel | "
+  ^ closed ^ " | Montag |\n"
+
+let%test "a book folder: clean when plan, chapter, sample and ledger agree; the next chapter is 2" =
+  in_book
+    [
+      ("concept.md", concept ());
+      ("voice.md", "Marie sah auf.");
+      ("chapters/01.md", chapter_one ());
+      ("ledger.md", ledger "");
+    ]
+    (fun dir ->
+      let s = check ~lang:"de" ~dir ~shown:"deliverables/book" () in
+      s.findings = [] && s.written = 1 && (not s.complete)
+      && match s.next with Some r -> r.n = 2 | None -> false)
+
+let%test
+    "a written chapter without a ledger row, a thread closed before it opened, a missing sample" =
+  in_book
+    [
+      ("concept.md", concept ());
+      ("chapters/01.md", chapter_one ());
+      ("ledger.md", ledger "Der Brief");
+    ]
+    (fun dir ->
+      let s = check ~lang:"de" ~dir ~shown:"deliverables/book" () in
+      let msgs = List.map (fun (d : Diagnostic.t) -> d.message) s.findings in
+      List.exists (fun m -> Text.contains m "closes \"Der Brief\"") msgs
+      && List.exists (fun m -> Text.contains m "voice sample voice.md does not exist") msgs)
+
+let%test
+    "the packet: voice sample first, the ledger, open threads, the previous ending, this row last" =
+  in_book
+    [
+      ("concept.md", concept ());
+      ("voice.md", "Marie sah auf.");
+      ("chapters/01.md", chapter_one ());
+      ("ledger.md", ledger "");
+    ]
+    (fun dir ->
+      match packet ~lang:"de" ~dir () with
+      | Error _ -> false
+      | Ok p ->
+          let at s = Option.value (Text.find p s) ~default:(-1) in
+          at "Marie sah auf." > 0
+          && at "## So far" > at "Marie sah auf."
+          && at "Der Schlüssel (since chapter 1)" > at "## So far"
+          && at "## How chapter 1 ended" > at "## Open threads"
+          && at "## This chapter: 2" > at "## How chapter 1 ended"
+          && Text.contains p "Resists: Thomas zögert")

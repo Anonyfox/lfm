@@ -11,6 +11,7 @@ type deliverable = {
   name : string;
   editions : (string * int) list;
   folder : string option;
+  step : string option;
 }
 
 type result = {
@@ -292,6 +293,29 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             ~whole:
               (List.length model.pages = List.length pages
               && List.for_all (fun ((p : Discover.page), _) -> in_scope p) model.pages)
+            model.pages)
+  in
+  (* ── Books: the plan, the chapters and the ledger, checked together (rewrite/book.md) ── *)
+  let books =
+    Prof.stage "books" (fun () ->
+        if root_errs <> [] || model.findings <> [] then []
+        else
+          let langs = Hashtbl.create 64 in
+          List.iter
+            (fun (l : Model.page_in) ->
+              match Config.get l.config [ "language" ] with
+              | Some { value = String s; _ } -> Hashtbl.replace langs l.page.path s
+              | _ -> ())
+            loaded;
+          List.filter_map
+            (fun ((p : Discover.page), _) ->
+              let dir = Filename.concat p.dir Lfm_book.Book.folder in
+              if not (in_scope p && Sys.file_exists (Filename.concat dir Lfm_book.Plan.file)) then
+                None
+              else
+                let lang = Option.value ~default:"en" (Hashtbl.find_opt langs p.path) in
+                let lang = if String.length lang > 2 then String.sub lang 0 2 else lang in
+                Some (Lfm_book.Book.check ~par ~lang ~dir ~shown:dir ()))
             model.pages)
   in
   (* ── Printables: every edition rendered, its pages numbered (rewrite/printable.md) ── *)
@@ -646,8 +670,34 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               (match pdf_in (output_dir project) sold.output with
               | Some _ as f -> f
               | None -> pdf_in (distribution_dir project) sold.distribution);
+            step = None;
           })
-        printables;
+        printables
+      @ List.filter_map
+          (fun (b : Lfm_book.Book.state) ->
+            Option.map
+              (fun (plan : Lfm_book.Plan.t) ->
+                {
+                  kind = "book";
+                  name = plan.title;
+                  editions =
+                    [
+                      ("chapters written", b.written);
+                      ("chapters planned", List.length plan.chapters);
+                    ];
+                  folder = None;
+                  step =
+                    Option.map
+                      (fun (r : Lfm_book.Plan.row) ->
+                        Printf.sprintf
+                          "write chapter %d of %d, %s, about %d words, from its context packet: \
+                           lfm book next %s; redraft what warnings name once, then move on"
+                          r.n (List.length plan.chapters) (Lfm_base.Text.quote r.title) r.words
+                          (Filename.dirname (Filename.dirname b.dir)))
+                      b.next;
+                })
+              b.plan)
+          books;
     outputs;
     distribution;
     findings =
@@ -668,6 +718,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             (fun (_, (t : Lfm_printable.Deliverable.t), (s : Lfm_printable.Sell.t)) ->
               t.findings @ s.findings)
             printables;
+          List.concat_map (fun (b : Lfm_book.Book.state) -> b.findings) books;
           link_findings;
           repairs;
           compaction;

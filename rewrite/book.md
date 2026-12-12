@@ -50,6 +50,7 @@ decision is a ceiling or a report, never a rule that shapes prose.
 # Book: <working name>
 ## Book
 Kind: <fiction | nonfiction>
+Language: <optional: the book's language when it is not the page's, such as de>
 Title: "<title>"
 Subtitle: "<optional>"
 ## Reader

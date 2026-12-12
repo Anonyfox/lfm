@@ -38,6 +38,7 @@ let () =
   let plan : Lfm_book.Plan.t =
     {
       kind = (if kind = "nonfiction" then Nonfiction else Fiction);
+      language = None;
       title = "";
       subtitle = "";
       cast = [];
