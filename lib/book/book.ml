@@ -84,8 +84,8 @@ let images dir =
           if n.[0] = '.' then None else Option.map (fun b -> (n, b)) (Fs.read (Filename.concat d n)))
   | exception Sys_error _ -> []
 
-let build ~lang ~author ~publisher ~dir ~shown (plan : Plan.t) (texts : Chapters.text list) complete
-    =
+let build ~lang ~author ~publisher ~description ~dir ~shown (plan : Plan.t)
+    (texts : Chapters.text list) complete =
   let parts =
     List.map
       (fun (t : Chapters.text) ->
@@ -111,7 +111,7 @@ let build ~lang ~author ~publisher ~dir ~shown (plan : Plan.t) (texts : Chapters
       author;
       publisher;
       isbn = None;
-      description = Option.value (List.assoc_opt "Promise" plan.sections) ~default:"";
+      description;
       modified = modified dir (Plan.file :: List.map (fun (t : Chapters.text) -> t.row.file) texts);
       parts;
       images = imgs;
@@ -130,7 +130,7 @@ let build ~lang ~author ~publisher ~dir ~shown (plan : Plan.t) (texts : Chapters
               ~line:1 p ~fix:"Fix the chapter it names, then compile again.")
           problems )
 
-let check ?par ?known ?(author = "") ?(publisher = "") ~lang ~dir ~shown () =
+let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown () =
   match load ?known ~dir ~shown () with
   | None ->
       {
@@ -173,10 +173,6 @@ let check ?par ?known ?(author = "") ?(publisher = "") ~lang ~dir ~shown () =
       in
       let all = findings @ sample @ r.findings @ ledger_findings in
       let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) all in
-      let epub, epub_findings =
-        if errors || texts = [] then (None, [])
-        else build ~lang ~author ~publisher ~dir ~shown plan texts complete
-      in
       let listing, listing_findings =
         match read dir Lfm_deliver.Shop_listing.file with
         | Some text when complete ->
@@ -188,11 +184,25 @@ let check ?par ?known ?(author = "") ?(publisher = "") ~lang ~dir ~shown () =
             (Some l, ds)
         | _ -> (None, [])
       in
+      (* The store description, else the promise's first line: never the plan's fields. *)
+      let description =
+        match listing with
+        | Some l -> l.description
+        | None -> (
+            match List.assoc_opt "Promise" plan.sections with
+            | Some p -> List.hd (String.split_on_char '\n' p)
+            | None -> "")
+      in
+      let author = if author <> "" then author else plan.author in
+      let epub, epub_findings =
+        if errors || texts = [] then (None, [])
+        else build ~lang ~author ~publisher ~description ~dir ~shown plan texts complete
+      in
       let files =
         match (epub, listing) with
         | Some (name, bytes), Some l when complete ->
-            Stores.package ~title:plan.title ~listing:l
-              ~files:[ (name, bytes, "the ebook, EPUB 3 with accessibility metadata") ]
+            Stores.package ?only:stores ~title:plan.title ~listing:l
+              [ (name, bytes, "the ebook, EPUB 3 with accessibility metadata") ]
         | Some e, _ -> [ e ]
         | None, _ -> []
       in

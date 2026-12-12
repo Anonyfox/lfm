@@ -14,10 +14,15 @@ type channel = {
 
 val channels : channel list
 
+val keys : string list
+(** Every channel's key, in order. *)
+
 val package :
+  ?only:string list ->
   title:string ->
   listing:Lfm_deliver.Shop_listing.t ->
-  files:(string * string * string) list ->
+  (string * string * string) list ->
   (string * string) list
 (** [files] are (name, bytes, what it is) for the book's files; the result is every file of the
-    package by its path: the files themselves, README.md and stores/<key>.md. *)
+    package by its path: the files themselves, README.md and stores/<key>.md, for the channels in
+    [only] when given (the owner's choice in lfm.json), else for every channel. *)

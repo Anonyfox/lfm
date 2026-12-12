@@ -21,6 +21,7 @@ type beat = { beat : string; chapter : int; what : string }
 type t = {
   kind : kind;
   language : string option;
+  author : string;
   title : string;
   subtitle : string;
   cast : (string * string) list;
@@ -146,6 +147,11 @@ let parse ?known ~file:path text =
         | _ -> None)
     | None -> None
   in
+  let author =
+    match C.find doc "Book" with
+    | Some s -> ( match C.field s "Author" with Some (v, _) -> unquote v | None -> "")
+    | None -> ""
+  in
   let subtitle =
     match C.find doc "Book" with
     | Some s -> ( match C.field s "Subtitle" with Some (v, _) -> unquote v | None -> "")
@@ -210,10 +216,16 @@ let parse ?known ~file:path text =
                 let src = String.trim src in
                 if kind = Nonfiction then begin
                   let cited = C.citations src <> [] || Text.contains src "http" in
-                  if (not cited) && not (Text.starts_with_ci ~prefix:"Open:" src) then
+                  (* A guide's composite case is invented on purpose; a fact about the world is not. *)
+                  if
+                    (not cited)
+                    && (not (Text.starts_with_ci ~prefix:"Open:" src))
+                    && not (Text.equal_ci src "invented")
+                  then
                     add ~rule:Book_rules.evidence r.rn
                       (Printf.sprintf "Canon fact %s has no source." (Text.quote (String.trim f)))
-                      "Cite a research ID or link the source, or write Open: for the owner."
+                      "Cite a research ID or link the source, write invented for a composite case, \
+                       or Open: for the owner."
                 end;
                 Some (String.trim f, String.trim v, src)
             | _ -> None)
@@ -385,7 +397,7 @@ let parse ?known ~file:path text =
          target)
       "Cut the plan to what changes, what resists and the facts; the chapters hold the rest.";
   let sections = List.map (fun (s : C.section) -> (s.name, C.text s)) doc.order in
-  ( { kind; language; title; subtitle; cast; canon; arc; sample; chapters; sections; words },
+  ( { kind; language; author; title; subtitle; cast; canon; arc; sample; chapters; sections; words },
     List.rev !found )
 
 let names t =
@@ -489,8 +501,10 @@ let%test "missing and misordered beats, an empty Resists, a dictated line and a 
   && has "Chapter 2's row has 71 words"
   && List.mem "book.plan" (rules ds)
 
-let%test "nonfiction needs a source for every canon fact; fiction may invent" =
-  let canon = "| Zinssatz | 3,1 % | invented |\n| Quote | 42 % | V003 |" in
+let%test "nonfiction needs a source or invented for every canon fact; fiction may leave it empty" =
+  let canon =
+    "| Zinssatz | 3,1 % |  |\n| Quote | 42 % | V003 |\n| Fall Jo | Mieterin, 28 | invented |"
+  in
   let _, fic = parse ~file:"concept.md" (concept ~canon ()) in
   let _, non = parse ~file:"concept.md" (concept ~kind:"nonfiction" ~canon ()) in
   (not (List.mem "book.evidence" (rules fic)))

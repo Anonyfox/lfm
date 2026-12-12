@@ -21,7 +21,7 @@ let evidence =
     ~help:
       "Errors when a research ID the concept cites does not exist, or, in nonfiction, when a Canon \
        fact has no source (a research ID or a link). A fact without a source is a guess the reader \
-       pays for. Cite it, or mark it Open: for the owner."
+       pays for. Cite it, write invented for a composite case, or mark it Open: for the owner."
 
 let chapter =
   Rule.define "book.chapter" "Each chapter is the one its row plans."

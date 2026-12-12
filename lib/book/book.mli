@@ -23,13 +23,15 @@ val check :
   ?known:(Lfm_research.Research.Id.t -> bool) ->
   ?author:string ->
   ?publisher:string ->
+  ?stores:string list ->
   lang:string ->
   dir:string ->
   shown:string ->
   unit ->
   state
-(** [dir] is the book folder on disk; findings name files as [shown]/<file>. [author] and
-    [publisher] go into the EPUB. *)
+(** [dir] is the book folder on disk; findings name files as [shown]/<file>. [author] (else the
+    concept's Author) and [publisher] go into the EPUB; [stores] limits the store guides to those
+    channels. *)
 
 val packet : lang:string -> dir:string -> ?row:int -> unit -> (string, string) result
 (** The context packet for the next chapter (or chapter [row]): everything the writer needs, in the

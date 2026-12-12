@@ -157,6 +157,8 @@ let channels =
     };
   ]
 
+let keys = List.map (fun c -> c.key) channels
+
 let kind name =
   match String.lowercase_ascii (Filename.extension name) with
   | ".epub" -> Some `Epub
@@ -169,10 +171,15 @@ let price (l : Lfm_deliver.Shop_listing.t) =
   | Some (minor, cur) -> Printf.sprintf "%d.%02d %s" (minor / 100) (minor mod 100) cur
   | None -> "(set it in listing.md)"
 
-let package ~title ~(listing : Lfm_deliver.Shop_listing.t) ~files =
+let package ?only ~title ~(listing : Lfm_deliver.Shop_listing.t) files =
   let generated = listing.ai_text = "generated" in
+  let chosen =
+    match only with
+    | Some keys -> List.filter (fun c -> List.mem c.key keys) channels
+    | None -> channels
+  in
   let ready, refused =
-    List.partition (fun c -> not (generated && c.refuses_generated <> None)) channels
+    List.partition (fun c -> not (generated && c.refuses_generated <> None)) chosen
   in
   let guide c =
     let mine =
@@ -239,7 +246,7 @@ let%test
       ai_statement = "Mit KI geschrieben.";
     }
   in
-  let p = package ~title:"Die Probe" ~listing ~files:[ ("die-probe.epub", "EPUB", "the ebook") ] in
+  let p = package ~title:"Die Probe" ~listing [ ("die-probe.epub", "EPUB", "the ebook") ] in
   let readme = List.assoc "README.md" p in
   (not (List.mem_assoc "stores/ingramspark.md" p))
   && Lfm_base.Text.contains readme "IngramSpark's catalog guidelines"

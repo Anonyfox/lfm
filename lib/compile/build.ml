@@ -321,8 +321,21 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                   | Some { value = String s; _ } -> Some s
                   | _ -> None
                 in
+                let stores =
+                  match
+                    Option.bind cfg (fun (l : Model.page_in) ->
+                        Config.get l.config [ "deliverables"; "book"; "stores" ])
+                  with
+                  | Some { value = Array l; _ } ->
+                      Some
+                        (List.filter_map
+                           (fun (v : Config.t) ->
+                             match v.value with String s -> Some s | _ -> None)
+                           l)
+                  | _ -> None
+                in
                 let state =
-                  Lfm_book.Book.check ~par
+                  Lfm_book.Book.check ~par ?stores
                     ?author:(str [ "deliverables"; "book"; "author" ])
                     ?publisher:(str [ "seller"; "name" ])
                     ~lang ~dir ~shown:dir ()

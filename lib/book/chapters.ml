@@ -109,25 +109,44 @@ let names_in ~lang ~known blocks =
     blocks;
   Hashtbl.fold (fun w n acc -> (w, n) :: acc) counts []
 
-(* A paragraph with a number, a study or a long quotation and no link or research ID. *)
-let unsourced block =
-  let t = block in
-  let has_number =
-    let ws = S.words t in
-    List.exists
-      (fun w ->
-        String.length w >= 2
-        && String.for_all (fun c -> c >= '0' && c <= '9') w
-        && not (String.length w = 4 && (w.[0] = '1' || w.[0] = '2')))
-      ws
-    || Text.contains t "%"
+(* A claim that needs its source: a percentage, a study or survey, "according to", a statute. Plain
+   numbers are not claims: a guide's worked example ("a $150 cleaning charge") invents them on
+   purpose. Measured on the first nonfiction trial: flagging every number reported example sums,
+   dialogue and paragraphs whose links the check could not see. *)
+let claim_words =
+  [
+    "percent";
+    "prozent";
+    "study";
+    "studies";
+    "studie";
+    "studien";
+    "survey";
+    "surveys";
+    "umfrage";
+    "researchers";
+    "forscher";
+    "statistics";
+    "statistik";
+  ]
+
+let claim text =
+  let low = String.lowercase_ascii text in
+  Text.contains text "%" || Text.contains text "\xc2\xa7"
+  || List.exists (fun w -> List.mem w claim_words) (List.map String.lowercase_ascii (S.words text))
+  || List.exists (Text.contains low) [ "according to"; "laut einer" ]
+
+(* The Markdown paragraph a prose block comes from: its line to the next blank line, links and
+   footnote markers still in it. *)
+let raw lines (b : P.block) =
+  let n = Array.length lines in
+  let rec go i acc =
+    if i >= n || String.trim lines.(i) = "" then List.rev acc else go (i + 1) (lines.(i) :: acc)
   in
-  let study =
-    List.exists
-      (fun k -> Text.contains (String.lowercase_ascii t) k)
-      [ "study"; "studie"; "survey"; "umfrage"; "researchers"; "forscher"; "according to"; "laut " ]
-  in
-  (has_number || study) && (not (Text.contains t "http")) && Lfm_concept.Concept.citations t = []
+  String.concat "\n" (go (max 0 (b.line - 1)) [])
+
+let sourced raw =
+  Text.contains raw "http" || Text.contains raw "[^" || Lfm_concept.Concept.citations raw <> []
 
 let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known texts =
   let known_tbl = Hashtbl.create 64 in
@@ -194,14 +213,16 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
           | None -> ())
       prose;
     (* Sources, in nonfiction. *)
-    if plan.kind = Plan.Nonfiction then
+    if plan.kind = Plan.Nonfiction then begin
+      let lines = Array.of_list (String.split_on_char '\n' t.source) in
       List.iter
         (fun (b : P.block) ->
-          if unsourced b.text then
+          if claim b.text && not (sourced (raw lines b)) then
             add ~rule:Book_rules.sources b.line
               "A number, study or quotation with no source in its paragraph."
               "Link the source in this paragraph or cite its research ID, or cut the claim.")
-        (List.filter (fun (b : P.block) -> S.word_count b.text >= 8) prose);
+        (List.filter (fun (b : P.block) -> S.word_count b.text >= 8) prose)
+    end;
     (* The reader model. *)
     let kind = match plan.kind with Plan.Fiction -> R.Fiction | Plan.Nonfiction -> R.Prose in
     let co = Lfm_lang.Cohesion.measure ~lang (List.map (fun (b : P.block) -> b.text) prose) in
@@ -279,3 +300,17 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
     measures = List.map (fun (_, m, _) -> m) results;
     unknown;
   }
+
+(* ── Tests ── *)
+
+let%test "a claim: a percentage, a statute, a study as a word, never inside another word" =
+  claim "In 2024, 42 % of renters lost part of it."
+  && claim "Read \xc2\xa7 92.107 first."
+  && claim "A survey found the same."
+  && (not (claim "They stand there studying the drawer."))
+  && not (claim "The cleaning cost $150.")
+
+let%test "a paragraph with a link or a footnote reference is sourced" =
+  sourced "As [the state guide](https://example.org/x) says, 30 % keep it."
+  && sourced "Most keep it.[^3]"
+  && not (sourced "Most keep it.")

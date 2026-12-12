@@ -21,6 +21,7 @@ type beat = { beat : string; chapter : int; what : string }
 type t = {
   kind : kind;
   language : string option;  (** The book's own language, when it differs from the page's. *)
+  author : string;  (** As the book names its author; an Open: line until the owner decides. *)
   title : string;
   subtitle : string;
   cast : (string * string) list;  (** Name and the rest of its line. *)

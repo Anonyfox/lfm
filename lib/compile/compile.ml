@@ -209,52 +209,75 @@ let next (s : summary) =
       text = "fix the first error above and compile again";
     }
   else
-    match earliest with
-    | Some ({ phase = Brief.Research; _ } as b) ->
-        step Brief.Research "lfm-research"
-          (if Lfm_research.Research_check.empty b.research then
-             if b.in_site then
-               "collect real buyer voices and competitor pages into research/, what every page \
-                shares into the site's _research/"
-             else "collect real buyer voices and competitor pages into research/"
-           else "complete the research: resolve its findings above")
-    | Some { phase = Brief.Design; _ } ->
-        step Brief.Design "lfm-design" "write concept.md from the research"
-    | Some { phase = Brief.Implementation; _ } ->
-        step Brief.Implementation "lfm-implementation"
-          "replace the starter page with the page concept.md describes"
-    | _ when List.exists (fun (d : Build.deliverable) -> d.step <> None) s.deliverables ->
-        let d = List.find (fun (d : Build.deliverable) -> d.step <> None) s.deliverables in
+    (* A book in progress comes before the page: a book sold in stores needs no page, and its plan
+       already stands on research (rewrite/book.md §4). *)
+    let book_step = List.find_opt (fun (d : Build.deliverable) -> d.step <> None) s.deliverables in
+    let book_done =
+      List.find_opt
+        (fun (d : Build.deliverable) -> d.kind = "book" && d.step = None && d.folder <> None)
+        s.deliverables
+    in
+    match (book_step, earliest) with
+    | Some d, _ ->
         {
           phase = d.kind;
           skill = Some ("lfm-" ^ d.kind);
           pages = [];
           text = Option.get d.step ^ " (lfm-" ^ d.kind ^ ")";
         }
-    | _ when warnings > 0 ->
+    | None, Some { phase = Brief.Research | Brief.Design | Brief.Implementation; _ }
+      when book_done <> None ->
+        let d = Option.get book_done in
         {
-          phase = "fix";
-          skill = None;
-          pages = [];
-          text = "resolve the warnings; a page is done at 0 errors and 0 warnings";
-        }
-    | _ when s.published = [] ->
-        {
-          phase = "init";
-          skill = None;
-          pages = [];
-          text = "nothing was published: create a page with lfm init <folder>, then compile again";
-        }
-    | _ ->
-        {
-          phase = "deploy";
+          phase = "book";
           skill = None;
           pages = [];
           text =
-            "deploy "
-            ^ String.concat ", "
-                (List.map (fun p -> Fs.relative ~base:(Sys.getcwd ()) p) s.published);
+            Printf.sprintf
+              "the book is built: its files and store guides are in %s. A sales page is optional \
+               for store sales; plan it with concept.md when you sell it there (lfm-design)"
+              (Fs.relative ~base:(Sys.getcwd ()) (Option.get d.folder));
         }
+    | None, _ -> (
+        match earliest with
+        | Some ({ phase = Brief.Research; _ } as b) ->
+            step Brief.Research "lfm-research"
+              (if Lfm_research.Research_check.empty b.research then
+                 if b.in_site then
+                   "collect real buyer voices and competitor pages into research/, what every page \
+                    shares into the site's _research/"
+                 else "collect real buyer voices and competitor pages into research/"
+               else "complete the research: resolve its findings above")
+        | Some { phase = Brief.Design; _ } ->
+            step Brief.Design "lfm-design" "write concept.md from the research"
+        | Some { phase = Brief.Implementation; _ } ->
+            step Brief.Implementation "lfm-implementation"
+              "replace the starter page with the page concept.md describes"
+        | _ when warnings > 0 ->
+            {
+              phase = "fix";
+              skill = None;
+              pages = [];
+              text = "resolve the warnings; a page is done at 0 errors and 0 warnings";
+            }
+        | _ when s.published = [] ->
+            {
+              phase = "init";
+              skill = None;
+              pages = [];
+              text =
+                "nothing was published: create a page with lfm init <folder>, then compile again";
+            }
+        | _ ->
+            {
+              phase = "deploy";
+              skill = None;
+              pages = [];
+              text =
+                "deploy "
+                ^ String.concat ", "
+                    (List.map (fun p -> Fs.relative ~base:(Sys.getcwd ()) p) s.published);
+            })
 
 (* Where the research of the first page still in the research phase stands, against its minimums:
    "research 42/60 voices · 4/5 platforms · 8/12 peers". *)

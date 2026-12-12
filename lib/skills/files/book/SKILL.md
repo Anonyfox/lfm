@@ -7,8 +7,8 @@ compatibility: Needs lfm. Works unsupervised; asks the owner only for what only 
 
 # Write a book with lfm
 
-A book a model writes from its own habits is calm, agreeable and samey: nothing resists, the mood
-never swings, the middle repeats itself, and facts drift between chapters. This process is built
+A book a model writes from its own habits is agreeable and samey: nothing resists, the mood never
+swings, the middle repeats itself, and facts drift between chapters. This process is built
 against exactly that. You plan the change the book makes and what resists it, write each chapter whole
 from a packet lfm assembles, keep a ledger lfm checks, and let `lfm compile` measure what a reader
 would feel. Fiction and nonfiction follow the same process; a guide needs resistance (the reader's
@@ -25,7 +25,7 @@ misconception, the hardest objection) as much as a novel needs conflict.
    the lines, gestures or images. Planned lines get copied into the prose and read like a plan.
 4. **Write whole chapters.** Draft a chapter scene by scene from start to end, then compile. Answer
    findings by redrafting the scenes they name, once; then move on. Never patch sentences toward a
-   number, never swap a word for a synonym to clear a finding, never loop until clean.
+   number, never swap a word for a synonym to clear a finding, never loop until nothing is left.
 5. **The owner decides** the title, author name, price, content limits, ISBN and where it sells.
    Reading along is their choice; the process never waits for it.
 6. **Declare AI use truthfully** where stores ask: if you drafted the text, it is generated.
@@ -47,6 +47,7 @@ Kind: <fiction | nonfiction>
 Language: <only when the book's language is not the page's: de, en, fr …>
 Title: "<title>"
 Subtitle: "<optional>"
+Author: <the name on the cover; Open: until the owner decides>
 ## Reader
 <who reads it, what they already read or tried, what they want from this book> V001
 Not for: <who should not pick it up>
@@ -159,4 +160,31 @@ under `Left open:`. Redraft what the read names, once.
 
 `lfm compile` builds the EPUB into the distribution folder with every chapter: a preview while
 chapters are still planned, the book once all are written. The PDF and paperback follow when lfm
-builds them. Ask the owner for title, author, price and stores, as `Open:` lines.
+builds them.
+
+## Phase 6: the stores
+
+Write [[.Book.Listing]] for the stores, in exactly this format:
+
+```markdown
+# Listing: <working name>
+## Title
+<the store title: what it is and for whom, the words readers search>
+## Description
+<what the reader gets, in Markdown, at least [[.Listing.MinDescription]] characters; no links, no prices>
+## Tags
+- <a phrase readers search, at most [[.Listing.MaxTag]] characters; at most [[.Listing.MaxTags]] tags, the first 7 go to KDP>
+## Price
+<4.99 EUR>
+## AI
+- Text: <none | assisted | generated>
+- Images: <none | assisted | generated>
+- Tools: <every AI tool used, each with its model in parentheses>
+- Statement: <one sentence for the copyright page and the stores>
+```
+
+The store description is the book's description everywhere, in the EPUB too. Once every chapter is
+written, compile adds a README and a guide per store beside the EPUB. To prepare only the stores the
+owner sells in, list them in `lfm.json`: `"deliverables": {"book": {"stores": ["kdp", "apple",
+"kobo"]}}` (any of [[.Book.Stores]]). Stores that refuse generated text are named in the README only.
+Ask the owner for title, author, price and stores as `Open:` lines when they are not decided.

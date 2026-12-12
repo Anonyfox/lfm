@@ -36,10 +36,10 @@ stop: a page made without lfm is not this skill.
 ## 3. Install the process skills
 
 Run `lfm skills install` in the project. It installs `lfm-research`, `lfm-design`, `lfm-implementation`
-and `lfm-site`, and `lfm-printable` for a page that sells one, where your agent loads skills, says
+and `lfm-site`, and `lfm-printable` and `lfm-book` for a page that sells one, where your agent loads skills, says
 where, and hooks the agent you run in. If they do not appear in this session, read each one when its
 phase starts with `lfm skills research`, `lfm skills design`, `lfm skills implementation`,
-`lfm skills site` and `lfm skills printable`: they match the installed binary exactly. After upgrading
+`lfm skills site`, `lfm skills printable` and `lfm skills book`: they match the installed binary exactly. After upgrading
 lfm, run `lfm skills install` again.
 
 ## 4. Follow lfm
@@ -53,7 +53,10 @@ its report ends with the same `next` line. Do that step, and repeat until it say
 3. **implementation**: the page from `concept.md`, until it reports 0 errors and 0 warnings
    (`lfm-implementation`).
    A page that sells a printable builds it beside the page in `deliverables/printable/`
-   (`lfm-printable`); the same compile checks and prints it.
+   (`lfm-printable`); the same compile checks and prints it. A book, fiction or nonfiction, is planned
+   and written in `deliverables/book/` (`lfm-book`), one chapter at a time from `lfm book next`; the
+   same compile checks it and builds the ebook and its store guides. A book sold only in stores
+   needs no page.
 4. **deploy**: upload `output/` (a site's `_output/`) as it is. lfm does not host pages; ask the user
    where it goes.
 

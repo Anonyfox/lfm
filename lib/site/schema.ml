@@ -42,7 +42,28 @@ let printable =
 
 (* A book (rewrite/book.md): what the plan in its concept does not hold. Its title, kind and
    language live in deliverables/book/concept.md. *)
-let book = Object_k [ ("author", String_k) ]
+let book =
+  Object_k
+    [
+      ("author", String_k);
+      ( "stores",
+        List_of
+          (One_of
+             [
+               "kdp";
+               "apple";
+               "google";
+               "kobo";
+               "tolino";
+               "barnes-noble";
+               "draft2digital";
+               "ingramspark";
+               "lulu";
+               "etsy";
+               "gumroad";
+               "payhip";
+             ]) );
+    ]
 
 (* The keys lfm itself reads by name, spelled once. *)
 module Key = struct
