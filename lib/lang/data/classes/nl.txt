@@ -1,0 +1,66 @@
+# Closed word classes, Dutch. Written for lfm (MIT). One class per [heading]; entries are words or
+# phrases, lowercase, separated by commas (a line break inside an entry is a space); a phrase matches
+# whole words in order, and an entry ending in an apostrophe matches as a prefix.
+
+[function]
+de, het, een, 't, deze, dit, die, dat, zo'n, zulke, zulk, welk, welke, geen, elk, elke, ieder, iedere,
+alle, al, allemaal, beide, sommige, enkele, enige, verscheidene, veel, vele, weinig, weinige, meer,
+meest, meeste, minder, minst, ander, andere, zelfde, dezelfde, hetzelfde, genoeg, wat, van, in, op, aan,
+met, voor, bij, naar, uit, over, door, om, tot, tegen, zonder, onder, boven, achter, naast, tussen,
+tijdens, sinds, sedert, na, vanaf, vanuit, langs, rond, rondom, binnen, buiten, volgens, via, behalve,
+wegens, ondanks, per, jegens, omtrent, richting, dankzij, in plaats van, ten opzichte van, en, of, maar,
+want, dus, noch, doch, als, dan, omdat, doordat, zodat, opdat, terwijl, hoewel, ofschoon, toen, nadat,
+voordat, totdat, zodra, mits, tenzij, indien, wanneer, alsof, zoals, zijn, ben, bent, is, zijt, was,
+waren, geweest, wees, wezen, hebben, heb, hebt, heeft, had, hadden, gehad, worden, word, wordt, werd,
+werden, geworden, zullen, zal, zult, zou, zouden, kunnen, kan, kunt, kon, konden, gekund, moeten, moet,
+moest, moesten, gemoeten, mogen, mag, mocht, mochten, willen, wil, wilt, wilde, wilden, wou, gewild,
+laten, laat, liet, lieten, gaan, ga, gaat, ging, gingen, doen, doe, doet, deed, deden, gedaan, blijken,
+blijkt, lijkt, schijnt, hoeven, hoeft, hoefde, niet, nooit, niets, niks, niemand, nergens, ook, nog,
+alleen, slechts, zelfs, heel, zeer, erg, te, zo, best, vrij, nogal, wel, toch, eens, even, gewoon, echt,
+eigenlijk, misschien, bijna, nauwelijks, ongeveer, altijd, vaak, soms, dikwijls, meestal, hier, daar,
+er, waar, nu, straks, vandaag, weer, opnieuw, ja, nee, neen, men, je, ze, zich, wie, waarom, hoe,
+hoeveel, waarvan, waarmee, waarover, waarin, waarop, waardoor, wiens, wier, hetgeen, hetwelk
+
+[pronoun]
+ik, mij, me, mijn, mijne, jij, je, jou, jouw, jouwe, u, uw, gij, hij, hem, zijn, zijne, zij, ze, haar,
+hare, het, 't, wij, we, ons, onze, jullie, hun, hen, hunne, zich, zichzelf, mezelf, mijzelf, jezelf,
+jouzelf, uzelf, hemzelf, haarzelf, onszelf, henzelf, elkaar, elkander, mekaar, men, de mijne, het mijne,
+de jouwe, het jouwe, de uwe, het uwe, de zijne, het zijne, de hare, het hare, de onze, het onze,
+de hunne, het hunne, die, dat, deze, dit, diegene, degene, datgene, hetgeen, dezelfde, hetzelfde
+
+[causal]
+omdat, want, doordat, aangezien, daar, vermits, wegens, vanwege, door, dankzij, ten gevolge van,
+als gevolg van, om, om te, opdat, zodat, daarom, daardoor, daarvoor, om die reden, om deze reden,
+vandaar, vandaar dat, dat is waarom, namelijk, immers, veroorzaakt, veroorzaakte, leidt tot, leidde tot
+
+[contrast]
+maar, echter, toch, doch, hoewel, ofschoon, alhoewel, terwijl, daarentegen, desondanks, niettemin,
+nochtans, evenwel, ondanks, ondanks dat, in plaats van, in plaats daarvan, integendeel,
+aan de andere kant, anderzijds, in tegenstelling tot, daartegenover, anders, enerzijds, al, weliswaar,
+overigens, desalniettemin, zelfs al, ook al
+
+[temporal]
+dan, daarna, vervolgens, later, nadien, eerder, vooraf, voordien, daarvoor, voordat, nadat, ondertussen,
+intussen, inmiddels, tenslotte, ten slotte, uiteindelijk, eindelijk, eerst, allereerst, aanvankelijk,
+in het begin, binnenkort, spoedig, straks, zodra, toen, terwijl, totdat, tot, sinds, sindsdien,
+de volgende dag, de volgende ochtend, de dag erna, de ochtend erna, die avond, die nacht, die dag,
+op dat moment, nu, plotseling, opeens, ineens, onmiddellijk, meteen, direct, zo meteen
+
+[additive]
+en, ook, bovendien, daarnaast, verder, voorts, tevens, eveneens, evenzeer, evenals, ook nog,
+niet alleen, maar ook, zowel, alsook, alsmede, daarbij, daarenboven, bovenal, op dezelfde manier,
+net zo, net als, evenzo, plus, en ook, wat meer is, daar komt bij
+
+[consequence]
+dus, daarom, derhalve, dientengevolge, bijgevolg, zodoende, aldus, zo, dan, daardoor, vandaar,
+als gevolg, als gevolg daarvan, met als gevolg, waardoor, wat betekent, dat betekent, dit betekent,
+dat wil zeggen, wat inhoudt, dit houdt in, het gevolg is, logischerwijs
+
+[restate]
+met andere woorden, anders gezegd, anders gesteld, dat wil zeggen, d.w.z., oftewel, ofwel, te weten,
+namelijk, simpel gezegd, eenvoudig gezegd, kortom, kort gezegd, in het kort, samengevat, samenvattend,
+om samen te vatten, in een notendop, eigenlijk, in feite, in wezen, in principe, feitelijk, in essentie,
+om duidelijk te zijn, voor de duidelijkheid, laat me uitleggen, het punt is, waar het om gaat,
+de kern is, het komt erop neer, het belangrijkste is, de conclusie is, kortweg, zoals gezegd,
+zoals vermeld, zoals eerder vermeld, zoals genoemd, zoals we zagen, zoals besproken, nogmaals, opnieuw,
+nog een keer, ik herhaal, om te herhalen, wat betekent, dit betekent, dat betekent

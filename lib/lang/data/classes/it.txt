@@ -1,0 +1,76 @@
+# Closed word classes, Italian. Written for lfm (MIT). One class per [heading]; entries are words or
+# phrases, lowercase, separated by commas (a line break inside an entry is a space); a phrase matches
+# whole words in order, and an entry ending in an apostrophe matches as a prefix.
+
+[function]
+il, lo, la, i, gli, le, l', un, uno, una, un', del, dello, della, dell', dei, degli, delle, al, allo,
+alla, all', ai, agli, alle, dal, dallo, dalla, dall', dai, dagli, dalle, nel, nello, nella, nell', nei,
+negli, nelle, sul, sullo, sulla, sull', sui, sugli, sulle, col, coi, questo, questa, questi, queste,
+quello, quella, quelli, quelle, quel, quei, quegli, quell', ogni, ciascun, ciascuno, ciascuna, tutto,
+tutta, tutti, tutte, alcun, alcuno, alcuna, alcuni, alcune, nessun, nessuno, nessuna, qualche, certo,
+certa, certi, certe, vari, varie, altro, altra, altri, altre, stesso, stessa, stessi, stesse, tale,
+tali, tanto, tanta, tanti, tante, molto, molta, molti, molte, poco, poca, pochi, poche, più, meno,
+troppo, troppa, troppi, troppe, parecchio, parecchi, entrambi, entrambe, di, d', a, ad, da, in, con, su,
+per, tra, fra, senza, sotto, sopra, dentro, fuori, verso, contro, durante, prima di, dopo, presso,
+secondo, lungo, oltre, tramite, mediante, salvo, tranne, fino a, invece di, a causa di, grazie a,
+accanto a, davanti a, dietro, insieme a, nonostante, e, ed, o, od, oppure, né, ma, però, che, se, come,
+quando, mentre, perché, poiché, siccome, benché, sebbene, affinché, finché, purché, anche se, dato che,
+visto che, prima che, dopo che, senza che, essere, sono, sei, è, siamo, siete, ero, eri, era, eravamo,
+erano, fui, fu, furono, stato, stata, stati, state, sarò, sarà, saranno, sarei, sarebbe, sarebbero, sia,
+siano, fosse, fossero, avere, ho, hai, ha, abbiamo, avete, hanno, avevo, aveva, avevano, ebbe, avuto,
+avrà, avrebbe, avrebbero, abbia, abbiano, avesse, potere, posso, puoi, può, possiamo, potete, possono,
+poteva, potrebbe, potrebbero, potuto, dovere, devo, devi, deve, dobbiamo, dovete, devono, doveva,
+dovrebbe, dovrebbero, dovuto, volere, voglio, vuoi, vuole, vogliamo, volete, vogliono, voleva, vorrei,
+vorrebbe, stare, sto, stai, sta, stiamo, stanno, stava, fare, fa, fanno, faceva, andare, va, vanno,
+bisogna, non, mai, niente, nulla, neanche, nemmeno, neppure, mica, affatto, sì, no, anche, pure, ancora,
+già, sempre, spesso, talvolta, a volte, assai, abbastanza, quasi, solo, soltanto, appena, proprio,
+davvero, veramente, ben, bene, qui, qua, lì, là, ci, vi, ne, ora, adesso, oggi, allora, poi, così,
+forse, magari, persino, perfino, si, chi, che cosa, cosa, quale, quali, quanto, quanta, quanti, quante,
+dove, cui, il quale, la quale, i quali, le quali
+
+[pronoun]
+io, me, mi, tu, te, ti, lui, lei, egli, ella, esso, essa, lo, la, gli, le, noi, ci, voi, vi, loro, essi,
+esse, li, si, sé, ne, me lo, glielo, gliela, mio, mia, miei, mie, tuo, tua, tuoi, tue, suo, sua, suoi,
+sue, nostro, nostra, nostri, nostre, vostro, vostra, vostri, vostre, proprio, propria, propri, proprie,
+me stesso, te stesso, sé stesso, se stesso, sé stessa, se stessa, noi stessi, voi stessi, loro stessi,
+stesso, stessa, questo, questa, questi, queste, quello, quella, quelli, quelle, ciò, costui, costei,
+costoro, colui, colei, coloro
+
+[causal]
+perché, poiché, siccome, dato che, visto che, giacché, dal momento che, in quanto, a causa di,
+per via di, grazie a, a seguito di, per, affinché, al fine di, allo scopo di, così che, cosicché,
+per questo motivo, per questa ragione, per tale motivo, ecco perché, è per questo che, per cui, infatti,
+causa, ha causato, provoca, ha provocato, porta a, ha portato a
+
+[contrast]
+ma, però, tuttavia, eppure, comunque, nonostante, nonostante ciò, ciononostante, malgrado, malgrado ciò,
+benché, sebbene, anche se, mentre, invece, al contrario, d'altra parte, d'altro canto, dall'altro lato,
+per contro, viceversa, a differenza di, piuttosto che, invece di, anziché, altrimenti, bensì, semmai,
+ciò nonostante, pur
+
+[temporal]
+poi, dopo, dopodiché, in seguito, successivamente, più tardi, prima, precedentemente, in precedenza,
+intanto, nel frattempo, frattanto, infine, alla fine, finalmente, presto, una volta, quando, mentre,
+finché, fino a quando, non appena, appena, da quando, il giorno dopo, il giorno seguente,
+la mattina dopo, la mattina seguente, quella sera, quella notte, quel giorno, all'inizio, dapprima,
+innanzitutto, prima di tutto, in quel momento, ora, adesso, d'ora in poi, all'improvviso,
+improvvisamente, d'un tratto, subito, immediatamente
+
+[additive]
+e, ed, anche, pure, inoltre, in più, per di più, oltre a ciò, oltre a questo, altresì, perfino, persino,
+ugualmente, allo stesso modo, analogamente, similmente, non solo, ma anche, così come, nonché,
+come pure, a ciò si aggiunge, d'altronde, peraltro, del resto, tra l'altro
+
+[consequence]
+quindi, dunque, perciò, pertanto, di conseguenza, per conseguenza, conseguentemente, ne consegue,
+cosicché, sicché, così, allora, per cui, ragion per cui, ecco perché, ciò significa, questo significa,
+il che significa, ciò vuol dire, questo vuol dire, il che vuol dire, ne deriva, di qui, da qui
+
+[restate]
+in altre parole, detto in altro modo, detto altrimenti, cioè, ovvero, ossia, vale a dire, ovverosia,
+in parole povere, per dirla semplicemente, semplicemente, in breve, insomma, in sintesi, in sostanza,
+per riassumere, riassumendo, in conclusione, in definitiva, fondamentalmente, essenzialmente,
+in pratica, praticamente, in fondo, sostanzialmente, per essere chiari, mi spiego, il punto è,
+il punto è che, la questione è, il succo è, ciò che conta, come detto, come già detto, come accennato,
+come menzionato, come abbiamo visto, come si è visto, ancora una volta, di nuovo, ripeto, ricapitolando,
+per ricapitolare, ciò significa, il che significa, vuol dire

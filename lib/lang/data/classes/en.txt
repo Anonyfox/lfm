@@ -1,0 +1,51 @@
+# Closed word classes, English. Written for lfm (MIT). One class per [heading]; entries are words or
+# phrases, lowercase, separated by commas (a line break inside an entry is a space); a phrase matches
+# whole words in order, and an entry ending in an apostrophe matches as a prefix.
+
+[function]
+a, an, the, this, that, these, those, some, any, no, every, each, all, both, either, neither, much, many,
+more, most, few, little, less, least, other, another, such, own, same,
+of, in, on, at, by, for, with, without, about, against, between, into, through, during, before, after,
+above, below, to, from, up, down, out, off, over, under, again, further, then, once, here, there, when,
+where, why, how, than, too, very, just, only, also, not, nor, so, as, if, or, and, but, yet, because,
+while, until, since, though, although, unless, whether, until,
+be, am, is, are, was, were, been, being, have, has, had, having, do, does, did, doing, will, would,
+shall, should, can, could, may, might, must, ought, let, get, got,
+what, which, who, whom, whose, there's, it's, that's, i'm, you're, he's, she's, we're, they're, i've,
+you've, we've, they've, i'd, you'd, he'd, she'd, we'd, they'd, i'll, you'll, he'll, she'll, we'll,
+they'll, isn't, aren't, wasn't, weren't, don't, doesn't, didn't, won't, wouldn't, can't, couldn't,
+shouldn't, hasn't, haven't, hadn't, mustn't, just, still, even, ever, never, always, often, quite,
+rather, really, almost, already, now, ok, oh, yes, well
+
+[pronoun]
+i, me, my, mine, myself, you, your, yours, yourself, yourselves, he, him, his, himself, she, her, hers,
+herself, it, its, itself, we, us, our, ours, ourselves, they, them, their, theirs, themselves, one,
+this, that, these, those
+
+[causal]
+because, since, so that, in order to, due to, owing to, thanks to, as a result of, because of, for this
+reason, for that reason, which is why, that's why, that is why, causes, caused, leads to, led to
+
+[contrast]
+but, however, yet, although, though, even though, whereas, while, nevertheless, nonetheless, still,
+instead, on the other hand, in contrast, by contrast, on the contrary, despite, in spite of, rather
+than, otherwise, conversely, unlike
+
+[temporal]
+then, later, afterwards, afterward, before, after, meanwhile, in the meantime, eventually, finally, at
+last, soon, once, when, while, until, as soon as, the next day, the next morning, that night, that
+evening, by then, at first, first, next, earlier, previously, now, suddenly, immediately
+
+[additive]
+and, also, too, as well, in addition, additionally, moreover, furthermore, besides, what's more, not
+only, plus, likewise, similarly, equally
+
+[consequence]
+so, therefore, thus, hence, consequently, as a result, as a consequence, accordingly, for this reason,
+which means, this means, that means, it follows, then
+
+[restate]
+in other words, that is, that is to say, i.e., put simply, simply put, to put it simply, this means,
+which means, what this means, in short, in sum, to sum up, to summarize, in summary, basically,
+essentially, put differently, to be clear, let me explain, the point is, the bottom line is, the key
+takeaway, as mentioned, as noted, as we saw, as discussed, again, once again, to repeat, to recap

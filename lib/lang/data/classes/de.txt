@@ -1,0 +1,62 @@
+# Closed word classes, German. Written for lfm (MIT). One class per [heading]; entries are words or
+# phrases, lowercase, separated by commas (a line break inside an entry is a space); a phrase matches
+# whole words in order, and an entry ending in an apostrophe matches as a prefix.
+
+[function]
+der, die, das, des, dem, den, ein, eine, einer, eines, einem, einen, kein, keine, keiner, keines, keinem,
+keinen, dieser, diese, dieses, diesem, diesen, jener, jene, jenes, jedem, jeden, jeder, jede, jedes, alle,
+allen, aller, alles, manche, mancher, manches, viel, viele, vielen, wenig, wenige, mehr, meist, andere,
+anderen, anderer, anderes, solche, solcher, solches, selbe, selben, derselbe, dieselbe, dasselbe,
+von, vom, zu, zum, zur, mit, nach, bei, beim, seit, aus, für, durch, gegen, ohne, um, an, am, ans, auf,
+aufs, in, im, ins, über, unter, vor, hinter, neben, zwischen, bis, ab, entlang, wegen, trotz, während,
+statt, anstatt, außer, innerhalb, außerhalb, gegenüber,
+und, oder, aber, sondern, denn, doch, sowie, als, wie, wenn, ob, dass, weil, da, damit, obwohl, falls,
+bevor, nachdem, sobald, solange, seitdem, sodass, indem, ohne dass,
+sein, bin, bist, ist, sind, seid, war, warst, waren, wart, gewesen, wäre, wären, haben, habe, hast, hat,
+habt, hatte, hatten, hätte, hätten, gehabt, werden, werde, wirst, wird, werdet, wurde, wurden, würde,
+würden, worden, geworden, können, kann, kannst, könnt, konnte, konnten, könnte, könnten, müssen, muss,
+musst, müsst, musste, mussten, müsste, sollen, soll, sollst, sollt, sollte, sollten, wollen, will,
+willst, wollt, wollte, wollten, dürfen, darf, darfst, durfte, dürfte, mögen, mag, magst, mochte, möchte,
+möchten, lassen, lässt, ließ,
+nicht, nichts, auch, nur, noch, schon, sehr, so, zu, ja, nein, doch, mal, eben, halt, wohl, etwa, gar,
+ganz, immer, nie, niemals, oft, hier, dort, da, dann, jetzt, nun, heute, wieder, sogar, bereits,
+eigentlich, einfach, wirklich, vielleicht, eher, fast, kaum, etwas, man, es, sich, was, wer, wen, wem,
+wessen, welche, welcher, welches, welchen, welchem, wo, wohin, woher, warum, wieso, weshalb
+
+[pronoun]
+ich, mich, mir, mein, meine, meiner, meines, meinem, meinen, du, dich, dir, dein, deine, deiner, deines,
+deinem, deinen, er, ihn, ihm, sein, seine, seiner, seines, seinem, seinen, sie, ihr, ihre, ihrer, ihres,
+ihrem, ihren, es, wir, uns, unser, unsere, unserer, unseres, unserem, unseren, euch, euer, eure, eurer,
+eures, eurem, euren, ihnen, sich, selbst, man, dieser, diese, dieses, diesem, diesen, der, die, das,
+dem, den, denen, deren, dessen
+
+[causal]
+weil, da, denn, deshalb, deswegen, darum, daher, wegen, aufgrund, aufgrund dessen, infolge, dank,
+damit, um zu, sodass, so dass, aus diesem grund, aus diesem grunde, nämlich, schließlich, führt zu,
+führte zu
+
+[contrast]
+aber, doch, jedoch, allerdings, dennoch, trotzdem, obwohl, obgleich, wenngleich, während, wohingegen,
+hingegen, dagegen, stattdessen, anstatt, sondern, trotz, andererseits, im gegensatz dazu, im gegenteil,
+immerhin, zwar, freilich, gleichwohl, ungeachtet
+
+[temporal]
+dann, danach, später, vorher, zuvor, bevor, nachdem, inzwischen, unterdessen, währenddessen, mittlerweile,
+schließlich, endlich, bald, sobald, als, während, bis, seitdem, zuerst, zunächst, anfangs, erst,
+darauf, daraufhin, am nächsten tag, am nächsten morgen, am abend, in dieser nacht, plötzlich, sofort,
+gleich, jetzt, nun
+
+[additive]
+und, auch, außerdem, zudem, darüber hinaus, ferner, weiterhin, zusätzlich, ebenso, ebenfalls, gleichfalls,
+sowie, sowohl, nicht nur, überdies, obendrein, dazu, des weiteren, desweiteren
+
+[consequence]
+also, deshalb, deswegen, daher, darum, folglich, somit, demnach, infolgedessen, mithin, so, damit,
+dadurch, das heißt, das bedeutet, was bedeutet, was heißt, insofern
+
+[restate]
+mit anderen worten, anders gesagt, anders ausgedrückt, das heißt, d. h., d.h., einfach gesagt,
+kurz gesagt, kurzum, kurz und gut, zusammengefasst, zusammenfassend, im klartext, sprich, also,
+das bedeutet, was bedeutet, was so viel heißt wie, wie gesagt, wie erwähnt, wie bereits erwähnt, wie
+oben, noch einmal, nochmals, um es klar zu sagen, der punkt ist, entscheidend ist, wichtig ist, im
+grunde, eigentlich heißt das, auf den punkt gebracht, unterm strich

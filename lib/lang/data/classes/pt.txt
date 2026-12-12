@@ -1,0 +1,76 @@
+# Closed word classes, Portuguese. Written for lfm (MIT). One class per [heading]; entries are words or
+# phrases, lowercase, separated by commas (a line break inside an entry is a space); a phrase matches
+# whole words in order, and an entry ending in an apostrophe matches as a prefix.
+
+[function]
+o, a, os, as, um, uma, uns, umas, do, da, dos, das, no, na, nos, nas, ao, aos, à, às, pelo, pela, pelos,
+pelas, num, numa, nuns, numas, dum, duma, deste, desta, destes, destas, desse, dessa, desses, dessas,
+daquele, daquela, daqueles, daquelas, neste, nesta, nesse, nessa, naquele, naquela, àquele, àquela,
+este, esta, estes, estas, esse, essa, esses, essas, aquele, aquela, aqueles, aquelas, cada, todo, toda,
+todos, todas, algum, alguma, alguns, algumas, nenhum, nenhuma, nenhuns, nenhumas, vários, várias, certo,
+certa, certos, certas, outro, outra, outros, outras, mesmo, mesma, mesmos, mesmas, tal, tais, tanto,
+tanta, tantos, tantas, muito, muita, muitos, muitas, pouco, pouca, poucos, poucas, mais, menos,
+bastante, bastantes, demais, ambos, ambas, qualquer, quaisquer, de, em, por, para, pra, com, sem, sob,
+sobre, entre, contra, desde, durante, até, após, ante, perante, trás, segundo, conforme, mediante,
+exceto, salvo, dentro de, fora de, perto de, longe de, antes de, depois de, através de, acerca de,
+em vez de, ao invés de, apesar de, junto a, junto de, e, ou, nem, mas, porém, que, se, como, quando,
+porque, pois, embora, enquanto, onde, já que, visto que, para que, a fim de que, antes que, depois que,
+até que, sem que, a menos que, caso, ser, sou, és, é, somos, são, era, eras, éramos, eram, foi, fui,
+foram, sido, seja, sejam, fosse, fossem, seria, seriam, será, serão, estar, estou, estás, está, estamos,
+estão, estava, estavam, esteve, estiveram, estado, esteja, estejam, estaria, ter, tenho, tens, tem,
+temos, têm, tinha, tinham, teve, tiveram, tido, tenha, tenham, teria, teriam, terá, haver, há, havia,
+houve, haja, haverá, hei, hão, poder, posso, podes, pode, podemos, podem, podia, podiam, pôde, poderia,
+poderiam, possa, dever, devo, deves, deve, devemos, devem, devia, deveria, deveriam, querer, quero,
+quer, queremos, querem, queria, ir, vou, vais, vai, vamos, vão, ia, iam, fazer, faz, fazem, fez,
+costuma, costumam, não, nunca, jamais, nada, ninguém, tampouco, sim, já, também, só, somente, apenas,
+tão, quase, ainda, sempre, às vezes, frequentemente, bem, mal, aqui, ali, aí, lá, cá, agora, hoje,
+então, logo, assim, realmente, talvez, algo, cerca de, quê, quem, qual, quais, quanto, quanta, quantos,
+quantas, aonde, por que, por quê, porquê, cujo, cuja, cujos, cujas, o qual, a qual, os quais, as quais,
+o que
+
+[pronoun]
+eu, me, mim, comigo, tu, te, ti, contigo, você, vocês, ele, ela, o, a, lhe, se, si, consigo, nós, nos,
+conosco, connosco, vós, vos, convosco, eles, elas, os, as, lhes, dele, dela, deles, delas, meu, minha,
+meus, minhas, teu, tua, teus, tuas, seu, sua, seus, suas, nosso, nossa, nossos, nossas, vosso, vossa,
+vossos, vossas, mesmo, mesma, eu mesmo, eu próprio, si mesmo, si próprio, próprio, própria, este, esta,
+estes, estas, isto, esse, essa, esses, essas, isso, aquele, aquela, aqueles, aquelas, aquilo
+
+[causal]
+porque, pois, já que, visto que, uma vez que, dado que, como, posto que, devido a, por causa de,
+em razão de, em virtude de, graças a, por, para, para que, a fim de, a fim de que, com o objetivo de,
+de modo que, de forma que, por isso, por esse motivo, por este motivo, por essa razão, por esta razão,
+é por isso que, foi por isso que, daí, causa, causou, provoca, provocou, leva a, levou a
+
+[contrast]
+mas, porém, contudo, todavia, no entanto, entretanto, embora, ainda que, mesmo que, se bem que,
+enquanto, ao passo que, apesar de, apesar disso, mesmo assim, ainda assim, em contrapartida,
+por outro lado, ao contrário, pelo contrário, em vez de, ao invés de, em vez disso, senão,
+caso contrário, ao contrário de, diferentemente de, não obstante, só que
+
+[temporal]
+depois, em seguida, então, mais tarde, antes, anteriormente, previamente, enquanto isso, entretanto,
+nesse meio tempo, finalmente, por fim, afinal, no fim, no final, logo, em breve, uma vez, quando,
+enquanto, até que, assim que, logo que, mal, desde que, no dia seguinte, na manhã seguinte,
+naquela noite, nessa noite, naquela tarde, naquele dia, primeiro, primeiramente, no início, no começo,
+a princípio, de início, nesse momento, naquele momento, agora, de repente, subitamente, imediatamente,
+logo depois, de imediato
+
+[additive]
+e, também, além disso, ademais, além de, ainda, igualmente, da mesma forma, do mesmo modo,
+de igual modo, não só, não apenas, mas também, como também, assim como, bem como, inclusive, até, aliás,
+por outro lado, outrossim, mais ainda, para além disso
+
+[consequence]
+então, portanto, logo, assim, por isso, por conseguinte, consequentemente, em consequência,
+como resultado, como consequência, dessa forma, desse modo, deste modo, de modo que, de forma que,
+de maneira que, daí, pelo que, o que significa, isso significa, isto significa, isso quer dizer,
+o que quer dizer, segue-se que
+
+[restate]
+em outras palavras, por outras palavras, dito de outra forma, dito de outro modo, ou seja, isto é,
+quer dizer, a saber, ou melhor, em suma, em resumo, resumindo, para resumir, resumidamente, em síntese,
+simplificando, em poucas palavras, basicamente, no fundo, essencialmente, na verdade, na prática,
+para ser claro, para deixar claro, explico, o ponto é, a questão é, o importante é, o essencial é,
+o que importa, como mencionado, como já mencionado, como dito, como já foi dito, como vimos,
+como referido, mais uma vez, de novo, novamente, repito, recapitulando, para recapitular, em conclusão,
+o que significa, isso significa

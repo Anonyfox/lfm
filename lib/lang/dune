@@ -1,4 +1,23 @@
-; Languages (section 13): the AI-text estimate (copy.machine) and its language data.
+; Languages (section 13): the AI-text estimate (copy.machine), its language data, and the shared
+; text core the copy rules and the reader model read (splitting, word frequency).
+
+(rule
+ (targets freq_data.ml)
+ (deps
+  (glob_files data/freq/*.txt))
+ (action
+  (with-stdout-to
+   freq_data.ml
+   (run gen/embed.exe %{deps}))))
+
+(rule
+ (targets classes_data.ml)
+ (deps
+  (glob_files data/classes/*.txt))
+ (action
+  (with-stdout-to
+   classes_data.ml
+   (run gen/embed.exe %{deps}))))
 
 (library
  (name lfm_lang)

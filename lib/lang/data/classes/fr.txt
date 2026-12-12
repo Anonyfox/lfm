@@ -1,0 +1,73 @@
+# Closed word classes, French. Written for lfm (MIT). One class per [heading]; entries are words or
+# phrases, lowercase, separated by commas (a line break inside an entry is a space); a phrase matches
+# whole words in order, and an entry ending in an apostrophe matches as a prefix.
+
+[function]
+le, la, les, l', un, une, des, du, de, d', au, aux, ce, cet, cette, ces, quel, quelle, quels, quelles,
+aucun, aucune, nul, nulle, chaque, tout, toute, tous, toutes, plusieurs, quelque, quelques, certain,
+certaine, certains, certaines, divers, diverses, autre, autres, même, mêmes, tel, telle, tels, telles,
+beaucoup, peu, plus, moins, assez, trop, tant, autant, à, en, dans, sur, sous, par, pour, avec, sans,
+chez, vers, entre, contre, depuis, pendant, avant, après, devant, derrière, parmi, selon, malgré,
+envers, hors, dès, jusque, jusqu'à, jusqu', près de, loin de, autour de, à cause de, grâce à,
+au lieu de, à travers, au-dessus de, au-dessous de, face à, lors de, et, ou, mais, donc, or, ni, car,
+que, qu', si, s', comme, quand, lorsque, puisque, parce que, bien que, quoique, afin que, pour que,
+avant que, après que, dès que, tandis que, alors que, sans que, pendant que, être, suis, es, est,
+sommes, êtes, sont, étais, était, étions, étiez, étaient, été, sera, seront, serai, serait, seraient,
+sois, soit, soient, fut, avoir, ai, as, a, avons, avez, ont, avais, avait, avions, aviez, avaient, eu,
+aura, auront, aurai, aurait, auraient, aie, ait, aient, eut, pouvoir, peux, peut, pouvons, pouvez,
+peuvent, pouvait, pourrait, pourraient, pu, puisse, devoir, dois, doit, devons, devez, doivent, devait,
+devrait, devraient, dû, vouloir, veux, veut, voulons, voulez, veulent, voulait, voudrais, voudrait,
+faut, fallait, faudrait, aller, vais, vas, va, allons, allez, vont, allait, faire, fait, font, faisait,
+ne, n', pas, jamais, rien, personne, guère, point, non, oui, très, bien, aussi, encore, déjà, toujours,
+souvent, parfois, presque, seulement, vraiment, plutôt, tellement, ici, là, y, alors, puis, ensuite,
+maintenant, aujourd'hui, ainsi, voilà, voici, c', ça, cela, ceci, on, il y a, c'est, ce sont, qui, quoi,
+dont, où, lequel, laquelle, lesquels, lesquelles, duquel, auquel, auxquels, auxquelles, desquels,
+desquelles, comment, pourquoi, combien, est-ce que, qu'est-ce que
+
+[pronoun]
+je, j', me, m', moi, tu, te, t', toi, il, elle, le, la, l', lui, nous, vous, ils, elles, les, leur,
+leurs, eux, se, s', soi, y, en, on, mon, ma, mes, ton, ta, tes, son, sa, ses, notre, nos, votre, vos,
+le mien, la mienne, les miens, les miennes, le tien, la tienne, les tiens, les tiennes, le sien,
+la sienne, les siens, les siennes, le nôtre, la nôtre, les nôtres, le vôtre, la vôtre, les vôtres,
+le leur, la leur, les leurs, moi-même, toi-même, lui-même, elle-même, soi-même, nous-mêmes, vous-même,
+vous-mêmes, eux-mêmes, elles-mêmes, ce, c', ceci, cela, ça, celui, celle, ceux, celles, celui-ci,
+celle-ci, ceux-ci, celles-ci, celui-là, celle-là, ceux-là, celles-là
+
+[causal]
+parce que, car, puisque, comme, étant donné que, vu que, du fait que, à cause de, grâce à, en raison de,
+du fait de, faute de, pour, afin de, afin que, pour que, de sorte que, si bien que, c'est pourquoi,
+voilà pourquoi, c'est pour cela que, c'est pour ça que, pour cette raison, pour cette raison-là,
+en effet, provoque, a provoqué, entraîne, a entraîné, conduit à, a conduit à, mène à
+
+[contrast]
+mais, cependant, pourtant, toutefois, néanmoins, or, bien que, quoique, alors que, tandis que, même si,
+malgré, malgré tout, en dépit de, au contraire, par contre, en revanche, à l'inverse, inversement,
+d'un autre côté, de l'autre côté, au lieu de, plutôt que, sinon, contrairement à, quand même,
+tout de même, n'empêche, il n'en reste pas moins, encore que
+
+[temporal]
+puis, ensuite, alors, après, avant, auparavant, plus tard, après coup, pendant ce temps, entre-temps,
+en attendant, finalement, enfin, à la fin, bientôt, une fois, quand, lorsque, pendant que, tandis que,
+jusqu'à ce que, dès que, aussitôt que, depuis que, le lendemain, le lendemain matin, le jour suivant,
+ce soir-là, cette nuit-là, ce jour-là, la veille, d'abord, tout d'abord, au début, au départ,
+à ce moment-là, désormais, dorénavant, maintenant, soudain, tout à coup, soudainement, aussitôt,
+immédiatement, tout de suite, précédemment, plus tôt
+
+[additive]
+et, aussi, également, de plus, en plus, en outre, par ailleurs, d'ailleurs, de même, pareillement,
+non seulement, mais aussi, mais encore, ainsi que, de surcroît, qui plus est, sans compter que,
+sans oublier, ensuite, puis, outre, en sus, à cela s'ajoute
+
+[consequence]
+donc, alors, ainsi, par conséquent, en conséquence, de ce fait, dès lors, c'est pourquoi, d'où,
+de sorte que, si bien que, en conséquence de quoi, du coup, par suite, il s'ensuit que, ce qui signifie,
+cela signifie, cela veut dire, ce qui veut dire, voilà pourquoi
+
+[restate]
+autrement dit, en d'autres termes, c'est-à-dire, c.-à-d., à savoir, soit, en clair,
+pour le dire simplement, pour faire simple, simplement dit, en bref, bref, en résumé, pour résumer,
+en somme, somme toute, au fond, en gros, en fait, essentiellement, pour être clair, soyons clairs,
+je m'explique, l'essentiel est, le point clé, le fait est que, ce qu'il faut retenir, ce qui compte,
+en définitive, comme mentionné, comme indiqué, comme on l'a vu, comme évoqué, comme dit,
+comme je l'ai dit, encore une fois, une fois de plus, je le répète, pour récapituler, en conclusion,
+cela signifie, ce qui signifie, cela veut dire, ce qui veut dire

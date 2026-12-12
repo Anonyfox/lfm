@@ -227,9 +227,15 @@ measures before and after.
 
 ## 8. Phases
 
-1. **One text core.** One splitter for all of lfm (today `Copy_engine`, `Machine` and `Site` each split
-   sentences their own way), plus syllables, frequency and the closed classes for all 8 languages. Port
-   the Go book checks that hold up.
+1. **One text core.** Done 2026-12-12:
+   - `Lfm_lang.Split` is one splitter for all of lfm. It replaced the copy engine's, the site rules' and
+     copy.machine's own, and copy.machine was refit on it with neutral results.
+   - `Freq` holds wordfreq for the 8 languages.
+   - `Syllables` is Go's vowel-group count.
+   - `Classes` holds function words, pronouns, connectives by kind and restating phrases for the 8
+     languages.
+
+   Porting the Go book checks moves to phase 4.
 2. **Coherence and redundancy** (two-sided) on pages, listings, documents and books.
 3. **Vectors and the norms lexicon:** concreteness, curves, arcs, semantic speed.
 4. **Long-form:** canon, ledger, packet (`lfm next`), echo and template checks, plan checks. Book EPUB

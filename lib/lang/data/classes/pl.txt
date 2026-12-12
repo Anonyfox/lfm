@@ -1,0 +1,79 @@
+# Closed word classes, Polish. Written for lfm (MIT). One class per [heading]; entries are words or
+# phrases, lowercase, separated by commas (a line break inside an entry is a space); a phrase matches
+# whole words in order, and an entry ending in an apostrophe matches as a prefix.
+
+[function]
+ten, ta, to, ci, te, tego, tej, temu, tę, tym, tych, tymi, tamten, tamta, tamto, tamci, tamte, taki,
+taka, takie, tacy, takiego, takiej, jakiś, jakaś, jakieś, jacyś, każdy, każda, każde, każdego, każdej,
+wszystek, wszystko, wszyscy, wszystkie, wszystkich, wszystkim, cały, cała, całe, żaden, żadna, żadne,
+żadnego, żadnej, niektóre, niektórzy, kilka, kilku, wiele, wielu, dużo, mało, trochę, więcej, mniej,
+najwięcej, inny, inna, inne, inni, innego, innej, innych, sam, sama, samo, sami, same, ten sam, ta sama,
+to samo, oba, obie, obaj, obu, parę, sporo, w, we, na, z, ze, do, od, po, o, u, przy, za, przez, dla,
+bez, pod, nad, przed, między, pomiędzy, obok, koło, około, wśród, spośród, ku, wobec, mimo, oprócz,
+poza, według, zamiast, dzięki, wokół, naprzeciw, podczas, wzdłuż, poprzez, spod, znad, sprzed, zza,
+aż do, z powodu, i, oraz, a, ale, lecz, albo, lub, czy, ani, bądź, więc, zatem, bo, że, żeby, aby, by,
+jeśli, jeżeli, gdy, kiedy, gdyby, choć, chociaż, mimo że, ponieważ, skoro, zanim, dopóki, póki, aż, jak,
+niż, jakby, jakoby, czyli, natomiast, tylko że, być, jestem, jesteś, jest, jesteśmy, jesteście, są,
+byłem, byłam, byłeś, byłaś, był, była, było, byliśmy, byłyśmy, byliście, byli, były, będę, będziesz,
+będzie, będziemy, będziecie, będą, bądźcie, byłby, byłaby, byłoby, byliby, mieć, mam, masz, ma, mamy,
+macie, mają, miałem, miałam, miałeś, miał, miała, miało, mieliśmy, mieli, miały, miałby, miałaby,
+miałoby, móc, mogę, możesz, może, możemy, możecie, mogą, mógł, mogła, mogło, mogli, mogłyby, mógłby,
+mogłaby, musieć, muszę, musisz, musi, musimy, musicie, muszą, musiał, musiała, musieli, musiałby,
+chcieć, chcę, chcesz, chce, chcemy, chcą, chciał, chciała, chcieli, chciałbym, chciałabym, chciałby,
+powinien, powinna, powinno, powinni, powinny, powinienem, powinnam, trzeba, można, należy, wolno,
+zostać, został, została, zostało, zostali, zostanie, zostaną, stać się, nie, ni, nigdy, nic, niczego,
+nikt, nikogo, nigdzie, tak, też, także, również, tylko, jedynie, już, jeszcze, bardzo, zbyt, dość,
+dosyć, całkiem, prawie, niemal, ledwie, ledwo, nawet, właśnie, zawsze, często, czasem, czasami, rzadko,
+zwykle, tu, tutaj, tam, teraz, dziś, dzisiaj, wtedy, potem, znowu, znów, naprawdę, chyba, pewnie,
+przecież, jednak, no, się, sobie, siebie, sobą, li, co, czego, czemu, czym, kto, kogo, komu, kim, który,
+która, które, którzy, którego, której, którym, których, którymi, którą, jaki, jaka, jakie, jacy,
+jakiego, jakiej, czyj, czyja, czyje, gdzie, dokąd, skąd, dlaczego, ile, ilu
+
+[pronoun]
+ja, mnie, mi, mną, ty, ciebie, cię, tobie, ci, tobą, on, jego, go, niego, jemu, mu, niemu, nim, ona,
+jej, niej, ją, nią, ono, je, my, nas, nam, nami, wy, was, wam, wami, oni, one, ich, nich, im, nimi, pan,
+pani, państwo, siebie, się, sobie, sobą, mój, moja, moje, moi, mojego, mojej, mojemu, moim, mych, moich,
+moimi, moją, twój, twoja, twoje, twoi, twojego, twojej, twoim, twoich, twoją, swój, swoja, swoje, swoi,
+swojego, swojej, swoim, swoich, swoją, swymi, swoimi, nasz, nasza, nasze, nasi, naszego, naszej, naszym,
+naszych, naszą, wasz, wasza, wasze, wasi, waszego, waszej, waszym, waszych, waszą, sam, sama, samo,
+sami, same, samego, samej, ten, ta, to, te, tego, tej, temu, tę, tym, tych, tymi, tamten, tamta, tamto,
+tamci, tamte, tamtego, tamtej, tamtym, tamtych
+
+[causal]
+bo, ponieważ, gdyż, albowiem, skoro, jako że, z powodu, z uwagi na, ze względu na, dzięki, wskutek,
+w wyniku, na skutek, przez, po to by, aby, żeby, po to żeby, w celu, dlatego, dlatego że, z tego powodu,
+z tej przyczyny, z tego względu, oto dlaczego, właśnie dlatego, bowiem, mianowicie, powoduje,
+spowodował, spowodowało, prowadzi do, doprowadził do, doprowadziło do
+
+[contrast]
+ale, lecz, jednak, jednakże, natomiast, zaś, a, chociaż, choć, mimo że, mimo, pomimo, pomimo że,
+mimo to, mimo wszystko, pomimo to, niemniej, niemniej jednak, wszakże, wprawdzie, tymczasem, przeciwnie,
+wręcz przeciwnie, z drugiej strony, za to, w przeciwieństwie do, zamiast, zamiast tego, inaczej,
+w przeciwnym razie, a jednak, tylko że, owszem, aczkolwiek
+
+[temporal]
+potem, następnie, później, wcześniej, przedtem, uprzednio, zanim, po, przed, w międzyczasie, tymczasem,
+w końcu, wreszcie, ostatecznie, na koniec, na końcu, wkrótce, niebawem, zaraz, gdy, kiedy, podczas gdy,
+dopóki, aż, aż do, odkąd, od tego czasu, jak tylko, skoro tylko, następnego dnia, nazajutrz,
+następnego ranka, rano następnego dnia, tego wieczoru, tamtego wieczoru, tej nocy, tamtej nocy,
+tego dnia, najpierw, na początku, początkowo, wpierw, w tym momencie, wtedy, teraz, nagle, naraz,
+raptem, natychmiast, od razu, niezwłocznie
+
+[additive]
+i, oraz, a także, także, też, również, ponadto, poza tym, oprócz tego, w dodatku, do tego, co więcej,
+dodatkowo, nadto, jak również, jak i, nie tylko, ale też, ale także, ale i, zarówno, podobnie,
+analogicznie, tak samo, w ten sam sposób, przy tym, zresztą, a nawet
+
+[consequence]
+więc, zatem, dlatego, toteż, stąd, wobec tego, w związku z tym, w rezultacie, w efekcie, w konsekwencji,
+w następstwie, przez to, tak więc, a więc, przeto, tedy, tym samym, wskutek tego, co oznacza,
+to oznacza, to znaczy, co znaczy, oznacza to, wynika z tego, z tego wynika
+
+[restate]
+innymi słowy, inaczej mówiąc, mówiąc inaczej, to znaczy, tzn., czyli, mianowicie, tj., to jest,
+a mianowicie, po prostu, mówiąc prościej, prościej mówiąc, krótko mówiąc, w skrócie, słowem,
+jednym słowem, podsumowując, reasumując, w podsumowaniu, w sumie, w gruncie rzeczy, w zasadzie,
+zasadniczo, w istocie, w praktyce, w rzeczywistości, właściwie, żeby było jasne, dla jasności, wyjaśnię,
+chodzi o to, rzecz w tym, sedno sprawy, najważniejsze jest, kluczowe jest, jak wspomniano,
+jak już wspomniano, jak wspomniałem, jak powiedziano, jak widzieliśmy, jak już mówiłem, jak zaznaczono,
+jeszcze raz, ponownie, raz jeszcze, powtarzam, przypomnę, co oznacza, to oznacza

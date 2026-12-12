@@ -1,0 +1,75 @@
+# Closed word classes, Spanish. Written for lfm (MIT). One class per [heading]; entries are words or
+# phrases, lowercase, separated by commas (a line break inside an entry is a space); a phrase matches
+# whole words in order, and an entry ending in an apostrophe matches as a prefix.
+
+[function]
+el, la, los, las, lo, un, una, unos, unas, al, del, este, esta, estos, estas, ese, esa, esos, esas,
+aquel, aquella, aquellos, aquellas, algún, alguna, algunos, algunas, ningún, ninguna, ningunos, cada,
+todo, toda, todos, todas, varios, varias, cierto, cierta, ciertos, ciertas, otro, otra, otros, otras,
+mismo, misma, mismos, mismas, tal, tales, tanto, tanta, tantos, tantas, mucho, mucha, muchos, muchas,
+poco, poca, pocos, pocas, más, menos, bastante, bastantes, demasiado, demasiada, demasiados, ambos,
+ambas, sendos, a, ante, bajo, con, contra, de, desde, durante, en, entre, hacia, hasta, mediante, para,
+por, según, sin, sobre, tras, excepto, salvo, incluso, dentro de, fuera de, cerca de, lejos de,
+delante de, detrás de, encima de, debajo de, a través de, acerca de, en lugar de, en vez de, a pesar de,
+y, e, o, u, ni, pero, mas, sino, que, si, como, cuando, porque, pues, aunque, mientras, donde, ya que,
+puesto que, para que, a fin de que, antes de que, después de que, hasta que, sin que, a menos que, ser,
+soy, eres, es, somos, sois, son, era, eras, éramos, eran, fue, fui, fueron, sido, sea, sean, sería,
+serían, será, serán, estar, estoy, estás, está, estamos, estáis, están, estaba, estaban, estuvo, estado,
+esté, estén, estaría, haber, he, has, ha, hemos, habéis, han, había, habían, hubo, habido, haya, hayan,
+habría, habrían, habrá, hay, tener, tengo, tienes, tiene, tenemos, tienen, tenía, tuvo, poder, puedo,
+puedes, puede, podemos, pueden, podía, podría, podrían, pudo, deber, debo, debes, debe, debemos, deben,
+debería, deberían, querer, quiero, quiere, queremos, quieren, quería, quisiera, ir, voy, vas, va, vamos,
+van, iba, soler, suele, suelen, hacer, hace, hizo, no, nunca, jamás, nada, nadie, tampoco, ya, sí,
+también, solo, sólo, solamente, muy, tan, casi, aún, todavía, siempre, a menudo, a veces, bien, mal,
+aquí, allí, ahí, allá, acá, ahora, hoy, entonces, luego, así, realmente, de verdad, quizá, quizás,
+tal vez, apenas, algo, se, qué, quién, quiénes, cuál, cuáles, cuánto, cuánta, cuántos, cuántas, cómo,
+dónde, cuándo, por qué, quien, quienes, cual, cuales, cuyo, cuya, cuyos, cuyas, el cual, la cual,
+los cuales, las cuales, lo que, lo cual, adonde
+
+[pronoun]
+yo, me, mí, conmigo, tú, te, ti, contigo, usted, ustedes, él, ella, ello, lo, la, le, se, sí, consigo,
+nosotros, nosotras, nos, vosotros, vosotras, os, ellos, ellas, los, las, les, mi, mis, tu, tus, su, sus,
+nuestro, nuestra, nuestros, nuestras, vuestro, vuestra, vuestros, vuestras, mío, mía, míos, mías, tuyo,
+tuya, tuyos, tuyas, suyo, suya, suyos, suyas, mismo, misma, mismos, mismas, yo mismo, sí mismo, este,
+esta, esto, estos, estas, ese, esa, eso, esos, esas, aquel, aquella, aquello, aquellos, aquellas, éste,
+ésta, ése, ésa, aquél, aquélla
+
+[causal]
+porque, ya que, puesto que, dado que, como, pues, debido a, debido a que, a causa de, por culpa de,
+gracias a, por, para, para que, a fin de, a fin de que, con el fin de, de modo que, de manera que,
+por esta razón, por ese motivo, por este motivo, por eso, por esto, por lo que, es por eso que,
+es por esto que, por ello, causa, causó, provoca, provocó, lleva a, llevó a, conduce a
+
+[contrast]
+pero, sin embargo, no obstante, aunque, aun así, aun cuando, si bien, mientras que, en cambio,
+por el contrario, al contrario, por otro lado, por otra parte, en contraste, a diferencia de,
+a pesar de, a pesar de que, pese a, pese a que, sino, sino que, en lugar de, en vez de, más bien,
+de lo contrario, con todo, ahora bien, empero, de todos modos, de todas formas, de todas maneras,
+igualmente
+
+[temporal]
+luego, después, entonces, más tarde, antes, anteriormente, previamente, mientras, mientras tanto,
+entre tanto, entretanto, finalmente, por fin, al final, pronto, una vez, cuando, hasta que, en cuanto,
+tan pronto como, apenas, desde que, al día siguiente, a la mañana siguiente, esa noche, aquella noche,
+esa tarde, aquel día, primero, al principio, en primer lugar, a continuación, seguidamente,
+en ese momento, ahora, de pronto, de repente, inmediatamente, enseguida, en seguida, acto seguido
+
+[additive]
+y, e, también, además, asimismo, igualmente, del mismo modo, de igual modo, de igual manera,
+por otra parte, encima, incluso, aparte de, además de, no solo, no sólo, sino también, así como, tanto,
+más aún, es más, por si fuera poco, a su vez, por añadidura, aparte
+
+[consequence]
+así que, por lo tanto, por tanto, por consiguiente, en consecuencia, como consecuencia, como resultado,
+por ende, así pues, entonces, de modo que, de manera que, de ahí que, de ahí, por eso, por ello,
+lo que significa, esto significa, eso significa, esto quiere decir, lo cual significa, luego,
+con lo cual
+
+[restate]
+en otras palabras, dicho de otro modo, dicho de otra manera, o sea, es decir, esto es, a saber,
+en concreto, dicho simplemente, en pocas palabras, en resumen, en resumidas cuentas, resumiendo,
+para resumir, en síntesis, en suma, en definitiva, básicamente, en esencia, esencialmente, en el fondo,
+en realidad, para ser claros, para que quede claro, me explico, lo importante es, la cuestión es,
+el punto es, lo esencial es, la clave es, como se mencionó, como mencioné, como ya se dijo, como dije,
+como hemos visto, como se ha dicho, como ya vimos, de nuevo, una vez más, otra vez, repito,
+para recapitular, en conclusión, esto significa, lo que significa, quiere decir
