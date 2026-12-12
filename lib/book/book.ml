@@ -520,7 +520,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
 
 (* The last [n] words of a text, from a paragraph's start. *)
 let tail_words n source =
-  let paras = List.filter (fun p -> String.trim p <> "") (Str_split.paragraphs source) in
+  let paras = Lfm_lang.Prose.paragraphs source in
   let rec take acc count = function
     | [] -> acc
     | p :: rest ->

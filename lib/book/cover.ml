@@ -130,16 +130,7 @@ let store path (info : Img.info) bytes =
         go 92.)
 
 let esc = Markdown.escape
-
-let paragraphs md =
-  String.split_on_char '\n' md
-  |> List.fold_left
-       (fun (acc, cur) l ->
-         if String.trim l = "" then ((if cur = [] then acc else List.rev cur :: acc), [])
-         else (acc, String.trim l :: cur))
-       ([], [])
-  |> (fun (acc, cur) -> if cur = [] then acc else List.rev cur :: acc)
-  |> List.rev_map (String.concat " ")
+let paragraphs md = List.map (fun (b : Lfm_lang.Prose.block) -> b.text) (Lfm_lang.Prose.of_text md)
 
 (* The full paperback cover: back, spine and front side by side, with bleed on every edge. The
    back carries the title, the listing's back cover text and the author, and keeps the lower

@@ -6,6 +6,9 @@ type block = { text : string; line : int }
 val of_text : string -> block list
 (** Blocks between blank lines, hard-wrapped lines joined. *)
 
+val paragraphs : string -> string list
+(** The text between blank lines, as written: its lines kept, carriage returns dropped. *)
+
 val of_markdown : string -> block list
 (** Markdown's prose: headings and list items as blocks of their own, links as their text; front
     matter, code (fenced, indented, inline), quotations, tables, link definitions, images and HTML

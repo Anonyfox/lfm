@@ -8,13 +8,12 @@ type block = { text : string; line : int }
 
 let blank l = String.trim l = ""
 
-(* Blocks between blank lines, hard-wrapped lines joined. *)
-let of_text s =
+(* Runs of lines between blank lines, each with the line it starts on, carriage returns dropped. *)
+let runs s =
   let lines = String.split_on_char '\n' s in
   let out = ref [] and cur = ref [] and start = ref 0 in
   let flush () =
-    if !cur <> [] then
-      out := { text = String.concat " " (List.rev_map String.trim !cur); line = !start } :: !out;
+    if !cur <> [] then out := (!start, List.rev !cur) :: !out;
     cur := []
   in
   List.iteri
@@ -28,6 +27,11 @@ let of_text s =
     lines;
   flush ();
   List.rev !out
+
+let of_text s =
+  List.map (fun (line, ls) -> { text = String.concat " " (List.map String.trim ls); line }) (runs s)
+
+let paragraphs s = List.map (fun (_, ls) -> String.concat "\n" ls) (runs s)
 
 (* ── Markdown ── *)
 
@@ -284,6 +288,7 @@ let read s =
 let%test "plain text: blocks between blank lines, lines joined, line numbers kept" =
   of_text "First line\nwraps here.\n\n\nSecond block.\r\n"
   = [ { text = "First line wraps here."; line = 1 }; { text = "Second block."; line = 5 } ]
+  && paragraphs "- a\n  - b\r\n \nTwo." = [ "- a\n  - b"; "Two." ]
 
 let%test "markdown: prose kept, everything that is not the author's prose left out" =
   let md =
