@@ -6,6 +6,8 @@ type t = {
   pronoun_linked : int;
   longest_gap : int;
   restated : int;
+  content : int;
+  echoes : int;
   connectives : (Classes.kind * int) list;
   restating : int;
 }
@@ -29,11 +31,14 @@ let measure ~lang paragraphs =
   let sentences = ref 0 and words = ref 0 and pairs = ref 0 and linked = ref 0 in
   let pron = ref 0 and gap = ref 0 and longest = ref 0 and restated = ref 0 and restating = ref 0 in
   let conn = Hashtbl.create 8 in
+  let content_n = ref 0 and echoes = ref 0 in
   let window = ref [] in
   List.iter
     (fun p ->
       let ss = Split.sentence_texts ~lang p in
       let prev = ref None in
+      (* The last 25 words of the paragraph so far, as keys of the content words among them. *)
+      let recent = Queue.create () in
       List.iter
         (fun s ->
           let ws = Array.of_list (Split.words s) in
@@ -51,6 +56,18 @@ let measure ~lang paragraphs =
               S.empty ws
           in
           let has_pronoun = Array.exists (Classes.mem ~lang Pronoun) ws in
+          Array.iter
+            (fun w ->
+              let c = content ~lang w in
+              let k = if c then Some (key w) else None in
+              (match k with
+              | Some k ->
+                  incr content_n;
+                  if Queue.fold (fun found x -> found || x = Some k) false recent then incr echoes
+              | None -> ());
+              Queue.push k recent;
+              if Queue.length recent > 25 then ignore (Queue.pop recent))
+            ws;
           (match !prev with
           | None -> ()
           | Some pk ->
@@ -86,6 +103,8 @@ let measure ~lang paragraphs =
     pronoun_linked = !pron;
     longest_gap = !longest;
     restated = !restated;
+    content = !content_n;
+    echoes = !echoes;
     connectives =
       List.map (fun k -> (k, Option.value (Hashtbl.find_opt conn k) ~default:0)) connective_kinds;
     restating = !restating;

@@ -11,6 +11,10 @@ type t = {
   pronoun_linked : int;  (** Pairs not linked by a word whose second sentence holds a pronoun. *)
   longest_gap : int;  (** The longest run of pairs linked by neither. *)
   restated : int;  (** Sentence pairs up to five apart that share half their content words. *)
+  content : int;  (** Content words: not function words or pronouns, three letters or more. *)
+  echoes : int;
+      (** Content words whose first five letters appeared among the 25 words before them, in the
+          same paragraph: local lexical continuity, independent of sentence length. *)
   connectives : (Classes.kind * int) list;
       (** Causal, contrast, temporal, additive, consequence. *)
   restating : int;  (** Restating phrases ("in other words", "das heißt"). *)

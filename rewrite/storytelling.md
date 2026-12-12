@@ -225,6 +225,40 @@ End-to-end trial: Codex with astra writes, unsupervised, a German novel from the
 English novella, and a landing page. We compare model calls, words kept against generated, and the
 measures before and after.
 
+### 7.1 Evidence so far (2026-12-12, `rewrite/train/probe.exe`)
+
+Groups compared:
+- 226 German and 232 English samples of human fiction, about 3,000 words each, from public-domain novels:
+  Mann, Fontane, Schnitzler, Kafka and Musil; Fitzgerald, Hemingway, Christie, Lewis and Wodehouse;
+- the 36 chapters of the romantasy book, as the overnight draft and as shipped;
+- the copy.machine corpus: human web text and generated text.
+
+AUC is the share of human/romantasy pairs in which the human sample scores higher:
+
+| Count (German fiction) | Human p10/p50/p90 | Romantasy p10/p50/p90 | AUC |
+| --- | --- | --- | --- |
+| Echo: content words repeating a word from the 25 before | 0.02/0.03/0.05 | 0.01/0.02/0.02 | 0.96 |
+| Contrast connectives per 1,000 words | 9.1/14.9/21.8 | 4.1/7.6/11.4 | 0.93 |
+| Time connectives per 1,000 words | 12.5/18.0/24.0 | 24.1/29.0/32.6 | 0.03 (romantasy higher) |
+| Consequence connectives per 1,000 words | 4.9/9.2/15.4 | 2.6/5.1/7.5 | 0.83 |
+| Restating phrases per 1,000 words | 0.3/1.0/2.3 | 0.9/1.7/2.8 | 0.31 |
+| Neighbouring sentences sharing a word | 0.12/0.18/0.30 | 0.04/0.07/0.11 | 0.98, but confounded |
+| Mean sentence length | 13.4/17.6/26.5 | 9.0/9.8/11.0 | 1.00 |
+
+What the evidence says about each measure:
+
+- **Echo is the measure to keep.** It does not depend on sentence length: human fiction sits near 0.03
+  at every length from 12 to 30 words. It also separates human from generated web text (AUC 0.84 in
+  German, 0.91 in English). It measures the generated-text habit of naming the same thing with a new
+  word each time, and readers follow what a passage is about by repetition.
+- **Shared words between neighbouring sentences is out.** Most of its signal comes from sentence length,
+  so it reports nothing that sentence length does not already.
+- **Contrast and time connectives work best as a pair.** The romantasy book scaffolds time heavily and
+  rarely sets one thing against another, which fits the research on tension-free generated fiction.
+- **These numbers are not thresholds yet.** There is one generated novel, in one language, against
+  modernist and realist classics. English generated fiction and modern commercial prose come from the
+  end-to-end trial before any band is set.
+
 ## 8. Phases
 
 1. **One text core.** Done 2026-12-12:

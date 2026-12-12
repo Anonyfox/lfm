@@ -52,7 +52,11 @@ let median l = match List.sort compare l with [] -> nan | s -> List.nth s (List.
 
 let () =
   let corpus = ref (Filename.concat (Sys.getenv "HOME") ".cache/lfm-corpus") and extra = ref [] in
+  let rows_file = ref None in
   let rec args = function
+    | "--rows" :: f :: rest ->
+        rows_file := Some f;
+        args rest
     | "--corpus" :: d :: rest ->
         corpus := d;
         args rest
@@ -88,11 +92,24 @@ let () =
               conn Temporal;
               conn Consequence;
               per1k t.restating;
+              float_of_int t.echoes /. float_of_int (max 1 t.content);
             |]
           in
           let k = (lang, group) in
           Hashtbl.replace rows k (v :: Option.value (Hashtbl.find_opt rows k) ~default:[]))
     docs;
+  Option.iter
+    (fun f ->
+      Out_channel.with_open_text f (fun oc ->
+          Hashtbl.iter
+            (fun (lang, group) vs ->
+              List.iter
+                (fun v ->
+                  Printf.fprintf oc "%s\t%s\t%s\n" lang group
+                    (String.concat "\t" (Array.to_list (Array.map (Printf.sprintf "%.4f") v))))
+                vs)
+            rows))
+    !rows_file;
   let names =
     [|
       "words/sent";
