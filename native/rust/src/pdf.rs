@@ -171,15 +171,67 @@ fn spread(e: peniko::Extend) -> SpreadMethod {
     match e { peniko::Extend::Pad => SpreadMethod::Pad, peniko::Extend::Repeat => SpreadMethod::Repeat, peniko::Extend::Reflect => SpreadMethod::Reflect }
 }
 
+/// How colours are written: as they are (RGB, each with its opacity), or for a black-and-white
+/// press that takes no transparency (PDF/X-1a): gray from each colour's luminance, composited over
+/// white at its opacity times `layers`' (the opacity of the layers it lies in), and opaque.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Ink { Rgb, Gray { layers: f32 } }
+
+/// The sRGB transfer function's inverse for each 8-bit value, and its forward direction at 4096
+/// steps: gray from luminance stays perceptual, so a mid-grey prints as a mid-grey.
+fn srgb_tables() -> &'static ([f32; 256], [u8; 4097]) {
+    static T: std::sync::OnceLock<([f32; 256], [u8; 4097])> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let linear = std::array::from_fn(|v| {
+            let c = v as f32 / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        });
+        let encode = std::array::from_fn(|k| {
+            let y = k as f32 / 4096.0;
+            let c = if y <= 0.003_130_8 { y * 12.92 } else { 1.055 * y.powf(1.0 / 2.4) - 0.055 };
+            (c.clamp(0.0, 1.0) * 255.0).round() as u8
+        });
+        (linear, encode)
+    })
+}
+
+/// An sRGB colour as gray (0 black, 255 white): its relative luminance, gamma-encoded again, and
+/// composited over white at `alpha`, so black at full opacity is 0, 100 % black ink.
+pub(crate) fn gray_of(r: u8, g: u8, b: u8, alpha: f32) -> u8 {
+    let (lin, enc) = srgb_tables();
+    let y = 0.2126 * lin[r as usize] + 0.7152 * lin[g as usize] + 0.0722 * lin[b as usize];
+    let v = enc[(y.clamp(0.0, 1.0) * 4096.0).round() as usize] as f32;
+    let a = alpha.clamp(0.0, 1.0);
+    (a * v + (1.0 - a) * 255.0).round() as u8
+}
+
 /// A brush as Krilla's paint and opacity; `None` for what PDF cannot paint here (an image brush is
-/// drawn as an image instead).
-fn paint(brush: &anyrender::Paint, brush_transform: Option<Affine>, alpha: f32) -> Option<(krilla::paint::Paint, f32)> {
+/// drawn as an image instead). In gray the paint is already composited over white, and the opacity
+/// returned is the lowest the colours had: below 1 the caller has flattened transparency; it
+/// paints opaque.
+fn paint(brush: &anyrender::Paint, brush_transform: Option<Affine>, alpha: f32, ink: Ink) -> Option<(krilla::paint::Paint, f32)> {
     match brush {
-        anyrender::Paint::Solid(c) => { let (c, a) = rgb(*c); Some((c.into(), a * alpha)) }
+        anyrender::Paint::Solid(c) => match ink {
+            Ink::Rgb => { let (c, a) = rgb(*c); Some((c.into(), a * alpha)) }
+            Ink::Gray { layers } => {
+                let [r, g, b, a] = c.to_rgba8().to_u8_array();
+                let a = a as f32 / 255.0 * alpha * layers;
+                Some((krilla::color::luma::Color::new(gray_of(r, g, b, a)).into(), a))
+            }
+        },
         anyrender::Paint::Gradient(g) => {
+            let mut least = alpha;
             let stops: Vec<Stop> = g.stops.iter().map(|s| {
-                let (c, a) = rgb(s.color.to_alpha_color::<peniko::color::Srgb>());
-                Stop { offset: norm(s.offset), color: c.into(), opacity: norm(a) }
+                let c = s.color.to_alpha_color::<peniko::color::Srgb>();
+                match ink {
+                    Ink::Rgb => { let (c, a) = rgb(c); Stop { offset: norm(s.offset), color: c.into(), opacity: norm(a) } }
+                    Ink::Gray { layers } => {
+                        let [r, g, b, a] = c.to_rgba8().to_u8_array();
+                        let a = a as f32 / 255.0 * alpha * layers;
+                        least = least.min(a);
+                        Stop { offset: norm(s.offset), color: krilla::color::luma::Color::new(gray_of(r, g, b, a)).into(), opacity: krilla::num::NormalizedF32::ONE }
+                    }
+                }
             }).collect();
             let transform = brush_transform.map(ktransform).unwrap_or_else(KTransform::identity);
             let spread_method = spread(g.extend);
@@ -188,7 +240,7 @@ fn paint(brush: &anyrender::Paint, brush_transform: Option<Affine>, alpha: f32) 
                 peniko::GradientKind::Radial(r) => RadialGradient { fx: r.start_center.x as f32, fy: r.start_center.y as f32, fr: r.start_radius, cx: r.end_center.x as f32, cy: r.end_center.y as f32, cr: r.end_radius, transform, spread_method, stops, anti_alias: true }.into(),
                 peniko::GradientKind::Sweep(s) => SweepGradient { cx: s.center.x as f32, cy: s.center.y as f32, start_angle: s.start_angle.to_degrees(), end_angle: s.end_angle.to_degrees(), transform, spread_method, stops, anti_alias: true }.into(),
             };
-            Some((p, alpha))
+            Some((p, if matches!(ink, Ink::Gray { .. }) { least } else { alpha }))
         }
         _ => None,
     }
@@ -220,6 +272,46 @@ impl AsRef<[u8]> for BlobData { fn as_ref(&self) -> &[u8] { self.0.data() } }
 pub(crate) struct Shared {
     fonts: HashMap<(u64, u32, Vec<i16>), Option<Font>>,
     images: HashMap<(u64, u32, u32), Option<krilla::image::Image>>,
+    /// Images in gray, by the opacity they were flattened at, and whether they had transparent
+    /// pixels.
+    grays: HashMap<(u64, u32, u32, u32), Option<GrayImaged>>,
+    /// Every colour and image is written in gray, opaque: a black-and-white press's PDF/X-1a.
+    pub(crate) gray: bool,
+}
+
+/// An image in gray, and whether it had transparent pixels.
+type GrayImaged = (krilla::image::Image, bool);
+
+/// A gray image without alpha: 8 bits a pixel, row by row.
+#[derive(Clone)]
+struct GrayImage { px: Arc<Vec<u8>>, w: u32, h: u32, digest: u64 }
+
+impl std::hash::Hash for GrayImage {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) { (self.digest, self.w, self.h).hash(state) }
+}
+
+impl krilla::image::CustomImage for GrayImage {
+    fn color_channel(&self) -> &[u8] { &self.px }
+    fn alpha_channel(&self) -> Option<&[u8]> { None }
+    fn bits_per_component(&self) -> krilla::image::BitsPerComponent { krilla::image::BitsPerComponent::Eight }
+    fn size(&self) -> (u32, u32) { (self.w, self.h) }
+    fn icc_profile(&self) -> Option<&[u8]> { None }
+    fn color_space(&self) -> krilla::image::ImageColorspace { krilla::image::ImageColorspace::Luma }
+}
+
+/// Straight RGBA pixels in gray, composited over white at each pixel's alpha times `alpha`; and
+/// whether any pixel was not opaque.
+fn gray_image(rgba: &[u8], w: u32, h: u32, alpha: f32) -> (krilla::image::Image, bool) {
+    let mut translucent = false;
+    let px: Vec<u8> = rgba.chunks_exact(4).map(|p| {
+        translucent |= p[3] < 255;
+        gray_of(p[0], p[1], p[2], p[3] as f32 / 255.0 * alpha)
+    }).collect();
+    // FNV-1a: the image's identity for Krilla's cache, the same on every run.
+    let digest = px.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    let image = krilla::image::Image::from_custom(GrayImage { px: Arc::new(px), w, h, digest }, false);
+    // Built from pixels of the size given, it cannot fail; an empty image stands in if it did.
+    (image.unwrap_or_else(|_| krilla::image::Image::from_rgba8(vec![255; 4], 1, 1)), translucent)
 }
 
 impl Shared {
@@ -236,9 +328,19 @@ impl Shared {
         }).clone()
     }
 
+    /// Shared for a document written in gray ([`Ink::Gray`]).
+    pub(crate) fn gray() -> Shared { Shared { gray: true, ..Default::default() } }
+
     fn image(&mut self, img: &peniko::ImageData) -> Option<krilla::image::Image> {
         self.images.entry((img.data.id(), img.width, img.height))
             .or_insert_with(|| Some(krilla::image::Image::from_rgba8(straight_rgba(img), img.width, img.height)))
+            .clone()
+    }
+
+    /// The image in gray at `alpha`, and whether it had transparent pixels.
+    fn gray_image(&mut self, img: &peniko::ImageData, alpha: f32) -> Option<(krilla::image::Image, bool)> {
+        self.grays.entry((img.data.id(), img.width, img.height, alpha.to_bits()))
+            .or_insert_with(|| Some(gray_image(&straight_rgba(img), img.width, img.height, alpha)))
             .clone()
     }
 }
@@ -249,7 +351,32 @@ pub(crate) enum Marked { Text(NodeId, Identifier), Figure(NodeId, Identifier) }
 
 /// One page's marked content, and the glyph runs written without their text or with text that did
 /// not fit them (both held to zero by the tests).
-pub(crate) struct Replayed { pub(crate) marked: Vec<Marked>, pub(crate) untexted: usize, pub(crate) misplaced: usize }
+pub(crate) struct Replayed { pub(crate) marked: Vec<Marked>, pub(crate) untexted: usize, pub(crate) misplaced: usize, pub(crate) flattened: Flattened }
+
+/// What a gray replay had to flatten, by kind: paint the press would not take as it was.
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Flattened {
+    /// Fills, strokes, text and gradients with an opacity below 1, of their own or their layer's.
+    pub(crate) translucent: usize,
+    /// Layers with a blend mode other than normal, painted as normal.
+    pub(crate) blended: usize,
+    /// Images with transparent pixels, or drawn at an opacity below 1.
+    pub(crate) images: usize,
+    /// Box shadows, whose blur is transparency.
+    pub(crate) shadows: usize,
+    /// Glyph runs at 24 pt or smaller that are not 100 % black.
+    pub(crate) gray_text: usize,
+}
+
+impl Flattened {
+    pub(crate) fn add(&mut self, o: Flattened) {
+        self.translucent += o.translucent;
+        self.blended += o.blended;
+        self.images += o.images;
+        self.shadows += o.shadows;
+        self.gray_text += o.gray_text;
+    }
+}
 
 /// The recorded page into the surface: every command in order, layers balanced.
 ///
@@ -259,13 +386,21 @@ pub(crate) struct Replayed { pub(crate) marked: Vec<Marked>, pub(crate) untexted
 /// readers would still find them. Everything else is clipped to the span (a background that runs on
 /// over the next page); text is not, so a descender or an accent that reaches past its line box is
 /// never shaved off.
-pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(NodeId) -> bool, cut: Option<(f64, f64)>) -> Replayed {
+///
+/// With `shared.gray` every colour is written in gray and opaque, layers' opacity and blend modes
+/// flattened into it (see [`Ink`]); what that changed is counted in the answer's `flattened`. The
+/// recording is borrowed, so one page can be replayed into two documents.
+pub(crate) fn replay(s: &mut Surface, rec: &Recorder, shared: &mut Shared, alt: &dyn Fn(NodeId) -> bool, cut: Option<(f64, f64)>) -> Replayed {
     let mut marked = Vec::new();
-    let mut figures = rec.figures.into_iter();
+    let mut figures = rec.figures.iter().copied();
     let mut untexted = 0;
     let mut misplaced = 0;
-    let mut layers: Vec<usize> = Vec::new();
-    let mut texts = rec.texts.into_iter();
+    let mut flat = Flattened::default();
+    let gray = shared.gray;
+    // Each open layer: the clips and states pushed for it, and the opacity of all layers up to it.
+    let mut layers: Vec<(usize, f32)> = Vec::new();
+    let ink = |layers: &Vec<(usize, f32)>| if gray { Ink::Gray { layers: layers.last().map_or(1.0, |l| l.1) } } else { Ink::Rgb };
+    let mut texts = rec.texts.iter();
     let strip = cut.and_then(|(top, bottom)| {
         let mut b = PathBuilder::new();
         b.push_rect(KRect::from_ltrb(-1e5, top as f32, 1e5, bottom as f32)?);
@@ -280,7 +415,7 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
         Some(node) if alt(node) => marked.push(Marked::Figure(node, s.start_tagged(ContentTag::Other))),
         _ => artifact(s),
     };
-    for cmd in rec.scene.commands {
+    for cmd in &rec.scene.commands {
         match cmd {
             RenderCommand::PushLayer(l) => {
                 let mut n = 0;
@@ -303,23 +438,30 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
                     peniko::Mix::Luminosity => Some(krilla::blend::BlendMode::Luminosity),
                     _ => None,
                 };
-                if let Some(b) = blend { s.push_blend_mode(b); n += 1; }
-                if l.alpha < 1.0 { s.push_opacity(norm(l.alpha)); n += 1; }
-                layers.push(n);
+                let outer = layers.last().map_or(1.0, |l| l.1);
+                if gray {
+                    // No transparency on this press: the layer's opacity goes into every colour
+                    // painted in it, and a blend mode is painted as normal.
+                    if blend.is_some() { flat.blended += 1; }
+                } else {
+                    if let Some(b) = blend { s.push_blend_mode(b); n += 1; }
+                    if l.alpha < 1.0 { s.push_opacity(norm(l.alpha)); n += 1; }
+                }
+                layers.push((n, outer * l.alpha.clamp(0.0, 1.0)));
             }
             RenderCommand::PushClipLayer(c) => {
                 let mut n = 0;
                 if let Some(p) = kpath(&(c.transform * c.clip.clone())) { s.push_clip_path(&p, &rule(c.fill)); n += 1; }
-                layers.push(n);
+                layers.push((n, layers.last().map_or(1.0, |l| l.1)));
             }
             RenderCommand::PushMaskLayer(m) => {
                 // Masks are left to their clip; the proof shows what that changes.
                 let mut n = 0;
                 if let Some(p) = kpath(&(m.transform * m.clip.clone())) { s.push_clip_path(&p, &rule(m.fill)); n += 1; }
-                layers.push(n);
+                layers.push((n, layers.last().map_or(1.0, |l| l.1)));
             }
             RenderCommand::PopLayer => {
-                for _ in 0..layers.pop().unwrap_or(0) { s.pop(); }
+                for _ in 0..layers.pop().map_or(0, |l| l.0) { s.pop(); }
             }
             RenderCommand::Fill(f) => {
                 let figure = figures.next().flatten();
@@ -328,20 +470,34 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
                 clip(s);
                 s.push_transform(&ktransform(f.transform));
                 if let anyrender::Paint::Image(img) = &f.brush {
-                    if let Some(image) = shared.image(&img.image) {
+                    let alpha = img.sampler.alpha;
+                    let layers_alpha = layers.last().map_or(1.0, |l| l.1);
+                    let image = if gray {
+                        shared.gray_image(&img.image, alpha * layers_alpha).map(|(i, translucent)| {
+                            if translucent || alpha * layers_alpha < 1.0 { flat.images += 1; }
+                            i
+                        })
+                    } else {
+                        shared.image(&img.image)
+                    };
+                    if let Some(image) = image {
                         s.push_clip_path(&path, &rule(f.fill));
                         s.push_transform(&ktransform(f.brush_transform.unwrap_or(Affine::IDENTITY)));
-                        let alpha = img.sampler.alpha;
-                        if alpha < 1.0 { s.push_opacity(norm(alpha)); }
+                        let fade = !gray && alpha < 1.0;
+                        if fade { s.push_opacity(norm(alpha)); }
                         if let Some(size) = KSize::from_wh(img.image.width as f32, img.image.height as f32) { s.draw_image(image, size); }
-                        if alpha < 1.0 { s.pop(); }
+                        if fade { s.pop(); }
                         s.pop();
                         s.pop();
                     }
-                } else if let Some((p, a)) = paint(&f.brush, f.brush_transform, 1.0) {
-                    s.set_fill(Some(KFill { paint: p, opacity: norm(a), rule: rule(f.fill) }));
-                    s.set_stroke(None);
-                    s.draw_path(&path);
+                } else if let Some((p, a)) = paint(&f.brush, f.brush_transform, 1.0, ink(&layers)) {
+                    if gray && a > 0.0 && a < 1.0 { flat.translucent += 1; }
+                    // Nothing to paint: drawn in gray over white, it would cover what lies beneath.
+                    if !(gray && a <= 0.0) {
+                        s.set_fill(Some(KFill { paint: p, opacity: if gray { krilla::num::NormalizedF32::ONE } else { norm(a) }, rule: rule(f.fill) }));
+                        s.set_stroke(None);
+                        s.draw_path(&path);
+                    }
                 }
                 s.pop();
                 unclip(s);
@@ -350,7 +506,10 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
             RenderCommand::Stroke(st) => {
                 let figure = figures.next().flatten();
                 let Some(path) = kpath(&st.shape) else { continue };
-                let Some((p, a)) = paint(&st.brush, st.brush_transform, 1.0) else { continue };
+                let Some((p, a)) = paint(&st.brush, st.brush_transform, 1.0, ink(&layers)) else { continue };
+                if gray && a > 0.0 && a < 1.0 { flat.translucent += 1; }
+                if gray && a <= 0.0 { continue; }
+                let a = if gray { 1.0 } else { a };
                 graphic(s, &mut marked, figure);
                 clip(s);
                 s.push_transform(&ktransform(st.transform));
@@ -372,26 +531,41 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
                 s.end_tagged();
             }
             RenderCommand::GlyphRun(g) => {
-                let text = texts.next().flatten();
+                let text = texts.next().and_then(|t| t.as_ref());
                 if g.glyphs.is_empty() { continue; }
                 if let Some((top, bottom)) = cut {
                     let y = (g.transform * kurbo::Point::new(g.glyphs[0].x as f64, g.glyphs[0].y as f64)).y;
                     if y < top || y >= bottom { continue; }
                 }
                 let Some(font) = shared.font(&g.font_data, &g.normalized_coords) else { continue };
-                let Some((p, a)) = paint(&g.brush, None, g.brush_alpha) else { continue };
+                let Some((p, a)) = paint(&g.brush, None, g.brush_alpha, ink(&layers)) else { continue };
+                if gray {
+                    if a > 0.0 && a < 1.0 { flat.translucent += 1; }
+                    if a <= 0.0 { continue; }
+                    // IngramSpark prints text of 24 pt or less in 100 % black only; gray text is
+                    // screened into dots.
+                    let [ta, tb, tc, td, _, _] = g.transform.as_coeffs();
+                    let pt = g.font_size as f64 * (ta * td - tb * tc).abs().sqrt() * PT_PER_PX as f64;
+                    let layers_alpha = layers.last().map_or(1.0, |l| l.1);
+                    let black = match &g.brush {
+                        anyrender::Paint::Solid(c) => { let [r, gg, b, al] = c.to_rgba8().to_u8_array(); gray_of(r, gg, b, al as f32 / 255.0 * g.brush_alpha * layers_alpha) == 0 }
+                        _ => false,
+                    };
+                    if pt <= 24.0 && !black { flat.gray_text += 1; }
+                }
+                let a = if gray { 1.0 } else { a };
                 let size = g.font_size;
                 let (x0, y0) = (g.glyphs[0].x, g.glyphs[0].y);
                 let text = text.filter(|t| t.ranges.len() == g.glyphs.len());
                 // Krilla's contract: each range whole characters of the text.
                 let fits = |t: &blitz_paint::RunText| t.ranges.iter().all(|r| r.start <= r.end && r.end <= t.text.len() && t.text.is_char_boundary(r.start) && t.text.is_char_boundary(r.end));
-                let text = match text { Some(t) if !fits(&t) => { misplaced += 1; None } t => t };
+                let text = match text { Some(t) if !fits(t) => { misplaced += 1; None } t => t };
                 let glyphs: Vec<KrillaGlyph> = g.glyphs.iter().enumerate().map(|(i, gl)| {
                     let adv = g.glyphs.get(i + 1).map(|n| (n.x - gl.x) / size).unwrap_or(0.0);
                     let range = text.as_ref().map(|t| t.ranges[i].clone()).unwrap_or(0..0);
                     KrillaGlyph::new(GlyphId::new(gl.id), adv, 0.0, -(gl.y - y0) / size, 0.0, range, None)
                 }).collect();
-                match &text {
+                match text {
                     Some(t) => marked.push(Marked::Text(t.node, s.start_tagged(ContentTag::Span(SpanTag::empty())))),
                     None => { untexted += 1; artifact(s) }
                 }
@@ -408,7 +582,7 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
                 } else {
                     s.set_stroke(None);
                 }
-                let t = text.as_ref().map(|t| t.text.as_str()).unwrap_or("");
+                let t = text.map(|t| t.text.as_str()).unwrap_or("");
                 s.draw_glyphs(KPoint::from_xy(x0, y0), &glyphs, font, t, size, false);
                 s.set_stroke(None);
                 s.pop();
@@ -428,7 +602,12 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
                 let local = Affine::scale(scale) * Affine::translate((-area.x0, -area.y0));
                 renderer.render(|sc| sc.draw_box_shadow(local, &b.box_shape, b.offset, b.spread, b.std_dev, b.color, b.kind), &mut rgba);
                 rgba.chunks_exact_mut(4).for_each(unpremultiply);
-                let image = krilla::image::Image::from_rgba8(rgba, w, h);
+                let image = if gray {
+                    flat.shadows += 1;
+                    gray_image(&rgba, w, h, layers.last().map_or(1.0, |l| l.1)).0
+                } else {
+                    krilla::image::Image::from_rgba8(rgba, w, h)
+                };
                 artifact(s);
                 clip(s);
                 s.push_transform(&ktransform(b.transform * Affine::translate((area.x0, area.y0))));
@@ -439,8 +618,8 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
             }
         }
     }
-    for n in layers.into_iter().rev() { for _ in 0..n { s.pop(); } }
-    Replayed { marked, untexted, misplaced }
+    for (n, _) in layers.into_iter().rev() { for _ in 0..n { s.pop(); } }
+    Replayed { marked, untexted, misplaced, flattened: flat }
 }
 
 /// What Krilla writes a PDF with: tagged, and for a document a reader reads on screen (a
@@ -627,7 +806,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
         let mut page = pdf.start_page_with(krilla::page::PageSettings::new(size));
         let mut surface = page.surface();
         surface.push_transform(&KTransform::from_scale(PT_PER_PX, PT_PER_PX));
-        let replayed = replay(&mut surface, rec, &mut shared, &|node| alt_of(&doc, node).is_some(), None);
+        let replayed = replay(&mut surface, &rec, &mut shared, &|node| alt_of(&doc, node).is_some(), None);
         untexted += replayed.untexted;
         misplaced += replayed.misplaced;
         surface.pop();
@@ -788,7 +967,7 @@ fn raster(pdf: &[u8], which: Option<&[usize]>, scale: f32, format: &str, quality
 }
 
 /// The pages as RGB pixels (see [`raster`]).
-fn raster_rgb(pdf: &[u8], which: Option<&[usize]>, scale: f32) -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
+pub(crate) fn raster_rgb(pdf: &[u8], which: Option<&[usize]>, scale: f32) -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
     use hayro::hayro_syntax::Pdf;
     let data = Arc::new(pdf.to_vec());
     let open = || Pdf::new(hayro::hayro_syntax::PdfData::from(data.clone())).map_err(|e| format!("this is no PDF lfm can read: {e:?}"));
@@ -906,12 +1085,10 @@ fn percent_decode(s: &str) -> Option<String> {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
-                out.push((h * 16 + l) as u8);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%' && i + 2 < b.len() && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
         }
         out.push(b[i]);
         i += 1;

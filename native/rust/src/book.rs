@@ -18,9 +18,14 @@
 //! an `h1`) and links to `#id` that open their page, and is validated as PDF/UA-1; the paperback
 //! has neither (KDP wants plain) and is tagged only.
 //!
+//! A paperback asked for `x1a` is replayed a second time, page by page from the same recording,
+//! into IngramSpark's interior: black and white, PDF/X-1a:2001 (`x1a.rs`).
+//!
 //! The answer: `pdf_blob`, `pages`, `starts` (each section with an id and the number of its first
-//! page, from 1: the caller fills a contents page with them), `unlinked`, or `error`.
-use crate::pdf::{alt_of, block_of, failure, heading_title, is_figure, links_of, replay, settings, Marked, Recorder, Shared, PT_PER_PX};
+//! page, from 1: the caller fills a contents page with them), `unlinked`, or `error`; with `x1a`
+//! also `x1a_blob` (when the interior passed lfm's checks), `x1a_problems` (why it did not) and
+//! `x1a_notes` (what it flattened).
+use crate::pdf::{alt_of, block_of, failure, gray_of, heading_title, is_figure, links_of, replay, settings, Flattened, Marked, Recorder, Shared, PT_PER_PX};
 use crate::style::{data_url, font_context, prefs};
 use crate::util::{Blob, Frame, Writer};
 use blitz_dom::{BaseDocument, DocumentConfig, NodeId};
@@ -64,7 +69,13 @@ struct BookIn {
     margins: Margins,
     profile: Profile,
     numbers: bool,
+    /// A paperback's IngramSpark interior too, dated (ISO 8601, UTC) with the book's source date.
+    #[serde(default)]
+    x1a: Option<X1aIn>,
 }
+
+#[derive(Deserialize)]
+struct X1aIn { date: String }
 
 /// One book to print.
 pub(crate) struct Book<'a> {
@@ -77,6 +88,8 @@ pub(crate) struct Book<'a> {
     pub(crate) margins: Margins,
     pub(crate) profile: Profile,
     pub(crate) numbers: bool,
+    /// A paperback's IngramSpark interior (PDF/X-1a:2001) too, dated with this ISO 8601 date.
+    pub(crate) x1a: Option<&'a str>,
 }
 
 #[derive(Serialize, Default)]
@@ -89,8 +102,17 @@ pub(crate) struct BookOut {
     pub(crate) starts: Vec<(String, usize)>,
     /// Links to #id the PDF found no place for, by id.
     pub(crate) unlinked: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    x1a_blob: Option<Blob>,
+    /// Why the IngramSpark interior was not written: each a failed check, in words.
+    pub(crate) x1a_problems: Vec<String>,
+    /// What the IngramSpark interior flattened or prints otherwise, in words: warnings.
+    pub(crate) x1a_notes: Vec<String>,
     #[serde(skip)]
     pub(crate) pdf: Vec<u8>,
+    /// The IngramSpark interior, when asked for and it passed every check.
+    #[serde(skip)]
+    pub(crate) x1a: Option<Vec<u8>>,
     /// The pages as the paginator cut them: what the tests check.
     #[serde(skip)]
     #[cfg_attr(not(test), allow(dead_code))]
@@ -349,10 +371,11 @@ impl Folio {
 
 /// A page number in the bottom margin, as an artifact: centred on screen; in print in the outer
 /// corner, at the text block's edge (right on right-hand pages).
-fn folio(s: &mut Surface, folio: &mut Folio, shared: &mut Shared, number: usize, book: &Book) {
+fn folio(s: &mut Surface, folio: &mut Folio, shared: &mut Shared, number: usize, book: &Book) -> Flattened {
     let text = number.to_string();
-    let Some((font, glyphs, width)) = folio.shape(&text) else { return };
-    let Some(font) = shared.font(&font, &[]) else { return };
+    let mut flat = Flattened::default();
+    let Some((font, glyphs, width)) = folio.shape(&text) else { return flat };
+    let Some(font) = shared.font(&font, &[]) else { return flat };
     let [w, h] = book.size;
     let m = book.margins;
     let x = match book.profile {
@@ -363,10 +386,21 @@ fn folio(s: &mut Surface, folio: &mut Folio, shared: &mut Shared, number: usize,
     // The digits' middle at the margin's middle: digits stand about 0.7 em above the baseline.
     let y = h - m.bottom / 2.0 + folio.size * 0.35;
     s.start_tagged(ContentTag::Artifact(Artifact::new(ArtifactType::PageNumber, None)));
-    s.set_fill(Some(KFill { paint: folio.color.0.into(), opacity: krilla::num::NormalizedF32::new(folio.color.1.clamp(0.0, 1.0)).unwrap_or(krilla::num::NormalizedF32::ONE), rule: FillRule::NonZero }));
+    let (c, a) = folio.color;
+    let fill = if shared.gray {
+        // Opaque gray, as everything in the IngramSpark interior.
+        let level = gray_of(c.red(), c.green(), c.blue(), a);
+        if a > 0.0 && a < 1.0 { flat.translucent += 1; }
+        if folio.size <= 24.0 && level != 0 { flat.gray_text += 1; }
+        KFill { paint: krilla::color::luma::Color::new(level).into(), opacity: krilla::num::NormalizedF32::ONE, rule: FillRule::NonZero }
+    } else {
+        KFill { paint: c.into(), opacity: krilla::num::NormalizedF32::new(a.clamp(0.0, 1.0)).unwrap_or(krilla::num::NormalizedF32::ONE), rule: FillRule::NonZero }
+    };
+    s.set_fill(Some(fill));
     s.set_stroke(None);
     s.draw_glyphs(KPoint::from_xy(x, y), &glyphs, font, &text, folio.size, false);
     s.end_tagged();
+    flat
 }
 
 /// A class in an element's class attribute.
@@ -466,19 +500,37 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
     let mut groups: Vec<Tags> = sections.iter().map(|_| Tags::default()).collect();
     let mut untexted = 0;
     let cw_px = cw.round() as u32;
+    // IngramSpark's interior: the same pages, replayed from the same recordings in gray.
+    let mut gray = (book.profile == Profile::Paperback && book.x1a.is_some()).then(|| (Document::new_with(crate::x1a::settings()), Shared::gray()));
+    let mut flattened = Flattened::default();
     blitz_paint::set_run_text(true);
     for (p, leaf) in leaves.iter().enumerate() {
         let mut out = pdf.start_page_with(krilla::page::PageSettings::new(page_size));
-        let Leaf::Cut { section, top, bottom, first } = *leaf else { out.finish(); continue };
+        let Leaf::Cut { section, top, bottom, first } = *leaf else {
+            out.finish();
+            if let Some((g, _)) = gray.as_mut() { g.start_page_with(krilla::page::PageSettings::new(page_size)).finish(); }
+            continue;
+        };
         doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: top });
         let mut rec = Recorder::new();
         blitz_paint::paint_scene(&mut rec, &mut doc, 1.0, cw_px, (bottom - top).ceil() as u32 + 1, 0, 0);
+        let numbered = !(first && has_class(&doc, sections[section], "nonumber"));
+        let at = KTransform::from_row(PT_PER_PX, 0.0, 0.0, PT_PER_PX, margin_left(book, p), m.top);
+        if let Some((g, gshared)) = gray.as_mut() {
+            let mut page = g.start_page_with(krilla::page::PageSettings::new(page_size));
+            let mut s = page.surface();
+            s.push_transform(&at);
+            flattened.add(replay(&mut s, &rec, gshared, &|_| false, Some((0.0, bottom - top))).flattened);
+            s.pop();
+            if numbered && let Some(f) = folio_face.as_mut() { flattened.add(folio(&mut s, f, gshared, p + 1, book)); }
+            s.finish();
+            page.finish();
+        }
         let mut s = out.surface();
-        s.push_transform(&KTransform::from_row(PT_PER_PX, 0.0, 0.0, PT_PER_PX, margin_left(book, p), m.top));
-        let replayed = replay(&mut s, rec, &mut shared, &|node| alt_of(&doc, node).is_some(), Some((0.0, bottom - top)));
+        s.push_transform(&at);
+        let replayed = replay(&mut s, &rec, &mut shared, &|node| alt_of(&doc, node).is_some(), Some((0.0, bottom - top)));
         s.pop();
         untexted += replayed.untexted + replayed.misplaced;
-        let numbered = !(first && has_class(&doc, sections[section], "nonumber"));
         if numbered && let Some(f) = folio_face.as_mut() { folio(&mut s, f, &mut shared, p + 1, book); }
         s.finish();
         let Tags { blocks, index, links: link_tags } = &mut groups[section];
@@ -527,10 +579,20 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
         }
         pdf.set_outline(outline);
     }
-    match pdf.finish() {
-        Ok(bytes) => BookOut { pages: leaves.len(), starts, unlinked, pdf: bytes, leaves, bands: columns, untexted, ..Default::default() },
-        Err(e) => fail(failure(&e)),
+    let bytes = match pdf.finish() { Ok(b) => b, Err(e) => return fail(failure(&e)) };
+    let (mut x1a, mut x1a_problems, mut x1a_notes) = (None, Vec::new(), Vec::new());
+    if let (Some((g, _)), Some(date)) = (gray, book.x1a) {
+        let info = crate::x1a::Info { title: book.title, author: book.author, date };
+        match g.finish().map_err(|e| format!("Krilla could not write it: {}", failure(&e))).and_then(|b| crate::x1a::make(&b, &info)) {
+            Ok(b) => {
+                x1a_problems = crate::x1a::check(&b, leaves.len());
+                if x1a_problems.is_empty() { x1a = Some(b); }
+            }
+            Err(e) => x1a_problems.push(e),
+        }
+        x1a_notes = crate::x1a::notes(&flattened);
     }
+    BookOut { pages: leaves.len(), starts, unlinked, pdf: bytes, x1a, x1a_problems, x1a_notes, leaves, bands: columns, untexted, ..Default::default() }
 }
 
 /// The left margin of page `p` (from 0), in points: the inner one on right-hand (odd-numbered)
@@ -544,12 +606,13 @@ pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
     let b = &req.book;
     let book = Book {
         html: frame.text(b.html_blob)?, base: &b.base, lang: &b.lang, title: &b.title, author: &b.author,
-        size: b.size, margins: b.margins, profile: b.profile, numbers: b.numbers,
+        size: b.size, margins: b.margins, profile: b.profile, numbers: b.numbers, x1a: b.x1a.as_ref().map(|x| x.date.as_str()),
     };
     let mut out = paginate(&book);
     let mut w = Writer::default();
     out.pdf_blob = w.place(out.pdf.len());
-    w.finish(&out, std::iter::once(out.pdf.as_slice()))
+    out.x1a_blob = out.x1a.as_ref().map(|x| w.place(x.len()));
+    w.finish(&out, std::iter::once(out.pdf.as_slice()).chain(out.x1a.as_deref()))
 }
 
 #[cfg(test)]
@@ -588,7 +651,7 @@ mod tests {
 
     fn print(html: &str, profile: Profile) -> BookOut {
         let base = std::env::temp_dir();
-        paginate(&Book { html, base: base.to_str().unwrap(), lang: "en", title: "A book", author: "Fox", size: [396.0, 612.0], margins: MARGINS, profile, numbers: true })
+        paginate(&Book { html, base: base.to_str().unwrap(), lang: "en", title: "A book", author: "Fox", size: [396.0, 612.0], margins: MARGINS, profile, numbers: true, x1a: None })
     }
 
     fn words(n: usize, seed: usize) -> String {
