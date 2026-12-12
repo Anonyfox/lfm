@@ -12,6 +12,7 @@ type summary = {
   encoded : int;
   encode_seconds : float;
   hinted : int;
+  sized : int;
   critical : int;
   briefs : Brief.page list;
   lighthouse : (string * Lfm_check.Lighthouse.scores) list;
@@ -26,6 +27,7 @@ let no_work =
     encoded = 0;
     encode_seconds = 0.;
     hinted = 0;
+    sized = 0;
     critical = 0;
     briefs = [];
     lighthouse = [];
@@ -40,6 +42,7 @@ let add a b =
     encoded = a.encoded + b.encoded;
     encode_seconds = a.encode_seconds +. b.encode_seconds;
     hinted = a.hinted + b.hinted;
+    sized = a.sized + b.sized;
     critical = a.critical + b.critical;
     briefs = a.briefs @ b.briefs;
     lighthouse = a.lighthouse @ b.lighthouse;
@@ -83,6 +86,7 @@ let held ~par project =
       encoded = r.images.encoded;
       encode_seconds = r.images.seconds;
       hinted = r.hinted;
+      sized = r.sized;
       critical = r.critical;
       briefs = r.briefs;
       lighthouse = r.lighthouse;

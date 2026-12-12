@@ -38,6 +38,9 @@ type result = {
   hinted : int;
       (** Images given loading hints from where they render (lazy below the first screen, a high
           fetch priority for the phone's largest first image), in the pages verified now. *)
+  sized : int;
+      (** Images given the width and height of the file they show, where that changes no layout
+          ({!Sizes}). *)
   critical : int;
       (** Pages whose blocking stylesheets were split, their first screen's rules inline
           ({!Critical_css}). *)

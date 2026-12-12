@@ -35,6 +35,7 @@ let run ~json (p : Args.parsed) =
        else Printf.sprintf " · encoded %s, %.1f s" (plural s.encoded "image file") s.encode_seconds)
     (* Loading hints lfm wrote, when it wrote any: a repair the report shows. *)
     ^ (if s.hinted = 0 then "" else Printf.sprintf " · hinted %s" (plural s.hinted "image"))
+    ^ (if s.sized = 0 then "" else Printf.sprintf " · sized %s" (plural s.sized "image"))
     ^
     if s.critical = 0 then ""
     else Printf.sprintf " · critical CSS for %s" (plural s.critical "page")
@@ -69,6 +70,7 @@ let run ~json (p : Args.parsed) =
                        ])
                    s.deliverables) );
             ("hinted", `Int s.hinted);
+            ("sized", `Int s.sized);
             ("critical", `Int s.critical);
             ("lighthouse", Lfm_compile.Compile.lighthouse_json s.lighthouse);
           ]

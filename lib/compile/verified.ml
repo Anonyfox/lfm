@@ -16,6 +16,7 @@ type t = {
   style_error : Diagnostic.t list;
   deps : (dep * Digest.t) list;
   hinted : int;
+  sized : int;
   critical : bool;
 }
 
@@ -95,7 +96,8 @@ let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served mis
     let styles, engine =
       Prof.stage "styles" @@ fun () ->
       match
-        Lfm_native.Style.compute ~par ~files ~paths ~sizes ~props:Lfm_check.Styles.names
+        Lfm_native.Style.compute ~par ~files ~paths ~sizes
+          ~props:(Lfm_check.Styles.names @ Sizes.props)
           (List.map (fun (file, (_, input)) -> (file, input)) inputs)
       with
       | Ok docs -> (docs, [])
@@ -105,6 +107,89 @@ let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served mis
               Rule.report Compile_rules.engine ("The style engine failed: " ^ e)
                 ~fix:"Report this to lfm.";
             ] )
+    in
+    (* Files named by their content need no record: the page's bytes name them. What else a page's
+       repairs and checks read is recorded with its result. *)
+    let assets_url = base ^ "/" ^ Output.assets ^ "/" in
+    let deps = List.map (fun (r : Oracle.read) -> (r.page.file, ref [])) reads in
+    let recorder file =
+      let deps = List.assoc file deps in
+      let record dep url v =
+        if not (String.starts_with ~prefix:assets_url url) then deps := (dep, digest v) :: !deps;
+        v
+      in
+      ( (fun url -> record (Asset url) url (asset url)),
+        fun url -> record (Shipped url) url (shipped url) )
+    in
+    (* Image dimensions ({!Sizes}): decided from the page as styled, written, and the page styled
+       again, so the load the metrics simulate is the one that ships. The layout is the same; a
+       page the engine fails on the second time ships as it was. *)
+    let reads, styles, sized =
+      Prof.stage "sizes" @@ fun () ->
+      let decided =
+        Lfm_par.map par
+          (fun (r : Oracle.read) ->
+            match List.assoc_opt r.page.file styles with
+            | Some (Ok d) ->
+                let asset', shipped' = recorder r.page.file in
+                let t =
+                  Sizes.decide ~shipped:shipped'
+                    (Lfm_check.Ctx.make (page r (Some d) ~asset:asset' ~shipped:shipped'))
+                in
+                if t = Sizes.none then None
+                else
+                  let tree = Sizes.apply t r.page.tree in
+                  let plain = List.exists (located r.page.file) compaction in
+                  Some
+                    ( r.page.file,
+                      ( {
+                          r with
+                          page =
+                            {
+                              r.page with
+                              tree;
+                              bytes = (if plain then Html.to_string tree else Html.compact tree);
+                            };
+                          browser = Sizes.apply t r.browser;
+                        },
+                        t ) )
+            | _ -> None)
+          reads
+        |> List.filter_map Fun.id
+      in
+      if decided = [] then (reads, styles, [])
+      else
+        let again =
+          match
+            Lfm_native.Style.compute ~par ~files ~paths ~sizes
+              ~props:(Lfm_check.Styles.names @ Sizes.props)
+              (List.filter_map
+                 (fun (file, ((r : Oracle.read), _)) ->
+                   Option.map
+                     (fun (_, (input : Lfm_native.Style.input)) ->
+                       (file, { input with html = r.page.bytes }))
+                     (List.assoc_opt file inputs))
+                 decided)
+          with
+          | Ok docs -> List.filter_map (function f, Ok d -> Some (f, d) | _, Error _ -> None) docs
+          | Error _ -> []
+        in
+        let done_ file =
+          match (List.assoc_opt file decided, List.assoc_opt file again) with
+          | Some (r, t), Some d -> Some (r, t, d)
+          | _ -> None
+        in
+        ( List.map
+            (fun (r : Oracle.read) ->
+              match done_ r.page.file with Some (r, _, _) -> r | None -> r)
+            reads,
+          List.map
+            (fun (file, s) ->
+              match done_ file with Some (_, _, d) -> (file, Ok d) | None -> (file, s))
+            styles,
+          List.filter_map
+            (fun (file, _) -> Option.map (fun (_, t, _) -> (file, t)) (done_ file))
+            decided )
     in
     (* Critical CSS: each split page rewritten, read again as a browser reads it, and its model
        realigned with the elements the rewrite inserted; a page the browser reads otherwise than
@@ -158,20 +243,13 @@ let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served mis
               if List.mem_assoc r.page.file done_ then None else Some r.page.file)
             split )
     in
-    (* Files named by their content need no record: the page's bytes name them. *)
-    let assets_url = base ^ "/" ^ Output.assets ^ "/" in
     let checked =
       Prof.stage "check" @@ fun () ->
       Lfm_par.map par
         (fun (r : Oracle.read) ->
           let file = r.page.file in
-          let deps = ref [] in
-          let record dep url v =
-            if not (String.starts_with ~prefix:assets_url url) then deps := (dep, digest v) :: !deps;
-            v
-          in
-          let asset' url = record (Asset url) url (asset url)
-          and shipped' url = record (Shipped url) url (shipped url) in
+          let deps = List.assoc file deps in
+          let asset', shipped' = recorder file in
           let style, style_error =
             match List.assoc_opt file styles with
             | Some (Ok d) -> (Some d, Compile_rules.metrics_failed file d)
@@ -233,6 +311,7 @@ let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served mis
             style,
             {
               hinted = Hints.count hints;
+              sized = Option.fold ~none:0 ~some:Sizes.count (List.assoc_opt file sized);
               critical = List.mem file critical;
               bytes = r.page.bytes;
               repairs = List.filter (located file) repairs;
