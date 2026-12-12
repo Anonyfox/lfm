@@ -11,7 +11,8 @@ type deliverable = {
   kind : string;  (** [printable] *)
   name : string;
   editions : (string * int) list;
-      (** Each edition's label with its page count; none when its template could not render. *)
+      (** A printable's editions with their page counts (none when its template could not render);
+          a book's chapters written and planned. *)
   folder : string option;
       (** Where its files land on publish: the download folder in the output, or its package in the
           distribution; [None] when it made none. *)

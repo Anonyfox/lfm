@@ -23,8 +23,17 @@ let crc32 s =
 (* 2020-01-01 00:00 in DOS time: every archive of the same files is the same bytes. *)
 let dos_date = ((2020 - 1980) lsl 9) lor (1 lsl 5) lor 1
 
-let store files =
-  let files = List.sort_uniq (fun (a, _) (b, _) -> compare a b) files in
+let ordered files =
+  let seen = Hashtbl.create 64 in
+  let files =
+    List.filter
+      (fun (n, _) ->
+        if Hashtbl.mem seen n then false
+        else (
+          Hashtbl.replace seen n ();
+          true))
+      files
+  in
   let b = Buffer.create 4096 in
   let u16 n = Buffer.add_uint16_le b n and u32 n = Buffer.add_int32_le b n in
   let central = Buffer.create 1024 in
@@ -52,6 +61,15 @@ let store files =
   u16 0;
   Buffer.contents b
 [@@ocamlformat "disable"]
+
+let store files = ordered (List.sort_uniq (fun (a, _) (b, _) -> compare a b) files)
+
+let%test "ordered keeps the order given, the first of a repeated name" =
+  let z =
+    ordered
+      [ ("mimetype", "application/epub+zip"); ("META-INF/container.xml", "x"); ("mimetype", "y") ]
+  in
+  String.sub z 30 8 = "mimetype" && Option.is_none (Lfm_base.Text.find ~from:40 z "mimetypey")
 
 let%test "CRC-32 as zip computes it" = crc32 "123456789" = 0xCBF43926l
 

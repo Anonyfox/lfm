@@ -11,6 +11,7 @@ type state = {
   written : int;
   complete : bool;
   measures : (int * Lfm_lang.Reader.measure list) list;
+  epub : (string * string) option;
 }
 
 let read dir f = Fs.read (Filename.concat dir f)
@@ -44,10 +45,104 @@ let load ?known ~dir ~shown () =
       in
       Some (concept, plan, findings @ missing @ ledger_findings, texts, ledger)
 
-let check ?par ?known ~lang ~dir ~shown () =
+(* A file name from a title: lowercase letters and digits joined by dashes. *)
+let slug title =
+  let b = Buffer.create 32 in
+  let dash = ref false in
+  String.iter
+    (fun c ->
+      match Char.lowercase_ascii c with
+      | ('a' .. 'z' | '0' .. '9') as c ->
+          if !dash && Buffer.length b > 0 then Buffer.add_char b '-';
+          dash := false;
+          Buffer.add_char b c
+      | _ -> dash := true)
+    ( Lfm_lang.Freq.normalise title |> fun t ->
+      Text.replace_all t ~sub:"\xc3\xa4" ~by:"ae" |> fun t ->
+      Text.replace_all t ~sub:"\xc3\xb6" ~by:"oe" |> fun t ->
+      Text.replace_all t ~sub:"\xc3\xbc" ~by:"ue" );
+  if Buffer.length b = 0 then "book" else Buffer.contents b
+
+(* The newest source file's time, as dcterms:modified: the same files give the same book. *)
+let modified dir files =
+  let t =
+    List.fold_left
+      (fun acc f ->
+        try max acc (Unix.stat (Filename.concat dir f)).st_mtime with Unix.Unix_error _ -> acc)
+      0. files
+  in
+  let tm = Unix.gmtime t in
+  Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (tm.tm_year + 1900) (tm.tm_mon + 1) tm.tm_mday
+    tm.tm_hour tm.tm_min tm.tm_sec
+
+let images dir =
+  let d = Filename.concat dir "images" in
+  match Sys.readdir d with
+  | names ->
+      List.sort compare (Array.to_list names)
+      |> List.filter_map (fun n ->
+          if n.[0] = '.' then None else Option.map (fun b -> (n, b)) (Fs.read (Filename.concat d n)))
+  | exception Sys_error _ -> []
+
+let build ~lang ~author ~publisher ~dir ~shown (plan : Plan.t) (texts : Chapters.text list) complete
+    =
+  let parts =
+    List.map
+      (fun (t : Chapters.text) ->
+        let m = Markdown.render ~lang t.source in
+        {
+          Epub.title = (if m.title = "" then t.row.title else m.title);
+          body = m.body;
+          kind = `Chapter t.row.n;
+        })
+      texts
+  in
+  let imgs = images dir in
+  let cover =
+    List.find_map
+      (fun (n, _) -> if Filename.remove_extension n = "cover" then Some n else None)
+      imgs
+  in
+  let input =
+    {
+      Epub.lang;
+      title = plan.title;
+      subtitle = plan.subtitle;
+      author;
+      publisher;
+      isbn = None;
+      description = Option.value (List.assoc_opt "Promise" plan.sections) ~default:"";
+      modified = modified dir (Plan.file :: List.map (fun (t : Chapters.text) -> t.row.file) texts);
+      parts;
+      images = imgs;
+      cover;
+      css = Option.value (Fs.read (Filename.concat dir "book.css")) ~default:"";
+    }
+  in
+  match Epub.write input with
+  | Ok bytes -> (Some ((slug plan.title ^ if complete then "" else "-preview") ^ ".epub", bytes), [])
+  | Error problems ->
+      ( None,
+        List.map
+          (fun p ->
+            Rule.at Book_rules.epub
+              (shown ^ "/" ^ Plan.file)
+              ~line:1 p ~fix:"Fix the chapter it names, then compile again.")
+          problems )
+
+let check ?par ?known ?(author = "") ?(publisher = "") ~lang ~dir ~shown () =
   match load ?known ~dir ~shown () with
   | None ->
-      { dir; plan = None; findings = []; next = None; written = 0; complete = false; measures = [] }
+      {
+        dir;
+        plan = None;
+        findings = [];
+        next = None;
+        written = 0;
+        complete = false;
+        measures = [];
+        epub = None;
+      }
   | Some (concept, plan, findings, texts, ledger) ->
       let lang = Option.value plan.language ~default:lang in
       let r = Chapters.check ?par ~lang ~plan ~concept ~known:(Ledger.names ledger) texts in
@@ -76,10 +171,17 @@ let check ?par ?known ~lang ~dir ~shown () =
             ]
         | _ -> []
       in
+      let all = findings @ sample @ r.findings @ ledger_findings in
+      let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) all in
+      let epub, epub_findings =
+        if errors || texts = [] then (None, [])
+        else build ~lang ~author ~publisher ~dir ~shown plan texts complete
+      in
       {
         dir;
         plan = Some plan;
-        findings = findings @ sample @ r.findings @ ledger_findings;
+        epub;
+        findings = all @ epub_findings;
         next = List.find_opt (fun (r : Plan.row) -> r.status = Plan.Planned) plan.chapters;
         written = List.length texts;
         complete;

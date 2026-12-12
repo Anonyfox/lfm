@@ -9,6 +9,8 @@
   lfm_concept
   lfm_research
   lfm_par
+  lfm_deliver
+  unix
   fennec_hunt_prop
   lfm_testkit)
  (inline_tests

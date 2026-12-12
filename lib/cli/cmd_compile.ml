@@ -154,10 +154,14 @@ let run ~json (p : Args.parsed) =
     List.map
       (fun ({ kind; name; editions; folder; step = _ } : Lfm_compile.Build.deliverable) ->
         Printf.sprintf "%s  %s%s%s" kind name
-          (String.concat ""
-             (List.map
-                (fun (label, pages) -> Printf.sprintf " · %s %s" label (plural pages "page"))
-                editions))
+          (match (kind, editions) with
+          | "book", [ (_, written); (_, total) ] ->
+              Printf.sprintf " · %d of %d chapters written" written total
+          | _ ->
+              String.concat ""
+                (List.map
+                   (fun (label, pages) -> Printf.sprintf " · %s %s" label (plural pages "page"))
+                   editions))
           (match folder with Some f -> " · " ^ Render.relative f ^ "/" | None -> ""))
       s.deliverables
   in

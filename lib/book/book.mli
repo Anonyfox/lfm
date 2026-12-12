@@ -12,17 +12,23 @@ type state = {
   written : int;
   complete : bool;  (** Every row is written. *)
   measures : (int * Lfm_lang.Reader.measure list) list;
+  epub : (string * string) option;
+      (** Its EPUB's file name and bytes, when the book has no errors: the whole book once every
+          chapter is written, a preview of the written ones before. *)
 }
 
 val check :
   ?par:Lfm_par.t ->
   ?known:(Lfm_research.Research.Id.t -> bool) ->
+  ?author:string ->
+  ?publisher:string ->
   lang:string ->
   dir:string ->
   shown:string ->
   unit ->
   state
-(** [dir] is the book folder on disk; findings name files as [shown]/<file>. *)
+(** [dir] is the book folder on disk; findings name files as [shown]/<file>. [author] and
+    [publisher] go into the EPUB. *)
 
 val packet : lang:string -> dir:string -> ?row:int -> unit -> (string, string) result
 (** The context packet for the next chapter (or chapter [row]): everything the writer needs, in the

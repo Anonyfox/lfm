@@ -71,3 +71,10 @@ let ledger =
        mentions, a thread is closed that was never opened, or, at the end, a thread is still open \
        without being marked open on purpose. The ledger is the book's memory between chapters; a \
        wrong one makes the next chapter contradict the last."
+
+let epub =
+  Rule.define "book.epub" "The EPUB stores accept is built."
+    ~help:
+      "Errors when the book's EPUB would fail the checks stores run (EPUBCheck): an image a \
+       chapter shows is not in images/, a link points at no chapter, a footnote has no definition, \
+       an id repeats. Apple, Kobo and Google refuse such files. Fix the chapter named."

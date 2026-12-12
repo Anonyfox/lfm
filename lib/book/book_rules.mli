@@ -9,3 +9,4 @@ val bleed : Lfm_base.Rule.t
 val reader : Lfm_base.Rule.t
 val sources : Lfm_base.Rule.t
 val ledger : Lfm_base.Rule.t
+val epub : Lfm_base.Rule.t

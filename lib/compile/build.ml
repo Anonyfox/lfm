@@ -315,7 +315,24 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               else
                 let lang = Option.value ~default:"en" (Hashtbl.find_opt langs p.path) in
                 let lang = if String.length lang > 2 then String.sub lang 0 2 else lang in
-                Some (Lfm_book.Book.check ~par ~lang ~dir ~shown:dir ()))
+                let cfg = List.find_opt (fun (l : Model.page_in) -> l.page.path = p.path) loaded in
+                let str keys =
+                  match Option.bind cfg (fun (l : Model.page_in) -> Config.get l.config keys) with
+                  | Some { value = String s; _ } -> Some s
+                  | _ -> None
+                in
+                let state =
+                  Lfm_book.Book.check ~par
+                    ?author:(str [ "deliverables"; "book"; "author" ])
+                    ?publisher:(str [ "seller"; "name" ])
+                    ~lang ~dir ~shown:dir ()
+                in
+                let distribution =
+                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
+                  | [] -> "book"
+                  | segs -> String.concat "/" segs ^ "/book"
+                in
+                Some (state, distribution))
             model.pages)
   in
   (* ── Printables: every edition rendered, its pages numbered (rewrite/printable.md) ── *)
@@ -633,6 +650,12 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       (fun (_, _, (s : Lfm_printable.Sell.t)) ->
         List.map (fun (path, b) -> { Output.path; body = Bytes b }) s.distribution)
       printables
+    @ List.filter_map
+        (fun ((b : Lfm_book.Book.state), distribution) ->
+          Option.map
+            (fun (name, bytes) -> { Output.path = distribution ^ "/" ^ name; body = Bytes bytes })
+            b.epub)
+        books
   in
   (* ── commerce.secrets: in every config value and every text file that ships ── *)
   let secrets =
@@ -674,7 +697,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           })
         printables
       @ List.filter_map
-          (fun (b : Lfm_book.Book.state) ->
+          (fun ((b : Lfm_book.Book.state), distribution) ->
             Option.map
               (fun (plan : Lfm_book.Plan.t) ->
                 {
@@ -685,7 +708,10 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       ("chapters written", b.written);
                       ("chapters planned", List.length plan.chapters);
                     ];
-                  folder = None;
+                  folder =
+                    Option.map
+                      (fun _ -> Filename.concat (distribution_dir project) distribution)
+                      b.epub;
                   step =
                     Option.map
                       (fun (r : Lfm_book.Plan.row) ->
@@ -718,7 +744,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             (fun (_, (t : Lfm_printable.Deliverable.t), (s : Lfm_printable.Sell.t)) ->
               t.findings @ s.findings)
             printables;
-          List.concat_map (fun (b : Lfm_book.Book.state) -> b.findings) books;
+          List.concat_map (fun ((b : Lfm_book.Book.state), _) -> b.findings) books;
           link_findings;
           repairs;
           compaction;

@@ -1,0 +1,385 @@
+open Lfm_base
+
+type part = { title : string; body : string; kind : [ `Chapter of int | `Front | `Back ] }
+
+type input = {
+  lang : string;
+  title : string;
+  subtitle : string;
+  author : string;
+  publisher : string;
+  isbn : string option;
+  description : string;
+  modified : string;
+  parts : part list;
+  images : (string * string) list;
+  cover : string option;
+  css : string;
+}
+
+let esc = Markdown.escape
+let chapter_file n = Printf.sprintf "ch%02d.xhtml" n
+
+let file_of i (p : part) =
+  match p.kind with
+  | `Chapter n -> chapter_file n
+  | `Front | `Back -> Printf.sprintf "matter%02d.xhtml" (i + 1)
+
+let words = function
+  | "de" -> ("Kapitel", "Inhalt", "Titelseite", "Beginn")
+  | "fr" -> ("Chapitre", "Sommaire", "Page de titre", "Début")
+  | "es" -> ("Capítulo", "Índice", "Portada", "Inicio")
+  | "it" -> ("Capitolo", "Indice", "Frontespizio", "Inizio")
+  | "nl" -> ("Hoofdstuk", "Inhoud", "Titelpagina", "Begin")
+  | "pt" -> ("Capítulo", "Sumário", "Folha de rosto", "Início")
+  | "pl" -> ("Rozdział", "Spis treści", "Strona tytułowa", "Początek")
+  | _ -> ("Chapter", "Contents", "Title page", "Start")
+
+let base_css =
+  "body{margin:0 5%;line-height:1.5;font-family:serif;hyphens:auto;-webkit-hyphens:auto}\n\
+   h1{font-size:1.6em;margin:3em 0 2em;text-align:center;line-height:1.25}\n\
+   h1 \
+   .label{display:block;font-size:.6em;font-weight:normal;letter-spacing:.08em;margin-bottom:.6em}\n\
+   p{margin:0;text-indent:1.2em;text-align:justify}h1+p,hr+p,h2+p,h3+p,figure+p,blockquote+p,ul+p,ol+p{text-indent:0}\n\
+   hr.scene{border:0;margin:1.2em 0;text-align:center}hr.scene:after{content:\"*\";}\n\
+   figure{margin:1.5em 0;text-align:center}figure img{max-width:100%;max-height:75vh}\n\
+   blockquote{margin:1em 1.5em;font-style:italic}.footnotes{margin-top:2em;font-size:.85em}\n\
+   .title{text-align:center;margin-top:30%}.title h1{margin:0 0 .5em}.title \
+   p{text-indent:0;text-align:center}\n"
+
+let xhtml ~lang ~title ~body =
+  Printf.sprintf
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+     <!DOCTYPE html>\n\
+     <html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" \
+     xml:lang=\"%s\" lang=\"%s\">\n\
+     <head>\n\
+     <meta charset=\"UTF-8\"/>\n\
+     <title>%s</title>\n\
+     <link rel=\"stylesheet\" type=\"text/css\" href=\"../css/book.css\"/>\n\
+     </head>\n\
+     <body>\n\
+     %s</body>\n\
+     </html>\n"
+    lang lang (esc title) body
+
+let media name =
+  match String.lowercase_ascii (Filename.extension name) with
+  | ".jpg" | ".jpeg" -> "image/jpeg"
+  | ".png" -> "image/png"
+  | ".webp" -> "image/webp"
+  | ".svg" -> "image/svg+xml"
+  | ".gif" -> "image/gif"
+  | _ -> "application/octet-stream"
+
+(* A stable identifier: the same title and author give the same book. *)
+let uuid title author =
+  let h = Digest.to_hex (Digest.string ("lfm-book\x00" ^ title ^ "\x00" ^ author)) in
+  Printf.sprintf "%s-%s-5%s-a%s-%s" (String.sub h 0 8) (String.sub h 8 4) (String.sub h 13 3)
+    (String.sub h 17 3) (String.sub h 20 12)
+
+let ids_in body =
+  let rec go i acc =
+    match Text.find ~from:i body " id=\"" with
+    | None -> acc
+    | Some j -> (
+        let s = j + 5 in
+        match String.index_from_opt body s '"' with
+        | Some e -> go e (String.sub body s (e - s) :: acc)
+        | None -> acc)
+  in
+  go 0 []
+
+let attrs name body =
+  let key = " " ^ name ^ "=\"" in
+  let rec go i acc =
+    match Text.find ~from:i body key with
+    | None -> List.rev acc
+    | Some j -> (
+        let s = j + String.length key in
+        match String.index_from_opt body s '"' with
+        | Some e -> go e (String.sub body s (e - s) :: acc)
+        | None -> List.rev acc)
+  in
+  go 0 []
+
+let write (t : input) =
+  let label, contents, title_page, start = words t.lang in
+  let files = List.mapi (fun i p -> (file_of i p, p)) t.parts in
+  (* Links to chapter Markdown become links to their XHTML. *)
+  let rewrite body =
+    List.fold_left
+      (fun body (f, (p : part)) ->
+        match p.kind with
+        | `Chapter n ->
+            let md = Printf.sprintf "href=\"%02d.md" n in
+            Text.replace_all body ~sub:md ~by:("href=\"" ^ f)
+        | _ -> body)
+      body files
+  in
+  let parts =
+    List.map
+      (fun (f, (p : part)) ->
+        let head =
+          match p.kind with
+          | `Chapter n ->
+              Printf.sprintf "<h1 id=\"title\"><span class=\"label\">%s %d</span>%s</h1>\n"
+                (esc label) n (esc p.title)
+          | `Front | `Back -> Printf.sprintf "<h1 id=\"title\">%s</h1>\n" (esc p.title)
+        in
+        let typ =
+          match p.kind with
+          | `Chapter _ -> "chapter"
+          | `Front -> "frontmatter"
+          | `Back -> "backmatter"
+        in
+        let body =
+          Printf.sprintf "<section epub:type=\"%s\" aria-labelledby=\"title\">\n%s%s</section>\n"
+            typ head (rewrite p.body)
+        in
+        (f, p, body))
+      files
+  in
+  (* The checks a store's EPUBCheck would make. *)
+  let problems = ref [] in
+  let problem s = problems := s :: !problems in
+  let image_names = List.map fst t.images in
+  List.iter
+    (fun (f, _, body) ->
+      List.iter
+        (fun src ->
+          if
+            not
+              (List.mem (Filename.basename src) image_names
+              && String.starts_with ~prefix:"../images/" src)
+          then problem (Printf.sprintf "%s shows %s, which is not in the book's images/." f src))
+        (attrs "src" body);
+      let ids = ids_in body in
+      List.iter
+        (fun href ->
+          if String.starts_with ~prefix:"#" href then (
+            if not (List.mem (String.sub href 1 (String.length href - 1)) ids) then
+              problem (Printf.sprintf "%s links to %s, which it does not define." f href))
+          else if Filename.check_suffix href ".md" then
+            problem (Printf.sprintf "%s links to %s, which is not a chapter of the book." f href)
+          else if
+            not
+              (String.contains href ':'
+              || List.exists (fun (g, _, _) -> String.starts_with ~prefix:g href) parts)
+          then problem (Printf.sprintf "%s links to %s, which the book does not contain." f href))
+        (attrs "href" body);
+      let sorted = List.sort compare ids in
+      let rec dup = function
+        | a :: (b :: _ as r) ->
+            if a = b then problem (Printf.sprintf "%s defines the id %s twice." f a);
+            dup r
+        | _ -> ()
+      in
+      dup sorted)
+    parts;
+  (match t.cover with
+  | Some c when not (List.mem c image_names) ->
+      problem (Printf.sprintf "The cover %s is not in images/." c)
+  | _ -> ());
+  if t.parts = [] then problem "The book has no chapters.";
+  match !problems with
+  | _ :: _ as ps -> Error (List.rev ps)
+  | [] ->
+      let id = uuid t.title t.author in
+      let title_xhtml =
+        xhtml ~lang:t.lang ~title:t.title
+          ~body:
+            (Printf.sprintf
+               "<section epub:type=\"titlepage\" class=\"title\" aria-label=\"%s\">\n\
+                <h1>%s</h1>\n\
+                %s<p>%s</p>\n\
+                %s</section>\n"
+               (esc title_page) (esc t.title)
+               (if t.subtitle = "" then "" else Printf.sprintf "<p>%s</p>\n" (esc t.subtitle))
+               (esc t.author)
+               (if t.publisher = "" then "" else Printf.sprintf "<p>%s</p>\n" (esc t.publisher)))
+      in
+      let first = match parts with (f, _, _) :: _ -> f | [] -> "title.xhtml" in
+      let nav =
+        xhtml ~lang:t.lang ~title:contents
+          ~body:
+            (Printf.sprintf
+               "<nav epub:type=\"toc\" id=\"toc\" role=\"doc-toc\">\n\
+                <h1>%s</h1>\n\
+                <ol>\n\
+                %s</ol>\n\
+                </nav>\n\
+                <nav epub:type=\"landmarks\" hidden=\"hidden\">\n\
+                <ol>\n\
+                <li><a epub:type=\"titlepage\" href=\"title.xhtml\">%s</a></li>\n\
+                <li><a epub:type=\"bodymatter\" href=\"%s\">%s</a></li>\n\
+                </ol>\n\
+                </nav>\n"
+               (esc contents)
+               (String.concat ""
+                  (List.map
+                     (fun (f, (p : part), _) ->
+                       match p.kind with
+                       | `Chapter n ->
+                           Printf.sprintf "<li><a href=\"%s\">%s %d: %s</a></li>\n" f (esc label) n
+                             (esc p.title)
+                       | _ -> Printf.sprintf "<li><a href=\"%s\">%s</a></li>\n" f (esc p.title))
+                     parts))
+               (esc title_page) first (esc start))
+      in
+      let manifest =
+        String.concat ""
+          ([
+             "<item id=\"nav\" href=\"text/nav.xhtml\" media-type=\"application/xhtml+xml\" \
+              properties=\"nav\"/>\n";
+             "<item id=\"css\" href=\"css/book.css\" media-type=\"text/css\"/>\n";
+             "<item id=\"title\" href=\"text/title.xhtml\" media-type=\"application/xhtml+xml\"/>\n";
+           ]
+          @ List.mapi
+              (fun i (f, _, _) ->
+                Printf.sprintf
+                  "<item id=\"p%d\" href=\"text/%s\" media-type=\"application/xhtml+xml\"/>\n" i f)
+              parts
+          @ List.mapi
+              (fun i (n, _) ->
+                Printf.sprintf "<item id=\"img%d\" href=\"images/%s\" media-type=\"%s\"%s/>\n" i
+                  (esc n) (media n)
+                  (if Some n = t.cover then " properties=\"cover-image\"" else ""))
+              t.images)
+      in
+      let spine =
+        "<itemref idref=\"title\"/>\n<itemref idref=\"nav\"/>\n"
+        ^ String.concat ""
+            (List.mapi (fun i _ -> Printf.sprintf "<itemref idref=\"p%d\"/>\n" i) parts)
+      in
+      let opf =
+        Printf.sprintf
+          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+           <package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \
+           unique-identifier=\"id\" xml:lang=\"%s\">\n\
+           <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n\
+           <dc:identifier id=\"id\">%s</dc:identifier>\n\
+           <dc:title>%s</dc:title>\n\
+           <dc:language>%s</dc:language>\n\
+           <dc:creator>%s</dc:creator>\n\
+           %s%s%s<meta property=\"dcterms:modified\">%s</meta>\n\
+           <meta property=\"schema:accessMode\">textual</meta>\n\
+           <meta property=\"schema:accessModeSufficient\">textual</meta>\n\
+           <meta property=\"schema:accessibilityFeature\">tableOfContents</meta>\n\
+           <meta property=\"schema:accessibilityFeature\">readingOrder</meta>\n\
+           <meta property=\"schema:accessibilityFeature\">structuralNavigation</meta>\n\
+           <meta property=\"schema:accessibilityHazard\">none</meta>\n\
+           <meta property=\"schema:accessibilitySummary\">%s</meta>\n\
+           <link rel=\"dcterms:conformsTo\" \
+           href=\"http://www.idpf.org/epub/a11y/accessibility-epub33.html#wcag-aa\"/>\n\
+           %s</metadata>\n\
+           <manifest>\n\
+           %s</manifest>\n\
+           <spine>\n\
+           %s</spine>\n\
+           </package>\n"
+          t.lang
+          (match t.isbn with Some i -> "urn:isbn:" ^ esc i | None -> "urn:uuid:" ^ id)
+          (esc t.title) t.lang (esc t.author)
+          (if t.publisher = "" then ""
+           else Printf.sprintf "<dc:publisher>%s</dc:publisher>\n" (esc t.publisher))
+          (if t.description = "" then ""
+           else Printf.sprintf "<dc:description>%s</dc:description>\n" (esc t.description))
+          (match t.isbn with Some _ -> "" | None -> "")
+          t.modified
+          "Text in reading order with a navigable table of contents and headings; images carry \
+           text alternatives."
+          (match t.cover with
+          | Some c ->
+              Printf.sprintf "<meta name=\"cover\" content=\"img%d\"/>\n"
+                (let rec idx i = function
+                   | [] -> 0
+                   | (n, _) :: r -> if n = c then i else idx (i + 1) r
+                 in
+                 idx 0 t.images)
+          | None -> "")
+          manifest spine
+      in
+      let container =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n\
+         <rootfiles>\n\
+         <rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\n\
+         </rootfiles>\n\
+         </container>\n"
+      in
+      Ok
+        (Lfm_deliver.Zip.ordered
+           ([
+              ("mimetype", "application/epub+zip");
+              ("META-INF/container.xml", container);
+              ("OEBPS/content.opf", opf);
+              ("OEBPS/css/book.css", base_css ^ t.css);
+              ("OEBPS/text/nav.xhtml", nav);
+              ("OEBPS/text/title.xhtml", title_xhtml);
+            ]
+           @ List.map
+               (fun (f, (p : part), body) ->
+                 ("OEBPS/text/" ^ f, xhtml ~lang:t.lang ~title:p.title ~body))
+               parts
+           @ List.map (fun (n, data) -> ("OEBPS/images/" ^ n, data)) t.images))
+
+(* ── Tests ── *)
+
+let%fixture book ?(images = []) parts =
+  {
+    lang = "de";
+    title = "Die Probe & mehr";
+    subtitle = "Ein Test";
+    author = "A. Autorin";
+    publisher = "";
+    isbn = None;
+    description = "Kurz.";
+    modified = "2026-12-12T00:00:00Z";
+    css = "";
+    images;
+    cover = None;
+    parts =
+      List.mapi
+        (fun i src ->
+          let m = Markdown.render ~lang:"de" src in
+          { title = m.title; body = m.body; kind = `Chapter (i + 1) })
+        parts;
+  }
+
+let%test
+    "an EPUB: mimetype first and stored, every XHTML well-formed, the same bytes twice [budget \
+     400ms: unzip and xmllint processes]" =
+  let b =
+    book
+      ~images:[ ("map.png", "\x89PNG") ]
+      [
+        "# Eins\n\n\
+         \"Ja\", sagte sie[^1]. Weiter in [zwei](02.md).\n\n\
+         ![Karte](../images/map.png)\n\n\
+         [^1]: Fußnote.";
+        "# Zwei\n\nEnde & aus.";
+      ]
+  in
+  match (write b, write b) with
+  | Ok z, Ok z' ->
+      z = z'
+      && String.sub z 30 28 = "mimetypeapplication/epub+zip"
+      && Lfm_testkit.with_temp_dir "epub" (fun d ->
+          let f = Filename.concat d "b.epub" in
+          Fs.write_atomic f z;
+          Sys.command (Printf.sprintf "cd %s && unzip -q b.epub -d x" (Filename.quote d)) = 0
+          && Sys.command
+               (Printf.sprintf
+                  "xmllint --noout %s/x/OEBPS/text/*.xhtml %s/x/OEBPS/content.opf 2>/dev/null"
+                  (Filename.quote d) (Filename.quote d))
+             = 0)
+  | _ -> false
+
+let%test "a missing image, a link to no chapter and a dangling footnote are problems, not a file" =
+  match write (book [ "# Eins\n\n![x](../images/none.png) [drei](03.md) und[^9]." ]) with
+  | Ok _ -> false
+  | Error ps ->
+      List.exists (fun p -> Text.contains p "none.png") ps
+      && List.exists (fun p -> Text.contains p "03.md") ps
+      && List.exists (fun p -> Text.contains p "#fn-9") ps
