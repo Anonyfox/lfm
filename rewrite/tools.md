@@ -1,4 +1,4 @@
-# `lfm tools`: single jobs on any page or text — Draft (2026-12-09)
+# `lfm tools`: single jobs on any page or text — Built (decided 2026-12-09)
 
 The engines lfm built for its own checks answer questions people usually start a browser for:
 Lighthouse scores, critical CSS, screenshots, whether prose reads as generated. They work on any page
@@ -6,7 +6,8 @@ or text, in milliseconds, without Chrome or a network service. This spec puts th
 top-level command, so the main flow (`init`, `compile`, `check`, `dev`) stays as small as C5 asks.
 Each tool does one job end to end.
 
-This is a draft to iterate on. Once decided, it folds into design.md section 7 (CLI).
+Status: built. Decided 2026-12-09 with seven tools; `read` (the reader model) joined on 2026-12-12, so
+there are eight (`lib/cli/spec.ml`). design.md section 7 lists the command; this file stays its spec.
 
 ## 1. Why a battery, and why only these tools
 
@@ -129,7 +130,7 @@ input. A page's scripts run without network access, so analytics never fire.
 
 **Help.**
 
-- `lfm tools` lists the seven tools, one line each, plus one example.
+- `lfm tools` lists the eight tools, one line each, plus one example.
 - `lfm tools <tool> --help` gives the usage, the flags and two or three real examples.
 - The root guide (`lfm`) gains one line for `lfm tools` and nothing more, so the main flow's tokens do
   not grow.
@@ -480,9 +481,10 @@ lfm tools inspect page.html
   - the `tools` spec in the CLI's argument data, so help and usage errors are generated as for every
     command;
   - the payload versus report output split (section 4);
-  - an input resolver shared by the seven tools (file, folder, URL, stdin with `--base`);
+  - an input resolver shared by the tools (file, folder, URL, stdin with `--base`);
   - `--json` schemas with golden tests.
-- **Order, by demand and readiness**: `score`, `critical`, `slop`, `shot`, `images`, `icons`, `inspect`.
+- **Order, by demand and readiness**: `score`, `critical`, `slop`, `shot`, `images`, `icons`, `inspect`;
+  `read` came last, with the reader model (2026-12-12).
 - **Budgets**:
   - one page: `score`, `critical` and `inspect` under 50 ms after the fetch (`inspect` takes 5 to
     15 ms), `slop` under 10 ms;
@@ -493,7 +495,7 @@ lfm tools inspect page.html
 ## 7. Open questions
 
 1. The umbrella name is decided (2026-12-09): `lfm tools`.
-2. The battery is decided (2026-12-09): seven tools.
+2. The battery is decided (2026-12-09): seven tools, eight since `read` (2026-12-12).
    - `inspect` stays: agents are a main audience and have no other way to see a layout, so their
      demand counts without search demand.
    - `images` and `icons` stay apart: a responsive photo set and a favicon set are different jobs, with

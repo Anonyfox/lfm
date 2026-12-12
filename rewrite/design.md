@@ -1430,7 +1430,9 @@ headless and has no JavaScript, so it shows the page without JS: the baseline ev
   - Each gap is closed, either upstream in Blitz (open source, MIT/Apache) or in our own layer.
   - Until a gap is closed, findings in an affected subtree say plainly that the area is unverified, under
     a rule that names the gap. They are never silently passed and never reported as page bugs.
-  - The open gaps are tracked in the spike results (6.5, The gate).
+  - The open gaps are listed in step 6, slice 5 ("Named, until closed"), and in the code: `Frames.gap`
+    (`lib/check/frames.ml`) marks them and `layout.unverified`'s help (`lib/check/layout_rules.ml`)
+    names them.
 
 #### Tier 3: JavaScript, in-process, in every build
 
@@ -1590,8 +1592,9 @@ Further results:
     layouts instead of 74 and 4): exactly the signal the reduced-motion rule needs, without a browser.
   - The gaps the pages hit were `document.referrer`, reflected attributes (`value`, `checked`…), `URL`,
     `URLSearchParams` and `console`; quickjs-ng has no `URL` and no `Intl` (horizon uses `Intl`). The
-    product binds `URL` to the `url` crate and `Intl` to ICU4X (already linked, section 10); every API a
-    page uses and lfm lacks is reported as unverified (6.5), never silently skipped.
+    product binds `URL` to the `url` crate; `Intl` is part of the JS prelude (`native/rust/src/script.js`:
+    numbers, currencies, dates and lists for the common locales), not bound to ICU4X. Every API a page
+    uses and lfm lacks is reported as unverified (6.5), never silently skipped.
   - The cost that matters is restyle after mutations (cv: about 5 ms each, four times): Blitz restyles
     more than the mutation invalidates. The same incremental-restyle work as for viewport changes fixes
     both.
@@ -1627,20 +1630,27 @@ spreadsheets stay `workbook.json`.
 
 - **Blitz lays out print as well as pages** (6.5), so a page, its print and its previews cannot drift
   apart. Printables are fixed-size pages and need no fragmentation.
-- **The paginator is ours** (fulgur as the reference) and fragments flowing content:
-  - margin boxes, `counter(page)`, running heads, `target-counter()` for page numbers in the contents;
-  - `break-*`, widows and orphans;
-  - footnotes, which no Blitz-based engine has yet;
+- **The paginator is ours** (fulgur as the reference; `native/rust/src/book.rs`, driven by
+  `lib/book/pages.ml`, built 2026-12-12) and fragments flowing content:
+  - page numbers in the bottom margin (none on blank pages or a title page); the contents page's
+    numbers come from a first layout pass and are filled in on the second. No CSS margin boxes,
+    `counter(page)`, `target-counter()` or running heads;
+  - every section starts a page; `break-inside: avoid` keeps an element whole; widows and orphans of
+    2; a heading never ends a page;
+  - footnotes close their chapter, as endnotes (`lib/book/markdown.ml`), not at the foot of the page;
   - hyphenation with **hypher** (Liang patterns, about 35 languages) before Parley shapes the text;
-  - right-hand chapter starts, even page counts, and a gutter computed from the page count iteratively in
-    memory, never by printing twice.
+  - right-hand chapter starts, even page counts, and a gutter that grows with the page count, settled
+    in memory by laying the paperback out again (at most three passes), never by printing twice.
 - **Krilla writes every PDF**: tagged PDF, PDF/UA-1 and PDF/A, font subsetting and embedding, CMYK with
   ICC profiles, bleed and trim boxes. Two print profiles:
   - **KDP**: plain PDF 1.7, no outline or annotations, bleed from KDP's table.
   - **IngramSpark**: PDF/X-4. Krilla writes CMYK, **lopdf** adds the output intent (FOGRA39 or SWOP).
-- **Page images** (previews, listing images, thumbnails) are painted from the Blitz scene with vello_cpu,
-  without a PDF round trip. **hayro** renders the shipped PDF bytes, and the two are compared, which proves
-  the file shows what was checked.
+  Built so far (2026-12-12): tagged PDFs with subset, embedded fonts, a screen profile (outline,
+  links) and a plain paperback profile (no outline or links). PDF/UA-1 and PDF/A conformance, CMYK
+  and the IngramSpark profile are not built; lopdf is not linked.
+- **Page images** (previews, listing images) are rendered by **hayro** from the written PDF, what the
+  buyer gets (`native/rust/src/pdf.rs`). hayro also renders every page for the proof, compared with
+  Blitz's own painting of it with vello_cpu, which proves the file shows what was checked.
 - **Deterministic**: only project fonts and fonts bundled with lfm. System fonts are never loaded.
 - **Rejected**: Typst (a second styling language next to `book.css`, so the look is defined twice);
   go-weasyprint (a second Go runtime, while one process allows one Go c-archive, which esbuild holds; no
@@ -1723,6 +1733,9 @@ tables and code blocks, at 5.5 × 8.5 in.
   on dense pages show why), widows and orphans over the same line bands, footnotes, `target-counter()` for
   the contents, running heads, the gutter from the page count, bookmarks and tags (Krilla supports both),
   images. Each adds work per line or per page, against a measured cost of 0.65 ms a page.
+  Built since (2026-12-11 and 12, "The paginator is ours" above): hyphenation, widows and orphans,
+  the gutter, bookmarks, tags and images; footnotes as notes at the chapter's end, and the contents'
+  page numbers from two passes instead of `target-counter()`. Running heads are not built.
 
 #### Spike results: Office verification
 
@@ -1834,6 +1847,8 @@ paths and `doctor`. All of that goes (C1 and C4), which leaves few commands, eac
 | `lfm rules [id\|family]` | The catalogue, or one rule explained | `rules` |
 | `lfm skills [topic] \| install [--agents\|--claude\|--global\|--force]` | As today | `skills` |
 | `lfm agent attach\|detach\|status\|hook\|wait` | Harness hooks (section 8) | new |
+| `lfm book next [page] [--chapter N]` | The context packet for a book's next chapter (book.md §6) | new |
+| `lfm tools score\|critical\|slop\|read\|shot\|images\|icons\|inspect` | Eight single jobs on any page or text, each end to end (tools.md) | new |
 | `lfm version` | The version | `version` |
 
 Gone: `doctor` (no external tools to find); `--release`, `--validate`, `--browser-jobs`; `LFM_CHROME`,
@@ -2207,8 +2222,8 @@ unavailable.
 | Archive | Holds |
 | --- | --- |
 | Go c-archive | esbuild, and nothing else. (`lfm check <url>` fetches in OCaml, see below: amended 2026-12-07 with the owner.) |
-| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu); Krilla, lopdf, hayro; hypher, harfrust, ICU4X (segmenter, normaliser, case mapping); Formualizer, rdocx; `regex-automata` (Go-compatible syntax, one automaton per language pack); BLAKE3; zlib-rs; `notify`; `subsetter`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2 |
-| C, built with the archives | quickjs-ng, libxml2 |
+| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2. Planned, not linked yet (`native/rust/Cargo.toml`): lopdf, Formualizer, rdocx, BLAKE3 |
+| C, built with the archives | quickjs-ng (by rquickjs). Planned, not linked yet: libxml2 |
 
 **Selection: the best result first, the licence second.** A library is chosen because it is genuinely
 the best at its job; licences are reviewed later and only acted on if one turns out to be a real
@@ -2797,13 +2812,16 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - Publishing is bound by filesystem metadata: about 25 ms per 300 entries on APFS, parallel or
        not.
      - Deleting the old output in the background of the next compile, under `.lfm/`, would hide that
-       part. Not done: it keeps a second copy of the output between runs.
+       part. Not done for that reason; a later change keeps the replaced output on purpose, as the
+       spare the next compile builds in (step 3, "Publish keeps a spare").
    - **Along the way:** tree walks share unchanged subtrees instead of copying them, a loop builds
      `loop` only when its body reads it, and placement measures a page without serialising it.
 
    Recorded for step 3:
    - Lightning CSS keeps an unparseable value or an unknown property as tokens without a warning, so
      the CSS facts check them (a known property whose value does not parse, a near-miss property name).
+     Done as `assets.css-dropped` (`lib/compile/compile_rules.ml`): an unknown property or value and a
+     broken selector are warnings at their line. A near-miss name is not suggested.
    - Image `width`/`height` inference waits for the style model: adding a dimension attribute is safe
      only where no author CSS sizes the image on one axis alone. Go lfm needed a selector-matching
      screen for this; the style model answers it exactly.
@@ -3287,7 +3305,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        still moves in the reduced-motion variant, through a moving animation, a transform or
        position transition of 400 ms or more, or smooth scrolling.
      - A page whose scripts mention the preference is trusted until scripts run in the checks
-       (tier 3). Pages read their loaded scripts through `Page.asset`, a lookup of what ships at
+       (tier 3). Superseded by slice 8b (step 6): the scripts now run with the preference set, and
+       mentioning it trusts nothing. Pages read their loaded scripts through `Page.asset`, a lookup of what ships at
        a URL.
    - **The catalogue had silently lost two families.** `Commerce_rules` and `Shell_rules` never
      reached it, because an edit missed its formatted list; a test now holds every family's
@@ -3577,8 +3596,10 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        pixels, not as a PNG it inflates again (byte-identical files, a cold page about 1 ms faster).
      - **Fixes speak to the page at hand**: a page lfm built is told the template line
        (`href="{{ page.url }}"`), any other page plain HTML; shared help texts name both.
-     - **Still to do:** re-measure the timing budgets on a quiet machine (under load, the tests that
-       style pages or walk deep trees overrun them).
+     - **Timing budgets under load**: the tests that style pages or walk deep trees overran their
+       budgets when dune ran every library's tests at once. Since 780bf96 (2026-12-10) a test over
+       budget runs once more and is judged by its faster run (`vendor/fennec-hunt`), so one noisy
+       sample no longer fails it. Still to do: re-measure the budgets themselves on a quiet machine.
      - **One analysis per page** (`Design_rules`, a fact) finds signals:
        - A strong signal is an **error** of its own rule.
        - A weak signal only counts towards `design.defaults` (a warning). The thresholds are Go's:
@@ -3975,7 +3996,9 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        Servo preferences, are on.
    - **Named, until closed**: **`layout.unverified`** (warning) names each element that uses
      subgrid (Taffy does not lay it out), a 3D perspective (projective, which an affine map cannot
-     hold) or an SVG filter through `filter: url()` (parsed now, so it is seen, but not painted).
+     hold), multi-column layout (`columns`, named since 2026-12-11; printables err on it as
+     `printable.unsupported`) or an SVG filter through `filter: url()` (parsed now, so it is seen, but
+     not painted).
      `Frames.gap` marks the subtree; the layout checks leave geometry gaps out, contrast leaves
      every gap out, so nothing there is judged on wrong geometry and nothing passes silently.
    - **Checked on horizon**: weihnachtsfeier's hero photo uses `filter: url(#messinglicht)`, reported
@@ -4231,7 +4254,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      box in layout, measuring and painting alike (they had resolved against the root's parent, and
      against 0).
    - System fonts are read only for a page with characters lfm's font lacks.
- a page's scripts run at each width up to that time after
+   - **`lfm tools inspect --after <ms>`**: a page's scripts run at each width up to that time after
      load, the document written back as HTML (`script_settle`, its doctype kept) and read as any
      page.
    - `accessible_name` names headings from their content and images from `alt` (HTML-AAM);
@@ -4241,6 +4264,12 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      69 (69).
 
 7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
+   **Progress (2026-12-12):**
+   - **Printable**: done 2026-12-11 (`lib/printable`); the spec and its record are
+     [printable.md](printable.md).
+   - **Book**: done 2026-12-12 (`lib/book`, `lfm book next`, the paginator in `native/rust/src/book.rs`);
+     the spec and its record are [book.md](book.md).
+   - **Next: the spreadsheet.**
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.
 9. **`lfm migrate`** for Go-lfm projects: it rewrites what is mechanical and reports the rest as
@@ -4334,10 +4363,12 @@ fennec links esbuild and Lightning CSS into an OCaml binary today:
   runtime lock around blocking calls.
   - The esbuild options cross as JSON, with contexts kept by int handle.
   - Rust returns a `CString`, or null on error.
-- **Gaps to fix in lfm**:
+- **Gaps to fix in lfm** (both fixed; lfm calls the engines through its own bridges, not fennec's):
   - Lightning CSS errors are lost: null becomes a generic failure. lfm needs locations and messages,
-    because findings must point at the source.
-  - esbuild errors are truncated at 4096 bytes.
+    because findings must point at the source. Fixed: every problem carries its file, line and column
+    (`native/rust/src/css.rs`).
+  - esbuild errors are truncated at 4096 bytes. Fixed: `native/go/main.go` answers esbuild's messages
+    whole, with file, line and column, in an answer of any length.
 - **Sizes**: `libfennec_css.a` is 15 MB and `libfennec_esbuild.a` 9.9 MB. A fennec binary is 52 MB
   unstripped.
 - **Platforms**: linux-x64 and macos-arm64. Linux cross-builds run in Docker buildx. Release builds need Go
@@ -4354,7 +4385,7 @@ each host several libraries; C libraries build alongside them (section 10).
 | — | CSS parsing, minifying, lowering, bundling; the facts behind palette and contrast checks | Lightning CSS staticlib, with full error detail, plus its AST or a token stream for our checks | fennec |
 | Chrome: critical CSS (`release/browser.go`, `critical.js`) | First-screen CSS split | **Decided (section 6.5)**: Blitz layout at three viewports, Stylo's matched rules, verified by Blitz renders; deterministic because nothing is asynchronous. Only when CSS ships as a file and is large | Kit page FCP 1.7 → 1.2 s in Chrome; seven determinism fixes, all from async loading |
 | Chrome: runtime probe and frame-by-frame layout audit (`release/runtime.go`, `layout.go`) | Overflow, covered text, empty stretches, small text, contrast, split values, missing glyphs, first screen, reduced motion, no-JS, frames for agents | **Decided (section 6.5)**: static checks; Blitz for geometry, pixels and frames; quickjs-ng with a DOM bound to Blitz and a virtual clock for everything script-driven. All in every build | Gate: spike |
-| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (footnotes, hypher hyphenation, `target-counter`, gutter); **Krilla** writes every PDF (tagged, PDF/UA-1, PDF/A, CMYK, bleed); **lopdf** adds the PDF/X-4 output intent; **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
+| Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (built: notes at chapter end, hypher hyphenation, contents page numbers by two passes, gutter); **Krilla** writes every PDF (tagged; PDF/UA-1, PDF/A and CMYK planned); **lopdf** adds the PDF/X-4 output intent (planned, not linked); **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
 | Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Decided (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
 | Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, BSD-3-Clause) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
 | LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Decided (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |

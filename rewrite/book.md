@@ -6,7 +6,9 @@ Status: built 2026-12-12:
 - `lfm book next`;
 - the `lfm-book` skill.
 
-The paginator for the PDF and paperback is in progress. This replaces Go's two book processes
+The paginator for the PDF and paperback is built too: `native/rust/src/book.rs` lays the book out
+over Blitz and Krilla, and `lib/book/pages.ml` prints the screen PDF and the paperback interior.
+This replaces Go's two book processes
 (lfm-book and lfm-fiction) and the fiction design in `fiction.md`. Breaking changes are allowed. Builds on `storytelling.md` (the reader
 model) and design.md's "deliverables are planned like the page".
 
@@ -241,10 +243,13 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
 
 Fiction tracks story time; nonfiction tracks the terms introduced.
 
-`lfm compile` checks each row against its chapter:
-- names in the summary appear in the chapter;
+`lfm compile` checks each row against its chapter (`book.ledger`):
+- every written chapter has its row;
+- the plan's names in the summary appear in the chapter, and the summary has 50 words or fewer;
 - a closed thread was opened earlier;
-- story time does not run backwards.
+- once the book is complete, every thread is closed or left open on purpose.
+
+Story time is not checked (§9): it feeds the packet only.
 
 **The packet.** `lfm book next` prints it in this order, so the most-used parts sit where recall is
 best:
@@ -369,3 +374,5 @@ page. Intensity still needs a second measure to warn, and no threshold moved.
 4. One `book` skill replacing both Go skills.
 5. An end-to-end Codex trial (astra): a German novel and an English nonfiction guide, both through
    this loop. It validates the nonfiction reader ranges and `book.canon`'s precision.
+
+All five done 2026-12-12 (§9, §10). The nonfiction reader ranges are still shown, not judged.

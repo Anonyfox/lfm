@@ -3,8 +3,8 @@
 Status: research kept as the record of the romantasy case. The design is superseded by `book.md` (one
 process for every book) and `storytelling.md`. **Superseded in part by `storytelling.md`:**
 lfm targets unsupervised production by one agent harness, so every owner read below is optional, never a
-step the loop waits for; quality signal lives in lfm's deterministic reader model. Source of truth stays `design.md`; this file
-feeds its book section once decided.
+step the loop waits for; quality signal lives in lfm's deterministic reader model. Source of truth stays `design.md`; the
+book is built from `book.md` (2026-12-12), and the open decisions in section 6 are settled there.
 
 ## 1. The case: Romantasy Studio, book 1
 
@@ -224,9 +224,13 @@ carry over. Bleed, echo and tells apply to both kinds; canon, openings and endin
   Compare model calls, words kept against words generated, and a blind owner read of chapters 1–3 from
   both. Then a second, unrelated premise in English to guard against overfitting to one book.
 
-## 6. Open decisions
+## 6. Open decisions (resolved)
 
 - **Reference corpus.** Use only public-domain prose; living authors' text never enters the repository.
+  Resolved: only statistics from public-domain fiction ship (storytelling.md §5, reference
+  distributions).
 - **Owner reads.** Are the reads a hard stop? Proposed: the Next line asks and the book builds anyway, but
-  the store packages wait for the book read.
-- **The trial premise.** Reuse the romantasy premise (the best comparison), or a fresh one.
+  the store packages wait for the book read. Resolved: no required owner reads; the loop is
+  unsupervised (book.md §8).
+- **The trial premise.** Reuse the romantasy premise (the best comparison), or a fresh one. Resolved:
+  fresh premises, a German novella and an English guide (book.md §10).

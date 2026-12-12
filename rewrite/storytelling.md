@@ -1,6 +1,9 @@
 # The reader model: one storytelling layer for every artifact
 
-Status: research done 2026-12-12; design proposed, not built. Builds on `fiction.md` (the romantasy case).
+Status: research done 2026-12-12; phases 1, 3 and 4 built 2026-12-12 (`lib/lang`: `Split`, `Freq`,
+`Syllables`, `Classes`, `Cohesion`, `Vectors`, `Norms`, `Reader`; `lib/book`), phase 2 built for
+books (`book.reader`) and `lfm tools read`, not yet for pages and listings (section 8). Builds on
+`fiction.md` (the romantasy case).
 The source of truth stays `design.md`; once decided, this becomes a section there.
 
 ## 0. The constraint and the claim
@@ -174,7 +177,7 @@ design.md §10), and the binary may grow for it; size is measured and optimised 
 | Word vectors | fastText aligned vectors (one space for every language), CC BY-SA 3.0. Top 30–50k words, reduced to 48–64 dimensions, int8 | about 12–20 MB |
 | Concreteness, valence, arousal | **Our own lexicon.** Seed: Glasgow Norms (5,553 English words, nine scales; CC BY, still to be confirmed for the data). Projected to every language through the aligned vectors, the method of Köper & Schulte im Walde, trained only on licensed seeds | about 2 MB |
 | Closed classes (connectives by kind, cognitive verbs, gestures, shift markers, hedges, hype, therapy register, certification) | Written by us, MIT, per language, each with a quiet and a firing test | under 0.5 MB |
-| Syllables | hypher patterns, already vendored for hyphenation | 0 |
+| Syllables | Go lfm's vowel-group count (`lib/lang/syllables.ml`), no data | 0 |
 | Reference distributions | Statistics only, from public-domain fiction (Gutenberg: Fallada, Zweig, Schnitzler, Fitzgerald…), human web copy already in the copy.machine corpus, and the Upworthy archive for headlines | under 1 MB |
 
 Total: about 20–30 MB in the binary. Not shipped: SentiWS, the Köper norms and NRC (all non-commercial),
@@ -191,7 +194,7 @@ Every artifact follows the same loop; the book is the longest instance.
 2. **Diverge.** For each unit, the agent writes the obvious version and two unlikely ones that only this
    cast or this offer would produce, then picks one that is not obvious. This shapes plot and claims,
    never word choice.
-3. **Packet.** `lfm next` assembles it in this order, so the most-used parts sit where recall is best:
+3. **Packet.** `lfm book next` assembles it in this order, so the most-used parts sit where recall is best:
    - the contract (voice anchor, POV, budget);
    - the arc and where this unit sits;
    - a story-so-far ladder;
@@ -368,14 +371,18 @@ evaluation it warns 2.2 % (de) and 3.2 % (en) of reference chapters. As shipped,
    - `Reader` judges against human ranges.
    - `lfm tools read` reports it all, with warnings when two measures fall outside the human range.
 
-   The rules in page, listing and book checks follow once the end-to-end trial has confirmed the
-   ranges.
+   The book's rule, `book.reader` (fiction; nonfiction's measures are shown until validated), came
+   with the book (book.md). The page and listing rules follow once trials confirm their ranges.
 3. **Vectors and the norms lexicon.** Done 2026-12-12: the vectors, semantic speed, `Norms` (six
    rating scales for 8 languages from 65 weights each) and the arc measures in `lfm tools read`.
-4. **Long-form:** canon, ledger, packet (`lfm next`), echo and template checks, plan checks. Book EPUB
-   and PDF ride on the printable pipeline.
+4. **Long-form:** canon, ledger, packet (`lfm book next`), echo and template checks, plan checks. Book EPUB
+   and PDF ride on the printable pipeline. Done 2026-12-12 in `lib/book` (book.md): cross-chapter
+   repetition and opening shapes went into the packet, not into findings (book.md §9), and the PDF
+   has its own paginator over the same Blitz and Krilla.
 5. **Copy-conversion checks,** calibrated on Upworthy.
-6. **Trials,** then the skills (book, fiction, implementation) rewritten around the loop.
+6. **Trials,** then the skills (book, fiction, implementation) rewritten around the loop. For books,
+   done 2026-12-12: two trials (book.md §10) and one `lfm-book` skill for fiction and nonfiction.
+   The implementation skill is not rewritten around the loop yet.
 
 ## 9. Open points
 

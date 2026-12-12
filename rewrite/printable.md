@@ -1,6 +1,7 @@
 # The printable: spec
 
-Status: decided for building (2026-12-10). The first deliverable of design.md step 7.
+Status: built (decided 2026-12-10, done 2026-12-11; `lib/printable`). The first deliverable of design.md
+step 7.
 
 The aim is the ideal printable, not Go parity: everything a buyer gets from Go lfm 0.2.11's printables
 they get here, better; anything Go needed only because of how it was built goes. The surface stays as
@@ -197,8 +198,8 @@ Rules: `deliver.path` and `deliver.leak` (errors), `deliver.listing` and `delive
 
 - **Download page**: lfm's built-in template (6.6), `noindex` and `no-referrer`, the files with sizes and
   a line each (paper: print at 100 %; tablet: open read-only to use the links), in en, de, fr, es.
-- **Listing images** (when it sells in shops or a bundle): 3000 × 2250 JPEG under 1 MiB, painted from
-  the layout: the cover, everything included (up to 12 parts), one per part (up to 19 images), and each
+- **Listing images** (when it sells in shops or a bundle): 3000 × 2250 JPEG under 1 MiB, composed from
+  the pages as hayro renders them from the written PDF (section 5, step 7): the cover, everything included (up to 12 parts), one per part (up to 19 images), and each
   paper's cover at true scale.
 - **`listing.md`**: title (≤ 140 characters), description (≥ 200, no links or emails), up to 13 tags of ≤ 20
   characters, price (matches the offer), and how AI was used.
@@ -220,7 +221,8 @@ Rules: `deliver.path` and `deliver.leak` (errors), `deliver.listing` and `delive
   -overlay`, nothing written to the Go tree), every edition's body as one branch of the template,
   compiled by the rewrite. Every page count equals Go's in every edition. Each kind of finding was
   checked against Go's PDFs: the engine gaps it showed are closed (table rows and columns, list
-  markers' text, default-ignorable characters) or named (multi-column layout, hyphenation); what
+  markers' text, default-ignorable characters; hyphenation since 2026-12-11) or named (multi-column
+  layout); what
   remains is real (text under 10 pt, a stylesheet that picks the wrong font for Arabic, ink 4.4 mm
   from the edge as in Go's own PDF, words broken without a hyphen).
 - Every check: the smallest failing case and the nearest case that must stay quiet.
