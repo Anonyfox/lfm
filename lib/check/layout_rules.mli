@@ -8,10 +8,9 @@
     lay out yet). With scripts run: [layout.no-script] (the heading or most words appear only with
     JavaScript). *)
 
-val rules : Lfm_base.Rule.t list
 val checks : Check.t list
 
-type contrast = {
+type contrast = Layout_contrast.contrast = {
   ratio : float;
       (** Its text's lowest ratio on that screen, against the ground painted under it. *)
   said : unit -> string;

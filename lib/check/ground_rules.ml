@@ -2,6 +2,7 @@
    notebook or receipt motifs) and its sections (no text walls). Read from computed styles and
    layout boxes in the light scheme at every viewport; data-reason does not exempt the ground. *)
 open Lfm_base
+module Color = Lfm_palette.Color
 
 let ground =
   Rule.define "design.ground" "No warm off-white grounds and no paper, notebook or receipt motifs."
@@ -18,14 +19,17 @@ let ground =
 
 let media =
   Rule.define "design.media" ~severity:Severity.Warning
-    "Sections break their text with headings, lists or media."
+    "Sections break their text with headings, lists or media; an immersive page's sections carry \
+     media."
     ~help:
       "Warns when a content section has consecutive paragraphs over 300 words with no heading, \
-       list, table, figure, quotation, details, form or media between them. Navigation, footers, \
+       list, table, figure, quotation, details, form or media between them, and, on a page whose \
+       intensity is immersive, when a content section shows no media at all (an image, picture, \
+       video, canvas, an SVG drawing over 48 px or a background image). Navigation, footers, \
        templates and hidden text are not content. Long runs are hard to scan, and visitors leave \
-       them. Break the text with a subheading, a list, a table or a visual, or cut it."
-
-let rules = [ ground; media ]
+       them; an immersive page promises a visual experience in every section. Break the text with \
+       a subheading, a list, a table or a visual, or cut it; give each section of an immersive \
+       page its planned media, or lower the intensity."
 
 let fix =
   "Use white, a cool or neutral grey, dark, or a saturated colour from the subject; remove paper, \
@@ -356,12 +360,15 @@ let media_check =
           | _ -> false)
         || Text.contains (Styles.get c Styles.phone i Styles.Background_image) "url("
       in
+      let name k = match s.list.(k).heading with "" -> "Untitled section" | h -> Text.squash h in
+      (* An immersive page carries media in every content section; anywhere in it counts, inside a
+         figure or a list too. *)
+      let immersive = (Ctx.page c).intensity = Intensity.Immersive in
+      let has_any = Array.make (Array.length s.list) false in
       let section = ref (-1) and words = ref 0 and first = ref (-1) and blocked = ref (-1) in
       let flush () =
         if !words > 300 then begin
-          let name =
-            match s.list.(!section).heading with "" -> "Untitled section" | h -> Text.squash h
-          in
+          let name = name !section in
           Ctx.report c media ~el:!first
             (Printf.sprintf "Section %s has a text wall of %d words in consecutive paragraphs."
                (Text.quote name) !words)
@@ -377,6 +384,8 @@ let media_check =
           section := sec;
           blocked := -1
         end;
+        if sec >= 0 && immersive && (not has_any.(sec)) && shown i && has_media i then
+          has_any.(sec) <- true;
         if sec >= 0 && i > !blocked && shown i then begin
           let m = has_media i in
           let tag = if Dom.foreign d i then "" else Dom.name d i in
@@ -390,7 +399,17 @@ let media_check =
           end
         end
       done;
-      if !section >= 0 then flush ())
+      if !section >= 0 then flush ();
+      if immersive then
+        Array.iteri
+          (fun k (sec : Sections.section) ->
+            if not has_any.(k) then
+              Ctx.report c media ~el:sec.el
+                (Printf.sprintf "Immersive section %s has no media." (Text.quote (name k)))
+                ~fix:
+                  "Add the planned media for this section, or lower intensity in lfm.json to \
+                   balanced or restrained.")
+          s.list)
 
 let checks = [ ground_check; media_check ]
 
@@ -458,3 +477,27 @@ let%test "media: text walls break at headings, lists and media" =
   && quiet
        ("<main><section>" ^ para 200 ^ "</section><section>" ^ para 150 ^ "</section></main>")
        "design.media"
+
+let%test
+    "media: an immersive page shows media in every content section, anywhere in it; other pages \
+     need none [budget 200ms: four styled pages]" =
+  let found ?(intensity = Intensity.Immersive) s =
+    let p = Probe.page ~styled:true s in
+    Engine.run (Engine.plan checks) { p with intensity }
+    |> List.filter_map (fun (d : Diagnostic.t) ->
+        if Rule_id.to_string d.rule = "design.media" then Some d.message else None)
+  in
+  let img = "<img src=/a.png alt=a width=400 height=300>" in
+  let page =
+    "<main><section><h2>Story</h2><p>Text.</p></section><section><h2>Gallery</h2><figure>" ^ img
+    ^ "</figure></section></main>"
+  in
+  found page = [ "Immersive section \"Story\" has no media." ]
+  && found ~intensity:Balanced page = []
+  && found
+       ("<main><section><h2>A</h2><ul><li>" ^ img
+      ^ "</ul></section><section \
+         style=\"background:url(/b.jpg)\"><h2>B</h2><p>y</p></section></main>")
+     = []
+  && found ("<main><section><h2>Hidden</h2><p>x</p><div hidden>" ^ img ^ "</div></section></main>")
+     = [ "Immersive section \"Hidden\" has no media." ]

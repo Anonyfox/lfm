@@ -39,8 +39,6 @@ let run_site_scored ?(par = Lfm_par.sequential) ?sitemap pages =
   ( List.concat_map fst per @ site ?sitemap (List.map snd per),
     List.map (fun (_, s) -> Site.lighthouse s) per )
 
-let run_site ?par ?sitemap pages = fst (run_site_scored ?par ?sitemap pages)
-
 let levels config =
   let t = Hashtbl.create 8 in
   (match config with

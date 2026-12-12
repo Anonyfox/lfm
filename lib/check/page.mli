@@ -50,7 +50,7 @@ type copy = { allow : Copy_engine.allow list; bans : ban list; requires : requir
 val no_copy : copy
 
 type concept = {
-  colors : Color.t list;  (** The declared palette. *)
+  colors : Lfm_palette.Color.t list;  (** The declared palette. *)
   families : string list;  (** The declared typefaces, each a family or a stack as written. *)
   imagery : int;  (** Planned images, rows waiting on the owner left out. *)
   use : string list;  (** Exact phrases the Copy section requires. *)
@@ -100,6 +100,9 @@ type t = {
       (** A file the page loads, by its absolute URL: its size, and a raster's pixels. *)
   copy : copy;  (** A rule's configured level; [None]: its default. *)
   concept : concept option;  (** Its concept's decisions, once the page is built from it. *)
+  intensity : Lfm_base.Intensity.t;
+      (** How much the page does beyond the essentials ([intensity] in its config): an immersive
+          page carries media in every content section. [Restrained] by default. *)
   paper : paper option;  (** When it is printed, not shown on screens. *)
 }
 
@@ -116,6 +119,7 @@ val v :
   ?shipped:(string -> shipped option) ->
   ?copy:copy ->
   ?concept:concept ->
+  ?intensity:Lfm_base.Intensity.t ->
   ?paper:paper ->
   file:string ->
   bytes:string ->

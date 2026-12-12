@@ -1,8 +1,6 @@
 (** The commerce family's first part: secret keys, legal links. *)
 
 val secrets : Lfm_base.Rule.t
-val legal : Lfm_base.Rule.t
-val rules : Lfm_base.Rule.t list
 val checks : Check.t list
 
 val secret_at : string -> int option

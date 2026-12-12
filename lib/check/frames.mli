@@ -20,9 +20,6 @@ val make : Ctx.t -> Styles.variant -> t
 val viewport : t -> float * float
 (** Width and height. *)
 
-val height : t -> float
-(** How tall the page lays out. *)
-
 val scrolls : t -> float list
 (** Where each frame starts: every half screen from 0, the last one showing the page's bottom. *)
 
@@ -30,7 +27,6 @@ type frame
 (** The page scrolled to one position: where every sticky box has moved, computed once. *)
 
 val frame : t -> scroll:float -> frame
-val scroll : frame -> float
 
 val rect : frame -> int -> float * float * float * float
 (** The element's box in the viewport in this frame: x, y, width, height. *)

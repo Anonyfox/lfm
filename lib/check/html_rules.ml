@@ -56,8 +56,6 @@ let json =
        invalid JSON entirely, so structured data, import maps or prefetch rules silently stop \
        working. Write strict JSON: no comments, no trailing commas."
 
-let rules = [ document; charset; content_model; ids; references; json ]
-
 (* ── Tag sets, as arrays indexed by tag ── *)
 
 let set names =

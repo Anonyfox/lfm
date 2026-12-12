@@ -92,7 +92,6 @@ let absent (d : Diagnostic.t) =
   List.mem d.message [ no_title; no_description; no_canonical; no_h1; no_main; no_text ]
   || String.starts_with ~prefix:no_preview d.message
 
-let rules = [ metadata; listing; indexability; snippets; headings; content; social; social_url ]
 let space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
 let blank s = String.for_all space s
 let t_head = Tag.v "head"

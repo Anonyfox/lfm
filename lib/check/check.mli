@@ -49,5 +49,4 @@ val page :
   t
 (** A check of the whole page. *)
 
-val on_screen : t -> bool
 val on_paper : t -> bool

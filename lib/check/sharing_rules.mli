@@ -3,5 +3,4 @@
     mini-app embeds and Snapchat stickers. Shipped media is read from its bytes; remote media is
     reported as not inspected, never fetched. *)
 
-val rules : Lfm_base.Rule.t list
 val checks : Check.t list

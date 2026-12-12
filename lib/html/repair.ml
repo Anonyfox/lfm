@@ -219,7 +219,7 @@ let compare ~matched ~ours ~browser =
   in
   level 0 ours browser
 
-let first ~ours ~browser = compare ~matched:(fun _ _ -> ()) ~ours ~browser
+let%fixture first ~ours ~browser = compare ~matched:(fun _ _ -> ()) ~ours ~browser
 let align ~matched ~ours ~browser = compare ~matched ~ours ~browser
 
 let message r =

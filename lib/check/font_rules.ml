@@ -28,7 +28,6 @@ let font_assets =
        subsets where the licence allows."
 
 let glyphs = Glyph_gaps.rule
-let rules = [ fonts; font_assets; glyphs ]
 
 (* ── Font files, by their first bytes ── *)
 

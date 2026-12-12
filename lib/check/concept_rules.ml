@@ -3,6 +3,8 @@
    never says what the Copy section avoids and says what it asks for. Read from the computed styles
    of every variant, so a typeface set through a custom property counts where it is used. *)
 open Lfm_base
+module Color = Lfm_palette.Color
+module Stock = Lfm_palette.Stock
 
 let fidelity =
   Rule.define "concept.fidelity" ~severity:Severity.Warning ~fixed:true

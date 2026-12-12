@@ -598,8 +598,9 @@ let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?select ?(props =
           (fun ((p : page), (d : Lfm_native.Html5.doc)) ->
             let c = Option.value ~default:Settings.none (config p.file) in
             Lfm_check.Page.v ~served:p.served ~level:c.level ~budget:c.budget ~offers:c.offers
-              ~copy:c.copy ?styles:(List.assoc_opt p.file styles) ~robots_header:p.robots_header
-              ~asset:site.file ~shipped:site.shipped ~file:p.file ~bytes:p.bytes d.nodes)
+              ~copy:c.copy ~intensity:c.intensity ?styles:(List.assoc_opt p.file styles)
+              ~robots_header:p.robots_header ~asset:site.file ~shipped:site.shipped ~file:p.file
+              ~bytes:p.bytes d.nodes)
           docs
       in
       let metrics = List.concat_map (fun (file, d) -> Compile_rules.metrics_failed file d) styles in
