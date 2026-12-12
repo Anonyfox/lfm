@@ -43,19 +43,7 @@ let is_slug s =
   && s.[String.length s - 1] <> '-'
   && not (List.mem "" (String.split_on_char '-' s))
 
-let slugify s =
-  let b = Buffer.create (String.length s) in
-  let dash = ref false in
-  String.iter
-    (fun c ->
-      match Char.lowercase_ascii c with
-      | ('a' .. 'z' | '0' .. '9') as c ->
-          if !dash && Buffer.length b > 0 then Buffer.add_char b '-';
-          dash := false;
-          Buffer.add_char b c
-      | _ -> dash := true)
-    s;
-  if Buffer.length b = 0 then "page" else Buffer.contents b
+let slugify s = Slug.make ~fallback:"page" s
 
 let join a b =
   if a = "" || a = "." then b else if String.ends_with ~suffix:"/" a then a ^ b else a ^ "/" ^ b

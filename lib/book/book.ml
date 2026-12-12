@@ -47,23 +47,8 @@ let load ?known ~dir ~shown () =
       in
       Some (concept, plan, findings @ missing @ ledger_findings, texts, ledger)
 
-(* A file name from a title: lowercase letters and digits joined by dashes. *)
-let slug title =
-  let b = Buffer.create 32 in
-  let dash = ref false in
-  String.iter
-    (fun c ->
-      match Char.lowercase_ascii c with
-      | ('a' .. 'z' | '0' .. '9') as c ->
-          if !dash && Buffer.length b > 0 then Buffer.add_char b '-';
-          dash := false;
-          Buffer.add_char b c
-      | _ -> dash := true)
-    ( Lfm_lang.Freq.normalise title |> fun t ->
-      Text.replace_all t ~sub:"\xc3\xa4" ~by:"ae" |> fun t ->
-      Text.replace_all t ~sub:"\xc3\xb6" ~by:"oe" |> fun t ->
-      Text.replace_all t ~sub:"\xc3\xbc" ~by:"ue" );
-  if Buffer.length b = 0 then "book" else Buffer.contents b
+(* A file name from a title. *)
+let slug title = Slug.make ~fallback:"book" title
 
 (* The newest source file's time, as dcterms:modified: the same files give the same book. *)
 let modified dir files =

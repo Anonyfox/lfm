@@ -54,7 +54,7 @@ let listing_images ~file ~files ~lang ~dir (built : Build.t) pdfs =
             ~fix:"Report it to lfm with the printable: this is lfm's fault, not the template's.";
         ] )
 
-let slug = Slug.of_name
+let slug = Slug.make ~max:60 ~fallback:"printable"
 
 (* How much of a page may differ between the PDF and the layout: anti-aliasing is averaged away
    before counting, so this is real difference. *)

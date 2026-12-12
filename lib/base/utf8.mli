@@ -6,6 +6,10 @@ val length : string -> int
 val sub : string -> int -> int -> string
 (** [sub s lo hi]: code points [lo] to [hi] (exclusive), clamped to the text. *)
 
+val clip : int -> string -> string
+(** [clip n s]: [s] when it has at most [n] code points, else its first [n - 1] and an ellipsis, so
+    a message quotes a long text in [n] code points. *)
+
 val reverse : string -> string
 
 val lowercase : string -> string

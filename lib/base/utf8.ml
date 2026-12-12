@@ -60,6 +60,8 @@ let sub s lo hi =
     let b = skip a (hi - lo) in
     String.sub s a (b - a)
 
+let clip n s = if length s > n then sub s 0 (n - 1) ^ "\xe2\x80\xa6" else s
+
 let reverse s =
   let st = starts s in
   let b = Buffer.create (String.length s) in
@@ -169,6 +171,11 @@ let%test "code points, not bytes" =
   && uppercase "straße ăę ωσς жё" = "STRASSE ĂĘ ΩΣΣ ЖЁ"
   && lowercase "ABC" = "abc"
   && reverse "a\xffb" = "b\xffa"
+
+let%test "clip keeps a short text, cuts a long one to n code points with an ellipsis" =
+  clip 3 "abc" = "abc"
+  && clip 3 "abcd" = "ab\xe2\x80\xa6"
+  && clip 2 "\xc3\xa4\xc3\xb6\xc3\xbc" = "\xc3\xa4\xe2\x80\xa6"
 
 let%test "slices walk only as far as they need, and clamp" =
   sub "h\xc3\xa9llo" 0 2 = "h\xc3\xa9"
