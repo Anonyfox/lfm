@@ -10,6 +10,10 @@ val fold_words : ('a -> int -> int -> 'a) -> 'a -> string -> 'a
 (** [fold_words f init s] folds [f] over the byte spans [\[start, stop)] of {!words}, in order,
     without copying them. *)
 
+val is_word_at : string -> int -> bool
+(** Whether the code point at a byte is a word character ({!Lfm_base.Utf8.word}); ASCII without
+    decoding. *)
+
 val words : string -> string list
 (** Runs of letters and digits, apostrophes inside them included: ["it's"] is one word. *)
 

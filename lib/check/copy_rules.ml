@@ -483,11 +483,13 @@ let without_file_names s =
 (* Matched folded to ASCII, so in any case (Lfm_lang.Fold); TODO, TBD and FIXME count only in
    capitals, which [placeholders] checks in the text itself. *)
 let placeholder_patterns =
+  let any l = "(?:" ^ String.concat "|" l ^ ")" in
+  let open Lfm_lang.Placeholder in
   [
-    {|\blorem ipsum\b|};
-    {|\b(?:todo|tbd|fixme)\b|};
+    {|\b|} ^ any filler ^ {|\b|};
+    {|\b|} ^ any unfinished ^ {|\b|};
     {|\byour (?:headline|tagline|title|text|copy|name|company|product|description|logo) (?:goes )?here\b|};
-    {|\[(?:insert|add|your|placeholder)[^\]]{0,40}\]|};
+    {|\[|} ^ any bracketed ^ {|\b[^\]]{0,40}\]|};
   ]
 
 let folded_placeholders = Lfm_lang.Fold.once placeholder_patterns

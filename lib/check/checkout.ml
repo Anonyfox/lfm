@@ -51,7 +51,7 @@ let placeholder raw =
                 || from (j + 1)
           in
           from 0)
-        [ "replace"; "todo"; "xxx"; "placeholder"; "changeme"; "your_" ]
+        Lfm_lang.Placeholder.in_links
 
 type finding = { error : bool; message : string; fix : string }
 

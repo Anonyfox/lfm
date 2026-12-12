@@ -38,8 +38,8 @@ let normalise s =
 let apostrophe c = c = 0x27 || c = 0x2019
 
 (* Whether the code point at byte [i] is a word character: ASCII without decoding. *)
-let word_at s i =
-  let c = String.unsafe_get s i in
+let is_word_at s i =
+  let c = s.[i] in
   match c with
   | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true
   | c when Char.code c < 0x80 -> false
@@ -54,13 +54,13 @@ let fold_words f init s =
       let w, l =
         match c with
         | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> (true, 1)
-        | '\'' -> (start >= 0 && i + 1 < n && word_at s (i + 1), 1)
+        | '\'' -> (start >= 0 && i + 1 < n && is_word_at s (i + 1), 1)
         | c when Char.code c < 0x80 -> (false, 1)
         | _ ->
             let d = String.get_utf_8_uchar s i in
             let l = Uchar.utf_decode_length d in
             let c = Uchar.to_int (Uchar.utf_decode_uchar d) in
-            (Utf8.word c || (apostrophe c && start >= 0 && i + l < n && word_at s (i + l)), l)
+            (Utf8.word c || (apostrophe c && start >= 0 && i + l < n && is_word_at s (i + l)), l)
       in
       if w then go acc (if start < 0 then i else start) (i + l)
       else if start >= 0 then go (f acc start i) (-1) (i + l)
