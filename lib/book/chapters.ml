@@ -155,6 +155,48 @@ let ids source =
 
 let sourced raw = Text.contains raw "http" || Text.contains raw "[^"
 
+(* copy.machine on nonfiction chapters (rewrite/book.md §5.2), where it is calibrated: the AI-text
+   estimate a page's copy gets, one finding per chapter at its strongest passage. Fiction is left out
+   until the model's corpus covers it. Each chapter is estimated in its own domain with the rest of
+   its checks: counting features and ranking passages are OCaml work that one call would do on one
+   core (about two thirds of the estimate's CPU time on a 55,000-word book); the patterns and the
+   reference tables are built once per process either way. *)
+let machine ?model ~lang (chapters : (text * P.block list) list) =
+  let located =
+    List.map
+      (fun ((t : text), blocks) ->
+        ( t,
+          Array.of_list
+            (List.map (fun (b : P.block) -> (b.text, Diagnostic.file ~line:b.line t.path)) blocks)
+        ))
+      chapters
+  in
+  match
+    Lfm_lang.Machine.analyze ?model
+      (List.map (fun (_, bs) -> (lang, Array.to_list (Array.map fst bs))) located)
+  with
+  | Error e ->
+      [
+        Rule.report Base_rules.internal
+          ("copy.machine could not read the chapters: " ^ e)
+          ~fix:"Report this to lfm with the chapter that caused it.";
+      ]
+  | Ok results ->
+      List.concat
+        (List.map2
+           (fun ((t : text), bs) r ->
+             match Lfm_check.Site.machine_finding ~justify:false r bs with
+             | None -> []
+             | Some (at, message, fix) ->
+                 [
+                   Rule.report Lfm_check.Site.machine ~at message
+                     ~fix:
+                       (fix
+                       ^ Printf.sprintf " Check the rewrite with lfm tools slop %s."
+                           (Fs.relative ~base:(Sys.getcwd ()) t.path));
+                 ])
+           located results)
+
 let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known texts =
   let known_tbl = Hashtbl.create 64 in
   List.iter
@@ -275,6 +317,8 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
               toward the number."
              (Fs.relative ~base:(Sys.getcwd ()) t.path)));
     let unknown = names_in ~lang ~known:known_tbl prose in
+    if plan.kind = Plan.Nonfiction then
+      found := List.rev_append (machine ~lang [ (t, blocks) ]) !found;
     (List.rev !found, (t.row.n, ms), unknown)
   in
   let results = Lfm_par.map ~heavy:true par one texts in
@@ -350,3 +394,65 @@ let%test "a paragraph with a link or a footnote reference is sourced" =
 let%test "research IDs in the text are found by line; look-alikes are not" =
   List.map fst (ids "# One\n\nMost keep it (V012).\n\n[^1]: See P003.") = [ 3; 5 ]
   && ids "A V8 engine, the P90 model, VP0 and DV012 stay." = []
+
+(* A model that reads only the habits of current models, as copy.machine's own test does: flags
+   prose full of them and nothing else, whatever the fitted model would say. *)
+let%fixture habits_model () =
+  let names = Lfm_lang.Machine.names in
+  let n = Array.length names in
+  let w = Array.init n (fun i -> if names.(i) = "habits" then 2. else 0.) in
+  let zero = Array.make n 0. and one = Array.make n 1. in
+  let base =
+    {
+      Lfm_lang.Machine_model.mean = zero;
+      scale = one;
+      human = zero;
+      threshold = [| 2.2; 2.2 |];
+      document = None;
+      refine = [| None; None |];
+    }
+  in
+  {
+    Lfm_lang.Machine_model.features = names;
+    full = [| { weights = w; bias = -3. }; { weights = zero; bias = -9. } |];
+    agnostic = [| { weights = zero; bias = -9. }; { weights = zero; bias = -9. } |];
+    langs = [ ("en", base); ("other", base) ];
+  }
+
+let%test "copy.machine: a generated chapter is flagged at its passage with the slop command" =
+  let para i =
+    Printf.sprintf
+      "We tested the oven on day %d and it ran hot again. The bread came out dark, so we lowered \
+       it by ten degrees. Nobody liked the crust. Next time we try the stone."
+      i
+  in
+  let body extra = "# One\n\n" ^ String.concat "\n\n" (List.init 9 para) ^ extra ^ "\n" in
+  let row n =
+    {
+      Plan.n;
+      title = "One";
+      change = "";
+      resists = "";
+      on_stage = [];
+      words = 200;
+      file = "";
+      status = Plan.Draft;
+      line = 1;
+    }
+  in
+  let text n source = { row = row n; path = Printf.sprintf "book/chapters/%02d.md" n; source } in
+  let generated =
+    body "\n\nLet's dive in: we leverage seamless, robust and pivotal tools to unlock it."
+  in
+  let chapters =
+    List.map (fun t -> (t, P.of_markdown t.source)) [ text 1 generated; text 2 (body "") ]
+  in
+  match machine ~model:(Some (habits_model ())) ~lang:"en" chapters with
+  | [ d ] -> (
+      Rule_id.to_string d.rule = "copy.machine"
+      && Text.contains d.fix "lfm tools slop"
+      &&
+      match d.location with
+      | Some { file; at = Some p; _ } -> Text.contains file "01.md" && p.line = 21
+      | _ -> false)
+  | _ -> false

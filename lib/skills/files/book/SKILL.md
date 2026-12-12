@@ -173,10 +173,14 @@ For the chapter the Next line names:
    Left open: <threads the book leaves open on purpose>
    ```
 
-5. Run `lfm compile`. Fix every `book.chapter`, `book.meta`, `book.ledger` and `book.epub` error. For warnings
-   (`book.reader`, `book.bleed`, `book.canon`, `book.sources`): redraft the scenes named, once, then go
-   to the next chapter even if a warning remains. `lfm tools read chapters/<n>.md --kind fiction` shows
-   every measure and the passages behind it. The numbers diagnose; they are never targets.
+5. Run `lfm compile`. Fix every `book.chapter`, `book.meta`, `book.ledger` and `book.epub` error, and in
+   nonfiction every `copy.machine` error: rewrite the passages it names with what only this book
+   knows. For warnings (`book.reader`, `book.bleed`, `book.canon`, `book.sources`): redraft the scenes
+   named, once, then go to the next chapter even if a warning remains.
+   `lfm tools read chapters/<n>.md --kind fiction` shows every measure and the passages behind it.
+   The numbers diagnose; they are never targets. Check a passage while you draft it, before it
+   reaches a chapter: `lfm tools slop draft.md` (or `-` for piped text) scores it and names the lines
+   that read as generated.
 
 ## Phase 5: the whole book
 
