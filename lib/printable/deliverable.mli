@@ -19,8 +19,4 @@ type t = {
       (** Every finding: the build's, the layout's, then the proof's. *)
 }
 
-val slug : string -> string
-(** The printable's name as the start of its file names: [Kitchen Binder: 2027] →
-    [kitchen-binder-2027]. *)
-
 val make : ?par:Lfm_par.t -> Build.input -> t

@@ -65,15 +65,7 @@ val folder : string -> string
 val build : ?par:Lfm_par.t -> ?max_bytes:int -> input -> t
 (** [max_bytes]: what one edition may render before it is stopped (default 64 MiB). *)
 
-val base_css : Edition.t -> string
-(** What every edition's document starts with: each top-level section exactly one page of the paper,
-    the 6.35 mm safe inset as its padding ([--safe]). *)
-
 val safe_mm : float
-
-val resolve_components : Html.node list -> Html.node list
-(** A component's relative [src] and [href], resolved to its folder under [/_shared/<name>/], where
-    the layout serves its files: as a page's are. *)
 
 val merge : Edition.t list -> Lfm_base.Diagnostic.t list list -> Lfm_base.Diagnostic.t list
 (** Each edition's findings as one list: a finding of every edition once, one of some editions

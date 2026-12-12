@@ -14,7 +14,6 @@ val props : string list
 (** What the style engine reads for a printed document: the page's properties first, so the page's
     checks read it as a page, then the printable's own. *)
 
-val checks : Lfm_check.Check.t list
-
 val engine : Lfm_check.Engine.t
-(** Every check that holds on paper: the page's ({!Lfm_check.Catalogue.on_paper}) and {!checks}. *)
+(** Every check that holds on paper: the page's ({!Lfm_check.Catalogue.on_paper}) and the
+    printable's own. *)
