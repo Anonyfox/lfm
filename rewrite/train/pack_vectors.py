@@ -1,10 +1,10 @@
 # Packs fastText aligned vectors (CC BY-SA 3.0) for lfm: each language's words that are in its
-# wordfreq list (up to 40,000, in frequency order), projected to 64 dimensions by one PCA fitted on
+# wordfreq list (up to 20,000, in frequency order), projected to 64 dimensions by one PCA fitted on
 # all languages together (so the shared space stays shared), unit length, quantized to bytes 1..255.
 import sys, os, numpy as np
 src, out, freq = sys.argv[1], sys.argv[2], sys.argv[3]
 langs = ['en','de','fr','es','it','pt','nl','pl']
-DIM, MAXW = 64, 40000
+DIM, MAXW = 64, 20000
 def freq_words(l):
     ws=[]
     for line in open(os.path.join(freq, l+'.txt'), encoding='utf-8'):

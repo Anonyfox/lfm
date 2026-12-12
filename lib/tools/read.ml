@@ -4,103 +4,105 @@ open Lfm_base
 module R = Lfm_lang.Reader
 module C = Lfm_lang.Cohesion
 
-let label = function
-  | "echo" -> "echo"
-  | "speed" -> "pace"
-  | "contrast" -> "contrast"
-  | "temporal" -> "time signposts"
-  | "words_per_sentence" -> "sentence length"
-  | "restating" -> "restating"
-  | "arousal" -> "intensity"
-  | "valence_swing" -> "mood swing"
-  | "valence" -> "mood"
-  | "concreteness" -> "concreteness"
-  | n -> n
+(* Each measure as people read it: its label, its unit, what it means when out of range, and what to
+   do to the text. One entry per measure of {!Lfm_lang.Reader}. *)
+type wording = {
+  label : string;
+  unit : [ `Percent | `Scale | `Words | `Per1k ];
+  says : string;  (** What is wrong, with %s for the value. *)
+  fix : string;
+}
 
-(* How a value reads, in the unit people know. *)
+let wording = function
+  | "arousal" ->
+      {
+        label = "intensity";
+        unit = `Scale;
+        says = "The words stay calm: their emotional intensity averages %s on a 1 to 9 scale";
+        fix =
+          "Stay in the moments that cost something (fear, desire, anger, danger) and give them \
+           their full length; summarise the routine around them instead of the other way round.";
+      }
+  | "contrast" ->
+      {
+        label = "contrast";
+        unit = `Per1k;
+        says = "Little stands against anything: contrast words at %s";
+        fix =
+          "Let something resist: a refusal, a cost, a want that pulls the other way. Write the \
+           resistance into the scenes; more \"but\"s do not count.";
+      }
+  | "valence_swing" ->
+      {
+        label = "mood swing";
+        unit = `Scale;
+        says = "The mood hardly moves: from passage to passage it shifts by %s on a 1 to 9 scale";
+        fix =
+          "Let things go wrong as well as right: a setback after a gain, a loss inside a good \
+           scene. Stories readers finish swing; this one keeps one temperature.";
+      }
+  | "speed" ->
+      {
+        label = "pace";
+        unit = `Scale;
+        says = "The story stays in place: its passages move %s apart in meaning";
+        fix =
+          "Passages around the one named here say much the same: compress what repeats and bring \
+           the next change sooner. Redraft the scenes; do not add words to vary them.";
+      }
+  | "temporal" ->
+      {
+        label = "time signposts";
+        unit = `Per1k;
+        says = "Time is signposted again and again: time words at %s";
+        fix =
+          "Start scenes inside the moment and let the order of events carry time; keep a time word \
+           where the reader would otherwise get lost.";
+      }
+  | "restating" ->
+      {
+        label = "restating";
+        unit = `Per1k;
+        says = "The text restates itself: phrases like \"in other words\" at %s";
+        fix = "Say it once, at its best; cut the sentence that says it again.";
+      }
+  | "words_per_sentence" ->
+      {
+        label = "sentence length";
+        unit = `Words;
+        says = "Sentences are short throughout: %s on average";
+        fix =
+          "Let thoughts that belong together share a sentence; keep short sentences for the turns.";
+      }
+  | "echo" -> { label = "echo"; unit = `Percent; says = "%s"; fix = "" }
+  | "valence" -> { label = "mood"; unit = `Scale; says = "%s"; fix = "" }
+  | "concreteness" -> { label = "concreteness"; unit = `Scale; says = "%s"; fix = "" }
+  | n -> { label = n; unit = `Scale; says = "%s"; fix = "" }
+
+(* A value in its unit; a range with the unit said once: "8.3 to 22.7 per 1,000 words". *)
 let shown name v =
-  match name with
-  | "echo" -> Printf.sprintf "%.1f%%" (v *. 100.)
-  | "speed" -> Printf.sprintf "%.2f" v
-  | "words_per_sentence" -> Printf.sprintf "%.1f words" v
-  | "arousal" | "valence" | "valence_swing" | "concreteness" -> Printf.sprintf "%.2f" v
-  | _ -> Printf.sprintf "%.1f per 1,000 words" v
+  match (wording name).unit with
+  | `Percent -> Printf.sprintf "%.1f%%" (v *. 100.)
+  | `Scale -> Printf.sprintf "%.2f" v
+  | `Words -> Printf.sprintf "%.1f words" v
+  | `Per1k -> Printf.sprintf "%.1f per 1,000 words" v
 
-(* A human range, its unit said once: "8.3 to 22.7 per 1,000 words". *)
 let range name lo hi =
-  match name with
-  | "echo" -> Printf.sprintf "%.1f to %.1f%%" (lo *. 100.) (hi *. 100.)
-  | "speed" -> Printf.sprintf "%.2f to %.2f" lo hi
-  | "words_per_sentence" -> Printf.sprintf "%.1f to %.1f words" lo hi
-  | "arousal" | "valence" | "valence_swing" | "concreteness" -> Printf.sprintf "%.2f to %.2f" lo hi
-  | _ -> Printf.sprintf "%.1f to %.1f per 1,000 words" lo hi
+  match (wording name).unit with
+  | `Percent -> Printf.sprintf "%.1f to %.1f%%" (lo *. 100.) (hi *. 100.)
+  | `Scale -> Printf.sprintf "%.2f to %.2f" lo hi
+  | `Words -> Printf.sprintf "%.1f to %.1f words" lo hi
+  | `Per1k -> Printf.sprintf "%.1f to %.1f per 1,000 words" lo hi
 
 let message kind (m : R.measure) =
   let lo, mid, hi = m.band in
-  let human =
-    Printf.sprintf "human %s: %s, typically %s"
-      (match kind with R.Fiction -> "fiction" | R.Prose -> "prose")
-      (range m.name lo hi) (shown m.name mid)
-  in
-  match (m.name, m.verdict) with
-  | "echo", _ ->
-      Printf.sprintf
-        "Things keep getting new names: %s of content words pick up a word from just before (%s)."
-        (shown m.name m.value) human
-  | "speed", _ ->
-      Printf.sprintf "The story stays in place: its passages move %s apart in meaning (%s)."
-        (shown m.name m.value) human
-  | "contrast", _ ->
-      Printf.sprintf "Little stands against anything: contrast words at %s (%s)."
-        (shown m.name m.value) human
-  | "temporal", _ ->
-      Printf.sprintf "Time is signposted again and again: time words at %s (%s)."
-        (shown m.name m.value) human
-  | "words_per_sentence", R.Low ->
-      Printf.sprintf "Sentences are short throughout: %s on average (%s)." (shown m.name m.value)
-        human
-  | "words_per_sentence", _ ->
-      Printf.sprintf "Sentences run long throughout: %s on average (%s)." (shown m.name m.value)
-        human
-  | "restating", _ ->
-      Printf.sprintf "The text restates itself: phrases like \"in other words\" at %s (%s)."
-        (shown m.name m.value) human
-  | "arousal", _ ->
-      Printf.sprintf
-        "The words stay calm: their emotional intensity averages %s on a 1 to 9 scale (%s)."
-        (shown m.name m.value) human
-  | "valence_swing", _ ->
-      Printf.sprintf
-        "The mood hardly moves: from passage to passage it shifts by %s on a 1 to 9 scale (%s)."
-        (shown m.name m.value) human
-  | n, _ -> n
+  Printf.sprintf "%s (human %s: %s, typically %s)."
+    (Printf.sprintf (Scanf.format_from_string (wording m.name).says "%s") (shown m.name m.value))
+    (match kind with R.Fiction -> "fiction" | R.Prose -> "prose")
+    (range m.name lo hi) (shown m.name mid)
 
-let fix (m : R.measure) =
-  match (m.name, m.verdict) with
-  | "echo", _ ->
-      "Name each person, place and thing by one word and keep it, and let a sentence pick up a \
-       word of the one before; a new word for the same thing reads as a new thing. Redraft the \
-       passage named here first."
-  | "speed", _ ->
-      "Passages around the one named here say much the same: compress what repeats and bring the \
-       next change sooner. Redraft the scenes; do not add words to vary them."
-  | "contrast", _ ->
-      "Let something resist: a refusal, a cost, a want that pulls the other way. Write the \
-       resistance into the scenes; more \"but\"s do not count."
-  | "temporal", _ ->
-      "Start scenes inside the moment and let the order of events carry time; keep a time word \
-       where the reader would otherwise get lost."
-  | "words_per_sentence", R.Low ->
-      "Let thoughts that belong together share a sentence; keep short sentences for the turns."
-  | "words_per_sentence", _ -> "Split sentences that carry more than one turn."
-  | "restating", _ -> "Say it once, at its best; cut the sentence that says it again."
-  | "arousal", _ ->
-      "Stay in the moments that cost something (fear, desire, anger, danger) and give them their \
-       full length; summarise the routine around them instead of the other way round."
-  | "valence_swing", _ ->
-      "Let things go wrong as well as right: a setback after a gain, a loss inside a good scene. \
-       Stories readers finish swing; this one keeps one temperature."
-  | _ -> ""
+let label name = (wording name).label
+let fix (m : R.measure) = (wording m.name).fix
 
 (* The passage that carries a measure most: the least echo, or the smallest step. *)
 let worst name (t : C.t) =
@@ -154,7 +156,7 @@ let run ?(par = Lfm_par.sequential) ?lang ~kind inputs =
   let line_of (d : Texts.doc) k =
     if k >= 0 && k < Array.length d.blocks then snd d.blocks.(k) else 0
   in
-  let flagged (_, _, ms) = R.warned kind ms in
+  let flagged (_, _, ms) = R.warned ms in
   let findings =
     errors
     @ List.concat_map

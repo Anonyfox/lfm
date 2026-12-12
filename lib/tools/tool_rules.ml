@@ -59,12 +59,12 @@ let inspect =
 
 let read =
   Rule.define "tools.read" ~severity:Severity.Warning
-    "Prose keeps the reader with it: it names things consistently and moves."
+    "Prose keeps the reader with it: it moves, it resists, it feels."
     ~help:
-      "Warns when lfm tools read finds a text past the range of 90 % of human text of the same \
-       kind and language on three measures or more for fiction, two for prose (1 to 2 % of human \
-       chapters): words for the same thing that keep changing (echo), a story whose passages say \
-       much the same (speed), little that stands against anything (contrast), time signposted in \
-       nearly every sentence (temporal), sentences far shorter or longer than human ones, or many \
-       restating phrases. Each finding names the passage to redraft; the numbers are for \
-       diagnosis, not targets."
+      "Warns when lfm tools read finds fiction past the outer 2.5 % of human fiction of the same \
+       language on two judged measures or more: calm words throughout (intensity), little that \
+       stands against anything (contrast), a mood that never swings, a story whose passages say \
+       much the same (pace), time signposted again and again, restating, or sentences far shorter \
+       than human ones. Validated by leaving out whole books: no warning on 353 held-out human \
+       chapters. Each finding names the passage to redraft; the numbers are for diagnosis, not \
+       targets. Prose measures are shown until validated the same way."

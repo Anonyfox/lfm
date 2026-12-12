@@ -290,6 +290,66 @@ What the evidence says about each measure:
   modernist and realist classics. English generated fiction and modern commercial prose come from the
   end-to-end trial before any band is set.
 
+### 7.2 Overfitting audit (2026-12-12)
+
+**Ranges.** The first ranges came from 226 samples of only 8 German novels. Samples from one book are
+not independent, so the effective sample was 8 styles, and the ranges came out far too narrow:
+
+| Held-out human novels | Chapters | Warned under the first rule |
+| --- | --- | --- |
+| German (Marlitt, Ganghofer, Kellermann, Wassermann) | 169 | 17 % |
+| English (Montgomery, Heyer, London, Wharton, Burroughs, Doyle) | 184 | 5 % |
+
+The in-sample rate had been 1–2 %. The fixes:
+
+- **A wider reference.** 128 public-domain books: 66 German and 62 English, from authors born 1860 or
+  later, one book per author, at most 8 samples each, so that no book outweighs another.
+- **Book-level evaluation.** Every rule was evaluated by leaving out whole books.
+- **Held-out AI fiction from another model family.** Claude wrote 12 chapters, 6 in German and 6 in
+  English, across six genres each, including romance and romantasy. The romantasy book is GPT.
+
+| Measure (outer 2.5 % of human) | Held-out human de/en | Claude de/en | Romantasy (GPT) |
+| --- | --- | --- | --- |
+| Intensity (arousal) low | 1 % / 0 % | 100 % / 50 % | 44 % |
+| Contrast low | 0 % / 0 % | 0 % / 66 % | 0 % |
+| Time signposts high | 0 % / 0 % | 0 % / 0 % | 94 % |
+| Pace low | 6 % / 1 % | 0 % / 0 % | 41 % |
+| Mood swing low | 4 % / 1 % | 16 % / 16 % | 19 % |
+| Echo low | 16 % / 1 % | 0 % / 0 % | 27 % |
+
+What this says about each measure:
+
+- **Intensity is the general signal.** It fires across both model families and both languages.
+- **Contrast catches some AI fiction.** It flags four of the six Claude English chapters.
+- **Time signposts, pace and echo were mostly traits of one GPT book.** Time signposts and pace stay
+  judged, because they never fire on human text.
+- **Echo is shown only.** Its five-letter key handles German inflection and compounds badly, and it
+  flags 16 % of held-out human German chapters.
+- **Sentence length is judged "low" only.** Long sentences flagged human stylists.
+- **Prose measures are shown only** until they get a held-out test.
+
+**The rule.** Two judged measures beyond the outer 2.5 % of human fiction. With leave-one-book-out
+evaluation it warns 2.2 % (de) and 3.2 % (en) of reference chapters. As shipped, it warns:
+
+| Set | Chapters warned |
+| --- | --- |
+| Held-out human (353 chapters) | 0 % |
+| Romantasy | 75–81 % |
+| Claude English | 67 % |
+| Claude German | 17 % (its intensity is low in all 6; one measure alone never warns) |
+
+**Data size, ablated:**
+
+- **Vocabulary.** Cutting to 20k words per language loses nothing measurable: rating r 0.78–0.85 and
+  speed AUC 0.96, against 0.97 at 40k. The vectors fell from 20 MB to 11 MB.
+- **Dimensions.** Dimensions cost more than vocabulary. At 32 dimensions, arousal falls from r 0.66 to
+  0.61; at 16, to 0.53.
+- **A subword model** (fastText-style hashed character n-grams distilled from the vectors) gives words
+  it never saw a vector at cosine 0.50 (de) and 0.44 (en), and a valence that correlates r 0.53 / 0.47
+  with the real one. That is useful only as a fallback for unknown words. Content-word coverage is the
+  real gap: the 20k table covers 66 % of content tokens in German literature (73 % at 40k) and 86 % in
+  English.
+
 ## 8. Phases
 
 1. **One text core.** Done 2026-12-12:
