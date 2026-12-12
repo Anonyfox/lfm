@@ -1,0 +1,236 @@
+# The reader model: one storytelling layer for every artifact
+
+Status: research done 2026-12-12; design proposed, not built. Builds on `fiction.md` (the romantasy case).
+The source of truth stays `design.md`; once decided, this becomes a section there.
+
+## 0. The constraint and the claim
+
+**Constraint.** One agent harness (Codex, Claude Code…) produces any artifact end to end, unsupervised: a
+landing page, a listing, an email, a deck, a document, a 120,000-word novel. There is no human read, no
+second model and no guaranteed subagent. Whatever judges quality has to be lfm: deterministic, fast, and
+the same on every run.
+
+**What the romantasy case and the literature both show:**
+
+1. The writer cannot judge itself. Same-family judges agree with experts at about chance level on craft.
+2. Every number handed back to the writer as a target gets gamed, and every one-directional rule produces
+   its mirror defect.
+3. A small set of cheap text measures does track human reading:
+   - processing cost: word frequency, sentence length, dependency distance;
+   - coherence: entity overlap between adjacent sentences, semantic relatedness;
+   - redundancy: restatement, explicit-connective density;
+   - emotional dynamics: volatility of valence, negative excursions, where the turning point falls;
+   - semantic speed: distance between consecutive passages;
+   - concreteness.
+
+   Several of these are validated against real outcomes: reading time, comprehension, ratings, reading
+   depth, satisfaction, clicks.
+
+**Claim.** lfm gets one shared **reader model**: a deterministic simulation of what a reader meets, unit by
+unit, through any text. Every artifact is a sequence of units: page sections, slides, email paragraphs,
+chapters and scenes. The same machinery measures a hero section and a novel. Storytelling becomes a
+layer, not a book feature.
+
+## 1. Three uses, kept apart (the anti-Goodhart architecture)
+
+The romantasy machinery failed because measurement, steering and acceptance were one loop. Here they
+are three uses with different rules.
+
+| Use | When | What the agent sees | Gameable? |
+| --- | --- | --- | --- |
+| **Plan checks** | Before any prose | Findings on the plan: no setback, turning point too early, uneven row concreteness, dictated lines, plan over budget | No. Fixing the plan is the real fix |
+| **Feed-forward** | Before writing each unit | A context packet: the plan slice, canon, open threads, what this book or page has already used too much of, the previous ending verbatim | Weakly. It shapes the next draft and is never a score to hit |
+| **Findings** | After writing | Only defects whose honest fix is a better scene or sentence, named with their place, plus a fix that says *redraft this scene*, never *raise metric X* | Designed not to be (§3) |
+
+The research behind the split:
+- Tension, setbacks and turning points belong in the plan. Conditioning on turning points lifted suspense
+  by about 40 % (Tian et al. 2024). The plan is checked for them before any prose exists.
+- After writing, lfm checks **fidelity to that plan**, not absolute quality. For example: "the plan's worst
+  moment, chapter 27, reads as the third most positive chapter of the book". The only way to clear that
+  is to write the scene as planned.
+
+## 2. What the reader model computes
+
+One pass per text, shared by every rule. The engine runs per language; the data is listed in §5.
+
+| Layer | Per unit (sentence, paragraph, section, scene) | Resources |
+| --- | --- | --- |
+| Tokens | Words, sentences (one splitter for all of lfm; today there are three), paragraphs, dialogue vs narration, quoted spans | Code |
+| Lexical | Frequency (Zipf), length, syllables, concreteness, valence, arousal, class memberships (connectives by kind, cognitive verbs, gesture verbs, time and place shift markers, hedges, hype, therapy register…) | Frequency list, our own norms lexicon, hand-written closed classes |
+| Entities | Names and nouns (German capitals make nouns nearly free; English uses a frequency-tagged noun list), first and last mention, adjacency overlap | Code + lexicon |
+| Semantics | A vector per sentence and per window (frequency-weighted mean of word vectors) | Compressed aligned word vectors |
+| Curves | Per window: valence, arousal, concreteness, semantic step size, cognitive-word share, shift markers | Derived |
+| Structure | Openings, endings, repeated n-grams and repeated templates across units, positions of the plan's beats | Derived + plan |
+
+Budget: a 700-word page in well under 2 ms, a 120,000-word book in well under 100 ms, all in one pass.
+The hot loops (vector sums, n-gram hashing) go native if OCaml misses the budget.
+
+## 3. Rules for the measures themselves
+
+1. **Two-sided bands, never floors.** Every measure that can fail in both directions is a band around
+   human text of the same register and language:
+   - Cohesion: too low reads as incoherent; too high reads as over-explained (the reverse cohesion effect).
+   - Shift markers: too many is confusing, too few is static.
+   - Length: tolerance on both sides.
+
+   One instrument covers both directions, so fixing one cannot breed the other unseen.
+2. **Classes, not words.** A gesture-verb finding counts the whole class („nickte, wartete, lächelte,
+   seufzte…“), so a synonym does not clear it. The same goes for therapy register, narrator
+   certification, hedges and hype.
+3. **Distributions, with instances.** Book-level and page-level ratios against reference text. Each
+   finding quotes the worst instances and their places, so the agent redrafts those scenes and does not
+   chase a number.
+4. **Calibrated per register.** Fiction narration, fiction dialogue, landing copy and nonfiction prose each
+   get their own reference distributions. Thresholds sit beyond what good human text shows, measured by
+   the same rule-quiet tests lfm already uses.
+5. **Fixes name actions on the text, never targets.** "Chapter 14 and 15 open the same way (time phrase,
+   Marie, a chair): open each from what is new in it." Never "reduce openers to 30 %".
+6. **Fidelity before absolutes.** Where a plan states intent (setback here, climax there, this section
+   proves, this one offers), check that the text does what the plan says.
+7. **No AI detector in the steering loop for fiction.** copy.machine stays a finding on pages and
+   nonfiction, where it is calibrated. Optimising prose against a detector is the textbook Goodhart case.
+
+## 4. The measures
+
+The evidence grade is roughly A (field experiments or large causal datasets), B (one field or large
+observational study), C (lab, vendor or craft knowledge).
+
+### 4.1 Every text
+
+| Measure | Catches | Evidence |
+| --- | --- | --- |
+| **Adjacent-sentence entity overlap; runs of sentences sharing nothing (NOCB)** | "Subsequent sentences barely relate to each other" | A–B: Coh-Metrix referential cohesion; centering (NOCB the strongest single metric); the entity grid predicts human coherence judgements |
+| **Restatement:** sentence pairs with high content overlap or vector similarity, adjacent or not | Told twice, recaps, "dumbed down" | B: redundancy in summarisation (MMR); explicitation research |
+| **Connective and meta-discourse density by class** (two-sided) | Over-explaining ("das heißt", "which meant") vs no links | B: Coh-Metrix deep cohesion; reverse cohesion effect |
+| **Processing cost:** rare-word share, long sentences, Satzklammer distance (German), words before the main verb | Hard copy | A for word frequency and sentence length; tiny effects on clicks (r ≈ .02–.06), but real |
+| **Concreteness of claims and headings** | Abstraction, generic copy | A–B: +1 SD concreteness gave about +9 % satisfaction and at least +13 % spend (Packard & Berger 2021); clicks (Banerjee & Urminsky) |
+| **Cross-unit echo:** repeated 5+ word passages, repeated templates of openings and endings | Sameness | B: homogenisation; caught a real repeat in Go |
+| **Class tells:** hype, triplets, not-X-but-Y, therapy register, narrator certification, counterfactual hedging, gesture verbs | The LLM register | B for sameness and AI-likeness; no conversion claim made |
+
+### 4.2 Arcs: fiction, and any text that tells a story
+
+| Measure | Catches | Evidence |
+| --- | --- | --- |
+| **Valence volatility** (spread of window-to-window changes) | Flat, uniformly positive | A–B: higher volatility gave higher film ratings and deeper reading in 30,000 articles, with causal experiments (Berger, Kim & Meyer 2021) |
+| **Negative excursions:** count and depth of dips below the text's own mean; does the ending rise from a low? | No setback | B: LLM stories are "homogeneously positive" with fewer setbacks (Tian et al. 2024) |
+| **Position of the largest turn** | Turns too early | B: Tian et al. |
+| **Semantic speed** (distance between consecutive windows), with the ending weighted | Stalled middles, "the same stalemate again" | B: small effects on IMDb ratings (Toubia et al. 2021); direction flips for exposition |
+| **Arousal mix:** anxious, excited and hopeful words vs sad and certain ones | Bland certainty | B: holds attention across 600,000 reading sessions (Berger, Moe & Schweidel 2023) |
+| **Plan fidelity:** the plan's setbacks and climax show up in the curves where the plan puts them | Plan says danger, prose stays safe | Derived; the strongest guard against generic positivity |
+
+Caveats: lexicon sentiment is noise below a few hundred words, so short copy gets beats, not curves. The
+effects are small and depend on genre. These run as book-level and page-level findings, never as
+sentence edits.
+
+### 4.3 Long-form state: books, decks, sequences
+
+- **Canon.** Names, ages, looks, register per pair (du/Sie), places, timeline. Each is checked against the
+  prose.
+- **State ledger.** After each chapter the agent writes a short state update: a summary, character
+  changes, threads opened and closed, story time. lfm validates it against the prose:
+  - every character named in the prose is in the update;
+  - every closed thread was opened before;
+  - story time does not run backwards.
+
+  This keeps the memory from drifting on "vibes".
+- **Thread and absence.** Setups not paid off; characters gone for more than N chapters.
+- **Bleed.** Runs of 6+ words from the plan inside the prose; clock times and plan IDs.
+
+### 4.4 Copy for conversion
+
+| Check | Direction | Evidence |
+| --- | --- | --- |
+| Words before the first call to action, ideas per section | Flag padding, not length | A for requests to busy readers: 49 words got 4.8 % responses, 127 words got 2.7 % (Rogers & Lasky-Fink) |
+| One primary action | Fewer distinct actions | B |
+| Specific figures in benefit claims, each traceable to research or a source | More, and sourced | B: numbers and precision effects; unsourced precision is fabrication risk |
+| Story element paired with a figure | Both present | B: statistics move beliefs, narrative moves intention (Zebregs et al. 2015) |
+| Question as the main heading | Prefer a statement (warning) | A–B: question titles reduce engagement across 22,743 A/B tests (Fang & Wheeler 2026) |
+| Positive-emotion inflation in headings | Lower | A for news clicks only; framed as sameness, not conversion |
+
+Deliberately **not** built: gain/loss framing (effect ≈ 0), "be a helper" phrasing (failed
+replications), certainty quotas, headline-length targets (vendor data contradicts itself), Flesch
+grades tied to conversion claims, negativity for sales copy, "you" stuffing (reader-directed language
+*lowered* clicks).
+
+## 5. Data: what lfm ships, license-clean
+
+lfm is MIT. CC BY-SA data ships as separate embedded files with a NOTICE; non-commercial data never
+ships, and is not used to train what ships.
+
+| Component | Source and license | Size (8 languages) |
+| --- | --- | --- |
+| Word frequency | wordfreq small lists, CC BY-SA 4.0 (includes SUBTLEX by permission, credited); frozen 2021, so free of LLM text | about 3–5 MB |
+| Word vectors | fastText aligned vectors (one space for every language), CC BY-SA 3.0. Top 30–50k words, reduced to 48–64 dimensions, int8 | about 12–20 MB |
+| Concreteness, valence, arousal | **Our own lexicon.** Seed: Glasgow Norms (5,553 English words, nine scales; CC BY, still to be confirmed for the data). Projected to every language through the aligned vectors, the method of Köper & Schulte im Walde, trained only on licensed seeds | about 2 MB |
+| Closed classes (connectives by kind, cognitive verbs, gestures, shift markers, hedges, hype, therapy register, certification) | Written by us, MIT, per language, each with a quiet and a firing test | under 0.5 MB |
+| Syllables | hypher patterns, already vendored for hyphenation | 0 |
+| Reference distributions | Statistics only, from public-domain fiction (Gutenberg: Fallada, Zweig, Schnitzler, Fitzgerald…), human web copy already in the copy.machine corpus, and the Upworthy archive for headlines | under 1 MB |
+
+Total: about 20–30 MB in the binary. Not shipped: SentiWS, the Köper norms and NRC (all non-commercial),
+and the Brysbaert and Warriner norms unless their authors grant permission. An n-gram surprisal model
+(5–20 MB per language) waits for phase 2; it needs a clean training corpus.
+
+## 6. The writing loop, one agent, unsupervised
+
+Every artifact follows the same loop; the book is the longest instance.
+
+1. **Plan.** It carries the arc (for a page: the spine from problem to stakes, mechanism, proof and offer;
+   for a book: setbacks, worst moment, climax, cost) at even concreteness and within a word budget.
+   lfm plan checks run until clean.
+2. **Diverge.** For each unit, the agent writes the obvious version and two unlikely ones that only this
+   cast or this offer would produce, then picks one that is not obvious. This shapes plot and claims,
+   never word choice.
+3. **Packet.** `lfm next` assembles it in this order, so the most-used parts sit where recall is best:
+   - the contract (voice anchor, POV, budget);
+   - the arc and where this unit sits;
+   - a story-so-far ladder;
+   - canon entries in scope (by mention);
+   - open threads;
+   - the timeline;
+   - the "already used too often" digest for this book;
+   - the previous ending verbatim;
+   - this unit's plan last.
+4. **Write the whole unit,** at most about 2,500 words per write (scene by scene for chapters).
+5. **Findings.** One revision limited to the flagged spans and scenes, then stop. No revise-until-clean
+   loop: repeated self-revision homogenises text and drifts its meaning.
+6. **State update.** lfm checks it against the prose.
+7. **At act boundaries,** lfm reports pacing, absence and repetition across the book. The agent may revise
+   the *remaining* plan; it never rewrites finished chapters except to fix a contradiction.
+
+Expected cost for a 36-chapter novel: about 120 model calls.
+
+## 7. Validation: how we know a measure earns its place
+
+Every measure must pass all three before it reports:
+
+1. **Separates.** On held-out text it separates human reference prose from LLM drafts of the same
+   register. We generate those drafts ourselves, the way the copy.machine corpus was built.
+2. **Agrees with the humans who complained.** On the romantasy book it fires where Fox and his wife
+   complained, and stays quiet where readers loved a passage.
+3. **Agrees with outcomes where outcomes exist.** Headline measures get checked against the Upworthy A/B
+   archive (32,487 real experiments), and coherence and readability against the CLEAR corpus (MIT).
+
+End-to-end trial: Codex with astra writes, unsupervised, a German novel from the romantasy premise, an
+English novella, and a landing page. We compare model calls, words kept against generated, and the
+measures before and after.
+
+## 8. Phases
+
+1. **One text core.** One splitter for all of lfm (today `Copy_engine`, `Machine` and `Site` each split
+   sentences their own way), plus syllables, frequency and the closed classes for all 8 languages. Port
+   the Go book checks that hold up.
+2. **Coherence and redundancy** (two-sided) on pages, listings, documents and books.
+3. **Vectors and the norms lexicon:** concreteness, curves, arcs, semantic speed.
+4. **Long-form:** canon, ledger, packet (`lfm next`), echo and template checks, plan checks. Book EPUB
+   and PDF ride on the printable pipeline.
+5. **Copy-conversion checks,** calibrated on Upworthy.
+6. **Trials,** then the skills (book, fiction, implementation) rewritten around the loop.
+
+## 9. Open points
+
+- **The data bundle** (wordfreq, fastText aligned, Glasgow): about 20–30 MB in the binary. This is a
+  dependency decision for the owner.
+- **The Glasgow Norms' data license** must be confirmed. Brysbaert's 40k English concreteness norms would
+  be better, but only with the author's written permission; the owner would have to ask for it.
+- **A native stemmer** (Snowball rules; BSD-licensed algorithms) is either a small Rust crate or our own
+  port. A port is preferred if it fits under 500 lines per language.

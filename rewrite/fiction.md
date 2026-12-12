@@ -1,6 +1,8 @@
 # Fiction on rails: what one expensive novel taught us, and the lean design that follows
 
-Status: research done 2026-12-12; design proposed, not built. Source of truth stays `design.md`; this file
+Status: research done 2026-12-12; design proposed, not built. **Superseded in part by `storytelling.md`:**
+lfm targets unsupervised production by one agent harness, so every owner read below is optional, never a
+step the loop waits for; quality signal lives in lfm's deterministic reader model. Source of truth stays `design.md`; this file
 feeds its book section once decided.
 
 ## 1. The case: Romantasy Studio, book 1
@@ -124,7 +126,7 @@ What works, with evidence:
    loses. Every cast member who opposes the hero has a self-serving want and a tactic, and may lie, sneer
    or win. Pettiness, envy and appetite are allowed on the page.
 3. **Voice comes from an exemplar, not from rules.** Three short auditions of the opening page in
-   different voices; the owner picks one. That page is the anchor every chapter is written against, plus
+   different voices; the agent picks the one furthest from the genre's default (the owner may overrule). That page is the anchor every chapter is written against, plus
    at most eight plain lines of voice decisions. No "show, don't tell" dogma.
 4. **Diverge where it matters, before writing.** For each chapter, list the obvious version and two
    unlikely ones that only this cast in this world would produce, and write a non-obvious one. Plot and
@@ -141,7 +143,7 @@ What works, with evidence:
 8. **Canon is data.** Names, ages, looks, speech, the register each pair uses (du/Sie, you/first name),
    places and the timeline sit in one small table that lfm checks. They are not prose the model must
    remember.
-9. **The owner reads at the three points of most information:** the voice audition, the first three
+9. **Optional owner reads** sit at the three points of most information: the voice audition, the first three
    chapters, the finished book. Everything else is cheap. The Next line asks for each read, and the
    concept records it with a date.
 10. **Budgets are part of the design.** Expected model calls for a 36-chapter novel: about 3 for the plan,
@@ -194,14 +196,14 @@ page-copy model would misfire on dialogue.
 ### 4.3 The writing loop (lfm-fiction skill)
 
 1. Concept and canon. The owner decides the premise, the ending and the content limits.
-2. Three auditions of page one. The owner picks one, and it becomes `voice.md`.
+2. Three auditions of page one; one becomes `voice.md` (the owner may pick instead).
 3. Chapters 1–3, each written whole from: the anchor, Cast, Canon, Arc, its row, the end of the previous
-   chapter and the next row. Diverge on the scene first (principle 4). Then the owner reads them.
+   chapter and the next row. Diverge on the scene first (principle 4). The owner may read them; the loop does not wait.
 4. The remaining chapters, the same way. After each, `lfm compile`, plus where the harness allows one cold
    retell by a fresh-context reader. The reader names "wait, what?" places *and* anything told twice, so
    it cannot ratchet one way. Its notes guide a redraft and are never a score.
 5. The whole-book pass: read in one go, three one-star reviews (from Go), fix by redrafting scenes. Then
-   the owner reads the book.
+   the owner may read the book.
 
 ### 4.4 Nonfiction
 
