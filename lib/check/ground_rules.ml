@@ -2,6 +2,7 @@
    notebook or receipt motifs) and its sections (no text walls). Read from computed styles and
    layout boxes in the light scheme at every viewport; data-reason does not exempt the ground. *)
 open Lfm_base
+module Color = Lfm_palette.Color
 
 let ground =
   Rule.define "design.ground" "No warm off-white grounds and no paper, notebook or receipt motifs."

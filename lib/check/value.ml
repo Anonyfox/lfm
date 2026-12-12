@@ -32,7 +32,7 @@ let split s =
   parts := String.sub s !start (String.length s - !start) :: !parts;
   List.filter (( <> ) "") (List.rev_map String.trim !parts)
 
-type shadow = { lengths : float list; colors : Color.t list; inset : bool }
+type shadow = { lengths : float list; colors : Lfm_palette.Color.t list; inset : bool }
 
 (* The words of a value outside any function: [rgba(0, 0, 0, 0.1) 0px 4px] has [0px] and [4px]. *)
 let words s =
@@ -54,7 +54,11 @@ let shadows s =
     List.map
       (fun layer ->
         let w = words layer in
-        { lengths = List.filter_map px w; colors = Color.parse layer; inset = List.mem "inset" w })
+        {
+          lengths = List.filter_map px w;
+          colors = Lfm_palette.Color.parse layer;
+          inset = List.mem "inset" w;
+        })
       (split s)
 
 let blur s =
@@ -66,7 +70,7 @@ let blur s =
       | None -> None)
 
 let none s = match String.trim s with "" | "none" | "normal" | "auto" | "0px" -> true | _ -> false
-let clear s = match Color.parse s with c :: _ -> c.alpha <= 0. | [] -> true
+let clear s = match Lfm_palette.Color.parse s with c :: _ -> c.alpha <= 0. | [] -> true
 
 (* What a data: URL holds. *)
 let data_payload u =

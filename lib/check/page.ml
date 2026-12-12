@@ -34,7 +34,7 @@ type copy = { allow : Copy_engine.allow list; bans : ban list; requires : requir
 let no_copy = { allow = []; bans = []; requires = [] }
 
 type concept = {
-  colors : Color.t list;  (** The declared palette. *)
+  colors : Lfm_palette.Color.t list;  (** The declared palette. *)
   families : string list;  (** The declared typefaces, each a family or a stack as written. *)
   imagery : int;  (** Planned images, rows waiting on the owner left out. *)
   use : string list;  (** Exact phrases the Copy section requires. *)

@@ -4,6 +4,8 @@
    design alike, so it only counts towards design.defaults. An element under data-reason is exempt
    and counted as justified. Ported from Go lfm's rules_design.go, its stock lists included. *)
 open Lfm_base
+module Color = Lfm_palette.Color
+module Stock = Lfm_palette.Stock
 
 let exempt =
   " Deliberate? Keep it and add data-reason=\"why this subject needs it\" on the element."

@@ -182,7 +182,7 @@ let%fixture plants ?(styles = true) text used =
                && f <> "sans-serif" && f <> "monospace" && whole ~extra:"-" low f
              then Some (at "font" f)
              else None)
-           (Lfm_check.Stock.families @ common_families)
+           (Lfm_palette.Stock.families @ common_families)
          @ (if colour_value line then [ at "colour" line ] else [])
          @ (if example_value line then [ at "example value" line ] else [])
          @

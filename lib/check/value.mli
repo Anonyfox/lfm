@@ -13,7 +13,7 @@ val percent : string -> float option
 val split : string -> string list
 (** A list split at its top-level commas, each part trimmed: commas inside functions stay. *)
 
-type shadow = { lengths : float list; colors : Color.t list; inset : bool }
+type shadow = { lengths : float list; colors : Lfm_palette.Color.t list; inset : bool }
 (** One layer of [box-shadow] or [text-shadow]: offsets, blur and spread in order. *)
 
 val shadows : string -> shadow list
