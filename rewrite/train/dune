@@ -23,3 +23,8 @@
  (name train)
  (modules train)
  (libraries lfm_base lfm_lang lfm_par lfm_train))
+
+(executable
+ (name probe)
+ (modules probe)
+ (libraries lfm_base lfm_lang))

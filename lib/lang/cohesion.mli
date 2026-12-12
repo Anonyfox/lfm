@@ -1,0 +1,20 @@
+(** How a text's sentences hang together (the reader model, rewrite/storytelling.md §4.1): lexical
+    links between neighbouring sentences, restated sentences, and the density of connectives and
+    restating phrases. Counts only: what is too little or too much is decided against human text of
+    the same kind, by the rules that read these. *)
+
+type t = {
+  sentences : int;
+  words : int;
+  pairs : int;  (** Neighbouring sentence pairs inside a paragraph. *)
+  linked : int;  (** Pairs sharing a content word (by its first five letters). *)
+  pronoun_linked : int;  (** Pairs not linked by a word whose second sentence holds a pronoun. *)
+  longest_gap : int;  (** The longest run of pairs linked by neither. *)
+  restated : int;  (** Sentence pairs up to five apart that share half their content words. *)
+  connectives : (Classes.kind * int) list;
+      (** Causal, contrast, temporal, additive, consequence. *)
+  restating : int;  (** Restating phrases ("in other words", "das heißt"). *)
+}
+
+val measure : lang:string -> string list -> t
+(** The counts for a text given as its paragraphs. *)
