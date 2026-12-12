@@ -1,6 +1,19 @@
 (** Words and sentences, split one way for all of lfm: the copy rules, copy.machine, the site rules
     and the reader model read the same units. *)
 
+val normalise : string -> string
+(** Text as lfm matches phrases in it: lowercase ({!Lfm_base.Utf8.lowercase}), curly and modifier
+    apostrophes straight, no-break spaces plain. One pass that decodes only non-ASCII bytes; the
+    result is never longer than the text. *)
+
+val fold_words : ('a -> int -> int -> 'a) -> 'a -> string -> 'a
+(** [fold_words f init s] folds [f] over the byte spans [\[start, stop)] of {!words}, in order,
+    without copying them. *)
+
+val is_word_at : string -> int -> bool
+(** Whether the code point at a byte is a word character ({!Lfm_base.Utf8.word}); ASCII without
+    decoding. *)
+
 val words : string -> string list
 (** Runs of letters and digits, apostrophes inside them included: ["it's"] is one word. *)
 

@@ -1,0 +1,40 @@
+# Past participles of making: written, generated.
+# Lowercase, one phrase per line, word by word; a word ending in * matches every word it
+# starts and keeps three letters before the *. Every language at once: a phrase of one language
+# does not turn up in another's prose.
+generated
+written
+wrote
+created
+produced
+drafted
+composed
+generiert
+geschrieben
+erstellt
+verfasst
+erzeugt
+entstanden
+écrit*
+généré*
+rédigé*
+créé*
+escrit*
+generad*
+redactad*
+cread*
+scritt*
+generat*
+redatt*
+creat*
+geschreven
+gegenereerd
+gemaakt
+opgesteld
+gerad*
+redigid*
+criad*
+napisan*
+wygenerowan*
+stworzon*
+utworzon*

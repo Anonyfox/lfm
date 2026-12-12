@@ -1,5 +1,6 @@
 open Lfm_base
 module S = Lfm_lang.Split
+module P = Lfm_lang.Prose
 
 (* What a book never prints (rewrite/book.md §5.2): AI, unless AI is its subject; how it was made;
    hedges and liability boilerplate; that its people are invented; text left from drafting. Each
@@ -19,593 +20,29 @@ type tag =
   | T_verb  (** past participles of making: written, generated *)
   | T_draft  (** text left from drafting *)
 
-(* Lowercase phrases, word by word; a word ending in * matches every word it starts, and needs three
-   letters before the *. All eight book languages at once: a phrase of one language does not turn
-   up in another's prose. *)
-let phrases =
-  [
-    ( T_ai,
-      [
-        "artificial intelligence";
-        "artificially intelligent";
-        "language model*";
-        "machine learning";
-        "neural network*";
-        "chatbot*";
-        "chatgpt";
-        "openai";
-        "llm";
-        "llms";
-        "gpt";
-        "midjourney";
-        "dall e";
-        "stable diffusion";
-        "künstlich* intelligenz";
-        "sprachmodell*";
-        "maschinell* lern*";
-        "neuronal* netz*";
-        "intelligence* artificielle*";
-        "modèle* de langage";
-        "modèle* de langue";
-        "apprentissage automatique";
-        "réseau* de neurones";
-        "réseaux neuronaux";
-        "inteligencia* artificial*";
-        "modelo* de lenguaje";
-        "aprendizaje automático";
-        "red* neuronal*";
-        "intelligenz* artificial*";
-        "modell* linguistic*";
-        "apprendimento automatico";
-        "ret* neural*";
-        "kunstmatige intelligentie";
-        "taalmodel*";
-        "neura* netwerk*";
-        "inteligência* artificia*";
-        "modelo* de linguagem";
-        "aprendizado de máquina";
-        "aprendizagem automática";
-        "rede* neura*";
-        "sztuczn* inteligencj*";
-        "model* językow*";
-        "uczeni* maszynow*";
-        "sie* neuronow*";
-      ] );
-    ( T_hedge,
-      [
-        "not legal advice";
-        "not financial advice";
-        "not medical advice";
-        "not tax advice";
-        "not investment advice";
-        "not professional advice";
-        "does not constitute legal";
-        "does not constitute financial";
-        "does not constitute medical";
-        "does not constitute professional";
-        "not a substitute for";
-        "no substitute for professional";
-        "for informational purposes";
-        "for information purposes";
-        "for educational purposes";
-        "for general information";
-        "general information only";
-        "is general education";
-        "is general information";
-        "consult a qualified";
-        "consult a licensed";
-        "consult a professional";
-        "consult with a qualified";
-        "consult with a professional";
-        "consult your doctor";
-        "consult your physician";
-        "consult your own";
-        "seek professional advice";
-        "seek professional help";
-        "seek the advice of";
-        "speak with a qualified";
-        "talk to a qualified";
-        "at your own risk";
-        "assume* no responsibility";
-        "assume* no liability";
-        "accept* no liability";
-        "accept* no responsibility";
-        "disclaim any liability";
-        "disclaims any liability";
-        "disclaim all liability";
-        "disclaim any responsibility";
-        "disclaim all responsibility";
-        "results may vary";
-        "individual results";
-        "i am not a lawyer";
-        "i'm not a lawyer";
-        "i am not a doctor";
-        "i'm not a doctor";
-        "any resemblance to actual";
-        "any resemblance to real";
-        "any resemblance to persons";
-        "not exhaustive";
-        "not an exhaustive";
-        "no claim to completeness";
-        "do your own research";
-        "the author is not responsible";
-        "keine rechtsberatung";
-        "keine steuerberatung";
-        "keine anlageberatung";
-        "keine finanzberatung";
-        "keine medizinische beratung";
-        "keine ärztliche beratung";
-        "kein ersatz für";
-        "ersetzt keine";
-        "ersetzt nicht die";
-        "ersetzt nicht den";
-        "dient der information";
-        "dient nur der";
-        "dient lediglich der";
-        "zu informationszwecken";
-        "allgemeinen information*";
-        "angaben ohne gewähr";
-        "alle angaben ohne";
-        "übernimmt keine gewähr";
-        "übernehmen keine gewähr";
-        "übernimmt keine haftung";
-        "übernehmen keine haftung";
-        "erfolgt auf eigene gefahr";
-        "geschieht auf eigene gefahr";
-        "nutzung auf eigene gefahr";
-        "anwendung auf eigene gefahr";
-        "erfolgt auf eigenes risiko";
-        "nutzung auf eigenes risiko";
-        "ärztlichen rat";
-        "professionellen rat";
-        "fachkundigen rat";
-        "konsultieren sie einen";
-        "konsultiere einen";
-        "jede ähnlichkeit mit lebenden";
-        "jede ähnlichkeit mit realen";
-        "jede ähnlichkeit mit tatsächlichen";
-        "jede ähnlichkeit mit wirklichen";
-        "ähnlichkeiten mit lebenden";
-        "erhebt keinen anspruch";
-        "keinen anspruch auf vollständigkeit";
-        "ich bin kein anwalt";
-        "ich bin kein arzt";
-        "ich bin keine ärztin";
-        "ich bin keine anwältin";
-        "ne constitue pas un conseil";
-        "ne constitue en aucun cas";
-        "pas un conseil juridique";
-        "pas un conseil financier";
-        "pas un avis médical";
-        "ne remplace pas l'avis";
-        "ne remplace pas un avis";
-        "ne remplace pas une consultation";
-        "ne remplace en aucun cas";
-        "à titre informatif";
-        "à des fins d'information";
-        "à des fins informatives";
-        "à des fins éducatives";
-        "consultez un professionnel";
-        "consulter un professionnel";
-        "consultez votre médecin";
-        "demandez conseil à un";
-        "à vos risques et périls";
-        "à vos propres risques";
-        "décline toute responsabilité";
-        "toute ressemblance avec des";
-        "sans prétendre à l'exhaustivité";
-        "n'est pas exhaustive";
-        "n'est pas exhaustif";
-        "no constituye asesoramiento";
-        "no constituye un consejo";
-        "no es asesoramiento";
-        "no sustituye el consejo";
-        "no sustituye la consulta";
-        "no reemplaza el consejo";
-        "con fines informativos";
-        "con fines educativos";
-        "a título informativo";
-        "consulte a un profesional";
-        "consulta a un profesional";
-        "consulte con un profesional";
-        "consulta con un profesional";
-        "consulte a su médico";
-        "bajo su propio riesgo";
-        "bajo tu propio riesgo";
-        "no se hace responsable";
-        "no se responsabiliza";
-        "cualquier parecido con la realidad";
-        "cualquier parecido con personas";
-        "cualquier semejanza con la realidad";
-        "cualquier semejanza con personas";
-        "no pretende ser exhaustiv*";
-        "no es exhaustiv*";
-        "non costituisce consulenza";
-        "non costituisce un consiglio";
-        "non sostituisce il parere";
-        "non sostituisce la consulenza";
-        "a scopo informativo";
-        "a scopo puramente";
-        "a fini informativi";
-        "a scopo educativo";
-        "consultare un professionista";
-        "consulta un professionista";
-        "rivolgersi a un professionista";
-        "consulta il tuo medico";
-        "consultare il proprio medico";
-        "a proprio rischio";
-        "a tuo rischio";
-        "declina ogni responsabilità";
-        "ogni riferimento a fatti";
-        "ogni riferimento a persone";
-        "ogni somiglianza con persone";
-        "ogni somiglianza con fatti";
-        "non è esaustiv*";
-        "pretesa di completezza";
-        "pretesa di esaustività";
-        "geen juridisch advies";
-        "geen financieel advies";
-        "geen medisch advies";
-        "geen professioneel advies";
-        "vervangt geen professioneel";
-        "vervangt geen advies";
-        "vervangt niet het advies";
-        "uitsluitend ter informatie";
-        "louter informatief";
-        "ter algemene informatie";
-        "raadpleeg een professional";
-        "raadpleeg een deskundige";
-        "raadpleeg een arts";
-        "raadpleeg je arts";
-        "op eigen risico";
-        "aanvaardt geen aansprakelijkheid";
-        "aanvaarden geen aansprakelijkheid";
-        "elke gelijkenis met bestaande";
-        "iedere gelijkenis met bestaande";
-        "geen aanspraak op volledigheid";
-        "niet uitputtend";
-        "não constitui aconselhamento";
-        "não constitui consultoria";
-        "não substitui a consulta";
-        "não substitui o aconselhamento";
-        "não substitui o parecer";
-        "para fins informativos";
-        "fins educativos";
-        "fins meramente informativos";
-        "consulte um profissional";
-        "procure um profissional";
-        "consulte seu médico";
-        "consulte o seu médico";
-        "por sua conta e risco";
-        "não se responsabiliza";
-        "qualquer semelhança com pessoas";
-        "qualquer semelhança com a realidade";
-        "qualquer semelhança com fatos";
-        "não é exaustiv*";
-        "nie stanowi porady";
-        "nie stanowi doradztwa";
-        "nie zastępuje porady";
-        "nie zastępuje konsultacji";
-        "w celach informacyjnych";
-        "w celach edukacyjnych";
-        "skonsultuj się z";
-        "skonsultuj się ze";
-        "na własne ryzyko";
-        "nie ponosi odpowiedzialności";
-        "nie ponoszą odpowiedzialności";
-        "wszelkie podobieństwo do";
-        "nie wyczerpuje tematu";
-      ] );
-    ( T_self,
-      [
-        "this book";
-        "this guide";
-        "this novel";
-        "this novella";
-        "this story";
-        "these stories";
-        "this text";
-        "these pages";
-        "this edition";
-        "this work";
-        "this handbook";
-        "this workbook";
-        "dies* buch*";
-        "dies* roman*";
-        "dies* novelle*";
-        "dies* ratgeber*";
-        "dies* geschichte*";
-        "dies* text*";
-        "dies* seiten";
-        "dies* werk*";
-        "dies* handbuch*";
-        "ce livre";
-        "ce roman";
-        "ce guide";
-        "ce texte";
-        "cet ouvrage";
-        "ces pages";
-        "ce récit";
-        "ce manuel";
-        "est* libro*";
-        "est* novela*";
-        "est* guía*";
-        "est* texto*";
-        "est* páginas";
-        "est* obra*";
-        "est* manual*";
-        "quest* libr*";
-        "quest* romanz*";
-        "quest* guid*";
-        "quest* test*";
-        "quest* pagin*";
-        "quest'opera";
-        "quest* manual*";
-        "dit boek";
-        "deze roman";
-        "deze gids";
-        "deze tekst";
-        "deze pagina's";
-        "dit werk";
-        "dit handboek";
-        "est* livro*";
-        "est* romance*";
-        "est* guia*";
-        "ta książka";
-        "tej książce";
-        "tej książki";
-        "tę książkę";
-        "tą książką";
-        "niniejsz* książk*";
-        "ta powieść";
-        "tej powieści";
-        "ten poradnik";
-        "tym poradniku";
-        "tego poradnika";
-        "ten tekst";
-        "tego tekstu";
-        "te strony";
-      ] );
-    ( T_self_hedge,
-      [
-        "not intended";
-        "not meant to";
-        "cannot replace";
-        "can't replace";
-        "does not replace";
-        "doesn't replace";
-        "is no substitute";
-        "is not a substitute";
-        "not a replacement";
-        "makes no claim*";
-        "is not exhaustive";
-        "kein ersatz";
-        "ersetzt nicht";
-        "ersetzt keine";
-        "nicht gedacht";
-        "nicht als ersatz";
-        "erhebt keinen";
-        "ne remplace";
-        "ne saurait";
-        "n'a pas vocation";
-        "ne prétend pas";
-        "no sustituye";
-        "no reemplaza";
-        "no pretende";
-        "non sostituisce";
-        "non intende";
-        "non pretende";
-        "non vuole sostituire";
-        "vervangt geen";
-        "vervangt niet";
-        "is niet bedoeld";
-        "não substitui";
-        "não pretende";
-        "não tem a pretensão";
-        "nie zastępuje";
-        "nie zastąpi";
-        "nie ma na celu";
-        "nie pretenduje";
-      ] );
-    ( T_invented,
-      [
-        "are fictional";
-        "is fictional";
-        "are fictitious";
-        "is fictitious";
-        "are invented";
-        "are made up";
-        "purely coincidental";
-        "product* of the author's imagination";
-        "used fictitiously";
-        "frei erfunden";
-        "sind erfunden";
-        "ist erfunden";
-        "sind fiktiv";
-        "ist fiktiv";
-        "rein zufällig";
-        "sont fictifs";
-        "sont fictives";
-        "sont imaginaires";
-        "purement fortuite";
-        "pure coïncidence";
-        "fruit de l'imagination";
-        "son ficticios";
-        "son ficticias";
-        "producto de la imaginación";
-        "fruto de la imaginación";
-        "pura coincidencia";
-        "mera coincidencia";
-        "sono immaginari";
-        "sono frutto della fantasia";
-        "frutto della fantasia";
-        "puramente casuale";
-        "sono fittizi";
-        "zijn fictief";
-        "zijn verzonnen";
-        "berust op toeval";
-        "louter toeval";
-        "zuiver toeval";
-        "são fictícios";
-        "são fictícias";
-        "fruto da imaginação";
-        "mera coincidência";
-        "pura coincidência";
-        "są fikcyjne";
-        "są fikcyjni";
-        "czysto przypadkowe";
-        "jest przypadkowe";
-        "wytworem wyobraźni";
-      ] );
-    ( T_people,
-      [
-        "characters";
-        "names";
-        "events";
-        "persons";
-        "people";
-        "places";
-        "incidents";
-        "figuren";
-        "personen";
-        "namen";
-        "handlung";
-        "ereignisse";
-        "orte";
-        "personnages";
-        "noms";
-        "événements";
-        "personnes";
-        "lieux";
-        "personajes";
-        "nombres";
-        "hechos";
-        "personas";
-        "lugares";
-        "acontecimientos";
-        "personaggi";
-        "nomi";
-        "eventi";
-        "persone";
-        "luoghi";
-        "fatti";
-        "personages";
-        "gebeurtenissen";
-        "plaatsen";
-        "personagens";
-        "nomes";
-        "eventos";
-        "pessoas";
-        "postacie";
-        "imiona";
-        "wydarzenia";
-        "osoby";
-        "miejsca";
-      ] );
-    ( T_verb,
-      [
-        "generated";
-        "written";
-        "wrote";
-        "created";
-        "produced";
-        "drafted";
-        "composed";
-        "generiert";
-        "geschrieben";
-        "erstellt";
-        "verfasst";
-        "erzeugt";
-        "entstanden";
-        "écrit*";
-        "généré*";
-        "rédigé*";
-        "créé*";
-        "escrit*";
-        "generad*";
-        "redactad*";
-        "cread*";
-        "scritt*";
-        "generat*";
-        "redatt*";
-        "creat*";
-        "geschreven";
-        "gegenereerd";
-        "gemaakt";
-        "opgesteld";
-        "gerad*";
-        "redigid*";
-        "criad*";
-        "napisan*";
-        "wygenerowan*";
-        "stworzon*";
-        "utworzon*";
-      ] );
-    ( T_draft,
-      [
-        "i hope this helps";
-        "hope this helps";
-        "here is the chapter";
-        "here's the chapter";
-        "here is chapter";
-        "here's chapter";
-        "here is the revised";
-        "here's the revised";
-        "word count";
-        "lorem ipsum";
-        "ich hoffe das hilft";
-        "hier ist das kapitel";
-        "hier ist kapitel";
-        "wortanzahl";
-        "wortzahl";
-        "voici le chapitre";
-        "aquí está el capítulo";
-        "aquí tienes el capítulo";
-        "ecco il capitolo";
-        "hier is het hoofdstuk";
-        "ik hoop dat dit helpt";
-        "aqui está o capítulo";
-        "espero que isso ajude";
-        "oto rozdział";
-      ] );
-  ]
+(* The phrases live in data/leak/<tag>.txt: lowercase, word by word; a word ending in * matches
+   every word it starts, and needs three letters before the *. All eight book languages at once: a
+   phrase of one language does not turn up in another's prose. *)
+let entries name =
+  match List.assoc_opt name Leak_data.files with
+  | None -> invalid_arg ("Leak: no data/leak/" ^ name ^ ".txt")
+  | Some text ->
+      List.filter_map
+        (fun l ->
+          let l = String.trim l in
+          if l = "" || l.[0] = '#' then None else Some l)
+        (String.split_on_char '\n' text)
 
-(* Words that only count as tools once the book names itself and how it was made. *)
-let tool_stems =
+let phrases () =
   [
-    "tool";
-    "software";
-    "digital";
-    "automat";
-    "algorith";
-    "werkzeug";
-    "outil";
-    "logiciel";
-    "numérique";
-    "herramienta";
-    "algoritm";
-    "strument";
-    "hulpmiddel";
-    "digita";
-    "ferrament";
-    "narzędzi";
-    "oprogramow";
-    "cyfrow";
-  ]
-
-(* A nonfiction book is about the real world: a word for fiction in it is about the book. *)
-let fictional_stems =
-  [
-    "fictional";
-    "fictitious";
-    "fiktiv";
-    "fictif";
-    "fictive";
-    "fictici";
-    "fittizi";
-    "fictief";
-    "fictíci";
-    "fikcyjn";
+    (T_ai, entries "ai");
+    (T_hedge, entries "hedge");
+    (T_self, entries "self");
+    (T_self_hedge, entries "self_hedge");
+    (T_invented, entries "invented");
+    (T_people, entries "people");
+    (T_verb, entries "verb");
+    (T_draft, entries "draft" @ Lfm_lang.Placeholder.filler);
   ]
 
 (* Acronyms name AI only in capitals: "ai" is Italian for "to the", "si" Spanish for "if". *)
@@ -620,9 +57,6 @@ let acronyms lang =
   | "fr" | "es" | "it" | "pt" -> [ "IA"; "I.A." ]
   | "pl" -> [ "SI" ]
   | _ -> []
-
-(* Strings in hand-made drafts that no reader should meet. *)
-let draft_marks = [ "[insert"; "[todo"; "[tbd"; "[placeholder"; "{{" ]
 
 (* ── Matching ── *)
 
@@ -651,145 +85,83 @@ let key_of s off len =
   done;
   !v
 
-let sub_eq s off w =
-  let len = String.length w in
-  let rec go j = j >= len || (s.[off + j] = w.[j] && go (j + 1)) in
-  go 0
-
 (* The phrases by their first word's key, in an open table of lists: one multiply and one array
    read per word of the book, the common case being an empty bucket. *)
 let buckets = 4096
 let slot k = ((k * 0x9E3779B1) lsr 16) land (buckets - 1)
 
-let table =
-  lazy
-    (let t = Array.make buckets [] in
-     List.iter
-       (fun (tag, ps) ->
-         List.iter
-           (fun p ->
-             let words =
-               String.split_on_char ' ' p
-               |> List.filter (( <> ) "")
-               |> List.map (fun w -> (stem w, String.ends_with ~suffix:"*" w))
-               |> Array.of_list
-             in
-             let w0, _ = words.(0) in
-             let k = key_of w0 0 (String.length w0) in
-             t.(slot k) <- (k, { words; tag }) :: t.(slot k))
-           ps)
-       phrases;
-     t)
+type data = {
+  table : (int * pat) list array;
+  tools : string list;  (** Words that count as tools once the book says how it was made. *)
+  fictional : string list;  (** A nonfiction book is about the real world: these are about it. *)
+}
 
-let fold s =
-  let n = String.length s in
-  let b = Bytes.create n in
-  let o = ref 0 and i = ref 0 in
-  let put c =
-    Bytes.unsafe_set b !o c;
-    incr o
+(* Parsed on first use, once for every domain. *)
+let data =
+  let load _ =
+    let t = Array.make buckets [] in
+    List.iter
+      (fun (tag, ps) ->
+        List.iter
+          (fun p ->
+            let words =
+              String.split_on_char ' ' p
+              |> List.filter (( <> ) "")
+              |> List.map (fun w -> (stem w, String.ends_with ~suffix:"*" w))
+              |> Array.of_list
+            in
+            let w0, _ = words.(0) in
+            let k = key_of w0 0 (String.length w0) in
+            t.(slot k) <- (k, { words; tag }) :: t.(slot k))
+          ps)
+      (phrases ());
+    Some { table = t; tools = entries "tools"; fictional = entries "fictional" }
   in
-  while !i < n do
-    let c = s.[!i] in
-    if c >= 'A' && c <= 'Z' then (
-      put (Char.unsafe_chr (Char.code c + 32));
-      incr i)
-    else if Char.code c < 0x80 then (
-      put c;
-      incr i)
-    else if c = '\xe2' && !i + 2 < n && s.[!i + 1] = '\x80' && s.[!i + 2] = '\x99' then (
-      put '\'';
-      i := !i + 3)
-    else if (c = '\xc3' || c = '\xc4' || c = '\xc5') && !i + 1 < n then (
-      let cp = ((Char.code c land 0x1f) lsl 6) lor (Char.code s.[!i + 1] land 0x3f) in
-      let cp =
-        if cp >= 0xc0 && cp <= 0xde && cp <> 0xd7 then cp + 0x20
-        else if ((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14a && cp <= 0x177)) && cp land 1 = 0 then
-          cp + 1
-        else if ((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17e)) && cp land 1 = 1 then
-          cp + 1
-        else cp
-      in
-      put (Char.unsafe_chr (0xc0 lor (cp lsr 6)));
-      put (Char.unsafe_chr (0x80 lor (cp land 0x3f)));
-      i := !i + 2)
-    else (
-      put c;
-      incr i)
-  done;
-  Bytes.sub_string b 0 !o
+  let once = Lfm_lang.Once.table load in
+  fun () -> Option.get (once "")
 
-(* Words as start offset, end offset and line, three ints each, and their count. Separators:
-   ASCII that is not a letter, digit or apostrophe, and the UTF-8 punctuation books use (dashes,
-   curly quotes, ellipsis, guillemets, no-break space). An apostrophe at either end of a word is a
-   quote mark. *)
+type tokens = { starts : int array; stops : int array; lines : int array; count : int }
+(** The words of a normalised text ({!Lfm_lang.Split.fold_words}) and the line each is on. *)
+
 let tokens low =
-  let n = String.length low in
-  let a = Array.make ((n / 2 * 3) + 6) 0 in
-  let k = ref 0 and start = ref (-1) and line = ref 1 in
-  let close e =
-    if !start >= 0 then begin
-      let s = ref !start and e = ref e in
-      while !s < !e && String.unsafe_get low !s = '\'' do
-        incr s
-      done;
-      while !e > !s && String.unsafe_get low (!e - 1) = '\'' do
-        decr e
-      done;
-      if !e > !s then (
-        a.(!k) <- !s;
-        a.(!k + 1) <- !e;
-        a.(!k + 2) <- !line;
-        k := !k + 3);
-      start := -1
-    end
+  let cap = (String.length low / 2) + 1 in
+  let starts = Array.make cap 0 and stops = Array.make cap 0 and lines = Array.make cap 0 in
+  let line = ref 1 and seen = ref 0 in
+  let count =
+    S.fold_words
+      (fun k a b ->
+        for j = !seen to a - 1 do
+          if String.unsafe_get low j = '\n' then incr line
+        done;
+        seen := b;
+        starts.(k) <- a;
+        stops.(k) <- b;
+        lines.(k) <- !line;
+        k + 1)
+      0 low
   in
-  let i = ref 0 in
-  while !i < n do
-    let c = String.unsafe_get low !i in
-    let width =
-      match c with
-      | 'a' .. 'z' | '0' .. '9' | '\'' -> 0
-      | '\n' -> 1
-      | '\xe2' -> 3
-      | '\xc2' when !i + 1 < n -> (
-          match low.[!i + 1] with
-          | '\xa0' | '\xab' | '\xbb' | '\xb7' | '\xbf' | '\xa1' -> 2
-          | _ -> 0)
-      | c when Char.code c >= 0x80 -> 0
-      | _ -> 1
-    in
-    if width > 0 then (
-      close !i;
-      if c = '\n' then incr line;
-      i := !i + width)
-    else (
-      if !start < 0 then start := !i;
-      incr i)
-  done;
-  close n;
-  (a, !k / 3)
+  { starts; stops; lines; count }
 
 (* Calls [f i tag] for each phrase that starts at word [i]; [skip tag] passes over phrases whose
    tag is already known. *)
-let each_match ?(skip = fun _ -> false) low (a, cnt) f =
-  let t = Lazy.force table in
-  for i = 0 to cnt - 1 do
-    let s = a.(3 * i) and e = a.((3 * i) + 1) in
+let each_match ?(skip = fun _ -> false) low t f =
+  let table = (data ()).table in
+  for i = 0 to t.count - 1 do
+    let s = t.starts.(i) and e = t.stops.(i) in
     let k = key_of low s (e - s) in
-    match t.(slot k) with
+    match table.(slot k) with
     | [] -> ()
     | ps ->
         List.iter
           (fun (pk, p) ->
             let n = Array.length p.words in
-            if pk = k && i + n <= cnt && not (skip p.tag) then begin
+            if pk = k && i + n <= t.count && not (skip p.tag) then begin
               let ok = ref true and j = ref 0 in
               while !ok && !j < n do
                 let w, prefix = p.words.(!j) in
-                let s = a.(3 * (i + !j)) and e = a.((3 * (i + !j)) + 1) in
+                let s = t.starts.(i + !j) and e = t.stops.(i + !j) in
                 let len = String.length w in
-                ok := (if prefix then e - s >= len else e - s = len) && sub_eq low s w;
+                ok := (if prefix then e - s >= len else e - s = len) && Text.at low s w;
                 incr j
               done;
               if !ok then f i p.tag
@@ -803,10 +175,10 @@ let tags_of low toks =
   !found
 
 (* Calls [f i] for each word that starts with one of [stems]. *)
-let each_stem low (a, cnt) stems f =
-  for i = 0 to cnt - 1 do
-    let s = a.(3 * i) and e = a.((3 * i) + 1) in
-    if List.exists (fun st -> e - s >= String.length st && sub_eq low s st) stems then f i
+let each_stem low t stems f =
+  for i = 0 to t.count - 1 do
+    let s = t.starts.(i) and e = t.stops.(i) in
+    if List.exists (fun st -> e - s >= String.length st && Text.at low s st) stems then f i
   done
 
 let has_stem low toks stems =
@@ -815,28 +187,25 @@ let has_stem low toks stems =
   !found
 
 let analyse text =
-  let low = fold text in
+  let low = S.normalise text in
   let toks = tokens low in
   (low, toks, tags_of low toks)
 
-let letter c = match c with 'a' .. 'z' | 'A' .. 'Z' -> true | c -> Char.code c >= 0x80
-let alnum c = letter c || match c with '0' .. '9' -> true | _ -> false
-let boundary s i = i < 0 || i >= String.length s || not (alnum s.[i])
-
-(* Calls [f line] for each acronym of the language in [s]. *)
+(* Calls [f line] for each acronym of the language in [s], standing as a word of its own. *)
 let each_acronym lang s f =
   let acs = acronyms lang and n = String.length s in
   let line = ref 1 in
+  let edge i = i = 0 || not (S.is_word_at s (Utf8.prev s i)) in
   for i = 0 to n - 1 do
     match String.unsafe_get s i with
     | '\n' -> incr line
     | 'A' | 'K' | 'I' | 'S' | 'L' ->
         if
-          boundary s (i - 1)
+          edge i
           && List.exists
                (fun ac ->
-                 let l = String.length ac in
-                 i + l <= n && sub_eq s i ac && boundary s (i + l))
+                 let e = i + String.length ac in
+                 Text.at s i ac && (e >= n || not (S.is_word_at s e)))
                acs
         then f !line
     | _ -> ()
@@ -847,69 +216,22 @@ let has_acronym lang s =
   each_acronym lang s (fun _ -> found := true);
   !found
 
-let has_draft low =
-  (String.contains low '[' || String.contains low '{')
-  && List.exists (Text.contains low) draft_marks
-
 (* The lines where something might leak, from one pass over the whole source: what [judge] reads
    closely. Markdown is not stripped here, so this finds a superset; the close reading decides. *)
 let candidates ~lang ~fiction source =
-  let low = fold source in
-  let ((a, _) as toks) = tokens low in
+  let low = S.normalise source in
+  let toks = tokens low in
   let lines = Hashtbl.create 8 in
   let mark l = Hashtbl.replace lines l () in
   let triggers = bit T_ai lor bit T_hedge lor bit T_self lor bit T_invented lor bit T_draft in
-  each_match low toks (fun i t -> if bit t land triggers <> 0 then mark a.((3 * i) + 2));
-  if not fiction then each_stem low toks fictional_stems (fun i -> mark a.((3 * i) + 2));
+  each_match low toks (fun i t -> if bit t land triggers <> 0 then mark toks.lines.(i));
+  if not fiction then each_stem low toks (data ()).fictional (fun i -> mark toks.lines.(i));
   each_acronym lang source mark;
-  if has_draft low then
+  if Lfm_lang.Placeholder.marked low then
     List.iteri
-      (fun i l -> if has_draft (fold l) then mark (i + 1))
+      (fun i l -> if Lfm_lang.Placeholder.marked (S.normalise l) then mark (i + 1))
       (String.split_on_char '\n' source);
   lines
-
-(* ── Markdown to the text a reader sees ── *)
-
-(* One line of Markdown or HTML as read: link targets, URLs, footnote marks, tags and emphasis
-   gone, link and image text kept. *)
-let visible line =
-  let n = String.length line in
-  let b = Buffer.create n in
-  let skip_to i c = match String.index_from_opt line i c with Some j -> j + 1 | None -> n in
-  let rec go i =
-    if i >= n then ()
-    else if i + 1 < n && line.[i] = ']' && line.[i + 1] = '(' then go (skip_to i ')')
-    else if i + 1 < n && line.[i] = '[' && line.[i + 1] = '^' then
-      let j = skip_to i ']' in
-      go (if j < n && line.[j] = ':' then j + 1 else j)
-    else if
-      line.[i] = 'h'
-      && ((i + 7 <= n && sub_eq line i "http://") || (i + 8 <= n && sub_eq line i "https://"))
-    then (
-      let j = ref i in
-      while !j < n && line.[!j] <> ' ' do
-        incr j
-      done;
-      go !j)
-    else if
-      line.[i] = '<'
-      && i + 1 < n
-      && (letter line.[i + 1] || line.[i + 1] = '/' || line.[i + 1] = '!')
-    then (
-      Buffer.add_char b ' ';
-      go (skip_to i '>'))
-    else (
-      (match line.[i] with
-      | '*' | '_' | '`' | '#' | '|' | '~' -> Buffer.add_char b ' '
-      | '!' when i + 1 < n && line.[i + 1] = '[' -> ()
-      | '>' when String.trim (String.sub line 0 i) = "" -> Buffer.add_char b ' '
-      | c -> Buffer.add_char b c);
-      go (i + 1))
-  in
-  go 0;
-  Buffer.contents b
-
-let cut s = if Utf8.length s > 140 then Utf8.sub s 0 137 ^ "\xe2\x80\xa6" else s
 
 (* One sentence's verdict, most specific first. *)
 let judge ~lang ~fiction ~ai_ok ~hedges ~narration sentence =
@@ -925,40 +247,15 @@ let judge ~lang ~fiction ~ai_ok ~hedges ~narration sentence =
   let nhas t = ntags land bit t <> 0 in
   let ai = has T_ai || has_acronym lang sentence in
   let made = has T_self && has T_verb in
+  let d = data () in
   if ai && made then Some Made
   else if ai && not ai_ok then Some Ai
-  else if made && List.exists (Text.contains low) tool_stems then Some Made
+  else if made && List.exists (Text.contains low) d.tools then Some Made
   else if hedges && (nhas T_hedge || (nhas T_self && nhas T_self_hedge)) then Some Hedge
   else if hedges && nhas T_invented && ((not fiction) || nhas T_people) then Some Invented
-  else if hedges && (not fiction) && has_stem low toks fictional_stems then Some Invented
-  else if has T_draft || has_draft low then Some Draft
+  else if hedges && (not fiction) && has_stem low toks d.fictional then Some Invented
+  else if has T_draft || Lfm_lang.Placeholder.marked low then Some Draft
   else None
-
-(* Paragraphs of visible text with the line each of their lines starts at; fenced code and HTML
-   comments are not read. *)
-let paragraphs source =
-  let lines = String.split_on_char '\n' source in
-  let out = ref [] and cur = ref [] and fence = ref false and comment = ref false in
-  let flush () =
-    if !cur <> [] then out := List.rev !cur :: !out;
-    cur := []
-  in
-  List.iteri
-    (fun i l ->
-      let t = String.trim l in
-      if String.starts_with ~prefix:"```" t || String.starts_with ~prefix:"~~~" t then (
-        flush ();
-        fence := not !fence)
-      else if !fence then ()
-      else if !comment then (if Text.contains t "-->" then comment := false)
-      else if String.starts_with ~prefix:"<!--" t then (
-        flush ();
-        if not (Text.contains t "-->") then comment := true)
-      else if t = "" then flush ()
-      else cur := (i + 1, visible l) :: !cur)
-    lines;
-  flush ();
-  List.rev !out
 
 (* The text with every quoted span blanked byte for byte: what the narrator says, not the cast.
    Each quote mark opens or closes, whatever its shape; a paragraph that opens a quote and never
@@ -968,63 +265,52 @@ let narration text =
   let inside = ref false in
   let i = ref 0 in
   while !i < n do
-    let w =
-      match text.[!i] with
-      | '"' -> 1
-      | '\xe2'
-        when !i + 2 < n
-             && text.[!i + 1] = '\x80'
-             && List.mem text.[!i + 2] [ '\x9c'; '\x9d'; '\x9e'; '\xb9'; '\xba' ] ->
-          3
-      | '\xc2' when !i + 1 < n && (text.[!i + 1] = '\xab' || text.[!i + 1] = '\xbb') -> 2
-      | _ -> 0
-    in
-    if w > 0 then (
+    let c, w = Utf8.decode text !i in
+    if Utf8.quote_mark c then (
       inside := not !inside;
-      Bytes.fill b !i w ' ';
-      i := !i + w)
-    else (
-      if !inside then Bytes.set b !i ' ';
-      incr i)
+      Bytes.fill b !i w ' ')
+    else if !inside then Bytes.fill b !i w ' ';
+    i := !i + w
   done;
   Bytes.to_string b
+
+let count_lines s a b =
+  let k = ref 0 in
+  for j = a to b - 1 do
+    if String.unsafe_get s j = '\n' then incr k
+  done;
+  !k
 
 let scan ~lang ~fiction ~ai ~hedges source =
   let lines = candidates ~lang ~fiction source in
   if Hashtbl.length lines = 0 then []
   else
     List.concat_map
-      (fun para ->
-        if not (List.exists (fun (l, _) -> Hashtbl.mem lines l) para) then []
+      (fun (block : P.block) ->
+        let raw = block.text in
+        let last = block.line + count_lines raw 0 (String.length raw) in
+        let rec marked l = l <= last && (Hashtbl.mem lines l || marked (l + 1)) in
+        if not (marked block.line) then []
         else
-          let text = String.concat " " (List.map snd para) in
-          (* The line a byte of the joined text came from. *)
-          let starts =
-            let pos = ref 0 in
-            List.map
-              (fun (line, s) ->
-                let p = !pos in
-                pos := !pos + String.length s + 1;
-                (p, line))
-              para
-          in
-          let line_at off =
-            List.fold_left
-              (fun acc (p, l) -> if p <= off then l else acc)
-              (snd (List.hd starts))
-              starts
-          in
+          (* Sentences run across the block's line breaks. *)
+          let text = String.map (fun c -> if c = '\n' then ' ' else c) raw in
           let narr = if fiction then narration text else text in
           List.filter_map
             (fun (a, b) ->
               let s = String.sub text a (b - a) in
               let narration = if fiction then String.sub narr a (b - a) else s in
               Option.map
-                (fun kind -> { line = line_at a; kind; sentence = cut (String.trim s) })
+                (fun kind ->
+                  {
+                    line = block.line + count_lines raw 0 a;
+                    kind;
+                    sentence = Utf8.clip 138 (String.trim s);
+                  })
                 (judge ~lang ~fiction ~ai_ok:ai ~hedges ~narration s))
             (S.sentences ~lang text))
-      (paragraphs source)
+      (P.read source)
 
+(* The text names AI: a term or tool, or the language's acronym in capitals. *)
 let names_ai ~lang text =
   let _, _, tags = analyse text in
   tags land bit T_ai <> 0 || has_acronym lang text
@@ -1117,6 +403,13 @@ let%test "Markdown is read as a reader sees it: emphasis, links, quotes, caption
   List.map (fun h -> (h.line, h.kind)) (scan ~lang:"en" ~fiction:false ~ai:false ~hedges:true md)
   = [ (3, Hedge); (6, Ai); (8, Ai) ]
 
+let%test "an acronym stands between dashes and quotes too; a stand-in is a whole bracketed word" =
+  kinds "The answer\xe2\x80\x94AI\xe2\x80\x94was wrong." = [ Ai ]
+  && kinds "\xe2\x80\x9eAI\xe2\x80\x9c is a word." = [ Ai ]
+  && kinds "Sign here: [your name]." = [ Draft ]
+  && kinds "The MAIL arrived at the AIRPORT." = []
+  && kinds "See [additional notes] below." = []
+
 let%test "every * pattern keeps three letters before the *" =
   List.for_all
     (fun (_, ps) ->
@@ -1126,7 +419,7 @@ let%test "every * pattern keeps three letters before the *" =
             (fun w -> (not (String.ends_with ~suffix:"*" w)) || String.length (stem w) >= 3)
             (String.split_on_char ' ' p))
         ps)
-    phrases
+    (phrases ())
 
 let%prop
     "never raises on Markdown-like input in any language, and every line is in the text [budget \
@@ -1185,7 +478,3 @@ let%prop
             (scan ~lang ~fiction:true ~ai:false ~hedges:true s
             @ scan ~lang ~fiction:false ~ai:true ~hedges:false s))
         [ "en"; "de"; "pl" ])
-
-let%test "case folds byte for byte across the book languages, the right quote an apostrophe" =
-  fold "\xc3\x84HNLICHKEITEN \xc5\x81\xc3\x93D\xc5\xb9 \xc3\x89T\xc3\x89 I\xe2\x80\x99M \xc3\x97"
-  = "\xc3\xa4hnlichkeiten \xc5\x82\xc3\xb3d\xc5\xba \xc3\xa9t\xc3\xa9 i'm \xc3\x97"

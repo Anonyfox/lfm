@@ -1,4 +1,5 @@
-(* Standard Base64 with padding (RFC 4648), for data URLs. One allocation, no Buffer. *)
+(* Standard Base64 with padding (RFC 4648), for data URLs and embedded data. One allocation, no
+   Buffer. *)
 let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 let encode s =
@@ -31,39 +32,51 @@ let encode s =
   Bytes.unsafe_to_string out
 
 (* Forgiving, as browsers read data URLs: whitespace is skipped, padding is optional, anything else
-   outside the alphabet makes the text unreadable. *)
+   outside the alphabet makes the text unreadable. Written into one buffer of the largest size the
+   text can decode to, so megabytes of embedded data decode at memory speed. *)
+(* Each byte's value: 0 to 63 in either alphabet, 64 for what is skipped, 65 for anything else. *)
+let values =
+  String.init 256 (fun i ->
+      Char.chr
+        (match Char.chr i with
+        | 'A' .. 'Z' -> i - 65
+        | 'a' .. 'z' -> i - 71
+        | '0' .. '9' -> i + 4
+        | '+' | '-' -> 62
+        | '/' | '_' -> 63
+        | ' ' | '\t' | '\n' | '\r' | '\x0c' | '=' -> 64
+        | _ -> 65))
+
 let decode s =
-  let value c =
-    match c with
-    | 'A' .. 'Z' -> Char.code c - 65
-    | 'a' .. 'z' -> Char.code c - 71
-    | '0' .. '9' -> Char.code c + 4
-    | '+' | '-' -> 62
-    | '/' | '_' -> 63
-    | _ -> -1
+  let n = String.length s in
+  let out = Bytes.create ((n / 4 * 3) + 3) in
+  let value i = Char.code (String.unsafe_get values (Char.code (String.unsafe_get s i))) in
+  let rec go i acc bits o =
+    if bits = 0 && i + 4 <= n then
+      (* Four letters at once, the common case; a value of 64 or more sets bit 6 of its place. *)
+      let v =
+        (value i lsl 18) lor (value (i + 1) lsl 12) lor (value (i + 2) lsl 6) lor value (i + 3)
+      in
+      if v land 0x1041040 = 0 then (
+        Bytes.unsafe_set out o (Char.unsafe_chr (v lsr 16));
+        Bytes.unsafe_set out (o + 1) (Char.unsafe_chr ((v lsr 8) land 0xff));
+        Bytes.unsafe_set out (o + 2) (Char.unsafe_chr (v land 0xff));
+        go (i + 4) 0 0 (o + 3))
+      else one i acc bits o
+    else if i >= n then Some (Bytes.sub_string out 0 o)
+    else one i acc bits o
+  and one i acc bits o =
+    match value i with
+    | 64 -> go (i + 1) acc bits o
+    | 65 -> None
+    | v ->
+        let acc = (acc lsl 6) lor v land 0xffffff and bits = bits + 6 in
+        if bits >= 8 then (
+          Bytes.unsafe_set out o (Char.unsafe_chr ((acc lsr (bits - 8)) land 0xff));
+          go (i + 1) acc (bits - 8) (o + 1))
+        else go (i + 1) acc bits o
   in
-  let out = Buffer.create (String.length s * 3 / 4) in
-  let acc = ref 0 and bits = ref 0 in
-  let rec go i =
-    if i >= String.length s then Some (Buffer.contents out)
-    else
-      match s.[i] with
-      | ' ' | '\t' | '\n' | '\r' | '\x0c' -> go (i + 1)
-      | '=' -> go (i + 1)
-      | c ->
-          let v = value c in
-          if v < 0 then None
-          else begin
-            acc := (!acc lsl 6) lor v;
-            bits := !bits + 6;
-            if !bits >= 8 then begin
-              bits := !bits - 8;
-              Buffer.add_char out (Char.chr ((!acc lsr !bits) land 0xff))
-            end;
-            go (i + 1)
-          end
-  in
-  go 0
+  go 0 0 0 0
 
 let%test "decode reads what encode writes, and what browsers forgive" =
   decode "Zm9vYmFy" = Some "foobar"

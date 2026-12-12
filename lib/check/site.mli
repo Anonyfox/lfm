@@ -39,6 +39,4 @@ val triplet_endings : string list -> bool list
 val triplet_message : total:int -> scope:string -> limit:int -> string -> string
 val triplet_fix : string
 val triplets : Lfm_base.Rule.t
-val duplicates : Lfm_base.Rule.t
 val machine : Lfm_base.Rule.t
-val rules : Lfm_base.Rule.t list

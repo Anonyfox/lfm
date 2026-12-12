@@ -31,12 +31,6 @@ val language : string -> string -> string
     copy.machine's 8 the text's function words name ({!Lfm_lang.Detect}), else German or English by
     any of their words, else [any]. *)
 
-val normalize : string -> string
-(** Lowercase, straight quotes and apostrophes, plain spaces: as every pattern is written. *)
-
-val dashes : string -> int
-(** Em dashes used as breaks; one between two numbers is a range. *)
-
 type ban = { phrase : string; regex : string }
 (** A project ban ([copyBans]): a phrase, matched as whole words, or a regex; one of them. *)
 

@@ -36,17 +36,10 @@ val parse : ?base:t -> string -> (t, string) result
 val href : t -> string
 (** The serialised URL. *)
 
-val special : t -> bool
-(** http, https, ws, wss, ftp or file. *)
-
 val host_string : t -> string
 (** The host as serialised ([[::1]] for IPv6), or [""]. *)
 
-val unicode_host : t -> bool
 val without_fragment : t -> t
-
-val default_port : string -> int option
-(** The default port of a special scheme. *)
 
 val percent_decode : string -> string
 (** [%xx] escapes decoded to the bytes they stand for; a malformed escape stays as written (a path

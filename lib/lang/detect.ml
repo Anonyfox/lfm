@@ -27,8 +27,6 @@ let weights =
     function_words;
   t
 
-let languages = List.map fst function_words
-
 let language text =
   let score = Hashtbl.create 8 in
   List.iter

@@ -126,7 +126,8 @@ let make ~lang ~css ~files ~first:((e : Build.edition), pages) ~covers =
             page first h ^ page (first + 1) h
           else page first 900.
         in
-        ( Printf.sprintf "%02d-%s.jpg" (i + 3) (Slug.of_name part),
+        ( Printf.sprintf "%02d-%s.jpg" (i + 3)
+            (Lfm_base.Slug.make ~max:60 ~fallback:"printable" part),
           doc
             (Printf.sprintf
                {|<div class="col"><div style="display:flex;gap:36px">%s</div><div class="cap" style="max-width:1100px">%s<small>%s</small></div></div>|}

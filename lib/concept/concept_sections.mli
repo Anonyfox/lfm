@@ -1,0 +1,11 @@
+(** The concept's sections, each checked for its decision in its shape (section 12), and the
+    evidence, open questions, defaults and placeholders across them. *)
+
+val check :
+  page_file:string ->
+  research:Lfm_research.Research_check.stack ->
+  intensity:Lfm_base.Intensity.t ->
+  ?source:Concept_rule.source ->
+  Concept.t ->
+  Lfm_base.Diagnostic.t list * Concept_rule.summary
+(** The merged concept's findings, in line order, and its summary (without deliverables' art). *)

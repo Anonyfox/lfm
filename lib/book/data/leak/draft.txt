@@ -1,0 +1,27 @@
+# Text left from drafting. Lorem ipsum and the bracketed stand-ins come from Lfm_lang.Placeholder.
+# Lowercase, one phrase per line, word by word; a word ending in * matches every word it
+# starts and keeps three letters before the *. Every language at once: a phrase of one language
+# does not turn up in another's prose.
+i hope this helps
+hope this helps
+here is the chapter
+here's the chapter
+here is chapter
+here's chapter
+here is the revised
+here's the revised
+word count
+ich hoffe das hilft
+hier ist das kapitel
+hier ist kapitel
+wortanzahl
+wortzahl
+voici le chapitre
+aquí está el capítulo
+aquí tienes el capítulo
+ecco il capitolo
+hier is het hoofdstuk
+ik hoop dat dit helpt
+aqui está o capítulo
+espero que isso ajude
+oto rozdział

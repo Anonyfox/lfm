@@ -282,10 +282,6 @@ exception Unformattable of string
 let parse_expr body =
   match Parser.expression body with Ok e -> e | Error why -> raise (Unformattable why)
 
-let words s =
-  List.filter (( <> ) "")
-    (String.split_on_char ' ' (String.map (fun c -> if Lfm_base.Text.is_space c then ' ' else c) s))
-
 (* A statement's body, canonical. *)
 let statement body =
   let body = String.trim body in
@@ -317,7 +313,7 @@ let statement body =
         | w :: after -> split (w :: before) after
         | [] -> raise (Unformattable "a for without in")
       in
-      let names, _ = split [] (words rest) in
+      let names, _ = split [] (Lfm_base.Text.words rest) in
       let names = String.concat "" names in
       let targets = List.filter (( <> ) "") (String.split_on_char ',' names) in
       (* The iterable is everything after that "in", as written. *)

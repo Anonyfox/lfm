@@ -71,6 +71,10 @@ val escape_text : string -> string
 (** For HTML text and double-quoted attribute values: ampersand, angle brackets and both quotes
     become character references. *)
 
+val quoted : string -> string
+(** A value as a double-quoted attribute: in double quotes, only ampersands and double quotes as
+    references, so script in an [onload] keeps its single quotes. *)
+
 val unescape : string -> string
 (** The plain text of escaped text or an attribute value: numeric references, and the named ones
     authors type (HTML 4's Latin-1 letters and symbols, punctuation, arrows); any other name stays

@@ -36,12 +36,6 @@ let stdin_text () =
 
 (* ── Sitemaps: a list of pages ── *)
 
-let unescape s =
-  List.fold_left
-    (fun s (a, b) -> Text.replace_all s ~sub:a ~by:b)
-    s
-    [ ("&lt;", "<"); ("&gt;", ">"); ("&quot;", "\""); ("&apos;", "'"); ("&amp;", "&") ]
-
 (* Every <loc> of a sitemap or a sitemap index, in order. *)
 let locs xml =
   let rec go k acc =
@@ -51,7 +45,7 @@ let locs xml =
         match Text.find ~from:(i + 5) xml "</loc>" with
         | None -> List.rev acc
         | Some j ->
-            let u = unescape (String.trim (String.sub xml (i + 5) (j - i - 5))) in
+            let u = Lfm_html.Html.unescape (String.trim (String.sub xml (i + 5) (j - i - 5))) in
             (* CDATA, as some generators write it. *)
             let u =
               if String.starts_with ~prefix:"<![CDATA[" u && String.ends_with ~suffix:"]]>" u then

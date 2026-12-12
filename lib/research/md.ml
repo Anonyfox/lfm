@@ -11,10 +11,7 @@ let lines text =
   in
   Array.of_list (String.split_on_char '\n' text)
 
-let preview s =
-  let s = String.trim s in
-  if Utf8.length s > 60 then Utf8.sub s 0 60 ^ "\xe2\x80\xa6" else s
-
+let preview s = Utf8.clip 61 (String.trim s)
 let quote s = "\"" ^ preview s ^ "\""
 
 let cells line =

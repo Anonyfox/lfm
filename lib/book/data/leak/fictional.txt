@@ -1,0 +1,12 @@
+# Word starts for fiction: in a nonfiction book, they are about the book.
+# Lowercase, one per line, matched as the start of a word.
+fictional
+fictitious
+fiktiv
+fictif
+fictive
+fictici
+fittizi
+fictief
+fictíci
+fikcyjn

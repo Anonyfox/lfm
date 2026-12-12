@@ -64,8 +64,6 @@ let machine =
        quotations, code, shared components and copy under data-reason are left out. A flag is an \
        estimate, not proof; justify copy that is yours with data-reason."
 
-let rules = [ duplicates; sitemap_rule; lastmod; triplets; cross_page; machine ]
-
 type item = {
   value : string;
   at : Diagnostic.location;
@@ -526,11 +524,7 @@ let%test "one Organization and WebSite across pages" =
 
 (* ── Sitemaps of sites lfm did not build ── *)
 
-let decode s =
-  List.fold_left
-    (fun acc (e, c) -> Text.replace_all acc ~sub:e ~by:c)
-    (String.trim s)
-    [ ("&lt;", "<"); ("&gt;", ">"); ("&quot;", "\""); ("&apos;", "'"); ("&amp;", "&") ]
+let decode s = Lfm_html.Html.unescape (String.trim s)
 
 (* The <url> entries of a urlset in the sitemap namespace: loc and lastmod, as written. *)
 let entries xml =

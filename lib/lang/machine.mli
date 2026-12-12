@@ -1,12 +1,11 @@
 (** copy.machine (section 13): whether a text shares the measurable habits of generated prose, per
-    window of about {!window_words} words. 30 features: rhythm, punctuation and vocabulary counted
-    in OCaml; the habits of the 8 language packs ({!Machine_lang}); predictability from the Rust
-    engine ({!Lfm_native.Predict}): bits per byte alone and the bits saved by generic generated
-    copy, current model output and human prose. Each paragraph is read once; passages are ranked by
+    window of about 500 words. 30 features: rhythm, punctuation and vocabulary counted in OCaml; the
+    habits of the 8 language packs ({!Machine_lang}); predictability from the Rust engine
+    ({!Lfm_native.Predict}): bits per byte alone and the bits saved by generic generated copy,
+    current model output and human prose. Each paragraph is read once; passages are ranked by
     recounting. *)
 
 val min_words : int
-val window_words : int
 
 type feature =
   | Sentence_burstiness
@@ -42,12 +41,6 @@ type feature =
 
 val features : feature array
 (** Every feature, in the order of every vector and every model. *)
-
-val to_int : feature -> int
-(** The feature's position in a vector. *)
-
-val name : feature -> string
-(** The name a fitted model records ([sentence-burstiness]). *)
 
 val names : string array
 (** The names, in order: what {!Machine_model.t} records to refuse a model fitted on others. *)

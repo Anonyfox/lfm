@@ -1,14 +1,13 @@
 open Lfm_base
 
 let languages = List.sort compare (List.map fst Freq_data.files)
-let floor = 3.0
+let%fixture floor () = 3.0
 
 let attribution =
   "word frequencies: wordfreq 3.2.0 by Robyn Speer (with SUBTLEX by Marc Brysbaert et al., freely \
    available), CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/, converted to text by \
    lfm"
 
-(* A language's list, parsed on first use: word to centibels. *)
 (* A language's list, parsed on first use: word to centibels. *)
 let table =
   Once.table (fun lang ->
@@ -31,8 +30,7 @@ let table =
         (List.assoc_opt lang Freq_data.files))
 
 let normalise w =
-  let w = Utf8.lowercase w in
-  let w = Text.replace_all w ~sub:"\xe2\x80\x99" ~by:"'" in
+  let w = Split.normalise w in
   (* wordfreq case-folds: "straße" is listed as "strasse". *)
   let w = Text.replace_all w ~sub:"\xc3\x9f" ~by:"ss" in
   String.map (fun c -> if c >= '0' && c <= '9' then '0' else c) w
@@ -51,7 +49,7 @@ let%test "the eight languages, common words high, rare words absent" =
   && (match zipf ~lang:"de" "Die" with Some z -> z > 7. | None -> false)
   && (match zipf ~lang:"en" "the" with Some z -> z > 7. | None -> false)
   && (match (zipf ~lang:"en" "house", zipf ~lang:"en" "abridged") with
-    | Some a, Some b -> a > b && b >= floor
+    | Some a, Some b -> a > b && b >= floor ()
     | _ -> false)
   && zipf ~lang:"en" "qzxwvj" = None
   && zipf ~lang:"xx" "the" = None

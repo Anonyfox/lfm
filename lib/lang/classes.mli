@@ -5,22 +5,14 @@
 
 type kind = Function | Pronoun | Causal | Contrast | Temporal | Additive | Consequence | Restate
 
-val kinds : kind list
-val name : kind -> string
-
-val languages : string list
-(** The languages with classes. *)
-
 val mem : lang:string -> kind -> string -> bool
 (** Whether a single word (any case) is one of the class's one-word entries. *)
-
-val find : lang:string -> kind -> string array -> (int * int) list
-(** The entries found in a sequence of words (as {!Split.words} gives them, any case): each as
-    [(first, past)] word indexes, longest entry first, none overlapping, in order. *)
 
 val mem_normal : lang:string -> kind -> string -> bool
 (** {!mem} for a word already lowercased, curly apostrophes straight ({!Freq.normalise} does both).
 *)
 
 val find_normal : lang:string -> kind -> string array -> (int * int) list
-(** {!find} for words already lowercased, curly apostrophes straight. *)
+(** The entries found in a sequence of words (as {!Split.words} gives them, lowercased, curly
+    apostrophes straight): each as [(first, past)] word indexes, longest entry first, none
+    overlapping, in order. *)

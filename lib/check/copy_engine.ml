@@ -15,35 +15,14 @@ type hit = {
 
 (* ── Text ── *)
 
-(* Curly and modifier apostrophes straight, no-break spaces plain: all four are non-ASCII, so ASCII
-   text is already straight. *)
-let straight s =
-  if String.for_all (fun c -> Char.code c < 0x80) s then s
-  else
-    List.fold_left
-      (fun acc (a, b) -> Text.replace_all acc ~sub:a ~by:b)
-      s
-      [ ("\xe2\x80\x99", "'"); ("\xe2\x80\x98", "'"); ("\xca\xbc", "'"); ("\xc2\xa0", " ") ]
+let normalize = Lfm_lang.Split.normalise
 
-let normalize s = Utf8.lowercase (straight s)
-let word_cp = Utf8.word
-let cp_at s i = Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s i))
-
-(* The code point ending just before byte i. *)
-let cp_before s i =
-  let j = ref (i - 1) in
-  while !j > 0 && Char.code s.[!j] land 0xc0 = 0x80 do
-    decr j
-  done;
-  cp_at s !j
-
-let letter_before s i = i > 0 && word_cp (cp_before s i)
-let letter_after s i = i < String.length s && word_cp (cp_at s i)
+(* The code point at byte [i], and the one ending just before it. *)
+let cp_at s i = fst (Utf8.decode s i)
+let cp_before s i = cp_at s (Utf8.prev s i)
+let letter_before s i = i > 0 && Utf8.word (cp_before s i)
+let letter_after s i = i < String.length s && Utf8.word (cp_at s i)
 let words = Lfm_lang.Split.words
-
-let fields s =
-  List.filter (( <> ) "")
-    (String.split_on_char ' ' (String.map (function '\t' | '\n' | '\r' -> ' ' | c -> c) s))
 
 (* Sentence spans in the normalised text. The breaks are found in the original, where case and curly
    quotes still tell them apart; normalising maps code point by code point, so each piece keeps its
@@ -67,7 +46,7 @@ let prose_sentence s =
   && (not (Text.contains s "\xc2\xb7"))
   &&
   let n = String.length s in
-  (s.[n - 1] = '.' || s.[n - 1] = '!' || s.[n - 1] = '?') && word_cp (cp_before s (n - 1))
+  (s.[n - 1] = '.' || s.[n - 1] = '!' || s.[n - 1] = '?') && Utf8.word (cp_before s (n - 1))
 
 (* Em dashes used as breaks; one between two numbers is a range (13—14 Nov). *)
 let dashes s =
@@ -332,7 +311,7 @@ let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) lis
     let ds = ref 0 and ws = ref 0 and first = ref 0 in
     Array.iteri
       (fun i text ->
-        ws := !ws + List.length (fields text);
+        ws := !ws + List.length (Text.words text);
         let n = dashes text in
         if n > 0 then (
           if !ds = 0 then first := i;

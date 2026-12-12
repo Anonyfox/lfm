@@ -58,7 +58,6 @@ let parse_widths spec =
 
 (* ── How an element is described ── *)
 
-let clip n s = if Utf8.length s > n then Utf8.sub s 0 (n - 1) ^ "…" else s
 let hex v = match C.parse v with [ c ] when c.alpha >= 1. -> C.to_hex c | _ -> v
 
 (* The role and accessible name, as a screen reader announces them: link "Get the guide". *)
@@ -77,8 +76,8 @@ let announced c i =
   | "", "" -> ""
   | r, "" when A.needs_name (A.exposed_role c i) -> r ^ " without a name"
   | r, "" -> r
-  | "", n -> Text.quote (clip 60 n)
-  | r, n -> r ^ " " ^ Text.quote (clip 60 n)
+  | "", n -> Text.quote (Utf8.clip 60 n)
+  | r, n -> r ^ " " ^ Text.quote (Utf8.clip 60 n)
 
 (* Whole pixels, as DevTools shows them; never "-0". *)
 let px f = Printf.sprintf "%.0f" (if Float.abs f < 0.5 then 0. else f)
@@ -158,7 +157,7 @@ let key_values c v i =
     let img =
       match get S.Background_image with
       | "none" | "" -> []
-      | b -> [ "background-image " ^ clip 60 b ]
+      | b -> [ "background-image " ^ Utf8.clip 60 b ]
     in
     [ String.concat " · " (("color " ^ hex (get S.Color)) :: (bg @ img)) ]
   in
@@ -172,7 +171,7 @@ let key_values c v i =
     String.concat " · " first;
     List.hd colour;
     Printf.sprintf "font %s %s %s"
-      (clip 60 (get S.Font_family))
+      (Utf8.clip 60 (get S.Font_family))
       (get S.Font_size) (get S.Font_weight);
   ]
 

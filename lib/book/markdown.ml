@@ -376,3 +376,85 @@ let%test "footnotes are numbered by first reference, whatever their labels, and 
   && Text.contains t.body "href=\"#fn-b\">1</a>"
   && at "<a href=\"#fnref-b\">1</a>. Note b." < at "<a href=\"#fnref-a\">2</a>. Note a."
   && at "<a href=\"#fnref-b\">1</a>. Note b." > 0
+
+(* Whether XHTML is well formed as far as the reader cares: every element closed in order, no
+   stray angle bracket, every ampersand a reference. *)
+let%fixture well_formed x =
+  let n = String.length x in
+  let rec go i stack =
+    if i >= n then stack = []
+    else
+      match x.[i] with
+      | '<' -> (
+          match String.index_from_opt x i '>' with
+          | None -> false
+          | Some e ->
+              let tag = String.sub x (i + 1) (e - i - 1) in
+              let name t =
+                match String.index_opt t ' ' with Some k -> String.sub t 0 k | None -> t
+              in
+              if tag = "" || String.contains tag '<' then false
+              else if tag.[0] = '/' then
+                match stack with
+                | top :: rest when top = String.sub tag 1 (String.length tag - 1) -> go (e + 1) rest
+                | _ -> false
+              else if tag.[String.length tag - 1] = '/' then go (e + 1) stack
+              else go (e + 1) (name tag :: stack))
+      | '>' -> false
+      | '&' -> List.exists (Text.at x i) [ "&amp;"; "&lt;"; "&gt;"; "&quot;" ] && go (i + 1) stack
+      | _ -> go (i + 1) stack
+  in
+  go 0 []
+
+let%prop
+    "any text renders to well-formed XHTML in any language [budget 200ms: 300 generated texts, \
+     three languages]" =
+  let pieces =
+    [
+      "# ";
+      "## ";
+      "> ";
+      "- ";
+      "1. ";
+      "***";
+      "* * *";
+      "---";
+      "*";
+      "**";
+      "_";
+      "`";
+      "\\";
+      "[";
+      "]";
+      "](";
+      ")";
+      "![a";
+      "[^1]";
+      "[^1]: ";
+      "<!--";
+      "-->";
+      "<b>";
+      "&";
+      "\"";
+      "'";
+      "--";
+      "...";
+      "\n";
+      "\n\n";
+      "word";
+      " ";
+      "\xc3\xa9";
+      "\xe2\x80";
+    ]
+  in
+  let gen =
+    QCheck2.Gen.(
+      map (String.concat "")
+        (list_size (int_range 0 60) (oneof [ oneof_list pieces; string_small ])))
+  in
+  Fennec_hunt_prop.forall ~count:300 gen (fun s ->
+      List.for_all
+        (fun lang ->
+          let t = render ~lang s in
+          well_formed t.body && not (String.contains t.title '\n'))
+        [ "en"; "de"; "fr" ])

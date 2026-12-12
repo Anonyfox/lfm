@@ -6,6 +6,10 @@ val length : string -> int
 val sub : string -> int -> int -> string
 (** [sub s lo hi]: code points [lo] to [hi] (exclusive), clamped to the text. *)
 
+val clip : int -> string -> string
+(** [clip n s]: [s] when it has at most [n] code points, else its first [n - 1] and an ellipsis, so
+    a message quotes a long text in [n] code points. *)
+
 val reverse : string -> string
 
 val lowercase : string -> string
@@ -40,3 +44,8 @@ val begins : char -> bool
 val word : int -> bool
 (** A letter or digit at a code point, for the copy rules: ASCII letters and digits, and every code
     point from Latin-1's letters on that is not punctuation, a symbol, an arrow or a pictograph. *)
+
+val quote_mark : int -> bool
+(** A mark that opens or closes a quotation, whatever the language: straight and curly double
+    quotes, the low German opener, single and double guillemets. Not the single curly quotes, which
+    are apostrophes too. *)

@@ -169,7 +169,7 @@ let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : De
         let groups =
           List.map
             (fun key ->
-              ( Printf.sprintf "%s-%s.zip" (Slug.of_name d.built.name) key,
+              ( Printf.sprintf "%s-%s.zip" (Deliverable.slug d.built.name) key,
                 List.filter_map
                   (fun (p : Deliverable.pdf) ->
                     if p.edition.paper.key = key then Some p.file else None)

@@ -85,22 +85,29 @@ let words_of s = Lfm_lang.Split.word_count s
 
 (* A quoted line of four words or more: dialogue the plan dictates. *)
 let quoted_line s =
-  let opens = [ "\""; "\xe2\x80\x9e"; "\xe2\x80\x9c"; "\xc2\xbb"; "\xc2\xab" ] in
-  List.exists
-    (fun o ->
-      match Text.find s o with
-      | None -> false
-      | Some i -> (
-          let rest = String.sub s (i + String.length o) (String.length s - i - String.length o) in
-          let close =
-            List.filter_map
-              (fun c -> Text.find rest c)
-              [ "\""; "\xe2\x80\x9c"; "\xe2\x80\x9d"; "\xc2\xab"; "\xc2\xbb" ]
-          in
-          match List.sort compare close with
-          | c :: _ -> words_of (String.sub rest 0 c) >= 4
-          | [] -> false))
-    opens
+  let n = String.length s in
+  (* The next quote mark at or after byte [i]: where it starts and ends. *)
+  let rec mark i =
+    if i >= n then None
+    else
+      let c, l = Utf8.decode s i in
+      if Utf8.quote_mark c then Some (i, i + l) else mark (i + l)
+  in
+  let rec quotes i =
+    match mark i with
+    | None -> false
+    | Some (_, a) -> (
+        match mark a with
+        | None -> false
+        | Some (b, e) -> words_of (String.sub s a (b - a)) >= 4 || quotes e)
+  in
+  quotes 0
+
+let%test "a quoted line is four words or more between a quote mark and the next" =
+  quoted_line "She said \"we go to the sea now\" and left."
+  && quoted_line "Er rief: \xe2\x80\x9eWir gehen jetzt ans Meer.\xe2\x80\x9c"
+  && (not (quoted_line "\"Hi,\" she said to him today, \"bye.\""))
+  && not (quoted_line "No quotes in this line at all.")
 
 let parse ?known ~file:path text =
   let found = ref [] in

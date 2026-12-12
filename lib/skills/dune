@@ -9,7 +9,7 @@
  (action
   (with-stdout-to
    embedded.ml
-   (run gen/embed.exe files %{project_root}/SKILL.md))))
+   (run ../lang/gen/embed.exe --skills files %{project_root}/SKILL.md))))
 
 (library
  (name lfm_skills)

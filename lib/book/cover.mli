@@ -22,9 +22,6 @@ val store : string -> Lfm_native.Image.info -> string -> (string, string) result
 (** The store cover from the cover at the path with its info and bytes: those bytes when they are an
     RGB JPEG of at most 5 MB, otherwise encoded as one. *)
 
-val spine : string -> int -> float
-(** The spine width in inches for a formula ([kdp]: white paper; [lulu]) and a page count. *)
-
 val wrap :
   lang:string ->
   title:string ->

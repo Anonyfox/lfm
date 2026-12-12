@@ -308,6 +308,8 @@ let engine_finding (h : Copy_engine.hit) =
   | Some (r, data) -> (r, Printf.sprintf "%s: %s." data.reason (Text.quote h.text), data.fix)
   | None -> (tells, h.text, "Say the concrete fact, capability or situation instead.")
 
+(* A hit in copy whose author documented a reason (data-reason) that still counts: a leaked prompt
+   or model disclaimer, which no reason excuses. *)
 let unexcused (h : Copy_engine.hit) =
   if h.rule = "copy.internal-leak" then
     let r, data = List.assoc h.rule engine_rules in
@@ -483,11 +485,13 @@ let without_file_names s =
 (* Matched folded to ASCII, so in any case (Lfm_lang.Fold); TODO, TBD and FIXME count only in
    capitals, which [placeholders] checks in the text itself. *)
 let placeholder_patterns =
+  let any l = "(?:" ^ String.concat "|" l ^ ")" in
+  let open Lfm_lang.Placeholder in
   [
-    {|\blorem ipsum\b|};
-    {|\b(?:todo|tbd|fixme)\b|};
+    {|\b|} ^ any filler ^ {|\b|};
+    {|\b|} ^ any unfinished ^ {|\b|};
     {|\byour (?:headline|tagline|title|text|copy|name|company|product|description|logo) (?:goes )?here\b|};
-    {|\[(?:insert|add|your|placeholder)[^\]]{0,40}\]|};
+    {|\[|} ^ any bracketed ^ {|\b[^\]]{0,40}\]|};
   ]
 
 let folded_placeholders = Lfm_lang.Fold.once placeholder_patterns
@@ -658,7 +662,7 @@ let actions_check =
               (* Normalising shortens a character to no less than a third of its bytes: a name
                  longer than that past its trimmed end cannot be a generic label. *)
               if String.length (trim_label raw) > longest_generic then raw
-              else trim_label (Copy_engine.normalize raw)
+              else trim_label (Lfm_lang.Split.normalise raw)
           in
           if List.mem name generic && not (Hashtbl.mem seen name) then begin
             Hashtbl.replace seen name ();

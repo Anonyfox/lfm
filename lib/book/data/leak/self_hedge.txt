@@ -1,0 +1,42 @@
+# Hedges once the book names itself: "this book does not replace".
+# Lowercase, one phrase per line, word by word; a word ending in * matches every word it
+# starts and keeps three letters before the *. Every language at once: a phrase of one language
+# does not turn up in another's prose.
+not intended
+not meant to
+cannot replace
+can't replace
+does not replace
+doesn't replace
+is no substitute
+is not a substitute
+not a replacement
+makes no claim*
+is not exhaustive
+kein ersatz
+ersetzt nicht
+ersetzt keine
+nicht gedacht
+nicht als ersatz
+erhebt keinen
+ne remplace
+ne saurait
+n'a pas vocation
+ne prétend pas
+no sustituye
+no reemplaza
+no pretende
+non sostituisce
+non intende
+non pretende
+non vuole sostituire
+vervangt geen
+vervangt niet
+is niet bedoeld
+não substitui
+não pretende
+não tem a pretensão
+nie zastępuje
+nie zastąpi
+nie ma na celu
+nie pretenduje

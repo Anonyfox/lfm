@@ -23,6 +23,7 @@ let identity s =
 
 let word c = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
 
+(* A stand-in: a template marker, an example.com host, or one of Placeholder.in_links. *)
 let placeholder raw =
   Text.contains raw "{{" || Text.contains raw "}}" || Text.contains raw "${"
   ||
@@ -51,7 +52,7 @@ let placeholder raw =
                 || from (j + 1)
           in
           from 0)
-        [ "replace"; "todo"; "xxx"; "placeholder"; "changeme"; "your_" ]
+        Lfm_lang.Placeholder.in_links
 
 type finding = { error : bool; message : string; fix : string }
 
