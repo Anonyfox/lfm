@@ -314,6 +314,15 @@ What the trials found, all fixed:
 - a first-person narrator was expected by name;
 - the AI statement never reached the book's own copyright page.
 
+**The second guide trial** (same brief, after `book.meta`, footnotes and covers) came back
+sellable in substance: 15,150 words, 40 footnotes in place of signposted sources, two useful
+referrals to local help in place of a caveat on every step, a listing that sells without a word
+about AI, a designed cover with a matching one-piece paperback cover. What it found, all fixed: the
+disclaimers moved, whole, into a "Start Here" page (now `book.meta` on matter, and `Notice:` on the
+copyright page); footnotes printed their labels out of order and the notes had no numbers; a
+placeholder "Anonymous" stood in for an undecided author; the Stop hook held the finished book to
+its optional page.
+
 **One judgement against the numbers.** The novella reads well, comic and specific, while its
 intensity sits below the human range in every chapter. Light comedy is low in arousal words without
 being flat, and the reference set is mostly classic literature. Intensity therefore stays one of two
