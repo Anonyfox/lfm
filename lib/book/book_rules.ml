@@ -78,3 +78,28 @@ let epub =
       "Errors when the book's EPUB would fail the checks stores run (EPUBCheck): an image a \
        chapter shows is not in images/, a link points at no chapter, a footnote has no definition, \
        an id repeats. Apple, Kobo and Google refuse such files. Fix the chapter named."
+
+let meta =
+  Rule.define "book.meta" "The chapters tell the story, never how the book was made."
+    ~help:
+      "Errors when a chapter talks about the book instead of its subject: that AI wrote it, that \
+       it is not legal, medical or financial advice, that its people or examples are fictional, \
+       that it is general information. Readers meet it mid-story and stop believing. The AI \
+       statement belongs in listing.md, which lfm prints on the copyright page and in every store; \
+       a needed disclaimer belongs once in the front matter (Matter), in a few lines. Delete it \
+       from the chapter."
+
+let matter =
+  Rule.define "book.matter" "Front and back matter is listed and short where it must be."
+    ~help:
+      "Errors when a Matter row names a file that does not exist or does not start with its # \
+       heading, and warns when a note in the front matter runs past 150 words: readers skip long \
+       notes before chapter one, and a disclaimer that long reads as fear. Say it in a few lines."
+
+let cover =
+  Rule.define "book.cover" "A book sold in stores has a cover they accept."
+    ~help:
+      "Errors when a finished book with a listing.md has no images/cover.jpg or .png, or one \
+       smaller than 1000 by 1600 pixels; warns below 1600 by 2560 or far from that 1:1.6 shape. \
+       Every store refuses a book without a cover and shows it first. Design it as a page and \
+       shoot it: lfm tools shot cover.html --width 1600 -o images/cover.png."

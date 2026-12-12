@@ -10,3 +10,6 @@ val reader : Lfm_base.Rule.t
 val sources : Lfm_base.Rule.t
 val ledger : Lfm_base.Rule.t
 val epub : Lfm_base.Rule.t
+val meta : Lfm_base.Rule.t
+val matter : Lfm_base.Rule.t
+val cover : Lfm_base.Rule.t

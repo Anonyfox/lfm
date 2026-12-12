@@ -66,6 +66,11 @@ let () =
     r.findings;
   Printf.printf "%d chapters in %.0f ms; findings: %s\n" (List.length texts) ms
     (String.concat ", " (Hashtbl.fold (fun k v acc -> Printf.sprintf "%s %d" k v :: acc) by []));
+  if Sys.getenv_opt "LIST_META" = Some "1" then
+    List.iter
+      (fun (d : Diagnostic.t) ->
+        if Rule_id.to_string d.rule = "book.meta" then print_endline d.message)
+      r.findings;
   Printf.printf "unknown names (%d): %s\n" (List.length r.unknown)
     (String.concat ", "
        (List.map
