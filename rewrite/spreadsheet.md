@@ -507,3 +507,23 @@ name keeps its names exactly; testdata/budget's English title is "Paycheck & Mon
 its files moved from `paycheck-budget-en` to `paycheck-monthly-budget-en` and its German ones to
 `haushaltsbuch-de` (the golden manifest changed in its names only, every part's size and digest
 the same).
+
+## 13. The second trial (2026-12-13, same brief, fresh `lfm init`)
+
+"Between Paydays" / "Bis zum nächsten Gehalt": 60 paydays, 360 bills, 1,500 purchases; bills assigned
+to paydays, spending tracked per partner, the German edition for monthly salaries on different dates.
+Compiled with no errors and 9 warnings, all owner decisions or honest research shortfalls (four
+Google Sheets masters, two titles to confirm, two research minimums sized for a sales page, the
+deferred page). A package per language with six images each, the thumbnail headed by the product
+name; the page treated as optional; no workaround scripts. The agent added its own example tests for
+missing and out-of-order dates.
+
+What it found, fixed:
+- The second opinion refused a balance of 5.7e-14 against 0: amounts that cancel keep their
+  operands' rounding noise. Numbers now agree within a relative 1e-12 or 1e-10 absolute (6.4).
+- `lfm config . deliverables.spreadsheet`, which the skill names, answered `config.unknown-key` until
+  the key was set. A key the schema knows now prints its documentation and each field's shape.
+
+Left as they are, deliberately: the research minimums stay those of a page (they warn, they do not
+block, and the research grounds the product and its listing too); titles stay the owner's decision,
+so an agent proposes them as `Open:` lines even when the price and stores are given.
