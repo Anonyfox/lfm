@@ -1,6 +1,6 @@
 ---
 name: lfm-research
-description: Collects verbatim posts, comments and reviews from real buyers and records how competing pages open and sell, keeping [[.Voices]] and [[.Competitors]] exact, and a site's shared research in [[.SiteVoices]]. Use before designing or rewriting a sales page, when new customer signals arrive, or when asked for voice-of-customer research, review mining, what people say about a topic, or a competitor analysis in an lfm project. Not for writing copy or making design decisions; those read these files.
+description: Collects verbatim posts, comments and reviews from real buyers and records how competing pages open and sell, keeping [[.Voices]] and [[.Competitors]] exact, and a site's shared research in [[.SiteVoices]]. Use before designing or rewriting a sales page or a product sold in shops (a printable, book, spreadsheet, document set or deck), when new customer signals arrive, or when asked for voice-of-customer research, review mining, what people say about a topic, or a competitor analysis in an lfm project. Not for writing copy or making design decisions; those read these files.
 license: MIT
 compatibility: Works with any toolset. Uses web search, page fetching, a browser or data connectors when available, and asks the user for sources otherwise.
 ---

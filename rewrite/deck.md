@@ -167,3 +167,19 @@ hedges, no disclaimers in slides, notes or listings). Go's trademark list stays.
 4. Bench: Go's briefing in two languages, 61 pages printed and proven, under 1000 ms (a proven page
    costs what the binder's do; every print of every deck runs as one list of jobs).
 5. Unsupervised Codex trials from `lfm init`, fixed until clean.
+
+## 12. The trials (2026-12-13, Codex, unsupervised, from `lfm init`)
+
+Brief: the yearly kitchen hygiene briefing a small restaurant owner holds, about 20 minutes with
+notes and a quiz, English for the US and German for Germany, on Gumroad and Payhip, drafted with AI
+and declared honestly.
+
+- **First trial**: 14 slides a language, read-aloud notes, three quiz questions, 0 errors; the German
+  edition kept the yearly hygiene training apart from the IfSG §43 instruction, the US one followed
+  the FDA Food Code. Nothing about AI or disclaimers reached a slide, a note or a description, and no
+  script repacked lfm's output. Found: the degree sign read as an emoji (now only pictographs from
+  U+2300 on are, in documents too); a missing seller name passed silently (now a listing warning);
+  no attendance record for a training (now `attendance: true` prints one per paper).
+- **Second trial**: 15 slides a language with the attendance sheet, its notes closing on the
+  signatures, 0 errors, nothing leaked. Glyph coverage caught an arrow Lato lacks. Both trials began
+  at the sales-page research; the research skill now names products sold in shops too.
