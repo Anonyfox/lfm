@@ -75,8 +75,9 @@ let channels =
   Rule.define "spreadsheet.channels" ~severity:Severity.Warning
     "The shop packages meet each shop's limits."
     ~help:
-      "Warns when a shop would refuse what lfm built: a file over Etsy's 20 MB or more files than \
-       Etsy's five once zipped. A refused upload costs the sales the template was made for."
+      "Warns when a shop would refuse what lfm built: a file over Etsy's 20 MB, more files than \
+       Etsy's five once zipped by edition, or a listing image over the 1 MB shops take. A refused \
+       upload costs the sales the template was made for."
 
 let package =
   Rule.define "spreadsheet.package" "Every written .xlsx is a package Excel opens without repair."
@@ -98,3 +99,12 @@ let use =
        input makes an error reach a total or report cell. Cover the table's full rows, keep the \
        input style for cells buyers type into, and guard an input at its first use: \
        IF(ISNUMBER(cell), cell, 0) or IFERROR."
+
+let guide =
+  Rule.define "spreadsheet.guide"
+    "Every edition's start guide prints, and the listing images paint."
+    ~help:
+      "Errors when lfm cannot print an edition's start guide, the PDF buyers open first with the \
+       Google Sheets copy link, or paint the listing images from the real cells. These are lfm's \
+       own defects: report them to lfm with the workbook. The copy rules read the guide, the guide \
+       sheet's lines included, as they read a page."

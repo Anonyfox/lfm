@@ -60,6 +60,91 @@ let show_date format serial =
   go 0;
   Buffer.contents b
 
+(* ── Values as the edition's readers see them: the preview and the listing images ── *)
+
+let base_lang language =
+  String.lowercase_ascii
+    (match String.index_opt language '-' with
+    | Some i -> String.sub language 0 i
+    | None -> language)
+
+(* Digit grouping and the decimal mark of the edition's language, as a spreadsheet app set to it
+   shows them; a Swiss edition groups with an apostrophe. *)
+let marks ~language =
+  let region =
+    match String.index_opt language '-' with
+    | Some i ->
+        String.uppercase_ascii (String.sub language (i + 1) (String.length language - i - 1))
+    | None -> ""
+  in
+  if region = "CH" then ("\xe2\x80\x99", ".")
+  else
+    match base_lang language with
+    | "de" | "es" | "it" | "pt" | "nl" | "da" | "id" | "tr" | "ro" -> (".", ",")
+    | "fr" | "pl" | "cs" | "sv" | "fi" | "nb" | "ru" | "uk" | "sk" -> ("\xc2\xa0", ",")
+    | _ -> (",", ".")
+
+let grouped ~language ~digits f =
+  let group, decimal = marks ~language in
+  (* Rounded half away from zero at the 15 digits a value shows, as the apps round: 0.105 is 11 %,
+     not the 10 its binary residue 0.10499… would give. *)
+  let shown = Float.abs (float_of_string (Printf.sprintf "%.15g" f)) in
+  let s = Printf.sprintf "%.*f" digits (Decimal.round Half_away shown digits) in
+  let whole, frac =
+    match String.index_opt s '.' with
+    | Some i -> (String.sub s 0 i, String.sub s (i + 1) (String.length s - i - 1))
+    | None -> (s, "")
+  in
+  let b = Buffer.create 24 in
+  let n = String.length whole in
+  String.iteri
+    (fun i c ->
+      if i > 0 && (n - i) mod 3 = 0 then Buffer.add_string b group;
+      Buffer.add_char b c)
+    whole;
+  if frac <> "" then (
+    Buffer.add_string b decimal;
+    Buffer.add_string b frac);
+  (* A value that rounds to zero shows no sign, as the apps show it. *)
+  if f < 0. && Float.abs f >= 0.5 *. (10. ** -.float_of_int digits) then "-" ^ Buffer.contents b
+  else Buffer.contents b
+
+(* The currency symbol and whether it stands before the amount, read from the money format itself:
+   [$SYMBOL-tag] and the separator next to it. *)
+let symbol currency =
+  match List.assoc_opt currency positive with
+  | None -> ("", true, "")
+  | Some f -> (
+      match (Lfm_base.Text.find f "[$", String.index_opt f '-') with
+      | Some a, Some d when d > a ->
+          let sym = String.sub f (a + 2) (d - a - 2) in
+          let before = a = 0 in
+          let spaced = Lfm_base.Text.contains f "\\ " in
+          (sym, before, if spaced then " " else "")
+      | _ -> ("", true, ""))
+
+let show_money ~language ~currency f =
+  if Float.abs f < 0.005 then "\xe2\x80\x93"
+  else
+    let n = grouped ~language ~digits:2 f in
+    let sym, before, space = symbol currency in
+    let neg = String.length n > 0 && n.[0] = '-' in
+    let abs = if neg then String.sub n 1 (String.length n - 1) else n in
+    (if neg then "-" else "") ^ if before then sym ^ space ^ abs else abs ^ space ^ sym
+
+let show_percent ~language f = grouped ~language ~digits:0 (f *. 100.) ^ "%"
+
+(* The General format with the edition's decimal mark: no grouping, up to ten significant digits,
+   as a column of the default width shows a number. *)
+let show_general ~language f =
+  let s =
+    if f = 0. then "0"
+    else if Float.is_integer f && Float.abs f < 1e11 then Printf.sprintf "%.0f" f
+    else Printf.sprintf "%.10g" f
+  in
+  let _, decimal = marks ~language in
+  if decimal = "." then s else String.map (fun c -> if c = '.' then decimal.[0] else c) s
+
 let paper = function "USD" | "CAD" -> 1 | _ -> 9
 
 let%test "every currency has one money format, a dash for zero" =
@@ -91,6 +176,26 @@ let%test "dates per language and currency, and as the preview shows them" =
       ("pt", "BRL", "03/10/2026");
       ("nl", "EUR", "03-10-2026");
       ("pl", "PLN", "03.10.2026");
+    ]
+
+let%test "money, percents and numbers as each edition's readers see them" =
+  List.for_all
+    (fun (got, want) ->
+      if got <> want then prerr_endline (Printf.sprintf "%S <> %S" got want);
+      got = want)
+    [
+      (show_money ~language:"en" ~currency:"USD" 1234.5, "$1,234.50");
+      (show_money ~language:"en" ~currency:"USD" (-12.), "-$12.00");
+      (show_money ~language:"de" ~currency:"EUR" 1234.5, "1.234,50 \xe2\x82\xac");
+      (show_money ~language:"de" ~currency:"EUR" 0.001, "\xe2\x80\x93");
+      (show_money ~language:"de-CH" ~currency:"CHF" 1234.5, "CHF 1\xe2\x80\x99234.50");
+      (show_money ~language:"pt" ~currency:"BRL" 2., "R$ 2,00");
+      (show_money ~language:"pl" ~currency:"PLN" 1000., "1\xc2\xa0000,00 z\xc5\x82");
+      (show_money ~language:"en" ~currency:"GBP" (-0.001), "\xe2\x80\x93");
+      (show_percent ~language:"en" 0.105, "11%");
+      (show_money ~language:"en" ~currency:"USD" 2.675, "$2.68");
+      (show_general ~language:"de" 2.5, "2,5");
+      (show_general ~language:"en" 1234., "1234");
     ]
 
 let%test "Letter where the dollar is, A4 elsewhere" =

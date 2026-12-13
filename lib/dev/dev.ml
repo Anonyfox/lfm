@@ -134,11 +134,15 @@ let findings project (v : Verdict.t option) =
 
 (* Store packages are written beside the output, never deployed; dev serves them here. *)
 let distribution_prefix = "/_dev/distribution/"
+
+(* Previews of deliverables (a spreadsheet's editions as grids), from the project's .lfm/. *)
+let preview_prefix = "/_dev/preview/"
 let ext f = String.lowercase_ascii (Filename.extension f)
 
-(* Links to every download page (an output folder that holds PDFs) and every file of the
-   distribution, images shown as thumbnails. Empty when the site sells no deliverable. *)
-let deliverables ~output ~distribution =
+(* Links to every download page (an output folder that holds PDFs or workbooks), every preview and
+   every file of the distribution, images shown as thumbnails. Empty when the site sells no
+   deliverable. *)
+let deliverables ?(previews = "") ~output ~distribution () =
   let esc s = Lfm_html.Html.escape_text s in
   let by_dir files =
     List.fold_left
@@ -152,7 +156,7 @@ let deliverables ~output ~distribution =
   in
   let link href name = Printf.sprintf "<a href=\"%s\">%s</a>" (esc href) (esc name) in
   let downloads =
-    by_dir (List.filter (fun f -> ext f = ".pdf") (Fs.files_under output))
+    by_dir (List.filter (fun f -> ext f = ".pdf" || ext f = ".xlsx") (Fs.files_under output))
     |> List.map (fun (d, pdfs) ->
         let base = if d = "." then "/" else "/" ^ d ^ "/" in
         Printf.sprintf "<li>%s · %s</li>" (link base base)
@@ -179,11 +183,24 @@ let deliverables ~output ~distribution =
                      images)
               ^ "</div>"))
   in
+  let shown =
+    if previews = "" then []
+    else
+      by_dir (List.filter (fun f -> ext f = ".html") (Fs.files_under previews))
+      |> List.map (fun (d, fs) ->
+          Printf.sprintf "<li>%s%s</li>" (esc d)
+            (String.concat ""
+               (List.map
+                  (fun f ->
+                    " · "
+                    ^ link (preview_prefix ^ f) (Filename.remove_extension (Filename.basename f)))
+                  fs)))
+  in
   let section title = function
     | [] -> ""
     | items -> Printf.sprintf "<h2>%s</h2><ul>%s</ul>" title (String.concat "" items)
   in
-  section "Download pages" downloads ^ section "Store packages" shipped
+  section "Download pages" downloads ^ section "Previews" shown ^ section "Store packages" shipped
 
 (* ── /_dev/: every page with its findings, Lighthouse scores and intensity ── *)
 
@@ -242,7 +259,11 @@ let overview ~output project (v : Verdict.t option) ~compiling =
   Printf.sprintf
     {|<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>lfm dev</title><style>:root{color-scheme:light;background:#fff}body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 16px;color:#18181b}table{border-collapse:collapse;width:100%%}td,th{padding:6px 10px;border-bottom:1px solid #e4e4e7;text-align:left}td.e{color:#b91c1c;font-weight:600}td.w{color:#a16207}td.z{color:#a1a1aa}h2{font-size:17px;margin-top:32px}li{margin:6px 0}.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}.shots img{width:100%%;display:block;border:1px solid #e4e4e7}.t{overflow-x:auto}</style><h1>lfm dev</h1><p>%s · <a href="/_dev/frames/">Frames</a></p><div class=t><table><tr><th>Page</th><th>Errors</th><th>Warnings</th><th>Performance</th><th>Accessibility</th><th>Best practices</th><th>SEO</th><th>Intensity</th></tr>%s</table></div>%s%s|}
     (esc status) rows
-    (deliverables ~output ~distribution:(Lfm_compile.Build.distribution_dir project))
+    (deliverables
+       ~previews:(Lfm_compile.Build.preview_dir project)
+       ~output
+       ~distribution:(Lfm_compile.Build.distribution_dir project)
+       ())
     Client.script
 
 (* ── The server ── *)
@@ -282,6 +303,17 @@ let answer t (r : Http.request) =
           200
           (Option.value ~default:"" (Fs.read f))
     | Http.Redirect _ | Http.Missing -> Http.text 404 (path ^ " is not in the store packages.")
+  else if String.starts_with ~prefix:preview_prefix path then
+    let n = String.length preview_prefix in
+    let rel = String.sub path n (String.length path - n) in
+    match Http.resolve ~output:(Lfm_compile.Build.preview_dir t.project) ("/" ^ rel) with
+    | Http.File f ->
+        let body = Option.value ~default:"" (Fs.read f) in
+        Http.respond
+          ~headers:[ ("Content-Type", Http.mime f) ]
+          200
+          (if Filename.check_suffix f ".html" then Http.inject body Client.script else body)
+    | Http.Redirect _ | Http.Missing -> Http.text 404 (path ^ " is not among the previews.")
   else if path = "/_dev/frames" then Http.respond ~headers:[ ("Location", "/_dev/frames/") ] 301 ""
   else if String.starts_with ~prefix:"/_dev/frames/" path then
     let page = String.sub path 12 (String.length path - 12) in
@@ -706,16 +738,22 @@ let%test "the deliverables: each download page with its PDFs, each store package
       "dist/plan/printable/plan-a4.pdf";
       "dist/plan/printable/listing-01.png";
       "dist/plan/printable/stores/etsy.md";
+      "out/s9q4/budget-en.xlsx";
+      "prev/plan/spreadsheet/en.html";
     ];
   let html =
-    deliverables ~output:(Filename.concat dir "out") ~distribution:(Filename.concat dir "dist")
+    deliverables ~previews:(Filename.concat dir "prev") ~output:(Filename.concat dir "out")
+      ~distribution:(Filename.concat dir "dist") ()
   in
   let has s = Text.contains html s in
   has {|<a href="/k7m2/">/k7m2/</a> · <a href="/k7m2/plan-a4.pdf">plan-a4.pdf</a>|}
   && has {|<a href="/_dev/distribution/plan/printable/plan-a4.pdf">|}
   && has {|<img src="/_dev/distribution/plan/printable/listing-01.png"|}
   && has {|<a href="/_dev/distribution/plan/printable/stores/etsy.md">etsy.md</a>|}
+  && has {|<a href="/s9q4/">/s9q4/</a> · <a href="/s9q4/budget-en.xlsx">budget-en.xlsx</a>|}
+  && has {|<a href="/_dev/preview/plan/spreadsheet/en.html">en</a>|}
   && deliverables ~output:(Filename.concat dir "out/none") ~distribution:(Filename.concat dir "no")
+       ()
      = ""
 
 let%test

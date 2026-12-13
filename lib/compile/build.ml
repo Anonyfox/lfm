@@ -21,6 +21,7 @@ type result = {
   deliverables : deliverable list;
   outputs : output list;
   distribution : output list;
+  previews : output list;
   findings : Diagnostic.t list;
   partial : bool;
   configs : (string * config) list;
@@ -41,6 +42,10 @@ let output_dir : Discover.project -> string = function
 let distribution_dir : Discover.project -> string = function
   | Standalone p -> Filename.concat p.dir "distribution"
   | Site { root; _ } -> Filename.concat root "_distribution"
+
+let preview_dir : Discover.project -> string = function
+  | Standalone p -> Filename.concat p.dir ".lfm/preview"
+  | Site { root; _ } -> Filename.concat root ".lfm/preview"
 
 (* The price of the offer a deliverable names ([offer] in its config), from the page's [offers]. *)
 let offer_price (cfg : Config.t option) (deliverable : Config.t option) =
@@ -499,6 +504,11 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       taken;
                       today = (today :> int) + 25569;
                       lang;
+                      seller =
+                        (match Option.bind cfg (fun c -> Config.get c [ "seller"; "name" ]) with
+                        | Some { value = String s; _ } -> Some s
+                        | _ -> None);
+                      copy = Some (settings (template p)).copy;
                     }
                 in
                 let distribution =
@@ -866,6 +876,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           books;
     outputs;
     distribution;
+    previews =
+      List.concat_map
+        (fun (_, (t : Lfm_spreadsheet.Deliverable.t), distribution) ->
+          List.map
+            (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
+            t.previews)
+        spreadsheets;
     findings =
       List.concat
         [
@@ -1716,3 +1733,93 @@ let%test
   && List.mem "q7m2xk9vbp4tw8rn/spreadsheet-en-example.xlsx" outputs
   && List.exists (fun (d : deliverable) -> d.kind = "spreadsheet") deliverables
   && List.mem "spreadsheet.delivery" leak
+
+let%test
+    "testdata/budget compiles to everything a buyer and a shop see: on its page the files, start \
+     guides and download page; in shops the package with its images, ZIPs and guides; previews for \
+     lfm dev either way [budget 6000ms: two compiles, eight workbooks, four start guides and seven \
+     listing images]" =
+  Lfm_testkit.with_temp_dir "lfm-sheet-out" @@ fun root ->
+  let write rel s =
+    Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
+    Fs.write_atomic (Filename.concat root rel) s
+  in
+  write "lfm-root.json"
+    {|{"url":"https://t.test","language":"en","description":"A test page.","seller":{"name":"Fox & Co"}}|};
+  write "budget/page.html"
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1></main></body></html>|};
+  List.iter
+    (fun f ->
+      match Fs.read (Filename.concat "../spreadsheet/testdata/budget" f) with
+      | Some s -> write ("budget/deliverables/spreadsheet/" ^ f) s
+      | None -> failwith f)
+    [ "workbook.json"; "concept.md"; "listing.md" ];
+  let sheets =
+    {|"sheets":{"en":"https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit","en-example":"https://docs.google.com/spreadsheets/d/2AbCdEfGhIjKlMnOpQrStUvWxYz/edit","de":"https://docs.google.com/spreadsheets/d/3AbCdEfGhIjKlMnOpQrStUvWxYz/edit","de-example":"https://docs.google.com/spreadsheets/d/4AbCdEfGhIjKlMnOpQrStUvWxYz/edit"}|}
+  in
+  let run cfg =
+    write "budget/lfm.json" cfg;
+    match Lfm_site.Discover.discover Project.fs root with
+    | Ok p -> Some (compile p)
+    | Error _ -> None
+  in
+  let paths l = List.map (fun (o : Output.t) -> o.path) l in
+  let body l path =
+    match List.find_opt (fun (o : Output.t) -> o.path = path) l with
+    | Some { body = Bytes b; _ } -> b
+    | _ -> ""
+  in
+  let quiet (r : result) =
+    List.filter
+      (fun (d : Diagnostic.t) ->
+        String.starts_with ~prefix:"spreadsheet." (Rule_id.to_string d.rule)
+        && d.severity = Severity.Error)
+      r.findings
+    = []
+  in
+  match
+    ( run
+        ({|{"title":"Budget","deliverables":{"spreadsheet":{"path":"q7m2xk9vbp4tw8rn","version":"1.0",|}
+       ^ sheets ^ "}}}"),
+      run ({|{"title":"Budget","deliverables":{"spreadsheet":{"sell":"shops",|} ^ sheets ^ "}}}") )
+  with
+  | Some page, Some shops ->
+      let o = paths page.outputs and d = paths shops.distribution in
+      let index = body page.outputs "q7m2xk9vbp4tw8rn/index.html" in
+      quiet page && quiet shops
+      && List.for_all
+           (fun f -> List.mem ("q7m2xk9vbp4tw8rn/" ^ f) o)
+           [
+             "index.html";
+             "paycheck-budget-en.xlsx";
+             "paycheck-budget-en-example.xlsx";
+             "paycheck-budget-en-start.pdf";
+             "paycheck-budget-de-start.pdf";
+           ]
+      && Text.contains index "Make my Google Sheets copy (EN)"
+      && Text.contains index "Start guide DE (PDF)"
+      && List.mem "budget/spreadsheet/en.html" (paths page.previews)
+      && List.mem "budget/spreadsheet/de-example.html" (paths page.previews)
+      && page.distribution = []
+      && List.for_all
+           (fun f -> List.mem ("budget/spreadsheet/" ^ f) d)
+           [
+             "paycheck-budget-en.zip";
+             "paycheck-budget-de.zip";
+             "paycheck-budget-de-start.pdf";
+             "images/01-dashboard.jpg";
+             "images/07-works-with.jpg";
+             "stores/etsy.md";
+             "stores/gumroad.md";
+             "stores/payhip.md";
+             "stores/ko-fi.md";
+             "README.md";
+           ]
+      && Text.contains
+           (body shops.distribution "budget/spreadsheet/stores/etsy.md")
+           "Designed by a seller"
+      && Text.contains
+           (body shops.distribution "budget/spreadsheet/stores/etsy.md")
+           "designed with AI assistance"
+      && not (List.exists (fun p -> String.ends_with ~suffix:".xlsx" p) (paths shops.outputs))
+  | _ -> false

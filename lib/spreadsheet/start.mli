@@ -1,0 +1,46 @@
+(** The start guide (rewrite/spreadsheet.md 7): [<slug>-<edition>-start.pdf], one or two pages a
+    buyer opens first. The Google Sheets copy button and its address, the filled example's link,
+    then the guide sheet's own steps (so the PDF and the workbook say the same), what the buyer
+    needs, that downloads open in a browser and setup happens on a computer, what Excel, LibreOffice
+    and Numbers do, the licence, and the seller and version. Printed by lfm's own PDF path (Blitz
+    lays it out, Krilla writes it); the copy button is a link the buyer taps. Factual and about this
+    file only: Etsy bans AI-written "functional guides", and this is the file's own setup sheet. *)
+
+type guide = {
+  file : string;  (** [<slug>-<edition>-start.pdf] *)
+  edition : Workbook.edition;
+  html : string;  (** What was printed. *)
+  pdf : string;
+  pages : int;
+}
+
+type input = {
+  slug : string;
+  name : string;  (** The product's name, when the guide sheet has no title. *)
+  seller : string;  (** [""] for none. *)
+  version : string;  (** [""] for none. *)
+  sheets : (string * string) list;  (** [deliverables.spreadsheet.sheets]: key to address. *)
+  palette : Xlsx.palette;
+}
+
+val file_name : slug:string -> Workbook.edition -> string
+
+val html : input -> Layout.t -> string
+(** The guide of an edition as the HTML that is printed. *)
+
+val blocks : input -> Layout.t -> (string * [ `Guide of int | `Lfm ]) list
+(** The guide's prose blocks, each with where it comes from: a line of the guide sheet (its index in
+    the sheet's [lines]) or lfm's own wording; what the copy rules read. *)
+
+val print : ?par:Lfm_par.t -> dir:string -> input -> Layout.t list -> (guide list, string) result
+(** Every edition's guide printed; [dir] is the folder the document may read files from. *)
+
+val copy :
+  ?copy:Lfm_check.Page.copy ->
+  locate:(string -> Lfm_base.Diagnostic.location) ->
+  Workbook.t ->
+  input ->
+  Layout.t list ->
+  Lfm_base.Diagnostic.t list
+(** The copy rules on every edition's guide in its language, as on pages: a finding in a guide sheet
+    line at its JSON path ([locate]), one in lfm's wording at the guide sheet; each once. *)
