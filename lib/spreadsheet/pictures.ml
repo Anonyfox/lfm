@@ -227,96 +227,17 @@ let plan ?cover:key ~title ~palette:pal ~formulas ~editions (f : Fill.t) =
       in
       (first :: tiles :: each) @ [ works ]
 
-(* ── Painting, each page once per process ── *)
+(* ── Painting: each page once, kept by its content (Lfm_deliver.Painted) ── *)
 
-let painted_n = Atomic.make 0
-let painted () = Atomic.get painted_n
-
-(* By the page and what paints it: the encoder's identity changes with the native archive. *)
-let key html =
-  Digest.string
-    (String.concat "\x00"
-       [
-         html;
-         Lfm_native.Image.encoder ();
-         string_of_int width;
-         string_of_int height;
-         Printf.sprintf "%g" scale;
-         string_of_int max_bytes;
-       ])
-
+let painted = Lfm_deliver.Painted.painted
 let base = "https://lfm.invalid/"
-let memo : (Digest.t, string) Hashtbl.t = Hashtbl.create 64
-let lock = Mutex.create ()
 
 let paint plans =
-  let known, missing =
-    List.partition_map
-      (fun p ->
-        let k = key p.html in
-        match Mutex.protect lock (fun () -> Hashtbl.find_opt memo k) with
-        | Some jpeg -> Left (p.file, jpeg)
-        | None -> Right (p, k))
-      plans
-  in
-  let fresh =
-    if missing = [] then Ok []
-    else
-      match
-        Lfm_native.Paint.frames
-          ~options:
-            {
-              Lfm_native.Paint.default with
-              frames = false;
-              full = true;
-              scale;
-              scripts = false;
-              format = `Jpeg;
-              limit = max_bytes;
-            }
-          ~files:(Face.files ~base)
-          (List.map
-             (fun (p, k) -> ((p.file, k), { Lfm_native.Paint.html = p.html; base; width; height }))
-             missing)
-      with
-      | Error e -> Error e
-      | Ok painted -> (
-          match
-            List.find_map
-              (fun (_, r) -> Result.fold ~ok:(fun _ -> None) ~error:Option.some r)
-              painted
-          with
-          | Some e -> Error e
-          | None ->
-              Ok
-                (List.filter_map
-                   (fun ((file, k), r) ->
-                     match r with
-                     | Ok (fr : Lfm_native.Paint.frames) ->
-                         Option.map
-                           (fun (full : Lfm_native.Paint.full) ->
-                             Atomic.incr painted_n;
-                             (* Kept for the images of this build; an older workbook's go. *)
-                             Mutex.protect lock (fun () ->
-                                 if Hashtbl.length memo > 256 then Hashtbl.reset memo;
-                                 Hashtbl.replace memo k full.image);
-                             (file, full.image))
-                           fr.full
-                     | Error _ -> None)
-                   painted))
-  in
   Result.map
-    (fun fresh ->
-      List.map
-        (fun p ->
-          let jpeg =
-            match List.assoc_opt p.file known with
-            | Some j -> j
-            | None -> Option.value (List.assoc_opt p.file fresh) ~default:""
-          in
-          { name = p.file; jpeg })
-        plans)
-    fresh
+    (List.map (fun (name, jpeg) -> { name; jpeg }))
+    (Lfm_deliver.Painted.paint ~limit:max_bytes ~files:(Face.files ~base) ~base ~width ~height
+       ~scale
+       (List.map (fun p -> (p.file, p.html)) plans))
 
 (* ── Tests ── *)
 
@@ -463,7 +384,7 @@ let%test
   let first = paint ps in
   let again = paint ps in
   let once = painted () - before in
-  Mutex.protect lock (fun () -> Hashtbl.reset memo);
+  Lfm_deliver.Painted.forget ();
   match (first, again, paint ps) with
   | Ok a, Ok b, Ok c ->
       Sys.getenv_opt "LFM_KEEP_PICTURES"

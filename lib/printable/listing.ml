@@ -160,36 +160,8 @@ let make ~lang ~css ~files ~first:((e : Build.edition), pages) ~covers =
           })
         covers
   in
-  match
-    Lfm_native.Paint.frames
-      ~options:
-        {
-          Lfm_native.Paint.default with
-          frames = false;
-          full = true;
-          scale;
-          scripts = false;
-          format = `Jpeg;
-        }
-      ~files:(images @ List.map fst files)
-      (List.map
-         (fun (n, html) -> (n, { Lfm_native.Paint.html; base = Layout.origin; width; height }))
-         planned)
-  with
-  | Error e -> Error e
-  | Ok painted -> (
-      match
-        List.find_map (fun (_, r) -> match r with Error e -> Some e | Ok _ -> None) painted
-      with
-      | Some e -> Error e
-      | None ->
-          Ok
-            (List.filter_map
-               (fun (n, r) ->
-                 match r with
-                 | Ok (f : Lfm_native.Paint.frames) ->
-                     Option.map
-                       (fun (full : Lfm_native.Paint.full) -> { name = n; jpeg = full.image })
-                       f.full
-                 | Error _ -> None)
-               painted))
+  Result.map
+    (List.map (fun (name, jpeg) -> { name; jpeg }))
+    (Lfm_deliver.Painted.paint
+       ~files:(images @ List.map fst files)
+       ~base:Layout.origin ~width ~height ~scale planned)

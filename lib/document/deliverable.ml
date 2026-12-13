@@ -601,15 +601,31 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                               (fun (f : file) ->
                                 if f.edition.key <> first.key then None
                                 else
-                                  match Lfm_native.Print.pages ~scale:3. ~format:`Jpeg f.pdf with
-                                  | Ok ((p : Lfm_native.Print.page) :: _, _) ->
+                                  (* The first page as a viewer shows it, kept by its PDF. *)
+                                  let shot () =
+                                    match Lfm_native.Print.pages ~scale:3. ~format:`Jpeg f.pdf with
+                                    | Ok ((p : Lfm_native.Print.page) :: _, _) -> Ok p.image
+                                    | Ok ([], _) -> Error "no page"
+                                    | Error e -> Error e
+                                  in
+                                  match
+                                    Lfm_deliver.Painted.cached
+                                      (Lfm_deliver.Painted.key
+                                         [
+                                           "first page at 3x";
+                                           Digest.string f.pdf;
+                                           Lfm_native.Image.encoder ();
+                                         ])
+                                      shot
+                                  with
+                                  | Ok jpeg ->
                                       Some
                                         {
                                           Pictures.title = f.doc.title;
-                                          jpeg = p.image;
+                                          jpeg;
                                           ratio = first.paper.height_mm /. first.paper.width_mm;
                                         }
-                                  | _ -> None)
+                                  | Error _ -> None)
                               mine
                           in
                           match

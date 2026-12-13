@@ -4,7 +4,8 @@
     first document under the product's name (the thumbnail), every document together, each further
     document, and what the set works with. Captions in the listing's language, set in the Look's
     heading face on its accent's tint. Each image is at most {!max_bytes}. Images are kept by their
-    content in this process, so an unchanged page is never painted twice. *)
+    content ({!Lfm_deliver.Painted}), in memory and in the project's [.lfm/listing], so an unchanged
+    page is never painted twice. *)
 
 type image = { name : string; jpeg : string }
 
@@ -40,7 +41,7 @@ val plan :
     twenty at most. No shots, no images. *)
 
 val paint : plan list -> (image list, string) result
-(** Every plan painted, those painted before in this process taken from memory. *)
+(** Every plan painted, those painted before taken as they are. *)
 
 val painted : unit -> int
-(** Images painted (not taken from memory) by this process so far: for tests and measurement. *)
+(** Images painted (not taken from a store) by this process so far: for tests and measurement. *)

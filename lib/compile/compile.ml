@@ -78,6 +78,8 @@ let root_of = function Discover.Site { root; _ } -> root | Discover.Standalone p
 (* The compile itself, for a caller that holds the site's lock. *)
 let held ~par project =
   let root = root_of project in
+  (* Listing images are kept beside the page images, by their content (design 6.6). *)
+  Lfm_deliver.Painted.at (Filename.concat root ".lfm/listing");
   let r = Build.compile ~par project in
   Prof.count "files probed or hashed" r.images.read;
   let summary =
@@ -107,7 +109,9 @@ let held ~par project =
     with
     | Ok warnings ->
         (* After a full build, the cache keeps only what this site uses (6.3). *)
-        if not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
+        if not r.partial then (
+          Media.sweep ~cache:r.images.cache ~used:r.images.used;
+          Lfm_deliver.Painted.sweep ());
         (* Store packages (6.6), published the same way beside the output; a folder left from an
            earlier build is brought up to date too, emptied when nothing sells in shops now. *)
         let shelf = Build.distribution_dir project in

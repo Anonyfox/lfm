@@ -237,3 +237,17 @@ ZIPs, prints, guides, ten listing images per edition and the shop guides. What i
 | An English A4 edition nobody asked for | `papers` served every language | `papers` by language |
 | Bold text in tables set with wide gaps | Tabular figures on every cell; Lora's bold tabular set widens the space | Tabular figures in number columns only, in the .docx and the print |
 | The listing format and `lfm config .` were missing from the skill; fonts renamed with `strings` | Skill gaps | The skill shows the listing, the command, and that lfm reads a face's family from the file |
+
+## 13. The second trial (2026-12-13, same brief, fresh `lfm init`)
+
+"The Wedding Correspondence Kit": six documents in English on US Letter, eight in German on A4 (an
+advance invoice and a small-business invoice in German only, through the Languages column), every
+document on one page, 0 errors. Nothing about AI in any description, title, document or image; every
+shop guide carries the declared use for the shops' own questions. The agent wrote a separate note
+proposing description wording, citing Etsy's Creativity Standards: the owner's decision of
+2026-12-13 keeps AI use out of every description, Etsy's included, and the guides say so.
+
+What it showed: a set sold in shops repainted its twenty listing images in every new process (1.6 s
+of a 1.65 s compile). Listing images of every deliverable are now kept by content in `.lfm/listing`
+(`Lfm_deliver.Painted`, swept after a full build), as design 6.6 decided: an unchanged set compiles
+in about 0.3 s.
