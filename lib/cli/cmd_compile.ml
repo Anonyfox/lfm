@@ -52,8 +52,7 @@ let run ~json (p : Args.parsed) =
             ( "deliverables",
               `List
                 (List.map
-                   (fun ({ kind; name; editions; folder; step = _ } : Lfm_compile.Build.deliverable)
-                      ->
+                   (fun ({ kind; name; editions; folder; _ } : Lfm_compile.Build.deliverable) ->
                      `Assoc
                        [
                          ("kind", `String kind);
@@ -161,7 +160,7 @@ let run ~json (p : Args.parsed) =
   (* Each deliverable with its editions' pages: what the build made, findings or not. *)
   let made =
     List.map
-      (fun ({ kind; name; editions; folder; step = _ } : Lfm_compile.Build.deliverable) ->
+      (fun ({ kind; name; editions; folder; _ } : Lfm_compile.Build.deliverable) ->
         Printf.sprintf "%s  %s%s%s" kind name
           (match (kind, editions) with
           | "book", [ (_, written); (_, total) ] ->

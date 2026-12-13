@@ -17,6 +17,9 @@ type page = {
       (** [None]: the page has no concept.md of its own. *)
   starter : bool;  (** page.html is still the one lfm init wrote. *)
   in_site : bool;  (** It belongs to a site, which may hold shared research in [_research/]. *)
+  stores_only : bool;
+      (** Every product it sells goes to shops or stores (a book; [sell: shops]): once they are
+          built, the page is optional. *)
   phase : phase;
 }
 
@@ -27,10 +30,16 @@ val check :
   root:string option ->
   (Lfm_site.Discover.page
   * Lfm_base.Intensity.t
-  * (Lfm_base.Rule_id.t -> Lfm_check.Page.level option))
+  * (Lfm_base.Rule_id.t -> Lfm_check.Page.level option)
+  * bool)
   list ->
   Lfm_base.Diagnostic.t list * page list
-(** Each page with its effective intensity and rule levels: the findings of its research and concept
-    (the site's files reported once) and its state. *)
+
+val stores_only : config:Lfm_site.Config.t -> string -> bool
+(** Whether every product a page (its folder) sells goes to shops or stores: a book always, any
+    other kind with [sell: shops] in its config. *)
+
+(** Each page with its effective intensity and rule levels, and whether it is {!stores_only}: the
+    findings of its research and concept (the site's files reported once) and its state. *)
 
 val to_json : page -> Lfm_base.Json.t

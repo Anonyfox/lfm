@@ -10,7 +10,8 @@ module Md = Lfm_research.Md
 (* A page's concept.md, over its site's when there is one: the parse of both, the sections the merged
    concept misses, and the checks. Findings of the site's file repeat for every page; the caller
    reports each once. *)
-let run ~research ~intensity ?source ?(deliverables = []) ~page:(page_file, page_text) ?site () =
+let run ~research ~intensity ?source ?(deliverables = []) ?(page_optional = false)
+    ~page:(page_file, page_text) ?site () =
   let at file =
     List.map (fun (p : Md.problem) -> Rule.at format file ~line:p.line p.message ~fix:p.hint)
   in
@@ -22,10 +23,22 @@ let run ~research ~intensity ?source ?(deliverables = []) ~page:(page_file, page
         (C.merge ~site:s page, at f ps)
     | None -> (page, [])
   in
-  let ds, summary = Concept_sections.check ~page_file ~research ~intensity ?source doc in
+  (* A page whose products all sell in shops is optional; while its concept plans only them (no
+     section of the page written), the page's sections are not missing and its evidence is the
+     products'. *)
+  let plans_page =
+    List.exists
+      (fun (s : C.section) ->
+        List.exists (fun (sp : C.spec) -> sp.name = s.name && not sp.optional) C.sections)
+      doc.order
+  in
+  let products_only = page_optional && not plans_page in
+  let ds, summary =
+    Concept_sections.check ~spread:(not products_only) ~page_file ~research ~intensity ?source doc
+  in
   let summary = { summary with art = Concept_deliverables.arts doc } in
   ( at page_file page_problems @ site_problems
-    @ at page_file (C.missing doc ~last_line:last)
+    @ (if products_only then [] else at page_file (C.missing doc ~last_line:last))
     @ ds
     @ Concept_deliverables.deliverable_findings ~kinds:deliverables ~page_file ~last doc,
     summary )
@@ -498,3 +511,37 @@ let%test
   && has
        (with_plan "## Deliverables\n\n### Book\n\nSpark: x V001\n")
        (Some deliverables) "Deliverables plans no Printable."
+
+(* The Codex trial (2026-12-13): a spreadsheet sold only in shops, its plan alone in concept.md,
+   and 17 warnings for page sections it was never going to write. *)
+let%test "a concept planning only products sold in shops is not missing the page's sections" =
+  let plan =
+    "# Concept: X\n\n\
+     ## Deliverables\n\n\
+     ### Spreadsheet\n\n\
+     Spark: the rota is the unit, one sheet per rotation V003\n\
+     Device: a rotation strip along the top of every sheet\n\
+     Art: none: a log is read at a glance\n\
+     Better: planners assume nine to five V007 P002\n\
+     - a monthly calendar \xe2\x86\x92 struck: every planner has one\n\
+     - a habit tracker \xe2\x86\x92 struck: nights break streaks V008\n\
+     Open: the price\n"
+  in
+  let go ?page_optional text =
+    run
+      ~research:{ Lfm_research.Research_check.site = None; page = fixture_research () }
+      ~intensity:Intensity.Restrained ~deliverables:[ "spreadsheet" ] ?page_optional
+      ~page:("concept.md", text) ()
+  in
+  let optional = go ~page_optional:true plan in
+  has (go plan) None "Missing section Voices."
+  && has (go plan) (Some evidence) "cite at least"
+  && (not (has optional None "Missing section"))
+  && (not (has optional (Some evidence) "cite at least"))
+  && has optional (Some open_) "Open question in Deliverables: the price"
+  (* Once a section of the page is written, the page is planned and held whole. *)
+  && has
+       (go ~page_optional:true
+          (Text.replace_all plan ~sub:"## Deliverables"
+             ~by:"## Copy\n\nSales page deferred.\n\n## Deliverables"))
+       None "Missing section Voices."

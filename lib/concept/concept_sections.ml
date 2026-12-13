@@ -394,7 +394,8 @@ let open_questions cx (doc : C.t) =
 
 (* Evidence: citations exist in the research this page stands on, and spread across it. The voices,
    peers and platforms cited. *)
-let evidence_of cx ~page_file ~(voices : (R.Id.t, R.voice) Hashtbl.t) ~peers (doc : C.t) =
+let evidence_of ?(spread = true) cx ~page_file ~(voices : (R.Id.t, R.voice) Hashtbl.t) ~peers
+    (doc : C.t) =
   let cited_voices = ref 0 and cited_peers = ref 0 in
   let platforms = Hashtbl.create 8 in
   (if Hashtbl.length voices = 0 && Hashtbl.length peers = 0 then
@@ -436,24 +437,26 @@ let evidence_of cx ~page_file ~(voices : (R.Id.t, R.voice) Hashtbl.t) ~peers (do
        (fun _ (v : R.voice) -> Hashtbl.replace total_platforms (Utf8.lowercase v.platform) ())
        voices;
      let nv = Hashtbl.length voices and np = Hashtbl.length peers in
-     let want = min 20 ((nv + 2) / 3) in
-     if !cited_voices < want then
-       cx.add evidence page_file 1
-         (Printf.sprintf "The concept cites %d of %d voices; cite at least %d." !cited_voices nv
-            want)
-         "Ground every section in the voices that support it; a few quotes cannot represent the \
-          buyers.";
-     let want = min 3 (Hashtbl.length total_platforms) in
-     if Hashtbl.length platforms < want then
-       cx.add evidence page_file 1
-         (Printf.sprintf "Cited voices come from %d platforms; the research has %d."
-            (Hashtbl.length platforms) (Hashtbl.length total_platforms))
-         "Draw on voices from several platforms so one community does not stand for all buyers.";
-     let want = min 5 np in
-     if !cited_peers < want then
-       cx.add evidence page_file 1
-         (Printf.sprintf "The concept cites %d of %d peers; cite at least %d." !cited_peers np want)
-         "The axes compare with the market; cite the peers each market position rests on.");
+     if spread then (
+       let want = min 20 ((nv + 2) / 3) in
+       if !cited_voices < want then
+         cx.add evidence page_file 1
+           (Printf.sprintf "The concept cites %d of %d voices; cite at least %d." !cited_voices nv
+              want)
+           "Ground every section in the voices that support it; a few quotes cannot represent the \
+            buyers.";
+       let want = min 3 (Hashtbl.length total_platforms) in
+       if Hashtbl.length platforms < want then
+         cx.add evidence page_file 1
+           (Printf.sprintf "Cited voices come from %d platforms; the research has %d."
+              (Hashtbl.length platforms) (Hashtbl.length total_platforms))
+           "Draw on voices from several platforms so one community does not stand for all buyers.";
+       let want = min 5 np in
+       if !cited_peers < want then
+         cx.add evidence page_file 1
+           (Printf.sprintf "The concept cites %d of %d peers; cite at least %d." !cited_peers np
+              want)
+           "The axes compare with the market; cite the peers each market position rests on."));
   (!cited_voices, !cited_peers, Hashtbl.length platforms)
 
 (* Generator defaults in the declared visual system: stock accents, warm-light grounds, no readable
@@ -553,7 +556,8 @@ let research_ids (research : RC.stack) =
     (Option.to_list research.site @ [ research.page ]);
   (voices, peers)
 
-let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option) (doc : C.t) =
+let check ?(spread = true) ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
+    (doc : C.t) =
   let findings = ref [] in
   let add rule file line message hint =
     findings := Rule.at rule file ~line message ~fix:hint :: !findings
@@ -603,7 +607,7 @@ let check ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
   let use, avoid = on "Copy" (copy_section cx) ([], []) in
   on "Changelog" (changelog_section cx) ();
   let open_questions = open_questions cx doc in
-  let cited_voices, cited_peers, platforms = evidence_of cx ~page_file ~voices ~peers doc in
+  let cited_voices, cited_peers, platforms = evidence_of ~spread cx ~page_file ~voices ~peers doc in
   on "Palette" (palette_defaults cx) ();
   on "Type" (type_defaults cx) ();
   on "Imagery" (imagery_defaults cx) ();

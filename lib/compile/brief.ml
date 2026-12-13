@@ -17,6 +17,7 @@ type page = {
   concept : CC.summary option;  (** [None]: the page has no concept.md of its own. *)
   starter : bool;  (** page.html is still the one lfm init wrote. *)
   in_site : bool;  (** It belongs to a site, which may hold shared research in [_research/]. *)
+  stores_only : bool;
   phase : phase;
 }
 
@@ -55,6 +56,30 @@ let deliverables dir =
       |> List.sort compare
   | exception Sys_error _ -> []
 
+(* Whether every product the page sells goes to shops or stores, so the page itself is optional:
+   a book always (its stores), any other kind when its config says [sell: shops]. *)
+let stores_only ~(config : Lfm_site.Config.t) dir =
+  let d = Filename.concat dir "deliverables" in
+  let kinds =
+    match Sys.readdir d with
+    | names ->
+        Array.to_list names
+        |> List.filter (fun n ->
+            n.[0] <> '.'
+            && n.[0] <> '_'
+            && try Sys.is_directory (Filename.concat d n) with Sys_error _ -> false)
+    | exception Sys_error _ -> []
+  in
+  kinds <> []
+  && List.for_all
+       (fun k ->
+         k = "book"
+         ||
+         match Lfm_site.Config.get config [ "deliverables"; k; "sell" ] with
+         | Some { value = String "shops"; _ } -> true
+         | _ -> false)
+       kinds
+
 (* Whether a relative link written in [file] names a regular file inside [root], links resolved. *)
 let inside ~root ~file target =
   let real p = try Some (Unix.realpath p) with Unix.Unix_error _ -> None in
@@ -69,7 +94,7 @@ let inside ~root ~file target =
 
 (* [pages]: each page in scope with its effective intensity and rule levels. *)
 let check ~today ~root
-    (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option)) list) =
+    (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option) * bool) list) =
   let site_layer =
     Option.map (fun r -> read_layer ~today ~layer:R.Site (Filename.concat r "_research")) root
   in
@@ -90,7 +115,7 @@ let check ~today ~root
   in
   let results =
     List.map
-      (fun ((p : D.page), intensity, level) ->
+      (fun ((p : D.page), intensity, level, stores_only) ->
         let own, own_findings =
           read_layer ~today ~layer:R.Page (Filename.concat p.dir "research")
         in
@@ -105,6 +130,7 @@ let check ~today ~root
               let root = match root with Some _ -> boundary root | None -> p.dir in
               let ds, s =
                 CC.run ~research:layers ~intensity ~deliverables:(deliverables p.dir)
+                  ~page_optional:stores_only
                   ~source:(fun ~file t -> inside ~root ~file t)
                   ~page:(concept_file, text) ?site:site_concept ()
               in
@@ -129,6 +155,7 @@ let check ~today ~root
             concept;
             starter;
             in_site = root <> None;
+            stores_only;
             phase;
           } ))
       pages

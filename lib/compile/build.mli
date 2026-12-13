@@ -10,6 +10,7 @@ type config = Settings.t
 type deliverable = {
   kind : string;  (** [printable] *)
   name : string;
+  page : string;  (** The page that sells it, ["/"]. *)
   editions : (string * int) list;
       (** A printable's editions with their page counts (none when its template could not render); a
           book's chapters written and planned; a spreadsheet's files with its formulas per edition.
@@ -17,7 +18,11 @@ type deliverable = {
   folder : string option;
       (** Where its files land on publish: the download folder in the output, or its package in the
           distribution; [None] when it made none. *)
-  step : string option;  (** Its own next step, when it has one: a book's next chapter. *)
+  step : string option;
+      (** Its own next step, when it has one: a book's next chapter, a shop listing to write. *)
+  stores : bool;  (** It sells in shops or stores, not on its page: a book; [sell: shops]. *)
+  owner : string list;
+      (** What only the owner can still do for it, such as a spreadsheet's Google Sheets masters. *)
 }
 
 type scored = {

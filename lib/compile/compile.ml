@@ -176,31 +176,43 @@ type next = { phase : string; skill : string option; pages : string list; text :
 
 let rank = function Brief.Research -> 0 | Design -> 1 | Implementation -> 2 | Built -> 3
 
+(* A deliverable still being made: a book being written, a listing still to write. *)
+let book_step (s : summary) =
+  List.find_opt (fun (d : Build.deliverable) -> d.step <> None) s.deliverables
+
+(* A page whose products all sell in shops or stores is optional once they are all built: a book
+   in its stores, a printable or spreadsheet with [sell: shops]. Its deliverables, then. *)
+let optional_page (s : summary) (b : Brief.page) =
+  let own = List.filter (fun (d : Build.deliverable) -> d.page = b.path) s.deliverables in
+  if
+    b.stores_only && own <> []
+    && List.for_all
+         (fun (d : Build.deliverable) -> d.stores && d.step = None && d.folder <> None)
+         own
+  then Some own
+  else None
+
 let unfinished (s : summary) =
   List.fold_left
     (fun acc (b : Brief.page) ->
-      if b.phase = Brief.Built then acc
+      if b.phase = Brief.Built || optional_page s b <> None then acc
       else
         match acc with
         | Some (b' : Brief.page) when rank b'.phase <= rank b.phase -> acc
         | _ -> Some b)
     None s.briefs
 
-(* A deliverable still being made (a book being written), and a finished book: a book sold in stores
-   needs no page, so once it is built the page is optional. *)
-let book_step (s : summary) =
-  List.find_opt (fun (d : Build.deliverable) -> d.step <> None) s.deliverables
-
-let book_done (s : summary) =
-  List.find_opt
-    (fun (d : Build.deliverable) -> d.kind = "book" && d.step = None && d.folder <> None)
-    s.deliverables
+(* The products built for shops whose page is optional and not built. *)
+let shelved (s : summary) =
+  List.concat_map
+    (fun (b : Brief.page) ->
+      if b.phase = Brief.Built then [] else Option.value (optional_page s b) ~default:[])
+    s.briefs
 
 let pending (s : summary) =
   match book_step s with
   | Some d -> Some (`Deliverable d.kind)
-  | None -> (
-      match book_done s with Some _ -> None | None -> Option.map (fun b -> `Page b) (unfinished s))
+  | None -> Option.map (fun b -> `Page b) (unfinished s)
 
 let next (s : summary) =
   let errors =
@@ -245,29 +257,57 @@ let next (s : summary) =
   else
     (* A book in progress comes before the page: a book sold in stores needs no page, and its plan
        already stands on research (rewrite/book.md §4). *)
-    let book_done = book_done s in
-    match (book_step s, earliest) with
-    | Some d, _ ->
+    match (book_step s, earliest, shelved s) with
+    | Some d, _, _ ->
         {
           phase = d.kind;
           skill = Some ("lfm-" ^ d.kind);
           pages = [];
           text = Option.get d.step ^ " (lfm-" ^ d.kind ^ ")";
         }
-    | None, Some { phase = Brief.Research | Brief.Design | Brief.Implementation; _ }
-      when book_done <> None ->
-        let d = Option.get book_done in
+    | None, None, (_ :: _ as built) ->
+        (* Every product is built for its shops: what is left is the owner's, and the page. *)
+        let folders =
+          List.sort_uniq compare
+            (List.filter_map
+               (fun (d : Build.deliverable) ->
+                 Option.map (Fs.relative ~base:(Sys.getcwd ())) d.folder)
+               built)
+        in
+        let opened =
+          List.length
+            (List.filter
+               (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "concept.open")
+               s.findings)
+        in
+        let owner =
+          List.concat_map (fun (d : Build.deliverable) -> d.owner) built
+          @
+          if opened = 0 then []
+          else
+            [
+              Printf.sprintf "%d open question%s in concept.md (concept.open)" opened
+                (if opened = 1 then "" else "s");
+            ]
+        in
+        let what =
+          match List.sort_uniq compare (List.map (fun (d : Build.deliverable) -> d.kind) built) with
+          | [ k ] -> "the " ^ k ^ " is"
+          | ks -> "the " ^ String.concat " and " ks ^ " are"
+        in
         {
-          phase = "book";
+          phase = "owner";
           skill = None;
           pages = [];
           text =
             Printf.sprintf
-              "the book is built: its files and store guides are in %s. A sales page is optional \
-               for store sales; plan it with concept.md when you sell it there (lfm-design)"
-              (Fs.relative ~base:(Sys.getcwd ()) (Option.get d.folder));
+              "%s built for the shops: files and store guides in %s. A sales page is optional \
+               while it sells there%s"
+              what (String.concat ", " folders)
+              (if owner = [] then "; plan one with concept.md when you sell on it (lfm-design)"
+               else "; left for the owner: " ^ String.concat "; " owner);
         }
-    | None, _ -> (
+    | None, _, _ -> (
         match earliest with
         | Some ({ phase = Brief.Research; _ } as b) ->
             step Brief.Research "lfm-research"
@@ -534,39 +574,91 @@ let lighthouse_json (pages : (string * Lfm_check.Lighthouse.scores) list) =
            | None -> []))
        pages)
 
+let%fixture research =
+  {
+    Lfm_research.Research_check.shortfalls = [];
+    voices = 0;
+    peers = 0;
+    batches = 0;
+    platforms = [];
+    dated = 0;
+    oldest = None;
+    newest = None;
+    recent = 0;
+    latest = None;
+  }
+
+let%fixture page ?(stores_only = true) () =
+  {
+    Brief.path = "/";
+    dir = ".";
+    research;
+    research_findings = 0;
+    concept = None;
+    starter = true;
+    in_site = false;
+    stores_only;
+    phase = Brief.Research;
+  }
+
+let%fixture made ?(stores = true) ?(owner = []) ?step kind =
+  {
+    Build.kind;
+    name = kind;
+    page = "/";
+    editions = [];
+    folder = Some ("distribution/" ^ kind);
+    step;
+    stores;
+    owner;
+  }
+
 let%test "pending: a book being written, never the optional page once the book is built" =
-  let research =
-    {
-      Lfm_research.Research_check.shortfalls = [];
-      voices = 0;
-      peers = 0;
-      batches = 0;
-      platforms = [];
-      dated = 0;
-      oldest = None;
-      newest = None;
-      recent = 0;
-      latest = None;
-    }
+  let with_book step =
+    { no_work with briefs = [ page () ]; deliverables = [ made ?step "book" ] }
   in
-  let page =
-    {
-      Brief.path = "/";
-      dir = ".";
-      research;
-      research_findings = 0;
-      concept = None;
-      starter = true;
-      in_site = false;
-      phase = Brief.Research;
-    }
-  in
-  let book step =
-    { Build.kind = "book"; name = "book"; editions = []; folder = Some "distribution/book"; step }
-  in
-  let with_book step = { no_work with briefs = [ page ]; deliverables = [ book step ] } in
   (match pending (with_book (Some "write chapter 3")) with
     | Some (`Deliverable "book") -> true
     | _ -> false)
   && pending (with_book None) = None
-  && match pending { no_work with briefs = [ page ] } with Some (`Page _) -> true | _ -> false
+  && match pending { no_work with briefs = [ page () ] } with Some (`Page _) -> true | _ -> false
+
+(* The Codex trial (2026-12-13): a spreadsheet sold only in shops, the page deferred by the owner,
+   and lfm's next step and Stop hook still asked for the sales page. *)
+let%test
+    "products built for shops make the page optional: the next step is the owner's, nothing is \
+     pending" =
+  let open_question =
+    Rule.report Lfm_concept.Concept_rule.open_ "Open question in Deliverables: titles" ~fix:"x"
+  in
+  let sheet =
+    {
+      no_work with
+      briefs = [ page () ];
+      deliverables =
+        [
+          made
+            ~owner:[ "the Google Sheets masters, 4 of 4 still to link (spreadsheet.sheets)" ]
+            "spreadsheet";
+        ];
+      findings = [ open_question ];
+    }
+  in
+  let n = next sheet in
+  pending sheet = None
+  && n.phase = "owner"
+  && Text.contains n.text "the spreadsheet is built for the shops"
+  && Text.contains n.text "Google Sheets masters, 4 of 4"
+  && Text.contains n.text "1 open question in concept.md"
+  && (not (Text.contains n.text "lfm-implementation"))
+  (* Sold on the page, or not built yet: the page is work as before. *)
+  && (match pending { sheet with deliverables = [ made ~stores:false "spreadsheet" ] } with
+    | Some (`Page _) -> true
+    | _ -> false)
+  && (match pending { sheet with briefs = [ page ~stores_only:false () ] } with
+    | Some (`Page _) -> true
+    | _ -> false)
+  &&
+  match pending { sheet with deliverables = [ made ~step:"write listing.md" "spreadsheet" ] } with
+  | Some (`Deliverable "spreadsheet") -> true
+  | _ -> false

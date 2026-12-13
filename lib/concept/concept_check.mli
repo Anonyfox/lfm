@@ -45,6 +45,7 @@ val run :
   intensity:Lfm_base.Intensity.t ->
   ?source:source ->
   ?deliverables:string list ->
+  ?page_optional:bool ->
   page:string * string ->
   ?site:string * string ->
   unit ->
@@ -54,4 +55,6 @@ val run :
     immersive page's Spine plans media, moment and interaction per section; a raised level needs a
     cited [Intensity reason:]. Without [source], relative links are not checked. [deliverables]: the
     products the page sells (its folders in deliverables/), each planned in the Deliverables section
-    ([concept.deliverables]). *)
+    ([concept.deliverables]). [page_optional]: every product sells in shops, so the page itself is
+    optional; a concept that plans only them (Deliverables, no page section) is not missing the
+    page's sections, nor held to the share of the research a page's concept cites. *)

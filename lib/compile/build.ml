@@ -9,9 +9,12 @@ type config = Settings.t
 type deliverable = {
   kind : string;
   name : string;
+  page : string;
   editions : (string * int) list;
   folder : string option;
   step : string option;
+  stores : bool;
+  owner : string list;
 }
 
 type scored = { path : string; intensity : Intensity.t; scores : Lfm_check.Lighthouse.scores }
@@ -290,7 +293,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                if not (in_scope l.page) then None
                else
                  let s = settings (template l.page) in
-                 Some (l.page, s.intensity, s.level))
+                 Some (l.page, s.intensity, s.level, Brief.stores_only ~config:l.config l.page.dir))
              loaded))
   in
   (* ── Render: every page, in parallel; only the scope reports and ships ── *)
@@ -793,11 +796,21 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           ~configs:(List.map (fun (l : Model.page_in) -> l.config) loaded)
           ~template:(Hashtbl.find_opt templates) ~body:(Served.body served) outputs)
   in
+  (* Whether a page's product of [kind] sells in shops rather than on the page. *)
+  let in_shops (path : string) kind =
+    match List.find_opt (fun (l : Model.page_in) -> l.page.path = path) loaded with
+    | Some l -> (
+        match Config.get l.config [ "deliverables"; kind; "sell" ] with
+        | Some { value = String "shops"; _ } -> true
+        | _ -> false)
+    | None -> false
+  in
   {
     pages = List.length scope;
     deliverables =
       List.map
-        (fun (_, (t : Lfm_printable.Deliverable.t), (sold : Lfm_printable.Sell.t)) ->
+        (fun ((p : Discover.page), (t : Lfm_printable.Deliverable.t), (sold : Lfm_printable.Sell.t))
+           ->
           let pdf_in dir files =
             List.find_map
               (fun (f, _) ->
@@ -809,6 +822,9 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           {
             kind = "printable";
             name = t.built.name;
+            page = p.path;
+            stores = in_shops p.path "printable";
+            owner = [];
             editions =
               List.map
                 (fun (e : Lfm_printable.Build.edition) -> (e.edition.label, List.length e.pages))
@@ -821,10 +837,29 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           })
         printables
       @ List.map
-          (fun (_, (t : Lfm_spreadsheet.Deliverable.t), distribution) ->
+          (fun ((p : Discover.page), (t : Lfm_spreadsheet.Deliverable.t), distribution) ->
+            let stores = in_shops p.path "spreadsheet" in
+            (* The masters only the owner's Google account can make. *)
+            let needed =
+              match t.workbook with
+              | Some w ->
+                  List.length w.editions
+                  * if List.mem_assoc Lfm_spreadsheet.Workbook.example w.datasets then 2 else 1
+              | None -> 0
+            in
             {
               kind = "spreadsheet";
               name = (if t.name = "" then "spreadsheet" else t.name);
+              page = p.path;
+              stores;
+              owner =
+                (if t.files <> [] && t.linked < needed then
+                   [
+                     Printf.sprintf
+                       "the Google Sheets masters, %d of %d still to link (spreadsheet.sheets)"
+                       (needed - t.linked) needed;
+                   ]
+                 else []);
               editions =
                 List.map
                   (fun (f : Lfm_spreadsheet.Deliverable.file) -> (f.name, t.formulas))
@@ -835,7 +870,12 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                 | _ when t.distribution <> [] ->
                     Some (Filename.concat (distribution_dir project) distribution)
                 | _ -> None);
-              step = None;
+              step =
+                (if stores && t.files <> [] && t.listing = None then
+                   Some
+                     (Printf.sprintf "the files are built: write %s/%s for the shops, then compile"
+                        Lfm_spreadsheet.Deliverable.folder Lfm_deliver.Shop_listing.file)
+                 else None);
             })
           spreadsheets
       @ List.filter_map
@@ -845,6 +885,12 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                 {
                   kind = "book";
                   name = plan.title;
+                  page =
+                    (match Filename.chop_suffix_opt ~suffix:"book" distribution with
+                    | Some "" | None -> "/"
+                    | Some segs -> "/" ^ String.sub segs 0 (String.length segs - 1));
+                  stores = true;
+                  owner = [];
                   editions =
                     [
                       ("chapters written", b.written);
