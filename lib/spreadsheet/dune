@@ -1,0 +1,10 @@
+; The spreadsheet deliverable (rewrite/spreadsheet.md). Slice 1: the formula language, its
+; evaluator and the workbook memo the later slices compute every edition with.
+
+(library
+ (name lfm_spreadsheet)
+ (libraries lfm_base fennec_hunt_prop lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

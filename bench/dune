@@ -36,3 +36,11 @@
  (name engine_loop)
  (modules engine_loop)
  (libraries lfm_base lfm_native lfm_check unix))
+
+; The formula layer of a spreadsheet: 3,000 formulas of a realistic mix parsed and computed over a
+; fresh book, in process.
+
+(executable
+ (name sheet_loop)
+ (modules sheet_loop)
+ (libraries lfm_spreadsheet unix))

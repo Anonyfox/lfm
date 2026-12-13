@@ -100,6 +100,16 @@ expected value is recorded from Excel, the reference every buyer's app follows:
 - Kept from Go: TODAY evaluated at `today` and volatile (excluded from the second opinion), cycles named
   once, the 2^20-cell and 32,767-character limits from fuzzing, the folded-text index for the *IFS
   functions, `_xlfn.` on MAXIFS, MINIFS, IFS, IFNA, ISOWEEKNUM and DAYS, `;` refused with a hint.
+- Found while porting (2026-12-13), also fixed toward Excel: AND and OR skip text and blanks in
+  references and are `#VALUE!` with no logical value left; COUNT counts numeric text and logicals given
+  directly; TRIM removes spaces only; MATCH's exact mode takes wildcards, not criteria operators
+  (`"=x"` is the text `=x`); UPPER keeps ß; a date after 9999 or a serial below 0 is `#NUM!`; a
+  formula holds at most 8,192 characters; a range stays on one sheet (`A1:Other!B2` is refused).
+- ROUND works on the shortest decimal that reads back as the double (2.675, not
+  2.67499999999999982…), then rounds that decimal half away from zero.
+
+Built 2026-12-13 as `lib/spreadsheet` (`Value`, `Decimal`, `Serial`, `Wildcard`, `Fn`, `Ast`,
+`Parse`, `Print`, `Criteria`, `Eval`, `Book`); `bench/sheet_loop.exe` measures 3,000 formulas.
 
 ## 5. The writer
 
