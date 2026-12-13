@@ -94,7 +94,6 @@ let use =
     ~help:
       "Errors when a total or report reads only part of a table column, so rows a buyer adds past \
        it are left out, or when inputs do not look like inputs (an input cell without the input \
-       style, a formula cell with it); warns when text or an empty value typed into a numeric \
-       input makes an error reach a total or report cell. Cover the table's full rows, keep the \
-       input style for cells buyers type into, and guard an input at its first use: \
-       IF(ISNUMBER(cell), cell, 0) or IFERROR."
+       style, a formula cell with it). Text typed into a number, money, percent or date input \
+       needs no guard: lfm's files refuse it with a validation. Cover the table's full rows, and \
+       keep the input style for cells buyers type into."

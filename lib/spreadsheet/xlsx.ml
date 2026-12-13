@@ -469,7 +469,17 @@ let inline_list values =
   then Some f
   else None
 
-type validation = { vref : string; list : string option;  (** formula1 *) prompt : string }
+(* What an input refuses: a dropdown's list (formula1), a number or a date, or nothing (a prompt
+   only). *)
+type accepts = List of string | Decimal | Date | Anything
+type validation = { vref : string; accepts : accepts; prompt : string }
+
+(* The bounds of a number or date validation: any finite number Excel stores, any date from
+   1900-01-01 to 9999-12-31. *)
+let bounds = function
+  | Decimal -> Some ("-9.99999999999999E+307", "9.99999999999999E+307")
+  | Date -> Some ("1", "2958465")
+  | List _ | Anything -> None
 
 let write ~created pal (fill : Fill.t) =
   let ed = fill.layout in
@@ -728,41 +738,77 @@ let write ~created pal (fill : Fill.t) =
             (Printf.sprintf {|<conditionalFormatting sqref="%s">%s</conditionalFormatting>|} sqref
                (String.concat "" rules)))
       ranges;
+    (* Every input says what it takes: a dropdown its list, a number, money, percent or date input
+       refuses text (which would turn a total into #VALUE!), a note shows as its prompt. Inputs
+       that take the same are one validation over all their cells: a table column is one range. *)
     let validations =
       List.filter_map
         (fun (sqref, _, (sp : L.spec)) ->
           if not sp.input then None
           else
             let is_list = sp.typ = "enum" && (sp.values <> [] || sp.from <> "") in
-            if (not is_list) && sp.note = "" then None
-            else
-              let list =
-                if not is_list then None
-                else if sp.from <> "" then Some sp.from
-                else
-                  match inline_list sp.values with
-                  | Some f -> Some f
-                  | None -> Some (list_range sp.values)
-              in
-              Some { vref = sqref; list; prompt = sp.note })
+            let accepts =
+              if is_list then
+                List
+                  (if sp.from <> "" then sp.from
+                   else
+                     match inline_list sp.values with Some f -> f | None -> list_range sp.values)
+              else
+                match sp.typ with
+                | "number" | "money" | "percent" -> Decimal
+                | "date" -> Date
+                | _ -> Anything
+            in
+            if accepts = Anything && sp.note = "" then None
+            else Some { vref = sqref; accepts; prompt = sp.note })
         ranges
+    in
+    let validations =
+      let groups = Hashtbl.create 16 in
+      List.filter_map
+        (fun v ->
+          let k = (v.accepts, v.prompt) in
+          match Hashtbl.find_opt groups k with
+          | Some refs ->
+              refs := v.vref :: !refs;
+              None
+          | None ->
+              let refs = ref [ v.vref ] in
+              Hashtbl.replace groups k refs;
+              Some (k, refs))
+        validations
+      |> List.map (fun ((accepts, prompt), refs) ->
+          { vref = String.concat " " (List.rev !refs); accepts; prompt })
     in
     if validations <> [] then begin
       add (Printf.sprintf {|<dataValidations count="%d">|} (List.length validations));
+      let refusal kind = esc (Locale.refusal ~language:ed.edition.language kind) in
       List.iter
         (fun v ->
           (* A dropdown warns rather than refuses, so buyers can type a category of their own:
-             refused own categories are a top complaint. The note shows when the cell is selected. *)
+             refused own categories are a top complaint. A number or date input stops text: it is
+             always a slip, and it would break every total it reaches. The note shows when the
+             cell is selected. *)
           add "<dataValidation";
-          if v.list <> None then add {| type="list" errorStyle="warning"|};
+          (match v.accepts with
+          | List _ -> add {| type="list" errorStyle="warning"|}
+          | Decimal -> add {| type="decimal" errorStyle="stop"|}
+          | Date -> add {| type="date" errorStyle="stop"|}
+          | Anything -> ());
           add {| allowBlank="1"|};
           if v.prompt <> "" then add {| showInputMessage="1"|};
-          if v.list <> None then add {| showErrorMessage="1"|};
+          if v.accepts <> Anything then add {| showErrorMessage="1"|};
+          (match v.accepts with
+          | Decimal -> add (Printf.sprintf {| error="%s"|} (refusal `Number))
+          | Date -> add (Printf.sprintf {| error="%s"|} (refusal `Date))
+          | List _ | Anything -> ());
           if v.prompt <> "" then add (Printf.sprintf {| prompt="%s"|} (esc v.prompt));
           add (Printf.sprintf {| sqref="%s">|} v.vref);
-          (match v.list with
-          | Some f -> add (Printf.sprintf "<formula1>%s</formula1>" (esc f))
-          | None -> ());
+          (match (v.accepts, bounds v.accepts) with
+          | List f, _ -> add (Printf.sprintf "<formula1>%s</formula1>" (esc f))
+          | _, Some (lo, hi) ->
+              add (Printf.sprintf "<formula1>%s</formula1><formula2>%s</formula2>" lo hi)
+          | _, None -> ());
           add "</dataValidation>")
         validations;
       add "</dataValidations>"
@@ -1054,3 +1100,65 @@ let write ~created pal (fill : Fill.t) =
   { parts; formulas = List.rev !formulas }
 
 let zip t = Lfm_native.Deflate.ordered t.parts
+
+(* ── Tests ── *)
+
+(* A form with an input of every type and a table with input columns of every kind, in German. *)
+let%fixture inputs_workbook =
+  {|{"editions":[{"key":"de","language":"de","currency":"EUR"}],"sheets":[
+{"key":"s","name":"Setup","kind":"form","cells":[
+ {"name":"rate","label":"Rate","type":"percent","value":0.2,"note":"Your tax rate."},
+ {"name":"start","label":"Start","type":"date"},
+ {"name":"fee","label":"Fee","type":"money","value":5},
+ {"name":"count","label":"Count","type":"number","value":3},
+ {"name":"who","label":"Who","type":"text"},
+ {"name":"kind","label":"Kind","type":"enum","values":["a","b"]}]},
+{"key":"log","name":"Log","kind":"table","rows":20,"columns":[
+ {"key":"day","title":"Day","type":"date"},
+ {"key":"what","title":"What","type":"text"},
+ {"key":"cat","title":"Cat","type":"enum","values":["x","y"]},
+ {"key":"amount","title":"Amount","type":"money"},
+ {"key":"net","title":"Net","type":"money","formula":"=[.amount]*(1-[rate])"}]},
+{"key":"r","name":"Report","kind":"report","cells":[{"at":"B2","formula":"=SUM([log.net])+[fee]*[count]"}]}]}|}
+
+let%fixture written_inputs () =
+  match Workbook.read inputs_workbook with
+  | Ok (w, _) ->
+      let ed, problems = L.make ~now:46000 w (List.hd w.editions) in
+      assert (problems = []);
+      write ~created:"2026-10-19T00:00:00Z" (palette "") (fst (Fill.fill ed w Workbook.empty))
+  | Error _ -> failwith "fixture"
+
+(* Each validation of a sheet as (type, errorStyle, error, sqref). *)
+let%fixture validations_of (t : t) sheet =
+  match Xml.read (List.assoc sheet t.parts) with
+  | Ok ws ->
+      List.concat_map
+        (fun dvs ->
+          List.map
+            (fun dv ->
+              let a k = Option.value ~default:"" (Xml.attr dv k) in
+              (a "type", a "errorStyle", a "error", a "sqref"))
+            (Xml.find_all dvs "dataValidation"))
+        (Option.to_list (Xml.find ws "dataValidations"))
+  | Error _ -> []
+
+let%test
+    "number, money, percent and date inputs refuse text with a stop in the edition's language; \
+     dropdowns still warn; inputs taking the same share one validation" =
+  let t = written_inputs () in
+  let number = "Bitte eine Zahl eingeben." and date = "Bitte ein Datum eingeben." in
+  validations_of t "xl/worksheets/sheet1.xml"
+  = [
+      ("decimal", "stop", number, "C3");
+      ("date", "stop", date, "C4");
+      ("decimal", "stop", number, "C5 C6");
+      ("list", "warning", "", "C8");
+    ]
+  && validations_of t "xl/worksheets/sheet2.xml"
+     = [
+         ("date", "stop", date, "A2:A21");
+         ("list", "warning", "", "C2:C21");
+         ("decimal", "stop", number, "D2:D21");
+       ]
+  && validations_of t "xl/worksheets/sheet3.xml" = []

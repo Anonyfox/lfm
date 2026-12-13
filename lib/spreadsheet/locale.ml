@@ -31,6 +31,29 @@ let date_format ~language ~currency =
   | ("sv" | "ja" | "zh" | "ko"), _ -> "yyyy-mm-dd"
   | _ -> "dd/mm/yyyy"
 
+(* Short and in the imperative the apps' own messages use. *)
+let refusals =
+  [
+    ("en", ("Enter a number.", "Enter a date."));
+    ("de", ("Bitte eine Zahl eingeben.", "Bitte ein Datum eingeben."));
+    ("fr", ("Saisissez un nombre.", "Saisissez une date."));
+    ("es", ("Introduce un número.", "Introduce una fecha."));
+    ("it", ("Inserisci un numero.", "Inserisci una data."));
+    ("nl", ("Voer een getal in.", "Voer een datum in."));
+    ("pt", ("Insira um número.", "Insira uma data."));
+    ("pl", ("Wpisz liczbę.", "Wpisz datę."));
+  ]
+
+let refusal ~language kind =
+  let lang =
+    match String.index_opt language '-' with Some i -> String.sub language 0 i | None -> language
+  in
+  let number, date =
+    Option.value ~default:(List.assoc "en" refusals)
+      (List.assoc_opt (String.lowercase_ascii lang) refusals)
+  in
+  match kind with `Number -> number | `Date -> date
+
 let show_date format serial =
   let d = Serial.to_date serial in
   let b = Buffer.create 10 in
@@ -95,3 +118,9 @@ let%test "dates per language and currency, and as the preview shows them" =
 
 let%test "Letter where the dollar is, A4 elsewhere" =
   paper "USD" = 1 && paper "CAD" = 1 && paper "EUR" = 9 && paper "MXN" = 9
+
+let%test "a refusal in each of lfm's languages, by region too, English otherwise" =
+  refusal ~language:"de-AT" `Number = "Bitte eine Zahl eingeben."
+  && refusal ~language:"pl" `Date = "Wpisz datę."
+  && refusal ~language:"sv" `Number = "Enter a number."
+  && List.for_all (fun (_, (n, d)) -> String.length n < 60 && String.length d < 60) refusals
