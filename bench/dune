@@ -52,3 +52,10 @@
  (names sheet_build sheet_stages)
  (modules sheet_build sheet_stages)
  (libraries lfm_spreadsheet lfm_base lfm_par unix))
+
+; What each DEFLATE level costs and saves on the archives lfm writes (lib/native/deflate.ml).
+
+(executable
+ (name zip_levels)
+ (modules zip_levels)
+ (libraries lfm_spreadsheet lfm_native lfm_base lfm_testkit unix))

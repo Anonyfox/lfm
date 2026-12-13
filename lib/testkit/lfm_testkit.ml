@@ -19,6 +19,27 @@ let with_temp_dir prefix f =
   Unix.mkdir d 0o755;
   Fun.protect ~finally:(fun () -> remove d) (fun () -> f d)
 
+let unzip archive =
+  with_temp_dir "unzip" (fun d ->
+      let z = Filename.concat d "a.zip" and out = Filename.concat d "x" in
+      Out_channel.with_open_bin z (fun oc -> output_string oc archive);
+      if
+        Sys.command
+          (Printf.sprintf "unzip -qq %s -d %s >/dev/null 2>&1" (Filename.quote z)
+             (Filename.quote out))
+        <> 0
+      then None
+      else
+        let rec walk rel =
+          let p = if rel = "" then out else Filename.concat out rel in
+          if Sys.is_directory p then
+            List.concat_map
+              (fun n -> walk (if rel = "" then n else rel ^ "/" ^ n))
+              (List.sort compare (Array.to_list (Sys.readdir p)))
+          else [ (rel, In_channel.with_open_bin p In_channel.input_all) ]
+        in
+        Some (walk ""))
+
 (* Pieces that make template syntax, HTML, JS and CSS likely to meet: random bytes almost never
    form "{%", "<script>" or a nested block. *)
 let pieces =

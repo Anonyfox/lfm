@@ -363,7 +363,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                           Option.map (fun f -> `File (e, d, example, f)) (List.assoc_opt d fills))
                         ((W.empty, false) :: (if has_example then [ (W.example, true) ] else [])))
                     editions
-                  @ [ `Use None; `Use (Some (0, 3)); `Use (Some (1, 3)); `Use (Some (2, 3)) ]
+                  @ [ `Use ]
                 in
                 let results =
                   Lfm_par.map ~heavy:true par
@@ -379,15 +379,11 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                                 written;
                               },
                               Package.check written.parts )
-                      | `Use slice -> (
+                      | `Use -> (
                           match editions with
                           | (_, ed, _) :: _ ->
                               let d = if has_example then W.example else W.empty in
-                              let f = fst (Fill.fill ed w d) in
-                              `Use
-                                (match slice with
-                                | None -> Use.static f
-                                | Some slice -> Use.wrong_input ~slice f)
+                              `Use (Use.check (fst (Fill.fill ed w d)))
                           | [] -> `Use []))
                     jobs
                 in
@@ -408,10 +404,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                           problems
                     | `Use found ->
                         List.iter
-                          (fun (u : Use.finding) ->
-                            report R.use
-                              ?severity:(if u.warning then Some Severity.Warning else None)
-                              u.path u.message u.fix)
+                          (fun (u : Use.finding) -> report R.use u.path u.message u.fix)
                           found)
                   results;
                 let today = match editions with (_, ed, _) :: _ -> ed.today | [] -> i.today in
@@ -760,8 +753,8 @@ let%test
 (* The written parts of the budget, pinned by size and digest: a change to the writer shows here as
    the parts it changed. LFM_UPDATE_GOLDEN=1 rewrites the manifest; review its diff. *)
 let%test
-    "the budget's written parts match their golden manifest [budget 200ms: a build, its start \
-     guides printed]" =
+    "the budget's written parts match their golden manifest [budget 300ms: four workbooks written \
+     and zipped, the start guides printed]" =
   let t = run ~verify:quiet "budget" in
   let manifest =
     String.concat ""

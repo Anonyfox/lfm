@@ -242,7 +242,8 @@ let%fixture plans () =
 let%test
     "the images in shop order: the report alone first, every tab, each other tab, what it works \
      with" =
-  List.map (fun p -> p.file) (plans ())
+  let ps = plans () in
+  List.map (fun p -> p.file) ps
   = [
       "01-dashboard.jpg";
       "02-tabs.jpg";
@@ -253,7 +254,7 @@ let%test
       "07-works-with.jpg";
     ]
   &&
-  let works = (List.nth (plans ()) 6).html in
+  let works = (List.nth ps 6).html in
   List.for_all (Lfm_base.Text.contains works)
     [
       "Google Sheets ✓";
@@ -263,7 +264,7 @@ let%test
       "3126 formulas";
       "EN USD · DE EUR";
     ]
-  && Lfm_base.Text.contains (List.hd (plans ())).html "$3,200.00"
+  && Lfm_base.Text.contains (List.hd ps).html "$3,200.00"
 
 (* JPEG dimensions from the SOF0 or SOF2 marker. *)
 let%fixture jpeg_size s =

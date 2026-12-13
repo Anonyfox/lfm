@@ -4,14 +4,7 @@ let esc = Lfm_html.Html.escape_text
 
 type grid = { html : string; width : int; height : int }
 
-(* The highlight styles as the file's differential formats colour them: text, and a fill or none. *)
-let marks =
-  [
-    ("good", ("#166534", "#DCFCE7"));
-    ("bad", ("#B91C1C", "#FEE2E2"));
-    ("warn", ("#92400E", "#FEF3C7"));
-    ("muted", ("#6B7280", ""));
-  ]
+let marks = Xlsx.marks
 
 (* Every cell is one row high and its column's width: the size the grid lays out at is known before
    it is laid out, so a listing image can scale it to fit. *)

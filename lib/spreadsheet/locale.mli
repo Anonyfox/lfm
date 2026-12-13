@@ -18,6 +18,10 @@ val date_format : language:string -> currency:string -> string
 val show_date : string -> int -> string
 (** [show_date format serial]: the date as the format shows it, for previews and images. *)
 
+val refusal : language:string -> [ `Number | `Date ] -> string
+(** What Excel says when a number or date input is given something else ("Enter a number."), in the
+    edition's language: en, de, fr, es, it, nl, pt, pl; English for any other. *)
+
 val paper : string -> int
 (** Excel's paper number for a currency's edition: 1 (US Letter) for USD and CAD, 9 (A4) otherwise.
 *)

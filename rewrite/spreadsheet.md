@@ -127,7 +127,12 @@ Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema orde
   accent; money and date formats per edition (3.1); percent built in.
 - Validation: dropdowns from a list or a range, warning style (buyers may type their own category), the
   note as input prompt. A list longer than 255 characters is written as a range on a hidden list sheet,
-  never inline.
+  never inline. Every number, money, percent and date input refuses anything else (decimal or date
+  validation, error style stop, "Enter a number." / "Enter a date." in the edition's language, one
+  table in `Locale.refusal` for en, de, fr, es, it, nl, pt and pl): text typed there is the
+  complaint "text in number cells zeroing totals" (section 2), prevented where it happens. Inputs
+  that take the same share one validation (a table column is one range over its data rows; form
+  cells join one space-separated `sqref`), so a sheet holds a handful, far below Excel's limits.
 - Conditional formats: value and formula rules, never an empty formula, printed relative to the range's
   first cell without `=` (Go's repair-prompt lesson); colour fills only (no icon sets or data bars).
 - Charts: pie, single-ring doughnut, column, bar, line, series in schema order.
@@ -163,8 +168,18 @@ Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema orde
   print titles and the growing print area per table, Letter or A4, footers, frozen header rows,
   input prompts, warning-style dropdowns, comments with their VML, no protection. Same input,
   same bytes (tested); the budget's 92 parts are pinned in `testdata/golden/spreadsheet-budget.txt`
-  (`LFM_UPDATE_GOLDEN=1` rewrites it). The zip is stored, not deflated: lfm has no deflate of its
-  own yet (flate2 is in the Rust archive, without a binding), so files are about eight times Go's (the budget: 1.3 MB for four files, Go 150 KB; the 3,126-formula workbook 1.5 MB for two).
+  (`LFM_UPDATE_GOLDEN=1` rewrites it). Every part is deflated (`Lfm_native.Deflate`, design.md
+  10's ZIP row), so files are Go's size: the budget 155 KB for four files (stored 1.3 MB, Go
+  150 KB), the 3,126-formula workbook 156 KB for two (stored 1.5 MB).
+- **Deflate level** (`bench/zip_levels.exe`, 2026-12-13, M-series, median, the whole archive
+  written): level 1, 6 and 9 on a budget file 59 / 38 / 39 KB in 0.5 / 1.3 / 5.8 ms; on the
+  3,126-formula workbook 125 / 76 / 73 KB in 0.5 / 1.1 / 2.7 ms; on the bench's 60,000-word EPUB
+  22 / 17 / 16 KB (stored 354 KB) in 0.2 / 0.2 / 0.3 ms; on a printable's two PDFs 880 / 784 /
+  769 KB (stored 1,577 KB) in 3.3 / 6.7 / 12.3 ms. Level 6: a third smaller than 1 for a
+  millisecond, where 9 costs two to five times as much for at most 4 % (and is larger on the
+  budget). Deflating with CRCs on Rust threads is faster than the stored zip was (its OCaml CRC-32
+  took about 3 ms a sheet file). `unzip -t`, xmllint over every part, Formualizer and libxml2 accept
+  every archive of the corpus.
 - **Compile**: `deliverables.spreadsheet` (`sell`, `path`, `offer`, `language`, `version`,
   `sheets`) in the config schema; sold on its page, the files and the shared download page go to
   its path; in shops, the files go to `<page>/spreadsheet` in the distribution. An unchanged
@@ -178,10 +193,10 @@ Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema orde
 **Corpus** (testdata/budget and the 11 gastrorocket-shop workbooks, copied): every file passes the
 package checks, the schemas and the second opinion. The use checks found one input styled `note`
 (an error, kept: formulas read it, buyers cannot see they may type there), no aggregate over part
-of a table column, and 120 inputs in all 12 workbooks where text typed into a numeric input makes
-an error reach a report or another row. That flags every legitimate workbook, so it is a warning:
-the guard is cheap, but a template that shows `#VALUE!` next to a wrong entry is arguably
-honest. Its message names the first cell the error reaches.
+of a table column, and 120 inputs in all 12 workbooks where text typed into a numeric input made
+an error reach a report or another row. That flagged every legitimate workbook, so the check was
+replaced by prevention (2026-12-13): the writer gives every numeric and date input a stop
+validation (section 5), and the perturbation was removed with its warning.
 
 **Measured** (M-series Mac, 10 cores, median, in process: `bench/sheet_build.exe`,
 `bench/sheet_stages.exe`): the largest workbook (3,126 formulas, one edition, blank and example)
@@ -212,9 +227,12 @@ New in the rewrite, from the complaints in section 2:
 
 - **Clean when blank and when filled.** No formula shows an error in the blank file or with any dataset
   (Go had this for datasets).
-- **Wrong input stays local.** Each numeric input is set to text and to empty in turn; an error that then
-  reaches a total or report cell is a finding (a guard such as `N()` or `IF(cell="",…)` belongs at the
-  input's first use). Measured on the corpus before it is an error.
+- **Wrong input is refused.** Every number, money, percent and date input carries a stop validation
+  (section 5), so text never reaches a formula in Excel, Google Sheets or LibreOffice. This replaced a
+  check that set each numeric input to text and to empty in turn and reported an error reaching a
+  total: on the corpus it flagged 120 inputs in all 12 workbooks, every legitimate one, so it was
+  noise; the template now prevents the slip instead (2026-12-13). Numbers ignores validation, which
+  the start guide says.
 - **Rows grow without breaking.** An aggregate over part of a table column is an error; totals cover the
   table's full prepared rows.
 - **Inputs look like inputs.** Every input cell carries the input style, no formula cell does.
@@ -254,8 +272,9 @@ workbook, every part valid; compiling the xlsx set once costs **68 ms** (docx 55
 
 ### 6.6 Google Sheets and Numbers
 
-The function list is the Sheets rule. Numbers: dropdowns become plain cells there, so nothing depends on
-validation, and the start guide says so.
+The function list is the Sheets rule. Numbers: dropdowns become plain cells there and number and date
+inputs take any text, so nothing depends on validation, and the start guide says so (in Numbers, text
+in a number cell breaks the totals that read it).
 
 ## 7. Outputs
 

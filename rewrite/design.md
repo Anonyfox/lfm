@@ -4467,7 +4467,7 @@ each host several libraries; C libraries build alongside them (section 10).
 | HTML5 parsing (Go `x/net/html`) | Every page check; "parses without browser repairs" | **Decided (section 6.5)**: our own tree for built pages; **html5ever** (through Blitz) for foreign pages and as test oracle; selectors from `selectors`, URLs from `url` | Spike: lexbor 0.03–0.16 ms, html5ever 0.09–0.44 ms a page, identical trees |
 | JSON-LD expansion (`json-gold` + bundled Schema.org context) | JSON-LD checks | OCaml: expansion of the subset we check, against the bundled context | |
 | PDF reading (`pdfx`: pages, outline, scale) | Print checks | Checks run on the paginator's layout before it becomes a PDF; **hayro** renders the shipped bytes to confirm the file shows the same | |
-| ZIP writing (`zipx`) | EPUB, Office, downloads | OCaml writer over zlib-rs (`Deflate` in `lfm_native`), byte-exact as today | |
+| ZIP writing (`zipx`) | EPUB, Office, downloads | **Built (2026-12-13)**: `Lfm_base.Zip` writes the archive (sorted or ordered names, one fixed time) and takes a compressor; `Lfm_native.Deflate` (`native/rust/src/deflate.rs`, flate2 over zlib-rs) deflates every entry of an archive in one call, on threads when there is more than 128 KB, with each CRC-32. Level 6 by measurement (spreadsheet.md 5.1). An entry is kept stored when deflate does not shrink it, and always for EPUB's `mimetype` (first, uncompressed) and formats compressed already (JPEG, PNG, WebP, GIF, WOFF, archives). Deterministic on every platform: zlib-rs's match finder is the same everywhere, only its speed differs | |
 
 ### New engines (section 6.5)
 

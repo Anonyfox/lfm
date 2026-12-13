@@ -993,7 +993,9 @@ let%test
   && errors (run ~cover:false ~back:true) = [ "book.cover" ]
   && errors (run ~cover:true ~back:false) = [ "book.cover" ]
 
-let%test "a disclaimer in the front matter is book.meta; Notice: goes on the copyright page" =
+let%test
+    "a disclaimer in the front matter is book.meta; Notice: goes on the copyright page [budget \
+     150ms: an unzip process]" =
   let matter =
     "## Matter\n\
      | Part | Place | File |\n\
@@ -1029,7 +1031,11 @@ let%test "a disclaimer in the front matter is book.meta; Notice: goes on the cop
   && (not (List.mem "book.meta" (rules clean)))
   &&
   match clean.files with
-  | [ (_, epub) ] -> Text.contains epub "Marie und Thomas sind erfunden."
+  | [ (_, epub) ] -> (
+      match Lfm_testkit.unzip epub with
+      | Some files ->
+          List.exists (fun (_, b) -> Text.contains b "Marie und Thomas sind erfunden.") files
+      | None -> false)
   | _ -> false
 
 let%test "AI and hedges are errors on every surface a buyer reads: listing, cover, Notice:, title" =

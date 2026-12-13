@@ -86,3 +86,24 @@ let%test "agreement: relative 1e-12, exact otherwise, a blank as 0 or empty text
   && agree (Number 0.) Blank && agree (Text "") Blank
   && agree (Error Div0) (Error "#DIV/0!")
   && not (agree (Text "1") (Number 1.))
+
+let%test
+    "the number and date validations pass libxml2 and leave Formualizer's values as lfm's [budget \
+     800ms: a recalculation, and the schemas compiled once]" =
+  match
+    Workbook.read
+      {|{"editions":[{"key":"en","language":"en","currency":"USD"}],"sheets":[{"key":"s","name":"S","kind":"form","cells":[{"name":"rate","label":"Rate","type":"percent","value":0.2,"note":"Your rate."},{"name":"day","label":"Day","type":"date"}]},{"key":"log","name":"Log","kind":"table","rows":10,"columns":[{"key":"amount","title":"Amount","type":"money"},{"key":"net","title":"Net","type":"money","formula":"=[.amount]*(1-[rate])"}],"seed":[{"amount":5}]},{"key":"r","name":"R","kind":"report","cells":[{"at":"B2","formula":"=SUM([log.net])"}]}]}|}
+  with
+  | Ok (w, _) ->
+      let ed, _ = Layout.make ~now:46000 w (List.hd w.editions) in
+      let written =
+        Xlsx.write ~created:"2026-10-19T00:00:00Z" (Xlsx.palette "")
+          (fst (Fill.fill ed w Workbook.empty))
+      in
+      let f = { name = "v.xlsx"; bytes = Xlsx.zip written; written } in
+      Lfm_base.Text.contains
+        (List.assoc "xl/worksheets/sheet2.xml" written.parts)
+        "type=\"decimal\""
+      && schema [ f ] = []
+      && second_opinion ~today:46000 [ f ] = []
+  | Error _ -> false

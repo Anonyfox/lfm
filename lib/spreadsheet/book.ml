@@ -32,8 +32,6 @@ type t = {
   sheets : int S.t;
   content : string -> int -> int -> content;
   keep : string -> int -> int -> int -> int -> bool;
-  (* A book derived from another: areas the change cannot reach are read there. *)
-  base : (t * (string -> int -> int -> int -> int -> bool)) option;
   today : int;
   memo : entry I.t;
   busy : unit I.t;
@@ -96,16 +94,6 @@ and compute t ~sheet ~row n ~on_unportable =
   (v, !flag)
 
 and area t sheet c1 r1 c2 r2 =
-  match t.base with
-  | Some (b, dirty) when not (dirty sheet c1 r1 c2 r2) ->
-      let outer = b.reading in
-      b.reading <- t.reading;
-      let g = area b sheet c1 r1 c2 r2 in
-      b.reading <- outer;
-      g
-  | _ -> own_area t sheet c1 r1 c2 r2
-
-and own_area t sheet c1 r1 c2 r2 =
   let k = (Option.value (S.find_opt t.sheets sheet) ~default:(-1), c1, r1, c2, r2) in
   match A.find_opt t.areas k with
   | Some (Kept (g, volatile)) ->
@@ -139,7 +127,6 @@ let create ?(keep = fun _ _ _ _ _ -> false) ~today ~sheets content =
       sheets = index;
       content;
       keep;
-      base = None;
       today;
       memo = I.create 1024;
       busy = I.create 16;
@@ -150,12 +137,6 @@ let create ?(keep = fun _ _ _ _ _ -> false) ~today ~sheets content =
       source = dummy;
     }
   in
-  t.source <- { cell = at t; area = area t };
-  t
-
-let derive base ~dirty content =
-  let t = create ~keep:base.keep ~today:base.today ~sheets:[] content in
-  let t = { t with sheets = base.sheets; base = Some (base, dirty) } in
   t.source <- { cell = at t; area = area t };
   t
 
