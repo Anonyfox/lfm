@@ -1777,6 +1777,28 @@ Measured 2026-12-06 in `spike/office-probe` on the 22 `.xlsx` files Go lfm built
   workbook, are the next steps.
 - **Not yet measured:** the layout fit layer.
 
+#### One spine for every deliverable — Built (2026-12-13)
+
+Compile knows no kind. For each page it builds one `Lfm_deliver.Context` (its folder, its merged
+config, what the site already uses, its copy policy, today) and asks every kind for its `Product`:
+the files for the output, the distribution and the preview, the download folder, the findings at
+the page's levels, what the report says, the components it calls. Outputs, `deliver.leak`, the
+report and the next step read products only. What kinds share lives once:
+
+- `Lfm_deliver`: `Settings` (language, sell, path, offer, seller, papers, Google masters; path
+  problems are `deliver.path` at the JSON key), `Memo` (an unchanged deliverable answers at once),
+  `Shop_listing.read_all` (every language's listing), `Shops` (packages, limits, notes for every
+  shop), `Archive` (the buyer's ZIP), `Masters`, `Painted` and its `Frame` (listing images),
+  `Words` (what every download says), `Meta` (`deliver.meta` for every kind, books included).
+- `Lfm_office`: `Plan` (documents' and decks' concept), `Guide` (the start guide), `Coverage` and
+  `Blocks` (glyph coverage over the office Markdown), `Css`, `Fonts.set_in`,
+  `Package_check.structure` (content types, relationships, orphans for .docx, .pptx and .xlsx).
+
+A kind keeps only rules that are its own; IDs it used to have for a shared concern
+(`<kind>.listing`, `<kind>.channels`, `spreadsheet.delivery`, `book.meta`) are retired with
+`Rule.rename`, so config naming them is told the new ID. A report site cannot choose a severity:
+`Rule.report` has none to choose, and only a page's configured level changes one (`Rule.at_level`).
+
 #### Built: the second opinion and schema validation (2026-12-13)
 
 Both engines are linked (`Lfm_native.Recalc`, `Lfm_native.Xsd`; spreadsheet.md 6.4 and 6.5 say what
@@ -2177,30 +2199,33 @@ and faster than the same tool in another language could be.
 
 ### Libraries, in one direction only
 
+As built (2026-12-13); every arrow points at what a library may use, never back:
+
 ```
-lfm_base → lfm_tty, lfm_native → lfm_html, lfm_tmpl, lfm_lang → lfm_site → lfm_research
-        → lfm_rules → lfm_quality → lfm_compile → lfm_paginate, lfm_epub, lfm_ooxml → lfm_deliver_*
-        → lfm_agent, lfm_dev → lfm_cli
+lfm_par, lfm_tty, lfm_base → lfm_html, lfm_palette, lfm_research → lfm_native, lfm_tmpl, lfm_concept
+  → lfm_lang, lfm_site, lfm_net → lfm_check, lfm_office → lfm_deliver
+  → lfm_book, lfm_printable, lfm_spreadsheet, lfm_document, lfm_deck, lfm_paper
+  → lfm_compile → lfm_agent, lfm_dev, lfm_skills, lfm_tools → lfm_cli
 ```
 
 | Library | Holds |
 | --- | --- |
-| `lfm_base` | Source positions, `Diagnostic.t`, rule IDs, severities, catalogue types, our JSON parser with positions, UTF-8 helpers |
+| `lfm_base` | Source positions, `Diagnostic.t`, rules and their catalogue (`Rule`, one severity each), JSON with positions, UTF-8, language tags, numbers, slugs, files, ZIP, `Prof` |
+| `lfm_par` | The pool of domains every per-page and per-file stage runs on |
 | `lfm_tty` | Terminal capabilities, colour, width, hyperlinks (fennec `tty.ml`) |
-| `lfm_native` | The only library that calls C: typed modules over the stubs, one per engine (`Esbuild`, `Css`, `Image`, `Layout`, `Script`, `Html5`, `Pdf`, `Ooxml_check`, `Text`, `Fetch`, `Watch`, `Hash`, `Deflate`, `Regex`) and our own small hot-path stubs |
-| `lfm_html` | Our tree for pages we build (from our serializer); the tree for foreign pages (from html5ever) |
-| `lfm_tmpl` | The Jinja subset: lexer, parser, syntax tree, input inference, formatter, renderer |
-| `lfm_lang` | The 8 language packs, language detection, the copy engine, the AI-text estimate |
-| `lfm_site` | Discovery's classification over a listing passed in, the config schema as data, inheritance with origins, the page graph, URLs |
-| `lfm_research` | Research and concept parsers and rules, site research and concept inheritance, book concepts |
-| `lfm_rules` | The catalogue and every check, pure functions over facts, one module per rule family |
-| `lfm_quality` | Tiers 2 and 3: frames, the intensity profile per section, Lighthouse scoring, the visual estimate |
-| `lfm_compile` | The pipeline, the executor pool, the `.lfm/` cache, the lock, verdicts per source digest, publish |
-| `lfm_paginate`, `lfm_epub`, `lfm_ooxml` | Shared by deliverables: the paginator; the EPUB writer and validator; the Office writers and the semantic checker |
-| `lfm_deliver_*` | One per kind: book, printable, spreadsheet, document, deck, bundle |
-| `lfm_agent` | Harness adapters, journal, verdict |
-| `lfm_dev` | Server, watcher, reload, `/_dev/` |
-| `lfm_cli` | Commands, the argument parser, reports, exit codes; the only place that knows argv |
+| `lfm_native` | The only library that calls C and Rust: style and layout (Blitz), HTML5, CSS, images, print and PDF, math, citations, XSD, regex, deflate, watch |
+| `lfm_html` | Our tree for pages we build and its serialiser |
+| `lfm_tmpl` | The Jinja subset: lexer, parser, input inference, formatter, renderer |
+| `lfm_lang` | Language packs, the copy engine, copy.machine, the leak scan, tells, placeholders, typography, Markdown in its profiles |
+| `lfm_research`, `lfm_concept` | Research and concept parsers and checks |
+| `lfm_site` | Discovery, the config schema, inheritance with origins, the page graph |
+| `lfm_check` | The rule catalogue over pages: facts once per page, one walk, every family, Lighthouse, site rules |
+| `lfm_office` | What documents, decks and papers share: faces, themes, papers, CSS, the concept reader, the start guide, glyph coverage, the OOXML package check |
+| `lfm_deliver` | What every deliverable shares: the page's `Context` in, the `Product` out, settings, listings, shops, the download page and archive, listing images, words, `deliver.*` rules |
+| `lfm_book` … `lfm_paper` | One per kind, each a `product : Context.t -> Product.t option` and what only that kind knows |
+| `lfm_compile` | The pipeline, assets, verify, publish, the `.lfm/` cache and lock |
+| `lfm_agent`, `lfm_dev`, `lfm_skills`, `lfm_tools` | The harness hook and gate, the dev server, the skills, `lfm tools` |
+| `lfm_cli` | Commands, arguments, reports, exit codes; the only place that knows argv |
 
 - **IO at the edges.** Only `lfm_native` calls C; only `lfm_compile`, `lfm_dev`, `lfm_agent` and
   `lfm_cli` do IO. Everything else is pure and tested without a disk.
