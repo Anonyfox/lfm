@@ -331,10 +331,12 @@ dates and separators). `Deliverable` returns `previews`, `guides` and `images` b
   browser not shop app, computer first, Excel, LibreOffice and Numbers, licence, seller and version.
   The PDF writer now turns links to `http(s):` and `mailto:` into URI annotations (printables and
   screen books too; the paperback stays plain), so the button opens the copy. Copy rules
-  (`Text_check.check_blocks`) run on every edition's guide in its language: guide sheet lines are
-  reported at `sheets[i].lines[j]`, lfm's wording at the guide sheet, and a test holds lfm's
-  wording clean in all four languages (copy.machine first read the English as generated, 57; it was
-  rewritten). A print failure is `spreadsheet.guide` (new rule).
+  (`Text_check.check_blocks`) run on every edition's guide sheet lines in its language, reported
+  at `sheets[i].lines[j]`; a test holds lfm's wording clean in all four languages (copy.machine
+  first read the English as generated, 57; it was rewritten). lfm's wording is not judged with
+  the agent's lines (2026-12-13): the agent cannot change it, and together it decided the verdict.
+  It did both ways: once it raised the score, and beside it nine generated lines that score 99
+  alone scored 5 and passed. Tested both ways. A print failure is `spreadsheet.guide` (new rule).
 - **Listing images**, only when it sells in shops: 01 the report (else the last visible) tab in a
   window frame, 02 every tab as tiles, NN each other visible non-guide tab (20 in all at most), and
   works-with (Google Sheets, Excel 2016+, LibreOffice, Numbers basic, the formula count, the

@@ -42,5 +42,7 @@ val copy :
   input ->
   Layout.t list ->
   Lfm_base.Diagnostic.t list
-(** The copy rules on every edition's guide in its language, as on pages: a finding in a guide sheet
-    line at its JSON path ([locate]), one in lfm's wording at the guide sheet; each once. *)
+(** The copy rules on every edition's guide sheet lines in its language, as on pages, each finding
+    at the line's JSON path ([locate]), each once. Only the agent's lines are judged: lfm's own
+    wording around them is fixed, held clean by a test, and judged together with the lines it would
+    decide copy.machine's verdict on text the agent cannot change. *)

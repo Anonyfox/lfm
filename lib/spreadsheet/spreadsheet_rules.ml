@@ -105,5 +105,5 @@ let guide =
     ~help:
       "Errors when lfm cannot print an edition's start guide, the PDF buyers open first with the \
        Google Sheets copy link, or paint the listing images from the real cells. These are lfm's \
-       own defects: report them to lfm with the workbook. The copy rules read the guide, the guide \
-       sheet's lines included, as they read a page."
+       own defects: report them to lfm with the workbook. The copy rules read the guide sheet's \
+       lines, as they read a page; lfm's own wording around them is not judged."

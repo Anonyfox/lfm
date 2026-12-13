@@ -179,6 +179,10 @@ let print ?(par = Lfm_par.sequential) ~dir i eds =
       match (r, acc) with Ok g, Ok gs -> Ok (g :: gs) | Error e, _ | _, Error e -> Error e)
     results (Ok [])
 
+(* The copy rules read only the guide sheet's lines: they are the agent's text, which it can
+   rewrite. lfm's own wording around them is fixed, held clean by a test in every language, and
+   judged with the agent's lines it would decide copy.machine's verdict on text the agent cannot
+   change (it once scored the English wording alone 57). *)
 let copy ?copy ~locate (w : W.t) i eds =
   let guide_index =
     let rec go k = function
@@ -187,28 +191,26 @@ let copy ?copy ~locate (w : W.t) i eds =
     in
     go 0 w.sheets
   in
-  let at = function
-    | `Guide line -> (
-        match guide_index with
-        | Some k -> locate (Printf.sprintf "sheets[%d].lines[%d]" k line)
-        | None -> locate "sheets")
-    | `Lfm -> (
-        match guide_index with
-        | Some k -> locate (Printf.sprintf "sheets[%d]" k)
-        | None -> locate "sheets")
-  in
-  let seen = Hashtbl.create 16 in
-  List.concat_map
-    (fun (ed : L.t) ->
-      Lfm_check.Text_check.check_blocks ~lang:ed.edition.language ?copy
-        (List.map (fun (text, from) -> (text, at from)) (blocks i ed)))
-    eds
-  |> List.filter (fun (d : Lfm_base.Diagnostic.t) ->
-      let k = (d.location, d.message) in
-      if Hashtbl.mem seen k then false
-      else (
-        Hashtbl.replace seen k ();
-        true))
+  match guide_index with
+  | None -> []
+  | Some k ->
+      let seen = Hashtbl.create 16 in
+      List.concat_map
+        (fun (ed : L.t) ->
+          Lfm_check.Text_check.check_blocks ~lang:ed.edition.language ?copy
+            (List.filter_map
+               (fun (text, from) ->
+                 match from with
+                 | `Guide line -> Some (text, locate (Printf.sprintf "sheets[%d].lines[%d]" k line))
+                 | `Lfm -> None)
+               (blocks i ed)))
+        eds
+      |> List.filter (fun (d : Lfm_base.Diagnostic.t) ->
+          let key = (d.location, d.message) in
+          if Hashtbl.mem seen key then false
+          else (
+            Hashtbl.replace seen key ();
+            true))
 
 (* ── Tests ── *)
 
@@ -310,6 +312,87 @@ let%test "a guide sheet line the copy rules flag is found at its JSON path" =
        (fun (d : Lfm_base.Diagnostic.t) ->
          match d.location with Some l -> l.file = "sheets[0].lines[13]" | None -> false)
        (copy ~locate:at flagged (input ()) eds')
+
+(* The guide sheet with these lines in place of its own, laid out for every edition. *)
+let%fixture with_lines lines =
+  let w, _ = budget () in
+  let w =
+    {
+      w with
+      sheets =
+        List.map
+          (fun (s : W.sheet) ->
+            if s.kind = "guide" then { s with lines = List.map (fun l -> W.One l) lines } else s)
+          w.sheets;
+    }
+  in
+  (w, List.map (fun e -> fst (L.make ~now:46000 w e)) w.editions)
+
+let%fixture at_path path = Lfm_base.Diagnostic.file ~line:1 path
+
+let%fixture machine_at (ds : Lfm_base.Diagnostic.t list) =
+  List.filter_map
+    (fun (d : Lfm_base.Diagnostic.t) ->
+      if Lfm_base.Rule_id.to_string d.rule = "copy.machine" then
+        Option.map (fun (l : Lfm_base.Diagnostic.location) -> l.file) d.location
+      else None)
+    ds
+
+let%fixture generated =
+  [
+    "# Budget";
+    "Welcome to your new budget planner, designed to help you take control of your finances with \
+     ease and confidence.";
+    "This template helps you track your spending, monitor your savings, and achieve your financial \
+     goals.";
+    "Whether you are a seasoned budgeter or just getting started, this intuitive tool makes \
+     managing your money simple and stress-free.";
+    "Simply enter your income and expenses, and the dashboard will automatically provide valuable \
+     insights into your financial health.";
+    "Stay organized, stay motivated, and watch your savings grow as you build healthy money habits \
+     that last a lifetime.";
+    "Each section has been thoughtfully crafted to provide a seamless experience, ensuring that \
+     you can focus on what truly matters.";
+    "With its user-friendly layout and powerful features, this planner is the perfect companion \
+     for anyone looking to improve their financial well-being.";
+    "Take the first step toward financial freedom today and discover how easy budgeting can be \
+     when you have the right tools at your fingertips.";
+    "Remember, every small step counts, and consistency is the key to long-term success on your \
+     financial journey.";
+  ]
+
+let%test "copy.machine judges the agent's guide lines, generated ones at their JSON path" =
+  let w, eds = with_lines generated in
+  let found = copy ~locate:at_path w (input ()) eds in
+  machine_at found <> []
+  && List.for_all (fun f -> String.starts_with ~prefix:"sheets[0].lines[" f) (machine_at found)
+
+let%test
+    "lfm's own wording is never judged with the agent's: beside it, a generated guide would pass" =
+  let w, eds = with_lines generated in
+  let i = input ~sheets:[ ("en", master) ] () in
+  let en = List.hd eds in
+  let texts from = List.filter_map (fun (t, f) -> if from f then Some t else None) (blocks i en) in
+  let likely ts =
+    match Lfm_lang.Machine.analyze [ ("en", ts) ] with
+    | Ok [ r ] -> r.estimate.scored && r.estimate.likely
+    | _ -> false
+  in
+  let found = copy ~locate:at_path w i eds in
+  (* lfm's fixed wording, judged together with the agent's lines, hid them (score 5 of 100;
+     alone 99); judged apart, the agent's lines are found. *)
+  (not (likely (texts (fun _ -> true))))
+  && likely (texts (function `Guide _ -> true | `Lfm -> false))
+  && machine_at found <> []
+  (* No finding of any rule lands on the guide sheet itself, where lfm's wording was reported. *)
+  && List.for_all
+       (fun (d : Lfm_base.Diagnostic.t) ->
+         match d.location with Some l -> l.file <> "sheets[0]" | None -> true)
+       found
+
+let%test "the budget's own guide lines pass the copy rules alone" =
+  let w, eds = budget () in
+  copy ~locate:at_path w (input ~sheets:[ ("en", master) ] ()) eds = []
 
 let%test
     "each edition's guide prints as a PDF on its paper, the copy button a link, the same bytes \
