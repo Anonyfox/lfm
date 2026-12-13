@@ -11,24 +11,26 @@
     ## Changelog  (optional)
     v} *)
 
-type planned = {
+type planned = Lfm_office.Plan.planned = {
   key : string;
   job : string;
   langs : string list;  (** The languages it is written in; [[]] for all. *)
   line : int;
 }
 
-type t = {
+type t = Lfm_office.Plan.t = {
   name : string;
   buyer : string;
   promise : string;
-  documents : planned list;
+  planned : planned list;
   look : Lfm_office.Theme.look;
   look_line : int;  (** The Look heading's line; 1 when absent. *)
 }
 
 val file : string
 (** [concept.md] *)
+
+val kind : Lfm_office.Plan.kind
 
 val read : string -> t * (int * string * string) list
 (** The plan and its problems, each (line, message, fix): the format, the Buyer's "Not for:", the

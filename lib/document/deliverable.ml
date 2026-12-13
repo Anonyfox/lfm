@@ -135,9 +135,9 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
             if d.langs = [] || List.mem (Lang_tag.primary lang) d.langs || List.mem lang d.langs
             then Some d.key
             else None)
-          plan.documents
+          plan.planned
       in
-      let all_planned = List.map (fun (d : Plan.planned) -> d.key) plan.documents in
+      let all_planned = List.map (fun (d : Plan.planned) -> d.key) plan.planned in
       let wanted =
         List.concat_map
           (fun lang ->
@@ -297,7 +297,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
           none with
           name;
           editions;
-          documents = List.length plan.documents;
+          documents = List.length plan.planned;
           fields;
           linked;
           listing = Option.map snd listing;
