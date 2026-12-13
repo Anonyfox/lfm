@@ -545,13 +545,166 @@ let%fixture run ?verify ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0", "sheets": 
           lang = "en";
         })
 
-let%fixture show ds =
-  String.concat "\n"
-    (List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule ^ " " ^ d.message) ds)
+let%fixture quiet ~today:_ _ = []
+
+(* The first occurrence only, as Go's tests edit their fixtures. *)
+let%fixture replace_first s ~sub ~by =
+  match Text.find s sub with
+  | Some i ->
+      String.sub s 0 i ^ by
+      ^ String.sub s (i + String.length sub) (String.length s - i - String.length sub)
+  | None -> s
+
+let%fixture errors (t : t) =
+  List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) t.findings
 
 let%test
-    "the budget checks, computes and builds [budget 2000ms: four workbooks written, checked twice \
-     by native engines]" =
+    "the budget checks, computes as expected, builds four files, and the native engines agree \
+     [budget 1500ms: four workbooks written, recalculated and schema-validated]" =
   let t = run "budget" in
-  prerr_endline (show t.findings);
-  List.length t.files = 4
+  errors t = []
+  && t.buildable
+  && List.map (fun (f : file) -> f.name) t.files
+     = [
+         "paycheck-budget-en.xlsx";
+         "paycheck-budget-en-example.xlsx";
+         "paycheck-budget-de.xlsx";
+         "paycheck-budget-de-example.xlsx";
+       ]
+  && List.mem_assoc "s7m2x9q4w8e3r6t5y1u0/index.html" t.output
+  &&
+  let ex = List.assoc W.example (List.assoc "en" t.fills) in
+  List.for_all
+    (fun (k, v) -> Fill.lookup ex k = Some (Value.Number v))
+    [ ("income", 3200.); ("over", 2.); ("days", 12.) ]
+
+let%test "the same workbook writes the same bytes [budget 600ms: two builds]" =
+  let a = run ~verify:quiet "budget" and b = run ~verify:quiet "budget" in
+  List.map (fun (f : file) -> f.bytes) a.files = List.map (fun (f : file) -> f.bytes) b.files
+
+let%test
+    "every part re-reads as well-formed XML, and xmllint agrees when installed [budget 800ms: \
+     xmllint processes]" =
+  let t = run ~verify:quiet "budget" in
+  let parts = List.concat_map (fun (f : file) -> f.written.parts) t.files in
+  List.for_all
+    (fun (n, b) -> (not (Filename.check_suffix n ".xml")) || Result.is_ok (Xml.read b))
+    parts
+  && (Sys.command "command -v xmllint >/dev/null 2>&1" <> 0
+     || Lfm_testkit.with_temp_dir "xlsx-xmllint" (fun d ->
+         let f = List.hd t.files in
+         List.iteri
+           (fun i (_, b) -> Fs.write_atomic (Filename.concat d (Printf.sprintf "p%02d.xml" i)) b)
+           f.written.parts;
+         Sys.command (Printf.sprintf "xmllint --noout %s/*.xml 2>/dev/null" (Filename.quote d)) = 0)
+     )
+
+let%test
+    "a column too wide for Excel is a finding at its width, not a file left out [budget 200ms: a \
+     workbook checked]" =
+  let t =
+    run ~verify:quiet
+      ~edit:(fun f s ->
+        if f = file then replace_first s ~sub:"\"widths\": [\n    2," ~by:"\"widths\": [\n    300,"
+        else s)
+      "budget"
+  in
+  (not t.buildable) && t.files = []
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         Rule_id.to_string d.rule = "spreadsheet.workbook" && Text.contains d.message "Column A")
+       t.findings
+
+let%test "a formula the apps compute differently is reported [budget 200ms: a workbook checked]" =
+  let t =
+    run ~verify:quiet
+      ~edit:(fun _ s -> replace_first s ~sub:{|"=SUM([data.n])"|} ~by:{|"=\"x\"&(1>0)"|})
+      "torture"
+  in
+  List.exists
+    (fun (d : Diagnostic.t) -> Text.contains d.message "joins TRUE or FALSE into text")
+    t.findings
+
+(* Excel answered a formula highlight whose expression was empty with "We found a problem with some
+   content". *)
+let%test
+    "a formula highlight keeps its formula, relative to its range's first cell [budget 300ms: four \
+     workbooks written]" =
+  let t =
+    run ~verify:quiet
+      ~edit:(fun f s ->
+        if f = file then replace_first s ~sub:{|"if": "<0",|} ~by:{|"if": "=[.spent]>[.budget]",|}
+        else s)
+      "budget"
+  in
+  t.files <> []
+  && List.for_all
+       (fun (f : file) ->
+         let rules =
+           List.concat_map
+             (fun (n, b) ->
+               if String.starts_with ~prefix:"xl/worksheets/" n then
+                 match Xml.read b with
+                 | Ok ws ->
+                     List.concat_map
+                       (fun cf ->
+                         List.filter_map
+                           (fun r ->
+                             if Xml.attr r "type" = Some "expression" then
+                               Option.map Xml.text (Xml.find r "formula")
+                             else None)
+                           (Xml.find_all cf "cfRule"))
+                       (Xml.find_all ws "conditionalFormatting")
+                 | Error _ -> [ "unreadable" ]
+               else [])
+             f.written.parts
+         in
+         rules = [ "D2>C2" ])
+       t.files
+
+let%test "the torture workbook calls every function but TODAY" =
+  match Fs.read "testdata/torture/workbook.json" with
+  | Some s ->
+      let up = String.uppercase_ascii s in
+      List.for_all (fun f -> f = Fn.TODAY || Text.contains up (Fn.name f ^ "(")) Fn.all
+  | None -> false
+
+(* Go's torture workbook holds =IF("","y","n"), which Excel answers #VALUE! (Go said "n"); it stays
+   as Go wrote it, so the file is written here past that finding, and Formualizer must agree with
+   every cell, the errors included. *)
+let%test
+    "every function's edge cases: Formualizer computes the torture workbook as lfm does [budget \
+     600ms: a recalculation]" =
+  match Option.map W.read (Fs.read "testdata/torture/workbook.json") with
+  | Some (Ok (w, _)) ->
+      let ed, problems = Layout.make ~now:46314 w (List.hd w.editions) in
+      let f, found = Fill.fill ed w W.empty in
+      let written = Xlsx.write ~created:"2026-10-19T00:00:00Z" (Xlsx.palette "") f in
+      problems = [] && found = []
+      && Package.check written.parts = []
+      && Verify.second_opinion ~today:ed.today
+           [ { Verify.name = "torture.xlsx"; bytes = Xlsx.zip written; written } ]
+         = []
+  | _ -> false
+
+(* The written parts of the budget, pinned by size and digest: a change to the writer shows here as
+   the parts it changed. LFM_UPDATE_GOLDEN=1 rewrites the manifest; review its diff. *)
+let%test "the budget's written parts match their golden manifest" =
+  let t = run ~verify:quiet "budget" in
+  let manifest =
+    String.concat ""
+      (List.concat_map
+         (fun (f : file) ->
+           List.map
+             (fun (n, b) ->
+               Printf.sprintf "%s/%s %d %s\n" f.name n (String.length b)
+                 (String.sub (Digest.to_hex (Digest.string b)) 0 16))
+             f.written.parts)
+         t.files)
+  in
+  let golden = "testdata/golden/spreadsheet-budget.txt" in
+  if Sys.getenv_opt "LFM_UPDATE_GOLDEN" = Some "1" then (
+    let root = Option.value (Sys.getenv_opt "DUNE_SOURCEROOT") ~default:"../../../.." in
+    Fs.write_atomic (Filename.concat root ("lib/spreadsheet/" ^ golden)) manifest;
+    true)
+  else Fs.read golden = Some manifest

@@ -1,4 +1,3 @@
-open Lfm_base
 module L = Layout
 
 type finding = { path : string; message : string; fix : string; warning : bool }
@@ -339,16 +338,11 @@ let%test "an aggregate over part of a table column is an error; the whole column
     {|{"key":"r","name":"R","kind":"report","cells":[{"at":"B2","formula":"|} ^ f ^ {|"}]}|}
   in
   let part = messages (book (wb (log 10 ^ "," ^ report "=SUM(Log!$A$2:$A$5)"))) in
-  List.exists (fun m -> Text.contains m "part of the column log.amount") part
+  List.exists (fun m -> Lfm_base.Text.contains m "part of the column log.amount") part
   && messages (book (wb (log 10 ^ "," ^ report "=SUM([log.amount])"))) = []
   && messages (book (wb (log 10 ^ "," ^ report "=SUM(Log!$A$1:$A$11)"))) = []
 
 let%test "a running total on the table's own sheet moves with its row and is exempt" =
-  let run =
-    {|{"key":"log","name":"Log","kind":"table","rows":5,"columns":[{"key":"amount","title":"Amount","type":"money"},{"key":"sum","title":"Sum","type":"money","formula":"=SUM($A$2:[.amount])"}]}|}
-  in
-  (* [.amount] cannot end a range in the parser; a relative end row is what a running window is. *)
-  ignore run;
   let run =
     {|{"key":"log","name":"Log","kind":"table","rows":5,"columns":[{"key":"amount","title":"Amount","type":"money"},{"key":"sum","title":"Sum","type":"money","formula":"=SUM($A$2:A2)"}]}|}
   in
@@ -361,9 +355,9 @@ let%test "an input without the input style, a formula with it" =
       style f
   in
   let ms = messages (book (wb (form {|,"style":"output"|} "=[rate]*2"))) in
-  List.exists (fun m -> Text.contains m "is an input styled output") ms
+  List.exists (fun m -> Lfm_base.Text.contains m "is an input styled output") ms
   && List.exists
-       (fun m -> Text.contains m "styled input")
+       (fun m -> Lfm_base.Text.contains m "styled input")
        (messages
           (book
              (wb
@@ -378,7 +372,8 @@ let%test "text in an input that reaches a report warns; a guarded input stays qu
   let hit = check (book (wb (sheets "=[rate]*10"))) in
   List.exists
     (fun f ->
-      f.warning && Text.contains f.message "Text typed in S!C3 (rate) makes R!B2 show #VALUE!")
+      f.warning
+      && Lfm_base.Text.contains f.message "Text typed in S!C3 (rate) makes R!B2 show #VALUE!")
     hit
   && check (book (wb (sheets "=IF(ISNUMBER([rate]),[rate],0)*10"))) = []
 
