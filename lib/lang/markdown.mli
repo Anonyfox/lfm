@@ -3,8 +3,8 @@
     typography, so authors type plain text and every deliverable reads the same source the same way.
 
     This is the office profile: CommonMark as far as Go lfm's goldmark set-up read it (GFM tables
-    and task lists, the typographer), plus lfm's directives and ties. The book profile joins it
-    later as another entry point over the same block parser. Every scan is linear. *)
+    and task lists, the typographer), plus lfm's directives and ties. The book profile ({!Book}) is
+    another entry point over the same block and inline parser. Every scan is linear. *)
 
 (** {1 The model} *)
 
@@ -116,6 +116,32 @@ val aligns : table -> align list
 val widths : table -> float list
 (** Shares of the table's width by the columns' longest lines (6 to 36 characters, plus 3), summing
     to 1. *)
+
+(** {1 The book profile} *)
+
+(** A chapter's Markdown as XHTML (rewrite/book.md §7), read by the same block and inline parser:
+    [#] headings (the first level-one heading is the title, the rest one level deeper), paragraphs,
+    [>] quotations, lists, scene breaks ([***], [---], [* * *], [___], under a paragraph too: no
+    setext headings), images alone in their paragraph as figures, fenced code, footnote definitions
+    ([[^1]: …], one line) closing the chapter in the order first referred to. No indented code (an
+    indented line is a paragraph's), no HTML: comments are dropped, other HTML is text. Inline:
+    emphasis, strong, code, links, autolinks, images, footnote references and the language's
+    typography as Go lfm's books set it. Output is well-formed XHTML: every text escaped, every
+    element closed. *)
+module Book : sig
+  type t = {
+    title : string;  (** The first [#] heading's text, as written without [*], [_], [`]. *)
+    body : string;  (** The XHTML of everything after it. *)
+    images : string list;  (** Every image source, in order. *)
+    links : string list;  (** Every link target, in order. *)
+    ids : string list;  (** The ids it defines (footnotes and their references). *)
+  }
+
+  val render : lang:string -> string -> t
+
+  val escape : string -> string
+  (** Text for XHTML: ampersand, angle brackets and double quote as entities. *)
+end
 
 (** {1 Sample text} *)
 

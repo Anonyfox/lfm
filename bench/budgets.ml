@@ -319,6 +319,33 @@ let sheet =
        ]);
   dir
 
+(* A set of editable documents (rewrite/document.md 10): Go's club fixture, three documents in
+   Lora on US Letter and A4. Each compile reads and checks them, writes six .docx files, validates
+   each against the schemas, prints each to its pages, prints two start guides and packs two ZIPs.
+   Sold on its page, so no listing images are painted. *)
+let docs =
+  let dir = temp "docs" in
+  let src = "../lib/document/testdata/club" in
+  let rec copy rel =
+    let from = Filename.concat src rel
+    and into = Filename.concat (Filename.concat dir "deliverables/document") rel in
+    if Sys.is_directory from then (
+      if not (Sys.file_exists into) then Sys.mkdir into 0o755;
+      Array.iter (fun n -> copy (Filename.concat rel n)) (Sys.readdir from))
+    else
+      Out_channel.with_open_bin into (fun oc ->
+          output_string oc (In_channel.with_open_bin from In_channel.input_all))
+  in
+  Sys.mkdir dir 0o755;
+  Sys.mkdir (Filename.concat dir "deliverables") 0o755;
+  Sys.mkdir (Filename.concat dir "deliverables/document") 0o755;
+  Array.iter copy (Sys.readdir src);
+  Out_channel.with_open_bin (Filename.concat dir "lfm.json") (fun oc ->
+      output_string oc
+        {|{"title":"Allotment Society Kit","description":"Minutes, invoice and program for a garden society.","language":"en","url":"https://example.dev/","seller":{"name":"Riverside Allotment Society"},"deliverables":{"document":{"path":"k4m8qz2vbx7kw9rn3hcd","version":"1"}}}|});
+  Out_channel.with_open_bin (Filename.concat dir "page.html") (fun oc -> output_string oc page_html);
+  dir
+
 (* Cold, as C1 measures: no persistent cache and no previous output before each run. *)
 let cold dir out () =
   rm_rf (Filename.concat dir ".lfm");
@@ -359,6 +386,12 @@ let budgets =
       [ "compile"; sheet ],
       180.,
       cold sheet "output" );
+    (* rewrite/document.md 10: the whole set, prints included, under 150 ms on one core's share; a
+       fresh process also compiles the docx schema set once (about 40 ms) and the page (50 ms). *)
+    ( "compile three documents in two editions, printed",
+      [ "compile"; docs ],
+      250.,
+      cold docs "output" );
   ]
 
 (* One measurement: warm-up runs, then the median of many, each after [before] (outside the time). *)
@@ -386,7 +419,8 @@ let () =
   at_exit (fun () ->
       if keep then Printf.printf "  site kept at %s\n%!" site150
       else
-        List.iter rm_rf [ site150; page1; binder; book_writing; guide_writing; book_whole; sheet ]);
+        List.iter rm_rf
+          [ site150; page1; binder; book_writing; guide_writing; book_whole; sheet; docs ]);
   (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
      in the log next to the numbers it inflates. *)
   let floor = measure "/usr/bin/true" [] in

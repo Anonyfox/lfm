@@ -7,7 +7,7 @@
 
 type part = {
   title : string;
-  body : string;  (** XHTML from {!Markdown.render}. *)
+  body : string;  (** XHTML from {!Lfm_lang.Markdown.Book.render}. *)
   kind : [ `Chapter of int | `Front | `Back ];
 }
 

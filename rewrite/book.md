@@ -1,8 +1,9 @@
 # Books: one process for every book
 
 Status: built 2026-12-12:
-- `lib/book`: the plan, chapter and ledger checks, the context packet, Markdown to XHTML, the EPUB
-  and the store packages;
+- `lib/book`: the plan, chapter and ledger checks, the context packet, the EPUB and the store
+  packages; Markdown to XHTML is `Lfm_lang.Markdown.Book`, the book profile of lfm's one Markdown
+  parser;
 - `lfm book next`;
 - the `lfm-book` skill.
 

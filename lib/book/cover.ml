@@ -130,7 +130,7 @@ let store path (info : Img.info) bytes =
         in
         go 92.)
 
-let esc = Markdown.escape
+let esc = Lfm_lang.Markdown.Book.escape
 let paragraphs md = List.map (fun (b : Lfm_lang.Prose.block) -> b.text) (Lfm_lang.Prose.of_text md)
 
 (* The full paperback cover: back, spine and front side by side, with bleed on every edge. The

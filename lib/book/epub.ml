@@ -18,7 +18,7 @@ type input = {
   imprint : string list;
 }
 
-let esc = Markdown.escape
+let esc = Lfm_lang.Markdown.Book.escape
 let chapter_file n = Printf.sprintf "ch%02d.xhtml" n
 
 let file_of i (p : part) =
@@ -512,7 +512,7 @@ let%fixture book ?(images = []) parts =
     parts =
       List.mapi
         (fun i src ->
-          let m = Markdown.render ~lang:"de" src in
+          let m = Lfm_lang.Markdown.Book.render ~lang:"de" src in
           { title = m.title; body = m.body; kind = `Chapter (i + 1) })
         parts;
   }

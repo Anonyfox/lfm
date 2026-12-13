@@ -562,8 +562,9 @@ type ik =
   | Img of string * string
   | Auto of string * string
   | Code of string
-  | Raw_html
+  | Raw_html of string  (** as written *)
   | Check of bool
+  | Fnref of string  (** the book's [[^id]] *)
 
 type inode = {
   mutable ik : ik;
@@ -765,7 +766,21 @@ type ictx = {
   open_quotes : int array;
       (* single and double quotes opened and not closed: goldmark never resets them within one
          parse (its reset has the wrong signature), so they carry over from block to block *)
+  book : bool;
+      (* the book profile: [[^id]] is a footnote reference, and no straight quote is left: a quote
+         before t, e, n or l opens, and one goldmark leaves straight opens at the start or after
+         a space or an opening bracket, else closes *)
 }
+
+(* A footnote label from [j], after its [[^]: the index of its closing [']']. The label is not
+   empty and holds no bracket or line break, so a scan never passes the next '['. *)
+let note_label s j =
+  let n = String.length s in
+  let k = ref j in
+  while !k < n && s.[!k] <> ']' && s.[!k] <> '[' && s.[!k] <> '\n' do
+    incr k
+  done;
+  if !k > j && !k < n && s.[!k] = ']' then Some !k else None
 
 (* One block's inline Markdown, its lines joined by '\n', as goldmark reads it with tables, task
    lists and the typographer. [task]: the text opens a list item, where [ ] and [x] are
@@ -1190,7 +1205,7 @@ let parse_inlines ?(task = false) cx s =
     | None -> (
         match raw_html st with
         | Some e ->
-            ignore (add Raw_html);
+            ignore (add (Raw_html (String.sub s st (e - st))));
             i := e
         | None -> if st + 1 < n && s.[st + 1] = '<' then typo cx.q.laq 2 else lit '<')
   in
@@ -1220,6 +1235,20 @@ let parse_inlines ?(task = false) cx s =
          && (llen = 2 || ascii_punct (lb 2) || ascii_space (lb 2))
     in
     let emit sub = typo sub 1 in
+    (* What the book sets where goldmark leaves the quote straight. *)
+    let straight () =
+      if not cx.book then lit c
+      else
+        let k = if c = '"' then 1 else 0 in
+        let opens =
+          st = 0 || match s.[st - 1] with ' ' | '\t' | '\n' | '(' | '[' -> true | _ -> false
+        in
+        if opens then begin
+          open_quotes.(k) <- open_quotes.(k) + 1;
+          emit (if c = '"' then cx.q.ldq else cx.q.lsq)
+        end
+        else emit (if c = '"' then cx.q.rdq else cx.q.rsq)
+    in
     if c = '\'' then
       begin if
         can_open && (not can_close) && llen > 3
@@ -1231,7 +1260,7 @@ let parse_inlines ?(task = false) cx s =
         space_cp after || punct_or_symbol after
       then emit cx.q.apos
       else if
-        llen > 1
+        (not cx.book) && llen > 1
         && (is_punct bf || space_cp bf)
         && match lb 1 with 't' | 'e' | 'n' | 'l' -> true | _ -> false
       then emit cx.q.apos
@@ -1260,19 +1289,19 @@ let parse_inlines ?(task = false) cx s =
         open_quotes.(0) <- open_quotes.(0) - 1;
         emit cx.q.rsq
       end
-      else lit c
+      else straight ()
       end
     else if can_open && not can_close then begin
       open_quotes.(1) <- open_quotes.(1) + 1;
       emit cx.q.ldq
     end
     else if open_quotes.(1) > 0 && closes then
-      if llen > 1 && lb 1 = '"' && is_digit bf then lit c
+      if llen > 1 && lb 1 = '"' && is_digit bf then straight ()
       else begin
         open_quotes.(1) <- open_quotes.(1) - 1;
         emit cx.q.rdq
       end
-    else lit c
+    else straight ()
   in
   let special = function
     | '\n' | '\\' | '`' | '*' | '_' | '[' | '!' | ']' | '<' | '"' | '\'' | '-' | '.' | '>' | '&' ->
@@ -1298,8 +1327,18 @@ let parse_inlines ?(task = false) cx s =
         | None -> lit '&')
     | '`' -> code_span ()
     | ('*' | '_') as c -> delim_run c
+    | '[' when cx.book && !i + 1 < n && s.[!i + 1] = '^' -> (
+        match note_label s (!i + 2) with
+        | Some e ->
+            ignore (add (Fnref (String.sub s (!i + 2) (e - !i - 2))));
+            i := e + 1
+        | None -> push_bracket false)
     | '[' -> push_bracket false
-    | '!' when !i + 1 < n && s.[!i + 1] = '[' -> push_bracket true
+    | '!'
+      when !i + 1 < n
+           && s.[!i + 1] = '['
+           && not (cx.book && !i + 2 < n && s.[!i + 2] = '^' && note_label s (!i + 3) <> None) ->
+        push_bracket true
     | ']' -> close_bracket ()
     | '<' -> angle ()
     | ('"' | '\'') as c -> quote c
@@ -1396,11 +1435,11 @@ let runs cx root line =
             walk c (if lv >= 2 then { style with bold = true } else { style with italic = true })
         | Lnk d -> walk c { style with link = (if d = "" then None else Some d) }
         | Auto (u, l) -> out := { style with link = Some u; text = l } :: !out
-        | Check _ | Root -> ()
+        | Check _ | Fnref _ | Root -> ()
         | Img _ ->
             cx.add line "Images go on a line of their own."
               "Put the image in its own paragraph; text flows above and below it."
-        | Raw_html ->
+        | Raw_html _ ->
             cx.add line "Raw HTML does not reach Office, Google or Apple apps."
               "Use Markdown: **bold**, *italic*, [link](https://\u{2026}).")
       nd
@@ -1418,7 +1457,7 @@ let rec node_text nd =
     (fun c ->
       match c.ik with
       | Txt t | Typo t | Code t -> Buffer.add_string b t
-      | Auto _ | Brk | Check _ | Raw_html | Root -> ()
+      | Auto _ | Brk | Check _ | Raw_html _ | Fnref _ | Root -> ()
       | Emph _ | Lnk _ | Img _ -> Buffer.add_string b (node_text c))
     nd;
   Buffer.contents b
@@ -1437,6 +1476,7 @@ type bk =
   | Fence of { fch : char; flen : int; findent : int }
   | Icode
   | Html_b of int
+  | Footdef of string * string  (** the book's [[^id]: text], on one line *)
 
 type bn = {
   mutable bk : bk;
@@ -1813,9 +1853,22 @@ let can_contain parent child =
   | Lst _, Item _ -> true
   | _ -> false
 
+(* A footnote definition [[^id]: text] at [i]: its label and text. *)
+let footdef s i =
+  if Text.at s i "[^" then
+    match note_label s (i + 2) with
+    | Some e when e + 1 < String.length s && s.[e + 1] = ':' ->
+        Some
+          ( String.sub s (i + 2) (e - i - 2),
+            String.trim (String.sub s (e + 2) (String.length s - e - 2)) )
+    | _ -> None
+  else None
+
 (* The block tree of lines read with CommonMark's two passes; [refs] collects the chunk's link
-   reference definitions. *)
-let parse_chunk (src : string array) first refs =
+   reference definitions. The book profile reads no indented code, HTML blocks or setext
+   headings (a line of [---] under a paragraph is a scene break), and takes footnote
+   definitions. *)
+let parse_chunk ?(book = false) (src : string array) first refs =
   let doc =
     { bk = Doc; bline = first; kids = []; blines = []; defs = []; opened = true; bparent = None }
   in
@@ -1930,7 +1983,7 @@ let parse_chunk (src : string array) first refs =
                   else false
               | Html_b kind -> not (blank && kind >= 6)
               | Para_b -> not blank
-              | Doc | Setext _ | Heading_b _ | Hr _ -> false
+              | Doc | Setext _ | Heading_b _ | Hr _ | Footdef _ -> false
             in
             if matched && not !line_done then begin
               container := k;
@@ -1981,7 +2034,7 @@ let parse_chunk (src : string array) first refs =
           go := false;
           let nn = nonspace () in
           let ind = nn - !off in
-          let indented = ind >= 4 in
+          let indented = ind >= 4 && not book in
           let blank = blank_from s nn in
           if blank then ()
           else if (not indented) && s.[nn] = '>' then begin
@@ -1993,98 +2046,105 @@ let parse_chunk (src : string array) first refs =
             go := true
           end
           else
-            let heading = if indented then None else atx s nn in
-            match heading with
-            | Some (lv, content) ->
+            match if book then footdef s nn else None with
+            | Some (id, text) ->
                 close_unmatched ();
-                finalize (add_child (Heading_b (lv, content)));
+                finalize (add_child (Footdef (id, text)));
                 consumed := true
             | None -> (
-                match if indented then None else fence_open s nn with
-                | Some (fch, flen) ->
+                let heading = if indented then None else atx s nn in
+                match heading with
+                | Some (lv, content) ->
                     close_unmatched ();
-                    ignore (add_child (Fence { fch; flen; findent = ind }));
+                    finalize (add_child (Heading_b (lv, content)));
                     consumed := true
                 | None -> (
-                    let seven =
-                      (not (is_para !container))
-                      && not ((not !all_closed) && is_para old_tip && not !started)
-                    in
-                    match if indented then None else html_start s nn ~seven with
-                    | Some kind ->
+                    match if indented then None else fence_open s nn with
+                    | Some (fch, flen) ->
                         close_unmatched ();
-                        ignore (add_child (Html_b kind))
+                        ignore (add_child (Fence { fch; flen; findent = ind }));
+                        consumed := true
                     | None -> (
-                        let setext =
-                          if indented || not (is_para !container) then None
-                          else
-                            match setext_line s nn with
-                            | Some lv ->
-                                let p = !container in
-                                close_unmatched ();
-                                finalize p;
-                                (* goldmark takes a table out of the paragraph first: a paragraph
-                                   that was all table leaves the line to a thematic break. *)
-                                if fst (split_table (List.rev p.blines)) = [] then begin
-                                  container := Option.get p.bparent;
-                                  None
-                                end
-                                else begin
-                                  p.bk <- Setext lv;
-                                  container := Option.get p.bparent;
-                                  Some ()
-                                end
-                            | None -> None
+                        let seven =
+                          (not (is_para !container))
+                          && not ((not !all_closed) && is_para old_tip && not !started)
                         in
-                        match setext with
-                        | Some () -> consumed := true
+                        match if indented || book then None else html_start s nn ~seven with
+                        | Some kind ->
+                            close_unmatched ();
+                            ignore (add_child (Html_b kind))
                         | None -> (
-                            match if indented then None else thematic s nn with
-                            | Some c ->
-                                close_unmatched ();
-                                finalize (add_child (Hr c));
-                                consumed := true
-                            | None -> (
-                                let marker =
-                                  if
-                                    indented
-                                    && not (match !container.bk with Lst _ -> true | _ -> false)
-                                  then None
-                                  else if indented then None
-                                  else list_marker s nn ~interrupt:(is_para !container)
-                                in
-                                match marker with
-                                | Some (ordered, mark, _, mlen) ->
-                                    let me = nn + mlen in
-                                    let k = ref me in
-                                    while !k < n && s.[!k] = ' ' && !k - me < 5 do
-                                      incr k
-                                    done;
-                                    let sp = !k - me in
-                                    let blank_item = blank_from s !k in
-                                    let padding =
-                                      if sp >= 5 || sp < 1 || blank_item then begin
-                                        off := if me < n && s.[me] = ' ' then me + 1 else me;
-                                        mlen + 1
-                                      end
-                                      else begin
-                                        off := me + sp;
-                                        mlen + sp
-                                      end
-                                    in
+                            let setext =
+                              if indented || book || not (is_para !container) then None
+                              else
+                                match setext_line s nn with
+                                | Some lv ->
+                                    let p = !container in
                                     close_unmatched ();
-                                    (match !container.bk with
-                                    | Lst l when l.ordered = ordered && l.mark = mark -> ()
-                                    | _ -> ignore (add_child (Lst { ordered; mark })));
-                                    ignore (add_child (Item { width = ind + padding }));
-                                    started := true;
-                                    go := true
-                                | None ->
-                                    if indented && (not (tip_is_para ())) && not blank then begin
-                                      off := !off + 4;
-                                      close_unmatched ();
-                                      ignore (add_child Icode)
-                                    end)))))
+                                    finalize p;
+                                    (* goldmark takes a table out of the paragraph first: a paragraph
+                                   that was all table leaves the line to a thematic break. *)
+                                    if fst (split_table (List.rev p.blines)) = [] then begin
+                                      container := Option.get p.bparent;
+                                      None
+                                    end
+                                    else begin
+                                      p.bk <- Setext lv;
+                                      container := Option.get p.bparent;
+                                      Some ()
+                                    end
+                                | None -> None
+                            in
+                            match setext with
+                            | Some () -> consumed := true
+                            | None -> (
+                                match if indented then None else thematic s nn with
+                                | Some c ->
+                                    close_unmatched ();
+                                    finalize (add_child (Hr c));
+                                    consumed := true
+                                | None -> (
+                                    let marker =
+                                      if
+                                        indented
+                                        && not
+                                             (match !container.bk with Lst _ -> true | _ -> false)
+                                      then None
+                                      else if indented then None
+                                      else list_marker s nn ~interrupt:(is_para !container)
+                                    in
+                                    match marker with
+                                    | Some (ordered, mark, _, mlen) ->
+                                        let me = nn + mlen in
+                                        let k = ref me in
+                                        while !k < n && s.[!k] = ' ' && !k - me < 5 do
+                                          incr k
+                                        done;
+                                        let sp = !k - me in
+                                        let blank_item = blank_from s !k in
+                                        let padding =
+                                          if sp >= 5 || sp < 1 || blank_item then begin
+                                            off := if me < n && s.[me] = ' ' then me + 1 else me;
+                                            mlen + 1
+                                          end
+                                          else begin
+                                            off := me + sp;
+                                            mlen + sp
+                                          end
+                                        in
+                                        close_unmatched ();
+                                        (match !container.bk with
+                                        | Lst l when l.ordered = ordered && l.mark = mark -> ()
+                                        | _ -> ignore (add_child (Lst { ordered; mark })));
+                                        ignore (add_child (Item { width = ind + padding }));
+                                        started := true;
+                                        go := true
+                                    | None ->
+                                        if indented && (not (tip_is_para ())) && not blank then begin
+                                          off := !off + 4;
+                                          close_unmatched ();
+                                          ignore (add_child Icode)
+                                        end))))))
         done;
         if not !consumed then begin
           let nn = nonspace () in
@@ -2239,7 +2299,7 @@ let rec convert cx (kids : bn list) =
           cx.add k.bline "Raw HTML does not reach Office, Google or Apple apps."
             "Use Markdown, a table or a ::: directive.";
           []
-      | Doc | Item _ -> [])
+      | Doc | Item _ | Footdef _ -> [])
     kids
 
 (* A list's items, nested lists flattened after their item with a deeper level. *)
@@ -2278,7 +2338,7 @@ and list_items cx lst level line acc =
                         if !ins <> [] then ins := !ins @ [ line_break ];
                         ins := !ins @ r));
                 match table with Some (tline, _, _, _) -> not_text tline | None -> ())
-            | Heading_b _ | Setext _ | Hr _ | Quote -> not_text c.bline
+            | Heading_b _ | Setext _ | Hr _ | Quote | Footdef _ -> not_text c.bline
             (* Code and HTML keep their own, more precise problems. *)
             | Fence _ | Icode | Html_b _ -> ignore (convert cx [ c ])
             | Doc | Item _ -> ())
@@ -2366,7 +2426,9 @@ let share w =
 let parse ?(first_line = 1) ~lang ~directives (src : string array) =
   let problems = ref [] in
   let add line message hint = problems := ({ line; message; hint } : problem) :: !problems in
-  let cx = { q = quotes lang; refs = Hashtbl.create 1; add; open_quotes = [| 0; 0 |] } in
+  let cx =
+    { q = quotes lang; refs = Hashtbl.create 1; add; open_quotes = [| 0; 0 |]; book = false }
+  in
   let p = { cx; dirs = directives } in
   let n = Array.length src in
   let trimmed = Array.map go_trim src in
@@ -2674,6 +2736,247 @@ let html b rs =
       in
       Buffer.add_string b t)
     rs
+
+(* ── The book profile ── *)
+
+module Book = struct
+  type t = {
+    title : string;
+    body : string;
+    images : string list;
+    links : string list;
+    ids : string list;
+  }
+
+  let escape s =
+    let b = Buffer.create (String.length s + 8) in
+    String.iter
+      (function
+        | '&' -> Buffer.add_string b "&amp;"
+        | '<' -> Buffer.add_string b "&lt;"
+        | '>' -> Buffer.add_string b "&gt;"
+        | '"' -> Buffer.add_string b "&quot;"
+        | c -> Buffer.add_char b c)
+      s;
+    Buffer.contents b
+
+  (* Go lfm's book quotation marks: double open and close, single open and close; by the whole
+     tag, else its base, else English. *)
+  let marks =
+    [
+      ("de", ("\u{201E}", "\u{201C}", "\u{201A}", "\u{2018}"));
+      ("de-ch", ("\u{AB}", "\u{BB}", "\u{2039}", "\u{203A}"));
+      ("fr", ("\u{AB}\u{A0}", "\u{A0}\u{BB}", "\u{2039}\u{A0}", "\u{A0}\u{203A}"));
+      ("es", ("\u{AB}", "\u{BB}", "\u{201C}", "\u{201D}"));
+      ("it", ("\u{AB}", "\u{BB}", "\u{201C}", "\u{201D}"));
+      ("pl", ("\u{201E}", "\u{201D}", "\u{201A}", "\u{2019}"));
+      ("cs", ("\u{201E}", "\u{201C}", "\u{201A}", "\u{2018}"));
+      ("sv", ("\u{201D}", "\u{201D}", "\u{2019}", "\u{2019}"));
+      ("da", ("\u{BB}", "\u{AB}", "\u{203A}", "\u{2039}"));
+    ]
+
+  let quotes lang =
+    let lang = String.lowercase_ascii lang in
+    let base =
+      match String.index_opt lang '-' with Some i -> String.sub lang 0 i | None -> lang
+    in
+    let q = quotes "en" in
+    match
+      match List.assoc_opt lang marks with Some _ as m -> m | None -> List.assoc_opt base marks
+    with
+    | Some (ldq, rdq, lsq, rsq) -> { q with ldq; rdq; lsq; rsq }
+    | None -> q
+
+  (* HTML comments as the newlines they span, so every line keeps its number; an unclosed one
+     runs to the end. *)
+  let uncommented source =
+    if not (Text.contains source "<!--") then source
+    else
+      let n = String.length source in
+      let b = Buffer.create n in
+      let newlines i j =
+        for k = i to j - 1 do
+          if source.[k] = '\n' then Buffer.add_char b '\n'
+        done
+      in
+      let rec go i =
+        match Text.find ~from:i source "<!--" with
+        | Some j -> (
+            Buffer.add_substring b source i (j - i);
+            match Text.find ~from:(j + 4) source "-->" with
+            | Some k ->
+                newlines j (k + 3);
+                go (k + 3)
+            | None -> newlines j n)
+        | None -> Buffer.add_substring b source i (n - i)
+      in
+      go 0;
+      Buffer.contents b
+
+  (* A heading's text as the title: as written, without its emphasis marks. *)
+  let title_text s =
+    String.concat ""
+      (List.filter_map
+         (fun c -> if c = '*' || c = '_' || c = '`' then None else Some (String.make 1 c))
+         (List.init (String.length s) (String.get s)))
+
+  type acc = {
+    b : Buffer.t;
+    mutable images : string list;
+    mutable links : string list;
+    numbers : (string, int) Hashtbl.t;
+    mutable notes : string list;  (** referred to, the latest first *)
+  }
+
+  (* Inline nodes as XHTML: a soft line break is a space, raw HTML is text, a footnote reference
+     is numbered by first reference, whatever its label; the first carries the id its note links
+     back to. *)
+  let rec inlines acc nd =
+    let b = acc.b in
+    iter_children
+      (fun c ->
+        match c.ik with
+        | Txt t | Typo t | Raw_html t -> Buffer.add_string b (escape t)
+        | Brk -> Buffer.add_char b ' '
+        | Code t -> Printf.bprintf b "<code>%s</code>" (escape t)
+        | Emph lv ->
+            let tag = if lv >= 2 then "strong" else "em" in
+            Printf.bprintf b "<%s>" tag;
+            inlines acc c;
+            Printf.bprintf b "</%s>" tag
+        | Lnk d ->
+            acc.links <- d :: acc.links;
+            Printf.bprintf b "<a href=\"%s\">" (escape d);
+            inlines acc c;
+            Buffer.add_string b "</a>"
+        | Auto (u, l) ->
+            acc.links <- u :: acc.links;
+            Printf.bprintf b "<a href=\"%s\">%s</a>" (escape u) (escape l)
+        | Img (src, _) ->
+            acc.images <- src :: acc.images;
+            Printf.bprintf b "<img src=\"%s\" alt=\"%s\"/>" (escape src) (escape (node_text c))
+        | Fnref id ->
+            let first = not (Hashtbl.mem acc.numbers id) in
+            if first then begin
+              Hashtbl.replace acc.numbers id (Hashtbl.length acc.numbers + 1);
+              acc.notes <- id :: acc.notes
+            end;
+            Printf.bprintf b "<sup><a epub:type=\"noteref\" href=\"#fn-%s\"%s>%d</a></sup>"
+              (escape id)
+              (if first then Printf.sprintf " id=\"fnref-%s\"" (escape id) else "")
+              (Hashtbl.find acc.numbers id)
+        | Check _ | Root -> ())
+      nd
+
+  let render ~lang source =
+    let refs = Hashtbl.create 4 in
+    let doc = parse_chunk ~book:true (lines (uncommented source)) 1 refs in
+    let cx =
+      { q = quotes lang; refs; add = (fun _ _ _ -> ()); open_quotes = [| 0; 0 |]; book = true }
+    in
+    let acc =
+      {
+        b = Buffer.create (String.length source * 2);
+        images = [];
+        links = [];
+        numbers = Hashtbl.create 8;
+        notes = [];
+      }
+    in
+    let b = acc.b in
+    let title = ref "" and defs = ref [] in
+    (* A paragraph's inside, and whether it is an image alone, a figure. *)
+    let para k =
+      let root = parse_inlines cx (join_lines (List.rev k.blines)) in
+      let figure =
+        match root.first with Some { ik = Img _; next = None; _ } -> true | _ -> false
+      in
+      (figure, root)
+    in
+    (* Blocks, each closed by a line break; [inner] leaves the last one off. *)
+    let rec blocks ~inner kids =
+      let start = Buffer.length b in
+      List.iter block kids;
+      let len = Buffer.length b in
+      if inner && len > start && Buffer.nth b (len - 1) = '\n' then Buffer.truncate b (len - 1)
+    and heading lv raw =
+      if lv = 1 && !title = "" then title := title_text raw
+      else begin
+        let h = min 6 (lv + 1) in
+        Printf.bprintf b "<h%d>" h;
+        inlines acc (parse_inlines cx raw);
+        Printf.bprintf b "</h%d>\n" h
+      end
+    and block k =
+      match k.bk with
+      | Heading_b (lv, raw) -> heading lv raw
+      | Setext lv -> heading lv (join_lines (List.rev k.blines))
+      | Para_b when k.blines = [] -> ()
+      | Para_b ->
+          let figure, root = para k in
+          let tag = if figure then "figure" else "p" in
+          Printf.bprintf b "<%s>" tag;
+          inlines acc root;
+          Printf.bprintf b "</%s>\n" tag
+      | Hr _ -> Buffer.add_string b "<hr class=\"scene\"/>\n"
+      | Footdef (id, text) -> defs := (id, text) :: !defs
+      | Quote ->
+          Buffer.add_string b "<blockquote>";
+          blocks ~inner:true (List.rev k.kids);
+          Buffer.add_string b "</blockquote>\n"
+      | Lst { ordered; _ } ->
+          let tag = if ordered then "ol" else "ul" in
+          Printf.bprintf b "<%s>\n" tag;
+          List.iter
+            (fun it ->
+              Buffer.add_string b "<li>";
+              (* A paragraph alone, as a tight list holds it. *)
+              (match List.rev it.kids with
+              | [ ({ bk = Para_b; _ } as p) ] when p.blines <> [] -> (
+                  match para p with
+                  | false, root -> inlines acc root
+                  | true, root ->
+                      Buffer.add_string b "<figure>";
+                      inlines acc root;
+                      Buffer.add_string b "</figure>")
+              | kids -> blocks ~inner:true kids);
+              Buffer.add_string b "</li>\n")
+            (List.rev k.kids);
+          Printf.bprintf b "</%s>\n" tag
+      | Fence _ | Icode ->
+          Printf.bprintf b "<pre><code>%s</code></pre>\n"
+            (escape (String.concat "\n" (List.rev_map fst k.blines)))
+      | Html_b _ -> Printf.bprintf b "<p>%s</p>\n" (escape (join_lines (List.rev k.blines)))
+      | Doc | Item _ -> blocks ~inner:false (List.rev k.kids)
+    in
+    blocks ~inner:false (List.rev doc.kids);
+    (* The notes in the order they are first referred to, each led by its number, linked back;
+       notes never referred to after them, in their order. *)
+    let rank (id, _) = match Hashtbl.find_opt acc.numbers id with Some r -> r | None -> max_int in
+    let ids = ref [] in
+    (match List.stable_sort (fun x y -> compare (rank x) (rank y)) (List.rev !defs) with
+    | [] -> ()
+    | ns ->
+        Buffer.add_string b "<section epub:type=\"footnotes\" class=\"footnotes\">\n";
+        List.iter
+          (fun (id, t) ->
+            ids := ("fn-" ^ id) :: !ids;
+            Printf.bprintf b "<aside epub:type=\"footnote\" id=\"fn-%s\"><p>" (escape id);
+            (match Hashtbl.find_opt acc.numbers id with
+            | Some r -> Printf.bprintf b "<a href=\"#fnref-%s\">%d</a>. " (escape id) r
+            | None -> ());
+            inlines acc (parse_inlines cx t);
+            Buffer.add_string b "</p></aside>\n")
+          ns;
+        Buffer.add_string b "</section>\n");
+    {
+      title = !title;
+      body = Buffer.contents b;
+      images = List.rev acc.images;
+      links = List.rev acc.links;
+      ids = List.map (fun n -> "fnref-" ^ n) acc.notes @ !ids;
+    }
+end
 
 (* ── Sample text ── *)
 
@@ -3361,3 +3664,179 @@ let%prop
       List.for_all ok bl
       && List.for_all (fun (p : problem) -> inside p.line) (p1 @ p2)
       && List.for_all (fun (s : setting) -> s.line >= 2 && s.line < start) settings)
+
+(* ── Book profile tests ── *)
+
+let book ?(lang = "en") src = Book.render ~lang src
+
+let%test "book typography by language: quotes, dashes, ellipses, apostrophes" =
+  let body lang s = (book ~lang ("# T\n\n" ^ s)).body in
+  body "de" "Sie sagte \"Ja\" -- und ging... Das ist's."
+  = "<p>Sie sagte \u{201E}Ja\u{201C} \u{2013} und ging\u{2026} Das ist\u{2019}s.</p>\n"
+  && body "en" "\"Yes\" --- 'no'" = "<p>\u{201C}Yes\u{201D} \u{2014} \u{2018}no\u{2019}</p>\n"
+  && body "de-AT" "\"Ja\"" = "<p>\u{201E}Ja\u{201C}</p>\n"
+  && body "fr" "\"Oui\"" = "<p>\u{AB}\u{A0}Oui\u{A0}\u{BB}</p>\n"
+
+let%test "book blocks: title, paragraphs, a scene break, a quotation, a list, a figure, footnotes" =
+  let t =
+    book
+      "# The *Title*\n\n\
+       First line\n\
+       same paragraph.\n\n\
+       ***\n\n\
+       > A quote\n\
+       > goes on.\n\n\
+       - one\n\
+       - two\n\n\
+       ![A map](../images/map.png)\n\n\
+       A note[^1] and a [link](02.md).\n\n\
+       [^1]: The note.\n\
+       <!-- hidden\n\
+      \   comment -->"
+  in
+  t.title = "The Title"
+  && Text.contains t.body "<p>First line same paragraph.</p>"
+  && Text.contains t.body "<hr class=\"scene\"/>"
+  && Text.contains t.body "<blockquote><p>A quote goes on.</p></blockquote>"
+  && Text.contains t.body "<ul>\n<li>one</li>\n<li>two</li>\n</ul>"
+  && Text.contains t.body "<figure><img src=\"../images/map.png\" alt=\"A map\"/></figure>"
+  && Text.contains t.body "href=\"#fn-1\""
+  && Text.contains t.body "id=\"fn-1\""
+  && (not (Text.contains t.body "hidden"))
+  && t.images = [ "../images/map.png" ]
+  && t.links = [ "02.md" ]
+
+let%test "book inline: emphasis, strong, code, escapes; an underscore inside a word stays" =
+  let t = book "# T\n\n*a* **b** _c_ `x<y` snake_case_name \\*not\\* & <b>" in
+  Text.contains t.body
+    "<em>a</em> <strong>b</strong> <em>c</em> <code>x&lt;y</code> snake_case_name *not* &amp; \
+     &lt;b&gt;"
+
+let%test
+    "book footnotes are numbered by first reference, whatever their labels, and lead their notes" =
+  let t = book "# T\n\nOne[^b] and two[^a], one again[^b].\n\n[^a]: Note a.\n[^b]: Note b.\n" in
+  let at s = Option.value (Text.find t.body s) ~default:(-1) in
+  Text.contains t.body "href=\"#fn-b\" id=\"fnref-b\">1</a>"
+  && Text.contains t.body "href=\"#fn-a\" id=\"fnref-a\">2</a>"
+  && Text.contains t.body "href=\"#fn-b\">1</a>"
+  && at "<a href=\"#fnref-b\">1</a>. Note b." < at "<a href=\"#fnref-a\">2</a>. Note a."
+  && at "<a href=\"#fnref-b\">1</a>. Note b." > 0
+  && t.ids = [ "fnref-a"; "fnref-b"; "fn-a"; "fn-b" ]
+
+let%test "book: --- under a paragraph is a scene break, an indented line prose, HTML text" =
+  (book "# T\n\nEnd of scene.\n---\n    Indented on.\n\n<div>x</div>").body
+  = "<p>End of scene.</p>\n\
+     <hr class=\"scene\"/>\n\
+     <p>Indented on.</p>\n\
+     <p>&lt;div&gt;x&lt;/div&gt;</p>\n"
+
+let%test "book: a quote after a dash opens, a decade's apostrophe closes, none stays straight" =
+  (book "# T\n\nsay:--\"This\" in the '90s, \u{201E}Ja\", sagte sie!\"[^1]").body
+  = "<p>say:\u{2013}\u{201C}This\u{201D} in the \u{2019}90s, \u{201E}Ja\u{201D}, sagte \
+     sie!\u{201D}<sup><a epub:type=\"noteref\" href=\"#fn-1\" id=\"fnref-1\">1</a></sup></p>\n"
+
+(* Whether XHTML is well formed as far as the reader cares: every element closed in order, no
+   stray angle bracket, every ampersand a reference. *)
+let%fixture well_formed x =
+  let n = String.length x in
+  let rec go i stack =
+    if i >= n then stack = []
+    else
+      match x.[i] with
+      | '<' -> (
+          match String.index_from_opt x i '>' with
+          | None -> false
+          | Some e ->
+              let tag = String.sub x (i + 1) (e - i - 1) in
+              let name t =
+                match String.index_opt t ' ' with Some k -> String.sub t 0 k | None -> t
+              in
+              if tag = "" || String.contains tag '<' then false
+              else if tag.[0] = '/' then
+                match stack with
+                | top :: rest when top = String.sub tag 1 (String.length tag - 1) -> go (e + 1) rest
+                | _ -> false
+              else if tag.[String.length tag - 1] = '/' then go (e + 1) stack
+              else go (e + 1) (name tag :: stack))
+      | '>' -> false
+      | '&' -> List.exists (Text.at x i) [ "&amp;"; "&lt;"; "&gt;"; "&quot;" ] && go (i + 1) stack
+      | _ -> go (i + 1) stack
+  in
+  go 0 []
+
+let book_pieces =
+  [|
+    "# ";
+    "## ";
+    "> ";
+    "- ";
+    "1. ";
+    "***";
+    "* * *";
+    "---";
+    "___";
+    "*";
+    "**";
+    "_";
+    "`";
+    "```";
+    "\\";
+    "[";
+    "]";
+    "](";
+    ")";
+    "![a";
+    "[^1]";
+    "![^1]";
+    "[^1]: ";
+    "[r]: /u";
+    "<!--";
+    "-->";
+    "<b>";
+    "<https://x>";
+    "&";
+    "&amp;";
+    "\"";
+    "'";
+    "--";
+    "...";
+    "\n";
+    "\n\n";
+    "    ";
+    "\t";
+    "\r\n";
+    "word";
+    " ";
+    "\xc3\xa9";
+    "\xe2\x80";
+    "\xef\xbb\xbf";
+  |]
+
+let%prop
+    "the book profile never raises, renders well-formed XHTML in any language, and every block \
+     points inside the file [budget 300ms: 300 generated texts, three languages]" =
+  let gen =
+    let open Fennec_hunt_prop.Gen in
+    map (String.concat "")
+      (list_size (int_range 0 60)
+         (oneof
+            [
+              map (fun i -> book_pieces.(i)) (int_range 0 (Array.length book_pieces - 1));
+              string_size (int_range 0 8);
+            ]))
+  in
+  Fennec_hunt_prop.forall ~count:300 ~print:String.escaped gen (fun s ->
+      let ls = lines (Book.uncommented s) in
+      let n = Array.length ls in
+      let inside l = l >= 1 && l <= n in
+      let rec ok nd =
+        inside nd.bline
+        && List.for_all (fun (_, l) -> inside l) nd.blines
+        && List.for_all ok nd.kids
+      in
+      ok (parse_chunk ~book:true ls 1 (Hashtbl.create 1))
+      && List.for_all
+           (fun lang ->
+             let t = Book.render ~lang s in
+             well_formed t.body && not (String.contains t.title '\n'))
+           [ "en"; "de"; "fr" ])

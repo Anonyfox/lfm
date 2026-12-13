@@ -13,7 +13,7 @@ let default_trim = "5x8in"
 type part = { n : int; title : string; body : string }
 type printed = { screen : string; paperback : string; pages : int }
 
-let esc = Markdown.escape
+let esc = Lfm_lang.Markdown.Book.escape
 
 let font_face =
   let face (key, weight, style) =
@@ -155,7 +155,7 @@ let%test
   let parts =
     List.init 3 (fun i ->
         let m =
-          Markdown.render ~lang:"de"
+          Lfm_lang.Markdown.Book.render ~lang:"de"
             (Printf.sprintf "# Kapitel %d\n\n%s\n\n%s\n\n%s" i para para para)
         in
         { n = i + 1; title = m.title; body = m.body })

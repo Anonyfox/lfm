@@ -75,7 +75,7 @@ let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (pl
     (texts : Chapters.text list) complete =
   let side front =
     List.filter_map
-      (fun ((m : Plan.matter), (r : Markdown.t)) ->
+      (fun ((m : Plan.matter), (r : Lfm_lang.Markdown.Book.t)) ->
         if m.front = front then
           Some { Epub.title = m.part; body = r.body; kind = (if front then `Front else `Back) }
         else None)
@@ -85,7 +85,7 @@ let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (pl
     side true
     @ List.map
         (fun (t : Chapters.text) ->
-          let m = Markdown.render ~lang t.source in
+          let m = Lfm_lang.Markdown.Book.render ~lang t.source in
           {
             Epub.title = (if m.title = "" then t.row.title else m.title);
             body = m.body;
@@ -214,7 +214,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                     "Write the file, or remove the row."
                   :: fs )
             | Some src -> (
-                let r = Markdown.render ~lang src in
+                let r = Lfm_lang.Markdown.Book.render ~lang src in
                 match Chapters.first_heading src with
                 | Some (h, _) when Text.equal_ci h m.part ->
                     let words = Chapters.words src in
@@ -393,7 +393,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
           let parts =
             List.map
               (fun (t : Chapters.text) ->
-                let m = Markdown.render ~lang t.source in
+                let m = Lfm_lang.Markdown.Book.render ~lang t.source in
                 {
                   Pages.n = t.row.n;
                   title = (if m.title = "" then t.row.title else m.title);
@@ -404,7 +404,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
           match
             let side front =
               List.filter_map
-                (fun ((m : Plan.matter), (r : Markdown.t)) ->
+                (fun ((m : Plan.matter), (r : Lfm_lang.Markdown.Book.t)) ->
                   if m.front = front then Some (m.part, r.body) else None)
                 matter
             in

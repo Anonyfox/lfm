@@ -12,7 +12,12 @@ val default_trim : string
 val font_face : unit -> string
 (** The bundled Lora faces as CSS [@font-face] rules, with the fonts inline. *)
 
-type part = { n : int; title : string; body : string  (** XHTML from {!Markdown.render}. *) }
+type part = {
+  n : int;
+  title : string;
+  body : string;  (** XHTML from {!Lfm_lang.Markdown.Book.render}. *)
+}
+
 type printed = { screen : string; paperback : string; pages : int  (** The paperback's. *) }
 
 val print :

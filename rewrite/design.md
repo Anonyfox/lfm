@@ -1849,6 +1849,13 @@ One Markdown parser of our own in OCaml with positions on every node and two pro
 and `office`, that reproduce today's dialects exactly; checked against the CommonMark spec tests and the
 Go outputs as golden files. The dialects are written down as a reference (in the guide printed by `lfm`).
 
+Done (2026-12-13): `Lfm_lang.Markdown` holds both profiles over one block and inline parser; the book
+profile (`Markdown.Book.render`, footnotes, scene breaks for `---` even under a paragraph, no setext
+headings, indented code or HTML blocks, Go's book quotation marks) replaced `lib/book/markdown.ml`,
+byte for byte on the book tests and bench chapters except deliberate fixes: CommonMark lists, lazy
+continuations, autolinks, entities, link titles and backslash escapes, and goldmark's typographer
+(a quote after a dash or ellipsis opens, `'90s`), with any quote goldmark would leave straight set.
+
 #### Every deliverable detail carries over — Decided (2026-12-06)
 
 Every capability of today's deliverables ports; listed so none is lost:

@@ -105,7 +105,7 @@ unknown directives, unclosed `:::`, malformed columns, form and signature lines)
 
 The parser is lfm's own (design.md "Markdown"): one block parser with positions on every node and two
 profiles, `book` and `office`. It lives in `lib/lang` beside the prose readers as `Lfm_lang.Markdown`;
-the book's renderer moves onto it at the end of this step (section 10), so one parser remains.
+the book's renderer runs on it as the book profile (section 10, step 5), so one parser remains.
 
 ## 4. Themes
 
@@ -201,7 +201,8 @@ and the skill says so.
    download page, images, shops); compile integration; `lfm config` schema; `lfm-document` skill.
 4. Budget and bench: a set of three documents in two editions under 150 ms per compile, prints
    included; each test 50 ms unless it names its budget.
-5. The book's renderer on `Lfm_lang.Markdown`'s book profile; `lib/book/markdown.ml` goes.
+5. ~~The book's renderer on `Lfm_lang.Markdown`'s book profile; `lib/book/markdown.ml` goes.~~ Done
+   (2026-12-13): `Lfm_lang.Markdown.Book.render`; one parser remains (design.md "Markdown").
 6. Unsupervised Codex trials from `lfm init`, fixed until clean.
 
 ## 11. Changed from Go
