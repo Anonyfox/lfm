@@ -354,14 +354,16 @@ let aria_check =
           attrs;
         if role <> "" then begin
           let checked = lower_trim (attr d i "aria-checked") in
-          if List.mem role [ "checkbox"; "radio"; "switch"; "menuitemcheckbox"; "menuitemradio" ]
+          if Text.one_of role [ "checkbox"; "radio"; "switch"; "menuitemcheckbox"; "menuitemradio" ]
           then begin
-            let native = Dom.is d i t_input && List.mem (input_type d i) [ "checkbox"; "radio" ] in
+            let native =
+              Dom.is d i t_input && Text.one_of (input_type d i) [ "checkbox"; "radio" ]
+            in
             if (not native) && (checked = "" || checked = "undefined") then
               report
                 (Printf.sprintf "The custom %s does not expose whether it is checked." role)
                 "Use a native checkbox or radio, or keep aria-checked true or false.";
-            if checked = "mixed" && List.mem role [ "radio"; "switch"; "menuitemradio" ] then
+            if checked = "mixed" && Text.one_of role [ "radio"; "switch"; "menuitemradio" ] then
               report
                 (Printf.sprintf "A %s cannot be mixed." role)
                 "Use true or false; a checkbox role can be mixed."
@@ -382,7 +384,7 @@ let aria_check =
               report "The expanded combobox names no popup." "Set aria-controls to the popup's id."
           end
         end;
-        let ranged = List.mem role [ "slider"; "scrollbar"; "progressbar" ] in
+        let ranged = Text.one_of role [ "slider"; "scrollbar"; "progressbar" ] in
         if ranged || any_aria then begin
           let bound k default =
             if ranged && String.trim (attr d i k) = "" then Some default else number (attr d i k)
@@ -474,7 +476,7 @@ let focus_check =
             if
               onclick
               && (not (Dom.foreign d i))
-              && List.mem role [ ""; "none"; "presentation" ]
+              && Text.one_of role [ ""; "none"; "presentation" ]
               && (not native)
               && (not (List.mem (Dom.name d i) not_controls))
               && (not (String.contains (Dom.name d i) '-'))

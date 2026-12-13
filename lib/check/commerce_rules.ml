@@ -323,7 +323,7 @@ let checkout_check =
                     let passes =
                       List.exists
                         (fun n ->
-                          List.mem k [ "http://schema.org/" ^ n; "https://schema.org/" ^ n ])
+                          Text.one_of k [ "http://schema.org/" ^ n; "https://schema.org/" ^ n ])
                         [ "offers"; "potentialAction"; "itemOffered" ]
                     in
                     let pot =

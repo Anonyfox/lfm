@@ -42,7 +42,7 @@ let known_role =
       if
         aria_role r
         && (not (String.starts_with ~prefix:"doc-" r || String.starts_with ~prefix:"graphics-" r))
-        && not (List.mem r [ "image"; "mark"; "sectionheader"; "sectionfooter"; "text" ])
+        && not (Text.one_of r [ "image"; "mark"; "sectionheader"; "sectionfooter"; "text" ])
       then Hashtbl.replace t r ())
     role_specs;
   Hashtbl.mem t
@@ -85,7 +85,7 @@ let axe_implicit_role d i =
   let in_scoped i =
     let rec up p =
       p >= 0
-      && (List.mem (Dom.name d p) [ "article"; "aside"; "main"; "nav"; "section" ]
+      && (Text.one_of (Dom.name d p) [ "article"; "aside"; "main"; "nav"; "section" ]
          || up (Dom.parent d p))
     in
     up (Dom.parent d i)
@@ -321,7 +321,8 @@ let accessible_name c i =
                         let kind = input_type d t in
                         if
                           Dom.is d t t_input
-                          && List.mem kind [ ""; "text"; "search"; "email"; "tel"; "url"; "number" ]
+                          && Text.one_of kind
+                               [ ""; "text"; "search"; "email"; "tel"; "url"; "number" ]
                         then Option.value ~default:"" (Dom.attr d t "value")
                         else name_text ~hidden:(unexposed d t) (Dom.children d t))
                     (target c id))
@@ -395,8 +396,8 @@ let disabled d i =
   if Dom.foreign d i then false
   else
     let name = Dom.name d i in
-    let control = List.mem name [ "button"; "input"; "select"; "textarea" ] in
-    if (control || List.mem name [ "fieldset"; "optgroup"; "option" ]) && Dom.has d i "disabled"
+    let control = Text.one_of name [ "button"; "input"; "select"; "textarea" ] in
+    if (control || Text.one_of name [ "fieldset"; "optgroup"; "option" ]) && Dom.has d i "disabled"
     then true
     else if not control then false
     else

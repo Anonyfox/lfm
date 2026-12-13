@@ -15,7 +15,7 @@ let audits : audit list =
   [
     a "is-crawlable" 4.043478260869565 "Page isn't blocked from indexing" "Remove noindex where the page should be found." (fun c ->
         let d = Ctx.dom c in
-        let meta = List.exists (fun i -> List.mem (lower (attr d i "name")) [ "robots"; "googlebot" ]
+        let meta = List.exists (fun i -> Text.one_of (lower (attr d i "name")) [ "robots"; "googlebot" ]
             && (Text.contains (lower (attr d i "content")) "noindex" || Text.contains (lower (attr d i "content")) "none")) (named c "meta") in
         let header = List.exists (fun h -> Text.contains (String.lowercase_ascii h) "noindex") (Ctx.page c).robots_header in
         if meta || header then Fail [ (None, "noindex") ] else Pass);

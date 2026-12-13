@@ -168,7 +168,7 @@ let hidden_check =
         | None -> ()
         | Some h1 ->
             let rec up n =
-              if n < 0 || List.mem (Dom.name d n) [ "body"; "html" ] then ()
+              if n < 0 || Text.one_of (Dom.name d n) [ "body"; "html" ] then ()
               else if Dom.reasoned d n then ()
               else
                 let get = Styles.get c Styles.phone n in

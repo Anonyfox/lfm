@@ -95,7 +95,7 @@ let forms_check =
         let report m fix = Ctx.report c forms ~el:i m ~fix in
         let kind = lower_trim (attr d i "type") in
         if Dom.name d i = "button" then
-          begin if Dom.has d i "type" && not (List.mem kind [ "button"; "submit"; "reset" ]) then
+          begin if Dom.has d i "type" && not (Text.one_of kind [ "button"; "submit"; "reset" ]) then
             report
               (Printf.sprintf "The button type %s is not one browsers know."
                  (Text.quote (attr d i "type")))
@@ -183,11 +183,11 @@ let commands_check =
             let command = String.lowercase_ascii (attr d i "command") in
             let want =
               if
-                List.mem command [ "show-modal"; "close"; "request-close" ]
+                Text.one_of command [ "show-modal"; "close"; "request-close" ]
                 && not (Dom.is d t t_dialog)
               then Some "a <dialog>"
               else if
-                List.mem command [ "show-popover"; "hide-popover"; "toggle-popover" ]
+                Text.one_of command [ "show-popover"; "hide-popover"; "toggle-popover" ]
                 && not ((not (Dom.foreign d t)) && Dom.has d t "popover")
               then Some "an element with popover"
               else None

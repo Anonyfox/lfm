@@ -5,9 +5,10 @@ let never_shown name attrs =
   || (match H.Attr.get attrs "aria-hidden" with
     | Some v -> Lfm_base.Text.equal_ci v "true"
     | None -> false)
-  || List.mem name [ "script"; "style"; "template"; "noscript" ]
+  || Lfm_base.Text.one_of name [ "script"; "style"; "template"; "noscript" ]
 
-let not_text name = List.mem name [ "svg"; "canvas"; "iframe"; "object"; "textarea"; "select" ]
+let not_text name =
+  Lfm_base.Text.one_of name [ "svg"; "canvas"; "iframe"; "object"; "textarea"; "select" ]
 
 let initial ?(skip = fun _ _ -> false) f nodes =
   let rec go = function

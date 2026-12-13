@@ -44,25 +44,29 @@ let analyse c =
       colors = Hashtbl.create 64;
     }
   in
-  Design_colour.palette_check a;
-  Design_colour.gradient_text_check a;
-  Design_colour.glow_check a;
-  Design_type.eyebrows_check a;
-  Design_type.type_check a;
-  Design_type.emoji_check a;
-  Design_sections.hero_check a;
-  Design_sections.grids_check a;
-  Design_colour.stripes_check a;
-  Design_colour.glass_check a;
-  Design_colour.surfaces_check a;
-  Design_sections.motion_check a;
-  Design_type.arrows_check a;
-  Design_type.chrome_check a;
-  Design_type.mono_check a;
-  Design_sections.proof_check a;
-  Design_sections.sections_check a;
-  Design_colour.contrast_check a;
-  Design_colour.kit_check a;
+  List.iter
+    (fun (name, check) -> Lfm_base.Prof.tally ("design " ^ name) (fun () -> check a))
+    [
+      ("palette_check", Design_colour.palette_check);
+      ("gradient_text_check", Design_colour.gradient_text_check);
+      ("glow_check", Design_colour.glow_check);
+      ("eyebrows_check", Design_type.eyebrows_check);
+      ("type_check", Design_type.type_check);
+      ("emoji_check", Design_type.emoji_check);
+      ("hero_check", Design_sections.hero_check);
+      ("grids_check", Design_sections.grids_check);
+      ("stripes_check", Design_colour.stripes_check);
+      ("glass_check", Design_colour.glass_check);
+      ("surfaces_check", Design_colour.surfaces_check);
+      ("motion_check", Design_sections.motion_check);
+      ("arrows_check", Design_type.arrows_check);
+      ("chrome_check", Design_type.chrome_check);
+      ("mono_check", Design_type.mono_check);
+      ("proof_check", Design_sections.proof_check);
+      ("sections_check", Design_sections.sections_check);
+      ("contrast_check", Design_colour.contrast_check);
+      ("kit_check", Design_colour.kit_check);
+    ];
   (* A page without any image, video, canvas or drawing is a default only with others:
      deliberately typographic pages stay quiet alone. *)
   if not (Design_sections.imagery a) then add a defaults "imageless page";

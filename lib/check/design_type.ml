@@ -59,7 +59,7 @@ let eyebrows_check a =
       let e = prev_sibling a h in
       if
         e >= 0 && a.shown.(e)
-        && List.mem (Dom.name a.d e) [ "p"; "span"; "div"; "small"; "strong"; "em"; "b" ]
+        && Text.one_of (Dom.name a.d e) [ "p"; "span"; "div"; "small"; "strong"; "em"; "b" ]
         && not (Dom.foreign a.d e)
       then begin
         let t = text a e in

@@ -52,6 +52,10 @@ val natural : string -> int option
     [0x40], [+5], [1_0] or [-1] as OCaml's integer reading would take them; [None] past nine digits.
 *)
 
+val one_of : string -> string list -> bool
+(** [s] is one of the strings: {!List.mem} without polymorphic comparison, for the checks' hot
+    paths. *)
+
 val list_and : string list -> string
 (** A list as a sentence names it: "a", "a and b", "a, b and c". *)
 

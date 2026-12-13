@@ -537,7 +537,7 @@ let social_check =
                   Ctx.report c social ~el:i
                     (Printf.sprintf "%s is set more than once." k)
                     ~fix:"Keep one value: platforms pick different ones. Several og:image are fine.";
-                if blank (content i) && not (List.mem k [ "og:title"; "og:type"; "og:url" ]) then
+                if blank (content i) && not (Text.one_of k [ "og:title"; "og:type"; "og:url" ]) then
                   Ctx.report c social ~el:i (Printf.sprintf "%s is empty." k)
                     ~fix:"Fill it from the config, or remove it so platforms fall back.")
               (get k))

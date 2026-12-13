@@ -298,6 +298,9 @@ let%test
   in
   expect true "target-size" (pair 2)
   && expect false "target-size" (pair 40)
+  (* A target as wide as the page, held aside from the grid, still crowds a small one beside it. *)
+  && expect true "target-size"
+       {|<meta name=viewport content="width=device-width"><style>button{display:block;width:16px;height:16px;padding:0;border:0;margin-bottom:2px}a{display:block;height:600px}</style></head><main><h1>T</h1><button aria-label=A></button><a href=/x>Wide</a></main>|}
   (* A slide its carousel clips away is not in the way. *)
   && expect false "target-size"
        {|<meta name=viewport content="width=device-width"><style>button{display:block;width:16px;height:16px;padding:0;border:0;margin-bottom:2px}</style></head><main><h1>T</h1><button aria-label=A></button><div style="height:0;overflow:hidden"><button aria-label=B></button></div></main>|}

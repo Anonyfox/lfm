@@ -91,6 +91,31 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                     Some (i, { col with alpha = col.alpha *. Frames.alpha m i })
                 | _ -> None)
             (List.init n Fun.id)
+          (* In paint order once, so a run's ground is a filter of them. *)
+          |> List.sort (fun (a, _) (b, _) -> compare (Frames.paint m a, a) (Frames.paint m b, b))
+        in
+        (* An element's ink and the ratio its text needs, once however many runs it has. *)
+        let inks = Hashtbl.create 64 in
+        let ink el =
+          match Hashtbl.find_opt inks el with
+          | Some x -> x
+          | None ->
+              let transparent_fill =
+                match colour v el Styles.Text_fill_color 2 with
+                | Some f -> f.alpha = 0.
+                | None -> false
+              in
+              let x =
+                match colour v el Styles.Color 0 with
+                | Some fg when not transparent_fill ->
+                    let fg = { fg with alpha = fg.alpha *. Frames.alpha m el } in
+                    let size = Value.px0 (get el Styles.Font_size) *. Styles.scale c v el in
+                    Some
+                      (fg, Contrast.need ~px:size ~bold:(weight (get el Styles.Font_weight) >= 700))
+                | _ -> None
+              in
+              Hashtbl.replace inks el x;
+              x
         in
         Array.iter
           (fun (t : Lfm_native.Style.text) ->
@@ -108,18 +133,8 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                       && legible m c v el
                       && not (Ctx.Fact.get c unseen).(el)
                     then
-                      let transparent_fill =
-                        match colour v el Styles.Text_fill_color 2 with
-                        | Some f -> f.alpha = 0.
-                        | None -> false
-                      in
-                      match colour v el Styles.Color 0 with
-                      | Some fg when not transparent_fill ->
-                          let fg = { fg with alpha = fg.alpha *. Frames.alpha m el } in
-                          let size = Value.px0 (get el Styles.Font_size) *. Styles.scale c v el in
-                          let need =
-                            Contrast.need ~px:size ~bold:(weight (get el Styles.Font_weight) >= 700)
-                          in
+                      match ink el with
+                      | Some (fg, need) ->
                           let flat = r.ground = None in
                           let verdict =
                             match r.ground with
@@ -137,8 +152,6 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                                       && cy <= y +. h
                                       && (Frames.paint m i <= own || Frames.inside d el i))
                                     painters
-                                  |> List.sort (fun (a, _) (b, _) ->
-                                      compare (Frames.paint m a, a) (Frames.paint m b, b))
                                   |> List.fold_left (fun g (_, col) -> C.over col g) canvas
                                 in
                                 Contrast.judge ~fg ~flat:ground ()

@@ -198,7 +198,7 @@ let make c v =
   match Hashtbl.find_opt t v with
   | Some m -> m
   | None ->
-      let m = build c v in
+      let m = Lfm_base.Prof.tally "frames (built once per screen)" (fun () -> build c v) in
       Hashtbl.replace t v m;
       m
 

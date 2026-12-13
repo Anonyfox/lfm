@@ -1,7 +1,9 @@
 type section = { el : int; heading : string }
 type t = { list : section array; of_el : int array }
 
-let skipped d i = (not (Dom.foreign d i)) && List.mem (Dom.name d i) [ "nav"; "footer"; "template" ]
+let skipped d i =
+  (not (Dom.foreign d i)) && Lfm_base.Text.one_of (Dom.name d i) [ "nav"; "footer"; "template" ]
+
 let heading d i = (not (Dom.foreign d i)) && (Dom.name d i = "h1" || Dom.name d i = "h2")
 
 let compute c =

@@ -71,7 +71,7 @@ let hero_check a =
             begin if
               !badge = None
               && Dom.last a.d n < h1
-              && not (List.mem (Dom.name a.d n) [ "a"; "img"; "svg" ])
+              && not (Text.one_of (Dom.name a.d n) [ "a"; "img"; "svg" ])
             then
               let t = text a n in
               if t <> "" && words t <= 7 && List.length (kids a n) <= 3 then
@@ -119,7 +119,7 @@ let leading_icon a i =
       in
       let e = down first 0 in
       let icon =
-        List.mem (Dom.name a.d e) [ "svg"; "img"; "i" ]
+        Text.one_of (Dom.name a.d e) [ "svg"; "img"; "i" ]
         || List.exists (fun c -> Text.contains c "icon") (classes a e)
       in
       icon
@@ -165,7 +165,7 @@ let grids_check a =
     if
       a.shown.(p)
       && (not (Dom.foreign a.d p))
-      && not (List.mem (Dom.name a.d p) [ "nav"; "table"; "tbody"; "select"; "form" ])
+      && not (Text.one_of (Dom.name a.d p) [ "nav"; "table"; "tbody"; "select"; "form" ])
     then begin
       let ks = List.filter (fun k -> a.shown.(k)) (kids a p) in
       let total = List.length ks in
@@ -399,7 +399,7 @@ let proof_check a =
       end;
       if
         a.shown.(i)
-        && List.mem (Dom.name a.d i) [ "h2"; "h3"; "p"; "span"; "div"; "strong" ]
+        && Text.one_of (Dom.name a.d i) [ "h2"; "h3"; "p"; "span"; "div"; "strong" ]
         && (not (Dom.foreign a.d i))
         && List.length (kids a i) <= 4
       then begin
@@ -411,7 +411,7 @@ let proof_check a =
                 (Printf.sprintf "Generic proof claim %s: stock 'trusted by' furniture." (quote a i))
               ~fix:"Show verifiable proof beside the claim it supports, or remove it.";
           if
-            List.mem (lower t) [ "most popular"; "best value"; "recommended"; "popular" ]
+            Text.one_of (lower t) [ "most popular"; "best value"; "recommended"; "popular" ]
             && once a "popular"
           then add a ~el:i proof "'most popular' badge"
         end

@@ -216,7 +216,7 @@ let css_check =
               a +. (Float.max 0. bw *. Float.max 0. bh))
             0. layered
         in
-        match List.find_opt (fun i -> List.mem (Dom.name d i) [ "html"; "body" ]) layered with
+        match List.find_opt (fun i -> Text.one_of (Dom.name d i) [ "html"; "body" ]) layered with
         | Some i ->
             Ctx.report c will_change ~el:i
               (Printf.sprintf "will-change: %s on %s keeps the whole page in a layer of its own."

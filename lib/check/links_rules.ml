@@ -91,7 +91,7 @@ let check =
                   "Give it a real href for navigation, or make it a <button> for an action."
           | Some _
             when (not (Dom.foreign d i))
-                 && not (List.mem (Dom.name d i) [ "a"; "area"; "link"; "base" ]) ->
+                 && not (Text.one_of (Dom.name d i) [ "a"; "area"; "link"; "base" ]) ->
               report
                 (Printf.sprintf "href on %s does not make a link." (Dom.label d i))
                 "Use an <a href> for navigation; crawlers do not follow custom elements' hrefs."

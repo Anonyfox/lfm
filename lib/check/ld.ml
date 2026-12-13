@@ -370,7 +370,8 @@ let rec expand ctx (prop : term option) dropped (v : Json.t) : Json.t list =
           (fun (k, _) ->
             if
               not
-                (List.mem k [ "@value"; "@type"; "@language"; "@index"; "@direction"; "@context" ])
+                (Text.one_of k
+                   [ "@value"; "@type"; "@language"; "@index"; "@direction"; "@context" ])
             then raise (Invalid (Printf.sprintf "A value object has the key %s." k)))
           o;
         let value = List.assoc "@value" o in

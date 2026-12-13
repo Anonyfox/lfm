@@ -241,6 +241,8 @@ let%test "a clean name is returned without a copy" =
   let s = "Buy the kit" in
   squash s == s && squash " a  b\n" = "a b" && squash "" = ""
 
+let one_of s l = List.exists (String.equal s) l
+
 let list_with word = function
   | [] -> ""
   | [ a ] -> a
@@ -251,6 +253,9 @@ let list_with word = function
 
 let list_and = list_with "and"
 let list_or = list_with "or"
+
+let%test "one of: membership by string equality" =
+  one_of "nav" [ "main"; "nav" ] && (not (one_of "Nav" [ "nav" ])) && not (one_of "" [])
 
 let%test "a list as a sentence names it" =
   list_or [ "a"; "b"; "c" ] = "a, b or c"

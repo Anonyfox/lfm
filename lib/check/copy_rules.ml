@@ -181,9 +181,9 @@ let skip ~quotes d i =
 let shared d i =
   (let f = (Dom.at d i).file in
    Text.contains f "/_shared/" || String.starts_with ~prefix:"_shared/" f)
-  || List.mem (Dom.name d i) [ "header"; "footer"; "nav" ]
+  || Text.one_of (Dom.name d i) [ "header"; "footer"; "nav" ]
   || Dom.has d i "data-lfm-shared"
-  || List.exists (fun r -> List.mem r [ "banner"; "contentinfo"; "navigation" ]) (roles d i)
+  || List.exists (fun r -> Text.one_of r [ "banner"; "contentinfo"; "navigation" ]) (roles d i)
 
 let segments ?(quotes = false) ?(tables = false) ?(furniture = true) ?(reasoned = false) ?scope d =
   match first d (fun i -> Dom.name d i = "body" && not (Dom.foreign d i)) with
@@ -336,7 +336,7 @@ let engine_check =
             (List.init (Dom.length d) Fun.id)
           @ List.filter_map
               (fun (k, i) ->
-                if List.mem k [ "description"; "og:description"; "og:title" ] then
+                if Text.one_of k [ "description"; "og:description"; "og:title" ] then
                   Option.map (fun t -> (i, t)) (Dom.attr d i "content")
                 else None)
               (Head.metas c)

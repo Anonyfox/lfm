@@ -79,7 +79,7 @@ let audits : audit list =
         let loads i =
           match Dom.name d i with
           | "img" | "script" | "iframe" | "source" | "video" | "audio" | "track" | "embed" -> Some (attr d i "src")
-          | "link" when List.exists (fun r -> List.mem r [ "stylesheet"; "icon"; "preload"; "modulepreload"; "manifest" ])
+          | "link" when List.exists (fun r -> Text.one_of r [ "stylesheet"; "icon"; "preload"; "modulepreload"; "manifest" ])
                           (String.split_on_char ' ' (lower (attr d i "rel"))) -> Some (attr d i "href")
           | _ -> None
         in

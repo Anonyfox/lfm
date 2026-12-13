@@ -118,6 +118,9 @@ let valid_lang tag =
 let field d i =
   match Dom.name d i with
   | "input" ->
-      not (List.mem (lower (attr d i "type")) [ "hidden"; "button"; "submit"; "reset"; "image" ])
+      not
+        (Lfm_base.Text.one_of
+           (lower (attr d i "type"))
+           [ "hidden"; "button"; "submit"; "reset"; "image" ])
   | "select" | "textarea" -> true
   | _ -> false
