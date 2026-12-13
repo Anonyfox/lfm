@@ -353,6 +353,19 @@ dates and separators). `Deliverable` returns `previews`, `guides` and `images` b
   Payhip 4, Etsy and Ko-fi 20 images. Shop refusals are `spreadsheet.channels` warnings; sold in shops
   without listing.md is a `spreadsheet.listing` warning.
 
+- **Faces** (2026-12-13): the guide and the images printed every heading, label and total in
+  regular weight, since the engine's fallback (Go Regular) has no bold face. `Face` bundles Go
+  Regular and Go Bold (golang.org/x/image v0.47.0, which go.mod already requires; the Go licence,
+  as the fallback; `data/fonts/LICENSE.txt`) as the family `"lfm sans"`, first in the guide's,
+  the preview's and the images' font stacks: inline in the guide (Print.book reads no files),
+  as files beside the painted images. A sans, because buyers see the spreadsheet apps' sans;
+  Lora, the book's face, would make the grid look like a book page. Looked at before and after:
+  the guide's title, button and headings and the images' active tab, labels, totals and captions
+  are bold now; the guide grew from 21 to 31 KB (the bold subset). The works-with image showed
+  that `✓` is not in Go's faces, so the page was drawn from the machine's fonts (different bytes
+  per machine, and no bold); the tick is drawn as SVG now, and a test holds the images to
+  characters lfm's faces have. Browsers showing the preview fall through to Arial.
+
 **Measured** (M-series Mac, 10 cores, testdata/budget): the seven images paint in 67 to 104 ms cold,
 0.1 ms from memory; a start guide prints in about 2.5 ms; the whole
 compile test (two compiles of the budget, eight workbooks, four guides, seven images) 400 ms. Painting

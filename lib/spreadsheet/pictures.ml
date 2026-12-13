@@ -8,15 +8,21 @@ let height = 1125
 let scale = 2.
 let max_images = 20
 let max_bytes = 1024 * 1024
+
+(* A check mark drawn, not typed: lfm's faces have no ✓, and a character they lack would be drawn
+   from the machine's fonts, so the image would differ from one machine to the next. *)
+let tick =
+  {|<svg class="tick" viewBox="0 0 24 24" width="26" height="26"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#1F7A4D" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>|}
+
 let esc = Lfm_html.Html.escape_text
 
 let doc (pal : Xlsx.palette) body =
   Printf.sprintf
     {|<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;width:%dpx;height:%dpx;overflow:hidden}
-body{display:flex;align-items:center;justify-content:center;font:600 28px/1.3 Arial,Helvetica,sans-serif;color:#1F2328;background:radial-gradient(circle at 50%% 35%%,#fff 0,%s 80%%)}
+body{display:flex;align-items:center;justify-content:center;font:700 28px/1.3 "lfm sans",Arial,Helvetica,sans-serif;color:#1F2328;background:radial-gradient(circle at 50%% 35%%,#fff 0,%s 80%%)}
 .window{background:#fff;border-radius:14px;box-shadow:0 4px 10px rgba(0,0,0,.12),0 24px 60px rgba(0,0,0,.16);overflow:hidden}
-.bar{display:flex;gap:4px;padding:10px 14px 0;background:#F3F4F6;border-bottom:1px solid #E3E5E8;font:13px/1.2 Arial,Helvetica,sans-serif;color:#374151}
+.bar{display:flex;gap:4px;padding:10px 14px 0;background:#F3F4F6;border-bottom:1px solid #E3E5E8;font:13px/1.2 "lfm sans",Arial,Helvetica,sans-serif;color:#374151}
 .bar span{padding:6px 12px;border-radius:6px 6px 0 0;background:#E5E7EB;white-space:nowrap}
 .bar span.on{background:#fff;font-weight:700}
 .fit{overflow:hidden}
@@ -28,10 +34,10 @@ body{display:flex;align-items:center;justify-content:center;font:600 28px/1.3 Ar
 .tile .fit{flex:1;padding:8px}
 .tile b{padding:8px 12px;font-size:18px;border-top:1px solid #E3E5E8}
 .works{display:flex;gap:32px;font-size:30px}
-.works div{background:#fff;border-radius:14px;padding:26px 30px;box-shadow:0 10px 28px rgba(0,0,0,.12);white-space:nowrap}
+.works div{display:flex;align-items:center;gap:12px;background:#fff;border-radius:14px;padding:26px 30px;box-shadow:0 10px 28px rgba(0,0,0,.12);white-space:nowrap}
 .small{font-size:24px;font-weight:400;color:#374151}
-%s</style></head><body>%s</body></html>|}
-    width height (Xlsx.mix pal.accent 0.88) (Preview.css pal) body
+%s%s</style></head><body>%s</body></html>|}
+    width height (Xlsx.mix pal.accent 0.88) Face.linked_css (Preview.css pal) body
 
 (* A grid scaled to fit a box, at most [most]: the transform leaves its layout box alone, so the
    frame around it takes the scaled size. *)
@@ -120,8 +126,8 @@ let plan ~palette:pal ~formulas ~editions (f : Fill.t) =
           html =
             doc
               (Printf.sprintf
-                 {|<div class="col"><div class="cap">%s</div><div class="works"><div>Google Sheets ✓</div><div>Excel 2016+ ✓</div><div>LibreOffice ✓</div><div>Numbers (%s)</div></div><div class="cap small">%s<br>%s</div></div>|}
-                 (esc w.works_with) (esc w.basic)
+                 {|<div class="col"><div class="cap">%s</div><div class="works"><div>Google Sheets%s</div><div>Excel 2016+%s</div><div>LibreOffice%s</div><div>Numbers (%s)</div></div><div class="cap small">%s<br>%s</div></div>|}
+                 (esc w.works_with) tick tick tick (esc w.basic)
                  (esc (Wording.fill w.formulas (string_of_int formulas)))
                  (esc
                     (Wording.fill w.editions
@@ -152,6 +158,7 @@ let key html =
          string_of_int max_bytes;
        ])
 
+let base = "https://lfm.invalid/"
 let memo : (Digest.t, string) Hashtbl.t = Hashtbl.create 64
 let lock = Mutex.create ()
 
@@ -180,11 +187,9 @@ let paint plans =
               format = `Jpeg;
               limit = max_bytes;
             }
-          ~files:[]
+          ~files:(Lazy.force (Face.files ~base))
           (List.map
-             (fun (p, k) ->
-               ( (p.file, k),
-                 { Lfm_native.Paint.html = p.html; base = "https://lfm.invalid/"; width; height } ))
+             (fun (p, k) -> ((p.file, k), { Lfm_native.Paint.html = p.html; base; width; height }))
              missing)
       with
       | Error e -> Error e
@@ -257,14 +262,16 @@ let%test
   let works = (List.nth ps 6).html in
   List.for_all (Lfm_base.Text.contains works)
     [
-      "Google Sheets ✓";
-      "Excel 2016+ ✓";
-      "LibreOffice ✓";
+      "Google Sheets" ^ tick;
+      "Excel 2016+" ^ tick;
+      "LibreOffice" ^ tick;
       "Numbers (basic)";
       "3126 formulas";
       "EN USD · DE EUR";
     ]
   && Lfm_base.Text.contains (List.hd ps).html "$3,200.00"
+  (* Drawn from lfm's own faces only: no character a machine's fonts would have to supply. *)
+  && List.for_all (fun p -> not (Lfm_base.Text.contains p.html "\xe2\x9c\x93")) ps
 
 (* JPEG dimensions from the SOF0 or SOF2 marker. *)
 let%fixture jpeg_size s =

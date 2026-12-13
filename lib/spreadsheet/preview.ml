@@ -15,7 +15,7 @@ let col_px chars = int_of_float (Float.round ((chars *. 7.2) +. 10.))
 let css (pal : Xlsx.palette) =
   Printf.sprintf
     {|.sheet{position:relative;background:#fff}
-.grid{display:grid;grid-auto-rows:%dpx;font:13px/1 Arial,Helvetica,sans-serif;color:%s;background:#fff;border-top:1px solid #E3E5E8;border-left:1px solid #E3E5E8}
+.grid{display:grid;grid-auto-rows:%dpx;font:13px/1 "lfm sans",Arial,Helvetica,sans-serif;color:%s;background:#fff;border-top:1px solid #E3E5E8;border-left:1px solid #E3E5E8}
 .grid>div{box-sizing:border-box;border-right:1px solid #E3E5E8;border-bottom:1px solid #E3E5E8;padding:0 6px;line-height:%dpx;white-space:nowrap;overflow:hidden}
 .grid>.hd{background:#F3F4F6;color:#6B7280;text-align:center;font-size:11px;padding:0}
 .grid>.money,.grid>.number,.grid>.percent,.grid>.date{text-align:right}
@@ -26,7 +26,7 @@ let css (pal : Xlsx.palette) =
 .grid>.note{color:%s;font-style:italic}
 .grid>.total{font-weight:700;border-top:2px solid %s}
 %s
-.chart{position:absolute;box-sizing:border-box;background:#fff;border:1px solid #D1D5DB;padding:8px 10px;font:12px Arial,Helvetica,sans-serif;color:#374151}
+.chart{position:absolute;box-sizing:border-box;background:#fff;border:1px solid #D1D5DB;padding:8px 10px;font:12px "lfm sans",Arial,Helvetica,sans-serif;color:#374151}
 .chart b{display:block;font-size:13px;margin-bottom:6px;color:%s}
 .chart svg{display:block}
 |}
@@ -315,7 +315,7 @@ let page ~title pal (f : Fill.t) =
   add
     (Printf.sprintf
        {|<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>%s</title><style>
-body{margin:0;background:#F8F9FA;font-family:Arial,Helvetica,sans-serif}
+body{margin:0;background:#F8F9FA;font-family:"lfm sans",Arial,Helvetica,sans-serif}
 nav{position:sticky;top:0;z-index:1;background:#fff;border-bottom:1px solid #E3E5E8;padding:8px 12px;display:flex;gap:4px;flex-wrap:wrap}
 nav a{padding:6px 12px;border-radius:6px 6px 0 0;color:#374151;text-decoration:none;font-size:13px;background:#F3F4F6}
 nav a.hidden{opacity:.55}

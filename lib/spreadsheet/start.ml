@@ -82,7 +82,7 @@ let links i (e : W.edition) =
 
 let css (pal : Xlsx.palette) =
   Printf.sprintf
-    {|html{font:10.5pt/1.45 sans-serif;color:%s}
+    {|%shtml{font:10.5pt/1.45 %s,sans-serif;color:%s}
 body{margin:0}
 section{margin:0}
 .kicker{margin:0;font-size:9pt;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:%s}
@@ -98,8 +98,8 @@ li{margin:0 0 3pt}
 .note{color:%s}
 footer{margin-top:18pt;padding-top:6pt;border-top:1px solid %s;font-size:8.5pt;color:%s}
 |}
-    pal.ink pal.muted pal.accent pal.accent pal.accent pal.muted pal.accent pal.muted pal.line
-    pal.muted
+    (Lazy.force Face.inline_css) Face.family pal.ink pal.muted pal.accent pal.accent pal.accent
+    pal.muted pal.accent pal.muted pal.line pal.muted
 
 let footer i (w : Wording.t) =
   String.concat " \xc2\xb7 "
@@ -327,6 +327,9 @@ let%test
       && en.pages >= 1 && en.pages <= 2 && has en.pdf "/URI"
       && has en.pdf "docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/copy"
       && (not (has de.pdf "/URI"))
+      (* Headings in a bold face of their own, not the regular one: lfm's fallback has no bold. *)
+      && has en.pdf "+Go-Bold"
+      && has en.pdf "+GoRegular"
       && List.map (fun g -> g.pdf) a = List.map (fun g -> g.pdf) b
   | Error e, _ | _, Error e ->
       prerr_endline e;

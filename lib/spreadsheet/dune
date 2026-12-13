@@ -1,6 +1,15 @@
 ; The spreadsheet deliverable (rewrite/spreadsheet.md): the formula language, its evaluator and the
 ; workbook memo (slice 1); workbook.json, layout, the .xlsx writer and its checks (slices 2 and 3).
 
+(rule
+ (targets fonts_data.ml)
+ (deps
+  (glob_files data/fonts/*.bin))
+ (action
+  (with-stdout-to
+   fonts_data.ml
+   (run ../lang/gen/embed.exe %{deps}))))
+
 (library
  (name lfm_spreadsheet)
  (libraries
