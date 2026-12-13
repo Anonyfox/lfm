@@ -98,8 +98,8 @@ li{margin:0 0 3pt}
 .note{color:%s}
 footer{margin-top:18pt;padding-top:6pt;border-top:1px solid %s;font-size:8.5pt;color:%s}
 |}
-    (Lazy.force Face.inline_css) Face.family pal.ink pal.muted pal.accent pal.accent pal.accent
-    pal.muted pal.accent pal.muted pal.line pal.muted
+    (Face.inline_css ()) Face.family pal.ink pal.muted pal.accent pal.accent pal.accent pal.muted
+    pal.accent pal.muted pal.line pal.muted
 
 let footer i (w : Wording.t) =
   String.concat " \xc2\xb7 "

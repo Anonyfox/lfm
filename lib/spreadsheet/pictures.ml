@@ -187,7 +187,7 @@ let paint plans =
               format = `Jpeg;
               limit = max_bytes;
             }
-          ~files:(Lazy.force (Face.files ~base))
+          ~files:(Face.files ~base)
           (List.map
              (fun (p, k) -> ((p.file, k), { Lfm_native.Paint.html = p.html; base; width; height }))
              missing)
