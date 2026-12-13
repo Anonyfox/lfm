@@ -2,15 +2,12 @@
     type them, every formula computed on demand by {!Book}, and the problems a dataset or a formula
     has. A dataset's table replaces the seed rows; tables it leaves out keep them. *)
 
-type t = {
-  layout : Layout.t;
-  dataset : string;
-  inputs : (string * int * int, Value.t) Hashtbl.t;  (** By sheet name, column, row. *)
-  book : Book.t;
-}
+module Key : Hashtbl.S with type key = string * int * int
+(** Cells by sheet name, column and row. *)
 
-val content :
-  Layout.t -> (string * int * int, Value.t) Hashtbl.t -> string -> int -> int -> Book.content
+type t = { layout : Layout.t; dataset : string; inputs : Value.t Key.t; book : Book.t }
+
+val content : Layout.t -> Value.t Key.t -> string -> int -> int -> Book.content
 (** What a cell holds: a typed input, a fixed text, a formula, or nothing. *)
 
 val book_of : Layout.t -> (string -> int -> int -> Book.content) -> Book.t

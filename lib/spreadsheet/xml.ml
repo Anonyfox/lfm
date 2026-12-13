@@ -6,33 +6,45 @@ let allowed cp =
   || (cp >= 0xE000 && cp <= 0xFFFD)
   || (cp >= 0x10000 && cp <= 0x10FFFF)
 
+let special c =
+  c = '&' || c = '<' || c = '>' || c = '"' || c = '_' || Char.code c < 0x20 || Char.code c >= 0x80
+
 let escape_into ?(control = false) b s =
   let n = String.length s in
   let i = ref 0 in
   while !i < n do
-    let c = s.[!i] in
-    (match c with
-    | '&' -> Buffer.add_string b "&amp;"
-    | '<' -> Buffer.add_string b "&lt;"
-    | '>' -> Buffer.add_string b "&gt;"
-    | '"' -> Buffer.add_string b "&quot;"
-    | '_'
-      when control
-           && !i + 6 < n
-           && s.[!i + 1] = 'x'
-           && s.[!i + 6] = '_'
-           && String.for_all
-                (function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false)
-                (String.sub s (!i + 2) 4) ->
-        Buffer.add_string b "_x005F_"
-    | c when Char.code c < 0x20 && c <> '\t' && c <> '\n' && c <> '\r' ->
-        if control then Buffer.add_string b (Printf.sprintf "_x%04X_" (Char.code c))
-    | c when Char.code c < 0x80 -> Buffer.add_char b c
-    | _ ->
-        let cp, w = Lfm_base.Utf8.decode s !i in
-        if allowed cp then Buffer.add_string b (String.sub s !i w);
-        i := !i + w - 1);
-    incr i
+    (* A run of plain characters at once. *)
+    let start = !i in
+    while !i < n && not (special (String.unsafe_get s !i)) do
+      incr i
+    done;
+    if !i > start then Buffer.add_substring b s start (!i - start);
+    if !i < n then begin
+      let c = s.[!i] in
+      (match c with
+      | '&' -> Buffer.add_string b "&amp;"
+      | '<' -> Buffer.add_string b "&lt;"
+      | '>' -> Buffer.add_string b "&gt;"
+      | '"' -> Buffer.add_string b "&quot;"
+      | '_'
+        when control
+             && !i + 6 < n
+             && s.[!i + 1] = 'x'
+             && s.[!i + 6] = '_'
+             && String.for_all
+                  (function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false)
+                  (String.sub s (!i + 2) 4) ->
+          Buffer.add_string b "_x005F_"
+      | '_' -> Buffer.add_char b '_'
+      | c when Char.code c < 0x20 && c <> '\t' && c <> '\n' && c <> '\r' ->
+          if control then Buffer.add_string b (Printf.sprintf "_x%04X_" (Char.code c))
+      | c when Char.code c < 0x80 -> Buffer.add_char b c
+      | _ ->
+          let cp, w = Lfm_base.Utf8.decode s !i in
+          if allowed cp then Buffer.add_string b (String.sub s !i w);
+          i := !i + w - 1);
+      incr i
+    end
   done
 
 let escape s =
@@ -109,14 +121,27 @@ let read src =
         pos := e + 1
   in
   let text_until stop =
-    let b = Buffer.create 32 in
-    while !pos < n && src.[!pos] <> stop && src.[!pos] <> '<' do
-      if src.[!pos] = '&' then entity b
-      else (
-        Buffer.add_char b src.[!pos];
-        incr pos)
+    (* Most text holds no entity: one slice. *)
+    let start = !pos in
+    while
+      !pos < n
+      &&
+      let c = String.unsafe_get src !pos in
+      c <> stop && c <> '<' && c <> '&'
+    do
+      incr pos
     done;
-    Buffer.contents b
+    if !pos >= n || src.[!pos] <> '&' then String.sub src start (!pos - start)
+    else
+      let b = Buffer.create 64 in
+      Buffer.add_substring b src start (!pos - start);
+      while !pos < n && src.[!pos] <> stop && src.[!pos] <> '<' do
+        if src.[!pos] = '&' then entity b
+        else (
+          Buffer.add_char b src.[!pos];
+          incr pos)
+      done;
+      Buffer.contents b
   in
   let skip_misc () =
     let continue = ref true in

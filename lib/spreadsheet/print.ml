@@ -31,7 +31,7 @@ let add_cell b ~row (c : Ast.cell) =
   if c.abs_col then Buffer.add_char b '$';
   Buffer.add_string b (Ast.column_name c.col);
   if c.abs_row then Buffer.add_char b '$';
-  Buffer.add_string b (string_of_int row)
+  Buffer.add_string b (Ast.digits row)
 
 let add_sheet b = function
   | Some s ->

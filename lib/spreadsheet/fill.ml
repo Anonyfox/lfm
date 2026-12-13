@@ -2,25 +2,41 @@ open Lfm_base
 module W = Workbook
 module L = Layout
 
-type t = {
-  layout : L.t;
-  dataset : string;
-  inputs : (string * int * int, Value.t) Hashtbl.t;
-  book : Book.t;
-}
+module Key = Hashtbl.Make (struct
+  type t = string * int * int
 
-let content (ed : L.t) inputs sheet col row : Book.content =
-  match Hashtbl.find_opt inputs (sheet, col, row) with
-  | Some v -> Const v
-  | None -> (
-      match Hashtbl.find_opt ed.by_name sheet with
-      | None -> Empty
-      | Some l -> (
-          match Hashtbl.find_opt l.cells (col, row) with
-          | None -> Empty
-          | Some { formula = Some n; _ } -> Formula n
-          | Some { text = ""; _ } -> Empty
-          | Some sp -> Const (Value.Text sp.text)))
+  let equal (a, (b : int), (c : int)) (d, e, f) = b = e && c = f && String.equal a d
+
+  let hash (s, c, r) =
+    let h = Hashtbl.hash s + (r * 0x9E3779B1) + (c * 0x85EBCA77) in
+    h lxor (h lsr 16)
+end)
+
+type t = { layout : L.t; dataset : string; inputs : Value.t Key.t; book : Book.t }
+
+let content (ed : L.t) inputs =
+  (* Cells are read sheet by sheet: the last sheet found is kept. *)
+  let last = ref ("", None) in
+  let sheet_named name =
+    let n, l = !last in
+    if n == name then l
+    else
+      let l = Hashtbl.find_opt ed.by_name name in
+      last := (name, l);
+      l
+  in
+  fun sheet col row : Book.content ->
+    match Key.find_opt inputs (sheet, col, row) with
+    | Some v -> Const v
+    | None -> (
+        match sheet_named sheet with
+        | None -> Empty
+        | Some l -> (
+            match L.Cells.find_opt l.cells (col, row) with
+            | None -> Empty
+            | Some { formula = Some n; _ } -> Formula n
+            | Some { text = ""; _ } -> Empty
+            | Some sp -> Const (Value.Text sp.text)))
 
 let book_of (ed : L.t) content =
   (* A whole table column, as a placeholder names it, is kept from its first read. *)
@@ -55,7 +71,7 @@ let of_raw raw ~typ ~lang =
 let fix_data = "Give dates as 2026-10-01, amounts as numbers."
 
 let fill (ed : L.t) (w : W.t) name =
-  let inputs = Hashtbl.create 256 in
+  let inputs = Key.create 256 in
   let problems = ref [] in
   let report path message fix = problems := { W.path; message; fix } :: !problems in
   let data =
@@ -100,14 +116,14 @@ let fill (ed : L.t) (w : W.t) name =
                           "Remove the value; the formula computes it."
                       else
                         match of_raw (L.word ed (W.localized raw lang)) ~typ:col.ctype ~lang with
-                        | Ok v -> Hashtbl.replace inputs (l.name, c + 1, t.first + r) v
+                        | Ok v -> Key.replace inputs (l.name, c + 1, t.first + r) v
                         | Error m -> report at m fix_data))
                 row)
             rows
       | None ->
           List.iter
             (fun ((col, row) as p) ->
-              let sp = Hashtbl.find l.cells p in
+              let sp = L.Cells.find l.cells p in
               if sp.input then
                 let raw =
                   match List.assoc_opt sp.name data.dcells with
@@ -116,7 +132,7 @@ let fill (ed : L.t) (w : W.t) name =
                 in
                 if raw <> W.Null then
                   match of_raw (L.word ed (W.localized raw lang)) ~typ:sp.typ ~lang with
-                  | Ok v -> Hashtbl.replace inputs (l.name, col, row) v
+                  | Ok v -> Key.replace inputs (l.name, col, row) v
                   | Error m ->
                       report (Printf.sprintf "datasets.%s.cells.%s" name sp.name) m fix_data)
             l.order)
@@ -203,7 +219,7 @@ let compute b expect =
     (fun (l : L.sheet) ->
       List.iter
         (fun ((c, r) as p) ->
-          let sp = Hashtbl.find l.cells p in
+          let sp = L.Cells.find l.cells p in
           if sp.formula <> None then begin
             let v = Book.value b.book l.name c r in
             (match Book.cycle b.book with
@@ -232,7 +248,7 @@ let compute b expect =
     (fun (l : L.sheet) ->
       List.iter
         (fun ((c, r) as p) ->
-          let sp = Hashtbl.find l.cells p in
+          let sp = L.Cells.find l.cells p in
           if sp.formula <> None then
             match Book.unportable b.book l.name c r with
             | Some why when once ("portable " ^ sp.source) ->

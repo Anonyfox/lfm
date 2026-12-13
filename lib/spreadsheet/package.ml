@@ -96,7 +96,7 @@ let order_problems part (root : Xml.element) =
                    Printf.sprintf "%s: <%s> comes after what follows it in <%s>'s schema order."
                      part n (Xml.local e.name)
                    :: !out;
-               max r last)
+               Int.max r last)
          (-1) (Xml.elements e))
   in
   let rec walk parent (e : Xml.element) =
@@ -177,6 +177,8 @@ let sheets_named text =
   List.rev !out
 
 (* A newer function named without its _xlfn. prefix, outside text: Excel shows #NAME?. *)
+let prefixed = List.filter (fun f -> Fn.prefix f <> "") Fn.all
+
 let unprefixed text =
   let up = String.uppercase_ascii text in
   List.filter_map
@@ -204,7 +206,7 @@ let unprefixed text =
               else Some (Fn.name f)
         in
         scan 0)
-    Fn.all
+    prefixed
 
 let bad_sheet_char c = String.contains ":\\/?*[]" c
 
@@ -558,10 +560,10 @@ let check parts =
                           if col <= !last_col then
                             bad "%s: cells are out of order at %s." label ref_;
                           last_col := col;
-                          min_c := min !min_c col;
-                          max_c := max !max_c col;
-                          min_r := min !min_r cr;
-                          max_r := max !max_r cr
+                          min_c := Int.min !min_c col;
+                          max_c := Int.max !max_c col;
+                          min_r := Int.min !min_r cr;
+                          max_r := Int.max !max_r cr
                       | None -> bad "%s: a cell's reference %s is not one." label (Text.quote ref_));
                       (match Option.bind (Xml.attr c "s") int_of_string_opt with
                       | Some s when s < 0 || s >= cell_xfs ->

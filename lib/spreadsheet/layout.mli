@@ -5,6 +5,9 @@
     a named cell (a defined name when Excel can define it), [[@word]] the edition's word. Defects
     are collected, never fatal, so one compile reports them all. *)
 
+module Cells : Hashtbl.S with type key = int * int
+(** Cells by (column, row), from 1. *)
+
 type mark = {
   op : string;  (** ["<"], [">="] … for a value rule; [""] for a formula. *)
   value : float;
@@ -47,7 +50,7 @@ type sheet = {
   name : string;
   kind : string;
   hidden : bool;
-  cells : (int * int, spec) Hashtbl.t;  (** By (column, row), from 1. *)
+  cells : spec Cells.t;
   order : (int * int) list;  (** Positions in the order they were placed. *)
   widths : (int * float) list;  (** Column widths in characters, by column, ascending. *)
   freeze : int;  (** Rows frozen at the top. *)

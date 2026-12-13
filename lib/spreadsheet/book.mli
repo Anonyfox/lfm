@@ -18,6 +18,13 @@ val create :
     the ranges a running total reads once per row are not held; [keep sheet c1 r1 c2 r2] keeps one
     from its first (a whole table column, which formulas read again). TODAY() is [today]. *)
 
+val derive :
+  t -> dirty:(string -> int -> int -> int -> int -> bool) -> (string -> int -> int -> content) -> t
+(** A book of the same sheets with other content: [dirty sheet c1 r1 c2 r2] says whether an area
+    holds a cell whose content changed, or depends on one; any other area is read from the first
+    book, computed once for both. What trying a change in one input costs is then the cells it
+    reaches, not the workbook. *)
+
 val value : t -> string -> int -> int -> Value.t
 (** [value book sheet col row]: what the cell shows, computing it and what it reads if needed. A
     formula landing on an empty cell is 0; a cell in a cycle is [#REF!]. *)

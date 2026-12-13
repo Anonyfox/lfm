@@ -1,6 +1,17 @@
 open Lfm_base
 module W = Workbook
 
+module Cells = Hashtbl.Make (struct
+  type t = int * int
+
+  let equal ((a : int), (b : int)) (c, d) = a = c && b = d
+
+  (* Mixed, so a column's cells do not share the table's low bits. *)
+  let hash (c, r) =
+    let h = (r * 0x9E3779B1) + (c * 0x85EBCA77) in
+    h lxor (h lsr 16)
+end)
+
 type mark = { op : string; value : float; cond : Ast.t option; mstyle : string }
 
 type spec = {
@@ -38,7 +49,7 @@ type sheet = {
   name : string;
   kind : string;
   hidden : bool;
-  cells : (int * int, spec) Hashtbl.t;
+  cells : spec Cells.t;
   order : (int * int) list;
   widths : (int * float) list;
   freeze : int;
@@ -327,11 +338,11 @@ let make ~now (w : W.t) (e : W.edition) =
       (fun i (s : W.sheet) ->
         let path = Printf.sprintf "sheets[%d]" i in
         let name = W.text_in s.name lang in
-        let cells = Hashtbl.create (max 16 (List.length s.cells + List.length s.lines)) in
+        let cells = Cells.create (max 16 (List.length s.cells + List.length s.lines)) in
         let order = ref [] in
         let put p sp =
-          if not (Hashtbl.mem cells p) then order := p :: !order;
-          Hashtbl.replace cells p sp
+          if not (Cells.mem cells p) then order := p :: !order;
+          Cells.replace cells p sp
         in
         let table =
           if s.kind = "table" then Some { columns = s.columns; first = 2; last = 1 + s.rows }
@@ -395,7 +406,7 @@ let make ~now (w : W.t) (e : W.edition) =
                         }
                       else sp
                     in
-                    if Hashtbl.mem cells p then
+                    if Cells.mem cells p then
                       report (cp ^ ".at")
                         (Printf.sprintf "Two cells sit at %s." cell.pos)
                         "Give each cell its own position.";
@@ -521,7 +532,7 @@ let make ~now (w : W.t) (e : W.edition) =
 
 let formula_count ed =
   List.fold_left
-    (fun n s -> Hashtbl.fold (fun _ sp n -> if sp.formula <> None then n + 1 else n) s.cells n)
+    (fun n s -> Cells.fold (fun _ sp n -> if sp.formula <> None then n + 1 else n) s.cells n)
     0 ed.sheets
 
 let%test "dates: the calendar's days only" =

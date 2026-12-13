@@ -9,9 +9,13 @@
   lfm_concept
   lfm_site
   lfm_deliver
+  lfm_native
+  lfm_par
   fennec_hunt_prop
   lfm_testkit)
  (inline_tests
-  (backend fennec_hunt_runner))
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files_rec testdata/**)))
  (preprocess
   (pps fennec_hunt_ppx)))

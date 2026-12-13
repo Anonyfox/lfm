@@ -248,32 +248,38 @@ let styles pal ~money ~date keys =
 
 (* ── Shared strings, in order of first use ── *)
 
-type sst = { table : (string, int) Hashtbl.t; mutable order : string list; mutable count : int }
+module Strings = Hashtbl.Make (String)
 
-let sst () = { table = Hashtbl.create 256; order = []; count = 0 }
+type sst = { table : int Strings.t; mutable order : string list; mutable count : int }
+
+let sst () = { table = Strings.create 256; order = []; count = 0 }
 
 let string_id s text =
   s.count <- s.count + 1;
-  match Hashtbl.find_opt s.table text with
+  match Strings.find_opt s.table text with
   | Some i -> i
   | None ->
-      let i = Hashtbl.length s.table in
-      Hashtbl.replace s.table text i;
+      let i = Strings.length s.table in
+      Strings.replace s.table text i;
       s.order <- text :: s.order;
       i
+
+(* A text as <t>, keeping its outer spaces when it has them. *)
+let t_element t =
+  let space = t <> "" && (Text.is_space t.[0] || Text.is_space t.[String.length t - 1]) in
+  (if space then {|<t xml:space="preserve">|} else "<t>") ^ Xml.excel_text t ^ "</t>"
 
 let sst_xml s =
   let b = Buffer.create 4096 in
   Buffer.add_string b decl;
   Buffer.add_string b
     (Printf.sprintf {|<sst xmlns="%s" count="%d" uniqueCount="%d">|} ns_main s.count
-       (Hashtbl.length s.table));
+       (Strings.length s.table));
   List.iter
     (fun t ->
-      let space = t <> "" && (Text.is_space t.[0] || Text.is_space t.[String.length t - 1]) in
-      Buffer.add_string b (if space then {|<si><t xml:space="preserve">|} else "<si><t>");
-      Buffer.add_string b (Xml.excel_text t);
-      Buffer.add_string b "</t></si>")
+      Buffer.add_string b "<si>";
+      Buffer.add_string b (t_element t);
+      Buffer.add_string b "</si>")
     (List.rev s.order);
   Buffer.add_string b "</sst>";
   Buffer.contents b
@@ -281,7 +287,7 @@ let sst_xml s =
 (* ── Numbers as the file stores them: the shortest decimal that reads back exactly ── *)
 
 let number f =
-  if Float.is_integer f && Float.abs f < 1e15 then Printf.sprintf "%.0f" f
+  if Float.is_integer f && Float.abs f < 1e15 then Ast.digits (int_of_float f)
   else Json.shortest_float f
 
 (* ── Charts ── *)
@@ -471,9 +477,13 @@ let write ~created pal (fill : Fill.t) =
   (* Every style the workbook uses, so ids are stable for the same input. *)
   let key (sp : L.spec) = (sp.typ, sp.style, sp.ruled) in
   let keys =
-    List.concat_map
-      (fun (l : L.sheet) -> Hashtbl.fold (fun _ sp acc -> key sp :: acc) l.cells [])
-      sheets
+    (* Specs are shared by a table column's rows: each looked at once. *)
+    let seen = Hashtbl.create 64 in
+    List.iter
+      (fun (l : L.sheet) ->
+        L.Cells.iter (fun _ (sp : L.spec) -> Hashtbl.replace seen (key sp) ()) l.cells)
+      sheets;
+    Hashtbl.fold (fun k () acc -> k :: acc) seen []
   in
   let money = Option.value ~default:"#,##0.00" (Locale.money_format ed.edition.currency) in
   let date = Locale.date_format ~language:ed.edition.language ~currency:ed.edition.currency in
@@ -514,16 +524,17 @@ let write ~created pal (fill : Fill.t) =
     in
     let positions =
       List.sort
-        (fun (c1, r1) (c2, r2) -> compare (r1, c1) (r2, c2))
-        (Hashtbl.fold (fun p _ acc -> p :: acc) l.cells [])
+        (fun ((c1 : int), (r1 : int)) (c2, r2) ->
+          if r1 <> r2 then Int.compare r1 r2 else Int.compare c1 c2)
+        (L.Cells.fold (fun p _ acc -> p :: acc) l.cells [])
     in
     let min_c = ref max_int and min_r = ref max_int and max_c = ref 0 and max_r = ref 0 in
     List.iter
       (fun (c, r) ->
-        min_c := min !min_c c;
-        min_r := min !min_r r;
-        max_c := max !max_c c;
-        max_r := max !max_r r)
+        min_c := Int.min !min_c c;
+        min_r := Int.min !min_r r;
+        max_c := Int.max !max_c c;
+        max_r := Int.max !max_r r)
       positions;
     let dimension =
       if positions = [] then "A1"
@@ -569,17 +580,39 @@ let write ~created pal (fill : Fill.t) =
     add "<sheetData>";
     let row = ref 0 in
     let merges = ref [] and comments = ref [] in
+    (* The hot loop: thousands of cells, so no Printf, one style lookup per shared spec. *)
+    let last_spec = ref None and last_style = ref 0 in
+    let columns = Array.init (!max_c + 1) (fun c -> if c = 0 then "" else Ast.column_name c) in
     List.iter
       (fun ((c, r) as p) ->
-        let sp = Hashtbl.find l.cells p in
+        let sp = L.Cells.find l.cells p in
+        let rs = Ast.digits r in
         if r <> !row then begin
           if !row > 0 then add "</row>";
-          add (Printf.sprintf {|<row r="%d">|} r);
+          add {|<row r="|};
+          add rs;
+          add {|">|};
           row := r
         end;
-        let cell = Ast.cell_name c r in
-        let s = style_of sp in
-        let open_c t = add (Printf.sprintf {|<c r="%s" s="%d"%s>|} cell s t) in
+        let s =
+          match !last_spec with
+          | Some x when x == sp -> !last_style
+          | _ ->
+              let s = style_of sp in
+              last_spec := Some sp;
+              last_style := s;
+              s
+        in
+        let open_c t =
+          add {|<c r="|};
+          add columns.(c);
+          add rs;
+          add {|" s="|};
+          add (Ast.digits s);
+          add "\"";
+          add t;
+          add ">"
+        in
         (match sp.formula with
         | Some n ->
             let v = Book.value fill.book l.name c r in
@@ -587,7 +620,7 @@ let write ~created pal (fill : Fill.t) =
             formulas :=
               {
                 sheet = l.name;
-                cell;
+                cell = columns.(c) ^ rs;
                 formula = text;
                 value = v;
                 volatile = Book.volatile fill.book l.name c r;
@@ -609,23 +642,36 @@ let write ~created pal (fill : Fill.t) =
             add cached;
             add "</v></c>"
         | None -> (
-            let input = if sp.input then Hashtbl.find_opt fill.inputs (l.name, c, r) else None in
+            let input = if sp.input then Fill.Key.find_opt fill.inputs (l.name, c, r) else None in
             match input with
             | Some (Value.Number f) ->
                 open_c "";
-                add ("<v>" ^ number f ^ "</v></c>")
+                add "<v>";
+                add (number f);
+                add "</v></c>"
             | Some (Text t) ->
                 open_c {| t="s"|};
-                add (Printf.sprintf "<v>%d</v></c>" (string_id strings t))
+                add "<v>";
+                add (Ast.digits (string_id strings t));
+                add "</v></c>"
             | Some (Logical x) ->
                 open_c {| t="b"|};
                 add (if x then "<v>1</v></c>" else "<v>0</v></c>")
             | _ ->
-                if sp.text <> "" && not sp.input then (
+                if sp.text <> "" then (
                   open_c {| t="s"|};
-                  add (Printf.sprintf "<v>%d</v></c>" (string_id strings sp.text)))
-                else add (Printf.sprintf {|<c r="%s" s="%d"/>|} cell s)));
-        if sp.merge > 0 then merges := (cell ^ ":" ^ Ast.cell_name (c + sp.merge) r) :: !merges;
+                  add "<v>";
+                  add (Ast.digits (string_id strings sp.text));
+                  add "</v></c>")
+                else (
+                  add {|<c r="|};
+                  add columns.(c);
+                  add rs;
+                  add {|" s="|};
+                  add (Ast.digits s);
+                  add {|"/>|})));
+        if sp.merge > 0 then
+          merges := (Ast.cell_name c r ^ ":" ^ Ast.cell_name (c + sp.merge) r) :: !merges;
         if sp.note <> "" && sp.style = "heading" then comments := (c, r, sp.note) :: !comments)
       positions;
     if !row > 0 then add "</row>";
@@ -644,10 +690,10 @@ let write ~created pal (fill : Fill.t) =
               let col = Ast.column_name (c + 1) in
               ( Printf.sprintf "%s%d:%s%d" col t.first col t.last,
                 t.first,
-                Hashtbl.find l.cells (c + 1, t.first) ))
+                L.Cells.find l.cells (c + 1, t.first) ))
             t.columns
       | None ->
-          List.map (fun ((c, r) as p) -> (Ast.cell_name c r, r, Hashtbl.find l.cells p)) positions
+          List.map (fun ((c, r) as p) -> (Ast.cell_name c r, r, L.Cells.find l.cells p)) positions
     in
     let priority = ref 0 in
     List.iter
@@ -818,9 +864,8 @@ let write ~created pal (fill : Fill.t) =
       List.iter
         (fun (c, r, note) ->
           Buffer.add_string x
-            (Printf.sprintf
-               {|<comment ref="%s" authorId="0"><text><t xml:space="preserve">%s</t></text></comment>|}
-               (Ast.cell_name c r) (Xml.excel_text note)))
+            (Printf.sprintf {|<comment ref="%s" authorId="0"><text>%s</text></comment>|}
+               (Ast.cell_name c r) (t_element note)))
         cs;
       Buffer.add_string x "</commentList></comments>";
       part (Printf.sprintf "xl/comments%d.xml" n) (Buffer.contents x);
@@ -1008,4 +1053,4 @@ let write ~created pal (fill : Fill.t) =
   in
   { parts; formulas = List.rev !formulas }
 
-let zip t = Lfm_deliver.Zip.ordered t.parts
+let zip t = Lfm_base.Zip.ordered t.parts

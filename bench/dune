@@ -44,3 +44,11 @@
  (name sheet_loop)
  (modules sheet_loop)
  (libraries lfm_spreadsheet unix))
+
+; A spreadsheet deliverable checked, written and verified in process, for the spec's budgets and the
+; corpus measurements.
+
+(executables
+ (names sheet_build sheet_stages)
+ (modules sheet_build sheet_stages)
+ (libraries lfm_spreadsheet lfm_base lfm_par unix))
