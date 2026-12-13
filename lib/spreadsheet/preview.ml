@@ -198,7 +198,7 @@ let chart_svg (pal : Xlsx.palette) (f : Fill.t) (l : L.sheet) (ch : L.chart) ~w 
   Buffer.contents b
 
 (* The rows a sheet shows: a table's filled rows and three after them, others to their last cell. *)
-let rows_of (f : Fill.t) (l : L.sheet) =
+let rows (f : Fill.t) (l : L.sheet) =
   match l.table with
   | Some t ->
       (* Prepared rows hold formulas, whose results show; a row counts as filled by its inputs. *)
@@ -227,7 +227,7 @@ let sheet ?(max_rows = 60) pal (f : Fill.t) (l : L.sheet) =
         max m (fst p + sp.merge))
       1 l.order
   in
-  let rows = min max_rows (rows_of f l) in
+  let rows = min max_rows (rows f l) in
   (* Where each chart sits: at its anchor cell, as the file places it. *)
   let x_of c =
     let rec go acc k = if k >= c then acc else go (acc + width k) (k + 1) in

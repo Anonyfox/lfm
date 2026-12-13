@@ -22,9 +22,17 @@ val max_bytes : int
 (** 1 MiB: what shops take without shrinking. *)
 
 val plan :
-  palette:Xlsx.palette -> formulas:int -> editions:Workbook.edition list -> Fill.t -> plan list
+  ?cover:string ->
+  palette:Xlsx.palette ->
+  formulas:int ->
+  editions:Workbook.edition list ->
+  Fill.t ->
+  plan list
 (** The images of an edition filled with its example, captions in its language; [formulas] and
-    [editions] for the works-with image. *)
+    [editions] for the works-with image. The first shows the strongest view: the sheet [cover] names
+    (workbook.json's [cover]), else a report with a chart, else the sheet the example fills most.
+    Each window fills its frame, scaled up as well as down, cut to the rows that stay legible in a
+    shop's thumbnail. *)
 
 val paint : plan list -> (image list, string) result
 (** Every plan painted, those painted before in this process taken from memory. *)

@@ -85,6 +85,8 @@ type t = {
   today : string;
   words : (string * text) list;
   sheets : sheet list;
+  cover : string;
+      (** The sheet key the first listing image shows; [""]: lfm picks the strongest view. *)
   datasets : (string * dataset) list;  (** In source order. *)
   expect : (string * (string * raw) list) list;  (** dataset -> cell -> value *)
 }

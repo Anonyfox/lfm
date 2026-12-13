@@ -76,6 +76,7 @@ type t = {
   today : string;
   words : (string * text) list;
   sheets : sheet list;
+  cover : string;
   datasets : (string * dataset) list;
   expect : (string * (string * raw) list) list;
 }
@@ -333,7 +334,7 @@ let sheet_fields =
     "key"; "name"; "kind"; "hidden"; "lines"; "cells"; "columns"; "rows"; "seed"; "charts"; "widths";
   ]
 
-let workbook_fields = [ "editions"; "today"; "words"; "sheets"; "datasets"; "expect" ]
+let workbook_fields = [ "editions"; "today"; "words"; "sheets"; "cover"; "datasets"; "expect" ]
 
 (* A column's style follows from its formula, so a skill or a habit from cells that sets one is
    told so rather than handed the field list. *)
@@ -480,6 +481,7 @@ let read source =
           today = str r "today" (get m "today");
           words = map r "words" (fun p v -> text r p (Some v)) (get m "words");
           sheets = list r "sheets" (sheet r) (get m "sheets");
+          cover = str r "cover" (get m "cover");
           datasets = map r "datasets" (dataset r) (get m "datasets");
           expect =
             map r "expect"
@@ -700,6 +702,19 @@ let validate w =
             (Printf.sprintf "Sheet kind %s is unknown." (q s.kind))
             "Use guide, form, table or report.")
     w.sheets;
+  (if w.cover <> "" then
+     match List.find_opt (fun (s : sheet) -> s.key = w.cover) w.sheets with
+     | None ->
+         fail "cover"
+           (Printf.sprintf "cover %s names no sheet." (q w.cover))
+           ("Name the key of the sheet the first listing image shows: "
+           ^ String.concat ", " (List.map (fun (s : sheet) -> s.key) w.sheets)
+           ^ ".")
+     | Some s when s.hidden ->
+         fail "cover"
+           (Printf.sprintf "cover %s is a hidden sheet." (q w.cover))
+           "Pick a visible sheet: buyers see the cover first."
+     | Some _ -> ());
   List.iter
     (fun name ->
       if not (key_ok name) then
@@ -811,3 +826,18 @@ let%prop "the reader takes any input [budget 400ms: 200 random documents]" =
           ignore (validate w);
           true
       | Error _ -> true)
+
+let%test "cover names a visible sheet" =
+  let with_cover c =
+    Printf.sprintf
+      {|{"editions": [{"key": "en", "language": "en", "currency": "USD"}], "cover": "%s", "sheets": [{"key": "a", "name": "A", "kind": "guide", "lines": ["x"]}, {"key": "h", "name": "H", "kind": "guide", "hidden": true, "lines": ["x"]}]}|}
+      c
+  in
+  let problems c =
+    match read (with_cover c) with
+    | Ok (w, _) -> List.filter (fun p -> p.path = "cover") (validate w)
+    | Error _ -> [ { path = "read"; message = ""; fix = "" } ]
+  in
+  problems "a" = []
+  && (match problems "nope" with [ p ] -> Text.contains p.message "names no sheet" | _ -> false)
+  && match problems "h" with [ p ] -> Text.contains p.message "hidden" | _ -> false

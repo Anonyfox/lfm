@@ -188,8 +188,10 @@ The expected values were worked by hand from the rates in the notes: order 1041 
    of each tab whether the buyer knows in five seconds where to type and what the answer is.
 4. Look at the start guide PDF beside the files: `lfm tools shot <the pdf> -o sheets/`.
 5. Sold in shops, lfm paints up to [[.Spreadsheet.MaxImages]] listing images from the filled
-   example into the package's `images/`: the report tab first, every tab, each tab, what it works
-   with. They show the real file, as Etsy requires. Look at each one.
+   example into the package's `images/`: the strongest view first (a report with a chart, else the
+   tab the example fills most), every tab, each tab, what it works with. The first is the shop's
+   thumbnail: when another tab sells the job better, name its key as `"cover"` at the top of
+   workbook.json. They show the real file, as Etsy requires. Look at each one.
 
 Repeat until no error remains and the review finds nothing you would rework.
 

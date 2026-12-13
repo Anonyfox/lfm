@@ -22,7 +22,7 @@ let doc (pal : Xlsx.palette) body =
 html,body{margin:0;width:%dpx;height:%dpx;overflow:hidden}
 body{display:flex;align-items:center;justify-content:center;font:700 28px/1.3 "lfm sans",Arial,Helvetica,sans-serif;color:#1F2328;background:radial-gradient(circle at 50%% 35%%,#fff 0,%s 80%%)}
 .window{background:#fff;border-radius:14px;box-shadow:0 4px 10px rgba(0,0,0,.12),0 24px 60px rgba(0,0,0,.16);overflow:hidden}
-.bar{display:flex;gap:4px;padding:10px 14px 0;background:#F3F4F6;border-bottom:1px solid #E3E5E8;font:13px/1.2 "lfm sans",Arial,Helvetica,sans-serif;color:#374151}
+.bar{box-sizing:border-box;height:38px;overflow:hidden;display:flex;gap:4px;padding:10px 14px 0;background:#F3F4F6;border-bottom:1px solid #E3E5E8;font:13px/1.2 "lfm sans",Arial,Helvetica,sans-serif;color:#374151}
 .bar span{padding:6px 12px;border-radius:6px 6px 0 0;background:#E5E7EB;white-space:nowrap}
 .bar span.on{background:#fff;font-weight:700}
 .fit{overflow:hidden}
@@ -31,7 +31,8 @@ body{display:flex;align-items:center;justify-content:center;font:700 28px/1.3 "l
 .cap{font-size:30px;text-align:center}
 .tiles{display:grid;gap:26px}
 .tile{background:#fff;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.14);overflow:hidden;display:flex;flex-direction:column}
-.tile .fit{flex:1;padding:8px}
+.tile>.fit{margin:8px auto}
+.tile b{margin-top:auto}
 .tile b{padding:8px 12px;font-size:18px;border-top:1px solid #E3E5E8}
 .works{display:flex;gap:32px;font-size:30px}
 .works div{display:flex;align-items:center;gap:12px;background:#fff;border-radius:14px;padding:26px 30px;box-shadow:0 10px 28px rgba(0,0,0,.12);white-space:nowrap}
@@ -39,20 +40,28 @@ body{display:flex;align-items:center;justify-content:center;font:700 28px/1.3 "l
 %s%s</style></head><body>%s</body></html>|}
     width height (Xlsx.mix pal.accent 0.88) Face.linked_css (Preview.css pal) body
 
-(* A grid scaled to fit a box, at most [most]: the transform leaves its layout box alone, so the
-   frame around it takes the scaled size. *)
-let fit ~w ~h ~most (g : Preview.grid) =
+(* A grid scaled to fit a box, at most [most], centred in it when [center]: the transform leaves its
+   layout box alone, so the frame around it takes the scaled size. *)
+let fit ?(center = false) ~w ~h ~most (g : Preview.grid) =
   let s =
     Float.min most
       (Float.min (float_of_int w /. float_of_int g.width) (float_of_int h /. float_of_int g.height))
   in
   Printf.sprintf
-    {|<div class="fit" style="width:%dpx;height:%dpx"><div style="width:%dpx;height:%dpx;transform:scale(%.4f)">%s</div></div>|}
+    {|<div class="fit" style="width:%dpx;height:%dpx%s"><div style="width:%dpx;height:%dpx;transform:scale(%.4f)">%s</div></div>|}
     (int_of_float (Float.round (float_of_int g.width *. s)))
     (int_of_float (Float.round (float_of_int g.height *. s)))
+    (if center then ";margin:auto" else "")
     g.width g.height s g.html
 
-let window pal (f : Fill.t) (visible : L.sheet list) (on : L.sheet) ~h ~most =
+(* The app window around a sheet: its tab bar and grid laid out at their own size, then scaled as one
+   to fill the box: up to [most_scale], so a short sheet fills the frame rather than a fifth of it,
+   and down to fit a wide one. A long sheet is cut to the rows that stay legible at [legible]: its
+   text at least that many times its size, so it reads in a shop's thumbnail. *)
+let bar_px = 38
+let most_scale = 3.2
+
+let window pal (f : Fill.t) (visible : L.sheet list) (on : L.sheet) ~w ~h ~legible =
   let bar =
     String.concat ""
       (List.map
@@ -60,18 +69,56 @@ let window pal (f : Fill.t) (visible : L.sheet list) (on : L.sheet) ~h ~most =
            Printf.sprintf "<span%s>%s</span>" (if l == on then {| class="on"|} else "") (esc l.name))
          visible)
   in
-  Printf.sprintf {|<div class="window"><div class="bar">%s</div>%s</div>|} bar
-    (fit ~w:1380 ~h ~most (Preview.sheet ~max_rows:30 pal f on))
+  let max_rows =
+    max 3 (((int_of_float (float_of_int h /. legible) - bar_px - 1) / Preview.row_px) - 1)
+  in
+  let g = Preview.sheet ~max_rows pal f on in
+  let gh = g.height + bar_px in
+  let s =
+    Float.min most_scale
+      (Float.min (float_of_int w /. float_of_int g.width) (float_of_int h /. float_of_int gh))
+  in
+  let px x = int_of_float (Float.round (float_of_int x *. s)) in
+  Printf.sprintf
+    {|<div class="window" style="width:%dpx;height:%dpx"><div style="width:%dpx;height:%dpx;transform-origin:0 0;transform:scale(%.4f)"><div class="bar">%s</div>%s</div></div>|}
+    (px g.width) (px gh) g.width gh s bar g.html
 
-let plan ~palette:pal ~formulas ~editions (f : Fill.t) =
+(* How much of a sheet the example fills: the cells it shows with a value or a label. *)
+let filled (f : Fill.t) (l : L.sheet) =
+  let rows = Preview.rows f l in
+  List.fold_left
+    (fun n (c, r) ->
+      if r > rows then n
+      else
+        let sp = L.Cells.find l.cells (c, r) in
+        if sp.text <> "" && not sp.input then n + 1
+        else match Fill.value f l c r with Value.Blank | Value.Text "" -> n | _ -> n + 1)
+    0 l.order
+
+(* The first image, the shop's thumbnail, shows the strongest view: the sheet workbook.json names
+   as its cover; else a report with a chart, the answer drawn; else the sheet the example fills
+   most; else the last tab. *)
+let cover ?(key = "") (f : Fill.t) (visible : L.sheet list) =
+  let named = List.find_opt (fun (l : L.sheet) -> key <> "" && l.key = key) visible in
+  let charted = List.find_opt (fun (l : L.sheet) -> l.kind = "report" && l.charts <> []) visible in
+  let fullest =
+    List.fold_left
+      (fun best (l : L.sheet) ->
+        if l.kind = "guide" then best
+        else
+          let n = filled f l in
+          match best with Some (_, m) when m >= n -> best | _ -> Some (l, n))
+      None visible
+    |> Option.map fst
+  in
+  match (named, charted, fullest) with
+  | Some l, _, _ | None, Some l, _ | None, None, Some l -> Some l
+  | None, None, None -> ( match List.rev visible with l :: _ -> Some l | [] -> None)
+
+let plan ?cover:key ~palette:pal ~formulas ~editions (f : Fill.t) =
   let w = Wording.for_lang f.layout.edition.language in
   let visible = List.filter (fun (l : L.sheet) -> not l.hidden) f.layout.sheets in
-  let report =
-    match List.find_opt (fun (l : L.sheet) -> l.kind = "report") visible with
-    | Some l -> Some l
-    | None -> ( match List.rev visible with l :: _ -> Some l | [] -> None)
-  in
-  match report with
+  match cover ?key f visible with
   | None -> []
   | Some report ->
       let slug (l : L.sheet) = Lfm_base.Slug.make ~max:40 ~fallback:"sheet" l.name in
@@ -79,15 +126,15 @@ let plan ~palette:pal ~formulas ~editions (f : Fill.t) =
       let first =
         {
           file = "01-" ^ slug report ^ ".jpg";
-          html = doc (window pal f visible report ~h:1000 ~most:1.15);
+          html = doc (window pal f visible report ~w:1380 ~h:1010 ~legible:1.6);
         }
       in
       let shown = List.filteri (fun i _ -> i < 16) visible in
       let n = List.length shown in
-      let cols = if n <= 3 then max 1 n else if n <= 6 then 3 else 4 in
+      let cols = if n <= 3 then max 1 n else if n = 4 then 2 else if n <= 6 then 3 else 4 in
       let rows = (n + cols - 1) / cols in
-      let tile_w = min 420 ((1400 - ((cols - 1) * 26)) / cols) in
-      let tile_h = min 270 ((930 - ((rows - 1) * 26)) / rows) in
+      let tile_w = min 680 ((1420 - ((cols - 1) * 26)) / cols) in
+      let tile_h = min 470 ((960 - ((rows - 1) * 26)) / rows) in
       let tiles =
         {
           file = "02-tabs.jpg";
@@ -101,8 +148,8 @@ let plan ~palette:pal ~formulas ~editions (f : Fill.t) =
                     (List.map
                        (fun (l : L.sheet) ->
                          Printf.sprintf {|<div class="tile">%s<b>%s</b></div>|}
-                           (fit ~w:(tile_w - 16) ~h:100000 ~most:0.42
-                              (Preview.sheet ~max_rows:20 pal f l))
+                           (fit ~center:true ~w:(tile_w - 16) ~h:(tile_h - 60) ~most:1.
+                              (Preview.sheet ~max_rows:16 pal f l))
                            (esc l.name))
                        shown)));
         }
@@ -116,7 +163,7 @@ let plan ~palette:pal ~formulas ~editions (f : Fill.t) =
               html =
                 doc
                   (Printf.sprintf {|<div class="col">%s<div class="cap">%s</div></div>|}
-                     (window pal f visible l ~h:900 ~most:1.)
+                     (window pal f visible l ~w:1380 ~h:930 ~legible:1.5)
                      (esc l.name));
             })
       in
@@ -272,6 +319,70 @@ let%test
   && Lfm_base.Text.contains (List.hd ps).html "$3,200.00"
   (* Drawn from lfm's own faces only: no character a machine's fonts would have to supply. *)
   && List.for_all (fun p -> not (Lfm_base.Text.contains p.html "\xe2\x9c\x93")) ps
+
+(* A workbook like the Codex trial's (2026-12-13): a short report without a chart, the work in two
+   tables. Its first image was the three-row report, a fifth of the frame. *)
+let%fixture trial ?(cover = "") () =
+  let json =
+    Printf.sprintf
+      {|{"editions": [{"key": "en", "language": "en", "currency": "USD"}], %s
+ "sheets": [
+  {"key": "start", "name": "Start", "kind": "guide", "lines": ["# Payday", "1. Type the paydays."]},
+  {"key": "pay", "name": "Paydays", "kind": "table", "rows": 50, "columns": [
+    {"key": "day", "title": "Payday", "type": "date"}, {"key": "a", "title": "Net", "type": "money"},
+    {"key": "left", "title": "Left", "type": "money", "formula": "=IF([.day]=\"\",\"\",[.a]-10)"}]},
+  {"key": "bills", "name": "Bills", "kind": "table", "rows": 50, "columns": [
+    {"key": "due", "title": "Due", "type": "date"}, {"key": "amount", "title": "Amount", "type": "money"}]},
+  {"key": "check", "name": "Check", "kind": "report", "widths": [2, 20, 10], "cells": [
+    {"at": "B2", "text": "Short", "style": "label"}, {"at": "C2", "name": "short", "type": "number", "formula": "=COUNTIF([pay.left],\"<0\")"}]}],
+ "datasets": {"example": {"tables": {
+   "pay": [{"day": "2027-01-15", "a": 1150}, {"day": "2027-01-29", "a": 900}, {"day": "2027-02-15", "a": 1000}],
+   "bills": [{"due": "2027-01-18", "amount": 350}]}}}}|}
+      (if cover = "" then "" else Printf.sprintf {|"cover": "%s",|} cover)
+  in
+  match Workbook.read json with
+  | Ok (w, _) ->
+      let ed, _ = Layout.make ~now:46000 w (List.hd w.editions) in
+      let f, _ = Fill.fill ed w Workbook.example in
+      (w, plan ~cover:w.cover ~palette:(Xlsx.palette "") ~formulas:3 ~editions:w.editions f)
+  | Error _ -> failwith "trial workbook"
+
+(* The window's laid-out width and height, from its style. *)
+let%fixture window_size html =
+  let lead = {|<div class="window" style="width:|} in
+  match Lfm_base.Text.find html lead with
+  | None -> (0, 0)
+  | Some i ->
+      Scanf.sscanf
+        (String.sub html (i + String.length lead) 40)
+        "%dpx;height:%dpx"
+        (fun w h -> (w, h))
+
+let%test
+    "the first image is the strongest view: a named cover, else a report with a chart, else the \
+     sheet the example fills most" =
+  let files ps = List.map (fun p -> p.file) ps in
+  let _, ps = trial () and w, named = trial ~cover:"check" () in
+  w.cover = "check"
+  && files ps
+     = [ "01-paydays.jpg"; "02-tabs.jpg"; "03-bills.jpg"; "04-check.jpg"; "05-works-with.jpg" ]
+  && files named
+     = [ "01-check.jpg"; "02-tabs.jpg"; "03-paydays.jpg"; "04-bills.jpg"; "05-works-with.jpg" ]
+  && List.hd (files (plans ())) = "01-dashboard.jpg"
+
+let%test "every sheet's window fills its frame, scaled up as well as down" =
+  let _, ps = trial ~cover:"check" () in
+  List.for_all
+    (fun p ->
+      if not (Lfm_base.Text.contains p.html {|class="window"|}) then true
+      else
+        let w, h = window_size p.html in
+
+        (* Two thirds of the frame's width (1380) or height (about 1000) at least, or as large as
+           a window grows; never past the frame. *)
+        let at_most = Lfm_base.Text.contains p.html (Printf.sprintf "scale(%.4f)" most_scale) in
+        (w >= 920 || h >= 700 || at_most) && w <= 1381 && h <= 1011)
+    (ps @ plans ())
 
 (* JPEG dimensions from the SOF0 or SOF2 marker. *)
 let%fixture jpeg_size s =
