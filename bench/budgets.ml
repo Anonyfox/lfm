@@ -244,6 +244,81 @@ let book_writing = book ~written:18 ()
 let guide_writing = book ~kind:"nonfiction" ~written:18 ()
 let book_whole = book ~written:20 ()
 
+(* A generated spreadsheet (rewrite/spreadsheet.md 9): a seller's sales log of 1,000 prepared rows
+   with three computed columns, a settings form and a summary report, in two editions (en USD, de
+   EUR): about 3,000 formulas an edition. Each compile reads it, computes every formula blank and
+   with the example, writes four .xlsx files, re-reads them, has Formualizer recompute them and
+   libxml2 validate them against the schemas, and prints both start guides. Sold on its page, so no
+   listing images are painted (those are memoized by content and measured in rewrite/spreadsheet.md
+   7.1). *)
+let sheet =
+  let dir = temp "sheet" in
+  let write f s =
+    let p = Filename.concat dir f in
+    let rec mk d =
+      if not (Sys.file_exists d) then (
+        mk (Filename.dirname d);
+        Sys.mkdir d 0o755)
+    in
+    mk (Filename.dirname p);
+    Out_channel.with_open_bin p (fun oc -> output_string oc s)
+  in
+  write "lfm.json"
+    {|{"title":"Sales log","description":"A sales log for a market stall.","language":"en","url":"https://example.dev/","deliverables":{"spreadsheet":{"path":"t4m8qz2vbx7kw9rn3hcd","version":"1"}}}|};
+  write "page.html" page_html;
+  write "deliverables/spreadsheet/concept.md"
+    "# Spreadsheet: Stall Sales Log\n\n\
+     ## Buyer\n\
+     Market stall sellers who want each weekend's takings, fees and profit in one place.\n\
+     - Not for: shops with a till system.\n\n\
+     ## Promise\n\
+     Log every sale and see takings, card fees and profit per day.\n\n\
+     ## Tabs\n\
+     | Tab | Job |\n\
+     | --- | --- |\n\
+     | start | explains the two steps to start |\n\
+     | settings | sets the card fee and the pitch fee |\n\
+     | sales | holds every sale, one row each |\n\
+     | summary | shows takings, fees and profit |\n\n\
+     ## Look\n\
+     Accent: #2F5D50\n";
+  (* The texts hold no quote or backslash; JSON takes their UTF-8 as it is. *)
+  let t en de = Printf.sprintf {|{"en":"%s","de":"%s"}|} en de in
+  let rows =
+    String.concat ","
+      (List.init 12 (fun k ->
+           Printf.sprintf {|{"date":"2026-10-%02d","item":"Jar %d","qty":%d,"price":%d.5}|} (k + 1)
+             (k + 1)
+             ((k mod 4) + 1)
+             ((k mod 3) + 4)))
+  in
+  write "deliverables/spreadsheet/workbook.json"
+    (String.concat ""
+       [
+         {|{"editions":[{"key":"en","language":"en","currency":"USD"},{"key":"de","language":"de","currency":"EUR"}],"today":"2026-10-19","sheets":[|};
+         Printf.sprintf {|{"key":"start","name":%s,"kind":"guide","lines":[%s,%s,%s]},|}
+           (t "Start Here" "Start")
+           (t "# Stall Sales Log" "# Marktstand-Verkäufe")
+           (t "1. Settings: enter your card fee and pitch fee."
+              "1. Einstellungen: Kartengebühr und Standgebühr eintragen.")
+           (t "2. Sales: add every sale as you make it." "2. Verkäufe: jeden Verkauf eintragen.");
+         Printf.sprintf
+           {|{"key":"settings","name":%s,"kind":"form","cells":[{"name":"card_fee","label":%s,"type":"percent","value":0.0175},{"name":"pitch","label":%s,"type":"money","value":40}]},|}
+           (t "Settings" "Einstellungen") (t "Card fee" "Kartengebühr")
+           (t "Pitch fee" "Standgebühr");
+         Printf.sprintf
+           {|{"key":"sales","name":%s,"kind":"table","rows":1000,"columns":[{"key":"date","title":%s,"type":"date"},{"key":"item","title":%s,"type":"text"},{"key":"qty","title":%s,"type":"number"},{"key":"price","title":%s,"type":"money"},{"key":"net","title":%s,"type":"money","formula":"=IF([.qty]=\"\",\"\",[.qty]*[.price])"},{"key":"fee","title":%s,"type":"money","formula":"=IF([.net]=\"\",\"\",ROUND([.net]*[card_fee],2))"},{"key":"profit","title":%s,"type":"money","formula":"=IF([.net]=\"\",\"\",[.net]-[.fee])"}]},|}
+           (t "Sales" "Verkäufe") (t "Date" "Datum") (t "Item" "Artikel") (t "Qty" "Menge")
+           (t "Price" "Preis") (t "Takings" "Umsatz") (t "Card fee" "Gebühr") (t "Profit" "Gewinn");
+         Printf.sprintf
+           {|{"key":"summary","name":%s,"kind":"report","widths":[2,28,16],"cells":[{"at":"B2","text":%s,"style":"label"},{"at":"C2","name":"takings","type":"money","formula":"=SUM([sales.net])"},{"at":"B3","text":%s,"style":"label"},{"at":"C3","name":"fees","type":"money","formula":"=SUM([sales.fee])+[pitch]"},{"at":"B4","text":%s,"style":"label"},{"at":"C4","name":"profit","type":"money","style":"total","formula":"=[takings]-[fees]"},{"at":"B5","text":%s,"style":"label"},{"at":"C5","name":"margin","type":"percent","formula":"=IF([takings]=0,0,[profit]/[takings])"}]}],|}
+           (t "Summary" "Übersicht") (t "Takings" "Umsatz") (t "Fees" "Gebühren")
+           (t "Profit" "Gewinn") (t "Margin" "Marge");
+         Printf.sprintf {|"datasets":{"example":{"tables":{"sales":[%s]}}},|} rows;
+         {|"expect":{"empty":{"takings":0,"fees":40,"profit":-40}}}|};
+       ]);
+  dir
+
 (* Cold, as C1 measures: no persistent cache and no previous output before each run. *)
 let cold dir out () =
   rm_rf (Filename.concat dir ".lfm");
@@ -276,6 +351,14 @@ let budgets =
       [ "compile"; book_whole ],
       2000.,
       cold book_whole "output" );
+    (* spreadsheet.md 9: 3,000 formulas evaluated, written and checked within 30 ms, 60 ms with
+       Formualizer and libxml2 (in process, warm: 23 and 49 ms for these two editions). A fresh
+       process also compiles the xlsx schema set once (about 70 ms, spreadsheet.md 6.5) and
+       compiles the page (50 ms budget): 60 + 70 + 50. *)
+    ( "compile a spreadsheet: 3,000 formulas, two editions",
+      [ "compile"; sheet ],
+      180.,
+      cold sheet "output" );
   ]
 
 (* One measurement: warm-up runs, then the median of many, each after [before] (outside the time). *)
@@ -302,7 +385,8 @@ let () =
   let keep = Sys.getenv_opt "LFM_BENCH_KEEP" = Some "1" in
   at_exit (fun () ->
       if keep then Printf.printf "  site kept at %s\n%!" site150
-      else List.iter rm_rf [ site150; page1; binder; book_writing; guide_writing; book_whole ]);
+      else
+        List.iter rm_rf [ site150; page1; binder; book_writing; guide_writing; book_whole; sheet ]);
   (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
      in the log next to the numbers it inflates. *)
   let floor = measure "/usr/bin/true" [] in
