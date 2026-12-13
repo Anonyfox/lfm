@@ -57,14 +57,26 @@ let role c i =
 
 let shown d i = not (A11y.unexposed d i)
 
-let aria_attrs d i =
-  List.filter_map
-    (fun (k, v) ->
-      if String.length k > 5 && String.sub k 0 5 = "aria-" then
-        Some (String.lowercase_ascii k, Option.value ~default:"" v)
-      else None)
-    (Dom.attrs d i)
+(* Each element's aria-* attributes, names lowercase, read once per page: four audits ask. *)
+let aria_fact =
+  Ctx.Fact.v "lighthouse.aria" (fun c ->
+      let d = Ctx.dom c in
+      Array.init (Dom.length d) (fun i ->
+          List.filter_map
+            (fun (k, v) ->
+              if
+                String.length k > 5 && String.starts_with ~prefix:"aria-" (String.lowercase_ascii k)
+              then Some (String.lowercase_ascii k, Option.value ~default:"" v)
+              else None)
+            (Dom.attrs d i)))
 
+let aria_attrs c i = (Ctx.Fact.get c aria_fact).(i)
+
+let with_aria_fact =
+  Ctx.Fact.v "lighthouse.with-aria" (fun c ->
+      List.filter (fun i -> aria_attrs c i <> []) (Ctx.Fact.get c elements_fact))
+
+let with_aria c = Ctx.Fact.get c with_aria_fact
 let name c i = String.trim (A11y.accessible_name c i)
 let control_name c i = String.trim (A11y.control_name c i)
 

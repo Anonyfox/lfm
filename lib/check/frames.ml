@@ -77,11 +77,15 @@ let unsupported_props =
     "backdrop-filter";
   ]
 
+(* The properties {!unsupported} reads, resolved once: their names to the style model's props. *)
+let gap_props =
+  List.filter_map
+    (fun name ->
+      Option.map (fun p -> (name, p)) (List.find_opt (fun p -> Styles.name p = name) Styles.props))
+    unsupported_props
+
 let own_gap get =
-  unsupported (fun name ->
-      match List.find_opt (fun p -> Styles.name p = name) Styles.props with
-      | Some p -> get p
-      | None -> "")
+  unsupported (fun name -> match List.assoc_opt name gap_props with Some p -> get p | None -> "")
 
 let visible t i (x, y, w, h) =
   let x0, y0, x1, y1 = t.clip.(i) in
@@ -108,8 +112,8 @@ let build c v =
   let clip = Array.make n everything in
   let gap = Array.make n None in
   let stickies = ref [] and height = ref vh in
-  (* Opacity by style row: elements styled alike share it. *)
-  let opacity = Hashtbl.create 16 in
+  (* Opacity and engine gaps by style row: elements styled alike share them. *)
+  let opacity = Hashtbl.create 16 and gaps = Hashtbl.create 16 in
   (* Parents come before children: one pass fills what each inherits. *)
   for i = 0 to n - 1 do
     let p = Dom.parent d i in
@@ -154,7 +158,16 @@ let build c v =
       (match if p >= 0 then gap.(p) else None with
       | Some g -> Some g
       | None when rendered ->
-          Option.map (fun (feature, geometry) -> { feature; root = i; geometry }) (own_gap (get i))
+          let row = Styles.row c v i in
+          let own =
+            match Hashtbl.find_opt gaps row with
+            | Some g -> g
+            | None ->
+                let g = own_gap (get i) in
+                Hashtbl.replace gaps row g;
+                g
+          in
+          Option.map (fun (feature, geometry) -> { feature; root = i; geometry }) own
       | None -> None);
     let own_paint = Styles.paint c v i in
     paint.(i) <- (if own_paint >= 0 || p < 0 then own_paint else paint.(p));

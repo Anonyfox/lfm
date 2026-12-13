@@ -96,7 +96,7 @@ let run_ctx e (page : Page.t) =
     Array.mapi
       (fun i (c : Check.t) ->
         if List.exists (Ctx.enabled ctx) c.rules then (
-          match c.start ctx with
+          match Prof.tally c.name (fun () -> c.start ctx) with
           | v -> Some v
           | exception ex ->
               fail i ex;
@@ -108,7 +108,9 @@ let run_ctx e (page : Page.t) =
   let visit i el =
     if not (Array.unsafe_get failed i) then
       match Array.unsafe_get visitors i with
-      | Some v -> ( try v.visit el with ex -> fail i ex)
+      | Some v -> (
+          try if Prof.on then Prof.tally e.checks.(i).name (fun () -> v.visit el) else v.visit el
+          with ex -> fail i ex)
       | None -> ()
   in
   let every = e.every in
@@ -124,7 +126,8 @@ let run_ctx e (page : Page.t) =
   Array.iteri
     (fun i v ->
       match v with
-      | Some (v : Check.visitor) when not failed.(i) -> ( try v.finish () with ex -> fail i ex)
+      | Some (v : Check.visitor) when not failed.(i) -> (
+          try Prof.tally e.checks.(i).name v.finish with ex -> fail i ex)
       | _ -> ())
     visitors;
   (fold e (Ctx.findings ctx), ctx)

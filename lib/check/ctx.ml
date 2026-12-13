@@ -89,7 +89,7 @@ module Fact = struct
     | Empty ->
         c.facts.(f.slot) <- Computing f.name;
         let v =
-          try f.compute c
+          try Lfm_base.Prof.tally ("fact " ^ f.name) (fun () -> f.compute c)
           with e ->
             c.facts.(f.slot) <- Empty;
             raise e

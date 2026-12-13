@@ -59,9 +59,8 @@ let audits : audit list =
             else None));
     a "aria-allowed-attr" 10. "[aria-*] attributes match their roles"
       "Remove the ARIA attributes the element's role does not support." (fun c ->
-        let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> aria_attrs d i <> []) (elements c))
+          (with_aria c)
           (fun i ->
             let r = role c i in
             let allowed =
@@ -75,7 +74,7 @@ let audits : audit list =
                 | Some x when (not x.global) && not (List.mem k allowed) ->
                     el i (Printf.sprintf "%s is not allowed on role %s" k (if r = "" then "none" else r))
                 | _ -> None)
-              (aria_attrs d i)));
+              (aria_attrs c i)));
     a "aria-command-name" 7. "button, link, and menuitem elements have accessible names"
       "Name each command: visible text, aria-label or aria-labelledby."
       (named_role [ "button"; "link"; "menuitem" ] "accessible name");
@@ -83,7 +82,7 @@ let audits : audit list =
       "Keep aria-checked off native checkboxes and radios (their checked state is the truth)." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "input" && has d i "aria-checked") (elements c))
+          (List.filter (fun i -> has d i "aria-checked") (named c "input"))
           (fun i ->
             if List.mem (lower (attr d i "type")) [ "checkbox"; "radio" ] then
               el i "aria-checked on a native checkbox or radio"
@@ -123,9 +122,8 @@ let audits : audit list =
       (named_role [ "progressbar" ] "accessible name");
     a "aria-prohibited-attr" 7. "Elements use only permitted ARIA attributes"
       "Remove aria-label and aria-labelledby where the role takes no name (a <div> or <span> without a role); name the content instead." (fun c ->
-        let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> aria_attrs d i <> []) (elements c))
+          (with_aria c)
           (fun i ->
             match A11y.role_spec (role c i) with
             | Some r ->
@@ -134,7 +132,7 @@ let audits : audit list =
                     if List.mem k r.prohibited_attrs && String.trim v <> "" then
                       el i (Printf.sprintf "%s is prohibited on role %s" k r.name)
                     else None)
-                  (aria_attrs d i)
+                  (aria_attrs c i)
             | None -> None));
     a "aria-required-attr" 10. "[role]s have all required [aria-*] attributes" "Add the attributes the role requires." (fun c ->
         let d = Ctx.dom c in
@@ -204,28 +202,26 @@ let audits : audit list =
     a "aria-treeitem-name" 7. "ARIA treeitem elements have accessible names" "Name the tree item."
       (named_role [ "treeitem" ] "accessible name");
     a "aria-valid-attr-value" 10. "[aria-*] attributes have valid values" "Give each ARIA attribute a value its type allows." (fun c ->
-        let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> aria_attrs d i <> []) (elements c))
+          (with_aria c)
           (fun i ->
             List.find_map
               (fun (k, v) ->
                 match A11y.attr_spec k with
                 | Some x when not (value_ok c x v) -> el i (Printf.sprintf "%s=\"%s\" is not a valid value" k v)
                 | _ -> None)
-              (aria_attrs d i)));
+              (aria_attrs c i)));
     a "aria-valid-attr" 10. "[aria-*] attributes are valid and not misspelled" "Correct the ARIA attribute's name." (fun c ->
-        let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> aria_attrs d i <> []) (elements c))
+          (with_aria c)
           (fun i ->
             List.find_map
               (fun (k, _) -> if A11y.attr_spec k <> None then None else el i (k ^ " is not an ARIA attribute"))
-              (aria_attrs d i)));
+              (aria_attrs c i)));
     a "button-name" 10. "Buttons have an accessible name" "Give each button visible text or an aria-label." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "button" && shown d i) (elements c))
+          (List.filter (fun i -> shown d i) (named c "button"))
           (fun i -> if name c i = "" then el i (Dom.label d i ^ " has no name") else None));
     a "bypass" 7. "The page contains a heading, skip link, or landmark region"
       "Give the page a <main>, a heading or a skip link." (fun c ->
@@ -325,17 +321,17 @@ let audits : audit list =
     a "image-alt" 10. "Image elements have [alt] attributes" "Give each informative image an alt; a decorative one alt=\"\"." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "img" && shown d i && not (List.mem (role c i) [ "none"; "presentation" ])) (elements c))
+          (List.filter (fun i -> shown d i && not (List.mem (role c i) [ "none"; "presentation" ])) (named c "img"))
           (fun i -> if Dom.attr d i "alt" = None && name c i = "" then el i (Dom.label d i ^ " has no alt") else None));
     a "input-button-name" 10. "Input buttons have discernible text" "Give the button a value." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "input" && lower (attr d i "type") = "button" && shown d i) (elements c))
+          (List.filter (fun i -> lower (attr d i "type") = "button" && shown d i) (named c "input"))
           (fun i -> if String.trim (attr d i "value") = "" && name c i = "" then el i (Dom.label d i ^ " has no text") else None));
     a "input-image-alt" 10. "<input type=\"image\"> elements have [alt] text" "Give the image input an alt." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "input" && lower (attr d i "type") = "image") (elements c))
+          (List.filter (fun i -> lower (attr d i "type") = "image") (named c "input"))
           (fun i -> if String.trim (attr d i "alt") = "" && name c i = "" then el i (Dom.label d i ^ " has no alt") else None));
     a "label" 10. "Form elements have associated labels" "Give each field a <label> (or aria-label)." (fun c ->
         let d = Ctx.dom c in
@@ -368,7 +364,7 @@ let audits : audit list =
     a "link-name" 7. "Links have a discernible name" "Give each link text, or an aria-label." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "a" && has d i "href" && shown d i) (elements c))
+          (List.filter (fun i -> has d i "href" && shown d i) (named c "a"))
           (fun i -> if name c i = "" then el i (Dom.label d i ^ " has no name") else None));
     a "list" 7. "Lists contain only <li> elements and script supporting elements (<script> and <template>)."
       "Keep only <li> directly inside <ul> and <ol>." (fun c ->
@@ -384,7 +380,7 @@ let audits : audit list =
       "Put <li> inside <ul>, <ol> or <menu>." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "li" && explicit d i = None) (elements c))
+          (List.filter (fun i -> explicit d i = None) (named c "li"))
           (fun i ->
             let p = Dom.parent d i in
             if p >= 0 && (List.mem (Dom.name d p) [ "ul"; "ol"; "menu" ] || role c p = "list") then None
@@ -392,7 +388,7 @@ let audits : audit list =
     a "meta-refresh" 10. "The document does not use <meta http-equiv=\"refresh\">" "Remove the timed refresh." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "meta" && lower (attr d i "http-equiv") = "refresh") (elements c))
+          (List.filter (fun i -> lower (attr d i "http-equiv") = "refresh") (named c "meta"))
           (fun i ->
             let delay = float_of_string_opt (List.hd (String.split_on_char ';' (String.trim (attr d i "content")))) in
             match delay with Some t when t > 0. && t < 72000. -> el i "the page refreshes on a timer" | _ -> None));
@@ -400,7 +396,7 @@ let audits : audit list =
       "Let visitors zoom: drop user-scalable=no and maximum-scale under 5." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "meta" && lower (attr d i "name") = "viewport") (elements c))
+          (List.filter (fun i -> lower (attr d i "name") = "viewport") (named c "meta"))
           (fun i ->
             let parts = String.split_on_char ',' (lower (attr d i "content")) |> List.map String.trim in
             let get k = List.find_map (fun p -> match String.split_on_char '=' p with [ a; b ] when String.trim a = k -> Some (String.trim b) | _ -> None) parts in
@@ -417,7 +413,7 @@ let audits : audit list =
     a "skip-link" 3. "Skip links are focusable" "Point each skip link at an element that exists." (fun c ->
         let d = Ctx.dom c in
         judge_each
-          (List.filter (fun i -> Dom.name d i = "a" && (let h = attr d i "href" in String.length h > 1 && h.[0] = '#')) (elements c))
+          (List.filter (fun i -> (let h = attr d i "href" in String.length h > 1 && h.[0] = '#')) (named c "a"))
           (fun i ->
             let id = String.sub (attr d i "href") 1 (String.length (attr d i "href") - 1) in
             if A11y.target c (Href.percent_decode id) = None && A11y.target c id = None then el i ("#" ^ id ^ " does not exist") else None));
@@ -438,9 +434,16 @@ let audits : audit list =
                || List.mem (role c i) [ "button"; "link"; "checkbox"; "radio"; "switch"; "tab"; "menuitem"; "option" ])
           in
           let ts = List.filter target (elements c) in
+          (* A parent's text is measured once, however many links it holds. *)
+          let lengths = Hashtbl.create 16 in
+          let text_length i =
+            match Hashtbl.find_opt lengths i with
+            | Some n -> n
+            | None -> let n = String.length (String.trim (Dom.text d i)) in Hashtbl.replace lengths i n; n
+          in
           let inline_in_text i =
             Styles.get c v i Styles.Display = "inline"
-            && (let p = Dom.parent d i in p >= 0 && String.length (String.trim (Dom.text d p)) > String.length (String.trim (Dom.text d i)))
+            && (let p = Dom.parent d i in p >= 0 && text_length p > text_length i)
           in
           (* Only what shows is a target (axe's visible-on-screen): a box its ancestors clip
              away, as a carousel's other slides, is neither judged nor in the way. *)
@@ -453,7 +456,7 @@ let audits : audit list =
               ts
           in
           judge_each boxes (fun (i, (x, y, w, h)) ->
-              if w <= 0. || h <= 0. || (w >= 24. && h >= 24.) || inline_in_text i then None
+              if w <= 0. || h <= 0. || (w >= 24. && h >= 24.) then None
               else
                 let cx = x +. (w /. 2.) and cy = y +. (h /. 2.) in
                 let close (j, (x', y', w', h')) =
@@ -462,12 +465,11 @@ let audits : audit list =
                       let dy = Float.max 0. (Float.max (y' -. cy) (cy -. (y' +. h'))) in
                       (dx *. dx) +. (dy *. dy) < 144.)
                 in
-                let near = List.exists close boxes in
-                if near then el i (Printf.sprintf "%s is %.0f×%.0f px, crowded" (Dom.label d i) w h) else None));
+                if List.exists close boxes && not (inline_in_text i) then el i (Printf.sprintf "%s is %.0f×%.0f px, crowded" (Dom.label d i) w h) else None));
     a "td-headers-attr" 7. "Cells in a <table> element that use the [headers] attribute refer to table cells within the same table."
       "Point headers at <th> ids in the same table." (fun c ->
         let d = Ctx.dom c in
-        judge_each (List.filter (fun i -> Dom.name d i = "td" && has d i "headers") (elements c)) (fun i ->
+        judge_each (List.filter (fun i -> has d i "headers") (named c "td")) (fun i ->
             let rec table p = if p < 0 || Dom.name d p = "table" then p else table (Dom.parent d p) in
             let t = table i in
             let rec within k = k >= 0 && (k = t || within (Dom.parent d k)) in
@@ -503,11 +505,11 @@ let audits : audit list =
       "Drop the presentational role, or the focusability and ARIA attributes." (fun c ->
         let d = Ctx.dom c in
         judge_each (List.filter (fun i -> List.mem (lower (attr d i "role")) [ "none"; "presentation" ]) (elements c)) (fun i ->
-            let global = List.exists (fun (k, _) -> match A11y.attr_spec k with Some x -> x.global | None -> false) (aria_attrs d i) in
+            let global = List.exists (fun (k, _) -> match A11y.attr_spec k with Some x -> x.global | None -> false) (aria_attrs c i) in
             if A11y.tabbable d i || global then el i (Dom.label d i ^ " is presentational but focusable or named") else None));
     a "svg-img-alt" 1. "Elements with an img role have an alternative text" "Name the SVG (a <title> or aria-label)." (fun c ->
         let d = Ctx.dom c in
-        judge_each (List.filter (fun i -> Dom.name d i = "svg" && List.mem (lower (attr d i "role")) [ "img"; "graphics-document"; "graphics-symbol" ]) (elements c)) (fun i ->
+        judge_each (List.filter (fun i -> List.mem (lower (attr d i "role")) [ "img"; "graphics-document"; "graphics-symbol" ]) (named c "svg")) (fun i ->
             let rec title k = k >= 0 && ((Dom.name d k = "title" && String.trim (Dom.text d k) <> "") || title (Dom.next_sibling d k)) in
             if name c i = "" && not (title (Dom.first_child d i)) then el i "an SVG image without a name" else None));
   ]

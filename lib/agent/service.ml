@@ -53,7 +53,7 @@ let record project ~digest ~ms (s : C.summary) =
      if
        whole project
        && (not (environmental s))
-       && Lfm_compile.Prof.stage "digest again" (fun () -> Sources.digest project) = digest
+       && Lfm_base.Prof.stage "digest again" (fun () -> Sources.digest project) = digest
      then (
        Verdict.store root v;
        Verdict.append root v)
@@ -63,7 +63,7 @@ let record project ~digest ~ms (s : C.summary) =
 (* A compile wrapped for lfm compile: it always runs, and its verdict is recorded. *)
 let around project run =
   let digest =
-    try Lfm_compile.Prof.stage "digest" (fun () -> Sources.digest project)
+    try Lfm_base.Prof.stage "digest" (fun () -> Sources.digest project)
     with Sys_error _ | Unix.Unix_error _ -> ""
   in
   let t0 = Unix.gettimeofday () in

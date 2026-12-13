@@ -36,8 +36,11 @@ val role : Ctx.t -> int -> string
 val shown : Dom.t -> int -> bool
 (** Exposed to assistive technology. *)
 
-val aria_attrs : Dom.t -> int -> (string * string) list
-(** The [aria-*] attributes, names lowercased. *)
+val aria_attrs : Ctx.t -> int -> (string * string) list
+(** The element's [aria-*] attributes, names lowercased; read once per page. *)
+
+val with_aria : Ctx.t -> int list
+(** The elements outside templates with any [aria-*] attribute, in order. *)
 
 val name : Ctx.t -> int -> string
 val control_name : Ctx.t -> int -> string

@@ -116,7 +116,9 @@ let metric_results (m : S.metrics) =
       })
     metrics_table
 
-let verdicts = Ctx.Fact.v "lighthouse.verdicts" (fun c -> List.map (fun a -> (a, a.judge c)) audits)
+let verdicts =
+  Ctx.Fact.v "lighthouse.verdicts" (fun c ->
+      List.map (fun a -> (a, Lfm_base.Prof.tally ("audit " ^ a.id) (fun () -> a.judge c))) audits)
 
 let category_score c cat =
   let vs = List.filter (fun (a, _) -> a.category = cat) (Ctx.Fact.get c verdicts) in
