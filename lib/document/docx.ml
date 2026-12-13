@@ -57,7 +57,7 @@ type embedded = family list
 
 let slots = [ S.Regular; S.Bold; S.Italic; S.Bold_italic ]
 
-let embed (fonts : Fonts.t) ~families =
+let embed (fonts : Lfm_office.Fonts.t) ~families =
   let families =
     List.fold_left (fun acc f -> if List.mem f acc then acc else f :: acc) [] families |> List.rev
   in
@@ -65,19 +65,19 @@ let embed (fonts : Fonts.t) ~families =
     List.map
       (fun name ->
         let key = S.font_key name in
-        let faces = Fonts.of_family fonts name in
+        let faces = Lfm_office.Fonts.of_family fonts name in
         let chosen =
           List.filter_map
             (fun slot ->
               List.find_map
-                (fun (f : Fonts.face) ->
+                (fun (f : Lfm_office.Fonts.face) ->
                   if f.face.slot = slot && f.face.embeddable then
                     Some (slot, S.obfuscate ~key f.bytes)
                   else None)
                 faces)
             slots
         in
-        (name, key, Fonts.regular fonts name, chosen))
+        (name, key, Lfm_office.Fonts.regular fonts name, chosen))
       families
   in
   (* Every face deflated in one call, at the fastest level: fonts gain little from slower ones, and
@@ -182,7 +182,7 @@ type w = {
   l : look;
   face : S.face option;  (** the text family's regular face *)
   family : string;
-  pictures : (string, Images.picture) Hashtbl.t;
+  pictures : (string, Lfm_office.Images.picture) Hashtbl.t;
   body : Buffer.t;
   mutable rels : string list;  (** newest first, from rId10 *)
   mutable nrels : int;
@@ -364,7 +364,7 @@ let image w (f : M.figure) width center =
             Hashtbl.replace w.images f.src id;
             id
       in
-      let wmm, hmm = Images.size_mm f.size p ~width in
+      let wmm, hmm = Lfm_office.Images.size_mm f.size p ~width in
       w.drawn <- w.drawn + 1;
       let n = w.drawn and alt = esc f.alt and cx = emu wmm and cy = emu hmm in
       add w

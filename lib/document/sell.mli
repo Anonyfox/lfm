@@ -14,7 +14,7 @@ val zip :
   docx:(string * string) list ->
   pdf:(string * string) list ->
   guide:string option ->
-  fonts:Fonts.t ->
+  fonts:Lfm_office.Fonts.t ->
   families:string list ->
   (string, string) result
 (** An edition's ZIP: [<Title>.docx] per document ([docx]: title, bytes), [PDF/<Title>.pdf] per

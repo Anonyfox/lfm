@@ -45,7 +45,7 @@ type t = {
 }
 
 let folder = "deliverables/document"
-let reserved = [ Fonts.folder; "images" ]
+let reserved = [ Lfm_office.Fonts.folder; "images" ]
 
 (* A folder named as a language tag: [en], [de], [pt-br], lowercase. *)
 let language name =
@@ -218,13 +218,16 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
       let name = plan.name in
       let theme = T.resolve plan.look in
       (* ── fonts ── *)
-      let fonts, font_findings = Fonts.load ~dir:i.dir ~shown:i.dir in
+      let rules = { Lfm_office.Fonts.fonts = R.fonts; faces = R.faces } in
+      let fonts, font_findings = Lfm_office.Fonts.load ~rules ~dir:i.dir ~shown:i.dir in
       List.iter add font_findings;
-      List.iter add (Fonts.want fonts ~shown:i.dir ~line:plan.look_line ~theme);
-      let text_face = if theme.text = "" then None else Fonts.regular fonts theme.text in
+      List.iter add
+        (Lfm_office.Fonts.want fonts ~rules ~shown:i.dir ~concept:concept_file ~line:plan.look_line
+           ~theme);
+      let text_face = if theme.text = "" then None else Lfm_office.Fonts.regular fonts theme.text in
       let heading_face =
         if theme.heading = "" || theme.heading = theme.text then None
-        else Fonts.regular fonts theme.heading
+        else Lfm_office.Fonts.regular fonts theme.heading
       in
       (* ── language folders and their documents ── *)
       let entries = readdir i.dir in
@@ -352,7 +355,20 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
             docs)
         langs;
       (* ── pictures ── *)
-      let pictures, picture_problems = Images.load ~dir:i.dir docs in
+      let pictures, picture_problems =
+        Lfm_office.Images.load ~dir:i.dir ~shown:folder
+          (List.concat_map
+             (fun (d : Source.t) ->
+               let out = ref [] in
+               Source.walk
+                 (fun b ->
+                   match b.kind with
+                   | M.Image { src; _ } -> out := (d, b.line, src) :: !out
+                   | _ -> ())
+                 d.blocks;
+               List.rev !out)
+             docs)
+      in
       List.iter
         (fun ((d : Source.t), line, m, fix) ->
           source_errors := true;

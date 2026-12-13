@@ -21,8 +21,8 @@ let zip ~(edition : Edition.t) ~docx ~pdf ~guide ~fonts ~families =
     @ List.concat_map
         (fun fam ->
           List.map
-            (fun (f : Fonts.face) -> (w.fonts_folder ^ "/" ^ f.file, f.bytes))
-            (Fonts.of_family fonts fam))
+            (fun (f : Lfm_office.Fonts.face) -> (w.fonts_folder ^ "/" ^ f.file, f.bytes))
+            (Lfm_office.Fonts.of_family fonts fam))
         (List.sort_uniq compare families)
     @ List.map (fun (n, b) -> (w.fonts_folder ^ "/" ^ n, b)) fonts.licences
   in
@@ -191,7 +191,13 @@ let package ~file ~name ~listing ~facts ~images ~docs by_lang downloads =
 (* ── Tests ── *)
 
 let%fixture dir = "testdata/deliver"
-let%fixture fonts () = fst (Fonts.load ~dir ~shown:dir)
+
+let%fixture fonts () =
+  fst
+    (Lfm_office.Fonts.load
+       ~rules:{ Lfm_office.Fonts.fonts = Document_rules.fonts; faces = Document_rules.faces }
+       ~dir ~shown:dir)
+
 let%fixture en_a4 () = Edition.make ~lang:"en" Lfm_office.Paper.a4
 let%fixture de_a4 () = Edition.make ~lang:"de" Lfm_office.Paper.a4
 let%fixture has s sub = Text.contains s sub

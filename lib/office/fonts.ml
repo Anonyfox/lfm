@@ -1,6 +1,7 @@
 open Lfm_base
-module S = Lfm_office.Sfnt
+module S = Sfnt
 
+type rules = { fonts : Rule.t; faces : Rule.t }
 type face = { file : string; bytes : string; face : S.face }
 type t = { faces : face list; licences : (string * string) list }
 
@@ -16,7 +17,7 @@ let font name =
 
 let squeeze s = String.concat "" (String.split_on_char ' ' s)
 
-let load ~dir ~shown =
+let load ~(rules : rules) ~dir ~shown =
   let path = Filename.concat dir folder and shown = shown ^ "/" ^ folder in
   let names =
     match Sys.readdir path with
@@ -36,21 +37,21 @@ let load ~dir ~shown =
           match Fs.read (Filename.concat path f) with
           | None ->
               add
-                (Rule.at Document_rules.fonts (at f) "The file cannot be read."
+                (Rule.at rules.fonts (at f) "The file cannot be read."
                    ~fix:"Make the file readable inside the project.");
               None
           | Some bytes -> (
               match S.read bytes with
               | Error why ->
                   add
-                    (Rule.at Document_rules.fonts (at f)
+                    (Rule.at rules.fonts (at f)
                        (Printf.sprintf "%s is not a font lfm can read: %s." f why)
                        ~fix:"Download the static TrueType files of the family from Google Fonts.");
                   None
               | Ok face when face.variable ->
                   let fam = if face.family = "" then "<Family>" else squeeze face.family in
                   add
-                    (Rule.at Document_rules.fonts (at f)
+                    (Rule.at rules.fonts (at f)
                        (Printf.sprintf "%s is a variable font." f)
                        ~fix:
                          (Printf.sprintf
@@ -60,7 +61,7 @@ let load ~dir ~shown =
                   None
               | Ok face when not face.embeddable ->
                   add
-                    (Rule.at Document_rules.fonts (at f)
+                    (Rule.at rules.fonts (at f)
                        (Printf.sprintf "%s forbids embedding." f)
                        ~fix:
                          "Use a Google Fonts family under the Open Font License; those allow \
@@ -79,7 +80,7 @@ let load ~dir ~shown =
             acc
         then (
           add
-            (Rule.at Document_rules.faces (at fc.file)
+            (Rule.at rules.faces (at fc.file)
                (Printf.sprintf "%s is a second %s %s face." fc.file fc.face.family
                   (S.slot_name fc.face.slot))
                ~fix:"Keep one file per weight and style.");
@@ -95,7 +96,7 @@ let load ~dir ~shown =
   in
   if faces <> [] && licences = [] then
     add
-      (Rule.at Document_rules.fonts shown "The fonts have no licence file."
+      (Rule.at rules.fonts shown "The fonts have no licence file."
          ~fix:
            (Printf.sprintf
               "Add the family's OFL.txt to %s; the Open Font License requires it with every copy, \
@@ -112,7 +113,7 @@ let regular t family =
 
 let has t family slot = List.exists (fun (f : face) -> f.face.slot = slot) (of_family t family)
 
-let want t ~shown ~line ~(theme : Lfm_office.Theme.t) =
+let want t ~(rules : rules) ~shown ~concept ~line ~(theme : Theme.t) =
   let hint name =
     Printf.sprintf
       "Download the static files of %s from Google Fonts into %s/%s: the regular, bold and italic \
@@ -122,7 +123,7 @@ let want t ~shown ~line ~(theme : Lfm_office.Theme.t) =
       name shown folder
       (String.concat "+" (String.split_on_char ' ' name))
   in
-  let at = shown ^ "/" ^ Plan.file in
+  let at = concept in
   let roles =
     ("text", theme.text)
     ::
@@ -134,17 +135,16 @@ let want t ~shown ~line ~(theme : Lfm_office.Theme.t) =
       if name = "" then []
       else if regular t name = None then
         [
-          Rule.at Document_rules.fonts at ~line
+          Rule.at rules.fonts at ~line
             (Printf.sprintf "The %s font %s is not in %s/%s." role name shown folder)
             ~fix:(hint name);
         ]
       else
         (if has t name S.Bold then []
-         else
-           [ Rule.at Document_rules.faces at ~line (name ^ " has no bold face.") ~fix:(hint name) ])
+         else [ Rule.at rules.faces at ~line (name ^ " has no bold face.") ~fix:(hint name) ])
         @
         if role = "text" && not (has t name S.Italic) then
-          [ Rule.at Document_rules.faces at ~line (name ^ " has no italic face.") ~fix:(hint name) ]
+          [ Rule.at rules.faces at ~line (name ^ " has no italic face.") ~fix:(hint name) ]
         else [])
     roles
 

@@ -97,7 +97,7 @@ let data ~version =
     (".Spreadsheet.Empty", SS.Workbook.empty);
     (".Document.Dir", Lfm_document.Deliverable.folder);
     (".Document.Concept", Lfm_document.Deliverable.folder ^ "/" ^ Lfm_document.Plan.file);
-    (".Document.Fonts", Lfm_document.Deliverable.folder ^ "/" ^ Lfm_document.Fonts.folder);
+    (".Document.Fonts", Lfm_document.Deliverable.folder ^ "/" ^ Lfm_office.Fonts.folder);
     (".Document.Listing", Lfm_document.Deliverable.folder ^ "/" ^ Lfm_deliver.Shop_listing.file);
     ( ".Document.Papers",
       String.concat ", " (List.map (fun (p : Lfm_office.Paper.t) -> p.key) Lfm_office.Paper.all) );

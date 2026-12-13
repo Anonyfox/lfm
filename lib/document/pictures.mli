@@ -31,7 +31,7 @@ val plan :
   lang:string ->
   name:string ->
   theme:Lfm_office.Theme.t ->
-  fonts:Fonts.t ->
+  fonts:Lfm_office.Fonts.t ->
   editions:Edition.t list ->
   shot list ->
   plan list

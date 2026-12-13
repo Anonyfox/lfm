@@ -7,6 +7,8 @@
   lfm_base
   lfm_palette
   lfm_concept
+  lfm_lang
+  lfm_native
   digestif
   fennec_hunt_prop
   lfm_testkit)

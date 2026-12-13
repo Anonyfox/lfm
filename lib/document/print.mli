@@ -5,8 +5,8 @@
 
 val html :
   metrics:Lfm_office.Theme.metrics ->
-  fonts:Fonts.t ->
-  pictures:(string, Images.picture) Hashtbl.t ->
+  fonts:Lfm_office.Fonts.t ->
+  pictures:(string, Lfm_office.Images.picture) Hashtbl.t ->
   ?highlight:bool ->
   Source.t ->
   string
@@ -18,8 +18,8 @@ val html :
 
 val print :
   metrics:Lfm_office.Theme.metrics ->
-  fonts:Fonts.t ->
-  pictures:(string, Images.picture) Hashtbl.t ->
+  fonts:Lfm_office.Fonts.t ->
+  pictures:(string, Lfm_office.Images.picture) Hashtbl.t ->
   dir:string ->
   product:string ->
   seller:string ->

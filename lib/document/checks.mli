@@ -6,7 +6,7 @@ val content : Source.t -> Lfm_base.Diagnostic.t list
 
 val design :
   Source.t ->
-  pictures:(string, Images.picture) Hashtbl.t ->
+  pictures:(string, Lfm_office.Images.picture) Hashtbl.t ->
   text_width:float ->
   Lfm_base.Diagnostic.t list
 (** [document.design]: tables over seven columns, figures written left-aligned, pictures under 150

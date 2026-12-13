@@ -8,7 +8,7 @@ type embedded
 (** The faces of a set's families, obfuscated with their family's key and deflated once, for every
     .docx of a compile. Immutable: domains share it. *)
 
-val embed : Fonts.t -> families:string list -> embedded
+val embed : Lfm_office.Fonts.t -> families:string list -> embedded
 (** Each family's regular, bold, italic and bold italic face that allows embedding (the first of
     each slot), obfuscated with {!Lfm_office.Sfnt.font_key} and deflated in one call. A family
     without faces is still named in the font table, with nothing embedded. *)
@@ -16,7 +16,7 @@ val embed : Fonts.t -> families:string list -> embedded
 val write :
   metrics:Lfm_office.Theme.metrics ->
   embedded:embedded ->
-  pictures:(string, Images.picture) Hashtbl.t ->
+  pictures:(string, Lfm_office.Images.picture) Hashtbl.t ->
   product:string ->
   seller:string ->
   Source.t ->

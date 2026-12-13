@@ -48,7 +48,7 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~editions shots =
   | [] -> []
   | first :: rest ->
       let w = Wording.for_lang lang in
-      let heading = Fonts.of_family fonts t.heading in
+      let heading = Lfm_office.Fonts.of_family fonts t.heading in
       let faces = Start.font_faces fonts (if t.heading = "" then [] else [ t.heading ]) in
       let family =
         if t.heading = "" then "sans-serif"
@@ -66,14 +66,17 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~editions shots =
              (fun (s : shot) -> { Lfm_native.Style.url = base ^ url s; data = s.jpeg })
              shots)
         @ List.map
-            (fun (f : Fonts.face) ->
-              { Lfm_native.Style.url = base ^ Fonts.folder ^ "/" ^ f.file; data = f.bytes })
+            (fun (f : Lfm_office.Fonts.face) ->
+              {
+                Lfm_native.Style.url = base ^ Lfm_office.Fonts.folder ^ "/" ^ f.file;
+                data = f.bytes;
+              })
             heading
       in
       let slug title = Lfm_base.Slug.make ~max:40 ~fallback:"document" title in
       let mk file body = { file; html = doc body; files } in
       let avg =
-        match Fonts.regular fonts t.heading with
+        match Lfm_office.Fonts.regular fonts t.heading with
         | Some f when f.avg_char > 0.3 -> f.avg_char
         | _ -> 0.55
       in
@@ -145,7 +148,13 @@ let paint plans =
 (* ── Tests ── *)
 
 let%fixture dir = "testdata/deliver"
-let%fixture fonts () = fst (Fonts.load ~dir ~shown:dir)
+
+let%fixture fonts () =
+  fst
+    (Lfm_office.Fonts.load
+       ~rules:{ Lfm_office.Fonts.fonts = Document_rules.fonts; faces = Document_rules.faces }
+       ~dir ~shown:dir)
+
 let%fixture theme () = { T.base with text = "Lora"; heading = "Lora"; accent = "#2F4A6D" }
 
 let%fixture editions () =

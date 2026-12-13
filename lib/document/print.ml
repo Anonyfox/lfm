@@ -39,18 +39,18 @@ let css_string s =
 (* Every face of the text and heading families, each family once, slots in a stable order: prints
    are compared by their HTML. Inline, so the HTML is the whole print and the paginator needs
    nothing from the folder. *)
-let font_faces (fonts : Fonts.t) (theme : T.t) =
+let font_faces (fonts : Lfm_office.Fonts.t) (theme : T.t) =
   let b = Buffer.create 4096 in
   List.iter
     (fun family ->
       let faces =
         List.sort
-          (fun (a : Fonts.face) (b : Fonts.face) ->
+          (fun (a : Lfm_office.Fonts.face) (b : Lfm_office.Fonts.face) ->
             compare (S.slot_name a.face.slot) (S.slot_name b.face.slot))
-          (Fonts.of_family fonts family)
+          (Lfm_office.Fonts.of_family fonts family)
       in
       List.iter
-        (fun (f : Fonts.face) ->
+        (fun (f : Lfm_office.Fonts.face) ->
           let mime =
             if Filename.check_suffix (String.lowercase_ascii f.file) ".otf" then "font/otf"
             else "font/ttf"
@@ -206,10 +206,10 @@ let ordinal n level =
 type ctx = {
   m : T.metrics;
   text_face : S.face option;
-  pictures : (string, Images.picture) Hashtbl.t;
+  pictures : (string, Lfm_office.Images.picture) Hashtbl.t;
 }
 
-let data_url (p : Images.picture) =
+let data_url (p : Lfm_office.Images.picture) =
   Printf.sprintf "data:image/%s;base64,%s"
     (if p.ext = "jpg" then "jpeg" else p.ext)
     (Lfm_base.Base64.encode p.bytes)
@@ -311,7 +311,7 @@ let rec blocks c b ~width (bs : M.block list) =
          | Image fig -> (
              match Hashtbl.find_opt c.pictures fig.src with
              | Some p when p.px > 0 && p.py > 0 ->
-                 let w, _ = Images.size_mm fig.size p ~width in
+                 let w, _ = Lfm_office.Images.size_mm fig.size p ~width in
                  add {|<img src="%s" alt="%s" style="width:%.1fmm%s">|} (data_url p) (esc fig.alt) w
                    (if bl.center then ";margin-left:auto;margin-right:auto" else "")
              | _ -> ())
@@ -414,7 +414,9 @@ let html ~(metrics : T.metrics) ~fonts ~pictures ?(highlight = false) (d : Sourc
   Printf.bprintf b
     {|<!doctype html><html lang="%s"><head><meta charset="utf-8"><title>%s</title><style>%s%s</style></head><body>|}
     (esc d.lang) (esc d.title) (font_faces fonts metrics.theme) (style metrics ~highlight);
-  let c = { m = metrics; text_face = Fonts.regular fonts metrics.theme.text; pictures } in
+  let c =
+    { m = metrics; text_face = Lfm_office.Fonts.regular fonts metrics.theme.text; pictures }
+  in
   List.iter
     (fun page ->
       Buffer.add_string b "<section>";
@@ -477,14 +479,14 @@ let%fixture lora_faces () =
   List.map
     (fun name ->
       let bytes = Option.get (Lfm_base.Fs.read ("../book/data/fonts/" ^ name ^ ".bin")) in
-      { Fonts.file = name ^ ".ttf"; bytes; face = Result.get_ok (S.read bytes) })
+      { Lfm_office.Fonts.file = name ^ ".ttf"; bytes; face = Result.get_ok (S.read bytes) })
     [ "Lora-Regular"; "Lora-Bold"; "Lora-Italic"; "Lora-BoldItalic" ]
 
-let%fixture lora () = { Fonts.faces = lora_faces (); licences = [] }
+let%fixture lora () = { Lfm_office.Fonts.faces = lora_faces (); licences = [] }
 
 let%fixture metrics ?(fonts = lora ()) () =
   let theme = T.resolve { T.empty_look with text_font = "Lora"; head_font = "Lora" } in
-  let face = Fonts.regular fonts "Lora" in
+  let face = Lfm_office.Fonts.regular fonts "Lora" in
   T.layout theme Lfm_office.Paper.a4 ~text:face ~heading:face
 
 let%fixture doc ?(front = "") body =
@@ -521,7 +523,7 @@ let%test "the same document gives the same HTML" =
 
 let%test "fields are highlighted only when asked" =
   let d = doc "The ==plot== fee is due." in
-  let fonts = { Fonts.faces = []; licences = [] } in
+  let fonts = { Lfm_office.Fonts.faces = []; licences = [] } in
   let m = metrics ~fonts () in
   let plain = html ~metrics:m ~fonts ~pictures:(no_pictures ()) d
   and marked = html ~metrics:m ~fonts ~pictures:(no_pictures ()) ~highlight:true d in
@@ -529,7 +531,7 @@ let%test "fields are highlighted only when asked" =
 
 let%test "a heading inside a box prints as a quote paragraph" =
   let d = doc "> ## Note\n>\n> Pay within 14 days." in
-  let fonts = { Fonts.faces = []; licences = [] } in
+  let fonts = { Lfm_office.Fonts.faces = []; licences = [] } in
   let h = html ~metrics:(metrics ~fonts ()) ~fonts ~pictures:(no_pictures ()) d in
   count h "<h2" = 0
   && count h {|<p class="quote">Note</p>|} = 1
@@ -538,8 +540,8 @@ let%test "a heading inside a box prints as a quote paragraph" =
 let%test "pictures are sized to their container, the last column without a gutter" =
   let pictures = Hashtbl.create 1 in
   Hashtbl.replace pictures "images/a.png"
-    { Images.src = "images/a.png"; bytes = "x"; ext = "png"; px = 6000; py = 3000 };
-  let fonts = { Fonts.faces = []; licences = [] } in
+    { Lfm_office.Images.src = "images/a.png"; bytes = "x"; ext = "png"; px = 6000; py = 3000 };
+  let fonts = { Lfm_office.Fonts.faces = []; licences = [] } in
   let m = metrics ~fonts () in
   let d = doc "::: columns 1 1\n![A](images/a.png)\n+++\n![A](images/a.png)\n:::\n" in
   let h = html ~metrics:m ~fonts ~pictures d in

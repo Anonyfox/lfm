@@ -421,10 +421,10 @@ let%fixture lora () =
     List.map
       (fun n ->
         let bytes = Option.get (Fs.read ("../book/data/fonts/" ^ n ^ ".bin")) in
-        { Fonts.file = n ^ ".ttf"; bytes; face = Result.get_ok (S.read bytes) })
+        { Lfm_office.Fonts.file = n ^ ".ttf"; bytes; face = Result.get_ok (S.read bytes) })
       [ "Lora-Regular"; "Lora-Bold"; "Lora-Italic"; "Lora-BoldItalic" ]
   in
-  { Fonts.faces; licences = [] }
+  { Lfm_office.Fonts.faces; licences = [] }
 
 let%fixture png =
   "\x89PNG\r\n\
@@ -447,12 +447,12 @@ let%fixture written () =
         accent_color = "#9C4A2C";
       }
   in
-  let regular = Fonts.regular fonts "Lora" in
+  let regular = Lfm_office.Fonts.regular fonts "Lora" in
   let metrics = Lfm_office.Theme.layout theme Lfm_office.Paper.a4 ~text:regular ~heading:regular in
   let src, _ = Source.read ~key:"everything" ~lang:"en" ~file:"en/everything.md" everything in
   let pictures = Hashtbl.create 1 in
   Hashtbl.replace pictures "images/pattern.png"
-    { Images.src = "images/pattern.png"; bytes = png; ext = "png"; px = 900; py = 300 };
+    { Lfm_office.Images.src = "images/pattern.png"; bytes = png; ext = "png"; px = 900; py = 300 };
   let embedded = Docx.embed fonts ~families:(Lfm_office.Theme.families theme) in
   let write () =
     Docx.write ~metrics ~embedded ~pictures ~product:"Feature Kit" ~seller:"Riverside Press" src

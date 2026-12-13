@@ -173,6 +173,11 @@ let%fixture example_value line =
     [ "e.g."; "for example"; "such as" ]
 
 let%fixture plants ?(styles = true) text used =
+  (* Only the names and words that occur in the text at all are looked for line by line. *)
+  let text_low = String.lowercase_ascii text in
+  let present l = List.filter (fun w -> Lfm_base.Text.contains text_low w) l in
+  let fonts = present (Lfm_palette.Stock.families @ common_families) in
+  let registers = present registers in
   List.concat
     (List.mapi
        (fun n line ->
@@ -187,7 +192,7 @@ let%fixture plants ?(styles = true) text used =
                && f <> "sans-serif" && f <> "monospace" && whole ~extra:"-" low f
              then Some (at "font" f)
              else None)
-           (Lfm_palette.Stock.families @ common_families)
+           fonts
          @ (if colour_value line then [ at "colour" line ] else [])
          @ (if example_value line then [ at "example value" line ] else [])
          @

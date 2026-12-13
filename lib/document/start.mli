@@ -15,7 +15,7 @@ type input = {
   docs : (string * string) list;
       (** [deliverables.document.docs]: ["<lang>/<key>"] to a Google Docs address. *)
   theme : Lfm_office.Theme.t;
-  fonts : Fonts.t;
+  fonts : Lfm_office.Fonts.t;
 }
 
 type guide = {
@@ -47,7 +47,7 @@ val copy_link : string -> string option
 val links : input -> Edition.t -> doc list -> (doc * string) list
 (** The edition's documents with a linked master, each with its copy link. *)
 
-val font_faces : ?inline:bool -> Fonts.t -> string list -> string
+val font_faces : ?inline:bool -> Lfm_office.Fonts.t -> string list -> string
 (** The [@font-face] rules of every face of the families, each by its file under [fonts/], or with
     [inline] its bytes in the rule (what the print reads). *)
 

@@ -8,7 +8,7 @@ type input = {
   version : string;
   docs : (string * string) list;
   theme : T.t;
-  fonts : Fonts.t;
+  fonts : Lfm_office.Fonts.t;
 }
 
 type guide = { file : string; edition : Edition.t; html : string; pdf : string; pages : int }
@@ -68,13 +68,13 @@ let font_faces ?(inline = false) fonts families =
     (List.concat_map
        (fun fam ->
          List.map
-           (fun (f : Fonts.face) ->
+           (fun (f : Lfm_office.Fonts.face) ->
              Printf.sprintf "@font-face{font-family:%s;font-weight:%d;font-style:%s;src:url(%s)}\n"
                (css_string fam) f.face.weight
                (if f.face.italic then "italic" else "normal")
                (if inline then "data:font/ttf;base64," ^ Lfm_base.Base64.encode f.bytes
-                else css_string (Fonts.folder ^ "/" ^ f.file)))
-           (Fonts.of_family fonts fam))
+                else css_string (Lfm_office.Fonts.folder ^ "/" ^ f.file)))
+           (Lfm_office.Fonts.of_family fonts fam))
        families)
 
 let family name generic = if name = "" then generic else css_string name ^ "," ^ generic
@@ -100,7 +100,9 @@ footer{margin-top:10mm;font-size:8.5pt;color:%s}
 
 let metrics i (e : Edition.t) =
   let t = i.theme in
-  T.layout t e.paper ~text:(Fonts.regular i.fonts t.text) ~heading:(Fonts.regular i.fonts t.heading)
+  T.layout t e.paper
+    ~text:(Lfm_office.Fonts.regular i.fonts t.text)
+    ~heading:(Lfm_office.Fonts.regular i.fonts t.heading)
 
 let footer i (w : Wording.t) =
   String.concat " \xc2\xb7 "
@@ -162,7 +164,12 @@ let print ?(par = Lfm_par.sequential) ~dir ~slug i editions =
 (* ── Tests ── *)
 
 let%fixture dir = "testdata/deliver"
-let%fixture fonts () = fst (Fonts.load ~dir ~shown:dir)
+
+let%fixture fonts () =
+  fst
+    (Lfm_office.Fonts.load
+       ~rules:{ Lfm_office.Fonts.fonts = Document_rules.fonts; faces = Document_rules.faces }
+       ~dir ~shown:dir)
 
 let%fixture input ?(docs = []) () =
   {

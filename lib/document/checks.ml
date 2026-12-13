@@ -55,7 +55,7 @@ let rec each_width f width (blocks : M.block list) =
     blocks
 
 (* document.design: wide tables, figures aligned left, pictures under 150 dpi where they print. *)
-let design (d : Source.t) ~(pictures : (string, Images.picture) Hashtbl.t) ~text_width =
+let design (d : Source.t) ~(pictures : (string, Lfm_office.Images.picture) Hashtbl.t) ~text_width =
   let out = ref [] in
   let add line message fix =
     out := Rule.report Document_rules.design ~at:(at d line) message ~fix :: !out
@@ -80,7 +80,7 @@ let design (d : Source.t) ~(pictures : (string, Images.picture) Hashtbl.t) ~text
       | Image fig -> (
           match Hashtbl.find_opt pictures fig.src with
           | Some p ->
-              let w, _ = Images.size_mm fig.size p ~width in
+              let w, _ = Lfm_office.Images.size_mm fig.size p ~width in
               if w > 0. then
                 let dpi = float_of_int p.px /. (w /. 25.4) in
                 if dpi < 150. then
