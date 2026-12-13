@@ -95,6 +95,12 @@ let data ~version =
     (".Spreadsheet.MaxImages", string_of_int SS.Pictures.max_images);
     (".Spreadsheet.Example", SS.Workbook.example);
     (".Spreadsheet.Empty", SS.Workbook.empty);
+    (".Document.Dir", Lfm_document.Deliverable.folder);
+    (".Document.Concept", Lfm_document.Deliverable.folder ^ "/" ^ Lfm_document.Plan.file);
+    (".Document.Fonts", Lfm_document.Deliverable.folder ^ "/" ^ Lfm_document.Fonts.folder);
+    (".Document.Listing", Lfm_document.Deliverable.folder ^ "/" ^ Lfm_deliver.Shop_listing.file);
+    ( ".Document.Papers",
+      String.concat ", " (List.map (fun (p : Lfm_office.Paper.t) -> p.key) Lfm_office.Paper.all) );
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);
     (".Listing.File", Lfm_deliver.Shop_listing.file);
     (".Listing.MaxTitle", string_of_int Lfm_deliver.Shop_listing.max_title);

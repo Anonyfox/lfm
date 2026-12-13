@@ -21,6 +21,7 @@
  (inline_tests
   (backend fennec_hunt_runner)
   (deps
-   (glob_files_rec testdata/**)))
+   (glob_files_rec testdata/**)
+   (glob_files ../book/data/fonts/*.bin)))
  (preprocess
   (pps fennec_hunt_ppx)))

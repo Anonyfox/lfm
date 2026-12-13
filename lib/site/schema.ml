@@ -79,6 +79,21 @@ let spreadsheet =
       ("sheets", Map_of String_k);
     ]
 
+(* A set of editable documents (rewrite/document.md 3): its documents live in
+   deliverables/document/<lang>/<key>.md; [papers] serve every language (default by language);
+   [docs] maps "<lang>/<key>" to its Google Docs master. *)
+let document =
+  Object_k
+    [
+      ("sell", One_of [ "page"; "shops"; "bundle" ]);
+      ("path", String_k);
+      ("offer", String_k);
+      ("language", String_k);
+      ("version", String_k);
+      ("papers", List_of (One_of [ "a4"; "letter" ]));
+      ("docs", Map_of String_k);
+    ]
+
 (* The keys lfm itself reads by name, spelled once. *)
 module Key = struct
   let url = "url"
@@ -128,7 +143,7 @@ let spec =
           ("printable", printable);
           ("book", book);
           ("spreadsheet", spreadsheet);
-          ("document", Any);
+          ("document", document);
           ("deck", Any);
           ("bundle", Any);
         ],

@@ -13,6 +13,23 @@ type t = {
   blocks : M.block list;
 }
 
+(* Every block nested in [b], not [b] itself. *)
+let rec walk_inside f (b : M.block) =
+  match b.kind with
+  | Box bs ->
+      List.iter
+        (fun x ->
+          f x;
+          walk_inside f x)
+        bs
+  | Columns { cols; _ } ->
+      List.iter
+        (List.iter (fun x ->
+             f x;
+             walk_inside f x))
+        cols
+  | _ -> ()
+
 let directives = [ "title"; "columns"; "form"; "signature"; "center" ]
 
 let read ~key ~lang ~file text =
@@ -87,6 +104,20 @@ let read ~key ~lang ~file text =
            "Set kind: ceremonial in the front matter for programs, invitations and certificates; \
             running documents read better left-aligned."
      | None -> ());
+  (* A page starts between top-level blocks only: Word ignores a break inside a table cell, which
+     is what boxes and columns are. *)
+  List.iter
+    (fun (b : M.block) ->
+      match b.kind with
+      | Box _ | Columns _ ->
+          walk_inside
+            (fun (x : M.block) ->
+              if x.kind = M.Page_break then
+                add x.line "A page break inside a box or columns starts no page."
+                  "Put the --- line after the box or the columns.")
+            b
+      | _ -> ())
+    blocks;
   let blocks =
     if !doc.ceremonial then
       List.map

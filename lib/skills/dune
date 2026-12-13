@@ -21,6 +21,8 @@
   lfm_deliver
   lfm_book
   lfm_spreadsheet
+  lfm_document
+  lfm_office
   digestif
   unix
   lfm_testkit)
