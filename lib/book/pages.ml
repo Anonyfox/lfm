@@ -24,15 +24,15 @@ let font_face =
           weight style b64
     | None -> ""
   in
-  lazy
-    (String.concat ""
-       (List.map face
-          [
-            ("Lora-Regular", "400", "normal");
-            ("Lora-Italic", "400", "italic");
-            ("Lora-Bold", "700", "normal");
-            ("Lora-BoldItalic", "700", "italic");
-          ]))
+  Lfm_base.Shared.once (fun () ->
+      String.concat ""
+        (List.map face
+           [
+             ("Lora-Regular", "400", "normal");
+             ("Lora-Italic", "400", "italic");
+             ("Lora-Bold", "700", "normal");
+             ("Lora-BoldItalic", "700", "italic");
+           ]))
 
 let css =
   "html{font-family:\"Lora\",serif;font-size:10.5pt;line-height:1.42;hyphens:auto}\n\
@@ -70,7 +70,7 @@ let document ~lang ~title ~subtitle ~author ~imprint ~front ~back ~extra ~number
      %s\n\
      %s\n\
      <section class=\"imprint nonumber\">%s</section></body></html>"
-    lang (Lazy.force font_face) css extra (esc title)
+    lang (font_face ()) css extra (esc title)
     (if subtitle = "" then "" else Printf.sprintf "<p>%s</p>" (esc subtitle))
     (esc author)
     (String.concat ""

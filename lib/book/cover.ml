@@ -161,8 +161,8 @@ let html ~lang ~title ~author ~back ~trim ~spine ~spine_text ~cover ~css:extra =
      <div class=\"spine\">%s</div>\n\
      <div class=\"front\"><img src=\"images/%s\" alt=\"\"/></div>\n\
      </section></body></html>"
-    lang (Lazy.force Pages.font_face) width height (tw +. bleed) height (bleed +. 0.55)
-    (bleed +. 0.55) (bleed +. tw) spine height
+    lang (Pages.font_face ()) width height (tw +. bleed) height (bleed +. 0.55) (bleed +. 0.55)
+    (bleed +. tw) spine height
     (Float.min 14. (spine *. 72. *. 0.45))
     (bleed +. tw +. spine)
     fw fh extra (esc title)

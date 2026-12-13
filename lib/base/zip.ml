@@ -1,16 +1,16 @@
 (* The table and the register as native ints (CRC-32 fits in 32 of their 63 bits): no boxed
-   Int32 per byte, so a megabyte of sheet XML takes about a millisecond. *)
+   Int32 per byte, so a megabyte of sheet XML takes about a millisecond. Built when the program
+   starts: 256 ints, and archives are written from several domains at once. *)
 let table =
-  lazy
-    (Array.init 256 (fun n ->
-         let c = ref n in
-         for _ = 0 to 7 do
-           c := if !c land 1 <> 0 then 0xEDB88320 lxor (!c lsr 1) else !c lsr 1
-         done;
-         !c))
+  Array.init 256 (fun n ->
+      let c = ref n in
+      for _ = 0 to 7 do
+        c := if !c land 1 <> 0 then 0xEDB88320 lxor (!c lsr 1) else !c lsr 1
+      done;
+      !c)
 
 let crc32 s =
-  let t = Lazy.force table in
+  let t = table in
   let c = ref 0xFFFFFFFF in
   for i = 0 to String.length s - 1 do
     c := Array.unsafe_get t (!c lxor Char.code (String.unsafe_get s i) land 0xFF) lxor (!c lsr 8)

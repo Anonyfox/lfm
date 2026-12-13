@@ -6,25 +6,18 @@ let rule weight src =
   Printf.sprintf "@font-face{font-family:%s;font-weight:%s;font-style:normal;src:url(%s)}\n" family
     weight src
 
-(* Lazy values are not safe to force from two domains at once (guides print side by side), so each
-   is forced under a lock. *)
-let lock = Mutex.create ()
-let once l () = Mutex.protect lock (fun () -> Lazy.force l)
-
+(* Guides print side by side, so both are built with {!Lfm_base.Shared.once}. *)
 let inline_css =
-  once
-    (lazy
-      (String.concat ""
-         (List.map (fun (k, w, _) -> rule w ("data:font/ttf;base64," ^ b64 k)) faces)))
+  Lfm_base.Shared.once (fun () ->
+      String.concat "" (List.map (fun (k, w, _) -> rule w ("data:font/ttf;base64," ^ b64 k)) faces))
 
 let linked_css = String.concat "" (List.map (fun (_, w, f) -> rule w ("fonts/" ^ f)) faces)
 
 let decoded =
-  once
-    (lazy
-      (List.map
-         (fun (k, _, f) -> (f, Option.value (Lfm_base.Base64.decode (b64 k)) ~default:""))
-         faces))
+  Lfm_base.Shared.once (fun () ->
+      List.map
+        (fun (k, _, f) -> (f, Option.value (Lfm_base.Base64.decode (b64 k)) ~default:""))
+        faces)
 
 let files ~base =
   List.map (fun (f, data) -> { Lfm_native.Style.url = base ^ "fonts/" ^ f; data }) (decoded ())

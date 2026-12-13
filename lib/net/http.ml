@@ -21,16 +21,16 @@ let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
 let user_agent = "lfm-check (+https://lfm.cash)"
 
 (* The random generator ocaml-tls needs, set up once per process. *)
-let rng = lazy (Mirage_crypto_rng_unix.use_default ())
+let rng = Lfm_base.Shared.once Mirage_crypto_rng_unix.use_default
 
 let tls_config =
-  lazy
-    (match Ca_certs.authenticator () with
-    | Error (`Msg m) -> Error ("the system's root certificates cannot be read: " ^ m)
-    | Ok authenticator -> (
-        match Tls.Config.client ~authenticator () with
-        | Ok c -> Ok c
-        | Error (`Msg m) -> Error ("TLS cannot be set up: " ^ m)))
+  Lfm_base.Shared.once (fun () ->
+      match Ca_certs.authenticator () with
+      | Error (`Msg m) -> Error ("the system's root certificates cannot be read: " ^ m)
+      | Ok authenticator -> (
+          match Tls.Config.client ~authenticator () with
+          | Ok c -> Ok c
+          | Error (`Msg m) -> Error ("TLS cannot be set up: " ^ m)))
 
 (* ── Proxies from the environment ── *)
 
@@ -167,8 +167,8 @@ let request (io : io) ~per_file (u : Href.t) =
   | None -> ());
   let flow =
     if u.scheme = "https" then begin
-      Lazy.force rng;
-      match Lazy.force tls_config with
+      rng ();
+      match tls_config () with
       | Error e -> fail "%s" e
       | Ok config ->
           let host =
