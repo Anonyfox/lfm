@@ -30,18 +30,13 @@ val renamed : string -> t option
 val catalogue : unit -> t list
 (** Every defined rule, by ID. *)
 
-val report :
-  t -> ?severity:Severity.t -> ?at:Diagnostic.location -> string -> fix:string -> Diagnostic.t
-(** A finding of this rule: the message (what is wrong) and the fix, at the rule's severity unless
-    [severity] says otherwise. *)
+val report : t -> ?at:Diagnostic.location -> string -> fix:string -> Diagnostic.t
+(** A finding of this rule at its severity: the message (what is wrong) and the fix. A report site
+    never chooses another severity; a warning and an error for one concern are two rules. *)
 
-val at :
-  t ->
-  ?severity:Severity.t ->
-  ?line:int ->
-  ?column:int ->
-  string ->
-  string ->
-  fix:string ->
-  Diagnostic.t
+val at : t -> ?line:int -> ?column:int -> string -> string -> fix:string -> Diagnostic.t
 (** [at rule file message ~fix]: a finding in a file, at [line] when given. *)
+
+val at_level : Severity.t -> t -> ?at:Diagnostic.location -> string -> fix:string -> Diagnostic.t
+(** A finding at the level a page's [rules] config sets for this rule: only the config's levels call
+    it. *)

@@ -119,8 +119,8 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
       finish none
   | Some source -> (
       let root = ref None in
-      let report rule ?severity path message fix =
-        add (Rule.report rule ?severity ~at:(W.locate ~file:workbook_file !root path) message ~fix)
+      let report rule path message fix =
+        add (Rule.report rule ~at:(W.locate ~file:workbook_file !root path) message ~fix)
       in
       match W.read source with
       | Error (ps, r) ->

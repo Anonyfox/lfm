@@ -35,7 +35,7 @@ let to_json r : Json.t =
     @ [ ("next", `String r.next) ])
 
 let%test "warnings exit 1 only when strict" =
-  let w = Rule.report Base_rules.config_invalid ~severity:Warning "m" ~fix:"f" in
+  let w = Rule.at_level Warning Base_rules.config_invalid "m" ~fix:"f" in
   let r = make "c" ~findings:[ w ] ~next:"n" in
   exit_code ~strict_warnings:false r = 0 && exit_code ~strict_warnings:true r = 1
 

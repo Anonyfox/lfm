@@ -45,11 +45,13 @@ let catalogue () =
   Hashtbl.fold (fun _ r acc -> r :: acc) defined []
   |> List.sort (fun a b -> compare (Rule_id.to_string a.id) (Rule_id.to_string b.id))
 
-let report r ?severity ?at message ~fix : Diagnostic.t =
-  { rule = r.id; severity = Option.value severity ~default:r.severity; location = at; message; fix }
+let at_level severity r ?at message ~fix : Diagnostic.t =
+  { rule = r.id; severity; location = at; message; fix }
 
-let at r ?severity ?line ?column file message ~fix =
-  report r ?severity ~at:(Diagnostic.file ?line ?column file) message ~fix
+let report r ?at message ~fix = at_level r.severity r ?at message ~fix
+
+let at r ?line ?column file message ~fix =
+  report r ~at:(Diagnostic.file ?line ?column file) message ~fix
 
 let%test "a rule is defined once; a finding carries its ID and severity" =
   let r = define "test.rule-once" ~severity:Severity.Warning "Only for this test." in

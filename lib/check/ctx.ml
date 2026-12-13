@@ -62,8 +62,8 @@ let report c r ?el what ~fix =
   match level c r with
   | Some Page.Off -> ()
   | l ->
-      let severity = match l with Some (Page.On s) -> Some s | _ -> None in
-      c.found <- (Rule.report r ?severity ~at:(location c el) what ~fix, el) :: c.found
+      let severity = match l with Some (Page.On s) -> s | _ -> Rule.severity r in
+      c.found <- (Rule.at_level severity r ~at:(location c el) what ~fix, el) :: c.found
 
 module Fact = struct
   type ctx = t

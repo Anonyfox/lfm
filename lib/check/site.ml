@@ -293,7 +293,7 @@ let triplet_fix = "Rewrite the ending as one specific claim, or vary the sentenc
 let report (s : summary) rule at m ~fix =
   match s.level (Rule.id rule) with
   | Some Page.Off -> None
-  | Some (Page.On severity) -> Some (Rule.report rule ~severity ~at m ~fix)
+  | Some (Page.On severity) -> Some (Rule.at_level severity rule ~at m ~fix)
   | None -> Some (Rule.report rule ~at m ~fix)
 
 let check ?(model = Lfm_lang.Machine_model.fitted) summaries =

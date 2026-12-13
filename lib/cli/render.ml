@@ -180,7 +180,7 @@ let guide caps =
   Buffer.contents b
 
 let%test "repeated findings collapse into one entry" =
-  let d f = Rule.at Cli_rules.usage ~severity:Warning f ~line:3 "m" ~fix:"x" in
+  let d f = Rule.at_level Warning Cli_rules.usage ~at:(Diagnostic.file ~line:3 f) "m" ~fix:"x" in
   let out = report T.plain (Report.make "compile" ~findings:[ d "a"; d "b"; d "c" ] ~next:"n") in
   let count sub =
     List.length (String.split_on_char '\n' out |> List.filter (fun l -> Text.contains l sub))
