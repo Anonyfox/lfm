@@ -1,6 +1,7 @@
 (** The document's rules (rewrite/document.md 9). *)
 
 val config : Lfm_base.Rule.t
+val docs : Lfm_base.Rule.t
 val concept : Lfm_base.Rule.t
 val fonts : Lfm_base.Rule.t
 val faces : Lfm_base.Rule.t

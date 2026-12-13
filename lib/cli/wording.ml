@@ -107,6 +107,11 @@ let%fixture allowed =
     ("warm", "never cream, beige, ivory or other warm off-whites", "a prohibited colour range");
     ("warm", "warm off-whites and", "a prohibited colour range");
     ("professional", "a professional answering", "a research role of who wrote a voice");
+    ("bold", "regular, bold, italic and bold italic", "the four faces of a font family");
+    ("bold", "`headings:` bold or regular", "a document Look line's two choices");
+    ("bold", "<family>-bold.ttf", "a font file's name");
+    ("bold", "`**bold**`", "Markdown syntax");
+    ("bold", "row starting in bold", "Markdown that marks a table's total row");
   ]
 
 let%fixture word_char c =

@@ -3,9 +3,19 @@ open Lfm_base
 let config =
   Rule.define "document.config" "Documents in deliverables/document are configured in lfm.json."
     ~help:
-      "Errors when deliverables/document exists but lfm.json has no deliverables.document, when \
-       papers names a paper other than a4 and letter, or when offer names no offer in \
-       data.commerce.offers. The download path itself is deliver.path."
+      "Errors when deliverables/document exists but lfm.json has no deliverables.document, when it \
+       sells on its page without a download path of at least 16 lowercase letters, digits and \
+       single hyphens or with one a page of the site uses, when papers names a paper other than a4 \
+       and letter, or when offer names no offer in offers. The path is the only lock on the files."
+
+let docs =
+  Rule.define "document.docs" ~severity:Severity.Warning
+    "Every Google Docs master in deliverables.document.docs is a document link."
+    ~help:
+      "Warns when an entry of deliverables.document.docs is not the address of a Google Docs \
+       document (https://docs.google.com/document/d/…) or names no document of the set as \
+       \"<language>/<document>\". The start guide and the download page turn each into a link that \
+       makes the buyer a copy; a wrong one sends them nowhere."
 
 let concept =
   Rule.define "document.concept" ~severity:Severity.Warning

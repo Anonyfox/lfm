@@ -529,6 +529,77 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                     distribution ))
             model.pages)
   in
+  (* ── Documents: every language's Markdown read and checked, every edition's .docx files written,
+     proven and printed (rewrite/document.md) ── *)
+  let documents =
+    Prof.stage "documents" (fun () ->
+        if root_errs <> [] || model.findings <> [] then []
+        else
+          let configs = Hashtbl.create 64 in
+          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
+          List.filter_map
+            (fun ((p : Discover.page), _) ->
+              let dir = Filename.concat p.dir Lfm_document.Deliverable.folder in
+              if not (in_scope p && Sys.file_exists dir && Sys.is_directory dir) then None
+              else
+                let cfg = Hashtbl.find_opt configs p.path in
+                let config =
+                  Option.bind cfg (fun c -> Config.get c [ "deliverables"; "document" ])
+                in
+                let lang =
+                  match Option.bind cfg (fun c -> Config.get c [ "language" ]) with
+                  | Some { value = String s; _ } -> s
+                  | _ -> "en"
+                in
+                let offers =
+                  match Option.bind cfg (fun c -> Config.get c [ "offers" ]) with
+                  | Some { value = Object m; _ } -> List.map fst m
+                  | _ -> []
+                in
+                let rules =
+                  Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
+                in
+                let taken path =
+                  String.starts_with ~prefix:"_" path
+                  || List.exists
+                       (fun ((q : Discover.page), _) ->
+                         match String.split_on_char '/' q.path with
+                         | _ :: first :: _ -> first = path
+                         | _ -> false)
+                       model.pages
+                in
+                let t =
+                  Lfm_document.Deliverable.make ~par
+                    {
+                      dir;
+                      config;
+                      config_file = Filename.concat p.dir "lfm.json";
+                      offers;
+                      offer = offer_price cfg config;
+                      taken;
+                      lang;
+                      seller =
+                        (match Option.bind cfg (fun c -> Config.get c [ "seller"; "name" ]) with
+                        | Some { value = String s; _ } -> Some s
+                        | _ -> None);
+                      copy = Some (settings (template p)).copy;
+                    }
+                in
+                let distribution =
+                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
+                  | [] -> "document"
+                  | segs -> String.concat "/" segs ^ "/document"
+                in
+                Some
+                  ( p,
+                    {
+                      t with
+                      findings =
+                        Lfm_check.Page.leveled (Lfm_check.Catalogue.levels rules) t.findings;
+                    },
+                    distribution ))
+            model.pages)
+  in
   (* A component a printable calls is used, as one a page calls is. *)
   let rendered =
     let calls =
@@ -722,6 +793,10 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         (fun (_, (t : Lfm_spreadsheet.Deliverable.t), _) ->
           List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
         spreadsheets
+    @ List.concat_map
+        (fun (_, (t : Lfm_document.Deliverable.t), _) ->
+          List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
+        documents
   in
   (* deliver.leak: a download folder named by any page or by the sitemap. *)
   let leaks =
@@ -765,6 +840,26 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                   else None)
                 shipped)
         spreadsheets
+    @ List.concat_map
+        (fun (_, (t : Lfm_document.Deliverable.t), _) ->
+          match t.path with
+          | None -> []
+          | Some path ->
+              List.filter_map
+                (fun ((p : Discover.page), _, bytes) ->
+                  if Text.contains bytes path then
+                    Some
+                      (Rule.at Lfm_deliver.Deliver_rules.leak (template p)
+                         (Printf.sprintf
+                            "The page names the documents' download folder %s: anyone could take \
+                             the files without paying."
+                            (Text.quote path))
+                         ~fix:
+                           "Remove the link or text; buyers reach the download page from the \
+                            checkout's success URL only.")
+                  else None)
+                shipped)
+        documents
   in
   let distribution =
     List.concat_map
@@ -777,6 +872,12 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             (fun (name, b) -> { Output.path = distribution ^ "/" ^ name; body = Bytes b })
             t.distribution)
         spreadsheets
+    @ List.concat_map
+        (fun (_, (t : Lfm_document.Deliverable.t), distribution) ->
+          List.map
+            (fun (name, b) -> { Output.path = distribution ^ "/" ^ name; body = Bytes b })
+            t.distribution)
+        documents
     @ List.concat_map
         (fun ((b : Lfm_book.Book.state), distribution) ->
           List.map
@@ -878,6 +979,31 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                  else None);
             })
           spreadsheets
+      @ List.map
+          (fun ((p : Discover.page), (t : Lfm_document.Deliverable.t), distribution) ->
+            let stores = in_shops p.path "document" in
+            {
+              kind = "document";
+              name = (if t.name = "" then "documents" else t.name);
+              page = p.path;
+              stores;
+              owner = [];
+              editions =
+                List.map (fun (z : Lfm_document.Sell.download) -> (z.name, z.documents)) t.zips;
+              folder =
+                (match t.path with
+                | Some p when t.output <> [] -> Some (Filename.concat (output_dir project) p)
+                | _ when t.distribution <> [] ->
+                    Some (Filename.concat (distribution_dir project) distribution)
+                | _ -> None);
+              step =
+                (if stores && t.files <> [] && t.listing = None then
+                   Some
+                     (Printf.sprintf "the files are built: write %s/%s for the shops, then compile"
+                        Lfm_document.Deliverable.folder Lfm_deliver.Shop_listing.file)
+                 else None);
+            })
+          documents
       @ List.filter_map
           (fun ((b : Lfm_book.Book.state), distribution) ->
             Option.map
@@ -928,7 +1054,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           List.map
             (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
             t.previews)
-        spreadsheets;
+        spreadsheets
+      @ List.concat_map
+          (fun (_, (t : Lfm_document.Deliverable.t), distribution) ->
+            List.map
+              (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
+              t.previews)
+          documents;
     findings =
       List.concat
         [
@@ -950,6 +1082,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           List.concat_map
             (fun (_, (t : Lfm_spreadsheet.Deliverable.t), _) -> t.findings)
             spreadsheets;
+          List.concat_map (fun (_, (t : Lfm_document.Deliverable.t), _) -> t.findings) documents;
           List.concat_map (fun ((b : Lfm_book.Book.state), _) -> b.findings) books;
           link_findings;
           repairs;

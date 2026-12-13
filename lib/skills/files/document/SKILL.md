@@ -23,11 +23,11 @@ stays yours is the content and the plan.
    places, dates and amounts that add up. Never John Doe, Acme or lorem ipsum.
 3. **Mark every field.** What the buyer replaces is `==Margaret Ellison==`; lfm highlights it in every
    app, and the start guide says how to clear the highlight when done.
-4. **Never format by hand.** No spaces or empty lines for layout, no manual bold headings, no tabs. The
+4. **Never format by hand.** No spaces or empty lines for layout, no emphasized lines standing in for headings, no tabs. The
    Look sets sizes, spacing, margins and tables; you choose structure.
 5. **Content is the value** for contracts, SOPs, handbooks and binders: pre-written, explained text
    with choices sells; layout-only versions of generic forms do not. State what the document does and
-   for whom; never add disclaimers, "not legal advice", "consult a professional" or a word about how it
+   for whom; never add disclaimers, "not legal advice", "see a lawyer" or a word about how it
    was made. `deliver.meta` refuses each of them in every document and listing.
 6. **Ask the owner** for the price, the seller name and the Google Docs step; never invent reviews.
 
@@ -155,7 +155,7 @@ Write [[.Document.Listing]] (Title, Description, Tags, Price, AI), and `listing.
 other language the set is in. The description opens with the buyer's situation, lists the documents,
 the apps, the editions (paper sizes, languages) and that nothing is shipped. No word about AI or how it
 was made outside the AI section, whose levels answer the shops' own forms. Run `lfm compile` until
-`document.listing` and `document.channels` are clean.
+`document.listing` and `document.channels` report nothing.
 
 - Sold through the page (`sell: page`), the report prints the download address: one ZIP per edition
   with every .docx, its print as PDF, the start guide and the fonts.

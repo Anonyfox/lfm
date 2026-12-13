@@ -67,7 +67,10 @@ let run ~json (p : Args.parsed) =
                                   `Assoc
                                     [
                                       ("label", `String label);
-                                      ( (if kind = "spreadsheet" then "formulas" else "pages"),
+                                      ( (match kind with
+                                        | "spreadsheet" -> "formulas"
+                                        | "document" -> "documents"
+                                        | _ -> "pages"),
                                         `Int n );
                                     ])
                                 editions) );
@@ -168,6 +171,9 @@ let run ~json (p : Args.parsed) =
           | "spreadsheet", ((_, formulas) :: _ as files) ->
               Printf.sprintf " · %s · %s" (plural formulas "formula")
                 (String.concat ", " (List.map fst files))
+          | "document", ((_, documents) :: _ as zips) ->
+              Printf.sprintf " · %s · %s" (plural documents "document")
+                (String.concat ", " (List.map fst zips))
           | _ ->
               String.concat ""
                 (List.map
