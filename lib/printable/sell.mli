@@ -19,11 +19,23 @@ val make :
   config:Lfm_site.Config.t option ->
   offer:(int * string) option ->
   taken:(string -> bool) ->
-  distribution:string ->
   Deliverable.t ->
   t
 (** [config]: [deliverables.printable]; [offer]: the price of the offer it names; [taken path]:
-    whether a page, group or [_] name of the site already uses that first path segment;
-    [distribution]: the folder its package goes to inside the distribution ([printable], or
-    [<page>/printable] in a site); [copy]: the project's copy policy, for the listing's copy; [art]:
-    where the plan's pictures come from, which the listing's AI line declares. *)
+    whether a page, group or [_] name of the site already uses that first path segment; the
+    package's files are named inside its own folder; [copy]: the project's copy policy, for the
+    listing's copy; [art]: where the plan's pictures come from, which the listing's AI line
+    declares. *)
+
+val product :
+  ?par:Lfm_par.t ->
+  site:Lfm_tmpl.Value.t ->
+  site_shape:Lfm_tmpl.Check.shape ->
+  components:Lfm_tmpl.Component.t list ->
+  page:Lfm_tmpl.Value.t ->
+  title:string ->
+  look:Build.look option ->
+  Lfm_deliver.Context.t ->
+  Lfm_deliver.Product.t option
+(** What compile ships and reports for a page with a printable: made ({!Deliverable.make}) from the
+    page's value and the site's components, then sold. *)

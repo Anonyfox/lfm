@@ -74,7 +74,7 @@ let facts ~lang (built : Build.t) (pdfs : Deliverable.pdf list) =
       (if cut = 0 then [] else [ Wording.fill w.to_cut (string_of_int cut) ]);
     ]
 
-let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : Deliverable.t) =
+let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken (d : Deliverable.t) =
   let none = { output = []; distribution = []; path = None; facts = []; findings = [] } in
   if d.pdfs = [] then none
   else
@@ -193,9 +193,42 @@ let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : De
               decide = [];
             }
         in
+        { none with distribution = files; facts; findings = listed @ shops }
+
+let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliver.Context.t) =
+  let dir = Lfm_deliver.Context.folder c "printable" in
+  if not (Sys.file_exists (Filename.concat dir Build.file)) then None
+  else
+    let i = Lfm_deliver.Context.input c "printable" in
+    let copy = Option.value ~default:Lfm_check.Page.no_copy c.copy in
+    let made =
+      Deliverable.make ?par
         {
-          none with
-          distribution = List.map (fun (n, b) -> (distribution ^ "/" ^ n, b)) files;
-          facts;
-          findings = listed @ shops;
+          dir;
+          config = i.config;
+          page;
+          site;
+          site_shape;
+          components;
+          lang = i.lang;
+          title;
+          seller = i.seller;
+          rules = Option.map Lfm_site.Config.to_json (Lfm_deliver.Context.get c [ "rules" ]);
+          copy;
+          look;
         }
+    in
+    let sold =
+      make ~copy
+        ?art:(Option.bind look (fun (l : Build.look) -> l.art))
+        ~file:(Filename.concat dir Build.file) ~dir ~lang:i.lang ~config:i.config ~offer:i.offer
+        ~taken:i.taken made
+    in
+    Some
+      (Lfm_deliver.Product.v c ~kind:"printable" ~name:made.built.name ?path:sold.path
+         ~output:sold.output ~distribution:sold.distribution
+         ~editions:
+           (List.map
+              (fun (e : Build.edition) -> (e.edition.label, List.length e.pages))
+              made.built.editions)
+         ~calls:made.built.calls (made.findings @ sold.findings))

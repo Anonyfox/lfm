@@ -20,6 +20,13 @@ val fixed : t -> bool
 val find : Rule_id.t -> t option
 (** The rule with this ID, if lfm has one. *)
 
+val rename : string -> t -> unit
+(** [rename old rule]: lfm's rule [old] is now [rule], so config that still names it is told the new
+    name. Called while modules initialise, next to the rule; [old] must no longer be a rule. *)
+
+val renamed : string -> t option
+(** The rule a former ID became. *)
+
 val catalogue : unit -> t list
 (** Every defined rule, by ID. *)
 

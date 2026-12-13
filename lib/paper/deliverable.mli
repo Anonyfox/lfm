@@ -6,16 +6,7 @@
     download page, the PDF, the web version and references.bib. What compile calls for every page
     that has a [deliverables/paper] folder. *)
 
-type input = {
-  dir : string;  (** The deliverables/paper folder, as findings name it. *)
-  config : Lfm_site.Config.t option;  (** [deliverables.paper] *)
-  config_file : string;  (** The lfm.json findings point at when the config is absent. *)
-  offers : string list;  (** The names in [offers]. *)
-  taken : string -> bool;  (** A first path segment the site already uses. *)
-  lang : string;  (** The page's language; [deliverables.paper.language] overrides it. *)
-  seller : string option;
-      (** [seller.name]: the only organisation the paper may name as its author. *)
-}
+type input = Lfm_deliver.Context.input
 
 type t = {
   name : string;  (** The paper's title; [""] without one. *)
@@ -43,3 +34,6 @@ val styles : string list
 
 val make : ?par:Lfm_par.t -> input -> t
 (** The paper checked and printed; an unchanged paper answers from memory. *)
+
+val product : ?par:Lfm_par.t -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
+(** What compile ships and reports for a page with a [deliverables/paper] folder. *)

@@ -1,0 +1,99 @@
+module Config = Lfm_site.Config
+
+type t = {
+  dir : string;
+  path : string;
+  config : Config.t option;
+  config_file : string;
+  taken : string -> bool;
+  copy : Lfm_check.Page.copy option;
+  today : Lfm_research.Day.t;
+}
+
+let get (c : t) keys = Option.bind c.config (fun cfg -> Config.get cfg keys)
+
+let string c keys =
+  match get c keys with Some { Config.value = String s; _ } -> Some s | _ -> None
+
+let lang c = Option.value ~default:"en" (string c [ "language" ])
+let seller c = string c [ "seller"; "name" ]
+
+let offers c =
+  match get c [ "offers" ] with Some { Config.value = Object m; _ } -> List.map fst m | _ -> []
+
+let levels c = Lfm_check.Catalogue.levels (Option.map Config.to_json (get c [ "rules" ]))
+let settings c kind = get c [ "deliverables"; kind ]
+
+let offer c kind =
+  match string c [ "deliverables"; kind; "offer" ] with
+  | None -> None
+  | Some name -> (
+      match
+        ( get c [ "offers"; name; "price"; "amountMinor" ],
+          string c [ "offers"; name; "price"; "currency" ] )
+      with
+      | Some { Config.value = Int m; _ }, Some cur -> Some (m, cur)
+      | _ -> None)
+
+let in_shops c kind = string c [ "deliverables"; kind; "sell" ] = Some "shops"
+let folder (c : t) kind = Filename.concat c.dir (Filename.concat "deliverables" kind)
+
+let exists c kind =
+  let d = folder c kind in
+  Sys.file_exists d && Sys.is_directory d
+
+let distribution (c : t) kind =
+  match String.split_on_char '/' c.path |> List.filter (( <> ) "") with
+  | [] -> kind
+  | segs -> String.concat "/" segs ^ "/" ^ kind
+
+type input = {
+  dir : string;
+  config : Config.t option;
+  config_file : string;
+  offers : string list;
+  offer : (int * string) option;
+  taken : string -> bool;
+  lang : string;
+  seller : string option;
+  copy : Lfm_check.Page.copy option;
+  today : Lfm_research.Day.t;
+}
+
+let input (c : t) kind =
+  {
+    dir = folder c kind;
+    config = settings c kind;
+    config_file = c.config_file;
+    offers = offers c;
+    offer = offer c kind;
+    taken = c.taken;
+    lang = lang c;
+    seller = seller c;
+    copy = c.copy;
+    today = c.today;
+  }
+
+let v ?config ?copy ?(taken = fun _ -> false) ?(today = Lfm_research.Day.today ()) ?(path = "/") dir
+    =
+  { dir; path; config; config_file = Filename.concat dir "lfm.json"; taken; copy; today }
+
+let%test "a page's settings for one kind, read once for every kind alike" =
+  let cfg =
+    match
+      Config.parse ~file:"lfm.json"
+        {|{"language":"de","seller":{"name":"Acme GmbH"},"offers":{"main":{"price":{"amountMinor":1900,"currency":"EUR"}}},"deliverables":{"deck":{"offer":"main","sell":"shops"}}}|}
+    with
+    | Ok c -> c
+    | Error _ -> failwith "parse"
+  in
+  let c = v ~config:cfg ~path:"/talks/briefing" "site/talks/briefing" in
+  let i = input c "deck" in
+  i.lang = "de" && i.seller = Some "Acme GmbH" && i.offers = [ "main" ]
+  && i.offer = Some (1900, "EUR")
+  && in_shops c "deck"
+  && (not (in_shops c "paper"))
+  && i.dir = "site/talks/briefing/deliverables/deck"
+  && distribution c "deck" = "talks/briefing/deck"
+  && distribution (v "x") "deck" = "deck"
+  && offer c "paper" = None

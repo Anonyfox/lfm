@@ -43,3 +43,7 @@ val packet : lang:string -> dir:string -> ?row:int -> unit -> (string, string) r
 val show : dir:string -> string -> (string, string) result
 (** What the plan and the ledger hold on one name ([lfm book next --show]): its cast and canon
     entries and every ledger row that mentions it, as Markdown; [Error] when none does. *)
+
+val product : ?par:Lfm_par.t -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
+(** What compile ships and reports for a page with a book: checked ({!check}) in the page's language
+    with its [deliverables.book] settings; sold in stores, so it needs no page. *)

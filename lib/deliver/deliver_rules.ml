@@ -43,3 +43,6 @@ let shops =
       "Warns when a shop package breaks a shop's limits: a file over Etsy's 20 MB, more files than \
        Etsy's five even after packing them by paper, links in the files that send buyers off Etsy. \
        Make the files smaller or fewer, or sell that product elsewhere."
+
+(* What the deliverables called their own before every kind shared these. *)
+let () = Rule.rename "spreadsheet.delivery" leak

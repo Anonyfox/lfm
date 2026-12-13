@@ -31,6 +31,15 @@ let fixed r = r.fixed
 (* Constant time: findings and config checks ask while pages compile in parallel, and the table is
    only read by then. *)
 let find id = Hashtbl.find_opt defined (Rule_id.to_string id)
+let renames : (string, t) Hashtbl.t = Hashtbl.create 16
+
+let rename old r =
+  if not (Domain.is_main_domain ()) then invalid_arg ("Rule.rename: " ^ old ^ " outside start-up");
+  ignore (Rule_id.v old);
+  if Hashtbl.mem defined old then invalid_arg ("Rule.rename: " ^ old ^ " is still a rule");
+  Hashtbl.replace renames old r
+
+let renamed old = Hashtbl.find_opt renames old
 
 let catalogue () =
   Hashtbl.fold (fun _ r acc -> r :: acc) defined []

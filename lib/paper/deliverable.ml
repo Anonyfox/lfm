@@ -5,15 +5,7 @@ module P = Lfm_lang.Markdown.Paper
 module T = Lfm_office.Theme
 module B = Lfm_native.Bib
 
-type input = {
-  dir : string;
-  config : C.t option;
-  config_file : string;
-  offers : string list;
-  taken : string -> bool;
-  lang : string;
-  seller : string option;
-}
+type input = Lfm_deliver.Context.input
 
 type t = {
   name : string;
@@ -628,37 +620,22 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                 output;
               })
 
-(* What a paper is made from, as one digest: its folder's files and its config. *)
-let key (i : input) =
-  let files =
-    List.map
-      (fun rel ->
-        (rel, try Some (Digest.file (Filename.concat i.dir rel)) with Sys_error _ -> None))
-      (try Fs.files_under i.dir with _ -> [])
-  in
-  Digest.string
-    (Marshal.to_string
-       ( i.dir,
-         Option.map (fun c -> Json.to_string (C.to_json c)) i.config,
-         i.config_file,
-         i.offers,
-         i.lang,
-         files )
-       [])
-
-(* Each paper's last result in this process, by folder: an unchanged paper answers at once in lfm
-   dev and the agent's hook. The path check depends on the site, so it runs again. *)
-let memo : (string, Digest.t * t) Hashtbl.t = Hashtbl.create 4
-let memo_lock = Mutex.create ()
+let memo = Lfm_deliver.Memo.create ()
 
 let make ?par (i : input) =
-  let k = key i in
-  match Mutex.protect memo_lock (fun () -> Hashtbl.find_opt memo i.dir) with
-  | Some (k', t) when k' = k && match t.path with Some p -> not (i.taken p) | None -> true -> t
-  | _ ->
-      let t = make_fresh ?par i in
-      Mutex.protect memo_lock (fun () -> Hashtbl.replace memo i.dir (k, t));
-      t
+  Lfm_deliver.Memo.find_or_make memo ~path:(fun (t : t) -> t.path) i (fun () -> make_fresh ?par i)
+
+let product ?par ctx =
+  if not (Lfm_deliver.Context.exists ctx "paper") then None
+  else
+    let t = make ?par (Lfm_deliver.Context.input ctx "paper") in
+    Some
+      (Lfm_deliver.Product.v ctx ~kind:"paper"
+         ~name:(if t.name = "" then "paper" else t.name)
+         ?path:t.path ~output:t.output ~previews:t.previews
+         ~editions:(if t.pages > 0 then [ (t.pdf_name, t.pages) ] else [])
+           (* Built for no shop and no buyer: like a book in its stores, it needs no page. *)
+         ~stores:true t.findings)
 
 (* ── Tests ── *)
 
@@ -679,12 +656,10 @@ let%fixture run ?(config = {|{"path": "p4k8qz2vbx7kw9rn3hcd", "version": "1.0"}|
       let config = Result.to_option (C.parse ~file:"lfm.json" config) in
       make_fresh
         {
+          (Lfm_deliver.Context.input (Lfm_deliver.Context.v root) "paper") with
           dir;
           config;
           config_file = "lfm.json";
-          offers = [];
-          taken = (fun _ -> false);
-          lang = "en";
           seller;
         })
 

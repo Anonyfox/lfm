@@ -24,16 +24,9 @@ let archives path =
       Deliverable.make
         ~verify:(fun ~today:_ _ -> [])
         {
-          Deliverable.dir = path;
-          config = None;
-          config_file = "lfm.json";
-          offers = [];
-          offer = None;
-          taken = (fun _ -> false);
-          today = 46314;
-          lang = "en";
-          seller = None;
-          copy = None;
+          (Lfm_deliver.Context.input (Lfm_deliver.Context.v ".") "spreadsheet") with
+          dir = path;
+          today = Option.get (Lfm_research.Day.parse "2026-10-19");
         }
     in
     List.map (fun (f : Deliverable.file) -> (f.name, f.written.parts)) t.files

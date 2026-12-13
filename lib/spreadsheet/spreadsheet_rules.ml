@@ -55,13 +55,6 @@ let sheets =
        takes the owner's Google account once: upload the .xlsx to Google Drive, open it with \
        Google Sheets, share it as anyone with the link can view, and paste its address."
 
-let delivery =
-  Rule.define "spreadsheet.delivery" "The download path stays unlisted."
-    ~help:
-      "Errors when a compiled page contains the spreadsheet's download path. Buyers reach it \
-       through the checkout's after-payment redirect and the invoice email only. Remove the link \
-       or text."
-
 let listing =
   Rule.define "spreadsheet.listing" ~severity:Severity.Warning
     "deliverables/spreadsheet/listing.md holds shop texts every channel accepts."

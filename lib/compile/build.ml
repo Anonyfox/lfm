@@ -50,23 +50,6 @@ let preview_dir : Discover.project -> string = function
   | Standalone p -> Filename.concat p.dir ".lfm/preview"
   | Site { root; _ } -> Filename.concat root ".lfm/preview"
 
-(* The price of the offer a deliverable names ([offer] in its config), from the page's [offers]. *)
-let offer_price (cfg : Config.t option) (deliverable : Config.t option) =
-  let str c k =
-    match Option.bind c (fun c -> Config.get c k) with
-    | Some { Config.value = String s; _ } -> Some s
-    | _ -> None
-  in
-  match str deliverable [ "offer" ] with
-  | None -> None
-  | Some name -> (
-      match
-        ( Option.bind cfg (fun c -> Config.get c [ "offers"; name; "price"; "amountMinor" ]),
-          str cfg [ "offers"; name; "price"; "currency" ] )
-      with
-      | Some { Config.value = Int m; _ }, Some c -> Some (m, c)
-      | _ -> None)
-
 (* ── Components: each named as a template identifier, parsed, structured, its inputs inferred ── *)
 
 (* ── Config strings: where each was written, and the set an external link must come from ── *)
@@ -254,6 +237,30 @@ let other_files project ~slash (pages : Discover.page list) generated =
   in
   (List.filter (fun (o : Output.t) -> not (Hashtbl.mem paths o.path)) all, findings)
 
+(* The page concept's look, which a printable holds to once the page has a concept. *)
+let printable_look (briefs : Brief.page list) (p : Discover.page) =
+  List.find_map
+    (fun (b : Brief.page) ->
+      if b.dir = p.dir then
+        Option.map
+          (fun (c : Lfm_concept.Concept_check.summary) ->
+            {
+              Lfm_printable.Build.families = c.families;
+              colors = c.colors;
+              art =
+                Option.map
+                  (function
+                    | Lfm_concept.Concept_check.Drawn -> Lfm_printable.Build.Drawn
+                    | Owner -> Owner
+                    | Licensed -> Licensed
+                    | Generated -> Generated
+                    | No_art -> No_art)
+                  (List.assoc_opt "printable" c.art);
+            })
+          b.concept
+      else None)
+    briefs
+
 let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* One day for the whole compile: research dates and every page's key agree on it. *)
   let today = Lfm_research.Day.today () in
@@ -307,440 +314,58 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               && List.for_all (fun ((p : Discover.page), _) -> in_scope p) model.pages)
             model.pages)
   in
-  (* ── Books: the plan, the chapters and the ledger, checked together (rewrite/book.md) ── *)
-  let books =
-    Prof.stage "books" (fun () ->
+  (* ── Deliverables: every kind a page sells, each made from the page's context ── *)
+  let products =
+    Prof.stage "deliverables" (fun () ->
         if root_errs <> [] || model.findings <> [] then []
         else
-          let langs = Hashtbl.create 64 in
+          let configs = Hashtbl.create 64 in
+          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
+          (* A download folder may not be a page, a group or a name lfm keeps ("_…"). *)
+          let firsts = Hashtbl.create 64 in
           List.iter
-            (fun (l : Model.page_in) ->
-              match Config.get l.config [ "language" ] with
-              | Some { value = String s; _ } -> Hashtbl.replace langs l.page.path s
+            (fun ((q : Discover.page), _) ->
+              match String.split_on_char '/' q.path with
+              | _ :: first :: _ -> Hashtbl.replace firsts first ()
               | _ -> ())
-            loaded;
-          List.filter_map
-            (fun ((p : Discover.page), _) ->
-              let dir = Filename.concat p.dir Lfm_book.Book.folder in
-              if not (in_scope p && Sys.file_exists (Filename.concat dir Lfm_book.Plan.file)) then
-                None
-              else
-                let lang = Option.value ~default:"en" (Hashtbl.find_opt langs p.path) in
-                let lang = if String.length lang > 2 then String.sub lang 0 2 else lang in
-                let cfg = List.find_opt (fun (l : Model.page_in) -> l.page.path = p.path) loaded in
-                let str keys =
-                  match Option.bind cfg (fun (l : Model.page_in) -> Config.get l.config keys) with
-                  | Some { value = String s; _ } -> Some s
-                  | _ -> None
-                in
-                let stores =
-                  match
-                    Option.bind cfg (fun (l : Model.page_in) ->
-                        Config.get l.config [ "deliverables"; "book"; "stores" ])
-                  with
-                  | Some { value = Array l; _ } ->
-                      Some
-                        (List.filter_map
-                           (fun (v : Config.t) ->
-                             match v.value with String s -> Some s | _ -> None)
-                           l)
-                  | _ -> None
-                in
-                let state =
-                  Lfm_book.Book.check ~par ?stores
-                    ?author:(str [ "deliverables"; "book"; "author" ])
-                    ?publisher:(str [ "seller"; "name" ])
-                    ~lang ~dir ~shown:dir ()
-                in
-                let distribution =
-                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
-                  | [] -> "book"
-                  | segs -> String.concat "/" segs ^ "/book"
-                in
-                Some (state, distribution))
-            model.pages)
-  in
-  (* ── Printables: every edition rendered, its pages numbered (rewrite/printable.md) ── *)
-  let printables =
-    Prof.stage "printables" (fun () ->
-        if root_errs <> [] || model.findings <> [] then []
-        else
-          let configs = Hashtbl.create 64 in
-          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
-          List.filter_map
+            model.pages;
+          let taken path = String.starts_with ~prefix:"_" path || Hashtbl.mem firsts path in
+          List.concat_map
             (fun ((p : Discover.page), value) ->
-              let dir = Lfm_printable.Build.folder p.dir in
-              if not (in_scope p && Sys.file_exists (Filename.concat dir Lfm_printable.Build.file))
-              then None
+              if not (in_scope p) then []
               else
-                let cfg = Hashtbl.find_opt configs p.path in
-                let at keys =
-                  match Option.bind cfg (fun c -> Config.get c keys) with
-                  | Some { value = String s; _ } -> Some s
-                  | _ -> None
+                let ctx =
+                  {
+                    Lfm_deliver.Context.dir = p.dir;
+                    path = p.path;
+                    config = Hashtbl.find_opt configs p.path;
+                    config_file = Filename.concat p.dir "lfm.json";
+                    taken;
+                    copy = Some (settings (template p)).copy;
+                    today;
+                  }
                 in
-                let config =
-                  Option.bind cfg (fun c -> Config.get c [ "deliverables"; "printable" ])
+                let printable =
+                  Lfm_printable.Sell.product ~par ~site:model.site ~site_shape ~components:comps
+                    ~page:value
+                    ~title:(Option.value ~default:"" (Lfm_deliver.Context.string ctx [ "title" ]))
+                    ~look:(printable_look briefs p)
                 in
-                let lang = Option.value ~default:"en" (at [ "language" ]) in
-                let rules =
-                  Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
-                in
-                let look =
-                  List.find_map
-                    (fun (b : Brief.page) ->
-                      if b.dir = p.dir then
-                        Option.map
-                          (fun (c : Lfm_concept.Concept_check.summary) ->
-                            {
-                              Lfm_printable.Build.families = c.families;
-                              colors = c.colors;
-                              art =
-                                Option.map
-                                  (function
-                                    | Lfm_concept.Concept_check.Drawn -> Lfm_printable.Build.Drawn
-                                    | Owner -> Owner
-                                    | Licensed -> Licensed
-                                    | Generated -> Generated
-                                    | No_art -> No_art)
-                                  (List.assoc_opt "printable" c.art);
-                            })
-                          b.concept
-                      else None)
-                    briefs
-                in
-                let made =
-                  Lfm_printable.Deliverable.make ~par
-                    {
-                      dir;
-                      config;
-                      page = value;
-                      site = model.site;
-                      site_shape;
-                      components = comps;
-                      lang;
-                      title = Option.value ~default:"" (at [ "title" ]);
-                      seller = at [ "seller"; "name" ];
-                      rules;
-                      copy = (settings (template p)).copy;
-                      look;
-                    }
-                in
-                (* A download folder may not be a page, a group or a name lfm keeps ("_…"). *)
-                let taken path =
-                  String.starts_with ~prefix:"_" path
-                  || List.exists
-                       (fun ((q : Discover.page), _) ->
-                         match String.split_on_char '/' q.path with
-                         | _ :: first :: _ -> first = path
-                         | _ -> false)
-                       model.pages
-                in
-                let distribution =
-                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
-                  | [] -> "printable"
-                  | segs -> String.concat "/" segs ^ "/printable"
-                in
-                Some
-                  ( p,
-                    made,
-                    let sold =
-                      Lfm_printable.Sell.make ~copy:(settings (template p)).copy
-                        ?art:(Option.bind look (fun (l : Lfm_printable.Build.look) -> l.art))
-                        ~file:(Filename.concat dir Lfm_printable.Build.file)
-                        ~dir ~lang ~config ~offer:(offer_price cfg config) ~taken ~distribution made
-                    in
-                    {
-                      sold with
-                      findings =
-                        Lfm_check.Page.leveled (Lfm_check.Catalogue.levels rules) sold.findings;
-                    } ))
+                List.filter_map
+                  (fun (kind, make) -> Prof.tally ("deliverable " ^ kind) (fun () -> make ctx))
+                  [
+                    ("printable", printable);
+                    ("spreadsheet", Lfm_spreadsheet.Deliverable.product ~par);
+                    ("document", Lfm_document.Deliverable.product ~par);
+                    ("deck", Lfm_deck.Deliverable.product ~par);
+                    ("paper", Lfm_paper.Deliverable.product ~par);
+                    ("book", Lfm_book.Book.product ~par);
+                  ])
             model.pages)
   in
-  (* ── Spreadsheets: workbook.json read, every edition computed, the .xlsx files written and
-     checked (rewrite/spreadsheet.md) ── *)
-  let spreadsheets =
-    Prof.stage "spreadsheets" (fun () ->
-        if root_errs <> [] || model.findings <> [] then []
-        else
-          let configs = Hashtbl.create 64 in
-          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
-          List.filter_map
-            (fun ((p : Discover.page), _) ->
-              let dir = Filename.concat p.dir Lfm_spreadsheet.Deliverable.folder in
-              if not (in_scope p && Sys.file_exists dir && Sys.is_directory dir) then None
-              else
-                let cfg = Hashtbl.find_opt configs p.path in
-                let config =
-                  Option.bind cfg (fun c -> Config.get c [ "deliverables"; "spreadsheet" ])
-                in
-                let lang =
-                  match Option.bind cfg (fun c -> Config.get c [ "language" ]) with
-                  | Some { value = String s; _ } -> s
-                  | _ -> "en"
-                in
-                let offers =
-                  match Option.bind cfg (fun c -> Config.get c [ "offers" ]) with
-                  | Some { value = Object m; _ } -> List.map fst m
-                  | _ -> []
-                in
-                let rules =
-                  Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
-                in
-                let taken path =
-                  String.starts_with ~prefix:"_" path
-                  || List.exists
-                       (fun ((q : Discover.page), _) ->
-                         match String.split_on_char '/' q.path with
-                         | _ :: first :: _ -> first = path
-                         | _ -> false)
-                       model.pages
-                in
-                let t =
-                  Lfm_spreadsheet.Deliverable.make ~par
-                    {
-                      dir;
-                      config;
-                      config_file = Filename.concat p.dir "lfm.json";
-                      offers;
-                      offer = offer_price cfg config;
-                      taken;
-                      today = (today :> int) + 25569;
-                      lang;
-                      seller =
-                        (match Option.bind cfg (fun c -> Config.get c [ "seller"; "name" ]) with
-                        | Some { value = String s; _ } -> Some s
-                        | _ -> None);
-                      copy = Some (settings (template p)).copy;
-                    }
-                in
-                let distribution =
-                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
-                  | [] -> "spreadsheet"
-                  | segs -> String.concat "/" segs ^ "/spreadsheet"
-                in
-                Some
-                  ( p,
-                    {
-                      t with
-                      findings =
-                        Lfm_check.Page.leveled (Lfm_check.Catalogue.levels rules) t.findings;
-                    },
-                    distribution ))
-            model.pages)
-  in
-  (* ── Documents: every language's Markdown read and checked, every edition's .docx files written,
-     proven and printed (rewrite/document.md) ── *)
-  let documents =
-    Prof.stage "documents" (fun () ->
-        if root_errs <> [] || model.findings <> [] then []
-        else
-          let configs = Hashtbl.create 64 in
-          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
-          List.filter_map
-            (fun ((p : Discover.page), _) ->
-              let dir = Filename.concat p.dir Lfm_document.Deliverable.folder in
-              if not (in_scope p && Sys.file_exists dir && Sys.is_directory dir) then None
-              else
-                let cfg = Hashtbl.find_opt configs p.path in
-                let config =
-                  Option.bind cfg (fun c -> Config.get c [ "deliverables"; "document" ])
-                in
-                let lang =
-                  match Option.bind cfg (fun c -> Config.get c [ "language" ]) with
-                  | Some { value = String s; _ } -> s
-                  | _ -> "en"
-                in
-                let offers =
-                  match Option.bind cfg (fun c -> Config.get c [ "offers" ]) with
-                  | Some { value = Object m; _ } -> List.map fst m
-                  | _ -> []
-                in
-                let rules =
-                  Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
-                in
-                let taken path =
-                  String.starts_with ~prefix:"_" path
-                  || List.exists
-                       (fun ((q : Discover.page), _) ->
-                         match String.split_on_char '/' q.path with
-                         | _ :: first :: _ -> first = path
-                         | _ -> false)
-                       model.pages
-                in
-                let t =
-                  Lfm_document.Deliverable.make ~par
-                    {
-                      dir;
-                      config;
-                      config_file = Filename.concat p.dir "lfm.json";
-                      offers;
-                      offer = offer_price cfg config;
-                      taken;
-                      lang;
-                      seller =
-                        (match Option.bind cfg (fun c -> Config.get c [ "seller"; "name" ]) with
-                        | Some { value = String s; _ } -> Some s
-                        | _ -> None);
-                      copy = Some (settings (template p)).copy;
-                    }
-                in
-                let distribution =
-                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
-                  | [] -> "document"
-                  | segs -> String.concat "/" segs ^ "/document"
-                in
-                Some
-                  ( p,
-                    {
-                      t with
-                      findings =
-                        Lfm_check.Page.leveled (Lfm_check.Catalogue.levels rules) t.findings;
-                    },
-                    distribution ))
-            model.pages)
-  in
-  (* ── Decks: every language's slides read, checked and laid out, the .pptx files written, proven
-     and printed (rewrite/deck.md) ── *)
-  let decks =
-    Prof.stage "decks" (fun () ->
-        if root_errs <> [] || model.findings <> [] then []
-        else
-          let configs = Hashtbl.create 64 in
-          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
-          List.filter_map
-            (fun ((p : Discover.page), _) ->
-              let dir = Filename.concat p.dir Lfm_deck.Deliverable.folder in
-              if not (in_scope p && Sys.file_exists dir && Sys.is_directory dir) then None
-              else
-                let cfg = Hashtbl.find_opt configs p.path in
-                let config = Option.bind cfg (fun c -> Config.get c [ "deliverables"; "deck" ]) in
-                let lang =
-                  match Option.bind cfg (fun c -> Config.get c [ "language" ]) with
-                  | Some { value = String s; _ } -> s
-                  | _ -> "en"
-                in
-                let offers =
-                  match Option.bind cfg (fun c -> Config.get c [ "offers" ]) with
-                  | Some { value = Object m; _ } -> List.map fst m
-                  | _ -> []
-                in
-                let rules =
-                  Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
-                in
-                let taken path =
-                  String.starts_with ~prefix:"_" path
-                  || List.exists
-                       (fun ((q : Discover.page), _) ->
-                         match String.split_on_char '/' q.path with
-                         | _ :: first :: _ -> first = path
-                         | _ -> false)
-                       model.pages
-                in
-                let t =
-                  Lfm_deck.Deliverable.make ~par
-                    {
-                      dir;
-                      config;
-                      config_file = Filename.concat p.dir "lfm.json";
-                      offers;
-                      offer = offer_price cfg config;
-                      taken;
-                      lang;
-                      seller =
-                        (match Option.bind cfg (fun c -> Config.get c [ "seller"; "name" ]) with
-                        | Some { value = String s; _ } -> Some s
-                        | _ -> None);
-                      copy = Some (settings (template p)).copy;
-                    }
-                in
-                let distribution =
-                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
-                  | [] -> "deck"
-                  | segs -> String.concat "/" segs ^ "/deck"
-                in
-                Some
-                  ( p,
-                    {
-                      t with
-                      findings =
-                        Lfm_check.Page.leveled (Lfm_check.Catalogue.levels rules) t.findings;
-                    },
-                    distribution ))
-            model.pages)
-  in
-  (* ── Papers: the paper read and checked, its references against their records, its math, charts
-     and numbers set, printed and its web version written (rewrite/paper.md) ── *)
-  let papers =
-    Prof.stage "papers" (fun () ->
-        if root_errs <> [] || model.findings <> [] then []
-        else
-          let configs = Hashtbl.create 64 in
-          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
-          List.filter_map
-            (fun ((p : Discover.page), _) ->
-              let dir = Filename.concat p.dir Lfm_paper.Deliverable.folder in
-              if not (in_scope p && Sys.file_exists dir && Sys.is_directory dir) then None
-              else
-                let cfg = Hashtbl.find_opt configs p.path in
-                let config = Option.bind cfg (fun c -> Config.get c [ "deliverables"; "paper" ]) in
-                let lang =
-                  match Option.bind cfg (fun c -> Config.get c [ "language" ]) with
-                  | Some { value = String s; _ } -> s
-                  | _ -> "en"
-                in
-                let offers =
-                  match Option.bind cfg (fun c -> Config.get c [ "offers" ]) with
-                  | Some { value = Object m; _ } -> List.map fst m
-                  | _ -> []
-                in
-                let rules =
-                  Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
-                in
-                let taken path =
-                  String.starts_with ~prefix:"_" path
-                  || List.exists
-                       (fun ((q : Discover.page), _) ->
-                         match String.split_on_char '/' q.path with
-                         | _ :: first :: _ -> first = path
-                         | _ -> false)
-                       model.pages
-                in
-                let t =
-                  Lfm_paper.Deliverable.make ~par
-                    {
-                      dir;
-                      config;
-                      config_file = Filename.concat p.dir "lfm.json";
-                      offers;
-                      taken;
-                      lang;
-                      seller =
-                        (match Option.bind cfg (fun c -> Config.get c [ "seller"; "name" ]) with
-                        | Some { value = String s; _ } -> Some s
-                        | _ -> None);
-                    }
-                in
-                let distribution =
-                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
-                  | [] -> "paper"
-                  | segs -> String.concat "/" segs ^ "/paper"
-                in
-                Some
-                  ( p,
-                    {
-                      t with
-                      findings =
-                        Lfm_check.Page.leveled (Lfm_check.Catalogue.levels rules) t.findings;
-                    },
-                    distribution ))
-            model.pages)
-  in
-  (* A component a printable calls is used, as one a page calls is. *)
+  (* A component a deliverable's template calls is used, as one a page calls is. *)
   let rendered =
-    let calls =
-      List.map (fun (_, (t : Lfm_printable.Deliverable.t), _) -> t.built.calls) printables
-    in
+    let calls = List.map (fun (t : Lfm_deliver.Product.t) -> t.calls) products in
     if List.mem None calls then { rendered with Rendering.unused = [] }
     else
       let files =
@@ -922,159 +547,22 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       shipped
     @ files
     @ List.concat_map
-        (fun (_, _, (s : Lfm_printable.Sell.t)) ->
-          List.map (fun (path, b) -> { Output.path; body = Bytes b }) s.output)
-        printables
-    @ List.concat_map
-        (fun (_, (t : Lfm_spreadsheet.Deliverable.t), _) ->
+        (fun (t : Lfm_deliver.Product.t) ->
           List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
-        spreadsheets
-    @ List.concat_map
-        (fun (_, (t : Lfm_document.Deliverable.t), _) ->
-          List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
-        documents
-    @ List.concat_map
-        (fun (_, (t : Lfm_deck.Deliverable.t), _) ->
-          List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
-        decks
-    @ List.concat_map
-        (fun (_, (t : Lfm_paper.Deliverable.t), _) ->
-          List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
-        papers
+        products
   in
-  (* deliver.leak: a download folder named by any page or by the sitemap. *)
+  (* deliver.leak: a download folder named by any page. *)
   let leaks =
-    List.concat_map
-      (fun (_, _, (s : Lfm_printable.Sell.t)) ->
-        match s.path with
-        | None -> []
-        | Some path ->
-            List.filter_map
-              (fun ((p : Discover.page), _, bytes) ->
-                if Text.contains bytes path then
-                  Some
-                    (Rule.at Lfm_deliver.Deliver_rules.leak (template p)
-                       (Printf.sprintf
-                          "The page names the download folder %s: anyone could take the files \
-                           without paying."
-                          (Text.quote path))
-                       ~fix:
-                         "Remove the link or text; buyers reach the download page from the \
-                          checkout's success URL only.")
-                else None)
-              shipped)
-      printables
-    @ List.concat_map
-        (fun (_, (t : Lfm_spreadsheet.Deliverable.t), _) ->
-          match t.path with
-          | None -> []
-          | Some path ->
-              List.filter_map
-                (fun ((p : Discover.page), _, bytes) ->
-                  if Text.contains bytes path then
-                    Some
-                      (Rule.at Lfm_spreadsheet.Spreadsheet_rules.delivery (template p)
-                         (Printf.sprintf
-                            "The page names the spreadsheet's download folder %s: anyone could \
-                             take the files without paying."
-                            (Text.quote path))
-                         ~fix:
-                           "Remove the link or text; buyers reach the download page from the \
-                            checkout's success URL only.")
-                  else None)
-                shipped)
-        spreadsheets
-    @ List.concat_map
-        (fun (_, (t : Lfm_document.Deliverable.t), _) ->
-          match t.path with
-          | None -> []
-          | Some path ->
-              List.filter_map
-                (fun ((p : Discover.page), _, bytes) ->
-                  if Text.contains bytes path then
-                    Some
-                      (Rule.at Lfm_deliver.Deliver_rules.leak (template p)
-                         (Printf.sprintf
-                            "The page names the documents' download folder %s: anyone could take \
-                             the files without paying."
-                            (Text.quote path))
-                         ~fix:
-                           "Remove the link or text; buyers reach the download page from the \
-                            checkout's success URL only.")
-                  else None)
-                shipped)
-        documents
-    @ List.concat_map
-        (fun (_, (t : Lfm_deck.Deliverable.t), _) ->
-          match t.path with
-          | None -> []
-          | Some path ->
-              List.filter_map
-                (fun ((p : Discover.page), _, bytes) ->
-                  if Text.contains bytes path then
-                    Some
-                      (Rule.at Lfm_deliver.Deliver_rules.leak (template p)
-                         (Printf.sprintf
-                            "The page names the decks' download folder %s: anyone could take the \
-                             files without paying."
-                            (Text.quote path))
-                         ~fix:
-                           "Remove the link or text; buyers reach the download page from the \
-                            checkout's success URL only.")
-                  else None)
-                shipped)
-        decks
-    @ List.concat_map
-        (fun (_, (t : Lfm_paper.Deliverable.t), _) ->
-          match t.path with
-          | None -> []
-          | Some path ->
-              List.filter_map
-                (fun ((p : Discover.page), _, bytes) ->
-                  if Text.contains bytes path then
-                    Some
-                      (Rule.at Lfm_deliver.Deliver_rules.leak (template p)
-                         (Printf.sprintf
-                            "The page names the paper's download folder %s: anyone could take the \
-                             paper without paying."
-                            (Text.quote path))
-                         ~fix:
-                           "Remove the link or text; buyers reach the download page from the \
-                            checkout's success URL only.")
-                  else None)
-                shipped)
-        papers
+    Lfm_deliver.Product.leaks products
+      (List.map (fun ((p : Discover.page), _, bytes) -> (template p, bytes)) shipped)
   in
-  let distribution =
+  let files_of f =
     List.concat_map
-      (fun (_, _, (s : Lfm_printable.Sell.t)) ->
-        List.map (fun (path, b) -> { Output.path; body = Bytes b }) s.distribution)
-      printables
-    @ List.concat_map
-        (fun (_, (t : Lfm_spreadsheet.Deliverable.t), distribution) ->
-          List.map
-            (fun (name, b) -> { Output.path = distribution ^ "/" ^ name; body = Bytes b })
-            t.distribution)
-        spreadsheets
-    @ List.concat_map
-        (fun (_, (t : Lfm_document.Deliverable.t), distribution) ->
-          List.map
-            (fun (name, b) -> { Output.path = distribution ^ "/" ^ name; body = Bytes b })
-            t.distribution)
-        documents
-    @ List.concat_map
-        (fun (_, (t : Lfm_deck.Deliverable.t), distribution) ->
-          List.map
-            (fun (name, b) -> { Output.path = distribution ^ "/" ^ name; body = Bytes b })
-            t.distribution)
-        decks
-    @ List.concat_map
-        (fun ((b : Lfm_book.Book.state), distribution) ->
-          List.map
-            (fun (name, bytes) -> { Output.path = distribution ^ "/" ^ name; body = Bytes bytes })
-            b.files)
-        books
+      (fun (t : Lfm_deliver.Product.t) ->
+        List.map (fun (path, b) -> { Output.path; body = Bytes b }) (f t))
+      products
   in
+  let distribution = files_of (fun t -> t.distribution) in
   (* ── commerce.secrets: in every config value and every text file that ships ── *)
   let secrets =
     Prof.stage "secrets" (fun () ->
@@ -1087,223 +575,27 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           ~configs:(List.map (fun (l : Model.page_in) -> l.config) loaded)
           ~template:(Hashtbl.find_opt templates) ~body:(Served.body served) outputs)
   in
-  (* Whether a page's product of [kind] sells in shops rather than on the page. *)
-  let in_shops (path : string) kind =
-    match List.find_opt (fun (l : Model.page_in) -> l.page.path = path) loaded with
-    | Some l -> (
-        match Config.get l.config [ "deliverables"; kind; "sell" ] with
-        | Some { value = String "shops"; _ } -> true
-        | _ -> false)
-    | None -> false
-  in
   {
     pages = List.length scope;
     deliverables =
       List.map
-        (fun ((p : Discover.page), (t : Lfm_printable.Deliverable.t), (sold : Lfm_printable.Sell.t))
-           ->
-          let pdf_in dir files =
-            List.find_map
-              (fun (f, _) ->
-                if Filename.check_suffix f ".pdf" then
-                  Some (Filename.concat dir (Filename.dirname f))
-                else None)
-              files
-          in
+        (fun (t : Lfm_deliver.Product.t) ->
           {
-            kind = "printable";
-            name = t.built.name;
-            page = p.path;
-            stores = in_shops p.path "printable";
-            owner = [];
-            editions =
-              List.map
-                (fun (e : Lfm_printable.Build.edition) -> (e.edition.label, List.length e.pages))
-                t.built.editions;
+            kind = t.kind;
+            name = t.name;
+            page = t.page;
+            editions = t.editions;
             folder =
-              (match pdf_in (output_dir project) sold.output with
-              | Some _ as f -> f
-              | None -> pdf_in (distribution_dir project) sold.distribution);
-            step = None;
+              Lfm_deliver.Product.folder ~output:(output_dir project)
+                ~distribution:(distribution_dir project) t;
+            step = t.step;
+            stores = t.stores;
+            owner = t.owner;
           })
-        printables
-      @ List.map
-          (fun ((p : Discover.page), (t : Lfm_spreadsheet.Deliverable.t), distribution) ->
-            let stores = in_shops p.path "spreadsheet" in
-            (* The masters only the owner's Google account can make. *)
-            let needed =
-              match t.workbook with
-              | Some w ->
-                  List.length w.editions
-                  * if List.mem_assoc Lfm_spreadsheet.Workbook.example w.datasets then 2 else 1
-              | None -> 0
-            in
-            {
-              kind = "spreadsheet";
-              name = (if t.name = "" then "spreadsheet" else t.name);
-              page = p.path;
-              stores;
-              owner =
-                (if t.files <> [] && t.linked < needed then
-                   [
-                     Printf.sprintf
-                       "the Google Sheets masters, %d of %d still to link (spreadsheet.sheets)"
-                       (needed - t.linked) needed;
-                   ]
-                 else []);
-              editions =
-                List.map
-                  (fun (f : Lfm_spreadsheet.Deliverable.file) -> (f.name, t.formulas))
-                  t.files;
-              folder =
-                (match t.path with
-                | Some p when t.output <> [] -> Some (Filename.concat (output_dir project) p)
-                | _ when t.distribution <> [] ->
-                    Some (Filename.concat (distribution_dir project) distribution)
-                | _ -> None);
-              step =
-                (if stores && t.files <> [] && t.listing = None then
-                   Some
-                     (Printf.sprintf "the files are built: write %s/%s for the shops, then compile"
-                        Lfm_spreadsheet.Deliverable.folder Lfm_deliver.Shop_listing.file)
-                 else None);
-            })
-          spreadsheets
-      @ List.map
-          (fun ((p : Discover.page), (t : Lfm_document.Deliverable.t), distribution) ->
-            let stores = in_shops p.path "document" in
-            {
-              kind = "document";
-              name = (if t.name = "" then "documents" else t.name);
-              page = p.path;
-              stores;
-              owner = [];
-              editions =
-                List.map (fun (z : Lfm_document.Sell.download) -> (z.name, z.documents)) t.zips;
-              folder =
-                (match t.path with
-                | Some p when t.output <> [] -> Some (Filename.concat (output_dir project) p)
-                | _ when t.distribution <> [] ->
-                    Some (Filename.concat (distribution_dir project) distribution)
-                | _ -> None);
-              step =
-                (if stores && t.files <> [] && t.listing = None then
-                   Some
-                     (Printf.sprintf "the files are built: write %s/%s for the shops, then compile"
-                        Lfm_document.Deliverable.folder Lfm_deliver.Shop_listing.file)
-                 else None);
-            })
-          documents
-      @ List.map
-          (fun ((p : Discover.page), (t : Lfm_deck.Deliverable.t), distribution) ->
-            let stores = in_shops p.path "deck" in
-            {
-              kind = "deck";
-              name = (if t.name = "" then "decks" else t.name);
-              page = p.path;
-              stores;
-              owner = [];
-              editions = List.map (fun (z : Lfm_deck.Sell.download) -> (z.name, t.slides)) t.zips;
-              folder =
-                (match t.path with
-                | Some p when t.output <> [] -> Some (Filename.concat (output_dir project) p)
-                | _ when t.distribution <> [] ->
-                    Some (Filename.concat (distribution_dir project) distribution)
-                | _ -> None);
-              step =
-                (if stores && t.files <> [] && t.listing = None then
-                   Some
-                     (Printf.sprintf "the files are built: write %s/%s for the shops, then compile"
-                        Lfm_deck.Deliverable.folder Lfm_deliver.Shop_listing.file)
-                 else None);
-            })
-          decks
-      @ List.map
-          (fun ((p : Discover.page), (t : Lfm_paper.Deliverable.t), _) ->
-            {
-              kind = "paper";
-              name = (if t.name = "" then "paper" else t.name);
-              page = p.path;
-              (* Built for no shop and no buyer: like a book in its stores, it needs no page. *)
-              stores = true;
-              owner = [];
-              editions = (if t.pages > 0 then [ (t.pdf_name, t.pages) ] else []);
-              folder =
-                (match t.path with
-                | Some p when t.output <> [] -> Some (Filename.concat (output_dir project) p)
-                | _ -> None);
-              step = None;
-            })
-          papers
-      @ List.filter_map
-          (fun ((b : Lfm_book.Book.state), distribution) ->
-            Option.map
-              (fun (plan : Lfm_book.Plan.t) ->
-                {
-                  kind = "book";
-                  name = plan.title;
-                  page =
-                    (match Filename.chop_suffix_opt ~suffix:"book" distribution with
-                    | Some "" | None -> "/"
-                    | Some segs -> "/" ^ String.sub segs 0 (String.length segs - 1));
-                  stores = true;
-                  owner = [];
-                  editions =
-                    [
-                      ("chapters written", b.written);
-                      ("chapters planned", List.length plan.chapters);
-                    ];
-                  folder =
-                    (if b.files = [] then None
-                     else Some (Filename.concat (distribution_dir project) distribution));
-                  step =
-                    ( Option.map
-                        (fun (r : Lfm_book.Plan.row) ->
-                          Printf.sprintf
-                            "write chapter %d of %d, %s, about %d words, from its context packet: \
-                             lfm book next %s; redraft what warnings name once, then move on"
-                            r.n (List.length plan.chapters) (Lfm_base.Text.quote r.title) r.words
-                            (Filename.dirname (Filename.dirname b.dir)))
-                        b.next
-                    |> function
-                      (* Written, but no store package yet: the listing and the cover are left. *)
-                      | None when b.complete && not (List.mem_assoc "README.md" b.files) ->
-                          Some
-                            (Printf.sprintf
-                               "every chapter is written: write %s/%s for the stores and design \
-                                the cover, then compile"
-                               Lfm_book.Book.folder Lfm_deliver.Shop_listing.file)
-                      | step -> step );
-                })
-              b.plan)
-          books;
+        products;
     outputs;
     distribution;
-    previews =
-      List.concat_map
-        (fun (_, (t : Lfm_spreadsheet.Deliverable.t), distribution) ->
-          List.map
-            (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
-            t.previews)
-        spreadsheets
-      @ List.concat_map
-          (fun (_, (t : Lfm_document.Deliverable.t), distribution) ->
-            List.map
-              (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
-              t.previews)
-          documents
-      @ List.concat_map
-          (fun (_, (t : Lfm_deck.Deliverable.t), distribution) ->
-            List.map
-              (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
-              t.previews)
-          decks
-      @ List.concat_map
-          (fun (_, (t : Lfm_paper.Deliverable.t), distribution) ->
-            List.map
-              (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
-              t.previews)
-          papers;
+    previews = files_of (fun t -> t.previews);
     findings =
       List.concat
         [
@@ -1318,17 +610,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               match r with Error ds when in_scope p -> ds | _ -> [])
             rendered;
           render_warnings;
-          List.concat_map
-            (fun (_, (t : Lfm_printable.Deliverable.t), (s : Lfm_printable.Sell.t)) ->
-              t.findings @ s.findings)
-            printables;
-          List.concat_map
-            (fun (_, (t : Lfm_spreadsheet.Deliverable.t), _) -> t.findings)
-            spreadsheets;
-          List.concat_map (fun (_, (t : Lfm_document.Deliverable.t), _) -> t.findings) documents;
-          List.concat_map (fun (_, (t : Lfm_deck.Deliverable.t), _) -> t.findings) decks;
-          List.concat_map (fun (_, (t : Lfm_paper.Deliverable.t), _) -> t.findings) papers;
-          List.concat_map (fun ((b : Lfm_book.Book.state), _) -> b.findings) books;
+          List.concat_map (fun (t : Lfm_deliver.Product.t) -> t.findings) products;
           link_findings;
           repairs;
           compaction;
@@ -2156,7 +1438,7 @@ let%test
   && List.mem "q7m2xk9vbp4tw8rn/spreadsheet-en.xlsx" outputs
   && List.mem "q7m2xk9vbp4tw8rn/spreadsheet-en-example.xlsx" outputs
   && List.exists (fun (d : deliverable) -> d.kind = "spreadsheet") deliverables
-  && List.mem "spreadsheet.delivery" leak
+  && List.mem "deliver.leak" leak
 
 let%test
     "testdata/budget compiles to everything a buyer and a shop see: on its page the files, start \

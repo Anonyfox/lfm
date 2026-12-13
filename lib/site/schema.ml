@@ -352,6 +352,13 @@ let rec check path kind (c : Config.t) =
                          k);
                 ]
             | Ok id when Rule.find id <> None -> []
+            | Ok _ when Rule.renamed k <> None ->
+                let now = Rule_id.to_string (Rule.id (Option.get (Rule.renamed k))) in
+                [
+                  Rule.report Site_rules.config_unused ~at:(Config.location m.key_origin)
+                    (Printf.sprintf "%s.%s is a former rule ID: lfm calls it %s now." path k now)
+                    ~fix:(Printf.sprintf "Write %s instead." now);
+                ]
             | Ok _ ->
                 (* A level for a rule lfm does not have changes nothing: said, with the nearest. *)
                 let ids = List.map (fun r -> Rule_id.to_string (Rule.id r)) (Rule.catalogue ()) in
@@ -679,8 +686,11 @@ let%test "rule levels name real rules; a base URL is scheme, host and path" =
     List.map (fun (d : Diagnostic.t) -> d.message) (validate ~site:true (cfg "lfm.json" src))
   in
   let base = {|"title":"t","description":"d","language":"en"|} in
+  Rule.rename "config.formerly" Site_rules.config_unused;
   msgs ("{" ^ base ^ {|,"rules":{"config.unsed":"off"}}|})
   = [ "rules.config.unsed names no rule lfm has." ]
+  && msgs ("{" ^ base ^ {|,"rules":{"config.formerly":"off"}}|})
+     = [ "rules.config.formerly is a former rule ID: lfm calls it config.unused now." ]
   && msgs ("{" ^ base ^ {|,"rules":{"config.unused":"off"}}|}) = []
   && msgs ("{" ^ base ^ {|,"url":"https://x.dev/?a=1"}|})
      = [ "url must be a base URL without ? or #." ]

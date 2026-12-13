@@ -24,16 +24,9 @@ let () =
     (fun dir ->
       let input =
         {
-          Deliverable.dir;
-          config = None;
-          config_file = "lfm.json";
-          offers = [];
-          offer = None;
-          taken = (fun _ -> false);
-          today = 46314;
-          lang = "en";
-          seller = None;
-          copy = None;
+          (Lfm_deliver.Context.input (Lfm_deliver.Context.v ".") "spreadsheet") with
+          dir;
+          today = Option.get (Lfm_research.Day.parse "2026-10-19");
         }
       in
       let time verify =

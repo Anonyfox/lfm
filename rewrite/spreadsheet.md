@@ -406,9 +406,10 @@ agree). The root SKILL.md and the AGENTS.md `lfm init` writes name it.
 ## 8. Checks (rule ids)
 
 Go's nine kept (and `spreadsheet.guide`, 7.1): `spreadsheet.config`, `spreadsheet.concept`, `spreadsheet.workbook`,
-`spreadsheet.formulas`, `spreadsheet.sheets`, `spreadsheet.delivery`, `spreadsheet.listing`,
+`spreadsheet.formulas`, `spreadsheet.sheets`, `spreadsheet.listing`,
 `spreadsheet.channels`; `spreadsheet.compat` becomes the Formualizer agreement. New: `spreadsheet.package`
-(6.2) and `spreadsheet.use` (6.3). Copy rules run on the guide sheet, the start guide and the listing, as
+(6.2) and `spreadsheet.use` (6.3). A page naming the download folder is `deliver.leak`, as for every
+deliverable (`spreadsheet.delivery` until 2026-12-13). Copy rules run on the guide sheet, the start guide and the listing, as
 on pages.
 
 ## 9. Budgets

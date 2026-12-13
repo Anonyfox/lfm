@@ -721,6 +721,54 @@ let packet ~lang ~dir ?row () =
              could have, and write the one that is not obvious.\n";
           Ok (Buffer.contents b))
 
+let product ?par (c : Lfm_deliver.Context.t) =
+  let dir = Lfm_deliver.Context.folder c "book" in
+  if not (Sys.file_exists (Filename.concat dir Plan.file)) then None
+  else
+    let lang = Lfm_deliver.Context.lang c in
+    let stores =
+      match Lfm_deliver.Context.get c [ "deliverables"; "book"; "stores" ] with
+      | Some { value = Array l; _ } ->
+          Some
+            (List.filter_map
+               (fun (v : Lfm_site.Config.t) -> match v.value with String s -> Some s | _ -> None)
+               l)
+      | _ -> None
+    in
+    let b =
+      check ?par ?stores
+        ?author:(Lfm_deliver.Context.string c [ "deliverables"; "book"; "author" ])
+        ?publisher:(Lfm_deliver.Context.seller c)
+        ~lang:(if String.length lang > 2 then String.sub lang 0 2 else lang)
+        ~dir ~shown:dir ()
+    in
+    let title, editions, step =
+      match b.plan with
+      | None -> ("book", [], None)
+      | Some plan ->
+          ( plan.title,
+            [ ("chapters written", b.written); ("chapters planned", List.length plan.chapters) ],
+            match b.next with
+            | Some (r : Plan.row) ->
+                Some
+                  (Printf.sprintf
+                     "write chapter %d of %d, %s, about %d words, from its context packet: lfm \
+                      book next %s; redraft what warnings name once, then move on"
+                     r.n (List.length plan.chapters) (Lfm_base.Text.quote r.title) r.words
+                     (Filename.dirname (Filename.dirname b.dir)))
+            (* Written, but no store package yet: the listing and the cover are left. *)
+            | None when b.complete && not (List.mem_assoc "README.md" b.files) ->
+                Some
+                  (Printf.sprintf
+                     "every chapter is written: write %s/%s for the stores and design the cover, \
+                      then compile"
+                     folder Lfm_deliver.Shop_listing.file)
+            | None -> None )
+    in
+    Some
+      (Lfm_deliver.Product.v c ~kind:"book" ~name:title ~distribution:b.files ~editions ~stores:true
+         ?step b.findings)
+
 (* ── Tests ── *)
 
 let%fixture in_book files f =

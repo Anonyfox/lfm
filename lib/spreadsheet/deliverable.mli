@@ -8,18 +8,7 @@
     ({!Pictures}), and the download page or the shop package ({!Sell}). What compile calls for each
     page that has a [deliverables/spreadsheet] folder. *)
 
-type input = {
-  dir : string;  (** The deliverables/spreadsheet folder, as findings name it. *)
-  config : Lfm_site.Config.t option;  (** [deliverables.spreadsheet] *)
-  config_file : string;  (** The lfm.json findings point at when the config is absent. *)
-  offers : string list;  (** The names in [offers]. *)
-  offer : (int * string) option;  (** The price of the offer it names. *)
-  taken : string -> bool;  (** A first path segment the site already uses. *)
-  today : int;  (** Today's serial, for workbooks without [today]. *)
-  lang : string;  (** The page's language, for the download page. *)
-  seller : string option;  (** [seller.name]: the start guide's footer and the PDF's author. *)
-  copy : Lfm_check.Page.copy option;  (** The project's copy policy, for the guide and listing. *)
-}
+type input = Lfm_deliver.Context.input
 
 type file = {
   name : string;
@@ -67,6 +56,9 @@ val make :
   t
 (** Editions, and then the files, on [par]'s domains. [verify] (default {!native}) checks the
     written files; an unchanged spreadsheet answers from memory. *)
+
+val product : ?par:Lfm_par.t -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
+(** What compile ships and reports for a page with a [deliverables/spreadsheet] folder. *)
 
 val native :
   ?par:Lfm_par.t -> file:string -> today:int -> Verify.file list -> Lfm_base.Diagnostic.t list

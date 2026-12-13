@@ -3,18 +3,10 @@ module W = Workbook
 module R = Spreadsheet_rules
 module C = Lfm_site.Config
 
-type input = {
-  dir : string;
-  config : C.t option;
-  config_file : string;
-  offers : string list;
-  offer : (int * string) option;
-  taken : string -> bool;
-  today : int;
-  lang : string;
-  seller : string option;
-  copy : Lfm_check.Page.copy option;
-}
+type input = Lfm_deliver.Context.input
+
+(* Today as a date serial. *)
+let serial (i : input) = (i.today :> int) + Serial.of_date 1970 1 1
 
 type file = {
   name : string;
@@ -219,7 +211,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
               (* Each edition laid out and computed with every dataset on its own domain; the
                  findings are reported afterwards, in order. *)
               let laid =
-                List.map (fun (e : W.edition) -> (e, Layout.make ~now:i.today w e)) w.editions
+                List.map (fun (e : W.edition) -> (e, Layout.make ~now:(serial i) w e)) w.editions
               in
               let filled =
                 Lfm_par.map ~heavy:true par
@@ -479,7 +471,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                           found
                     | `File _ -> ())
                   results;
-                let today = match editions with (_, ed, _) :: _ -> ed.today | [] -> i.today in
+                let today = match editions with (_, ed, _) :: _ -> ed.today | [] -> serial i in
                 let verify =
                   match verify with Some v -> v | None -> native ~par ~file:workbook_file
                 in
@@ -668,45 +660,49 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                 in
                 finish { t with files; previews; guides; images; output; distribution }))
 
-(* What a spreadsheet is made from, as one digest: its folder's files, its config and the day. *)
-let key (i : input) =
-  let files =
-    List.map
-      (fun rel ->
-        (rel, try Some (Digest.file (Filename.concat i.dir rel)) with Sys_error _ -> None))
-      (try Fs.files_under i.dir with _ -> [])
-  in
-  Digest.string
-    (Marshal.to_string
-       ( i.dir,
-         Option.map (fun c -> Json.to_string (C.to_json c)) i.config,
-         i.config_file,
-         i.offers,
-         i.offer,
-         i.today,
-         i.lang,
-         i.seller,
-         i.copy,
-         files )
-       [])
-
-(* Each spreadsheet's last result in this process, by folder: an unchanged workbook answers at once
-   in lfm dev and the agent's hook. The path check depends on the site, so it runs again. *)
-let memo : (string, Digest.t * t) Hashtbl.t = Hashtbl.create 8
-let memo_lock = Mutex.create ()
+let memo = Lfm_deliver.Memo.create ()
 
 let make ?par ?verify (i : input) =
   match verify with
   | Some _ -> make_fresh ?par ?verify i
-  | None -> (
-      let k = key i in
-      match Mutex.protect memo_lock (fun () -> Hashtbl.find_opt memo i.dir) with
-      | Some (k', t) when k' = k && match t.path with Some p -> not (i.taken p) | None -> true ->
-          t
-      | _ ->
-          let t = make_fresh ?par i in
-          Mutex.protect memo_lock (fun () -> Hashtbl.replace memo i.dir (k, t));
-          t)
+  | None ->
+      Lfm_deliver.Memo.find_or_make memo
+        ~path:(fun (t : t) -> t.path)
+        i
+        (fun () -> make_fresh ?par i)
+
+let product ?par ctx =
+  if not (Lfm_deliver.Context.exists ctx "spreadsheet") then None
+  else
+    let t = make ?par (Lfm_deliver.Context.input ctx "spreadsheet") in
+    let stores = Lfm_deliver.Context.in_shops ctx "spreadsheet" in
+    (* The masters only the owner's Google account can make. *)
+    let needed =
+      match t.workbook with
+      | Some w ->
+          List.length w.editions * if List.mem_assoc Workbook.example w.datasets then 2 else 1
+      | None -> 0
+    in
+    Some
+      (Lfm_deliver.Product.v ctx ~kind:"spreadsheet"
+         ~name:(if t.name = "" then "spreadsheet" else t.name)
+         ?path:t.path ~output:t.output ~distribution:t.distribution ~previews:t.previews
+         ~editions:(List.map (fun (f : file) -> (f.name, t.formulas)) t.files)
+         ~owner:
+           (if t.files <> [] && t.linked < needed then
+              [
+                Printf.sprintf
+                  "the Google Sheets masters, %d of %d still to link (spreadsheet.sheets)"
+                  (needed - t.linked) needed;
+              ]
+            else [])
+         ?step:
+           (if stores && t.files <> [] && t.listing = None then
+              Some
+                (Printf.sprintf "the files are built: write %s/%s for the shops, then compile"
+                   folder Lfm_deliver.Shop_listing.file)
+            else None)
+         t.findings)
 
 (* ── Tests ── *)
 
@@ -725,16 +721,12 @@ let%fixture run ?verify ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0", "sheets": 
       let config = Result.to_option (C.parse ~file:"lfm.json" config) in
       make_fresh ?verify
         {
+          (Lfm_deliver.Context.input (Lfm_deliver.Context.v root) "spreadsheet") with
           dir;
           config;
           config_file = "lfm.json";
-          offers = [];
-          offer = None;
-          taken = (fun _ -> false);
-          today = 46000;
-          lang = "en";
+          today = Option.get (Lfm_research.Day.parse "2025-12-09");
           seller = Some "Fox & Co";
-          copy = None;
         })
 
 let%fixture quiet ~today:_ _ = []

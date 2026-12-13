@@ -6,17 +6,7 @@
     page, or the shop packages with their listing images ({!Pictures}). What compile calls for every
     page that has a [deliverables/document] folder. *)
 
-type input = {
-  dir : string;  (** The deliverables/document folder, as findings name it. *)
-  config : Lfm_site.Config.t option;  (** [deliverables.document] *)
-  config_file : string;  (** The lfm.json findings point at when the config is absent. *)
-  offers : string list;  (** The names in [offers]. *)
-  offer : (int * string) option;  (** The price of the offer it names. *)
-  taken : string -> bool;  (** A first path segment the site already uses. *)
-  lang : string;  (** The page's language: the download page and the listing's. *)
-  seller : string option;  (** [seller.name] *)
-  copy : Lfm_check.Page.copy option;  (** The project's copy policy, for the listing. *)
-}
+type input = Lfm_deliver.Context.input
 
 type file = {
   name : string;  (** [<Title>.docx] *)
@@ -52,3 +42,6 @@ val folder : string
 
 val make : ?par:Lfm_par.t -> input -> t
 (** The documents written and printed on [par]'s domains; an unchanged set answers from memory. *)
+
+val product : ?par:Lfm_par.t -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
+(** What compile ships and reports for a page with a [deliverables/document] folder. *)
