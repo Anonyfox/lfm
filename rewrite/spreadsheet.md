@@ -106,7 +106,10 @@ expected value is recorded from Excel, the reference every buyer's app follows:
   (`"=x"` is the text `=x`); UPPER keeps ß; a date after 9999 or a serial below 0 is `#NUM!`; a
   formula holds at most 8,192 characters; a range stays on one sheet (`A1:Other!B2` is refused).
 - ROUND works on the shortest decimal that reads back as the double (2.675, not
-  2.67499999999999982…), then rounds that decimal half away from zero.
+  2.67499999999999982…), then rounds that decimal half away from zero. A residue of arithmetic
+  whose shortest form needs more than 15 significant digits (227.5 computed as
+  227.49999999999997) is rounded at the 15 digits it shows, as Excel, LibreOffice and Formualizer
+  do: the second opinion found it on a shop workbook (2026-12-13), whose expected values were right.
 
 Built 2026-12-13 as `lib/spreadsheet` (`Value`, `Decimal`, `Serial`, `Wildcard`, `Fn`, `Ast`,
 `Parse`, `Print`, `Criteria`, `Eval`, `Book`); `bench/sheet_loop.exe` measures 3,000 formulas.
@@ -137,6 +140,57 @@ Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema orde
   stable style ids. Same input, same bytes.
 - Files: `<slug>-<edition>.xlsx` (blank) and `<slug>-<edition>-example.xlsx` (filled from the `example`
   dataset).
+
+### 5.1 Built (2026-12-13)
+
+`lib/spreadsheet`: `Workbook` (workbook.json read with positions, Go's validation and messages),
+`Locale` (money and date formats, paper), `Layout` (Go's placement, names and placeholders),
+`Fill` (datasets, the book, `expect`), `Xml` (escaping, and a strict reader for the checks), `Xlsx`
+(the writer), `Package` (6.2), `Use` (6.3), `Verify` (6.4 and 6.5 over the native engines), `Plan`
+(concept.md), `Spreadsheet_rules`, and `Deliverable`, which compile calls for every page with a
+`deliverables/spreadsheet` folder.
+
+- **Changed from Go.** Nine currencies (3.1); one date table by language and currency
+  (`Locale.date_format`, with `show_date` for the preview); a column wider than Excel's 255
+  characters and an input note over the 255 characters of Excel's input prompt are workbook
+  findings at their JSON path, not a build error; sheet names may not start or end with an
+  apostrophe; series names are written as values (`<c:tx><c:v>`), not as a formula of the title;
+  charts carry their category and value caches; charts are anchored at their cell with their size
+  (`oneCellAnchor`); dropdown lists with a comma or a quote in a choice, or over 255 characters, go
+  to a hidden `Lists` sheet; a text cell keeps its outer spaces only when it has them; highlight
+  formats are four fixed differential formats, one per style.
+- **The written files**: true dimension, typed cached values (blank as 0), `fullCalcOnLoad`,
+  print titles and the growing print area per table, Letter or A4, footers, frozen header rows,
+  input prompts, warning-style dropdowns, comments with their VML, no protection. Same input,
+  same bytes (tested); the budget's 92 parts are pinned in `testdata/golden/spreadsheet-budget.txt`
+  (`LFM_UPDATE_GOLDEN=1` rewrites it). The zip is stored, not deflated: lfm has no deflate of its
+  own yet, so files are about four times Go's (the 3,126-formula workbook: 1.5 MB for two files).
+- **Compile**: `deliverables.spreadsheet` (`sell`, `path`, `offer`, `language`, `version`,
+  `sheets`) in the config schema; sold on its page, the files and the shared download page go to
+  its path; in shops, the files go to `<page>/spreadsheet` in the distribution. An unchanged
+  workbook answers from memory. Next slice (7): start guide, preview, listing images, the download
+  page with copy links first, and the store packages, from `Deliverable.t.files` and `fills`.
+- **Native verifiers**: Formualizer and libxml2 run on every build through `Verify`, wired as
+  `Deliverable.make`'s `verify` seam (default `Deliverable.native`). On the corpus below both
+  agree with every file after the ROUND fix; libxml2 refused `xml:space` on comment text, so the
+  writer writes it only where a text has outer spaces.
+
+**Corpus** (testdata/budget and the 11 gastrorocket-shop workbooks, copied): every file passes the
+package checks, the schemas and the second opinion. The use checks found one input styled `note`
+(an error, kept: formulas read it, buyers cannot see they may type there), no aggregate over part
+of a table column, and 120 inputs in all 12 workbooks where text typed into a numeric input makes
+an error reach a report or another row. That flags every legitimate workbook, so it is a warning:
+the guard is cheap, but a template that shows `#VALUE!` next to a wrong entry is arguably
+honest. Its message names the first cell the error reaches.
+
+**Measured** (M-series Mac, 10 cores, median, in process: `bench/sheet_build.exe`,
+`bench/sheet_stages.exe`): the largest workbook (3,126 formulas, one edition, blank and example)
+is read, computed, written, re-read and use-checked in 33–35 ms, 57 ms with Formualizer and
+libxml2 (budgets 30 and 60); testdata/budget (two editions, four files) 17 ms and 32 ms. Editions,
+datasets, files and slices of the use check run on `Lfm_par` domains. Per file, writing costs
+about 8 ms, zipping 3 ms, the package checks 9 ms; the use check about 26 ms on one domain.
+Specialised hash tables (the generic ones compared every key through C) and printf-free number
+printing halved the writer.
 
 ## 6. Verification, in every build
 
