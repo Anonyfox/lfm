@@ -169,8 +169,8 @@ abstract: >
 ## Phase 5: compile until it reports nothing
 
 Run `lfm compile` after every change. `paper.source`, `paper.references`, `paper.fonts`,
-`paper.structure` and `paper.figures` are errors and ship nothing; clear every `paper.writing`,
-`paper.design`, `paper.layout` and `paper.faces` warning, and every `deliver.meta` error. `lfm dev`
+`paper.structure` and `paper.figures` are errors and ship nothing; clear every `paper.length`,
+`paper.figure-resolution`, `paper.writing`, `paper.design`, `paper.layout` and `paper.faces` warning, and every `deliver.meta` error. `lfm dev`
 shows the web version and the print at `/_dev/`; look at the PDF's pages as a reader would.
 
 ## Phase 6: delivery

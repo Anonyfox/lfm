@@ -221,7 +221,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
                     let long =
                       if m.front && words > max_front_note then
                         [
-                          Rule.at Book_rules.matter ~severity:Severity.Warning
+                          Rule.at Book_rules.matter_length
                             (shown ^ "/" ^ m.mfile)
                             ~line:1
                             (Printf.sprintf "%s runs %d words before chapter one." m.part words)
@@ -309,7 +309,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
       let cover_findings =
         match listing with
         | Some _ when (if author <> "" then author else plan.author) = "" ->
-            Rule.at Book_rules.concept ~severity:Severity.Warning
+            Rule.at Book_rules.author
               (shown ^ "/" ^ Plan.file)
               ~line:1 "The book has no author yet; stores print the name on every listing."
               ~fix:
@@ -809,6 +809,22 @@ let%test "a book folder: clean when plan, chapter, sample and ledger agree; the 
       s.findings = [] && s.written = 1 && (not s.complete)
       && match s.next with Some r -> r.n = 2 | None -> false)
 
+let%test "a name the row puts on stage and the chapter never shows is book.chapter-cast's warning" =
+  let both =
+    Text.replace_all (concept ()) ~sub:"| Marie | 600 | [01]" ~by:"| Marie, Thomas | 600 | [01]"
+  in
+  in_book
+    [
+      ("concept.md", both);
+      ("voice.md", "Marie sah auf.");
+      ("chapters/01.md", chapter_one ());
+      ("ledger.md", ledger "");
+    ]
+    (fun dir ->
+      let s = check ~lang:"de" ~dir ~shown:"deliverables/book" () in
+      List.map (fun (d : Diagnostic.t) -> (Rule_id.to_string d.rule, d.severity)) s.findings
+      = [ ("book.chapter-cast", Severity.Warning) ])
+
 let%test
     "a written chapter without a ledger row, a thread closed before it opened, a missing sample" =
   in_book
@@ -876,7 +892,7 @@ let%test "matter: a short front note goes before chapter one; a long one warns; 
   in
   rules short = []
   && (match short.files with [ (_, epub) ] -> Text.contains epub "matter01.xhtml" | _ -> false)
-  && List.mem "book.matter" (rules (run (Some long)))
+  && rules (run (Some long)) = [ "book.matter-length" ]
   && List.mem "book.matter" (rules (run None))
 
 let%test
@@ -959,7 +975,10 @@ let%test
   errors full = []
   && (not (Text.contains epub "Mit KI geschrieben."))
   && Text.contains (List.assoc "stores/kdp.md" full.files) "text generated, images none"
-  && List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "no author yet") full.findings
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         Text.contains d.message "no author yet" && Rule_id.to_string d.rule = "book.author")
+       full.findings
   && List.mem "cover.jpg" names
   && List.mem "paperback-cover-kdp.pdf" names
   && List.mem "paperback-cover-lulu.pdf" names

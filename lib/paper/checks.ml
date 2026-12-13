@@ -352,7 +352,7 @@ let length ~(plan : Plan.t) ~file ~concept (paper : P.t) (n : Numbering.t) =
   | Some k ->
       let out = ref [] in
       let add ?(file = file) line message fix =
-        out := Rule.at R.structure ~severity:Severity.Warning file ~line message ~fix :: !out
+        out := Rule.at R.length file ~line message ~fix :: !out
       in
       let name = Plan.noun k in
       let article = if String.contains "aeiou" name.[0] then "an" else "a" in
@@ -1115,6 +1115,19 @@ let%fixture lengths ?kind outline body =
 
 let%fixture words n = String.concat " " (List.init n (fun _ -> "word"))
 let%fixture cites n = String.concat "; " (List.init n (fun k -> Printf.sprintf "@r%d" k))
+
+let%test "length is paper.length's warning, never paper.structure's" =
+  let p = paper (Printf.sprintf "# Introduction\n\n%s.\n" (words 10)) in
+  let ds =
+    length
+      ~plan:(plan_of "| Introduction | Why sleep matters for exams | 3000 |")
+      ~file:"paper.md" ~concept:"concept.md" p (Numbering.make p)
+  in
+  ds <> []
+  && List.for_all
+       (fun (d : Diagnostic.t) ->
+         Rule_id.to_string d.rule = "paper.length" && d.severity = Severity.Warning)
+       ds
 
 let%test "length: the body's words and the references by kind, each section near its row" =
   let full = Printf.sprintf "# Introduction\n\n%s [%s].\n" (words 3000) (cites 15) in

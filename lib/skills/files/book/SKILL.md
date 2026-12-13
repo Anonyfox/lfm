@@ -176,8 +176,8 @@ For the chapter the Next line names:
 
 5. Run `lfm compile`. Fix every `book.chapter`, `book.meta`, `book.ledger` and `book.epub` error, and in
    nonfiction every `copy.machine` error: rewrite the passages it names with what only this book
-   knows. For warnings (`book.reader`, `book.bleed`, `book.canon`, `book.sources`): redraft the scenes
-   named, once, then go to the next chapter even if a warning remains.
+   knows. For warnings (`book.chapter-cast`, `book.reader`, `book.bleed`, `book.canon`,
+   `book.sources`): redraft the scenes named, once, then go to the next chapter even if a warning remains.
    `lfm tools read chapters/<n>.md --kind fiction` shows every measure and the passages behind it.
    The numbers diagnose; they are never targets. Check a passage while you draft it, before it
    reaches a chapter: `lfm tools slop draft.md` (or `-` for piped text) scores it and names the lines
@@ -232,7 +232,7 @@ Every store shows the cover first, as a thumbnail. Design it as a page of 1600 b
 and look at it. Compile passes it to the stores as cover.jpg and lays out the paperback's one-piece
 cover from it: the back cover text, a spine as wide as the page count, the front. Give `.wrap` the
 cover's background and ink in `book.css` so back and front belong together; `book.cover` names what
-a store or printer would refuse. Once every chapter is
+a store or printer would refuse, `book.cover-quality` what it would show soft or crop. Once every chapter is
 written, compile adds a README and a guide per store beside the EPUB. To prepare only the stores the
 owner sells in, list them in `lfm.json`: `"deliverables": {"book": {"stores": ["kdp", "apple",
 "kobo"]}}` (any of [[.Book.Stores]]). Stores that refuse generated text are named in the README only.

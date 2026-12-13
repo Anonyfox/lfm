@@ -120,7 +120,8 @@ slices of the laid-out column, not one):
    match it; no retracted work (the record's Crossref `update-to`); complete fields per type.
 2. **Structure** (`paper.structure`): the kind's sections in order; abstract 150–250 words (summary
    ≤ 200 for a whitepaper's executive summary at most 300); 3–8 keywords; empirical papers state data
-   availability, funding and conflicts; authors with affiliations.
+   availability, funding and conflicts; authors with affiliations. Length (`paper.length`,
+   warnings): the body and its references against the kind, each section against its Outline row.
 3. **Figures, tables, equations** (`paper.figures`): numbered in order of first callout, each called
    out before it appears and at least once, each with a caption; charts' data files exist and hold the
    columns named; axes with units; error bars defined in the caption; no 3D.
@@ -150,7 +151,8 @@ reads the lock and never fetches. A reference whose record cannot be fetched can
 
 Errors: `paper.config`, `paper.source`, `paper.references`, `paper.fonts`, `paper.structure` (missing
 required sections), `paper.figures` (unresolved labels, missing data). Warnings: `paper.concept`,
-`paper.faces`, `paper.writing`, `paper.layout`, `paper.design` (charts and tables: too many series,
+`paper.faces`, `paper.length`, `paper.figure-resolution` (a raster figure under 300 dpi in the
+column), `paper.writing`, `paper.layout`, `paper.design` (charts and tables: too many series,
 bars for small samples, pie charts). Shared: `deliver.path`, `deliver.leak`, `deliver.meta`.
 
 ## 10. Order of work

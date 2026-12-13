@@ -8,6 +8,13 @@ let concept =
        what changes, what resists or who is on stage. The concept is the plan every chapter is \
        written from; a gap in it becomes a gap in the book. Fill the part named."
 
+let author =
+  Rule.define "book.author" ~severity:Severity.Warning "A book sold in stores names its author."
+    ~help:
+      "Warns when a book with a listing.md has no author in the concept's Book section or in \
+       deliverables.book.author: stores print the name on every listing. Ask the owner; never \
+       invent one."
+
 let plan =
   Rule.define "book.plan" ~severity:Severity.Warning "The plan plans; it does not write the book."
     ~help:
@@ -27,9 +34,15 @@ let chapter =
   Rule.define "book.chapter" "Each chapter is the one its row plans."
     ~help:
       "Errors when a chapter file is missing for a written row, its title differs from the row's, \
-       or its length is outside its target's band (both too short and too long), and warns when a \
-       name the row puts on stage never appears. Write the chapter its row describes, or change \
-       the row first."
+       or its length is outside its target's band (both too short and too long). Write the chapter \
+       its row describes, or change the row first. Who is on stage is book.chapter-cast's."
+
+let chapter_cast =
+  Rule.define "book.chapter-cast" ~severity:Severity.Warning
+    "Everyone a chapter's row puts on stage appears in it."
+    ~help:
+      "Warns when a name the row puts on stage never appears in the chapter: the plan and the \
+       chapter disagree about who is there. Bring them in, or take them off the row."
 
 let canon =
   Rule.define "book.canon" ~severity:Severity.Warning
@@ -102,13 +115,26 @@ let matter =
   Rule.define "book.matter" "Front and back matter is listed and short where it must be."
     ~help:
       "Errors when a Matter row names a file that does not exist or does not start with its # \
-       heading, and warns when a note in the front matter runs past 150 words: readers skip long \
-       notes before chapter one. Say it in a few lines."
+       heading. How long a front note runs is book.matter-length's."
+
+let matter_length =
+  Rule.define "book.matter-length" ~severity:Severity.Warning "Notes before chapter one are short."
+    ~help:
+      "Warns when a note in the front matter runs past 150 words: readers skip long notes before \
+       chapter one. Say it in a few lines."
 
 let cover =
   Rule.define "book.cover" "A book sold in stores has a cover they accept."
     ~help:
-      "Errors when a finished book with a listing.md has no images/cover.jpg or .png, or one \
-       smaller than 1000 by 1600 pixels; warns below 1600 by 2560 or far from that 1:1.6 shape. \
-       Every store refuses a book without a cover and shows it first. Design it as a page and \
-       shoot it: lfm tools shot cover.html --width 1600 -o images/cover.png."
+      "Errors when a finished book with a listing.md has no images/cover.jpg or .png, one lfm \
+       cannot read, or one smaller than 1000 by 1600 pixels. Every store refuses a book without a \
+       cover and shows it first. Design it as a page and shoot it: lfm tools shot cover.html \
+       --width 1600 -o images/cover.png. Sharpness and shape are book.cover-quality's."
+
+let cover_quality =
+  Rule.define "book.cover-quality" ~severity:Severity.Warning
+    "The cover is as sharp and as shaped as stores show it and paperbacks print it."
+    ~help:
+      "Warns when the cover is below 1600 by 2560 pixels, far from that 1:1.6 shape, or prints \
+       below 300 dpi on the paperback's front. Stores show it soft, crop or pad it, and print \
+       shows the pixels. Shoot it again at the size the finding names."
