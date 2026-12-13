@@ -1775,8 +1775,26 @@ Measured 2026-12-06 in `spike/office-probe` on the 22 `.xlsx` files Go lfm built
   recalculation alone, the worst does not. Recalculation runs only for changed workbooks (6.6, Budgets) and
   in parallel; handing Formualizer the in-memory parts instead of the file, and profiling the worst
   workbook, are the next steps.
-- **Not yet measured:** libxml2 validation against the ECMA-376 schemas (the schema set is not on this
-  machine) and the layout fit layer.
+- **Not yet measured:** the layout fit layer.
+
+#### Built: the second opinion and schema validation (2026-12-13)
+
+Both engines are linked (`Lfm_native.Recalc`, `Lfm_native.Xsd`; spreadsheet.md 6.4 and 6.5 say what
+they answer). Measured on the same 22 workbooks, release build, one thread each:
+
+- **Formualizer in memory: mean 11.9 ms, worst 24.0 ms a workbook** (19 and 62 ms from disk in the
+  spike), within the 20 ms mean for an Office file; the worst workbook has 3,126 formulas. Built without
+  a system clock, so TODAY and NOW read the instant lfm passes.
+- **libxml2: mean 5.1 ms, worst 9.7 ms for all of a workbook's XML parts** (16 to 32 parts, 360 KB on
+  average); every part of Go lfm's files is valid against the transitional schemas. Each format's
+  schema set (ECMA-376 transitional and OPC, Microsoft's x14/x15/xr, w14, p14, a14 and decorative
+  extensions, 42 files, 1.1 MB) compiles once per process: **68 ms** for xlsx, 55 ms for docx, 49 ms for
+  pptx. Markup-compatibility parts are stripped first, as above.
+- The transitional schema admits a font's properties in any order, which Excel does not: lfm checks
+  `CT_Font` as a sequence in Excel's order, so the schema layer catches excelize's repair trigger too.
+- **Binary: the macOS release build grows from 86.2 MB to 102.0 MB (+15.7 MB)**, nearly all of it
+  Formualizer's evaluator and the Arrow compute crates under it; libxml2 and the schemas add about 2 MB.
+  The Rust archive grows from 56.8 MB to 75.8 MB.
 
 #### Selling inside a site — Decided (2026-12-06)
 
@@ -2243,8 +2261,8 @@ unavailable.
 | Archive | Holds |
 | --- | --- |
 | Go c-archive | esbuild, and nothing else. (`lfm check <url>` fetches in OCaml, see below: amended 2026-12-07 with the owner.) |
-| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Planned, not linked yet (`native/rust/Cargo.toml`): Formualizer, rdocx, BLAKE3 |
-| C, built with the archives | quickjs-ng (by rquickjs). Planned, not linked yet: libxml2 |
+| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Formualizer (default features off, `xlsx-recalc`), which brings Apache Arrow's compute crates and chrono. Planned, not linked yet (`native/rust/Cargo.toml`): rdocx, BLAKE3 |
+| C, built with the archives | quickjs-ng (by rquickjs); libxml2 2.15.4 (vendored in `native/rust/vendor/libxml2`, only what XML Schema validation compiles, built by `build.rs` with `cc`; no system libxml2 on any platform) |
 
 **Selection: the best result first, the licence second.** A library is chosen because it is genuinely
 the best at its job; licences are reviewed later and only acted on if one turns out to be a real

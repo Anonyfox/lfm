@@ -491,7 +491,7 @@ let write (t : input) =
             parts
         @ List.map (fun (n, data) -> ("OEBPS/images/" ^ n, data)) t.images
       in
-      match package files with [] -> Ok (Lfm_deliver.Zip.ordered files) | ps -> Error ps)
+      match package files with [] -> Ok (Lfm_base.Zip.ordered files) | ps -> Error ps)
 
 (* ── Tests ── *)
 

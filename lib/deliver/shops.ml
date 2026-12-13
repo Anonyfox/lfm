@@ -89,7 +89,7 @@ let pack ~file p =
     else
       List.map
         (fun (zip, names) ->
-          let z = Zip.store (List.filter (fun (n, _) -> List.mem n names) p.files) in
+          let z = Lfm_base.Zip.store (List.filter (fun (n, _) -> List.mem n names) p.files) in
           if String.length z > etsy_file_bytes then
             issue
               (Printf.sprintf "%s is %s, over Etsy's 20 MB per file." zip (Download.size (String.length z)))
