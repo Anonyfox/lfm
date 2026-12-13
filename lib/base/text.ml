@@ -102,13 +102,11 @@ let drop_prefix ~prefix s =
     Some (String.sub s n (String.length s - n))
   else None
 
-let at s pos sub =
-  let m = String.length sub in
-  pos >= 0
-  && pos + m <= String.length s
-  &&
-  let rec eq k = k = m || (s.[pos + k] = sub.[k] && eq (k + 1)) in
-  eq 0
+(* No closure: parsers call [at] for every token. *)
+let rec at_from s pos sub k =
+  k = String.length sub || (s.[pos + k] = sub.[k] && at_from s pos sub (k + 1))
+
+let at s pos sub = pos >= 0 && pos + String.length sub <= String.length s && at_from s pos sub 0
 
 (* [sub] from [k] on equals [s] from [pos + k] on, ASCII case aside; the caller checks bounds. *)
 let rec same_ci s pos sub k =

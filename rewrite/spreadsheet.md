@@ -200,12 +200,27 @@ validation (section 5), and the perturbation was removed with its warning.
 
 **Measured** (M-series Mac, 10 cores, median, in process: `bench/sheet_build.exe`,
 `bench/sheet_stages.exe`): the largest workbook (3,126 formulas, one edition, blank and example)
-is read, computed, written, re-read and use-checked in 33–35 ms, 57 ms with Formualizer and
-libxml2 (budgets 30 and 60); testdata/budget (two editions, four files) 17 ms and 32 ms. Editions,
-datasets, files and slices of the use check run on `Lfm_par` domains. Per file, writing costs
-about 8 ms, zipping 3 ms, the package checks 9 ms; the use check about 26 ms on one domain.
-Specialised hash tables (the generic ones compared every key through C) and printf-free number
-printing halved the writer.
+is read, computed, written, zipped, re-read and use-checked in **19.4 ms**, 42–43 ms with
+Formualizer and libxml2 (budgets 30 and 60); testdata/budget (two editions, four files) 12–14 ms
+and 27–30 ms. Before the 2026-12-13 pass it was 33–35 ms and 55–57 ms (budget 17.6 and 33 ms).
+Editions, datasets and files run on `Lfm_par` domains: every file is written on its own, then
+zipped and re-read for the package checks side by side, so the longest path is one file's
+writing and its package check, after the edition's layout and computation.
+
+Per stage, the two files of the largest workbook together, one domain (before → after; the
+machine shared with other builds, load 1.6 before and 2.5 after):
+
+| Stage | Before | After | What changed |
+| --- | --- | --- | --- |
+| read, validate, layout | 1.5 ms | 1.7 ms | |
+| fill and compute (two datasets) | 3.8 ms | 3.6 ms | |
+| write | 15.5 ms | 14.0 ms | style looked up once per column, not per cell; the sheet buffer sized from its cells; formulas escaped into it; a sheet's quoted name kept |
+| zip | 5.8 ms (stored) | 3.3 ms (deflated) | CRC-32 and DEFLATE on Rust threads |
+| package checks | 17.8 ms | 12.6 ms | the re-read (8.1 ms of it) allocates no closing names and shares the names every cell repeats; children and attributes found without copies; the `_xlfn.` check one pass per formula |
+| use | 25.2 ms | 0.3 ms | the perturbation replaced by validation (6.3) |
+
+The re-read stays on the bytes: well-formedness, order, references and types are what Excel
+reads, so the checks read what was written rather than the writer's own structures.
 
 ## 6. Verification, in every build
 

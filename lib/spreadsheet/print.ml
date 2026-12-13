@@ -33,9 +33,19 @@ let add_cell b ~row (c : Ast.cell) =
   if c.abs_row then Buffer.add_char b '$';
   Buffer.add_string b (Ast.digits row)
 
+(* The last sheet name quoted on this domain: a sheet's formulas name the same few sheets over
+   and over, from the same strings. *)
+let last_quoted = Domain.DLS.new_key (fun () -> ref ("", ""))
+
 let add_sheet b = function
   | Some s ->
-      Buffer.add_string b (quote_sheet s);
+      let last = Domain.DLS.get last_quoted in
+      let name, quoted = !last in
+      (if name == s || String.equal name s then Buffer.add_string b quoted
+       else
+         let q = quote_sheet s in
+         last := (s, q);
+         Buffer.add_string b q);
       Buffer.add_char b '!'
   | None -> ()
 

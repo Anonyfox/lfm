@@ -378,8 +378,10 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                 (* ── The files, re-read and tried ── *)
                 let pal = Xlsx.palette accent in
                 let created = (if w.today <> "" then w.today else "2026-01-01") ^ "T00:00:00Z" in
-                (* Every file written, zipped and re-read on its own domain, and the use checks
-                   beside them on a book of their own (a book belongs to one domain). *)
+                (* Every file written on its own domain, and the use checks beside them on a book
+                   of their own (a book belongs to one domain); then each file zipped and re-read
+                   for the package checks side by side, so the longest path is one file's writing
+                   and its slower half. *)
                 let jobs =
                   List.concat_map
                     (fun ((e : W.edition), _, fills) ->
@@ -394,16 +396,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                   Lfm_par.map ~heavy:true par
                     (function
                       | `File ((e : W.edition), d, example, f) ->
-                          let written = Xlsx.write ~created pal f in
-                          `File
-                            ( {
-                                name = file_name e example;
-                                edition = e;
-                                dataset = d;
-                                bytes = Xlsx.zip written;
-                                written;
-                              },
-                              Package.check written.parts )
+                          `File (e, d, example, Xlsx.write ~created pal f)
                       | `Use -> (
                           match editions with
                           | (_, ed, _) :: _ ->
@@ -412,25 +405,43 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                           | [] -> `Use []))
                     jobs
                 in
-                let files =
-                  List.filter_map (function `File (f, _) -> Some f | `Use _ -> None) results
+                let written =
+                  List.filter_map (function `File x -> Some x | `Use _ -> None) results
                 in
+                let packed =
+                  Lfm_par.map ~heavy:true par
+                    (function
+                      | `Zip (x : Xlsx.t) -> `Bytes (Xlsx.zip x)
+                      | `Check (x : Xlsx.t) -> `Problems (Package.check x.parts))
+                    (List.concat_map (fun (_, _, _, x) -> [ `Zip x; `Check x ]) written)
+                in
+                let rec pair = function
+                  | ( ((e : W.edition), d, example, written) :: rest,
+                      `Bytes bytes :: `Problems p :: more ) ->
+                      ({ name = file_name e example; edition = e; dataset = d; bytes; written }, p)
+                      :: pair (rest, more)
+                  | _ -> []
+                in
+                let checked = pair (written, packed) in
+                let files = List.map fst checked in
+                List.iter
+                  (fun ((f : file), problems) ->
+                    List.iter
+                      (fun m ->
+                        if once ("package " ^ m) then
+                          add
+                            (Rule.report R.package ~at:(Diagnostic.file workbook_file)
+                               (f.name ^ ": " ^ m)
+                               ~fix:"This is lfm's own defect: report it to lfm with the workbook."))
+                      problems)
+                  checked;
                 List.iter
                   (function
-                    | `File ((f : file), problems) ->
-                        List.iter
-                          (fun m ->
-                            if once ("package " ^ m) then
-                              add
-                                (Rule.report R.package ~at:(Diagnostic.file workbook_file)
-                                   (f.name ^ ": " ^ m)
-                                   ~fix:
-                                     "This is lfm's own defect: report it to lfm with the workbook."))
-                          problems
                     | `Use found ->
                         List.iter
                           (fun (u : Use.finding) -> report R.use u.path u.message u.fix)
-                          found)
+                          found
+                    | `File _ -> ())
                   results;
                 let today = match editions with (_, ed, _) :: _ -> ed.today | [] -> i.today in
                 let verify =

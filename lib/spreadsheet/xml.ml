@@ -47,12 +47,16 @@ let escape_into ?(control = false) b s =
     end
   done
 
+let plain = function '&' | '<' | '>' | '"' -> false | c -> c >= ' ' && c < '\x7f'
+
 let escape s =
-  if String.for_all (fun c -> c >= ' ' && c < '\x7f' && not (String.contains "&<>\"" c)) s then s
+  if String.for_all plain s then s
   else
     let b = Buffer.create (String.length s + 16) in
     escape_into b s;
     Buffer.contents b
+
+let add_escaped b s = if String.for_all plain s then Buffer.add_string b s else escape_into b s
 
 let excel_text s =
   let b = Buffer.create (String.length s + 16) in
@@ -61,6 +65,19 @@ let excel_text s =
 
 type node = Element of element | Text of string
 and element = { name : string; attrs : (string * string) list; children : node list }
+
+(* The names a sheet repeats for every cell, shared rather than copied: a megabyte of sheet XML
+   holds hundreds of thousands of them. *)
+let commons = [| "c"; "r"; "s"; "t"; "v"; "f"; "row"; "spans"; "si" |]
+
+let common src start len =
+  let rec go i =
+    if i = Array.length commons then String.sub src start len
+    else
+      let c = Array.unsafe_get commons i in
+      if String.length c = len && Lfm_base.Text.at src start c then c else go (i + 1)
+  in
+  go 0
 
 exception Bad of string
 
@@ -72,6 +89,10 @@ let read src =
   in
   let peek k = if !pos + k < n then src.[!pos + k] else '\000' in
   let starts s = Lfm_base.Text.at src !pos s in
+  let at c = !pos < n && String.unsafe_get src !pos = c in
+  let at2 c d =
+    !pos + 1 < n && String.unsafe_get src !pos = c && String.unsafe_get src (!pos + 1) = d
+  in
   let skip_ws () =
     while
       !pos < n && (src.[!pos] = ' ' || src.[!pos] = '\t' || src.[!pos] = '\n' || src.[!pos] = '\r')
@@ -93,7 +114,7 @@ let read src =
     while !pos < n && name_char src.[!pos] do
       incr pos
     done;
-    String.sub src start (!pos - start)
+    common src start (!pos - start)
   in
   let entity b =
     (* at '&' *)
@@ -137,9 +158,18 @@ let read src =
       Buffer.add_substring b src start (!pos - start);
       while !pos < n && src.[!pos] <> stop && src.[!pos] <> '<' do
         if src.[!pos] = '&' then entity b
-        else (
-          Buffer.add_char b src.[!pos];
-          incr pos)
+        else
+          (* The run up to the next entity or end, in one piece. *)
+          let run = !pos in
+          while
+            !pos < n
+            &&
+            let c = String.unsafe_get src !pos in
+            c <> stop && c <> '<' && c <> '&'
+          do
+            incr pos
+          done;
+          Buffer.add_substring b src run (!pos - run)
       done;
       Buffer.contents b
   in
@@ -183,7 +213,7 @@ let read src =
           let v = text_until q in
           if peek 0 <> q then fail "< in the value of %s" a;
           incr pos;
-          if List.mem_assoc a !attrs then fail "attribute %s repeated" a;
+          if List.exists (fun (k, _) -> String.equal k a) !attrs then fail "attribute %s repeated" a;
           attrs := (a, v) :: !attrs;
           attributes ()
     in
@@ -197,26 +227,31 @@ let read src =
       let children = ref [] in
       let rec content () =
         if !pos >= n then fail "<%s> is not closed" tag
-        else if starts "</" then (
+        else if at2 '<' '/' then (
           pos := !pos + 2;
-          let close = name () in
-          if close <> tag then fail "</%s> closes <%s>" close tag;
+          (* Compared in place: no copy of the closing name. *)
+          let m = String.length tag in
+          if
+            Lfm_base.Text.at src !pos tag
+            && not (!pos + m < n && name_char (String.unsafe_get src (!pos + m)))
+          then pos := !pos + m
+          else fail "</%s> closes <%s>" (name ()) tag;
           skip_ws ();
           if peek 0 <> '>' then fail "> expected";
           incr pos)
-        else if starts "<!--" then (
+        else if at2 '<' '!' && starts "<!--" then (
           (match Lfm_base.Text.find ~from:!pos src "-->" with
           | Some e -> pos := e + 3
           | None -> fail "an unterminated comment");
           content ())
-        else if starts "<![CDATA[" then
+        else if at2 '<' '!' && starts "<![CDATA[" then
           match Lfm_base.Text.find ~from:!pos src "]]>" with
           | Some e ->
               children := Text (String.sub src (!pos + 9) (e - !pos - 9)) :: !children;
               pos := e + 3;
               content ()
           | None -> fail "an unterminated CDATA section"
-        else if starts "<" then (
+        else if at '<' then (
           children := Element (element ()) :: !children;
           content ())
         else
@@ -242,10 +277,30 @@ let local name =
   | Some i -> String.sub name (i + 1) (String.length name - i - 1)
   | None -> name
 
-let attr e k = List.assoc_opt k e.attrs
+(* The checks look up thousands of cells' children and attributes: no list or name copied to do
+   it. *)
+let rec attr_in k = function
+  | [] -> None
+  | (k', v) :: rest -> if String.equal k k' then Some v else attr_in k rest
+
+let attr e k = attr_in k e.attrs
 let elements e = List.filter_map (function Element x -> Some x | Text _ -> None) e.children
-let find e k = List.find_opt (fun x -> local x.name = k) (elements e)
-let find_all e k = List.filter (fun x -> local x.name = k) (elements e)
+
+(* [local name = k] for a [k] without a prefix, without making [local name]. *)
+let named k name =
+  let n = String.length name and m = String.length k in
+  let rec tail i = i = m || (name.[n - m + i] = k.[i] && tail (i + 1)) in
+  (n = m || (n > m && name.[n - m - 1] = ':')) && tail 0
+
+let rec find_in k = function
+  | [] -> None
+  | Element x :: _ when named k x.name -> Some x
+  | _ :: rest -> find_in k rest
+
+let find e k = find_in k e.children
+
+let find_all e k =
+  List.filter_map (function Element x when named k x.name -> Some x | _ -> None) e.children
 
 let text e =
   let b = Buffer.create 32 in
@@ -271,6 +326,8 @@ let%test "the reader: elements, attributes, entities, and what is not well-forme
         && List.length (elements e) = 2
         && text e = "t&uä"
         && Option.is_some (find e "d")
+        && find e "c" = None
+        && List.length (find_all e "b") = 1
     | Error _ -> false)
   && List.for_all
        (fun s -> Result.is_error (read s))

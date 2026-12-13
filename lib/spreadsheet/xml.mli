@@ -6,6 +6,9 @@ val escape : string -> string
 (** Text or an attribute value: ampersands, angle brackets and double quotes escaped, characters XML
     1.0 cannot hold dropped. *)
 
+val add_escaped : Buffer.t -> string -> unit
+(** {!escape} into a buffer. *)
+
 val excel_text : string -> string
 (** A cell's text as SpreadsheetML stores it: {!escape}d, control characters as [_xHHHH_], and an
     underscore that would read as such an escape as [_x005F_]. *)

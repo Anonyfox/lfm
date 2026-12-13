@@ -46,7 +46,9 @@ let () =
                   Xlsx.write ~created:"2026-01-01T00:00:00Z" (Xlsx.palette "") f)
             in
             ignore (stage "zip" (fun () -> Xlsx.zip x));
-            ignore (stage "package" (fun () -> Package.check x.parts)))
+            ignore (stage "package" (fun () -> Package.check x.parts));
+            (* What of the package check is reading the parts back. *)
+            ignore (stage "reread" (fun () -> List.map (fun (_, b) -> Xml.read b) x.parts)))
           (List.filteri (fun i _ -> i < 2) fills);
         ignore (stage "use" (fun () -> Use.check (List.nth fills (List.length fills - 1)))))
       w.editions

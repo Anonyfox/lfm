@@ -176,37 +176,34 @@ let sheets_named text =
   done;
   List.rev !out
 
-(* A newer function named without its _xlfn. prefix, outside text: Excel shows #NAME?. *)
+(* A newer function named without its _xlfn. prefix, outside text: Excel shows #NAME?. One pass
+   over the formula, every name followed by "(" looked up; thousands of formulas a file. *)
 let prefixed = List.filter (fun f -> Fn.prefix f <> "") Fn.all
+let prefixed_names = List.map Fn.name prefixed
+let ident = function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '.' -> true | _ -> false
+let has name names = List.exists (String.equal name) names
 
 let unprefixed text =
-  let up = String.uppercase_ascii text in
-  List.filter_map
-    (fun f ->
-      if Fn.prefix f = "" then None
-      else
-        let call = Fn.name f ^ "(" in
-        let rec scan from =
-          match Text.find ~from up call with
-          | None -> None
-          | Some at ->
-              let before k = if at - k >= 0 then up.[at - k] else ' ' in
-              let quoted =
-                (* Inside double quotes when an odd number precede it. *)
-                let q = ref 0 in
-                String.iteri (fun i c -> if i < at && c = '"' then incr q) up;
-                !q mod 2 = 1
-              in
-              let ident c =
-                (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_' || c = '.'
-              in
-              if quoted then scan (at + 1)
-              else if at >= 6 && String.sub up (at - 6) 6 = "_XLFN." then scan (at + 1)
-              else if ident (before 1) then scan (at + 1)
-              else Some (Fn.name f)
-        in
-        scan 0)
-    prefixed
+  let n = String.length text in
+  let found = ref [] in
+  let quoted = ref false in
+  let i = ref 0 in
+  while !i < n do
+    let c = String.unsafe_get text !i in
+    if c = '"' then (
+      quoted := not !quoted;
+      incr i)
+    else if !quoted || not (ident c) then incr i
+    else
+      let start = !i in
+      while !i < n && ident (String.unsafe_get text !i) do
+        incr i
+      done;
+      if !i < n && text.[!i] = '(' then
+        let name = String.uppercase_ascii (String.sub text start (!i - start)) in
+        if has name prefixed_names && not (has name !found) then found := name :: !found
+  done;
+  List.filter (fun f -> has f !found) prefixed_names
 
 let bad_sheet_char c = String.contains ":\\/?*[]" c
 
@@ -744,3 +741,7 @@ let%test "sheet names in formulas and names, outside text" =
   sheets_named {|OFFSET('My ''x'''!$A$1,0,0)+Log!A1&"Fake!A1"|} = [ "My 'x'"; "Log" ]
   && unprefixed {|IFNA(A1,0)+"MAXIFS(x)"|} = [ "IFNA" ]
   && unprefixed "_xlfn.IFNA(A1,0)" = []
+  && List.sort compare
+       (unprefixed {|maxifs(A:A,B:B,">0")+XIFNA(1)+IFS(TRUE,1)+"a""IFNA(""b"+IFNA(2)|})
+     = [ "IFNA"; "IFS"; "MAXIFS" ]
+  && unprefixed {|"IFNA("&XIFNA(1)&A.IFNA(2)|} = []

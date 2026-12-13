@@ -524,7 +524,8 @@ let write ~created pal (fill : Fill.t) =
   let ct t = "application/vnd.openxmlformats-officedocument." ^ t in
   let comments_n = ref 0 and drawings_n = ref 0 and charts_n = ref 0 in
   let sheet_xml index (l : L.sheet) =
-    let b = Buffer.create 65536 in
+    (* About 90 bytes a cell: the buffer is not copied as it grows. *)
+    let b = Buffer.create (4096 + (96 * L.Cells.length l.cells)) in
     let add = Buffer.add_string b in
     let sheet_rels = ref [] in
     let rel typ target =
@@ -590,8 +591,10 @@ let write ~created pal (fill : Fill.t) =
     add "<sheetData>";
     let row = ref 0 in
     let merges = ref [] and comments = ref [] in
-    (* The hot loop: thousands of cells, so no Printf, one style lookup per shared spec. *)
-    let last_spec = ref None and last_style = ref 0 in
+    (* The hot loop: thousands of cells, so no Printf, one style lookup per shared spec. A table
+       column's rows share one spec, and rows are written across the columns: each column keeps
+       its last spec and style. *)
+    let col_spec = Array.make (!max_c + 1) None and col_style = Array.make (!max_c + 1) 0 in
     let columns = Array.init (!max_c + 1) (fun c -> if c = 0 then "" else Ast.column_name c) in
     List.iter
       (fun ((c, r) as p) ->
@@ -605,12 +608,12 @@ let write ~created pal (fill : Fill.t) =
           row := r
         end;
         let s =
-          match !last_spec with
-          | Some x when x == sp -> !last_style
+          match Array.unsafe_get col_spec c with
+          | Some x when x == sp -> Array.unsafe_get col_style c
           | _ ->
               let s = style_of sp in
-              last_spec := Some sp;
-              last_style := s;
+              col_spec.(c) <- Some sp;
+              col_style.(c) <- s;
               s
         in
         let open_c t =
@@ -647,7 +650,7 @@ let write ~created pal (fill : Fill.t) =
             in
             open_c typ;
             add "<f>";
-            add (esc text);
+            Xml.add_escaped b text;
             add "</f><v>";
             add cached;
             add "</v></c>"
