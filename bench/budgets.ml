@@ -354,7 +354,8 @@ let decks =
   let dir = temp "decks" in
   let src = "../lib/deck/testdata/briefing" in
   let rec copy rel =
-    let from = Filename.concat src rel and into = Filename.concat (Filename.concat dir "deliverables/deck") rel in
+    let from = Filename.concat src rel
+    and into = Filename.concat (Filename.concat dir "deliverables/deck") rel in
     if Sys.is_directory from then (
       if not (Sys.file_exists into) then Sys.mkdir into 0o755;
       Array.iter (fun n -> copy (Filename.concat rel n)) (Sys.readdir from))
