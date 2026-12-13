@@ -40,6 +40,9 @@ gains `free` and `bundle`.
   an orphan (`links.orphan`) while no page links to it. No checkout, no email gate, no `offer`
   (`<kind>.config` errs on an offer for a free product).
 - A free product may also sit in a paid bundle.
+- A page may hold several products of one kind: `deliverables/<kind>-<name>/` beside
+  `deliverables/<kind>/`, set under that key (`"printable-sample": {"sell": "free", …}`), so the
+  free sample sits on the page of the paid product. Bundles too: `bundle`, `bundle-<name>`.
 
 ## 3. The bundle
 
@@ -96,3 +99,12 @@ kind's `sell`, `path`, `offer`, `description` and the bundle's keys. Found and f
 named like the bundle gave two identical headings (a unit now goes by what it is, in the bundle's
 language, when its name is taken); "1 pages per file"; a freebie's page named no seller; its link
 back repeated the seller from the page title.
+
+## 7. The second trial (2026-12-14, Codex, unsupervised, from `lfm init --site`)
+
+Brief: a gardening shop site, a printable planner and a budget spreadsheet on their own pages, a
+kit page selling both, a free cheat sheet on the planner's page. Result: 0 errors; the kit's bundle
+names `/planner/printable` and `/budget/spreadsheet` from the other pages, right first time. Found:
+one printable per page put the free sheet on the kit page instead of the planner's. Fixed: several
+products of a kind per page (`<kind>-<name>` folders and keys; `Context.ids`; every kind's `product`
+takes its id; the schema's `Products` maps), and several bundles per page.

@@ -150,11 +150,12 @@ let make ?copy ?art ?seller ~file ~dir ~lang ~offer ~(settings : D.Settings.t) (
         in
         { goods; distribution = files; facts; findings = listed @ shops }
 
-let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliver.Context.t) =
-  let dir = Lfm_deliver.Context.folder c "printable" in
+let product ?par ?(id = "printable") ~site ~site_shape ~components ~page ~title ~look
+    (c : Lfm_deliver.Context.t) =
+  let dir = Lfm_deliver.Context.folder c id in
   if not (Sys.file_exists (Filename.concat dir Build.file)) then None
   else
-    let i = Lfm_deliver.Context.input c "printable" in
+    let i = Lfm_deliver.Context.input c id in
     let copy = Option.value ~default:Lfm_check.Page.no_copy c.copy in
     let settings, problems =
       Lfm_deliver.Settings.read ~kind:"printable" ~config:Printable_rules.config i
@@ -184,8 +185,8 @@ let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliv
         made
     in
     Some
-      (Lfm_deliver.Product.v c ~kind:"printable" ~name:made.built.name ~settings ?goods:sold.goods
-         ~distribution:sold.distribution
+      (Lfm_deliver.Product.v c ~id ~kind:"printable" ~name:made.built.name ~settings
+         ?goods:sold.goods ~distribution:sold.distribution
          ~editions:
            (List.map
               (fun (e : Build.edition) -> (e.edition.label, List.length e.pages))

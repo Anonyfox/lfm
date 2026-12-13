@@ -11,6 +11,9 @@ type kind =
   | Count  (** A whole number, zero or more. *)
   | Level_map  (** A map of rule ID to off, warn or error. *)
   | Object_k of (string * kind) list  (** Known fields; others are an error. *)
+  | Products of (string * kind) list
+      (** Like {!Object_k}, and each field may come again as [<field>-<name>]: a page's
+          deliverables, several of one kind. *)
   | Map_of of kind
   | List_of of kind
   | Any
@@ -180,7 +183,7 @@ let spec =
     ("copyRequires", List_of Any, "Required phrases or snippets with counts.");
     ("copyAllow", List_of Any, "Justified exceptions to copy rules, each with a reason.");
     ( "deliverables",
-      Object_k
+      Products
         [
           ("printable", printable);
           ("book", book);
@@ -205,6 +208,18 @@ let defaults =
 let keys =
   List.map (fun (name, _, doc) -> { name; doc; default = List.assoc_opt name defaults }) spec
 
+(* A field of an object, or of products by its kind: [printable-cheat-sheet] is a [printable]. *)
+let product_field fields k =
+  match List.assoc_opt k fields with
+  | Some kd -> Some kd
+  | None ->
+      List.find_map
+        (fun (f, kd) ->
+          let p = f ^ "-" in
+          if String.starts_with ~prefix:p k && String.length k > String.length p then Some kd
+          else None)
+        fields
+
 (* What a value of a kind looks like, for people reading lfm config. *)
 let rec shape = function
   | String_k -> "text"
@@ -214,7 +229,7 @@ let rec shape = function
   | Https_url -> "an https URL"
   | Count -> "a whole number"
   | Level_map -> "rule IDs to off, warn or error"
-  | Object_k fields -> "{ " ^ String.concat ", " (List.map fst fields) ^ " }"
+  | Object_k fields | Products fields -> "{ " ^ String.concat ", " (List.map fst fields) ^ " }"
   | Map_of k -> "names to " ^ shape k
   | List_of k -> "a list of " ^ shape k
   | Any -> "any JSON"
@@ -283,6 +298,7 @@ let describe path =
             | part :: more -> (
                 match kind with
                 | Object_k fields -> Option.bind (List.assoc_opt part fields) (fun k -> walk k more)
+                | Products fields -> Option.bind (product_field fields part) (fun k -> walk k more)
                 | Map_of k -> walk k more
                 | Any -> Some Any
                 | _ -> None)
@@ -291,7 +307,7 @@ let describe path =
             (fun kind ->
               ( Option.value (doc path) ~default:top,
                 match kind with
-                | Object_k fields -> List.map (fun (n, k) -> (n, shape k)) fields
+                | Object_k fields | Products fields -> List.map (fun (n, k) -> (n, shape k)) fields
                 | k -> [ ("", shape k) ] ))
             (walk kind rest))
 
@@ -440,10 +456,13 @@ let rec check path kind (c : Config.t) =
           @ check (path ^ "." ^ k) (One_of [ "off"; "warn"; "error" ]) m.v)
         l
   | Level_map, _ -> bad "a map of rule ID to off, warn or error" "Write {\"design.mono\": \"off\"}."
-  | Object_k fields, Object l ->
+  | (Object_k fields | Products fields), Object l ->
+      let field =
+        match kind with Products _ -> product_field fields | _ -> fun k -> List.assoc_opt k fields
+      in
       List.concat_map
         (fun (k, (m : Config.member)) ->
-          match List.assoc_opt k fields with
+          match field k with
           | Some kd -> check (path ^ "." ^ k) kd m.v
           | None ->
               [
@@ -455,7 +474,7 @@ let rec check path kind (c : Config.t) =
                     | None -> "Its fields are " ^ String.concat ", " (List.map fst fields) ^ ".");
               ])
         l
-  | Object_k _, _ -> bad "an object" "Write it as { … }."
+  | (Object_k _ | Products _), _ -> bad "an object" "Write it as { … }."
   | Map_of kd, Object l ->
       List.concat_map (fun (k, (m : Config.member)) -> check (path ^ "." ^ k) kd m.v) l
   | Map_of _, _ -> bad "an object of named entries" "Write it as {\"name\": { … }}."

@@ -36,5 +36,5 @@ val styles : string list
 val make : ?par:Lfm_par.t -> input -> t
 (** The paper checked and printed; an unchanged paper answers from memory. *)
 
-val product : ?par:Lfm_par.t -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
+val product : ?par:Lfm_par.t -> ?id:string -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
 (** What compile ships and reports for a page with a [deliverables/paper] folder. *)

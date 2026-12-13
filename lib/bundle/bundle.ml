@@ -5,9 +5,6 @@ module C = Lfm_site.Config
 
 let folder = "deliverables/bundle"
 
-(* The order a bundle lists the page's deliverables in when it names none. *)
-let kinds = [ "book"; "paper"; "printable"; "spreadsheet"; "document"; "deck" ]
-
 (* A unit as config names it: a kind of this page, or "<page path>/<kind>" of another. *)
 let resolve s =
   match String.rindex_opt s '/' with
@@ -110,213 +107,223 @@ let images (units : (string * D.Goods.t) list) =
   let all = first @ theirs in
   (List.filteri (fun k _ -> k < D.Painted.Frame.max_images) all, problem)
 
-let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t option)
+let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t option) ~id
     (c : D.Context.t) =
-  let i = D.Context.input c "bundle" in
+  let i = D.Context.input c id in
   let findings = ref [] in
   let add d = findings := d :: !findings in
   let error ~at message fix = add (Rule.report R.config ~at message ~fix) in
-  let bundled (p : D.Product.t) = p.sell = Some D.Settings.Bundle in
-  match i.config with
-  | None ->
-      List.iter
-        (fun (p : D.Product.t) ->
-          if bundled p then
-            error
-              ~at:(D.Settings.at (D.Context.input c p.kind) "sell")
-              (Printf.sprintf
-                 "deliverables.%s.sell is bundle, but lfm.json has no deliverables.bundle." p.kind)
-              (Printf.sprintf
-                 {|Add "bundle": {"name": "…", "path": "%s"} to deliverables, or sell the %s on its own (page, shops or free).|}
-                 (D.Path.fresh ()) p.kind))
-        own;
-      (None, Lfm_check.Page.leveled (D.Context.levels c) (List.rev !findings))
-  | Some _ ->
-      let settings, problems =
-        D.Settings.read ~kind:"bundle" ~config:R.config ~sells:[ Page; Shops; Free ] i
-      in
-      List.iter add problems;
-      let name = Option.value ~default:"" (D.Settings.string i "name") |> String.trim in
-      if name = "" then
-        error ~at:(D.Settings.at i "name") "deliverables.bundle has no name."
-          "Name it as buyers see it: what it is and what it holds, such as \"Starter Kit: deck and \
-           handouts\".";
-      (* ── Its units ── *)
-      let named =
-        match D.Settings.value i "units" with
-        | Some { value = Array vs; _ } ->
-            Some
-              (List.filter_map
-                 (fun (v : C.t) ->
-                   match v.value with String s -> Some (s, C.location v.origin) | _ -> None)
-                 vs)
-        | _ -> None
-      in
-      let units =
-        match named with
-        | None ->
-            List.filter_map (fun k -> List.find_opt (fun (p : D.Product.t) -> p.kind = k) own) kinds
-        | Some names ->
-            let seen = Hashtbl.create 8 in
-            List.filter_map
-              (fun (s, at) ->
-                if Hashtbl.mem seen s then None
-                else (
-                  Hashtbl.replace seen s ();
-                  let page, kind = resolve s in
-                  let known = List.mem kind kinds in
-                  let found =
-                    match page with
-                    | None -> List.find_opt (fun (p : D.Product.t) -> p.kind = kind) own
-                    | Some path -> find path kind
-                  in
-                  match found with
-                  | Some p -> Some p
-                  | None ->
-                      error ~at
-                        (if not known then
-                           Printf.sprintf
-                             "deliverables.bundle.units names %s, which is no kind of deliverable."
-                             (Text.quote s)
-                         else
-                           match page with
-                           | None ->
-                               Printf.sprintf
-                                 "deliverables.bundle.units names %s, but this page has no \
-                                  deliverables/%s."
-                                 kind kind
-                           | Some path ->
-                               Printf.sprintf
-                                 "deliverables.bundle.units names %s, but the page %s has no \
-                                  deliverables/%s."
-                                 (Text.quote s) path kind)
-                        (Printf.sprintf
-                           "Name a deliverable of this page (%s) or of another page as \
-                            \"/<page>/<kind>\"."
-                           (Text.list_or kinds));
-                      None))
-              names
-      in
-      List.iter
-        (fun (p : D.Product.t) ->
-          if bundled p && not (List.memq p units) then
-            error
-              ~at:(D.Settings.at (D.Context.input c p.kind) "sell")
-              (Printf.sprintf "deliverables.%s.sell is bundle, but the bundle does not hold it."
-                 p.kind)
-              "Add it to deliverables.bundle.units, or sell it on its own (page, shops or free).")
-        own;
-      if List.length units < 2 then
-        error ~at:(D.Settings.at i "units")
-          (Printf.sprintf "deliverables.bundle holds %d deliverable%s; a bundle needs two or more."
-             (List.length units)
-             (if List.length units = 1 then "" else "s"))
-          "Add a deliverable to the page or name one of another page in units, or remove the \
-           bundle.";
-      (* ── Its goods, once every unit has its own ── *)
-      let ready =
-        List.filter_map (fun (p : D.Product.t) -> Option.map (fun g -> (p.kind, g)) p.goods) units
-      in
-      let complete =
-        List.length units >= 2 && List.length ready = List.length units && name <> ""
-      in
-      let lang = settings.lang in
-      let parts = distinct ready in
-      (* Each unit by its name, or by what it is when the bundle or another unit has that name. *)
-      let label kind (g : D.Goods.t) =
-        if
-          g.name = name
-          || List.exists (fun (k, (o : D.Goods.t)) -> k <> kind && o.name = g.name) parts
-        then Option.value ~default:g.name (List.assoc_opt kind (D.Words.for_lang lang).kinds)
-        else g.name
-      in
-      let labelled = List.map (fun (kind, g) -> (label kind g, g)) parts in
-      let goods =
-        if not complete then None
+  let key k = Printf.sprintf "deliverables.%s.%s" id k in
+  let settings, problems =
+    D.Settings.read ~kind:"bundle" ~config:R.config ~sells:[ Page; Shops; Free ] i
+  in
+  List.iter add problems;
+  let name = Option.value ~default:"" (D.Settings.string i "name") |> String.trim in
+  if name = "" && i.config <> None then
+    error ~at:(D.Settings.at i "name")
+      (Printf.sprintf "deliverables.%s has no name." id)
+      "Name it as buyers see it: what it is and what it holds, such as \"Starter Kit: deck and \
+       handouts\".";
+  (* ── Its units ── *)
+  let named =
+    match D.Settings.value i "units" with
+    | Some { value = Array vs; _ } ->
+        Some
+          (List.filter_map
+             (fun (v : C.t) ->
+               match v.value with String s -> Some (s, C.location v.origin) | _ -> None)
+             vs)
+    | _ -> None
+  in
+  let sold (p : D.Product.t) = p.kind <> "bundle" in
+  let units =
+    match named with
+    | None ->
+        (* Every product of the page, in the order lfm lists kinds. *)
+        let rank (p : D.Product.t) =
+          let rec at n = function
+            | [] -> n
+            | k :: _ when k = p.kind -> n
+            | _ :: r -> at (n + 1) r
+          in
+          at 0 D.Context.kinds
+        in
+        List.stable_sort (fun a b -> compare (rank a) (rank b)) (List.filter sold own)
+    | Some names ->
+        let seen = Hashtbl.create 8 in
+        List.filter_map
+          (fun (s, at) ->
+            if Hashtbl.mem seen s then None
+            else (
+              Hashtbl.replace seen s ();
+              let page, unit = resolve s in
+              let known =
+                match D.Context.kind_of unit with Some k -> k <> "bundle" | None -> false
+              in
+              let found =
+                match page with
+                | None -> List.find_opt (fun (p : D.Product.t) -> p.id = unit && sold p) own
+                | Some path ->
+                    Option.bind (find path unit) (fun p -> if sold p then Some p else None)
+              in
+              match found with
+              | Some p -> Some p
+              | None ->
+                  error ~at
+                    (if not known then
+                       Printf.sprintf "%s names %s, which is no deliverable." (key "units")
+                         (Text.quote s)
+                     else
+                       match page with
+                       | None ->
+                           Printf.sprintf "%s names %s, but this page has no deliverables/%s."
+                             (key "units") unit unit
+                       | Some path ->
+                           Printf.sprintf "%s names %s, but the page %s has no deliverables/%s."
+                             (key "units") (Text.quote s) path unit)
+                    (Printf.sprintf
+                       "Name a deliverable of this page by its folder (%s, or %s-<name> for \
+                        another of a kind) or of another page as \"/<page>/<folder>\"."
+                       (Text.list_or (List.filter (( <> ) "bundle") D.Context.kinds))
+                       "printable");
+                  None))
+          names
+  in
+  if List.length units < 2 && i.config <> None then
+    error ~at:(D.Settings.at i "units")
+      (Printf.sprintf "deliverables.%s holds %d deliverable%s; a bundle needs two or more." id
+         (List.length units)
+         (if List.length units = 1 then "" else "s"))
+      "Add a deliverable to the page or name one of another page in units, or remove the bundle.";
+  (* ── Its goods, once every unit has its own ── *)
+  let ready =
+    List.filter_map (fun (p : D.Product.t) -> Option.map (fun g -> (p.id, g)) p.goods) units
+  in
+  let complete = List.length units >= 2 && List.length ready = List.length units && name <> "" in
+  let lang = settings.lang in
+  let parts = distinct ready in
+  (* Each unit by its name, or by what it is when the bundle or another unit has that name. *)
+  let label kind (g : D.Goods.t) =
+    if g.name = name || List.exists (fun (k, (o : D.Goods.t)) -> k <> kind && o.name = g.name) parts
+    then
+      Option.value ~default:g.name
+        (Option.bind (D.Context.kind_of kind) (fun k ->
+             List.assoc_opt k (D.Words.for_lang lang).kinds))
+    else g.name
+  in
+  let labelled = List.map (fun (kind, g) -> (label kind g, g)) parts in
+  let goods =
+    if not complete then None
+    else
+      Some
+        (D.Goods.v ~name ?version:(D.Settings.string i "version")
+           ~byline:(Option.value ~default:"" i.seller)
+           ~summary:(String.concat ", " (List.map fst labelled))
+           ~facts:
+             (List.map
+                (fun (l, (g : D.Goods.t)) ->
+                  l ^ if g.facts = [] then "" else ": " ^ String.concat "; " g.facts)
+                labelled)
+           ~parts:labelled [])
+  in
+  (* ── Shops: one package of every unit's files ── *)
+  let distribution =
+    match (settings.sell, goods) with
+    | Shops, Some (g : D.Goods.t) ->
+        let listing, _, problems =
+          D.Shop_listing.read_all ?copy:i.copy ~dir:i.dir ~kind:"bundle" ~lang ~langs:[ lang ]
+            ~shops:true ~offer:i.offer ()
+        in
+        List.iter add problems;
+        let files = List.map (fun (f : D.Goods.file) -> (f.name, f.bytes)) (D.Goods.all_files g) in
+        let slug = Slug.make ~max:60 ~fallback:"bundle" name in
+        let groups =
+          if List.length files <= D.Shops.etsy_files then []
+          else
+            List.map
+              (fun (kind, (p : D.Goods.t)) ->
+                (slug ^ "-" ^ kind ^ ".zip", List.map (fun (f : D.Goods.file) -> f.name) p.files))
+              parts
+        in
+        let images, problem = images parts in
+        Option.iter
+          (fun why ->
+            add
+              (Rule.at Base_rules.internal
+                 (Filename.concat i.dir D.Shop_listing.file)
+                 ("lfm could not paint the bundle's covers together: " ^ why ^ ".")
+                 ~fix:"Report it to lfm with the bundle: this is lfm's fault."))
+          problem;
+        let out, refused =
+          D.Shops.pack
+            ~file:(Filename.concat i.dir D.Shop_listing.file)
+            {
+              name;
+              source = folder;
+              listing;
+              files;
+              groups;
+              images = List.map (fun (im : D.Painted.image) -> (im.name, im.jpeg)) images;
+              facts = g.facts;
+              external_links = [];
+              notes = [];
+              decide = [];
+            }
+        in
+        List.iter add refused;
+        out
+    | _ -> []
+  in
+  ( D.Product.v c ~id ~kind:"bundle"
+      ~name:(if name = "" then "bundle" else name)
+      ~settings ?goods ~distribution
+      ~editions:
+        (List.map
+           (fun (p : D.Product.t) ->
+             ( (match p.goods with Some g -> label p.id g | None -> p.name),
+               List.length (match p.goods with Some g -> D.Goods.all_files g | None -> []) ))
+           units)
+      ?step:
+        (if complete || List.length units < 2 then None
+         else
+           Some
+             (Printf.sprintf "the bundle waits for %s: build %s first"
+                (Text.list_and
+                   (List.filter_map
+                      (fun (p : D.Product.t) -> if p.goods = None then Some p.name else None)
+                      units))
+                (if List.length units - List.length ready = 1 then "it" else "them")))
+      (List.rev !findings),
+    units )
+
+let all ~own ~find c =
+  let ids =
+    List.filter_map (fun (id, k) -> if k = "bundle" then Some id else None) (D.Context.ids c)
+  in
+  let made = List.map (fun id -> product ~own ~find ~id c) ids in
+  let held = List.concat_map snd made in
+  (* A deliverable sold only in a bundle that no bundle of the page holds sells nowhere. *)
+  let unsold =
+    List.filter_map
+      (fun (p : D.Product.t) ->
+        if p.sell <> Some D.Settings.Bundle || List.memq p held then None
         else
           Some
-            (D.Goods.v ~name ?version:(D.Settings.string i "version")
-               ~byline:(Option.value ~default:"" i.seller)
-               ~summary:(String.concat ", " (List.map fst labelled))
-               ~facts:
-                 (List.map
-                    (fun (l, (g : D.Goods.t)) ->
-                      l ^ if g.facts = [] then "" else ": " ^ String.concat "; " g.facts)
-                    labelled)
-               ~parts:labelled [])
-      in
-      (* ── Shops: one package of every unit's files ── *)
-      let distribution =
-        match (settings.sell, goods) with
-        | Shops, Some (g : D.Goods.t) ->
-            let listing, _, problems =
-              D.Shop_listing.read_all ?copy:i.copy ~dir:i.dir ~kind:"bundle" ~lang ~langs:[ lang ]
-                ~shops:true ~offer:i.offer ()
-            in
-            List.iter add problems;
-            let files =
-              List.map (fun (f : D.Goods.file) -> (f.name, f.bytes)) (D.Goods.all_files g)
-            in
-            let slug = Slug.make ~max:60 ~fallback:"bundle" name in
-            let groups =
-              if List.length files <= D.Shops.etsy_files then []
-              else
-                List.map
-                  (fun (kind, (p : D.Goods.t)) ->
-                    (slug ^ "-" ^ kind ^ ".zip", List.map (fun (f : D.Goods.file) -> f.name) p.files))
-                  parts
-            in
-            let images, problem = images parts in
-            Option.iter
-              (fun why ->
-                add
-                  (Rule.at Base_rules.internal
-                     (Filename.concat i.dir D.Shop_listing.file)
-                     ("lfm could not paint the bundle's covers together: " ^ why ^ ".")
-                     ~fix:"Report it to lfm with the bundle: this is lfm's fault."))
-              problem;
-            let out, refused =
-              D.Shops.pack
-                ~file:(Filename.concat i.dir D.Shop_listing.file)
-                {
-                  name;
-                  source = folder;
-                  listing;
-                  files;
-                  groups;
-                  images = List.map (fun (im : D.Painted.image) -> (im.name, im.jpeg)) images;
-                  facts = g.facts;
-                  external_links = [];
-                  notes = [];
-                  decide = [];
-                }
-            in
-            List.iter add refused;
-            out
-        | _ -> []
-      in
-      ( Some
-          (D.Product.v c ~kind:"bundle"
-             ~name:(if name = "" then "bundle" else name)
-             ~settings ?goods ~distribution
-             ~editions:
-               (List.map
-                  (fun (p : D.Product.t) ->
-                    ( (match p.goods with Some g -> label p.kind g | None -> p.name),
-                      List.length (match p.goods with Some g -> D.Goods.all_files g | None -> []) ))
-                  units)
-             ?step:
-               (if complete || List.length units < 2 then None
-                else
-                  Some
-                    (Printf.sprintf "the bundle waits for %s: build %s first"
-                       (Text.list_and
-                          (List.filter_map
-                             (fun (p : D.Product.t) -> if p.goods = None then Some p.name else None)
-                             units))
-                       (if List.length units - List.length ready = 1 then "it" else "them")))
-             (List.rev !findings)),
-        [] )
+            (Rule.report R.config
+               ~at:(D.Settings.at (D.Context.input c p.id) "sell")
+               (if ids = [] then
+                  Printf.sprintf
+                    "deliverables.%s.sell is bundle, but lfm.json has no deliverables.bundle." p.id
+                else Printf.sprintf "deliverables.%s.sell is bundle, but no bundle holds it." p.id)
+               ~fix:
+                 (if ids = [] then
+                    Printf.sprintf
+                      {|Add "bundle": {"name": "…", "path": "%s"} to deliverables, or sell it on its own (page, shops or free).|}
+                      (D.Path.fresh ())
+                  else "Add it to a bundle's units, or sell it on its own (page, shops or free).")))
+      own
+  in
+  (List.map fst made, Lfm_check.Page.leveled (D.Context.levels c) unsold)
 
 (* ── Tests ── *)
 
@@ -342,8 +349,8 @@ let%test "a bundle holds the page's deliverables, each unit's files under its na
   in
   let deck = unit c "deck" "Briefing" ~files:[ "start.pdf"; "deck.zip" ]
   and doc = unit c "document" "Handouts" ~files:[ "start.pdf"; "docs.zip" ] in
-  match product ~own:[ doc; deck ] ~find:(fun _ _ -> None) c with
-  | Some b, [] ->
+  match all ~own:[ doc; deck ] ~find:(fun _ _ -> None) c with
+  | [ b ], [] ->
       b.findings = []
       && List.map fst b.output
          = [
@@ -365,11 +372,11 @@ let%test "units may name a deliverable of another page; one the site lacks is an
   let book = unit other "book" "Guide" ~files:[ "guide.epub" ] in
   let deck = unit c "deck" "Briefing" in
   match
-    product ~own:[ deck ]
+    all ~own:[ deck ]
       ~find:(fun page kind -> if page = "/guides" && kind = "book" then Some book else None)
       c
   with
-  | Some b, [] ->
+  | [ b ], [] ->
       rules b.findings
       = [
           "deliverables.bundle.units names \"/guides/paper\", but the page /guides has no \
@@ -384,13 +391,13 @@ let%test
      with no name, is one too" =
   let c = ctx {|{"deliverables":{"deck":{"sell":"bundle"}}}|} in
   let deck = unit ~sell:Bundle c "deck" "Briefing" in
-  let alone = product ~own:[ deck ] ~find:(fun _ _ -> None) c in
+  let alone = all ~own:[ deck ] ~find:(fun _ _ -> None) c in
   let c1 =
     ctx
       {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"path":"b7m2x9q4w8e3r6t5y1u0"},"deck":{}}}|}
   in
-  match (alone, product ~own:[ unit c1 "deck" "Briefing" ] ~find:(fun _ _ -> None) c1) with
-  | (None, [ d ]), (Some one, _) ->
+  match (alone, all ~own:[ unit c1 "deck" "Briefing" ] ~find:(fun _ _ -> None) c1) with
+  | ([], [ d ]), ([ one ], _) ->
       Text.contains d.message "lfm.json has no deliverables.bundle"
       && List.length one.findings = 2
       && one.output = []
@@ -407,8 +414,8 @@ let%test "in shops: one package, a ZIP per unit past Etsy's five files, the unit
   and doc =
     unit c "document" "Handouts" ~files:[ "d.pdf"; "e.pdf"; "f.pdf" ] ~images:[ img "01-first.jpg" ]
   in
-  match product ~own:[ deck; doc ] ~find:(fun _ _ -> None) c with
-  | Some b, _ ->
+  match all ~own:[ deck; doc ] ~find:(fun _ _ -> None) c with
+  | [ b ], _ ->
       let names = List.map fst b.distribution in
       List.mem "bundle/images/01-document-first.jpg" names
       && List.mem "bundle/images/02-deck-cover.jpg" names
@@ -416,7 +423,7 @@ let%test "in shops: one package, a ZIP per unit past Etsy's five files, the unit
       && List.mem "bundle/kit-deck.zip" names
       && List.mem "bundle/kit-document.zip" names
       && b.output = []
-  | None, _ -> false
+  | _ -> false
 
 let%test "units named like the bundle go by what they are, in its language" =
   let c =
@@ -424,14 +431,14 @@ let%test "units named like the bundle go by what they are, in its language" =
       {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"name":"Kit","language":"de","path":"b7m2x9q4w8e3r6t5y1u0"}}}|}
   in
   match
-    product
+    all
       ~own:[ unit c "deck" "Kit" ~files:[ "a.zip" ]; unit c "document" "Kit" ~files:[ "b.zip" ] ]
       ~find:(fun _ _ -> None)
       c
   with
-  | Some b, _ ->
+  | [ b ], _ ->
       let page = List.assoc "b7m2x9q4w8e3r6t5y1u0/index.html" b.output in
       Text.contains page "<h2>Dokumente</h2>"
       && Text.contains page "<h2>Folien</h2>"
       && List.map fst b.editions = [ "Dokumente"; "Folien" ]
-  | None, _ -> false
+  | _ -> false

@@ -3,6 +3,7 @@ open Lfm_base
 type public = { address : string; html : Html.node list }
 
 type t = {
+  id : string;
   kind : string;
   name : string;
   page : string;
@@ -43,9 +44,10 @@ let page_name ~seller title =
   | Some t -> t
   | None -> title
 
-let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution = [])
+let v (c : Context.t) ?id ~kind ~name ?settings ?goods ?(output = []) ?(distribution = [])
     ?(previews = []) ?(editions = []) ?stores ?(owner = []) ?step ?(calls = Some []) findings =
-  let inside = Context.distribution c kind in
+  let id = Option.value id ~default:kind in
+  let inside = Context.distribution c id in
   let under = List.map (fun (p, b) -> (inside ^ "/" ^ p, b)) in
   let lang = match settings with Some (s : Settings.t) -> s.lang | None -> Context.lang c in
   (* Where the goods go: an unlisted page behind the checkout, or a public one for a freebie. *)
@@ -56,7 +58,7 @@ let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution
     | Some { Settings.sell = Free; path = Some p; _ }, Some g ->
         (* Its own description for search and shares, when it has one. *)
         let g =
-          match Context.string c [ "deliverables"; kind; "description" ] with
+          match Context.string c [ "deliverables"; id; "description" ] with
           | Some d when String.trim d <> "" -> { g with summary = String.trim d }
           | _ -> g
         in
@@ -71,6 +73,7 @@ let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution
     | _ -> (None, None, [])
   in
   {
+    id;
     kind;
     name;
     page = c.path;
@@ -81,7 +84,7 @@ let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution
     previews = under previews;
     findings = Lfm_check.Page.leveled (Context.levels c) findings;
     editions;
-    stores = Option.value ~default:(Context.in_shops c kind) stores;
+    stores = Option.value ~default:(Context.in_shops c id) stores;
     owner;
     step;
     calls;
@@ -89,7 +92,7 @@ let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution
     goods;
     public;
     lang;
-    folder_at = Settings.at (Context.input c kind) "path";
+    folder_at = Settings.at (Context.input c id) "path";
   }
 
 (* The folder a product's page and files are served from, by the output's first file. *)

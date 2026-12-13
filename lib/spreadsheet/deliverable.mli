@@ -58,7 +58,7 @@ val make :
 (** Editions, and then the files, on [par]'s domains. [verify] (default {!native}) checks the
     written files; an unchanged spreadsheet answers from memory. *)
 
-val product : ?par:Lfm_par.t -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
+val product : ?par:Lfm_par.t -> ?id:string -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
 (** What compile ships and reports for a page with a [deliverables/spreadsheet] folder. *)
 
 val native :

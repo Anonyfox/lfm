@@ -718,11 +718,11 @@ let packet ~lang ~dir ?row () =
              could have, and write the one that is not obvious.\n";
           Ok (Buffer.contents b))
 
-let product ?par (c : Lfm_deliver.Context.t) =
-  let dir = Lfm_deliver.Context.folder c "book" in
+let product ?par ?(id = "book") (c : Lfm_deliver.Context.t) =
+  let dir = Lfm_deliver.Context.folder c id in
   if not (Sys.file_exists (Filename.concat dir Plan.file)) then None
   else
-    let i = Lfm_deliver.Context.input c "book" in
+    let i = Lfm_deliver.Context.input c id in
     (* A book sells in stores unless it says otherwise; its author is checked as its own. *)
     let settings, problems =
       if i.config = None then ({ Lfm_deliver.Settings.lang = i.lang; sell = Shops; path = None }, [])
@@ -732,7 +732,7 @@ let product ?par (c : Lfm_deliver.Context.t) =
     in
     let lang = settings.lang in
     let stores =
-      match Lfm_deliver.Context.get c [ "deliverables"; "book"; "stores" ] with
+      match Lfm_deliver.Context.get c [ "deliverables"; id; "stores" ] with
       | Some { value = Array l; _ } ->
           Some
             (List.filter_map
@@ -742,7 +742,7 @@ let product ?par (c : Lfm_deliver.Context.t) =
     in
     let b =
       check ?par ?stores
-        ?author:(Lfm_deliver.Context.string c [ "deliverables"; "book"; "author" ])
+        ?author:(Lfm_deliver.Context.string c [ "deliverables"; id; "author" ])
         ?publisher:(Lfm_deliver.Context.seller c) ~lang:(Lang_tag.primary lang) ~dir ~shown:dir ()
     in
     let title, editions, step =
@@ -781,7 +781,7 @@ let product ?par (c : Lfm_deliver.Context.t) =
       | Some plan, Some (epub, epub_bytes) ->
           Some
             (Lfm_deliver.Goods.v ~name:plan.title
-               ?version:(Lfm_deliver.Context.string c [ "deliverables"; "book"; "version" ])
+               ?version:(Lfm_deliver.Context.string c [ "deliverables"; id; "version" ])
                ~byline:plan.author
                ~about:(if plan.subtitle = "" then [] else [ plan.subtitle ])
                ~summary:plan.subtitle
@@ -818,7 +818,7 @@ let product ?par (c : Lfm_deliver.Context.t) =
     in
     let stores = settings.sell = Shops in
     Some
-      (Lfm_deliver.Product.v c ~kind:"book" ~name:title ~settings ?goods
+      (Lfm_deliver.Product.v c ~id ~kind:"book" ~name:title ~settings ?goods
          ~distribution:(if stores then b.files else [])
          ~editions ~stores ?step (problems @ b.findings))
 

@@ -550,12 +550,12 @@ let memo = Lfm_deliver.Memo.create ()
 let make ?par (i : input) =
   Lfm_deliver.Memo.find_or_make memo ~path:(fun (t : t) -> t.path) i (fun () -> make_fresh ?par i)
 
-let product ?par ctx =
-  if not (Lfm_deliver.Context.exists ctx "paper") then None
+let product ?par ?(id = "paper") ctx =
+  if not (Lfm_deliver.Context.exists ctx id) then None
   else
-    let t = make ?par (Lfm_deliver.Context.input ctx "paper") in
+    let t = make ?par (Lfm_deliver.Context.input ctx id) in
     Some
-      (Lfm_deliver.Product.v ctx ~kind:"paper"
+      (Lfm_deliver.Product.v ctx ~id ~kind:"paper"
          ~name:(if t.name = "" then "paper" else t.name)
          ~settings:t.settings ?goods:t.goods ~previews:t.previews
          ~editions:(if t.pages > 0 then [ (t.pdf_name, t.pages) ] else [])

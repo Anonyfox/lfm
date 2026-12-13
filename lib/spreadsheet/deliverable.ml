@@ -212,8 +212,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
               in
               (* ── Google Sheets masters ── *)
               let sheets_cfg, problems =
-                Lfm_deliver.Settings.masters ~kind:"spreadsheet" ~key:"sheets" ~app:Sheets
-                  ~rule:R.sheets i
+                Lfm_deliver.Settings.masters ~key:"sheets" ~app:Sheets ~rule:R.sheets i
               in
               List.iter add problems;
               (* Keys with any value: one that is not a Sheets link is reported as that. *)
@@ -567,11 +566,11 @@ let make ?par ?verify (i : input) =
         i
         (fun () -> make_fresh ?par i)
 
-let product ?par ctx =
-  if not (Lfm_deliver.Context.exists ctx "spreadsheet") then None
+let product ?par ?(id = "spreadsheet") ctx =
+  if not (Lfm_deliver.Context.exists ctx id) then None
   else
-    let t = make ?par (Lfm_deliver.Context.input ctx "spreadsheet") in
-    let stores = Lfm_deliver.Context.in_shops ctx "spreadsheet" in
+    let t = make ?par (Lfm_deliver.Context.input ctx id) in
+    let stores = Lfm_deliver.Context.in_shops ctx id in
     (* The masters only the owner's Google account can make. *)
     let needed =
       match t.workbook with
@@ -580,7 +579,7 @@ let product ?par ctx =
       | None -> 0
     in
     Some
-      (Lfm_deliver.Product.v ctx ~kind:"spreadsheet"
+      (Lfm_deliver.Product.v ctx ~id ~kind:"spreadsheet"
          ~name:(if t.name = "" then "spreadsheet" else t.name)
          ~settings:t.settings ?goods:t.goods ~distribution:t.distribution ~previews:t.previews
          ~editions:(List.map (fun (f : file) -> (f.name, t.formulas)) t.files)

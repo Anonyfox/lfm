@@ -353,36 +353,37 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                     served = Model.served ~base_url:model.base_url ~slash:model.slash p.path;
                   }
                 in
-                let printable =
-                  Lfm_printable.Sell.product ~par ~site:model.site ~site_shape ~components:comps
-                    ~page:value
-                    ~title:(Option.value ~default:"" (Lfm_deliver.Context.string ctx [ "title" ]))
-                    ~look:(printable_look briefs p)
+                let make ~id = function
+                  | "printable" ->
+                      Lfm_printable.Sell.product ~par ~id ~site:model.site ~site_shape
+                        ~components:comps ~page:value
+                        ~title:
+                          (Option.value ~default:"" (Lfm_deliver.Context.string ctx [ "title" ]))
+                        ~look:(printable_look briefs p) ctx
+                  | "spreadsheet" -> Lfm_spreadsheet.Deliverable.product ~par ~id ctx
+                  | "document" -> Lfm_document.Deliverable.product ~par ~id ctx
+                  | "deck" -> Lfm_deck.Deliverable.product ~par ~id ctx
+                  | "paper" -> Lfm_paper.Deliverable.product ~par ~id ctx
+                  | "book" -> Lfm_book.Book.product ~par ~id ctx
+                  | _ -> None
                 in
+                (* Every product of the page by its folder: several of a kind side by side. *)
                 let r =
                   ( ctx,
                     List.filter_map
-                      (fun (kind, make) -> Prof.tally ("deliverable " ^ kind) (fun () -> make ctx))
-                      [
-                        ("printable", printable);
-                        ("spreadsheet", Lfm_spreadsheet.Deliverable.product ~par);
-                        ("document", Lfm_document.Deliverable.product ~par);
-                        ("deck", Lfm_deck.Deliverable.product ~par);
-                        ("paper", Lfm_paper.Deliverable.product ~par);
-                        ("book", Lfm_book.Book.product ~par);
-                      ] )
+                      (fun (id, kind) ->
+                        Prof.tally ("deliverable " ^ kind) (fun () -> make ~id kind))
+                      (Lfm_deliver.Context.ids ctx) )
                 in
                 Hashtbl.replace made p.path r;
                 r
           in
-          let find path kind =
+          let find path id =
             List.find_map
               (fun (((q : Discover.page), _) as page) ->
                 if q.path <> path then None
                 else
-                  List.find_opt
-                    (fun (t : Lfm_deliver.Product.t) -> t.kind = kind)
-                    (snd (of_page page)))
+                  List.find_opt (fun (t : Lfm_deliver.Product.t) -> t.id = id) (snd (of_page page)))
               model.pages
           in
           List.concat_map
@@ -390,12 +391,11 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               if not (in_scope p) then []
               else
                 let ctx, own = of_page page in
-                let bundle, loose =
-                  Prof.tally "deliverable bundle" (fun () ->
-                      Lfm_bundle.Bundle.product ~own ~find ctx)
+                let bundles, loose =
+                  Prof.tally "deliverable bundle" (fun () -> Lfm_bundle.Bundle.all ~own ~find ctx)
                 in
                 unsold := loose @ !unsold;
-                own @ Option.to_list bundle)
+                own @ bundles)
             model.pages)
   in
   (* A component a deliverable's template calls is used, as one a page calls is. *)
@@ -1604,7 +1604,7 @@ let%test
   | _ -> false
 
 (* A page with the example paper, its lfm.json and its page.html. *)
-let%fixture with_paper ?(budget = false) ~cfg ~body f =
+let%fixture with_paper ?(budget = false) ?(papers = [ "paper" ]) ~cfg ~body f =
   Lfm_testkit.with_temp_dir "lfm-goods" @@ fun root ->
   let write rel s =
     Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
@@ -1612,11 +1612,14 @@ let%fixture with_paper ?(budget = false) ~cfg ~body f =
   in
   let src = "../paper/testdata/example" in
   List.iter
-    (fun rel ->
-      match Fs.read (Filename.concat src rel) with
-      | Some s -> write ("deliverables/paper/" ^ rel) s
-      | None -> failwith rel)
-    (Fs.files_under src);
+    (fun folder ->
+      List.iter
+        (fun rel ->
+          match Fs.read (Filename.concat src rel) with
+          | Some s -> write ("deliverables/" ^ folder ^ "/" ^ rel) s
+          | None -> failwith rel)
+        (Fs.files_under src))
+    papers;
   if budget then
     List.iter
       (fun rel ->
@@ -1676,6 +1679,32 @@ let%test
   && Text.contains sitemap "<loc>https://t.test/deflate-paper/</loc>"
   && List.mem "links.orphan" (rules unlinked)
   && List.mem "paper.config" (rules priced)
+
+let%test
+    "a page holds two products of one kind by their folders: one sold, one free, each with its own \
+     settings, and a bundle names one by its folder [budget 3000ms: two compiles of two printed \
+     papers]" =
+  with_paper ~papers:[ "paper"; "paper-sample" ]
+    ~cfg:
+      {|"deliverables":{"paper":{"path":"p4k8qz2vbx7kw9rn3hcd"},"paper-sample":{"sell":"free","path":"deflate-sample"}}|}
+    ~body:{|<p><a href="/deflate-sample/">A free sample</a></p>|}
+  @@ fun r run ->
+  let bundled =
+    run
+      {|"deliverables":{"paper":{"sell":"bundle"},"paper-sample":{"sell":"bundle"},"bundle-both":{"name":"Both","path":"b7m2x9q4w8e3r6t5y1u0","units":["paper-sample","paper"]}}|}
+      ""
+  in
+  List.iter prerr_endline (rules r);
+  List.mem "p4k8qz2vbx7kw9rn3hcd/index.html" (paths r)
+  && List.mem "deflate-sample/index.html" (paths r)
+  && (not
+        (List.exists
+           (fun x ->
+             List.mem x [ "config.invalid"; "deliver.path"; "links.unknown"; "links.orphan" ])
+           (rules r)))
+  && List.length (List.filter (fun (d : deliverable) -> d.kind = "paper") r.deliverables) = 2
+  && List.mem "b7m2x9q4w8e3r6t5y1u0/index.html" (paths bundled)
+  && not (List.exists (fun x -> String.starts_with ~prefix:"bundle." x) (rules bundled))
 
 let%test
     "a bundle sells its units' files on one download page, each under its name; a unit sold only \

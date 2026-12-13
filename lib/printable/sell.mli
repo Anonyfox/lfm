@@ -28,6 +28,7 @@ val make :
 
 val product :
   ?par:Lfm_par.t ->
+  ?id:string ->
   site:Lfm_tmpl.Value.t ->
   site_shape:Lfm_tmpl.Check.shape ->
   components:Lfm_tmpl.Component.t list ->

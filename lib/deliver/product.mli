@@ -6,6 +6,7 @@ type public = { address : string; html : Html.node list }
 (** A freebie's page: its address as the site's links write it ([/<path>/]) and its tree. *)
 
 type t = {
+  id : string;  (** Its key in [deliverables] and its folder: [printable], [printable-sample]. *)
   kind : string;  (** ["printable"], ["book"], … *)
   name : string;  (** The product's name, the kind's plural without one. *)
   page : string;  (** The selling page's path. *)
@@ -36,6 +37,7 @@ type t = {
 
 val v :
   Context.t ->
+  ?id:string ->
   kind:string ->
   name:string ->
   ?settings:Settings.t ->

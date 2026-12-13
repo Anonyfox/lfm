@@ -49,6 +49,17 @@ val offer : t -> string -> (int * string) option
 (** The price of the offer [deliverables.<kind>.offer] names, from the page's [offers]: minor units
     and currency. *)
 
+val kinds : string list
+(** Every kind a page sells, in the order lfm lists them: book, paper, printable, spreadsheet,
+    document, deck, bundle. *)
+
+val kind_of : string -> string option
+(** A product's kind by its id: [printable], or [printable-<name>] for another one on the page. *)
+
+val ids : t -> (string * string) list
+(** The page's products, id and kind, in {!kinds} order: each [deliverables/<id>] folder, and each
+    bundle its config names. The functions below take an id where they say kind. *)
+
 val pictured : t -> string -> bool
 (** Its listing images are shown: it sells in shops, or the page's bundle that holds it does. *)
 
@@ -66,7 +77,9 @@ val distribution : t -> string -> string
     site. *)
 
 type input = {
-  dir : string;  (** The [deliverables/<kind>] folder, as findings name it. *)
+  id : string;
+      (** Its key in [deliverables] and its folder's name: [printable], [printable-sample]. *)
+  dir : string;  (** The [deliverables/<id>] folder, as findings name it. *)
   page : string;  (** The page's path in the site. *)
   config : Lfm_site.Config.t option;  (** [deliverables.<kind>] *)
   config_file : string;  (** The lfm.json findings point at while the key is absent. *)

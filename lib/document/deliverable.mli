@@ -44,5 +44,5 @@ val folder : string
 val make : ?par:Lfm_par.t -> input -> t
 (** The documents written and printed on [par]'s domains; an unchanged set answers from memory. *)
 
-val product : ?par:Lfm_par.t -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
+val product : ?par:Lfm_par.t -> ?id:string -> Lfm_deliver.Context.t -> Lfm_deliver.Product.t option
 (** What compile ships and reports for a page with a [deliverables/document] folder. *)

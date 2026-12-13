@@ -7,14 +7,20 @@
 val folder : string
 (** [deliverables/bundle]: its listing.md, when it sells in shops. *)
 
-val kinds : string list
-(** The kinds a bundle holds, in the order it lists them when it names none. *)
-
 val product :
   own:Lfm_deliver.Product.t list ->
   find:(string -> string -> Lfm_deliver.Product.t option) ->
+  id:string ->
   Lfm_deliver.Context.t ->
-  Lfm_deliver.Product.t option * Lfm_base.Diagnostic.t list
-(** The page's bundle from its own products [own] and, for a unit of another page, [find page kind];
-    [None] without [deliverables.bundle], with what is wrong with a deliverable sold only in a
-    bundle that does not exist. *)
+  Lfm_deliver.Product.t * Lfm_deliver.Product.t list
+(** The bundle [deliverables.<id>] of the page, and the units it holds: the page's own products
+    [own] it names by id (all of them, without [units]), and for a unit of another page
+    [find page id]. *)
+
+val all :
+  own:Lfm_deliver.Product.t list ->
+  find:(string -> string -> Lfm_deliver.Product.t option) ->
+  Lfm_deliver.Context.t ->
+  Lfm_deliver.Product.t list * Lfm_base.Diagnostic.t list
+(** Every bundle of the page ([bundle], [bundle-<name>]), and what is wrong with a deliverable sold
+    only in a bundle that none holds. *)

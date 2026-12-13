@@ -37,14 +37,12 @@ val at : Context.input -> string -> Lfm_base.Diagnostic.location
     else lfm.json. *)
 
 val papers :
-  kind:string ->
   config:Lfm_base.Rule.t ->
   Context.input ->
   (string * string list) list * Lfm_base.Diagnostic.t list
 (** [papers]: per language, the papers it prints on ([a4], [letter]); others are [config] errors. *)
 
 val masters :
-  kind:string ->
   key:string ->
   app:Google.app ->
   rule:Lfm_base.Rule.t ->

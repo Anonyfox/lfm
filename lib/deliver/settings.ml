@@ -19,7 +19,7 @@ let read ~kind ~config ?(sells = [ Page; Shops; Bundle; Free ]) ?(default = Page
     (i : Context.input) =
   let findings = ref [] in
   let add d = findings := d :: !findings in
-  let key k = Printf.sprintf "deliverables.%s.%s" kind k in
+  let key k = Printf.sprintf "deliverables.%s.%s" i.id k in
   let lang = match string i "language" with Some l when l <> "" -> l | _ -> i.lang in
   let sell =
     match string i "sell" with
@@ -43,12 +43,12 @@ let read ~kind ~config ?(sells = [ Page; Shops; Bundle; Free ]) ?(default = Page
         add
           (Rule.report config
              ~at:(Diagnostic.file ~line:1 i.config_file)
-             (Printf.sprintf "deliverables/%s exists, but lfm.json has no deliverables.%s." kind
-                kind)
+             (Printf.sprintf "deliverables/%s exists, but lfm.json has no deliverables.%s." i.id
+                i.id)
              ~fix:
                (Printf.sprintf
                   {|Add "deliverables": {"%s": {"path": "%s"}} to lfm.json; lfm config deliverables.%s describes every key.|}
-                  kind (Path.fresh ()) kind));
+                  i.id (Path.fresh ()) i.id));
         None
     | Some _ when sell = Free -> (
         let bad message =
@@ -58,7 +58,7 @@ let read ~kind ~config ?(sells = [ Page; Shops; Bundle; Free ]) ?(default = Page
                  (Printf.sprintf
                     "Set %s to a short readable name such as \"%s\", and link to it from the page: \
                      everyone may download it, and search engines list it."
-                    (key "path") (Path.suggest ~page:i.page kind)));
+                    (key "path") (Path.suggest ~page:i.page i.id)));
           None
         in
         match string i "path" with
@@ -132,7 +132,7 @@ let read ~kind ~config ?(sells = [ Page; Shops; Bundle; Free ]) ?(default = Page
   | _ -> ());
   ({ lang; sell; path }, List.rev !findings)
 
-let papers ~kind ~config (i : Context.input) =
+let papers ~config (i : Context.input) =
   let findings = ref [] in
   let papers =
     match value i "papers" with
@@ -149,7 +149,7 @@ let papers ~kind ~config (i : Context.input) =
                       | String k ->
                           findings :=
                             Rule.report config ~at:(C.location v.origin)
-                              (Printf.sprintf "deliverables.%s.papers.%s names %s." kind lang
+                              (Printf.sprintf "deliverables.%s.papers.%s names %s." i.id lang
                                  (Text.quote k))
                               ~fix:"Use a4 and letter."
                             :: !findings;
@@ -162,7 +162,7 @@ let papers ~kind ~config (i : Context.input) =
   in
   (papers, List.rev !findings)
 
-let masters ~kind ~key ~app ~rule (i : Context.input) =
+let masters ~key ~app ~rule (i : Context.input) =
   let findings = ref [] in
   let links =
     match value i key with
@@ -174,7 +174,7 @@ let masters ~kind ~key ~app ~rule (i : Context.input) =
             | String _ ->
                 findings :=
                   Rule.report rule ~at:(C.location mem.v.origin)
-                    (Printf.sprintf "deliverables.%s.%s %s is not a %s document link." kind key
+                    (Printf.sprintf "deliverables.%s.%s %s is not a %s document link." i.id key
                        (Text.quote k) (Google.name app))
                     ~fix:
                       (Printf.sprintf

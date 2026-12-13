@@ -191,7 +191,6 @@ The expected values were worked by hand from the rates in the notes: order 1041 
 Repeat until no error remains and the review finds nothing you would rework.
 
 ## Phase 6: listing and the owner
-
 [[.Deliver.Selling]]
 
 Write [[.Spreadsheet.Listing]] in exactly this format:

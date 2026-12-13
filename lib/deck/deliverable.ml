@@ -97,10 +97,10 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
   List.iter add problems;
   let i = { i with lang = settings.lang } in
   let sell = settings.sell and path = settings.path in
-  let papers_cfg, problems = Lfm_deliver.Settings.papers ~kind:"deck" ~config:R.config i in
+  let papers_cfg, problems = Lfm_deliver.Settings.papers ~config:R.config i in
   List.iter add problems;
   let slides_cfg, problems =
-    Lfm_deliver.Settings.masters ~kind:"deck" ~key:"slides" ~app:Slides ~rule:R.slides i
+    Lfm_deliver.Settings.masters ~key:"slides" ~app:Slides ~rule:R.slides i
   in
   List.iter add problems;
   (* ── concept.md ── *)
@@ -610,13 +610,13 @@ let memo = Lfm_deliver.Memo.create ()
 let make ?par (i : input) =
   Lfm_deliver.Memo.find_or_make memo ~path:(fun (t : t) -> t.path) i (fun () -> make_fresh ?par i)
 
-let product ?par ctx =
-  if not (Lfm_deliver.Context.exists ctx "deck") then None
+let product ?par ?(id = "deck") ctx =
+  if not (Lfm_deliver.Context.exists ctx id) then None
   else
-    let t = make ?par (Lfm_deliver.Context.input ctx "deck") in
-    let stores = Lfm_deliver.Context.in_shops ctx "deck" in
+    let t = make ?par (Lfm_deliver.Context.input ctx id) in
+    let stores = Lfm_deliver.Context.in_shops ctx id in
     Some
-      (Lfm_deliver.Product.v ctx ~kind:"deck"
+      (Lfm_deliver.Product.v ctx ~id ~kind:"deck"
          ~name:(if t.name = "" then "decks" else t.name)
          ~settings:t.settings ?goods:t.goods ~distribution:t.distribution ~previews:t.previews
          ~editions:(List.map (fun (z : Sell.download) -> (z.name, t.slides)) t.zips)
