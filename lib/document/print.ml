@@ -104,7 +104,7 @@ table{border-collapse:collapse;width:100%;table-layout:fixed;margin-bottom:$spac
 tr{break-inside:avoid}
 thead{display:table-header-group}
 h1,h2,h3,.title,.subtitle{break-after:avoid}
-td,th{padding:$u1 1.5mm;vertical-align:top;text-align:left;font-weight:400;font-variant-numeric:tabular-nums}
+td,th{padding:$u1 1.5mm;vertical-align:top;text-align:left;font-weight:400}td.fig{font-variant-numeric:tabular-nums}
 th{font-family:$heading;font-weight:700;font-size:$label}
 .t-booktabs{border-top:1pt solid $ink;border-bottom:1pt solid $ink}
 .t-booktabs th,.t-hairline th{border-bottom:.75pt solid $ink}
@@ -299,7 +299,9 @@ let rec blocks c b ~width (bs : M.block list) =
                  in
                  add "<tr%s>" total;
                  for i = 0 to ncols - 1 do
-                   add {|<td style="text-align:%s">|} (align i);
+                   add {|<td%s style="text-align:%s">|}
+                     (if M.numeric t i then {| class="fig"|} else "")
+                     (align i);
                    (match List.nth_opt row i with Some cell -> runs cell | None -> ());
                    add "</td>"
                  done;
@@ -598,3 +600,16 @@ let%test "a document set in Lora prints in Lora [budget 150ms: one page printed]
   let h = html ~metrics:(metrics ~fonts ()) ~fonts ~pictures:(no_pictures ()) d in
   count h {|@font-face{font-family:"Lora"|} = 4
   && match printed d with Ok b -> count b.pdf "Lora" > 0 | Error _ -> false
+
+let%test "figures share one width in number columns only: a face's tabular set may widen spaces" =
+  let h =
+    html ~metrics:(metrics ()) ~fonts:(lora ()) ~pictures:(no_pictures ())
+      (doc "| Item | Amount |\n| --- | --- |\n| **Deposit due June 1** | 750.00 |\n")
+  in
+  let count s sub =
+    let rec go i n =
+      match Lfm_base.Text.find ~from:i s sub with Some k -> go (k + 1) (n + 1) | None -> n
+    in
+    go 0 0
+  in
+  count h {|<td class="fig"|} = 1 && count h "<td style" = 1

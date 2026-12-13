@@ -569,3 +569,20 @@ let%test
   && any {|r:id="rId99" names no relationship|}
   && any "does not unlock word/fonts/font1.odttf"
   && any "[Content_Types].xml: the ZIP entry has no date."
+
+let%test "a number column's cells take the tabular style, text columns the plain one" =
+  let a, _, _ = written () in
+  let body = part a "word/document.xml" and styles = part a "word/styles.xml" in
+  let style id =
+    match Text.find styles (Printf.sprintf {|w:styleId="%s"|} id) with
+    | Some k ->
+        let e =
+          Option.value (Text.find ~from:k styles "</w:style>") ~default:(String.length styles)
+        in
+        String.sub styles k (e - k)
+    | None -> ""
+  in
+  Text.contains body {|w:val="TableFigures"|}
+  && Text.contains body {|w:val="TableText"|}
+  && Text.contains (style "TableFigures") "numSpacing"
+  && not (Text.contains (style "TableText") "numSpacing")

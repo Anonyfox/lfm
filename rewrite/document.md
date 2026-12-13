@@ -72,15 +72,16 @@ deliverables/document/
 ```
 
 `lfm.json`'s `deliverables.document`: `sell` (page, shops, bundle), `path`, `offer`, `language`,
-`version`, `papers` (`a4`, `letter`; default Letter and A4 for `en`, `en-US`, `en-CA` and `es-US`, A4
-elsewhere), `docs` (`"<lang>/<key>"` → Google Docs master, for copy links). Top-level `seller.name`.
+`version`, `papers` (by language, `{"en": ["letter"], "de": ["a4"]}`; a language it leaves out prints
+on Letter and A4 for `en`, `en-US`, `en-CA` and `es-US`, A4 elsewhere), `docs` (`"<lang>/<key>"` → Google Docs master, for copy links). Top-level `seller.name`.
 Language folders are the folders named as a language tag that hold Markdown; `fonts` and `images` are
 reserved, any other folder is a finding (Go took any two- or three-letter folder).
 
 ### 3.1 concept.md
 
 Go's format and checks, kept: `Buyer` with a `Not for:` line, `Promise`, a `Documents` table
-(`Document | Job`, every document by file name, a job of three words or more), `Look`, optional
+(`Document | Job`, every document by file name, a job of three words or more, and an optional
+`Languages` column naming the languages a document is in when not all), `Look`, optional
 `Changelog`. Look lines, on a neutral base: `Text font:` (required), `Heading font:`, `Accent:`,
 `Paragraphs:` spaced | indented, `Tables:` booktabs | hairline | grid, `Headings:` bold | regular,
 `Heading color:` ink | accent, `Text size:` 8–14 pt, `Line height:` 1.15–1.9, `Heading scale:` 1.05–1.6,
@@ -222,3 +223,17 @@ and the skill says so.
 - The heading family's coverage is checked too; PDFs print without the field highlight.
 - Rule help speaks of documents only (Go's still described decks and named themes).
 - No in-document disclaimers (`deliver.meta`); the listing's AI section answers shops' forms only.
+
+## 12. The first trial (2026-12-13, Codex, unsupervised, from `lfm init`)
+
+Brief: a wedding photographer's starter kit, English on US Letter and German on A4, for Etsy and
+Gumroad, drafted with AI and declared honestly. Result: eight documents per edition, 0 errors, the
+ZIPs, prints, guides, ten listing images per edition and the shop guides. What it found, all fixed:
+
+| Found | Cause | Fixed |
+| --- | --- | --- |
+| A packaging script put "drafted with AI using OpenAI Codex" into the Gumroad and Etsy descriptions | The guides said nothing about where AI use goes, so the agent declared it where buyers read | Every shop guide (documents, printables, spreadsheets) states the declared use for the shop's own questions and that nothing about it goes into what buyers read; the skill says never to repack lfm's output |
+| Filler documents ("small", "small-final") so both languages had the same files | Every language had to hold every document | An optional `Languages` column in the concept |
+| An English A4 edition nobody asked for | `papers` served every language | `papers` by language |
+| Bold text in tables set with wide gaps | Tabular figures on every cell; Lora's bold tabular set widens the space | Tabular figures in number columns only, in the .docx and the print |
+| The listing format and `lfm config .` were missing from the skill; fonts renamed with `strings` | Skill gaps | The skill shows the listing, the command, and that lfm reads a face's family from the file |

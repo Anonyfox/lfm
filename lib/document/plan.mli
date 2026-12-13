@@ -5,12 +5,18 @@
     # Documents: <product name>
     ## Buyer      who fills these in, and a "Not for:" line
     ## Promise
-    ## Documents  | Document | Job |, one row per document file name
+    ## Documents  | Document | Job | Languages |, one row per document file name;
+                  Languages (optional) lists the languages a document is in when not all
     ## Look       Text font:, Heading font:, Accent:, and the typesetting it decides
     ## Changelog  (optional)
     v} *)
 
-type planned = { key : string; job : string; line : int }
+type planned = {
+  key : string;
+  job : string;
+  langs : string list;  (** The languages it is written in; [[]] for all. *)
+  line : int;
+}
 
 type t = {
   name : string;

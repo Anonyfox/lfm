@@ -146,6 +146,16 @@ let pack ~file p =
         (if Option.fold ~none:false ~some:(fun (l : Shop_listing.t) -> l.ai_used) p.listing then
            "Who made it: choose \"Designed by a seller\". Etsy's rules from October 2026 ask it of items made with AI tools."
          else "Who made it: I did.");
+    (* The AI use as declared, where it goes: the shop's own questions, never the text buyers read. *)
+    Option.iter
+      (fun (l : Shop_listing.t) ->
+        if l.ai_used then
+          line
+            "- AI use, for the shop's own questions wherever its form asks and never the \
+             description, the title or the files: text %s, images %s; %s. lfm keeps it out of \
+             everything buyers read; add nothing about it yourself."
+            l.ai_text l.ai_images l.ai_tools)
+      p.listing;
     List.iter (line "- %s") s.notes;
     List.iter (line "- %s") (Option.value ~default:[] (List.assoc_opt s.key p.notes));
     line "- Once the listing is live, put its address into lfm.json and point the page's offer at it when the page sells through this shop.";

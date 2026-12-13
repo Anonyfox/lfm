@@ -2006,7 +2006,9 @@ let%test
              let d =
                String.sub g 0 (Option.value ~default:(String.length g) (Text.find g "## Before"))
              in
-             not (Text.contains d " AI " || Text.contains d " KI"))
+             (not (Text.contains d " AI " || Text.contains d " KI"))
+             (* The declared use goes to the shop's own questions, as the guide says. *)
+             && Text.contains g "AI use, for the shop's own questions")
            [
              "budget/spreadsheet/en/stores/etsy.md";
              "budget/spreadsheet/de/stores/etsy.md";

@@ -131,21 +131,28 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
   | _ -> ());
   let papers =
     match get "papers" with
-    | Some { value = Array vs; _ } ->
-        Some
-          (List.filter_map
-             (fun (v : C.t) ->
-               match v.value with
-               | String k when Lfm_office.Paper.find k <> None -> Some k
-               | String k ->
-                   add
-                     (Rule.report R.config ~at:(C.location v.origin)
-                        (Printf.sprintf "deliverables.document.papers names %s." (Text.quote k))
-                        ~fix:"Use a4 and letter.");
-                   None
-               | _ -> None)
-             vs)
-    | _ -> None
+    | Some { value = Object m; _ } ->
+        List.map
+          (fun (lang, (mem : C.member)) ->
+            ( lang,
+              match mem.v.value with
+              | Array vs ->
+                  List.filter_map
+                    (fun (v : C.t) ->
+                      match v.value with
+                      | String k when Lfm_office.Paper.find k <> None -> Some k
+                      | String k ->
+                          add
+                            (Rule.report R.config ~at:(C.location v.origin)
+                               (Printf.sprintf "deliverables.document.papers.%s names %s." lang
+                                  (Text.quote k))
+                               ~fix:"Use a4 and letter.");
+                          None
+                      | _ -> None)
+                    vs
+              | _ -> [] ))
+          m
+    | _ -> []
   in
   let docs_cfg =
     match get "docs" with
@@ -245,7 +252,16 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
              ~fix:
                "Write each document as Markdown in a folder per language, such as en/invoice.md \
                 and de/invoice.md.");
-      let planned = List.map (fun (d : Plan.planned) -> d.key) plan.documents in
+      (* What each language must hold: every document planned for all languages or for it. *)
+      let planned_in lang =
+        List.filter_map
+          (fun (d : Plan.planned) ->
+            if d.langs = [] || List.mem (SL.primary lang) d.langs || List.mem lang d.langs then
+              Some d.key
+            else None)
+          plan.documents
+      in
+      let all_planned = List.map (fun (d : Plan.planned) -> d.key) plan.documents in
       let wanted =
         List.concat_map
           (fun lang ->
@@ -257,6 +273,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                   else None)
                 (readdir dir)
             in
+            let planned = planned_in lang in
             List.iter
               (fun k ->
                 if not (List.mem k files) then
@@ -273,8 +290,13 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                 add
                   (Rule.at R.concept
                      (Filename.concat dir (k ^ ".md"))
-                     (Printf.sprintf "%s/%s.md is not in the concept's Documents table." lang k)
-                     ~fix:"Plan every document in the concept, or remove the file."))
+                     (if List.mem k all_planned then
+                        Printf.sprintf "%s/%s.md is not planned in %s: its Languages leave %s out."
+                          lang k lang lang
+                      else Printf.sprintf "%s/%s.md is not in the concept's Documents table." lang k)
+                     ~fix:
+                       "Plan every document in the concept with the languages it is in, or remove \
+                        the file."))
               unplanned;
             List.map
               (fun k -> (lang, k))
@@ -658,7 +680,8 @@ let make ?par (i : input) =
 
 (* ── Tests ── *)
 
-let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) ?(edit = fun _ s -> s) set =
+let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) ?(edit = fun _ s -> s)
+    ?(extra = []) set =
   Lfm_testkit.with_temp_dir "document" (fun root ->
       let dir = Filename.concat root folder in
       let src = "testdata/" ^ set in
@@ -671,6 +694,12 @@ let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) ?(edit = fun _ 
               Fs.write_atomic p (edit rel s)
           | None -> ())
         (Fs.files_under src);
+      List.iter
+        (fun (rel, text) ->
+          let p = Filename.concat dir rel in
+          Fs.mkdir_p (Filename.dirname p);
+          Fs.write_atomic p text)
+        extra;
       let config = Result.to_option (C.parse ~file:"lfm.json" config) in
       make_fresh
         {
@@ -700,3 +729,30 @@ let%test
      = [ "allotment-society-kit-en-letter.zip"; "allotment-society-kit-en-a4.zip" ]
   && List.mem_assoc "s7m2x9q4w8e3r6t5y1u0/index.html" t.output
   && List.for_all (fun (f : file) -> f.doc.pages = 0 || f.pages = f.doc.pages) t.files
+
+let%test
+    "a document may be in some languages only, and each language prints on its own papers [budget \
+     1500ms: four documents written, checked and printed]" =
+  let edit rel s =
+    if rel = "concept.md" then
+      s
+      |> Text.replace_all ~sub:"| Document | Job |\n| --- | --- |"
+           ~by:"| Document | Job | Languages |\n| --- | --- | --- |"
+      |> Text.replace_all ~sub:"action points, signatures |" ~by:"action points, signatures | en |"
+      |> Text.replace_all ~sub:"competitions, thanks |" ~by:"competitions, thanks | en |"
+    else s
+  in
+  let t =
+    run ~config:{|{"path": "s7m2x9q4w8e3r6t5y1u0", "papers": {"en": ["letter"], "de": ["a4"]}}|}
+      ~edit
+      ~extra:[ ("de/invoice.md", Option.get (Fs.read "testdata/club/en/invoice.md")) ]
+      "club"
+  in
+  List.map (fun (e : Edition.t) -> e.key) t.editions = [ "de-a4"; "en-letter" ]
+  && List.length t.files = 4
+  && not
+       (List.exists
+          (fun (d : Diagnostic.t) ->
+            Rule_id.to_string d.rule = "document.source"
+            || Rule_id.to_string d.rule = "document.concept")
+          t.findings)

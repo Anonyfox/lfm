@@ -80,7 +80,8 @@ let spreadsheet =
     ]
 
 (* A set of editable documents (rewrite/document.md 3): its documents live in
-   deliverables/document/<lang>/<key>.md; [papers] serve every language (default by language);
+   deliverables/document/<lang>/<key>.md; [papers] maps a language to its papers (a language it
+   leaves out takes its default);
    [docs] maps "<lang>/<key>" to its Google Docs master. *)
 let document =
   Object_k
@@ -90,7 +91,7 @@ let document =
       ("offer", String_k);
       ("language", String_k);
       ("version", String_k);
-      ("papers", List_of (One_of [ "a4"; "letter" ]));
+      ("papers", Map_of (List_of (One_of [ "a4"; "letter" ])));
       ("docs", Map_of String_k);
     ]
 

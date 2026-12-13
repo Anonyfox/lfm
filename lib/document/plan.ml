@@ -1,7 +1,7 @@
 open Lfm_base
 module C = Lfm_concept.Concept
 
-type planned = { key : string; job : string; line : int }
+type planned = { key : string; job : string; langs : string list; line : int }
 
 type t = {
   name : string;
@@ -24,6 +24,9 @@ let specs =
   ]
 
 let columns = [ "Document"; "Job" ]
+
+(* The optional third column: the languages a document is written in, when not all. *)
+let with_langs = columns @ [ "Languages" ]
 
 (* A document's file name: lowercase letters, digits and hyphens, starting with a letter or digit. *)
 let key_ok k =
@@ -75,7 +78,9 @@ let read text =
     match C.find doc "Documents" with
     | None -> []
     | Some s ->
-        let rows, header = C.table s columns in
+        let rows, header =
+          match C.table s with_langs with rows, true -> (rows, true) | _ -> C.table s columns
+        in
         if not header then
           add s.line
             ("Documents needs a table with the columns " ^ String.concat " | " columns ^ ".")
@@ -84,8 +89,14 @@ let read text =
         let seen = Hashtbl.create 8 in
         List.filter_map
           (fun (row : C.row) ->
-            match row.cells with
-            | [ d; job ] ->
+            let cells =
+              match row.cells with
+              | [ d; job ] -> Some (d, job, "")
+              | [ d; job; l ] -> Some (d, job, l)
+              | _ -> None
+            in
+            match cells with
+            | Some (d, job, langs) ->
                 let key =
                   let t = String.trim d in
                   let n = String.length t in
@@ -107,12 +118,17 @@ let read text =
                   add row.rn
                     (Printf.sprintf "Document %s has no job." (Text.quote key))
                     "Say what the buyer does with this document.";
-                Some { key; job; line = row.rn }
-            | cells ->
+                let langs =
+                  String.split_on_char ',' langs
+                  |> List.map (fun l -> String.lowercase_ascii (String.trim l))
+                  |> List.filter (( <> ) "")
+                in
+                Some { key; job; langs; line = row.rn }
+            | None ->
                 add row.rn
-                  (Printf.sprintf "Documents row has %d cells; the table has %d columns."
-                     (List.length cells) (List.length columns))
-                  "Fill Document and Job.";
+                  (Printf.sprintf "Documents row has %d cells; the table has 2 or 3 columns."
+                     (List.length row.cells))
+                  "Fill Document and Job, and Languages when the document is not in every language.";
                 None)
           rows
   in
@@ -168,3 +184,17 @@ let%test "bad keys, doubles and jobs without words are found at their rows" =
       (10, "Document \"Invoice\" has no job.");
       (12, "Document \"minutes\" is planned twice.");
     ]
+
+let%test "a Languages column limits a document to some languages; empty means all" =
+  let p, problems =
+    read
+      (concept
+         ~documents:
+           "| vat-invoice | Bill a client with German VAT shown | de |\n\
+            | reply | Answer the first enquiry | |"
+         ()
+      |> Text.replace_all ~sub:"| Document | Job |\n| --- | --- |"
+           ~by:"| Document | Job | Languages |\n| --- | --- | --- |")
+  in
+  problems = []
+  && List.map (fun d -> (d.key, d.langs)) p.documents = [ ("vat-invoice", [ "de" ]); ("reply", []) ]

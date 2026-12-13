@@ -321,7 +321,9 @@ let table w (t : M.table) width =
             | Center -> Some "center"
             | Right -> Some "right"
         in
-        para w ?jc (if head then "TableHeading" else "TableText") ins;
+        para w ?jc
+          (if head then "TableHeading" else if M.numeric t i then "TableFigures" else "TableText")
+          ins;
         add w "</w:tc>")
       cols;
     add w "</w:tr>"
@@ -640,9 +642,10 @@ let styles l lang =
     (sp 0. u body ^ "<w:contextualSpacing/>")
     "";
   style ~quick:true ~based:"Normal" "Quote" "Quote" (sp 0. u body) "";
-  (* Figures in tables share one width, so columns of numbers line up. *)
-  style ~based:"Normal" "TableText" "Table Text" (sp u u body)
-    {|<w14:numSpacing w14:val="tabular"/>|};
+  style ~based:"Normal" "TableText" "Table Text" (sp u u body) "";
+  (* Figures share one width in a column of numbers, so they line up. Only there: a face's tabular
+     set may widen more than its figures (Lora's bold widens the space). *)
+  style ~based:"TableText" "TableFigures" "Table Figures" "" {|<w14:numSpacing w14:val="tabular"/>|};
   style ~based:"TableText" "TableHeading" "Table Heading" "<w:keepNext/>"
     (fonts l t.heading ^ "<w:b/><w:bCs/>" ^ sz small);
   style ~based:"Normal" "FormLabel" "Form Label"

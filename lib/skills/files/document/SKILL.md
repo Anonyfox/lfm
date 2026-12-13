@@ -50,9 +50,10 @@ templates and fine on Etsy.
 - Read the page's research (`lfm skills research`) for the buyers' words and complaints; open the
   top listings for the product, what they include, their photos and reviews.
 - Add `"deliverables": {"document": {"path": "<at least [[.Deliver.MinPath]] random lowercase letters
-  and digits>", "version": "2027.1"}}` and `"seller": {"name": "…"}` to `lfm.json`. `lfm config
-  deliverables.document` describes every key; papers default to US Letter and A4 for `en`, A4
-  elsewhere ([[.Document.Papers]]).
+  and digits>", "version": "2027.1"}}` and `"seller": {"name": "…"}` to `lfm.json`. `lfm config .
+  deliverables.document` describes every key. Papers default to US Letter and A4 for `en`, A4
+  elsewhere; `"papers": {"en": ["letter"], "de": ["a4"]}` sets them per language
+  ([[.Document.Papers]]).
 
 ## Phase 1: the concept
 
@@ -64,15 +65,20 @@ templates and fine on Etsy.
 ## Promise
 <one sentence: what they have done once the set is filled>
 ## Documents
-| Document | Job |
-| --- | --- |
-| <file name> | <what the buyer does with it> |
+| Document | Job | Languages |
+| --- | --- | --- |
+| <file name> | <what the buyer does with it> | <empty for every language, else e.g. de> |
 ## Look
 Text font: <family>
 Heading font: <family, when headings take a second one>
 Accent: <#rrggbb>
 ## Changelog
 ```
+
+The table's order is the set's order everywhere (start guide, ZIP, images); name files for what
+they are (`invoice`, not `03-invoice`) and leave numbers out of titles. A document every edition
+needs leaves Languages empty; one that only some markets need (a German invoice under the small
+business rule, a US sales tax note) names its languages, and those editions alone carry it.
 
 Take the faces and the accent from the product's own decisions: the page's concept.md Type and Palette
 when the documents belong to the page's product, so the set reads as part of it. Families are Google
@@ -89,12 +95,15 @@ break>. What Look leaves out stays at lfm's base.
 Put the static TrueType files of every family Look names in [[.Document.Fonts]]/, with the family's
 `OFL.txt`. The Google Fonts API lists them: `curl -s "https://fonts.googleapis.com/css2?family=<Family>:ital,wght@0,400;0,700;1,400;1,700"`
 (spaces in the family as `+`) prints one `.ttf` link per face; download each as `<Family>-Regular.ttf`,
-`<Family>-Bold.ttf`, `<Family>-Italic.ttf`, `<Family>-BoldItalic.ttf`. lfm embeds them in every .docx
+`<Family>-Bold.ttf`, `<Family>-Italic.ttf`, `<Family>-BoldItalic.ttf`; lfm reads each file's
+family, weight and style from the file itself, so the names only help you. lfm embeds them in every .docx
 (Word, LibreOffice), Google Docs knows the family by name, and the ZIP ships the files for Pages users.
 
 ## Phase 3: the documents
 
 One file per document and language: `[[.Document.Dir]]/en/invoice.md`, `[[.Document.Dir]]/de/invoice.md`.
+The file name is the document's key in every language; its `title` is in the language and names
+the file buyers get.
 
 ```markdown
 ---
@@ -151,14 +160,37 @@ copy link. Never edit a master after selling.
 
 ## Phase 5: listing, delivery, shops
 
-Write [[.Document.Listing]] (Title, Description, Tags, Price, AI), and `listing.<lang>.md` for each
-other language the set is in. The description opens with the buyer's situation, lists the documents,
-the apps, the editions (paper sizes, languages) and that nothing is shipped. No word about AI or how it
-was made outside the AI section, whose levels answer the shops' own forms. Run `lfm compile` until
-`document.listing` and `document.channels` report nothing.
+Write [[.Document.Listing]] in the product's own language, and `listing.<lang>.md` for each other
+language the set is in:
+
+```markdown
+# Listing: <product name>
+## Title
+<the job, the buyer, Word and Google Docs; up to [[.Listing.MaxTitle]] characters>
+## Description
+<the buyer's situation in their words, the documents as a list, the apps, the editions (paper sizes, languages) and that nothing is shipped; at least [[.Listing.MinDescription]] characters, no links>
+## Tags
+- <up to [[.Listing.MaxTags]] phrases buyers type, each at most [[.Listing.MaxTag]] characters>
+## Price
+<19.00 USD, the page's offer>
+## AI
+- Text: <none | assisted | generated>
+- Images: <none | assisted | generated>
+- Tools: <every AI tool used, each with its model>
+```
+
+The AI section answers the shops' own questions; it is never shown to buyers. A set you drafted is
+`generated`, however much it was edited; a false answer costs the owner their shop. Each shop's
+guide says where the answer goes in that shop's form. Never put AI use, a disclosure or how the set
+was made into a description, a title, a document or an image: `deliver.meta` refuses it in what lfm
+builds, and nothing you add outside lfm is checked. Run `lfm compile` until `document.listing` and
+`document.channels` report nothing.
 
 - Sold through the page (`sell: page`), the report prints the download address: one ZIP per edition
   with every .docx, its print as PDF, the start guide and the fonts.
 - Sold in shops (`sell: shops`), `distribution/document/` holds every ZIP, the listing images and a
   guide per shop with every field; link the live listing back to the page's offer.
 - Hand the owner the README: accounts, prices, tax and uploads are theirs.
+- What lfm builds is what ships. Never repack, rename or edit its ZIPs, guides or images with a
+  script of your own: such a copy is unchecked and goes stale on the next compile. When lfm cannot
+  express what the set needs, say so in your summary.
