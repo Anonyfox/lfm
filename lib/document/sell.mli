@@ -1,7 +1,7 @@
-(** How a set of documents reaches buyers (rewrite/document.md 8): one ZIP per edition; on its page,
-    the download page with the Google Docs copy links first and then each edition's ZIP; in shops, a
-    package for Etsy, Gumroad, Payhip and Ko-fi ({!Lfm_deliver.Shops}) with the ZIPs, the listing
-    images, the facts the build proved and the Google Docs step to decide once. *)
+(** How a set of documents reaches buyers (rewrite/document.md 8): one ZIP per edition, handed on as
+    goods with the Google Docs copy links first; in shops, a package for Etsy, Gumroad, Payhip and
+    Ko-fi ({!Lfm_deliver.Shops}) with the ZIPs, the listing images, the facts the build proved and
+    the Google Docs step to decide once. *)
 
 type download = { name : string; edition : Edition.t; bytes : string; documents : int }
 (** An edition's ZIP and how many documents it holds. *)
@@ -29,15 +29,19 @@ val facts :
 (** Go's four facts in the listing's language: the documents by title, the apps, the editions (one
     ZIP each), the fonts. *)
 
-val page :
+val goods :
   lang:string ->
   name:string ->
   seller:string ->
+  version:string ->
+  facts:string list ->
+  cover:(unit -> Lfm_deliver.Goods.cover option) ->
+  images:Lfm_deliver.Painted.image list ->
   docs:(string * string) list ->
   (string * Start.doc list) list ->
   download list ->
-  string
-(** The download page: a "Make my Google Docs copy: <Title>" link per document with a linked master
+  Lfm_deliver.Goods.t
+(** What a buyer gets: a "Make my Google Docs copy: <Title>" link per document with a linked master
     ([docs], ["<lang>/<key>"] to an address; each language's documents from the list, languages
     sorted), then one ZIP per edition labelled [EN · A4] with a note
     [A4 paper · 3 documents · .docx, PDF, Fonts] in the edition's language. *)

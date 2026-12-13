@@ -29,10 +29,8 @@ type t = {
   paper : string;
   zip : string;
   heading : string;
-  thanks : string;
   thanks_links : string;
   link_note : string;
-  keep : string;
   download : string;
 }
 
@@ -76,10 +74,8 @@ let en =
     paper = "{} paper";
     zip = "one ZIP per edition";
     heading = Lfm_deliver.Words.en.heading;
-    thanks = "Thank you for your order. Download your files:";
     thanks_links = "Thank you for your order. Make your Google Docs copies or download your files:";
     link_note = "Opens Google Docs and makes a private copy in your own Google account.";
-    keep = Lfm_deliver.Words.en.keep;
     download = Lfm_deliver.Words.en.download;
   }
 
@@ -125,12 +121,10 @@ let de =
     paper = "{}-Papier";
     zip = "ein ZIP je Ausgabe";
     heading = Lfm_deliver.Words.de.heading;
-    thanks = "Danke für deine Bestellung. Hier lädst du deine Dateien herunter:";
     thanks_links =
       "Danke für deine Bestellung. Erstelle deine Google-Docs-Kopien oder lade deine Dateien \
        herunter:";
     link_note = "Öffnet Google Docs und legt eine private Kopie in deinem Google-Konto an.";
-    keep = Lfm_deliver.Words.de.keep;
     download = Lfm_deliver.Words.de.download;
   }
 
@@ -178,11 +172,9 @@ let fr =
     paper = "papier {}";
     zip = "un ZIP par édition";
     heading = Lfm_deliver.Words.fr.heading;
-    thanks = "Merci pour votre commande. Téléchargez vos fichiers :";
     thanks_links =
       "Merci pour votre commande. Créez vos copies Google Docs ou téléchargez vos fichiers :";
     link_note = "Ouvre Google Docs et crée une copie privée dans votre propre compte Google.";
-    keep = Lfm_deliver.Words.fr.keep;
     download = Lfm_deliver.Words.fr.download;
   }
 
@@ -227,10 +219,8 @@ let es =
     paper = "papel {}";
     zip = "un ZIP por edición";
     heading = Lfm_deliver.Words.es.heading;
-    thanks = "Gracias por tu pedido. Descarga tus archivos:";
     thanks_links = "Gracias por tu pedido. Crea tus copias de Google Docs o descarga tus archivos:";
     link_note = "Abre Google Docs y crea una copia privada en tu propia cuenta de Google.";
-    keep = Lfm_deliver.Words.es.keep;
     download = Lfm_deliver.Words.es.download;
   }
 
@@ -253,10 +243,8 @@ let prose w =
     w.rows;
     fill w.print_paper "A4";
     w.licence;
-    w.thanks;
     w.thanks_links;
     w.link_note;
-    w.keep;
   ]
 
 let%test "every language has its own wording, and any other falls back to English" =

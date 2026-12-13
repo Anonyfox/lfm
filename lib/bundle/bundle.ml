@@ -1,0 +1,313 @@
+open Lfm_base
+module D = Lfm_deliver
+module R = Bundle_rules
+module C = Lfm_site.Config
+
+let folder = "deliverables/bundle"
+
+(* The order a bundle lists the page's deliverables in when it names none. *)
+let kinds = [ "book"; "paper"; "printable"; "spreadsheet"; "document"; "deck" ]
+
+(* A unit as config names it: a kind of this page, or "<page path>/<kind>" of another. *)
+let resolve s =
+  match String.rindex_opt s '/' with
+  | None -> (None, s)
+  | Some 0 -> (Some "/", String.sub s 1 (String.length s - 1))
+  | Some i -> (Some (String.sub s 0 i), String.sub s (i + 1) (String.length s - i - 1))
+
+(* Every unit's files keep their names, unless an earlier unit has one of them: then that unit's
+   files and the links to them go under its kind, so no file shadows another. *)
+let distinct units =
+  let seen = Hashtbl.create 16 in
+  List.map
+    (fun (kind, (g : D.Goods.t)) ->
+      let names (g : D.Goods.t) =
+        List.map (fun (f : D.Goods.file) -> f.name) g.files @ List.map fst g.served
+      in
+      let g =
+        if not (List.exists (Hashtbl.mem seen) (names g)) then g
+        else
+          let p n = kind ^ "-" ^ n in
+          {
+            g with
+            files = List.map (fun (f : D.Goods.file) -> { f with name = p f.name }) g.files;
+            served = List.map (fun (n, b) -> (p n, b)) g.served;
+            links =
+              List.map
+                (fun (l : D.Download.link) ->
+                  if List.mem_assoc l.url g.served then { l with url = p l.url } else l)
+                g.links;
+          }
+      in
+      List.iter (fun n -> Hashtbl.replace seen n ()) (names g);
+      (kind, g))
+    units
+
+(* The first listing image: every unit's cover side by side, 1400 px wide at most 860 high, on the
+   frame shops show. *)
+let hero (covers : (string * float) list) =
+  let gap = 48. and n = List.length covers in
+  let sum = List.fold_left (fun a (_, r) -> a +. r) 0. covers in
+  let h = Float.min 860. ((1400. -. (gap *. float_of_int (n - 1))) /. sum) in
+  Printf.sprintf
+    {|<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:%dpx;height:%dpx;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center;gap:%.0fpx;background:#f4f2ee}
+img{display:block;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.18),0 18px 40px rgba(0,0,0,.16)}
+</style></head><body>%s</body></html>|}
+    D.Painted.Frame.width D.Painted.Frame.height gap
+    (String.concat ""
+       (List.map
+          (fun (url, r) ->
+            Printf.sprintf {|<img src="%s" alt="" style="height:%.0fpx;width:%.0fpx">|}
+              (Lfm_html.Html.escape_text url) h (h *. r))
+          covers))
+
+let png s = String.length s > 4 && String.sub s 0 4 = "\x89PNG"
+
+let cover_url image =
+  let jpg = D.Painted.Frame.page_url image in
+  if png image then Filename.chop_suffix jpg ".jpg" ^ ".png" else jpg
+
+(* The bundle's listing images: the covers together first, then each unit's own in turn, first
+   ones first, so every unit shows before any shows twice. *)
+let images ~kinds (units : (string * D.Goods.t) list) =
+  let covers = List.filter_map (fun (_, (g : D.Goods.t)) -> g.cover ()) units in
+  let first, problem =
+    if List.length covers < 2 then ([], None)
+    else
+      let html = hero (List.map (fun (c : D.Goods.cover) -> (cover_url c.image, c.ratio)) covers) in
+      let files =
+        List.map
+          (fun (c : D.Goods.cover) ->
+            { Lfm_native.Style.url = D.Painted.Frame.base ^ cover_url c.image; data = c.image })
+          covers
+      in
+      match D.Painted.listing ~files [ ("01-bundle.jpg", html) ] with
+      | Ok imgs -> (imgs, None)
+      | Error why -> ([], Some why)
+  in
+  let rec rounds acc round =
+    let next =
+      List.concat
+        (List.map2
+           (fun kind (_, (g : D.Goods.t)) ->
+             match List.nth_opt g.images round with Some i -> [ (kind, i) ] | None -> [])
+           kinds units)
+    in
+    if next = [] then acc else rounds (acc @ next) (round + 1)
+  in
+  let theirs =
+    List.mapi
+      (fun n (kind, (i : D.Painted.image)) ->
+        let rest =
+          match String.index_opt i.name '-' with
+          | Some k -> String.sub i.name (k + 1) (String.length i.name - k - 1)
+          | None -> i.name
+        in
+        { i with name = Printf.sprintf "%02d-%s-%s" (List.length first + n + 1) kind rest })
+      (rounds [] 0)
+  in
+  let all = first @ theirs in
+  (List.filteri (fun k _ -> k < D.Painted.Frame.max_images) all, problem)
+
+let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t option)
+    (c : D.Context.t) =
+  let i = D.Context.input c "bundle" in
+  let findings = ref [] in
+  let add d = findings := d :: !findings in
+  let error ~at message fix = add (Rule.report R.config ~at message ~fix) in
+  let bundled (p : D.Product.t) = p.sell = Some D.Settings.Bundle in
+  match i.config with
+  | None ->
+      List.iter
+        (fun (p : D.Product.t) ->
+          if bundled p then
+            error
+              ~at:(D.Settings.at (D.Context.input c p.kind) "sell")
+              (Printf.sprintf
+                 "deliverables.%s.sell is bundle, but lfm.json has no deliverables.bundle." p.kind)
+              (Printf.sprintf
+                 {|Add "bundle": {"name": "…", "path": "%s"} to deliverables, or sell the %s on its own (page, shops or free).|}
+                 (D.Path.fresh ()) p.kind))
+        own;
+      (None, Lfm_check.Page.leveled (D.Context.levels c) (List.rev !findings))
+  | Some _ ->
+      let settings, problems =
+        D.Settings.read ~kind:"bundle" ~config:R.config ~sells:[ Page; Shops; Free ] i
+      in
+      List.iter add problems;
+      let name = Option.value ~default:"" (D.Settings.string i "name") |> String.trim in
+      if name = "" then
+        error ~at:(D.Settings.at i "name") "deliverables.bundle has no name."
+          "Name it as buyers see it: what it is and what it holds, such as \"Starter Kit: deck and \
+           handouts\".";
+      (* ── Its units ── *)
+      let named =
+        match D.Settings.value i "units" with
+        | Some { value = Array vs; _ } ->
+            Some
+              (List.filter_map
+                 (fun (v : C.t) ->
+                   match v.value with String s -> Some (s, C.location v.origin) | _ -> None)
+                 vs)
+        | _ -> None
+      in
+      let units =
+        match named with
+        | None ->
+            List.filter_map (fun k -> List.find_opt (fun (p : D.Product.t) -> p.kind = k) own) kinds
+        | Some names ->
+            let seen = Hashtbl.create 8 in
+            List.filter_map
+              (fun (s, at) ->
+                if Hashtbl.mem seen s then None
+                else (
+                  Hashtbl.replace seen s ();
+                  let page, kind = resolve s in
+                  let known = List.mem kind kinds in
+                  let found =
+                    match page with
+                    | None -> List.find_opt (fun (p : D.Product.t) -> p.kind = kind) own
+                    | Some path -> find path kind
+                  in
+                  match found with
+                  | Some p -> Some p
+                  | None ->
+                      error ~at
+                        (if not known then
+                           Printf.sprintf
+                             "deliverables.bundle.units names %s, which is no kind of deliverable."
+                             (Text.quote s)
+                         else
+                           match page with
+                           | None ->
+                               Printf.sprintf
+                                 "deliverables.bundle.units names %s, but this page has no \
+                                  deliverables/%s."
+                                 kind kind
+                           | Some path ->
+                               Printf.sprintf
+                                 "deliverables.bundle.units names %s, but the page %s has no \
+                                  deliverables/%s."
+                                 (Text.quote s) path kind)
+                        (Printf.sprintf
+                           "Name a deliverable of this page (%s) or of another page as \
+                            \"/<page>/<kind>\"."
+                           (Text.list_or kinds));
+                      None))
+              names
+      in
+      List.iter
+        (fun (p : D.Product.t) ->
+          if bundled p && not (List.memq p units) then
+            error
+              ~at:(D.Settings.at (D.Context.input c p.kind) "sell")
+              (Printf.sprintf "deliverables.%s.sell is bundle, but the bundle does not hold it."
+                 p.kind)
+              "Add it to deliverables.bundle.units, or sell it on its own (page, shops or free).")
+        own;
+      if List.length units < 2 then
+        error ~at:(D.Settings.at i "units")
+          (Printf.sprintf "deliverables.bundle holds %d deliverable%s; a bundle needs two or more."
+             (List.length units)
+             (if List.length units = 1 then "" else "s"))
+          "Add a deliverable to the page or name one of another page in units, or remove the \
+           bundle.";
+      (* ── Its goods, once every unit has its own ── *)
+      let ready =
+        List.filter_map (fun (p : D.Product.t) -> Option.map (fun g -> (p.kind, g)) p.goods) units
+      in
+      let complete =
+        List.length units >= 2 && List.length ready = List.length units && name <> ""
+      in
+      let lang = settings.lang in
+      let goods =
+        if not complete then None
+        else
+          let parts = distinct ready in
+          Some
+            (D.Goods.v ~name ?version:(D.Settings.string i "version")
+               ~byline:(Option.value ~default:"" i.seller)
+               ~summary:(String.concat ", " (List.map (fun (_, (g : D.Goods.t)) -> g.name) parts))
+               ~facts:
+                 (List.map
+                    (fun (_, (g : D.Goods.t)) ->
+                      g.name ^ if g.facts = [] then "" else ": " ^ String.concat "; " g.facts)
+                    parts)
+               ~parts:(List.map (fun (_, (g : D.Goods.t)) -> (g.name, g)) parts)
+               [])
+      in
+      (* ── Shops: one package of every unit's files ── *)
+      let distribution =
+        match (settings.sell, goods) with
+        | Shops, Some g ->
+            let listing, _, problems =
+              D.Shop_listing.read_all ?copy:i.copy ~dir:i.dir ~kind:"bundle" ~lang ~langs:[ lang ]
+                ~shops:true ~offer:i.offer ()
+            in
+            List.iter add problems;
+            let parts = List.map (fun (_, (p : D.Goods.t)) -> p) g.parts in
+            let files =
+              List.map (fun (f : D.Goods.file) -> (f.name, f.bytes)) (D.Goods.all_files g)
+            in
+            let slug = Slug.make ~max:60 ~fallback:"bundle" name in
+            let groups =
+              if List.length files <= D.Shops.etsy_files then []
+              else
+                List.map2
+                  (fun (kind, _) (p : D.Goods.t) ->
+                    (slug ^ "-" ^ kind ^ ".zip", List.map (fun (f : D.Goods.file) -> f.name) p.files))
+                  (distinct ready) parts
+            in
+            let images, problem = images ~kinds:(List.map fst ready) (distinct ready) in
+            Option.iter
+              (fun why ->
+                add
+                  (Rule.at Base_rules.internal
+                     (Filename.concat i.dir D.Shop_listing.file)
+                     ("lfm could not paint the bundle's covers together: " ^ why ^ ".")
+                     ~fix:"Report it to lfm with the bundle: this is lfm's fault."))
+              problem;
+            let out, refused =
+              D.Shops.pack
+                ~file:(Filename.concat i.dir D.Shop_listing.file)
+                {
+                  name;
+                  source = folder;
+                  listing;
+                  files;
+                  groups;
+                  images = List.map (fun (im : D.Painted.image) -> (im.name, im.jpeg)) images;
+                  facts = g.facts;
+                  external_links = [];
+                  notes = [];
+                  decide = [];
+                }
+            in
+            List.iter add refused;
+            out
+        | _ -> []
+      in
+      ( Some
+          (D.Product.v c ~kind:"bundle"
+             ~name:(if name = "" then "bundle" else name)
+             ~settings ?goods ~distribution
+             ~editions:
+               (List.map
+                  (fun (p : D.Product.t) ->
+                    ( p.name,
+                      List.length (match p.goods with Some g -> D.Goods.all_files g | None -> []) ))
+                  units)
+             ?step:
+               (if complete || List.length units < 2 then None
+                else
+                  Some
+                    (Printf.sprintf "the bundle waits for %s: build %s first"
+                       (Text.list_and
+                          (List.filter_map
+                             (fun (p : D.Product.t) -> if p.goods = None then Some p.name else None)
+                             units))
+                       (if List.length units - List.length ready = 1 then "it" else "them")))
+             (List.rev !findings)),
+        [] )

@@ -21,7 +21,8 @@ let facts ~lang ~formulas (editions : W.edition list) (first : Layout.t) =
             editions));
   ]
 
-let page ~lang ~name ~version ~sheets (editions : W.edition list) downloads =
+let goods ~lang ~name ~version ~byline ~facts ~cover ~images ~sheets (editions : W.edition list)
+    downloads =
   let w = Wording.for_lang lang in
   let several = List.length editions > 1 in
   let by_edition label (e : W.edition) =
@@ -31,44 +32,34 @@ let page ~lang ~name ~version ~sheets (editions : W.edition list) downloads =
   let linked (e : W.edition) =
     Option.bind (List.assoc_opt e.key sheets) (Lfm_deliver.Google.copy_link Sheets) <> None
   in
-  D.Download.html
-    {
-      lang;
-      heading = "Download: " ^ name;
-      title = name;
-      subtitle = (if version = "" then "" else w.version ^ " " ^ version);
-      about = [];
-      thanks = (if List.exists linked editions then w.thanks else w.thanks_files);
-      links =
-        List.filter_map
-          (fun (e : W.edition) ->
-            Option.map
-              (fun url ->
-                {
-                  D.Download.label =
-                    (if several then w.copy_button ^ " (" ^ String.uppercase_ascii e.key ^ ")"
-                     else w.copy_button);
-                  url;
-                  note = w.sheets_note;
-                })
-              (Option.bind (List.assoc_opt e.key sheets) (Lfm_deliver.Google.copy_link Sheets)))
-          editions;
-      files =
-        List.map
-          (fun (d : download) ->
-            let label, note =
-              match d.kind with
-              | Blank -> (by_edition w.excel_label d.edition, w.blank_note)
-              | Example ->
-                  (by_edition w.excel_label d.edition ^ " " ^ w.example_label, w.example_note)
-              | Start ->
-                  ( by_edition w.start_label d.edition ^ " (PDF)",
-                    if linked d.edition then w.start_note else w.start_note_files )
-            in
-            { D.Download.name = d.name; label; note; size = String.length d.bytes })
-          downloads;
-      keep = w.keep;
-    }
+  D.Goods.v ~name ~version ~byline ~facts ~cover ~images ~summary:(String.concat ". " facts)
+    ~thanks:(if List.exists linked editions then w.thanks else w.thanks_files)
+    ~links:
+      (List.filter_map
+         (fun (e : W.edition) ->
+           Option.map
+             (fun url ->
+               {
+                 D.Download.label =
+                   (if several then w.copy_button ^ " (" ^ String.uppercase_ascii e.key ^ ")"
+                    else w.copy_button);
+                 url;
+                 note = w.sheets_note;
+               })
+             (Option.bind (List.assoc_opt e.key sheets) (Lfm_deliver.Google.copy_link Sheets)))
+         editions)
+    (List.map
+       (fun (d : download) ->
+         let label, note =
+           match d.kind with
+           | Blank -> (by_edition w.excel_label d.edition, w.blank_note)
+           | Example -> (by_edition w.excel_label d.edition ^ " " ^ w.example_label, w.example_note)
+           | Start ->
+               ( by_edition w.start_label d.edition ^ " (PDF)",
+                 if linked d.edition then w.start_note else w.start_note_files )
+         in
+         { D.Goods.name = d.name; bytes = d.bytes; label; note })
+       downloads)
 
 (* What the guides say of the copy links: as they are, so no guide speaks of a link that does not
    exist yet. [missing]: the editions without a master. *)
@@ -170,9 +161,14 @@ let%fixture has s sub = Text.contains s sub
 
 let%test "the download page: a copy link per linked edition first, then each file with its note" =
   let p =
-    page ~lang:"en" ~name:"Budget" ~version:"1.0"
-      ~sheets:[ ("en", "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit") ]
-      editions (downloads ())
+    List.assoc "p/index.html"
+      (D.Goods.sold ~lang:"en" ~path:"p"
+         (goods ~lang:"en" ~name:"Budget" ~version:"1.0" ~byline:"" ~facts:[]
+            ~cover:(fun () -> None)
+            ~images:[]
+            ~sheets:
+              [ ("en", "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit") ]
+            editions (downloads ())))
   in
   let pos sub = Option.value (Text.find p sub) ~default:max_int in
   pos "Make my Google Sheets copy (EN)" < pos "b-en.xlsx"
@@ -248,7 +244,13 @@ let%test "without a master, no guide or download page speaks of a copy link as i
   in
   let etsy, readme = guides [] and etsy_one, _ = guides [ List.hd linked ] in
   let etsy_all, readme_all = guides linked in
-  let page sheets = page ~lang:"en" ~name:"Budget" ~version:"1" ~sheets editions (downloads ()) in
+  let page sheets =
+    List.assoc "p/index.html"
+      (D.Goods.sold ~lang:"en" ~path:"p"
+         (goods ~lang:"en" ~name:"Budget" ~version:"1" ~byline:"" ~facts:[]
+            ~cover:(fun () -> None)
+            ~images:[] ~sheets editions (downloads ())))
+  in
   (not (has etsy "carry each edition's Google Sheets copy link"))
   && has etsy "No Google Sheets master is linked yet"
   && has readme "Google Sheets masters (still missing for EN and DE)"

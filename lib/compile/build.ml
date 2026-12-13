@@ -315,6 +315,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             model.pages)
   in
   (* ── Deliverables: every kind a page sells, each made from the page's context ── *)
+  let unsold = ref [] in
   let products =
     Prof.stage "deliverables" (fun () ->
         if root_errs <> [] || model.findings <> [] then []
@@ -330,10 +331,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               | _ -> ())
             model.pages;
           let taken path = String.starts_with ~prefix:"_" path || Hashtbl.mem firsts path in
-          List.concat_map
-            (fun ((p : Discover.page), value) ->
-              if not (in_scope p) then []
-              else
+          (* Every kind a page sells, made once; a page out of scope only when a bundle holds
+             one of its deliverables. *)
+          let made = Hashtbl.create 64 in
+          let of_page ((p : Discover.page), value) =
+            match Hashtbl.find_opt made p.path with
+            | Some r -> r
+            | None ->
                 let ctx =
                   {
                     Lfm_deliver.Context.dir = p.dir;
@@ -343,6 +347,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                     taken;
                     copy = Some (settings (template p)).copy;
                     today;
+                    base = model.base_url;
+                    served = Model.served ~base_url:model.base_url ~slash:model.slash p.path;
                   }
                 in
                 let printable =
@@ -351,16 +357,43 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                     ~title:(Option.value ~default:"" (Lfm_deliver.Context.string ctx [ "title" ]))
                     ~look:(printable_look briefs p)
                 in
-                List.filter_map
-                  (fun (kind, make) -> Prof.tally ("deliverable " ^ kind) (fun () -> make ctx))
-                  [
-                    ("printable", printable);
-                    ("spreadsheet", Lfm_spreadsheet.Deliverable.product ~par);
-                    ("document", Lfm_document.Deliverable.product ~par);
-                    ("deck", Lfm_deck.Deliverable.product ~par);
-                    ("paper", Lfm_paper.Deliverable.product ~par);
-                    ("book", Lfm_book.Book.product ~par);
-                  ])
+                let r =
+                  ( ctx,
+                    List.filter_map
+                      (fun (kind, make) -> Prof.tally ("deliverable " ^ kind) (fun () -> make ctx))
+                      [
+                        ("printable", printable);
+                        ("spreadsheet", Lfm_spreadsheet.Deliverable.product ~par);
+                        ("document", Lfm_document.Deliverable.product ~par);
+                        ("deck", Lfm_deck.Deliverable.product ~par);
+                        ("paper", Lfm_paper.Deliverable.product ~par);
+                        ("book", Lfm_book.Book.product ~par);
+                      ] )
+                in
+                Hashtbl.replace made p.path r;
+                r
+          in
+          let find path kind =
+            List.find_map
+              (fun (((q : Discover.page), _) as page) ->
+                if q.path <> path then None
+                else
+                  List.find_opt
+                    (fun (t : Lfm_deliver.Product.t) -> t.kind = kind)
+                    (snd (of_page page)))
+              model.pages
+          in
+          List.concat_map
+            (fun (((p : Discover.page), _) as page) ->
+              if not (in_scope p) then []
+              else
+                let ctx, own = of_page page in
+                let bundle, loose =
+                  Prof.tally "deliverable bundle" (fun () ->
+                      Lfm_bundle.Bundle.product ~own ~find ctx)
+                in
+                unsold := loose @ !unsold;
+                own @ Option.to_list bundle)
             model.pages)
   in
   (* A component a deliverable's template calls is used, as one a page calls is. *)
@@ -435,6 +468,18 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                { Links.path = Model.served ~base_url ~slash p.path; file = template p; html })
              r))
       rendered
+    (* A freebie's page is a page of the site: linked, in the sitemap, an orphan until a page
+       links to it. Its findings point at the page that gives it away. *)
+    @ List.filter_map
+        (fun (t : Lfm_deliver.Product.t) ->
+          Option.bind t.public (fun (pub : Lfm_deliver.Product.public) ->
+              List.find_map
+                (fun (p : Discover.page) ->
+                  if p.path = t.page then
+                    Some { Links.path = pub.address; file = template p; html = pub.html }
+                  else None)
+                pages))
+        products
   in
   let link_findings =
     Prof.stage "links" (fun () ->
@@ -611,6 +656,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             rendered;
           render_warnings;
           List.concat_map (fun (t : Lfm_deliver.Product.t) -> t.findings) products;
+          !unsold;
           link_findings;
           repairs;
           compaction;
@@ -1546,6 +1592,129 @@ let%test
       && Text.contains (body shops.distribution "budget/spreadsheet/de/stores/etsy.md") "12.00 EUR"
       && not (List.exists (fun p -> String.ends_with ~suffix:".xlsx" p) (paths shops.outputs))
   | _ -> false
+
+(* A page with the example paper, its lfm.json and its page.html. *)
+let%fixture with_paper ?(budget = false) ~cfg ~body f =
+  Lfm_testkit.with_temp_dir "lfm-goods" @@ fun root ->
+  let write rel s =
+    Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
+    Fs.write_atomic (Filename.concat root rel) s
+  in
+  let src = "../paper/testdata/example" in
+  List.iter
+    (fun rel ->
+      match Fs.read (Filename.concat src rel) with
+      | Some s -> write ("deliverables/paper/" ^ rel) s
+      | None -> failwith rel)
+    (Fs.files_under src);
+  if budget then
+    List.iter
+      (fun rel ->
+        match Fs.read (Filename.concat "../spreadsheet/testdata/budget" rel) with
+        | Some s -> write ("deliverables/spreadsheet/" ^ rel) s
+        | None -> failwith rel)
+      (Fs.files_under "../spreadsheet/testdata/budget");
+  let run cfg body =
+    write "lfm.json"
+      ({|{"title":"Deflate Levels","url":"https://t.test","language":"en","description":"A short empirical paper.","seller":{"name":"Riverside Systems Lab"},|}
+     ^ cfg ^ "}");
+    write "page.html"
+      ({|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1>|}
+     ^ body ^ "</main></body></html>");
+    match Lfm_site.Discover.discover Project.fs root with
+    | Error _ -> failwith "discover"
+    | Ok p -> compile p
+  in
+  f (run cfg body) run
+
+let%fixture rules (r : result) =
+  List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) r.findings
+
+let%fixture paths (r : result) = List.map (fun (o : Output.t) -> o.path) r.outputs
+
+let%fixture body (r : result) path =
+  List.find_map
+    (fun (o : Output.t) -> match o.body with Bytes b when o.path = path -> Some b | _ -> None)
+    r.outputs
+
+let%test
+    "a free paper is a page of the site: public, in the sitemap, linked from the page, an orphan \
+     until it is, and never priced [budget 2500ms: three compiles of a printed paper]" =
+  with_paper ~cfg:{|"deliverables":{"paper":{"sell":"free","path":"deflate-paper"}}|}
+    ~body:{|<p><a href="/deflate-paper/">Read the paper</a></p>|}
+  @@ fun r run ->
+  let page = Option.value ~default:"" (body r "deflate-paper/index.html") in
+  let sitemap = Option.value ~default:"" (body r "sitemap.xml") in
+  let unlinked = run {|"deliverables":{"paper":{"sell":"free","path":"deflate-paper"}}|} "" in
+  let priced =
+    run
+      {|"offers":{"p":{"price":{"amountMinor":900,"currency":"EUR"}}},"deliverables":{"paper":{"sell":"free","path":"deflate-paper","offer":"p"}}|}
+      ""
+  in
+  List.iter prerr_endline (rules r);
+  (not
+     (List.exists
+        (fun x -> List.mem x [ "links.unknown"; "links.orphan"; "deliver.leak"; "deliver.path" ])
+        (rules r)))
+  && List.mem "deflate-paper/how-much-do-the-higher-deflate-levels-buy.pdf" (paths r)
+  && Text.contains page {|<link rel="canonical" href="https://t.test/deflate-paper/">|}
+  && Text.contains page {|"@type":"ScholarlyArticle"|}
+  && Text.contains page
+       {|<meta name="citation_pdf_url" content="https://t.test/deflate-paper/how-much-do-the-higher-deflate-levels-buy.pdf">|}
+  && Text.contains page {|<a href="/">More from |}
+  && (not (Text.contains page "noindex"))
+  && Text.contains sitemap "<loc>https://t.test/deflate-paper/</loc>"
+  && List.mem "links.orphan" (rules unlinked)
+  && List.mem "paper.config" (rules priced)
+
+let%test
+    "a bundle sells its units' files on one download page, each under its name; a unit sold only \
+     in the bundle ships nowhere else, and a bundle of one is an error [budget 4000ms: three \
+     compiles of a paper and a workbook]" =
+  with_paper ~budget:true
+    ~cfg:
+      {|"deliverables":{"paper":{"sell":"bundle"},"spreadsheet":{"path":"s7m2x9q4w8e3r6t5y1u0"},"bundle":{"name":"Deflate Kit","path":"b7m2x9q4w8e3r6t5y1u0"}}|}
+    ~body:""
+  @@ fun r run ->
+  let page = Option.value ~default:"" (body r "b7m2x9q4w8e3r6t5y1u0/index.html") in
+  let one =
+    run
+      {|"deliverables":{"paper":{"sell":"bundle"},"spreadsheet":{"path":"s7m2x9q4w8e3r6t5y1u0"},"bundle":{"name":"Kit","units":["paper"],"path":"b7m2x9q4w8e3r6t5y1u0"}}|}
+      ""
+  in
+  let orphaned =
+    run {|"deliverables":{"paper":{"sell":"bundle"},"spreadsheet":{"path":"s7m2x9q4w8e3r6t5y1u0"}}|}
+      ""
+  in
+  let leaked =
+    run
+      {|"deliverables":{"paper":{"sell":"bundle"},"spreadsheet":{"path":"s7m2x9q4w8e3r6t5y1u0"},"bundle":{"name":"Deflate Kit","path":"b7m2x9q4w8e3r6t5y1u0"}}|}
+      {|<a href="/b7m2x9q4w8e3r6t5y1u0/">kit</a>|}
+  in
+  List.iter prerr_endline (rules r);
+  (not
+     (List.exists (fun x -> String.starts_with ~prefix:"bundle." x || x = "deliver.path") (rules r)))
+  && List.mem "b7m2x9q4w8e3r6t5y1u0/how-much-do-the-higher-deflate-levels-buy.pdf" (paths r)
+  && List.exists
+       (fun p ->
+         String.starts_with ~prefix:"b7m2x9q4w8e3r6t5y1u0/" p && Filename.check_suffix p ".xlsx")
+       (paths r)
+  && List.exists (fun p -> String.starts_with ~prefix:"s7m2x9q4w8e3r6t5y1u0/" p) (paths r)
+  && (not
+        (List.exists
+           (fun p ->
+             Filename.check_suffix p ".pdf"
+             && (not (String.starts_with ~prefix:"b7m2x9q4w8e3r6t5y1u0/" p))
+             && not (String.starts_with ~prefix:"s7m2x9q4w8e3r6t5y1u0/" p))
+           (paths r)))
+  && Text.contains page "<h2>How Much Do the Higher DEFLATE Levels Buy?</h2>"
+  && Text.contains page "noindex"
+  && List.exists
+       (fun (d : deliverable) -> d.kind = "bundle" && d.name = "Deflate Kit")
+       r.deliverables
+  && List.mem "bundle.config" (rules one)
+  && List.mem "bundle.config" (rules orphaned)
+  && List.mem "deliver.leak" (rules leaked)
 
 let%test
     "a paper compiles to its download page, PDF, web version and references behind its path, with \

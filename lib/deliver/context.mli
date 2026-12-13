@@ -14,10 +14,21 @@ type t = {
           download folder may take it. *)
   copy : Lfm_check.Page.copy option;  (** The project's copy policy, for listings and guides. *)
   today : Lfm_research.Day.t;
+  base : Lfm_site.Url.base option;  (** The site's [url]. *)
+  served : string;  (** The page's address in the site, as links write it. *)
 }
 
 val get : t -> string list -> Lfm_site.Config.t option
 val string : t -> string list -> string option
+
+val title : t -> string option
+(** The page's [title]. *)
+
+val public_url : t -> string -> string option
+(** A free folder's absolute address, when the site has a [url]. *)
+
+val public_path : t -> string -> string
+(** A free folder's address as the site's links write it: [/<path>/] under the site's path. *)
 
 val lang : t -> string
 (** [language], ["en"] without it. *)
@@ -53,6 +64,7 @@ val distribution : t -> string -> string
 
 type input = {
   dir : string;  (** The [deliverables/<kind>] folder, as findings name it. *)
+  page : string;  (** The page's path in the site. *)
   config : Lfm_site.Config.t option;  (** [deliverables.<kind>] *)
   config_file : string;  (** The lfm.json findings point at while the key is absent. *)
   offers : string list;
@@ -73,6 +85,7 @@ val v :
   ?copy:Lfm_check.Page.copy ->
   ?taken:(string -> bool) ->
   ?today:Lfm_research.Day.t ->
+  ?base:Lfm_site.Url.base ->
   ?path:string ->
   string ->
   t

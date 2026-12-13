@@ -35,15 +35,18 @@ val facts :
 (** Go's four facts in the listing's language: the decks by title with their facts, the apps, the
     languages (one ZIP each), the fonts. *)
 
-val page :
+val goods :
   lang:string ->
   name:string ->
   seller:string ->
+  version:string ->
+  facts:string list ->
+  cover:(unit -> Lfm_deliver.Goods.cover option) ->
   slides:(string * string) list ->
   (string * Start.deck list) list ->
   download list ->
-  string
-(** The download page: a "Make my Google Slides copy: <Title>" link per deck with a linked master
+  Lfm_deliver.Goods.t
+(** What a buyer gets: a "Make my Google Slides copy: <Title>" link per deck with a linked master
     ([slides], ["<lang>/<key>"] to an address; each language's decks from the list, languages
     sorted), then one ZIP per language labelled [EN] with a note [1 deck · .pptx, PDF, Fonts] in
     that language. *)

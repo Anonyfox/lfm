@@ -2,9 +2,8 @@ open Lfm_base
 module D = Lfm_deliver
 
 type t = {
-  output : (string * string) list;
+  goods : D.Goods.t option;
   distribution : (string * string) list;
-  path : string option;
   facts : string list;
   findings : Diagnostic.t list;
 }
@@ -66,51 +65,39 @@ let facts ~lang (built : Build.t) (pdfs : Deliverable.pdf list) =
       (if cut = 0 then [] else [ Wording.fill w.to_cut (string_of_int cut) ]);
     ]
 
+let goods ~lang (d : Deliverable.t) facts =
+  let w = Wording.for_lang lang in
+  let cover () =
+    match d.pdfs with
+    | [] -> None
+    | first :: _ -> (
+        match List.assoc_opt 0 first.previews with
+        | Some image ->
+            Some { D.Goods.image; ratio = first.edition.paper.width /. first.edition.paper.height }
+        | None -> D.Goods.first_page first.bytes)
+  in
+  D.Goods.v ~name:d.built.name ?version:d.built.version ~thanks:w.thanks ~facts ~cover
+    ~images:
+      (List.map (fun (i : Listing.image) -> { D.Painted.name = i.name; jpeg = i.jpeg }) d.listing)
+    ~summary:(String.concat ". " facts)
+    (List.map
+       (fun (pdf : Deliverable.pdf) ->
+         {
+           D.Goods.name = pdf.file;
+           bytes = pdf.bytes;
+           label = pdf.edition.label;
+           note = (if pdf.edition.paper.digital then w.digital_note else w.print_note);
+         })
+       d.pdfs)
+
 let make ?copy ?art ~file ~dir ~lang ~offer ~(settings : D.Settings.t) (d : Deliverable.t) =
-  let none = { output = []; distribution = []; path = None; facts = []; findings = [] } in
+  let none = { goods = None; distribution = []; facts = []; findings = [] } in
   if d.pdfs = [] then none
   else
     let facts = facts ~lang d.built d.pdfs in
+    let goods = Some (goods ~lang d facts) in
     match settings.sell with
-    | Bundle -> { none with facts }
-    | Page -> (
-        let w = Wording.for_lang lang in
-        match settings.path with
-        | None -> { none with facts }
-        | Some p ->
-            let files =
-              List.map
-                (fun (pdf : Deliverable.pdf) ->
-                  {
-                    D.Download.name = pdf.file;
-                    label = pdf.edition.label;
-                    note = (if pdf.edition.paper.digital then w.digital_note else w.print_note);
-                    size = String.length pdf.bytes;
-                  })
-                d.pdfs
-            in
-            let page =
-              D.Download.html
-                {
-                  lang;
-                  heading = Wording.fill w.heading d.built.name;
-                  title = d.built.name;
-                  subtitle = (match d.built.version with Some v -> "Version " ^ v | None -> "");
-                  about = [];
-                  thanks = w.thanks;
-                  links = [];
-                  files;
-                  keep = w.keep;
-                }
-            in
-            {
-              none with
-              output =
-                (p ^ "/index.html", page)
-                :: List.map (fun (pdf : Deliverable.pdf) -> (p ^ "/" ^ pdf.file, pdf.bytes)) d.pdfs;
-              path = Some p;
-              facts;
-            })
+    | Page | Bundle | Free -> { none with goods; facts }
     | Shops ->
         let listing_file = Filename.concat dir D.Shop_listing.file in
         let listing, listed =
@@ -160,7 +147,7 @@ let make ?copy ?art ~file ~dir ~lang ~offer ~(settings : D.Settings.t) (d : Deli
               decide = [];
             }
         in
-        { none with distribution = files; facts; findings = listed @ shops }
+        { goods; distribution = files; facts; findings = listed @ shops }
 
 let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliver.Context.t) =
   let dir = Lfm_deliver.Context.folder c "printable" in
@@ -195,8 +182,8 @@ let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliv
         made
     in
     Some
-      (Lfm_deliver.Product.v c ~kind:"printable" ~name:made.built.name ?path:sold.path
-         ~output:sold.output ~distribution:sold.distribution
+      (Lfm_deliver.Product.v c ~kind:"printable" ~name:made.built.name ~settings ?goods:sold.goods
+         ~distribution:sold.distribution
          ~editions:
            (List.map
               (fun (e : Build.edition) -> (e.edition.label, List.length e.pages))

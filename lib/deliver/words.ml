@@ -9,6 +9,11 @@ type t = {
   fonts_included : string;
   works_with : string;
   download : string;
+  thanks : string;
+  more : string;
+  epub_note : string;
+  pdf_note : string;
+  chapters : string;
 }
 
 let en =
@@ -23,6 +28,11 @@ let en =
     fonts_included = "Fonts included";
     works_with = "Works with";
     download = "Your download";
+    thanks = "Thank you for your order. Download your files:";
+    more = "More from {}";
+    epub_note = "For e-readers and reading apps: Kindle, Apple Books, Kobo, tolino.";
+    pdf_note = "To read on screen or print, with linked contents.";
+    chapters = "chapters";
   }
 
 let de =
@@ -37,6 +47,11 @@ let de =
     fonts_included = "Schriften inklusive";
     works_with = "Läuft mit";
     download = "Dein Download";
+    thanks = "Danke für deine Bestellung. Hier lädst du deine Dateien herunter:";
+    more = "Mehr von {}";
+    epub_note = "Für E-Reader und Lese-Apps: Kindle, Apple Books, Kobo, tolino.";
+    pdf_note = "Zum Lesen am Bildschirm oder Drucken, mit verlinktem Inhaltsverzeichnis.";
+    chapters = "Kapitel";
   }
 
 let fr =
@@ -51,6 +66,11 @@ let fr =
     fonts_included = "Polices incluses";
     works_with = "Compatible avec";
     download = "Votre téléchargement";
+    thanks = "Merci pour votre commande. Téléchargez vos fichiers :";
+    more = "Plus de {}";
+    epub_note = "Pour liseuses et applis de lecture : Kindle, Apple Books, Kobo, tolino.";
+    pdf_note = "À lire à l’écran ou à imprimer, avec une table des matières cliquable.";
+    chapters = "chapitres";
   }
 
 let es =
@@ -65,6 +85,11 @@ let es =
     fonts_included = "Fuentes incluidas";
     works_with = "Funciona con";
     download = "Tu descarga";
+    thanks = "Gracias por tu pedido. Descarga tus archivos:";
+    more = "Más de {}";
+    epub_note = "Para lectores electrónicos y apps de lectura: Kindle, Apple Books, Kobo, tolino.";
+    pdf_note = "Para leer en pantalla o imprimir, con índice enlazado.";
+    chapters = "capítulos";
   }
 
 let for_lang lang =

@@ -29,7 +29,8 @@ type t = {
   previews : (string * string) list;
   zips : Sell.download list;
   path : string option;
-  output : (string * string) list;
+  settings : Lfm_deliver.Settings.t;
+  goods : Lfm_deliver.Goods.t option;
   distribution : (string * string) list;
   findings : Diagnostic.t list;
 }
@@ -77,7 +78,8 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
       previews = [];
       zips = [];
       path;
-      output = [];
+      settings;
+      goods = None;
       distribution = [];
       findings = [];
     }
@@ -444,95 +446,108 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
             langs
         in
         (* ── Where they go ── *)
-        let output, distribution =
-          match (sell, path) with
-          | Lfm_deliver.Settings.Page, Some p ->
-              let page = Sell.page ~lang:i.lang ~name ~seller ~docs:docs_cfg by_lang zips in
-              ( (p ^ "/index.html", page)
-                :: List.map (fun (z : Sell.download) -> (p ^ "/" ^ z.name, z.bytes)) zips,
-                [] )
-          | Shops, _ ->
-              let several = List.length langs > 1 in
-              ( [],
-                List.concat_map
-                  (fun lang ->
-                    let eds = List.filter (fun (e : Edition.t) -> e.lang = lang) editions in
-                    let mine = List.filter (fun (f : file) -> f.edition.lang = lang) files in
-                    let titles =
-                      List.sort_uniq compare (List.map (fun (f : file) -> f.doc.title) mine)
-                    in
-                    let titles =
-                      List.filter_map
-                        (fun (d : Source.t) ->
-                          if d.lang = lang && List.mem d.title titles then Some d.title else None)
-                        docs
-                    in
-                    let facts = Sell.facts ~lang ~titles ~families eds in
-                    (* The showcase: the language's first edition, each document's first page. *)
-                    let images =
-                      match eds with
-                      | [] -> []
-                      | first :: _ -> (
-                          let shots =
-                            List.filter_map
-                              (fun (f : file) ->
-                                if f.edition.key <> first.key then None
-                                else
-                                  (* The first page as a viewer shows it, kept by its PDF. *)
-                                  let shot () =
-                                    match Lfm_native.Print.pages ~scale:3. ~format:`Jpeg f.pdf with
-                                    | Ok ((p : Lfm_native.Print.page) :: _, _) -> Ok p.image
-                                    | Ok ([], _) -> Error "no page"
-                                    | Error e -> Error e
-                                  in
-                                  match
-                                    Lfm_deliver.Painted.cached
-                                      (Lfm_deliver.Painted.key
-                                         [
-                                           "first page at 3x";
-                                           Digest.string f.pdf;
-                                           Lfm_native.Image.encoder ();
-                                         ])
-                                      shot
-                                  with
-                                  | Ok jpeg ->
-                                      Some
-                                        {
-                                          Pictures.title = f.doc.title;
-                                          jpeg;
-                                          ratio = first.paper.height_mm /. first.paper.width_mm;
-                                        }
-                                  | Error _ -> None)
-                              mine
-                          in
-                          match
-                            Pictures.paint
-                              (Pictures.plan ~lang ~name ~theme ~fonts ~editions:eds shots)
-                          with
-                          | Ok imgs -> imgs
-                          | Error why ->
-                              add
-                                (Rule.at Base_rules.internal concept_file
-                                   ("lfm could not paint the listing images: " ^ why ^ ".")
-                                   ~fix:"Report it to lfm with the documents: this is lfm's fault.");
-                              [])
-                    in
-                    let file, l =
-                      Option.value
-                        (List.assoc_opt (Lang_tag.primary lang) listings)
-                        ~default:(Filename.concat i.dir (SL.file_for ~default:i.lang lang), None)
-                    in
-                    let out, refused =
-                      Sell.package ~file ~name ~listing:l ~facts ~images ~docs:docs_cfg
-                        (List.filter (fun (l', _) -> l' = lang) by_lang)
-                        (List.filter (fun (z : Sell.download) -> z.edition.lang = lang) zips)
-                    in
-                    List.iter add refused;
-                    List.map (fun (p, b) -> ((if several then lang ^ "/" ^ p else p), b)) out)
-                  langs )
-          | _ -> ([], [])
+        let facts_in lang =
+          let titles =
+            List.filter_map
+              (fun (d : Source.t) ->
+                if d.lang = lang && List.exists (fun (f : file) -> f.doc == d) files then
+                  Some d.title
+                else None)
+              docs
+          in
+          Sell.facts ~lang ~titles ~families
+            (List.filter (fun (e : Edition.t) -> e.lang = lang) editions)
         in
-        finish { t0 with buildable = true; files; previews; zips; output; distribution }
+        let goods =
+          let main = if List.mem i.lang langs then i.lang else List.hd langs in
+          Sell.goods ~lang:i.lang ~name ~seller ~version ~facts:(facts_in main)
+            ~cover:(fun () ->
+              match files with f :: _ -> Lfm_deliver.Goods.first_page f.pdf | [] -> None)
+            ~images:[] ~docs:docs_cfg by_lang zips
+        in
+        let distribution =
+          match sell with
+          | Shops ->
+              let several = List.length langs > 1 in
+              List.concat_map
+                (fun lang ->
+                  let eds = List.filter (fun (e : Edition.t) -> e.lang = lang) editions in
+                  let mine = List.filter (fun (f : file) -> f.edition.lang = lang) files in
+                  let titles =
+                    List.sort_uniq compare (List.map (fun (f : file) -> f.doc.title) mine)
+                  in
+                  let titles =
+                    List.filter_map
+                      (fun (d : Source.t) ->
+                        if d.lang = lang && List.mem d.title titles then Some d.title else None)
+                      docs
+                  in
+                  let facts = Sell.facts ~lang ~titles ~families eds in
+                  (* The showcase: the language's first edition, each document's first page. *)
+                  let images =
+                    match eds with
+                    | [] -> []
+                    | first :: _ -> (
+                        let shots =
+                          List.filter_map
+                            (fun (f : file) ->
+                              if f.edition.key <> first.key then None
+                              else
+                                (* The first page as a viewer shows it, kept by its PDF. *)
+                                let shot () =
+                                  match Lfm_native.Print.pages ~scale:3. ~format:`Jpeg f.pdf with
+                                  | Ok ((p : Lfm_native.Print.page) :: _, _) -> Ok p.image
+                                  | Ok ([], _) -> Error "no page"
+                                  | Error e -> Error e
+                                in
+                                match
+                                  Lfm_deliver.Painted.cached
+                                    (Lfm_deliver.Painted.key
+                                       [
+                                         "first page at 3x";
+                                         Digest.string f.pdf;
+                                         Lfm_native.Image.encoder ();
+                                       ])
+                                    shot
+                                with
+                                | Ok jpeg ->
+                                    Some
+                                      {
+                                        Pictures.title = f.doc.title;
+                                        jpeg;
+                                        ratio = first.paper.height_mm /. first.paper.width_mm;
+                                      }
+                                | Error _ -> None)
+                            mine
+                        in
+                        match
+                          Pictures.paint
+                            (Pictures.plan ~lang ~name ~theme ~fonts ~editions:eds shots)
+                        with
+                        | Ok imgs -> imgs
+                        | Error why ->
+                            add
+                              (Rule.at Base_rules.internal concept_file
+                                 ("lfm could not paint the listing images: " ^ why ^ ".")
+                                 ~fix:"Report it to lfm with the documents: this is lfm's fault.");
+                            [])
+                  in
+                  let file, l =
+                    Option.value
+                      (List.assoc_opt (Lang_tag.primary lang) listings)
+                      ~default:(Filename.concat i.dir (SL.file_for ~default:i.lang lang), None)
+                  in
+                  let out, refused =
+                    Sell.package ~file ~name ~listing:l ~facts ~images ~docs:docs_cfg
+                      (List.filter (fun (l', _) -> l' = lang) by_lang)
+                      (List.filter (fun (z : Sell.download) -> z.edition.lang = lang) zips)
+                  in
+                  List.iter add refused;
+                  List.map (fun (p, b) -> ((if several then lang ^ "/" ^ p else p), b)) out)
+                langs
+          | _ -> []
+        in
+        finish { t0 with buildable = true; files; previews; zips; goods = Some goods; distribution }
 
 let memo = Lfm_deliver.Memo.create ()
 
@@ -547,7 +562,7 @@ let product ?par ctx =
     Some
       (Lfm_deliver.Product.v ctx ~kind:"document"
          ~name:(if t.name = "" then "documents" else t.name)
-         ?path:t.path ~output:t.output ~distribution:t.distribution ~previews:t.previews
+         ~settings:t.settings ?goods:t.goods ~distribution:t.distribution ~previews:t.previews
          ~editions:(List.map (fun (z : Sell.download) -> (z.name, z.documents)) t.zips)
          ?step:
            (if stores && t.files <> [] && t.listing = None then
@@ -602,7 +617,8 @@ let%test
   && List.length t.files = 6
   && List.map (fun (z : Sell.download) -> z.name) t.zips
      = [ "allotment-society-kit-en-letter.zip"; "allotment-society-kit-en-a4.zip" ]
-  && List.mem_assoc "s7m2x9q4w8e3r6t5y1u0/index.html" t.output
+  && t.path = Some "s7m2x9q4w8e3r6t5y1u0"
+  && t.goods <> None
   && List.for_all (fun (f : file) -> f.doc.pages = 0 || f.pages = f.doc.pages) t.files
 
 let%test

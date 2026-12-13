@@ -17,7 +17,8 @@ type t = {
   web : string option;
   previews : (string * string) list;
   path : string option;
-  output : (string * string) list;
+  settings : Lfm_deliver.Settings.t;
+  goods : Lfm_deliver.Goods.t option;
   findings : Diagnostic.t list;
 }
 
@@ -61,9 +62,10 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
   let at_key = Lfm_deliver.Settings.at i in
   let config_error k message fix = add (Rule.report R.config ~at:(at_key k) message ~fix) in
   (* ── lfm.json ── *)
-  (* A paper sells on its page; its seller is checked as its author, below. *)
+  (* A paper has no shop; its seller is checked as its author, below. *)
   let settings, problems =
-    Lfm_deliver.Settings.read ~kind:"paper" ~config:R.config ~sells:[ Page ] ~seller:false i
+    Lfm_deliver.Settings.read ~kind:"paper" ~config:R.config ~sells:[ Page; Free; Bundle ]
+      ~seller:false i
   in
   List.iter add problems;
   let lang = settings.lang and path = settings.path in
@@ -119,7 +121,8 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
       web = None;
       previews = [];
       path;
-      output = [];
+      settings;
+      goods = None;
       findings = [];
     }
   in
@@ -498,62 +501,37 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
               if front.version <> "" then front.version
               else Option.value ~default:"" (str "version")
             in
-            let about =
-              List.filter (( <> ) "")
-                [
-                  String.concat ", " (List.map (fun (a : Front.author) -> a.name) front.authors);
-                  String.concat " \u{00B7} "
-                    (List.filter (( <> ) "")
-                       [ front.date; (if version = "" then "" else w.version ^ " " ^ version) ]);
-                  (match Front.abstract ~kind:plan.kind paper front with
-                  | Some (text, _) -> String.concat " " (String.split_on_char '\n' text)
-                  | None -> "");
-                ]
+            let authors = List.map (fun (a : Front.author) -> a.name) front.authors in
+            let abstract =
+              match Front.abstract ~kind:plan.kind paper front with
+              | Some (text, _) -> String.concat " " (String.split_on_char '\n' text)
+              | None -> ""
             in
-            let files =
-              [
-                {
-                  Lfm_deliver.Download.name = pdf_name;
-                  label = "PDF";
-                  note = w.download_pdf;
-                  size = String.length b.pdf;
-                };
-              ]
-              @
-              match bib_text with
-              | Some text ->
-                  [
-                    {
-                      Lfm_deliver.Download.name = bib_file;
-                      label = "BibTeX";
-                      note = w.download_bib;
-                      size = String.length text;
-                    };
-                  ]
-              | None -> []
-            in
-            let page =
-              Lfm_deliver.Download.html
-                {
-                  lang;
-                  heading = front.title;
-                  title = front.title;
-                  subtitle = front.subtitle;
-                  about;
-                  thanks = "";
-                  links = [ { label = "HTML"; url = web_name; note = w.download_html } ];
-                  files;
-                  keep = "";
-                }
-            in
-            let output =
-              match path with
-              | Some p -> (
-                  [
-                    (p ^ "/index.html", page); (p ^ "/" ^ pdf_name, b.pdf); (p ^ "/" ^ web_name, web);
-                  ]
-                  @ match bib_text with Some text -> [ (p ^ "/" ^ bib_file, text) ] | None -> [])
-              | None -> []
+            let goods =
+              Lfm_deliver.Goods.v ~name:front.title ~version ~byline:(String.concat ", " authors)
+                ~about:(List.filter (( <> ) "") [ front.subtitle; front.date; abstract ])
+                ~summary:(Lfm_deliver.Goods.lead ~lang ~max:300 abstract)
+                ~links:[ { label = "HTML"; url = web_name; note = w.download_html } ]
+                ~served:[ (web_name, web) ]
+                ~facts:[ Printf.sprintf "PDF, %d %s" b.pages w.pages_word ]
+                ~cover:(fun () -> Lfm_deliver.Goods.first_page b.pdf)
+                ~schema:"ScholarlyArticle"
+                ~meta:
+                  (("citation_title", front.title)
+                   :: List.map (fun a -> ("citation_author", a)) authors
+                  @ (if front.date = "" then [] else [ ("citation_publication_date", front.date) ])
+                  @ [ ("citation_language", lang); ("citation_pdf_url", pdf_name) ])
+                ({
+                   Lfm_deliver.Goods.name = pdf_name;
+                   bytes = b.pdf;
+                   label = "PDF";
+                   note = w.download_pdf;
+                 }
+                ::
+                (match bib_text with
+                | Some text ->
+                    [ { name = bib_file; bytes = text; label = "BibTeX"; note = w.download_bib } ]
+                | None -> []))
             in
             finish
               {
@@ -564,7 +542,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                 pdf = Some b.pdf;
                 web = Some web;
                 previews = [ ("paper.html", web); ("print.html", print_html) ];
-                output;
+                goods = Some goods;
               })
 
 let memo = Lfm_deliver.Memo.create ()
@@ -579,9 +557,9 @@ let product ?par ctx =
     Some
       (Lfm_deliver.Product.v ctx ~kind:"paper"
          ~name:(if t.name = "" then "paper" else t.name)
-         ?path:t.path ~output:t.output ~previews:t.previews
+         ~settings:t.settings ?goods:t.goods ~previews:t.previews
          ~editions:(if t.pages > 0 then [ (t.pdf_name, t.pages) ] else [])
-           (* Built for no shop and no buyer: like a book in its stores, it needs no page. *)
+           (* A paper is not sold through a sales page: like a book in its stores, it needs none. *)
          ~stores:true t.findings)
 
 (* ── Tests ── *)
@@ -628,12 +606,13 @@ let%test
   show t = []
   && t.buildable && t.pages = 10
   && t.pdf_name = "how-much-do-the-higher-deflate-levels-buy.pdf"
-  && List.map fst t.output
+  && t.path = Some "p4k8qz2vbx7kw9rn3hcd"
+  && List.map fst (Lfm_deliver.Goods.sold ~lang:"en" ~path:"p" (Option.get t.goods))
      = [
-         "p4k8qz2vbx7kw9rn3hcd/index.html";
-         "p4k8qz2vbx7kw9rn3hcd/how-much-do-the-higher-deflate-levels-buy.pdf";
-         "p4k8qz2vbx7kw9rn3hcd/how-much-do-the-higher-deflate-levels-buy.html";
-         "p4k8qz2vbx7kw9rn3hcd/references.bib";
+         "p/index.html";
+         "p/how-much-do-the-higher-deflate-levels-buy.pdf";
+         "p/references.bib";
+         "p/how-much-do-the-higher-deflate-levels-buy.html";
        ]
 
 let%test

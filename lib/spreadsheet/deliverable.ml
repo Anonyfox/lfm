@@ -30,7 +30,8 @@ type t = {
   guides : Start.guide list;
   images : (string * Pictures.image list) list;
   path : string option;
-  output : (string * string) list;
+  settings : Lfm_deliver.Settings.t;
+  goods : Lfm_deliver.Goods.t option;
   distribution : (string * string) list;
   findings : Diagnostic.t list;
 }
@@ -103,7 +104,8 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
       guides = [];
       images = [];
       path;
-      output = [];
+      settings;
+      goods = None;
       distribution = [];
       findings = [];
     }
@@ -448,92 +450,105 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                           w.editions ))
                     langs
                 in
-                let images =
-                  if sell <> Shops then []
-                  else
-                    List.filter_map
-                      (fun (lang, eds) ->
-                        match eds with
-                        | [] -> None
-                        | (first : W.edition) :: _ -> (
-                            let ef = Option.value ~default:[] (List.assoc_opt first.key fills) in
-                            let f =
-                              match List.assoc_opt W.example ef with
-                              | Some f -> Some f
-                              | None -> List.assoc_opt W.empty ef
-                            in
-                            match f with
-                            | None -> None
-                            | Some f -> (
-                                match
-                                  Pictures.paint
-                                    (Pictures.plan ~cover:w.cover
-                                       ~title:(Start.product ~name f.layout) ~palette:pal ~formulas
-                                       ~editions:eds f)
-                                with
-                                | Ok images -> Some (lang, images)
-                                | Error why ->
-                                    add
-                                      (Rule.report R.guide ~at:(Diagnostic.file workbook_file)
-                                         ("lfm could not paint the listing images: " ^ why ^ ".")
-                                         ~fix:
-                                           "Report it to lfm with the workbook: this is lfm's \
-                                            fault.");
-                                    None)))
-                      groups
+                let paint =
+                 fun (lang, eds) ->
+                  match eds with
+                  | [] -> None
+                  | (first : W.edition) :: _ -> (
+                      let ef = Option.value ~default:[] (List.assoc_opt first.key fills) in
+                      let f =
+                        match List.assoc_opt W.example ef with
+                        | Some f -> Some f
+                        | None -> List.assoc_opt W.empty ef
+                      in
+                      match f with
+                      | None -> None
+                      | Some f -> (
+                          match
+                            Pictures.paint
+                              (Pictures.plan ~cover:w.cover ~title:(Start.product ~name f.layout)
+                                 ~palette:pal ~formulas ~editions:eds f)
+                          with
+                          | Ok images -> Some (lang, images)
+                          | Error why ->
+                              add
+                                (Rule.report R.guide ~at:(Diagnostic.file workbook_file)
+                                   ("lfm could not paint the listing images: " ^ why ^ ".")
+                                   ~fix:"Report it to lfm with the workbook: this is lfm's fault.");
+                              None))
+                in
+                let images = if sell <> Shops then [] else List.filter_map paint groups in
+                let main =
+                  match List.assoc_opt (Lang_tag.primary i.lang) groups with
+                  | Some _ -> Lang_tag.primary i.lang
+                  | None -> ( match groups with (l, _) :: _ -> l | [] -> i.lang)
+                in
+                let goods =
+                  let eds = Option.value ~default:[] (List.assoc_opt main groups) in
+                  Sell.goods ~lang:i.lang ~name ~version
+                    ~byline:(Option.value ~default:"" i.seller)
+                    ~facts:
+                      (match
+                         List.find_opt
+                           (fun ((e : W.edition), _, _) ->
+                             match eds with x :: _ -> x.key = e.key | [] -> false)
+                           editions
+                       with
+                      | Some (_, ed, _) -> Sell.facts ~lang:main ~formulas eds ed
+                      | None -> [])
+                    ~cover:(fun () ->
+                      let shown =
+                        match List.assoc_opt main images with
+                        | Some l -> Some l
+                        | None -> Option.map snd (paint (main, eds))
+                      in
+                      match shown with
+                      | Some (first :: _) ->
+                          Some { Lfm_deliver.Goods.image = first.jpeg; ratio = 4. /. 3. }
+                      | _ -> None)
+                    ~images:(Option.value ~default:[] (List.assoc_opt main images))
+                    ~sheets:sheets_cfg w.editions downloads
                 in
                 (* ── Where they go ── *)
-                let output, distribution =
-                  match (sell, path) with
-                  | Lfm_deliver.Settings.Page, Some p ->
-                      let page =
-                        Sell.page ~lang:i.lang ~name ~version ~sheets:sheets_cfg w.editions
-                          downloads
-                      in
-                      ( (p ^ "/index.html", page)
-                        :: List.map
-                             (fun (d : Sell.download) -> (p ^ "/" ^ d.name, d.bytes))
-                             downloads,
-                        [] )
-                  | Shops, _ ->
+                let distribution =
+                  match sell with
+                  | Shops ->
                       let several = List.length groups > 1 in
-                      ( [],
-                        List.concat_map
-                          (fun (lang, (eds : W.edition list)) ->
-                            (* The facts and the product's name in the language's own words. *)
-                            let facts, name =
-                              match
-                                List.find_opt
-                                  (fun ((e : W.edition), _, _) ->
-                                    match eds with x :: _ -> x.key = e.key | [] -> false)
-                                  editions
-                              with
-                              | Some (_, ed, _) ->
-                                  ( Sell.facts ~lang ~formulas eds ed,
-                                    if several then Start.title guide_in ed else name )
-                              | None -> ([], name)
-                            in
-                            let file, listing =
-                              Option.value (List.assoc_opt lang listings)
-                                ~default:(Filename.concat i.dir SL.file, listing)
-                            in
-                            let out, refused =
-                              Sell.package ~file ~slug:edition_slug ~name ~listing ~facts
-                                ~images:(Option.value ~default:[] (List.assoc_opt lang images))
-                                ~sheets:sheets_cfg eds
-                                (List.filter
-                                   (fun (d : Sell.download) ->
-                                     List.exists (fun (e : W.edition) -> e.key = d.edition.key) eds)
-                                   downloads)
-                            in
-                            List.iter add refused;
-                            List.map
-                              (fun (p, b) -> ((if several then lang ^ "/" ^ p else p), b))
-                              out)
-                          groups )
-                  | _ -> ([], [])
+                      List.concat_map
+                        (fun (lang, (eds : W.edition list)) ->
+                          (* The facts and the product's name in the language's own words. *)
+                          let facts, name =
+                            match
+                              List.find_opt
+                                (fun ((e : W.edition), _, _) ->
+                                  match eds with x :: _ -> x.key = e.key | [] -> false)
+                                editions
+                            with
+                            | Some (_, ed, _) ->
+                                ( Sell.facts ~lang ~formulas eds ed,
+                                  if several then Start.title guide_in ed else name )
+                            | None -> ([], name)
+                          in
+                          let file, listing =
+                            Option.value (List.assoc_opt lang listings)
+                              ~default:(Filename.concat i.dir SL.file, listing)
+                          in
+                          let out, refused =
+                            Sell.package ~file ~slug:edition_slug ~name ~listing ~facts
+                              ~images:(Option.value ~default:[] (List.assoc_opt lang images))
+                              ~sheets:sheets_cfg eds
+                              (List.filter
+                                 (fun (d : Sell.download) ->
+                                   List.exists (fun (e : W.edition) -> e.key = d.edition.key) eds)
+                                 downloads)
+                          in
+                          List.iter add refused;
+                          List.map (fun (p, b) -> ((if several then lang ^ "/" ^ p else p), b)) out)
+                        groups
+                  | _ -> []
                 in
-                finish { t with files; previews; guides; images; output; distribution }))
+                finish { t with files; previews; guides; images; goods = Some goods; distribution })
+      )
 
 let memo = Lfm_deliver.Memo.create ()
 
@@ -561,7 +576,7 @@ let product ?par ctx =
     Some
       (Lfm_deliver.Product.v ctx ~kind:"spreadsheet"
          ~name:(if t.name = "" then "spreadsheet" else t.name)
-         ?path:t.path ~output:t.output ~distribution:t.distribution ~previews:t.previews
+         ~settings:t.settings ?goods:t.goods ~distribution:t.distribution ~previews:t.previews
          ~editions:(List.map (fun (f : file) -> (f.name, t.formulas)) t.files)
          ~owner:
            (if t.files <> [] && t.linked < needed then
@@ -630,7 +645,8 @@ let%test
          "haushaltsbuch-de.xlsx";
          "haushaltsbuch-de-example.xlsx";
        ]
-  && List.mem_assoc "s7m2x9q4w8e3r6t5y1u0/index.html" t.output
+  && t.path = Some "s7m2x9q4w8e3r6t5y1u0"
+  && t.goods <> None
   &&
   let ex = List.assoc W.example (List.assoc "en" t.fills) in
   List.for_all

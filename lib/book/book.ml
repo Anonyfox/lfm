@@ -722,7 +722,15 @@ let product ?par (c : Lfm_deliver.Context.t) =
   let dir = Lfm_deliver.Context.folder c "book" in
   if not (Sys.file_exists (Filename.concat dir Plan.file)) then None
   else
-    let lang = Lfm_deliver.Context.lang c in
+    let i = Lfm_deliver.Context.input c "book" in
+    (* A book sells in stores unless it says otherwise; its author is checked as its own. *)
+    let settings, problems =
+      if i.config = None then ({ Lfm_deliver.Settings.lang = i.lang; sell = Shops; path = None }, [])
+      else
+        Lfm_deliver.Settings.read ~kind:"book" ~config:Book_rules.config ~default:Shops
+          ~seller:false i
+    in
+    let lang = settings.lang in
     let stores =
       match Lfm_deliver.Context.get c [ "deliverables"; "book"; "stores" ] with
       | Some { value = Array l; _ } ->
@@ -760,9 +768,59 @@ let product ?par (c : Lfm_deliver.Context.t) =
                      folder Lfm_deliver.Shop_listing.file)
             | None -> None )
     in
+    (* What a reader downloads: the EPUB and the screen PDF, never the paperback's print files. *)
+    let goods =
+      let w = Lfm_deliver.Words.for_lang lang in
+      let pick suffix =
+        List.find_opt
+          (fun (n, _) ->
+            Filename.check_suffix n suffix && not (String.starts_with ~prefix:"paperback" n))
+          b.files
+      in
+      match (b.plan, pick ".epub") with
+      | Some plan, Some (epub, epub_bytes) ->
+          Some
+            (Lfm_deliver.Goods.v ~name:plan.title
+               ?version:(Lfm_deliver.Context.string c [ "deliverables"; "book"; "version" ])
+               ~byline:plan.author
+               ~about:(if plan.subtitle = "" then [] else [ plan.subtitle ])
+               ~summary:plan.subtitle
+               ~facts:
+                 [
+                   Printf.sprintf "EPUB%s, %d %s"
+                     (if pick ".pdf" = None then "" else ", PDF")
+                     (List.length plan.chapters) w.chapters;
+                 ]
+               ~cover:(fun () ->
+                 match Cover.find dir with
+                 | Some (_, p) -> (
+                     match Cover.probe p with
+                     | Ok (image, info) when info.height > 0 ->
+                         Some
+                           {
+                             Lfm_deliver.Goods.image;
+                             ratio = float_of_int info.width /. float_of_int info.height;
+                           }
+                     | _ -> None)
+                 | None -> None)
+               ~schema:"Book"
+               ({
+                  Lfm_deliver.Goods.name = epub;
+                  bytes = epub_bytes;
+                  label = "EPUB";
+                  note = w.epub_note;
+                }
+               ::
+               (match pick ".pdf" with
+               | Some (pdf, bytes) -> [ { name = pdf; bytes; label = "PDF"; note = w.pdf_note } ]
+               | None -> [])))
+      | _ -> None
+    in
+    let stores = settings.sell = Shops in
     Some
-      (Lfm_deliver.Product.v c ~kind:"book" ~name:title ~distribution:b.files ~editions ~stores:true
-         ?step b.findings)
+      (Lfm_deliver.Product.v c ~kind:"book" ~name:title ~settings ?goods
+         ~distribution:(if stores then b.files else [])
+         ~editions ~stores ?step (problems @ b.findings))
 
 (* ── Tests ── *)
 

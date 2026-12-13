@@ -2,6 +2,9 @@
     its findings at the page's levels, and the lines the report says about it. Compile ships, scans
     and reports products without knowing their kind. *)
 
+type public = { address : string; html : Html.node list }
+(** A freebie's page: its address as the site's links write it ([/<path>/]) and its tree. *)
+
 type t = {
   kind : string;  (** ["printable"], ["book"], … *)
   name : string;  (** The product's name, the kind's plural without one. *)
@@ -9,6 +12,9 @@ type t = {
   path : string option;
       (** The unlisted download folder, when it sells on its page: no page may name it
           ([deliver.leak]). *)
+  public : public option;
+      (** A freebie's page: a page of the site, in its sitemap and link graph, which some page must
+          link to. *)
   output : (string * string) list;  (** Paths inside the output and their bytes. *)
   package : string;  (** Its folder inside the distribution ({!Context.distribution}). *)
   distribution : (string * string) list;  (** Paths inside the distribution and their bytes. *)
@@ -22,13 +28,17 @@ type t = {
   calls : string list option;
       (** The site's components its templates call, which count as used as a page's calls do; [None]
           when they could not be read, so that no component is reported unused. *)
+  sell : Settings.sell option;
+  goods : Goods.t option;  (** What a buyer receives, however it sells: a bundle holds these. *)
+  lang : string;  (** Its language. *)
 }
 
 val v :
   Context.t ->
   kind:string ->
   name:string ->
-  ?path:string ->
+  ?settings:Settings.t ->
+  ?goods:Goods.t ->
   ?output:(string * string) list ->
   ?distribution:(string * string) list ->
   ?previews:(string * string) list ->
@@ -39,7 +49,9 @@ val v :
   ?calls:string list option ->
   Lfm_base.Diagnostic.t list ->
   t
-(** [distribution] and [previews] are named inside the kind's own folder ({!Context.distribution});
+(** [goods] go where [settings] say: an unlisted download page at its path when it sells on the
+    page, a public one when it is free ({!Goods.sold}, {!Goods.free}); [output] is added as it is.
+    [distribution] and [previews] are named inside the kind's own folder ({!Context.distribution});
     [output] inside the output. [stores] defaults to {!Context.in_shops}; the findings are leveled
     by the page's [rules]. *)
 

@@ -21,6 +21,7 @@ type words = {
   download_pdf : string;
   download_html : string;
   download_bib : string;
+  pages_word : string;
 }
 
 let english =
@@ -44,6 +45,7 @@ let english =
     download_pdf = "The paper as PDF, to read and print";
     download_html = "The paper as a web page, with linked citations";
     download_bib = "Its references as BibTeX, for a reference manager";
+    pages_word = "pages";
   }
 
 let german =
@@ -67,6 +69,7 @@ let german =
     download_pdf = "Der Artikel als PDF, zum Lesen und Drucken";
     download_html = "Der Artikel als Webseite, mit verlinkten Zitaten";
     download_bib = "Die Literatur als BibTeX, für die Literaturverwaltung";
+    pages_word = "Seiten";
   }
 
 let french =
@@ -90,6 +93,7 @@ let french =
     download_pdf = "L’article en PDF, à lire et à imprimer";
     download_html = "L’article en page web, avec les citations liées";
     download_bib = "Ses références en BibTeX, pour un gestionnaire de références";
+    pages_word = "pages";
   }
 
 let spanish =
@@ -113,6 +117,7 @@ let spanish =
     download_pdf = "El artículo en PDF, para leer e imprimir";
     download_html = "El artículo como página web, con las citas enlazadas";
     download_bib = "Sus referencias en BibTeX, para un gestor de referencias";
+    pages_word = "páginas";
   }
 
 let words lang =

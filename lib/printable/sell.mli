@@ -1,11 +1,11 @@
-(** How a printable reaches buyers (rewrite/printable.md 7), from [sell] in its config: on its page
-    (the default), its PDFs and download page in the output under its unlisted [path]; in shops, a
-    package in the distribution; in a bundle, its files handed to the bundle. *)
+(** How a printable reaches buyers (rewrite/printable.md 7): its PDFs as goods, which the spine
+    places by [sell] (a download page, a freebie's page, a bundle), and in shops a package in the
+    distribution. *)
 
 type t = {
-  output : (string * string) list;  (** Paths inside the output and their bytes. *)
+  goods : Lfm_deliver.Goods.t option;
+      (** What a buyer downloads, once printed: {!Lfm_deliver.Product} places it by [sell]. *)
   distribution : (string * string) list;  (** Paths inside the distribution folder. *)
-  path : string option;  (** The download folder, when it sells on its page. *)
   facts : string list;  (** What the files hold, as proven: for guides and the bundle. *)
   findings : Lfm_base.Diagnostic.t list;
 }

@@ -14,15 +14,19 @@ val facts : lang:string -> formulas:int -> Workbook.edition list -> Layout.t -> 
 (** What the files hold, for the shops' descriptions and the README: the tabs, the formulas, the
     apps, the editions; in the listing's language. *)
 
-val page :
+val goods :
   lang:string ->
   name:string ->
   version:string ->
+  byline:string ->
+  facts:string list ->
+  cover:(unit -> Lfm_deliver.Goods.cover option) ->
+  images:Lfm_deliver.Painted.image list ->
   sheets:(string * string) list ->
   Workbook.edition list ->
   download list ->
-  string
-(** The download page: a copy link per edition with a linked master (labelled by edition when there
+  Lfm_deliver.Goods.t
+(** What a buyer gets: a copy link per edition with a linked master (labelled by edition when there
     are several), then each file. *)
 
 val package :

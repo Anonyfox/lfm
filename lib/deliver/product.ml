@@ -1,10 +1,13 @@
 open Lfm_base
 
+type public = { address : string; html : Html.node list }
+
 type t = {
   kind : string;
   name : string;
   page : string;
   path : string option;
+  public : public option;
   output : (string * string) list;
   package : string;
   distribution : (string * string) list;
@@ -15,18 +18,34 @@ type t = {
   owner : string list;
   step : string option;
   calls : string list option;
+  sell : Settings.sell option;
+  goods : Goods.t option;
+  lang : string;
 }
 
-let v (c : Context.t) ~kind ~name ?path ?(output = []) ?(distribution = []) ?(previews = [])
-    ?(editions = []) ?stores ?(owner = []) ?step ?(calls = Some []) findings =
+let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution = [])
+    ?(previews = []) ?(editions = []) ?stores ?(owner = []) ?step ?(calls = Some []) findings =
   let inside = Context.distribution c kind in
   let under = List.map (fun (p, b) -> (inside ^ "/" ^ p, b)) in
+  let lang = match settings with Some (s : Settings.t) -> s.lang | None -> Context.lang c in
+  (* Where the goods go: an unlisted page behind the checkout, or a public one for a freebie. *)
+  let path, public, placed =
+    match (settings, goods) with
+    | Some { Settings.sell = Page; path = Some p; _ }, Some g ->
+        (Some p, None, Goods.sold ~lang ~path:p g)
+    | Some { Settings.sell = Free; path = Some p; _ }, Some g ->
+        let back = Option.map (fun label -> { Goods.label; href = c.served }) (Context.title c) in
+        let files, html = Goods.free ~lang ~path:p ~url:(Context.public_url c p) ~back g in
+        (None, Some { address = Context.public_path c p; html }, files)
+    | Some { Settings.sell = Page; path = Some p; _ }, None -> (Some p, None, [])
+    | _ -> (None, None, [])
+  in
   {
     kind;
     name;
     page = c.path;
     path;
-    output;
+    output = placed @ output;
     package = inside;
     distribution = under distribution;
     previews = under previews;
@@ -36,12 +55,17 @@ let v (c : Context.t) ~kind ~name ?path ?(output = []) ?(distribution = []) ?(pr
     owner;
     step;
     calls;
+    sell = Option.map (fun (s : Settings.t) -> s.sell) settings;
+    goods;
+    public;
+    lang;
   }
 
 let folder ~output ~distribution t =
-  match (t.path, t.distribution) with
-  | Some p, _ when t.output <> [] -> Some (Filename.concat output p)
-  | _, _ :: _ -> Some (Filename.concat distribution t.package)
+  match (t.path, t.public, t.output, t.distribution) with
+  | Some p, _, _ :: _, _ -> Some (Filename.concat output p)
+  | None, Some _, (index, _) :: _, _ -> Some (Filename.concat output (Filename.dirname index))
+  | _, _, _, _ :: _ -> Some (Filename.concat distribution t.package)
   | _ -> None
 
 let leaks products pages =
@@ -69,7 +93,8 @@ let leaks products pages =
 let%test "a page that names a download folder leaks it; one that does not, does not" =
   let c = Context.v "p" in
   let sold =
-    v c ~kind:"deck" ~name:"Briefing" ~path:"q7m2xk9vbp4tw8rn"
+    v c ~kind:"deck" ~name:"Briefing"
+      ~settings:{ lang = "en"; sell = Page; path = Some "q7m2xk9vbp4tw8rn" }
       ~output:[ ("q7m2xk9vbp4tw8rn/index.html", "") ]
       []
   in
@@ -90,7 +115,48 @@ let%test "files go inside the kind's folder; the folder is the download folder, 
   t.distribution = [ ("talks/deck/en/deck.zip", "z") ]
   && folder ~output:"out" ~distribution:"dist" t = Some "dist/talks/deck"
   && folder ~output:"out" ~distribution:"dist"
-       (v c ~kind:"deck" ~name:"x" ~path:"q7m2xk9vbp4tw8rn"
+       (v c ~kind:"deck" ~name:"x"
+          ~settings:{ lang = "en"; sell = Page; path = Some "q7m2xk9vbp4tw8rn" }
           ~output:[ ("q7m2xk9vbp4tw8rn/a", "") ]
           [])
      = Some "out/q7m2xk9vbp4tw8rn"
+
+let%test "goods sold on the page go to an unlisted folder; a freebie's to a public one, linked back"
+    =
+  let c =
+    Context.v
+      ~base:(Option.get (Lfm_site.Url.base "https://x.dev/docs"))
+      ~path:"/talks"
+      ~config:
+        (Result.get_ok (Lfm_site.Config.parse ~file:"lfm.json" {|{"title":"Talks that land"}|}))
+      "site/talks"
+  in
+  let g =
+    Goods.v ~name:"Handout" [ { name = "handout.pdf"; bytes = "%PDF"; label = "PDF"; note = "" } ]
+  in
+  let sold =
+    v c ~kind:"document" ~name:"Handout"
+      ~settings:{ lang = "en"; sell = Page; path = Some "q7m2xk9vbp4tw8rn" }
+      ~goods:g []
+  in
+  let free =
+    v c ~kind:"document" ~name:"Handout"
+      ~settings:{ lang = "en"; sell = Free; path = Some "talk-handout" }
+      ~goods:g []
+  in
+  let bundled =
+    v c ~kind:"document" ~name:"Handout"
+      ~settings:{ lang = "en"; sell = Bundle; path = None }
+      ~goods:g []
+  in
+  List.map fst sold.output = [ "q7m2xk9vbp4tw8rn/index.html"; "q7m2xk9vbp4tw8rn/handout.pdf" ]
+  && sold.public = None && free.path = None
+  && Option.map (fun p -> p.address) free.public = Some "/docs/talk-handout/"
+  && Text.contains
+       (List.assoc "talk-handout/index.html" free.output)
+       {|<a href="/docs/talks">Talks that land</a>|}
+  && Text.contains
+       (List.assoc "talk-handout/index.html" free.output)
+       "https://x.dev/docs/talk-handout/"
+  && folder ~output:"out" ~distribution:"dist" free = Some "out/talk-handout"
+  && bundled.output = [] && bundled.goods <> None

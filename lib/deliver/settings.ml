@@ -1,7 +1,7 @@
 open Lfm_base
 module C = Lfm_site.Config
 
-type sell = Page | Shops | Bundle
+type sell = Page | Shops | Bundle | Free
 type t = { lang : string; sell : sell; path : string option }
 
 let value (i : Context.input) k = Option.bind i.config (fun c -> C.get c [ k ])
@@ -13,16 +13,17 @@ let at (i : Context.input) k =
   | None, Some c -> C.location c.origin
   | None, None -> Diagnostic.file ~line:1 i.config_file
 
-let sell_name = function Page -> "page" | Shops -> "shops" | Bundle -> "bundle"
+let sell_name = function Page -> "page" | Shops -> "shops" | Bundle -> "bundle" | Free -> "free"
 
-let read ~kind ~config ?(sells = [ Page; Shops; Bundle ]) ?(seller = true) (i : Context.input) =
+let read ~kind ~config ?(sells = [ Page; Shops; Bundle; Free ]) ?(default = Page) ?(seller = true)
+    (i : Context.input) =
   let findings = ref [] in
   let add d = findings := d :: !findings in
   let key k = Printf.sprintf "deliverables.%s.%s" kind k in
   let lang = match string i "language" with Some l when l <> "" -> l | _ -> i.lang in
   let sell =
     match string i "sell" with
-    | None -> Page
+    | None -> default
     | Some s -> (
         match List.find_opt (fun x -> sell_name x = s) sells with
         | Some x -> x
@@ -31,9 +32,10 @@ let read ~kind ~config ?(sells = [ Page; Shops; Bundle ]) ?(seller = true) (i : 
               (Rule.report config ~at:(at i "sell")
                  (Printf.sprintf "%s %s is not how a %s sells." (key "sell") (Text.quote s) kind)
                  ~fix:
-                   (Printf.sprintf "Use %s, or leave it out to sell on the page."
-                      (Text.list_or (List.map (fun x -> Text.quote (sell_name x)) sells))));
-            Page)
+                   (Printf.sprintf "Use %s, or leave it out (%s)."
+                      (Text.list_or (List.map (fun x -> Text.quote (sell_name x)) sells))
+                      (sell_name default)));
+            default)
   in
   let path =
     match i.config with
@@ -48,6 +50,29 @@ let read ~kind ~config ?(sells = [ Page; Shops; Bundle ]) ?(seller = true) (i : 
                   {|Add "deliverables": {"%s": {"path": "%s"}} to lfm.json; lfm config deliverables.%s describes every key.|}
                   kind (Path.fresh ()) kind));
         None
+    | Some _ when sell = Free -> (
+        let bad message =
+          add
+            (Rule.report Deliver_rules.path ~at:(at i "path") message
+               ~fix:
+                 (Printf.sprintf
+                    "Set %s to a short readable name such as \"%s\", and link to it from the page: \
+                     everyone may download it, and search engines list it."
+                    (key "path") (Path.suggest ~page:i.page kind)));
+          None
+        in
+        match string i "path" with
+        | None -> bad (Printf.sprintf "The %s is free but %s is not set." kind (key "path"))
+        | Some p when not (Path.readable p) ->
+            bad
+              (Printf.sprintf
+                 "%s %s is not a readable folder name of lowercase words joined by single hyphens."
+                 (key "path") (Text.quote p))
+        | Some p when i.taken (List.hd (String.split_on_char '/' p)) ->
+            bad
+              (Printf.sprintf "%s %s is already a page or folder of the site." (key "path")
+                 (Text.quote p))
+        | Some p -> Some p)
     | Some _ when sell <> Page -> None
     | Some _ -> (
         let bad message =
@@ -76,6 +101,15 @@ let read ~kind ~config ?(sells = [ Page; Shops; Bundle ]) ?(seller = true) (i : 
         | Some p -> Some p)
   in
   (match string i "offer" with
+  | Some _ when sell = Free ->
+      add
+        (Rule.report config ~at:(at i "offer")
+           (Printf.sprintf "The %s is free, but %s names an offer." kind (key "offer"))
+           ~fix:
+             (Printf.sprintf
+                "Remove %s: a freebie has no price. Sell it on its own or in a bundle to charge \
+                 for it."
+                (key "offer")))
   | Some o when not (List.mem o i.offers) ->
       add
         (Rule.report config ~at:(at i "offer")

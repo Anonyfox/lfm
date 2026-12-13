@@ -8,6 +8,8 @@ type t = {
   taken : string -> bool;
   copy : Lfm_check.Page.copy option;
   today : Lfm_research.Day.t;
+  base : Lfm_site.Url.base option;
+  served : string;
 }
 
 let get (c : t) keys = Option.bind c.config (fun cfg -> Config.get cfg keys)
@@ -49,6 +51,7 @@ let distribution (c : t) kind =
 
 type input = {
   dir : string;
+  page : string;
   config : Config.t option;
   config_file : string;
   offers : string list;
@@ -63,6 +66,7 @@ type input = {
 let input (c : t) kind =
   {
     dir = folder c kind;
+    page = c.path;
     config = settings c kind;
     config_file = c.config_file;
     offers = offers c;
@@ -74,9 +78,28 @@ let input (c : t) kind =
     today = c.today;
   }
 
-let v ?config ?copy ?(taken = fun _ -> false) ?(today = Lfm_research.Day.today ()) ?(path = "/") dir
-    =
-  { dir; path; config; config_file = Filename.concat dir "lfm.json"; taken; copy; today }
+let v ?config ?copy ?(taken = fun _ -> false) ?(today = Lfm_research.Day.today ()) ?base
+    ?(path = "/") dir =
+  {
+    dir;
+    path;
+    config;
+    config_file = Filename.concat dir "lfm.json";
+    taken;
+    copy;
+    today;
+    base;
+    served = Lfm_site.Url.path base ^ path;
+  }
+
+let title c = string c [ "title" ]
+
+let public_url (c : t) path =
+  Option.map
+    (fun _ -> Lfm_site.Url.absolute c.base (Lfm_site.Url.path c.base ^ "/" ^ path ^ "/"))
+    c.base
+
+let public_path (c : t) path = Lfm_site.Url.path c.base ^ "/" ^ path ^ "/"
 
 let%test "a page's settings for one kind, read once for every kind alike" =
   let cfg =

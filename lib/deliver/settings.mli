@@ -3,25 +3,29 @@
     language and the Google masters buyers copy. A kind reads its own keys with {!value} and
     {!string}, and reports them at {!at}. *)
 
-type sell = Page | Shops | Bundle
+type sell = Page | Shops | Bundle | Free
 
 type t = {
   lang : string;  (** [deliverables.<kind>.language], else the page's. *)
-  sell : sell;  (** [page] (the default), [shops] or [bundle]. *)
-  path : string option;  (** The download folder, valid and free, when it sells on its page. *)
+  sell : sell;  (** [page] (the default), [shops], [bundle] or [free]. *)
+  path : string option;
+      (** The download folder, valid and not the site's already: unguessable when it sells on its
+          page, readable when it is free. *)
 }
 
 val read :
   kind:string ->
   config:Lfm_base.Rule.t ->
   ?sells:sell list ->
+  ?default:sell ->
   ?seller:bool ->
   Context.input ->
   t * Lfm_base.Diagnostic.t list
 (** The settings and what is wrong with them: no [deliverables.<kind>] at all, a [sell] the kind
-    does not have ([sells], all three by default) or an [offer] that names no offer ([config]), a
-    missing, guessable or taken path ([deliver.path]), and, with [seller] (the default), no
-    [seller.name] ([deliver.seller]). *)
+    does not have ([sells], all four by default; [default] when unset, [Page] by default), an
+    [offer] that names no offer or prices a free one ([config]), a missing, guessable, unreadable or
+    taken path ([deliver.path]), and, with [seller] (the default), no [seller.name]
+    ([deliver.seller]). *)
 
 val value : Context.input -> string -> Lfm_site.Config.t option
 (** [deliverables.<kind>.<key>] *)
@@ -48,3 +52,5 @@ val masters :
   (string * string) list * Lfm_base.Diagnostic.t list
 (** [<key>]: per edition, the link to its shared Google master; a link that is not one of [app]'s
     documents is a [rule] finding. *)
+
+val sell_name : sell -> string

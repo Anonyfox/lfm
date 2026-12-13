@@ -1,7 +1,5 @@
 type t = {
-  heading : string;
   thanks : string;
-  keep : string;
   print_note : string;
   digital_note : string;
   page : string;
@@ -15,9 +13,7 @@ type t = {
 
 let en =
   {
-    heading = Lfm_deliver.Words.en.heading;
     thanks = "Thank you for your order. Download the files for your paper size:";
-    keep = Lfm_deliver.Words.en.keep;
     print_note = "Print at 100% (actual size).";
     digital_note =
       "For note apps such as GoodNotes or Notability; open in read-only mode to use the links.";
@@ -32,9 +28,7 @@ let en =
 
 let de =
   {
-    heading = Lfm_deliver.Words.de.heading;
     thanks = "Danke für deine Bestellung. Lade die Dateien für dein Papierformat herunter:";
-    keep = Lfm_deliver.Words.de.keep;
     print_note = "In Originalgröße (100 %) drucken.";
     digital_note =
       "Für Notiz-Apps wie GoodNotes oder Notability; im Lesemodus öffnen, damit die Links \
@@ -50,9 +44,7 @@ let de =
 
 let fr =
   {
-    heading = Lfm_deliver.Words.fr.heading;
     thanks = "Merci pour votre commande. Téléchargez les fichiers de votre format de papier :";
-    keep = Lfm_deliver.Words.fr.keep;
     print_note = "Imprimer à 100 % (taille réelle).";
     digital_note =
       "Pour les applications de notes comme GoodNotes ou Notability ; ouvrez en lecture seule pour \
@@ -68,9 +60,7 @@ let fr =
 
 let es =
   {
-    heading = Lfm_deliver.Words.es.heading;
     thanks = "Gracias por tu pedido. Descarga los archivos para tu tamaño de papel:";
-    keep = Lfm_deliver.Words.es.keep;
     print_note = "Imprimir al 100 % (tamaño real).";
     digital_note =
       "Para apps de notas como GoodNotes o Notability; ábrelo en modo lectura para usar los \
@@ -94,6 +84,5 @@ let%test "texts in the buyer's language, English for others; counts and placehol
   (for_lang "de-AT").page = "Seite" && (for_lang "nl").page = "page"
   && count (for_lang "de") 3 = "3 Seiten"
   && fill (for_lang "en").included "72" = "Everything included: 72 pages"
-  && fill (for_lang "fr").heading "Plan" = "Téléchargement : Plan"
   && fill (fill (for_lang "en").pages_per_file "135") "A4, US Letter"
      = "135 pages per file, in A4, US Letter"

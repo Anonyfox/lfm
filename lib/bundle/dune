@@ -1,0 +1,18 @@
+; The bundle (rewrite/bundle.md 3): two or more deliverables sold together, from this page or
+; others of the site, placed as every product's goods are.
+
+(library
+ (name lfm_bundle)
+ (libraries
+  lfm_base
+  lfm_html
+  lfm_site
+  lfm_deliver
+  lfm_check
+  lfm_native
+  fennec_hunt_prop
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

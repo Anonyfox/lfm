@@ -46,42 +46,33 @@ let linked ~docs by_lang =
         ds)
     (List.sort (fun (a, _) (b, _) -> compare a b) by_lang)
 
-let page ~lang ~name ~seller ~docs by_lang downloads =
+let goods ~lang ~name ~seller ~version ~facts ~cover ~images ~docs by_lang downloads =
   let w = Wording.for_lang lang in
   let name = if name = "" then w.download else name in
   let links = linked ~docs by_lang in
-  D.Download.html
-    {
-      lang;
-      heading = Wording.fill w.heading name;
-      title = name;
-      subtitle = seller;
-      about = [];
-      thanks = (if links = [] then w.thanks else w.thanks_links);
-      links =
-        List.map
-          (fun (_, (d : Start.doc), url) ->
-            { D.Download.label = w.docs_link ^ ": " ^ d.title; url; note = w.link_note })
-          links;
-      files =
-        List.map
-          (fun (d : download) ->
-            let ew = Wording.for_lang d.edition.lang in
-            {
-              D.Download.name = d.name;
-              label = Edition.label d.edition;
-              note =
-                String.concat " \xc2\xb7 "
-                  [
-                    Wording.fill ew.paper d.edition.paper.label;
-                    Wording.count ew d.documents;
-                    ".docx, PDF, " ^ ew.fonts;
-                  ];
-              size = String.length d.bytes;
-            })
-          downloads;
-      keep = w.keep;
-    }
+  D.Goods.v ~name ~byline:seller ~version ~facts ~cover ~images ~summary:(String.concat ". " facts)
+    ~thanks:(if links = [] then "" else w.thanks_links)
+    ~links:
+      (List.map
+         (fun (_, (d : Start.doc), url) ->
+           { D.Download.label = w.docs_link ^ ": " ^ d.title; url; note = w.link_note })
+         links)
+    (List.map
+       (fun (d : download) ->
+         let ew = Wording.for_lang d.edition.lang in
+         {
+           D.Goods.name = d.name;
+           bytes = d.bytes;
+           label = Edition.label d.edition;
+           note =
+             String.concat " \xc2\xb7 "
+               [
+                 Wording.fill ew.paper d.edition.paper.label;
+                 Wording.count ew d.documents;
+                 ".docx, PDF, " ^ ew.fonts;
+               ];
+         })
+       downloads)
 
 let masters ~linked ~total = D.Masters.note ~app:Docs ~ext:".docx" ~noun:"documents" ~linked ~total
 
@@ -186,9 +177,14 @@ let%fixture downloads () =
 
 let%test
     "the download page: copy links first, languages sorted, then a ZIP per edition with its note" =
-  let p =
-    page ~lang:"en" ~name:"Club Kit" ~seller:"Fox & Co" ~docs:linked_docs by_lang (downloads ())
+  let page ~name ~seller ~docs =
+    List.assoc "p/index.html"
+      (D.Goods.sold ~lang:"en" ~path:"p"
+         (goods ~lang:"en" ~name ~seller ~version:"" ~facts:[]
+            ~cover:(fun () -> None)
+            ~images:[] ~docs by_lang (downloads ())))
   in
+  let p = page ~name:"Club Kit" ~seller:"Fox & Co" ~docs:linked_docs in
   let pos sub = Option.value (Text.find p sub) ~default:max_int in
   pos "Make my Google Docs copy: Protokoll" < pos "Make my Google Docs copy: Invoice"
   && pos "Make my Google Docs copy: Invoice" < pos "kit-de-a4.zip"
@@ -198,7 +194,7 @@ let%test
   && has p "A4 paper \xc2\xb7 2 documents \xc2\xb7 .docx, PDF, Fonts"
   && has p "A4-Papier \xc2\xb7 2 Dokumente \xc2\xb7 .docx, PDF, Schriften"
   && has p "Make your Google Docs copies"
-  && not (has (page ~lang:"en" ~name:"" ~seller:"" ~docs:[] by_lang (downloads ())) "copy")
+  && not (has (page ~name:"" ~seller:"" ~docs:[]) "copy")
 
 let%test "the facts: documents, apps, editions, fonts in the listing's language" =
   facts ~lang:"en" ~titles:[ "Invoice"; "Minutes" ] ~families:[ "Lora" ]

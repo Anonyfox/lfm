@@ -29,6 +29,7 @@ type words = {
   download_pdf : string;  (** The download page's labels. *)
   download_html : string;
   download_bib : string;
+  pages_word : string;  (** [pages], after a count. *)
 }
 
 val words : string -> words

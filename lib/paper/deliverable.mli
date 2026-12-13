@@ -19,7 +19,8 @@ type t = {
   previews : (string * string) list;
       (** The web version and the print HTML as lfm dev shows them; never published. *)
   path : string option;  (** The download folder. *)
-  output : (string * string) list;  (** Paths inside the output and their bytes. *)
+  settings : Lfm_deliver.Settings.t;
+  goods : Lfm_deliver.Goods.t option;  (** What a reader downloads, once it is printed. *)
   findings : Lfm_base.Diagnostic.t list;
 }
 

@@ -13,6 +13,11 @@ type t = {
   fonts_included : string;  (** The line that says the fonts come along. *)
   works_with : string;  (** Before the apps a product works with. *)
   download : string;  (** The download's own name. *)
+  thanks : string;  (** The paid download page's thanks. *)
+  more : string;  (** A freebie's link back: [More from {}] with the page's name. *)
+  epub_note : string;  (** Under an EPUB download. *)
+  pdf_note : string;  (** Under a book's screen PDF. *)
+  chapters : string;  (** After a count of chapters. *)
 }
 
 val for_lang : string -> t

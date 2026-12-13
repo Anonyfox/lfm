@@ -3,9 +3,7 @@
     name, [%d] a count. *)
 
 type t = {
-  heading : string;  (** [Download: %s] *)
   thanks : string;
-  keep : string;
   print_note : string;
   digital_note : string;
   page : string;

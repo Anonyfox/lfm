@@ -25,7 +25,8 @@ type t = {
   previews : (string * string) list;
   zips : Sell.download list;
   path : string option;
-  output : (string * string) list;
+  settings : Lfm_deliver.Settings.t;
+  goods : Lfm_deliver.Goods.t option;
   distribution : (string * string) list;
   findings : Diagnostic.t list;
 }
@@ -129,7 +130,8 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
       previews = [];
       zips = [];
       path;
-      output = [];
+      settings;
+      goods = None;
       distribution = [];
       findings = [];
     }
@@ -541,48 +543,56 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
         in
         let by_lang = List.map (fun l -> (l, decks_of l)) langs in
         (* ── Where they go ── *)
-        let output, distribution =
-          match (sell, path) with
-          | Lfm_deliver.Settings.Page, Some p ->
-              let page = Sell.page ~lang:i.lang ~name ~seller ~slides:slides_cfg by_lang zips in
-              ( (p ^ "/index.html", page)
-                :: List.map (fun (z : Sell.download) -> (p ^ "/" ^ z.name, z.bytes)) zips,
-                [] )
-          | Shops, _ ->
-              let several = List.length langs > 1 in
-              ( [],
-                List.concat_map
-                  (fun lang ->
-                    let mine = List.filter (fun (f : file) -> f.lang = lang) files in
-                    let shown = List.map (fun (f : file) -> Start.deck f.deck) mine in
-                    let facts = Sell.facts ~lang ~decks:shown ~families ~langs:[ lang ] in
-                    let images = images ~lang ~name ~theme ~fonts ~papers mine in
-                    let images =
-                      match images with
-                      | Ok imgs -> imgs
-                      | Error why ->
-                          add
-                            (Rule.at Base_rules.internal concept_file
-                               ("lfm could not paint the listing images: " ^ why ^ ".")
-                               ~fix:fault);
-                          []
-                    in
-                    let file, l =
-                      Option.value
-                        (List.assoc_opt (Lang_tag.primary lang) listings)
-                        ~default:(Filename.concat i.dir (SL.file_for ~default:i.lang lang), None)
-                    in
-                    let out, refused =
-                      Sell.package ~file ~name ~listing:l ~facts ~images ~slides:slides_cfg
-                        (List.filter (fun (l', _) -> l' = lang) by_lang)
-                        (List.filter (fun (z : Sell.download) -> z.lang = lang) zips)
-                    in
-                    List.iter add refused;
-                    List.map (fun (p, b) -> ((if several then lang ^ "/" ^ p else p), b)) out)
-                  langs )
-          | _ -> ([], [])
+        let goods =
+          let main = if List.mem i.lang langs then i.lang else List.hd langs in
+          let mine = List.filter (fun (f : file) -> f.lang = main) files in
+          Sell.goods ~lang:i.lang ~name ~seller ~version
+            ~facts:
+              (Sell.facts ~lang:main
+                 ~decks:(List.map (fun (f : file) -> Start.deck f.deck) mine)
+                 ~families ~langs)
+            ~cover:(fun () ->
+              match files with
+              | f :: _ -> Some { Lfm_deliver.Goods.image = f.prints.slide_shot; ratio = 16. /. 9. }
+              | [] -> None)
+            ~slides:slides_cfg by_lang zips
         in
-        finish { t0 with buildable = true; files; previews; zips; output; distribution }
+        let distribution =
+          match sell with
+          | Shops ->
+              let several = List.length langs > 1 in
+              List.concat_map
+                (fun lang ->
+                  let mine = List.filter (fun (f : file) -> f.lang = lang) files in
+                  let shown = List.map (fun (f : file) -> Start.deck f.deck) mine in
+                  let facts = Sell.facts ~lang ~decks:shown ~families ~langs:[ lang ] in
+                  let images = images ~lang ~name ~theme ~fonts ~papers mine in
+                  let images =
+                    match images with
+                    | Ok imgs -> imgs
+                    | Error why ->
+                        add
+                          (Rule.at Base_rules.internal concept_file
+                             ("lfm could not paint the listing images: " ^ why ^ ".")
+                             ~fix:fault);
+                        []
+                  in
+                  let file, l =
+                    Option.value
+                      (List.assoc_opt (Lang_tag.primary lang) listings)
+                      ~default:(Filename.concat i.dir (SL.file_for ~default:i.lang lang), None)
+                  in
+                  let out, refused =
+                    Sell.package ~file ~name ~listing:l ~facts ~images ~slides:slides_cfg
+                      (List.filter (fun (l', _) -> l' = lang) by_lang)
+                      (List.filter (fun (z : Sell.download) -> z.lang = lang) zips)
+                  in
+                  List.iter add refused;
+                  List.map (fun (p, b) -> ((if several then lang ^ "/" ^ p else p), b)) out)
+                langs
+          | _ -> []
+        in
+        finish { t0 with buildable = true; files; previews; zips; goods = Some goods; distribution }
 
 let memo = Lfm_deliver.Memo.create ()
 
@@ -597,7 +607,7 @@ let product ?par ctx =
     Some
       (Lfm_deliver.Product.v ctx ~kind:"deck"
          ~name:(if t.name = "" then "decks" else t.name)
-         ?path:t.path ~output:t.output ~distribution:t.distribution ~previews:t.previews
+         ~settings:t.settings ?goods:t.goods ~distribution:t.distribution ~previews:t.previews
          ~editions:(List.map (fun (z : Sell.download) -> (z.name, t.slides)) t.zips)
          ?step:
            (if stores && t.files <> [] && t.listing = None then
@@ -669,10 +679,11 @@ let%test
   && List.mem "Start here.pdf" (names "en")
   && List.mem "Schriften/OFL.txt" (names "de")
   && List.mem "Hier starten.pdf" (names "de")
-  && List.mem_assoc "s7m2x9q4w8e3r6t5y1u0/index.html" t.output
-  && List.mem_assoc "s7m2x9q4w8e3r6t5y1u0/fire-safety-briefing-en.zip" t.output
+  && t.path = Some "s7m2x9q4w8e3r6t5y1u0"
+  && List.map (fun (f : Lfm_deliver.Goods.file) -> f.name) (Option.get t.goods).files
+     = [ "fire-safety-briefing-de.zip"; "fire-safety-briefing-en.zip" ]
   && List.mem_assoc "en/briefing.html" t.previews
-  && t.output = again.output
+  && t.zips = again.zips
 
 let%test
     "sold in shops: a package per language with its ZIP and listing images from the real slides \
@@ -688,7 +699,6 @@ let%test
             Fs.write_atomic (Filename.concat d (String.map (function '/' -> '_' | c -> c) p)) b)
         t.distribution);
   show t = []
-  && t.output = []
   && List.for_all
        (fun f -> List.mem f files)
        [

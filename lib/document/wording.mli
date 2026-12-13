@@ -35,10 +35,8 @@ type t = {
   paper : string;  (** [{} paper] *)
   zip : string;  (** [one ZIP per edition] *)
   heading : string;  (** The download page's title: [Download: {}]. *)
-  thanks : string;  (** The download page's first line. *)
   thanks_links : string;  (** Its first line when copy links stand above the files. *)
   link_note : string;  (** Under a copy link on the download page. *)
-  keep : string;  (** The download page's last line. *)
   download : string;  (** The download page's name when the product has none. *)
 }
 

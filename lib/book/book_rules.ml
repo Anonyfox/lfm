@@ -8,6 +8,14 @@ let concept =
        what changes, what resists or who is on stage. The concept is the plan every chapter is \
        written from; a gap in it becomes a gap in the book. Fill the part named."
 
+let config =
+  Rule.define "book.config" "The book's settings say how it sells."
+    ~help:
+      "Errors when deliverables.book's sell is not shops, page, bundle or free, or its offer names \
+       no offer or prices a free book. A book sells in stores by default (sell: shops); sell: page \
+       puts its EPUB and PDF on an unlisted download page behind the checkout, free on a public \
+       page, bundle only inside the page's bundle. Set the key the finding names."
+
 let author =
   Rule.define "book.author" ~severity:Severity.Warning "A book sold in stores names its author."
     ~help:

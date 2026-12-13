@@ -65,38 +65,29 @@ let linked ~slides by_lang =
         ds)
     (List.sort (fun (a, _) (b, _) -> compare a b) by_lang)
 
-let page ~lang ~name ~seller ~slides by_lang downloads =
+let goods ~lang ~name ~seller ~version ~facts ~cover ~slides by_lang downloads =
   let w = Wording.for_lang lang in
   let name = if name = "" then w.download else name in
   let links = linked ~slides by_lang in
-  D.Download.html
-    {
-      lang;
-      heading = Wording.fill w.heading name;
-      title = name;
-      subtitle = seller;
-      about = [];
-      thanks = (if links = [] then w.thanks else w.thanks_links);
-      links =
-        List.map
-          (fun (_, (d : Start.deck), url) ->
-            { D.Download.label = w.slides_link ^ ": " ^ d.title; url; note = w.link_note })
-          links;
-      files =
-        List.map
-          (fun (d : download) ->
-            let lw = Wording.for_lang d.lang in
-            {
-              D.Download.name = d.name;
-              label = String.uppercase_ascii d.lang;
-              note =
-                String.concat " \xc2\xb7 "
-                  [ Wording.count lw d.decks; ".pptx, PDF, " ^ lw.fonts_folder ];
-              size = String.length d.bytes;
-            })
-          downloads;
-      keep = w.keep;
-    }
+  D.Goods.v ~name ~byline:seller ~version ~facts ~cover ~summary:(String.concat ". " facts)
+    ~thanks:(if links = [] then "" else w.thanks_links)
+    ~links:
+      (List.map
+         (fun (_, (d : Start.deck), url) ->
+           { D.Download.label = w.slides_link ^ ": " ^ d.title; url; note = w.link_note })
+         links)
+    (List.map
+       (fun (d : download) ->
+         let lw = Wording.for_lang d.lang in
+         {
+           D.Goods.name = d.name;
+           bytes = d.bytes;
+           label = String.uppercase_ascii d.lang;
+           note =
+             String.concat " \xc2\xb7 "
+               [ Wording.count lw d.decks; ".pptx, PDF, " ^ lw.fonts_folder ];
+         })
+       downloads)
 
 let masters ~linked ~total = D.Masters.note ~app:Slides ~ext:".pptx" ~noun:"decks" ~linked ~total
 
@@ -234,9 +225,14 @@ let%fixture downloads =
   ]
 
 let%test "the download page: copy links first, languages sorted, then a ZIP per language" =
-  let p =
-    page ~lang:"en" ~name:"Kit" ~seller:"Fox & Co" ~slides:linked_slides (by_lang ()) downloads
+  let page ~name ~seller ~slides =
+    List.assoc "p/index.html"
+      (D.Goods.sold ~lang:"en" ~path:"p"
+         (goods ~lang:"en" ~name ~seller ~version:"" ~facts:[]
+            ~cover:(fun () -> None)
+            ~slides (by_lang ()) downloads))
   in
+  let p = page ~name:"Kit" ~seller:"Fox & Co" ~slides:linked_slides in
   let pos sub = Option.value (Text.find p sub) ~default:max_int in
   pos "Make my Google Slides copy: \xc3\x9cbung" < pos "Make my Google Slides copy: Fire Safety"
   && pos "Make my Google Slides copy: Fire Safety" < pos "kit-de.zip"
@@ -245,7 +241,7 @@ let%test "the download page: copy links first, languages sorted, then a ZIP per 
   && has p "1 deck \xc2\xb7 .pptx, PDF, Fonts"
   && has p "2 Pr\xc3\xa4sentationen \xc2\xb7 .pptx, PDF, Schriften"
   && has p "Make your Google Slides copies"
-  && not (has (page ~lang:"en" ~name:"" ~seller:"" ~slides:[] (by_lang ()) downloads) "copy")
+  && not (has (page ~name:"" ~seller:"" ~slides:[]) "copy")
 
 let%test "the facts: decks with theirs, apps, languages, fonts in the listing's language" =
   facts ~lang:"en"

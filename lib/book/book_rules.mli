@@ -1,6 +1,7 @@
 (** The book's rules (rewrite/book.md §5). *)
 
 val concept : Lfm_base.Rule.t
+val config : Lfm_base.Rule.t
 val author : Lfm_base.Rule.t
 val plan : Lfm_base.Rule.t
 val evidence : Lfm_base.Rule.t

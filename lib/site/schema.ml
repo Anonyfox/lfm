@@ -28,56 +28,56 @@ let offer =
 (* The paper sizes a printable is made in (rewrite/printable.md 5). *)
 let papers = [ "a4"; "letter"; "a5"; "half-letter"; "tablet" ]
 
+(* How every deliverable sells (rewrite/bundle.md 1): its own keys come after these. *)
+let selling =
+  [
+    ("sell", One_of [ "page"; "shops"; "bundle"; "free" ]);
+    ("path", String_k);
+    ("offer", String_k);
+    ("language", String_k);
+  ]
+
 let printable =
   Object_k
-    [
-      ("name", String_k);
-      ("papers", List_of (One_of papers));
-      ("variants", Map_of (List_of String_k));
-      ("version", String_k);
-      ("sell", One_of [ "page"; "shops"; "bundle" ]);
-      ("path", String_k);
-      ("offer", String_k);
-    ]
+    ([
+       ("name", String_k);
+       ("papers", List_of (One_of papers));
+       ("variants", Map_of (List_of String_k));
+       ("version", String_k);
+     ]
+    @ selling)
 
 (* A book (rewrite/book.md): what the plan in its concept does not hold. Its title, kind and
    language live in deliverables/book/concept.md. *)
 let book =
   Object_k
-    [
-      ("author", String_k);
-      ( "stores",
-        List_of
-          (One_of
-             [
-               "kdp";
-               "apple";
-               "google";
-               "kobo";
-               "tolino";
-               "barnes-noble";
-               "draft2digital";
-               "ingramspark";
-               "lulu";
-               "etsy";
-               "gumroad";
-               "payhip";
-             ]) );
-    ]
+    (selling
+    @ [
+        ("version", String_k);
+        ("author", String_k);
+        ( "stores",
+          List_of
+            (One_of
+               [
+                 "kdp";
+                 "apple";
+                 "google";
+                 "kobo";
+                 "tolino";
+                 "barnes-noble";
+                 "draft2digital";
+                 "ingramspark";
+                 "lulu";
+                 "etsy";
+                 "gumroad";
+                 "payhip";
+               ]) );
+      ])
 
 (* A spreadsheet (rewrite/spreadsheet.md 3): its editions, sheets and datasets live in
    deliverables/spreadsheet/workbook.json; [sheets] maps an edition key, or [<key>-example], to its
    Google Sheets master. *)
-let spreadsheet =
-  Object_k
-    [
-      ("sell", One_of [ "page"; "shops"; "bundle" ]);
-      ("path", String_k);
-      ("offer", String_k);
-      ("language", String_k);
-      ("version", String_k);
-      ("sheets", Map_of String_k);
-    ]
+let spreadsheet = Object_k (selling @ [ ("version", String_k); ("sheets", Map_of String_k) ])
 
 (* A set of editable documents (rewrite/document.md 3): its documents live in
    deliverables/document/<lang>/<key>.md; [papers] maps a language to its papers (a language it
@@ -85,46 +85,51 @@ let spreadsheet =
    [docs] maps "<lang>/<key>" to its Google Docs master. *)
 let document =
   Object_k
-    [
-      ("sell", One_of [ "page"; "shops"; "bundle" ]);
-      ("path", String_k);
-      ("offer", String_k);
-      ("language", String_k);
-      ("version", String_k);
-      ("papers", Map_of (List_of (One_of [ "a4"; "letter" ])));
-      ("docs", Map_of String_k);
-    ]
+    (selling
+    @ [
+        ("version", String_k);
+        ("papers", Map_of (List_of (One_of [ "a4"; "letter" ])));
+        ("docs", Map_of String_k);
+      ])
 
 (* A set of slide decks (rewrite/deck.md 3): its decks live in deliverables/deck/<lang>/<key>.md;
    [papers] maps a language to the papers its notes and quiz sheets print on; [slides] maps
    "<lang>/<key>" to its Google Slides master. *)
 let deck =
   Object_k
-    [
-      ("sell", One_of [ "page"; "shops"; "bundle" ]);
-      ("path", String_k);
-      ("offer", String_k);
-      ("language", String_k);
-      ("version", String_k);
-      ("papers", Map_of (List_of (One_of [ "a4"; "letter" ])));
-      ("slides", Map_of String_k);
-    ]
+    (selling
+    @ [
+        ("version", String_k);
+        ("papers", Map_of (List_of (One_of [ "a4"; "letter" ])));
+        ("slides", Map_of String_k);
+      ])
 
 (* A paper (rewrite/paper.md 3): its article lives in deliverables/paper/paper.md; [style] is the
    citation style, [paper] the paper size (by the language without it), [columns] 1 or 2, [review]
    numbers the lines for a review copy. *)
 let paper =
   Object_k
+    (selling
+    @ [
+        ("version", String_k);
+        ("style", One_of [ "apa"; "ieee"; "vancouver"; "chicago"; "nature" ]);
+        ("paper", One_of [ "a4"; "letter" ]);
+        ("columns", Count);
+        ("review", Bool_k);
+      ])
+
+(* A bundle (rewrite/bundle.md 3): the deliverables it holds, by kind on this page or by
+   "<page path>/<kind>" on another; a bundle is never inside another. *)
+let bundle =
+  Object_k
     [
-      ("sell", One_of [ "page" ]);
+      ("name", String_k);
+      ("units", List_of String_k);
+      ("sell", One_of [ "page"; "shops"; "free" ]);
       ("path", String_k);
       ("offer", String_k);
       ("language", String_k);
       ("version", String_k);
-      ("style", One_of [ "apa"; "ieee"; "vancouver"; "chicago"; "nature" ]);
-      ("paper", One_of [ "a4"; "letter" ]);
-      ("columns", Count);
-      ("review", Bool_k);
     ]
 
 (* The keys lfm itself reads by name, spelled once. *)
@@ -179,7 +184,7 @@ let spec =
           ("document", document);
           ("deck", deck);
           ("paper", paper);
-          ("bundle", Any);
+          ("bundle", bundle);
         ],
       "What the page sells besides itself: book, printable, spreadsheet, document, deck, paper, \
        bundle." );
@@ -588,12 +593,12 @@ let%test "describe walks the schema: a nested key's fields, a leaf's shape, noth
     =
   (match describe "deliverables.spreadsheet" with
     | Some (_, fields) ->
-        List.assoc_opt "sell" fields = Some "page | shops | bundle"
+        List.assoc_opt "sell" fields = Some "page | shops | bundle | free"
         && List.assoc_opt "sheets" fields = Some "names to text"
     | None -> false)
   && describe "deliverables.spreadsheet.sell"
      |> Option.map snd
-     = Some [ ("", "page | shops | bundle") ]
+     = Some [ ("", "page | shops | bundle | free") ]
   && describe "offers.main.price" <> None
   && describe "deliverables.nothing" = None
   && describe "nothing" = None

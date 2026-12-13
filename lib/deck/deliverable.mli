@@ -36,7 +36,8 @@ type t = {
       (** Every deck of every language as lfm dev shows it ([en/briefing.html]); never published. *)
   zips : Sell.download list;
   path : string option;  (** The download folder, when it sells on its page. *)
-  output : (string * string) list;  (** Paths inside the output and their bytes. *)
+  settings : Lfm_deliver.Settings.t;
+  goods : Lfm_deliver.Goods.t option;  (** What a buyer downloads, once built. *)
   distribution : (string * string) list;  (** Paths inside its distribution folder. *)
   findings : Lfm_base.Diagnostic.t list;
 }

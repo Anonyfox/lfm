@@ -42,10 +42,8 @@ type t = {
   fonts_included : string;
   zip : string;
   heading : string;
-  thanks : string;
   thanks_links : string;
   link_note : string;
-  keep : string;
   download : string;
 }
 
@@ -115,11 +113,9 @@ let en =
     fonts_included = Lfm_deliver.Words.en.fonts_included;
     zip = "one ZIP per language";
     heading = Lfm_deliver.Words.en.heading;
-    thanks = "Thank you for your order. Download your files:";
     thanks_links =
       "Thank you for your order. Make your Google Slides copies or download your files:";
     link_note = "Opens Google Slides and makes a private copy in your own Google account.";
-    keep = Lfm_deliver.Words.en.keep;
     download = Lfm_deliver.Words.en.download;
   }
 
@@ -191,13 +187,11 @@ let de =
     fonts_included = Lfm_deliver.Words.de.fonts_included;
     zip = "ein ZIP je Sprache";
     heading = Lfm_deliver.Words.de.heading;
-    thanks = "Danke für deine Bestellung. Hier lädst du deine Dateien herunter:";
     thanks_links =
       "Danke für deine Bestellung. Erstelle deine Google-Präsentationen-Kopien oder lade deine \
        Dateien herunter:";
     link_note =
       "Öffnet Google Präsentationen und legt eine private Kopie in deinem Google-Konto an.";
-    keep = Lfm_deliver.Words.de.keep;
     download = Lfm_deliver.Words.de.download;
   }
 
@@ -271,11 +265,9 @@ let fr =
     fonts_included = Lfm_deliver.Words.fr.fonts_included;
     zip = "un ZIP par langue";
     heading = Lfm_deliver.Words.fr.heading;
-    thanks = "Merci pour votre commande. Téléchargez vos fichiers :";
     thanks_links =
       "Merci pour votre commande. Créez vos copies Google Slides ou téléchargez vos fichiers :";
     link_note = "Ouvre Google Slides et crée une copie privée dans votre propre compte Google.";
-    keep = Lfm_deliver.Words.fr.keep;
     download = Lfm_deliver.Words.fr.download;
   }
 
@@ -348,12 +340,10 @@ let es =
     fonts_included = Lfm_deliver.Words.es.fonts_included;
     zip = "un ZIP por idioma";
     heading = Lfm_deliver.Words.es.heading;
-    thanks = "Gracias por tu pedido. Descarga tus archivos:";
     thanks_links =
       "Gracias por tu pedido. Crea tus copias de Presentaciones de Google o descarga tus archivos:";
     link_note =
       "Abre Presentaciones de Google y crea una copia privada en tu propia cuenta de Google.";
-    keep = Lfm_deliver.Words.es.keep;
     download = Lfm_deliver.Words.es.download;
   }
 
@@ -390,10 +380,8 @@ let prose w =
     w.restyle;
     w.new_slide;
     w.licence;
-    w.thanks;
     w.thanks_links;
     w.link_note;
-    w.keep;
   ]
 
 let%test "every language has its own wording, and any other falls back to English" =
