@@ -13,10 +13,11 @@ type t = {
   heading : string;  (** The page's title: [Download: <name>]. *)
   title : string;  (** The product's name, its h1. *)
   subtitle : string;  (** [""] for none: the version. *)
-  thanks : string;
+  about : string list;  (** Paragraphs after it: a paper's authors, date and abstract. *)
+  thanks : string;  (** [""] for none. *)
   links : link list;  (** Shown first, before the files. *)
   files : file list;
-  keep : string;
+  keep : string;  (** [""] for none. *)
 }
 
 val html : t -> string

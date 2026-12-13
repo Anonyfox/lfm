@@ -175,6 +175,7 @@ let run ~json (p : Args.parsed) =
           | "document", ((_, documents) :: _ as zips) ->
               Printf.sprintf " · %s · %s" (plural documents "document")
                 (String.concat ", " (List.map fst zips))
+          | "paper", [ (pdf, pages) ] -> Printf.sprintf " · %s · %s" (plural pages "page") pdf
           | "deck", ((_, slides) :: _ as zips) ->
               Printf.sprintf " · %s · %s" (plural slides "slide")
                 (String.concat ", " (List.map fst zips))

@@ -58,7 +58,7 @@ What makes it worth reading, in order:
 deliverables/paper/
   concept.md          # Paper: <working title>; Thesis, Kind, Outline, Evidence, Look, Changelog
   paper.md            the article, front matter and body in one file
-  references.bib      BibTeX (or references.json, CSL-JSON)
+  references.bib      BibTeX, written by `lfm paper cite`
   references.lock     the verified records `lfm paper cite` fetched, one per key (JSON)
   data/               CSV the charts are drawn from
   images/             PNG, JPEG or SVG figures

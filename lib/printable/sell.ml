@@ -129,6 +129,7 @@ let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : De
                   heading = Wording.fill w.heading d.built.name;
                   title = d.built.name;
                   subtitle = (match d.built.version with Some v -> "Version " ^ v | None -> "");
+                  about = [];
                   thanks = w.thanks;
                   links = [];
                   files;

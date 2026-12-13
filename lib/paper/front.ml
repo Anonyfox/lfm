@@ -191,8 +191,10 @@ let leading (paper : P.t) names =
   go paper.blocks
 
 let summary_names kind =
-  if kind = Some Plan.Whitepaper then [ "executive summary"; "summary"; "abstract" ]
-  else [ "abstract" ]
+  (if kind = Some Plan.Whitepaper then
+     [ "executive summary"; "summary"; "management summary"; "synthèse"; "resumen ejecutivo" ]
+   else [])
+  @ [ "abstract"; "zusammenfassung"; "kurzfassung"; "résumé"; "resumen" ]
 
 let abstract ~kind paper (t : t) =
   if t.abstract <> "" then

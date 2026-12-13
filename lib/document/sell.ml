@@ -88,6 +88,7 @@ let page ~lang ~name ~seller ~docs by_lang downloads =
       heading = Wording.fill w.heading name;
       title = name;
       subtitle = seller;
+      about = [];
       thanks = (if links = [] then w.thanks else w.thanks_links);
       links =
         List.map

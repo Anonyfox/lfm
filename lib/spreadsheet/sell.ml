@@ -35,6 +35,7 @@ let page ~lang ~name ~version ~sheets (editions : W.edition list) downloads =
       heading = "Download: " ^ name;
       title = name;
       subtitle = (if version = "" then "" else w.version ^ " " ^ version);
+      about = [];
       thanks = (if List.exists linked editions then w.thanks else w.thanks_files);
       links =
         List.filter_map

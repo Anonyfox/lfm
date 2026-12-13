@@ -669,6 +669,69 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                     distribution ))
             model.pages)
   in
+  (* ── Papers: the paper read and checked, its references against their records, its math, charts
+     and numbers set, printed and its web version written (rewrite/paper.md) ── *)
+  let papers =
+    Prof.stage "papers" (fun () ->
+        if root_errs <> [] || model.findings <> [] then []
+        else
+          let configs = Hashtbl.create 64 in
+          List.iter (fun (l : Model.page_in) -> Hashtbl.replace configs l.page.path l.config) loaded;
+          List.filter_map
+            (fun ((p : Discover.page), _) ->
+              let dir = Filename.concat p.dir Lfm_paper.Deliverable.folder in
+              if not (in_scope p && Sys.file_exists dir && Sys.is_directory dir) then None
+              else
+                let cfg = Hashtbl.find_opt configs p.path in
+                let config = Option.bind cfg (fun c -> Config.get c [ "deliverables"; "paper" ]) in
+                let lang =
+                  match Option.bind cfg (fun c -> Config.get c [ "language" ]) with
+                  | Some { value = String s; _ } -> s
+                  | _ -> "en"
+                in
+                let offers =
+                  match Option.bind cfg (fun c -> Config.get c [ "offers" ]) with
+                  | Some { value = Object m; _ } -> List.map fst m
+                  | _ -> []
+                in
+                let rules =
+                  Option.map Config.to_json (Option.bind cfg (fun c -> Config.get c [ "rules" ]))
+                in
+                let taken path =
+                  String.starts_with ~prefix:"_" path
+                  || List.exists
+                       (fun ((q : Discover.page), _) ->
+                         match String.split_on_char '/' q.path with
+                         | _ :: first :: _ -> first = path
+                         | _ -> false)
+                       model.pages
+                in
+                let t =
+                  Lfm_paper.Deliverable.make ~par
+                    {
+                      dir;
+                      config;
+                      config_file = Filename.concat p.dir "lfm.json";
+                      offers;
+                      taken;
+                      lang;
+                    }
+                in
+                let distribution =
+                  match String.split_on_char '/' p.path |> List.filter (( <> ) "") with
+                  | [] -> "paper"
+                  | segs -> String.concat "/" segs ^ "/paper"
+                in
+                Some
+                  ( p,
+                    {
+                      t with
+                      findings =
+                        Lfm_check.Page.leveled (Lfm_check.Catalogue.levels rules) t.findings;
+                    },
+                    distribution ))
+            model.pages)
+  in
   (* A component a printable calls is used, as one a page calls is. *)
   let rendered =
     let calls =
@@ -870,6 +933,10 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         (fun (_, (t : Lfm_deck.Deliverable.t), _) ->
           List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
         decks
+    @ List.concat_map
+        (fun (_, (t : Lfm_paper.Deliverable.t), _) ->
+          List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
+        papers
   in
   (* deliver.leak: a download folder named by any page or by the sitemap. *)
   let leaks =
@@ -953,6 +1020,26 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                   else None)
                 shipped)
         decks
+    @ List.concat_map
+        (fun (_, (t : Lfm_paper.Deliverable.t), _) ->
+          match t.path with
+          | None -> []
+          | Some path ->
+              List.filter_map
+                (fun ((p : Discover.page), _, bytes) ->
+                  if Text.contains bytes path then
+                    Some
+                      (Rule.at Lfm_deliver.Deliver_rules.leak (template p)
+                         (Printf.sprintf
+                            "The page names the paper's download folder %s: anyone could take the \
+                             paper without paying."
+                            (Text.quote path))
+                         ~fix:
+                           "Remove the link or text; buyers reach the download page from the \
+                            checkout's success URL only.")
+                  else None)
+                shipped)
+        papers
   in
   let distribution =
     List.concat_map
@@ -1127,6 +1214,22 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                  else None);
             })
           decks
+      @ List.map
+          (fun ((p : Discover.page), (t : Lfm_paper.Deliverable.t), _) ->
+            {
+              kind = "paper";
+              name = (if t.name = "" then "paper" else t.name);
+              page = p.path;
+              stores = false;
+              owner = [];
+              editions = (if t.pages > 0 then [ (t.pdf_name, t.pages) ] else []);
+              folder =
+                (match t.path with
+                | Some p when t.output <> [] -> Some (Filename.concat (output_dir project) p)
+                | _ -> None);
+              step = None;
+            })
+          papers
       @ List.filter_map
           (fun ((b : Lfm_book.Book.state), distribution) ->
             Option.map
@@ -1189,7 +1292,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             List.map
               (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
               t.previews)
-          decks;
+          decks
+      @ List.concat_map
+          (fun (_, (t : Lfm_paper.Deliverable.t), distribution) ->
+            List.map
+              (fun (name, html) -> { Output.path = distribution ^ "/" ^ name; body = Bytes html })
+              t.previews)
+          papers;
     findings =
       List.concat
         [
@@ -1213,6 +1322,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             spreadsheets;
           List.concat_map (fun (_, (t : Lfm_document.Deliverable.t), _) -> t.findings) documents;
           List.concat_map (fun (_, (t : Lfm_deck.Deliverable.t), _) -> t.findings) decks;
+          List.concat_map (fun (_, (t : Lfm_paper.Deliverable.t), _) -> t.findings) papers;
           List.concat_map (fun ((b : Lfm_book.Book.state), _) -> b.findings) books;
           link_findings;
           repairs;
@@ -2149,3 +2259,53 @@ let%test
       && Text.contains (body shops.distribution "budget/spreadsheet/de/stores/etsy.md") "12.00 EUR"
       && not (List.exists (fun p -> String.ends_with ~suffix:".xlsx" p) (paths shops.outputs))
   | _ -> false
+
+let%test
+    "a paper compiles to its download page, PDF, web version and references behind its path, with \
+     previews for lfm dev and the deliverable's pages in the report [budget 1500ms: one paper \
+     checked, printed and proven]" =
+  Lfm_testkit.with_temp_dir "lfm-paper-out" @@ fun root ->
+  let write rel s =
+    Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
+    Fs.write_atomic (Filename.concat root rel) s
+  in
+  write "lfm.json"
+    {|{"title":"How Much Do the Higher DEFLATE Levels Buy?","url":"https://t.test","language":"en","description":"A short empirical paper.","deliverables":{"paper":{"path":"p4k8qz2vbx7kw9rn3hcd"}}}|};
+  write "page.html"
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1></main></body></html>|};
+  let src = "../paper/testdata/example" in
+  List.iter
+    (fun rel ->
+      match Fs.read (Filename.concat src rel) with
+      | Some s -> write ("deliverables/paper/" ^ rel) s
+      | None -> failwith rel)
+    (Fs.files_under src);
+  match Lfm_site.Discover.discover Project.fs root with
+  | Error _ -> false
+  | Ok p ->
+      let r = compile p in
+      let paths = List.map (fun (o : Output.t) -> o.path) r.outputs in
+      let paper_findings =
+        List.filter
+          (fun (d : Diagnostic.t) -> String.starts_with ~prefix:"paper." (Rule_id.to_string d.rule))
+          r.findings
+      in
+      List.iter (fun (d : Diagnostic.t) -> prerr_endline d.message) paper_findings;
+      paper_findings = []
+      && List.for_all
+           (fun f -> List.mem ("p4k8qz2vbx7kw9rn3hcd/" ^ f) paths)
+           [
+             "index.html";
+             "how-much-do-the-higher-deflate-levels-buy.pdf";
+             "how-much-do-the-higher-deflate-levels-buy.html";
+             "references.bib";
+           ]
+      && List.mem "paper/paper.html" (List.map (fun (o : Output.t) -> o.path) r.previews)
+      && List.exists
+           (fun (d : deliverable) ->
+             d.kind = "paper"
+             &&
+             match d.editions with
+             | [ (pdf, n) ] -> n > 0 && Filename.check_suffix pdf ".pdf"
+             | _ -> false)
+           r.deliverables

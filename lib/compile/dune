@@ -10,6 +10,7 @@
   lfm_spreadsheet
   lfm_document
   lfm_deck
+  lfm_paper
   lfm_deliver
   lfm_native
   lfm_check
@@ -24,6 +25,7 @@
  (inline_tests
   (backend fennec_hunt_runner)
   (deps
-   (glob_files ../spreadsheet/testdata/budget/*)))
+   (glob_files ../spreadsheet/testdata/budget/*)
+   (glob_files_rec ../paper/testdata/example/**)))
  (preprocess
   (pps fennec_hunt_ppx)))

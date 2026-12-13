@@ -373,6 +373,34 @@ let decks =
   Out_channel.with_open_bin (Filename.concat dir "page.html") (fun oc -> output_string oc page_html);
   dir
 
+(* A paper (rewrite/paper.md 10): the example, a 1,700-word empirical paper with seven verified
+   references, two charts drawn from CSV, a table, three numbered equations and a footnote. Each
+   compile reads and checks it (references against their lock, structure, figures, writing,
+   copy.machine), lays out its math, draws its charts, prints and proves its six pages, and writes
+   the web version and the download page. *)
+let paper =
+  let dir = temp "paper" in
+  let src = "../lib/paper/testdata/example" in
+  let rec copy rel =
+    let from = Filename.concat src rel
+    and into = Filename.concat (Filename.concat dir "deliverables/paper") rel in
+    if Sys.is_directory from then (
+      if not (Sys.file_exists into) then Sys.mkdir into 0o755;
+      Array.iter (fun n -> copy (Filename.concat rel n)) (Sys.readdir from))
+    else
+      Out_channel.with_open_bin into (fun oc ->
+          output_string oc (In_channel.with_open_bin from In_channel.input_all))
+  in
+  Sys.mkdir dir 0o755;
+  Sys.mkdir (Filename.concat dir "deliverables") 0o755;
+  Sys.mkdir (Filename.concat dir "deliverables/paper") 0o755;
+  Array.iter copy (Sys.readdir src);
+  Out_channel.with_open_bin (Filename.concat dir "lfm.json") (fun oc ->
+      output_string oc
+        {|{"title":"How Much Do the Higher DEFLATE Levels Buy?","description":"A short empirical paper on zlib's compression levels.","language":"en","url":"https://example.dev/","deliverables":{"paper":{"path":"p4k8qz2vbx7kw9rn3hcd","version":"1.0"}}}|});
+  Out_channel.with_open_bin (Filename.concat dir "page.html") (fun oc -> output_string oc page_html);
+  dir
+
 (* Cold, as C1 measures: no persistent cache and no previous output before each run. *)
 let cold dir out () =
   rm_rf (Filename.concat dir ".lfm");
@@ -425,6 +453,10 @@ let budgets =
       [ "compile"; decks ],
       1000.,
       cold decks "output" );
+    (* rewrite/paper.md 10: measured at 150 ms cold on an M5 under a load of 10 (2026-12-13): the
+       paper's checks, copy.machine, math, charts and six printed pages, and the page (50 ms
+       budget). Twice that, as the other print budgets leave room for a shared runner. *)
+    ("compile a paper: 6 pages, charts, math", [ "compile"; paper ], 300., cold paper "output");
   ]
 
 (* One measurement: warm-up runs, then the median of many, each after [before] (outside the time). *)
@@ -453,7 +485,18 @@ let () =
       if keep then Printf.printf "  site kept at %s\n%!" site150
       else
         List.iter rm_rf
-          [ site150; page1; binder; book_writing; guide_writing; book_whole; sheet; docs; decks ]);
+          [
+            site150;
+            page1;
+            binder;
+            book_writing;
+            guide_writing;
+            book_whole;
+            sheet;
+            docs;
+            decks;
+            paper;
+          ]);
   (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
      in the log next to the numbers it inflates. *)
   let floor = measure "/usr/bin/true" [] in

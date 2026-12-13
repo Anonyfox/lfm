@@ -172,12 +172,15 @@ let%fixture example_value line =
       go 0)
     [ "e.g."; "for example"; "such as" ]
 
-let%fixture plants ?(styles = true) text used =
-  (* Only the names and words that occur in the text at all are looked for line by line. *)
-  let text_low = String.lowercase_ascii text in
-  let present l = List.filter (fun w -> Lfm_base.Text.contains text_low w) l in
-  let fonts = present (Lfm_palette.Stock.families @ common_families) in
-  let registers = present registers in
+(* The font names and style words that occur in a text at all: only these are looked for line by
+   line. One call for many texts narrows them once for all. *)
+let%fixture present text =
+  let low = String.lowercase_ascii text in
+  let keep l = List.filter (fun w -> Lfm_base.Text.contains low w) l in
+  (keep (Lfm_palette.Stock.families @ common_families), keep registers)
+
+let%fixture plants ?(styles = true) ?within text used =
+  let fonts, registers = match within with Some w -> w | None -> present text in
   List.concat
     (List.mapi
        (fun n line ->
@@ -240,18 +243,21 @@ let%fixture allowed_hints = [ "such as \"trusted by\""; "such as \"Learn more\""
 
 let%test "no rule's summary or help suggests a font, a colour or an example value" =
   let used = Hashtbl.create 1 in
+  let text r =
+    List.fold_left
+      (fun t h -> Lfm_base.Text.replace_all t ~sub:h ~by:"")
+      (Lfm_base.Rule.summary r ^ "\n" ^ Option.value ~default:"" (Lfm_base.Rule.help r))
+      allowed_hints
+  in
+  let rules = Lfm_base.Rule.catalogue () in
+  let within = present (String.concat "\n" (List.map text rules)) in
   let found =
     List.concat_map
       (fun r ->
         List.map
           (fun p -> Lfm_base.Rule_id.to_string (Lfm_base.Rule.id r) ^ ": " ^ p)
-          (plants ~styles:false
-             (List.fold_left
-                (fun t h -> Lfm_base.Text.replace_all t ~sub:h ~by:"")
-                (Lfm_base.Rule.summary r ^ "\n" ^ Option.value ~default:"" (Lfm_base.Rule.help r))
-                allowed_hints)
-             used))
-      (Lfm_base.Rule.catalogue ())
+          (plants ~styles:false ~within (text r) used))
+      rules
   in
   List.iter prerr_endline found;
   found = []

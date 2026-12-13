@@ -43,3 +43,7 @@ val check : kind:Plan.kind option -> Lfm_lang.Markdown.Paper.t -> t -> (int * st
 (** The structure the front matter carries (paper.structure): the abstract's length (150 to 250
     words; a whitepaper's executive summary at most 300), 3 to 8 keywords, every author with an
     affiliation, a corresponding author with an email. *)
+
+val summary_names : Plan.kind option -> string list
+(** The headings a leading abstract section may have, lowercase, in every language lfm writes:
+    Abstract, Zusammenfassung, Résumé; a whitepaper's Executive summary too. *)

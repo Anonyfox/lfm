@@ -670,7 +670,9 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
         for (d, doc) in docs.iter().enumerate() {
             for h in doc.query_selector_all("h1").unwrap_or_default() {
                 let Some(r) = crate::pdf::rect_of(doc, h) else { continue };
-                let Some((p, _, y)) = place(d, r[0], r[1] + (r[3] / 2.0).min(4.0)) else { continue };
+                // Near its foot: a heading's padding above may stay on the page before, its line
+                // never does.
+                let Some((p, _, y)) = place(d, r[0], r[1] + r[3] - (r[3] / 2.0).min(4.0)) else { continue };
                 let text = doc.get_node(h).map(|n| n.text_content().split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
                 heads.push((p, y, text));
             }
@@ -1535,3 +1537,4 @@ mod tests {
         eprintln!("{pages} pages in {:.0} ms: {:.0} pages a second", times[2] * 1000.0, pages as f64 / times[2]);
     }
 }
+

@@ -105,6 +105,11 @@ let data ~version =
     (".Deck.Concept", Lfm_deck.Deliverable.folder ^ "/concept.md");
     (".Deck.Fonts", Lfm_deck.Deliverable.folder ^ "/" ^ Lfm_office.Fonts.folder);
     (".Deck.Listing", Lfm_deck.Deliverable.folder ^ "/" ^ Lfm_deliver.Shop_listing.file);
+    (".Paper.Dir", Lfm_paper.Deliverable.folder);
+    (".Paper.Concept", Lfm_paper.Deliverable.folder ^ "/" ^ Lfm_paper.Plan.file);
+    (".Paper.Fonts", Lfm_paper.Deliverable.folder ^ "/" ^ Lfm_office.Fonts.folder);
+    (".Paper.Styles", String.concat " | " Lfm_paper.Deliverable.styles);
+    (".Paper.Kinds", String.concat " | " (List.map fst Lfm_paper.Plan.kinds));
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);
     (".Listing.File", Lfm_deliver.Shop_listing.file);
     (".Listing.MaxTitle", string_of_int Lfm_deliver.Shop_listing.max_title);

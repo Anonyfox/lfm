@@ -8,13 +8,18 @@
   lfm_lang
   lfm_research
   lfm_concept
+  lfm_check
+  lfm_site
+  lfm_deliver
   lfm_office
   lfm_native
   lfm_net
+  lfm_par
   eio
   eio_main
   unix
-  fennec_hunt_prop)
+  fennec_hunt_prop
+  lfm_testkit)
  (inline_tests
   (backend fennec_hunt_runner)
   (deps

@@ -110,6 +110,23 @@ let deck =
       ("slides", Map_of String_k);
     ]
 
+(* A paper (rewrite/paper.md 3): its article lives in deliverables/paper/paper.md; [style] is the
+   citation style, [paper] the paper size (by the language without it), [columns] 1 or 2, [review]
+   numbers the lines for a review copy. *)
+let paper =
+  Object_k
+    [
+      ("sell", One_of [ "page" ]);
+      ("path", String_k);
+      ("offer", String_k);
+      ("language", String_k);
+      ("version", String_k);
+      ("style", One_of [ "apa"; "ieee"; "vancouver"; "chicago"; "nature" ]);
+      ("paper", One_of [ "a4"; "letter" ]);
+      ("columns", Count);
+      ("review", Bool_k);
+    ]
+
 (* The keys lfm itself reads by name, spelled once. *)
 module Key = struct
   let url = "url"
@@ -161,9 +178,11 @@ let spec =
           ("spreadsheet", spreadsheet);
           ("document", document);
           ("deck", deck);
+          ("paper", paper);
           ("bundle", Any);
         ],
-      "What the page sells besides itself: book, printable, spreadsheet, document, deck, bundle." );
+      "What the page sells besides itself: book, printable, spreadsheet, document, deck, paper, \
+       bundle." );
   ]
 
 (* What lfm uses while the config leaves a key out. *)

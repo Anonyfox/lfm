@@ -6,6 +6,7 @@ type t = {
   heading : string;
   title : string;
   subtitle : string;
+  about : string list;
   thanks : string;
   links : link list;
   files : file list;
@@ -55,7 +56,8 @@ let html d =
                 ([ el "h1" [ txt d.title ] ]
                 @ (if d.subtitle = "" then []
                    else [ el ~attrs:[ a "class" "sub" ] "p" [ txt d.subtitle ] ])
-                @ [ el "p" [ txt d.thanks ] ]
+                @ List.map (fun p -> el ~attrs:[ a "class" "about" ] "p" [ txt p ]) d.about
+                @ (if d.thanks = "" then [] else [ el "p" [ txt d.thanks ] ])
                 @ (if d.links = [] then []
                    else
                      [
@@ -82,8 +84,8 @@ let html d =
                                el ~attrs:[ a "class" "note" ] "span" [ txt f.note ];
                              ])
                          d.files);
-                    el "p" [ txt d.keep ];
-                  ]);
+                  ]
+                @ if d.keep = "" then [] else [ el "p" [ txt d.keep ] ]);
             ];
         ];
     ]
@@ -97,6 +99,7 @@ let%test
         heading = "Download: Mappe";
         title = "Mappe <1>";
         subtitle = "Version 2";
+        about = [];
         thanks = "Danke.";
         links = [];
         files =
@@ -128,6 +131,7 @@ let%test "copy links come first, before the files" =
         heading = "Download: Budget";
         title = "Budget";
         subtitle = "";
+        about = [];
         thanks = "Thanks.";
         links =
           [
