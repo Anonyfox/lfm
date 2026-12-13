@@ -21,6 +21,7 @@ type t = {
   sell : Settings.sell option;
   goods : Goods.t option;
   lang : string;
+  folder_at : Diagnostic.location;
 }
 
 let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution = [])
@@ -59,14 +60,40 @@ let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution
     goods;
     public;
     lang;
+    folder_at = Settings.at (Context.input c kind) "path";
   }
 
-let folder ~output ~distribution t =
-  match (t.path, t.public, t.output, t.distribution) with
-  | Some p, _, _ :: _, _ -> Some (Filename.concat output p)
-  | None, Some _, (index, _) :: _, _ -> Some (Filename.concat output (Filename.dirname index))
-  | _, _, _, _ :: _ -> Some (Filename.concat distribution t.package)
+(* The folder a product's page and files are served from, by the output's first file. *)
+let served_folder t =
+  match (t.path, t.public, t.output) with
+  | Some p, _, _ -> Some p
+  | None, Some _, (index, _) :: _ -> Some (Filename.dirname index)
   | _ -> None
+
+let folder ~output ~distribution t =
+  match (served_folder t, t.output, t.distribution) with
+  | Some f, _ :: _, _ -> Some (Filename.concat output f)
+  | _, _, _ :: _ -> Some (Filename.concat distribution t.package)
+  | _ -> None
+
+let collisions products =
+  let seen = Hashtbl.create 16 in
+  List.filter_map
+    (fun t ->
+      match served_folder t with
+      | None -> None
+      | Some f -> (
+          match Hashtbl.find_opt seen f with
+          | Some (first : t) ->
+              Some
+                (Rule.report Deliver_rules.path ~at:t.folder_at
+                   (Printf.sprintf "The %s on %s takes the folder %s, which the %s on %s has."
+                      t.kind t.page (Text.quote f) first.kind first.page)
+                   ~fix:"Give each product its own path.")
+          | None ->
+              Hashtbl.replace seen f t;
+              None))
+    products
 
 let leaks products pages =
   List.concat_map
@@ -160,3 +187,15 @@ let%test "goods sold on the page go to an unlisted folder; a freebie's to a publ
        "https://x.dev/docs/talk-handout/"
   && folder ~output:"out" ~distribution:"dist" free = Some "out/talk-handout"
   && bundled.output = [] && bundled.goods <> None
+
+let%test "two products in one folder: the second is told, at its path" =
+  let c = Context.v ~path:"/a" "a" and c' = Context.v ~path:"/b" "b" in
+  let g = Goods.v ~name:"x" [] in
+  let free c =
+    v c ~kind:"paper" ~name:"x"
+      ~settings:{ lang = "en"; sell = Free; path = Some "free-paper" }
+      ~goods:g []
+  in
+  match collisions [ free c; free c' ] with
+  | [ d ] -> Text.contains d.message "/b takes the folder \"free-paper\", which the paper on /a has"
+  | _ -> false

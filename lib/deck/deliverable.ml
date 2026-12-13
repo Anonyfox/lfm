@@ -543,6 +543,26 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
         in
         let by_lang = List.map (fun l -> (l, decks_of l)) langs in
         (* ── Where they go ── *)
+        (* Each language's listing images, painted once. *)
+        let painted = Hashtbl.create 4 in
+        let images_in lang =
+          match Hashtbl.find_opt painted lang with
+          | Some imgs -> imgs
+          | None ->
+              let mine = List.filter (fun (f : file) -> f.lang = lang) files in
+              let imgs =
+                match images ~lang ~name ~theme ~fonts ~papers mine with
+                | Ok imgs -> imgs
+                | Error why ->
+                    add
+                      (Rule.at Base_rules.internal concept_file
+                         ("lfm could not paint the listing images: " ^ why ^ ".")
+                         ~fix:fault);
+                    []
+              in
+              Hashtbl.replace painted lang imgs;
+              imgs
+        in
         let goods =
           let main = if List.mem i.lang langs then i.lang else List.hd langs in
           let mine = List.filter (fun (f : file) -> f.lang = main) files in
@@ -555,6 +575,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
               match files with
               | f :: _ -> Some { Lfm_deliver.Goods.image = f.prints.slide_shot; ratio = 16. /. 9. }
               | [] -> None)
+            ~images:(if i.pictured then images_in main else [])
             ~slides:slides_cfg by_lang zips
         in
         let distribution =
@@ -566,17 +587,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                   let mine = List.filter (fun (f : file) -> f.lang = lang) files in
                   let shown = List.map (fun (f : file) -> Start.deck f.deck) mine in
                   let facts = Sell.facts ~lang ~decks:shown ~families ~langs:[ lang ] in
-                  let images = images ~lang ~name ~theme ~fonts ~papers mine in
-                  let images =
-                    match images with
-                    | Ok imgs -> imgs
-                    | Error why ->
-                        add
-                          (Rule.at Base_rules.internal concept_file
-                             ("lfm could not paint the listing images: " ^ why ^ ".")
-                             ~fix:fault);
-                        []
-                  in
+                  let images = images_in lang in
                   let file, l =
                     Option.value
                       (List.assoc_opt (Lang_tag.primary lang) listings)

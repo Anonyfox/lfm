@@ -38,6 +38,16 @@ let offer c kind =
       | _ -> None)
 
 let in_shops c kind = string c [ "deliverables"; kind; "sell" ] = Some "shops"
+
+let pictured c kind =
+  in_shops c kind
+  || string c [ "deliverables"; "bundle"; "sell" ] = Some "shops"
+     &&
+     match get c [ "deliverables"; "bundle"; "units" ] with
+     | Some { Config.value = Array vs; _ } ->
+         List.exists (fun (v : Config.t) -> v.value = String kind) vs
+     | _ -> true
+
 let folder (c : t) kind = Filename.concat c.dir (Filename.concat "deliverables" kind)
 
 let exists c kind =
@@ -61,6 +71,7 @@ type input = {
   seller : string option;
   copy : Lfm_check.Page.copy option;
   today : Lfm_research.Day.t;
+  pictured : bool;
 }
 
 let input (c : t) kind =
@@ -76,6 +87,7 @@ let input (c : t) kind =
     seller = seller c;
     copy = c.copy;
     today = c.today;
+    pictured = pictured c kind;
   }
 
 let v ?config ?copy ?(taken = fun _ -> false) ?(today = Lfm_research.Day.today ()) ?base

@@ -19,12 +19,6 @@ type t = {
 (* How the PDF writer begins a PDF/UA-1 refusal (native/rust/src/pdf.rs): the template's to fix. *)
 let accessible = "the PDF is not accessible"
 
-(* Whether the printable sells where listing images are shown: in shops, or as part of a bundle. *)
-let sells_in_shops (cfg : Lfm_site.Config.t option) =
-  match Option.bind cfg (fun c -> Lfm_site.Config.get c [ "sell" ]) with
-  | Some { value = String ("shops" | "bundle"); _ } -> true
-  | _ -> false
-
 (* Listing images from the printed editions' page images. *)
 let listing_images ~file ~files ~lang ~dir (built : Build.t) pdfs =
   let first = List.hd built.editions in
@@ -334,7 +328,7 @@ let make_fresh ~par (i : Build.input) =
         (* Nothing is printed while anything would print wrong. *)
         if errors then { built; laid; pdfs = []; listing = []; findings }
         else
-          let listing = sells_in_shops i.config in
+          let listing = i.pictured in
           let pdfs, proven = print ~file ~files ~lang:i.lang ~seller:i.seller ~listing built in
           let images, painted =
             if listing && pdfs <> [] then
@@ -413,6 +407,10 @@ let%fixture make_with ?(space = false) ?look ?(copy = Lfm_check.Page.no_copy) ?(
             seller = None;
             rules = Option.map Lfm_site.Config.to_json (at [ "rules" ]);
             look;
+            pictured =
+              (match Option.bind cfg (fun c -> Lfm_site.Config.get c [ "sell" ]) with
+              | Some { value = String "shops"; _ } -> true
+              | _ -> false);
             copy;
           })
   in
@@ -825,6 +823,7 @@ let%test "an unchanged printable answers from memory; a changed file makes it ag
           seller = None;
           rules = None;
           look = None;
+          pictured = false;
           copy = Lfm_check.Page.no_copy;
         }
       in

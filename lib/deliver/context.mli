@@ -49,6 +49,9 @@ val offer : t -> string -> (int * string) option
 (** The price of the offer [deliverables.<kind>.offer] names, from the page's [offers]: minor units
     and currency. *)
 
+val pictured : t -> string -> bool
+(** Its listing images are shown: it sells in shops, or the page's bundle that holds it does. *)
+
 val in_shops : t -> string -> bool
 (** [deliverables.<kind>.sell] is ["shops"]. *)
 
@@ -74,6 +77,7 @@ type input = {
   seller : string option;
   copy : Lfm_check.Page.copy option;
   today : Lfm_research.Day.t;
+  pictured : bool;  (** {!pictured}: paint its listing images. *)
 }
 (** What a kind's checks and build read, the same record for every kind. *)
 

@@ -18,6 +18,8 @@ type deliverable = {
   folder : string option;
       (** Where its files land on publish: the download folder in the output, or its package in the
           distribution; [None] when it made none. *)
+  public : string option;
+      (** A freebie's address in the site, as its links write it: anyone may download from there. *)
   step : string option;
       (** Its own next step, when it has one: a book's next chapter, a shop listing to write. *)
   stores : bool;  (** It sells in shops or stores, not on its page: a book; [sell: shops]. *)

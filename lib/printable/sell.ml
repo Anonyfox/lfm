@@ -173,6 +173,7 @@ let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliv
           rules = Option.map Lfm_site.Config.to_json (Lfm_deliver.Context.get c [ "rules" ]);
           copy;
           look;
+          pictured = i.pictured;
         }
     in
     let sold =

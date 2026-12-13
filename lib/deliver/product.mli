@@ -31,6 +31,7 @@ type t = {
   sell : Settings.sell option;
   goods : Goods.t option;  (** What a buyer receives, however it sells: a bundle holds these. *)
   lang : string;  (** Its language. *)
+  folder_at : Lfm_base.Diagnostic.location;  (** Where its [path] is set, for findings. *)
 }
 
 val v :
@@ -58,6 +59,9 @@ val v :
 val folder : output:string -> distribution:string -> t -> string option
 (** Where its files are on disk once published: the download folder in the output folder [output],
     else its folder in the distribution folder [distribution]. *)
+
+val collisions : t list -> Lfm_base.Diagnostic.t list
+(** [deliver.path]: a product whose download or free folder another product already has. *)
 
 val leaks : t list -> (string * string) list -> Lfm_base.Diagnostic.t list
 (** [deliver.leak]: a page (its template, the bytes it ships) that names a product's download

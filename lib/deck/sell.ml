@@ -65,11 +65,11 @@ let linked ~slides by_lang =
         ds)
     (List.sort (fun (a, _) (b, _) -> compare a b) by_lang)
 
-let goods ~lang ~name ~seller ~version ~facts ~cover ~slides by_lang downloads =
+let goods ~lang ~name ~seller ~version ~facts ~cover ~images ~slides by_lang downloads =
   let w = Wording.for_lang lang in
   let name = if name = "" then w.download else name in
   let links = linked ~slides by_lang in
-  D.Goods.v ~name ~byline:seller ~version ~facts ~cover ~summary:(String.concat ". " facts)
+  D.Goods.v ~name ~byline:seller ~version ~facts ~cover ~images ~summary:(String.concat ". " facts)
     ~thanks:(if links = [] then "" else w.thanks_links)
     ~links:
       (List.map
@@ -230,7 +230,7 @@ let%test "the download page: copy links first, languages sorted, then a ZIP per 
       (D.Goods.sold ~lang:"en" ~path:"p"
          (goods ~lang:"en" ~name ~seller ~version:"" ~facts:[]
             ~cover:(fun () -> None)
-            ~slides (by_lang ()) downloads))
+            ~images:[] ~slides (by_lang ()) downloads))
   in
   let p = page ~name:"Kit" ~seller:"Fox & Co" ~slides:linked_slides in
   let pos sub = Option.value (Text.find p sub) ~default:max_int in

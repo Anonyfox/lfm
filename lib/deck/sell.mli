@@ -42,6 +42,7 @@ val goods :
   version:string ->
   facts:string list ->
   cover:(unit -> Lfm_deliver.Goods.cover option) ->
+  images:Lfm_deliver.Painted.image list ->
   slides:(string * string) list ->
   (string * Start.deck list) list ->
   download list ->

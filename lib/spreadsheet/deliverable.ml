@@ -477,11 +477,17 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                                    ~fix:"Report it to lfm with the workbook: this is lfm's fault.");
                               None))
                 in
-                let images = if sell <> Shops then [] else List.filter_map paint groups in
                 let main =
                   match List.assoc_opt (Lang_tag.primary i.lang) groups with
                   | Some _ -> Lang_tag.primary i.lang
                   | None -> ( match groups with (l, _) :: _ -> l | [] -> i.lang)
+                in
+                (* Every language's images in shops; in a bundle sold there, the main one's. *)
+                let images =
+                  if sell = Shops then List.filter_map paint groups
+                  else if i.pictured then
+                    List.filter_map paint (List.filter (fun (l, _) -> l = main) groups)
+                  else []
                 in
                 let goods =
                   let eds = Option.value ~default:[] (List.assoc_opt main groups) in

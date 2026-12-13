@@ -17,6 +17,7 @@ type input = {
   seller : string option;
   rules : Lfm_base.Json.t option;
   look : look option;
+  pictured : bool;
   copy : Lfm_check.Page.copy;
 }
 
@@ -463,6 +464,7 @@ let%fixture run ?(config = "{}") ?(files = []) ?max_bytes src =
           seller = None;
           rules = None;
           look = None;
+          pictured = false;
           copy = Lfm_check.Page.no_copy;
         })
 

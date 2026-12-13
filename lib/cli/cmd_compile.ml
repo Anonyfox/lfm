@@ -52,11 +52,13 @@ let run ~json (p : Args.parsed) =
             ( "deliverables",
               `List
                 (List.map
-                   (fun ({ kind; name; editions; folder; _ } : Lfm_compile.Build.deliverable) ->
+                   (fun ({ kind; name; editions; folder; public; _ } :
+                          Lfm_compile.Build.deliverable) ->
                      `Assoc
                        [
                          ("kind", `String kind);
                          ("name", `String name);
+                         ("public", match public with Some a -> `String a | None -> `Null);
                          ( "folder",
                            match folder with Some f -> `String (Render.relative f) | None -> `Null
                          );
@@ -71,6 +73,7 @@ let run ~json (p : Args.parsed) =
                                         | "spreadsheet" -> "formulas"
                                         | "document" -> "documents"
                                         | "deck" -> "slides"
+                                        | "bundle" -> "files"
                                         | _ -> "pages"),
                                         `Int n );
                                     ])
@@ -164,8 +167,8 @@ let run ~json (p : Args.parsed) =
   (* Each deliverable with its editions' pages: what the build made, findings or not. *)
   let made =
     List.map
-      (fun ({ kind; name; editions; folder; _ } : Lfm_compile.Build.deliverable) ->
-        Printf.sprintf "%s  %s%s%s" kind name
+      (fun ({ kind; name; editions; folder; public; _ } : Lfm_compile.Build.deliverable) ->
+        Printf.sprintf "%s  %s%s%s%s" kind name
           (match (kind, editions) with
           | "book", [ (_, written); (_, total) ] ->
               Printf.sprintf " · %d of %d chapters written" written total
@@ -176,6 +179,10 @@ let run ~json (p : Args.parsed) =
               Printf.sprintf " · %s · %s" (plural documents "document")
                 (String.concat ", " (List.map fst zips))
           | "paper", [ (pdf, pages) ] -> Printf.sprintf " · %s · %s" (plural pages "page") pdf
+          | "bundle", units ->
+              Printf.sprintf " · holds %s · %s"
+                (String.concat ", " (List.map fst units))
+                (plural (List.fold_left (fun n (_, k) -> n + k) 0 units) "file")
           | "deck", ((_, slides) :: _ as zips) ->
               Printf.sprintf " · %s · %s" (plural slides "slide")
                 (String.concat ", " (List.map fst zips))
@@ -184,6 +191,7 @@ let run ~json (p : Args.parsed) =
                 (List.map
                    (fun (label, pages) -> Printf.sprintf " · %s %s" label (plural pages "page"))
                    editions))
+          (match public with Some a -> " · free at " ^ a | None -> "")
           (match folder with Some f -> " · " ^ Render.relative f ^ "/" | None -> ""))
       s.deliverables
   in

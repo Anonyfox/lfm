@@ -624,6 +624,7 @@ let%fixture made ?(stores = true) ?(owner = []) ?step kind =
     page = "/";
     editions = [];
     folder = Some ("distribution/" ^ kind);
+    public = None;
     step;
     stores;
     owner;

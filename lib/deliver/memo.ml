@@ -14,6 +14,8 @@ let key ?(also = "") (i : Context.input) =
   Digest.string
     (Marshal.to_string
        ( i.dir,
+         i.page,
+         i.pictured,
          Option.map (fun c -> Json.to_string (Lfm_site.Config.to_json c)) i.config,
          i.config_file,
          i.offers,

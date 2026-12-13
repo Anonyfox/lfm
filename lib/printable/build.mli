@@ -29,6 +29,7 @@ type input = {
       (** The page's [rules]: its levels apply to the printable's findings as to the page's. *)
   look : look option;
       (** The page concept's look, once the page has a concept: the printable holds to it. *)
+  pictured : bool;  (** Its listing images are shown: in shops, or in a bundle sold there. *)
   copy : Lfm_check.Page.copy;
       (** The page's copy policy ([copyAllow], [copyBans]): the copy rules hold the printable's
           prose to it as they hold the page's. *)

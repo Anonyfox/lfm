@@ -12,6 +12,7 @@ type deliverable = {
   page : string;
   editions : (string * int) list;
   folder : string option;
+  public : string option;
   step : string option;
   stores : bool;
   owner : string list;
@@ -633,6 +634,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
             folder =
               Lfm_deliver.Product.folder ~output:(output_dir project)
                 ~distribution:(distribution_dir project) t;
+            public = Option.map (fun (p : Lfm_deliver.Product.public) -> p.address) t.public;
             step = t.step;
             stores = t.stores;
             owner = t.owner;
@@ -657,6 +659,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           render_warnings;
           List.concat_map (fun (t : Lfm_deliver.Product.t) -> t.findings) products;
           !unsold;
+          Lfm_deliver.Product.collisions products;
           link_findings;
           repairs;
           compaction;
