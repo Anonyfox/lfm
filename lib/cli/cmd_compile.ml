@@ -64,8 +64,13 @@ let run ~json (p : Args.parsed) =
                          ( "editions",
                            `List
                              (List.map
-                                (fun (label, pages) ->
-                                  `Assoc [ ("label", `String label); ("pages", `Int pages) ])
+                                (fun (label, n) ->
+                                  `Assoc
+                                    [
+                                      ("label", `String label);
+                                      ( (if kind = "spreadsheet" then "formulas" else "pages"),
+                                        `Int n );
+                                    ])
                                 editions) );
                        ])
                    s.deliverables) );
@@ -161,6 +166,9 @@ let run ~json (p : Args.parsed) =
           (match (kind, editions) with
           | "book", [ (_, written); (_, total) ] ->
               Printf.sprintf " · %d of %d chapters written" written total
+          | "spreadsheet", ((_, formulas) :: _ as files) ->
+              Printf.sprintf " · %s · %s" (plural formulas "formula")
+                (String.concat ", " (List.map fst files))
           | _ ->
               String.concat ""
                 (List.map
