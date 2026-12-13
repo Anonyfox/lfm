@@ -153,5 +153,6 @@ hedges, no disclaimers in slides, notes or listings). Go's trademark list stays.
 2. `lib/deck`: `Plan`, `Source` and the slide model, `Design` (sizes, boxes), `Slide_html` and fit,
    `Pptx` with EOT, `Package_check`, `Checks`, `Deck_rules`.
 3. Prints, `Wording`, `Start`, `Pictures`, `Sell`, `Deliverable`; compile; `lfm-deck` skill.
-4. Bench: two decks of 20 slides in two languages, prints included, under 250 ms.
+4. Bench: Go's briefing in two languages, 61 pages printed and proven, under 1000 ms (a proven page
+   costs what the binder's do; every print of every deck runs as one list of jobs).
 5. Unsupervised Codex trials from `lfm init`, fixed until clean.

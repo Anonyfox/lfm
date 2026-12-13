@@ -528,25 +528,52 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
         let embedded = Pptx.embed fonts ~families in
         let ctx = { Slide_html.design; fonts; pictures } in
         let seller = Option.value i.seller ~default:"" in
-        let built =
+        (* Each deck laid out, written and checked on its own domain; then every print of every
+           deck as one list of jobs, so a deck's slides, notes and quiz sheets print side by side. *)
+        let laid =
           Lfm_par.map ~heavy:true par
             (fun (d : Source.t) ->
               let ps = List.assoc d.lang papers in
               match Fit.layout ctx ~papers:ps ~lang:d.lang d.slides with
               | Error why -> (d, Error ("lfm could not lay it out: " ^ why))
-              | Ok geometry -> (
+              | Ok geometry ->
                   let pptx =
                     Pptx.write ~ctx ~embedded ~geometry ~paper:(List.hd ps) ~lang:d.lang
                       ~title:d.title ~product:name ~seller d.slides
                   in
-                  let problems = Pptx.check ~rule:R.package ~file:d.file pptx in
-                  match
-                    Prints.make ctx ~dir:i.dir ~lang:d.lang ~title:d.title ~author:seller ~papers:ps
-                      d.slides
-                  with
-                  | Error why -> (d, Error ("lfm could not print it: " ^ why))
-                  | Ok prints -> (d, Ok (geometry, pptx, problems, prints))))
+                  (d, Ok (geometry, pptx, Pptx.check ~rule:R.package ~file:d.file pptx)))
             decks
+        in
+        let printed =
+          Prints.make_all ~par ctx
+            (List.filter_map
+               (fun ((d : Source.t), r) ->
+                 match r with
+                 | Ok _ ->
+                     Some
+                       ( d,
+                         {
+                           Prints.dir = i.dir;
+                           lang = d.lang;
+                           title = d.title;
+                           author = seller;
+                           papers = List.assoc d.lang papers;
+                           shown = d.slides;
+                         } )
+                 | Error _ -> None)
+               laid)
+        in
+        let built =
+          List.map
+            (fun ((d : Source.t), r) ->
+              match r with
+              | Error why -> (d, Error why)
+              | Ok (geometry, pptx, problems) -> (
+                  match List.assq_opt d printed with
+                  | Some (Ok prints) -> (d, Ok (geometry, pptx, problems, prints))
+                  | Some (Error why) -> (d, Error ("lfm could not print it: " ^ why))
+                  | None -> (d, Error "lfm could not print it")))
+            laid
         in
         let line_of (d : Source.t) n =
           match List.find_opt (fun (s : Slide.t) -> s.n = n) d.slides with

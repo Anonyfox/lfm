@@ -346,6 +346,32 @@ let docs =
   Out_channel.with_open_bin (Filename.concat dir "page.html") (fun oc -> output_string oc page_html);
   dir
 
+(* A set of slide decks (rewrite/deck.md 11): Go's briefing fixture, an 11-slide fire safety briefing
+   with notes and a quiz in English (notes and quiz on US Letter and A4) and German (A4). Each compile
+   lays every deck out, writes and validates both .pptx files, and prints and proves 61 pages: slides,
+   notes per paper, quiz sheets. Sold on its page, so no listing images are painted. *)
+let decks =
+  let dir = temp "decks" in
+  let src = "../lib/deck/testdata/briefing" in
+  let rec copy rel =
+    let from = Filename.concat src rel and into = Filename.concat (Filename.concat dir "deliverables/deck") rel in
+    if Sys.is_directory from then (
+      if not (Sys.file_exists into) then Sys.mkdir into 0o755;
+      Array.iter (fun n -> copy (Filename.concat rel n)) (Sys.readdir from))
+    else
+      Out_channel.with_open_bin into (fun oc ->
+          output_string oc (In_channel.with_open_bin from In_channel.input_all))
+  in
+  Sys.mkdir dir 0o755;
+  Sys.mkdir (Filename.concat dir "deliverables") 0o755;
+  Sys.mkdir (Filename.concat dir "deliverables/deck") 0o755;
+  Array.iter copy (Sys.readdir src);
+  Out_channel.with_open_bin (Filename.concat dir "lfm.json") (fun oc ->
+      output_string oc
+        {|{"title":"Fire Safety Briefing","description":"A yearly fire safety briefing with notes and a quiz.","language":"en","url":"https://example.dev/","seller":{"name":"Riverside Allotment Society"},"deliverables":{"deck":{"path":"m4k8qz2vbx7kw9rn3hcd","version":"1"}}}|});
+  Out_channel.with_open_bin (Filename.concat dir "page.html") (fun oc -> output_string oc page_html);
+  dir
+
 (* Cold, as C1 measures: no persistent cache and no previous output before each run. *)
 let cold dir out () =
   rm_rf (Filename.concat dir ".lfm");
@@ -392,6 +418,12 @@ let budgets =
       [ "compile"; docs ],
       250.,
       cold docs "output" );
+    (* rewrite/deck.md 11: printing and proving a page costs what the binder's do (about 6 ms on one
+       core); 61 pages on every core, two .pptx files and two layouts. *)
+    ( "compile two decks of 11 slides, printed and proven",
+      [ "compile"; decks ],
+      1000.,
+      cold decks "output" );
   ]
 
 (* One measurement: warm-up runs, then the median of many, each after [before] (outside the time). *)
@@ -420,7 +452,7 @@ let () =
       if keep then Printf.printf "  site kept at %s\n%!" site150
       else
         List.iter rm_rf
-          [ site150; page1; binder; book_writing; guide_writing; book_whole; sheet; docs ]);
+          [ site150; page1; binder; book_writing; guide_writing; book_whole; sheet; docs; decks ]);
   (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
      in the log next to the numbers it inflates. *)
   let floor = measure "/usr/bin/true" [] in

@@ -178,63 +178,109 @@ let fixed ?preview_scale ~lang ~title ~author ~size ~previews html =
 
 let shot previews = match previews with (0, jpeg) :: _ -> jpeg | _ -> ""
 
-let make c ~dir ~lang ~title ~author ~papers slides =
-  let* slides_pdf, sp =
-    fixed ~preview_scale:1.5 ~lang ~title ~author ~size:(Design.width, Design.height)
-      ~previews:[ 0 ]
-      (slides_html c ~lang ~title slides)
-  in
-  let* notes =
-    List.fold_left
-      (fun acc (paper : Paper.t) ->
+type deck = {
+  dir : string;
+  lang : string;
+  title : string;
+  author : string;
+  papers : Paper.t list;
+  shown : Slide.t list;
+}
+
+(* One print of one deck: what [make_all] spreads over the cores, every deck's at once. *)
+type job = Slides | Notes of Paper.t | Quiz of Paper.t * string
+
+type made =
+  | Slides_pdf of pdf * (int * string) list
+  | Notes_pdf of Paper.t * pdf * (int * string) list
+  | Quiz_pdf of Paper.t * pdf
+
+let jobs c (d : deck) =
+  (Slides :: List.map (fun p -> Notes p) d.papers)
+  @
+  match quiz_html c ~lang:d.lang ~title:d.title d.shown with
+  | None -> []
+  | Some html -> List.map (fun p -> Quiz (p, html)) d.papers
+
+let run c (d : deck) ~first job =
+  match job with
+  | Slides ->
+      let* pdf, sp =
+        fixed ~preview_scale:1.5 ~lang:d.lang ~title:d.title ~author:d.author
+          ~size:(Design.width, Design.height) ~previews:[ 0 ]
+          (slides_html c ~lang:d.lang ~title:d.title d.shown)
+      in
+      Ok (Slides_pdf (pdf, sp))
+  | Notes paper ->
+      let page = Design.notes_page paper in
+      let* pdf, previews =
+        fixed ~lang:d.lang
+          ~title:(d.title ^ " - Notes (" ^ paper.label ^ ")")
+          ~author:d.author ~size:(page.page_w, page.page_h)
+          ~previews:(if first then [ 0 ] else [])
+          (notes_html c paper ~lang:d.lang ~title:d.title d.shown)
+      in
+      Ok (Notes_pdf (paper, pdf, previews))
+  | Quiz (paper, html) ->
+      let w = pt_of_mm paper.width_mm and h = pt_of_mm paper.height_mm in
+      let* (book : P.book) =
+        P.book ~html ~base:d.dir ~lang:d.lang
+          ~title:(d.title ^ " - Quiz (" ^ paper.label ^ ")")
+          ~author:d.author ~size:(w, h)
+          ~margins:
+            {
+              top = pt_of_mm 20.;
+              bottom = pt_of_mm 22.;
+              inner = pt_of_mm 20.;
+              outer = pt_of_mm 20.;
+            }
+          ~profile:`Screen ~numbers:false ()
+      in
+      Ok
+        (Quiz_pdf
+           (paper, { bytes = book.pdf; pages = book.pages; width = w; height = h; scale = 1. }))
+
+let assemble results =
+  let* made =
+    List.fold_right
+      (fun r acc ->
         let* acc = acc in
-        let page = Design.notes_page paper in
-        let* pdf, previews =
-          fixed ~lang
-            ~title:(title ^ " - Notes (" ^ paper.label ^ ")")
-            ~author ~size:(page.page_w, page.page_h)
-            ~previews:(if acc = [] then [ 0 ] else [])
-            (notes_html c paper ~lang ~title slides)
-        in
-        Ok ((paper, pdf, previews) :: acc))
-      (Ok []) papers
+        let* m = r in
+        Ok (m :: acc))
+      results (Ok [])
   in
-  let notes = List.rev notes in
-  let* quiz =
-    match quiz_html c ~lang ~title slides with
-    | None -> Ok []
-    | Some html ->
-        List.fold_left
-          (fun acc (paper : Paper.t) ->
-            let* acc = acc in
-            let w = pt_of_mm paper.width_mm and h = pt_of_mm paper.height_mm in
-            let* (book : P.book) =
-              P.book ~html ~base:dir ~lang
-                ~title:(title ^ " - Quiz (" ^ paper.label ^ ")")
-                ~author ~size:(w, h)
-                ~margins:
-                  {
-                    top = pt_of_mm 20.;
-                    bottom = pt_of_mm 22.;
-                    inner = pt_of_mm 20.;
-                    outer = pt_of_mm 20.;
-                  }
-                ~profile:`Screen ~numbers:false ()
-            in
-            Ok
-              ((paper, { bytes = book.pdf; pages = book.pages; width = w; height = h; scale = 1. })
-              :: acc))
-          (Ok []) papers
-        |> Result.map List.rev
+  match List.find_map (function Slides_pdf (p, sp) -> Some (p, sp) | _ -> None) made with
+  | None -> Error "the slides were not printed"
+  | Some (slides, sp) ->
+      let notes =
+        List.filter_map (function Notes_pdf (p, pdf, pv) -> Some (p, pdf, pv) | _ -> None) made
+      in
+      Ok
+        {
+          slides;
+          notes = List.map (fun (p, pdf, _) -> (p, pdf)) notes;
+          quiz = List.filter_map (function Quiz_pdf (p, pdf) -> Some (p, pdf) | _ -> None) made;
+          slide_shot = shot sp;
+          notes_shot = (match notes with (_, _, pv) :: _ -> shot pv | [] -> "");
+        }
+
+let make_all ?(par = Lfm_par.sequential) c decks =
+  let all =
+    List.concat_map
+      (fun (k, d) ->
+        List.mapi (fun i j -> (k, d, (match j with Notes _ -> i = 1 | _ -> false), j)) (jobs c d))
+      decks
   in
-  Ok
-    {
-      slides = slides_pdf;
-      notes = List.map (fun (p, pdf, _) -> (p, pdf)) notes;
-      quiz;
-      slide_shot = shot sp;
-      notes_shot = (match notes with (_, _, pv) :: _ -> shot pv | [] -> "");
-    }
+  let done_ = Lfm_par.map ~heavy:true par (fun (k, d, first, j) -> (k, run c d ~first j)) all in
+  List.map
+    (fun (k, _) ->
+      (k, assemble (List.filter_map (fun (k', r) -> if k' == k then Some r else None) done_)))
+    decks
+
+let make c ~dir ~lang ~title ~author ~papers slides =
+  match make_all c [ ((), { dir; lang; title; author; papers; shown = slides }) ] with
+  | [ (_, r) ] -> r
+  | _ -> Error "the prints answered another number of decks"
 
 (* ── Inspection ── *)
 

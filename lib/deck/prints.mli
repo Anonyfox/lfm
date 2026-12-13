@@ -50,6 +50,20 @@ val make :
 (** Every print of a deck in one language; [papers] those of the language, at least one. [dir] is
     the deck's folder, the base the quiz sheet resolves against. *)
 
+type deck = {
+  dir : string;  (** The deck's folder, the base the quiz sheet resolves against. *)
+  lang : string;
+  title : string;
+  author : string;
+  papers : Lfm_office.Paper.t list;  (** The language's, at least one. *)
+  shown : Slide.t list;  (** The deck's slides. *)
+}
+
+val make_all :
+  ?par:Lfm_par.t -> Slide_html.ctx -> ('k * deck) list -> ('k * (t, string) result) list
+(** Every print of every deck (slides, notes per paper, quiz per paper) spread over [par]'s domains
+    as one list of jobs, each deck's assembled after; keys compared physically. *)
+
 val problems : t -> slides:int -> string list
 (** Go's inspection of the PDFs, as [deck.layout] messages: a print with another page count than
     slides, slides not 16:9, a notes or quiz print not on its paper, a print shrunk to fit. *)

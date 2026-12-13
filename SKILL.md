@@ -36,10 +36,10 @@ stop: a page made without lfm is not this skill.
 ## 3. Install the process skills
 
 Run `lfm skills install` in the project. It installs `lfm-research`, `lfm-design`, `lfm-implementation`
-and `lfm-site`, and `lfm-printable`, `lfm-book`, `lfm-spreadsheet` and `lfm-document` for a page that sells one, where your agent
+and `lfm-site`, and `lfm-printable`, `lfm-book`, `lfm-spreadsheet`, `lfm-document` and `lfm-deck` for a page that sells one, where your agent
 loads skills, says where, and hooks the agent you run in. If they do not appear in this session, read each one when
 its phase starts with `lfm skills research`, `lfm skills design`, `lfm skills implementation`,
-`lfm skills site`, `lfm skills printable`, `lfm skills book`, `lfm skills spreadsheet` and `lfm skills document`: they match the installed
+`lfm skills site`, `lfm skills printable`, `lfm skills book`, `lfm skills spreadsheet`, `lfm skills document` and `lfm skills deck`: they match the installed
 binary exactly. After upgrading
 lfm, run `lfm skills install` again.
 
@@ -61,7 +61,10 @@ its report ends with the same `next` line. Do that step, and repeat until it say
    (`lfm-spreadsheet`); the same compile computes every formula and builds the Excel files, the
    start guide and the shop packages. Editable documents (letters, invoices, minutes, contracts,
    kits) are written in Markdown in `deliverables/document/` (`lfm-document`); the same compile
-   writes the Word files, prints and checks them, and builds one ZIP per edition.
+   writes the Word files, prints and checks them, and builds one ZIP per edition. Slide decks
+   (trainings, workshops, quizzes) are written in Markdown in `deliverables/deck/` (`lfm-deck`); the
+   same compile writes the PowerPoint files, fits and prints every slide and its notes, and builds one
+   ZIP per language.
 4. **deploy**: upload `output/` (a site's `_output/`) as it is. lfm does not host pages; ask the user
    where it goes.
 

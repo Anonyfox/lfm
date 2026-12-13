@@ -101,6 +101,10 @@ let data ~version =
     (".Document.Listing", Lfm_document.Deliverable.folder ^ "/" ^ Lfm_deliver.Shop_listing.file);
     ( ".Document.Papers",
       String.concat ", " (List.map (fun (p : Lfm_office.Paper.t) -> p.key) Lfm_office.Paper.all) );
+    (".Deck.Dir", Lfm_deck.Deliverable.folder);
+    (".Deck.Concept", Lfm_deck.Deliverable.folder ^ "/concept.md");
+    (".Deck.Fonts", Lfm_deck.Deliverable.folder ^ "/" ^ Lfm_office.Fonts.folder);
+    (".Deck.Listing", Lfm_deck.Deliverable.folder ^ "/" ^ Lfm_deliver.Shop_listing.file);
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);
     (".Listing.File", Lfm_deliver.Shop_listing.file);
     (".Listing.MaxTitle", string_of_int Lfm_deliver.Shop_listing.max_title);

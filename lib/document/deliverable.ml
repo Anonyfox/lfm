@@ -788,3 +788,27 @@ let%test
             Rule_id.to_string d.rule = "document.source"
             || Rule_id.to_string d.rule = "document.concept")
           t.findings)
+
+let%test
+    "a picture in a document is read, sized and written into its .docx [budget 1500ms: six \
+     documents written, checked and printed]" =
+  let png = Option.get (Fs.read "../deck/testdata/briefing/images/escape-plan.png") in
+  let edit rel s =
+    if rel = "en/invoice.md" then s ^ "\n![The plot map](images/plan.png \"40mm\")\n" else s
+  in
+  let t = run ~edit ~extra:[ ("images/plan.png", png) ] "club" in
+  let source =
+    List.filter (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "document.source") t.findings
+  in
+  source = []
+  && List.exists
+       (fun (f : file) ->
+         f.doc.key = "invoice"
+         &&
+         match Zip.read f.docx with
+         | Ok hs ->
+             List.exists
+               (fun (h : Zip.header) -> String.starts_with ~prefix:"word/media/" h.name)
+               hs
+         | Error _ -> false)
+       t.files

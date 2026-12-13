@@ -70,6 +70,7 @@ let run ~json (p : Args.parsed) =
                                       ( (match kind with
                                         | "spreadsheet" -> "formulas"
                                         | "document" -> "documents"
+                                        | "deck" -> "slides"
                                         | _ -> "pages"),
                                         `Int n );
                                     ])
@@ -173,6 +174,9 @@ let run ~json (p : Args.parsed) =
                 (String.concat ", " (List.map fst files))
           | "document", ((_, documents) :: _ as zips) ->
               Printf.sprintf " · %s · %s" (plural documents "document")
+                (String.concat ", " (List.map fst zips))
+          | "deck", ((_, slides) :: _ as zips) ->
+              Printf.sprintf " · %s · %s" (plural slides "slide")
                 (String.concat ", " (List.map fst zips))
           | _ ->
               String.concat ""

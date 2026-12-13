@@ -22,6 +22,7 @@
   (backend fennec_hunt_runner)
   (deps
    (glob_files_rec testdata/**)
-   (glob_files ../book/data/fonts/*.bin)))
+   (glob_files ../book/data/fonts/*.bin)
+   (glob_files ../deck/testdata/briefing/images/*)))
  (preprocess
   (pps fennec_hunt_ppx)))

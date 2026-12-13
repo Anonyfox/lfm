@@ -29,9 +29,12 @@ let load ~dir ~shown wanted =
     match
       Lfm_native.Image.probe (List.map (fun (src, _) -> (src, Filename.concat dir src)) read)
     with
-    | Ok r -> r
-    | Error _ -> []
+    | Ok r -> Ok r
+    | Error e -> Error e
   in
+  (* No answer at all is lfm's fault, said as such, never "not a PNG or JPEG". *)
+  let unprobed = match probed with Error e -> Some e | Ok _ -> None in
+  let probed = match probed with Ok r -> r | Error _ -> [] in
   List.iter
     (fun (src, r) ->
       match r with
@@ -52,7 +55,10 @@ let load ~dir ~shown wanted =
       if (not (Hashtbl.mem table src)) && not (Hashtbl.mem seen (line, src)) then (
         Hashtbl.replace seen (line, src) ();
         let message, fix =
-          if List.mem_assoc src read then
+          if unprobed <> None && List.mem_assoc src read then
+            ( Printf.sprintf "lfm could not read the picture %s: %s." src (Option.get unprobed),
+              "Report it to lfm with the picture: this is lfm's fault." )
+          else if List.mem_assoc src read then
             ( Printf.sprintf "Image %s is not a PNG or JPEG." src,
               "Every app shows PNG and JPEG; convert it." )
           else
