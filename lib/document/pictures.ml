@@ -1,21 +1,11 @@
 module T = Lfm_office.Theme
+open Lfm_deliver.Painted.Frame
 
-type image = { name : string; jpeg : string }
+type image = Lfm_deliver.Painted.image = { name : string; jpeg : string }
 type shot = { title : string; jpeg : string; ratio : float }
 type plan = { file : string; html : string; files : Lfm_native.Style.file list }
 
-let width = 1500
-let height = 1125
-let scale = 2.
-let max_images = 20
-let max_bytes = Lfm_deliver.Shops.image_bytes
-let base = "https://lfm.invalid/"
 let esc = Lfm_html.Html.escape_text
-
-(* A check mark drawn, not typed: a Look's faces rarely have ✓, and a character they lack would be
-   drawn from the machine's fonts, so the image would differ from one machine to the next. *)
-let tick =
-  {|<svg class="tick" viewBox="0 0 24 24" width="26" height="26"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#1F7A4D" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>|}
 
 let doc ~faces ~family (t : T.t) body =
   Printf.sprintf
@@ -33,16 +23,6 @@ body{display:flex;align-items:center;justify-content:center;font:600 28px/1.3 %s
 </style></head><body>%s</body></html>|}
     faces width height family t.ink (T.tint t.accent 0.86) body
 
-(* The thumbnail's headline: the product's name as large as a line holds it, from 88 px down to
-   56 px, then more lines; its height from its length alone, so the page below takes the rest. *)
-let headline ~avg name =
-  let chars = float_of_int (max 1 (Lfm_base.Utf8.length name)) in
-  let size = Float.max 56. (Float.min 88. (1380. /. (avg *. chars))) in
-  let lines = Float.max 1. (Float.ceil ((size *. avg *. chars /. 1380.) -. 1e-6)) in
-  (int_of_float size, int_of_float (Float.ceil (lines *. size *. 1.12)))
-
-let hex s = Digest.to_hex (Digest.string s)
-
 let plan ~lang ~name ~theme:(t : T.t) ~fonts ~editions shots =
   match shots with
   | [] -> []
@@ -57,7 +37,7 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~editions shots =
         else "\"" ^ String.concat "" (String.split_on_char '"' t.heading) ^ "\",sans-serif"
       in
       let doc = doc ~faces ~family t in
-      let url (s : shot) = "pages/" ^ hex s.jpeg ^ ".jpg" in
+      let url (s : shot) = page_url s.jpeg in
       let page (s : shot) h =
         Printf.sprintf {|<img class="page" src="%s" alt="" style="height:%.0fpx;width:%.0fpx">|}
           (url s) h (h /. s.ratio)
@@ -138,14 +118,9 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~editions shots =
 
 (* ── Painting: each page once, kept by its content (Lfm_deliver.Painted) ── *)
 
-let painted = Lfm_deliver.Painted.painted
-
 let paint plans =
   let files = List.sort_uniq compare (List.concat_map (fun (p : plan) -> p.files) plans) in
-  Result.map
-    (List.map (fun (name, jpeg) -> { name; jpeg }))
-    (Lfm_deliver.Painted.paint ~limit:max_bytes ~files ~base ~width ~height ~scale
-       (List.map (fun (p : plan) -> (p.file, p.html)) plans))
+  Lfm_deliver.Painted.listing ~files (List.map (fun (p : plan) -> (p.file, p.html)) plans)
 
 (* ── Tests ── *)
 
@@ -255,9 +230,9 @@ let%test
             plan ~lang:"en" ~name:"Allotment Society Kit" ~theme:(theme ()) ~fonts:(fonts ())
               ~editions:(editions ()) shots
           in
-          let before = painted () in
+          let before = Lfm_deliver.Painted.painted () in
           let a = paint ps and b = paint ps in
-          let once = painted () - before in
+          let once = Lfm_deliver.Painted.painted () - before in
           Lfm_deliver.Painted.forget ();
           match (a, b, paint ps) with
           | Ok a, Ok b, Ok c ->
@@ -270,7 +245,8 @@ let%test
               List.length a = 4
               && List.for_all
                    (fun (im : image) ->
-                     jpeg_size im.jpeg = Some (3000, 2250) && String.length im.jpeg <= max_bytes)
+                     jpeg_size im.jpeg = Some (3000, 2250)
+                     && String.length im.jpeg <= Lfm_deliver.Shops.image_bytes)
                    a
               && once = 4
               && List.map (fun (im : image) -> im.jpeg) a = List.map (fun (im : image) -> im.jpeg) b

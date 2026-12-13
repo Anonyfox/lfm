@@ -1,18 +1,8 @@
 module L = Layout
+open Lfm_deliver.Painted.Frame
 
-type image = { name : string; jpeg : string }
+type image = Lfm_deliver.Painted.image = { name : string; jpeg : string }
 type plan = { file : string; html : string }
-
-let width = 1500
-let height = 1125
-let scale = 2.
-let max_images = 20
-let max_bytes = Lfm_deliver.Shops.image_bytes
-
-(* A check mark drawn, not typed: lfm's faces have no ✓, and a character they lack would be drawn
-   from the machine's fonts, so the image would differ from one machine to the next. *)
-let tick =
-  {|<svg class="tick" viewBox="0 0 24 24" width="26" height="26"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#1F7A4D" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>|}
 
 let esc = Lfm_html.Html.escape_text
 
@@ -229,15 +219,8 @@ let plan ?cover:key ~title ~palette:pal ~formulas ~editions (f : Fill.t) =
 
 (* ── Painting: each page once, kept by its content (Lfm_deliver.Painted) ── *)
 
-let painted = Lfm_deliver.Painted.painted
-let base = "https://lfm.invalid/"
-
 let paint plans =
-  Result.map
-    (List.map (fun (name, jpeg) -> { name; jpeg }))
-    (Lfm_deliver.Painted.paint ~limit:max_bytes ~files:(Face.files ~base) ~base ~width ~height
-       ~scale
-       (List.map (fun p -> (p.file, p.html)) plans))
+  Lfm_deliver.Painted.listing ~files:(Face.files ~base) (List.map (fun p -> (p.file, p.html)) plans)
 
 (* ── Tests ── *)
 
@@ -380,10 +363,10 @@ let%test
     "every image is 3000 × 2250 and under the byte limit; the same plans paint once per process \
      and give the same bytes [budget 1500ms: seven 3000 × 2250 images laid out and painted twice]" =
   let ps = plans () in
-  let before = painted () in
+  let before = Lfm_deliver.Painted.painted () in
   let first = paint ps in
   let again = paint ps in
-  let once = painted () - before in
+  let once = Lfm_deliver.Painted.painted () - before in
   Lfm_deliver.Painted.forget ();
   match (first, again, paint ps) with
   | Ok a, Ok b, Ok c ->
@@ -392,10 +375,12 @@ let%test
           List.iter (fun i -> Lfm_base.Fs.write_atomic (Filename.concat d i.name) i.jpeg) a);
       List.length a = 7
       && List.for_all
-           (fun i -> jpeg_size i.jpeg = Some (3000, 2250) && String.length i.jpeg <= max_bytes)
+           (fun i ->
+             jpeg_size i.jpeg = Some (3000, 2250)
+             && String.length i.jpeg <= Lfm_deliver.Shops.image_bytes)
            a
       && once = 7
-      && painted () - before = 14
+      && Lfm_deliver.Painted.painted () - before = 14
       && List.map (fun i -> i.jpeg) a = List.map (fun i -> i.jpeg) b
       && List.map (fun i -> i.jpeg) a = List.map (fun i -> i.jpeg) c
   | Error e, _, _ | _, Error e, _ | _, _, Error e ->

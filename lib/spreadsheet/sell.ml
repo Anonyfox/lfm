@@ -224,7 +224,8 @@ let%test "a file or image a shop refuses is a deliver.shops warning" =
     package ~file:"listing.md"
       ~slug:(fun _ -> "b")
       ~name:"Budget" ~listing:None ~facts:[] ~sheets:[]
-      ~images:[ { Pictures.name = "01.jpg"; jpeg = String.make (Pictures.max_bytes + 1) 'j' } ]
+      ~images:
+        [ { Pictures.name = "01.jpg"; jpeg = String.make (Lfm_deliver.Shops.image_bytes + 1) 'j' } ]
       [ List.hd editions ]
       [ { name = "b-en.xlsx"; edition = List.hd editions; kind = Blank; bytes = big } ]
   in

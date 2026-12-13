@@ -3,7 +3,7 @@
     them: the cover; everything included (up to 12 parts); a page or two of each part; the papers at
     true scale. Painted from the edition's own pages, captions in the printable's own font. *)
 
-type image = { name : string; jpeg : string }
+type image = Lfm_deliver.Painted.image = { name : string; jpeg : string }
 
 val shown : Build.edition -> int list
 (** The pages (from 0) the images show, of the first edition: the cover, and the first two pages of
@@ -22,6 +22,3 @@ val make :
 val preview_scale : page_height:float -> float
 (** Device pixels per CSS pixel a page's image needs for the images to show it sharp: a page
     [page_height] CSS pixels tall shown at most as tall as the cover. *)
-
-val max_images : int
-(** Etsy's limit, the strictest of the shops': 20. *)

@@ -3,11 +3,11 @@
     documents, since Etsy wants previews that show the real item. In the order shops show them: the
     first document under the product's name (the thumbnail), every document together, each further
     document, and what the set works with. Captions in the listing's language, set in the Look's
-    heading face on its accent's tint. Each image is at most {!max_bytes}. Images are kept by their
-    content ({!Lfm_deliver.Painted}), in memory and in the project's [.lfm/listing], so an unchanged
-    page is never painted twice. *)
+    heading face on its accent's tint. Each image is at most 1 MB ({!Lfm_deliver.Painted.listing}).
+    Images are kept by their content ({!Lfm_deliver.Painted}), in memory and in the project's
+    [.lfm/listing], so an unchanged page is never painted twice. *)
 
-type image = { name : string; jpeg : string }
+type image = Lfm_deliver.Painted.image = { name : string; jpeg : string }
 
 type shot = {
   title : string;  (** The document's title. *)
@@ -17,15 +17,6 @@ type shot = {
 
 type plan = { file : string; html : string; files : Lfm_native.Style.file list }
 (** An image to paint: its file name, its page and what the page loads (the shots, the faces). *)
-
-val width : int
-val height : int
-
-val max_images : int
-(** Etsy's 20, the most a shop shows. *)
-
-val max_bytes : int
-(** 1 MiB: what shops take without shrinking. *)
 
 val plan :
   lang:string ->
@@ -42,6 +33,3 @@ val plan :
 
 val paint : plan list -> (image list, string) result
 (** Every plan painted, those painted before taken as they are. *)
-
-val painted : unit -> int
-(** Images painted (not taken from a store) by this process so far: for tests and measurement. *)

@@ -2,24 +2,14 @@
     the density) laid out from the real computed cells of the first edition's filled example by
     lfm's own engine, since Etsy wants previews that show the real file. In the order shops show
     them: the strongest view in an app window under the product's name (the thumbnail), every tab
-    together, each other tab, and what it works with. Each image is at most {!max_bytes}: its JPEG
-    quality steps down from 90 to fit. Images are kept by their content in this process, so an
-    unchanged sheet is never painted twice. *)
+    together, each other tab, and what it works with. Each image is at most 1 MB
+    ({!Lfm_deliver.Painted.listing}): its JPEG quality steps down from 90 to fit. Images are kept by
+    their content in this process, so an unchanged sheet is never painted twice. *)
 
-type image = { name : string; jpeg : string }
+type image = Lfm_deliver.Painted.image = { name : string; jpeg : string }
 
 type plan = { file : string; html : string }
 (** An image to paint: its file name and its page. *)
-
-val width : int
-val height : int
-val scale : float
-
-val max_images : int
-(** Etsy's 20, the most a shop shows. *)
-
-val max_bytes : int
-(** 1 MiB: what shops take without shrinking. *)
 
 val plan :
   ?cover:string ->
@@ -38,6 +28,3 @@ val plan :
 
 val paint : plan list -> (image list, string) result
 (** Every plan painted, those painted before in this process taken from memory. *)
-
-val painted : unit -> int
-(** Images painted (not taken from memory) by this process so far: for tests and measurement. *)

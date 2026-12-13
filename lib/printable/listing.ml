@@ -1,12 +1,8 @@
-type image = { name : string; jpeg : string }
+open Lfm_deliver.Painted.Frame
 
-let max_images = 20
-let width = 1500
-let height = 1125
+type image = Lfm_deliver.Painted.image = { name : string; jpeg : string }
 
-(* Device pixels per CSS pixel the images are painted at, and the tallest a page shows in them (the
-   cover): what a page's image needs, and no more. *)
-let scale = 2.
+(* The tallest a page shows in the images (the cover): what a page's image needs, and no more. *)
 let tallest = 1000.
 let preview_scale ~page_height = scale *. tallest /. page_height
 
@@ -160,8 +156,4 @@ let make ~lang ~css ~files ~first:((e : Build.edition), pages) ~covers =
           })
         covers
   in
-  Result.map
-    (List.map (fun (name, jpeg) -> { name; jpeg }))
-    (Lfm_deliver.Painted.paint
-       ~files:(images @ List.map fst files)
-       ~base:Layout.origin ~width ~height ~scale planned)
+  Lfm_deliver.Painted.listing ~base:Layout.origin ~files:(images @ List.map fst files) planned

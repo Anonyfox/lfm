@@ -60,7 +60,7 @@ let data ~version =
     ( ".Printable.TabletText",
       Json.shortest_float (Lfm_printable.Paper_checks.min_text_pt ~digital:true) );
     (".Printable.Line", Json.shortest_float Lfm_printable.Paper_checks.min_line_pt);
-    (".Printable.MaxImages", string_of_int Lfm_printable.Listing.max_images);
+    (".Printable.MaxImages", string_of_int Lfm_deliver.Painted.Frame.max_images);
     (".Deliver.MinPath", string_of_int Lfm_deliver.Path.min_length);
     (".Book.Concept", Lfm_book.Book.folder ^ "/" ^ Lfm_book.Plan.file);
     (".Book.Ledger", Lfm_book.Book.folder ^ "/" ^ Lfm_book.Ledger.file);
@@ -92,7 +92,7 @@ let data ~version =
       Printf.sprintf "%d,%03d" (SS.Parse.max_length / 1000) (SS.Parse.max_length mod 1000) );
     (".Spreadsheet.Tolerance", Json.shortest_float SS.Fill.tolerance);
     (".Spreadsheet.Wording", String.concat ", " SS.Wording.languages);
-    (".Spreadsheet.MaxImages", string_of_int SS.Pictures.max_images);
+    (".Spreadsheet.MaxImages", string_of_int Lfm_deliver.Painted.Frame.max_images);
     (".Spreadsheet.Example", SS.Workbook.example);
     (".Spreadsheet.Empty", SS.Workbook.empty);
     (".Document.Dir", Lfm_document.Deliverable.folder);

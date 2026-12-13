@@ -168,3 +168,30 @@ let%test "an image is kept by its content, in memory and in the folder, and swep
       let gone = not (Sys.file_exists (Filename.concat dir (k ^ ".jpg"))) in
       forget ();
       a = Ok "jpeg" && b = a && c = a && !calls = 2 && gone)
+
+type image = { name : string; jpeg : string }
+
+module Frame = struct
+  let width = 1500
+  let height = 1125
+  let scale = 2.
+  let max_images = 20
+  let base = "https://lfm.invalid/"
+
+  let tick =
+    {|<svg class="tick" viewBox="0 0 24 24" width="26" height="26"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#1F7A4D" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>|}
+
+  let headline ~avg name =
+    let chars = float_of_int (max 1 (Lfm_base.Utf8.length name)) in
+    let size = Float.max 56. (Float.min 88. (1380. /. (avg *. chars))) in
+    let lines = Float.max 1. (Float.ceil ((size *. avg *. chars /. 1380.) -. 1e-6)) in
+    (int_of_float size, int_of_float (Float.ceil (lines *. size *. 1.12)))
+
+  let page_url jpeg = "pages/" ^ Digest.to_hex (Digest.string jpeg) ^ ".jpg"
+end
+
+let listing ?(base = Frame.base) ~files pages =
+  Result.map
+    (List.map (fun (name, jpeg) -> { name; jpeg }))
+    (paint ~limit:Shops.image_bytes ~files ~base ~width:Frame.width ~height:Frame.height
+       ~scale:Frame.scale pages)
