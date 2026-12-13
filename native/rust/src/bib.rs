@@ -15,7 +15,9 @@
 //! those words of an item are restored in the output, as are words with inner capitals that title
 //! case lowered ("Elife"). And a paper in edited proceedings is formatted as a chapter (a part of an
 //! edited book, as CSL types it), since hayagriva drops its pages and publisher in APA otherwise.
-//! Runs of spaces hayagriva leaves between parts are collapsed.
+//! Runs of spaces hayagriva leaves between parts are collapsed, a date loses the delimiter it writes
+//! before a part the item lacks (NLM: "2019 ;8(3)"), and a comma left before a period by an empty
+//! part goes (Chicago: "Preprint, arXiv,.").
 //!
 //! Output is HTML: `<i>`, `<b>`, `<sup>`, `<sub>`, small caps as a span, links as `<a>` (DOIs as
 //! `https://doi.org/…`), all text escaped.
@@ -671,8 +673,8 @@ pub fn format_library(lib: &Library, style_name: &str, locale_tag: &str, groups:
             if g.iter().all(|c| !by_key.contains_key(c.key.as_str())) {
                 return Citation { html: String::new(), text: String::new() };
             }
-            let c = out.next().map(|c| &c.citation);
-            let (mut h, mut t) = (c.map(html).unwrap_or_default(), c.map(plain).unwrap_or_default());
+            let c = out.next().map(|c| tidy(&c.citation));
+            let (mut h, mut t) = (c.as_ref().map(html).unwrap_or_default(), c.as_ref().map(plain).unwrap_or_default());
             // hayagriva leaves a citation's affixes off when an item asks for a form; Pandoc's
             // [-@key] keeps them: (2021).
             let suppressed = g.iter().any(|c| c.mode == Mode::SuppressAuthor) && g.iter().all(|c| c.mode != Mode::Narrative);
@@ -697,13 +699,72 @@ pub fn format_library(lib: &Library, style_name: &str, locale_tag: &str, groups:
                 .into_iter()
                 .map(|item| Reference {
                     key: item.key,
-                    label: item.first_field.map(|f| restore(html(&ElemChildren(vec![f])))).unwrap_or_default(),
-                    html: restore(html(&item.content)),
+                    label: item.first_field.map(|f| restore(html(&tidy(&ElemChildren(vec![f]))))).unwrap_or_default(),
+                    html: restore(html(&tidy(&item.content))),
                 })
                 .collect()
         })
         .unwrap_or_default();
     Ok(Formatted { locale: code.into(), citations, bibliography, missing })
+}
+
+/// The rendered tree without two of hayagriva's leftovers: the delimiter a date writes before a part
+/// the item lacks ("2019 " for a year-only date in NLM's "year month day"), trimmed from the date's
+/// ends; and the delimiter a group writes before an element that turned out empty, which leaves a
+/// comma before the period that ends the part ("Preprint, arXiv,." in Chicago).
+fn tidy(c: &ElemChildren) -> ElemChildren {
+    fn texts<'a>(c: &'a mut ElemChildren, out: &mut Vec<&'a mut String>) {
+        for child in c.0.iter_mut() {
+            match child {
+                ElemChild::Text(t) => out.push(&mut t.text),
+                ElemChild::Elem(e) => texts(&mut e.children, out),
+                ElemChild::Markup(m) => out.push(m),
+                ElemChild::Link { text, .. } => out.push(&mut text.text),
+                ElemChild::Transparent { .. } => {}
+            }
+        }
+    }
+    fn dates(c: &mut ElemChildren) {
+        for child in c.0.iter_mut() {
+            if let ElemChild::Elem(e) = child {
+                if e.meta == Some(hayagriva::ElemMeta::Date) {
+                    let mut t = Vec::new();
+                    texts(&mut e.children, &mut t);
+                    if let Some(last) = t.iter_mut().rev().find(|s| !s.is_empty()) {
+                        let n = last.trim_end().len();
+                        last.truncate(n);
+                    }
+                    if let Some(first) = t.iter_mut().find(|s| !s.is_empty()) {
+                        let n = first.len() - first.trim_start().len();
+                        first.drain(..n);
+                    }
+                } else {
+                    dates(&mut e.children);
+                }
+            }
+        }
+    }
+    let mut c = c.clone();
+    dates(&mut c);
+    // A comma right before a period, across runs: the comma goes.
+    let mut t = Vec::new();
+    texts(&mut c, &mut t);
+    let mut prev: Option<usize> = None;
+    for i in 0..t.len() {
+        if t[i].starts_with('.')
+            && let Some(p) = prev
+            && t[p].ends_with(',')
+        {
+            t[p].pop();
+        }
+        while let Some(at) = t[i].find(",.") {
+            t[i].remove(at);
+        }
+        if !t[i].is_empty() {
+            prev = Some(i);
+        }
+    }
+    c
 }
 
 fn plain(c: &ElemChildren) -> String {
@@ -973,6 +1034,34 @@ mod tests {
         assert!(v.bibliography.iter().any(|r| r.html.starts_with("Grady JS, Her M, Moreno G, Perez C, Yelinek J.")), "{:?}", v.bibliography);
         let n = each("nature");
         assert_eq!(n.citations[0].html, "<sup>1</sup>");
+    }
+
+    #[test]
+    fn year_only_dates_and_empty_parts_leave_no_stray_punctuation() {
+        // Citing Medicine's journal form: "Journal. 2019;8(3):207-17."
+        let v = each("vancouver");
+        let g = v.bibliography.iter().find(|r| r.key == "grady2019").unwrap();
+        assert_eq!(
+            g.html,
+            "Grady JS, Her M, Moreno G, Perez C, Yelinek J. Emotions in storybooks: A comparison of storybooks that represent ethnic and racial groups in the United States. Psychology of Popular Media Culture. 2019;8(3):207–17. doi:<a href=\"https://doi.org/10.1037/ppm0000185\">10.1037/ppm0000185</a>"
+        );
+        // CMOS 18 (14.86) for a preprint: "… Preprint, arXiv, <month day>. URL." — without the day,
+        // "Preprint, arXiv. URL."
+        let c = each("chicago");
+        let d = c.bibliography.iter().find(|r| r.key == "devlin2018").unwrap();
+        assert_eq!(
+            d.html,
+            "Devlin, Jacob, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2018. “BERT: Pre-Training of Deep Bidirectional Transformers for Language Understanding.” arXiv:1810.04805. Preprint, arXiv. <a href=\"https://doi.org/10.48550/arXiv.1810.04805\">https://doi.org/10.48550/arXiv.1810.04805</a>."
+        );
+        // With the full date the day stays.
+        let lib = read(Kind::Bibtex, &BIB.replace("year = {2018}, eprint", "date = {2018-10-11}, eprint"));
+        let f = format_library(&lib, "chicago", "en-US", &[cite(&["devlin2018"])]).unwrap();
+        assert!(f.bibliography[0].html.contains("Preprint, arXiv, October 11. <a"), "{}", f.bibliography[0].html);
+        for style in ["apa", "ieee", "vancouver", "chicago", "nature"] {
+            for r in each(style).bibliography {
+                assert!(!r.html.contains(",.") && !r.html.contains(" ;") && !r.html.contains("  "), "{style}: {}", r.html);
+            }
+        }
     }
 
     #[test]
