@@ -145,7 +145,7 @@ Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema orde
 - Deterministic: fixed zip time, created date from `today`, sorted content types, names and styles,
   stable style ids. Same input, same bytes.
 - Files: `<slug>-<edition>.xlsx` (blank) and `<slug>-<edition>-example.xlsx` (filled from the `example`
-  dataset).
+  dataset), the slug from the edition's own name (section 12).
 
 ### 5.1 Built (2026-12-13)
 
@@ -477,5 +477,15 @@ masters, two open questions for the owner, the starter page's first screen and l
 format), and its next step reads "the spreadsheet is built for the shops: … left for the owner:
 the Google Sheets masters, 4 of 4 still to link; 2 open questions in concept.md".
 
-Left as it is: the files keep the concept's slug in every language (`until-payday-de.xlsx`);
-the German package's headings use the guide sheet's title.
+**File names in the edition's language** (after the trial): the files kept the concept's slug in
+every language, so a German buyer got `until-payday-de.xlsx`. Each edition's files are now named
+from its own product name, the one its start guide prints (`Start.product`: the guide sheet's
+title line, else the concept's name) through `Slug`, with the edition key kept as the suffix so no
+two editions meet: `bis-zum-gehalt-de.xlsx`, `bis-zum-gehalt-de-start.pdf`, the ZIP
+`bis-zum-gehalt-de.zip`. The download page, the store guides, the ZIPs and the masters' fix text
+follow, since they all name the files the build made; lfm.json's `sheets` stay keyed by edition
+(`"de"`, `"de-example"`), not by file. A single-language product whose guide title is its concept
+name keeps its names exactly; testdata/budget's English title is "Paycheck & Monthly Budget", so
+its files moved from `paycheck-budget-en` to `paycheck-monthly-budget-en` and its German ones to
+`haushaltsbuch-de` (the golden manifest changed in its names only, every part's size and digest
+the same).

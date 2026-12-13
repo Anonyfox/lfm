@@ -22,7 +22,9 @@ type input = {
 }
 
 type file = {
-  name : string;  (** [<slug>-<edition>.xlsx], [<slug>-<edition>-example.xlsx] *)
+  name : string;
+      (** [<slug>-<edition>.xlsx], [<slug>-<edition>-example.xlsx]: the slug from the edition's own
+          product name ({!Start.product}), so a German edition is named in German. *)
   edition : Workbook.edition;
   dataset : string;
   bytes : string;

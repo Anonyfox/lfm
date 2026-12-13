@@ -7,7 +7,7 @@
     file only: Etsy bans AI-written "functional guides", and this is the file's own setup sheet. *)
 
 type guide = {
-  file : string;  (** [<slug>-<edition>-start.pdf] *)
+  file : string;  (** [<slug>-<edition>-start.pdf], the slug from the edition's own {!product}. *)
   edition : Workbook.edition;
   html : string;  (** What was printed. *)
   pdf : string;
@@ -15,7 +15,6 @@ type guide = {
 }
 
 type input = {
-  slug : string;
   name : string;  (** The product's name, when the guide sheet has no title. *)
   seller : string;  (** [""] for none. *)
   version : string;  (** [""] for none. *)
@@ -25,8 +24,16 @@ type input = {
 
 val file_name : slug:string -> Workbook.edition -> string
 
+val product : name:string -> Layout.t -> string
+(** An edition's product name in its language: its guide sheet's title, else [name] (the concept's
+    name), else ["Spreadsheet"]. What the start guide, the files and the first listing image call
+    it. *)
+
 val title : input -> Layout.t -> string
-(** An edition's product name: its guide sheet's title, else the concept's name. *)
+(** {!product} with the input's name. *)
+
+val slug : name:string -> Layout.t -> string
+(** {!product} as a file name: what the edition's files are called before [-<edition>]. *)
 
 val html : input -> Layout.t -> string
 (** The guide of an edition as the HTML that is printed. *)

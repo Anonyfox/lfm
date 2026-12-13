@@ -284,8 +284,15 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
               in
               let has_example = List.mem_assoc W.example w.datasets in
               let linked = ref 0 in
+              (* Each edition's files carry its own product name, in its language (the start
+                 guide's), and its key, so no two editions' names meet. *)
+              let edition_slug (e : W.edition) =
+                match List.find_opt (fun ((x : W.edition), _, _) -> x.key = e.key) editions with
+                | Some (_, ed, _) -> Start.slug ~name ed
+                | None -> slug name
+              in
               let file_name (e : W.edition) example =
-                slug name ^ "-" ^ e.key ^ (if example then "-example" else "") ^ ".xlsx"
+                edition_slug e ^ "-" ^ e.key ^ (if example then "-example" else "") ^ ".xlsx"
               in
               if i.config <> None then
                 List.iter
@@ -477,13 +484,11 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                           { Verify.name = f.name; bytes = f.bytes; written = f.written })
                         files));
                 (* ── What buyers and shops see besides the files ── *)
-                let slug = slug name in
                 let version = Option.value (str "version") ~default:"" in
                 let blank = List.map (fun ((_ : W.edition), (ed : Layout.t), _) -> ed) editions in
                 let guide_in =
                   {
-                    Start.slug;
-                    name;
+                    Start.name;
                     seller = Option.value i.seller ~default:"";
                     version;
                     sheets = sheets_cfg;
@@ -623,7 +628,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                                 ~default:(listing_file, listing)
                             in
                             let out, refused =
-                              Sell.package ~file ~slug ~name ~listing ~facts
+                              Sell.package ~file ~slug:edition_slug ~name ~listing ~facts
                                 ~images:(Option.value ~default:[] (List.assoc_opt lang images))
                                 ~sheets:sheets_cfg eds
                                 (List.filter
@@ -730,10 +735,10 @@ let%test
   && t.buildable
   && List.map (fun (f : file) -> f.name) t.files
      = [
-         "paycheck-budget-en.xlsx";
-         "paycheck-budget-en-example.xlsx";
-         "paycheck-budget-de.xlsx";
-         "paycheck-budget-de-example.xlsx";
+         "paycheck-monthly-budget-en.xlsx";
+         "paycheck-monthly-budget-en-example.xlsx";
+         "haushaltsbuch-de.xlsx";
+         "haushaltsbuch-de-example.xlsx";
        ]
   && List.mem_assoc "s7m2x9q4w8e3r6t5y1u0/index.html" t.output
   &&
@@ -899,19 +904,26 @@ let%test
   && List.for_all
        (fun p -> List.mem_assoc p t.distribution)
        [
-         "en/paycheck-budget-en.xlsx";
-         "en/paycheck-budget-en-start.pdf";
+         "en/paycheck-monthly-budget-en.xlsx";
+         "en/paycheck-monthly-budget-en-start.pdf";
          "en/images/01-dashboard.jpg";
          "en/stores/etsy.md";
-         "de/paycheck-budget-de-example.xlsx";
+         "de/haushaltsbuch-de-example.xlsx";
          "de/images/01-uebersicht.jpg";
          "de/stores/gumroad.md";
          "de/README.md";
        ]
   && (not
         (List.exists
-           (fun (p, _) -> Text.contains p "paycheck-budget-de")
+           (fun (p, _) -> Text.contains p "haushaltsbuch-de")
            (List.filter (fun (p, _) -> String.starts_with ~prefix:"en/" p) t.distribution)))
+  (* Named in the edition's own language, never the English slug. *)
+  && (not
+        (List.exists
+           (fun (p, _) -> String.starts_with ~prefix:"de/" p && Text.contains p "paycheck")
+           t.distribution))
+  && has "de/stores/gumroad.md" "`haushaltsbuch-de.xlsx`"
+  && has "de/stores/etsy.md" "`haushaltsbuch-de-start.pdf`"
   && has "de/stores/etsy.md" "12.00 EUR"
   && has "de/stores/etsy.md" "Haushaltsbuch"
   && has "en/stores/etsy.md" "12.00 USD"

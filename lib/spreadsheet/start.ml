@@ -4,7 +4,6 @@ module L = Layout
 type guide = { file : string; edition : W.edition; html : string; pdf : string; pages : int }
 
 type input = {
-  slug : string;
   name : string;
   seller : string;
   version : string;
@@ -28,10 +27,13 @@ let lines (ed : L.t) =
              if c = 1 && sp.text <> "" then Some (r, sp.style, sp.text) else None)
            l.order)
 
-let title i ed =
+let product ~name ed =
   match List.find_opt (fun (_, style, _) -> style = "title") (lines ed) with
   | Some (_, _, t) -> t
-  | None -> if i.name = "" then "Spreadsheet" else i.name
+  | None -> if name = "" then "Spreadsheet" else name
+
+let title i ed = product ~name:i.name ed
+let slug ~name ed = Lfm_base.Slug.make ~max:60 ~fallback:"spreadsheet" (product ~name ed)
 
 (* "1. Settings: …" and "2) …": a numbered step, its number and its text. *)
 let numbered s =
@@ -180,7 +182,13 @@ let print ?(par = Lfm_par.sequential) ~dir i eds =
         let size = if Locale.paper e.currency = 1 then (612., 792.) else (595.28, 841.89) in
         Result.map
           (fun (b : Lfm_native.Print.book) ->
-            { file = file_name ~slug:i.slug e; edition = e; html; pdf = b.pdf; pages = b.pages })
+            {
+              file = file_name ~slug:(slug ~name:i.name ed) e;
+              edition = e;
+              html;
+              pdf = b.pdf;
+              pages = b.pages;
+            })
           (Lfm_native.Print.book ~html ~base:dir ~lang:e.language ~title:(title i ed)
              ~author:i.seller ~size ~margins ~profile:`Screen ~numbers:false))
       eds
@@ -232,7 +240,6 @@ let%fixture budget () =
 
 let%fixture input ?(sheets = []) () =
   {
-    slug = "paycheck-budget";
     name = "Paycheck Budget";
     seller = "Fox & Co";
     version = "1.2";
@@ -445,8 +452,8 @@ let%test
       Sys.getenv_opt "LFM_KEEP_PICTURES"
       |> Option.iter (fun d ->
           List.iter (fun g -> Lfm_base.Fs.write_atomic (Filename.concat d g.file) g.pdf) a);
-      en.file = "paycheck-budget-en-start.pdf"
-      && de.file = "paycheck-budget-de-start.pdf"
+      en.file = "paycheck-monthly-budget-en-start.pdf"
+      && de.file = "haushaltsbuch-de-start.pdf"
       && String.starts_with ~prefix:"%PDF" en.pdf
       && en.pages >= 1 && en.pages <= 2 && has en.pdf "/URI"
       && has en.pdf "docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/copy"
@@ -459,3 +466,25 @@ let%test
       prerr_endline e;
       false
   | _ -> false
+
+let%test
+    "an edition is named in its own language: its guide title, else the concept's name, which \
+     names a single-language product's files as before" =
+  let _, eds = budget () in
+  let one title =
+    let json =
+      Printf.sprintf
+        {|{"editions": [{"key": "en", "language": "en", "currency": "USD"}], "sheets": [
+  {"key": "start", "name": "Start", "kind": "guide", "lines": [%s"Type your paydays."]},
+  {"key": "pay", "name": "Pay", "kind": "table", "rows": 5, "columns": [{"key": "a", "title": "Net", "type": "money"}]}]}|}
+        (if title = "" then "" else Printf.sprintf {|"# %s", |} title)
+    in
+    match W.read json with
+    | Ok (w, _) -> fst (L.make ~now:46000 w (List.hd w.editions))
+    | Error _ -> failwith "one-language workbook"
+  in
+  List.map (slug ~name:"Paycheck Budget") eds = [ "paycheck-monthly-budget"; "haushaltsbuch" ]
+  && slug ~name:"Paycheck Budget" (one "") = "paycheck-budget"
+  && slug ~name:"Paycheck Budget" (one "Paycheck Budget") = "paycheck-budget"
+  && slug ~name:"Bis zum Gehalt" (one "Bis zum Gehalt") = "bis-zum-gehalt"
+  && slug ~name:"" (one "") = "spreadsheet"

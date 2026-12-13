@@ -1837,10 +1837,10 @@ let%test
            (fun f -> List.mem ("q7m2xk9vbp4tw8rn/" ^ f) o)
            [
              "index.html";
-             "paycheck-budget-en.xlsx";
-             "paycheck-budget-en-example.xlsx";
-             "paycheck-budget-en-start.pdf";
-             "paycheck-budget-de-start.pdf";
+             "paycheck-monthly-budget-en.xlsx";
+             "paycheck-monthly-budget-en-example.xlsx";
+             "paycheck-monthly-budget-en-start.pdf";
+             "haushaltsbuch-de-start.pdf";
            ]
       && Text.contains index "Make my Google Sheets copy (EN)"
       && Text.contains index "Start guide DE (PDF)"
@@ -1850,9 +1850,9 @@ let%test
       && List.for_all
            (fun f -> List.mem ("budget/spreadsheet/" ^ f) d)
            [
-             "en/paycheck-budget-en.xlsx";
-             "en/paycheck-budget-en-example.xlsx";
-             "de/paycheck-budget-de-start.pdf";
+             "en/paycheck-monthly-budget-en.xlsx";
+             "en/paycheck-monthly-budget-en-example.xlsx";
+             "de/haushaltsbuch-de-start.pdf";
              "en/images/01-dashboard.jpg";
              "en/images/07-works-with.jpg";
              "de/images/01-uebersicht.jpg";

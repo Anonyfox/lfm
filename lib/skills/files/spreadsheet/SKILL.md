@@ -242,12 +242,12 @@ the `### Spreadsheet` block of the page's concept.md, where `concept.open` keeps
 report until the owner answers, and leave them for the owner:
 
 - `Open: the title, the price and the shops`, with your proposal from the research.
-- `Open: Google Sheets masters`: for each edition, upload `<slug>-<edition>.xlsx` and
-  `<slug>-<edition>-example.xlsx` from the download folder to Google Drive; open each with Google
-  Sheets (File > Save as Google Sheets) and set File > Settings to the edition's locale; share it
-  as anyone with the link, Viewer; paste its address into `deliverables.spreadsheet.sheets` as
-  `"<edition>"` and `"<edition>-example"`. Never edit a master afterwards: every buyer's copy
-  comes from it.
+- `Open: Google Sheets masters`: for each edition, upload `<name>-<edition>.xlsx` and
+  `<name>-<edition>-example.xlsx` (`<name>` is the edition's own title as a file name) from the
+  download folder to Google Drive; open each with Google Sheets (File > Save as Google Sheets)
+  and set File > Settings to the edition's locale; share it as anyone with the link, Viewer;
+  paste its address into `deliverables.spreadsheet.sheets` as `"<edition>"` and
+  `"<edition>-example"`. Never edit a master afterwards: every buyer's copy comes from it.
 
 `spreadsheet.sheets` warns for each master still missing. Until then the start guides, the download
 page and the shop guides offer no copy link; the next compile after the owner links one puts it

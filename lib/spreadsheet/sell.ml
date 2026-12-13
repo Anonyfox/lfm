@@ -99,7 +99,7 @@ let package ~file ~slug ~name ~listing ~facts ~images ~sheets (editions : W.edit
   let groups =
     List.map
       (fun (e : W.edition) ->
-        ( Printf.sprintf "%s-%s.zip" slug e.key,
+        ( Printf.sprintf "%s-%s.zip" (slug e) e.key,
           List.filter_map
             (fun (d : download) -> if d.edition.key = e.key then Some d.name else None)
             downloads ))
@@ -208,8 +208,10 @@ let%test
     "the shop package: a ZIP per edition once Etsy's five files do not hold them, each shop's \
      images up to its limit" =
   let out, refused =
-    package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[ "6 tabs" ]
-      ~images:(images 12) ~sheets:linked editions (downloads ())
+    package ~file:"listing.md"
+      ~slug:(fun _ -> "b")
+      ~name:"Budget" ~listing:None ~facts:[ "6 tabs" ] ~images:(images 12) ~sheets:linked editions
+      (downloads ())
   in
   let names = List.map fst out in
   let etsy = List.assoc "stores/etsy.md" out
@@ -233,15 +235,18 @@ let%test
 let%test "one edition's three files go to Etsy as they are, without ZIPs" =
   let one = [ List.hd editions ] in
   let out, _ =
-    package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[] ~images:[]
-      ~sheets:[] one (downloads ~editions:one ())
+    package ~file:"listing.md"
+      ~slug:(fun _ -> "b")
+      ~name:"Budget" ~listing:None ~facts:[] ~images:[] ~sheets:[] one (downloads ~editions:one ())
   in
   (not (List.mem_assoc "b-en.zip" out)) && has (List.assoc "stores/etsy.md" out) "[`b-en.xlsx`]"
 
 let%test "a file or image a shop refuses is a spreadsheet.channels warning" =
   let big = String.make ((20 * 1024 * 1024) + 1) 'x' in
   let _, refused =
-    package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[] ~sheets:[]
+    package ~file:"listing.md"
+      ~slug:(fun _ -> "b")
+      ~name:"Budget" ~listing:None ~facts:[] ~sheets:[]
       ~images:[ { Pictures.name = "01.jpg"; jpeg = String.make (Pictures.max_bytes + 1) 'j' } ]
       [ List.hd editions ]
       [ { name = "b-en.xlsx"; edition = List.hd editions; kind = Blank; bytes = big } ]
@@ -257,8 +262,9 @@ let%test "a file or image a shop refuses is a spreadsheet.channels warning" =
 let%test "without a master, no guide or download page speaks of a copy link as if it existed" =
   let guides sheets =
     let out, _ =
-      package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[] ~images:[] ~sheets
-        editions (downloads ())
+      package ~file:"listing.md"
+        ~slug:(fun _ -> "b")
+        ~name:"Budget" ~listing:None ~facts:[] ~images:[] ~sheets editions (downloads ())
     in
     (List.assoc "stores/etsy.md" out, List.assoc "README.md" out)
   in
