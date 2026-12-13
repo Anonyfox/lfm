@@ -23,6 +23,7 @@ module Regex = Regex
 module Predict = Predict
 module Recalc = Recalc
 module Xsd = Xsd
+module Deflate = Deflate
 module Watch = Watch
 module Files = Files
 module Term = Term

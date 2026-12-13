@@ -9,6 +9,7 @@
   lfm_research
   lfm_concept
   lfm_check
+  lfm_native
   fennec_hunt_prop
   lfm_testkit)
  (flags

@@ -163,8 +163,18 @@ Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema orde
   print titles and the growing print area per table, Letter or A4, footers, frozen header rows,
   input prompts, warning-style dropdowns, comments with their VML, no protection. Same input,
   same bytes (tested); the budget's 92 parts are pinned in `testdata/golden/spreadsheet-budget.txt`
-  (`LFM_UPDATE_GOLDEN=1` rewrites it). The zip is stored, not deflated: lfm has no deflate of its
-  own yet (flate2 is in the Rust archive, without a binding), so files are about eight times Go's (the budget: 1.3 MB for four files, Go 150 KB; the 3,126-formula workbook 1.5 MB for two).
+  (`LFM_UPDATE_GOLDEN=1` rewrites it). Every part is deflated (`Lfm_native.Deflate`, design.md
+  10's ZIP row), so files are Go's size: the budget 155 KB for four files (stored 1.3 MB, Go
+  150 KB), the 3,126-formula workbook 156 KB for two (stored 1.5 MB).
+- **Deflate level** (`bench/zip_levels.exe`, 2026-12-13, M-series, median, the whole archive
+  written): level 1, 6 and 9 on a budget file 59 / 38 / 39 KB in 0.5 / 1.3 / 5.8 ms; on the
+  3,126-formula workbook 125 / 76 / 73 KB in 0.5 / 1.1 / 2.7 ms; on the bench's 60,000-word EPUB
+  22 / 17 / 16 KB (stored 354 KB) in 0.2 / 0.2 / 0.3 ms; on a printable's two PDFs 880 / 784 /
+  769 KB (stored 1,577 KB) in 3.3 / 6.7 / 12.3 ms. Level 6: a third smaller than 1 for a
+  millisecond, where 9 costs two to five times as much for at most 4 % (and is larger on the
+  budget). Deflating with CRCs on Rust threads is faster than the stored zip was (its OCaml CRC-32
+  took about 3 ms a sheet file). `unzip -t`, xmllint over every part, Formualizer and libxml2 accept
+  every archive of the corpus.
 - **Compile**: `deliverables.spreadsheet` (`sell`, `path`, `offer`, `language`, `version`,
   `sheets`) in the config schema; sold on its page, the files and the shared download page go to
   its path; in shops, the files go to `<page>/spreadsheet` in the distribution. An unchanged

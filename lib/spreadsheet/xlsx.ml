@@ -1053,4 +1053,4 @@ let write ~created pal (fill : Fill.t) =
   in
   { parts; formulas = List.rev !formulas }
 
-let zip t = Lfm_base.Zip.ordered t.parts
+let zip t = Lfm_native.Deflate.ordered t.parts

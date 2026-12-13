@@ -12,6 +12,7 @@ mod critical;
 mod lantern;
 mod script;
 mod css;
+mod deflate;
 mod frames;
 mod pdf;
 mod book;
@@ -106,6 +107,10 @@ pub extern "C" fn lfm_recalc_run(req: *const u8, len: usize, out_len: *mut usize
 /// Validate Office parts against their schemas with libxml2 (see `xsd.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_xsd_check(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, xsd::validate) }
+
+/// Raw DEFLATE of every entry of the ZIP archives lfm writes, with their CRC-32 (see `deflate.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_deflate_compress(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, deflate::compress) }
 
 /// Start watching a site for changes (see `watch.rs`).
 #[unsafe(no_mangle)]
