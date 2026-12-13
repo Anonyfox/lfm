@@ -130,6 +130,7 @@ let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : De
                   title = d.built.name;
                   subtitle = (match d.built.version with Some v -> "Version " ^ v | None -> "");
                   thanks = w.thanks;
+                  links = [];
                   files;
                   keep = w.keep;
                 }
@@ -187,6 +188,8 @@ let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken ~distribution (d : De
               images = List.map (fun (i : Listing.image) -> (i.name, i.jpeg)) d.listing;
               facts;
               external_links = external_links d.built;
+              notes = [];
+              decide = [];
             }
         in
         {

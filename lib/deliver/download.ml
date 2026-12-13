@@ -1,4 +1,5 @@
 type file = { name : string; label : string; note : string; size : int }
+type link = { label : string; url : string; note : string }
 
 type t = {
   lang : string;
@@ -6,6 +7,7 @@ type t = {
   title : string;
   subtitle : string;
   thanks : string;
+  links : link list;
   files : file list;
   keep : string;
 }
@@ -22,7 +24,8 @@ h1{font-size:1.7rem;line-height:1.2;margin:0 0 .3rem}
 ul{list-style:none;padding:0;margin:0 0 2rem}
 li{margin:0 0 1rem}
 a.file{display:inline-block;padding:.7rem 1rem;color:#fff;background:#222;text-decoration:none;font-weight:600}
-a.file:focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}
+a.file:focus-visible,a.link:focus-visible{outline:3px solid #1a1a1a;outline-offset:2px}
+a.link{display:inline-block;padding:.8rem 1.1rem;color:#fff;background:#1d6b3a;text-decoration:none;font-weight:700}
 .note{display:block;margin-top:.3rem;font-size:.9rem;color:#4a4a4a}|}
 
 let html d =
@@ -52,11 +55,24 @@ let html d =
                 ([ el "h1" [ txt d.title ] ]
                 @ (if d.subtitle = "" then []
                    else [ el ~attrs:[ a "class" "sub" ] "p" [ txt d.subtitle ] ])
+                @ [ el "p" [ txt d.thanks ] ]
+                @ (if d.links = [] then []
+                   else
+                     [
+                       el "ul"
+                         (List.map
+                            (fun (l : link) ->
+                              el "li"
+                                [
+                                  el ~attrs:[ a "class" "link"; a "href" l.url ] "a" [ txt l.label ];
+                                  el ~attrs:[ a "class" "note" ] "span" [ txt l.note ];
+                                ])
+                            d.links);
+                     ])
                 @ [
-                    el "p" [ txt d.thanks ];
                     el "ul"
                       (List.map
-                         (fun f ->
+                         (fun (f : file) ->
                            el "li"
                              [
                                el
@@ -82,6 +98,7 @@ let%test
         title = "Mappe <1>";
         subtitle = "Version 2";
         thanks = "Danke.";
+        links = [];
         files =
           [
             {
@@ -102,3 +119,32 @@ let%test
       "Mappe &lt;1&gt;";
       {|<html lang="de">|};
     ]
+
+let%test "copy links come first, before the files" =
+  let page =
+    html
+      {
+        lang = "en";
+        heading = "Download: Budget";
+        title = "Budget";
+        subtitle = "";
+        thanks = "Thanks.";
+        links =
+          [
+            {
+              label = "Make my Google Sheets copy";
+              url = "https://docs.google.com/spreadsheets/d/x/copy";
+              note = "Opens Google Sheets.";
+            };
+          ];
+        files = [ { name = "budget-en.xlsx"; label = "Excel"; note = "Blank."; size = 9000 } ];
+        keep = "Keep this page.";
+      }
+  in
+  match
+    ( Lfm_base.Text.find page
+        {|<a class="link" href="https://docs.google.com/spreadsheets/d/x/copy">|},
+      Lfm_base.Text.find page {|<a class="file" href="budget-en.xlsx" download>|} )
+  with
+  | Some l, Some f -> l < f
+  | _ -> false

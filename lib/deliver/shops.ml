@@ -9,6 +9,8 @@ type package = {
   images : (string * string) list;
   facts : string list;
   external_links : string list;
+  notes : (string * string list) list;
+  decide : string list;
 }
 
 let etsy_files = 5
@@ -33,7 +35,7 @@ let shops =
       max_images = 20;
       notes =
         [
-          "Listing type: digital files, instant download. Who made it: I did. What is it: a finished product. No physical item is shipped; say so in the description.";
+          "Listing type: digital files, instant download. What is it: a finished product. No physical item is shipped; say so in the description.";
           "Etsy has no variations for digital files: every size and variant goes into this one listing.";
           "The first image is the product alone, without text: Etsy ranks single-product photos without overlays higher.";
           "Etsy forbids QR codes and links that send buyers off Etsy: the files must not promote another shop or site.";
@@ -73,6 +75,9 @@ let shops =
     };
   ]
 [@@ocamlformat "disable"]
+
+let max_images key =
+  match List.find_opt (fun s -> s.key = key) shops with Some s -> s.max_images | None -> 0
 
 let pack ~file p =
   let issues = ref [] in
@@ -135,7 +140,13 @@ let pack ~file p =
         if s.plain then line "\n## Description\n\nPaste as plain text:\n\n```text\n%s\n\n%s\n```" (Shop_listing.plain desc) facts
         else line "\n## Description\n\n%s\n\n%s" desc facts);
     line "\n## Before you publish\n";
+    if s.key = "etsy" then
+      line "- %s"
+        (if Option.fold ~none:false ~some:(fun (l : Shop_listing.t) -> l.ai_used) p.listing then
+           "Who made it: choose \"Designed by a seller\". Etsy's rules from October 2026 ask it of items made with AI tools, beside the AI use stated in the description."
+         else "Who made it: I did.");
     List.iter (line "- %s") s.notes;
+    List.iter (line "- %s") (Option.value ~default:[] (List.assoc_opt s.key p.notes));
     if s.key = "etsy" && Option.fold ~none:false ~some:(fun (l : Shop_listing.t) -> l.ai_used) p.listing then
       line "- AI: Etsy requires the AI use stated in the description; the statement closes the description above.";
     line "- Once the listing is live, put its address into lfm.json and point the page's offer at it when the page sells through this shop.";
@@ -157,11 +168,12 @@ let pack ~file p =
     List.iter (line "- %s") p.facts;
     line "\n## Decide once\n";
     List.iter (line "- %s")
-      [
+      ([
         "**One price everywhere.** Your page and every shop sell the same files; keep the price the same.";
         "**VAT.** Etsy, Gumroad and Payhip collect EU VAT; on your own page and Ko-fi you are the seller.";
         "**Withdrawal.** EU buyers lose the right of withdrawal on downloads only when they consent at checkout; Etsy shows that checkbox, your own checkout needs the wording in its terms.";
-      ];
+      ]
+    @ p.decide);
     Buffer.contents b
   in
   ( p.files @ zips
@@ -190,6 +202,8 @@ let%test
         images = [ ("01-cover.jpg", "jpeg") ];
         facts = [ "72 pages per file" ];
         external_links = [];
+        notes = [ ("etsy", [ "Keep the master." ]) ];
+        decide = [ "**Masters.** Keep them." ];
       }
   in
   let names = List.map fst out in
@@ -198,3 +212,7 @@ let%test
   && List.mem "stores/etsy.md" names && List.mem "README.md" names
   && Text.contains (List.assoc "stores/etsy.md" out) "- [`a4.zip`](../a4.zip)"
   && Text.contains (List.assoc "stores/gumroad.md" out) "- [`f5.pdf`](../f5.pdf)"
+  && Text.contains (List.assoc "stores/etsy.md" out) "- Who made it: I did."
+  && Text.contains (List.assoc "stores/etsy.md" out) "- Keep the master."
+  && (not (Text.contains (List.assoc "stores/gumroad.md" out) "Keep the master."))
+  && Text.contains (List.assoc "README.md" out) "- **Masters.** Keep them."

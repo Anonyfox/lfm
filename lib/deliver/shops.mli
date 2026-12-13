@@ -13,6 +13,10 @@ type package = {
   images : (string * string) list;  (** Listing images (name, JPEG), in order. *)
   facts : string list;  (** What the files hold, as the build proved it. *)
   external_links : string list;  (** Addresses outside the product inside the files. *)
+  notes : (string * string list) list;
+      (** What a kind of product adds to a shop's guide before publishing, by the shop's key
+          ([etsy], [gumroad], [payhip], [ko-fi]). *)
+  decide : string list;  (** What the owner decides once for this kind of product, in the README. *)
 }
 
 val pack : file:string -> package -> (string * string) list * Lfm_base.Diagnostic.t list
@@ -20,3 +24,9 @@ val pack : file:string -> package -> (string * string) list * Lfm_base.Diagnosti
     [file]). *)
 
 val etsy_files : int
+
+val etsy_file_bytes : int
+(** 20 MB. *)
+
+val max_images : string -> int
+(** How many listing images a shop shows, by its key: Etsy 20, Gumroad 8, Payhip 4, Ko-fi 20. *)
