@@ -120,18 +120,7 @@ let package ~file ~slug ~name ~listing ~facts ~images ~sheets (editions : W.edit
         images = List.map (fun (i : Pictures.image) -> (i.name, i.jpeg)) images;
         facts;
         external_links = [];
-        notes =
-          [
-            ( "etsy",
-              [
-                "Downloads do not open in the Etsy app, which about half of Etsy's buyers use: \
-                 each start guide says to download in a browser; say it in the description too.";
-                masters;
-              ] );
-            ("gumroad", [ masters ]);
-            ("payhip", [ masters ]);
-            ("ko-fi", [ masters ]);
-          ];
+        notes = D.Shops.everywhere [ masters ];
         decide =
           [
             Printf.sprintf

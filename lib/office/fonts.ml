@@ -153,3 +153,9 @@ let%test "a licence file is OFL, LICENSE or LICENCE in any case; fonts are .ttf 
   && (not (licence "README"))
   && font "Lora-Regular.TTF"
   && not (font "Lora.woff2")
+
+let files t ~folder families =
+  List.concat_map
+    (fun fam -> List.map (fun (f : face) -> (folder ^ "/" ^ f.file, f.bytes)) (of_family t fam))
+    (List.sort_uniq compare families)
+  @ List.map (fun (n, b) -> (folder ^ "/" ^ n, b)) t.licences

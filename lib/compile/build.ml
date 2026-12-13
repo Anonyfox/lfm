@@ -1349,8 +1349,8 @@ let%test
   | Error _ -> false
 
 let%test
-    "a printable sold on its page ships its PDFs and download page at its path; no settings, or a page \
-     naming it, is an error [budget 1000ms: three compiles, two printed]" =
+    "a printable sold on its page ships its PDFs and download page at its path; no settings, or a \
+     page naming it, is an error [budget 1000ms: three compiles, two printed]" =
   Lfm_testkit.with_temp_dir "lfm-sell" @@ fun root ->
   let write rel s =
     Fs.mkdir_p (Filename.dirname (Filename.concat root rel));

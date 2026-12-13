@@ -56,7 +56,9 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~langs ~notes ~quiz shots =
   | first :: rest ->
       let w = Wording.for_lang lang in
       let heading = Lfm_office.Fonts.of_family fonts t.heading in
-      let faces = Start.font_faces fonts (if t.heading = "" then [] else [ t.heading ]) in
+      let faces =
+        Lfm_office.Css.faces ~inline:false fonts (if t.heading = "" then [] else [ t.heading ])
+      in
       let family =
         if t.heading = "" then "sans-serif"
         else "\"" ^ String.concat "" (String.split_on_char '"' t.heading) ^ "\",sans-serif"
@@ -215,7 +217,7 @@ let%test
   && has (List.nth ps 4).html "Speaker notes \xc2\xb7 Quiz \xc2\xb7 Answer key"
   && has (List.nth ps 5).html ("Google Slides" ^ tick)
   && has (List.nth ps 5).html "Languages: DE \xc2\xb7 EN<br>Fonts included"
-  && has (List.hd ps).html {|font-family:"Lora";font-weight:400|}
+  && has (List.hd ps).html {|@font-face{font-family:"Lora";src:url("fonts/|}
   && List.for_all (fun p -> not (has p.html "\xe2\x9c\x93")) ps
 
 let%test "one deck has no image of all decks; no notes, no notes image; no shots, no images" =

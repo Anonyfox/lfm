@@ -38,38 +38,6 @@ let links i (e : Edition.t) docs =
            (Lfm_deliver.Google.copy_link Docs)))
     docs
 
-(* A family's name or a file's as a CSS string. *)
-let css_string s =
-  let b = Buffer.create (String.length s + 2) in
-  Buffer.add_char b '"';
-  String.iter
-    (fun c ->
-      match c with
-      | '"' | '\\' ->
-          Buffer.add_char b '\\';
-          Buffer.add_char b c
-      | c when Char.code c < 0x20 -> ()
-      | c -> Buffer.add_char b c)
-    s;
-  Buffer.add_char b '"';
-  Buffer.contents b
-
-let font_faces ?(inline = false) fonts families =
-  String.concat ""
-    (List.concat_map
-       (fun fam ->
-         List.map
-           (fun (f : Lfm_office.Fonts.face) ->
-             Printf.sprintf "@font-face{font-family:%s;font-weight:%d;font-style:%s;src:url(%s)}\n"
-               (css_string fam) f.face.weight
-               (if f.face.italic then "italic" else "normal")
-               (if inline then "data:font/ttf;base64," ^ Lfm_base.Base64.encode f.bytes
-                else css_string (Lfm_office.Fonts.folder ^ "/" ^ f.file)))
-           (Lfm_office.Fonts.of_family fonts fam))
-       families)
-
-let family name generic = if name = "" then generic else css_string name ^ "," ^ generic
-
 let css i (m : T.metrics) =
   let t = i.theme in
   Printf.sprintf
@@ -84,10 +52,16 @@ ul{margin:0;padding-left:5mm}li{margin:1.2mm 0}
 .url{font-size:8pt;color:%s;word-break:break-all;margin:0 0 3mm}
 footer{margin-top:10mm;font-size:8.5pt;color:%s}
 |}
-    (font_faces ~inline:true i.fonts (T.families t))
-    t.base (family t.text "serif") t.ink (family t.heading "sans-serif") t.muted (m.h1 *. 1.3)
-    (family t.heading "serif") t.accent m.h3 (family t.heading "serif") t.ink t.accent t.muted
-    t.muted
+    (Lfm_office.Css.faces i.fonts (T.families t))
+    t.base
+    (Lfm_office.Css.family t.text "serif")
+    t.ink
+    (Lfm_office.Css.family t.heading "sans-serif")
+    t.muted (m.h1 *. 1.3)
+    (Lfm_office.Css.family t.heading "serif")
+    t.accent m.h3
+    (Lfm_office.Css.family t.heading "serif")
+    t.ink t.accent t.muted t.muted
 
 let metrics i (e : Edition.t) =
   let t = i.theme in
@@ -132,8 +106,6 @@ let margins =
   let m = 18. *. 72. /. 25.4 in
   { Lfm_native.Print.top = m; bottom = m; inner = m; outer = m }
 
-let pt mm = mm *. 72. /. 25.4
-
 let print ?(par = Lfm_par.sequential) ~dir ~slug i editions =
   let results =
     Lfm_par.map ~heavy:true par
@@ -143,7 +115,7 @@ let print ?(par = Lfm_par.sequential) ~dir ~slug i editions =
           (fun (b : Lfm_native.Print.book) ->
             { file = print_name ~slug e; edition = e; html; pdf = b.pdf; pages = b.pages })
           (Lfm_native.Print.book ~html ~base:dir ~lang:e.lang ~title:i.name ~author:i.seller
-             ~size:(pt e.paper.width_mm, pt e.paper.height_mm)
+             ~size:(Lfm_office.Css.pt e.paper.width_mm, Lfm_office.Css.pt e.paper.height_mm)
              ~margins ~profile:`Screen ~numbers:false ()))
       editions
   in
@@ -211,7 +183,7 @@ let%test
   && has h "on US Letter paper"
   && has h "<footer>Fox &amp; Co \xc2\xb7 Version 2027.1</footer>"
   && has h
-       {|@font-face{font-family:"Lora";font-weight:700;font-style:normal;src:url(data:font/ttf;base64,|}
+       {|@font-face{font-family:"Lora";src:url(data:font/ttf;base64,|}
   && has h "color:#7A2E2E"
   && (not (has plain {|class="button"|}))
   && has plain "upload the .docx to Google Drive"

@@ -39,6 +39,7 @@ let shops =
           "Etsy has no variations for digital files: every size and variant goes into this one listing.";
           "The first image is the product alone, without text: Etsy ranks single-product photos without overlays higher.";
           "Etsy forbids QR codes and links that send buyers off Etsy: the files must not promote another shop or site.";
+          "Downloads do not open in the Etsy app, which about half of Etsy's buyers use: say in the description to download the files in a browser.";
         ];
     };
     {
@@ -77,6 +78,7 @@ let shops =
 [@@ocamlformat "disable"]
 
 let image_bytes = 1024 * 1024
+let everywhere notes = List.map (fun s -> (s.key, notes)) shops
 
 let max_images key =
   match List.find_opt (fun s -> s.key = key) shops with Some s -> s.max_images | None -> 0

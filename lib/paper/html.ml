@@ -73,44 +73,8 @@ type mode = Print of layout | Web
 
 let esc = Lfm_lang.Markdown.Book.escape
 
-let css_string s =
-  let b = Buffer.create (String.length s + 2) in
-  Buffer.add_char b '"';
-  String.iter
-    (function
-      | ('"' | '\\') as c ->
-          Buffer.add_char b '\\';
-          Buffer.add_char b c
-      | c -> Buffer.add_char b c)
-    s;
-  Buffer.add_char b '"';
-  Buffer.contents b
-
-(* Every face of the text and heading families, inline, in a stable order. *)
-let font_faces (fonts : Lfm_office.Fonts.t) (theme : T.t) =
-  let b = Buffer.create 4096 in
-  List.iter
-    (fun family ->
-      List.iter
-        (fun (f : Lfm_office.Fonts.face) ->
-          let mime =
-            if Filename.check_suffix (String.lowercase_ascii f.file) ".otf" then "font/otf"
-            else "font/ttf"
-          in
-          Printf.bprintf b
-            "@font-face{font-family:%s;src:url(data:%s;base64,%s);font-weight:%d;font-style:%s}\n"
-            (css_string family) mime (Lfm_base.Base64.encode f.bytes) f.face.weight
-            (if f.face.italic then "italic" else "normal"))
-        (List.sort
-           (fun (a : Lfm_office.Fonts.face) (b : Lfm_office.Fonts.face) ->
-             compare
-               (Lfm_office.Sfnt.slot_name a.face.slot, a.file)
-               (Lfm_office.Sfnt.slot_name b.face.slot, b.file))
-           (Lfm_office.Fonts.of_family fonts family)))
-    (T.families theme);
-  Buffer.contents b
-
-let family name fallback = if name = "" then fallback else css_string name ^ "," ^ fallback
+let family name fallback =
+  if name = "" then fallback else Lfm_office.Css.string name ^ "," ^ fallback
 
 (* ── Inlines ── *)
 
@@ -804,7 +768,9 @@ let document c ~body =
     (match c.mode with
     | Web -> {|<meta name="viewport" content="width=device-width, initial-scale=1">|}
     | Print _ -> "")
-    (esc c.i.front.title) (font_faces c.i.fonts theme) (style ~theme c.mode) body
+    (esc c.i.front.title)
+    (Lfm_office.Css.faces c.i.fonts (T.families theme))
+    (style ~theme c.mode) body
 
 let body c =
   let b = Buffer.create 65536 in

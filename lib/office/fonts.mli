@@ -21,6 +21,10 @@ val load : rules:rules -> dir:string -> shown:string -> t * Lfm_base.Diagnostic.
 val of_family : t -> string -> face list
 val regular : t -> string -> Sfnt.face option
 
+val files : t -> folder:string -> string list -> (string * string) list
+(** The faces of the [families] used and every licence, inside [folder]: what a download ships so
+    the files show as designed. *)
+
 val want :
   t ->
   rules:rules ->

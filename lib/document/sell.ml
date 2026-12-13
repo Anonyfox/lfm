@@ -5,51 +5,17 @@ type download = { name : string; edition : Edition.t; bytes : string; documents 
 
 let zip_name ~slug (e : Edition.t) = slug ^ "-" ^ e.key ^ ".zip"
 
-(* Licence texts are the only entries deflate shrinks; documents, prints and faces go in as they
-   are, as Go's archives did, so a buyer's unzip is instant and the bytes never depend on a
-   compressor's level. *)
-let text name =
-  let n = String.lowercase_ascii name in
-  not (List.exists (Filename.check_suffix n) [ ".docx"; ".pdf"; ".ttf"; ".otf"; ".jpg"; ".png" ])
-
 let zip ~(edition : Edition.t) ~docx ~pdf ~guide ~fonts ~families =
   let w = Wording.for_lang edition.lang in
   let entries =
     List.map (fun (title, b) -> (Start.file_name title "docx", b)) docx
     @ List.map (fun (title, b) -> (w.pdf_folder ^ "/" ^ Start.file_name title "pdf", b)) pdf
     @ Option.fold ~none:[] ~some:(fun g -> [ (Start.zip_name edition, g) ]) guide
-    @ List.concat_map
-        (fun fam ->
-          List.map
-            (fun (f : Lfm_office.Fonts.face) -> (w.fonts_folder ^ "/" ^ f.file, f.bytes))
-            (Lfm_office.Fonts.of_family fonts fam))
-        (List.sort_uniq compare families)
-    @ List.map (fun (n, b) -> (w.fonts_folder ^ "/" ^ n, b)) fonts.licences
+    @ Lfm_office.Fonts.files fonts ~folder:w.fonts_folder families
   in
-  let entries = List.sort (fun (a, _) (b, _) -> compare a b) entries in
-  let rec twice = function
-    | (a, _) :: ((b, _) :: _ as rest) -> if a = b then Some a else twice rest
-    | _ -> None
-  in
-  match twice entries with
-  | Some n -> Error (Printf.sprintf "%s holds %s twice." (Edition.label edition) n)
-  | None ->
-      let texts = List.filter (fun (n, b) -> text n && b <> "") entries in
-      let packed =
-        match Lfm_native.Deflate.compress (List.map snd texts) with
-        | Ok out when List.length out = List.length texts ->
-            List.map2 (fun (n, b) (z, crc) -> (n, (b, z, crc))) texts out
-        | _ -> []
-      in
-      Ok
-        (Zip.pack ~date:(2026, 1, 1)
-           (List.map
-              (fun (n, b) ->
-                match List.assoc_opt n packed with
-                | Some (raw, z, crc) when String.length z < String.length raw ->
-                    Zip.Deflated { name = n; data = z; crc; size = String.length raw }
-                | _ -> Zip.File (n, b))
-              entries))
+  match D.Archive.zip entries with
+  | Ok z -> Ok z
+  | Error n -> Error (Printf.sprintf "%s holds %s twice." (Edition.label edition) n)
 
 let editions_line sep (editions : Edition.t list) =
   String.concat sep
@@ -117,29 +83,11 @@ let page ~lang ~name ~seller ~docs by_lang downloads =
       keep = w.keep;
     }
 
-(* What the shop guides say of the copy links: as they are, so no guide promises a link that does
-   not exist yet. *)
-let masters ~linked ~total =
-  if total > 0 && linked = total then
-    "The start guides carry a Google Docs copy link for every document: keep every master shared \
-     as anyone with the link can view, and never edit it after selling, since every later buyer's \
-     copy is made from it."
-  else if linked = 0 then
-    "No Google Docs master is linked yet, so the start guides tell buyers to upload the .docx to \
-     Google Drive themselves. Make the masters first (README, Decide once) and compile again, or \
-     keep the description free of any copy link."
-  else
-    Printf.sprintf
-      "Only %d of %d documents have a Google Docs master; the start guides offer a copy link for \
-       those alone. Make the missing masters first (README, Decide once) and compile again, or \
-       promise no copy link in the description."
-      linked total
+let masters ~linked ~total = D.Masters.note ~app:Docs ~ext:".docx" ~noun:"documents" ~linked ~total
 
 let decide =
-  "**Google Docs.** Optional: upload each .docx to Google Drive, open it with Google Docs, share \
-   it as anyone with the link: viewer, and paste its address into deliverables.document.docs as \
-   \"<language>/<document>\". The start guide then carries a copy link; never edit a master after \
-   selling."
+  D.Masters.decide ~app:Docs ~ext:".docx" ~key:"deliverables.document.docs"
+    ~example:"<language>/<document>"
 
 let package ~file ~name ~listing ~facts ~images ~docs by_lang downloads =
   let masters =
@@ -158,18 +106,7 @@ let package ~file ~name ~listing ~facts ~images ~docs by_lang downloads =
         images = List.map (fun (i : Pictures.image) -> (i.name, i.jpeg)) images;
         facts;
         external_links = [];
-        notes =
-          [
-            ( "etsy",
-              [
-                "Downloads do not open in the Etsy app, which about half of Etsy's buyers use: say \
-                 in the description to download the ZIP in a browser.";
-                masters;
-              ] );
-            ("gumroad", [ masters ]);
-            ("payhip", [ masters ]);
-            ("ko-fi", [ masters ]);
-          ];
+        notes = D.Shops.everywhere [ masters ];
         decide = [ decide ];
       }
   in

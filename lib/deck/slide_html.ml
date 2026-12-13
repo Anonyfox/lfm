@@ -33,47 +33,9 @@ let esc s =
     s;
   Buffer.contents b
 
-let css_string s =
-  let b = Buffer.create (String.length s + 2) in
-  Buffer.add_char b '"';
-  String.iter
-    (function
-      | ('"' | '\\') as c ->
-          Buffer.add_char b '\\';
-          Buffer.add_char b c
-      | '\n' -> Buffer.add_string b "\\a "
-      | c -> Buffer.add_char b c)
-    s;
-  Buffer.add_char b '"';
-  Buffer.contents b
-
 (* ── Faces ── *)
 
-(* Each family once, its faces by slot: prints are compared by their HTML. Inline, so the HTML is
-   the whole print. *)
-let faces c =
-  let b = Buffer.create 4096 in
-  List.iter
-    (fun family ->
-      let fs =
-        List.sort
-          (fun (a : Lfm_office.Fonts.face) (b : Lfm_office.Fonts.face) ->
-            compare (S.slot_name a.face.slot) (S.slot_name b.face.slot))
-          (Lfm_office.Fonts.of_family c.fonts family)
-      in
-      List.iter
-        (fun (f : Lfm_office.Fonts.face) ->
-          let mime =
-            if Filename.check_suffix (String.lowercase_ascii f.file) ".otf" then "font/otf"
-            else "font/ttf"
-          in
-          Printf.bprintf b
-            "@font-face{font-family:%s;src:url(data:%s;base64,%s);font-weight:%d;font-style:%s}"
-            (css_string family) mime (Lfm_base.Base64.encode f.bytes) f.face.weight
-            (if f.face.italic then "italic" else "normal"))
-        fs)
-    (T.families c.design.theme);
-  Buffer.contents b
+let faces c = Lfm_office.Css.faces c.fonts (T.families c.design.theme)
 
 (* ── Style ── *)
 
@@ -142,8 +104,8 @@ let style (d : D.t) =
   let pt v = Printf.sprintf "%.2fpt" v in
   fill
     [
-      ("text", css_string t.text);
-      ("heading", css_string t.heading);
+      ("text", Lfm_office.Css.string t.text);
+      ("heading", Lfm_office.Css.string t.heading);
       ("ink", t.ink);
       ("muted", t.muted);
       ("accent", t.accent);

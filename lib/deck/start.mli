@@ -53,10 +53,6 @@ val print_name : slug:string -> string -> string
 val links : input -> string -> deck list -> (deck * string) list
 (** A language's decks with a linked master, each with its copy link. *)
 
-val font_faces : ?inline:bool -> Lfm_office.Fonts.t -> string list -> string
-(** The [@font-face] rules of every face of the families, each by its file under [fonts/], or with
-    [inline] its bytes in the rule (what the print reads). *)
-
 val html : input -> lang:string -> deck list -> string
 (** A language's guide as the HTML that is printed. *)
 

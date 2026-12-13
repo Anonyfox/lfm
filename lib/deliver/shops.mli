@@ -29,6 +29,9 @@ val etsy_files : int
 val etsy_file_bytes : int
 (** 20 MB. *)
 
+val everywhere : string list -> (string * string list) list
+(** Notes for every shop's guide, as {!package.notes} takes them. *)
+
 val image_bytes : int
 (** 1 MB: the largest listing image every shop takes. *)
 

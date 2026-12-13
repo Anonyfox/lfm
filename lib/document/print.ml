@@ -20,48 +20,7 @@ let esc s =
     s;
   Buffer.contents b
 
-let css_string s =
-  let b = Buffer.create (String.length s + 2) in
-  Buffer.add_char b '"';
-  String.iter
-    (function
-      | ('"' | '\\') as c ->
-          Buffer.add_char b '\\';
-          Buffer.add_char b c
-      | '\n' -> Buffer.add_string b "\\a "
-      | c -> Buffer.add_char b c)
-    s;
-  Buffer.add_char b '"';
-  Buffer.contents b
-
 (* ── Faces ── *)
-
-(* Every face of the text and heading families, each family once, slots in a stable order: prints
-   are compared by their HTML. Inline, so the HTML is the whole print and the paginator needs
-   nothing from the folder. *)
-let font_faces (fonts : Lfm_office.Fonts.t) (theme : T.t) =
-  let b = Buffer.create 4096 in
-  List.iter
-    (fun family ->
-      let faces =
-        List.sort
-          (fun (a : Lfm_office.Fonts.face) (b : Lfm_office.Fonts.face) ->
-            compare (S.slot_name a.face.slot) (S.slot_name b.face.slot))
-          (Lfm_office.Fonts.of_family fonts family)
-      in
-      List.iter
-        (fun (f : Lfm_office.Fonts.face) ->
-          let mime =
-            if Filename.check_suffix (String.lowercase_ascii f.file) ".otf" then "font/otf"
-            else "font/ttf"
-          in
-          Printf.bprintf b
-            "@font-face{font-family:%s;src:url(data:%s;base64,%s);font-weight:%d;font-style:%s}"
-            (css_string family) mime (Lfm_base.Base64.encode f.bytes) f.face.weight
-            (if f.face.italic then "italic" else "normal"))
-        faces)
-    (T.families theme);
-  Buffer.contents b
 
 (* The first mark the text face draws, else the last one listed. *)
 let glyph face marks =
@@ -158,8 +117,8 @@ let style (m : T.metrics) ~highlight =
       ("base", pt t.base);
       ("line", pt m.print_line);
       ("headlh", Printf.sprintf "%.3f" m.print_head_factor);
-      ("text", css_string t.text);
-      ("heading", css_string t.heading);
+      ("text", Lfm_office.Css.string t.text);
+      ("heading", Lfm_office.Css.string t.heading);
       ("ink", t.ink);
       ("muted", t.muted);
       ("accent", t.accent);
@@ -413,7 +372,9 @@ let html ~(metrics : T.metrics) ~fonts ~pictures ?(highlight = false) (d : Sourc
   let b = Buffer.create 65536 in
   Printf.bprintf b
     {|<!doctype html><html lang="%s"><head><meta charset="utf-8"><title>%s</title><style>%s%s</style></head><body>|}
-    (esc d.lang) (esc d.title) (font_faces fonts metrics.theme) (style metrics ~highlight);
+    (esc d.lang) (esc d.title)
+    (Lfm_office.Css.faces fonts (T.families metrics.theme))
+    (style metrics ~highlight);
   let c =
     { m = metrics; text_face = Lfm_office.Fonts.regular fonts metrics.theme.text; pictures }
   in
@@ -428,7 +389,7 @@ let html ~(metrics : T.metrics) ~fonts ~pictures ?(highlight = false) (d : Sourc
 
 (* ── The PDF ── *)
 
-let pt mm = mm *. 72. /. 25.4
+let pt = Lfm_office.Css.pt
 
 let rgb hex =
   let h = if String.length hex = 7 && hex.[0] = '#' then String.sub hex 1 6 else hex in

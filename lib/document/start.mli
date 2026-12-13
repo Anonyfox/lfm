@@ -43,10 +43,6 @@ val print_name : slug:string -> Edition.t -> string
 val links : input -> Edition.t -> doc list -> (doc * string) list
 (** The edition's documents with a linked master, each with its copy link. *)
 
-val font_faces : ?inline:bool -> Lfm_office.Fonts.t -> string list -> string
-(** The [@font-face] rules of every face of the families, each by its file under [fonts/], or with
-    [inline] its bytes in the rule (what the print reads). *)
-
 val html : input -> Edition.t -> doc list -> string
 (** An edition's guide as the HTML that is printed. *)
 

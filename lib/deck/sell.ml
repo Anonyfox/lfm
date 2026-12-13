@@ -17,51 +17,17 @@ let prints ~lang ~title (p : Prints.t) =
       (fun (paper, (pdf : Prints.pdf)) -> (named w.attendance_file paper, pdf.bytes))
       p.attendance
 
-(* Licence texts are the only entries deflate shrinks; decks, prints and faces go in as they are,
-   as Go's archives did, so a buyer's unzip is instant and the bytes never depend on a compressor's
-   level. *)
-let text name =
-  let n = String.lowercase_ascii name in
-  not (List.exists (Filename.check_suffix n) [ ".pptx"; ".pdf"; ".ttf"; ".otf"; ".jpg"; ".png" ])
-
 let zip ~lang ~pptx ~pdf ~guide ~fonts ~families =
   let w = Wording.for_lang lang in
   let entries =
     List.map (fun (title, b) -> (Start.file_name title "pptx", b)) pptx
     @ List.map (fun (n, b) -> (w.pdf_folder ^ "/" ^ n, b)) pdf
     @ Option.fold ~none:[] ~some:(fun g -> [ (Start.zip_name lang, g) ]) guide
-    @ List.concat_map
-        (fun fam ->
-          List.map
-            (fun (f : Lfm_office.Fonts.face) -> (w.fonts_folder ^ "/" ^ f.file, f.bytes))
-            (Lfm_office.Fonts.of_family fonts fam))
-        (List.sort_uniq compare families)
-    @ List.map (fun (n, b) -> (w.fonts_folder ^ "/" ^ n, b)) fonts.licences
+    @ Lfm_office.Fonts.files fonts ~folder:w.fonts_folder families
   in
-  let entries = List.sort (fun (a, _) (b, _) -> compare a b) entries in
-  let rec twice = function
-    | (a, _) :: ((b, _) :: _ as rest) -> if a = b then Some a else twice rest
-    | _ -> None
-  in
-  match twice entries with
-  | Some n -> Error (Printf.sprintf "%s holds %s twice." (String.uppercase_ascii lang) n)
-  | None ->
-      let texts = List.filter (fun (n, b) -> text n && b <> "") entries in
-      let packed =
-        match Lfm_native.Deflate.compress (List.map snd texts) with
-        | Ok out when List.length out = List.length texts ->
-            List.map2 (fun (n, b) (z, crc) -> (n, (b, z, crc))) texts out
-        | _ -> []
-      in
-      Ok
-        (Zip.pack ~date:(2026, 1, 1)
-           (List.map
-              (fun (n, b) ->
-                match List.assoc_opt n packed with
-                | Some (raw, z, crc) when String.length z < String.length raw ->
-                    Zip.Deflated { name = n; data = z; crc; size = String.length raw }
-                | _ -> Zip.File (n, b))
-              entries))
+  match D.Archive.zip entries with
+  | Ok z -> Ok z
+  | Error n -> Error (Printf.sprintf "%s holds %s twice." (String.uppercase_ascii lang) n)
 
 let facts ~lang ~(decks : Start.deck list) ~families ~langs =
   let w = Wording.for_lang lang in
@@ -132,29 +98,11 @@ let page ~lang ~name ~seller ~slides by_lang downloads =
       keep = w.keep;
     }
 
-(* What the shop guides say of the copy links: as they are, so no guide promises a link that does
-   not exist yet. *)
-let masters ~linked ~total =
-  if total > 0 && linked = total then
-    "The start guides carry a Google Slides copy link for every deck: keep every master shared as \
-     anyone with the link can view, and never edit it after selling, since every later buyer's \
-     copy is made from it."
-  else if linked = 0 then
-    "No Google Slides master is linked yet, so the start guides tell buyers to upload the .pptx to \
-     Google Drive themselves. Make the masters first (README, Decide once) and compile again, or \
-     keep the description free of any copy link."
-  else
-    Printf.sprintf
-      "Only %d of %d decks have a Google Slides master; the start guides offer a copy link for \
-       those alone. Make the missing masters first (README, Decide once) and compile again, or \
-       promise no copy link in the description."
-      linked total
+let masters ~linked ~total = D.Masters.note ~app:Slides ~ext:".pptx" ~noun:"decks" ~linked ~total
 
 let decide =
-  "**Google Slides.** Optional: upload each .pptx to Google Drive, open it with Google Slides, \
-   share it as anyone with the link: viewer, and paste its address into deliverables.deck.slides \
-   as \"<language>/<deck>\". The start guide then carries a copy link; never edit a master after \
-   selling."
+  D.Masters.decide ~app:Slides ~ext:".pptx" ~key:"deliverables.deck.slides"
+    ~example:"<language>/<deck>"
 
 let package ~file ~name ~listing ~facts ~images ~slides by_lang downloads =
   let masters =
@@ -173,18 +121,7 @@ let package ~file ~name ~listing ~facts ~images ~slides by_lang downloads =
         images = List.map (fun (i : Pictures.image) -> (i.name, i.jpeg)) images;
         facts;
         external_links = [];
-        notes =
-          [
-            ( "etsy",
-              [
-                "Downloads do not open in the Etsy app, which about half of Etsy's buyers use: say \
-                 in the description to download the ZIP in a browser.";
-                masters;
-              ] );
-            ("gumroad", [ masters ]);
-            ("payhip", [ masters ]);
-            ("ko-fi", [ masters ]);
-          ];
+        notes = D.Shops.everywhere [ masters ];
         decide = [ decide ];
       }
   in
