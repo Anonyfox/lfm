@@ -82,7 +82,7 @@ let images ~lang ~name ~theme ~fonts ~papers (mine : file list) =
           Pictures.title = d.title;
           facts =
             Wording.facts w ~slides:d.slides ~minutes:d.minutes ~notes:d.notes
-              ~questions:d.questions;
+              ~questions:d.questions ~attendance:d.attendance;
           cover = f.prints.slide_shot;
         })
       mine
@@ -571,6 +571,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                            title = d.title;
                            author = seller;
                            papers = List.assoc d.lang papers;
+                           attendance = d.attendance;
                            shown = d.slides;
                          } )
                  | Error _ -> None)

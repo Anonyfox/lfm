@@ -69,7 +69,18 @@ val notes :
 val document : lang:string -> title:string -> css:string -> ctx -> string -> string
 (** A whole document: the faces, {!style}, [css] and the body's HTML. *)
 
-type words = { quiz : string; name : string; date : string; key : string; answer : string }
+type words = {
+  quiz : string;
+  name : string;
+  date : string;
+  key : string;
+  answer : string;
+  attendance : string;  (** The attendance sheet's heading after the title. *)
+  trainer : string;
+  place : string;
+  topics : string;
+  signature : string;
+}
 
 val words : string -> words
 (** The prints' wording by the language's base: en, de, fr, es; others in English. *)

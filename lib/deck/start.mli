@@ -13,6 +13,7 @@ type deck = {
   minutes : int;  (** 0 when not planned. *)
   notes : bool;  (** Any slide has speaker notes. *)
   questions : int;  (** Slides that ask a question. *)
+  attendance : bool;  (** It prints an attendance sheet; the guide says what it is for. *)
 }
 
 val deck : Source.t -> deck

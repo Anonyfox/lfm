@@ -34,6 +34,9 @@ type t = {
   answer_key : string;
   notes_file : string;
   quiz_file : string;
+  attendance : string;
+  attendance_file : string;
+  attendance_guide : string;
   works_with : string;
   languages : string;
   fonts_included : string;
@@ -102,6 +105,11 @@ let en =
     answer_key = "Answer key";
     notes_file = "Notes";
     quiz_file = "Quiz";
+    attendance = "attendance sheet";
+    attendance_file = "Attendance";
+    attendance_guide =
+      "The attendance sheet in the PDF folder records who was trained, when, by whom and on what: \
+       print it for every session and have each participant sign it.";
     works_with = "Works with";
     languages = "Languages: {}";
     fonts_included = "Fonts included";
@@ -173,6 +181,11 @@ let de =
     answer_key = "Lösung";
     notes_file = "Sprechernotizen";
     quiz_file = "Quiz";
+    attendance = "Unterweisungsnachweis";
+    attendance_file = "Unterweisungsnachweis";
+    attendance_guide =
+      "Der Unterweisungsnachweis im Ordner PDF hält fest, wer wann von wem worin unterwiesen \
+       wurde: Druck ihn zu jeder Unterweisung aus und lass alle Teilnehmenden unterschreiben.";
     works_with = "Läuft mit";
     languages = "Sprachen: {}";
     fonts_included = "Schriften inklusive";
@@ -248,6 +261,11 @@ let fr =
     answer_key = "Corrigé";
     notes_file = "Notes";
     quiz_file = "Quiz";
+    attendance = "feuille d'émargement";
+    attendance_file = "Feuille d'émargement";
+    attendance_guide =
+      "La feuille d'émargement du dossier PDF consigne qui a été formé, quand, par qui et sur quoi \
+       : imprimez-la à chaque session et faites-la signer par chaque participant.";
     works_with = "Compatible avec";
     languages = "Langues : {}";
     fonts_included = "Polices incluses";
@@ -319,6 +337,12 @@ let es =
     answer_key = "Soluciones";
     notes_file = "Notas";
     quiz_file = "Cuestionario";
+    attendance = "registro de asistencia";
+    attendance_file = "Registro de asistencia";
+    attendance_guide =
+      "El registro de asistencia de la carpeta PDF deja constancia de quién recibió la formación, \
+       cuándo, de quién y sobre qué: imprímelo en cada sesión y haz que cada participante lo \
+       firme.";
     works_with = "Funciona con";
     languages = "Idiomas: {}";
     fonts_included = "Fuentes incluidas";
@@ -347,7 +371,7 @@ let fill template x = Lfm_base.Text.replace_all template ~sub:"{}" ~by:x
 let plural ~one ~many n = if n = 1 then one else fill many (string_of_int n)
 let count w n = plural ~one:w.included_one ~many:w.included n
 
-let facts w ~slides ~minutes ~notes ~questions =
+let facts ?(attendance = false) w ~slides ~minutes ~notes ~questions =
   String.concat ", "
     (List.concat
        [
@@ -355,6 +379,7 @@ let facts w ~slides ~minutes ~notes ~questions =
          (if minutes > 0 then [ plural ~one:w.minute_one ~many:w.minutes minutes ] else []);
          (if notes then [ w.notes ] else []);
          (if questions > 0 then [ plural ~one:w.question_one ~many:w.questions questions ] else []);
+         (if attendance then [ w.attendance ] else []);
        ])
 
 let prose w =
@@ -366,6 +391,7 @@ let prose w =
     w.libreoffice;
     w.present;
     w.prints;
+    w.attendance_guide;
     w.fill;
     w.fill_done;
     w.restyle;
@@ -389,6 +415,8 @@ let%test "a deck's facts name what it has, Go's order" =
   facts en ~slides:11 ~minutes:15 ~notes:true ~questions:2
   = "11 slides, 15 minutes, speaker notes, 2 quiz questions"
   && facts de ~slides:1 ~minutes:0 ~notes:false ~questions:1 = "1 Folie, 1 Quizfrage"
+  && facts de ~slides:9 ~minutes:0 ~notes:false ~questions:0 ~attendance:true
+     = "9 Folien, Unterweisungsnachweis"
 
 let%test "every language fills every field" =
   List.for_all
@@ -416,6 +444,8 @@ let%test "every language fills every field" =
             w.answer_key;
             w.notes_file;
             w.quiz_file;
+            w.attendance;
+            w.attendance_file;
             w.works_with;
             w.fonts_included;
             w.zip;

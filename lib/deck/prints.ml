@@ -9,6 +9,7 @@ type t = {
   slides : pdf;
   notes : (Paper.t * pdf) list;
   quiz : (Paper.t * pdf) list;
+  attendance : (Paper.t * pdf) list;
   slide_shot : string;
   notes_shot : string;
 }
@@ -115,6 +116,127 @@ li.q{margin:0 0 6mm;break-inside:avoid}
       Buffer.add_string b "</table></section>";
       Some (H.document ~lang ~title ~css c (Buffer.contents b))
 
+(* The attendance sheet's metrics, pt: the quiz sheet's margins, and the heights the CSS below fixes
+   so the rows can fill the page without a layout pass to measure it. *)
+let sheet_top = pt_of_mm 20.
+let sheet_bottom = pt_of_mm 22.
+let sheet_side = pt_of_mm 20.
+let head_row = pt_of_mm 8.
+let sign_row = pt_of_mm 10.
+
+(* Lines a text wraps to at [size] pt in [width] pt, word by word, by the face's advances (0.6 em a
+   character without one); [bold] widens it for a face set bolder than measured. *)
+let lines ?(bold = false) face ~size ~width s =
+  let em c = match face with Some f -> Lfm_office.Sfnt.advance f c | None -> 0.6 in
+  let measure w =
+    let n = ref 0. in
+    let i = ref 0 in
+    while !i < String.length w do
+      let c, l = Lfm_base.Utf8.decode w !i in
+      n := !n +. em (Uchar.of_int c);
+      i := !i + l
+    done;
+    !n *. size *. if bold then 1.08 else 1.
+  in
+  let space = measure " " in
+  let words = List.filter (( <> ) "") (String.split_on_char ' ' s) in
+  let count, _ =
+    List.fold_left
+      (fun (n, line) w ->
+        let ww = measure w in
+        if line = 0. then (n, ww)
+        else if line +. space +. ww <= width then (n, line +. space +. ww)
+        else (n + 1, ww))
+      (1, 0.) words
+  in
+  count
+
+let topics slides =
+  List.fold_left
+    (fun acc (s : Slide.t) ->
+      let t = String.trim (M.plain s.title) in
+      if s.layout = Cover || t = "" || List.mem t acc then acc else t :: acc)
+    [] slides
+  |> List.rev
+
+let attendance_html (c : H.ctx) (paper : Paper.t) ~lang ~title slides =
+  let t = c.design.theme and w = H.words lang in
+  let text = Lfm_office.Fonts.regular c.fonts t.text
+  and heading = Lfm_office.Fonts.regular c.fonts t.heading in
+  let width = pt_of_mm paper.width_mm -. (2. *. sheet_side)
+  and room = pt_of_mm paper.height_mm -. sheet_top -. sheet_bottom in
+  let head = esc title ^ ": " ^ esc w.attendance in
+  let h1 =
+    float_of_int (lines ~bold:t.heading_bold heading ~size:20. ~width (title ^ ": " ^ w.attendance))
+    *. 24.
+    +. pt_of_mm 5.
+  in
+  let field = (width -. pt_of_mm 16.) /. 3. in
+  let who =
+    float_of_int
+      (List.fold_left
+         (fun m l -> max m (lines text ~size:10. ~width:field l))
+         1 [ w.date; w.trainer; w.place ])
+    *. 14.
+    +. pt_of_mm 14. +. 0.5
+  in
+  let ts = topics slides in
+  let listed =
+    if ts = [] then 0.
+    else
+      15.6 +. pt_of_mm 2.
+      +. List.fold_left
+           (fun n s ->
+             n +. (float_of_int (lines text ~size:10.5 ~width:(width -. pt_of_mm 6.) s) *. 14.175))
+           0. ts
+      +. pt_of_mm 7.
+  in
+  let rows_in free = int_of_float ((free -. head_row -. pt_of_mm 6.) /. sign_row) in
+  let here = rows_in (room -. h1 -. who -. listed) in
+  let table rows =
+    Printf.sprintf
+      {|<table class="sign"><colgroup><col class="n"><col></colgroup><thead><tr><th>%s</th><th>%s</th></tr></thead><tbody>%s</tbody></table>|}
+      (esc w.name) (esc w.signature)
+      (String.concat "" (List.init rows (fun _ -> "<tr><td></td><td></td></tr>")))
+  in
+  let css =
+    Printf.sprintf
+      {|html,body{margin:0;background:#fff}
+body{font:11pt/1.4 "%s",serif;color:%s}
+h1{font:%s 20pt/1.2 "%s",serif;color:%s;margin:0 0 5mm}
+.who{display:flex;gap:8mm;margin:0 0 7mm;color:%s;font-size:10pt;line-height:1.4}
+.who span{flex:1;border-bottom:.5pt solid %s;padding-bottom:7mm}
+h2{font:700 12pt/1.3 "%s",serif;color:%s;margin:0 0 2mm;break-after:avoid}
+ul.topics{margin:0 0 7mm;padding-left:6mm;font-size:10.5pt;line-height:1.35}
+ul.topics li{margin:0}
+table.sign{width:100%%;border-collapse:collapse;table-layout:fixed;margin:0}
+.sign col.n{width:55%%}
+.sign tr{break-inside:avoid}
+.sign th{height:8mm;box-sizing:border-box;padding:0 2mm 1.5mm;text-align:left;vertical-align:bottom;font:700 10pt/1.2 "%s",serif;color:%s;border-bottom:.75pt solid %s}
+.sign td{height:10mm;box-sizing:border-box;padding:0;border-bottom:.5pt solid %s}
+.sign td+td,.sign th+th{border-left:.5pt solid %s}
+|}
+      t.text t.ink
+      (if t.heading_bold then "700" else "400")
+      t.heading
+      (if t.heading_accent then t.accent else t.ink)
+      t.muted t.muted t.heading t.ink t.heading t.muted t.ink t.stroke t.stroke
+  in
+  let b = Buffer.create 8192 in
+  Printf.bprintf b
+    {|<section><h1>%s</h1><div class="who"><span>%s</span><span>%s</span><span>%s</span></div>|}
+    head (esc w.date) (esc w.trainer) (esc w.place);
+  if ts <> [] then begin
+    Printf.bprintf b {|<h2>%s</h2><ul class="topics">|} (esc w.topics);
+    List.iter (fun s -> Printf.bprintf b "<li>%s</li>" (esc s)) ts;
+    Buffer.add_string b "</ul>"
+  end;
+  if here >= 15 then Buffer.add_string b (table here ^ "</section>")
+  else
+    Printf.bprintf b "</section><section><h1>%s</h1>%s</section>" head
+      (table (rows_in (room -. h1)));
+  H.document ~lang ~title ~css c (Buffer.contents b)
+
 let preview (c : H.ctx) ~lang ~title slides =
   let answer = (H.words lang).answer in
   let b = Buffer.create 65536 in
@@ -185,23 +307,37 @@ type deck = {
   title : string;
   author : string;
   papers : Paper.t list;
+  attendance : bool;
   shown : Slide.t list;
 }
 
 (* One print of one deck: what [make_all] spreads over the cores, every deck's at once. *)
-type job = Slides | Notes of Paper.t | Quiz of Paper.t * string
+type job = Slides | Notes of Paper.t | Quiz of Paper.t * string | Attendance of Paper.t
 
 type made =
   | Slides_pdf of pdf * (int * string) list
   | Notes_pdf of Paper.t * pdf * (int * string) list
   | Quiz_pdf of Paper.t * pdf
+  | Attendance_pdf of Paper.t * pdf
 
 let jobs c (d : deck) =
   (Slides :: List.map (fun p -> Notes p) d.papers)
-  @
-  match quiz_html c ~lang:d.lang ~title:d.title d.shown with
-  | None -> []
-  | Some html -> List.map (fun p -> Quiz (p, html)) d.papers
+  @ (match quiz_html c ~lang:d.lang ~title:d.title d.shown with
+    | None -> []
+    | Some html -> List.map (fun p -> Quiz (p, html)) d.papers)
+  @ if d.attendance then List.map (fun p -> Attendance p) d.papers else []
+
+(* A flowing sheet on the paper: the quiz sheet, the attendance sheet. *)
+let sheet (d : deck) ~what (paper : Paper.t) html =
+  let w = pt_of_mm paper.width_mm and h = pt_of_mm paper.height_mm in
+  let* (book : P.book) =
+    P.book ~html ~base:d.dir ~lang:d.lang
+      ~title:(d.title ^ " - " ^ what ^ " (" ^ paper.label ^ ")")
+      ~author:d.author ~size:(w, h)
+      ~margins:{ top = sheet_top; bottom = sheet_bottom; inner = sheet_side; outer = sheet_side }
+      ~profile:`Screen ~numbers:false ()
+  in
+  Ok { bytes = book.pdf; pages = book.pages; width = w; height = h; scale = 1. }
 
 let run c (d : deck) ~first job =
   match job with
@@ -223,23 +359,14 @@ let run c (d : deck) ~first job =
       in
       Ok (Notes_pdf (paper, pdf, previews))
   | Quiz (paper, html) ->
-      let w = pt_of_mm paper.width_mm and h = pt_of_mm paper.height_mm in
-      let* (book : P.book) =
-        P.book ~html ~base:d.dir ~lang:d.lang
-          ~title:(d.title ^ " - Quiz (" ^ paper.label ^ ")")
-          ~author:d.author ~size:(w, h)
-          ~margins:
-            {
-              top = pt_of_mm 20.;
-              bottom = pt_of_mm 22.;
-              inner = pt_of_mm 20.;
-              outer = pt_of_mm 20.;
-            }
-          ~profile:`Screen ~numbers:false ()
+      let* pdf = sheet d ~what:"Quiz" paper html in
+      Ok (Quiz_pdf (paper, pdf))
+  | Attendance paper ->
+      let* pdf =
+        sheet d ~what:"Attendance" paper
+          (attendance_html c paper ~lang:d.lang ~title:d.title d.shown)
       in
-      Ok
-        (Quiz_pdf
-           (paper, { bytes = book.pdf; pages = book.pages; width = w; height = h; scale = 1. }))
+      Ok (Attendance_pdf (paper, pdf))
 
 let assemble results =
   let* made =
@@ -261,6 +388,8 @@ let assemble results =
           slides;
           notes = List.map (fun (p, pdf, _) -> (p, pdf)) notes;
           quiz = List.filter_map (function Quiz_pdf (p, pdf) -> Some (p, pdf) | _ -> None) made;
+          attendance =
+            List.filter_map (function Attendance_pdf (p, pdf) -> Some (p, pdf) | _ -> None) made;
           slide_shot = shot sp;
           notes_shot = (match notes with (_, _, pv) :: _ -> shot pv | [] -> "");
         }
@@ -278,8 +407,8 @@ let make_all ?(par = Lfm_par.sequential) c decks =
       (k, assemble (List.filter_map (fun (k', r) -> if k' == k then Some r else None) done_)))
     decks
 
-let make c ~dir ~lang ~title ~author ~papers slides =
-  match make_all c [ ((), { dir; lang; title; author; papers; shown = slides }) ] with
+let make ?(attendance = false) c ~dir ~lang ~title ~author ~papers slides =
+  match make_all c [ ((), { dir; lang; title; author; papers; attendance; shown = slides }) ] with
   | [ (_, r) ] -> r
   | _ -> Error "the prints answered another number of decks"
 
@@ -328,6 +457,7 @@ let problems t ~slides =
         count what p @ paper_off "speaker notes" paper p @ shrunk what p)
       t.notes
   @ List.concat_map (fun (paper, p) -> paper_off "quiz" paper p) t.quiz
+  @ List.concat_map (fun (paper, p) -> paper_off "attendance" paper p) t.attendance
 
 (* ── Tests ── *)
 
@@ -451,9 +581,119 @@ let%test
       && List.for_all (fun (_, (n : pdf)) -> Float.abs (n.scale -. 1.) < 0.002) t.notes
       && List.map (fun ((p : Paper.t), (q : pdf)) -> (p.key, q.pages)) t.quiz
          = [ ("a4", 2); ("letter", 2) ]
-      && jpeg t.slide_shot && jpeg t.notes_shot
+      && t.attendance = [] && jpeg t.slide_shot && jpeg t.notes_shot
       && problems { t with slides = { t.slides with pages = 2 } } ~slides:3
          = [ "The slides print has 2 pages for its 3 slides." ]
+
+let%fixture sheet_deck ?(attendance = true) papers =
+  {
+    dir = Sys.getcwd ();
+    lang = "de";
+    title = "Fritteuse";
+    author = "";
+    papers;
+    attendance;
+    shown = deck ();
+  }
+
+let%fixture rows html =
+  List.length (String.split_on_char '<' html |> List.filter (fun p -> p = "tr>")) - 1
+
+let%test "the attendance sheet: heading, lines, every slide title but the cover's, rows to fill" =
+  let c = ctx () and d = deck () in
+  let h = attendance_html c Paper.a4 ~lang:"de" ~title:"Fritteuse" d in
+  let has sub = Lfm_base.Text.contains h sub in
+  topics d = [ "Every morning"; "A fat fire starts. What do you reach for?" ]
+  && has "Fritteuse: Unterweisungsnachweis"
+  && has "Datum" && has "Unterweisende Person" && has "<span>Ort</span>" && has "<h2>Inhalte</h2>"
+  && has "<li>Every morning</li>"
+  && (not (has "<li>Fryer Safety</li>"))
+  && has "<th>Name</th><th>Unterschrift</th>"
+  && rows h >= 15
+  && rows (attendance_html c Paper.letter ~lang:"en" ~title:"x" d) < rows h
+  && Lfm_base.Text.contains
+       (attendance_html c Paper.a4 ~lang:"fr" ~title:"x" d)
+       "Feuille d'émargement"
+  && Lfm_base.Text.contains (attendance_html c Paper.a4 ~lang:"es" ~title:"x" d) "Firma"
+
+let%fixture long () =
+  List.hd (deck ())
+  :: List.init 40 (fun i ->
+      {
+        (List.nth (deck ()) 1) with
+        Slide.n = i + 2;
+        title = [ M.run (Printf.sprintf "Topic number %d of the briefing" i) ];
+      })
+
+let%test "topics that leave fewer than 15 rows send the table to a page of its own, header first" =
+  let c = ctx () in
+  let h = attendance_html c Paper.a4 ~lang:"en" ~title:"Long" (long ()) in
+  let after = Option.get (Lfm_base.Text.find h "</section><section>") in
+  rows h >= 15
+  && Option.get (Lfm_base.Text.find h "<table") > after
+  && Lfm_base.Text.contains h "<li>Topic number 39 of the briefing</li>"
+
+let%test "only a deck that asks for it prints the attendance sheet" =
+  let c = ctx () in
+  let n d = List.length (List.filter (function Attendance _ -> true | _ -> false) (jobs c d)) in
+  n (sheet_deck [ Paper.a4; Paper.letter ]) = 2
+  && n (sheet_deck ~attendance:false [ Paper.a4; Paper.letter ]) = 0
+
+let%test
+    "the attendance sheet prints on each paper, one page filled to the foot [budget 500ms: five \
+     PDFs written by Krilla and proven by hayro]" =
+  let c = ctx () in
+  let d = sheet_deck [ Paper.a4; Paper.letter ] in
+  let printed =
+    List.map
+      (fun j ->
+        match run c d ~first:false j with
+        | Ok (Attendance_pdf (p, pdf)) -> Some (p, pdf)
+        | _ -> None)
+      (List.filter (function Attendance _ -> true | _ -> false) (jobs c d))
+  in
+  (* Two more rows run onto a second page: the rows fill the page to within a row and the margin
+     the estimate keeps. *)
+  let over (paper : Paper.t) =
+    let h = attendance_html c paper ~lang:"de" ~title:"Fritteuse" d.shown in
+    let extra = String.concat "" (List.init 2 (fun _ -> "<tr><td></td><td></td></tr>")) in
+    let h = Lfm_base.Text.replace_all h ~sub:"</tbody>" ~by:(extra ^ "</tbody>") in
+    match sheet d ~what:"x" paper h with Ok p -> p.pages | Error _ -> 0
+  in
+  match printed with
+  | [ Some (a4, pa); Some (letter, pl) ] ->
+      let t =
+        {
+          slides = pa;
+          notes = [];
+          quiz = [];
+          attendance = [ (a4, pa); (letter, pl) ];
+          slide_shot = "";
+          notes_shot = "";
+        }
+      in
+      problems { t with slides = { pa with pages = 0; width = 960.; height = 540. } } ~slides:0 = []
+      && a4.key = "a4" && letter.key = "letter" && pa.pages = 1 && pl.pages = 1
+      && Float.round pa.width = 595.
+      && Float.round pl.width = 612.
+      && Lfm_base.Text.contains pa.bytes "%PDF"
+      && over Paper.a4 = 2
+      && over Paper.letter = 2
+      && (match
+            sheet d ~what:"x" Paper.a4
+              (attendance_html c Paper.a4 ~lang:"en" ~title:"Long" (long ()))
+          with
+        | Ok p -> p.pages = 2
+        | Error _ -> false)
+      && problems
+           {
+             t with
+             slides = { pa with pages = 0; width = 960.; height = 540. };
+             attendance = [ (letter, pa) ];
+           }
+           ~slides:0
+         = [ "The attendance print is 210 × 297 mm, not US Letter." ]
+  | _ -> false
 
 let%test "prints show the finished look; only the preview marks the fields" =
   let c = ctx () and d = deck () in

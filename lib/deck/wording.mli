@@ -40,6 +40,10 @@ type t = {
   answer_key : string;
   notes_file : string;  (** The notes print's name: [<Title> - Notes (A4).pdf]. *)
   quiz_file : string;  (** The quiz sheet's name: [<Title> - Quiz (A4).pdf]. *)
+  attendance : string;  (** [attendance sheet], in a deck's facts. *)
+  attendance_file : string;
+      (** The attendance sheet's name: [<Title> - Attendance (A4).pdf], [Unterweisungsnachweis]. *)
+  attendance_guide : string;  (** The start guide's line on the sheet, when a deck has one. *)
   works_with : string;
   languages : string;  (** [Languages: {}] *)
   fonts_included : string;
@@ -64,9 +68,11 @@ val fill : string -> string -> string
 val count : t -> int -> string
 (** [3 decks], [1 deck]. *)
 
-val facts : t -> slides:int -> minutes:int -> notes:bool -> questions:int -> string
+val facts :
+  ?attendance:bool -> t -> slides:int -> minutes:int -> notes:bool -> questions:int -> string
 (** A deck's facts, Go's [deckFacts]: [11 slides, 15 minutes, speaker notes, 2 quiz questions];
-    minutes, notes and questions only when it has them. *)
+    minutes, notes and questions only when it has them; [attendance sheet] last with
+    [~attendance:true]. *)
 
 val prose : t -> string list
 (** Every sentence buyers read, for the copy rules. *)

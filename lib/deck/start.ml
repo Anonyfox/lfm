@@ -7,6 +7,7 @@ type deck = {
   minutes : int;
   notes : bool;
   questions : int;
+  attendance : bool;
 }
 
 let deck (d : Source.t) =
@@ -17,6 +18,7 @@ let deck (d : Source.t) =
     minutes = d.minutes;
     notes = List.exists (fun (s : Slide.t) -> s.notes <> []) d.slides;
     questions = Source.quizzes d;
+    attendance = d.attendance;
   }
 
 type input = {
@@ -136,7 +138,7 @@ let html i ~lang decks =
           (fun d ->
             file_name d.title "pptx" ^ " \xc2\xb7 "
             ^ Wording.facts w ~slides:d.slides ~minutes:d.minutes ~notes:d.notes
-                ~questions:d.questions)
+                ~questions:d.questions ~attendance:d.attendance)
           decks));
   add "<h2>%s</h2><ul>%s</ul>" (esc w.open_)
     (items
@@ -146,7 +148,10 @@ let html i ~lang decks =
       add {|<a class="button" href="%s">%s: %s</a><p class="url">%s</p>|} (esc link)
         (esc w.slides_link) (esc d.title) (esc link))
     linked;
-  add "<h2>%s</h2><ul>%s</ul>" (esc w.present_title) (items [ w.present; w.prints ]);
+  add "<h2>%s</h2><ul>%s</ul>" (esc w.present_title)
+    (items
+       ([ w.present; w.prints ]
+       @ if List.exists (fun d -> d.attendance) decks then [ w.attendance_guide ] else []));
   add "<h2>%s</h2><ul>%s</ul>" (esc w.fill_title)
     (items [ w.fill; w.fill_done; w.restyle; w.new_slide ]);
   add "<h2>%s</h2><p>%s</p>" (esc w.licence_title) (esc w.licence);
@@ -215,8 +220,17 @@ let%fixture decks =
       minutes = 15;
       notes = true;
       questions = 2;
+      attendance = true;
     };
-    { key = "drill"; title = "Drill: Night"; slides = 4; minutes = 0; notes = false; questions = 0 };
+    {
+      key = "drill";
+      title = "Drill: Night";
+      slides = 4;
+      minutes = 0;
+      notes = false;
+      questions = 0;
+      attendance = false;
+    };
   ]
 
 let%fixture master =
@@ -242,7 +256,12 @@ let%test "the guide: decks with their facts, the four apps, a copy button per li
   let h = html (input ~slides:[ ("en/drill", master) ] ()) ~lang:"en" decks in
   let plain = html (input ()) ~lang:"en" decks in
   let pos sub = Option.value (Lfm_base.Text.find h sub) ~default:max_int in
-  has h "<li>Fire Safety.pptx \xc2\xb7 11 slides, 15 minutes, speaker notes, 2 quiz questions</li>"
+  has h
+    "<li>Fire Safety.pptx \xc2\xb7 11 slides, 15 minutes, speaker notes, 2 quiz questions, \
+     attendance sheet</li>"
+  && has h "have each participant sign it"
+  && (not (has (html (input ()) ~lang:"en" [ List.nth decks 1 ]) "participant"))
+  && has (html (input ()) ~lang:"de" decks) "Unterweisungsnachweis im Ordner PDF"
   && has h "<li>Drill Night.pptx \xc2\xb7 4 slides</li>"
   && has h "Make a copy"
   && pos "LibreOffice Impress" < pos {|class="button"|}

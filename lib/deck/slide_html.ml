@@ -428,13 +428,48 @@ let document ~lang ~title ~css c body =
     {|<!doctype html><html lang="%s"><head><meta charset="utf-8"><title>%s</title><style>%s%s%s</style></head><body>%s</body></html>|}
     (esc lang) (esc title) (faces c) (style c.design) css body
 
-type words = { quiz : string; name : string; date : string; key : string; answer : string }
+type words = {
+  quiz : string;
+  name : string;
+  date : string;
+  key : string;
+  answer : string;
+  attendance : string;
+  trainer : string;
+  place : string;
+  topics : string;
+  signature : string;
+}
 
 let words lang =
   let base = String.lowercase_ascii (List.hd (String.split_on_char '-' lang)) in
   match base with
-  | "de" -> { quiz = "Quiz"; name = "Name"; date = "Datum"; key = "Lösung"; answer = "Antwort" }
-  | "fr" -> { quiz = "Quiz"; name = "Nom"; date = "Date"; key = "Corrigé"; answer = "Réponse" }
+  | "de" ->
+      {
+        quiz = "Quiz";
+        name = "Name";
+        date = "Datum";
+        key = "Lösung";
+        answer = "Antwort";
+        attendance = "Unterweisungsnachweis";
+        trainer = "Unterweisende Person";
+        place = "Ort";
+        topics = "Inhalte";
+        signature = "Unterschrift";
+      }
+  | "fr" ->
+      {
+        quiz = "Quiz";
+        name = "Nom";
+        date = "Date";
+        key = "Corrigé";
+        answer = "Réponse";
+        attendance = "Feuille d'émargement";
+        trainer = "Formateur";
+        place = "Lieu";
+        topics = "Thèmes abordés";
+        signature = "Signature";
+      }
   | "es" ->
       {
         quiz = "Cuestionario";
@@ -442,5 +477,22 @@ let words lang =
         date = "Fecha";
         key = "Soluciones";
         answer = "Respuesta";
+        attendance = "Registro de asistencia";
+        trainer = "Formador";
+        place = "Lugar";
+        topics = "Contenidos";
+        signature = "Firma";
       }
-  | _ -> { quiz = "Quiz"; name = "Name"; date = "Date"; key = "Answer key"; answer = "Answer" }
+  | _ ->
+      {
+        quiz = "Quiz";
+        name = "Name";
+        date = "Date";
+        key = "Answer key";
+        answer = "Answer";
+        attendance = "Attendance";
+        trainer = "Trainer";
+        place = "Place";
+        topics = "Topics";
+        signature = "Signature";
+      }

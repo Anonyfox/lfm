@@ -13,6 +13,9 @@ let prints ~lang ~title (p : Prints.t) =
   (Start.file_name title "pdf", p.slides.bytes)
   :: List.map (fun (paper, (pdf : Prints.pdf)) -> (named w.notes_file paper, pdf.bytes)) p.notes
   @ List.map (fun (paper, (pdf : Prints.pdf)) -> (named w.quiz_file paper, pdf.bytes)) p.quiz
+  @ List.map
+      (fun (paper, (pdf : Prints.pdf)) -> (named w.attendance_file paper, pdf.bytes))
+      p.attendance
 
 (* Licence texts are the only entries deflate shrinks; decks, prints and faces go in as they are,
    as Go's archives did, so a buyer's unzip is instant and the bytes never depend on a compressor's
@@ -70,7 +73,7 @@ let facts ~lang ~(decks : Start.deck list) ~families ~langs =
            (fun (d : Start.deck) ->
              d.title ^ " ("
              ^ Wording.facts w ~slides:d.slides ~minutes:d.minutes ~notes:d.notes
-                 ~questions:d.questions
+                 ~questions:d.questions ~attendance:d.attendance
              ^ ")")
            decks);
     w.works_with ^ ": PowerPoint, Google Slides, Keynote, LibreOffice";
@@ -219,6 +222,7 @@ let%fixture printed ?(quiz = true) () =
     notes =
       [ (Lfm_office.Paper.letter, pdf "%PDF notes L"); (Lfm_office.Paper.a4, pdf "%PDF notes A4") ];
     quiz = (if quiz then [ (Lfm_office.Paper.a4, pdf "%PDF quiz") ] else []);
+    attendance = (if quiz then [ (Lfm_office.Paper.a4, pdf "%PDF attendance") ] else []);
     slide_shot = "";
     notes_shot = "";
   }
@@ -230,6 +234,7 @@ let%test "the prints are named by title, kind and paper in the deck's language" 
       "Fire Safety - Notes (US Letter).pdf";
       "Fire Safety - Notes (A4).pdf";
       "Fire Safety - Quiz (A4).pdf";
+      "Fire Safety - Attendance (A4).pdf";
     ]
   && List.map fst (prints ~lang:"de" ~title:"Brandschutz: Basis" (printed ~quiz:false ()))
      = [
@@ -258,6 +263,7 @@ let%test "a language's ZIP holds exactly its files, sorted, the same bytes twice
               "Fonts/Lora-Italic.ttf";
               "Fonts/Lora-Regular.ttf";
               "Fonts/OFL.txt";
+              "PDF/Fire Safety - Attendance (A4).pdf";
               "PDF/Fire Safety - Notes (A4).pdf";
               "PDF/Fire Safety - Notes (US Letter).pdf";
               "PDF/Fire Safety - Quiz (A4).pdf";
@@ -270,6 +276,8 @@ let%test "a language's ZIP holds exactly its files, sorted, the same bytes twice
                hs
           && List.for_all (fun (h : Zip.header) -> Zip.contents h |> Result.is_ok) hs
           && List.mem "Hier starten.pdf" (List.map (fun (h : Zip.header) -> h.name) dhs)
+          && List.mem "PDF/Fire Safety - Unterweisungsnachweis (A4).pdf"
+               (List.map (fun (h : Zip.header) -> h.name) dhs)
           && List.mem "Schriften/OFL.txt" (List.map (fun (h : Zip.header) -> h.name) dhs)
       | _ -> false)
   | _ -> false
@@ -279,8 +287,8 @@ let%test "two decks with one title are an error, not an overwrite" =
   | Error m -> has m "Fire Safety"
   | Ok _ -> false
 
-let%fixture deck ?(slides = 11) key title =
-  { Start.key; title; slides; minutes = 15; notes = true; questions = 2 }
+let%fixture deck ?(slides = 11) ?(attendance = false) key title =
+  { Start.key; title; slides; minutes = 15; notes = true; questions = 2; attendance }
 
 let%fixture by_lang () =
   [
@@ -327,6 +335,10 @@ let%test "the facts: decks with theirs, apps, languages, fonts in the listing's 
     ]
   && List.hd (facts ~lang:"de" ~decks:[ deck ~slides:1 "b" "Brandschutz" ] ~families:[] ~langs:[])
      = "1 Präsentation: Brandschutz (1 Folie, 15 Minuten, Sprechernotizen, 2 Quizfragen)"
+  && List.hd
+       (facts ~lang:"en" ~decks:[ deck ~attendance:true "b" "Fire Safety" ] ~families:[] ~langs:[])
+     = "1 deck: Fire Safety (11 slides, 15 minutes, speaker notes, 2 quiz questions, attendance \
+        sheet)"
 
 let%test "the shop package: the ZIPs as Etsy's files, the Google Slides step and what guides carry"
     =

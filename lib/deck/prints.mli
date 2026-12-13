@@ -1,9 +1,9 @@
 (** A deck's prints (rewrite/deck.md 7.3, 8; survey 5.2 to 5.6): the slides, one 16:9 page a slide;
     the speaker notes on each paper, one page a slide with the slide above its notes, never shrunk;
     the quiz sheet with its answer key on each paper when the deck asks questions, flowing; the
-    shots listing images start from; and the preview [lfm dev] shows. Laid out by Blitz from
-    {!Slide_html}, written by Krilla: no Chrome, no LibreOffice. The same deck gives the same HTML.
-*)
+    attendance sheet on each paper when the front matter asks for it; the shots listing images start
+    from; and the preview [lfm dev] shows. Laid out by Blitz from {!Slide_html}, written by Krilla:
+    no Chrome, no LibreOffice. The same deck gives the same HTML. *)
 
 type pdf = {
   bytes : string;
@@ -19,6 +19,8 @@ type t = {
   slides : pdf;
   notes : (Lfm_office.Paper.t * pdf) list;
   quiz : (Lfm_office.Paper.t * pdf) list;  (** [[]] when no slide asks a question. *)
+  attendance : (Lfm_office.Paper.t * pdf) list;
+      (** The attendance sheet per paper; [[]] unless the front matter asks for it. *)
   slide_shot : string;  (** The first slide, JPEG, 1920 × 1080. *)
   notes_shot : string;  (** The first notes page on the first paper, JPEG, at twice 96 dpi. *)
 }
@@ -35,10 +37,23 @@ val quiz_html : Slide_html.ctx -> lang:string -> title:string -> Slide.t list ->
 (** [TITLE: Quiz], name and date lines, every question with its lettered answers and open boxes,
     then the answer key from a new page; [None] when no slide asks a question. *)
 
+val topics : Slide.t list -> string list
+(** What the attendance sheet lists as the briefing's contents: every slide title but the cover's,
+    as plain text, each once, in order. *)
+
+val attendance_html :
+  Slide_html.ctx -> Lfm_office.Paper.t -> lang:string -> title:string -> Slide.t list -> string
+(** The attendance sheet on the paper, the record a yearly briefing must leave (DGUV Vorschrift 1
+    §4, OSHA, GDPR practice): [TITLE: Attendance], date, trainer and place lines, the {!topics},
+    then a Name | Signature table whose empty rows fill the page, measured by the faces' advances.
+    When fewer than 15 rows would fit under the topics, the table opens a page of its own under the
+    heading again, so its header row heads every page it is on. *)
+
 val preview : Slide_html.ctx -> lang:string -> title:string -> Slide.t list -> string
 (** A page for [lfm dev]: every slide at 75 % beside its notes, fonts inline. *)
 
 val make :
+  ?attendance:bool ->
   Slide_html.ctx ->
   dir:string ->
   lang:string ->
@@ -56,14 +71,17 @@ type deck = {
   title : string;
   author : string;
   papers : Lfm_office.Paper.t list;  (** The language's, at least one. *)
+  attendance : bool;  (** Print the attendance sheet on every paper. *)
   shown : Slide.t list;  (** The deck's slides. *)
 }
 
 val make_all :
   ?par:Lfm_par.t -> Slide_html.ctx -> ('k * deck) list -> ('k * (t, string) result) list
-(** Every print of every deck (slides, notes per paper, quiz per paper) spread over [par]'s domains
-    as one list of jobs, each deck's assembled after; keys compared physically. *)
+(** Every print of every deck (slides, notes per paper, quiz and attendance sheets per paper) spread
+    over [par]'s domains as one list of jobs, each deck's assembled after; keys compared physically.
+*)
 
 val problems : t -> slides:int -> string list
 (** Go's inspection of the PDFs, as [deck.layout] messages: a print with another page count than
-    slides, slides not 16:9, a notes or quiz print not on its paper, a print shrunk to fit. *)
+    slides, slides not 16:9, a notes, quiz or attendance print not on its paper, a print shrunk to
+    fit. *)

@@ -65,7 +65,8 @@ language, the notes' and quiz sheets' papers), `slides` (`"<lang>/<key>"` → Go
 The concept: `Buyer` with `Not for:`, `Promise`, a `Decks` table (`Deck | Job`, optional `Languages`),
 `Look` (text and heading font, accent, `Tables:`, `Headings:`, `Heading color:`, `Text size:`,
 `Heading scale:`; `Paragraphs:`, `Line height:` and `Ornament:` are a finding on a deck, not ignored).
-Front matter: `title`, `minutes` (1–600, the speaking time), `slides` (1–500, the planned count).
+Front matter: `title`, `minutes` (1–600, the speaking time), `slides` (1–500, the planned count),
+`attendance` (`true` or `yes`: print the attendance sheet; any other value is a `deck.source` finding).
 
 ## 4. The slides dialect
 
@@ -112,11 +113,19 @@ same input, the same bytes.
 ## 8. Outputs
 
 - **Per language** one ZIP: `<Title>.pptx` per deck; `PDF/<Title>.pdf` (the slides), `PDF/<Title> -
-  Notes (A4).pdf` per paper, `PDF/<Title> - Quiz (A4).pdf` per paper when the deck has questions; the
-  start guide; `Fonts/` with every face and licence.
+  Notes (A4).pdf` per paper, `PDF/<Title> - Quiz (A4).pdf` per paper when the deck has questions,
+  `PDF/<Title> - Attendance (A4).pdf` per paper with `attendance: true` (de `Unterweisungsnachweis`,
+  fr `Feuille d'émargement`, es `Registro de asistencia`); the start guide; `Fonts/` with every face
+  and licence.
+- **Attendance sheet**: the record DGUV Vorschrift 1 §4, OSHA and GDPR practice expect of a briefing.
+  `<Title>: Attendance`, lines for date, trainer and place, the topics (every slide title but the
+  cover's, each once), then a Name | Signature table whose rows fill the page, at least 15; when fewer
+  fit under the topics, the table opens its own page under the heading again with its header row. Rows
+  counted from the faces' advances, no layout pass; flowing like the quiz sheet, its paper checked by
+  `deck.layout`. The start guide says what it is for and the listing facts name it.
 - **Start guide**: open in PowerPoint, Keynote, Google Slides (copy link when linked), LibreOffice;
-  present with the notes; the quiz key; restyle through the master; licence; seller and version. en, de,
-  fr, es; others in English.
+  present with the notes; the quiz key; the attendance sheet when a deck has one; restyle through the
+  master; licence; seller and version. en, de, fr, es; others in English.
 - **Download page**, **listing images** from the real slides (cover, the decks together, a notes page,
   the quiz sheet, works-with), **shop packages**, **preview** at `/_dev/`, as the document's; listing
   images kept by content in `.lfm/listing`.
@@ -145,6 +154,8 @@ hedges, no disclaimers in slides, notes or listings). Go's trademark list stays.
 - Papers by language; a deck may be in some languages only.
 - Edition ZIPs, listing images and the build key include the seller and product name.
 - Prints in every compile, by lfm's own engine; no Chrome, LibreOffice or PowerPoint runs.
+- The attendance sheet (`attendance: true`): Go shipped training decks without the record of who was
+  trained.
 
 ## 11. Order of work
 

@@ -34,8 +34,9 @@ any app sets, and every compile prints it. The content and the plan stay yours.
 
 - Training kits a business must run: yearly safety, hygiene and data protection briefings, onboarding.
   Buyers pay for correct, dated content, the notes and the quiz, and for the record the law asks: who
-  was trained, when, on what. German and other languages are thinly served, and translating slide for
-  slide is lfm's strength.
+  was trained, when, by whom, on what. A training deck ships that record: set `attendance: true` and
+  lfm prints the attendance sheet participants sign. German and other languages are thinly served, and
+  translating slide for slide is lfm's strength.
 - Course and workshop kits for trainers: the deck, the notes as a trainer's guide, the quiz.
 - Quiz and party games with the questions written, themed and seasonal; blank game boards are crowded.
 - Smaller corners: activity slides for care homes, church and youth group games.
@@ -113,7 +114,9 @@ What the presenter says and asks on this slide.
 ```
 
 - Front matter: `title` (names the file), `minutes` (the speaking time; lfm then holds the notes to it at
-  130 words a minute), `slides` (the slide count it must have, when planned).
+  130 words a minute), `slides` (the slide count it must have, when planned), `attendance: true` (prints
+  an attendance sheet per paper: the slide titles as its contents, lines for date, trainer and place,
+  rows for each participant's name and signature).
 - A line `---` starts the next slide. The first `#` heading is the cover with an optional line below
   it; later `#` slides open sections; `##` titles every other slide; `###` sets a subheading inside one.
 - lfm picks the layout from the content: text and lists; `::: columns` with two columns separated by

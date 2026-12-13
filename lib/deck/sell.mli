@@ -13,7 +13,8 @@ val zip_name : slug:string -> string -> string
 val prints : lang:string -> title:string -> Prints.t -> (string * string) list
 (** A deck's prints as files of the ZIP's PDF folder (name, bytes), named in [lang]: [<Title>.pdf]
     the slides, [<Title> - Notes (A4).pdf] per paper, [<Title> - Quiz (A4).pdf] per paper when the
-    deck asks questions. *)
+    deck asks questions, [<Title> - Attendance (A4).pdf] per paper when it prints the attendance
+    sheet. *)
 
 val zip :
   lang:string ->

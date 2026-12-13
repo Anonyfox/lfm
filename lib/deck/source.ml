@@ -7,6 +7,7 @@ type t = {
   title : string;
   minutes : int;
   planned : int;
+  attendance : bool;
   slides : Slide.t list;
 }
 
@@ -150,7 +151,7 @@ let read ~key ~lang ~file text =
   let settings, chunks, found = M.read_slides ~lang text in
   let problems = ref (List.rev found) in
   let add line message hint = problems := { M.line; message; hint } :: !problems in
-  let title = ref "" and minutes = ref 0 and planned = ref 0 in
+  let title = ref "" and minutes = ref 0 and planned = ref 0 and attendance = ref false in
   let number (s : M.setting) high what =
     match Lfm_base.Text.natural s.value with
     | Some n when n >= 1 && n <= high -> n
@@ -166,10 +167,18 @@ let read ~key ~lang ~file text =
       | "title" -> title := s.value
       | "minutes" -> minutes := number s 600 "a speaking time in minutes"
       | "slides" -> planned := number s 500 "a slide count"
+      | "attendance" -> (
+          match String.lowercase_ascii (String.trim s.value) with
+          | "true" | "yes" -> attendance := true
+          | "false" | "no" -> attendance := false
+          | _ ->
+              add s.line
+                (Printf.sprintf "%s is not true or false." (Lfm_base.Text.quote s.value))
+                "Write attendance: true to print the attendance sheet, false or nothing for none.")
       | k ->
           add s.line
             (Printf.sprintf "Front matter key %s is unknown." (Lfm_base.Text.quote k))
-            "Use title, minutes and slides.")
+            "Use title, minutes, slides and attendance.")
     settings;
   if !title = "" then
     add 1 "The deck has no title."
@@ -180,7 +189,17 @@ let read ~key ~lang ~file text =
   let sorted =
     List.stable_sort (fun (a : M.problem) b -> compare a.line b.line) (List.rev !problems)
   in
-  ({ key; lang; file; title = !title; minutes = !minutes; planned = !planned; slides }, sorted)
+  ( {
+      key;
+      lang;
+      file;
+      title = !title;
+      minutes = !minutes;
+      planned = !planned;
+      attendance = !attendance;
+      slides;
+    },
+    sorted )
 
 let rec walk f (blocks : M.block list) =
   List.iter
@@ -304,6 +323,20 @@ let%test "front matter: Go's messages for unknown keys, counts that are none and
   &&
   let d, ps = deck "## A\n" in
   ps = [] && d.minutes = 0
+
+let%test
+    "attendance: true or yes asks for the sheet, false or no for none; anything else is a finding" =
+  let read_one v =
+    read ~key:"b" ~lang:"en" ~file:"b.md" ("---\ntitle: B\nattendance: " ^ v ^ "\n---\n## A\n")
+  in
+  let on v = match read_one v with d, [] -> d.attendance | _ -> false in
+  on "true" && on "yes" && on "Yes"
+  && (match read_one "false" with d, [] -> not d.attendance | _ -> false)
+  && (match read_one "sometimes" with
+    | d, [ p ] ->
+        (not d.attendance) && p.line = 3 && p.message = "\"sometimes\" is not true or false."
+    | _ -> false)
+  && not (fst (deck "## A\n")).attendance
 
 let%test "what a slide cannot hold is reported with Go's messages, at its slide" =
   messages
