@@ -2423,7 +2423,8 @@ let share w =
   else
     match float_of_string_opt w with Some v when v > 0. && Float.is_finite v -> Some v | _ -> None
 
-let parse ?(first_line = 1) ~lang ~directives (src : string array) =
+(* [notes], on a deck, takes each top-level [::: notes] block's line and blocks. *)
+let parse_with ?notes ?(first_line = 1) ~lang ~directives (src : string array) =
   let problems = ref [] in
   let add line message hint = problems := ({ line; message; hint } : problem) :: !problems in
   let cx =
@@ -2447,7 +2448,7 @@ let parse ?(first_line = 1) ~lang ~directives (src : string array) =
           | [] -> ())
   done;
   let line_of k = first_line + k in
-  let rec blocks a b =
+  let rec blocks ~top a b =
     let out = ref [] in
     let emit bl = out := List.rev_append bl !out in
     let flush f t =
@@ -2501,7 +2502,8 @@ let parse ?(first_line = 1) ~lang ~directives (src : string array) =
                      end
                    done
                  with Exit -> ())
-             | "center" -> emit (List.map (fun bl -> { bl with center = true }) (blocks ia ib))
+             | "center" ->
+                 emit (List.map (fun bl -> { bl with center = true }) (blocks ~top:false ia ib))
              | "columns" ->
                  let widths =
                    List.filter_map
@@ -2519,11 +2521,11 @@ let parse ?(first_line = 1) ~lang ~directives (src : string array) =
                  let cols = ref [] and start = ref ia in
                  for j = ia to ib - 1 do
                    if trimmed.(j) = "+++" then begin
-                     cols := blocks !start j :: !cols;
+                     cols := blocks ~top:false !start j :: !cols;
                      start := j + 1
                    end
                  done;
-                 cols := blocks !start ib :: !cols;
+                 cols := blocks ~top:false !start ib :: !cols;
                  let cols = List.rev !cols in
                  let count = List.length cols in
                  if count < 2 || count > 3 then
@@ -2571,6 +2573,12 @@ let parse ?(first_line = 1) ~lang ~directives (src : string array) =
                    [
                      { kind = (if signature then Signature fs else Form fs); line; center = false };
                    ]
+             | "notes" when Option.is_some notes ->
+                 let inner = blocks ~top:false ia ib in
+                 if top then Option.get notes line inner
+                 else
+                   add line "::: notes sits inside another ::: block."
+                     "Write ::: notes at the top level of its slide, after the slide's content."
              | _ ->
                  add line
                    (Printf.sprintf "Directive ::: %s is unknown." name)
@@ -2581,8 +2589,10 @@ let parse ?(first_line = 1) ~lang ~directives (src : string array) =
     flush !from b;
     List.rev !out
   in
-  let bl = blocks 0 n in
+  let bl = blocks ~top:true 0 n in
   (bl, List.rev !problems)
+
+let parse ?first_line ~lang ~directives src = parse_with ?first_line ~lang ~directives src
 
 let read ~lang ~directives src =
   let ls = lines src in
@@ -2590,6 +2600,110 @@ let read ~lang ~directives src =
   let body = Array.sub ls start (Array.length ls - start) in
   let blocks, p2 = parse ~first_line:(start + 1) ~lang ~directives body in
   (settings, blocks, p1 @ p2)
+
+(* ── The slides dialect ── *)
+
+type slide = { line : int; body : block list; notes : block list }
+
+let slide_directives = [ "title"; "columns"; "notes" ]
+
+let rule_hint =
+  "Start a new slide with a line of exactly ---; a slide holds no page breaks or ornaments."
+
+(* Leading spaces, a tab counting as four: a block construct starts at most three in. *)
+let indent_of s =
+  let n = String.length s in
+  let rec go i w =
+    if i >= n then (i, w)
+    else match s.[i] with ' ' -> go (i + 1) (w + 1) | '\t' -> go (i + 1) (w + 4) | _ -> (i, w)
+  in
+  go 0 0
+
+let slides ?(first_line = 1) ~lang (src : string array) =
+  let n = Array.length src in
+  let src = Array.copy src in
+  let problems = ref [] in
+  let add line message hint = problems := ({ line; message; hint } : problem) :: !problems in
+  (* Cut before block parsing, so text above a --- is no heading: a line --- outside ::: blocks
+     and code fences starts a slide. Any other rule is reported and read as a blank line, never as
+     a slide break, a page break, an ornament or a heading's underline. *)
+  let cuts = ref [] and open_dirs = ref [] and fence = ref None in
+  for k = 0 to n - 1 do
+    let s = src.(k) in
+    let t = go_trim s in
+    let i, w = indent_of s in
+    match !fence with
+    | Some (c, len) -> if w <= 3 && closing_fence s i c len then fence := None
+    | None -> (
+        match directive t with
+        | Some (name, _) -> open_dirs := name :: !open_dirs
+        | None -> (
+            if t = ":::" && !open_dirs <> [] then open_dirs := List.tl !open_dirs
+            else
+              match if w <= 3 then fence_open s i else None with
+              | Some f -> fence := Some f
+              | None ->
+                  if t = "---" && !open_dirs = [] then cuts := k :: !cuts
+                  else if w <= 3 && thematic s i <> None then begin
+                    (match !open_dirs with
+                    | name :: _ when t = "---" ->
+                        add (first_line + k)
+                          (Printf.sprintf "--- inside ::: %s starts no slide." name)
+                          "Close the ::: block with a line of three colons before the ---."
+                    | _ ->
+                        add (first_line + k)
+                          (Printf.sprintf "%s does not start a slide." (go_quote t))
+                          rule_hint);
+                    src.(k) <- ""
+                  end))
+  done;
+  (* A rule the cut cannot see, inside a quote, is reported where it stands. *)
+  let rec sweep (bs : block list) =
+    List.filter_map
+      (fun (b : block) ->
+        match b.kind with
+        | Page_break | Ornament ->
+            let k = b.line - first_line in
+            let t = if k >= 0 && k < n then go_trim src.(k) else "---" in
+            add b.line (Printf.sprintf "%s does not start a slide." (go_quote t)) rule_hint;
+            None
+        | Box ch -> Some { b with kind = Box (sweep ch) }
+        | Columns c -> Some { b with kind = Columns { c with cols = List.map sweep c.cols } }
+        | _ -> Some b)
+      bs
+  in
+  let chunk a b =
+    let notes = ref [] and notes_line = ref None in
+    let on_notes line bs =
+      if !notes_line = None then notes_line := Some line;
+      notes := List.rev_append bs !notes
+    in
+    let body, found =
+      parse_with ~notes:on_notes ~first_line:(first_line + a) ~lang ~directives:slide_directives
+        (Array.sub src a (b - a))
+    in
+    problems := List.rev_append found !problems;
+    let body = sweep body and notes = sweep (List.rev !notes) in
+    let line =
+      match body with
+      | x :: _ -> x.line
+      | [] -> (
+          match !notes_line with
+          | Some l -> l
+          | None -> if a = 0 then first_line else first_line + a - 1)
+    in
+    { line; body; notes }
+  in
+  let rec go a = function [] -> [ chunk a n ] | k :: rest -> chunk a k :: go (k + 1) rest in
+  let out = go 0 (List.rev !cuts) in
+  (out, List.stable_sort (fun (x : problem) y -> compare x.line y.line) (List.rev !problems))
+
+let read_slides ~lang src =
+  let ls = lines src in
+  let settings, start, p1 = front_matter ls in
+  let body = Array.sub ls start (Array.length ls - start) in
+  let out, p2 = slides ~first_line:(start + 1) ~lang body in
+  (settings, out, p1 @ p2)
 
 (* ── Tables ── *)
 
@@ -3664,6 +3778,90 @@ let%prop
       List.for_all ok bl
       && List.for_all (fun (p : problem) -> inside p.line) (p1 @ p2)
       && List.for_all (fun (s : setting) -> s.line >= 2 && s.line < start) settings)
+
+(* ── Slides dialect tests ── *)
+
+let deck src = slides ~lang:"en" (lines src)
+
+let%test "a --- splits slides even under a paragraph; each slide's line is its first block's" =
+  match deck "# One\nIntro line\n---\n# Two\n\n---\n# Three" with
+  | [ a; b; c ], [] ->
+      kinds a.body = [ "h"; "p" ]
+      && List.map (fun (s : slide) -> s.line) [ a; b; c ] = [ 1; 4; 7 ]
+      && kinds b.body = [ "h" ]
+      && kinds c.body = [ "h" ]
+  | _ -> false
+
+let%test "notes hold their blocks; several on a slide join in order, wherever they stand" =
+  match deck "## T\n::: notes\nSay this.\n\n- and this\n:::\nBody\n::: notes\nMore\n:::" with
+  | [ s ], [] -> kinds s.body = [ "h"; "p" ] && kinds s.notes = [ "p"; "list"; "p" ]
+  | _ -> false
+
+let%test "a --- inside a ::: block or a code fence never splits; inside a block it is reported" =
+  (match deck "## A\n::: notes\nSay\n---\nmore\n:::\n---\n## B" with
+    | [ a; _ ], [ p ] ->
+        p.line = 4
+        && p.message = "--- inside ::: notes starts no slide."
+        && kinds a.notes = [ "p"; "p" ]
+    | _ -> false)
+  &&
+  match deck "## A\n```\n---\n```\n---\n## B" with
+  | [ _; b ], ps -> b.line = 6 && has ps "Code blocks" && not (has ps "slide")
+  | _ -> false
+
+let%test "other rules are reported, never a slide break, ornament or heading underline" =
+  let src = "## A\nText\n----\n- - -\n\n***\n\n___\n\n* * *\n> ***" in
+  match deck src with
+  | [ s ], ps ->
+      lines_of ps = [ 3; 4; 6; 8; 10; 11 ]
+      && List.hd ps = { line = 3; message = "\"----\" does not start a slide."; hint = rule_hint }
+      && kinds s.body = [ "h"; "p"; "box" ]
+  | _ -> false
+
+let%test "an empty part is an empty slide at its ---; notes in another block are a problem" =
+  (match deck "## A\n---\n\n---\n## C" with
+    | [ _; b; _ ], [] -> b.line = 2 && b.body = [] && b.notes = []
+    | _ -> false)
+  &&
+  match deck "## A\n::: columns\nx\n+++\n::: notes\ny\n:::\n:::" with
+  | [ s ], [ p ] ->
+      p.line = 5 && p.message = "::: notes sits inside another ::: block." && s.notes = []
+  | _ -> false
+
+let%test "a document still reads --- as a page break and notes as unknown" =
+  kinds (clean "A\n\n---\n\nB") = [ "p"; "break"; "p" ]
+  && has (snd (parse_doc "::: notes\nx\n:::")) "Directive ::: notes is unknown here."
+
+let%test "front matter comes off before the cut; problems carry file lines" =
+  match read_slides ~lang:"en" "---\ntitle: T\n---\n## A\n---\n## B\n***" with
+  | [ { key = "title"; _ } ], [ a; b ], [ p ] -> a.line = 4 && b.line = 6 && p.line = 7
+  | _ -> false
+
+let%prop
+    "cutting slides never raises; every slide, block and problem points inside the file [budget \
+     400ms: 400 decks]" =
+  Fennec_hunt_prop.forall ~count:400 ~print:String.escaped fuzz_gen (fun src ->
+      let src = Text.replace_all src ~sub:"::: center" ~by:"::: notes" in
+      let ls = lines src in
+      let n = Array.length ls in
+      let _, ss, ps = read_slides ~lang:"de" src in
+      let inside l = l >= 1 && l <= n in
+      let rec ok (b : block) =
+        inside b.line
+        &&
+        match b.kind with
+        | Box ch -> List.for_all ok ch
+        | Columns { cols; _ } -> List.for_all (List.for_all ok) cols
+        | Page_break | Ornament -> false
+        | _ -> true
+      in
+      ss <> []
+      && List.for_all
+           (fun (s : slide) ->
+             (* A body that is empty, all front matter, starts on the line after the file. *)
+             (inside s.line || s.line = n + 1) && List.for_all ok s.body && List.for_all ok s.notes)
+           ss
+      && List.for_all (fun (p : problem) -> inside p.line) ps)
 
 (* ── Book profile tests ── *)
 

@@ -39,6 +39,13 @@ val read : string -> (face, string) result
 (** A face from a font file's bytes, or why it is not one. Collections, WOFF and WOFF2 are not
     faces. *)
 
+val table_bytes : string -> string -> (string, string) result
+(** [table_bytes file tag]: a table's bytes from a font file's bytes, or why there are none. *)
+
+val name_string : string -> int -> string
+(** [name_string file id]: a name record of a font file ({!face}'s preference: Windows Unicode, US
+    English first, Mac Roman the fallback), trimmed; [""] when it has none. *)
+
 val glyph : face -> Uchar.t -> int
 (** The glyph a character maps to; [0] (.notdef) when the face lacks it. Binary search. *)
 

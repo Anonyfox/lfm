@@ -376,6 +376,18 @@ let parse b =
   }
 
 let read b = try Ok (parse b) with Bad s -> Error s
+
+let table_bytes b tag =
+  try
+    match Hashtbl.find_opt (directory b) tag with
+    | Some t -> Ok (String.sub b t.off t.len)
+    | None -> Error ("the font has no " ^ tag ^ " table")
+  with Bad s -> Error s
+
+let name_string b id =
+  try match Hashtbl.find_opt (directory b) "name" with Some t -> name b t id | None -> ""
+  with Bad _ -> ""
+
 let glyph f u = lookup (Uchar.to_int u) f.cmap
 let covers f u = glyph f u <> 0
 

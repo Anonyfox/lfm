@@ -88,6 +88,31 @@ val read :
   lang:string -> directives:string list -> string -> setting list * block list * problem list
 (** {!lines}, {!front_matter} and {!parse} of a whole file. *)
 
+(** {1 The slides dialect} *)
+
+type slide = {
+  line : int;
+      (** Its first block's line; without blocks, its notes' line, else the line of the [---] that
+          opened it. *)
+  body : block list;
+  notes : block list;  (** Every [::: notes] block's content, in order. *)
+}
+(** One slide of a deck as written, before its title and layout are read from it. *)
+
+val slide_directives : string list
+(** title, columns, notes *)
+
+val slides : ?first_line:int -> lang:string -> string array -> slide list * problem list
+(** A deck's body, cut into slides before block parsing (rewrite/deck.md 4): a line [---] outside
+    [:::] blocks and code fences starts the next slide, even right under text, so a deck has no
+    setext heading under [---]; each part is then {!parse}d with {!slide_directives}. Another rule
+    ([***], [___], [* * *], [- - -], [----]) or a [---] inside a [:::] block is a problem and reads
+    as a blank line, never a slide break, page break, ornament or heading. A [::: notes] inside
+    another [:::] block is a problem. Problems in line order. *)
+
+val read_slides : lang:string -> string -> setting list * slide list * problem list
+(** {!lines}, {!front_matter} and {!slides} of a whole deck file. *)
+
 (** {1 Runs} *)
 
 val plain : inline list -> string
