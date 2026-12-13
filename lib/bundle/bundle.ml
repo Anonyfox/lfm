@@ -15,32 +15,32 @@ let resolve s =
   | Some 0 -> (Some "/", String.sub s 1 (String.length s - 1))
   | Some i -> (Some (String.sub s 0 i), String.sub s (i + 1) (String.length s - i - 1))
 
-(* Every unit's files keep their names, unless an earlier unit has one of them: then that unit's
-   files and the links to them go under its kind, so no file shadows another. *)
+(* Every unit's files keep their names, except one an earlier unit already has: that one, and the
+   links to it, go under the unit's kind, so no file shadows another. *)
 let distinct units =
   let seen = Hashtbl.create 16 in
   List.map
     (fun (kind, (g : D.Goods.t)) ->
-      let names (g : D.Goods.t) =
-        List.map (fun (f : D.Goods.file) -> f.name) g.files @ List.map fst g.served
+      let rename n =
+        let n' = if Hashtbl.mem seen n then kind ^ "-" ^ n else n in
+        Hashtbl.replace seen n' ();
+        (n, n')
       in
-      let g =
-        if not (List.exists (Hashtbl.mem seen) (names g)) then g
-        else
-          let p n = kind ^ "-" ^ n in
-          {
-            g with
-            files = List.map (fun (f : D.Goods.file) -> { f with name = p f.name }) g.files;
-            served = List.map (fun (n, b) -> (p n, b)) g.served;
-            links =
-              List.map
-                (fun (l : D.Download.link) ->
-                  if List.mem_assoc l.url g.served then { l with url = p l.url } else l)
-                g.links;
-          }
-      in
-      List.iter (fun n -> Hashtbl.replace seen n ()) (names g);
-      (kind, g))
+      let files = List.map (fun (f : D.Goods.file) -> (f, rename f.name)) g.files in
+      let served = List.map (fun (n, b) -> (rename n, b)) g.served in
+      ( kind,
+        {
+          g with
+          files = List.map (fun ((f : D.Goods.file), (_, n)) -> { f with name = n }) files;
+          served = List.map (fun ((_, n), b) -> (n, b)) served;
+          links =
+            List.map
+              (fun (l : D.Download.link) ->
+                match List.assoc_opt l.url (List.map fst served) with
+                | Some n -> { l with url = n }
+                | None -> l)
+              g.links;
+        } ))
     units
 
 (* The first listing image: every unit's cover side by side, 1400 px wide at most 860 high, on the
@@ -311,3 +311,103 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
                        (if List.length units - List.length ready = 1 then "it" else "them")))
              (List.rev !findings)),
         [] )
+
+(* ── Tests ── *)
+
+let%fixture ctx ?(page = "/") cfg =
+  D.Context.v ~path:page ~config:(Result.get_ok (C.parse ~file:"lfm.json" cfg)) "site"
+
+let%fixture unit ?(sell = D.Settings.Page) ?(files = [ "a.pdf" ]) ?(images = []) c kind name =
+  D.Product.v c ~kind ~name
+    ~settings:{ lang = "en"; sell; path = None }
+    ~goods:
+      (D.Goods.v ~name
+         ~facts:[ name ^ " fact" ]
+         ~images
+         (List.map (fun f -> { D.Goods.name = f; bytes = f; label = f; note = "" }) files))
+    []
+
+let%fixture rules (ds : Diagnostic.t list) = List.map (fun (d : Diagnostic.t) -> d.message) ds
+
+let%test "a bundle holds the page's deliverables, each unit's files under its name, none shadowed" =
+  let c =
+    ctx
+      {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"name":"Kit","path":"b7m2x9q4w8e3r6t5y1u0"},"deck":{},"document":{}}}|}
+  in
+  let deck = unit c "deck" "Briefing" ~files:[ "start.pdf"; "deck.zip" ]
+  and doc = unit c "document" "Handouts" ~files:[ "start.pdf"; "docs.zip" ] in
+  match product ~own:[ doc; deck ] ~find:(fun _ _ -> None) c with
+  | Some b, [] ->
+      b.findings = []
+      && List.map fst b.output
+         = [
+             "b7m2x9q4w8e3r6t5y1u0/index.html";
+             "b7m2x9q4w8e3r6t5y1u0/start.pdf";
+             "b7m2x9q4w8e3r6t5y1u0/docs.zip";
+             "b7m2x9q4w8e3r6t5y1u0/deck-start.pdf";
+             "b7m2x9q4w8e3r6t5y1u0/deck.zip";
+           ]
+      && Text.contains (List.assoc "b7m2x9q4w8e3r6t5y1u0/index.html" b.output) "<h2>Handouts</h2>"
+  | _ -> false
+
+let%test "units may name a deliverable of another page; one the site lacks is an error at units" =
+  let c =
+    ctx
+      {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"name":"All","sell":"free","path":"everything","units":["deck","/guides/book","/guides/paper"]}}}|}
+  in
+  let other = ctx ~page:"/guides" "{}" in
+  let book = unit other "book" "Guide" ~files:[ "guide.epub" ] in
+  let deck = unit c "deck" "Briefing" in
+  match
+    product ~own:[ deck ]
+      ~find:(fun page kind -> if page = "/guides" && kind = "book" then Some book else None)
+      c
+  with
+  | Some b, [] ->
+      rules b.findings
+      = [
+          "deliverables.bundle.units names \"/guides/paper\", but the page /guides has no \
+           deliverables/paper.";
+        ]
+      && List.mem_assoc "everything/guide.epub" b.output
+      && b.public <> None
+  | _ -> false
+
+let%test
+    "without a bundle, a deliverable sold only in one is an error at its sell; a bundle of one, or \
+     with no name, is one too" =
+  let c = ctx {|{"deliverables":{"deck":{"sell":"bundle"}}}|} in
+  let deck = unit ~sell:Bundle c "deck" "Briefing" in
+  let alone = product ~own:[ deck ] ~find:(fun _ _ -> None) c in
+  let c1 =
+    ctx
+      {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"path":"b7m2x9q4w8e3r6t5y1u0"},"deck":{}}}|}
+  in
+  match (alone, product ~own:[ unit c1 "deck" "Briefing" ] ~find:(fun _ _ -> None) c1) with
+  | (None, [ d ]), (Some one, _) ->
+      Text.contains d.message "lfm.json has no deliverables.bundle"
+      && List.length one.findings = 2
+      && one.output = []
+  | _ -> false
+
+let%test "in shops: one package, a ZIP per unit past Etsy's five files, the units' images in turn" =
+  let c =
+    ctx {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"name":"Kit","sell":"shops"}}}|}
+  in
+  let img n = { D.Painted.name = n; jpeg = "\xff\xd8" ^ n } in
+  let deck =
+    unit c "deck" "Briefing" ~files:[ "a.pdf"; "b.pdf"; "c.pdf" ]
+      ~images:[ img "01-cover.jpg"; img "02-notes.jpg" ]
+  and doc =
+    unit c "document" "Handouts" ~files:[ "d.pdf"; "e.pdf"; "f.pdf" ] ~images:[ img "01-first.jpg" ]
+  in
+  match product ~own:[ deck; doc ] ~find:(fun _ _ -> None) c with
+  | Some b, _ ->
+      let names = List.map fst b.distribution in
+      List.mem "bundle/images/01-document-first.jpg" names
+      && List.mem "bundle/images/02-deck-cover.jpg" names
+      && List.mem "bundle/images/03-deck-notes.jpg" names
+      && List.mem "bundle/kit-deck.zip" names
+      && List.mem "bundle/kit-document.zip" names
+      && b.output = []
+  | None, _ -> false

@@ -171,6 +171,8 @@ says where the answer goes in that shop's form. Never put AI use or how the deck
 description, a title, a slide, a note or an image. Run `lfm compile` until `deliver.listing` and
 `deliver.shops` report nothing.
 
+[[.Deliver.Selling]]
+
 - Sold through the page (`sell: page`), the report prints the download address: one ZIP per language
   with every .pptx, its slides, notes and quiz sheets as PDF, the start guide and the fonts.
 - Sold in shops (`sell: shops`), `distribution/deck/` holds every ZIP, the listing images and a guide

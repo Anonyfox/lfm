@@ -138,7 +138,9 @@ slices of the laid-out column, not one):
 
 A gated download (as every deliverable's `sell: page`): the PDF, the HTML version (with MathML and the
 figures), and the BibTeX of its references, behind the unlisted path; the download page names the
-paper, its authors, date and version. Preview at `/_dev/`.
+paper, its authors, date and version. Preview at `/_dev/`. Since 2026-12-14 a paper may also be free
+(`sell: free`, rewrite/bundle.md 2): the same files on a public page with Google Scholar's
+`citation_*` tags and `ScholarlyArticle` JSON-LD; or a unit of a bundle.
 
 ## 8. The command
 

@@ -62,6 +62,20 @@ let data ~version =
     (".Printable.Line", Json.shortest_float Lfm_printable.Paper_checks.min_line_pt);
     (".Printable.MaxImages", string_of_int Lfm_deliver.Painted.Frame.max_images);
     (".Deliver.MinPath", string_of_int Lfm_deliver.Path.min_length);
+    ( ".Deliver.Selling",
+      Printf.sprintf
+        {|`sell` decides where the files go, alike for every product:
+- `page` (the default; a book's is `shops`): an unlisted download page at `path`, at least %d
+  lowercase letters and digits (the compile's fix prints one), the checkout's success URL; no page
+  may name it (`deliver.leak`). `shops`: a package for each shop, never deployed.
+- `free`: a public, indexed download page at a readable `path` such as `sourdough-checklist`,
+  linking back to the page. Link it from the page, or it is an orphan; it has no `offer`. Give away
+  what makes readers want the paid product: a paper, a sample, a checklist.
+- `bundle`: only in the page's bundle: `"bundle": {"name": "<what it is: what it holds>", "path":
+  "…"}` in `deliverables`, selling every deliverable of the page or the `units` it names
+  (`["deck", "document"]`, or `"/<page>/<kind>"` from another page) on its page, in shops (with
+  `deliverables/bundle/listing.md`) or free, each unit's files under its name.|}
+        Lfm_deliver.Path.min_length );
     (".Book.Concept", Lfm_book.Book.folder ^ "/" ^ Lfm_book.Plan.file);
     (".Book.Ledger", Lfm_book.Book.folder ^ "/" ^ Lfm_book.Ledger.file);
     (".Book.Sample", Lfm_book.Book.folder ^ "/voice.md");

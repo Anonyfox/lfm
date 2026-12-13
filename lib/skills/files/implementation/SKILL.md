@@ -98,6 +98,9 @@ Make the core loop work with real content before any polish.
    ready buyer never scrolls the whole story. A page that sells links the owner's privacy policy, and in
    Germany the Impressum; selling digital goods in the EU also needs the withdrawal notice and consent to
    immediate delivery at checkout. Legal text comes from the owner: an `Open:` line until it does.
+   A deliverable given away (`"sell": "free"`) has its own public page: link it where it earns the
+   reader's trust, such as beside the evidence, as a plain `<a href="/<its path>/">`; a bundle is an
+   offer like any other, its checkout's success URL at the bundle's path.
 
 ## Round 2: pixels, motion and words
 

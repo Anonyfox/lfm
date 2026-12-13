@@ -186,6 +186,8 @@ was made into a description, a title, a document or an image: `deliver.meta` ref
 builds, and nothing you add outside lfm is checked. Run `lfm compile` until `deliver.listing` and
 `deliver.shops` report nothing.
 
+[[.Deliver.Selling]]
+
 - Sold through the page (`sell: page`), the report prints the download address: one ZIP per edition
   with every .docx, its print as PDF, the start guide and the fonts.
 - Sold in shops (`sell: shops`), `distribution/document/` holds every ZIP, the listing images and a

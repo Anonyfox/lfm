@@ -237,3 +237,4 @@ written, compile adds a README and a guide per store beside the EPUB. To prepare
 owner sells in, list them in `lfm.json`: `"deliverables": {"book": {"stores": ["kdp", "apple",
 "kobo"]}}` (any of [[.Book.Stores]]). Stores that refuse generated text are named in the README only.
 Ask the owner for title, author, price and stores as `Open:` lines when they are not decided.
+[[.Deliver.Selling]]

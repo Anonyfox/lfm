@@ -7,13 +7,11 @@ compatibility: Needs lfm, nothing else; the second engine, schemas, guide and im
 
 # Build and ship a spreadsheet template with lfm
 
-Buyers keep a template that works the first evening and stays simple: one place to type, everything
-else computed, a filled example that shows what it does. Refunds name the same few things: errors
-before anything is typed, formulas that break between Google Sheets and Excel, text typed into a
-number cell, rows that cannot be added, locked sheets, categories that cannot be renamed, and
-"too complicated". lfm computes every formula of every edition, blank and filled, writes the files,
-has a second engine recompute them and checks them against Excel's schemas, on every compile. Your
-work is the job the template does, its logic and its words.
+Buyers keep a template that works the first evening: one place to type, everything else computed,
+a filled example. Refunds name errors before anything is typed, formulas that break between Google
+Sheets and Excel, text in a number cell, rows that cannot be added, locked sheets, fixed categories
+and "too complicated". lfm computes, writes, recomputes and schema-checks every edition on every
+compile. Your work is the job the template does, its logic and its words.
 
 ## Rules that always hold
 
@@ -25,10 +23,9 @@ work is the job the template does, its logic and its words.
    lfm gives it the input style; nothing is locked or password-protected; categories are rows the
    buyer renames.
 4. **Portable formulas only**, so every app computes them alike (Phase 3).
-5. **Prove the numbers.** An `example` dataset fills every input tab, and `expect` pins its results.
-   Anything financial (fees, tax, interest, a mortgage) is computed from an outside reference, not
-   from the formulas you are testing, and the rates, their source and their year are written in the
-   workbook where buyers read them.
+5. **Prove the numbers.** An `example` dataset fills every input tab, and `expect` pins its results,
+   computed from an outside reference for anything financial; the rates, their source and their year
+   stand in the workbook where buyers read them.
 6. **Truthful about AI.** The workbook is generated when you wrote it; the listing's AI section
    says so, and nothing else in the product mentions AI.
 7. **The owner decides** the title, the price, the stores and makes the Google Sheets masters. You
@@ -177,8 +174,8 @@ The expected values were worked by hand from the rates in the notes: order 1041 
 ## Phase 5: the loop
 
 1. Add `"deliverables": {"spreadsheet": {"path": "<at least [[.Deliver.MinPath]] random lowercase
-   letters and digits>", "version": "1"}}` to `lfm.json` (`sell`: `page` by default, `shops`, or
-   `bundle`); `lfm config . deliverables.spreadsheet` shows every key.
+   letters and digits>", "version": "1"}}` to `lfm.json` (`sell`: Phase 6); `lfm config .
+   deliverables.spreadsheet` shows every key.
 2. `lfm compile` (or keep `lfm dev` running). Fix every `spreadsheet.workbook`,
    `spreadsheet.formulas`, `spreadsheet.compat`, `spreadsheet.use` and `spreadsheet.package` error:
    each names the JSON path, the edition, the dataset and the formula. `lfm rules spreadsheet`
@@ -187,15 +184,15 @@ The expected values were worked by hand from the rates in the notes: order 1041 
    with the example, the totals, highlights, charts, empty rows, the German money and dates. Ask
    of each tab whether the buyer knows in five seconds where to type and what the answer is.
 4. Look at the start guide PDF beside the files: `lfm tools shot <the pdf> -o sheets/`.
-5. Sold in shops, lfm paints up to [[.Spreadsheet.MaxImages]] listing images from the filled
-   example into the package's `images/`: the strongest view first (a report with a chart, else the
-   tab the example fills most), every tab, each tab, what it works with. The first is the shop's
-   thumbnail: when another tab sells the job better, name its key as `"cover"` at the top of
-   workbook.json. They show the real file, as Etsy requires. Look at each one.
+5. Sold in shops, lfm paints up to [[.Spreadsheet.MaxImages]] listing images of the filled example
+   into `images/`, the strongest view first (the shop's thumbnail; name another tab's key as
+   `"cover"` at the top of workbook.json when it sells the job better). Look at each one.
 
 Repeat until no error remains and the review finds nothing you would rework.
 
 ## Phase 6: listing and the owner
+
+[[.Deliver.Selling]]
 
 Write [[.Spreadsheet.Listing]] in exactly this format:
 
@@ -220,21 +217,16 @@ Write [[.Spreadsheet.Listing]] in exactly this format:
   drafted is `generated` (structure, formulas and words alike), however much lfm checked it; the
   listing images come from the real cells, so Images is `none` unless you drew pictures with AI.
   A false answer costs the owner their shop.
-- Etsy's rules from October 2026: AI-made items are "Designed by a seller" (the Etsy guide says
-  where); listings written and posted by bots and AI-written how-to guides are banned, so the
-  start tab stays about this file only; previews show the real item.
-- Price from what the research shows buyers pay: $3 to $8 for a small single-purpose sheet, $12 to
-  $29 for a focused tool with a dashboard, $29 to $75 for a niche trade's workbook; bundles at 60 to
-  70 % of their parts. listing.md's price is the page's offer.
-- **Editions in several languages** list once per language: listing.md in the product's language
-  (`deliverables.spreadsheet.language`, else the page's), `listing.<lang>.md` (`listing.de.md`)
-  for each other, written for that market, priced in its currency. Each language gets its own
-  package folder (`de/`): files, start guides, images from its own example, shop guides.
-- Sold on the page, the checkout's success URL points at the download path, which no page links.
-  Sold in shops, the distribution folder holds the files (a ZIP per edition once Etsy's
-  [[.Shops.EtsyFiles]] files do not hold them), the images, a guide per shop and a README, and
-  the sales page is optional: concept.md may plan only the `### Spreadsheet` block, and once the
-  packages are built lfm's next step names what is left for the owner, not the page.
+- Etsy (October 2026): AI-made items are "Designed by a seller"; bot-posted listings and
+  AI-written how-to guides are banned, so the start tab stays about this file only.
+- Price as the research shows buyers pay: $3 to $8 a small sheet, $12 to $29 a tool with a
+  dashboard, $29 to $75 a trade's workbook, bundles 60 to 70 % of their parts; it is the offer's.
+- **Editions in several languages** list once per language: listing.md in the product's language,
+  `listing.<lang>.md` (`listing.de.md`) for each other, written and priced for that market; each
+  gets its own package folder (`de/`) with its files, guides and images.
+- Sold in shops, the package holds the files (a ZIP per edition past Etsy's [[.Shops.EtsyFiles]]
+  files), the images, a guide per shop and a README; the sales page is optional (concept.md may
+  plan only the `### Spreadsheet` block).
 
 Only the owner's Google account can make the masters buyers copy. Add one `Open:` line per step to
 the `### Spreadsheet` block of the page's concept.md, where `concept.open` keeps them in every

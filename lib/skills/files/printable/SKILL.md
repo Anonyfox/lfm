@@ -181,16 +181,11 @@ licence), contents, keys at the back, and a footer with the name and page number
 
 ## Selling
 
-`sell` decides how buyers get the files:
+[[.Deliver.Selling]]
 
-- `page` (the default): the PDFs and a download page land in the output at `path`, a folder of at
-  least [[.Deliver.MinPath]] lowercase letters and digits; the compile's fix prints a new one. The
-  checkout's success URL points there; no page, sitemap or link may show it.
-- `shops`: the distribution folder (never deployed) gets the PDFs, the listing images, a guide per
-  store in `stores/`, a README, and a ZIP per paper when Etsy's [[.Shops.EtsyFiles]] files do not hold
-  them. Once a listing is live, the page's offer links to it.
-- `bundle`: the files and facts go to the page's bundle.
-- `offer` names the page's offer whose price the listing states.
+In shops the package holds the PDFs, the listing images, a guide per store in `stores/`, a README,
+and a ZIP per paper when Etsy's [[.Shops.EtsyFiles]] files do not hold them. Once a listing is live,
+the page's offer links to it. `offer` names the page's offer whose price the listing states.
 
 For shops, write [[.Listing.File]] beside the template, exactly in this format:
 

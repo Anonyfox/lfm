@@ -1625,7 +1625,7 @@ spreadsheets stay `workbook.json`.
 | Spreadsheet | `.xlsx` per edition (blank, example), start PDF, listing images | Every formula computed on every build. Excel once offered repair over a broken formula highlight that LibreOffice and Numbers accepted |
 | Document | `.docx` per document, language and paper; edition ZIPs; prints | Real styles, theme, numbering, embedded fonts. Word never needs more pages than the print |
 | Deck | `.pptx` (master, six layouts, notes, embedded fonts); slide, notes and quiz prints | Text fits its box, at most one step stricter than Chrome (a font-measured check, 2.2 ms). Chrome once shrank speaker notes to 70 % |
-| Bundle | Download page, hero image, shop packages | Built from the units' outputs |
+| Bundle | Download page, hero image, shop packages | Built from the units' goods, units from this page or others (rewrite/bundle.md) |
 
 #### Print and PDF: one layout engine, one PDF writer
 
@@ -1785,7 +1785,10 @@ the files for the output, the distribution and the preview, the download folder,
 the page's levels, what the report says, the components it calls. Outputs, `deliver.leak`, the
 report and the next step read products only. What kinds share lives once:
 
-- `Lfm_deliver`: `Settings` (language, sell, path, offer, seller, papers, Google masters; path
+- `Lfm_deliver`: `Goods` (what a buyer receives, however it sells: files, copy links, facts, cover,
+  listing images; `Product` places goods by `sell` as an unlisted download page, a freebie's public
+  page or the page's bundle, so no kind writes a download page; built 2026-12-14),
+  `Settings` (language, sell, path, offer, seller, papers, Google masters; path
   problems are `deliver.path` at the JSON key), `Memo` (an unchanged deliverable answers at once),
   `Shop_listing.read_all` (every language's listing), `Shops` (packages, limits, notes for every
   shop), `Archive` (the buyer's ZIP), `Masters`, `Painted` and its `Frame` (listing images),
@@ -1822,7 +1825,8 @@ they answer). Measured on the same 22 workbooks, release build, one thread each:
 
 - Deliverables live in `deliverables/<kind>/` inside a page folder, as today.
 - `sell` (`page`, `shops`, `bundle`), `path` and `offer` carry over unchanged. A missing `path` prints a
-  fresh one, as today.
+  fresh one, as today. Added 2026-12-14 (rewrite/bundle.md): `sell: free` puts a deliverable on a
+  public, indexed page at a readable `path`, a page of the site's link graph and sitemap.
 - A page folder whose every deliverable sells through shops may omit `page.html`, as today.
 - A download `path` is checked against the whole site: no collision with a page, group or `_` name, and
   the leak check (`*.delivery`) scans every page, the sitemap and `site.pages`.

@@ -70,7 +70,9 @@ page's research waits until there is a page to make. The steps, in order:
    ZIP per language. A scientific paper or research whitepaper is written in
    `deliverables/paper/` (`lfm-paper`), every reference fetched with `lfm paper cite`; the same
    compile verifies the references, draws the charts from the data and prints the PDF and the HTML
-   version.
+   version. Every deliverable sells on its page, in shops, free on a public page of its own (a
+   freebie that brings readers back to what is sold), or with others in a bundle: `sell` in its
+   skill.
 4. **deploy**: upload `output/` (a site's `_output/`) as it is. lfm does not host pages; ask the user
    where it goes.
 

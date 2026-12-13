@@ -38,7 +38,8 @@ checking the entry against it on every compile. The argument, the evidence and t
 ## Before you start
 
 - Add `"deliverables": {"paper": {"path": "<at least [[.Deliver.MinPath]] random lowercase letters
-  and digits>", "style": "<[[.Paper.Styles]]>"}}` to `lfm.json`. `lfm config . deliverables.paper`
+  and digits, or a readable name when it is free>", "style": "<[[.Paper.Styles]]>"}}` to
+  `lfm.json` (`sell`: Phase 6). `lfm config . deliverables.paper`
   describes every key: `paper` ([[.Document.Papers]]; by the language without it), `columns` (1 or
   2), `review` (true numbers the lines for a review copy), `version`, `language`, `offer`.
 - Pick the style of the venue or field the paper follows; it sets the citations, the reference list
@@ -175,7 +176,11 @@ shows the web version and the print at `/_dev/`; look at the PDF's pages as a re
 
 ## Phase 6: delivery
 
-Sold through the page, the report prints the download address: a page with the title, authors, date,
-version and abstract, the PDF, the HTML version with linked citations, and `references.bib`. Point
-the checkout's success URL at it. What lfm builds is what ships; never edit the PDF or the page
+[[.Deliver.Selling]]
+
+A paper is the freebie that brings readers to what is sold: `"sell": "free"` with a readable `path`
+gives it a public page Google Scholar reads (its citation tags are lfm's), linked from the page.
+Either way the download page has the title, authors, date, version and abstract, the PDF, the HTML
+version with linked citations, and `references.bib`; sold through the page, point the checkout's
+success URL at it. What lfm builds is what ships; never edit the PDF or the page
 with a tool of your own. When lfm cannot express what the paper needs, say so in your summary.
