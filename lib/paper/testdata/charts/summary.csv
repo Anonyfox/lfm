@@ -1,0 +1,4 @@
+condition,mean,sd,lower,upper
+Control,3.2,0.6,2.81,3.59
+Drug A,4.8,0.9,4.21,5.39
+Drug B,6.1,1.1,5.38,6.82
