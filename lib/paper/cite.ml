@@ -625,6 +625,40 @@ let host url =
   let s = match String.index_opt s '/' with Some k -> String.sub s 0 k | None -> s in
   strip_prefix [ "www." ] (String.lowercase_ascii s)
 
+(* The publication date a page shows as <time datetime>: the one inside its <article> or <main>,
+   else the page's only one (several that differ are a list of other things' dates). *)
+let time_date html =
+  let low = String.lowercase_ascii html in
+  let dated from stop =
+    List.filter_map
+      (fun (attrs, at) ->
+        if at < from || at > stop then None
+        else
+          match List.assoc_opt "datetime" attrs with
+          | Some d when year_in d > 0 -> Some (String.trim d)
+          | _ -> None)
+      (elements html "time")
+  in
+  let region tag =
+    match Text.find low ("<" ^ tag) with
+    | Some a -> (
+        match Text.find ~from:a low ("</" ^ tag ^ ">") with Some e -> Some (a, e) | None -> None)
+    | None -> None
+  in
+  match
+    List.find_map
+      (fun tag ->
+        match region tag with
+        | Some (a, e) -> ( match dated a e with d :: _ -> Some d | [] -> None)
+        | None -> None)
+      [ "article"; "main" ]
+  with
+  | Some d -> d
+  | None -> (
+      match List.sort_uniq compare (List.map year_in (dated 0 max_int)) with
+      | [ _ ] -> ( match dated 0 max_int with d :: _ -> d | [] -> "")
+      | _ -> "")
+
 let of_html html =
   let metas = List.map fst (elements html "meta") in
   let by key =
@@ -707,7 +741,10 @@ let of_html html =
         ]
     with
     | Some d -> d
-    | None -> ( match ld_str "datePublished" with "" -> ld_str "dateCreated" | d -> d)
+    | None -> (
+        match ld_str "datePublished" with
+        | "" -> ( match ld_str "dateCreated" with "" -> time_date html | d -> d)
+        | d -> d)
   in
   let persons = by "citation_author" @ by "dc.creator" @ by "dcterms.creator" in
   let authors =
@@ -729,7 +766,11 @@ let of_html html =
     | [] -> (
         match List.filter (fun (n, _) -> n <> "") (ld_name "author") with
         | _ :: _ as l -> List.map (fun (n, org) -> if org then organisation n else split_name n) l
-        | [] -> ( match by "author" with a :: _ -> [ split_name a ] | [] -> []))
+        | [] -> (
+            (* A comma lists a team or several names: whose is the work is not stated. *)
+            match by "author" with
+            | a :: _ when not (String.contains a ',') -> [ split_name a ]
+            | _ -> []))
   in
   let publisher =
     match
@@ -739,6 +780,7 @@ let of_html html =
           "citation_publisher";
           "dc.publisher";
           "dcterms.publisher";
+          "publisher";
         ]
     with
     | Some p -> p
@@ -775,7 +817,43 @@ let utf16be s =
   done;
   Buffer.contents b
 
-(* PDFDocEncoding read as Latin-1, UTF-16BE behind its byte-order mark. *)
+(* PDFDocEncoding's characters from 0x80 to 0x9E; the rest of it is Latin-1. *)
+let pdf_doc =
+  [|
+    0x2022;
+    0x2020;
+    0x2021;
+    0x2026;
+    0x2014;
+    0x2013;
+    0x0192;
+    0x2044;
+    0x2039;
+    0x203A;
+    0x2212;
+    0x2030;
+    0x201E;
+    0x201C;
+    0x201D;
+    0x2018;
+    0x2019;
+    0x201A;
+    0x2122;
+    0xFB01;
+    0xFB02;
+    0x0141;
+    0x0152;
+    0x0160;
+    0x0178;
+    0x017D;
+    0x0131;
+    0x0142;
+    0x0153;
+    0x0161;
+    0x017E;
+  |]
+
+(* PDFDocEncoding, UTF-16BE behind its byte-order mark, UTF-8 behind its own. *)
 let pdf_text s =
   if String.length s >= 2 && s.[0] = '\xfe' && s.[1] = '\xff' then
     utf16be (String.sub s 2 (String.length s - 2))
@@ -783,7 +861,12 @@ let pdf_text s =
     String.sub s 3 (String.length s - 3)
   else
     let b = Buffer.create (String.length s) in
-    String.iter (fun c -> Buffer.add_utf_8_uchar b (Uchar.of_int (Char.code c))) s;
+    String.iter
+      (fun c ->
+        let k = Char.code c in
+        Buffer.add_utf_8_uchar b
+          (Uchar.of_int (if k >= 0x80 && k <= 0x9e then pdf_doc.(k - 0x80) else k)))
+      s;
     Buffer.contents b
 
 (* The string after [key] in a dictionary: (literal) with its escapes, or <hex>. *)
@@ -850,46 +933,187 @@ let pdf_string body key =
   in
   find 0
 
-(* The streams that can hold metadata, inflated when deflated: object streams and XMP. *)
-let pdf_metadata_text pdf =
-  let n = String.length pdf in
-  let b = Buffer.create 4096 in
-  Buffer.add_string b pdf;
-  let rec go from count =
-    if count > 400 then ()
-    else
-      match Text.find ~from pdf "stream" with
-      | None -> ()
-      | Some k when k >= 3 && String.sub pdf (k - 3) 3 = "end" -> go (k + 6) count
-      | Some k ->
-          let dict_start =
-            match Text.find ~from:(max 0 (k - 600)) pdf "<<" with Some d when d < k -> d | _ -> k
+(* A PDF's objects as the metadata needs them: an object's dictionary or stream by its number,
+   in the file or inside an object stream, its stream inflated when deflated. *)
+type pdf_file = { raw : string; streams : (int * string) list  (** Object streams' objects. *) }
+
+let is_digit c = c >= '0' && c <= '9'
+
+(* The number before " 0 R" after [key] in [text]: "/Metadata 12 0 R". *)
+let reference text key =
+  let n = String.length text in
+  let rec go from =
+    match Text.find ~from text key with
+    | None -> None
+    | Some k ->
+        let i = ref (k + String.length key) in
+        if
+          !i < n
+          && ((text.[!i] >= 'a' && text.[!i] <= 'z') || (text.[!i] >= 'A' && text.[!i] <= 'Z'))
+        then go !i
+        else (
+          while !i < n && (text.[!i] = ' ' || text.[!i] = '\n' || text.[!i] = '\r') do
+            incr i
+          done;
+          let a = !i in
+          while !i < n && is_digit text.[!i] do
+            incr i
+          done;
+          let num = String.sub text a (!i - a) in
+          let rest = String.sub text !i (min 8 (n - !i)) in
+          let rest =
+            String.concat ""
+              (String.split_on_char '\r' (String.concat " " (String.split_on_char '\n' rest)))
           in
-          let dict = String.sub pdf dict_start (k - dict_start) in
-          let data_start =
-            let d = k + 6 in
-            if d < n && pdf.[d] = '\r' then d + 2 else d + 1
-          in
-          let stop =
-            match Text.find ~from:data_start pdf "endstream" with Some e -> e | None -> n
-          in
-          let wanted =
-            Text.contains dict "ObjStm" || Text.contains dict "Metadata" || Text.contains dict "XML"
-          in
-          if wanted && stop > data_start then begin
-            let data = String.sub pdf data_start (stop - data_start) in
-            if Text.contains dict "FlateDecode" && String.length data > 2 then
-              match
-                Zip.inflate ~limit:(4 * 1024 * 1024) (String.sub data 2 (String.length data - 2))
-              with
-              | Ok t -> Buffer.add_string b ("\n" ^ t)
-              | Error _ -> ()
-            else Buffer.add_string b ("\n" ^ data)
-          end;
-          go (stop + 9) (count + 1)
+          if num <> "" && String.starts_with ~prefix:" 0 R" rest then int_of_string_opt num
+          else go !i)
   in
-  go 0 0;
-  Buffer.contents b
+  go 0
+
+(* The stream data after a dictionary at [at]: from "stream" to "endstream", inflated. *)
+let stream_data pdf dict_start =
+  let n = String.length pdf in
+  match Text.find ~from:dict_start pdf "stream" with
+  | None -> None
+  | Some k ->
+      let dict = String.sub pdf dict_start (k - dict_start) in
+      let d = k + 6 in
+      let d = if d < n && pdf.[d] = '\r' then d + 1 else d in
+      let d = if d < n && pdf.[d] = '\n' then d + 1 else d in
+      let stop = match Text.find ~from:d pdf "endstream" with Some e -> e | None -> n in
+      let data = String.sub pdf d (stop - d) in
+      if Text.contains dict "FlateDecode" then
+        if String.length data > 2 then
+          Result.to_option
+            (Zip.inflate ~limit:(8 * 1024 * 1024) (String.sub data 2 (String.length data - 2)))
+        else None
+      else Some data
+
+(* Where "N 0 obj" starts in the file, a digit not before it. *)
+let object_at pdf num =
+  let key = string_of_int num ^ " 0 obj" in
+  let rec go from =
+    match Text.find ~from pdf key with
+    | None -> None
+    | Some k when k > 0 && is_digit pdf.[k - 1] -> go (k + 1)
+    | Some k -> Some (k + String.length key)
+  in
+  go 0
+
+let pdf_file pdf =
+  (* Each object stream's objects, by number: "/N count /First offset", then pairs of numbers. *)
+  let rec go from acc count =
+    if count > 200 then acc
+    else
+      match Text.find ~from pdf "/ObjStm" with
+      | None -> acc
+      | Some k -> (
+          let start =
+            match Text.find ~from:(max 0 (k - 300)) pdf "<<" with Some d when d < k -> d | _ -> k
+          in
+          let dict = String.sub pdf start (min 300 (String.length pdf - start)) in
+          let num key =
+            match Text.find dict key with
+            | Some i ->
+                let j = ref (i + String.length key) in
+                while !j < String.length dict && dict.[!j] = ' ' do
+                  incr j
+                done;
+                let a = !j in
+                while !j < String.length dict && is_digit dict.[!j] do
+                  incr j
+                done;
+                int_of_string_opt (String.sub dict a (!j - a))
+            | None -> None
+          in
+          match (stream_data pdf start, num "/N", num "/First") with
+          | Some data, Some count_n, Some first when first <= String.length data ->
+              let header =
+                String.split_on_char ' '
+                  (String.trim
+                     (String.map
+                        (fun c -> if c = '\n' || c = '\r' then ' ' else c)
+                        (String.sub data 0 first)))
+              in
+              let ints = List.filter_map int_of_string_opt (List.filter (( <> ) "") header) in
+              let rec pairs = function a :: b :: r -> (a, b) :: pairs r | _ -> [] in
+              let ps = List.filteri (fun i _ -> i < count_n) (pairs ints) in
+              let objs =
+                List.mapi
+                  (fun i (o, off) ->
+                    let stop =
+                      match List.nth_opt ps (i + 1) with
+                      | Some (_, o2) -> first + o2
+                      | None -> String.length data
+                    in
+                    let a = first + off in
+                    ( o,
+                      if a <= stop && stop <= String.length data then String.sub data a (stop - a)
+                      else "" ))
+                  ps
+              in
+              go (k + 7) (objs @ acc) (count + 1)
+          | _ -> go (k + 7) acc (count + 1))
+  in
+  { raw = pdf; streams = go 0 [] 0 }
+
+(* An object's dictionary text, and its stream when it has one. *)
+let pdf_object f num =
+  match object_at f.raw num with
+  | Some at ->
+      let stop =
+        match Text.find ~from:at f.raw "endobj" with Some e -> e | None -> String.length f.raw
+      in
+      let text = String.sub f.raw at (stop - at) in
+      let data = if Text.contains text "stream" then stream_data f.raw at else None in
+      Some (text, data)
+  | None -> Option.map (fun t -> (t, None)) (List.assoc_opt num f.streams)
+
+(* The document's own metadata: the catalog's /Metadata stream and the trailer's /Info, never
+   the XMP of an image placed in it. *)
+let pdf_metadata pdf =
+  let f = pdf_file pdf in
+  let catalog =
+    let in_objects = List.find_opt (fun (_, t) -> Text.contains t "/Catalog") f.streams in
+    match in_objects with
+    | Some (_, t) -> Some t
+    | None -> (
+        match Text.find pdf "/Catalog" with
+        | Some k ->
+            let a =
+              match Text.find ~from:(max 0 (k - 2000)) pdf "obj" with
+              | Some o when o < k -> o
+              | _ -> max 0 (k - 400)
+            in
+            let e =
+              match Text.find ~from:k pdf "endobj" with Some e -> e | None -> String.length pdf
+            in
+            (* The nearest "obj" before it: search backwards. *)
+            let rec back i =
+              if i < 3 then a else if String.sub pdf (i - 3) 3 = "obj" then i else back (i - 1)
+            in
+            let a = back k in
+            Some (String.sub pdf a (e - a))
+        | None -> None)
+  in
+  let xmp =
+    match Option.bind catalog (fun c -> reference c "/Metadata") with
+    | Some n -> ( match pdf_object f n with Some (_, Some data) -> data | _ -> "")
+    | None -> ""
+  in
+  let info =
+    (* The trailer's /Info, or the cross-reference stream's: the last one in the file. *)
+    let rec last from acc =
+      match Text.find ~from pdf "/Info" with Some k -> last (k + 5) (Some k) | None -> acc
+    in
+    match last 0 None with
+    | Some k -> (
+        match reference (String.sub pdf k (min 40 (String.length pdf - k))) "/Info" with
+        | Some n -> ( match pdf_object f n with Some (t, _) -> t | None -> "")
+        | None -> "")
+    | None -> ""
+  in
+  (xmp, info)
 
 (* An XMP element's text: <dc:title><rdf:Alt><rdf:li …>Text</rdf:li>… or <xmp:CreateDate>2023…. *)
 let xmp body name =
@@ -899,7 +1123,7 @@ let xmp body name =
       match tags inner "rdf:li" with [] -> [ clean inner ] | lis -> List.map clean lis)
 
 let of_pdf pdf =
-  let body = pdf_metadata_text pdf in
+  let xmp_text, info = pdf_metadata pdf in
   let junk t =
     let l = String.lowercase_ascii (String.trim t) in
     l = "" || l = "untitled"
@@ -908,22 +1132,24 @@ let of_pdf pdf =
          [ ".doc"; ".docx"; ".pdf"; ".indd"; ".pptx"; ".odt"; ".rtf" ]
     || String.starts_with ~prefix:"microsoft word" l
   in
-  let li name = List.filter (fun t -> t <> "") (xmp body name) in
+  let li name = List.filter (fun t -> t <> "") (xmp xmp_text name) in
   let title =
     match List.find_opt (fun t -> not (junk t)) (li "dc:title") with
     | Some t -> t
-    | None -> ( match pdf_string body "/Title" with Some t when not (junk t) -> clean t | _ -> "")
+    | None -> ( match pdf_string info "/Title" with Some t when not (junk t) -> clean t | _ -> "")
   in
   let date =
-    match li "prism:publicationDate" @ li "xmp:CreateDate" @ li "dc:date" with
+    match
+      li "prism:publicationDate" @ li "prism:coverDate" @ li "dc:date" @ li "xmp:CreateDate"
+    with
     | d :: _ -> d
-    | [] -> Option.value ~default:"" (pdf_string body "/CreationDate")
+    | [] -> Option.value ~default:"" (pdf_string info "/CreationDate")
   in
   let authors =
     match li "dc:creator" with
     | _ :: _ as l -> List.map split_name l
     | [] -> (
-        match pdf_string body "/Author" with
+        match pdf_string info "/Author" with
         | Some a when String.trim a <> "" ->
             List.map
               (fun x -> split_name (String.trim x))
@@ -941,7 +1167,7 @@ let of_pdf pdf =
       Refs.fold
         (String.concat " "
            (List.filter_map Fun.id
-              [ Some title; pdf_string body "/Subject"; pdf_string body "/Keywords" ]));
+              [ Some title; pdf_string info "/Subject"; pdf_string info "/Keywords" ]));
   }
 
 type supply = {
@@ -1339,52 +1565,57 @@ let fetch_work ?(supply = nothing) (fetch : fetch) id =
           | Error (`Status s) -> Error (Offline (Printf.sprintf "OpenAlex answered HTTP %d" s))
           | Error (`Failed e) -> Error (Offline e)))
 
-let run ?supply ~fetch ~today ~dir given =
+let run ?supply ?(locked = fun f -> f ()) ~fetch ~today ~dir given =
   match identify given with
   | Error e -> Error (Unknown e)
   | Ok id -> (
       let bib_path = Filename.concat dir "references.bib" in
       let lock_path = Filename.concat dir Lock.file in
-      let bib_text = Option.value ~default:"" (Fs.read bib_path) in
-      match Lock.parse (Option.value ~default:"" (Fs.read lock_path)) with
-      | Error e -> Error (Broken (Printf.sprintf "%s cannot be read: %s." lock_path e))
-      | Ok lock -> (
-          match fetch_work ?supply fetch id with
-          | Error e -> Error e
-          | Ok w when w.retracted -> Error (Retracted w)
-          | Ok w -> (
-              let entries, _ = Refs.parse bib_text in
-              let same e =
-                (w.doi <> "" && Refs.doi e = w.doi)
-                || (w.arxiv <> "" && Refs.arxiv e = w.arxiv)
-                || (w.isbn <> "" && Refs.isbn e = w.isbn)
-                || (w.source = "web" && Refs.url e = w.url)
-              in
-              let existing = List.find_opt same entries in
-              let cite_key, added, bib_text =
-                match existing with
-                | Some e -> (e.key, false, bib_text)
-                | None ->
-                    let k = key ~existing:(List.map (fun (e : Refs.entry) -> e.key) entries) w in
-                    let sep =
-                      if bib_text = "" then ""
-                      else if String.ends_with ~suffix:"\n\n" bib_text then ""
-                      else if String.ends_with ~suffix:"\n" bib_text then "\n"
-                      else "\n\n"
-                    in
-                    let urldate = if w.source = "web" then Some today else None in
-                    (k, true, bib_text ^ sep ^ bibtex ?urldate ~key:k w)
-              in
-              let lock = Lock.add lock (record ~key:cite_key ~fetched:today w) in
-              match
-                Fs.mkdir_p dir;
-                if added then Fs.write_atomic bib_path bib_text;
-                Fs.write_atomic lock_path (Lock.to_string lock)
-              with
-              | () -> Ok { cite_key; added; bib = bib_path; lock = lock_path; work = w }
-              | exception Sys_error e -> Error (Broken e)
-              | exception Unix.Unix_error (e, _, p) ->
-                  Error (Broken (p ^ ": " ^ Unix.error_message e)))))
+      (* The network first; then the files are read, merged and written under the lock, so runs
+         at once each add their work. *)
+      match fetch_work ?supply fetch id with
+      | Error e -> Error e
+      | Ok w when w.retracted -> Error (Retracted w)
+      | Ok w ->
+          locked (fun () ->
+              let bib_text = Option.value ~default:"" (Fs.read bib_path) in
+              match Lock.parse (Option.value ~default:"" (Fs.read lock_path)) with
+              | Error e -> Error (Broken (Printf.sprintf "%s cannot be read: %s." lock_path e))
+              | Ok lock -> (
+                  let entries, _ = Refs.parse bib_text in
+                  let same e =
+                    (w.doi <> "" && Refs.doi e = w.doi)
+                    || (w.arxiv <> "" && Refs.arxiv e = w.arxiv)
+                    || (w.isbn <> "" && Refs.isbn e = w.isbn)
+                    || (w.source = "web" && Refs.url e = w.url)
+                  in
+                  let existing = List.find_opt same entries in
+                  let cite_key, added, bib_text =
+                    match existing with
+                    | Some e -> (e.key, false, bib_text)
+                    | None ->
+                        let k =
+                          key ~existing:(List.map (fun (e : Refs.entry) -> e.key) entries) w
+                        in
+                        let sep =
+                          if bib_text = "" then ""
+                          else if String.ends_with ~suffix:"\n\n" bib_text then ""
+                          else if String.ends_with ~suffix:"\n" bib_text then "\n"
+                          else "\n\n"
+                        in
+                        let urldate = if w.source = "web" then Some today else None in
+                        (k, true, bib_text ^ sep ^ bibtex ?urldate ~key:k w)
+                  in
+                  let lock = Lock.add lock (record ~key:cite_key ~fetched:today w) in
+                  match
+                    Fs.mkdir_p dir;
+                    if added then Fs.write_atomic bib_path bib_text;
+                    Fs.write_atomic lock_path (Lock.to_string lock)
+                  with
+                  | () -> Ok { cite_key; added; bib = bib_path; lock = lock_path; work = w }
+                  | exception Sys_error e -> Error (Broken e)
+                  | exception Unix.Unix_error (e, _, p) ->
+                      Error (Broken (p ^ ": " ^ Unix.error_message e)))))
 
 (* ── Tests ── *)
 
@@ -1638,3 +1869,68 @@ let%test
   in
   Fs.rm_rf dir;
   ok
+
+let%test
+    "a PDF's own metadata only: the catalog's XMP, not a placed image's; Info in an object stream; \
+     PDFDocEncoding" =
+  (match
+     of_document ~url:"https://autonomy.work/uk.pdf" ~supply:nothing
+       (fixture "web_placed_image.pdf")
+   with
+    | Error [ "title" ] -> true
+    | _ -> false)
+  &&
+  match
+    of_document ~url:"https://autonomy.work/iceland.pdf" ~supply:nothing (fixture "web_objstm.pdf")
+  with
+  | Ok w ->
+      w.title = "Going Public: Iceland\u{2019}s Journey to a Shorter Working Week"
+      && w.year = 2021
+      && List.map (fun (a : Lock.author) -> a.family) w.authors = [ "Haraldsson"; "Kellam" ]
+  | Error _ -> false
+
+let%test
+    "a page's date from <time datetime> in its article or main, and its publisher meta; a list of \
+     names in meta author is no author" =
+  (match
+     of_document ~url:"https://www.uni-muenster.de/news/view.php?cmdid=14338" ~supply:nothing
+       (fixture "web_muenster.html")
+   with
+    | Ok w ->
+        w.year = 2024
+        && w.title = "Wellbeing increases when working hours are reduced"
+        && w.publisher = "Universität Münster"
+        && w.authors = [ { family = "Universität Münster"; given = "" } ]
+    | Error _ -> false)
+  &&
+  match
+    of_document ~url:"https://portugal.gov.pt/en/news" ~supply:nothing (fixture "web_portugal.html")
+  with
+  | Ok w ->
+      w.year = 2023 && w.title = "95% of companies assess the four-day week experiment as positive"
+  | Error _ -> false
+
+let%test
+    "a cite reads and merges the files inside its lock, after fetching: another cite that wrote \
+     meanwhile is kept [budget 100ms: temporary files]" =
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "lfm-cite-locked-%d" (Unix.getpid ()))
+  in
+  Fs.rm_rf dir;
+  let today = "2026-12-13" in
+  (* While the first run waits for its lock, a second one cites another work and writes. *)
+  let meanwhile f =
+    ignore (run ~fetch:(stub ()) ~today ~dir "1706.03762");
+    f ()
+  in
+  let first = run ~locked:meanwhile ~fetch:(stub ()) ~today ~dir "10.1038/nature14539" in
+  let bib = Option.value ~default:"" (Fs.read (Filename.concat dir "references.bib")) in
+  let lock =
+    Lock.parse (Option.value ~default:"" (Fs.read (Filename.concat dir "references.lock")))
+  in
+  Fs.rm_rf dir;
+  Result.is_ok first
+  && List.map (fun (e : Refs.entry) -> e.key) (fst (Refs.parse bib))
+     = [ "vaswani2017attention"; "lecun2015deep" ]
+  && match lock with Ok rs -> List.length rs = 2 | Error _ -> false

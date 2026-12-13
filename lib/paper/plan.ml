@@ -14,6 +14,11 @@ let kinds =
 
 let kind_name k = fst (List.find (fun (_, k') -> k' = k) kinds)
 
+let noun = function
+  | Whitepaper -> "whitepaper"
+  | Systematic_review -> "systematic review"
+  | k -> kind_name k ^ " paper"
+
 (* What a paper of each kind runs to: the body's words and the references it cites, as journals
    of the field publish them; and how far a section may stray from its Outline row, as a book's
    chapter from its plan. *)

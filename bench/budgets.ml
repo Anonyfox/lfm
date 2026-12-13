@@ -397,7 +397,7 @@ let paper =
   Array.iter copy (Sys.readdir src);
   Out_channel.with_open_bin (Filename.concat dir "lfm.json") (fun oc ->
       output_string oc
-        {|{"title":"How Much Do the Higher DEFLATE Levels Buy?","description":"A short empirical paper on zlib's compression levels.","language":"en","url":"https://example.dev/","deliverables":{"paper":{"path":"p4k8qz2vbx7kw9rn3hcd","version":"1.0"}}}|});
+        {|{"title":"How Much Do the Higher DEFLATE Levels Buy?","description":"A short empirical paper on zlib's compression levels.","language":"en","url":"https://example.dev/","seller":{"name":"Riverside Systems Lab"},"deliverables":{"paper":{"path":"p4k8qz2vbx7kw9rn3hcd","version":"1.0"}}}|});
   Out_channel.with_open_bin (Filename.concat dir "page.html") (fun oc -> output_string oc page_html);
   dir
 

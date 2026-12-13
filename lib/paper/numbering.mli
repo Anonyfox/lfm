@@ -1,8 +1,9 @@
-(** A paper's numbers (rewrite/paper.md 4): sections 1, 1.1, 1.1.1 ([{-}] unnumbered, appendices
-    lettered A, A.1 after [# Appendix {#appendix}]); figures, tables and labelled equations numbered
-    in order of first callout, then of appearance; footnotes by their first reference; callouts
-    written as "Fig. 2", "Table 1", "Eq. (3)", "Section 4" in the paper's language; and citations
-    formatted by {!Lfm_native.Bib.format} in the configured style, with the reference list. *)
+(** A paper's numbers (rewrite/paper.md 4): sections 1, 1.1, 1.1.1 ([{-}] unnumbered, as is a
+    subsection before the first section: no 0.1; appendices lettered A, A.1 after
+    [# Appendix {#appendix}]); figures, tables and labelled equations numbered in order of first
+    callout, then of appearance; footnotes by their first reference; callouts written as "Fig. 2",
+    "Table 1", "Eq. (3)", "Section 4" in the paper's language; and citations formatted by
+    {!Lfm_native.Bib.format} in the configured style, with the reference list. *)
 
 module P = Lfm_lang.Markdown.Paper
 
@@ -47,10 +48,11 @@ type t = {
   notes : (string * int) list;  (** Footnote labels by number, from 1. *)
   appendix : int option;  (** The line of [# Appendix {#appendix}]. *)
   abstract_section : int option;
-      (** The line of a leading Abstract (or Executive summary) heading the title block takes. *)
+      (** The line of a leading Abstract (or Executive summary) heading: the title block takes it
+          (unless the front matter has an abstract), the body never repeats it. *)
 }
 
-val make : ?summary:bool -> P.t -> has_front_abstract:bool -> t
+val make : ?summary:bool -> P.t -> t
 (** [summary]: a whitepaper, whose leading section is its executive summary. *)
 
 val number : t -> string -> string option

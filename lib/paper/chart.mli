@@ -86,10 +86,10 @@ val log_ticks : float -> float -> float * float * float list
 (** Powers of ten covering a positive range, with 2 and 5 between when it spans under two decades.
 *)
 
-val format : lang:string -> decimals:int -> float -> string
+val format : ?group:bool -> lang:string -> decimals:int -> float -> string
 (** A number as the language writes it: its decimal mark (the comma in most of Europe), digit groups
-    (a comma from 1,000 in English; a narrow space from 10 000 elsewhere; [’] in Swiss German), and
-    the minus sign U+2212. *)
+    (a comma from 1,000 in English; a narrow space from 10 000 elsewhere; [’] in Swiss German; none
+    with [~group:false]), and the minus sign U+2212. *)
 
 type box = {
   n : int;

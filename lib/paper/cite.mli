@@ -99,6 +99,9 @@ type fetch = string -> (string, [ `Status of int | `Failed of string ]) result
 val http : fetch
 (** Over the network, with lfm's own user agent and nothing about who runs it. *)
 
+val crossref_url : string -> string
+(** Where a DOI's record is asked for. *)
+
 val fetch_work : ?supply:supply -> fetch -> id -> (work, error) result
 (** The work: Crossref, else OpenAlex, for a DOI, with OpenAlex asked whether it was retracted;
     arXiv's API for an arXiv id; Open Library for an ISBN; the document itself for an address. *)
@@ -112,7 +115,15 @@ type outcome = {
 }
 
 val run :
-  ?supply:supply -> fetch:fetch -> today:string -> dir:string -> string -> (outcome, error) result
+  ?supply:supply ->
+  ?locked:((unit -> (outcome, error) result) -> (outcome, error) result) ->
+  fetch:fetch ->
+  today:string ->
+  dir:string ->
+  string ->
+  (outcome, error) result
 (** [run ~fetch ~today ~dir id]: fetch the work, append its entry to [dir]/references.bib (created
     when missing) and its record to [dir]/references.lock. A work already in the file keeps its key;
-    its record is refreshed. A retracted work is not written. [today] is YYYY-MM-DD. *)
+    its record is refreshed. A retracted work is not written. [today] is YYYY-MM-DD. The work is
+    fetched first; reading, merging and writing the two files runs inside [locked] (the caller's
+    exclusive lock on the folder), so runs at once all land. *)

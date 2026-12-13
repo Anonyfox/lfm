@@ -715,6 +715,10 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                       offers;
                       taken;
                       lang;
+                      seller =
+                        (match Option.bind cfg (fun c -> Config.get c [ "seller"; "name" ]) with
+                        | Some { value = String s; _ } -> Some s
+                        | _ -> None);
                     }
                 in
                 let distribution =
@@ -2271,7 +2275,7 @@ let%test
     Fs.write_atomic (Filename.concat root rel) s
   in
   write "lfm.json"
-    {|{"title":"How Much Do the Higher DEFLATE Levels Buy?","url":"https://t.test","language":"en","description":"A short empirical paper.","deliverables":{"paper":{"path":"p4k8qz2vbx7kw9rn3hcd"}}}|};
+    {|{"title":"How Much Do the Higher DEFLATE Levels Buy?","url":"https://t.test","language":"en","description":"A short empirical paper.","seller":{"name":"Riverside Systems Lab"},"deliverables":{"paper":{"path":"p4k8qz2vbx7kw9rn3hcd"}}}|};
   write "page.html"
     {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1></main></body></html>|};
   let src = "../paper/testdata/example" in

@@ -36,14 +36,18 @@ let claim key =
 
 let unclaim key = Mutex.protect guard (fun () -> Hashtbl.remove held key)
 
-let with_lock ~root ?(on_wait = ignore) ?(timeout = 60.) f =
-  let dir = Filename.concat root ".lfm" in
-  let file = Filename.concat dir "lock" in
+let rec with_lock ~root ?on_wait ?timeout f =
+  with_file
+    ~file:(Filename.concat (Filename.concat root ".lfm") "lock")
+    ~what:"compile" ?on_wait ?timeout f
+
+and with_file ~file ~what ?(on_wait = ignore) ?(timeout = 60.) f =
+  let dir = Filename.dirname file in
   let cannot e =
     Error (Cannot_open (Printf.sprintf "Cannot lock %s: %s." file (Unix.error_message e)))
   in
   match
-    (try Unix.mkdir dir 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+    (try Lfm_base.Fs.mkdir_p dir with Sys_error _ -> ());
     let fd = Unix.openfile file [ Unix.O_RDWR; Unix.O_CREAT; Unix.O_CLOEXEC ] 0o644 in
     (fd, try Unix.realpath file with Unix.Unix_error _ -> file)
   with
@@ -66,7 +70,7 @@ let with_lock ~root ?(on_wait = ignore) ?(timeout = 60.) f =
         if Unix.gettimeofday () > deadline then
           Error
             (Busy
-               (Printf.sprintf "Another compile%s has held %s for %.0f seconds."
+               (Printf.sprintf "Another %s%s has held %s for %.0f seconds." what
                   (match pid with Some p -> Printf.sprintf " (process %d)" p | None -> "")
                   file timeout))
         else (

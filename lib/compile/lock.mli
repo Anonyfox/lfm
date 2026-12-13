@@ -12,3 +12,13 @@ val with_lock :
 (** Runs the function holding the site's lock, against other processes and against other compiles in
     this one; waits up to [timeout] seconds (default 60) for another holder, calling [on_wait] once.
 *)
+
+val with_file :
+  file:string ->
+  what:string ->
+  ?on_wait:(unit -> unit) ->
+  ?timeout:float ->
+  (unit -> 'a) ->
+  ('a, failure) result
+(** {!with_lock} on any lock file (its folder made when missing); [what] names the holder in the
+    message while waiting ("lfm paper cite"). *)

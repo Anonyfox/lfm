@@ -30,9 +30,10 @@ checking the entry against it on every compile. The argument, the evidence and t
    lfm keeps it.
 6. **Ask the owner** who the authors are (with affiliations, ORCIDs and emails where they have
    them), the funding and the conflicts of interest; never invent a person, a grant, an affiliation
-   or an address. Without an answer, the seller's organisation (`seller.name` in `lfm.json`) is the
-   author, with `organization: true` and nothing else; lfm refuses placeholder names and reserved
-   addresses.
+   or an address. Without an answer, the seller's organisation is the author: its name exactly as
+   `seller.name` in `lfm.json`, with `organization: true` and nothing else. No other organisation
+   may stand as the author, never the project's folder name; without a `seller.name`, ask the owner
+   for it. lfm refuses placeholder names and reserved addresses.
 
 ## Before you start
 

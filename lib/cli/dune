@@ -16,6 +16,9 @@
   lfm_paper
   unix)
  (inline_tests
-  (backend fennec_hunt_runner))
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files ../paper/testdata/*.json)
+   (glob_files ../paper/testdata/*.xml)))
  (preprocess
   (pps fennec_hunt_ppx)))

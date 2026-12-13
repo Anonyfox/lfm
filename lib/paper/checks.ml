@@ -251,7 +251,7 @@ let structure ~kind ~file paper (front : Front.t) (n : Numbering.t) =
   (match kind with
   | None -> ()
   | Some k ->
-      let name = Plan.kind_name k in
+      let name = Plan.noun k in
       let hs = headings paper in
       let before_appendix =
         List.filter
@@ -277,16 +277,16 @@ let structure ~kind ~file paper (front : Front.t) (n : Numbering.t) =
           match f with
           | None ->
               add front.line
-                (Printf.sprintf "The %s paper has no %s section." name s.name)
+                (Printf.sprintf "The %s has no %s section." name s.name)
                 (Printf.sprintf
-                   "%s %s paper runs %s as # sections, in that order; write the %s section (a \
-                    heading lfm reads as %s)."
+                   "%s %s runs %s as # sections, in that order; write the %s section (a heading \
+                    lfm reads as %s)."
                    (if String.contains "aeiou" name.[0] then "An" else "A")
                    name order s.name (Text.quote s.name))
           | Some (i, h) ->
               if i < !last then
                 add h.line
-                  (Printf.sprintf "%s comes before %s; %s %s paper runs %s." s.name !last_name
+                  (Printf.sprintf "%s comes before %s; %s %s runs %s." s.name !last_name
                      (if String.contains "aeiou" name.[0] then "an" else "a")
                      name order)
                   "Move the section to its place in the outline."
@@ -335,8 +335,7 @@ let structure ~kind ~file paper (front : Front.t) (n : Numbering.t) =
         (fun s ->
           if not (List.exists (fun h -> matches s h.title) hs) then
             add front.line
-              (Printf.sprintf "The %s paper does not state its %s." name
-                 (String.lowercase_ascii s.name))
+              (Printf.sprintf "The %s does not state its %s." name (String.lowercase_ascii s.name))
               (Printf.sprintf
                  "Add an unnumbered section # %s {-} after the discussion and state it plainly."
                  s.name))
@@ -368,7 +367,7 @@ let length ~(plan : Plan.t) ~file ~concept (paper : P.t) (n : Numbering.t) =
       let add ?(file = file) line message fix =
         out := Rule.at R.structure ~severity:Severity.Warning file ~line message ~fix :: !out
       in
-      let name = Plan.kind_name k in
+      let name = Plan.noun k in
       let article = if String.contains "aeiou" name.[0] then "an" else "a" in
       (* The words of each level-one section, the body's before the appendix and past the
          abstract. *)
@@ -402,8 +401,8 @@ let length ~(plan : Plan.t) ~file ~concept (paper : P.t) (n : Numbering.t) =
       let min = Plan.min_words k in
       if !body < min then
         add 1
-          (Printf.sprintf "The paper's body has %s words; %s %s paper runs at least %s."
-             (thousands !body) article name (thousands min))
+          (Printf.sprintf "The paper's body has %s words; %s %s runs at least %s." (thousands !body)
+             article name (thousands min))
           "Write what each Outline row needs: the methods in full, the results with their numbers, \
            a discussion that interprets them; raise the rows' words first.";
       let cited = Hashtbl.create 32 in
@@ -416,8 +415,8 @@ let length ~(plan : Plan.t) ~file ~concept (paper : P.t) (n : Numbering.t) =
       let refs = Hashtbl.length cited and least = Plan.min_references k in
       if refs < least then
         add 1
-          (Printf.sprintf "The paper cites %d references; %s %s paper cites at least %d." refs
-             article name least)
+          (Printf.sprintf "The paper cites %d references; %s %s cites at least %d." refs article
+             name least)
           "Find the work the claims rest on and the work that disagrees, read it, fetch each with \
            lfm paper cite and cite it where the text relies on it.";
       List.iter
@@ -1131,7 +1130,7 @@ let%fixture front p = fst (Front.read p)
 
 let%fixture structure_of ?(kind = Plan.Empirical) body =
   let p = paper body in
-  let n = Numbering.make p ~has_front_abstract:false in
+  let n = Numbering.make p in
   List.filter
     (fun m -> not (Text.contains m "abstract"))
     (messages (structure ~kind:(Some kind) ~file:"paper.md" p (front p) n))
@@ -1199,7 +1198,7 @@ let%test "a whitepaper needs its methodology appendix; a systematic review PRISM
 
 let%fixture figs body =
   let p = paper body in
-  messages (figures ~file:"paper.md" p (Numbering.make p ~has_front_abstract:true))
+  messages (figures ~file:"paper.md" p (Numbering.make p))
 
 let%test "figures: callouts before they appear, labels resolve, captions present" =
   figs "As @fig:a shows.\n\n![A thing.](images/a.png){#fig:a}\n" = []
@@ -1283,7 +1282,7 @@ let%fixture lengths ?kind outline body =
   let p = paper body in
   messages
     (length ~plan:(plan_of ?kind outline) ~file:"paper.md" ~concept:"concept.md" p
-       (Numbering.make p ~has_front_abstract:true))
+       (Numbering.make p))
 
 let%fixture words n = String.concat " " (List.init n (fun _ -> "word"))
 let%fixture cites n = String.concat "; " (List.init n (fun k -> Printf.sprintf "@r%d" k))

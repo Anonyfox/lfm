@@ -17,6 +17,9 @@ val kinds : (string * kind) list
 
 val kind_name : kind -> string
 
+val noun : kind -> string
+(** As a sentence names it: "empirical paper", "systematic review", "whitepaper". *)
+
 val min_words : kind -> int
 (** The body's words at least: empirical 3,000, review and systematic review 4,000, position and
     whitepaper 2,500. *)

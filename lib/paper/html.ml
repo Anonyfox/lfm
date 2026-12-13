@@ -918,7 +918,7 @@ let%test "numbers split at the decimal mark of the language; text is no number" 
 let%fixture input ?(style = B.Apa) body =
   let paper = P.read ~lang:"en" ("---\ntitle: T\n---\n" ^ body) in
   let front, _ = Front.read paper in
-  let numbers = Numbering.make paper ~has_front_abstract:true in
+  let numbers = Numbering.make paper in
   {
     lang = "en";
     style;

@@ -12,6 +12,7 @@ type input = {
   offers : string list;
   taken : string -> bool;
   lang : string;
+  seller : string option;
 }
 
 type t = {
@@ -231,8 +232,43 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
       List.iter (fun (p : Lfm_lang.Markdown.problem) -> src p.line p.message p.hint) paper.problems;
       let front, front_problems = Front.read paper in
       List.iter (fun (line, m, fix) -> src line m fix) front_problems;
+      (* An organisation is the author only as the publisher the owner named. *)
+      let seller = Option.map String.trim i.seller |> Option.value ~default:"" in
+      List.iter
+        (fun (a : Front.author) ->
+          if a.organization && a.name <> seller then
+            if seller = "" then
+              src a.line
+                (Printf.sprintf
+                   "Author %s is an organisation, but lfm.json names no seller, the only \
+                    organisation a paper may name as its author."
+                   (Text.quote a.name))
+                "Ask the owner who the authors are and who publishes the paper; set \"seller\": \
+                 {\"name\": \"…\"} in lfm.json to the publisher's name and write that name here, \
+                 or name the authors as persons."
+            else
+              src a.line
+                (Printf.sprintf "Author %s is an organisation, but lfm.json's seller.name is %s."
+                   (Text.quote a.name) (Text.quote seller))
+                (Printf.sprintf
+                   "Name the organisation as lfm.json does, %s, or name the authors the owner gave \
+                    as persons."
+                   (Text.quote seller)))
+        front.authors;
       let summary = plan.kind = Some Plan.Whitepaper in
-      let numbers = Numbering.make ~summary paper ~has_front_abstract:(front.abstract <> "") in
+      let numbers = Numbering.make ~summary paper in
+      (match numbers.abstract_section with
+      | Some line when front.abstract <> "" ->
+          src line
+            (if summary then
+               "The executive summary is written twice: as abstract: in the front matter and as \
+                this leading section."
+             else
+               "The abstract is written twice: as abstract: in the front matter and as this \
+                leading section.")
+            "Keep one: the front matter's abstract: or the leading section, which lfm sets in the \
+             title block and leaves out of the body."
+      | _ -> ());
       (* ── references ── *)
       let bib_path = Filename.concat i.dir bib_file in
       let bib_text = Fs.read bib_path in
@@ -627,7 +663,7 @@ let make ?par (i : input) =
 (* ── Tests ── *)
 
 let%fixture run ?(config = {|{"path": "p4k8qz2vbx7kw9rn3hcd", "version": "1.0"}|})
-    ?(edit = fun _ s -> s) () =
+    ?(seller = Some "Riverside Systems Lab") ?(edit = fun _ s -> s) () =
   Lfm_testkit.with_temp_dir "paper" (fun root ->
       let dir = Filename.concat root folder in
       let src = "testdata/example" in
@@ -649,6 +685,7 @@ let%fixture run ?(config = {|{"path": "p4k8qz2vbx7kw9rn3hcd", "version": "1.0"}|
           offers = [];
           taken = (fun _ -> false);
           lang = "en";
+          seller;
         })
 
 let%fixture show (t : t) =
@@ -676,3 +713,22 @@ let%test
          "p4k8qz2vbx7kw9rn3hcd/how-much-do-the-higher-deflate-levels-buy.html";
          "p4k8qz2vbx7kw9rn3hcd/references.bib";
        ]
+
+let%test
+    "an organisation author is the seller lfm.json names; without a seller the error says to ask \
+     the owner [budget 1500ms: two papers checked and printed]" =
+  let source t =
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        if Rule_id.to_string d.rule = "paper.source" then Some d.message else None)
+      t.findings
+  in
+  source (run ~seller:(Some "Paper2") ())
+  = [
+      "Author \"Riverside Systems Lab\" is an organisation, but lfm.json's seller.name is \
+       \"Paper2\".";
+    ]
+  &&
+  match source (run ~seller:None ()) with
+  | [ m ] -> Text.contains m "names no seller"
+  | _ -> false

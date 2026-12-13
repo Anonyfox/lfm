@@ -13,6 +13,8 @@ type input = {
   offers : string list;  (** The names in [offers]. *)
   taken : string -> bool;  (** A first path segment the site already uses. *)
   lang : string;  (** The page's language; [deliverables.paper.language] overrides it. *)
+  seller : string option;
+      (** [seller.name]: the only organisation the paper may name as its author. *)
 }
 
 type t = {

@@ -394,7 +394,8 @@ let comma_langs =
     "vi";
   ]
 
-let format ~lang ~decimals v =
+let format ?(group = true) ~lang ~decimals v =
+  let grouping = group in
   let tag = String.lowercase_ascii lang in
   let primary = match String.index_opt tag '-' with Some i -> String.sub tag 0 i | None -> tag in
   let swiss =
@@ -415,7 +416,7 @@ let format ~lang ~decimals v =
   in
   let grouped =
     let n = String.length int_part in
-    if n < from then int_part
+    if n < from || not grouping then int_part
     else
       let b = Buffer.create (n + 8) in
       String.iteri
@@ -882,24 +883,47 @@ let text_width s fs =
   String.iter (fun c -> if Char.code c land 0xC0 <> 0x80 then incr n) s;
   float_of_int !n *. fs *. 0.58
 
-type num = { lo : float; hi : float; marks : float list; log : bool; decimals : int }
+type num = {
+  lo : float;
+  hi : float;
+  marks : float list;
+  log : bool;
+  decimals : int;
+  group : bool;  (** Digit groups in its labels; none on years and other four-digit codes. *)
+}
+
 type axis = Num of num | Cat of string list
 
 let num_axis ?(zero = false) ?(log = false) ?(count = 5) values =
   let values = if log then List.filter (fun v -> v > 0.) values else values in
+  let whole = values <> [] && List.for_all Float.is_integer values in
+  (* Years, and codes of four digits: 2016, never 2,016. *)
+  let group = not (whole && List.for_all (fun v -> v >= 1000. && v <= 9999.) values) in
   let values = if zero && not log then 0. :: values else values in
   match values with
   | [] ->
       let lo, hi, marks = if log then log_ticks 1. 10. else ticks 0. 1. in
-      { lo; hi; marks; log; decimals = decimals_for marks }
+      { lo; hi; marks; log; decimals = decimals_for marks; group }
   | v :: _ ->
       let lo = List.fold_left Float.min v values and hi = List.fold_left Float.max v values in
       let lo, hi, marks = if log then log_ticks lo hi else ticks ~count lo hi in
-      { lo; hi; marks; log; decimals = decimals_for marks }
+      (* Values that are all whole numbers take ticks on whole numbers only: no 2016.5. *)
+      let lo, hi, marks =
+        if log || (not whole) || List.for_all Float.is_integer marks then (lo, hi, marks)
+        else
+          let a = Float.floor lo and b = Float.ceil hi in
+          let n = int_of_float (b -. a) in
+          let step = max 1 ((n + count - 2) / max 1 (count - 1)) in
+          let ms = List.init ((n / step) + 1) (fun k -> a +. float_of_int (k * step)) in
+          let last = List.nth ms (List.length ms - 1) in
+          let ms = if last < b then ms @ [ last +. float_of_int step ] else ms in
+          (a, List.nth ms (List.length ms - 1), ms)
+      in
+      { lo; hi; marks; log; decimals = decimals_for marks; group }
 
 let tick_text ~lang (a : num) v =
-  if a.log then format ~lang ~decimals:(decimals_for [ v ]) v
-  else format ~lang ~decimals:a.decimals v
+  if a.log then format ~group:a.group ~lang ~decimals:(decimals_for [ v ]) v
+  else format ~group:a.group ~lang ~decimals:a.decimals v
 
 let labels_of ~lang = function Num a -> List.map (tick_text ~lang a) a.marks | Cat cs -> cs
 
@@ -1061,7 +1085,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
         let start, bw, count, counts = Lazy.force hist in
         let top = List.fold_left (fun m a -> Array.fold_left max m a) 1 counts in
         let lo, hi, marks = ticks ~count:hcount start (start +. (float_of_int count *. bw)) in
-        let edge = { lo; hi; marks; log = false; decimals = decimals_for marks } in
+        let edge = { lo; hi; marks; log = false; decimals = decimals_for marks; group = true } in
         let edge =
           {
             edge with
@@ -1072,7 +1096,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
         let _, chi, cmarks = ticks ~count:vcount 0. (float_of_int top) in
         let cmarks = List.filter (fun m -> Float.is_integer m) cmarks in
         ( Num edge,
-          Num { lo = 0.; hi = chi; marks = cmarks; log = false; decimals = 0 },
+          Num { lo = 0.; hi = chi; marks = cmarks; log = false; decimals = 0; group = true },
           spec.x_label,
           spec.y_label )
     | Heatmap ->
@@ -1090,7 +1114,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
          | v :: _ -> (List.fold_left Float.min v vs, List.fold_left Float.max v vs)
        in
        let lo, hi, marks = ticks ~count:4 lo hi in
-       { lo; hi; marks; log = false; decimals = decimals_for marks })
+       { lo; hi; marks; log = false; decimals = decimals_for marks; group = true })
   in
   (* Margins, from the labels they hold. *)
   let tick_line = tick_fs *. 1.2 and label_line = label_fs *. 1.25 in
@@ -1924,4 +1948,31 @@ let%test
       ]
   with
   | Ok [ ((), Ok p) ] -> p.pages = 1 && List.for_all (fun s -> s < 0.01) p.proof
+  | _ -> false
+
+let%test "a year axis: ticks on whole years, no digit group, no .0" =
+  let a = num_axis [ 2016.; 2017.; 2018. ] in
+  let labels = labels_of ~lang:"en" (Num a) in
+  List.for_all Float.is_integer a.marks
+  && labels = [ "2016"; "2017"; "2018" ]
+  && labels_of ~lang:"de" (Num (num_axis [ 2015.; 2016.; 2020.; 2023. ]))
+     |> List.for_all (fun l -> String.length l = 4)
+  (* Counts in the thousands keep their groups; fractions keep their decimals. *)
+  && labels_of ~lang:"en" (Num (num_axis [ 1200.; 18000. ]))
+     |> List.exists (fun l -> String.contains l ',')
+  && labels_of ~lang:"en" (Num (num_axis [ 0.2; 0.9 ]))
+     |> List.exists (fun l -> String.contains l '.')
+  (* A range of whole numbers narrower than the default ticks: 1, 2, 3, never 1.5. *)
+  && List.for_all Float.is_integer (num_axis [ 1.; 2.; 3. ]).marks
+
+let%test "a line chart over years draws year labels as written" =
+  let csv, _ = Csv.parse "year,hours\n2016,38.5\n2017,38.1\n2018,37.9\n" in
+  match parse "type: line\ndata: d.csv\nx: year\ny: hours\nx-label: Year\ny-label: Hours (h)" with
+  | Some spec, [] ->
+      let html = render ~lang:"en" ~width:400. spec csv in
+      Lfm_base.Text.contains html ">2016<"
+      && Lfm_base.Text.contains html ">2018<"
+      && (not (Lfm_base.Text.contains html "2,016"))
+      && (not (Lfm_base.Text.contains html "2016.5"))
+      && check spec csv = []
   | _ -> false

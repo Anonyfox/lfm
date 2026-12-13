@@ -157,21 +157,20 @@ let letter n =
     String.make 1 (Char.chr (64 + ((n - 1) / 26)))
     ^ String.make 1 (Char.chr (65 + ((n - 1) mod 26)))
 
-let make ?(summary = false) (paper : P.t) ~has_front_abstract =
-  (* The leading Abstract section, when the front matter has none: the title block takes it. *)
+let make ?(summary = false) (paper : P.t) =
+  (* The leading Abstract or Executive summary section: the title block takes it, and the body
+     never repeats it. *)
   let abstract_section =
-    if has_front_abstract then None
-    else
-      let names = Front.summary_names (if summary then Some Plan.Whitepaper else None) in
-      let rec go = function
-        | { P.kind = P.Heading { text; _ }; line } :: _
-          when List.mem (String.lowercase_ascii (String.trim (P.plain text))) names ->
-            Some line
-        | { P.kind = P.Heading _; _ } :: _ -> None
-        | _ :: rest -> go rest
-        | [] -> None
-      in
-      go paper.blocks
+    let names = Front.summary_names (if summary then Some Plan.Whitepaper else None) in
+    let rec go = function
+      | { P.kind = P.Heading { text; _ }; line } :: _
+        when List.mem (String.lowercase_ascii (String.trim (P.plain text))) names ->
+          Some line
+      | { P.kind = P.Heading _; _ } :: _ -> None
+      | _ :: rest -> go rest
+      | [] -> None
+    in
+    go paper.blocks
   in
   (* ── Sections ── *)
   let sections = ref [] and labels = ref [] and duplicates = ref [] in
@@ -194,6 +193,9 @@ let make ?(summary = false) (paper : P.t) ~has_front_abstract =
               c.(2) <- 0;
               "")
             else if Some b.line = abstract_section || not numbered then ""
+              (* Front matter before the first section (highlights, a plain-language summary)
+                 is never numbered: no section 0. *)
+            else if !appendix = None && level > 1 && c.(0) = 0 then ""
             else
               let rel =
                 match !appendix with
@@ -450,7 +452,7 @@ let%test "sections are numbered by level, {-} and the abstract left out, appendi
        ### Items\n\n\
        ## Code\n"
   in
-  let t = make p ~has_front_abstract:false in
+  let t = make p in
   List.map snd t.sections = [ ""; "1"; "1.1"; "1.2"; "1.2.1"; "2"; ""; ""; "A"; "A.1"; "B" ]
   && t.abstract_section = Some 4
   && number t "sec:scope" = Some "1.2"
@@ -473,7 +475,7 @@ let%test "figures, tables and equations count by first callout, then by appearan
        : T. {#tbl:t}\n\n\
        [^1]: A note.\n"
   in
-  let t = make p ~has_front_abstract:true in
+  let t = make p in
   let w = words "en" and de = words "de" in
   number t "fig:b" = Some "1"
   && number t "fig:a" = Some "2"
@@ -488,7 +490,7 @@ let%test "figures, tables and equations count by first callout, then by appearan
 
 let%test "a label defined twice is found at its second definition" =
   let p = paper "# A {#sec:a}\n\n# B {#sec:a}\n\n![x](i.png){#fig:x}\n\n![y](j.png){#fig:x}\n" in
-  let t = make p ~has_front_abstract:true in
+  let t = make p in
   List.map fst t.duplicates = [ "sec:a"; "fig:x" ]
 
 let%test "APA's running text joins two authors with the language's and, its parentheses with &" =
@@ -510,3 +512,11 @@ let%test "APA's running text joins two authors with the language's and, its pare
   in
   c "en" "After @ziv1977 and [@ziv1977]." = [ "Ziv and Lempel (1977)"; "(Ziv & Lempel, 1977)" ]
   && List.hd (c "de" "Nach @ziv1977.") = "Ziv und Lempel (1977)"
+
+let%test
+    "a subsection before the first section is not numbered 0.1; the leading summary is no section" =
+  let p =
+    paper "## Executive summary\n\nShort.\n\n## Highlights\n\nA.\n\n# Problem\n\n## Arithmetic\n"
+  in
+  let t = make ~summary:true p in
+  List.map snd t.sections = [ ""; ""; "1"; "1.1" ] && t.abstract_section = Some 4

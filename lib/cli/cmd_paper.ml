@@ -15,7 +15,17 @@ let report ?supply ~fetch ~today ~page id =
       ~findings:[ Rule.report Lfm_paper.Paper_rules.references message ~fix ]
       ~next
   in
-  match Cite.run ?supply ~fetch ~today ~dir id with
+  (* One cite at a time per page: each reads, merges and writes references.bib and the lock. *)
+  let locked f =
+    match
+      Lfm_compile.Lock.with_file
+        ~file:(Filename.concat (Filename.concat page ".lfm") "paper-cite.lock")
+        ~what:"lfm paper cite" f
+    with
+    | Ok r -> r
+    | Error (Lfm_compile.Lock.Busy m | Lfm_compile.Lock.Cannot_open m) -> Error (Cite.Broken m)
+  in
+  match Cite.run ?supply ~locked ~fetch ~today ~dir id with
   | Ok o ->
       let w = o.work in
       let who = match w.authors with a :: _ -> a.family | [] -> "anonymous" in
@@ -111,3 +121,45 @@ let%test "a failed cite is a paper.references error saying what to do; nothing i
         && Text.contains d.message "could not be reached"
     | _ -> false)
   && not (Sys.file_exists (Filename.concat page "deliverables/paper/references.bib"))
+
+let%test
+    "citing two works at once from two domains keeps both: the folder's lock serialises the read, \
+     merge and write [budget 500ms: two domains, temporary files]" =
+  let page =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "lfm-cmd-paper-race-%d" (Unix.getpid ()))
+  in
+  Fs.rm_rf page;
+  let read name = Option.get (Fs.read (Filename.concat "../paper/testdata" name)) in
+  let fetch url =
+    (* Slow answers, so both runs reach the files together without the lock. *)
+    Unix.sleepf 0.02;
+    if url = Cite.crossref_url "10.1038/nature14539" then Ok (read "crossref_lecun.json")
+    else if String.starts_with ~prefix:"https://export.arxiv.org/" url then
+      Ok (read "arxiv_attention.xml")
+    else Error (`Status 404)
+  in
+  let cite id = Domain.spawn (fun () -> report ~fetch ~today:"2026-12-13" ~page id) in
+  let rounds =
+    List.init 3 (fun _ ->
+        Fs.rm_rf page;
+        let a = cite "10.1038/nature14539" and b = cite "1706.03762" in
+        let ra = Domain.join a and rb = Domain.join b in
+        let bib =
+          Option.value ~default:""
+            (Fs.read (Filename.concat page (Filename.concat folder "references.bib")))
+        in
+        let lock =
+          Lfm_paper.Lock.parse
+            (Option.value ~default:""
+               (Fs.read (Filename.concat page (Filename.concat folder "references.lock"))))
+        in
+        Report.errors ra = 0
+        && Report.errors rb = 0
+        && List.map (fun (e : Lfm_paper.Refs.entry) -> e.key) (fst (Lfm_paper.Refs.parse bib))
+           |> List.sort compare
+           = [ "lecun2015deep"; "vaswani2017attention" ]
+        && match lock with Ok rs -> List.length rs = 2 | Error _ -> false)
+  in
+  Fs.rm_rf page;
+  List.for_all Fun.id rounds
