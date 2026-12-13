@@ -172,6 +172,19 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                  (Text.quote p))
         | Some p -> Some p)
   in
+  (* The seller names the files' author, the start guide's footer and the shops' seller. *)
+  (match i.seller with
+  | Some s when String.trim s <> "" -> ()
+  | _ when i.config <> None ->
+      add
+        (Rule.report R.listing
+           ~at:(Diagnostic.file ~line:1 i.config_file)
+           "lfm.json has no seller.name: the decks, their start guides and the shops name no \
+            seller."
+           ~fix:
+             "Ask the owner for the name they sell under and set \"seller\": {\"name\": \"…\"} in \
+              lfm.json.")
+  | _ -> ());
   (match str "offer" with
   | Some o when not (List.mem o i.offers) ->
       add

@@ -3236,7 +3236,9 @@ let sample ~marks s =
   let rec emoji i =
     if i < n then
       let cp, l = Utf8.decode s i in
-      if is_so cp && (not (List.mem cp allowed)) && cp <> 0xa9 && cp <> 0xae && cp <> 0x2122 then
+      (* Pictographs and emoji live from the miscellaneous technical block on; the other symbols
+         below it are typography a template needs: ° for temperatures, №, ©, ®, ™. *)
+      if is_so cp && cp >= 0x2300 && not (List.mem cp allowed) then
         out :=
           {
             message = Printf.sprintf "'%s' is an emoji or symbol." (String.sub s i l);
@@ -3675,6 +3677,13 @@ let%test "sample flags shouting, not acronyms" =
     | [ i ] -> Text.contains i.message "capitals"
     | _ -> false)
   && sample ~marks:"" "The NASA and ESA budget" = []
+
+let%test "degrees, numero and trademark signs are typography, not pictographs" =
+  sample ~marks:""
+    "Cool it to 5 \xc2\xb0C (41 \xc2\xb0F) within 2 hours. \xe2\x84\x96 4, \xc2\xa9 \
+     Riverside\xe2\x84\xa2"
+  = []
+  && List.length (sample ~marks:"" "Fire \xe2\x9a\xa0 drill \xf0\x9f\x94\xa5") = 1
 
 let%test "sample flags one emoji, not the marks lfm sets" =
   (match sample ~marks:"" "Great job 🎉" with
