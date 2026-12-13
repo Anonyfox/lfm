@@ -52,7 +52,9 @@ let make (theme : T.t) ~text ~heading =
   let sub = half (body *. 1.1) and quote = half (body *. 1.3) and table = half (body *. 0.8) in
   let pad = 7.2 in
   let line = Float.max 1.2 (typo text) in
-  let head_line = Float.max 1.2 (typo (match heading with Some _ -> heading | None -> text)) *. 0.9 in
+  let head_line =
+    Float.max 1.2 (typo (match heading with Some _ -> heading | None -> text)) *. 0.9
+  in
   let x = 60. and w = 840. in
   let title_box = { x; y = 30.; w; h = (2. *. head *. head_line) +. (2. *. pad) } in
   let bar = { x = x +. pad; y = title_box.y +. title_box.h +. 4.; w = 44.; h = 4. } in
@@ -61,7 +63,9 @@ let make (theme : T.t) ~text ~heading =
   let half_w = (w -. 36.) /. 2. in
   let left = { x; y = top; w = half_w; h = body_box.h } in
   let right = { x = x +. ((w +. 36.) /. 2.); y = top; w = half_w; h = body_box.h } in
-  let cover_title = { x = 72.; y = 120.; w = 816.; h = (3. *. cover *. head_line) +. (2. *. pad) } in
+  let cover_title =
+    { x = 72.; y = 120.; w = 816.; h = (3. *. cover *. head_line) +. (2. *. pad) }
+  in
   let cover_sub =
     {
       x = 72.;

@@ -1,6 +1,6 @@
 (** A deck's design on its 960 × 540 pt slide (rewrite/deck.md 5, Go's newDesign): the sizes the
-    Look gives, the boxes every layout places, and the notes page on a paper. Points throughout.
-    The writer, the print and the fit share it, so they cannot disagree. *)
+    Look gives, the boxes every layout places, and the notes page on a paper. Points throughout. The
+    writer, the print and the fit share it, so they cannot disagree. *)
 
 type box = { x : float; y : float; w : float; h : float }
 
@@ -42,7 +42,8 @@ val width : float
 val height : float
 (** 540 *)
 
-val make : Lfm_office.Theme.t -> text:Lfm_office.Sfnt.face option -> heading:Lfm_office.Sfnt.face option -> t
+val make :
+  Lfm_office.Theme.t -> text:Lfm_office.Sfnt.face option -> heading:Lfm_office.Sfnt.face option -> t
 
 val indent : float -> float
 (** A list level's indent at a size: round(size × 1.15). *)
