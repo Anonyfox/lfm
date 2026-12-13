@@ -106,6 +106,10 @@ val text_missing : text -> string list -> string list
 val list_in : text_list -> string -> string list
 val list_empty : text_list -> bool
 
+val texts : t -> string -> (string * string) list
+(** Every text a buyer reads in an edition of this language, with its JSON path: sheet names, guide
+    lines, labels, notes, titles, choices, words and the text in seed and dataset rows. *)
+
 val localized : raw -> string -> raw
 (** A localized value picked for a language, as a [Str]; anything else as it is. *)
 

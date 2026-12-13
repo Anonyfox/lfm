@@ -16,6 +16,16 @@ let leak =
        path: anyone could take the files without paying. Remove the link or text; buyers reach the \
        download page from the checkout's success URL only."
 
+let meta =
+  Rule.define "deliver.meta" "Nothing a buyer reads names AI or hedges."
+    ~help:
+      "Errors when a product's own text (a workbook's cells, notes and rows, a printable's pages) \
+       or what a buyer reads in listing.md (title, description, back cover, tags; not the AI \
+       section) names AI in a product whose subject it is not, says how the product was made, \
+       hedges or disclaims (not advice, at your own risk), says its people are invented, or keeps \
+       text left from drafting. AI use goes in the listing's AI section as Text, Images and Tools: \
+       lfm writes the one line Etsy asks for, and every other shop asks in its own form."
+
 let listing =
   Rule.define "deliver.listing" ~severity:Severity.Warning
     "A shop listing says what shops ask for, within their limits."
@@ -23,8 +33,8 @@ let listing =
       "Warns when listing.md of a deliverable sold in shops is missing, out of its format, or over \
        a shop's limits: a title over 140 characters, a description under 200 or with links or \
        contact details, more than 13 tags or a tag over 20 characters, a price other than the \
-       page's offer, an AI use not declared with its tools and statement. Fix the listing; shops \
-       refuse or bury listings that break them."
+       page's offer, an AI use declared without its tools, a Statement line. Fix the listing; \
+       shops refuse or bury listings that break them."
 
 let shops =
   Rule.define "deliver.shops" ~severity:Severity.Warning

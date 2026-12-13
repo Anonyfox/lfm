@@ -217,12 +217,12 @@ Write [[.Book.Listing]] for the stores, in exactly this format:
 - Text: <none | assisted | generated>
 - Images: <none | assisted | generated>
 - Tools: <every AI tool used, each with its model in parentheses>
-- Statement: <one plain sentence for the stores that show one>
 ```
 
 Title, description and back cover sell the book: what the reader gets and why it is worth their
 evening. No disclaimers and no word about AI there. The AI section answers the stores' own
-questions, in the stores' terms: text a person wrote and AI only edited is `assisted`; text an AI
+questions, in the stores' terms (lfm writes the one line Etsy asks; `deliver.meta` errs on AI
+named anywhere else in the listing): text a person wrote and AI only edited is `assisted`; text an AI
 drafted is `generated`, however much it was steered or edited afterwards. If you drafted the
 chapters, it is `generated`. A false answer costs the owner their store account. The store
 description is the book's description everywhere, in the EPUB too.

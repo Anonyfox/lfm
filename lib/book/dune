@@ -10,15 +10,6 @@
    fonts_data.ml
    (run ../lang/gen/embed.exe %{deps}))))
 
-(rule
- (targets leak_data.ml)
- (deps
-  (glob_files data/leak/*.txt))
- (action
-  (with-stdout-to
-   leak_data.ml
-   (run ../lang/gen/embed.exe %{deps}))))
-
 (library
  (name lfm_book)
  (libraries

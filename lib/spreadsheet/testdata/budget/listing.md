@@ -26,4 +26,3 @@ Digital download: no physical item is shipped. You get the blank template, a fil
 - Text: assisted
 - Images: none
 - Tools: Claude
-- Statement: The workbook was designed with AI assistance and every formula was checked by lfm.

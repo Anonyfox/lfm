@@ -135,20 +135,25 @@ let pack ~file p =
         if s.key = "etsy" && l.tags <> [] then (
           line "\n## Tags\n\nOne per box:\n";
           List.iter (line "- `%s`") l.tags);
-        let desc = if l.ai_used && l.ai_statement <> "" then l.description ^ "\n\n" ^ l.ai_statement else l.description in
         let facts = String.concat "\n" (List.map (fun f -> "• " ^ f) p.facts) in
-        if s.plain then line "\n## Description\n\nPaste as plain text:\n\n```text\n%s\n\n%s\n```" (Shop_listing.plain desc) facts
-        else line "\n## Description\n\n%s\n\n%s" desc facts);
+        (* Only Etsy shows AI use in the description: lfm's one line, last. *)
+        let closing =
+          if s.key = "etsy" && l.ai_disclosure <> "" then "\n\n" ^ l.ai_disclosure else ""
+        in
+        if s.plain then
+          line "\n## Description\n\nPaste as plain text:\n\n```text\n%s\n\n%s%s\n```"
+            (Shop_listing.plain l.description) facts closing
+        else line "\n## Description\n\n%s\n\n%s%s" l.description facts closing);
     line "\n## Before you publish\n";
     if s.key = "etsy" then
       line "- %s"
         (if Option.fold ~none:false ~some:(fun (l : Shop_listing.t) -> l.ai_used) p.listing then
-           "Who made it: choose \"Designed by a seller\". Etsy's rules from October 2026 ask it of items made with AI tools, beside the AI use stated in the description."
+           "Who made it: choose \"Designed by a seller\". Etsy's rules from October 2026 ask it of items made with AI tools."
          else "Who made it: I did.");
     List.iter (line "- %s") s.notes;
     List.iter (line "- %s") (Option.value ~default:[] (List.assoc_opt s.key p.notes));
     if s.key = "etsy" && Option.fold ~none:false ~some:(fun (l : Shop_listing.t) -> l.ai_used) p.listing then
-      line "- AI: Etsy requires the AI use stated in the description; the statement closes the description above.";
+      line "- AI: Etsy asks AI use stated in the description; lfm's one line closes it. Every other shop asks in its own form, never in the description.";
     line "- Once the listing is live, put its address into lfm.json and point the page's offer at it when the page sells through this shop.";
     ("stores/" ^ s.key ^ ".md", Buffer.contents b)
   in

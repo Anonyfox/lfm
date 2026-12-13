@@ -68,8 +68,8 @@ let listing =
     ~help:
       "Warns where a shop would refuse the listing: a title over 140 characters, more than 13 tags \
        or one over 20 characters, a description under 200 characters or with links, a price that \
-       differs from the page's offer, or an AI section without the use, tools and statement. lfm \
-       renders it into every shop's guide with the facts of the workbook."
+       differs from the page's offer, or an AI section without the use and tools. lfm renders it \
+       into every shop's guide with the facts of the workbook."
 
 let channels =
   Rule.define "spreadsheet.channels" ~severity:Severity.Warning

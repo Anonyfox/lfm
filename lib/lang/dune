@@ -28,6 +28,15 @@
    vectors_data.ml
    (run gen/embed.exe %{deps}))))
 
+(rule
+ (targets leak_data.ml)
+ (deps
+  (glob_files data/leak/*.txt))
+ (action
+  (with-stdout-to
+   leak_data.ml
+   (run gen/embed.exe %{deps}))))
+
 (library
  (name lfm_lang)
  (libraries lfm_base lfm_native fennec_hunt_prop)

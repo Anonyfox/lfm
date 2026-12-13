@@ -11,7 +11,7 @@ type t = {
   ai_text : string;
   ai_images : string;
   ai_tools : string;
-  ai_statement : string;
+  ai_disclosure : string;
 }
 
 let file = "listing.md"
@@ -57,7 +57,45 @@ let link text =
               '.')
     words
 
-let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
+(* Etsy asks AI use stated in the description: lfm writes the one line, in the listing's language,
+   so no agent's apology or tool list reaches a buyer. Every other shop asks in its own form. *)
+let disclosure lang =
+  match primary lang with
+  | "de" -> "Mit KI-Werkzeugen erstellt."
+  | "fr" -> "Réalisé avec des outils d'IA."
+  | "es" -> "Hecho con herramientas de IA."
+  | "it" -> "Realizzato con strumenti di IA."
+  | "nl" -> "Gemaakt met AI-tools."
+  | "pt" -> "Feito com ferramentas de IA."
+  | "pl" -> "Wykonano przy użyciu narzędzi AI."
+  | _ -> "Made with AI tools."
+
+(* What a buyer reads in a listing, with its AI section blanked line for line: that section exists
+   to declare the use, for the shops' own questions. *)
+let buyer_text text =
+  let inside = ref false in
+  String.split_on_char '\n' text
+  |> List.map (fun l ->
+      let low = String.lowercase_ascii (String.trim l) in
+      if String.starts_with ~prefix:"## " low then inside := low = "## ai";
+      if !inside then "" else l)
+  |> String.concat "\n"
+
+let leaks ?(lang = "en") ?(about_ai = false) ?(fiction = false) ~file:path text =
+  Lfm_lang.Leak.scan ~lang ~fiction ~ai:about_ai ~hedges:true (buyer_text text)
+  |> List.filteri (fun i _ -> i < 3)
+  |> List.map (fun (h : Lfm_lang.Leak.hit) ->
+      Rule.at Deliver_rules.meta path ~line:h.line
+        (Printf.sprintf "The listing %s: %s" (Lfm_lang.Leak.message h.kind) (Text.quote h.sentence))
+        ~fix:
+          (match h.kind with
+          | Ai | Made ->
+              "Delete it. AI use goes in the AI section as Text, Images and Tools; lfm writes the \
+               one line Etsy asks for and every other shop asks in its own form."
+          | Hedge | Invented -> "Delete it and say what the product does."
+          | Draft -> "Delete it: it was left from writing the listing."))
+
+let check ?lang ?copy ?(ai_art = false) ?about_ai ?fiction ~file:path ~offer text =
   let found = ref [] in
   let add line message hint =
     found := Rule.at Deliver_rules.listing path ~line message ~fix:hint :: !found
@@ -176,7 +214,7 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
             Some (m, c)
         | Some p, _ -> Some p)
   in
-  let ai_used, ai_text, ai_images, ai_tools, ai_statement =
+  let ai_used, ai_text, ai_images, ai_tools, ai_disclosure =
     match C.find doc "AI" with
     | None -> (false, "", "", "", "")
     | Some s ->
@@ -199,13 +237,19 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
           add s.line
             "The pictures are drawn or generated with AI, and the listing says Images: none."
             "Declare them: Images: generated (or assisted, when a person reworked them), with the \
-             tools and the statement.";
+             tools.";
         let used = (text <> "none" && text <> "") || (images <> "none" && images <> "") in
-        let tools = field "Tools" and statement = field "Statement" in
-        if used && (tools = "" || statement = "") then
-          add s.line "AI use is declared without Tools and Statement."
-            "Name the tools and write the one sentence shops show.";
-        (used, text, images, tools, statement)
+        let tools = field "Tools" in
+        if used && tools = "" then
+          add s.line "AI use is declared without Tools." "Name the tools, as the shops ask.";
+        if field "Statement" <> "" then
+          add s.line "The AI section has a Statement; lfm writes Etsy's line itself."
+            "Delete the Statement line.";
+        ( used,
+          text,
+          images,
+          tools,
+          if used then disclosure (Option.value ~default:"en" lang) else "" )
   in
   (* The copy rules on the title and the description, as on the page: buyers read both, and a
      marketplace text is where generated copy is likeliest. *)
@@ -230,9 +274,15 @@ let check ?lang ?copy ?(ai_art = false) ~file:path ~offer text =
       ai_text;
       ai_images;
       ai_tools;
-      ai_statement;
+      ai_disclosure;
     },
-    List.rev !found @ copied )
+    (* A product whose title names AI is about AI: it may say so, never how it was made. *)
+    let about_ai =
+      match about_ai with
+      | Some a -> a
+      | None -> Lfm_lang.Leak.names_ai ~lang:(Option.value ~default:"en" lang) title
+    in
+    List.rev !found @ leaks ?lang ~about_ai ?fiction ~file:path text @ copied )
 
 let plain md =
   String.split_on_char '\n' md
@@ -265,7 +315,6 @@ let%fixture good () =
       "- Text: assisted";
       "- Images: none";
       "- Tools: Claude";
-      "- Statement: Written with AI assistance, checked by a food safety trainer.";
     ]
 
 let%test "a listing that fits every shop has no findings, and its fields are read" =
@@ -389,3 +438,30 @@ let%test "a listing per language: listing.md in the product's own, listing.<lang
   && language_of "listing.de.md" = Some "de"
   && language_of "listing.md" = None
   && language_of "listing-de.md" = None
+
+let%test "the listing a buyer reads names no AI and hedges nothing; the AI section may" =
+  let leaked =
+    Text.replace_all (good ()) ~sub:(String.make 210 'x')
+      ~by:(String.make 200 'x' ^ " I used ChatGPT to write this. Not legal advice.")
+  in
+  let ids (_, found) =
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        if Rule_id.to_string d.rule = "deliver.meta" then Some d.message else None)
+      found
+  in
+  List.length (ids (check ~file:"listing.md" ~offer:None leaked)) = 2
+  && ids (check ~file:"listing.md" ~offer:None (good ())) = []
+  && ids
+       (check ~about_ai:true ~file:"listing.md" ~offer:None
+          (Text.replace_all (good ()) ~sub:(String.make 210 'x')
+             ~by:(String.make 200 'x' ^ " A course on prompting AI tools.")))
+     = []
+
+let%test "lfm writes Etsy's AI line in the listing's language; a Statement is refused" =
+  let l, _ = check ~lang:"de" ~file:"listing.md" ~offer:None (good ()) in
+  let _, found =
+    check ~file:"listing.md" ~offer:None (good () ^ "\n- Statement: I used AI, sorry.")
+  in
+  l.ai_disclosure = "Mit KI-Werkzeugen erstellt."
+  && List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "Statement") found

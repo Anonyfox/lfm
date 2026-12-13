@@ -123,6 +123,55 @@ let list_in t lang =
           | Some x -> x
           | None -> Option.value ~default:[] (List.assoc_opt "en" l)))
 
+(* Every text a buyer reads in a language's edition, with its JSON path: sheet names, guide lines,
+   labels, notes, titles, choices, words, and the text the example and seed rows fill in. *)
+let texts w lang =
+  let out = ref [] in
+  let put path s = if String.trim s <> "" then out := (path, s) :: !out in
+  let text path t = put path (text_in t lang) in
+  let list path l =
+    List.iteri (fun k s -> put (Printf.sprintf "%s[%d]" path k) s) (list_in l lang)
+  in
+  let raw path = function Str s -> put path s | Localized l -> text path (By_lang l) | _ -> () in
+  let rows path rs =
+    List.iteri
+      (fun r row -> List.iter (fun (k, v) -> raw (Printf.sprintf "%s[%d].%s" path r k) v) row)
+      rs
+  in
+  List.iter (fun (k, t) -> text ("words." ^ k) t) w.words;
+  List.iteri
+    (fun i (sh : sheet) ->
+      let p = Printf.sprintf "sheets[%d]" i in
+      text (p ^ ".name") sh.name;
+      List.iteri (fun k t -> text (Printf.sprintf "%s.lines[%d]" p k) t) sh.lines;
+      List.iteri
+        (fun j (c : cell) ->
+          let cp = Printf.sprintf "%s.cells[%d]" p j in
+          text (cp ^ ".label") c.label;
+          text (cp ^ ".text") c.text;
+          text (cp ^ ".note") c.note;
+          list (cp ^ ".values") c.values;
+          raw (cp ^ ".value") c.value)
+        sh.cells;
+      List.iteri
+        (fun j (c : column) ->
+          let cp = Printf.sprintf "%s.columns[%d]" p j in
+          text (cp ^ ".title") c.ctitle;
+          text (cp ^ ".note") c.cnote;
+          list (cp ^ ".values") c.cvalues)
+        sh.columns;
+      List.iteri
+        (fun j (c : chart) -> text (Printf.sprintf "%s.charts[%d].title" p j) c.title)
+        sh.charts;
+      rows (p ^ ".seed") sh.seed)
+    w.sheets;
+  List.iter
+    (fun (n, d) ->
+      List.iter (fun (t, rs) -> rows (Printf.sprintf "datasets.%s.tables.%s" n t) rs) d.tables;
+      List.iter (fun (c, v) -> raw (Printf.sprintf "datasets.%s.cells.%s" n c) v) d.dcells)
+    w.datasets;
+  List.rev !out
+
 let list_empty = function List_one l -> l = [] | List_by_lang l -> l = []
 let localized v lang = match v with Localized l -> Str (text_in (By_lang l) lang) | v -> v
 

@@ -208,8 +208,11 @@ For shops, write [[.Listing.File]] beside the template, exactly in this format:
 - Text: <none | assisted | generated>
 - Images: <none | assisted | generated>
 - Tools: <the AI tools used>
-- Statement: <one sentence stores show about the AI use>
 ```
+
+Title, description and pages sell the product: no word about AI or how it was made, and no
+disclaimers, outside the AI section; `deliver.meta` errs on either. The AI section answers the
+shops' own questions, and lfm writes the one line Etsy asks in the description.
 
 - lfm paints up to [[.Printable.MaxImages]] listing images from the printed pages: the cover alone
   first, everything included, one per part, each paper at true scale. Part names caption them, so

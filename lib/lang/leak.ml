@@ -1,11 +1,11 @@
 open Lfm_base
-module S = Lfm_lang.Split
-module P = Lfm_lang.Prose
+module S = Split
+module P = Prose
 
-(* What a book never prints (rewrite/book.md §5.2): AI, unless AI is its subject; how it was made;
-   hedges and liability boilerplate; that its people are invented; text left from drafting. Each
-   leaked into the trial books on its own, so each is an error wherever a reader or a buyer meets
-   the text. *)
+(* What a buyer never reads (rewrite/book.md §5.2), in a book, a listing, a workbook or a printable:
+   AI, unless AI is the product's subject; how it was made; hedges and liability boilerplate; that
+   its people are invented; text left from drafting. Each leaked into the trial products on its
+   own, so each is an error wherever a reader or a buyer meets the text. *)
 
 type kind = Ai | Made | Hedge | Invented | Draft
 type hit = { line : int; kind : kind; sentence : string }
@@ -42,7 +42,7 @@ let phrases () =
     (T_invented, entries "invented");
     (T_people, entries "people");
     (T_verb, entries "verb");
-    (T_draft, entries "draft" @ Lfm_lang.Placeholder.filler);
+    (T_draft, entries "draft" @ Placeholder.filler);
   ]
 
 (* Acronyms name AI only in capitals: "ai" is Italian for "to the", "si" Spanish for "if". *)
@@ -117,7 +117,7 @@ let data =
       (phrases ());
     Some { table = t; tools = entries "tools"; fictional = entries "fictional" }
   in
-  let once = Lfm_lang.Once.table load in
+  let once = Once.table load in
   fun () -> Option.get (once "")
 
 type tokens = { starts : int array; stops : int array; lines : int array; count : int }
@@ -227,9 +227,9 @@ let candidates ~lang ~fiction source =
   each_match low toks (fun i t -> if bit t land triggers <> 0 then mark toks.lines.(i));
   if not fiction then each_stem low toks (data ()).fictional (fun i -> mark toks.lines.(i));
   each_acronym lang source mark;
-  if Lfm_lang.Placeholder.marked low then
+  if Placeholder.marked low then
     List.iteri
-      (fun i l -> if Lfm_lang.Placeholder.marked (S.normalise l) then mark (i + 1))
+      (fun i l -> if Placeholder.marked (S.normalise l) then mark (i + 1))
       (String.split_on_char '\n' source);
   lines
 
@@ -254,7 +254,7 @@ let judge ~lang ~fiction ~ai_ok ~hedges ~narration sentence =
   else if hedges && (nhas T_hedge || (nhas T_self && nhas T_self_hedge)) then Some Hedge
   else if hedges && nhas T_invented && ((not fiction) || nhas T_people) then Some Invented
   else if hedges && (not fiction) && has_stem low toks d.fictional then Some Invented
-  else if has T_draft || Lfm_lang.Placeholder.marked low then Some Draft
+  else if has T_draft || Placeholder.marked low then Some Draft
   else None
 
 (* The text with every quoted span blanked byte for byte: what the narrator says, not the cast.
@@ -315,38 +315,12 @@ let names_ai ~lang text =
   let _, _, tags = analyse text in
   tags land bit T_ai <> 0 || has_acronym lang text
 
-let about_ai ~lang (plan : Plan.t) =
-  names_ai ~lang
-    (String.concat "\n"
-       (Option.value (List.assoc_opt "Promise" plan.sections) ~default:""
-        :: List.map (fun (n, r) -> n ^ " " ^ r) plan.cast
-       @ List.map (fun (f, v, _) -> f ^ " " ^ v) plan.canon))
-
-(* ── Findings ── *)
-
 let message = function
   | Ai -> "names AI"
-  | Made -> "says how the book was made"
+  | Made -> "says how it was made"
   | Hedge -> "hedges"
   | Invented -> "says its people are invented"
   | Draft -> "carries text left from drafting"
-
-let fix = function
-  | Ai ->
-      "Delete it. The book names AI only when AI is its subject in the concept's Promise, Cast or \
-       Canon; how the book was made goes in listing.md's AI section, for the stores."
-  | Made -> "Delete it. How the book was made goes in listing.md's AI section, for the stores only."
-  | Hedge | Invented ->
-      "Delete it and state what holds. A disclaimer the subject truly needs goes in Notice: in the \
-       concept's Book section, printed on the copyright page at the back."
-  | Draft -> "Delete it: it was left from writing the book."
-
-let findings ~file ~what hits =
-  List.filteri (fun i _ -> i < 3) hits
-  |> List.map (fun h ->
-      Rule.at Book_rules.meta file ~line:h.line
-        (Printf.sprintf "%s %s: %s" what (message h.kind) (Text.quote h.sentence))
-        ~fix:(fix h.kind))
 
 (* ── Tests ── *)
 

@@ -194,7 +194,12 @@ concept).
 output at `path`; `shops` writes the store package to the distribution; `bundle` hands the files and
 facts to the bundle. The download page and the packages are OCaml in `lib/deliver` (download page,
 path, ZIP, store guides, listing check), shared with every later deliverable; no template language.
-Rules: `deliver.path` and `deliver.leak` (errors), `deliver.listing` and `deliver.shops` (warnings).
+Rules: `deliver.path`, `deliver.leak` and `deliver.meta` (errors), `deliver.listing` and
+`deliver.shops` (warnings). `deliver.meta` is `Lfm_lang.Leak`, the scan behind `book.meta`, on
+what a buyer reads of every product: the listing outside its AI section, a printable's pages, a
+workbook's texts. AI named (unless the title makes AI the subject), how it was made, hedges,
+invented-people notices and drafting leftovers are errors. The listing has no AI statement; lfm
+writes Etsy's one line, and the other shops ask in their own forms.
 
 - **Download page**: lfm's built-in template (6.6), `noindex` and `no-referrer`, the files with sizes and
   a line each (paper: print at 100 %; tablet: open read-only to use the links), in en, de, fr, es.

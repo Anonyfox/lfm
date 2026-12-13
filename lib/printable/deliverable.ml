@@ -228,6 +228,52 @@ let across ~file (editions : Build.edition list) =
    so a rule set to warn does not hold the PDFs back. *)
 let leveled (i : Build.input) = Lfm_check.Page.leveled (Lfm_check.Catalogue.levels i.rules)
 
+(* Each block of text the pages print, once, with the template line that wrote it: what a buyer
+   reads, for deliver.meta. Inline elements read with their block; styles and scripts not at all. *)
+let texts (editions : Build.edition list) =
+  let block =
+    [
+      "p";
+      "li";
+      "h1";
+      "h2";
+      "h3";
+      "h4";
+      "h5";
+      "h6";
+      "td";
+      "th";
+      "dt";
+      "dd";
+      "figcaption";
+      "caption";
+      "blockquote";
+      "label";
+      "button";
+      "summary";
+      "legend";
+      "title";
+    ]
+  in
+  let seen = Hashtbl.create 64 and out = ref [] in
+  let put at t =
+    let t = String.trim (Html.unescape t) in
+    if t <> "" && not (Hashtbl.mem seen t) then (
+      Hashtbl.replace seen t ();
+      out := (at, t) :: !out)
+  in
+  let rec walk at = function
+    | Html.Element { name; children; at = here; _ } ->
+        let at = if here.Html.line > 0 then here else at in
+        if List.mem name block then put at (Html.text children)
+        else if name <> "style" && name <> "script" then List.iter (walk at) children
+    | Html.Text t -> put at t
+    | Html.Origin (_, children) -> List.iter (walk at) children
+    | Html.Raw _ | Html.Comment _ | Html.Doctype _ -> ()
+  in
+  List.iter (fun (e : Build.edition) -> List.iter (walk Html.nowhere) e.document) editions;
+  List.rev !out
+
 let make_fresh ~par (i : Build.input) =
   let leveled = leveled i in
   let built = Build.build ~par i in
@@ -267,11 +313,22 @@ let make_fresh ~par (i : Build.input) =
           | [] -> []
         in
         let per = List.map fst per in
+        let meta =
+          Lfm_deliver.Meta.findings ~lang:i.lang
+            ~about_ai:(Lfm_lang.Leak.names_ai ~lang:i.lang built.name)
+            ~what:"The printable"
+            (List.map
+               (fun ((at : Html.at), t) ->
+                 ( (if at.file = "" then Diagnostic.file file
+                    else Diagnostic.file ~line:at.line at.file),
+                   t ))
+               (texts built.editions))
+        in
         let findings =
           leveled
             (built.findings @ repairs @ across ~file built.editions
             @ Build.merge (List.map (fun (l : Layout.laid) -> l.edition.edition) laid) per
-            @ copy)
+            @ copy @ meta)
         in
         let errors = List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) findings in
         (* Nothing is printed while anything would print wrong. *)
@@ -446,6 +503,15 @@ let%test
   in
   List.mem "copy.tells" rules && List.mem "copy.placeholder" rules && List.mem "copy.banned" rules
   && not (List.exists (String.starts_with ~prefix:"printable.") rules)
+
+let%test "a printable's pages name no AI and hedge nothing; a planner about AI may name it" =
+  let meta src = List.filter (fun m -> String.starts_with ~prefix:"deliver.meta" m) (found src) in
+  List.length
+    (meta
+       "<section><h1>Plan</h1><p>Made with <b>ChatGPT</b> for you.</p><p>Not medical \
+        advice.</p></section>")
+  = 2
+  && meta "<section><h1>Plan</h1><p>Write the week's three tasks here.</p></section>" = []
 
 let%test "in a printable as on a page, data-reason excuses copy but never a leak" =
   found

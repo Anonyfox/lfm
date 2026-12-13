@@ -153,8 +153,8 @@ let channels =
       notes =
         [
           "Etsy takes up to 5 files of at most 20 MB each.";
-          "AI: Etsy requires AI use disclosed in the description; the statement closes the \
-           description below.";
+          "AI: Etsy asks AI use stated in the description; lfm's one line closes the description \
+           below.";
         ];
     };
     {
@@ -250,7 +250,7 @@ let package ?only ~title ~(listing : Lfm_deliver.Shop_listing.t) files =
     (* Etsy asks for AI use in the description; every other store asks in its own form, and the
        description stays the selling text. *)
     if listing.ai_used then
-      if c.key = "etsy" then Printf.bprintf b "\n%s\n" listing.ai_statement
+      if c.key = "etsy" then Printf.bprintf b "\n%s\n" listing.ai_disclosure
       else
         Printf.bprintf b
           "\n\
@@ -304,7 +304,7 @@ let%test
       ai_text = "generated";
       ai_images = "none";
       ai_tools = "Codex";
-      ai_statement = "Mit KI geschrieben.";
+      ai_disclosure = "Mit KI-Werkzeugen erstellt.";
     }
   in
   let p = package ~title:"Die Probe" ~listing [ ("die-probe.epub", "EPUB", "the ebook") ] in
@@ -313,7 +313,7 @@ let%test
   && Lfm_base.Text.contains readme "IngramSpark's catalog guidelines"
   && Lfm_base.Text.contains (List.assoc "stores/kdp.md" p) "`die-probe.epub`"
   && Lfm_base.Text.contains (List.assoc "stores/etsy.md" p) "4.99 EUR"
-  && Lfm_base.Text.contains (List.assoc "stores/etsy.md" p) "Mit KI geschrieben."
-  && (not (Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "Mit KI geschrieben."))
+  && Lfm_base.Text.contains (List.assoc "stores/etsy.md" p) "Mit KI-Werkzeugen erstellt."
+  && (not (Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "Mit KI-Werkzeugen erstellt."))
   && Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "text generated, images none; Codex"
   && List.mem_assoc "die-probe.epub" p

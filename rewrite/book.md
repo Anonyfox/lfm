@@ -193,9 +193,10 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
   Ported from Go's value checks, which were calibrated on nonfiction. A research ID is the owner's
   note, never a citation: one left in a chapter is a `book.chapter` error, because the reader would
   see it as it is.
-- `book.meta` (lib/book/leak.ml): what a book never prints, an error wherever a reader or buyer
-  meets the text. That covers chapters, front and back matter, title, subtitle, author,
-  `Notice:`, listing.md outside its AI section, and cover.html. Five kinds, in all eight book
+- `book.meta` (lib/book/meta.ml over `Lfm_lang.Leak`): what a book never prints, an error
+  wherever a reader meets the text. That covers chapters, front and back matter, title, subtitle,
+  author, `Notice:` and cover.html; listing.md outside its AI section is `deliver.meta`, the same
+  scan every product's listing, workbook and printable pages get. Five kinds, in all eight book
   languages:
   - naming AI, unless the concept's Promise, Cast or Canon makes it the subject;
   - saying how the book was made;
@@ -280,8 +281,11 @@ and the EPUB writer and validator. Front and back matter follow Go's Matter tabl
 The copyright page carries the year, author, publisher and the `Notice:`, and closes the book, in
 the EPUB and the print alike, as in most ebooks: the first pages, and a store's sample, open on the
 title and the first chapter. The AI declaration is not in the book. KDP asks it in its upload form
-and does not show it to readers; Etsy asks it in the description, so its guide carries the
-statement; every other guide gives the levels and tools for the store's own questions. The EU AI
+and does not show it to readers; Etsy asks it in the description, so its guide closes the
+description with one line lfm writes in the listing's language ("Made with AI tools."); every
+other guide gives the levels and tools for the store's own questions and never puts AI in the
+description. The listing has no free-text statement: agents wrote apologies and tool lists there,
+and lfm pasted them where buyers read. The EU AI
 Act's labelling duty (Art. 50) reaches deepfakes and AI text published to inform the public on
 matters of public interest under no human editorial responsibility, not books. Footnotes (`[^n]`) close each chapter in the EPUB and the
 print.

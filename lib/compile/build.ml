@@ -1866,9 +1866,22 @@ let%test
       && Text.contains
            (body shops.distribution "budget/spreadsheet/en/stores/etsy.md")
            "Designed by a seller"
+      (* lfm's one AI line, on Etsy alone, in each listing's language. *)
       && Text.contains
            (body shops.distribution "budget/spreadsheet/en/stores/etsy.md")
-           "designed with AI assistance"
+           "Made with AI tools."
+      && Text.contains
+           (body shops.distribution "budget/spreadsheet/de/stores/etsy.md")
+           "Mit KI-Werkzeugen erstellt."
+      && List.for_all
+           (fun p ->
+             let g = body shops.distribution p in
+             not (Text.contains g "Made with AI tools." || Text.contains g "Mit KI-Werkzeugen"))
+           [
+             "budget/spreadsheet/en/stores/gumroad.md";
+             "budget/spreadsheet/en/stores/payhip.md";
+             "budget/spreadsheet/de/stores/ko-fi.md";
+           ]
       && Text.contains (body shops.distribution "budget/spreadsheet/de/stores/etsy.md") "12.00 EUR"
       && not (List.exists (fun p -> String.ends_with ~suffix:".xlsx" p) (paths shops.outputs))
   | _ -> false

@@ -210,7 +210,7 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
         (fun g -> Hashtbl.replace concept_grams g ())
         (grams bleed_n (List.map lower (S.words b.text))))
     (P.of_markdown concept);
-  let ai = Leak.about_ai ~lang plan in
+  let ai = Meta.about_ai ~lang plan in
   let one (t : text) =
     let found = ref [] in
     let add ?severity ?(rule = Book_rules.chapter) line msg fix =
@@ -278,8 +278,8 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
     (* What the book never prints: AI, how it was made, hedges, drafting text. *)
     found :=
       List.rev_append
-        (Leak.findings ~file:t.path ~what:"The chapter"
-           (Leak.scan ~lang ~fiction:(plan.kind = Plan.Fiction) ~ai ~hedges:true t.source))
+        (Meta.findings ~file:t.path ~what:"The chapter"
+           (Lfm_lang.Leak.scan ~lang ~fiction:(plan.kind = Plan.Fiction) ~ai ~hedges:true t.source))
         !found;
     (* Sources, in nonfiction. *)
     if plan.kind = Plan.Nonfiction then begin

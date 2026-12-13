@@ -26,4 +26,3 @@ Digitaler Download, es wird nichts verschickt. Du bekommst die leere Vorlage, ei
 - Text: assisted
 - Images: none
 - Tools: Claude
-- Statement: Die Vorlage wurde mit Unterstützung von KI entworfen, und lfm hat jede Formel geprüft.

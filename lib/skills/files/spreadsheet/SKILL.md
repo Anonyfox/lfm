@@ -213,10 +213,10 @@ Write [[.Spreadsheet.Listing]] in exactly this format:
 - Text: <none | assisted | generated>
 - Images: <none | assisted | generated>
 - Tools: <every AI tool used, each with its model>
-- Statement: <one plain sentence on how it was made>
 ```
 
-- Title and description sell the job; no word about AI outside the AI section. A workbook you
+- Title and description sell the job; no word about AI or how it was made outside the AI section,
+  nor in the workbook's own text: `deliver.meta` errs on either. lfm writes the one line Etsy asks. A workbook you
   drafted is `generated` (structure, formulas and words alike), however much lfm checked it; the
   listing images come from the real cells, so Images is `none` unless you drew pictures with AI.
   A false answer costs the owner their shop.
