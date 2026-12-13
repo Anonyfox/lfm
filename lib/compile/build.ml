@@ -1220,7 +1220,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               kind = "paper";
               name = (if t.name = "" then "paper" else t.name);
               page = p.path;
-              stores = false;
+              (* Built for no shop and no buyer: like a book in its stores, it needs no page. *)
+              stores = true;
               owner = [];
               editions = (if t.pages > 0 then [ (t.pdf_name, t.pages) ] else []);
               folder =

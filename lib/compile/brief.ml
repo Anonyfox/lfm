@@ -73,7 +73,8 @@ let stores_only ~(config : Lfm_site.Config.t) dir =
   kinds <> []
   && List.for_all
        (fun k ->
-         k = "book"
+         (* A book sells in its stores and a paper to no one: neither needs the page. *)
+         k = "book" || k = "paper"
          ||
          match Lfm_site.Config.get config [ "deliverables"; k; "sell" ] with
          | Some { value = String "shops"; _ } -> true

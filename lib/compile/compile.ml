@@ -304,12 +304,24 @@ let next (s : summary) =
           skill = None;
           pages = [];
           text =
-            Printf.sprintf
-              "%s built for the shops: files and store guides in %s. A sales page is optional \
-               while it sells there%s"
-              what (String.concat ", " folders)
-              (if owner = [] then "; plan one with concept.md when you sell on it (lfm-design)"
-               else "; left for the owner: " ^ String.concat "; " owner);
+            (let papers = List.for_all (fun (d : Build.deliverable) -> d.kind = "paper") built in
+             let rest =
+               if owner <> [] then "; left for the owner: " ^ String.concat "; " owner
+               else if papers then "; plan one with concept.md when you publish it (lfm-design)"
+               else "; plan one with concept.md when you sell on it (lfm-design)"
+             in
+             (* A paper sells to no one: it is built, and a page leading to it comes when the
+                owner publishes it. *)
+             if papers then
+               Printf.sprintf
+                 "%s built: its PDF, HTML version and references in %s. A page that leads to it \
+                  is optional%s"
+                 what (String.concat ", " folders) rest
+             else
+               Printf.sprintf
+                 "%s built for the shops: files and store guides in %s. A sales page is optional \
+                  while it sells there%s"
+                 what (String.concat ", " folders) rest);
         }
     | None, _, _ -> (
         match earliest with
@@ -652,6 +664,9 @@ let%test
   pending sheet = None
   && n.phase = "owner"
   && Text.contains n.text "the spreadsheet is built for the shops"
+  && Text.contains
+       (next { sheet with deliverables = [ made "paper" ] }).text
+       "the paper is built: its PDF, HTML version and references"
   && Text.contains n.text "Google Sheets masters, 4 of 4"
   && Text.contains n.text "1 open question in concept.md"
   && (not (Text.contains n.text "lfm-implementation"))
