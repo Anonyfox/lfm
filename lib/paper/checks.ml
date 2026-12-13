@@ -343,6 +343,116 @@ let structure ~kind ~file paper (front : Front.t) (n : Numbering.t) =
         (back_matter k));
   List.rev !out
 
+(* ── Length and sources by kind ── *)
+
+let words_of (l : P.inline list) =
+  List.length
+    (List.filter
+       (fun w ->
+         String.exists
+           (fun c ->
+             Char.code c >= 0x80
+             || (c >= '0' && c <= '9')
+             || Char.lowercase_ascii c <> Char.uppercase_ascii c)
+           w)
+       (Text.words (P.plain l)))
+
+let thousands n =
+  if n >= 1000 then Printf.sprintf "%d,%03d" (n / 1000) (n mod 1000) else string_of_int n
+
+let length ~(plan : Plan.t) ~file ~concept (paper : P.t) (n : Numbering.t) =
+  match plan.kind with
+  | None -> []
+  | Some k ->
+      let out = ref [] in
+      let add ?(file = file) line message fix =
+        out := Rule.at R.structure ~severity:Severity.Warning file ~line message ~fix :: !out
+      in
+      let name = Plan.kind_name k in
+      let article = if String.contains "aeiou" name.[0] then "an" else "a" in
+      (* The words of each level-one section, the body's before the appendix and past the
+         abstract. *)
+      let sections = ref [] and current = ref None and body = ref 0 in
+      let in_body = ref true and in_abstract = ref false in
+      List.iter
+        (fun (top : P.block) ->
+          (match top.kind with
+          | Heading _ when Some top.line = n.abstract_section ->
+              in_abstract := true;
+              current := None
+          | Heading { level; text; id; _ } ->
+              in_abstract := false;
+              if id = Some "appendix" then in_body := false;
+              if level = 1 then (
+                let entry = (P.plain text, top.line, ref 0) in
+                sections := entry :: !sections;
+                current := Some entry)
+          | _ -> ());
+          if not !in_abstract then
+            P.walk
+              (fun (b : P.block) ->
+                match b.kind with
+                | Para l | Footnote { text = l; _ } ->
+                    let w = words_of l in
+                    if !in_body then body := !body + w;
+                    Option.iter (fun (_, _, c) -> c := !c + w) !current
+                | _ -> ())
+              [ top ])
+        paper.blocks;
+      let min = Plan.min_words k in
+      if !body < min then
+        add 1
+          (Printf.sprintf "The paper's body has %s words; %s %s paper runs at least %s."
+             (thousands !body) article name (thousands min))
+          "Write what each Outline row needs: the methods in full, the results with their numbers, \
+           a discussion that interprets them; raise the rows' words first.";
+      let cited = Hashtbl.create 32 in
+      P.iter_inlines
+        (function
+          | P.Cite { items; _ } ->
+              List.iter (fun (c : P.cite) -> Hashtbl.replace cited c.key ()) items
+          | _ -> ())
+        paper.blocks;
+      let refs = Hashtbl.length cited and least = Plan.min_references k in
+      if refs < least then
+        add 1
+          (Printf.sprintf "The paper cites %d references; %s %s paper cites at least %d." refs
+             article name least)
+          "Find the work the claims rest on and the work that disagrees, read it, fetch each with \
+           lfm paper cite and cite it where the text relies on it.";
+      List.iter
+        (fun (row : Plan.section) ->
+          if row.words > 0 then
+            match
+              List.find_opt
+                (fun (title, _, _) ->
+                  match (parts title, parts row.title) with a :: _, b :: _ -> a = b | _ -> false)
+                !sections
+            with
+            | None ->
+                add ~file:concept row.line
+                  (Printf.sprintf
+                     "The Outline plans the section %s; the paper has no # section of that title."
+                     (Text.quote row.title))
+                  "Write the section under the row's title, or change the row first."
+            | Some (_, line, words) ->
+                let lo = int_of_float (float_of_int row.words *. (1. -. Plan.tolerance))
+                and hi = int_of_float (float_of_int row.words *. (1. +. Plan.tolerance)) in
+                if !words < lo || !words > hi then
+                  add line
+                    (Printf.sprintf
+                       "The section %s has %s words; its Outline row plans %s (%s to %s)."
+                       (Text.quote row.title) (thousands !words) (thousands row.words)
+                       (thousands lo) (thousands hi))
+                    (if !words < lo then
+                       "Write what the row's argument needs, or lower the row's words if the plan \
+                        changed."
+                     else
+                       "Cut what the row's argument does not need, or raise the row's words if the \
+                        plan changed."))
+        plan.outline;
+      List.rev !out
+
 (* ── Figures, tables, equations ── *)
 
 let figures ~file (paper : P.t) (n : Numbering.t) =
@@ -1147,3 +1257,55 @@ let%test "deliver.meta reads every text; hedging stays" =
       Rule_id.to_string d.rule = "deliver.meta"
       && match d.location with Some l -> l.at <> None | None -> false)
   | _ -> false
+
+let%fixture plan_of ?(kind = "empirical") outline =
+  fst
+    (Plan.read
+       (String.concat "\n"
+          [
+            "# Paper: T";
+            "## Thesis";
+            "Students who sleep seven hours before an exam score higher than those who study all \
+             night.";
+            "## Kind";
+            kind;
+            "## Outline";
+            "| Section | Argument | Words |";
+            "| --- | --- | --- |";
+            outline;
+            "## Evidence";
+            "- data/scores.csv: 412 students, two semesters";
+            "## Look";
+            "Text font: Lora";
+          ]))
+
+let%fixture lengths ?kind outline body =
+  let p = paper body in
+  messages
+    (length ~plan:(plan_of ?kind outline) ~file:"paper.md" ~concept:"concept.md" p
+       (Numbering.make p ~has_front_abstract:true))
+
+let%fixture words n = String.concat " " (List.init n (fun _ -> "word"))
+let%fixture cites n = String.concat "; " (List.init n (fun k -> Printf.sprintf "@r%d" k))
+
+let%test "length: the body's words and the references by kind, each section near its row" =
+  let full = Printf.sprintf "# Introduction\n\n%s [%s].\n" (words 3000) (cites 15) in
+  lengths "| Introduction | Why sleep matters for exams | 3000 |" full = []
+  && lengths "| Introduction | Why sleep matters for exams | 3000 |"
+       (Printf.sprintf "# Introduction\n\n%s [%s].\n" (words 2999) (cites 14))
+     = [
+         "The paper's body has 2,999 words; an empirical paper runs at least 3,000.";
+         "The paper cites 14 references; an empirical paper cites at least 15.";
+       ]
+  && lengths ~kind:"position" "| Introduction | Why sleep matters for exams | 2500 |"
+       (Printf.sprintf "# Introduction\n\n%s [%s].\n" (words 2500) (cites 12))
+     = []
+  && lengths "| Introduction | Why sleep matters for exams | 1500 |" full
+     = [
+         "The section \"Introduction\" has 3,000 words; its Outline row plans 1,500 (900 to 2,100).";
+       ]
+  && lengths
+       "| Introduction | Why sleep matters for exams | 3000 |\n\
+        | Methods | How it was measured | 100 |"
+       full
+     = [ "The Outline plans the section \"Methods\"; the paper has no # section of that title." ]

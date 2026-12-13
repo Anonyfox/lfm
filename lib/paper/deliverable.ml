@@ -447,6 +447,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                ~fix:"Report this to lfm with the paper that caused it."));
       (* ── the text ── *)
       List.iter add (Checks.structure ~kind:plan.kind ~file:paper_file paper front numbers);
+      List.iter add (Checks.length ~plan ~file:paper_file ~concept:concept_file paper numbers);
       List.iter add (Checks.figures ~file:paper_file paper numbers);
       List.iter add (Checks.writing ~lang ~style ~file:paper_file paper);
       List.iter add (Checks.meta ~lang ~file:paper_file paper front);
@@ -666,7 +667,7 @@ let%test
   let t = run () in
   if show t <> [] then List.iter prerr_endline (show t);
   show t = []
-  && t.buildable && t.pages = 6
+  && t.buildable && t.pages = 10
   && t.pdf_name = "how-much-do-the-higher-deflate-levels-buy.pdf"
   && List.map fst t.output
      = [

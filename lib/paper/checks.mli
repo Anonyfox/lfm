@@ -24,6 +24,21 @@ val structure :
     of order, a PRISMA 2020 subsection of a systematic review's Methods or Results missing, a
     whitepaper's methodology appendix missing, a statement missing. *)
 
+val thousands : int -> string
+(** 3000 as "3,000". *)
+
+val length :
+  plan:Plan.t ->
+  file:string ->
+  concept:string ->
+  Lfm_lang.Markdown.Paper.t ->
+  Numbering.t ->
+  Lfm_base.Diagnostic.t list
+(** [paper.structure] warnings: a body (paragraphs and notes before the appendix, past the abstract)
+    shorter than {!Plan.min_words}, fewer cited references than {!Plan.min_references}, an Outline
+    row without its section (at the concept's row), and a section whose words stray from its row's
+    by more than {!Plan.tolerance}. *)
+
 val figures : file:string -> Lfm_lang.Markdown.Paper.t -> Numbering.t -> Lfm_base.Diagnostic.t list
 (** [paper.figures] errors: a label defined twice, a cross-reference to no label, a figure, table or
     labelled equation never called out or appearing before its first callout, a figure or table

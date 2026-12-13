@@ -116,6 +116,21 @@ let dir =
   flag ~value:"DIR" "dir"
     "the page folder whose deliverables/paper takes the reference (default: here)"
 
+let cite_title =
+  flag ~value:"TITLE" "title" "the document's title, when the page or PDF does not state it"
+
+let cite_year =
+  flag ~value:"YYYY" "year" "the year it was published, when the document does not state it"
+
+let cite_author =
+  flag ~repeat:true ~value:"NAME" "author"
+    "an author, \"Family, Given\" for a person, a name without a comma for an organisation; repeat \
+     for each, in order"
+
+let cite_publisher =
+  flag ~value:"NAME" "publisher"
+    "the organisation that published it, when the document does not say"
+
 let shown_at =
   flag ~value:"PX" "width" "the width the image shows at, in CSS px: 1× and 2× variants"
 
@@ -227,24 +242,34 @@ let commands =
     cmd "paper" ~summary:"Fetch a paper's reference from its registry and write its entry"
       ~actions:
         [
-          act "cite" "fetch a work by DOI or arXiv id; write its BibTeX entry and record"
+          act "cite"
+            "fetch a work by DOI, arXiv id, ISBN or address; write its BibTeX entry and record"
             (Paper Cite)
             ~args:
               [
-                pos ~optional:false "id" "a DOI, an arXiv id, or their doi.org or arxiv.org address";
+                pos ~optional:false "id"
+                  "a DOI, an arXiv id, an ISBN, or the http(s) address of a report, standard or \
+                   web page";
               ]
-            ~flags:[ dir ]
+            ~flags:[ dir; cite_title; cite_year; cite_author; cite_publisher ]
             ~help:
-              "Fetches the work's record from Crossref (a DOI), arXiv (an arXiv id) or OpenAlex, \
-               appends its BibTeX entry to deliverables/paper/references.bib under a key it \
-               prints, and its record to references.lock. Cite the work as [@key]. A work cited \
-               before keeps its key; a retracted work is not written. This is the only command \
-               that goes online for a paper: compile checks every entry against the lock."
+              "Fetches the work's record from Crossref (a DOI), arXiv (an arXiv id), OpenAlex or \
+               Open Library (an ISBN), or fetches a report, standard or web page from its address \
+               and reads its metadata, then appends its BibTeX entry to \
+               deliverables/paper/references.bib under a key it prints, and its record to \
+               references.lock (for a document: its address, the day and a SHA-256 of its bytes). \
+               A document that does not state its title or year needs --title or --year; given \
+               values the document does not confirm are recorded as supplied. Cite the work as \
+               [@key]. A work cited before keeps its key; a retracted work is not written. This is \
+               the only command that goes online for a paper: compile checks every entry against \
+               the lock."
             ~examples:
               [
                 "lfm paper cite 10.1038/nature14539";
                 "lfm paper cite arXiv:1706.03762";
                 "lfm paper cite https://doi.org/10.1126/science.aaa8415 --dir shop/";
+                "lfm paper cite 978-0-262-03384-8";
+                "lfm paper cite https://example.org/pilot-report.pdf --year 2023";
               ];
         ]
       ~doc:"The paper's plan lives in deliverables/paper/concept.md; lfm compile checks it all."

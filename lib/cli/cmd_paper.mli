@@ -4,5 +4,10 @@
 val run : json:bool -> Args.parsed -> int
 
 val report :
-  fetch:Lfm_paper.Cite.fetch -> today:string -> page:string -> string -> Lfm_base.Report.t
+  ?supply:Lfm_paper.Cite.supply ->
+  fetch:Lfm_paper.Cite.fetch ->
+  today:string ->
+  page:string ->
+  string ->
+  Lfm_base.Report.t
 (** The report for citing one identifier into [page]'s deliverables/paper. *)

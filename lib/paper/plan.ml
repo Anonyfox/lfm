@@ -14,6 +14,25 @@ let kinds =
 
 let kind_name k = fst (List.find (fun (_, k') -> k' = k) kinds)
 
+(* What a paper of each kind runs to: the body's words and the references it cites, as journals
+   of the field publish them; and how far a section may stray from its Outline row, as a book's
+   chapter from its plan. *)
+let min_words = function
+  | Empirical -> 3000
+  | Review -> 4000
+  | Systematic_review -> 4000
+  | Position -> 2500
+  | Whitepaper -> 2500
+
+let min_references = function
+  | Empirical -> 15
+  | Review -> 30
+  | Systematic_review -> 20
+  | Position -> 12
+  | Whitepaper -> 10
+
+let tolerance = 0.4
+
 type section = { title : string; argument : string; words : int; line : int }
 
 type t = {

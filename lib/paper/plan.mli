@@ -17,6 +17,17 @@ val kinds : (string * kind) list
 
 val kind_name : kind -> string
 
+val min_words : kind -> int
+(** The body's words at least: empirical 3,000, review and systematic review 4,000, position and
+    whitepaper 2,500. *)
+
+val min_references : kind -> int
+(** The references cited at least: empirical 15, review 30, systematic review 20, position 12,
+    whitepaper 10. *)
+
+val tolerance : float
+(** How far a section's words may stray from its Outline row: 0.4, a share of the row's. *)
+
 type section = { title : string; argument : string; words : int; line : int }
 
 type t = {

@@ -24,11 +24,12 @@ let source =
   Rule.define "paper.source" "paper.md parses: front matter, sections, math, captions and notes."
     ~help:
       "Errors for front matter lfm cannot read, without a title or with an author without a name, \
-       an ORCID whose check digit is wrong, headings deeper than ###, section labels that do not \
-       start with sec:, display formulas without a closing $$ or with text after it, a chart fence \
-       that is not closed, caption lines under no table, images inside a paragraph, footnotes \
-       referred to but not defined, defined but never referred to or defined twice, and brackets \
-       that mix citations and cross-references. A paper that does not parse ships nothing."
+       an author's placeholder name, affiliation or reserved email address, an ORCID whose check \
+       digit is wrong, headings deeper than ###, section labels that do not start with sec:, \
+       display formulas without a closing $$ or with text after it, a chart fence that is not \
+       closed, caption lines under no table, images inside a paragraph, footnotes referred to but \
+       not defined, defined but never referred to or defined twice, and brackets that mix \
+       citations and cross-references. A paper that does not parse ships nothing."
 
 let references =
   Rule.define "paper.references" "Every reference is real, cited, verified and complete."
@@ -63,8 +64,10 @@ let structure =
       "Errors when a section the kind requires is missing or out of order (IMRaD for an empirical \
        paper, PRISMA 2020 for a systematic review), the abstract has fewer than 150 or more than \
        250 words (an executive summary more than 300), there are fewer than 3 or more than 8 \
-       keywords, an author has no affiliation, no author is marked corresponding with an email, or \
-       an empirical paper does not state data availability, funding and conflicts of interest."
+       keywords, the paper names no author, there are several authors or an email but none is \
+       marked corresponding with an email, or an empirical paper does not state data availability, \
+       funding and conflicts of interest. Warns when the body is shorter or cites fewer references \
+       than its kind needs, or a section's words are far off its Outline row."
 
 let figures =
   Rule.define "paper.figures"

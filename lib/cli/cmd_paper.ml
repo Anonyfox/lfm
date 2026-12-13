@@ -8,23 +8,25 @@ let today () =
   let t = Unix.gmtime (Unix.time ()) in
   Printf.sprintf "%04d-%02d-%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday
 
-let report ~fetch ~today ~page id =
+let report ?supply ~fetch ~today ~page id =
   let dir = Filename.concat page folder in
   let fail message fix next =
     Report.make "paper"
       ~findings:[ Rule.report Lfm_paper.Paper_rules.references message ~fix ]
       ~next
   in
-  match Cite.run ~fetch ~today ~dir id with
+  match Cite.run ?supply ~fetch ~today ~dir id with
   | Ok o ->
       let w = o.work in
       let who = match w.authors with a :: _ -> a.family | [] -> "anonymous" in
       Report.make "paper"
         ~headline:
-          (Printf.sprintf "%s [@%s]: %s (%s %s)"
+          (Printf.sprintf "%s [@%s]: %s (%s %s)%s"
              (if o.added then "cite it as" else "already in references.bib as")
              o.cite_key w.title who
-             (if w.year > 0 then string_of_int w.year else "n.d."))
+             (if w.year > 0 then string_of_int w.year else "n.d.")
+             (if w.supplied = [] then ""
+              else " \xc2\xb7 supplied, not in the document: " ^ String.concat ", " w.supplied))
         ~data:
           [
             ("key", `String o.cite_key);
@@ -33,6 +35,9 @@ let report ~fetch ~today ~page id =
             ("lock", `String o.lock);
             ("source", `String w.source);
             ("doi", `String w.doi);
+            ("url", `String w.url);
+            ("isbn", `String w.isbn);
+            ("supplied", `List (List.map (fun f -> `String f) w.supplied));
             ("arxiv", `String w.arxiv);
             ("title", `String w.title);
             ("year", `Int w.year);
@@ -60,6 +65,20 @@ let report ~fetch ~today ~page id =
   | Error (Cite.Broken why) ->
       fail why "Fix or remove the file named; nothing was written."
         "fix the file and run lfm paper cite again"
+  | Error (Cite.Incomplete (url, missing)) ->
+      let flag = function
+        | "title" -> "--title \"<the title>\""
+        | "year" -> "--year <YYYY>"
+        | f -> "--" ^ f
+      in
+      fail
+        (Printf.sprintf "%s states no %s." url (Text.list_and missing))
+        (Printf.sprintf
+           "Read the document and pass %s as it gives them (its cover, imprint or footer); a value \
+            the document does not state is recorded as supplied, not verified. Nothing was \
+            written."
+           (Text.list_and (List.map flag missing)))
+        "read the document, then run lfm paper cite again with what it lacks"
   | Error (Cite.Retracted w) ->
       fail
         (Printf.sprintf "%s was retracted; it was not written." (Text.quote w.title))
@@ -69,7 +88,15 @@ let report ~fetch ~today ~page id =
 let run ~json (p : Args.parsed) =
   let id = match p.positionals with i :: _ -> i | [] -> "" in
   let page = Option.value ~default:"." (Args.value p Spec.dir) in
-  print_report ~json ~strict:false (report ~fetch:Cite.http ~today:(today ()) ~page id)
+  let supply =
+    {
+      Cite.as_title = Args.value p Spec.cite_title;
+      as_year = Option.bind (Args.value p Spec.cite_year) int_of_string_opt;
+      as_authors = Args.values p Spec.cite_author;
+      as_publisher = Args.value p Spec.cite_publisher;
+    }
+  in
+  print_report ~json ~strict:false (report ~supply ~fetch:Cite.http ~today:(today ()) ~page id)
 
 let%test "a failed cite is a paper.references error saying what to do; nothing is written" =
   let page = Filename.concat (Filename.get_temp_dir_name ()) "lfm-cmd-paper-none" in

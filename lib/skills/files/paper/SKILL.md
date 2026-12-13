@@ -18,8 +18,8 @@ checking the entry against it on every compile. The argument, the evidence and t
 1. **The concept is the brief.** [[.Paper.Concept]] plans the thesis, the outline and the evidence;
    when the argument changes, change the concept first, with a Changelog line.
 2. **Every reference through `lfm paper cite`.** Never type a BibTeX entry by hand, never cite from
-   memory: run `lfm paper cite <DOI or arXiv id>` for each work and cite the key it prints. A work
-   lfm cannot fetch cannot be cited; find another source for the claim.
+   memory: run `lfm paper cite <DOI, arXiv id, ISBN or address>` for each work and cite the key it
+   prints. A work lfm cannot fetch cannot be cited; find another source for the claim.
 3. **Read what you cite.** Open the work (its abstract at least, the section you rely on when you
    cite a detail) and cite it only for what it says. A real reference cited for a claim it does not
    make is as bad as an invented one.
@@ -28,8 +28,11 @@ checking the entry against it on every compile. The argument, the evidence and t
 5. **No disclaimers, no word about how the paper was made.** `deliver.meta` refuses them. State
    uncertainty where the evidence is thin ("may", "suggests", a limit named): that is science, and
    lfm keeps it.
-6. **Ask the owner** for the authors, their affiliations, ORCIDs and emails, the funding and the
-   conflicts of interest; never invent a person, a grant or an affiliation.
+6. **Ask the owner** who the authors are (with affiliations, ORCIDs and emails where they have
+   them), the funding and the conflicts of interest; never invent a person, a grant, an affiliation
+   or an address. Without an answer, the seller's organisation (`seller.name` in `lfm.json`) is the
+   author, with `organization: true` and nothing else; lfm refuses placeholder names and reserved
+   addresses.
 
 ## Before you start
 
@@ -85,11 +88,21 @@ against white.
 ## Phase 2: sources
 
 For each source the outline needs: find it (the publisher's page, Crossref, arXiv, a review's
-reference list), read the part you rely on, then run `lfm paper cite <DOI or arXiv id>` in the
-project. It writes the entry to `references.bib` and the registry's record to `references.lock`,
-and prints the key. Cite it as `[@key]`, `[@key, p. 12]`, `[@a; @b]`, or `@key` in running text.
-Never edit either file by hand: compile checks every cited entry against its record (title, first
-author, year) and refuses retracted works.
+reference list), read the part you rely on, then run `lfm paper cite <id>` in the project with its
+DOI, arXiv id or ISBN (a book, from Open Library), or the address of the report, standard or web
+page itself (grey literature: national pilot reports, agency statistics, standards). It writes the
+entry to `references.bib` and the record to `references.lock`, and prints the key. A document that
+does not state its title or year is refused with what to pass: read it, then add `--title`,
+`--year`, `--author "Family, Given"` (an organisation without a comma) or `--publisher` as the
+document gives them; what the document itself does not state is recorded as supplied, not
+verified. Cite it as `[@key]`, `[@key, p. 12]`, `[@a; @b]`, or `@key` in running text. Never edit
+either file by hand: compile checks every cited entry against its record and refuses retracted
+works. Numbers you transcribe from a report into `data/` come with the report cited where they are
+used.
+
+How much a paper needs, by kind, at least: words in the body, [[.Paper.MinWords]]; cited
+references, [[.Paper.MinRefs]]. Plan the Outline's words to add up to it; each section may stray
+[[.Paper.Tolerance]]% from its row before lfm warns.
 
 ## Phase 3: data and charts
 
@@ -123,10 +136,10 @@ made go in `images/` (PNG or JPEG at 300 dpi at the width they print, or SVG) as
 title: <title>
 short-title: <for the running head>
 authors:
-  - name: <name>
-    affiliation: <institution, city, country>
-    orcid: <0000-0000-0000-0000>
-    email: <address>
+  - name: <a person's name, or an organisation's with organization: true>
+    affiliation: <institution, city, country; optional>
+    orcid: <0000-0000-0000-0000; optional>
+    email: <address; then corresponding: true, as for one of several authors>
     corresponding: true
 date: <date>
 keywords: [<3 to 8 terms>]

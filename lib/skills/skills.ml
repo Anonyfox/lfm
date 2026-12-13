@@ -110,6 +110,18 @@ let data ~version =
     (".Paper.Fonts", Lfm_paper.Deliverable.folder ^ "/" ^ Lfm_office.Fonts.folder);
     (".Paper.Styles", String.concat " | " Lfm_paper.Deliverable.styles);
     (".Paper.Kinds", String.concat " | " (List.map fst Lfm_paper.Plan.kinds));
+    ( ".Paper.MinWords",
+      String.concat ", "
+        (List.map
+           (fun (n, k) ->
+             Printf.sprintf "%s %s" n (Lfm_paper.Checks.thousands (Lfm_paper.Plan.min_words k)))
+           Lfm_paper.Plan.kinds) );
+    ( ".Paper.MinRefs",
+      String.concat ", "
+        (List.map
+           (fun (n, k) -> Printf.sprintf "%s %d" n (Lfm_paper.Plan.min_references k))
+           Lfm_paper.Plan.kinds) );
+    (".Paper.Tolerance", string_of_int (int_of_float (Lfm_paper.Plan.tolerance *. 100.)));
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);
     (".Listing.File", Lfm_deliver.Shop_listing.file);
     (".Listing.MaxTitle", string_of_int Lfm_deliver.Shop_listing.max_title);

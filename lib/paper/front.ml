@@ -7,6 +7,7 @@ type author = {
   orcid : string;
   email : string;
   corresponding : bool;
+  organization : bool;
   line : int;
 }
 
@@ -28,7 +29,73 @@ let keys =
     "title"; "short-title"; "subtitle"; "authors"; "date"; "version"; "keywords"; "abstract"; "lang";
   ]
 
-let author_keys = [ "name"; "affiliation"; "orcid"; "email"; "corresponding" ]
+let author_keys = [ "name"; "affiliation"; "orcid"; "email"; "corresponding"; "organization" ]
+
+(* What stands in for an author nobody named: placeholder words, reserved and example addresses
+   (RFC 2606, RFC 6761), ORCID's documented sample iD. *)
+let placeholders =
+  [
+    "anonymous";
+    "anon";
+    "undisclosed";
+    "unknown";
+    "n/a";
+    "na";
+    "tbd";
+    "tba";
+    "todo";
+    "none";
+    "author";
+    "author name";
+    "your name";
+    "name";
+    "first last";
+    "firstname lastname";
+    "john doe";
+    "jane doe";
+    "max mustermann";
+    "erika mustermann";
+    "placeholder";
+    "lorem ipsum";
+    "xxx";
+    "redacted";
+    "withheld";
+    "affiliation";
+    "institution";
+    "organisation";
+    "organization";
+    "company";
+    "university";
+    "your university";
+    "your institution";
+  ]
+
+let placeholder_text v =
+  let l = String.lowercase_ascii (String.trim v) in
+  l <> ""
+  && (List.mem l placeholders
+     || List.exists
+          (fun w -> Text.contains l w)
+          [
+            "undisclosed"; "placeholder"; "withheld"; "lorem ipsum"; "redacted"; "your name"; "tbd";
+          ]
+     || String.contains l '<' || String.contains l '[' || Text.contains l "xxx")
+
+let reserved_email e =
+  let l = String.lowercase_ascii (String.trim e) in
+  match String.rindex_opt l '@' with
+  | None -> false
+  | Some k ->
+      let local = String.sub l 0 k and domain = String.sub l (k + 1) (String.length l - k - 1) in
+      let labels = String.split_on_char '.' domain in
+      List.mem local
+        [ "test"; "example"; "foo"; "user"; "name"; "noreply"; "no-reply"; "nobody"; "email" ]
+      || List.mem "example" labels
+      || List.exists
+           (fun tld -> String.ends_with ~suffix:("." ^ tld) ("." ^ domain))
+           [ "invalid"; "test"; "example"; "localhost"; "local" ]
+
+let sample_orcid = "0000-0002-1825-0097"
 
 let orcid_ok s =
   let s = String.trim s in
@@ -93,6 +160,7 @@ let read (paper : P.t) =
                 orcid = "";
                 email = "";
                 corresponding = false;
+                organization = false;
                 line;
               })
             (List.filter (fun n -> String.trim n <> "") (String.split_on_char ',' s))
@@ -100,7 +168,16 @@ let read (paper : P.t) =
         List.filter_map
           (function
             | P.Plain (name, line) ->
-                Some { name; affiliation = ""; orcid = ""; email = ""; corresponding = false; line }
+                Some
+                  {
+                    name;
+                    affiliation = "";
+                    orcid = "";
+                    email = "";
+                    corresponding = false;
+                    organization = false;
+                    line;
+                  }
             | P.Fields (fields, line) ->
                 let get k =
                   match P.field k fields with Some f -> String.trim (P.text f.value) | None -> ""
@@ -141,9 +218,49 @@ let read (paper : P.t) =
                         "Write corresponding: true for the author readers write to.";
                       false
                 in
+                let at k = match P.field k fields with Some f -> f.line | None -> line in
+                let organization =
+                  match String.lowercase_ascii (get "organization") with
+                  | "true" | "yes" -> true
+                  | "" | "false" | "no" -> false
+                  | v ->
+                      add (at "organization")
+                        (Printf.sprintf "organization is %s; it is true or false." (Text.quote v))
+                        "Write organization: true when the author is an organisation, not a person.";
+                      false
+                in
+                List.iter
+                  (fun k ->
+                    let v = get k in
+                    if placeholder_text v then
+                      add (at k)
+                        (Printf.sprintf "Author %s %s is a placeholder, not a %s." k (Text.quote v)
+                           (if k = "name" then "name" else "value"))
+                        "Ask the owner who the authors are; without an answer, the seller's \
+                         organisation (lfm.json seller.name) is the author, with organization: \
+                         true. Leave out what nobody gave.")
+                  [ "name"; "affiliation" ];
+                if email <> "" && reserved_email email then
+                  add (at "email")
+                    (Printf.sprintf "Email %s is a reserved or example address, not the author's."
+                       (Text.quote email))
+                    "Give the address readers really reach the author at, or leave email out.";
+                if orcid = sample_orcid then
+                  add (at "orcid")
+                    "ORCID 0000-0002-1825-0097 is ORCID's sample iD, not the author's."
+                    "Copy the author's own iD from their ORCID record, or leave orcid out.";
                 if name = "" then None
                 else
-                  Some { name; affiliation = get "affiliation"; orcid; email; corresponding; line })
+                  Some
+                    {
+                      name;
+                      affiliation = get "affiliation";
+                      orcid;
+                      email;
+                      corresponding;
+                      organization;
+                      line;
+                    })
           items
   in
   let keywords =
@@ -238,18 +355,24 @@ let check ~kind paper (t : t) =
       "List the terms a reader would search for, as keywords: [a, b, c].";
   if t.authors = [] then
     add t.line "The paper names no author."
-      "List the authors under authors:, each with name and affiliation."
+      "List the authors under authors:, each with their name; ask the owner who they are, and \
+       without an answer name the seller's organisation (lfm.json seller.name) with organization: \
+       true."
   else begin
+    let emails = List.exists (fun a -> a.email <> "") t.authors in
+    let marked = List.filter (fun a -> a.corresponding) t.authors in
+    if (emails || List.length t.authors > 1) && marked = [] then
+      add (List.hd t.authors).line
+        (if emails then "An author has an email, but none is marked corresponding."
+         else "The paper has several authors, but none is marked corresponding.")
+        "Mark the author readers write to with corresponding: true and give their email.";
     List.iter
       (fun a ->
-        if a.affiliation = "" then
+        if a.email = "" then
           add a.line
-            (Printf.sprintf "Author %s has no affiliation." (Text.quote a.name))
-            "Give each author affiliation: <institution, city, country>, or Independent researcher.")
-      t.authors;
-    if not (List.exists (fun a -> a.corresponding && a.email <> "") t.authors) then
-      add (List.hd t.authors).line "No author is marked corresponding with an email."
-        "Mark one author corresponding: true and give their email."
+            (Printf.sprintf "%s is the corresponding author but has no email." (Text.quote a.name))
+            "Give the address readers write to, or leave corresponding out.")
+      marked
   end;
   List.stable_sort (fun (a, _, _) (b, _, _) -> compare a b) (List.rev !out)
 
@@ -260,8 +383,8 @@ short-title: Sleep
 authors:
   - name: Ann Smith
     affiliation: University of Somewhere
-    orcid: 0000-0002-1825-0097
-    email: ann@example.org
+    orcid: 0000-0003-4210-971X
+    email: ann.smith@uni-somewhere.edu
     corresponding: true
   - name: Bo Ng
     affiliation: Institute
@@ -280,7 +403,7 @@ let%test "the front matter reads its authors, keywords and abstract with lines" 
   problems = [] && paper.problems = [] && t.title = "Sleep and Exams" && t.short_title = "Sleep"
   && List.map (fun a -> (a.name, a.line, a.corresponding)) t.authors
      = [ ("Ann Smith", 5, true); ("Bo Ng", 10, false) ]
-  && (List.hd t.authors).orcid = "0000-0002-1825-0097"
+  && (List.hd t.authors).orcid = "0000-0003-4210-971X"
   && t.keywords = [ "sleep"; "exams"; "students" ]
   && t.abstract = "Students sleep. They score."
   && check ~kind:(Some Plan.Empirical) paper t
@@ -335,3 +458,43 @@ let%test "a leading Abstract section counts; a whitepaper's executive summary ma
   check ~kind:(Some Plan.Empirical) p t = []
   && check ~kind:(Some Plan.Whitepaper) w tw = []
   && orcid_ok "https://orcid.org/0000-0002-1694-233X"
+
+let%fixture authors_problems block =
+  let paper = P.read ~lang:"en" ("---\ntitle: T\nauthors:\n" ^ block ^ "---\n") in
+  let t, problems = read paper in
+  ( List.map (fun (_, m, _) -> m) problems,
+    List.filter_map
+      (fun (_, m, _) ->
+        if Text.contains m "author" || Text.contains m "corresponding" then Some m else None)
+      (check ~kind:(Some Plan.Empirical) paper t) )
+
+let%test
+    "authors: one person or organisation is enough; placeholders and reserved addresses are source \
+     errors; several authors or an email need a corresponding author" =
+  authors_problems "  - name: Riverside Systems Lab\n    organization: true\n" = ([], [])
+  && authors_problems "  - name: Ann Smith\n" = ([], [])
+  && authors_problems "  - name: Anonymous\n    affiliation: Affiliation undisclosed\n"
+     = ( [
+           "Author name \"Anonymous\" is a placeholder, not a name.";
+           "Author affiliation \"Affiliation undisclosed\" is a placeholder, not a value.";
+         ],
+         [] )
+  && fst
+       (authors_problems
+          "  - name: Ann Smith\n    email: ann@example.invalid\n    corresponding: true\n")
+     = [ "Email \"ann@example.invalid\" is a reserved or example address, not the author's." ]
+  && snd (authors_problems "  - name: Ann Smith\n    email: ann@uni.edu\n")
+     = [ "An author has an email, but none is marked corresponding." ]
+  && snd (authors_problems "  - name: Ann Smith\n  - name: Bo Ng\n")
+     = [ "The paper has several authors, but none is marked corresponding." ]
+  && snd (authors_problems "  - name: Ann Smith\n    corresponding: true\n  - name: Bo Ng\n")
+     = [ "\"Ann Smith\" is the corresponding author but has no email." ]
+  && authors_problems
+       "  - name: Ann Smith\n    email: ann@uni.edu\n    corresponding: true\n  - Bo Ng\n"
+     = ([], [])
+  && List.mem "The paper names no author."
+       (List.map
+          (fun (_, m, _) -> m)
+          (check ~kind:None
+             (P.read ~lang:"en" "---\ntitle: T\n---\n")
+             (fst (read (P.read ~lang:"en" "---\ntitle: T\n---\n")))))

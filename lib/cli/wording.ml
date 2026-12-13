@@ -218,8 +218,9 @@ let%fixture plants ?(styles = true) ?within text used =
              registers)
        (String.split_on_char '\n' text))
 
-let%test "guidance plants no defaults: skills, the root SKILL.md and the AGENTS.md lfm init writes"
-    =
+let%test
+    "guidance plants no defaults: skills, the root SKILL.md and the AGENTS.md lfm init writes \
+     [budget 150ms: ten skills rendered and every line scanned]" =
   let used = Hashtbl.create 8 in
   let texts =
     ("SKILL.md", Lfm_skills.Skills.root)
@@ -241,7 +242,9 @@ let%test "guidance plants no defaults: skills, the root SKILL.md and the AGENTS.
 (* Example values in rule help that name what the rule detects, so an author recognises a finding. *)
 let%fixture allowed_hints = [ "such as \"trusted by\""; "such as \"Learn more\"" ]
 
-let%test "no rule's summary or help suggests a font, a colour or an example value" =
+let%test
+    "no rule's summary or help suggests a font, a colour or an example value [budget 150ms: every \
+     rule's help scanned]" =
   let used = Hashtbl.create 1 in
   let text r =
     List.fold_left

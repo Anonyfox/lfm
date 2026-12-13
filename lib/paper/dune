@@ -15,6 +15,7 @@
   lfm_native
   lfm_net
   lfm_par
+  digestif
   eio
   eio_main
   unix

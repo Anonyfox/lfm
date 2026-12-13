@@ -1,6 +1,6 @@
 open Lfm_base
 
-type id = Doi of string | Arxiv of string
+type id = Doi of string | Arxiv of string | Isbn of string | Url of string
 
 type work = {
   source : string;
@@ -17,6 +17,9 @@ type work = {
   publisher : string;
   url : string;
   retracted : bool;
+  isbn : string;
+  sha256 : string;
+  supplied : string list;
 }
 
 type error =
@@ -25,6 +28,7 @@ type error =
   | Offline of string
   | Broken of string
   | Retracted of work
+  | Incomplete of string * string list
 
 type fetch = string -> (string, [ `Status of int | `Failed of string ]) result
 type outcome = { cite_key : string; added : bool; bib : string; lock : string; work : work }
@@ -64,6 +68,42 @@ let arxiv_id s =
           Some s
       | _ -> None)
 
+(* An ISBN-10 or ISBN-13 with its check digit right, hyphens and spaces allowed, as ISBN-13. *)
+let isbn given =
+  let s = String.trim given in
+  let low = String.lowercase_ascii s in
+  let s = strip_prefix [ "isbn:"; "isbn-13:"; "isbn-10:"; "isbn "; "isbn" ] low in
+  let d =
+    String.concat ""
+      (List.map (String.make 1)
+         (List.filter (fun c -> c <> '-' && c <> ' ') (List.init (String.length s) (String.get s))))
+  in
+  let value c = Char.code c - 48 in
+  let thirteen d =
+    String.length d = 13
+    && digits d
+    &&
+    let sum = ref 0 in
+    String.iteri (fun i c -> sum := !sum + (value c * if i mod 2 = 0 then 1 else 3)) d;
+    !sum mod 10 = 0
+  in
+  if thirteen d && (String.starts_with ~prefix:"978" d || String.starts_with ~prefix:"979" d) then
+    Some d
+  else if
+    String.length d = 10
+    && digits (String.sub d 0 9)
+    && (digits (String.sub d 9 1) || d.[9] = 'x')
+    &&
+    let sum = ref 0 in
+    String.iteri (fun i c -> sum := !sum + ((10 - i) * if c = 'x' then 10 else value c)) d;
+    !sum mod 11 = 0
+  then (
+    let body = "978" ^ String.sub d 0 9 in
+    let sum = ref 0 in
+    String.iteri (fun i c -> sum := !sum + (value c * if i mod 2 = 0 then 1 else 3)) body;
+    Some (body ^ string_of_int ((10 - (!sum mod 10)) mod 10)))
+  else None
+
 let identify given =
   let s = String.trim given in
   let low = String.lowercase_ascii s in
@@ -102,12 +142,22 @@ let identify given =
     let a = if String.ends_with ~suffix:".pdf" a then String.sub a 0 (String.length a - 4) else a in
     match arxiv_id a with
     | Some a -> Ok (Arxiv a)
-    | None ->
-        Error
-          (Printf.sprintf
-             "%s is no DOI or arXiv id. lfm paper cite takes a DOI (10.1038/nature14539), an arXiv \
-              id (1706.03762) or their doi.org or arxiv.org address."
-             (Text.quote given))
+    | None -> (
+        match isbn s with
+        | Some i -> Ok (Isbn i)
+        | None ->
+            if
+              (String.starts_with ~prefix:"https://" low || String.starts_with ~prefix:"http://" low)
+              && String.length s > 10
+              && not (String.contains s ' ')
+            then Ok (Url s)
+            else
+              Error
+                (Printf.sprintf
+                   "%s is no DOI, arXiv id, ISBN or web address. lfm paper cite takes a DOI \
+                    (10.1038/nature14539), an arXiv id (1706.03762), an ISBN (978-0-262-03384-8) \
+                    or the http(s) address of a report, standard or web page."
+                   (Text.quote given)))
 
 (* ── Answers ── *)
 
@@ -278,6 +328,9 @@ let of_crossref body =
                 publisher = clean (str "publisher" m);
                 url = (if doi = "" then str "URL" m else "https://doi.org/" ^ doi);
                 retracted;
+                isbn = "";
+                sha256 = "";
+                supplied = [];
               }
       | _ -> Error "Crossref's answer has no message.")
 
@@ -332,6 +385,9 @@ let of_openalex body =
             publisher = "";
             url = (if doi = "" then str "id" j else "https://doi.org/" ^ doi);
             retracted = (match assoc "is_retracted" j with Some (`Bool b) -> b | _ -> false);
+            isbn = "";
+            sha256 = "";
+            supplied = [];
           }
   | Ok _ -> Error "OpenAlex's answer is not a work."
 
@@ -407,7 +463,633 @@ let of_arxiv body =
             publisher = "";
             url = "https://arxiv.org/abs/" ^ id;
             retracted = Text.contains comment "withdrawn" || Text.contains comment "retracted";
+            isbn = "";
+            sha256 = "";
+            supplied = [];
           }
+
+(* ── Reports, standards and web pages ── *)
+
+(* What a fetched document states about itself. *)
+type meta = {
+  m_title : string;
+  m_year : int;
+  m_authors : Lock.author list;
+  m_publisher : string;
+  m_report : bool;  (** A report rather than a web page: a PDF, or a page that says it is one. *)
+  m_text : string;  (** Its readable text, folded: what a supplied value is confirmed against. *)
+}
+
+(* The first year (1800 to 2199) in a date as written: 2023-02-21, D:20230221, 21 February 2023. *)
+let year_in s =
+  let n = String.length s in
+  let rec go i =
+    if i + 4 > n then 0
+    else
+      let w = String.sub s i 4 in
+      let before = i = 0 || not (s.[i - 1] >= '0' && s.[i - 1] <= '9') in
+      if
+        before && digits w
+        && ((w.[0] = '1' && w.[1] = '8')
+           || (w.[0] = '1' && w.[1] = '9')
+           || (w.[0] = '2' && (w.[1] = '0' || w.[1] = '1')))
+      then int_of_string w
+      else go (i + 1)
+  in
+  go 0
+
+(* An attribute list's values by lowercase name: name="v", name='v', name=v. *)
+let attributes s =
+  let n = String.length s in
+  let out = ref [] in
+  let i = ref 0 in
+  let is_name c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '-' || c = ':' || c = '_' || c = '.'
+  in
+  while !i < n do
+    if is_name s.[!i] then (
+      let a = !i in
+      while !i < n && is_name s.[!i] do
+        incr i
+      done;
+      let name = String.lowercase_ascii (String.sub s a (!i - a)) in
+      while !i < n && s.[!i] = ' ' do
+        incr i
+      done;
+      if !i < n && s.[!i] = '=' then (
+        incr i;
+        while !i < n && s.[!i] = ' ' do
+          incr i
+        done;
+        if !i < n && (s.[!i] = '"' || s.[!i] = '\'') then (
+          let q = s.[!i] in
+          let a = !i + 1 in
+          let e = Option.value ~default:n (String.index_from_opt s a q) in
+          out := (name, entities (String.sub s a (e - a))) :: !out;
+          i := e + 1)
+        else
+          let a = !i in
+          while !i < n && s.[!i] <> ' ' && s.[!i] <> '>' do
+            incr i
+          done;
+          out := (name, entities (String.sub s a (!i - a))) :: !out))
+    else incr i
+  done;
+  List.rev !out
+
+(* Every element of [name] (lowercase) in [html]: its attributes. *)
+let elements html name =
+  let low = String.lowercase_ascii html in
+  let rec go from acc =
+    match Text.find ~from low ("<" ^ name) with
+    | None -> List.rev acc
+    | Some a -> (
+        let after = a + String.length name + 1 in
+        if
+          after < String.length low
+          && not (List.mem low.[after] [ ' '; '\n'; '\t'; '\r'; '/'; '>' ])
+        then go after acc
+        else
+          match String.index_from_opt html after '>' with
+          | None -> List.rev acc
+          | Some e -> go (e + 1) ((attributes (String.sub html after (e - after)), e + 1) :: acc))
+  in
+  go 0 []
+
+let organisation name : Lock.author = { family = clean name; given = "" }
+
+(* JSON-LD's object: the first with a headline or a name that is no site or organisation. *)
+let json_ld html =
+  let low = String.lowercase_ascii html in
+  let rec scripts from acc =
+    match Text.find ~from low "application/ld+json" with
+    | None -> List.rev acc
+    | Some a -> (
+        match String.index_from_opt html a '>' with
+        | None -> List.rev acc
+        | Some gt -> (
+            match Text.find ~from:gt low "</script" with
+            | None -> List.rev acc
+            | Some e -> scripts e (String.sub html (gt + 1) (e - gt - 1) :: acc)))
+  in
+  let rec objects (j : Json.t) =
+    match j with
+    | `List l -> List.concat_map objects l
+    | `Assoc _ -> j :: (match assoc "@graph" j with Some g -> objects g | None -> [])
+    | _ -> []
+  in
+  let candidates =
+    List.concat_map
+      (fun s -> match Json.of_string s with Ok j -> objects j | Error _ -> [])
+      (scripts 0 [])
+  in
+  List.find_opt
+    (fun o ->
+      let t = String.lowercase_ascii (str "@type" o) in
+      (not (List.mem t [ "website"; "organization"; "breadcrumblist"; "person"; "webpage" ]))
+      && (str "headline" o <> "" || str "name" o <> ""))
+    candidates
+  |> function
+  | Some o -> Some o
+  | None -> List.find_opt (fun o -> str "datePublished" o <> "") candidates
+
+(* The text a reader sees, folded: tags, scripts and styles dropped. *)
+let visible html =
+  let low = String.lowercase_ascii html in
+  let b = Buffer.create (String.length html / 2) in
+  let n = String.length html in
+  let i = ref 0 in
+  while !i < n do
+    if html.[!i] = '<' then
+      let skip_to close =
+        match Text.find ~from:!i low close with
+        | Some e -> i := e + String.length close
+        | None -> i := n
+      in
+      if Text.at low !i "<script" then skip_to "</script>"
+      else if Text.at low !i "<style" then skip_to "</style>"
+      else (
+        (match String.index_from_opt html !i '>' with Some e -> i := e + 1 | None -> i := n);
+        Buffer.add_char b ' ')
+    else (
+      Buffer.add_char b html.[!i];
+      incr i)
+  done;
+  Refs.fold (entities (Buffer.contents b))
+
+let host url =
+  let s = strip_prefix [ "https://"; "http://" ] url in
+  let s = match String.index_opt s '/' with Some k -> String.sub s 0 k | None -> s in
+  strip_prefix [ "www." ] (String.lowercase_ascii s)
+
+let of_html html =
+  let metas = List.map fst (elements html "meta") in
+  let by key =
+    List.filter_map
+      (fun attrs ->
+        let k =
+          match
+            List.find_map (fun a -> List.assoc_opt a attrs) [ "name"; "property"; "itemprop" ]
+          with
+          | Some k -> String.lowercase_ascii k
+          | None -> ""
+        in
+        match List.assoc_opt "content" attrs with
+        | Some c when k = key && String.trim c <> "" -> Some (clean c)
+        | _ -> None)
+      metas
+  in
+  let first keys = List.find_map (fun k -> match by k with v :: _ -> Some v | [] -> None) keys in
+  let ld = json_ld html in
+  let ld_str k = match ld with Some o -> clean (str k o) | None -> "" in
+  let ld_name k =
+    match ld with
+    | Some o -> (
+        match assoc k o with
+        | Some (`String s) -> [ (clean s, false) ]
+        | Some (`Assoc _ as a) ->
+            [ (clean (str "name" a), String.lowercase_ascii (str "@type" a) = "organization") ]
+        | Some (`List l) ->
+            List.filter_map
+              (function
+                | `String s -> Some (clean s, false)
+                | `Assoc _ as a ->
+                    Some
+                      (clean (str "name" a), String.lowercase_ascii (str "@type" a) = "organization")
+                | _ -> None)
+              l
+        | _ -> [])
+    | None -> []
+  in
+  let site = first [ "og:site_name"; "citation_publisher"; "dc.publisher"; "dcterms.publisher" ] in
+  let page_title =
+    match tag html "title" with
+    | Some (t, _) -> (
+        let t = clean t in
+        (* "Report | Site": the site's name is no part of the work's title. *)
+        match site with
+        | Some sn ->
+            List.fold_left
+              (fun t sep ->
+                match Text.find t (sep ^ sn) with
+                | Some k -> String.trim (String.sub t 0 k)
+                | None -> t)
+              t
+              [ " | "; " – "; " - "; " — "; " · " ]
+        | None -> t)
+    | None -> ""
+  in
+  let title =
+    match first [ "citation_title"; "dc.title"; "dcterms.title"; "og:title" ] with
+    | Some t -> t
+    | None -> (
+        match ld_str "headline" with
+        | "" -> ( match ld_str "name" with "" -> page_title | n -> n)
+        | h -> h)
+  in
+  let date =
+    match
+      first
+        [
+          "citation_publication_date";
+          "citation_date";
+          "citation_online_date";
+          "dc.date.issued";
+          "dcterms.issued";
+          "dc.date";
+          "dcterms.date";
+          "article:published_time";
+          "datepublished";
+          "citation_year";
+        ]
+    with
+    | Some d -> d
+    | None -> ( match ld_str "datePublished" with "" -> ld_str "dateCreated" | d -> d)
+  in
+  let persons = by "citation_author" @ by "dc.creator" @ by "dcterms.creator" in
+  let authors =
+    match persons with
+    | _ :: _ ->
+        List.map
+          (fun n ->
+            if String.contains n ',' then
+              match String.index_opt n ',' with
+              | Some k ->
+                  ({
+                     family = String.trim (String.sub n 0 k);
+                     given = String.trim (String.sub n (k + 1) (String.length n - k - 1));
+                   }
+                    : Lock.author)
+              | None -> split_name n
+            else split_name n)
+          persons
+    | [] -> (
+        match List.filter (fun (n, _) -> n <> "") (ld_name "author") with
+        | _ :: _ as l -> List.map (fun (n, org) -> if org then organisation n else split_name n) l
+        | [] -> ( match by "author" with a :: _ -> [ split_name a ] | [] -> []))
+  in
+  let publisher =
+    match
+      first
+        [
+          "citation_technical_report_institution";
+          "citation_publisher";
+          "dc.publisher";
+          "dcterms.publisher";
+        ]
+    with
+    | Some p -> p
+    | None -> (
+        match ld_name "publisher" with
+        | (n, _) :: _ when n <> "" -> n
+        | _ -> Option.value ~default:"" site)
+  in
+  {
+    m_title = title;
+    m_year = year_in date;
+    m_authors = authors;
+    m_publisher = publisher;
+    m_report =
+      (by "citation_technical_report_institution" <> []
+      || by "citation_pdf_url" <> []
+      ||
+      match ld with
+      | Some o -> List.mem (String.lowercase_ascii (str "@type" o)) [ "report"; "techarticle" ]
+      | None -> false);
+    m_text = visible html;
+  }
+
+(* ── PDF metadata: the Info dictionary and XMP, in plain or deflated object streams ── *)
+
+let utf16be s =
+  let b = Buffer.create (String.length s) in
+  let n = String.length s in
+  let i = ref 0 in
+  while !i + 1 < n do
+    let d = String.get_utf_16be_uchar s !i in
+    Buffer.add_utf_8_uchar b (Uchar.utf_decode_uchar d);
+    i := !i + max 2 (Uchar.utf_decode_length d)
+  done;
+  Buffer.contents b
+
+(* PDFDocEncoding read as Latin-1, UTF-16BE behind its byte-order mark. *)
+let pdf_text s =
+  if String.length s >= 2 && s.[0] = '\xfe' && s.[1] = '\xff' then
+    utf16be (String.sub s 2 (String.length s - 2))
+  else if String.length s >= 3 && String.sub s 0 3 = "\xef\xbb\xbf" then
+    String.sub s 3 (String.length s - 3)
+  else
+    let b = Buffer.create (String.length s) in
+    String.iter (fun c -> Buffer.add_utf_8_uchar b (Uchar.of_int (Char.code c))) s;
+    Buffer.contents b
+
+(* The string after [key] in a dictionary: (literal) with its escapes, or <hex>. *)
+let pdf_string body key =
+  let n = String.length body in
+  let rec find from =
+    match Text.find ~from body key with
+    | None -> None
+    | Some k ->
+        let i = ref (k + String.length key) in
+        if
+          !i < n
+          && ((body.[!i] >= 'a' && body.[!i] <= 'z') || (body.[!i] >= 'A' && body.[!i] <= 'Z'))
+        then find !i
+        else (
+          while !i < n && (body.[!i] = ' ' || body.[!i] = '\n' || body.[!i] = '\r') do
+            incr i
+          done;
+          if !i >= n then None
+          else if body.[!i] = '(' then (
+            let b = Buffer.create 64 in
+            let depth = ref 1 in
+            incr i;
+            while !i < n && !depth > 0 do
+              let c = body.[!i] in
+              if c = '\\' && !i + 1 < n then (
+                let e = body.[!i + 1] in
+                (match e with
+                | 'n' -> Buffer.add_char b '\n'
+                | 'r' -> Buffer.add_char b '\r'
+                | 't' -> Buffer.add_char b '\t'
+                | 'b' | 'f' -> ()
+                | '0' .. '7' ->
+                    let j = ref (!i + 1) and v = ref 0 in
+                    while !j < n && !j < !i + 4 && body.[!j] >= '0' && body.[!j] <= '7' do
+                      v := (!v * 8) + Char.code body.[!j] - 48;
+                      incr j
+                    done;
+                    Buffer.add_char b (Char.chr (!v land 255));
+                    i := !j - 2
+                | '\n' | '\r' -> ()
+                | c -> Buffer.add_char b c);
+                i := !i + 2)
+              else (
+                if c = '(' then incr depth else if c = ')' then decr depth;
+                if !depth > 0 then Buffer.add_char b c;
+                incr i)
+            done;
+            Some (pdf_text (Buffer.contents b)))
+          else if body.[!i] = '<' && !i + 1 < n && body.[!i + 1] <> '<' then
+            let e = Option.value ~default:n (String.index_from_opt body !i '>') in
+            let hex =
+              String.concat "" (String.split_on_char ' ' (String.sub body (!i + 1) (e - !i - 1)))
+            in
+            let hex = if String.length hex mod 2 = 1 then hex ^ "0" else hex in
+            match
+              String.init
+                (String.length hex / 2)
+                (fun k -> Char.chr (int_of_string ("0x" ^ String.sub hex (k * 2) 2)))
+            with
+            | s -> Some (pdf_text s)
+            | exception _ -> None
+          else find !i)
+  in
+  find 0
+
+(* The streams that can hold metadata, inflated when deflated: object streams and XMP. *)
+let pdf_metadata_text pdf =
+  let n = String.length pdf in
+  let b = Buffer.create 4096 in
+  Buffer.add_string b pdf;
+  let rec go from count =
+    if count > 400 then ()
+    else
+      match Text.find ~from pdf "stream" with
+      | None -> ()
+      | Some k when k >= 3 && String.sub pdf (k - 3) 3 = "end" -> go (k + 6) count
+      | Some k ->
+          let dict_start =
+            match Text.find ~from:(max 0 (k - 600)) pdf "<<" with Some d when d < k -> d | _ -> k
+          in
+          let dict = String.sub pdf dict_start (k - dict_start) in
+          let data_start =
+            let d = k + 6 in
+            if d < n && pdf.[d] = '\r' then d + 2 else d + 1
+          in
+          let stop =
+            match Text.find ~from:data_start pdf "endstream" with Some e -> e | None -> n
+          in
+          let wanted =
+            Text.contains dict "ObjStm" || Text.contains dict "Metadata" || Text.contains dict "XML"
+          in
+          if wanted && stop > data_start then begin
+            let data = String.sub pdf data_start (stop - data_start) in
+            if Text.contains dict "FlateDecode" && String.length data > 2 then
+              match
+                Zip.inflate ~limit:(4 * 1024 * 1024) (String.sub data 2 (String.length data - 2))
+              with
+              | Ok t -> Buffer.add_string b ("\n" ^ t)
+              | Error _ -> ()
+            else Buffer.add_string b ("\n" ^ data)
+          end;
+          go (stop + 9) (count + 1)
+  in
+  go 0 0;
+  Buffer.contents b
+
+(* An XMP element's text: <dc:title><rdf:Alt><rdf:li …>Text</rdf:li>… or <xmp:CreateDate>2023…. *)
+let xmp body name =
+  match tag body name with
+  | None -> []
+  | Some (inner, _) -> (
+      match tags inner "rdf:li" with [] -> [ clean inner ] | lis -> List.map clean lis)
+
+let of_pdf pdf =
+  let body = pdf_metadata_text pdf in
+  let junk t =
+    let l = String.lowercase_ascii (String.trim t) in
+    l = "" || l = "untitled"
+    || List.exists
+         (fun x -> String.ends_with ~suffix:x l)
+         [ ".doc"; ".docx"; ".pdf"; ".indd"; ".pptx"; ".odt"; ".rtf" ]
+    || String.starts_with ~prefix:"microsoft word" l
+  in
+  let li name = List.filter (fun t -> t <> "") (xmp body name) in
+  let title =
+    match List.find_opt (fun t -> not (junk t)) (li "dc:title") with
+    | Some t -> t
+    | None -> ( match pdf_string body "/Title" with Some t when not (junk t) -> clean t | _ -> "")
+  in
+  let date =
+    match li "prism:publicationDate" @ li "xmp:CreateDate" @ li "dc:date" with
+    | d :: _ -> d
+    | [] -> Option.value ~default:"" (pdf_string body "/CreationDate")
+  in
+  let authors =
+    match li "dc:creator" with
+    | _ :: _ as l -> List.map split_name l
+    | [] -> (
+        match pdf_string body "/Author" with
+        | Some a when String.trim a <> "" ->
+            List.map
+              (fun x -> split_name (String.trim x))
+              (List.filter (fun x -> String.trim x <> "") (String.split_on_char ';' a))
+        | _ -> [])
+  in
+  let publisher = match li "dc:publisher" with p :: _ -> p | [] -> "" in
+  {
+    m_title = title;
+    m_year = year_in date;
+    m_authors = authors;
+    m_publisher = publisher;
+    m_report = true;
+    m_text =
+      Refs.fold
+        (String.concat " "
+           (List.filter_map Fun.id
+              [ Some title; pdf_string body "/Subject"; pdf_string body "/Keywords" ]));
+  }
+
+type supply = {
+  as_title : string option;
+  as_year : int option;
+  as_authors : string list;
+  as_publisher : string option;
+}
+
+let nothing = { as_title = None; as_year = None; as_authors = []; as_publisher = None }
+
+(* "Schor, Juliet" a person; a name without a comma an organisation, whole. *)
+let supplied_author a : Lock.author =
+  match String.index_opt a ',' with
+  | Some k ->
+      {
+        family = String.trim (String.sub a 0 k);
+        given = String.trim (String.sub a (k + 1) (String.length a - k - 1));
+      }
+  | None -> organisation a
+
+let of_document ~url ~(supply : supply) bytes =
+  let pdf = String.length bytes >= 5 && String.sub bytes 0 5 = "%PDF-" in
+  let m = if pdf then of_pdf bytes else of_html bytes in
+  let confirmed v =
+    let f = Refs.fold v in
+    f <> "" && Text.contains m.m_text f
+  in
+  let supplied = ref [] in
+  (* A value given on the command line wins; it counts as verified only where the document states
+     it too. *)
+  let pick field doc given same conf =
+    match given with
+    | Some g ->
+        if not (same doc g || conf g) then supplied := field :: !supplied;
+        Some g
+    | None -> doc
+  in
+  let title =
+    pick "title"
+      (if m.m_title = "" then None else Some m.m_title)
+      supply.as_title
+      (fun d g -> match d with Some d -> Refs.fold d = Refs.fold g | None -> false)
+      confirmed
+  in
+  let year =
+    pick "year"
+      (if m.m_year = 0 then None else Some m.m_year)
+      supply.as_year
+      (fun d g -> d = Some g)
+      (fun _ -> false)
+  in
+  let authors =
+    match supply.as_authors with
+    | [] -> m.m_authors
+    | given ->
+        let as_authors = List.map supplied_author given in
+        let doc = List.map (fun (a : Lock.author) -> Refs.fold a.family) m.m_authors in
+        if
+          not
+            (List.for_all
+               (fun (a : Lock.author) -> List.mem (Refs.fold a.family) doc || confirmed a.family)
+               as_authors)
+        then supplied := "author" :: !supplied;
+        as_authors
+  in
+  let publisher =
+    match
+      pick "publisher"
+        (if m.m_publisher = "" then None else Some m.m_publisher)
+        supply.as_publisher
+        (fun d g -> match d with Some d -> Refs.fold d = Refs.fold g | None -> false)
+        confirmed
+    with
+    | Some p -> p
+    | None -> host url
+  in
+  let missing =
+    (if title = None then [ "title" ] else []) @ if year = None then [ "year" ] else []
+  in
+  if missing <> [] then Error missing
+  else
+    let report = m.m_report in
+    (* Without a named author, the organisation that published it is its author, as APA and
+       the other styles cite grey literature. *)
+    let authors = if authors = [] then [ organisation publisher ] else authors in
+    Ok
+      {
+        source = "web";
+        doi = "";
+        arxiv = "";
+        title = Option.get title;
+        authors;
+        year = Option.get year;
+        container = "";
+        typ = (if report then "report" else "online");
+        volume = "";
+        issue = "";
+        pages = "";
+        publisher;
+        url;
+        retracted = false;
+        isbn = "";
+        sha256 = Digestif.SHA256.(to_hex (digest_string bytes));
+        supplied = List.sort_uniq compare !supplied;
+      }
+
+(* ── Books by ISBN: Open Library ── *)
+
+let openlibrary_url isbn = "https://openlibrary.org/isbn/" ^ isbn ^ ".json"
+let openlibrary_author key = "https://openlibrary.org" ^ key ^ ".json"
+
+let of_openlibrary ~isbn ~names body =
+  match Json.of_string body with
+  | Error e -> Error ("Open Library's answer is not JSON: " ^ e)
+  | Ok (`Assoc _ as j) ->
+      let title = clean (str "title" j) and subtitle = clean (str "subtitle" j) in
+      if title = "" then Error "Open Library's answer names no book."
+      else
+        Ok
+          {
+            source = "openlibrary";
+            doi = "";
+            arxiv = "";
+            title = (if subtitle = "" then title else title ^ ": " ^ subtitle);
+            authors = List.map split_name names;
+            year = year_in (str "publish_date" j);
+            container = "";
+            typ = "book";
+            volume = "";
+            issue = "";
+            pages = "";
+            publisher = clean (first_str "publishers" j);
+            url = "";
+            retracted = false;
+            isbn;
+            sha256 = "";
+            supplied = [];
+          }
+  | Ok _ -> Error "Open Library's answer is not a book."
+
+let author_keys body =
+  match Json.of_string body with
+  | Ok j ->
+      List.filter_map
+        (fun a -> match str "key" a with "" -> None | k -> Some k)
+        (list "authors" j)
+  | Error _ -> []
 
 (* ── The entry ── *)
 
@@ -462,7 +1144,17 @@ let key ~existing w =
     | a :: _ -> ascii (String.concat "" (String.split_on_char ' ' (Refs.fold a.family)))
     | [] -> ""
   in
-  let family = if family = "" then "anon" else family in
+  let family =
+    if family <> "" then family
+    else
+      match
+        List.find_opt
+          (fun x -> x <> "" && not (List.mem x stopwords))
+          (List.map ascii (String.split_on_char ' ' (Refs.fold w.publisher)))
+      with
+      | Some p -> p
+      | None -> "anon"
+  in
   let word =
     List.find_opt
       (fun x -> x <> "" && (not (List.mem x stopwords)) && not (digits x))
@@ -490,7 +1182,7 @@ let esc s =
     s;
   Buffer.contents b
 
-let bibtex ~key w =
+let bibtex ?urldate ~key w =
   let b = Buffer.create 512 in
   Printf.bprintf b "@%s{%s,\n" w.typ key;
   let f name v = if String.trim v <> "" then Printf.bprintf b "  %s = {%s},\n" name v in
@@ -506,6 +1198,8 @@ let bibtex ~key w =
   | "inproceedings" | "incollection" -> f "booktitle" (esc w.container)
   | "phdthesis" -> f "school" (esc w.publisher)
   | "techreport" -> f "institution" (esc w.publisher)
+  | "report" -> f "institution" (esc w.publisher)
+  | "online" -> f "organization" (esc w.publisher)
   | _ -> if w.source <> "arxiv" then f "howpublished" (esc w.container));
   if w.source = "arxiv" && w.container <> "" then f "note" (esc w.container);
   f "year" (if w.year > 0 then string_of_int w.year else "");
@@ -517,7 +1211,9 @@ let bibtex ~key w =
      | Some k when not (Text.contains p "--") ->
          String.sub p 0 k ^ "--" ^ String.sub p (k + 1) (String.length p - k - 1)
      | _ -> p);
-  if not (List.mem w.typ [ "phdthesis"; "techreport" ]) then f "publisher" (esc w.publisher);
+  if not (List.mem w.typ [ "phdthesis"; "techreport"; "report"; "online" ]) then
+    f "publisher" (esc w.publisher);
+  f "isbn" w.isbn;
   f "doi" w.doi;
   if w.arxiv <> "" then begin
     f "eprint" w.arxiv;
@@ -525,6 +1221,7 @@ let bibtex ~key w =
     if w.source = "arxiv" then f "primaryclass" w.issue
   end;
   if w.doi = "" then f "url" w.url;
+  Option.iter (f "urldate") urldate;
   Buffer.add_string b "}\n";
   Buffer.contents b
 
@@ -538,9 +1235,13 @@ let record ~key ~fetched w : Lock.record =
     authors = w.authors;
     year = w.year;
     container = w.container;
-    typ = w.typ;
+    typ = (if w.typ = "online" then "webpage" else w.typ);
     retracted = w.retracted;
     fetched;
+    url = (if w.source = "web" then w.url else "");
+    isbn = w.isbn;
+    sha256 = w.sha256;
+    supplied = w.supplied;
   }
 
 (* ── Fetching ── *)
@@ -578,8 +1279,36 @@ let crossref_url doi = "https://api.crossref.org/works/" ^ encode doi
 let openalex_url doi = "https://api.openalex.org/works/doi:" ^ encode doi
 let arxiv_url id = "https://export.arxiv.org/api/query?id_list=" ^ encode id
 
-let fetch_work (fetch : fetch) id =
+let fetch_work ?(supply = nothing) (fetch : fetch) id =
   match id with
+  | Url u -> (
+      match fetch u with
+      | Error (`Failed e) -> Error (Offline e)
+      | Error (`Status (404 | 410)) -> Error (Not_found u)
+      | Error (`Status s) -> Error (Offline (Printf.sprintf "%s answered HTTP %d" (host u) s))
+      | Ok bytes -> (
+          match of_document ~url:u ~supply bytes with
+          | Ok w -> Ok w
+          | Error missing -> Error (Incomplete (u, missing))))
+  | Isbn i -> (
+      let url = openlibrary_url i in
+      match fetch url with
+      | Error (`Failed e) -> Error (Offline e)
+      | Error (`Status 404) -> Error (Not_found url)
+      | Error (`Status s) -> Error (Offline (Printf.sprintf "Open Library answered HTTP %d" s))
+      | Ok body ->
+          let names =
+            List.filter_map
+              (fun k ->
+                match fetch (openlibrary_author k) with
+                | Ok a -> (
+                    match Json.of_string a with
+                    | Ok j -> ( match clean (str "name" j) with "" -> None | n -> Some n)
+                    | Error _ -> None)
+                | Error _ -> None)
+              (author_keys body)
+          in
+          Result.map_error (fun e -> Broken e) (of_openlibrary ~isbn:i ~names body))
   | Arxiv a -> (
       let url = arxiv_url a in
       match fetch url with
@@ -610,7 +1339,7 @@ let fetch_work (fetch : fetch) id =
           | Error (`Status s) -> Error (Offline (Printf.sprintf "OpenAlex answered HTTP %d" s))
           | Error (`Failed e) -> Error (Offline e)))
 
-let run ~fetch ~today ~dir given =
+let run ?supply ~fetch ~today ~dir given =
   match identify given with
   | Error e -> Error (Unknown e)
   | Ok id -> (
@@ -620,13 +1349,16 @@ let run ~fetch ~today ~dir given =
       match Lock.parse (Option.value ~default:"" (Fs.read lock_path)) with
       | Error e -> Error (Broken (Printf.sprintf "%s cannot be read: %s." lock_path e))
       | Ok lock -> (
-          match fetch_work fetch id with
+          match fetch_work ?supply fetch id with
           | Error e -> Error e
           | Ok w when w.retracted -> Error (Retracted w)
           | Ok w -> (
               let entries, _ = Refs.parse bib_text in
               let same e =
-                (w.doi <> "" && Refs.doi e = w.doi) || (w.arxiv <> "" && Refs.arxiv e = w.arxiv)
+                (w.doi <> "" && Refs.doi e = w.doi)
+                || (w.arxiv <> "" && Refs.arxiv e = w.arxiv)
+                || (w.isbn <> "" && Refs.isbn e = w.isbn)
+                || (w.source = "web" && Refs.url e = w.url)
               in
               let existing = List.find_opt same entries in
               let cite_key, added, bib_text =
@@ -640,7 +1372,8 @@ let run ~fetch ~today ~dir given =
                       else if String.ends_with ~suffix:"\n" bib_text then "\n"
                       else "\n\n"
                     in
-                    (k, true, bib_text ^ sep ^ bibtex ~key:k w)
+                    let urldate = if w.source = "web" then Some today else None in
+                    (k, true, bib_text ^ sep ^ bibtex ?urldate ~key:k w)
               in
               let lock = Lock.add lock (record ~key:cite_key ~fetched:today w) in
               match
@@ -777,6 +1510,130 @@ let%test
     &&
     match run ~fetch:(stub ()) ~today ~dir "nonsense" with
     | Error (Unknown _) -> true
+    | _ -> false
+  in
+  Fs.rm_rf dir;
+  ok
+
+let%test "an ISBN is read with its check digit, as ISBN-13; any other web address is a document" =
+  identify "978-0-262-03384-8" = Ok (Isbn "9780262033848")
+  && identify "ISBN 0-262-03384-4" = Ok (Isbn "9780262033848")
+  && Result.is_error (identify "978-0-262-03384-9")
+  && identify "https://autonomy.work/portfolio/uk4dwpilotresults/"
+     = Ok (Url "https://autonomy.work/portfolio/uk4dwpilotresults/")
+  && identify "https://doi.org/10.1038/nature14539" = Ok (Doi "10.1038/nature14539")
+
+let%test "a report page's metadata: Open Graph, JSON-LD, the site's name off the title" =
+  match
+    of_document ~url:"https://www.4dayweek.com/germany" ~supply:nothing (fixture "web_report.html")
+  with
+  | Ok w -> (
+      let entry = bibtex ~urldate:"2026-12-13" ~key:(key ~existing:[] w) w in
+      w.title = "Four-Day Week Pilot Results in Germany"
+      && w.year = 2024 && w.typ = "report" && w.supplied = []
+      && w.authors = [ { family = "4 Day Week Global"; given = "" } ]
+      && w.publisher = "4 Day Week Global"
+      && String.length w.sha256 = 64
+      && Text.contains entry "@report{"
+      && Text.contains entry "  institution = {4 Day Week Global},\n"
+      && Text.contains entry
+           "  url = {https://www.4dayweek.com/germany},\n  urldate = {2026-12-13},\n"
+      &&
+      match Refs.parse entry with
+      | [ e ], [] -> Refs.missing e = [] && Refs.url e = w.url
+      | _ -> false)
+  | Error _ -> false
+
+let%test "a PDF report: XMP in a deflated stream over a file name in the Info dictionary" =
+  match
+    of_document ~url:"https://autonomy.work/r.pdf" ~supply:nothing (fixture "web_report.pdf")
+  with
+  | Ok w ->
+      w.title = "The Results Are In: The UK's Four-Day Week Pilot"
+      && w.year = 2023 && w.typ = "report"
+      && w.publisher = "Autonomy Research Ltd"
+      && List.map (fun (a : Lock.author) -> a.family) w.authors = [ "Autonomy" ]
+  | Error _ -> false
+
+let%test
+    "a document without title or year names what to pass; given values it does not state are \
+     recorded as supplied" =
+  let bare = fixture "web_bare.pdf" and page = fixture "web_page_nodate.html" in
+  of_document ~url:"https://x.org/a.pdf" ~supply:nothing bare = Error [ "title"; "year" ]
+  && of_document ~url:"https://ec.europa.eu/wtd" ~supply:nothing page = Error [ "year" ]
+  && (match
+        of_document ~url:"https://x.org/a.pdf"
+          ~supply:{ nothing with as_title = Some "Pilot report"; as_year = Some 2023 }
+          bare
+      with
+    | Ok w -> w.supplied = [ "title"; "year" ] && w.title = "Pilot report"
+    | Error _ -> false)
+  &&
+  match
+    of_document ~url:"https://ec.europa.eu/wtd"
+      ~supply:
+        {
+          nothing with
+          as_year = Some 2003;
+          as_publisher = Some "European Commission";
+          as_authors = [ "European Commission" ];
+        }
+      page
+  with
+  | Ok w ->
+      (* The page names its publisher in its text: that is confirmed; the year is not. *)
+      w.supplied = [ "year" ] && w.typ = "online" && w.publisher = "European Commission"
+  | Error _ -> false
+
+let%test
+    "an ISBN cites a book from Open Library; a fetched report is cited, locked with its address \
+     and digest, and passes the reference check [budget 100ms: temporary files]" =
+  let fetch url =
+    if url = openlibrary_url "9780262033848" then Ok (fixture "openlibrary_edition.json")
+    else if url = openlibrary_author "/authors/OL1A" then Ok (fixture "openlibrary_author1.json")
+    else if url = openlibrary_author "/authors/OL2A" then Ok (fixture "openlibrary_author2.json")
+    else if url = "https://autonomy.work/r.pdf" then Ok (fixture "web_report.pdf")
+    else if url = "https://x.org/a.pdf" then Ok (fixture "web_bare.pdf")
+    else Error (`Status 404)
+  in
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "lfm-cite-web-%d" (Unix.getpid ()))
+  in
+  Fs.rm_rf dir;
+  let today = "2026-12-13" in
+  let book = run ~fetch ~today ~dir "isbn:9780262033848" in
+  let report = run ~fetch ~today ~dir "https://autonomy.work/r.pdf" in
+  let bare = run ~fetch ~today ~dir "https://x.org/a.pdf" in
+  let bib = Option.value ~default:"" (Fs.read (Filename.concat dir "references.bib")) in
+  let lock =
+    Lock.parse (Option.value ~default:"" (Fs.read (Filename.concat dir "references.lock")))
+  in
+  let ok =
+    match (book, report, bare, lock) with
+    | Ok b, Ok r, Error (Incomplete (_, [ "title"; "year" ])), Ok records ->
+        b.cite_key = "cormen2009introduction"
+        && r.cite_key = "autonomy2023results"
+        && Text.contains bib "  isbn = {9780262033848},\n"
+        && Text.contains bib "  publisher = {MIT Press},\n"
+        && List.exists
+             (fun (x : Lock.record) ->
+               x.url = "https://autonomy.work/r.pdf"
+               && String.length x.sha256 = 64
+               && x.typ = "report")
+             records
+        &&
+        let paper =
+          Lfm_lang.Markdown.Paper.read ~lang:"en"
+            "---\n\
+             title: T\n\
+             ---\n\n\
+             As reported [@autonomy2023results] and [@cormen2009introduction].\n"
+        in
+        Refs.check ~paper ~paper_file:"paper.md"
+          ~bib:(fst (Refs.parse bib))
+          ~bib_file:"references.bib" ~lock:records
+        = []
     | _ -> false
   in
   Fs.rm_rf dir;

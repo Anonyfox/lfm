@@ -314,8 +314,8 @@ let next (s : summary) =
                 owner publishes it. *)
              if papers then
                Printf.sprintf
-                 "%s built: its PDF, HTML version and references in %s. A page that leads to it \
-                  is optional%s"
+                 "%s built: its PDF, HTML version and references in %s. A page that leads to it is \
+                  optional%s"
                  what (String.concat ", " folders) rest
              else
                Printf.sprintf
@@ -664,8 +664,7 @@ let%test
   pending sheet = None
   && n.phase = "owner"
   && Text.contains n.text "the spreadsheet is built for the shops"
-  && Text.contains
-       (next { sheet with deliverables = [ made "paper" ] }).text
+  && Text.contains (next { sheet with deliverables = [ made "paper" ] }).text
        "the paper is built: its PDF, HTML version and references"
   && Text.contains n.text "Google Sheets masters, 4 of 4"
   && Text.contains n.text "1 open question in concept.md"

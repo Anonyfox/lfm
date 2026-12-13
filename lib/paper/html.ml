@@ -476,7 +476,11 @@ let aside c b label =
 
 let authors_short ?(lang = "en") (f : Front.t) =
   let fam (a : Front.author) =
-    match List.rev (String.split_on_char ' ' (String.trim a.name)) with x :: _ -> x | [] -> a.name
+    if a.organization then a.name
+    else
+      match List.rev (String.split_on_char ' ' (String.trim a.name)) with
+      | x :: _ -> x
+      | [] -> a.name
   in
   match f.authors with
   | [] -> ""

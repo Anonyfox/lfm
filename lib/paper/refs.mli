@@ -32,6 +32,12 @@ val year : entry -> int
 val doi : entry -> string
 (** Lowercase, without a [https://doi.org/] or [doi:] prefix; [""] when none. *)
 
+val isbn : entry -> string
+(** [isbn] as digits (and a final X); [""] when none. *)
+
+val url : entry -> string
+(** [url] as written; [""] when none. *)
+
 val arxiv : entry -> string
 (** [eprint] with [archiveprefix] or [eprinttype] arXiv, without a version; [""] when none. *)
 

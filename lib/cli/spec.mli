@@ -99,6 +99,10 @@ val kind : flag
 val chapter : flag
 val show : flag
 val dir : flag
+val cite_title : flag
+val cite_year : flag
+val cite_author : flag
+val cite_publisher : flag
 val shown_at : flag
 val sizes : flag
 val name : flag

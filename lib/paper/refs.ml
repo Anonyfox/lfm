@@ -362,6 +362,18 @@ let doi e =
        ]
        (String.trim (get e "doi")))
 
+let isbn e =
+  match field e "isbn" with
+  | Some v ->
+      String.concat ""
+        (List.filter_map
+           (fun c ->
+             if (c >= '0' && c <= '9') || c = 'X' || c = 'x' then Some (String.make 1 c) else None)
+           (List.init (String.length v) (String.get v)))
+  | None -> ""
+
+let url e = match field e "url" with Some v -> String.trim (text v) | None -> ""
+
 let arxiv e =
   let archive = String.lowercase_ascii (get e "archiveprefix" ^ get e "eprinttype") in
   if not (Text.contains archive "arxiv") then ""
@@ -532,8 +544,8 @@ let check ~(paper : P.t) ~paper_file ~bib ~bib_file ~lock =
                 add paper_file line
                   (Printf.sprintf "Citation @%s names no entry in references.bib." c.key)
                   (Printf.sprintf
-                     "Run lfm paper cite <DOI or arXiv id> for the work and cite the key it \
-                      prints; a work lfm cannot fetch cannot be cited.")
+                     "Run lfm paper cite <DOI, arXiv id, ISBN or address> for the work and cite \
+                      the key it prints; a work lfm cannot fetch cannot be cited.")
               else if not (Hashtbl.mem cited c.key) then Hashtbl.replace cited c.key line)
             items
       | _ -> ())
@@ -546,13 +558,15 @@ let check ~(paper : P.t) ~paper_file ~bib ~bib_file ~lock =
           (Printf.sprintf "Cite it as [@%s] where the paper relies on it, or delete the entry."
              e.key)
       else
-        begin match Lock.find lock ~key:e.key ~doi:(doi e) ~arxiv:(arxiv e) with
+        begin match
+          Lock.find lock ~url:(url e) ~isbn:(isbn e) ~key:e.key ~doi:(doi e) ~arxiv:(arxiv e)
+        with
         | None ->
             add bib_file e.line
               (Printf.sprintf "Entry %s has no verified record in references.lock."
                  (Text.quote e.key))
-              "Write it with lfm paper cite <DOI or arXiv id>, which fetches the work's record; \
-               entries typed by hand are not verified."
+              "Write it with lfm paper cite <DOI, arXiv id, ISBN or address>, which fetches the \
+               work's record; entries typed by hand are not verified."
         | Some r ->
             let first = match authors e with a :: _ -> fold a.family | [] -> "" in
             let r_first = match r.authors with a :: _ -> fold a.family | [] -> "" in
@@ -569,7 +583,9 @@ let check ~(paper : P.t) ~paper_file ~bib ~bib_file ~lock =
                    (Text.quote r.title))
                 "Cite the work the record describes: run lfm paper cite again for the work you \
                  mean.";
-            if first <> r_first then
+            (* A web document's or a book's record verifies its title and year. *)
+            let registry = not (List.mem r.source [ "web"; "openlibrary" ]) in
+            if registry && first <> r_first then
               add bib_file e.line
                 (Printf.sprintf "Entry %s's first author is not %s, as the record says."
                    (Text.quote e.key)
@@ -679,6 +695,10 @@ let%fixture record key title family year : Lock.record =
     typ = "article";
     retracted = false;
     fetched = "2026-12-13";
+    url = "";
+    isbn = "";
+    sha256 = "";
+    supplied = [];
   }
 
 let%test
