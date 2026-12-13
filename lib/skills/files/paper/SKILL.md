@@ -78,8 +78,9 @@ The kind sets the sections lfm requires, in order, as `#` headings:
   Conflicts of interest.
 - `position`: Introduction (the thesis), Background, the argument under headings of its own,
   Counterarguments, Recommendations.
-- `whitepaper`: a leading `## Executive summary` (at most 300 words), Problem, Approach, Evidence,
-  Recommendations, and a Methodology section in the appendix.
+- `whitepaper`: an executive summary of at most 300 words in place of the abstract (a leading
+  `## Executive summary` section, or `abstract:` in the front matter, never both), Problem, Approach,
+  Evidence, Recommendations, and a Methodology section in the appendix.
 
 Look: a text family made for long reading, in regular, bold, italic and bold italic; a heading
 family only when the paper needs a second voice. Families are Google Fonts under the OFL; put their

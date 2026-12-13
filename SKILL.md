@@ -47,7 +47,10 @@ lfm, run `lfm skills install` again.
 
 With its hooks attached, every edit you make answers with what changed: the first error with its fix,
 new warnings, and the next step whenever it changes. Without hooks, run `lfm compile` after each change;
-its report ends with the same `next` line. Do that step, and repeat until it says deploy:
+its report ends with the same `next` line. Do that step, and repeat until it says deploy. When the
+job is a deliverable on its own (a paper, a book for its stores, a product for the shops), create its
+folder under `deliverables/` and follow its skill first: lfm then knows the page is optional, and the
+page's research waits until there is a page to make. The steps, in order:
 
 1. **research**: real buyer voices and competitor pages, verbatim, into `research/` (`lfm-research`).
 2. **design**: `concept.md`, every decision cited to the research (`lfm-design`).
