@@ -1,0 +1,265 @@
+open Lfm_base
+module W = Workbook
+module L = Layout
+
+type t = {
+  layout : L.t;
+  dataset : string;
+  inputs : (string * int * int, Value.t) Hashtbl.t;
+  book : Book.t;
+}
+
+let content (ed : L.t) inputs sheet col row : Book.content =
+  match Hashtbl.find_opt inputs (sheet, col, row) with
+  | Some v -> Const v
+  | None -> (
+      match Hashtbl.find_opt ed.by_name sheet with
+      | None -> Empty
+      | Some l -> (
+          match Hashtbl.find_opt l.cells (col, row) with
+          | None -> Empty
+          | Some { formula = Some n; _ } -> Formula n
+          | Some { text = ""; _ } -> Empty
+          | Some sp -> Const (Value.Text sp.text)))
+
+let book_of (ed : L.t) content =
+  (* A whole table column, as a placeholder names it, is kept from its first read. *)
+  let keep sheet _ r1 _ r2 =
+    match Hashtbl.find_opt ed.by_name sheet with
+    | Some { table = Some t; _ } -> r1 = t.first && r2 = t.last
+    | _ -> false
+  in
+  Book.create ~keep ~today:ed.today
+    ~sheets:(List.map (fun (l : L.sheet) -> l.name) ed.sheets)
+    content
+
+let of_raw raw ~typ ~lang =
+  match W.localized raw lang with
+  | W.Null -> Ok Value.Blank
+  | Num f ->
+      if typ = "date" then
+        Error
+          (Printf.sprintf "%s is a number where a date like 2026-10-01 belongs" (Value.general f))
+      else Ok (Value.Number f)
+  | Bool b -> Ok (Logical b)
+  | Str s ->
+      if typ = "date" then
+        match L.date s with
+        | Some d -> Ok (Number (float d))
+        | None -> Error (Printf.sprintf "%s is not a date like 2026-10-01" (Text.quote s))
+      else if typ = "money" || typ = "number" || typ = "percent" then
+        Error (Printf.sprintf "%s is text where a number belongs" (Text.quote s))
+      else Ok (Text s)
+  | (Localized _ | Other _) as v -> Error (W.raw_to_string v ^ " cannot fill a cell")
+
+let fix_data = "Give dates as 2026-10-01, amounts as numbers."
+
+let fill (ed : L.t) (w : W.t) name =
+  let inputs = Hashtbl.create 256 in
+  let problems = ref [] in
+  let report path message fix = problems := { W.path; message; fix } :: !problems in
+  let data =
+    Option.value (List.assoc_opt name w.datasets) ~default:{ W.tables = []; dcells = [] }
+  in
+  let lang = ed.edition.language in
+  List.iteri
+    (fun i (s : W.sheet) ->
+      let l = List.nth ed.sheets i in
+      match l.table with
+      | Some t ->
+          let rows, path =
+            match List.assoc_opt s.key data.tables with
+            | Some r -> (r, Printf.sprintf "datasets.%s.tables.%s" name s.key)
+            | None -> (s.seed, Printf.sprintf "sheets[%d].seed" i)
+          in
+          let room = t.last - t.first + 1 in
+          let rows =
+            if List.length rows > room then (
+              report path
+                (Printf.sprintf "%d rows do not fit the %d rows of %s." (List.length rows) room
+                   s.key)
+                "Raise rows on the sheet, or shorten the data.";
+              List.filteri (fun k _ -> k < room) rows)
+            else rows
+          in
+          List.iteri
+            (fun r row ->
+              List.iter
+                (fun (key, raw) ->
+                  let at = Printf.sprintf "%s[%d].%s" path r key in
+                  match List.find_index (fun (c : W.column) -> c.ckey = key) s.columns with
+                  | None ->
+                      report at
+                        (Printf.sprintf "%s has no column %s." s.key (Text.quote key))
+                        "Use the column keys of the sheet."
+                  | Some c -> (
+                      let col = List.nth s.columns c in
+                      if col.cformula <> "" then
+                        report at
+                          (Printf.sprintf "Column %s is computed; data cannot fill it." key)
+                          "Remove the value; the formula computes it."
+                      else
+                        match of_raw (L.word ed (W.localized raw lang)) ~typ:col.ctype ~lang with
+                        | Ok v -> Hashtbl.replace inputs (l.name, c + 1, t.first + r) v
+                        | Error m -> report at m fix_data))
+                row)
+            rows
+      | None ->
+          List.iter
+            (fun ((col, row) as p) ->
+              let sp = Hashtbl.find l.cells p in
+              if sp.input then
+                let raw =
+                  match List.assoc_opt sp.name data.dcells with
+                  | Some v when sp.name <> "" -> v
+                  | _ -> sp.default
+                in
+                if raw <> W.Null then
+                  match of_raw (L.word ed (W.localized raw lang)) ~typ:sp.typ ~lang with
+                  | Ok v -> Hashtbl.replace inputs (l.name, col, row) v
+                  | Error m ->
+                      report (Printf.sprintf "datasets.%s.cells.%s" name sp.name) m fix_data)
+            l.order)
+    w.sheets;
+  List.iter
+    (fun cell ->
+      match Hashtbl.find_opt ed.names cell with
+      | Some { area = None; _ } -> ()
+      | _ ->
+          report
+            (Printf.sprintf "datasets.%s.cells.%s" name cell)
+            (Printf.sprintf "%s names no input cell." (Text.quote cell))
+            "Fill named cells of forms and reports here; tables go under tables.")
+    (List.sort compare (List.map fst data.dcells));
+  let book = book_of ed (content ed inputs) in
+  ({ layout = ed; dataset = name; inputs; book }, List.rev !problems)
+
+let value b (l : L.sheet) col row = Book.value b.book l.name col row
+
+let error_hint : Value.error -> string = function
+  | Div0 ->
+      "Guard the division: IFERROR(a/b, 0), or IF(b=0, 0, a/b). The blank template must show no \
+       errors."
+  | Na -> "A lookup found nothing; wrap it in IFERROR with what the cell should show instead."
+  | Value ->
+      "A value has the wrong type: text where a number or date belongs, or a range where one value \
+       belongs."
+  | _ -> "Fix the formula so it computes a value for every dataset, the blank template included."
+
+let lookup b key =
+  let ed = b.layout in
+  match String.index_opt key '!' with
+  | Some i -> (
+      let sheet = String.sub key 0 i
+      and cell = String.sub key (i + 1) (String.length key - i - 1) in
+      match (Hashtbl.find_opt ed.by_key sheet, L.parse_pos cell) with
+      | Some l, Ok (c, r) -> Some (value b l c r)
+      | _ -> None)
+  | None -> (
+      match String.index_opt key '[' with
+      | Some i -> (
+          let base = String.sub key 0 i in
+          let rest = String.sub key (i + 1) (String.length key - i - 1) in
+          let n =
+            if String.ends_with ~suffix:"]" rest then
+              int_of_string_opt (String.sub rest 0 (String.length rest - 1))
+            else None
+          in
+          match (n, Hashtbl.find_opt ed.names base) with
+          | Some n, Some { area = Some a; _ } -> (
+              let sheet =
+                match String.index_opt base '.' with Some j -> String.sub base 0 j | None -> base
+              in
+              match Hashtbl.find_opt ed.by_key sheet with
+              | Some l -> Some (value b l a.first.col (a.first.row + n - 1))
+              | None -> None)
+          | _ -> None)
+      | None -> (
+          match Hashtbl.find_opt ed.names key with
+          | Some { area = None; tsheet; pos = c, r } ->
+              Option.map (fun l -> value b l c r) (Hashtbl.find_opt ed.by_name tsheet)
+          | _ -> None))
+
+let matches (got : Value.t) (want : W.raw) =
+  match (want, got) with
+  | Num w, Number g -> Float.abs (g -. w) < 0.005
+  | Str w, g -> Value.to_string g = w
+  | Bool w, Logical g -> g = w
+  | _ -> false
+
+let compute b expect =
+  let ed = b.layout in
+  let out = ref [] in
+  let report path message fix = out := { W.path; message; fix } :: !out in
+  let reported = Hashtbl.create 16 in
+  let once k =
+    if Hashtbl.mem reported k then false
+    else (
+      Hashtbl.replace reported k ();
+      true)
+  in
+  let cell_name (l : L.sheet) (c, r) = l.name ^ "!" ^ Ast.cell_name c r in
+  List.iter
+    (fun (l : L.sheet) ->
+      List.iter
+        (fun ((c, r) as p) ->
+          let sp = Hashtbl.find l.cells p in
+          if sp.formula <> None then begin
+            let v = Book.value b.book l.name c r in
+            (match Book.cycle b.book with
+            | Some cyc when once "cycle" ->
+                report sp.path
+                  (Printf.sprintf "%s refers to itself through %s." (cell_name l p) cyc)
+                  "Break the circle: a total must not count itself."
+            | _ -> ());
+            match v with
+            | Error e when once sp.source ->
+                report (sp.path ^ ".formula")
+                  (Printf.sprintf "%s computes %s with the %s data: %s" (cell_name l p)
+                     (Value.code e) b.dataset sp.source)
+                  (error_hint e)
+            | Array _ when once sp.source ->
+                report (sp.path ^ ".formula")
+                  (Printf.sprintf "%s returns a list of values; only Excel 365 spills them: %s"
+                     (cell_name l p) sp.source)
+                  "Wrap the list in SUM, SUMPRODUCT, INDEX or another function that returns one \
+                   value."
+            | _ -> ()
+          end)
+        l.order)
+    ed.sheets;
+  List.iter
+    (fun (l : L.sheet) ->
+      List.iter
+        (fun ((c, r) as p) ->
+          let sp = Hashtbl.find l.cells p in
+          if sp.formula <> None then
+            match Book.unportable b.book l.name c r with
+            | Some why when once ("portable " ^ sp.source) ->
+                report (sp.path ^ ".formula")
+                  (Printf.sprintf "%s %s: %s" (cell_name l p) why sp.source)
+                  "Every app must compute the template alike; rewrite this part of the formula."
+            | _ -> ())
+        l.order)
+    ed.sheets;
+  List.iter
+    (fun (key, want) ->
+      let path = "expect." ^ b.dataset ^ "." ^ key in
+      match lookup b key with
+      | None ->
+          report path
+            (Printf.sprintf "Expected value %s names no cell." (Text.quote key))
+            "Name a cell (income), a table cell (log.amount[3]) or sheet!A1 by sheet key."
+      | Some got ->
+          if not (matches got want) then
+            report path
+              (Printf.sprintf "%s computes %s with the %s data, but %s is expected." key
+                 (Value.to_string got) b.dataset
+                 (match want with
+                 | W.Num f -> Value.general f
+                 | Str s -> s
+                 | Bool x -> if x then "true" else "false"
+                 | v -> W.raw_to_string v))
+              "Fix the formula, or the expectation when the template changed on purpose.")
+    (List.sort compare expect);
+  List.rev !out
