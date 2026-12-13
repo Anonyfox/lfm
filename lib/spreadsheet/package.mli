@@ -3,9 +3,8 @@
     so every defect it finds is lfm's own. Native schema validation (libxml2) comes on top of this,
     not instead of it.
 
-    - every part well-formed XML; content types for every part, none for a missing one;
-    - relationships resolve, their ids are unique, and every part is reached from the package root
-      (no orphan part);
+    - every part well-formed XML; content types, relationships and every part reached, as every
+      Office package ({!Lfm_office.Package_check.structure});
     - sheet names: 31 characters, none of [: \ / ? * [ ]], not History, no apostrophe at either end,
       unique ignoring case;
     - defined names valid ([_xlnm.] built-ins or names Excel can define), unique per scope, their

@@ -4,8 +4,8 @@
 
     - every XML part against ECMA-376 transitional and Microsoft's extensions ({!Lfm_native.Xsd});
     - a content type for every part, and no override naming a part the package lacks;
-    - relationship ids unique, every internal target present, and every [r:] attribute of a part
-      (ids, embeds, links) naming one of its relationships;
+    - relationship ids unique, every internal target present, every [r:] attribute of a part (ids,
+      embeds, links) naming one of its relationships, and every part reached ({!structure});
     - ZIP entries of version 2.0 or later, dated, with no data descriptor. *)
 
 type package = {
@@ -22,6 +22,12 @@ val part : package -> string -> string option
 val relationship : package -> source:string -> string -> (string * bool) option
 (** A source part's relationship by id: its resolved target and whether it is external. *)
 
+val target : source:string -> string -> string
+(** A relationship's target as a part name, resolved against its source part ([""] the package). *)
+
+val rels_part : string -> string
+(** The relationships part of a part: [word/_rels/document.xml.rels], [_rels/.rels] for [""]. *)
+
 val head : Lfm_base.Zip.header -> int -> string option
 (** The first [n] bytes of an entry (fewer when it is shorter), inflated as needed. *)
 
@@ -31,6 +37,16 @@ val tags : string -> (string * (string * string) list) list
 
 val local : string -> string
 (** A qualified name's local part. *)
+
+val structure :
+  names:string list ->
+  (string * string) list ->
+  string list * (string, (string, string * bool) Hashtbl.t) Hashtbl.t
+(** [structure ~names parts]: what every package's parts must hold together, as sentences naming the
+    part: a content type for every part in [names] and none for a part it lacks; relationships with
+    ids, unique, from a part that exists to parts that exist; every [r:] attribute of a part naming
+    one of its relationships; every part reached from the package's relationships (no orphan). And
+    the relationships read, by source part. [parts]: the XML and relationship parts by name. *)
 
 val check :
   format:Lfm_native.Xsd.format ->

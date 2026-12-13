@@ -221,125 +221,26 @@ let check parts =
         | Error why -> bad "%s is not well-formed XML: %s." name why)
     parts;
   let part name = Hashtbl.find_opt xml name in
-  (* ── Content types ── *)
-  (match part "[Content_Types].xml" with
-  | None -> bad "The package has no [Content_Types].xml."
-  | Some types ->
-      let defaults =
-        List.filter_map
-          (fun e -> Option.map String.lowercase_ascii (Xml.attr e "Extension"))
-          (Xml.find_all types "Default")
-      in
-      let overrides =
-        List.filter_map (fun e -> Xml.attr e "PartName") (Xml.find_all types "Override")
-      in
-      List.iter
-        (fun o ->
-          let name =
-            if String.starts_with ~prefix:"/" o then String.sub o 1 (String.length o - 1) else o
-          in
-          if not (Hashtbl.mem bytes name) then
-            bad "[Content_Types].xml names %s, which the package lacks." o)
-        overrides;
-      List.iter
-        (fun (name, _) ->
-          if name <> "[Content_Types].xml" then
-            let base = Filename.basename name in
-            let ext =
-              match String.rindex_opt base '.' with
-              | Some i ->
-                  String.lowercase_ascii (String.sub base (i + 1) (String.length base - i - 1))
-              | None -> ""
-            in
-            if not (List.mem ("/" ^ name) overrides || List.mem ext defaults) then
-              bad "%s has no content type." name)
-        parts);
-  (* ── Relationships, and every part reached from the root ── *)
-  let source_of rels =
-    (* xl/_rels/workbook.xml.rels belongs to xl/workbook.xml; _rels/.rels to the package. *)
-    let dir = Filename.dirname (Filename.dirname rels) in
-    let base = Filename.chop_suffix (Filename.basename rels) ".rels" in
-    if base = "" then "" else if dir = "." then base else dir ^ "/" ^ base
-  in
-  let resolve source target =
-    if String.starts_with ~prefix:"/" target then String.sub target 1 (String.length target - 1)
-    else
-      let dir = match Filename.dirname source with "." -> [] | d -> String.split_on_char '/' d in
-      let segs =
-        List.fold_left
-          (fun acc s ->
-            match s with
-            | "." | "" -> acc
-            | ".." -> ( match acc with _ :: r -> r | [] -> [])
-            | s -> s :: acc)
-          (List.rev (if source = "" then [] else dir))
-          (String.split_on_char '/' target)
-      in
-      String.concat "/" (List.rev segs)
-  in
+  (* A part's internal relationships: id, type and the part it targets. *)
   let rels_of source =
-    let name =
-      if source = "" then "_rels/.rels"
-      else
-        match Filename.dirname source with
-        | "." -> "_rels/" ^ Filename.basename source ^ ".rels"
-        | d -> d ^ "/_rels/" ^ Filename.basename source ^ ".rels"
-    in
-    match part name with
+    match part (Lfm_office.Package_check.rels_part source) with
     | None -> []
     | Some r ->
         List.filter_map
           (fun e ->
             match (Xml.attr e "Id", Xml.attr e "Type", Xml.attr e "Target") with
             | Some id, Some typ, Some target when Xml.attr e "TargetMode" <> Some "External" ->
-                Some (id, typ, resolve source target)
+                Some (id, typ, Lfm_office.Package_check.target ~source target)
             | _ -> None)
           (Xml.find_all r "Relationship")
   in
-  List.iter
-    (fun (name, _) ->
-      if Filename.check_suffix name ".rels" then begin
-        let source = source_of name in
-        if source <> "" && not (Hashtbl.mem bytes source) then
-          bad "%s belongs to %s, which the package lacks." name source;
-        let ids = Hashtbl.create 8 in
-        match part name with
-        | None -> ()
-        | Some r ->
-            List.iter
-              (fun e ->
-                (match Xml.attr e "Id" with
-                | Some id when Hashtbl.mem ids id ->
-                    bad "%s repeats the relationship id %s." name id
-                | Some id -> Hashtbl.replace ids id ()
-                | None -> bad "%s has a relationship without an id." name);
-                match Xml.attr e "Target" with
-                | Some t when Xml.attr e "TargetMode" <> Some "External" ->
-                    let p = resolve source t in
-                    if not (Hashtbl.mem bytes p) then
-                      bad "%s points at %s, which the package lacks." name p
-                | _ -> ())
-              (Xml.find_all r "Relationship")
-      end)
-    parts;
-  let reached = Hashtbl.create 32 in
-  let rec reach source =
-    List.iter
-      (fun (_, _, target) ->
-        if not (Hashtbl.mem reached target) then (
-          Hashtbl.replace reached target ();
-          reach target))
-      (rels_of source)
-  in
-  reach "";
-  List.iter
-    (fun (name, _) ->
-      if
-        name <> "[Content_Types].xml"
-        && (not (Filename.check_suffix name ".rels"))
-        && not (Hashtbl.mem reached name)
-      then bad "%s is an orphan: no relationship reaches it." name)
-    parts;
+  (* ── Content types, relationships, every part reached: as every Office package ── *)
+  List.iter (bad "%s")
+    (fst
+       (Lfm_office.Package_check.structure ~names:(List.map fst parts)
+          (List.filter
+             (fun (n, _) -> Filename.check_suffix n ".xml" || Filename.check_suffix n ".rels")
+             parts)));
   (* ── Schema order of the strict parts ── *)
   Hashtbl.iter
     (fun name root ->
@@ -733,7 +634,7 @@ let%test "each repair trigger is caught" =
        "schema order"
   && caught "[Content_Types].xml" {|<Default Extension="xml" ContentType="application/xml"/>|} ""
        "no content type"
-  && caught "xl/_rels/workbook.xml.rels" "styles.xml" "nostyles.xml" "lacks"
+  && caught "xl/_rels/workbook.xml.rels" "styles.xml" "nostyles.xml" "does not hold"
   && caught "xl/_rels/workbook.xml.rels"
        {|<Relationship Id="rId2" Type="x/styles" Target="styles.xml"/>|} "" "orphan"
 

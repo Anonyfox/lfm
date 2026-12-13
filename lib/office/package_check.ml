@@ -124,6 +124,13 @@ let target ~source t =
     let dir = Filename.dirname source in
     normalise (if source = "" || dir = "." then t else dir ^ "/" ^ t)
 
+let rels_part source =
+  if source = "" then "_rels/.rels"
+  else
+    match Filename.dirname source with
+    | "." -> "_rels/" ^ Filename.basename source ^ ".rels"
+    | d -> d ^ "/_rels/" ^ Filename.basename source ^ ".rels"
+
 (* ── The check ── *)
 
 type package = {
@@ -141,6 +148,136 @@ let relationship p ~source id =
 let head (h : Zip.header) n =
   let d = if h.meth = 8 then Zip.inflate ~limit:n h.data else Ok h.data in
   match d with Ok d -> Some (String.sub d 0 (min n (String.length d))) | Error _ -> None
+
+(* What every package's parts must hold together, whatever its format: a content type for every
+   part and none for a missing one; relationships with unique ids, a source part that exists and
+   targets that exist; every [r:] attribute naming one of its part's relationships; every part
+   reached from the package's relationships. [names]: every part of the package; [parts]: its XML
+   and relationship parts by name. *)
+let structure ~names parts =
+  let found = ref [] in
+  let add m = found := m :: !found in
+  let held = Hashtbl.create 32 in
+  List.iter (fun n -> Hashtbl.replace held n ()) names;
+  (match List.assoc_opt "[Content_Types].xml" parts with
+  | None -> add "The package has no [Content_Types].xml."
+  | Some ct ->
+      let t = tags ct in
+      let defaults =
+        List.filter_map
+          (fun (n, a) ->
+            if local n = "Default" then
+              Option.map String.lowercase_ascii (List.assoc_opt "Extension" a)
+            else None)
+          t
+      and overrides =
+        List.filter_map
+          (fun (n, a) -> if local n = "Override" then List.assoc_opt "PartName" a else None)
+          t
+      in
+      List.iter
+        (fun name ->
+          let ext =
+            String.lowercase_ascii
+              (match String.rindex_opt name '.' with
+              | Some i -> String.sub name (i + 1) (String.length name - i - 1)
+              | None -> "")
+          in
+          if
+            name <> "[Content_Types].xml"
+            && (not (List.mem ("/" ^ name) overrides))
+            && not (List.mem ext defaults)
+          then add (Printf.sprintf "%s has no content type." name))
+        names;
+      List.iter
+        (fun p ->
+          if not (Hashtbl.mem held (normalise p)) then
+            add (Printf.sprintf "[Content_Types].xml names %s, which the package does not hold." p))
+        overrides);
+  let rels = Hashtbl.create 16 in
+  List.iter
+    (fun (name, d) ->
+      if Filename.check_suffix name ".rels" then begin
+        let source = source_of name in
+        if source <> "" && not (Hashtbl.mem held source) then
+          add (Printf.sprintf "%s belongs to %s, which the package does not hold." name source);
+        let ids = Hashtbl.create 16 in
+        List.iter
+          (fun (n, a) ->
+            if local n = "Relationship" then begin
+              let id = Option.value (List.assoc_opt "Id" a) ~default:"" in
+              if id = "" then add (Printf.sprintf "%s: a relationship has no id." name)
+              else if Hashtbl.mem ids id then
+                add (Printf.sprintf "%s: the relationship id %s repeats." name id);
+              let t = Option.value (List.assoc_opt "Target" a) ~default:"" in
+              let outside = List.assoc_opt "TargetMode" a = Some "External" in
+              let resolved = target ~source t in
+              Hashtbl.replace ids id (resolved, outside);
+              if (not outside) && not (Hashtbl.mem held resolved) then
+                add
+                  (Printf.sprintf
+                     "%s: relationship %s points at %s, which the package does not hold." name id t)
+            end)
+          (tags d);
+        Hashtbl.replace rels source ids
+      end)
+    parts;
+  List.iter
+    (fun (name, d) ->
+      if not (Filename.check_suffix name ".rels" || name = "[Content_Types].xml") then begin
+        let t = tags d in
+        let prefixes =
+          List.concat_map
+            (fun (_, a) ->
+              List.filter_map
+                (fun (k, v) ->
+                  if v = rel_ns && String.starts_with ~prefix:"xmlns:" k then
+                    Some (String.sub k 6 (String.length k - 6))
+                  else None)
+                a)
+            t
+          |> List.sort_uniq compare
+        in
+        if prefixes <> [] then begin
+          let ids = Hashtbl.find_opt rels name in
+          List.iter
+            (fun (_, a) ->
+              List.iter
+                (fun (k, v) ->
+                  match String.index_opt k ':' with
+                  | Some i when List.mem (String.sub k 0 i) prefixes ->
+                      let known = match ids with Some h -> Hashtbl.mem h v | None -> false in
+                      if not known then
+                        add (Printf.sprintf "%s: %s=\"%s\" names no relationship." name k v)
+                  | _ -> ())
+                a)
+            t
+        end
+      end)
+    parts;
+  (* Every part reached from the package's own relationships. *)
+  let reached = Hashtbl.create 32 in
+  let rec reach source =
+    match Hashtbl.find_opt rels source with
+    | None -> ()
+    | Some ids ->
+        Hashtbl.iter
+          (fun _ (t, outside) ->
+            if (not outside) && not (Hashtbl.mem reached t) then (
+              Hashtbl.replace reached t ();
+              reach t))
+          ids
+  in
+  reach "";
+  List.iter
+    (fun name ->
+      if
+        name <> "[Content_Types].xml"
+        && (not (Filename.check_suffix name ".rels"))
+        && not (Hashtbl.mem reached name)
+      then add (Printf.sprintf "%s is an orphan: no relationship reaches it." name))
+    names;
+  (List.rev !found, rels)
 
 let check ~format ~app ~rule ~fix ?(more = fun _ _ -> ()) ~file bytes =
   let found = ref [] in
@@ -190,102 +327,35 @@ let check ~format ~app ~rule ~fix ?(more = fun _ _ -> ()) ~file bytes =
                       add (Printf.sprintf "%s line %d: %s" part p.line (String.trim p.message)))
                     problems)
             outcomes);
-      (* Content types. *)
-      (match List.assoc_opt "[Content_Types].xml" parts with
-      | None -> add "The package has no [Content_Types].xml."
-      | Some ct ->
-          let t = tags ct in
-          let defaults =
-            List.filter_map
-              (fun (n, a) ->
-                if local n = "Default" then
-                  Option.map String.lowercase_ascii (List.assoc_opt "Extension" a)
-                else None)
-              t
-          and overrides =
-            List.filter_map
-              (fun (n, a) -> if local n = "Override" then List.assoc_opt "PartName" a else None)
-              t
-          in
-          List.iter
-            (fun (h : Zip.header) ->
-              let ext =
-                String.lowercase_ascii
-                  (match String.rindex_opt h.name '.' with
-                  | Some i -> String.sub h.name (i + 1) (String.length h.name - i - 1)
-                  | None -> "")
-              in
-              if
-                h.name <> "[Content_Types].xml"
-                && (not (List.mem ("/" ^ h.name) overrides))
-                && not (List.mem ext defaults)
-              then add (Printf.sprintf "%s has no content type." h.name))
-            entries;
-          List.iter
-            (fun p ->
-              if not (Hashtbl.mem names (normalise p)) then
-                add
-                  (Printf.sprintf "[Content_Types].xml names %s, which the package does not hold." p))
-            overrides);
-      (* Relationships: ids unique, targets present; then each part's ids resolving. *)
-      let rels = Hashtbl.create 16 in
-      List.iter
-        (fun (name, d) ->
-          if Filename.check_suffix name ".rels" then begin
-            let source = source_of name in
-            let ids = Hashtbl.create 16 in
-            List.iter
-              (fun (n, a) ->
-                if local n = "Relationship" then begin
-                  let id = Option.value (List.assoc_opt "Id" a) ~default:"" in
-                  if Hashtbl.mem ids id then
-                    add (Printf.sprintf "%s: the relationship id %s repeats." name id);
-                  let t = Option.value (List.assoc_opt "Target" a) ~default:"" in
-                  let outside = List.assoc_opt "TargetMode" a = Some "External" in
-                  let resolved = target ~source t in
-                  Hashtbl.replace ids id (resolved, outside);
-                  if (not outside) && not (Hashtbl.mem names resolved) then
-                    add
-                      (Printf.sprintf
-                         "%s: relationship %s points at %s, which the package does not hold." name
-                         id t)
-                end)
-              (tags d);
-            Hashtbl.replace rels source ids
-          end)
-        parts;
-      List.iter
-        (fun (name, d) ->
-          if not (Filename.check_suffix name ".rels" || name = "[Content_Types].xml") then begin
-            let t = tags d in
-            let prefixes =
-              List.concat_map
-                (fun (_, a) ->
-                  List.filter_map
-                    (fun (k, v) ->
-                      if v = rel_ns && String.starts_with ~prefix:"xmlns:" k then
-                        Some (String.sub k 6 (String.length k - 6))
-                      else None)
-                    a)
-                t
-              |> List.sort_uniq compare
-            in
-            if prefixes <> [] then begin
-              let ids = Hashtbl.find_opt rels name in
-              List.iter
-                (fun (_, a) ->
-                  List.iter
-                    (fun (k, v) ->
-                      match String.index_opt k ':' with
-                      | Some i when List.mem (String.sub k 0 i) prefixes ->
-                          let known = match ids with Some h -> Hashtbl.mem h v | None -> false in
-                          if not known then
-                            add (Printf.sprintf "%s: %s=\"%s\" names no relationship." name k v)
-                      | _ -> ())
-                    a)
-                t
-            end
-          end)
-        parts;
+      let problems, rels =
+        structure ~names:(List.map (fun (h : Zip.header) -> h.name) entries) parts
+      in
+      List.iter add problems;
       more { entries; names; parts; rels } add);
   List.rev !found
+
+let%test "a package's parts hold together: content types, relationships, nothing orphaned" =
+  let ct extra =
+    {|<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="r"/><Default Extension="xml" ContentType="x"/>|}
+    ^ extra ^ "</Types>"
+  in
+  let rel target =
+    {|<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="t" Target="|}
+    ^ target ^ {|"/></Relationships>|}
+  in
+  let run ?(ct_extra = "") ?(target = "word/document.xml") names =
+    let parts =
+      [ ("[Content_Types].xml", ct ct_extra); ("_rels/.rels", rel target) ]
+      @ List.map (fun n -> (n, "<w/>")) names
+    in
+    fst (structure ~names:(List.map fst parts) parts)
+  in
+  run [ "word/document.xml" ] = []
+  && run [ "word/document.xml"; "word/stray.xml" ]
+     = [ "word/stray.xml is an orphan: no relationship reaches it." ]
+  && run ~target:"word/gone.xml" []
+     = [
+         "_rels/.rels: relationship rId1 points at word/gone.xml, which the package does not hold.";
+       ]
+  && run ~ct_extra:{|<Override PartName="/word/x.xml" ContentType="x"/>|} [ "word/document.xml" ]
+     = [ "[Content_Types].xml names /word/x.xml, which the package does not hold." ]
