@@ -146,6 +146,44 @@ let defaults =
 let keys =
   List.map (fun (name, _, doc) -> { name; doc; default = List.assoc_opt name defaults }) spec
 
+(* What a value of a kind looks like, for people reading lfm config. *)
+let rec shape = function
+  | String_k -> "text"
+  | Bool_k -> "true or false"
+  | One_of l -> String.concat " | " l
+  | Base_url -> "the site's https base URL"
+  | Https_url -> "an https URL"
+  | Count -> "a whole number"
+  | Level_map -> "rule IDs to off, warn or error"
+  | Object_k fields -> "{ " ^ String.concat ", " (List.map fst fields) ^ " }"
+  | Map_of k -> "names to " ^ shape k
+  | List_of k -> "a list of " ^ shape k
+  | Any -> "any JSON"
+
+let describe path =
+  match String.split_on_char '.' path with
+  | [] -> None
+  | top :: rest -> (
+      match List.find_opt (fun (n, _, _) -> n = top) spec with
+      | None -> None
+      | Some (_, kind, doc) ->
+          let rec walk kind = function
+            | [] -> Some kind
+            | part :: more -> (
+                match kind with
+                | Object_k fields -> Option.bind (List.assoc_opt part fields) (fun k -> walk k more)
+                | Map_of k -> walk k more
+                | Any -> Some Any
+                | _ -> None)
+          in
+          Option.map
+            (fun kind ->
+              ( doc,
+                match kind with
+                | Object_k fields -> List.map (fun (n, k) -> (n, shape k)) fields
+                | k -> [ ("", shape k) ] ))
+            (walk kind rest))
+
 (* Keys that hold for the whole site, so in a site only lfm-root.json sets them. *)
 let site_wide = [ Key.url; Key.trailing_slash; Key.assets ]
 
@@ -488,6 +526,20 @@ let unused ~read (c : Config.t) =
 
 let%fixture cfg file s = match Config.parse ~file s with Ok c -> c | Error _ -> failwith s
 let%fixture fixes ds = List.map (fun (d : Diagnostic.t) -> d.fix) ds
+
+let%test "describe walks the schema: a nested key's fields, a leaf's shape, nothing for the unknown"
+    =
+  (match describe "deliverables.spreadsheet" with
+    | Some (_, fields) ->
+        List.assoc_opt "sell" fields = Some "page | shops | bundle"
+        && List.assoc_opt "sheets" fields = Some "names to text"
+    | None -> false)
+  && describe "deliverables.spreadsheet.sell"
+     |> Option.map snd
+     = Some [ ("", "page | shops | bundle") ]
+  && describe "offers.main.price" <> None
+  && describe "deliverables.nothing" = None
+  && describe "nothing" = None
 
 let%test "types are checked at the value, required keys reported" =
   fixes

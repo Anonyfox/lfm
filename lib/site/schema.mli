@@ -22,6 +22,11 @@ val papers : string list
 val keys : key list
 (** lfm's keys with their documentation, for [lfm config <page> <key>] and the reference. *)
 
+val describe : string -> (string * (string * string) list) option
+(** A dotted key the schema knows, set or not: its top key's documentation and what it takes, as
+    [(field, shape)] for an object, or one [("", shape)] for a value. [None] for a key lfm does not
+    know. *)
+
 val site_wide : string list
 (** Keys that hold for the whole site: in a site, only [lfm-root.json] sets them. *)
 

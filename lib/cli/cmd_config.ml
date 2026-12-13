@@ -94,6 +94,32 @@ let run ~json (p : Args.parsed) =
                            ]
                          ~next:
                            (Printf.sprintf "set %s in lfm.json to change it, then run lfm compile" k))
+                | Error k, None when Lfm_site.Schema.describe k <> None ->
+                    (* A key lfm knows, not set yet: what it takes, so the agent can write it. *)
+                    let doc, fields = Option.get (Lfm_site.Schema.describe k) in
+                    let w =
+                      List.fold_left
+                        (fun m (f, _) -> max m (String.length k + 1 + String.length f))
+                        0 fields
+                    in
+                    print_report ~json ~strict:false
+                      ~body:(fun caps ->
+                        Printf.sprintf "  %s\n\n  %s  %s\n%s" doc k (T.styled caps T.Dim "not set")
+                          (String.concat ""
+                             (List.map
+                                (fun (f, s) ->
+                                  if f = "" then Printf.sprintf "    %s\n" s
+                                  else Printf.sprintf "    %-*s  %s\n" w (k ^ "." ^ f) s)
+                                fields)))
+                      (Report.make "config" ~headline:("config of " ^ pg.path)
+                         ~data:
+                           [
+                             ("page", `String pg.path);
+                             ("set", `Bool false);
+                             ("doc", `String doc);
+                             ("takes", `Assoc (List.map (fun (f, s) -> (f, `String s)) fields));
+                           ]
+                         ~next:(Printf.sprintf "set %s in lfm.json, then run lfm compile" k))
                 | Error k, None ->
                     fail
                       [
