@@ -5,7 +5,12 @@ open Output
 let run ~json (_ : Args.parsed) =
   let engines = Lfm_native.engines () in
   let data =
-    [ Lfm_lang.Freq.attribution; Lfm_lang.Vectors.attribution; Lfm_lang.Norms.attribution ]
+    [
+      Lfm_lang.Freq.attribution;
+      Lfm_lang.Vectors.attribution;
+      Lfm_lang.Norms.attribution;
+      Lfm_native.Xsd.attribution;
+    ]
   in
   let body _ =
     Printf.sprintf "engines  %s\ndata     %s\n"

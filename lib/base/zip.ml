@@ -69,7 +69,7 @@ let%test "ordered keeps the order given, the first of a repeated name" =
     ordered
       [ ("mimetype", "application/epub+zip"); ("META-INF/container.xml", "x"); ("mimetype", "y") ]
   in
-  String.sub z 30 8 = "mimetype" && Option.is_none (Lfm_base.Text.find ~from:40 z "mimetypey")
+  String.sub z 30 8 = "mimetype" && Option.is_none (Text.find ~from:40 z "mimetypey")
 
 let%test "CRC-32 as zip computes it" = crc32 "123456789" = 0xCBF43926l
 
@@ -81,5 +81,5 @@ let%test
   a = b
   && Lfm_testkit.with_temp_dir "zip" (fun d ->
       let f = Filename.concat d "x.zip" in
-      Lfm_base.Fs.write_atomic f a;
+      Fs.write_atomic f a;
       Sys.command (Printf.sprintf "unzip -tq %s >/dev/null 2>&1" (Filename.quote f)) = 0)
