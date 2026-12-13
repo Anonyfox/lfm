@@ -155,13 +155,13 @@ New in the rewrite, from the complaints in section 2:
   table's full prepared rows.
 - **Inputs look like inputs.** Every input cell carries the input style, no formula cell does.
 
-### 6.4 Second opinion: Formualizer (pending the owner's approval, section 11)
+### 6.4 Second opinion: Formualizer
 
 Formualizer recalculates the written bytes in memory and must agree with our cached values: numbers within
 a relative 1e-12, text, logicals and errors exactly; volatile cells skipped. A disagreement is an error
 naming the cell, both values and the formula. It replaces Go's LibreOffice CSV pass.
 
-### 6.5 Schema validation: libxml2 (pending the owner's approval, section 11)
+### 6.5 Schema validation: libxml2
 
 Every part against ECMA-376 transitional and Microsoft's extension schemas.
 
@@ -207,17 +207,15 @@ A workbook of 3,000 formulas: evaluated, written and checked in under 30 ms; wit
 1. The formula parser, printer and evaluator, with Excel-recorded fixtures and fuzzing.
 2. workbook.json reading and validation, layout and placement, datasets and `expect`.
 3. The writer, the package checks, and determinism.
-4. The second opinion (once approved) on the shop corpus.
+4. The second opinion and schema validation on the shop corpus.
 5. The use checks (6.3), measured on the corpus first.
 6. Start guide, preview, listing images, download page, store packages.
 7. The `lfm-spreadsheet` skill rewritten for the unsupervised agent.
 8. An end-to-end Codex trial from `lfm init`, then fixes.
 
-## 11. Open decisions for the owner
+## 11. Decided by the owner (2026-12-13)
 
-- **Formualizer** as the second opinion: MIT/Apache, about 20 ms a workbook, but about 53 new crates,
-  Apache Arrow among them (its evaluator is built on Arrow, so it cannot be cut). Without it, the
-  evaluator is checked only by Excel-recorded fixtures and the nightly canary.
-- **libxml2** for schema validation: one C library, MIT, plus the ECMA-376 and Microsoft extension schema
-  files (a download, about 2 MB). Without it, schema order is ours by construction and the package
-  checks cover the known repair triggers.
+- **Formualizer** is added as the second opinion (6.4): MIT/Apache, about 20 ms a workbook, about 53
+  new crates with Apache Arrow (its evaluator is built on Arrow), linked with default features off.
+- **libxml2** is added for schema validation (6.5), with the ECMA-376 transitional and Microsoft
+  extension schema files downloaded into the repository; it serves documents and decks too.
