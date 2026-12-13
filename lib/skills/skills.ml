@@ -86,10 +86,8 @@ let data ~version =
     (".Spreadsheet.Marks", String.concat ", " SS.Workbook.marks);
     (".Spreadsheet.Charts", String.concat ", " SS.Workbook.chart_types);
     (".Spreadsheet.MaxName", string_of_int SS.Workbook.max_sheet_name);
-    ( ".Spreadsheet.MaxRows",
-      Printf.sprintf "%d,%03d" (SS.Workbook.max_rows / 1000) (SS.Workbook.max_rows mod 1000) );
-    ( ".Spreadsheet.MaxFormula",
-      Printf.sprintf "%d,%03d" (SS.Parse.max_length / 1000) (SS.Parse.max_length mod 1000) );
+    (".Spreadsheet.MaxRows", Numbers.count SS.Workbook.max_rows);
+    (".Spreadsheet.MaxFormula", Numbers.count SS.Parse.max_length);
     (".Spreadsheet.Tolerance", Json.shortest_float SS.Fill.tolerance);
     (".Spreadsheet.Wording", String.concat ", " SS.Wording.languages);
     (".Spreadsheet.MaxImages", string_of_int Lfm_deliver.Painted.Frame.max_images);
@@ -113,8 +111,7 @@ let data ~version =
     ( ".Paper.MinWords",
       String.concat ", "
         (List.map
-           (fun (n, k) ->
-             Printf.sprintf "%s %s" n (Lfm_paper.Checks.thousands (Lfm_paper.Plan.min_words k)))
+           (fun (n, k) -> Printf.sprintf "%s %s" n (Numbers.count (Lfm_paper.Plan.min_words k)))
            Lfm_paper.Plan.kinds) );
     ( ".Paper.MinRefs",
       String.concat ", "

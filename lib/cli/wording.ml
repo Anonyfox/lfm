@@ -117,16 +117,16 @@ let%fixture allowed =
 let%fixture word_char c =
   (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_'
 
-(* [w] in [s] with neither a word character nor [extra] beside it. *)
+(* [w] in [s] as a whole word (Utf8.find_word) with no [extra] beside it either. *)
 let%fixture whole ?(extra = "") s w =
   let n = String.length s and m = String.length w in
-  let edge i = i < 0 || i >= n || not (word_char s.[i] || String.contains extra s.[i]) in
-  let rec go i =
-    match Lfm_base.Text.find ~from:i s w with
+  let edge i = i < 0 || i >= n || not (String.contains extra s.[i]) in
+  let rec go from =
+    match Lfm_base.Utf8.find_word ~from s w with
     | Some k -> (edge (k - 1) && edge (k + m)) || go (k + 1)
     | None -> false
   in
-  m > 0 && go 0
+  go 0
 
 let%fixture colour_value line =
   let n = String.length line in
@@ -164,8 +164,7 @@ let%fixture example_value line =
             done;
             !j > k + String.length lead
             && !j < String.length line
-            && (line.[!j] = '"'
-               || Lfm_base.Text.at line !j "\xe2\x80\x9c"
+            && (Lfm_base.Utf8.quote_mark (fst (Lfm_base.Utf8.decode line !j))
                || (line.[!j] >= 'A' && line.[!j] <= 'Z'))
             || go (k + 1)
       in

@@ -232,59 +232,18 @@ let small_check =
 
 (* ── layout.split ── *)
 
-let units =
-  [
-    "€";
-    "EUR";
-    "USD";
-    "CHF";
-    "GBP";
-    "%";
-    "‰";
-    "°C";
-    "°F";
-    "°";
-    "kg";
-    "g";
-    "mg";
-    "ml";
-    "cl";
-    "l";
-    "km";
-    "m";
-    "cm";
-    "mm";
-    "m²";
-    "m³";
-    "h";
-    "min";
-    "s";
-    "ms";
-    "kWh";
-    "kW";
-    "W";
-    "V";
-    "Hz";
-    "px";
-    "KB";
-    "MB";
-    "GB";
-    "TB";
-    "km/h";
-    "mph";
-    "x";
-    "×";
-    "Std.";
-    "Min.";
-  ]
-
 (* A number with its unit, a currency with its number, and short compounds (E-Mail, U-Bahn). Rust's
    regex has no lookaround: the boundaries are checked against [letters], and the longest unit is
    tried first, so the answers are those of the backtracking original. *)
 let patterns =
   let unit =
-    List.sort (fun a b -> compare (String.length b) (String.length a)) units
-    |> List.map (fun u -> String.concat "\\." (String.split_on_char '.' u))
+    List.sort (fun a b -> compare (String.length b) (String.length a)) Lfm_lang.Typo.units
+    |> List.map (fun u ->
+        (* Regex metacharacters escaped: "$" is a unit, "Std." ends in a dot. *)
+        String.concat ""
+          (List.init (String.length u) (fun i ->
+               let c = String.make 1 u.[i] in
+               if String.contains {|\.+*?()|[]{}^$|} u.[i] then "\\" ^ c else c)))
     |> String.concat "|"
   in
   [

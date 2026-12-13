@@ -66,8 +66,15 @@ let skills_install =
     ~help:
       "Errors when lfm skills install cannot write a skill where agents load them: a folder it may \
        not write (a sandbox, a read-only checkout) or a copy it cannot read. Nothing is replaced \
-       half-way. Inside Codex's sandbox, which keeps every folder Codex loads skills from \
-       read-only, it warns instead: lfm skills <topic> prints the same text, and lfm init installs \
-       the skills into every new page. Run it where the folder is writable, or install into \
-       another folder."
+       half-way. Run it where the folder is writable, or install into another folder. A harness \
+       sandbox that keeps every such folder read-only is skills.sandbox's."
     "The skills are installed where agents load them."
+
+let skills_sandbox =
+  Rule.define "skills.sandbox" ~severity:Severity.Warning
+    ~help:
+      "Warns when lfm skills install runs inside a harness's sandbox (Codex's) that keeps every \
+       folder the harness loads skills from read-only: nothing was installed. lfm skills <topic> \
+       prints the same text, and lfm init installs the skills into every new page; to install them \
+       here, the user runs lfm skills install once outside the sandbox."
+    "Skills a harness's sandbox keeps from being installed are still one command away."

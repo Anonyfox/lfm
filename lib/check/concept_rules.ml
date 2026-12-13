@@ -320,10 +320,7 @@ let fidelity_check =
                          in <blockquote> or <q> are exempt."
                 | [] -> ())
               concept.avoid;
-            let english =
-              let l = String.lowercase_ascii (Copy_rules.page_language c) in
-              l = "en" || String.starts_with ~prefix:"en-" l
-            in
+            let english = Lang_tag.primary (Copy_rules.page_language c) = "en" in
             List.iter
               (fun phrase ->
                 let says (s : Copy_rules.segment) =

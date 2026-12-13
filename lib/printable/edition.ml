@@ -32,8 +32,14 @@ let token v =
   && v.[0] <> '-'
   && v.[String.length v - 1] <> '-'
 
+(* Where Letter is the paper sold (CLDR's paperSize), by the tag's region: fr-CA and es-MX too. *)
 let default_paper lang =
-  match String.lowercase_ascii lang with "en-us" | "en-ca" -> "letter" | _ -> "a4"
+  match Lfm_base.Lang_tag.region lang with
+  | Some
+      ( "US" | "CA" | "MX" | "PH" | "CL" | "CO" | "CR" | "GT" | "NI" | "PA" | "PR" | "SV" | "VE"
+      | "BZ" ) ->
+      "letter"
+  | _ -> "a4"
 
 let strings (c : C.t) = match c.value with C.Array l -> l | _ -> []
 
@@ -197,8 +203,11 @@ let%test "editions are every paper times every variant value, papers outermost" 
        {|{"deliverables":{"printable":{"variants":{"ink":["color","mono"],"start":["monday","sunday"]}}}}|}
      = [ "a4-color-monday"; "a4-color-sunday"; "a4-mono-monday"; "a4-mono-sunday" ]
 
-let%test "without papers: letter in the US and Canada, A4 elsewhere" =
+let%test "without papers: letter where it is sold (the US, Canada, Mexico), A4 elsewhere" =
   keys ~lang:"en-US" {|{"deliverables":{"printable":{}}}|} = [ "letter" ]
+  && keys ~lang:"fr-CA" {|{}|} = [ "letter" ]
+  && keys ~lang:"es_MX" {|{}|} = [ "letter" ]
+  && keys ~lang:"es-ES" {|{}|} = [ "a4" ]
   && keys ~lang:"en-GB" {|{"deliverables":{"printable":{}}}|} = [ "a4" ]
   && keys ~lang:"de" {|{}|} = [ "a4" ]
 

@@ -15,16 +15,7 @@ type guide = { file : string; edition : Edition.t; html : string; pdf : string; 
 
 let esc = Lfm_html.Html.escape_text
 let slug name = Lfm_base.Slug.make ~max:60 ~fallback:"documents" name
-
-let file_name title ext =
-  let b = Buffer.create (String.length title) in
-  String.iter
-    (fun c ->
-      if Char.code c >= 0x20 && not (String.contains {|/\:*?"<>||} c) then Buffer.add_char b c)
-    title;
-  let clean = String.trim (Buffer.contents b) in
-  (if clean = "" then "Document" else clean) ^ "." ^ ext
-
+let file_name title ext = Lfm_base.Slug.file_name ~fallback:"Document" title ext
 let zip_name (e : Edition.t) = (Wording.for_lang e.lang).guide_title ^ ".pdf"
 let print_name ~slug (e : Edition.t) = slug ^ "-" ^ e.key ^ "-start.pdf"
 

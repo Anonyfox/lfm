@@ -31,9 +31,9 @@ let badge_text t =
   let t = lower t in
   let pre p = String.starts_with ~prefix:p t in
   pre "✨"
-  || (pre "new" && ends_word t 3)
+  || (pre "new" && not (Utf8.word_at t 3))
   || pre "introducing" || pre "now with" || pre "now live" || pre "now available"
-  || (pre "beta" && ends_word t 4)
+  || (pre "beta" && not (Utf8.word_at t 4))
   || pre "announcing" || pre "launching"
   || (String.length t >= 2 && t.[0] = 'v' && t.[1] >= '0' && t.[1] <= '9')
 
@@ -316,7 +316,7 @@ let proof_nouns =
 
 let proof_claim t =
   let t = lower t in
-  List.exists (has_words t)
+  List.exists (Utf8.has_word t)
     [
       "trusted by";
       "loved by";
@@ -332,7 +332,7 @@ let proof_claim t =
   let rec from k =
     match Text.find ~from:k t "join" with
     | None -> false
-    | Some j when not (starts_word t j) -> from (j + 1)
+    | Some j when j > 0 && Utf8.word_at t (Utf8.prev t j) -> from (j + 1)
     | Some j ->
         let k = ref (j + 4) in
         if Text.at t !k "ed" then k := !k + 2;
@@ -347,7 +347,9 @@ let proof_claim t =
           let digits = String.exists (fun c -> c >= '0' && c <= '9') (String.sub t s (!k - s)) in
           List.iter (fun c -> if !k < n && t.[!k] = c then incr k) [ ' '; 'k'; '+'; ' ' ];
           digits
-          && List.exists (fun w -> Text.at t !k w && ends_word t (!k + String.length w)) proof_nouns
+          && List.exists
+               (fun w -> Text.at t !k w && not (Utf8.word_at t (!k + String.length w)))
+               proof_nouns
           || from (j + 1)
         end
         else from (j + 1)
@@ -452,7 +454,8 @@ let sections_check a =
             (fun p -> String.starts_with ~prefix:p t)
             [ "pricing"; "plans"; "choose your plan"; "preise" ]
         then mark "pricing tiers"
-        else if has_words t "faq" || has "frequently asked" || has "häufige fragen" then mark "FAQ"
+        else if Utf8.has_word t "faq" || has "frequently asked" || has "häufige fragen" then
+          mark "FAQ"
         else if proof_claim t then mark "logo strip"
       end
     end

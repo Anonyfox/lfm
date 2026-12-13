@@ -453,25 +453,9 @@ let canonical c =
 
 (* Two language tags name the same language, and at most one names a region. *)
 let same_language a b =
-  let a = String.lowercase_ascii a and b = String.lowercase_ascii b in
-  let split t =
-    match String.index_opt t '-' with
-    | Some k -> (String.sub t 0 k, String.sub t (k + 1) (String.length t - k - 1))
-    | None -> (t, "")
-  in
-  let region sub =
-    let rec go = function
-      | [] -> false
-      | p :: _ when String.length p = 1 -> false
-      | p :: rest ->
-          (String.length p = 2 && String.for_all (fun c -> c >= 'a' && c <= 'z') p)
-          || (String.length p = 3 && String.for_all (fun c -> c >= '0' && c <= '9') p)
-          || go rest
-    in
-    go (String.split_on_char '-' sub)
-  in
-  let x, xs = split a and y, ys = split b in
-  a = b || (x = y && ((not (region xs)) || not (region ys)))
+  String.lowercase_ascii a = String.lowercase_ascii b
+  || Lang_tag.primary a = Lang_tag.primary b
+     && (Lang_tag.region a = None || Lang_tag.region b = None)
 
 let graph_check =
   Check.page "jsonld.graph"

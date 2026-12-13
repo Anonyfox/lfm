@@ -315,7 +315,7 @@ let audits : audit list =
         let d = Ctx.dom c in
         match named c "html" with
         | h :: _ when has d h "xml:lang" && has d h "lang" ->
-            let base s = List.hd (String.split_on_char '-' (lower s)) in
+            let base = Lfm_base.Lang_tag.primary in
             if base (attr d h "xml:lang") = base (attr d h "lang") then Pass else Fail [ (Some h, "xml:lang and lang differ") ]
         | _ -> Na);
     a "image-alt" 10. "Image elements have [alt] attributes" "Give each informative image an alt; a decorative one alt=\"\"." (fun c ->

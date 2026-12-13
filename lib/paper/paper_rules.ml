@@ -66,8 +66,15 @@ let structure =
        250 words (an executive summary more than 300), there are fewer than 3 or more than 8 \
        keywords, the paper names no author, there are several authors or an email but none is \
        marked corresponding with an email, or an empirical paper does not state data availability, \
-       funding and conflicts of interest. Warns when the body is shorter or cites fewer references \
-       than its kind needs, or a section's words are far off its Outline row."
+       funding and conflicts of interest. Length is paper.length's."
+
+let length =
+  Rule.define "paper.length" ~severity:Severity.Warning
+    "The paper is as long and as cited as its kind, each section as its Outline row plans."
+    ~help:
+      "Warns when the body is shorter or cites fewer references than its kind needs, or a \
+       section's words are far off its Outline row. Reviewers and readers judge a paper's weight \
+       by its kind first; write what is missing, or change the Outline row if the plan changed."
 
 let figures =
   Rule.define "paper.figures"
@@ -77,7 +84,14 @@ let figures =
        equation is never called out or appears before its first callout, a figure or table has no \
        caption, a figure's image or a chart's data file is missing, or a chart names a column its \
        data file does not have. Numbers follow the order of first callout, as journals number \
-       them."
+       them. Resolution is paper.figure-resolution's."
+
+let figure_resolution =
+  Rule.define "paper.figure-resolution" ~severity:Severity.Warning
+    "Every raster figure prints sharp at its width in the column."
+    ~help:
+      "Warns when a raster figure has fewer than 300 pixels per inch at the width it takes in the \
+       column: print shows the pixels. Export it wider, or as SVG."
 
 let writing =
   Rule.define "paper.writing" ~severity:Severity.Warning
@@ -85,9 +99,10 @@ let writing =
     ~help:
       "Warns for abbreviations used before they are defined, statistics not written as APA 7 \
        writes them (an exact p value, no leading zero for values that cannot exceed 1, confidence \
-       intervals in brackets), words that grew far more frequent in papers since chatbots wrote \
-       them, and sentences in the introduction and discussion that make a claim with no citation. \
-       Hedging that states real uncertainty stays."
+       intervals in brackets), the tells of generated text every deliverable's prose is read for \
+       (stock phrases, words that grew far more frequent in papers since chatbots wrote them, \
+       constructions repeated), and sentences in the introduction and discussion that make a claim \
+       with no citation. Hedging that states real uncertainty stays."
 
 let layout =
   Rule.define "paper.layout" ~severity:Severity.Warning

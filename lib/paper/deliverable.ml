@@ -389,7 +389,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                   let dpi = float_of_int p.px /. inches in
                   if dpi < 300. then
                     add
-                      (Rule.at R.figures ~severity:Severity.Warning paper_file ~line:b.line
+                      (Rule.at R.figure_resolution paper_file ~line:b.line
                          (Printf.sprintf
                             "%s prints at %.0f dpi: %d pixels across %.1f cm of the column."
                             (Text.quote src) dpi p.px (inches *. 2.54))

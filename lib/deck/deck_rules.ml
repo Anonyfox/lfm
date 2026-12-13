@@ -79,10 +79,12 @@ let content =
     "The notes carry the talk, quizzes ask clearly, sample content reads as real."
     ~help:
       "Warns for lorem ipsum, John Doe and other filler, long runs of capitals, emoji, game-show \
-       brand names, a question with more than six answers, and a translated deck whose slides \
-       differ from the first language's in count or layout. A deck with planned minutes also warns \
-       for slides without speaker notes and for notes that carry less than a fifth of its time at \
-       130 words a minute: a deck bought to present is bought for what the presenter says."
+       brand names, the tells of generated text every deliverable's prose is read for (stock \
+       phrases, words that mark it, constructions repeated, claims of what studies show without a \
+       source), a question with more than six answers, and a translated deck whose slides differ \
+       from the first language's in count or layout. A deck with planned minutes also warns for \
+       slides without speaker notes and for notes that carry less than a fifth of its time at 130 \
+       words a minute: a deck bought to present is bought for what the presenter says."
 
 let layout =
   Rule.define "deck.layout" ~severity:Severity.Warning

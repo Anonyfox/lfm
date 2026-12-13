@@ -87,9 +87,8 @@ val log_ticks : float -> float -> float * float * float list
 *)
 
 val format : ?group:bool -> lang:string -> decimals:int -> float -> string
-(** A number as the language writes it: its decimal mark (the comma in most of Europe), digit groups
-    (a comma from 1,000 in English; a narrow space from 10 000 elsewhere; [’] in Swiss German; none
-    with [~group:false]), and the minus sign U+2212. *)
+(** A number as the language writes it ({!Lfm_base.Numbers.format}: its CLDR group and decimal
+    marks, none with [~group:false]) with a typographic minus (U+2212). *)
 
 type box = {
   n : int;

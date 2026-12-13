@@ -38,13 +38,6 @@ let normalise s =
 let apostrophe c = c = 0x27 || c = 0x2019
 
 (* Whether the code point at byte [i] is a word character: ASCII without decoding. *)
-let is_word_at s i =
-  let c = s.[i] in
-  match c with
-  | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true
-  | c when Char.code c < 0x80 -> false
-  | _ -> Utf8.word (Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s i)))
-
 let fold_words f init s =
   let n = String.length s in
   let rec go acc start i =
@@ -54,13 +47,13 @@ let fold_words f init s =
       let w, l =
         match c with
         | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> (true, 1)
-        | '\'' -> (start >= 0 && i + 1 < n && is_word_at s (i + 1), 1)
+        | '\'' -> (start >= 0 && i + 1 < n && Utf8.word_at s (i + 1), 1)
         | c when Char.code c < 0x80 -> (false, 1)
         | _ ->
             let d = String.get_utf_8_uchar s i in
             let l = Uchar.utf_decode_length d in
             let c = Uchar.to_int (Uchar.utf_decode_uchar d) in
-            (Utf8.word c || (apostrophe c && start >= 0 && i + l < n && is_word_at s (i + l)), l)
+            (Utf8.word c || (apostrophe c && start >= 0 && i + l < n && Utf8.word_at s (i + l)), l)
       in
       if w then go acc (if start < 0 then i else start) (i + l)
       else if start >= 0 then go (f acc start i) (-1) (i + l)
@@ -77,10 +70,7 @@ let ender c = c = 0x2e || c = 0x21 || c = 0x3f || c = 0x2026
 
 (* Closing quotes and brackets after a sentence's end: straight and curly double quotes, ’ » ) ],
    and the German “ ‘ ›. *)
-let closer c =
-  c = 0x22 || c = 0x29 || c = 0x5d || c = 0xbb || c = 0x201d || c = 0x2019 || c = 0x201c
-  || c = 0x2018 || c = 0x203a
-
+let closer c = c = 0x29 || c = 0x5d || Utf8.quote_mark c || Utf8.single_quote c
 let space c = c = 0x20 || c = 0x09 || c = 0x0d || c = 0xa0 || c = 0x2009 || c = 0x202f || c = 0x200a
 
 (* Abbreviations that end in a full stop and never end a sentence, lowercased, without the stop.
@@ -139,11 +129,39 @@ let always =
     "dh";
     "sig";
     "núm";
+    "al";
+    "gl";
+    "resp";
   ]
 
-(* Abbreviations before a number only: "No. 5", "S. 12", "Abs. 2". *)
+(* Abbreviations before a number or a parenthesis only: "No. 5", "S. 12", "Abs. 2", papers'
+   "Fig. 3", "Eq. (2)", "Tab. 1", "Sec. 4". *)
 let before_number =
-  [ "no"; "nr"; "vol"; "fig"; "p"; "pp"; "s"; "art"; "abs"; "ziff"; "bd"; "tel"; "kap"; "pág"; "n" ]
+  [
+    "no";
+    "nr";
+    "vol";
+    "fig";
+    "figs";
+    "eq";
+    "eqs";
+    "tab";
+    "sec";
+    "sect";
+    "ch";
+    "chap";
+    "p";
+    "pp";
+    "s";
+    "art";
+    "abs";
+    "ziff";
+    "bd";
+    "tel";
+    "kap";
+    "pág";
+    "n";
+  ]
 
 let table l =
   let t = Hashtbl.create 64 in
@@ -223,7 +241,7 @@ let continues ~lang s a b next =
      let tok = token_before s a in
      let initial = Utf8.length tok = 1 && Utf8.word (cp tok 0) && not (all_digits tok) in
      Hashtbl.mem abbreviations tok
-     || (Hashtbl.mem numbered tok && c >= 0x30 && c <= 0x39)
+     || (Hashtbl.mem numbered tok && ((c >= 0x30 && c <= 0x39) || c = 0x28))
      || (initial && Utf8.word c && (not (is_lower c)) && Utf8.length tok = 1)
      || lang = "de" && all_digits tok
         && String.length tok <= 2
@@ -232,6 +250,7 @@ let continues ~lang s a b next =
         List.mem w months_de || Utf8.word c
 
 let sentences ?(lang = "") s =
+  let lang = Lang_tag.primary lang in
   let n = String.length s in
   let out = ref [] in
   let emit a b =
@@ -354,3 +373,8 @@ let%test "German days and ordinals before a word stay inside the sentence" =
       "Am 24. Dezember kam sie."; "Das 3. Kapitel fehlt."; "Er wurde 1979 geboren."; "Dann ging er.";
     ]
   && sentence_texts ~lang:"en" "She was 24. Then she left." = [ "She was 24."; "Then she left." ]
+
+let%test "papers' abbreviations do not end a sentence; the same words do where a sentence ends" =
+  sentence_texts "Smith et al. (2020) found it. See Fig. 3 and Eq. (2). Tab. 1 lists them."
+  = [ "Smith et al. (2020) found it."; "See Fig. 3 and Eq. (2)."; "Tab. 1 lists them." ]
+  && sentence_texts "Open a new tab. Then type." = [ "Open a new tab."; "Then type." ]

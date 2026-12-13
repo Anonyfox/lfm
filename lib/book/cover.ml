@@ -41,7 +41,7 @@ let front (tw, th) = (tw +. bleed, th +. (2. *. bleed))
 let dpi (pw, ph) (iw, ih) = int_of_float (Float.min (float_of_int pw /. iw) (float_of_int ph /. ih))
 
 let check ~shown ~trim ~paperback found =
-  let at msg ?severity fix = Rule.at Book_rules.cover ?severity shown ~line:1 msg ~fix in
+  let at ?(rule = Book_rules.cover) msg fix = Rule.at rule shown ~line:1 msg ~fix in
   match found with
   | None ->
       [
@@ -62,7 +62,7 @@ let check ~shown ~trim ~paperback found =
           ]
         else if w < fst ideal || h < snd ideal then
           [
-            at ~severity:Severity.Warning
+            at ~rule:Book_rules.cover_quality
               (Printf.sprintf "The cover %s is %d by %d pixels; stores show %d by %d sharp." name w
                  h (fst ideal) (snd ideal))
               (Printf.sprintf "Shoot it again at %d by %d." (fst ideal) (snd ideal));
@@ -73,7 +73,7 @@ let check ~shown ~trim ~paperback found =
       let shape =
         if ratio < 1.45 || ratio > 1.75 then
           [
-            at ~severity:Severity.Warning
+            at ~rule:Book_rules.cover_quality
               (Printf.sprintf "The cover %s is %.2f times as high as wide; stores expect 1.6." name
                  ratio)
               "Make it 1600 by 2560 pixels: stores crop or pad any other shape.";
@@ -88,7 +88,7 @@ let check ~shown ~trim ~paperback found =
           if d >= 300 then []
           else
             [
-              at ~severity:Severity.Warning
+              at ~rule:Book_rules.cover_quality
                 (Printf.sprintf "On the paperback the cover prints at %d dpi; print needs 300." d)
                 (Printf.sprintf "Shoot it at %.0f by %.0f pixels or more."
                    (Float.ceil (fst need *. 300.))
@@ -198,6 +198,22 @@ let%test "spine widths follow KDP's white paper and Lulu's formula" =
 let%test "a print cover needs 300 dpi over the front panel with its bleed" =
   dpi (1600, 2560) (front (inches (360., 576.))) = 310
   && dpi (1600, 2560) (front (inches (432., 648.))) < 300
+
+let%test
+    "too small to sell is book.cover's error; soft or off-shape is book.cover-quality's warning" =
+  let rules ?(paperback = false) w h =
+    List.map
+      (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule)
+      (check ~shown:"images" ~trim:(432., 648.) ~paperback
+         (Some
+            ( "cover.png",
+              Ok { Img.format = Img.Png; width = w; height = h; animated = false; cmyk = false } )))
+  in
+  rules 800 1280 = [ "book.cover" ]
+  && rules 1200 1920 = [ "book.cover-quality" ]
+  && rules 1600 1600 = [ "book.cover-quality"; "book.cover-quality" ]
+  && rules 1600 2560 = []
+  && rules ~paperback:true 1600 2560 = [ "book.cover-quality" ]
 
 let%test "back cover text keeps its paragraphs" =
   paragraphs "One line\nand more.\n\n\nTwo." = [ "One line and more."; "Two." ]

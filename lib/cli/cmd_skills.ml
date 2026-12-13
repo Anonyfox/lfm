@@ -27,7 +27,7 @@ let refusal ~sandbox label e =
   let read = "Read each skill with lfm skills <topic>: the same text." in
   match (denied, sandbox) with
   | true, Some harness ->
-      Rule.report Cli_rules.skills_install ~severity:Severity.Warning
+      Rule.report Cli_rules.skills_sandbox
         (Printf.sprintf
            "%s's sandbox keeps %s read-only (%s), and the folders %s loads skills from are all \
             outside what it may write: nothing was installed."
@@ -326,12 +326,16 @@ let%test
       && (match r.findings with
         | [ d ] ->
             d.severity = Severity.Warning
+            && Rule_id.to_string d.rule = "skills.sandbox"
             && Text.contains d.message "Codex's sandbox keeps ~/.agents/skills read-only"
             && Text.contains d.fix "lfm skills <topic>"
             && Text.contains d.fix "outside the sandbox"
         | _ -> false)
       && (match plain.findings with
-        | [ d ] -> d.severity = Severity.Error && Text.contains d.message "cannot be written here"
+        | [ d ] ->
+            d.severity = Severity.Error
+            && Rule_id.to_string d.rule = "skills.install"
+            && Text.contains d.message "cannot be written here"
         | _ -> false)
       && Sys.readdir home = [||])
 

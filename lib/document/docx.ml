@@ -742,12 +742,7 @@ let numbering w =
 (* ── Settings and fonts ── *)
 
 let separators lang =
-  let base =
-    match String.index_opt lang '-' with
-    | Some i -> String.lowercase_ascii (String.sub lang 0 i)
-    | None -> String.lowercase_ascii lang
-  in
-  match base with
+  match Lfm_base.Lang_tag.primary lang with
   | "de" | "fr" | "es" | "it" | "pt" | "nl" | "da" | "nb" | "sv" | "fi" | "pl" | "cs" | "ru" | "tr"
     ->
       (",", ";")

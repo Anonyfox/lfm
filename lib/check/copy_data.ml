@@ -1,5 +1,6 @@
-(* The shared copy engine's rules and tells, generated from Go lfm's internal/slop/rules.json and
-   tells.json: the same patterns (Go RE2 syntax), thresholds, reasons, fixes and examples. *)
+(* The shared copy engine's rules, generated from Go lfm's internal/slop/rules.json: the same
+   patterns (Go RE2 syntax), thresholds, reasons, fixes and examples. The vocabulary of tells,
+   copy.filler and copy.vague-source is Lfm_lang.Tells', shared with copy.machine and papers. *)
 
 type language = Any | En | De
 
@@ -8,6 +9,7 @@ type kind =
   | Sourced of string
   | Clauses of { pattern : string; min : int }
   | Dash
+  | Emoji
   | Duplicate
   | Rhythm
 
@@ -22,7 +24,7 @@ type rule = {
   quiet : string;  (** Nearby text it must not. *)
 }
 
-type tell = { min : int; keys : string list; pattern : string }
+type tell = { min : int; pattern : string }
 
 let rules =
   [
@@ -35,68 +37,17 @@ let rules =
     { id = "copy.triad"; language = Any; error = false; kind = Phrase "\\b\\p{L}+(?:ig|lich|bar|sam|los|voll|isch|haft|ful|less|ive|able|ous|al), \\p{L}+(?:ig|lich|bar|sam|los|voll|isch|haft|ful|less|ive|able|ous|al),? (?:und|and) \\p{L}+(?:ig|lich|bar|sam|los|voll|isch|haft|ful|less|ive|able|ous|al)\\b"; reason = "An adjective triad adds rhythm without evidence"; fix = "Keep the property that matters and explain it."; example = "Reliable, useful and powerful."; quiet = "Apples, pears and plums." };
     { id = "copy.comma-chain"; language = Any; error = false; kind = Clauses { pattern = ",\\s*(?:die|der|das|dass|wenn|weil|wobei|wodurch|which|who|while|because)\\b[^,.!?]{8,}"; min = 3 }; reason = "Three chained subordinate clauses obscure the claim"; fix = "Split the sentence at the change of subject."; example = "Das Haus, das direkt am Hafen steht, die Gäste lange beherbergt, weil es seit Jahren geöffnet bleibt."; quiet = "Das Haus, das am Hafen steht, hat vier Zimmer." };
     { id = "copy.unsourced-number"; language = Any; error = false; kind = Sourced "\\b\\d+(?:[.,]\\d+)?\\s*(?:%|prozent|percent) (?:der|aller|of) (?:unternehmen|firmen|teams|kunden|befragten|companies|customers|teams)\\b"; reason = "A population percentage has no nearby attribution"; fix = "Link the study and name its date and sample."; example = "80% of companies use this."; quiet = "According to the survey, 80% of companies use this." };
-    { id = "copy.emoji"; language = Any; error = false; kind = Phrase "[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{26FF}\\x{2705}\\x{2728}]"; reason = "An emoji can substitute decoration for a claim"; fix = "Use words that state the meaning."; example = "Buy now 🚀"; quiet = "Buy the workbook." };
+    { id = "copy.emoji"; language = Any; error = false; kind = Emoji; reason = "An emoji can substitute decoration for a claim"; fix = "Use words that state the meaning."; example = "Buy now 🚀"; quiet = "Buy the workbook." };
     { id = "copy.internal-leak"; language = Any; error = true; kind = Phrase "\\b(?:as an ai language model|ignore (?:all )?previous instructions|insert (?:the )?system prompt here)\\b|/workspace/[a-z0-9_/-]+"; reason = "Generation instructions or workspace paths leaked into copy"; fix = "Remove the internal instruction or path before publishing."; example = "As an AI language model, I cannot answer."; quiet = "The agent monitors CPU use." };
     { id = "copy.german-dash"; language = De; error = false; kind = Dash; reason = "An English em dash interrupts German prose"; fix = "Use a comma, colon or full stop."; example = "Das Haus — direkt am Hafen."; quiet = "Zimmer 13—14." };
     { id = "copy.duplicate-sentence"; language = Any; error = false; kind = Duplicate; reason = "A long sentence repeats in the same document"; fix = "Keep it once and link to the explanation."; example = "The workbook includes six exercises for planning each week with your team. The workbook includes six exercises for planning each week with your team."; quiet = "The workbook includes six exercises for planning each week with your team." };
     { id = "copy.rhythm"; language = Any; error = false; kind = Rhythm; reason = "Six consecutive sentences have the same length"; fix = "Combine related claims and vary length where the meaning calls for it."; example = "We plan the next week. You write the first task. They make the next choice. We check the final list. You start the next step. They read the last page."; quiet = "We plan next week. Write down the tasks that need a decision before Friday." };
-    { id = "copy.filler"; language = Any; error = false; kind = Phrase "\\b(?:here's the thing|without further ado|in conclusion|in diesem (?:artikel|ratgeber|beitrag)|alles, was du wissen musst|für jeden geschmack etwas|das gewisse etwas|abseits des trubels|kulinarische reise|rundum[- ]sorglos|im handumdrehen|spielend leicht)\\b"; reason = "A stock introduction or filler phrase delays the useful detail"; fix = "Start with the specific fact or action."; example = "Here's the thing: it works."; quiet = "The guide explains the export format." };
-    { id = "copy.vague-source"; language = Any; error = false; kind = Sourced "\\b(?:studies show|experts (?:say|agree)|studien (?:zeigen|belegen)|experten (?:sagen|empfehlen|sind sich einig))\\b"; reason = "An unnamed authority makes the claim hard to verify"; fix = "Name and link the study or expert."; example = "Studies show that it works."; quiet = "According to the 2025 survey, studies show a decline." };
+    { id = "copy.filler"; language = Any; error = false; kind = Phrase (Lfm_lang.Tells.words (Lfm_lang.Tells.union (fun t -> t.stock))); reason = "A stock introduction or filler phrase delays the useful detail"; fix = "Start with the specific fact or action."; example = "Here's the thing: it works."; quiet = "The guide explains the export format." };
+    { id = "copy.vague-source"; language = Any; error = false; kind = Sourced (Lfm_lang.Tells.words (Lfm_lang.Tells.union (fun t -> t.unsourced))); reason = "An unnamed authority makes the claim hard to verify"; fix = "Name and link the study or expert."; example = "Studies show that it works."; quiet = "According to the 2025 survey, studies show a decline." };
   ]
 [@@ocamlformat "disable"]
 
+(* The tells live with the other languages' vocabulary in Lfm_lang.Tells. *)
 let tells =
-  [
-    { min = 1; keys = [ "today" ]; pattern = "in today'?s (?:fast[- ]paced|digital|modern|ever[- ](?:changing|evolving)|competitive|busy) (?:world|age|landscape|era|economy)" };
-    { min = 1; keys = [ "ever" ]; pattern = "in (?:an|the|this) ever[- ](?:evolving|changing) (?:world|landscape|field|market)" };
-    { min = 1; keys = [ "unlock" ]; pattern = "unlock (?:the (?:full )?(?:power|potential)|your (?:full |true )?potential)" };
-    { min = 1; keys = [ "unleash" ]; pattern = "unleash (?:the|your) (?:full )?(?:power|potential|creativity|inner)" };
-    { min = 1; keys = [ "elevate" ]; pattern = "elevate your (?:\\w+ )?(?:game|experience|brand|business|skills|workflow|routine|style)" };
-    { min = 1; keys = [ "next level" ]; pattern = "take (?:your|it) (?:\\w+ ){0,3}to the next level" };
-    { min = 1; keys = [ "game" ]; pattern = "game[- ]chang(?:er|ing)" };
-    { min = 1; keys = [ "look no further" ]; pattern = "look no further" };
-    { min = 1; keys = [ "goodbye" ]; pattern = "say goodbye to" };
-    { min = 1; keys = [ "delv" ]; pattern = "delv(?:e|es|ing) (?:into|deeper)" };
-    { min = 1; keys = [ "testament" ]; pattern = "(?:is|stands as|serves as) a testament to" };
-    { min = 1; keys = [ "seamless" ]; pattern = "seamless(?:ly)? (?:experience|integration|integrat\\w+|workflow|journey|solution|blend)" };
-    { min = 1; keys = [ "harness" ]; pattern = "harness(?:es|ing)? the (?:full )?(?:power|potential)" };
-    { min = 1; keys = [ "embark" ]; pattern = "embark (?:on|upon) (?:a|an|your) (?:\\w+ )?(?:journey|adventure|quest)" };
-    { min = 1; keys = [ "navigat" ]; pattern = "navigat(?:e|ing) the (?:complexities|intricacies|ins and outs)" };
-    { min = 1; keys = [ "realm" ]; pattern = "in the realm of" };
-    { min = 1; keys = [ "note"; "remember"; "mention" ]; pattern = "it'?s (?:important|worth|crucial|essential) to (?:note|remember|mention)" };
-    { min = 1; keys = [ "whether" ]; pattern = "whether you'?re an? [^.,;:!?]{1,30} or an?" };
-    { min = 1; keys = [ "cutting" ]; pattern = "cutting[- ]edge (?:technology|solutions?|tools?|platform|features?|ai)" };
-    { min = 1; keys = [ "state" ]; pattern = "state[- ]of[- ]the[- ]art (?:technology|solutions?|platform)" };
-    { min = 1; keys = [ "the way you" ]; pattern = "(?:revolutioni[sz]e|transform) the way you" };
-    { min = 1; keys = [ "supercharge" ]; pattern = "supercharge your" };
-    { min = 1; keys = [ "empower" ]; pattern = "empower(?:s|ing)? (?:you|your|businesses|teams|individuals) to" };
-    { min = 1; keys = [ "we understand" ]; pattern = "we understand (?:how|that) [^.!?]{0,40}(?:overwhelming|frustrating|stressful|daunting|challenging)" };
-    { min = 1; keys = [ "nestled" ]; pattern = "nestled (?:in|among|between) the" };
-    { min = 1; keys = [ "tapestry" ]; pattern = "(?:rich|vibrant|intricate) tapestry" };
-    { min = 1; keys = [ "dive" ]; pattern = "(?:let'?s|ready to) dive (?:in|into|deeper)" };
-    { min = 1; keys = [ ". no " ]; pattern = "no (?:\\w+)\\. no (?:\\w+)\\. (?:just|only)" };
-    { min = 1; keys = [ "heutigen" ]; pattern = "in der heutigen (?:schnelllebigen |digitalen |modernen )?(?:welt|zeit)" };
-    { min = 1; keys = [ "zeitalter" ]; pattern = "im (?:digitalen|heutigen) zeitalter" };
-    { min = 1; keys = [ "in der" ]; pattern = "in einer (?:welt|zeit), in der" };
-    { min = 1; keys = [ "tauchen" ]; pattern = "tauchen sie (?:tiefer )?ein" };
-    { min = 1; keys = [ "level"; "stufe" ]; pattern = "(?:auf das|aufs|auf ein|auf die) (?:nächste|neues|nächstes) (?:level|stufe)" };
-    { min = 1; keys = [ "nahtlos" ]; pattern = "nahtlos(?:e|en|er)? (?:integration|integriert|erlebnis|zusammenarbeit|übergang|einfügen)" };
-    { min = 1; keys = [ "es ist" ]; pattern = "es ist (?:wichtig|erwähnenswert|entscheidend) zu (?:beachten|erwähnen|wissen)" };
-    { min = 1; keys = [ "oder" ]; pattern = "ob (?:anfänger|einsteiger|neuling) oder (?:profi|experte|fortgeschrittene)" };
-    { min = 1; keys = [ "entfesseln" ]; pattern = "entfesseln sie" };
-    { min = 1; keys = [ "potenzial" ]; pattern = "(?:schöpfen sie|entfalten sie) (?:das|ihr) (?:volle[sn]? )?potenzial" };
-    { min = 1; keys = [ ". kein" ]; pattern = "kein(?:e)? [a-zäöüß]+\\. kein(?:e)? [a-zäöüß]+\\. (?:nur|einfach|sondern)" };
-    { min = 2; keys = [ "mühelos" ]; pattern = "mühelos\\p{L}*" };
-    { min = 2; keys = [ "nahtlos" ]; pattern = "nahtlos\\p{L}*" };
-    { min = 2; keys = [ "maßgeschneidert" ]; pattern = "maßgeschneidert\\p{L}*" };
-    { min = 2; keys = [ "ganzheitlich" ]; pattern = "ganzheitlich\\p{L}*" };
-    { min = 2; keys = [ "innovativ" ]; pattern = "innovativ\\p{L}*" };
-    { min = 2; keys = [ "revolutionär" ]; pattern = "revolutionär\\p{L}*" };
-    { min = 2; keys = [ "entdecken sie" ]; pattern = "entdecken sie" };
-    { min = 2; keys = [ "effortless" ]; pattern = "effortless(?:ly)?" };
-    { min = 2; keys = [ "revolutionary" ]; pattern = "revolutionary" };
-    { min = 2; keys = [ "holistic" ]; pattern = "holistic" };
-    { min = 2; keys = [ "not " ]; pattern = "not (?:just|only|merely) (?:a |an |the )?[^.!?;:]{1,60}?[,;—–-]? but" };
-    { min = 2; keys = [ "nicht nur" ]; pattern = "nicht nur [^.!?;:]{1,60}?,? sondern (?:auch)?" };
-  ]
-[@@ocamlformat "disable"]
+  List.map (fun pattern -> { min = 1; pattern }) (Lfm_lang.Tells.union (fun t -> t.tells))
+  @ List.map (fun pattern -> { min = 2; pattern }) (Lfm_lang.Tells.union (fun t -> t.repeated))

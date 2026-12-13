@@ -30,8 +30,12 @@ val families : t -> string list
 
 (** {1 Colour} *)
 
-val contrast : string -> string -> float
-(** WCAG 2.1 ratio of two hex colours; a malformed one counts as black. *)
+val contrast : string -> string -> float option
+(** WCAG 2.1 ratio of two hex colours; [None] when either is not one ({!unreadable} says so). *)
+
+val unreadable : string -> string -> string
+(** [unreadable what colour]: the message for a colour that is not one, [what] its name in the Look
+    ("The accent"). *)
 
 val tint : string -> float -> string
 (** Mixed with white (share 0 the colour, 1 white) as [#RRGGBB]; not six hex digits: [#FFFFFF]. *)
@@ -46,7 +50,8 @@ val half : float -> float
 (** Rounded to half points, as Word and PowerPoint store sizes. *)
 
 val color_problems : t -> string list
-(** Ink 7:1 on white, muted and accent 4.5:1 on white, ink 7:1 on the tint: Go's four messages. *)
+(** Ink 7:1 on white, muted and accent 4.5:1 on white, ink 7:1 on the tint: Go's four messages; a
+    colour that is not one is a problem of its own. *)
 
 val design_hint : string
 (** The fix every theme problem shares. *)

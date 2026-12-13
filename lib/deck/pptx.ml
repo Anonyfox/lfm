@@ -65,11 +65,7 @@ let layout_index l =
 (* ── Wording ── *)
 
 let answer_label lang =
-  let base =
-    String.lowercase_ascii
-      (match String.index_opt lang '-' with Some i -> String.sub lang 0 i | None -> lang)
-  in
-  match base with
+  match Lfm_base.Lang_tag.primary lang with
   | "de" -> "Antwort"
   | "fr" -> "Réponse"
   | "es" -> "Respuesta"

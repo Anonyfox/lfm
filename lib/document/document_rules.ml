@@ -73,7 +73,9 @@ let content =
   Rule.define "document.content" ~severity:Severity.Warning
     "Sample content reads as real and marks what the buyer replaces."
     ~help:
-      "Warns for lorem ipsum, John Doe, Acme and other filler, long runs of capitals, emoji, and \
+      "Warns for lorem ipsum, John Doe, Acme and other filler, long runs of capitals, emoji, the \
+       tells of generated text every deliverable's prose is read for (stock phrases, words that \
+       mark it, constructions repeated, claims of what studies show without a source), and \
        documents without fields (==…==) for the buyer to replace. Buyers judge a template by its \
        sample content: it should read like the real thing, with every field to change highlighted."
 

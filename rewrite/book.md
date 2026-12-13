@@ -170,12 +170,15 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
     runaway plans.
   - Quoted dialogue in a row.
 - `book.evidence`: research IDs cited exist. In nonfiction every Canon fact has a source.
+- `book.author` (warning): a book with a listing names its author; the owner decides it.
 
 ### 5.2 Each chapter
 - `book.chapter`:
   - its title;
-  - its length within the row's target ± tolerance, both sides;
-  - the names in On stage appear.
+  - its length within the row's target ± tolerance, both sides.
+- `book.chapter-cast` (warning): the names in On stage appear.
+- `book.reader` also warns for the tells of generated text every deliverable's prose is read for
+  (`Lfm_lang.Tells`): stock phrases, words that mark it, constructions repeated.
 - `book.canon`: a capitalised word used mid-sentence three times or more in the book. It must not be in
   Cast, Canon or the ledger, and must not be a common word in any form (listed, an inflection of a
   listed word, or a compound ending in one).
@@ -291,8 +294,9 @@ matters of public interest under no human editorial responsibility, not books. F
 print.
 
 The cover is `images/cover.jpg` or `.png`, designed as a page and shot with `lfm tools shot`.
-`book.cover` errs, once a finished book has a listing, without one or under 1000×1600 pixels, and
-warns under 1600×2560, off the 1:1.6 shape, or under 300 dpi on the paperback's front panel. The
+`book.cover` errs, once a finished book has a listing, without one or under 1000×1600 pixels;
+`book.cover-quality` warns under 1600×2560, off the 1:1.6 shape, or under 300 dpi on the paperback's
+front panel. The
 store package gets `cover.jpg` (the source when it already is an RGB JPEG under 5 MB) and, for KDP
 and Lulu, a one-piece cover per spine formula (KDP white paper: 0.002252 in a page; Lulu: pages/444
 + 0.06 in): back with the listing's optional `Back cover` text and room for the printer's barcode,

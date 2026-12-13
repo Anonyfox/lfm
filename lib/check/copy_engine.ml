@@ -72,11 +72,7 @@ let dashes s =
 (* ── Language ── *)
 
 let language explicit text =
-  if String.trim explicit <> "" then
-    String.lowercase_ascii
-      (List.hd
-         (String.split_on_char '-'
-            (String.map (function '_' -> '-' | c -> c) (String.trim explicit))))
+  if String.trim explicit <> "" then Lfm_base.Lang_tag.primary explicit
   else
     match Lfm_lang.Detect.language text with
     | Some l -> l
@@ -96,14 +92,13 @@ let language explicit text =
 
 (* ── Patterns ── *)
 
-let source_pattern =
-  {|quelle|laut |nach angaben|studie von|studie:|(?:report|bericht) [0-9]{4} (?:von|by) |umfrage von|umfrage:|source|according to|https?://|\[[0-9]+\]|}
+let source_pattern = Lfm_lang.Tells.sources ""
 
 (* Every built-in pattern, in one list: the rules', the tells', the source test. They run folded to
    ASCII on lowercased text (Lfm_lang.Fold), so they are lowercase and case-sensitive. *)
 let pattern_of_kind : Copy_data.kind -> string option = function
   | Phrase p | Sourced p | Clauses { pattern = p; _ } -> Some p
-  | Dash | Duplicate | Rhythm -> None
+  | Dash | Emoji | Duplicate | Rhythm -> None
 
 let rule_patterns =
   List.filter_map
@@ -203,6 +198,23 @@ let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) lis
                         phrase = "";
                         count = n;
                       }
+              | Emoji ->
+                  let rec each from =
+                    match Utf8.emoji ~from text with
+                    | Some (a, l) ->
+                        if not (overlaps spans (a, a + l)) then
+                          add
+                            {
+                              rule = r.id;
+                              block = i;
+                              text = String.sub text a l;
+                              phrase = "";
+                              count = 1;
+                            };
+                        each (a + l)
+                    | None -> ()
+                  in
+                  each 0
               | (Duplicate | Rhythm) when sentence_blocks.(i) ->
                   List.iter
                     (fun (a, b) ->
@@ -276,8 +288,7 @@ let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) lis
         let count = ref 0 and first = ref 0 and phrase = ref "" in
         Array.iteri
           (fun i text ->
-            (* A tell counts where its pattern matched and one of its keys is in the text. *)
-            if per.(i) <> [] && List.exists (fun key -> Text.contains text key) t.keys then
+            if per.(i) <> [] then
               let spans = allowed allow "copy.tells" text in
               List.iter
                 (fun (a, b) ->

@@ -163,13 +163,14 @@ abstract: >
   the abbreviation in parentheses; report exact statistics with effect sizes and 95% confidence
   intervals in brackets (in APA, p = .03 and p < .001, no leading zero on p and r); cite every claim
   of what research shows; let the discussion interpret, not repeat the results; name the limits.
-- lfm warns on the words chatbots made frequent in papers; say plainly what the work does.
+- lfm warns on the words chatbots made frequent in papers and on stock phrases of generated text;
+  say plainly what the work does.
 
 ## Phase 5: compile until it reports nothing
 
 Run `lfm compile` after every change. `paper.source`, `paper.references`, `paper.fonts`,
-`paper.structure` and `paper.figures` are errors and ship nothing; clear every `paper.writing`,
-`paper.design`, `paper.layout` and `paper.faces` warning, and every `deliver.meta` error. `lfm dev`
+`paper.structure` and `paper.figures` are errors and ship nothing; clear every `paper.length`,
+`paper.figure-resolution`, `paper.writing`, `paper.design`, `paper.layout` and `paper.faces` warning, and every `deliver.meta` error. `lfm dev`
 shows the web version and the print at `/_dev/`; look at the PDF's pages as a reader would.
 
 ## Phase 6: delivery

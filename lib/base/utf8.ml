@@ -206,6 +206,99 @@ let quote_mark c =
   c = 0x22 || c = 0xab || c = 0xbb || c = 0x201c || c = 0x201d || c = 0x201e || c = 0x2039
   || c = 0x203a
 
+let single_quote c = c = 0x27 || c = 0x2018 || c = 0x2019 || c = 0x201a || c = 0x2039 || c = 0x203a
+
+let word_at s i =
+  i >= 0
+  && i < String.length s
+  &&
+  match s.[i] with
+  | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true
+  | c when Char.code c < 0x80 -> false
+  | _ -> word (fst (decode s i))
+
+let find_word ?(from = 0) s w =
+  let m = String.length w in
+  let rec go k =
+    match if m = 0 then None else Text.find ~from:k s w with
+    | None -> None
+    | Some j ->
+        if (j = 0 || not (word_at s (prev s j))) && not (word_at s (j + m)) then Some j
+        else go (j + 1)
+  in
+  go from
+
+let has_word s w = find_word s w <> None
+
+let%test "whole words, by code point: no match inside café or before an accent" =
+  has_word "the caf\u{E9} opens" "caf\u{E9}"
+  && (not (has_word "the caf\u{E9} opens" "caf"))
+  && (not (has_word "\u{FC}ber" "ber"))
+  && has_word "faq, help" "faq"
+  && (not (has_word "faqs" "faq"))
+  && has_word "(\u{201E}faq\u{201C})" "faq"
+  && find_word ~from:1 "faq faq" "faq" = Some 4
+  && not (has_word "abc" "")
+
+(* Extended_Pictographic from U+2300 on (Unicode 15.1 emoji-data), and the regional indicators. *)
+let pictographs =
+  [| (0x231A, 0x231B); (0x2328, 0x2328); (0x2388, 0x2388); (0x23CF, 0x23CF); (0x23E9, 0x23F3);
+     (0x23F8, 0x23FA); (0x24C2, 0x24C2); (0x25AA, 0x25AB); (0x25B6, 0x25B6); (0x25C0, 0x25C0);
+     (0x25FB, 0x25FE); (0x2600, 0x2605); (0x2607, 0x2612); (0x2614, 0x2685); (0x2690, 0x2705);
+     (0x2708, 0x2712); (0x2714, 0x2714); (0x2716, 0x2716); (0x271D, 0x271D); (0x2721, 0x2721);
+     (0x2728, 0x2728); (0x2733, 0x2734); (0x2744, 0x2744); (0x2747, 0x2747); (0x274C, 0x274C);
+     (0x274E, 0x274E); (0x2753, 0x2755); (0x2757, 0x2757); (0x2763, 0x2767); (0x2795, 0x2797);
+     (0x27A1, 0x27A1); (0x27B0, 0x27B0); (0x27BF, 0x27BF); (0x2934, 0x2935); (0x2B05, 0x2B07);
+     (0x2B1B, 0x2B1C); (0x2B50, 0x2B50); (0x2B55, 0x2B55); (0x3030, 0x3030); (0x303D, 0x303D);
+     (0x3297, 0x3297); (0x3299, 0x3299); (0x1F000, 0x1F0FF); (0x1F10D, 0x1F10F);
+     (0x1F12F, 0x1F12F); (0x1F16C, 0x1F171); (0x1F17E, 0x1F17F); (0x1F18E, 0x1F18E);
+     (0x1F191, 0x1F19A); (0x1F1AD, 0x1F1FF); (0x1F201, 0x1F20F); (0x1F21A, 0x1F21A);
+     (0x1F22F, 0x1F22F); (0x1F232, 0x1F23A); (0x1F23C, 0x1F23F); (0x1F249, 0x1F3FA);
+     (0x1F400, 0x1F53D); (0x1F546, 0x1F64F); (0x1F680, 0x1F6FF); (0x1F774, 0x1F77F);
+     (0x1F7D5, 0x1F7FF); (0x1F80C, 0x1F80F); (0x1F848, 0x1F84F); (0x1F85A, 0x1F85F);
+     (0x1F888, 0x1F88F); (0x1F8AE, 0x1F8FF); (0x1F90C, 0x1F93A); (0x1F93C, 0x1F945);
+     (0x1F947, 0x1FAFF); (0x1FC00, 0x1FFFD) |]
+[@@ocamlformat "disable"]
+
+let pictograph c =
+  c >= 0x231A
+  &&
+  let rec go a b =
+    a < b
+    &&
+    let m = (a + b) / 2 in
+    let lo, hi = pictographs.(m) in
+    if c < lo then go a m else if c > hi then go (m + 1) b else true
+  in
+  go 0 (Array.length pictographs)
+
+let emoji ?(allow = "") ?(from = 0) s =
+  let n = String.length s in
+  let allowed c = c < 0x80 || (allow <> "" && Array.mem c (code_points allow)) in
+  let rec go i =
+    if i >= n then None
+    else
+      let c, l = decode s i in
+      let selector = i + l + 3 <= n && String.sub s (i + l) 3 = "\xef\xb8\x8f" in
+      if pictograph c && not (allowed c) then Some (i, if selector then l + 3 else l)
+      else if selector && c >= 0x100 && not (allowed c) then Some (i, l + 3)
+      else go (i + l)
+  in
+  go from
+
+let%test
+    "emoji: pictographs, flags and symbols shown as emoji; typography and allowed marks are not" =
+  let first ?allow s = Option.map (fun (i, l) -> String.sub s i l) (emoji ?allow s) in
+  first "Launch \u{1F680} now" = Some "\u{1F680}"
+  && first "Made with \u{2665} here" = Some "\u{2665}"
+  && first "\u{1F1E9}\u{1F1EA}" = Some "\u{1F1E9}"
+  && first "go \u{2194}\u{FE0F}" = Some "\u{2194}\u{FE0F}"
+  && first "5 \u{B0}C, \u{A9} 2026, Acme\u{2122}, \u{2116} 4, \u{2192} next, \u{25A0} \u{2022}"
+     = None
+  && first ~allow:"\u{2610}\u{2612}\u{2605}" "\u{2610} yes \u{2612} no \u{2605}" = None
+  && first ~allow:"\u{2605}" "\u{2605} \u{2728}" = Some "\u{2728}"
+  && emoji ~from:5 "\u{1F680} a \u{1F680}" = Some (7, 4)
+
 let%test "decode, prev and code points step by code point; invalid bytes are units" =
   decode "a\xc3\xa9" 1 = (0xe9, 2)
   && decode "\xff" 0 = (0xfffd, 1)

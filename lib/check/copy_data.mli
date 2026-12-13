@@ -11,6 +11,7 @@ type kind =
   | Sourced of string  (** A match in a text that names no source. *)
   | Clauses of { pattern : string; min : int }  (** A sentence with at least [min] matches. *)
   | Dash  (** Em dashes used as breaks. *)
+  | Emoji  (** Every emoji ({!Lfm_base.Utf8.emoji}). *)
   | Duplicate  (** A long sentence said twice. *)
   | Rhythm  (** Six sentences in a row of nearly the same length. *)
 
@@ -25,7 +26,8 @@ type rule = {
   quiet : string;  (** Nearby text it must not. *)
 }
 
-type tell = { min : int; keys : string list; pattern : string }
+type tell = { min : int; pattern : string }
+(** A tell (Lfm_lang.Tells): its pattern, reported from its [min]th use. *)
 
 val rules : rule list
 val tells : tell list

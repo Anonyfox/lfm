@@ -19,10 +19,7 @@ let currencies = List.map fst positive
 let money_format c = Option.map (fun f -> f ^ ";-" ^ f ^ {|;"–"|}) (List.assoc_opt c positive)
 
 let date_format ~language ~currency =
-  let lang =
-    match String.index_opt language '-' with Some i -> String.sub language 0 i | None -> language
-  in
-  match (String.lowercase_ascii lang, currency) with
+  match (Lfm_base.Lang_tag.primary language, currency) with
   | "en", ("USD" | "CAD") -> "m/d/yyyy"
   | ("fr" | "it"), "CHF" -> "dd.mm.yyyy"
   | "fr", "CAD" -> "yyyy-mm-dd"
@@ -45,12 +42,9 @@ let refusals =
   ]
 
 let refusal ~language kind =
-  let lang =
-    match String.index_opt language '-' with Some i -> String.sub language 0 i | None -> language
-  in
   let number, date =
     Option.value ~default:(List.assoc "en" refusals)
-      (List.assoc_opt (String.lowercase_ascii lang) refusals)
+      (List.assoc_opt (Lfm_base.Lang_tag.primary language) refusals)
   in
   match kind with `Number -> number | `Date -> date
 
@@ -85,30 +79,7 @@ let show_date format serial =
 
 (* ── Values as the edition's readers see them: the preview and the listing images ── *)
 
-let base_lang language =
-  String.lowercase_ascii
-    (match String.index_opt language '-' with
-    | Some i -> String.sub language 0 i
-    | None -> language)
-
-(* Digit grouping and the decimal mark of the edition's language, as a spreadsheet app set to it
-   shows them; a Swiss edition groups with an apostrophe. *)
-let marks ~language =
-  let region =
-    match String.index_opt language '-' with
-    | Some i ->
-        String.uppercase_ascii (String.sub language (i + 1) (String.length language - i - 1))
-    | None -> ""
-  in
-  if region = "CH" then ("\xe2\x80\x99", ".")
-  else
-    match base_lang language with
-    | "de" | "es" | "it" | "pt" | "nl" | "da" | "id" | "tr" | "ro" -> (".", ",")
-    | "fr" | "pl" | "cs" | "sv" | "fi" | "nb" | "ru" | "uk" | "sk" -> ("\xc2\xa0", ",")
-    | _ -> (",", ".")
-
 let grouped ~language ~digits f =
-  let group, decimal = marks ~language in
   (* Rounded half away from zero at the 15 digits a value shows, as the apps round: 0.105 is 11 %,
      not the 10 its binary residue 0.10499… would give. *)
   let shown = Float.abs (float_of_string (Printf.sprintf "%.15g" f)) in
@@ -118,19 +89,10 @@ let grouped ~language ~digits f =
     | Some i -> (String.sub s 0 i, String.sub s (i + 1) (String.length s - i - 1))
     | None -> (s, "")
   in
-  let b = Buffer.create 24 in
-  let n = String.length whole in
-  String.iteri
-    (fun i c ->
-      if i > 0 && (n - i) mod 3 = 0 then Buffer.add_string b group;
-      Buffer.add_char b c)
-    whole;
-  if frac <> "" then (
-    Buffer.add_string b decimal;
-    Buffer.add_string b frac);
+  (* The apps group every number from four digits, whatever the language's minimum. *)
+  let body = Lfm_base.Numbers.digits ~minimum:1 ~lang:language whole frac in
   (* A value that rounds to zero shows no sign, as the apps show it. *)
-  if f < 0. && Float.abs f >= 0.5 *. (10. ** -.float_of_int digits) then "-" ^ Buffer.contents b
-  else Buffer.contents b
+  if f < 0. && Float.abs f >= 0.5 *. (10. ** -.float_of_int digits) then "-" ^ body else body
 
 (* The currency symbol and whether it stands before the amount, read from the money format itself:
    [$SYMBOL-tag] and the separator next to it. *)
@@ -165,7 +127,7 @@ let show_general ~language f =
     else if Float.is_integer f && Float.abs f < 1e11 then Printf.sprintf "%.0f" f
     else Printf.sprintf "%.10g" f
   in
-  let _, decimal = marks ~language in
+  let _, decimal = Lfm_base.Numbers.marks language in
   if decimal = "." then s else String.map (fun c -> if c = '.' then decimal.[0] else c) s
 
 let paper = function "USD" | "CAD" -> 1 | _ -> 9

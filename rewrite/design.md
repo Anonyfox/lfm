@@ -2615,6 +2615,14 @@ section headings, proof claims, stock names, hedges. Pages, books, decks and doc
 copy covered only German and English until now. Every entry carries examples that must and must not
 match, run by the tests. Language detection covers the same 8.
 
+Built so far (2026-12-13): the tells of generated text are one vocabulary per language,
+`lib/lang/data/tells/<lang>.txt` read by `Lfm_lang.Tells`: copy.machine's habit counts, the copy
+rules (`copy.filler`, `copy.tells`, `copy.vague-source`), papers' excess vocabulary and unsourced
+claims, and the prose of every Markdown deliverable (`deck.content`, `document.content`,
+`book.reader`, `paper.writing`) read the same entries. Stand-in text is one `Lfm_lang.Placeholder`,
+brand names one `Lfm_lang.Brands`, emoji one `Lfm_base.Utf8.emoji`, number marks one
+`Lfm_base.Numbers` (CLDR), quotation marks and units one `Lfm_lang.Typo`.
+
 ### Severity: teeth by default
 
 - Strong signals are **errors**: the violet gradient, stock accents in use, eyebrows, icon-card grids,

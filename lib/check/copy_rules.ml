@@ -488,9 +488,8 @@ let placeholder_patterns =
   let any l = "(?:" ^ String.concat "|" l ^ ")" in
   let open Lfm_lang.Placeholder in
   [
-    {|\b|} ^ any filler ^ {|\b|};
+    {|\b|} ^ any (phrases ~names:true) ^ {|\b|};
     {|\b|} ^ any unfinished ^ {|\b|};
-    {|\byour (?:headline|tagline|title|text|copy|name|company|product|description|logo) (?:goes )?here\b|};
     {|\[|} ^ any bracketed ^ {|\b[^\]]{0,40}\]|};
   ]
 

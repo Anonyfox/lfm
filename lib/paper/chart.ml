@@ -358,77 +358,9 @@ let log_ticks lo hi =
   let ts = List.map (fun v -> snap v v) ts in
   (List.hd ts, List.nth ts (List.length ts - 1), ts)
 
-let comma_langs =
-  [
-    "de";
-    "fr";
-    "es";
-    "it";
-    "nl";
-    "pt";
-    "pl";
-    "ru";
-    "cs";
-    "sk";
-    "da";
-    "sv";
-    "nb";
-    "nn";
-    "no";
-    "fi";
-    "tr";
-    "el";
-    "hu";
-    "ro";
-    "bg";
-    "hr";
-    "sl";
-    "uk";
-    "id";
-    "lt";
-    "lv";
-    "et";
-    "sr";
-    "ca";
-    "is";
-    "vi";
-  ]
-
-let format ?(group = true) ~lang ~decimals v =
-  let grouping = group in
-  let tag = String.lowercase_ascii lang in
-  let primary = match String.index_opt tag '-' with Some i -> String.sub tag 0 i | None -> tag in
-  let swiss =
-    primary = "de" && (Lfm_base.Text.contains tag "-ch" || Lfm_base.Text.contains tag "-li")
-  in
-  let mark = if swiss || not (List.mem primary comma_langs) then "." else "," in
-  let group, from =
-    if swiss then ("\xe2\x80\x99", 5)
-    else if primary = "en" || not (List.mem primary comma_langs) then (",", 4)
-    else ("\xe2\x80\xaf", 5)
-  in
-  let decimals = max 0 (min 12 decimals) in
-  let s = Printf.sprintf "%.*f" decimals (Float.abs v) in
-  let int_part, frac =
-    match String.index_opt s '.' with
-    | Some i -> (String.sub s 0 i, String.sub s (i + 1) (String.length s - i - 1))
-    | None -> (s, "")
-  in
-  let grouped =
-    let n = String.length int_part in
-    if n < from || not grouping then int_part
-    else
-      let b = Buffer.create (n + 8) in
-      String.iteri
-        (fun i c ->
-          if i > 0 && (n - i) mod 3 = 0 then Buffer.add_string b group;
-          Buffer.add_char b c)
-        int_part;
-      Buffer.contents b
-  in
-  let body = if frac = "" then grouped else grouped ^ mark ^ frac in
-  let zero = String.for_all (fun c -> c = '0' || c = '.') s in
-  if v < 0. && not zero then "\xe2\x88\x92" ^ body else body
+(* A number in a chart: the language's marks, a typographic minus. *)
+let format ?group ~lang ~decimals v =
+  Lfm_base.Numbers.format ?group ~minus:"\u{2212}" ~lang ~decimals v
 
 (* The fewest decimals (to 6) that write every tick exactly. *)
 let decimals_for ts =
@@ -1746,13 +1678,10 @@ let%test "ticks fall on nice values for typical ranges" =
   && log_ticks 3. 4200. = (1., 10000., [ 1.; 10.; 100.; 1000.; 10000. ])
   && log_ticks 0.05 0.8 = (0.01, 1., [ 0.01; 0.02; 0.05; 0.1; 0.2; 0.5; 1. ])
 
-let%test "numbers take the language's decimal mark, digit groups and minus sign" =
+let%test "chart numbers take the language's marks and a typographic minus" =
   format ~lang:"en" ~decimals:1 1234.5 = "1,234.5"
-  && format ~lang:"en" ~decimals:0 999. = "999"
-  && format ~lang:"de" ~decimals:2 (-0.25) = "\xe2\x88\x920,25"
-  && format ~lang:"de" ~decimals:0 1234. = "1234"
-  && format ~lang:"fr-FR" ~decimals:0 12345. = "12\xe2\x80\xaf345"
-  && format ~lang:"de-CH" ~decimals:1 12345.5 = "12\xe2\x80\x99345.5"
+  && format ~lang:"de" ~decimals:2 (-0.25) = "\u{2212}0,25"
+  && format ~lang:"de-CH" ~decimals:1 12345.5 = "12\u{2019}345.5"
   && format ~lang:"en" ~decimals:1 (-0.01) = "0.0"
 
 let%test "box plot statistics on a known sample" =

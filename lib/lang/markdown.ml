@@ -89,7 +89,7 @@ let in_ranges (los, his) cp =
   in
   go 0 (Array.length los)
 
-(* Unicode's So, other symbols: what the sample check reads as an emoji or a pictograph. *)
+(* Unicode's So, other symbols. *)
 let so_pairs =
   [
     (0xa6, 0xa6); (0xa9, 0xa9); (0xae, 0xae); (0xb0, 0xb0); (0x482, 0x482); (0x58d, 0x58e);
@@ -128,8 +128,6 @@ let so_pairs =
     (0x1fb94, 0x1fbca);
   ]
 [@@ocamlformat "disable"]
-
-let so_table = ranges so_pairs
 
 (* The other symbols (Sm, Sc, Sk) above ASCII. *)
 let symbol_table =
@@ -195,8 +193,6 @@ let digit_table =
       (0xff10, 0xff19);
     ]
 [@@ocamlformat "disable"]
-
-let is_so cp = cp >= 0x80 && in_ranges so_table cp
 
 let is_symbol cp =
   if cp < 0x80 then
@@ -385,7 +381,7 @@ let setting key settings = List.find_opt (fun (s : setting) -> s.key = key) sett
 
 (* ── Typography ── *)
 
-type quotes = {
+type quotes = Typo.quotes = {
   ldq : string;
   rdq : string;
   lsq : string;
@@ -398,60 +394,7 @@ type quotes = {
   raq : string;
 }
 
-let quotes lang =
-  let base = match String.index_opt lang '-' with Some i -> String.sub lang 0 i | None -> lang in
-  let q =
-    {
-      ldq = "\u{201C}";
-      rdq = "\u{201D}";
-      lsq = "\u{2018}";
-      rsq = "\u{2019}";
-      apos = "\u{2019}";
-      endash = "\u{2013}";
-      emdash = "\u{2014}";
-      ellipsis = "\u{2026}";
-      laq = "\u{AB}";
-      raq = "\u{BB}";
-    }
-  in
-  match base with
-  | "de" | "cs" | "sk" | "da" ->
-      { q with ldq = "\u{201E}"; rdq = "\u{201C}"; lsq = "\u{201A}"; rsq = "\u{2018}" }
-  (* Narrow no-break spaces inside the guillemets, so a line never breaks inside them. *)
-  | "fr" -> { q with ldq = "\u{AB}\u{202F}"; rdq = "\u{202F}\u{BB}" }
-  | "pl" | "nl" | "hu" | "ro" -> { q with ldq = "\u{201E}"; rdq = "\u{201D}" }
-  | _ -> q
-
 let nbsp = "\u{A0}"
-
-let units =
-  [
-    "\u{20AC}";
-    "%";
-    "\u{2030}";
-    "$";
-    "\u{A3}";
-    "\u{A5}";
-    "kg";
-    "g";
-    "km";
-    "cm";
-    "mm";
-    "m";
-    "ml";
-    "l";
-    "Uhr";
-    "pm";
-    "am";
-    "Std.";
-    "min";
-    "h";
-    "EUR";
-    "USD";
-    "GBP";
-    "CHF";
-  ]
-
 let abbreviations = [ "\u{A7}"; "Nr."; "No."; "S."; "p."; "Abs."; "Art." ]
 
 (* One tie rule: [at s i] is [Some (space, stop)] when a match starts at [i], the space to join at
@@ -500,7 +443,7 @@ let tie_rules =
                 if is_letter c || (c >= 0x30 && c <= 0x39) then None
                 else Some (i + 1, e + cp_len s e)
             else None)
-          units
+          Typo.units
       else None);
     (* (^|[\s(])(\p{L}\.) (\p{L}\.) *)
     (fun s i ->
@@ -2428,7 +2371,7 @@ let parse_with ?notes ?(first_line = 1) ~lang ~directives (src : string array) =
   let problems = ref [] in
   let add line message hint = problems := ({ line; message; hint } : problem) :: !problems in
   let cx =
-    { q = quotes lang; refs = Hashtbl.create 1; add; open_quotes = [| 0; 0 |]; book = false }
+    { q = Typo.quotes lang; refs = Hashtbl.create 1; add; open_quotes = [| 0; 0 |]; book = false }
   in
   let p = { cx; dirs = directives } in
   let n = Array.length src in
@@ -2874,33 +2817,6 @@ module Book = struct
       s;
     Buffer.contents b
 
-  (* Go lfm's book quotation marks: double open and close, single open and close; by the whole
-     tag, else its base, else English. *)
-  let marks =
-    [
-      ("de", ("\u{201E}", "\u{201C}", "\u{201A}", "\u{2018}"));
-      ("de-ch", ("\u{AB}", "\u{BB}", "\u{2039}", "\u{203A}"));
-      ("fr", ("\u{AB}\u{A0}", "\u{A0}\u{BB}", "\u{2039}\u{A0}", "\u{A0}\u{203A}"));
-      ("es", ("\u{AB}", "\u{BB}", "\u{201C}", "\u{201D}"));
-      ("it", ("\u{AB}", "\u{BB}", "\u{201C}", "\u{201D}"));
-      ("pl", ("\u{201E}", "\u{201D}", "\u{201A}", "\u{2019}"));
-      ("cs", ("\u{201E}", "\u{201C}", "\u{201A}", "\u{2018}"));
-      ("sv", ("\u{201D}", "\u{201D}", "\u{2019}", "\u{2019}"));
-      ("da", ("\u{BB}", "\u{AB}", "\u{203A}", "\u{2039}"));
-    ]
-
-  let quotes lang =
-    let lang = String.lowercase_ascii lang in
-    let base =
-      match String.index_opt lang '-' with Some i -> String.sub lang 0 i | None -> lang
-    in
-    let q = quotes "en" in
-    match
-      match List.assoc_opt lang marks with Some _ as m -> m | None -> List.assoc_opt base marks
-    with
-    | Some (ldq, rdq, lsq, rsq) -> { q with ldq; rdq; lsq; rsq }
-    | None -> q
-
   (* HTML comments as the newlines they span, so every line keeps its number; an unclosed one
      runs to the end. *)
   let uncommented source =
@@ -2986,7 +2902,7 @@ module Book = struct
     let refs = Hashtbl.create 4 in
     let doc = parse_chunk ~book:true (lines (uncommented source)) 1 refs in
     let cx =
-      { q = quotes lang; refs; add = (fun _ _ _ -> ()); open_quotes = [| 0; 0 |]; book = true }
+      { q = Typo.quotes lang; refs; add = (fun _ _ _ -> ()); open_quotes = [| 0; 0 |]; book = true }
     in
     let acc =
       {
@@ -4114,7 +4030,7 @@ module Paper = struct
         segs
     in
     let icx =
-      { q = Book.quotes lang; refs; add = (fun _ _ _ -> ()); open_quotes = [| 0; 0 |]; book = true }
+      { q = Typo.quotes lang; refs; add = (fun _ _ _ -> ()); open_quotes = [| 0; 0 |]; book = true }
     in
     let p = { icx; padd = add } in
     let defs = ref [] in
@@ -4182,164 +4098,6 @@ module Paper = struct
            | Cite _ | Ref _ | Note _ -> "")
          l)
 end
-
-(* ── Sample text ── *)
-
-type issue = { message : string; hint : string }
-
-let fillers =
-  [
-    "lorem ipsum";
-    "dolor sit amet";
-    "john doe";
-    "jane doe";
-    "acme";
-    "123 main st";
-    "your name here";
-    "company name";
-    "test@test";
-    "foo bar";
-  ]
-
-(* RE2's \w. *)
-let word_byte c = ascii_alnum c || c = '_'
-
-let filler s =
-  let n = String.length s in
-  let rec at i =
-    if i >= n then None
-    else if i > 0 && word_byte s.[i - 1] then at (i + 1)
-    else
-      match
-        List.find_opt
-          (fun f ->
-            let e = i + String.length f in
-            Text.at_ci s i f && (e >= n || not (word_byte s.[e])))
-          fillers
-      with
-      | Some f -> Some (String.sub s i (String.length f))
-      | None -> at (i + 1)
-  in
-  at 0
-
-(* \b[A-ZÄÖÜ]{3,}(?:\s+[A-ZÄÖÜ]{2,}){4,}\b, with RE2's ASCII word boundaries. *)
-let shouts s =
-  let n = String.length s in
-  let cap i =
-    if i >= n then 0
-    else if s.[i] >= 'A' && s.[i] <= 'Z' then 1
-    else if Text.at s i "\u{C4}" || Text.at s i "\u{D6}" || Text.at s i "\u{DC}" then 2
-    else 0
-  in
-  let boundary i =
-    let w j = j >= 0 && j < n && word_byte s.[j] in
-    w (i - 1) <> w i
-  in
-  (* Runs of capitals: start, the byte offsets of their characters and the end. *)
-  let runs = ref [] in
-  let i = ref 0 in
-  while !i < n do
-    if cap !i > 0 then begin
-      let st = !i in
-      let pos = ref [] in
-      while cap !i > 0 do
-        pos := !i :: !pos;
-        i := !i + cap !i
-      done;
-      runs := (st, Array.of_list (List.rev !pos), !i) :: !runs
-    end
-    else incr i
-  done;
-  let runs = Array.of_list (List.rev !runs) in
-  let m = Array.length runs in
-  let len k =
-    let _, p, _ = runs.(k) in
-    Array.length p
-  in
-  (* Whether only \s separates run k from run k+1. *)
-  let joined k =
-    k + 1 < m
-    &&
-    let _, _, e = runs.(k) and st, _, _ = runs.(k + 1) in
-    st > e
-    &&
-    let ok = ref true in
-    for j = e to st - 1 do
-      if not (re_space s.[j]) then ok := false
-    done;
-    !ok
-  in
-  let has_start k =
-    let _, p, _ = runs.(k) in
-    let c = Array.length p in
-    let r = ref false in
-    for x = 0 to c - 3 do
-      if boundary p.(x) then r := true
-    done;
-    !r
-  in
-  let has_end k =
-    let _, p, e = runs.(k) in
-    let c = Array.length p in
-    let r = ref false in
-    for x = 2 to c do
-      let at = if x = c then e else p.(x) in
-      if boundary at then r := true
-    done;
-    !r
-  in
-  (* last.(k): the furthest run a match continuing at run k can end in, or -1. *)
-  let last = Array.make (m + 1) (-1) in
-  for k = m - 1 downto 0 do
-    last.(k) <-
-      (if len k >= 2 && joined k && last.(k + 1) >= 0 then last.(k + 1)
-       else if has_end k then k
-       else -1)
-  done;
-  let found = ref false in
-  for k = 0 to m - 1 do
-    if has_start k && joined k && last.(k + 1) >= k + 4 then found := true
-  done;
-  !found
-
-let sample ~marks s =
-  let out = ref [] in
-  (match filler s with
-  | Some m ->
-      out :=
-        {
-          message = Printf.sprintf "%s reads as filler." (go_quote m);
-          hint =
-            "Write sample content a real buyer would have: real-sounding names, places and numbers \
-             they replace with their own.";
-        }
-        :: !out
-  | None -> ());
-  if shouts s then
-    out :=
-      {
-        message = "A long run of capitals shouts.";
-        hint = "Write it in sentence case; the theme sets headings apart.";
-      }
-      :: !out;
-  let allowed = Array.to_list (Utf8.code_points marks) in
-  let n = String.length s in
-  let rec emoji i =
-    if i < n then
-      let cp, l = Utf8.decode s i in
-      (* Pictographs and emoji live from the miscellaneous technical block on; the other symbols
-         below it are typography a template needs: ° for temperatures, №, ©, ®, ™. *)
-      if is_so cp && cp >= 0x2300 && not (List.mem cp allowed) then
-        out :=
-          {
-            message = Printf.sprintf "'%s' is an emoji or symbol." (String.sub s i l);
-            hint = "Leave pictographs out; a template reads as made by hand without them.";
-          }
-          :: !out
-      else emoji (i + l)
-  in
-  emoji 0;
-  List.rev !out
 
 (* ── Tests (Go lfm's markup tests, ported) ── *)
 
@@ -4704,8 +4462,10 @@ let%test "quotes, dashes and ellipses follow the language" =
       ("en-GB", "“Hi” ‘you’ it’s – … —");
       ("de", "„Hi“ ‚you‘ it’s – … —");
       ("de-AT", "„Hi“ ‚you‘ it’s – … —");
-      ("fr", "«\u{202F}Hi\u{202F}» ‘you’ it’s – … —");
-      ("pl", "„Hi” ‘you’ it’s – … —");
+      ("fr", "«\u{202F}Hi\u{202F}» ‹\u{202F}you\u{202F}› it’s – … —");
+      ("pl", "„Hi” ‚you’ it’s – … —");
+      ("es", "«Hi» “you” it’s – … —");
+      ("de-CH", "«Hi» ‹you› it’s – … —");
       ("", "“Hi” ‘you’ it’s – … —");
     ]
 
@@ -4755,34 +4515,6 @@ let%test "html escapes text and links and nests the looks" =
 
 let%test "plain joins runs with line breaks" =
   plain [ run "a"; { (run "b") with bold = true }; line_break; run "c" ] = "ab\nc"
-
-let%test "sample flags filler, by the words as written" =
-  (match sample ~marks:"" "Contact John Doe at Acme" with
-    | [ i ] -> i.message = {|"John Doe" reads as filler.|}
-    | _ -> false)
-  && List.length (sample ~marks:"" "Lorem ipsum dolor") = 1
-  && sample ~marks:"" "Maria Keller, Lindenweg 4, Bremen" = []
-
-let%test "sample flags shouting, not acronyms" =
-  (match sample ~marks:"" "THIS OFFER ENDS VERY SOON TODAY" with
-    | [ i ] -> Text.contains i.message "capitals"
-    | _ -> false)
-  && sample ~marks:"" "The NASA and ESA budget" = []
-
-let%test "degrees, numero and trademark signs are typography, not pictographs" =
-  sample ~marks:""
-    "Cool it to 5 \xc2\xb0C (41 \xc2\xb0F) within 2 hours. \xe2\x84\x96 4, \xc2\xa9 \
-     Riverside\xe2\x84\xa2"
-  = []
-  && List.length (sample ~marks:"" "Fire \xe2\x9a\xa0 drill \xf0\x9f\x94\xa5") = 1
-
-let%test "sample flags one emoji, not the marks lfm sets" =
-  (match sample ~marks:"" "Great job 🎉" with
-    | [ i ] -> i.message = "'🎉' is an emoji or symbol."
-    | _ -> false)
-  && sample ~marks:"☐❧" "☐ open ❧ © ® ™" = []
-  && List.length (sample ~marks:"" "☐ open") = 1
-  && List.length (sample ~marks:"" "🎉 🚀 ✨") = 1
 
 (* Author input, stitched from the pieces Markdown and the directives are made of. *)
 let fuzz_pieces =
@@ -4973,7 +4705,7 @@ let%test "book typography by language: quotes, dashes, ellipses, apostrophes" =
   = "<p>Sie sagte \u{201E}Ja\u{201C} \u{2013} und ging\u{2026} Das ist\u{2019}s.</p>\n"
   && body "en" "\"Yes\" --- 'no'" = "<p>\u{201C}Yes\u{201D} \u{2014} \u{2018}no\u{2019}</p>\n"
   && body "de-AT" "\"Ja\"" = "<p>\u{201E}Ja\u{201C}</p>\n"
-  && body "fr" "\"Oui\"" = "<p>\u{AB}\u{A0}Oui\u{A0}\u{BB}</p>\n"
+  && body "fr" "\"Oui\"" = "<p>\u{AB}\u{202F}Oui\u{202F}\u{BB}</p>\n"
 
 let%test "book blocks: title, paragraphs, a scene break, a quotation, a list, a figure, footnotes" =
   let t =

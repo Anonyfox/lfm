@@ -321,19 +321,6 @@ let codepoints s =
   in
   go 0 []
 
-let alnum = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true | _ -> false
-let starts_word s k = k = 0 || not (alnum s.[k - 1])
-let ends_word s k = k >= String.length s || not (alnum s.[k])
-
-(* [lit] in [s] as whole words. *)
-let has_words s lit =
-  let rec from k =
-    match Text.find ~from:k s lit with
-    | None -> false
-    | Some j -> (starts_word s j && ends_word s (j + String.length lit)) || from (j + 1)
-  in
-  from 0
-
 let lower = String.lowercase_ascii
 
 (* [f] for the element's style in [v], judged once per distinct style: [f] reads its values only. *)

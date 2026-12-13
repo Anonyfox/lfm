@@ -1,0 +1,146 @@
+# Tells of generated English prose, one vocabulary for the copy rules, copy.machine,
+# papers and every Markdown deliverable. One alternative per line: Rust regex syntax,
+# lowercase, folding to ASCII (Lfm_lang.Fold), matched as whole words.
+#
+# [habits]     words and phrases generated prose overuses: copy.machine counts them;
+#              a line starting with "! " marks generated text by itself and is reported
+#              wherever prose is checked (papers: Kobak et al. 2025).
+# [stock]      stock introductions and filler phrases (copy.filler).
+# [tells]      stock phrases of generated copy, reported at the first use (copy.tells).
+# [repeated]   constructions reported from their second use (copy.tells).
+# [unsourced]  claims of what studies or experts show, wrong without a source.
+# [sources]    what names a source in a sentence.
+
+[habits]
+! delv(?:e|es|ed|ing)
+! tapestry
+! testament to
+! underscor(?:e|es|ed|ing)
+! showcas(?:e|es|ed|ing)
+! multifaceted
+! pivotal
+seamless(?:ly)?
+robust
+dependabl[ey]
+quietly
+leverag(?:e|es|ed|ing)
+elevate[sd]?
+unlock(?:s|ed|ing)?
+empower(?:s|ed|ing)?
+journey
+game-changer
+effortless(?:ly)?
+tailored
+streamline[sd]?
+here(?:'|’)s (?:the thing|why|how|what)
+the truth is
+let(?:'|’)s (?:dive|explore|be honest)
+in this (?:chapter|section|guide|post|article)
+whether you(?:'|’)re
+the good news
+in short
+crucial(?:ly)?
+vital
+essential
+innovative
+cutting-edge
+emphasi[sz](?:e|es|ed|ing)
+highlight(?:s|ed|ing)?
+the result\?
+the secret\?
+ready to (?:start|get started|begin)\?
+in today(?:'|’)s (?:fast-paced |digital |modern )?world
+in this (?:guide|post|article),? (?:we(?:'|’)ll|you(?:'|’)ll)
+let(?:'|’)s break (?:it|this) down
+here(?:'|’)s everything you need to know
+at its core
+unlock the (?:full )?power of
+it(?:'|’)s worth noting
+in an increasingly
+! intricate
+! intricacies
+! realms?
+! meticulous(?:ly)?
+! commendable
+! notably
+! noteworthy
+! invaluable
+! groundbreaking
+! garner(?:s|ed|ing)?
+! it is important to note
+! it(?:'|’)s important to note
+! it is worth noting
+! in the realm of
+! plays a crucial role
+
+[stock]
+here's the thing
+without further ado
+in conclusion
+
+[tells]
+in today'?s (?:fast[- ]paced|digital|modern|ever[- ](?:changing|evolving)|competitive|busy) (?:world|age|landscape|era|economy)
+in (?:an|the|this) ever[- ](?:evolving|changing) (?:world|landscape|field|market)
+unlock (?:the (?:full )?(?:power|potential)|your (?:full |true )?potential)
+unleash (?:the|your) (?:full )?(?:power|potential|creativity|inner)
+elevate your (?:\w+ )?(?:game|experience|brand|business|skills|workflow|routine|style)
+take (?:your|it) (?:\w+ ){0,3}to the next level
+game[- ]chang(?:er|ing)
+look no further
+say goodbye to
+delv(?:e|es|ing) (?:into|deeper)
+(?:is|stands as|serves as) a testament to
+seamless(?:ly)? (?:experience|integration|integrat\w+|workflow|journey|solution|blend)
+harness(?:es|ing)? the (?:full )?(?:power|potential)
+embark (?:on|upon) (?:a|an|your) (?:\w+ )?(?:journey|adventure|quest)
+navigat(?:e|ing) the (?:complexities|intricacies|ins and outs)
+in the realm of
+it'?s (?:important|worth|crucial|essential) to (?:note|remember|mention)
+whether you'?re an? [^.,;:!?]{1,30} or an?
+cutting[- ]edge (?:technology|solutions?|tools?|platform|features?|ai)
+state[- ]of[- ]the[- ]art (?:technology|solutions?|platform)
+(?:revolutioni[sz]e|transform) the way you
+supercharge your
+empower(?:s|ing)? (?:you|your|businesses|teams|individuals) to
+we understand (?:how|that) [^.!?]{0,40}(?:overwhelming|frustrating|stressful|daunting|challenging)
+nestled (?:in|among|between) the
+(?:rich|vibrant|intricate) tapestry
+(?:let'?s|ready to) dive (?:in|into|deeper)
+no (?:\w+)\. no (?:\w+)\. (?:just|only)
+
+[repeated]
+effortless(?:ly)?
+revolutionary
+holistic
+not (?:just|only|merely) (?:a |an |the )?[^.!?;:]{1,60}?[,;—–-]? but
+
+[unsourced]
+studies show
+studies have shown
+studies suggest
+studies indicate
+research shows
+research has shown
+research suggests
+research indicates
+experts (?:say|agree)
+it is well known
+it is widely known
+it is well established
+it is widely accepted
+it is generally accepted
+evidence suggests
+evidence shows
+evidence indicates
+(?:has|have) been shown
+(?:has|have) been demonstrated
+(?:previous|prior) work has shown
+the literature shows
+numerous studies
+many studies
+a growing body of
+it has been reported
+
+[sources]
+source
+according to

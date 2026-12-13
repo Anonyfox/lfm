@@ -17,10 +17,6 @@ val content : Source.t -> Lfm_base.Diagnostic.t list
     question with more than six answers; with planned minutes, slides without notes and notes that
     carry less than a fifth of the time at 130 words a minute. *)
 
-val trademark : string -> string option
-(** The first game-show or quiz brand in a text, as written: Go's list, matched without regard to
-    case between word boundaries. *)
-
 val translations : Source.t list -> Lfm_base.Diagnostic.t list
 (** [deck.content]: each deck held to the same deck of the first language (by name) that has it:
     another slide count, else the first slide whose layout differs. At the later deck's line 1. *)

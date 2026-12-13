@@ -108,7 +108,7 @@ let el i what = Some (Some i, what)
 
 (* A valid language tag's primary subtag. *)
 let valid_lang tag =
-  let primary = List.hd (String.split_on_char '-' (lower tag)) in
+  let primary = Lfm_base.Lang_tag.primary tag in
   String.length primary >= 2
   && String.length primary <= 3
   && String.for_all (fun ch -> ch >= 'a' && ch <= 'z') primary

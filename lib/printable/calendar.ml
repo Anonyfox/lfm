@@ -1,34 +1,5 @@
 module V = Lfm_tmpl.Value
-
-(* Days since 1970-01-01 of a civil date, and back (H. Hinnant's algorithms). *)
-let days_of_civil y m d =
-  let y = if m <= 2 then y - 1 else y in
-  let era = (if y >= 0 then y else y - 399) / 400 in
-  let yoe = y - (era * 400) in
-  let mp = (m + 9) mod 12 in
-  let doy = (((153 * mp) + 2) / 5) + d - 1 in
-  let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
-  (era * 146097) + doe - 719468
-
-let civil_of_days z =
-  let z = z + 719468 in
-  let era = (if z >= 0 then z else z - 146096) / 146097 in
-  let doe = z - (era * 146097) in
-  let yoe = (doe - (doe / 1460) + (doe / 36524) - (doe / 146096)) / 365 in
-  let doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100)) in
-  let mp = ((5 * doy) + 2) / 153 in
-  let d = doy - (((153 * mp) + 2) / 5) + 1 in
-  let m = if mp < 10 then mp + 3 else mp - 9 in
-  ((yoe + (era * 400) + if m <= 2 then 1 else 0), m, d)
-
-(* 0 is Sunday: 1970-01-01 was a Thursday. *)
-let weekday z = ((z mod 7) + 7 + 4) mod 7
-
-(* The ISO year and week of the week holding [z], read from that week's Thursday. *)
-let iso_week z =
-  let thursday = z - ((weekday z + 6) mod 7) + 3 in
-  let y, _, _ = civil_of_days thursday in
-  (y, ((thursday - days_of_civil y 1 1) / 7) + 1)
+module Day = Lfm_research.Day
 
 let months_of = function
   | "de" ->
@@ -235,7 +206,6 @@ let weekdays_of = function
         ("Saturday", "Sat");
       |]
 
-let base lang = String.lowercase_ascii (List.hd (String.split_on_char '-' lang))
 let name (n, s) = V.Map [ ("name", V.Str n); ("short", V.Str s) ]
 
 let bad_first first =
@@ -263,60 +233,54 @@ let make ~lang first ~months ~start =
           "Use months=12, or split the planner." )
   | Some (y0, m0), (("monday" | "sunday") as s) ->
       let first_wd = if s = "monday" then 1 else 0 in
-      let mnames = months_of (base lang) and wnames = weekdays_of (base lang) in
-      let begin_ = days_of_civil y0 m0 1 in
-      let add_months y m k =
-        let t = (y * 12) + (m - 1) + k in
-        (t / 12, (t mod 12) + 1)
-      in
-      let y1, m1 = add_months y0 m0 months in
-      let end_ = days_of_civil y1 m1 1 in
-      let week_start z = z - ((weekday z - first_wd + 7) mod 7) in
+      let lang = Lfm_base.Lang_tag.primary lang in
+      let mnames = months_of lang and wnames = weekdays_of lang in
+      let begin_ = Day.carry y0 m0 1 and end_ = Day.carry y0 (m0 + months) 1 in
+      let week_start z = Day.add z (-((Day.weekday z - first_wd + 7) mod 7)) in
+      let iso_week_of s = Day.iso_week (Day.add s ((4 - first_wd + 7) mod 7)) in
       let week_id z =
-        let y, w = iso_week (week_start z + ((4 - first_wd + 7) mod 7)) in
+        let y, w = iso_week_of (week_start z) in
         Printf.sprintf "w%d-%02d" y w
       in
       let day ?(in_range = fun z -> z >= begin_ && z < end_) z =
-        let y, m, d = civil_of_days z in
+        let y, m, d = Day.to_ymd z in
         V.Map
           [
-            ("id", V.Str (Printf.sprintf "d%04d-%02d-%02d" y m d));
-            ("date", V.Str (Printf.sprintf "%04d-%02d-%02d" y m d));
+            ("id", V.Str ("d" ^ Day.to_string z));
+            ("date", V.Str (Day.to_string z));
             ("day", V.Int d);
             ("month", V.Int m);
             ("year", V.Int y);
-            ("weekday", name wnames.(weekday z));
+            ("weekday", name wnames.(Day.weekday z));
             ("week", V.Str (week_id z));
             ("in_range", V.Bool (in_range z));
           ]
       in
       let week ?in_range z =
         let s = week_start z in
-        let y, n = iso_week (s + ((4 - first_wd + 7) mod 7)) in
+        let y, n = iso_week_of s in
         V.Map
           [
             ("id", V.Str (week_id s));
             ("number", V.Int n);
             ("year", V.Int y);
-            ("days", V.List (List.init 7 (fun i -> day ?in_range (s + i))));
+            ("days", V.List (List.init 7 (fun i -> day ?in_range (Day.add s i))));
           ]
       in
-      let days = List.init (end_ - begin_) (fun i -> begin_ + i) in
+      let days = List.init (Day.diff end_ begin_) (Day.add begin_) in
       let weeks =
         let rec go acc z =
-          if z >= end_ then List.rev acc else go (week z :: acc) (week_start z + 7)
+          if z >= end_ then List.rev acc else go (week z :: acc) (Day.add (week_start z) 7)
         in
         go [] begin_
       in
       let month k =
-        let y, m = add_months y0 m0 k in
-        let a = days_of_civil y m 1 in
-        let ny, nm = add_months y m 1 in
-        let b = days_of_civil ny nm 1 in
+        let a = Day.carry y0 (m0 + k) 1 and b = Day.carry y0 (m0 + k + 1) 1 in
+        let y, m, _ = Day.to_ymd a in
         let in_range z = z >= a && z < b in
         let rows =
           let rec go acc z =
-            if z >= b then List.rev acc else go (week ~in_range z :: acc) (week_start z + 7)
+            if z >= b then List.rev acc else go (week ~in_range z :: acc) (Day.add (week_start z) 7)
           in
           go [] a
         in
@@ -328,7 +292,7 @@ let make ~lang first ~months ~start =
             ("name", V.Str (fst mnames.(m - 1)));
             ("short", V.Str (snd mnames.(m - 1)));
             ("rows", V.List rows);
-            ("days", V.List (List.init (b - a) (fun i -> day (a + i))));
+            ("days", V.List (List.init (Day.diff b a) (fun i -> day (Day.add a i))));
           ]
       in
       Ok
@@ -415,21 +379,6 @@ let%test "a month grid starts on the week's first day and marks days of other mo
   && field "date" d0 = V.Str "2027-07-26"
   && field "in_range" d0 = V.Bool false
   && field "weekday" d0 = V.Map [ ("name", V.Str "Montag"); ("short", V.Str "Mo") ]
-
-let%test "leap years and century rules hold: 2000-02-29 exists, 2100-02-29 does not" =
-  days_of_civil 2000 3 1 - days_of_civil 2000 2 1 = 29
-  && days_of_civil 2100 3 1 - days_of_civil 2100 2 1 = 28
-  && List.for_all
-       (fun z ->
-         days_of_civil
-           (let y, _, _ = civil_of_days z in
-            y)
-           (let _, m, _ = civil_of_days z in
-            m)
-           (let _, _, d = civil_of_days z in
-            d)
-         = z)
-       (List.init 1000 (fun i -> (i * 97) - 30000))
 
 let%test "bad arguments say what to write" =
   let err first months start =

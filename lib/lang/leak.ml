@@ -42,14 +42,12 @@ let phrases () =
     (T_invented, entries "invented");
     (T_people, entries "people");
     (T_verb, entries "verb");
-    (T_draft, entries "draft" @ Placeholder.filler);
+    (T_draft, entries "draft" @ Placeholder.phrases ~names:false);
   ]
 
 (* Acronyms name AI only in capitals: "ai" is Italian for "to the", "si" Spanish for "if". *)
 let acronyms lang =
-  let base =
-    String.lowercase_ascii (if String.length lang >= 2 then String.sub lang 0 2 else lang)
-  in
+  let base = Lfm_base.Lang_tag.primary lang in
   [ "AI"; "A.I."; "LLM"; "LLMs" ]
   @
   match base with
@@ -195,7 +193,7 @@ let analyse text =
 let each_acronym lang s f =
   let acs = acronyms lang and n = String.length s in
   let line = ref 1 in
-  let edge i = i = 0 || not (S.is_word_at s (Utf8.prev s i)) in
+  let edge i = i = 0 || not (Utf8.word_at s (Utf8.prev s i)) in
   for i = 0 to n - 1 do
     match String.unsafe_get s i with
     | '\n' -> incr line
@@ -205,7 +203,7 @@ let each_acronym lang s f =
           && List.exists
                (fun ac ->
                  let e = i + String.length ac in
-                 Text.at s i ac && (e >= n || not (S.is_word_at s e)))
+                 Text.at s i ac && (e >= n || not (Utf8.word_at s e)))
                acs
         then f !line
     | _ -> ()

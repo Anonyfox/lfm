@@ -1,8 +1,6 @@
 open Lfm_base
 module M = Lfm_lang.Markdown
 
-(* The marks lfm itself sets (bullets, checkboxes, dashes): never an emoji finding. *)
-let marks = "•–◦·☐☒□■◆—"
 let at (d : Source.t) line = Diagnostic.file ~line d.file
 let empty (s : Slide.t) = s.title = [] && s.body = []
 
@@ -83,53 +81,8 @@ let design (d : Source.t) ~(design : Design.t)
   end;
   List.rev !out
 
-(* Game-show and quiz brands whose owners enforce their marks: Go's list, exactly. *)
-let brands =
-  [
-    "jeopardy";
-    "family feud";
-    "wheel of fortune";
-    "kahoot";
-    "who wants to be a millionaire";
-    "wer wird millionär";
-    "pictionary";
-    "scrabble";
-    "monopoly";
-    "trivial pursuit";
-    "bingo blitz";
-    "price is right";
-  ]
-
-let word_at s i =
-  i >= 0
-  && i < String.length s
-  &&
-  let c, _ = Utf8.decode s i in
-  c = Char.code '_' || Utf8.word c
-
-let trademark s =
-  let low = Utf8.lowercase s in
-  let shown = if String.length low = String.length s then s else low in
-  let n = String.length low in
-  let rec scan i =
-    if i >= n then None
-    else
-      let hit =
-        if i > 0 && word_at low (Utf8.prev low i) then None
-        else
-          List.find_opt
-            (fun b ->
-              let e = i + String.length b in
-              Text.at low i b && not (word_at low e))
-            brands
-      in
-      match hit with
-      | Some b -> Some (String.sub shown i (String.length b))
-      | None -> scan (i + snd (Utf8.decode low i))
-  in
-  scan 0
-
-(* deck.content: sample text, brands, quiz answers, and the notes for the planned minutes. *)
+(* deck.content: sample text, brands, tells of generated text, quiz answers, and the notes for the
+   planned minutes. *)
 let content (d : Source.t) =
   let out = ref [] in
   let add line message fix =
@@ -139,13 +92,13 @@ let content (d : Source.t) =
   List.iter
     (fun (line, text) ->
       List.iter
-        (fun (i : M.issue) ->
+        (fun (i : Lfm_lang.Sample.issue) ->
           if not (Hashtbl.mem seen (line, i.message)) then begin
             Hashtbl.replace seen (line, i.message) ();
             add line i.message i.hint
           end)
-        (M.sample ~marks text);
-      match trademark text with
+        (Lfm_lang.Sample.issues text);
+      match Lfm_lang.Brands.find text with
       | Some m ->
           add line
             (Printf.sprintf "%s is a trademark." (Text.quote m))
@@ -153,6 +106,9 @@ let content (d : Source.t) =
              down for brand names."
       | None -> ())
     (Source.texts d);
+  List.iter
+    (fun (line, message, fix) -> add line message fix)
+    (Lfm_lang.Tells.findings ~lang:d.lang (Source.texts d));
   let notes = ref 0 in
   List.iter
     (fun (s : Slide.t) ->
@@ -242,17 +198,24 @@ let theme (t : Lfm_office.Theme.t) ~concept ~line =
   in
   List.map (fun m -> Rule.report Deck_rules.theme ~at m ~fix:Lfm_office.Theme.design_hint) colours
   @
-  let c = Lfm_office.Theme.contrast t.accent "#FFFFFF" in
-  if c < 4.5 then
-    [
-      Rule.report Deck_rules.theme ~at
-        (Printf.sprintf
-           "The cover's white title on the accent %s has a contrast of %.1f:1; it needs 4.5:1."
-           t.accent c)
-        ~fix:
-          "Darken the accent in the concept's Look; titles and links in it need 4.5:1 on white too.";
-    ]
-  else []
+  match Lfm_office.Theme.contrast t.accent "#FFFFFF" with
+  | Some c when c < 4.5 ->
+      [
+        Rule.report Deck_rules.theme ~at
+          (Printf.sprintf
+             "The cover's white title on the accent %s has a contrast of %.1f:1; it needs 4.5:1."
+             t.accent c)
+          ~fix:
+            "Darken the accent in the concept's Look; titles and links in it need 4.5:1 on white \
+             too.";
+      ]
+  | Some _ -> []
+  | None ->
+      [
+        Rule.report Deck_rules.theme ~at
+          (Lfm_office.Theme.unreadable "The accent" t.accent)
+          ~fix:Lfm_office.Theme.design_hint;
+      ]
 
 (* ── Tests ── *)
 
@@ -402,14 +365,6 @@ let%test "content: brands, filler, many answers, missing notes and notes too sho
       "The notes carry about 0 minutes of speech for a 20 minute deck.";
     ]
   && content (deck "# Cover\n---\n## Plain\n") = []
-
-let%test "a brand matches in any case between word boundaries, as written" =
-  trademark "Our KAHOOT-style night" = Some "KAHOOT"
-  && trademark "Wer wird Millionär?" = Some "Wer wird Millionär"
-  && trademark "Monopolys" = None
-  && trademark "scrabbled" = None
-  && trademark "the price is right" = Some "price is right"
-  && trademark "Familyfeud" = None
 
 let%test "translations differ by slide count, else by the first layout that differs" =
   let en = deck ~lang:"en" "# A\n---\n## B\n\nText\n---\n## C\n\n> Quote\n"

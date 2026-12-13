@@ -11,7 +11,7 @@
      Only a token's first byte comes from A-H, so a match never starts or ends inside one; tokens
      are word characters, so \b and \w see letters where letters were.
    - A non-ASCII space becomes a space; each punctuation mark lfm's patterns name becomes its own
-     control byte; the pictographs of copy.emoji share one; any other symbol shares another.
+     control byte; any other symbol shares one more.
    - Patterns are rewritten to match: a letter is its token; \w, \p{L} and . accept a whole token as
      one character, so a bounded repeat still counts characters. A construct that cannot be
      rewritten exactly is refused, never approximated.
@@ -53,11 +53,6 @@ let marks =
     (0xB0, '\x1A'); (0x2010, '\x1B'); (0x2011, '\x1C'); (0xBF, '\x1E'); (0xA1, '\x00') ]
 [@@ocamlformat "disable"]
 
-(* copy.emoji's pictographs, exactly. *)
-let pictograph cp =
-  (cp >= 0x1F300 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x26FF) || cp = 0x2705 || cp = 0x2728
-
-let pictograph_byte = '\x1D'
 let other_symbol = '\x1F'
 
 (* What a lowercase code point folds to. *)
@@ -67,10 +62,7 @@ let fold_lower cp =
   else
     match List.assoc_opt cp marks with
     | Some c -> String.make 1 c
-    | None ->
-        if pictograph cp then String.make 1 pictograph_byte
-        else if Lfm_base.Utf8.word cp then letter_token cp
-        else String.make 1 other_symbol
+    | None -> if Lfm_base.Utf8.word cp then letter_token cp else String.make 1 other_symbol
 
 let fold_cp cp = fold_lower (Lfm_base.Utf8.lower_cp cp)
 
@@ -135,7 +127,7 @@ let unit_of cp =
       if index cp = None then
         raise (Refused (Printf.sprintf "the letter U+%04X has no token of its own" cp))
       else "(?:" ^ f ^ ")"
-  | f when f.[0] = pictograph_byte || f.[0] = other_symbol ->
+  | f when f.[0] = other_symbol ->
       raise (Refused (Printf.sprintf "U+%04X stands for a group of symbols" cp))
   | f -> byte f.[0]
 
@@ -148,7 +140,7 @@ let cls s start =
   let n = String.length s in
   let negated = start < n && s.[start] = '^' in
   let i = ref (if negated then start + 1 else start) in
-  let ascii = Buffer.create 16 and alts = ref [] and letters = ref false and picto = ref [] in
+  let ascii = Buffer.create 16 and alts = ref [] and letters = ref false in
   let first = ref true in
   let cp_at = Lfm_base.Utf8.decode s in
   let item j =
@@ -202,7 +194,6 @@ let cls s start =
           if index cp = None then
             raise (Refused (Printf.sprintf "the letter U+%04X has no token of its own" cp));
           alts := f :: !alts
-      | f when f.[0] = pictograph_byte -> picto := cp :: !picto
       | f when f.[0] = other_symbol ->
           raise (Refused (Printf.sprintf "U+%04X stands for a group of symbols" cp))
       | f -> Buffer.add_string ascii (byte f.[0])
@@ -226,8 +217,7 @@ let cls s start =
           Buffer.add_char ascii '-';
           add_cp b
         end
-        else if pictograph a && pictograph b then picto := a :: b :: !picto
-        else raise (Refused "a range of non-ASCII characters other than pictographs");
+        else raise (Refused "a range of non-ASCII characters");
         i := k
       end
       else begin
@@ -236,7 +226,6 @@ let cls s start =
       end
     end
   done;
-  if !picto <> [] then Buffer.add_string ascii (byte pictograph_byte);
   let out =
     if negated then begin
       if !alts <> [] then raise (Refused "a negated class that names letters");
@@ -392,7 +381,6 @@ let%test "folded matching finds what Unicode matching finds, at the same offsets
       {|\W+|};
       {|[—–]|};
       {|[„“”‘’«»]|};
-      {|[\x{1F300}-\x{1FAFF}\x{2600}-\x{26FF}\x{2705}\x{2728}]|};
       {|straße|};
       {|[äöüß]\p{L}|};
       {|\b\p{L}{4}\b|};
@@ -417,6 +405,7 @@ let%test "what cannot fold exactly is refused, never approximated" =
       {|[^é]|};
       {|[\W]|};
       {|[α-ω]|};
+      {|[\x{1F300}-\x{1FAFF}]|};
       {|X|};
       {|[A-z]|};
       {|→x|};

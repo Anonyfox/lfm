@@ -213,8 +213,8 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
   let ai = Meta.about_ai ~lang plan in
   let one (t : text) =
     let found = ref [] in
-    let add ?severity ?(rule = Book_rules.chapter) line msg fix =
-      found := Rule.at rule ?severity t.path ~line msg ~fix :: !found
+    let add ?(rule = Book_rules.chapter) line msg fix =
+      found := Rule.at rule t.path ~line msg ~fix :: !found
     in
     let blocks = P.of_markdown t.source in
     let prose = List.filter (fun (b : P.block) -> S.word_count b.text > 0) blocks in
@@ -245,7 +245,7 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
           ws <> [] && Some name <> plan.narrator
           && not (List.exists (fun w -> Text.contains low (lower w)) ws)
         then
-          add ~severity:Severity.Warning 1
+          add ~rule:Book_rules.chapter_cast 1
             (Printf.sprintf "%s is on stage in the row but never appears." name)
             "Bring them in, or take them off the row.")
       t.row.on_stage;
@@ -275,6 +275,14 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
                 "Write the moment the plan describes in the chapter's own words."
           | None -> ())
       prose;
+    (* The tells of generated text, as every deliverable's prose is read; claims without a source
+       are book.sources' below. *)
+    List.iter
+      (fun (line, message, fix) -> add ~rule:Book_rules.reader line message fix)
+      (Lfm_lang.Tells.findings
+         ~kinds:Lfm_lang.Tells.[ Stock; Marked; Repeated ]
+         ~lang
+         (List.map (fun (b : P.block) -> (b.line, b.text)) prose));
     (* What the book never prints: AI, how it was made, hedges, drafting text. *)
     found :=
       List.rev_append

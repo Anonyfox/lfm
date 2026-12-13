@@ -120,12 +120,15 @@ slices of the laid-out column, not one):
    match it; no retracted work (the record's Crossref `update-to`); complete fields per type.
 2. **Structure** (`paper.structure`): the kind's sections in order; abstract 150–250 words (summary
    ≤ 200 for a whitepaper's executive summary at most 300); 3–8 keywords; empirical papers state data
-   availability, funding and conflicts; authors with affiliations.
+   availability, funding and conflicts; authors with affiliations. Length (`paper.length`,
+   warnings): the body and its references against the kind, each section against its Outline row.
 3. **Figures, tables, equations** (`paper.figures`): numbered in order of first callout, each called
    out before it appears and at least once, each with a caption; charts' data files exist and hold the
    columns named; axes with units; error bars defined in the caption; no 3D.
 4. **Writing** (`paper.writing`, warnings): abbreviations defined at first use; statistics written as
-   APA 7 (exact p, no leading zero, CI brackets); the excess-vocabulary list; sentences in the
+   APA 7 (exact p, no leading zero, CI brackets); the tells of generated text every deliverable's
+   prose is read for (`Lfm_lang.Tells`: stock phrases, the excess vocabulary marked in it,
+   constructions repeated); sentences in the
    introduction and discussion that make a claim with no citation; `deliver.meta` (no AI mention, no
    disclaimers; epistemic hedging stays allowed); copy.machine as the nonfiction book.
 5. **Print** (`paper.layout`): every page within its margins, floats placed, no overfull lines,
@@ -148,7 +151,8 @@ reads the lock and never fetches. A reference whose record cannot be fetched can
 
 Errors: `paper.config`, `paper.source`, `paper.references`, `paper.fonts`, `paper.structure` (missing
 required sections), `paper.figures` (unresolved labels, missing data). Warnings: `paper.concept`,
-`paper.faces`, `paper.writing`, `paper.layout`, `paper.design` (charts and tables: too many series,
+`paper.faces`, `paper.length`, `paper.figure-resolution` (a raster figure under 300 dpi in the
+column), `paper.writing`, `paper.layout`, `paper.design` (charts and tables: too many series,
 bars for small samples, pie charts). Shared: `deliver.path`, `deliver.leak`, `deliver.meta`.
 
 ## 10. Order of work

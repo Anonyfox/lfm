@@ -1,0 +1,52 @@
+# Tells of generated Portuguese prose, one vocabulary for the copy rules, copy.machine,
+# papers and every Markdown deliverable. One alternative per line: Rust regex syntax,
+# lowercase, folding to ASCII (Lfm_lang.Fold), matched as whole words.
+#
+# [habits]     words and phrases generated prose overuses: copy.machine counts them;
+#              a line starting with "! " marks generated text by itself and is reported
+#              wherever prose is checked (papers: Kobak et al. 2025).
+# [stock]      stock introductions and filler phrases (copy.filler).
+# [tells]      stock phrases of generated copy, reported at the first use (copy.tells).
+# [repeated]   constructions reported from their second use (copy.tells).
+# [unsourced]  claims of what studies or experts show, wrong without a source.
+# [sources]    what names a source in a sentence.
+
+[habits]
+sem esforço
+sob medida
+imprescindível
+mergulh(?:e|ar)
+potencializ\p{L}*
+jornada
+aliado perfeito
+de forma (?:simples|rápida e simples)
+num piscar de olhos
+seja você
+neste (?:capítulo|artigo|post)
+a boa notícia
+em resumo
+é importante (?:destacar|ressaltar|notar)
+confiável
+otimiz\p{L}*
+sem complicações
+crucial\p{L}*
+fundamental\p{L}*
+essencial\p{L}*
+primordial\p{L}*
+inestimáve\p{L}*
+holístic\p{L}*
+inovador\p{L}*
+enfatiz\p{L}*
+ressalt\p{L}*
+salient\p{L}*
+vale (?:ressaltar|destacar)
+pilar
+o resultado\?
+o segredo\?
+pront[oa] para começar\?
+no (?:mundo|cenário) atual
+neste artigo,? vamos
+uma ferramenta poderosa
+em um mundo cada vez mais
+descubra como
+neste guia completo
