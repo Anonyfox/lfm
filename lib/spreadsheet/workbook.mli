@@ -138,5 +138,18 @@ val max_rows : int
 
 val types : string list
 val styles : string list
+
+val workbook_fields : string list
+(** The fields workbook.json reads at its top level. *)
+
+val sheet_fields : string list
+(** The fields of a sheet. *)
+
+val cell_fields : string list
+(** The fields of a form's or report's cell. *)
+
+val column_fields : string list
+(** The fields of a table's column: no [style], which follows from the formula. *)
+
 val marks : string list
 val chart_types : string list

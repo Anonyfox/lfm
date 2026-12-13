@@ -148,7 +148,8 @@ let wrong r path what =
     }
     :: r.problems
 
-let fields r path (j : J.t) known =
+(* [hints]: a fix of its own for a field that belongs elsewhere, by its name. *)
+let fields ?(hints = []) r path (j : J.t) known =
   match j.value with
   | Object members ->
       List.iter
@@ -160,7 +161,10 @@ let fields r path (j : J.t) known =
                 message =
                   Printf.sprintf "Unknown field %s%s." (Text.quote k.name)
                     (if path = "" then "" else " in " ^ path);
-                fix = "Use the fields lfm reads: " ^ String.concat ", " known ^ ".";
+                fix =
+                  (match List.assoc_opt k.name hints with
+                  | Some h -> h
+                  | None -> "Use the fields lfm reads: " ^ String.concat ", " known ^ ".");
               }
               :: r.problems)
         members;
@@ -304,11 +308,44 @@ let chart r path j =
     cheight = int r (join path "height") (get m "height");
   }
 
+let column_fields =
+  [ "key"; "title"; "type"; "values"; "from"; "formula"; "width"; "highlight"; "note" ]
+
+let cell_fields =
+  [
+    "at";
+    "name";
+    "label";
+    "text";
+    "value";
+    "formula";
+    "type";
+    "style";
+    "values";
+    "from";
+    "highlight";
+    "note";
+    "merge";
+  ]
+
+let sheet_fields =
+  [
+    "key"; "name"; "kind"; "hidden"; "lines"; "cells"; "columns"; "rows"; "seed"; "charts"; "widths";
+  ]
+
+let workbook_fields = [ "editions"; "today"; "words"; "sheets"; "datasets"; "expect" ]
+
+(* A column's style follows from its formula, so a skill or a habit from cells that sets one is
+   told so rather than handed the field list. *)
+let column_hints =
+  [
+    ( "style",
+      "Leave it out: a column without a formula is an input and takes the input style, a column \
+       with one is an output; highlight colours a column's cells by their value." );
+  ]
+
 let column r path j =
-  let m =
-    fields r path j
-      [ "key"; "title"; "type"; "values"; "from"; "formula"; "width"; "highlight"; "note" ]
-  in
+  let m = fields ~hints:column_hints r path j column_fields in
   let s k = str r (join path k) (get m k) in
   {
     ckey = s "key";
@@ -323,24 +360,7 @@ let column r path j =
   }
 
 let cell r path j =
-  let m =
-    fields r path j
-      [
-        "at";
-        "name";
-        "label";
-        "text";
-        "value";
-        "formula";
-        "type";
-        "style";
-        "values";
-        "from";
-        "highlight";
-        "note";
-        "merge";
-      ]
-  in
+  let m = fields r path j cell_fields in
   let s k = str r (join path k) (get m k) in
   {
     pos = s "at";
@@ -366,22 +386,7 @@ let row r path (j : J.t) =
       []
 
 let sheet r path j =
-  let m =
-    fields r path j
-      [
-        "key";
-        "name";
-        "kind";
-        "hidden";
-        "lines";
-        "cells";
-        "columns";
-        "rows";
-        "seed";
-        "charts";
-        "widths";
-      ]
-  in
+  let m = fields r path j sheet_fields in
   let at k = join path k in
   {
     key = str r (at "key") (get m "key");
@@ -467,7 +472,7 @@ let read source =
           None )
   | Ok root ->
       let r = { problems = [] } in
-      let m = fields r "" root [ "editions"; "today"; "words"; "sheets"; "datasets"; "expect" ] in
+      let m = fields r "" root workbook_fields in
       (match root.value with Object _ -> () | _ -> wrong r "" "a JSON object");
       let w =
         {

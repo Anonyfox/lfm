@@ -631,6 +631,56 @@ let%test
                       (List.map (fun (x : SS.Workbook.sheet) -> x.kind) w.sheets))
                  = 4))
 
+(* The backticked words of the bullet that opens with [lead], up to the next bullet or heading. *)
+let%fixture keys_of text ~lead =
+  match Text.find text ("\n- " ^ lead) with
+  | None -> []
+  | Some a ->
+      let e =
+        List.fold_left
+          (fun m sub -> match Text.find ~from:(a + 3) text sub with Some i -> min m i | None -> m)
+          (String.length text) [ "\n- "; "\n#"; "\n\n" ]
+      in
+      let part = String.sub text a (e - a) in
+      String.split_on_char '`' part
+      |> List.filteri (fun i _ -> i mod 2 = 1)
+      |> List.filter (fun w -> w <> "" && String.for_all (fun c -> c >= 'a' && c <= 'z') w)
+
+(* The trial of 2026-12-13 wrote "style": "input" on table columns, as the skill said inputs carry
+   the input style, and workbook.json refused it. *)
+let%test "every key the spreadsheet skill documents is one workbook.json reads where it says" =
+  match get ~version:v "spreadsheet" with
+  | None -> false
+  | Some (s : skill) -> (
+      let check lead known =
+        let ks = keys_of s.text ~lead in
+        List.iter (fun k -> if not (List.mem k known) then prerr_endline (lead ^ " names " ^ k)) ks;
+        List.length ks >= 4 && List.for_all (fun k -> List.mem k known) ks
+      in
+      let kinds = [ "guide"; "form"; "table"; "report" ] in
+      check "**Cells**" SS.Workbook.cell_fields
+      && check "**Columns**" SS.Workbook.column_fields
+      && check "**Sheets**" (SS.Workbook.sheet_fields @ kinds @ SS.Workbook.cell_fields)
+      && (not (List.mem "style" SS.Workbook.column_fields))
+      &&
+      (* The example's every key, at every depth, is read. *)
+      match fenced s.text ~fence:"json" ~lead:"{\"editions\"" with
+      | None -> false
+      | Some json -> Result.is_ok (SS.Workbook.read json))
+
+let%test "a column given a style is told the style follows from its formula" =
+  match
+    SS.Workbook.read
+      {|{"editions": [{"key": "en", "language": "en", "currency": "USD"}], "sheets": [{"key": "t", "name": "T", "kind": "table", "rows": 5, "columns": [{"key": "a", "title": "A", "type": "money", "style": "input"}]}]}|}
+  with
+  | Error (ps, _) ->
+      List.exists
+        (fun (p : SS.Workbook.problem) ->
+          p.path = "sheets[0].columns[0].style"
+          && Text.contains p.fix "without a formula is an input")
+        ps
+  | Ok _ -> false
+
 let%test "every rule the spreadsheet skill names exists, and every sheet kind it builds" =
   ignore SS.Spreadsheet_rules.config;
   ignore Lfm_concept.Concept_rule.open_;

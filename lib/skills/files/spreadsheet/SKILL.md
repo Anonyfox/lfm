@@ -21,8 +21,9 @@ work is the job the template does, its logic and its words.
    prices: never "a budget spreadsheet". The job comes from research, and the concept names it.
 2. **The concept is the brief.** [[.Spreadsheet.Concept]] plans every tab; lfm holds
    [[.Spreadsheet.Workbook]] to it. When the product changes, change the concept first.
-3. **Type in few places, compute the rest.** Inputs carry the `input` style and look like inputs;
-   nothing is locked or password-protected; categories are rows the buyer renames.
+3. **Type in few places, compute the rest.** A cell or column without a formula is an input, and
+   lfm gives it the input style; nothing is locked or password-protected; categories are rows the
+   buyer renames.
 4. **Portable formulas only**, so every app computes them alike (Phase 3).
 5. **Prove the numbers.** An `example` dataset fills every input tab, and `expect` pins its results.
    Anything financial (fees, tax, interest, a mortgage) is computed from an outside reference, not
@@ -123,8 +124,13 @@ The expected values were worked by hand from the rates in the notes: order 1041 
   with), `report` (cells `at` a position, `charts`). `hidden: true` keeps an optional module out of
   the way. Names hold at most [[.Spreadsheet.MaxName]] characters; a table at most
   [[.Spreadsheet.MaxRows]] rows.
-- **Cells and columns**: `type` is one of [[.Spreadsheet.Types]]; `style` one of
-  [[.Spreadsheet.Styles]]; `note` becomes the input prompt; `highlight` takes `<0`, `>=100` or a
+- **Cells** of a form or report take `name`, `label` (form), `at` (report), `text`, `value`,
+  `formula`, `type`, `style`, `note`, `highlight`, `values`, `from` and `merge`.
+- **Columns** of a table take `key`, `title`, `type`, `formula`, `note`, `highlight`, `values`,
+  `from` and `width`, and no style: a column without a formula is an input, one with a formula an
+  output.
+- `type` is one of [[.Spreadsheet.Types]]; a cell's `style` one of [[.Spreadsheet.Styles]], left
+  out for the usual look; `note` becomes the input prompt; `highlight` takes `<0`, `>=100` or a
   formula, the first that holds colours the cell ([[.Spreadsheet.Marks]]); `merge` spans columns.
   Enums take `values`, or `from` a table column, and accept the buyer's own entries.
 - **Charts**: [[.Spreadsheet.Charts]], `labels` and `values` naming table columns.
@@ -158,7 +164,8 @@ The expected values were worked by hand from the rates in the notes: order 1041 
 
 - **A short, specific start tab**: the title, three or four numbered steps naming the tabs, what
   the tinted cells mean. lfm prints it into the start guide; copy rules read it.
-- **Inputs look like inputs** (the `input` style) and sit apart from results; outputs never take it.
+- **Inputs look like inputs** (lfm styles every cell without a formula so) and sit apart from
+  results.
 - **The example is filled** and the blank file has its rows prepared: formulas on every row, so
   nobody copies one down.
 - **Nothing locked.** Categories, accounts and labels are rows or enum values the buyer renames;
