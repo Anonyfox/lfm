@@ -71,7 +71,7 @@ let cover_url image =
 
 (* The bundle's listing images: the covers together first, then each unit's own in turn, first
    ones first, so every unit shows before any shows twice. *)
-let images ~kinds (units : (string * D.Goods.t) list) =
+let images (units : (string * D.Goods.t) list) =
   let covers = List.filter_map (fun (_, (g : D.Goods.t)) -> g.cover ()) units in
   let first, problem =
     if List.length covers < 2 then ([], None)
@@ -89,11 +89,10 @@ let images ~kinds (units : (string * D.Goods.t) list) =
   in
   let rec rounds acc round =
     let next =
-      List.concat
-        (List.map2
-           (fun kind (_, (g : D.Goods.t)) ->
-             match List.nth_opt g.images round with Some i -> [ (kind, i) ] | None -> [])
-           kinds units)
+      List.concat_map
+        (fun (kind, (g : D.Goods.t)) ->
+          match List.nth_opt g.images round with Some i -> [ (kind, i) ] | None -> [])
+        units
     in
     if next = [] then acc else rounds (acc @ next) (round + 1)
   in
@@ -222,10 +221,10 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
         List.length units >= 2 && List.length ready = List.length units && name <> ""
       in
       let lang = settings.lang in
+      let parts = distinct ready in
       let goods =
         if not complete then None
         else
-          let parts = distinct ready in
           Some
             (D.Goods.v ~name ?version:(D.Settings.string i "version")
                ~byline:(Option.value ~default:"" i.seller)
@@ -241,13 +240,12 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
       (* ── Shops: one package of every unit's files ── *)
       let distribution =
         match (settings.sell, goods) with
-        | Shops, Some g ->
+        | Shops, Some (g : D.Goods.t) ->
             let listing, _, problems =
               D.Shop_listing.read_all ?copy:i.copy ~dir:i.dir ~kind:"bundle" ~lang ~langs:[ lang ]
                 ~shops:true ~offer:i.offer ()
             in
             List.iter add problems;
-            let parts = List.map (fun (_, (p : D.Goods.t)) -> p) g.parts in
             let files =
               List.map (fun (f : D.Goods.file) -> (f.name, f.bytes)) (D.Goods.all_files g)
             in
@@ -255,12 +253,12 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
             let groups =
               if List.length files <= D.Shops.etsy_files then []
               else
-                List.map2
-                  (fun (kind, _) (p : D.Goods.t) ->
+                List.map
+                  (fun (kind, (p : D.Goods.t)) ->
                     (slug ^ "-" ^ kind ^ ".zip", List.map (fun (f : D.Goods.file) -> f.name) p.files))
-                  (distinct ready) parts
+                  parts
             in
-            let images, problem = images ~kinds:(List.map fst ready) (distinct ready) in
+            let images, problem = images parts in
             Option.iter
               (fun why ->
                 add
