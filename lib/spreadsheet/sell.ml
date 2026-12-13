@@ -28,13 +28,14 @@ let page ~lang ~name ~version ~sheets (editions : W.edition list) downloads =
     if several then label ^ " " ^ String.uppercase_ascii e.key else label
   in
   let name = if name = "" then "Spreadsheet" else name in
+  let linked (e : W.edition) = Option.bind (List.assoc_opt e.key sheets) Google.copy_link <> None in
   D.Download.html
     {
       lang;
       heading = "Download: " ^ name;
       title = name;
       subtitle = (if version = "" then "" else w.version ^ " " ^ version);
-      thanks = w.thanks;
+      thanks = (if List.exists linked editions then w.thanks else w.thanks_files);
       links =
         List.filter_map
           (fun (e : W.edition) ->
@@ -57,19 +58,44 @@ let page ~lang ~name ~version ~sheets (editions : W.edition list) downloads =
               | Blank -> (by_edition w.excel_label d.edition, w.blank_note)
               | Example ->
                   (by_edition w.excel_label d.edition ^ " " ^ w.example_label, w.example_note)
-              | Start -> (by_edition w.start_label d.edition ^ " (PDF)", w.start_note)
+              | Start ->
+                  ( by_edition w.start_label d.edition ^ " (PDF)",
+                    if linked d.edition then w.start_note else w.start_note_files )
             in
             { D.Download.name = d.name; label; note; size = String.length d.bytes })
           downloads;
       keep = w.keep;
     }
 
-let masters =
-  "The start guides carry each edition's Google Sheets copy link: keep every master shared as \
-   anyone with the link can view, and never edit it after selling, since every later buyer's copy \
-   is made from it."
+(* What the guides say of the copy links: as they are, so no guide speaks of a link that does not
+   exist yet. [missing]: the editions without a master. *)
+let masters ~missing (editions : W.edition list) =
+  let keys l = Text.list_and (List.map (fun (e : W.edition) -> String.uppercase_ascii e.key) l) in
+  if missing = [] then
+    "The start guides carry each edition's Google Sheets copy link: keep every master shared as \
+     anyone with the link can view, and never edit it after selling, since every later buyer's \
+     copy is made from it."
+  else if List.length missing = List.length editions then
+    "No Google Sheets master is linked yet, so the start guides offer no copy link and tell buyers \
+     to open the .xlsx or upload it to Google Drive themselves. Make the masters first (README, \
+     Decide once) and compile again, or keep the description free of any copy link."
+  else
+    Printf.sprintf
+      "Only %s %s a Google Sheets master; the start guides of %s offer no copy link yet. Make the \
+       missing masters first (README, Decide once) and compile again, or promise no copy link for \
+       %s."
+      (keys (List.filter (fun e -> not (List.memq e missing)) editions))
+      (if List.length editions - List.length missing = 1 then "has" else "have")
+      (keys missing) (keys missing)
 
-let package ~file ~slug ~name ~listing ~facts ~images (editions : W.edition list) downloads =
+let package ~file ~slug ~name ~listing ~facts ~images ~sheets (editions : W.edition list) downloads
+    =
+  let missing =
+    List.filter
+      (fun (e : W.edition) -> Option.bind (List.assoc_opt e.key sheets) Google.copy_link = None)
+      editions
+  in
+  let masters = masters ~missing editions in
   let groups =
     List.map
       (fun (e : W.edition) ->
@@ -104,10 +130,17 @@ let package ~file ~slug ~name ~listing ~facts ~images (editions : W.edition list
           ];
         decide =
           [
-            "**Google Sheets masters.** Upload each .xlsx to Google Drive once, save it as a \
-             Google Sheet, share it as anyone with the link can view and put its address into \
-             deliverables.spreadsheet.sheets. Never edit a master after selling: buyers' copies \
-             are made from it.";
+            Printf.sprintf
+              "**Google Sheets masters%s.** Upload each .xlsx to Google Drive once, save it as a \
+               Google Sheet, share it as anyone with the link can view and put its address into \
+               deliverables.spreadsheet.sheets. Never edit a master after selling: buyers' copies \
+               are made from it."
+              (if missing = [] then ""
+               else
+                 " (still missing for "
+                 ^ Text.list_and
+                     (List.map (fun (e : W.edition) -> String.uppercase_ascii e.key) missing)
+                 ^ ")");
           ];
       }
   in
@@ -147,6 +180,12 @@ let%fixture downloads ?(editions = editions) () =
       ])
     editions
 
+let%fixture linked =
+  [
+    ("en", "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit");
+    ("de", "https://docs.google.com/spreadsheets/d/9ZyXwVuTsRqPoNmLkJiHgFeDcBa/edit");
+  ]
+
 let%fixture images n =
   List.init n (fun k -> { Pictures.name = Printf.sprintf "%02d.jpg" (k + 1); jpeg = "jpg" })
 
@@ -170,7 +209,7 @@ let%test
      images up to its limit" =
   let out, refused =
     package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[ "6 tabs" ]
-      ~images:(images 12) editions (downloads ())
+      ~images:(images 12) ~sheets:linked editions (downloads ())
   in
   let names = List.map fst out in
   let etsy = List.assoc "stores/etsy.md" out
@@ -194,15 +233,15 @@ let%test
 let%test "one edition's three files go to Etsy as they are, without ZIPs" =
   let one = [ List.hd editions ] in
   let out, _ =
-    package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[] ~images:[] one
-      (downloads ~editions:one ())
+    package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[] ~images:[]
+      ~sheets:[] one (downloads ~editions:one ())
   in
   (not (List.mem_assoc "b-en.zip" out)) && has (List.assoc "stores/etsy.md" out) "[`b-en.xlsx`]"
 
 let%test "a file or image a shop refuses is a spreadsheet.channels warning" =
   let big = String.make ((20 * 1024 * 1024) + 1) 'x' in
   let _, refused =
-    package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[]
+    package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[] ~sheets:[]
       ~images:[ { Pictures.name = "01.jpg"; jpeg = String.make (Pictures.max_bytes + 1) 'j' } ]
       [ List.hd editions ]
       [ { name = "b-en.xlsx"; edition = List.hd editions; kind = Blank; bytes = big } ]
@@ -212,3 +251,27 @@ let%test "a file or image a shop refuses is a spreadsheet.channels warning" =
        (fun (d : Diagnostic.t) ->
          Rule_id.to_string d.rule = "spreadsheet.channels" && d.severity = Severity.Warning)
        refused
+
+(* The Codex trial (2026-12-13): its guides said the start guides carry the copy links while no
+   master existed. *)
+let%test "without a master, no guide or download page speaks of a copy link as if it existed" =
+  let guides sheets =
+    let out, _ =
+      package ~file:"listing.md" ~slug:"b" ~name:"Budget" ~listing:None ~facts:[] ~images:[] ~sheets
+        editions (downloads ())
+    in
+    (List.assoc "stores/etsy.md" out, List.assoc "README.md" out)
+  in
+  let etsy, readme = guides [] and etsy_one, _ = guides [ List.hd linked ] in
+  let etsy_all, readme_all = guides linked in
+  let page sheets = page ~lang:"en" ~name:"Budget" ~version:"1" ~sheets editions (downloads ()) in
+  (not (has etsy "carry each edition's Google Sheets copy link"))
+  && has etsy "No Google Sheets master is linked yet"
+  && has readme "Google Sheets masters (still missing for EN and DE)"
+  && has etsy_one "Only EN has a Google Sheets master; the start guides of DE offer no copy link"
+  && has etsy_all "carry each edition's Google Sheets copy link"
+  && (not (has readme_all "still missing"))
+  && (not (has (page []) "copy"))
+  && has (page []) "Download the files here"
+  && has (page linked) "Make my Google Sheets copy (DE)"
+  && has (page linked) "The start guide with your Google Sheets copy link."

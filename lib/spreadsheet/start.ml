@@ -144,7 +144,8 @@ let html i (ed : L.t) =
   add "<h2>%s</h2><ul>%s</ul>" (esc w.apps_title)
     (String.concat ""
        (List.map (fun t -> "<li>" ^ esc t ^ "</li>") [ w.excel; w.libreoffice; w.numbers ]));
-  add "<h2>%s</h2><p>%s</p>" (esc w.licence_title) (esc w.licence);
+  add "<h2>%s</h2><p>%s</p>" (esc w.licence_title)
+    (esc (if fst (links i e) = None then w.licence_files else w.licence));
   (match footer i w with "" -> () | f -> add "<footer>%s</footer>" (esc f));
   add "</section></body></html>";
   Buffer.contents b
@@ -164,7 +165,7 @@ let blocks i (ed : L.t) =
           w.excel;
           w.libreoffice;
           w.numbers;
-          w.licence;
+          (if has_link then w.licence else w.licence_files);
         ])
 
 (* Screen margins of about 16 mm, on the edition's paper. *)
@@ -262,6 +263,9 @@ let%test "the guide names the copy link first, then the guide sheet's steps and 
   && has h "<footer>Fox &amp; Co \xc2\xb7 Version 1.2</footer>"
   && (not (has (html (input ()) en) {|class="button"|}))
   && has (html (input ()) en) "upload it to Google Drive"
+  (* Without a master, nothing speaks of a copy link as if it existed. *)
+  && (not (has (html (input ()) en) "copy link"))
+  && has h "the files or the copy link"
 
 let%test "lfm's own wording passes the copy rules in every language it has" =
   List.for_all
@@ -282,7 +286,10 @@ let%test "lfm's own wording passes the copy rules in every language it has" =
                w.libreoffice;
                w.numbers;
                w.licence;
+               w.licence_files;
                w.thanks;
+               w.thanks_files;
+               w.start_note_files;
                w.keep;
                w.blank_note;
                w.example_note;

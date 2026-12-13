@@ -32,9 +32,11 @@ val package :
   listing:Lfm_deliver.Shop_listing.t option ->
   facts:string list ->
   images:Pictures.image list ->
+  sheets:(string * string) list ->
   Workbook.edition list ->
   download list ->
   (string * string) list * Lfm_base.Diagnostic.t list
-(** The shop package (path inside it, bytes) and what a shop would refuse, under
-    [spreadsheet.channels] at [file]: a file over Etsy's 20 MB, more files than Etsy's five even
-    zipped by edition, an image over {!Pictures.max_bytes}. *)
+(** [sheets]: [deliverables.spreadsheet.sheets], so the guides say of the copy links what is true:
+    carried by the start guides, or still to be made. The shop package (path inside it, bytes) and
+    what a shop would refuse, under [spreadsheet.channels] at [file]: a file over Etsy's 20 MB, more
+    files than Etsy's five even zipped by edition, an image over {!Pictures.max_bytes}. *)

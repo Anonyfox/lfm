@@ -543,7 +543,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                       in
                       let out, refused =
                         Sell.package ~file:listing_file ~slug ~name ~listing ~facts ~images
-                          w.editions downloads
+                          ~sheets:sheets_cfg w.editions downloads
                       in
                       List.iter add refused;
                       ([], out)

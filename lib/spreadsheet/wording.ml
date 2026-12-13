@@ -15,12 +15,15 @@ type t = {
   numbers : string;
   licence_title : string;
   licence : string;
+  licence_files : string;
   version : string;
   thanks : string;
+  thanks_files : string;
   keep : string;
   blank_note : string;
   example_note : string;
   start_note : string;
+  start_note_files : string;
   excel_label : string;
   example_label : string;
   start_label : string;
@@ -62,12 +65,15 @@ let en =
        exactly as they're listed there; on a Mac, Google Sheets or Excel keep everything working.";
     licence_title = "Licence";
     licence = "It's for your own use, so please don't share or resell the files or the copy link.";
+    licence_files = "It's for your own use, so please don't share or resell the files.";
     version = "Version";
     thanks = "Thank you for your order! Make your copy or download the files here:";
+    thanks_files = "Thank you for your order! Download the files here:";
     keep = "Keep this page, since updated versions appear here at the same address.";
     blank_note = "The blank template for Excel, Google Sheets, Numbers or LibreOffice.";
     example_note = "The same file filled with an example, so you can try it out first.";
     start_note = "The start guide with your Google Sheets copy link.";
+    start_note_files = "The start guide: how to set it up in Excel or Google Sheets.";
     excel_label = "Excel";
     example_label = "example";
     start_label = "Start guide";
@@ -107,12 +113,16 @@ let de =
     licence =
       "Für deinen eigenen Gebrauch. Bitte gib die Dateien und den Kopier-Link nicht weiter und \
        verkaufe sie nicht.";
+    licence_files =
+      "Für deinen eigenen Gebrauch. Bitte gib die Dateien nicht weiter und verkaufe sie nicht.";
     version = "Version";
     thanks = "Danke für deine Bestellung. Erstelle deine Kopie oder lade die Dateien herunter:";
+    thanks_files = "Danke für deine Bestellung. Hier lädst du die Dateien herunter:";
     keep = "Behalte diese Seite: Neue Versionen erscheinen unter derselben Adresse.";
     blank_note = "Leere Vorlage für Excel, Google Sheets, Numbers oder LibreOffice.";
     example_note = "Mit Beispieldaten ausgefüllt, zum Ausprobieren.";
     start_note = "Startanleitung mit dem Kopier-Link für Google Sheets.";
+    start_note_files = "Startanleitung: So richtest du sie in Excel oder Google Sheets ein.";
     excel_label = "Excel";
     example_label = "Beispiel";
     start_label = "Startanleitung";
@@ -153,12 +163,15 @@ let fr =
     licence =
       "Pour votre usage personnel. Merci de ne pas partager ni revendre les fichiers ou le lien de \
        copie.";
+    licence_files = "Pour votre usage personnel. Merci de ne pas partager ni revendre les fichiers.";
     version = "Version";
     thanks = "Merci pour votre commande. Créez votre copie ou téléchargez les fichiers :";
+    thanks_files = "Merci pour votre commande. Téléchargez les fichiers ici :";
     keep = "Gardez cette page : les mises à jour paraissent à la même adresse.";
     blank_note = "Modèle vierge pour Excel, Google Sheets, Numbers ou LibreOffice.";
     example_note = "Rempli d'un exemple, pour l'essayer.";
     start_note = "Guide de démarrage avec le lien de copie Google Sheets.";
+    start_note_files = "Guide de démarrage : la mise en place dans Excel ou Google Sheets.";
     excel_label = "Excel";
     example_label = "exemple";
     start_label = "Guide de démarrage";
@@ -197,12 +210,15 @@ let es =
     licence =
       "Para tu uso personal. Por favor, no compartas ni revendas los archivos ni el enlace de \
        copia.";
+    licence_files = "Para tu uso personal. Por favor, no compartas ni revendas los archivos.";
     version = "Versión";
     thanks = "Gracias por tu pedido. Crea tu copia o descarga los archivos:";
+    thanks_files = "Gracias por tu pedido. Descarga los archivos aquí:";
     keep = "Guarda esta página: las nuevas versiones aparecen en la misma dirección.";
     blank_note = "Plantilla vacía para Excel, Google Sheets, Numbers o LibreOffice.";
     example_note = "Con datos de ejemplo, para probarla.";
     start_note = "Guía de inicio con el enlace de copia de Google Sheets.";
+    start_note_files = "Guía de inicio: cómo prepararla en Excel o Google Sheets.";
     excel_label = "Excel";
     example_label = "ejemplo";
     start_label = "Guía de inicio";

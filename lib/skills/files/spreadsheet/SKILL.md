@@ -202,7 +202,7 @@ Write [[.Spreadsheet.Listing]] in exactly this format:
 ## Title
 <the job, the buyer, Google Sheets and Excel; up to [[.Listing.MaxTitle]] characters>
 ## Description
-<the buyer's situation in their words, then what is included as a list: the Google Sheets copy link, the blank and filled .xlsx, the start guide; what it works with; that nothing is shipped; at least [[.Listing.MinDescription]] characters, no links>
+<the buyer's situation in their words, then what is included as a list: the blank and filled .xlsx, the start guide, the Google Sheets copy link once its master is linked; what it works with; that nothing is shipped; at least [[.Listing.MinDescription]] characters, no links>
 ## Tags
 - <up to [[.Listing.MaxTags]] phrases buyers type, each at most [[.Listing.MaxTag]] characters>
 ## Price
@@ -241,5 +241,6 @@ report until the owner answers, and leave them for the owner:
   `"<edition>"` and `"<edition>-example"`. Never edit a master afterwards: every buyer's copy
   comes from it.
 
-`spreadsheet.sheets` warns for each master still missing; the next compile puts the copy links on
-the start guide and the download page, first.
+`spreadsheet.sheets` warns for each master still missing. Until then the start guides, the download
+page and the shop guides offer no copy link; the next compile after the owner links one puts it
+on the start guide and the download page, first.

@@ -19,12 +19,15 @@ type t = {
   numbers : string;
   licence_title : string;
   licence : string;
+  licence_files : string;  (** The licence while no copy link exists. *)
   version : string;
   thanks : string;  (** The download page's first line. *)
+  thanks_files : string;  (** Its first line while no copy link exists. *)
   keep : string;  (** The download page's last line. *)
   blank_note : string;
   example_note : string;
   start_note : string;
+  start_note_files : string;  (** The start guide's note while it holds no copy link. *)
   excel_label : string;  (** ["Excel"] *)
   example_label : string;  (** ["example"] *)
   start_label : string;  (** ["Start guide"] *)
