@@ -38,9 +38,9 @@ type t = {
 
 let en =
   {
-    guide_title = "Start here";
-    pdf_folder = "PDF";
-    fonts_folder = "Fonts";
+    guide_title = Lfm_deliver.Words.en.start_title;
+    pdf_folder = Lfm_deliver.Words.en.pdf_folder;
+    fonts_folder = Lfm_deliver.Words.en.fonts_folder;
     documents = "Your documents";
     open_ = "Open and edit";
     word =
@@ -62,32 +62,32 @@ let en =
     rows = "Tables grow: press Tab in the last cell to add a row.";
     print = "Print";
     print_paper = "Print at 100% (actual size) on {} paper; the file is set to it.";
-    licence_title = "Licence";
+    licence_title = Lfm_deliver.Words.en.licence_title;
     licence =
       "For your own and your organisation's use. Do not share or resell the files. The fonts are \
        under the SIL Open Font License; its text is in the Fonts folder.";
-    version = "Version";
+    version = Lfm_deliver.Words.en.version;
     fonts = "Fonts";
     included = "{} documents";
     included_one = "1 document";
-    works_with = "Works with";
+    works_with = Lfm_deliver.Words.en.works_with;
     editions = "Editions: {}";
-    fonts_included = "Fonts included";
+    fonts_included = Lfm_deliver.Words.en.fonts_included;
     paper = "{} paper";
     zip = "one ZIP per edition";
-    heading = "Download: {}";
+    heading = Lfm_deliver.Words.en.heading;
     thanks = "Thank you for your order. Download your files:";
     thanks_links = "Thank you for your order. Make your Google Docs copies or download your files:";
     link_note = "Opens Google Docs and makes a private copy in your own Google account.";
-    keep = "Keep this page: updated versions appear here at the same address.";
-    download = "Your download";
+    keep = Lfm_deliver.Words.en.keep;
+    download = Lfm_deliver.Words.en.download;
   }
 
 let de =
   {
-    guide_title = "Hier starten";
-    pdf_folder = "PDF";
-    fonts_folder = "Schriften";
+    guide_title = Lfm_deliver.Words.de.start_title;
+    pdf_folder = Lfm_deliver.Words.de.pdf_folder;
+    fonts_folder = Lfm_deliver.Words.de.fonts_folder;
     documents = "Deine Dokumente";
     open_ = "Öffnen und bearbeiten";
     word =
@@ -110,35 +110,35 @@ let de =
     rows = "Tabellen wachsen: Drücke Tab in der letzten Zelle für eine neue Zeile.";
     print = "Drucken";
     print_paper = "Drucke in 100 % (Originalgröße) auf {}; die Datei ist darauf eingestellt.";
-    licence_title = "Lizenz";
+    licence_title = Lfm_deliver.Words.de.licence_title;
     licence =
       "Für deinen eigenen Gebrauch und den deiner Organisation. Gib die Dateien nicht weiter und \
        verkaufe sie nicht. Die Schriften stehen unter der SIL Open Font License; ihr Text liegt im \
        Ordner Schriften.";
-    version = "Version";
+    version = Lfm_deliver.Words.de.version;
     fonts = "Schriften";
     included = "{} Dokumente";
     included_one = "1 Dokument";
-    works_with = "Läuft mit";
+    works_with = Lfm_deliver.Words.de.works_with;
     editions = "Ausgaben: {}";
-    fonts_included = "Schriften inklusive";
+    fonts_included = Lfm_deliver.Words.de.fonts_included;
     paper = "{}-Papier";
     zip = "ein ZIP je Ausgabe";
-    heading = "Download: {}";
+    heading = Lfm_deliver.Words.de.heading;
     thanks = "Danke für deine Bestellung. Hier lädst du deine Dateien herunter:";
     thanks_links =
       "Danke für deine Bestellung. Erstelle deine Google-Docs-Kopien oder lade deine Dateien \
        herunter:";
     link_note = "Öffnet Google Docs und legt eine private Kopie in deinem Google-Konto an.";
-    keep = "Behalte diese Seite: Neue Versionen erscheinen unter derselben Adresse.";
-    download = "Dein Download";
+    keep = Lfm_deliver.Words.de.keep;
+    download = Lfm_deliver.Words.de.download;
   }
 
 let fr =
   {
-    guide_title = "Pour commencer";
-    pdf_folder = "PDF";
-    fonts_folder = "Polices";
+    guide_title = Lfm_deliver.Words.fr.start_title;
+    pdf_folder = Lfm_deliver.Words.fr.pdf_folder;
+    fonts_folder = Lfm_deliver.Words.fr.fonts_folder;
     documents = "Vos documents";
     open_ = "Ouvrir et modifier";
     word =
@@ -163,34 +163,34 @@ let fr =
        ligne.";
     print = "Imprimer";
     print_paper = "Imprimez à 100 % (taille réelle) sur papier {} ; le fichier est réglé dessus.";
-    licence_title = "Licence";
+    licence_title = Lfm_deliver.Words.fr.licence_title;
     licence =
       "Pour votre usage et celui de votre organisation. Ne partagez pas et ne revendez pas les \
        fichiers. Les polices sont sous SIL Open Font License ; son texte se trouve dans le dossier \
        Polices.";
-    version = "Version";
+    version = Lfm_deliver.Words.fr.version;
     fonts = "Polices";
     included = "{} documents";
     included_one = "1 document";
-    works_with = "Compatible avec";
+    works_with = Lfm_deliver.Words.fr.works_with;
     editions = "Éditions : {}";
-    fonts_included = "Polices incluses";
+    fonts_included = Lfm_deliver.Words.fr.fonts_included;
     paper = "papier {}";
     zip = "un ZIP par édition";
-    heading = "Téléchargement : {}";
+    heading = Lfm_deliver.Words.fr.heading;
     thanks = "Merci pour votre commande. Téléchargez vos fichiers :";
     thanks_links =
       "Merci pour votre commande. Créez vos copies Google Docs ou téléchargez vos fichiers :";
     link_note = "Ouvre Google Docs et crée une copie privée dans votre propre compte Google.";
-    keep = "Gardez cette page : les mises à jour paraissent à la même adresse.";
-    download = "Votre téléchargement";
+    keep = Lfm_deliver.Words.fr.keep;
+    download = Lfm_deliver.Words.fr.download;
   }
 
 let es =
   {
-    guide_title = "Empieza aquí";
-    pdf_folder = "PDF";
-    fonts_folder = "Fuentes";
+    guide_title = Lfm_deliver.Words.es.start_title;
+    pdf_folder = Lfm_deliver.Words.es.pdf_folder;
+    fonts_folder = Lfm_deliver.Words.es.fonts_folder;
     documents = "Tus documentos";
     open_ = "Abrir y editar";
     word =
@@ -213,31 +213,31 @@ let es =
     rows = "Las tablas crecen: pulsa Tab en la última celda para añadir una fila.";
     print = "Imprimir";
     print_paper = "Imprime al 100 % (tamaño real) en papel {}; el archivo ya está ajustado a él.";
-    licence_title = "Licencia";
+    licence_title = Lfm_deliver.Words.es.licence_title;
     licence =
       "Para tu uso y el de tu organización. No compartas ni revendas los archivos. Las fuentes \
        están bajo la SIL Open Font License; su texto está en la carpeta Fuentes.";
-    version = "Versión";
+    version = Lfm_deliver.Words.es.version;
     fonts = "Fuentes";
     included = "{} documentos";
     included_one = "1 documento";
-    works_with = "Funciona con";
+    works_with = Lfm_deliver.Words.es.works_with;
     editions = "Ediciones: {}";
-    fonts_included = "Fuentes incluidas";
+    fonts_included = Lfm_deliver.Words.es.fonts_included;
     paper = "papel {}";
     zip = "un ZIP por edición";
-    heading = "Descarga: {}";
+    heading = Lfm_deliver.Words.es.heading;
     thanks = "Gracias por tu pedido. Descarga tus archivos:";
     thanks_links = "Gracias por tu pedido. Crea tus copias de Google Docs o descarga tus archivos:";
     link_note = "Abre Google Docs y crea una copia privada en tu propia cuenta de Google.";
-    keep = "Guarda esta página: las nuevas versiones aparecen en la misma dirección.";
-    download = "Tu descarga";
+    keep = Lfm_deliver.Words.es.keep;
+    download = Lfm_deliver.Words.es.download;
   }
 
 let table = [ ("en", en); ("de", de); ("fr", fr); ("es", es) ]
 let languages = List.map fst table
 let for_lang lang = Option.value (List.assoc_opt (Lfm_base.Lang_tag.primary lang) table) ~default:en
-let fill template x = Lfm_base.Text.replace_all template ~sub:"{}" ~by:x
+let fill = Lfm_deliver.Words.fill
 let count w n = if n = 1 then w.included_one else fill w.included (string_of_int n)
 
 let prose w =

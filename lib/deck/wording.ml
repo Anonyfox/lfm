@@ -53,9 +53,9 @@ type t = {
    singulars are lfm's own, as the document's. *)
 let en =
   {
-    guide_title = "Start here";
-    pdf_folder = "PDF";
-    fonts_folder = "Fonts";
+    guide_title = Lfm_deliver.Words.en.start_title;
+    pdf_folder = Lfm_deliver.Words.en.pdf_folder;
+    fonts_folder = Lfm_deliver.Words.en.fonts_folder;
     decks = "Your decks";
     open_ = "Open";
     powerpoint =
@@ -87,11 +87,11 @@ let en =
       "The look lives in the slide master (View > Slide Master): change a layout once and every \
        slide on it follows.";
     new_slide = "New slide: Home > New Slide offers the deck's own layouts, so it matches the rest.";
-    licence_title = "Licence";
+    licence_title = Lfm_deliver.Words.en.licence_title;
     licence =
       "For presenting within your own organisation. Do not share or resell the files. The fonts \
        are under the SIL Open Font License; its text is in the Fonts folder.";
-    version = "Version";
+    version = Lfm_deliver.Words.en.version;
     included = "{} decks";
     included_one = "1 deck";
     slide_count = "{} slides";
@@ -110,24 +110,24 @@ let en =
     attendance_guide =
       "The attendance sheet in the PDF folder records who was trained, when, by whom and on what: \
        print it for every session and have each participant sign it.";
-    works_with = "Works with";
+    works_with = Lfm_deliver.Words.en.works_with;
     languages = "Languages: {}";
-    fonts_included = "Fonts included";
+    fonts_included = Lfm_deliver.Words.en.fonts_included;
     zip = "one ZIP per language";
-    heading = "Download: {}";
+    heading = Lfm_deliver.Words.en.heading;
     thanks = "Thank you for your order. Download your files:";
     thanks_links =
       "Thank you for your order. Make your Google Slides copies or download your files:";
     link_note = "Opens Google Slides and makes a private copy in your own Google account.";
-    keep = "Keep this page: updated versions appear here at the same address.";
-    download = "Your download";
+    keep = Lfm_deliver.Words.en.keep;
+    download = Lfm_deliver.Words.en.download;
   }
 
 let de =
   {
-    guide_title = "Hier starten";
-    pdf_folder = "PDF";
-    fonts_folder = "Schriften";
+    guide_title = Lfm_deliver.Words.de.start_title;
+    pdf_folder = Lfm_deliver.Words.de.pdf_folder;
+    fonts_folder = Lfm_deliver.Words.de.fonts_folder;
     decks = "Deine Präsentationen";
     open_ = "Öffnen";
     powerpoint =
@@ -162,12 +162,12 @@ let de =
        alle Folien darauf folgen.";
     new_slide =
       "Neue Folie: Start > Neue Folie bietet die Layouts der Präsentation, so passt sie zum Rest.";
-    licence_title = "Lizenz";
+    licence_title = Lfm_deliver.Words.de.licence_title;
     licence =
       "Zum Präsentieren in deiner eigenen Organisation. Gib die Dateien nicht weiter und verkaufe \
        sie nicht. Die Schriften stehen unter der SIL Open Font License; ihr Text liegt im Ordner \
        Schriften.";
-    version = "Version";
+    version = Lfm_deliver.Words.de.version;
     included = "{} Präsentationen";
     included_one = "1 Präsentation";
     slide_count = "{} Folien";
@@ -186,26 +186,26 @@ let de =
     attendance_guide =
       "Der Unterweisungsnachweis im Ordner PDF hält fest, wer wann von wem worin unterwiesen \
        wurde: Druck ihn zu jeder Unterweisung aus und lass alle Teilnehmenden unterschreiben.";
-    works_with = "Läuft mit";
+    works_with = Lfm_deliver.Words.de.works_with;
     languages = "Sprachen: {}";
-    fonts_included = "Schriften inklusive";
+    fonts_included = Lfm_deliver.Words.de.fonts_included;
     zip = "ein ZIP je Sprache";
-    heading = "Download: {}";
+    heading = Lfm_deliver.Words.de.heading;
     thanks = "Danke für deine Bestellung. Hier lädst du deine Dateien herunter:";
     thanks_links =
       "Danke für deine Bestellung. Erstelle deine Google-Präsentationen-Kopien oder lade deine \
        Dateien herunter:";
     link_note =
       "Öffnet Google Präsentationen und legt eine private Kopie in deinem Google-Konto an.";
-    keep = "Behalte diese Seite: Neue Versionen erscheinen unter derselben Adresse.";
-    download = "Dein Download";
+    keep = Lfm_deliver.Words.de.keep;
+    download = Lfm_deliver.Words.de.download;
   }
 
 let fr =
   {
-    guide_title = "Pour commencer";
-    pdf_folder = "PDF";
-    fonts_folder = "Polices";
+    guide_title = Lfm_deliver.Words.fr.start_title;
+    pdf_folder = Lfm_deliver.Words.fr.pdf_folder;
+    fonts_folder = Lfm_deliver.Words.fr.fonts_folder;
     decks = "Vos présentations";
     open_ = "Ouvrir";
     powerpoint =
@@ -242,12 +242,12 @@ let fr =
     new_slide =
       "Nouvelle diapositive : Accueil > Nouvelle diapositive propose les dispositions de la \
        présentation, elle s'accorde donc avec le reste.";
-    licence_title = "Licence";
+    licence_title = Lfm_deliver.Words.fr.licence_title;
     licence =
       "Pour présenter au sein de votre propre organisation. Ne partagez pas et ne revendez pas les \
        fichiers. Les polices sont sous SIL Open Font License ; son texte se trouve dans le dossier \
        Polices.";
-    version = "Version";
+    version = Lfm_deliver.Words.fr.version;
     included = "{} présentations";
     included_one = "1 présentation";
     slide_count = "{} diapositives";
@@ -266,24 +266,24 @@ let fr =
     attendance_guide =
       "La feuille d'émargement du dossier PDF consigne qui a été formé, quand, par qui et sur quoi \
        : imprimez-la à chaque session et faites-la signer par chaque participant.";
-    works_with = "Compatible avec";
+    works_with = Lfm_deliver.Words.fr.works_with;
     languages = "Langues : {}";
-    fonts_included = "Polices incluses";
+    fonts_included = Lfm_deliver.Words.fr.fonts_included;
     zip = "un ZIP par langue";
-    heading = "Téléchargement : {}";
+    heading = Lfm_deliver.Words.fr.heading;
     thanks = "Merci pour votre commande. Téléchargez vos fichiers :";
     thanks_links =
       "Merci pour votre commande. Créez vos copies Google Slides ou téléchargez vos fichiers :";
     link_note = "Ouvre Google Slides et crée une copie privée dans votre propre compte Google.";
-    keep = "Gardez cette page : les mises à jour paraissent à la même adresse.";
-    download = "Votre téléchargement";
+    keep = Lfm_deliver.Words.fr.keep;
+    download = Lfm_deliver.Words.fr.download;
   }
 
 let es =
   {
-    guide_title = "Empieza aquí";
-    pdf_folder = "PDF";
-    fonts_folder = "Fuentes";
+    guide_title = Lfm_deliver.Words.es.start_title;
+    pdf_folder = Lfm_deliver.Words.es.pdf_folder;
+    fonts_folder = Lfm_deliver.Words.es.fonts_folder;
     decks = "Tus presentaciones";
     open_ = "Abrir";
     powerpoint =
@@ -319,11 +319,11 @@ let es =
     new_slide =
       "Nueva diapositiva: Inicio > Nueva diapositiva ofrece los diseños de la presentación, así \
        encaja con el resto.";
-    licence_title = "Licencia";
+    licence_title = Lfm_deliver.Words.es.licence_title;
     licence =
       "Para presentar dentro de tu propia organización. No compartas ni revendas los archivos. Las \
        fuentes están bajo la SIL Open Font License; su texto está en la carpeta Fuentes.";
-    version = "Versión";
+    version = Lfm_deliver.Words.es.version;
     included = "{} presentaciones";
     included_one = "1 presentación";
     slide_count = "{} diapositivas";
@@ -343,24 +343,24 @@ let es =
       "El registro de asistencia de la carpeta PDF deja constancia de quién recibió la formación, \
        cuándo, de quién y sobre qué: imprímelo en cada sesión y haz que cada participante lo \
        firme.";
-    works_with = "Funciona con";
+    works_with = Lfm_deliver.Words.es.works_with;
     languages = "Idiomas: {}";
-    fonts_included = "Fuentes incluidas";
+    fonts_included = Lfm_deliver.Words.es.fonts_included;
     zip = "un ZIP por idioma";
-    heading = "Descarga: {}";
+    heading = Lfm_deliver.Words.es.heading;
     thanks = "Gracias por tu pedido. Descarga tus archivos:";
     thanks_links =
       "Gracias por tu pedido. Crea tus copias de Presentaciones de Google o descarga tus archivos:";
     link_note =
       "Abre Presentaciones de Google y crea una copia privada en tu propia cuenta de Google.";
-    keep = "Guarda esta página: las nuevas versiones aparecen en la misma dirección.";
-    download = "Tu descarga";
+    keep = Lfm_deliver.Words.es.keep;
+    download = Lfm_deliver.Words.es.download;
   }
 
 let table = [ ("en", en); ("de", de); ("fr", fr); ("es", es) ]
 let languages = List.map fst table
 let for_lang lang = Option.value (List.assoc_opt (Lfm_base.Lang_tag.primary lang) table) ~default:en
-let fill template x = Lfm_base.Text.replace_all template ~sub:"{}" ~by:x
+let fill = Lfm_deliver.Words.fill
 let plural ~one ~many n = if n = 1 then one else fill many (string_of_int n)
 let count w n = plural ~one:w.included_one ~many:w.included n
 

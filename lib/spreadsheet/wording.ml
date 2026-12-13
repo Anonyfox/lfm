@@ -36,7 +36,7 @@ type t = {
 
 let en =
   {
-    start_title = "Start here";
+    start_title = Lfm_deliver.Words.en.start_title;
     copy_button = "Make my Google Sheets copy";
     copy_example = "Open the filled example";
     sheets_note =
@@ -63,13 +63,13 @@ let en =
     numbers =
       "Apple Numbers opens it too, but it drops the dropdowns and input checks, so type entries \
        exactly as they're listed there; on a Mac, Google Sheets or Excel keep everything working.";
-    licence_title = "Licence";
+    licence_title = Lfm_deliver.Words.en.licence_title;
     licence = "It's for your own use, so please don't share or resell the files or the copy link.";
     licence_files = "It's for your own use, so please don't share or resell the files.";
-    version = "Version";
+    version = Lfm_deliver.Words.en.version;
     thanks = "Thank you for your order! Make your copy or download the files here:";
     thanks_files = "Thank you for your order! Download the files here:";
-    keep = "Keep this page, since updated versions appear here at the same address.";
+    keep = Lfm_deliver.Words.en.keep;
     blank_note = "The blank template for Excel, Google Sheets, Numbers or LibreOffice.";
     example_note = "The same file filled with an example, so you can try it out first.";
     start_note = "The start guide with your Google Sheets copy link.";
@@ -77,7 +77,7 @@ let en =
     excel_label = "Excel";
     example_label = "example";
     start_label = "Start guide";
-    works_with = "Works with";
+    works_with = Lfm_deliver.Words.en.works_with;
     basic = "basic";
     tabs = "{} tabs";
     formulas = "{} formulas, each computed and checked";
@@ -86,7 +86,7 @@ let en =
 
 let de =
   {
-    start_title = "Hier starten";
+    start_title = Lfm_deliver.Words.de.start_title;
     copy_button = "Meine Google-Sheets-Kopie erstellen";
     copy_example = "Ausgefülltes Beispiel öffnen";
     sheets_note =
@@ -109,16 +109,16 @@ let de =
     numbers =
       "Apple Numbers öffnet sie, verliert aber Auswahllisten und Eingabeprüfungen; trage Einträge \
        dort genau wie aufgeführt ein. Auf dem Mac behalten Google Sheets und Excel alles.";
-    licence_title = "Lizenz";
+    licence_title = Lfm_deliver.Words.de.licence_title;
     licence =
       "Für deinen eigenen Gebrauch. Bitte gib die Dateien und den Kopier-Link nicht weiter und \
        verkaufe sie nicht.";
     licence_files =
       "Für deinen eigenen Gebrauch. Bitte gib die Dateien nicht weiter und verkaufe sie nicht.";
-    version = "Version";
+    version = Lfm_deliver.Words.de.version;
     thanks = "Danke für deine Bestellung. Erstelle deine Kopie oder lade die Dateien herunter:";
     thanks_files = "Danke für deine Bestellung. Hier lädst du die Dateien herunter:";
-    keep = "Behalte diese Seite: Neue Versionen erscheinen unter derselben Adresse.";
+    keep = Lfm_deliver.Words.de.keep;
     blank_note = "Leere Vorlage für Excel, Google Sheets, Numbers oder LibreOffice.";
     example_note = "Mit Beispieldaten ausgefüllt, zum Ausprobieren.";
     start_note = "Startanleitung mit dem Kopier-Link für Google Sheets.";
@@ -126,7 +126,7 @@ let de =
     excel_label = "Excel";
     example_label = "Beispiel";
     start_label = "Startanleitung";
-    works_with = "Läuft mit";
+    works_with = Lfm_deliver.Words.de.works_with;
     basic = "eingeschränkt";
     tabs = "{} Blätter";
     formulas = "{} Formeln, jede berechnet und geprüft";
@@ -135,7 +135,7 @@ let de =
 
 let fr =
   {
-    start_title = "Pour commencer";
+    start_title = Lfm_deliver.Words.fr.start_title;
     copy_button = "Créer ma copie Google Sheets";
     copy_example = "Ouvrir l'exemple rempli";
     sheets_note =
@@ -159,15 +159,15 @@ let fr =
     numbers =
       "Apple Numbers l'ouvre mais perd les listes déroulantes et les contrôles de saisie : tapez \
        les entrées exactement comme indiqué. Sur Mac, Google Sheets et Excel gardent tout.";
-    licence_title = "Licence";
+    licence_title = Lfm_deliver.Words.fr.licence_title;
     licence =
       "Pour votre usage personnel. Merci de ne pas partager ni revendre les fichiers ou le lien de \
        copie.";
     licence_files = "Pour votre usage personnel. Merci de ne pas partager ni revendre les fichiers.";
-    version = "Version";
+    version = Lfm_deliver.Words.fr.version;
     thanks = "Merci pour votre commande. Créez votre copie ou téléchargez les fichiers :";
     thanks_files = "Merci pour votre commande. Téléchargez les fichiers ici :";
-    keep = "Gardez cette page : les mises à jour paraissent à la même adresse.";
+    keep = Lfm_deliver.Words.fr.keep;
     blank_note = "Modèle vierge pour Excel, Google Sheets, Numbers ou LibreOffice.";
     example_note = "Rempli d'un exemple, pour l'essayer.";
     start_note = "Guide de démarrage avec le lien de copie Google Sheets.";
@@ -175,7 +175,7 @@ let fr =
     excel_label = "Excel";
     example_label = "exemple";
     start_label = "Guide de démarrage";
-    works_with = "Compatible avec";
+    works_with = Lfm_deliver.Words.fr.works_with;
     basic = "limité";
     tabs = "{} onglets";
     formulas = "{} formules, chacune calculée et vérifiée";
@@ -184,7 +184,7 @@ let fr =
 
 let es =
   {
-    start_title = "Empieza aquí";
+    start_title = Lfm_deliver.Words.es.start_title;
     copy_button = "Crear mi copia de Google Sheets";
     copy_example = "Abrir el ejemplo relleno";
     sheets_note =
@@ -206,15 +206,15 @@ let es =
     numbers =
       "Apple Numbers lo abre, pero pierde las listas desplegables y las comprobaciones de entrada: \
        escribe las entradas tal como aparecen. En Mac, Google Sheets y Excel lo conservan todo.";
-    licence_title = "Licencia";
+    licence_title = Lfm_deliver.Words.es.licence_title;
     licence =
       "Para tu uso personal. Por favor, no compartas ni revendas los archivos ni el enlace de \
        copia.";
     licence_files = "Para tu uso personal. Por favor, no compartas ni revendas los archivos.";
-    version = "Versión";
+    version = Lfm_deliver.Words.es.version;
     thanks = "Gracias por tu pedido. Crea tu copia o descarga los archivos:";
     thanks_files = "Gracias por tu pedido. Descarga los archivos aquí:";
-    keep = "Guarda esta página: las nuevas versiones aparecen en la misma dirección.";
+    keep = Lfm_deliver.Words.es.keep;
     blank_note = "Plantilla vacía para Excel, Google Sheets, Numbers o LibreOffice.";
     example_note = "Con datos de ejemplo, para probarla.";
     start_note = "Guía de inicio con el enlace de copia de Google Sheets.";
@@ -222,7 +222,7 @@ let es =
     excel_label = "Excel";
     example_label = "ejemplo";
     start_label = "Guía de inicio";
-    works_with = "Funciona con";
+    works_with = Lfm_deliver.Words.es.works_with;
     basic = "básico";
     tabs = "{} pestañas";
     formulas = "{} fórmulas, cada una calculada y comprobada";
@@ -232,7 +232,7 @@ let es =
 let table = [ ("en", en); ("de", de); ("fr", fr); ("es", es) ]
 let languages = List.map fst table
 let for_lang lang = Option.value (List.assoc_opt (Lfm_base.Lang_tag.primary lang) table) ~default:en
-let fill template x = Lfm_base.Text.replace_all template ~sub:"{}" ~by:x
+let fill = Lfm_deliver.Words.fill
 
 let%test "every language has its own wording, and any other falls back to English" =
   (for_lang "de-AT").start_title = "Hier starten"
