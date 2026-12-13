@@ -139,6 +139,7 @@ h1{font-size:18px;margin:0 0 24px}
 .deck{display:flex;gap:24px;align-items:flex-start;margin:0 0 24px}
 .frame{flex:none;width:960px;height:540px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .frame .slide{zoom:.75}
+.fill{background:#FFFF00;color:#1E1F22}
 .pnotes{font-size:11pt;line-height:1.45;max-width:36em}
 .pnotes p{margin:0 0 4pt}
 @media (max-width:1000px){.deck{flex-direction:column}.frame{width:480px;height:270px}.frame .slide{zoom:.375}}
@@ -453,3 +454,9 @@ let%test
       && jpeg t.slide_shot && jpeg t.notes_shot
       && problems { t with slides = { t.slides with pages = 2 } } ~slides:3
          = [ "The slides print has 2 pages for its 3 slides." ]
+
+let%test "prints show the finished look; only the preview marks the fields" =
+  let c = ctx () and d = deck () in
+  let has s sub = Lfm_base.Text.contains s sub in
+  (not (has (slides_html c ~lang:"en" ~title:"T" d) "#FFFF00"))
+  && has (preview c ~lang:"en" ~title:"T" d) ".fill{background:#FFFF00"

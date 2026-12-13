@@ -140,7 +140,7 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~langs ~notes ~quiz shots =
                 (List.concat
                    [
                      (if notes <> None then [ w.notes ] else []);
-                     (if quiz <> None then [ w.quiz; w.answer_key ] else []);
+                     (if quiz <> None then [ w.quiz_file; w.answer_key ] else []);
                    ])
             in
             [
@@ -212,7 +212,7 @@ let%test
   && has (List.hd ps).html "Fire Safety Kit</h1>"
   && has (List.nth ps 1).html "3 decks"
   && has (List.nth ps 2).html "Evacuation Drill<br>4 slides"
-  && has (List.nth ps 4).html "Speaker notes \xc2\xb7 quiz \xc2\xb7 Answer key"
+  && has (List.nth ps 4).html "Speaker notes \xc2\xb7 Quiz \xc2\xb7 Answer key"
   && has (List.nth ps 5).html ("Google Slides" ^ tick)
   && has (List.nth ps 5).html "Languages: DE \xc2\xb7 EN<br>Fonts included"
   && has (List.hd ps).html {|font-family:"Lora";font-weight:400|}

@@ -122,7 +122,6 @@ let slide_css =
 .qz{font-family:$heading,serif}
 .ck{display:inline-block;width:.62em;height:.62em;border:.07em solid currentColor;vertical-align:-.04em}
 .ck.done{background:currentColor}
-.fill{background:#FFFF00;color:$ink}
 a{color:inherit}
 .bar{position:absolute;background:$accent}
 .cover .bar{background:#fff}
