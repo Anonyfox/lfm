@@ -163,3 +163,23 @@ bars for small samples, pie charts). Shared: `deliver.path`, `deliver.leak`, `de
 4. Bench: a 6,000-word empirical paper with 30 references, 4 charts, 3 tables and 10 equations under
    1000 ms, printed and proven.
 5. Unsupervised Codex trials from `lfm init`.
+
+## 11. The trials (2026-12-13, Codex, unsupervised, from `lfm init`)
+
+Brief: a research paper arguing that a four-day week at unchanged pay keeps or raises output in
+knowledge work, on the national pilots and the peer-reviewed analyses, counter-evidence treated
+fairly; English, A4.
+
+- **First**: a five-page review with four journal references and no error. The pilot reports carry no
+  DOI, so the agent transcribed their numbers and could not cite them; it invented an affiliation and
+  a `.invalid` address; the stop hook asked for sales-page research. Fixed: `lfm paper cite` takes
+  any report or web page and ISBNs, verified from the document itself; one person or organisation
+  is an author, placeholders are errors; a paper needs no page; length, references and outline by
+  kind warn.
+- **Second**: ten pages, ten verified references including the UK, Iceland and Portugal reports. Found:
+  the executive summary printed twice and numbered 0.1; a year axis as "2,016.0"; parallel cites
+  lost a reference; the project folder's name as the organisation author; two report pages' dates
+  missed. All fixed: the organisation author must be the seller the owner named.
+- **Third**: ten pages under the organisation the brief named, ten verified references, two charts
+  and a table, 0 errors, no AI tells. Left: the untouched starter page's first-screen warning, which
+  is right while the page is unfinished.
