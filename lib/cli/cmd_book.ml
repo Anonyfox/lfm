@@ -21,7 +21,7 @@ let language dir =
     | Some l -> l
     | None -> Option.value ~default:"en" (up (Fs.absolute dir))
   in
-  if String.length l > 2 then String.sub l 0 2 else l
+  Lang_tag.primary l
 
 (* lfm book next [page] --show NAME: what the plan and the ledger hold on one name. *)
 let show ~json ~dir name =

@@ -44,3 +44,12 @@
   (backend fennec_hunt_runner))
  (preprocess
   (pps fennec_hunt_ppx)))
+
+(rule
+ (targets tells_data.ml)
+ (deps
+  (glob_files data/tells/*.txt))
+ (action
+  (with-stdout-to
+   tells_data.ml
+   (run gen/embed.exe %{deps}))))

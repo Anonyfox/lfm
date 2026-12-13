@@ -1,6 +1,6 @@
 (* Counts and places as lfm writes them, so the hook, the reports and the commands agree. *)
 
-let plural n w = Printf.sprintf "%d %s%s" n w (if n = 1 then "" else "s")
+let plural n w = Printf.sprintf "%s %s%s" (Numbers.count n) w (if n = 1 then "" else "s")
 
 (* Shorter for people, fewer tokens for agents; a folder reached through a link still counts. *)
 let relative ?root file =
@@ -17,7 +17,8 @@ let where ?root ?line file =
   let f = relative ?root file in
   match line with Some l -> Printf.sprintf "%s:%d" f l | None -> f
 
-let%test "plural" = plural 1 "error" = "1 error" && plural 0 "page" = "0 pages"
+let%test "plural, its count grouped as people read it" =
+  plural 1 "error" = "1 error" && plural 0 "page" = "0 pages" && plural 1200 "word" = "1,200 words"
 
 let%test "a place relative to its root, spelled through a link or not" =
   Lfm_testkit.with_temp_dir "lfm-human" @@ fun d ->

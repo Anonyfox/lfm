@@ -738,3 +738,47 @@ let%prop "never raises; an href parses back to itself [budget 300ms: 300 inputs]
       match parse s with
       | Error _ -> true
       | Ok u -> ( match parse (href u) with Ok v -> href v = href u | Error _ -> false))
+
+let reserved_host h =
+  let h = String.lowercase_ascii (String.trim h) in
+  let h = if String.ends_with ~suffix:"." h then String.sub h 0 (String.length h - 1) else h in
+  let under d = h = d || String.ends_with ~suffix:("." ^ d) h in
+  h <> ""
+  && List.exists under
+       [
+         "example.com";
+         "example.net";
+         "example.org";
+         "example";
+         "invalid";
+         "test";
+         "localhost";
+         "local";
+         "home.arpa";
+       ]
+
+let reserved_email e =
+  match String.rindex_opt e '@' with
+  | Some k -> reserved_host (String.sub e (k + 1) (String.length e - k - 1))
+  | None -> false
+
+let%test "reserved hosts and addresses: the RFC names, not hosts that merely contain them" =
+  List.for_all reserved_host
+    [
+      "example.com";
+      "WWW.Example.org";
+      "a.b.example.net";
+      "site.invalid";
+      "x.test";
+      "localhost";
+      "printer.local";
+      "example.com.";
+      "nas.home.arpa";
+      "docs.example";
+    ]
+  && (not
+        (List.exists reserved_host
+           [ ""; "example.co"; "myexample.com"; "test.com"; "localhost.dev"; "examples.org" ]))
+  && reserved_email "ann@example.invalid"
+  && reserved_email "x@Sub.Example.COM"
+  && not (reserved_email "ann@uni-kiel.de" || reserved_email "example.com")

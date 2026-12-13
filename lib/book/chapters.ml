@@ -275,6 +275,14 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
                 "Write the moment the plan describes in the chapter's own words."
           | None -> ())
       prose;
+    (* The tells of generated text, as every deliverable's prose is read; claims without a source
+       are book.sources' below. *)
+    List.iter
+      (fun (line, message, fix) -> add ~rule:Book_rules.reader line message fix)
+      (Lfm_lang.Tells.findings
+         ~kinds:Lfm_lang.Tells.[ Stock; Marked; Repeated ]
+         ~lang
+         (List.map (fun (b : P.block) -> (b.line, b.text)) prose));
     (* What the book never prints: AI, how it was made, hedges, drafting text. *)
     found :=
       List.rev_append

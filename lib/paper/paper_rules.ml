@@ -85,9 +85,10 @@ let writing =
     ~help:
       "Warns for abbreviations used before they are defined, statistics not written as APA 7 \
        writes them (an exact p value, no leading zero for values that cannot exceed 1, confidence \
-       intervals in brackets), words that grew far more frequent in papers since chatbots wrote \
-       them, and sentences in the introduction and discussion that make a claim with no citation. \
-       Hedging that states real uncertainty stays."
+       intervals in brackets), the tells of generated text every deliverable's prose is read for \
+       (stock phrases, words that grew far more frequent in papers since chatbots wrote them, \
+       constructions repeated), and sentences in the introduction and discussion that make a claim \
+       with no citation. Hedging that states real uncertainty stays."
 
 let layout =
   Rule.define "paper.layout" ~severity:Severity.Warning

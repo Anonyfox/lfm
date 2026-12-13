@@ -262,11 +262,3 @@ module Paper : sig
   val plain : inline list -> string
   (** The text read aloud: math as its source, citations, references and notes left out. *)
 end
-
-(** {1 Sample text} *)
-
-type issue = { message : string; hint : string }
-
-val sample : marks:string -> string -> issue list
-(** What reads wrong in sample text a buyer judges a template by: filler names, a long run of
-    capitals, an emoji or symbol other than [marks] (and © ® ™). One issue of each kind at most. *)

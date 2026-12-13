@@ -116,7 +116,7 @@ let spanish =
   }
 
 let words lang =
-  match String.lowercase_ascii (List.hd (String.split_on_char '-' lang)) with
+  match Lfm_base.Lang_tag.primary lang with
   | "de" -> german
   | "fr" -> french
   | "es" -> spanish
@@ -394,7 +394,7 @@ let cite ~style ~language library (paper : P.t) =
           (* APA joins two authors with "&" inside parentheses and with the language's "and" in
              running text; hayagriva writes "&" in both. *)
           let and_ =
-            match String.lowercase_ascii (List.hd (String.split_on_char '-' language)) with
+            match Lfm_base.Lang_tag.primary language with
             | "de" -> "und"
             | "fr" -> "et"
             | "es" -> "y"

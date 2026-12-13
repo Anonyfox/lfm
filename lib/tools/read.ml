@@ -180,17 +180,17 @@ let run ?(par = Lfm_par.sequential) ?lang ~kind inputs =
         if t.words < R.min_words then
           [
             Printf.sprintf "%stoo short to read for pace · %s · %s (it needs %s)" name d.lang
-              (Slop.thousands t.words ^ " words")
-              (Slop.thousands R.min_words);
+              (Numbers.count t.words ^ " words")
+              (Numbers.count R.min_words);
           ]
         else if ms = [] then
           [
             Printf.sprintf "%sno human range for %s in %s yet · %s words" name
               (match kind with R.Fiction -> "fiction" | R.Prose -> "prose")
-              d.lang (Slop.thousands t.words);
+              d.lang (Numbers.count t.words);
           ]
         else
-          (name ^ Printf.sprintf "%s · %s words" d.lang (Slop.thousands t.words))
+          (name ^ Printf.sprintf "%s · %s words" d.lang (Numbers.count t.words))
           :: List.map
                (fun (m : R.measure) ->
                  let lo, _, hi = m.band in

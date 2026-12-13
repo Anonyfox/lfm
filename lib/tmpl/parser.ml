@@ -233,7 +233,7 @@ let lex_expr (base : loc) s =
                ( loc_at i,
                  Printf.sprintf "%s (U+%04X) is not part of a template expression." shown u,
                  match u with
-                 | 0x201C | 0x201D | 0x201E | 0x2018 | 0x2019 | 0x201A | 0xAB | 0xBB ->
+                 | u when Lfm_base.Utf8.quote_mark u || Lfm_base.Utf8.single_quote u ->
                      "Use straight quotes, \" or ', around strings."
                  | _ -> "Names are ASCII letters, digits and _; put other text in a string." ))
       | _ ->

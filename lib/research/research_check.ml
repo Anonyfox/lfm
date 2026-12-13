@@ -107,33 +107,11 @@ let placeholders =
 
 let placeholder s = List.find_opt (Text.contains s) placeholders
 
-(* A source on a domain reserved for documentation and tests (RFC 2606 and 6761): no real post or
+(* A source on a domain reserved for documentation and tests (Href.reserved_host): no real post or
    page lives there, so the entry was made up. *)
-let reserved_host url =
-  let rest =
-    match Text.find url "://" with
-    | Some i -> String.sub url (i + 3) (String.length url - i - 3)
-    | None -> url
-  in
-  let n = String.length rest in
-  let rec stop i = if i < n && not (String.contains "/?#:" rest.[i]) then stop (i + 1) else i in
-  let host = String.lowercase_ascii (String.sub rest 0 (stop 0)) in
-  let host = match Text.drop_prefix ~prefix:"www." host with Some h -> h | None -> host in
-  List.mem host [ "example.com"; "example.org"; "example.net"; "localhost" ]
-  || List.exists
-       (fun s -> String.ends_with ~suffix:s host)
-       [
-         ".example";
-         ".invalid";
-         ".test";
-         ".localhost";
-         ".example.com";
-         ".example.org";
-         ".example.net";
-       ]
-
 let made_up ~add ~line url =
-  if url <> "" && reserved_host url then
+  let host = match Href.parse url with Ok u -> Href.host_string u | Error _ -> "" in
+  if Href.reserved_host host then
     add substance line
       ("Source " ^ url ^ " is on a domain reserved for examples; no real post lives there.")
       "Link the page where the item can be reopened, or remove the entry: research is only what \
@@ -975,9 +953,6 @@ let%test "a made-up source and a stray file in research are named" =
     (fun (d : Diagnostic.t) ->
       d.rule = Rule.id substance && Text.contains d.message "reserved for examples")
     ds
-  && (not (reserved_host "https://www.reddit.com/r/x/"))
-  && reserved_host "http://notes.test/a"
-  && reserved_host "https://WWW.Example.org"
   && List.length
        (strays ~dir:"research"
           [ R.voices_file; R.competitors_file; "design-notes.md"; ".DS_Store" ])

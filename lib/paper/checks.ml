@@ -344,20 +344,7 @@ let structure ~kind ~file paper (front : Front.t) (n : Numbering.t) =
 
 (* ── Length and sources by kind ── *)
 
-let words_of (l : P.inline list) =
-  List.length
-    (List.filter
-       (fun w ->
-         String.exists
-           (fun c ->
-             Char.code c >= 0x80
-             || (c >= '0' && c <= '9')
-             || Char.lowercase_ascii c <> Char.uppercase_ascii c)
-           w)
-       (Text.words (P.plain l)))
-
-let thousands n =
-  if n >= 1000 then Printf.sprintf "%d,%03d" (n / 1000) (n mod 1000) else string_of_int n
+let words_of (l : P.inline list) = Lfm_lang.Split.word_count (P.plain l)
 
 let length ~(plan : Plan.t) ~file ~concept (paper : P.t) (n : Numbering.t) =
   match plan.kind with
@@ -401,8 +388,8 @@ let length ~(plan : Plan.t) ~file ~concept (paper : P.t) (n : Numbering.t) =
       let min = Plan.min_words k in
       if !body < min then
         add 1
-          (Printf.sprintf "The paper's body has %s words; %s %s runs at least %s." (thousands !body)
-             article name (thousands min))
+          (Printf.sprintf "The paper's body has %s words; %s %s runs at least %s."
+             (Numbers.count !body) article name (Numbers.count min))
           "Write what each Outline row needs: the methods in full, the results with their numbers, \
            a discussion that interprets them; raise the rows' words first.";
       let cited = Hashtbl.create 32 in
@@ -441,8 +428,8 @@ let length ~(plan : Plan.t) ~file ~concept (paper : P.t) (n : Numbering.t) =
                   add line
                     (Printf.sprintf
                        "The section %s has %s words; its Outline row plans %s (%s to %s)."
-                       (Text.quote row.title) (thousands !words) (thousands row.words)
-                       (thousands lo) (thousands hi))
+                       (Text.quote row.title) (Numbers.count !words) (Numbers.count row.words)
+                       (Numbers.count lo) (Numbers.count hi))
                     (if !words < lo then
                        "Write what the row's argument needs, or lower the row's words if the plan \
                         changed."
@@ -731,168 +718,8 @@ let stat_patterns ~apa =
         "Write 95% CI [0.21, 0.58]: APA 7 puts the limits in brackets." );
     ]
 
-(* Words and phrases that grew many times more frequent in papers once chatbots wrote them (Kobak
-   et al. 2025). *)
-let excess =
-  [
-    "delve";
-    "delves";
-    "delved";
-    "delving";
-    "underscore";
-    "underscores";
-    "underscored";
-    "underscoring";
-    "showcase";
-    "showcases";
-    "showcased";
-    "showcasing";
-    "tapestry";
-    "intricate";
-    "intricacies";
-    "pivotal";
-    "realm";
-    "realms";
-    "meticulous";
-    "meticulously";
-    "commendable";
-    "notably";
-    "noteworthy";
-    "invaluable";
-    "groundbreaking";
-    "multifaceted";
-    "garnered";
-    "garner";
-    "it is important to note";
-    "it's important to note";
-    "it is worth noting";
-    "in the realm of";
-    "plays a crucial role";
-    "a testament to";
-  ]
-
-let claims =
-  [
-    (* en *)
-    "studies show";
-    "studies have shown";
-    "studies suggest";
-    "studies indicate";
-    "research shows";
-    "research has shown";
-    "research suggests";
-    "research indicates";
-    "it is well known";
-    "it is widely known";
-    "it is well established";
-    "it is widely accepted";
-    "it is generally accepted";
-    "evidence suggests";
-    "evidence shows";
-    "evidence indicates";
-    "has been shown";
-    "have been shown";
-    "has been demonstrated";
-    "have been demonstrated";
-    "previous work has shown";
-    "prior work has shown";
-    "the literature shows";
-    "experts agree";
-    "numerous studies";
-    "many studies";
-    "a growing body of";
-    "it has been reported";
-    (* de *)
-    "studien zeigen";
-    "untersuchungen zeigen";
-    "die forschung zeigt";
-    "es ist bekannt";
-    "es ist allgemein bekannt";
-    "bekanntlich";
-    "zahlreiche studien";
-    "wie gezeigt wurde";
-    (* fr *)
-    "des études montrent";
-    "les études montrent";
-    "il est bien connu";
-    "la recherche montre";
-    "de nombreuses études";
-    (* es *)
-    "los estudios muestran";
-    "estudios demuestran";
-    "es bien sabido";
-    "la investigación muestra";
-    "numerosos estudios";
-  ]
-
 let argued =
   [ introduction; discussion; slot "Background" [ "hintergrund"; "antecedentes"; "contexte" ] ]
-
-(* Sentences, not cut after the abbreviations papers use. *)
-let sentences s =
-  let n = String.length s in
-  let out = ref [] and start = ref 0 in
-  let short_words =
-    [
-      "e.g";
-      "i.e";
-      "et al";
-      "fig";
-      "figs";
-      "eq";
-      "eqs";
-      "vs";
-      "cf";
-      "ca";
-      "approx";
-      "no";
-      "p";
-      "pp";
-      "vol";
-      "z.b";
-      "d.h";
-      "bzw";
-      "abb";
-      "tab";
-      "gl";
-    ]
-  in
-  for i = 0 to n - 2 do
-    if (s.[i] = '.' || s.[i] = '?' || s.[i] = '!') && s.[i + 1] = ' ' then begin
-      (* The word before the mark. *)
-      let k = ref i in
-      while !k > !start && s.[!k - 1] <> ' ' do
-        decr k
-      done;
-      let word = String.lowercase_ascii (String.sub s !k (i - !k)) in
-      let next_upper =
-        i + 2 < n
-        && ((s.[i + 2] >= 'A' && s.[i + 2] <= 'Z')
-           || Char.code s.[i + 2] >= 0x80
-           || s.[i + 2] = '\001')
-      in
-      if s.[i] <> '.' || (next_upper && not (List.mem word short_words)) then begin
-        out := String.sub s !start (i + 1 - !start) :: !out;
-        start := i + 2
-      end
-    end
-  done;
-  if !start < n then out := String.sub s !start (n - !start) :: !out;
-  List.rev !out
-
-let english lang = String.lowercase_ascii (List.hd (String.split_on_char '-' lang)) = "en"
-
-let contains_word low w =
-  let n = String.length low and m = String.length w in
-  let letter c = (c >= 'a' && c <= 'z') || Char.code c >= 0x80 in
-  let rec go i =
-    match Text.find ~from:i low w with
-    | None -> false
-    | Some k ->
-        ((k = 0 || not (letter low.[k - 1])) && (k + m >= n || not (letter low.[k + m])))
-        || go (k + 1)
-  in
-  m > 0 && go 0
 
 let clip s =
   let s =
@@ -965,45 +792,42 @@ let writing ~lang ~style ~file paper =
           | Error _ -> ())
         results
   | Error _ -> ());
-  (* Excess vocabulary, in English. *)
-  if english lang then begin
-    let count = ref 0 in
-    List.iter
-      (fun (_, line, t) ->
-        let low = String.lowercase_ascii t in
-        List.iter
-          (fun w ->
-            if !count < 10 && contains_word low w then (
-              incr count;
-              add line
-                (Printf.sprintf "%s is a word chatbots made many times more frequent in papers."
-                   (Text.quote w))
-                "Say plainly what the work does or found; readers and reviewers take the word as a \
-                 sign of generated text."))
-          excess)
-      texts
-  end;
-  (* Claims of what studies show, with no citation in the sentence. *)
+  (* The tells of generated text (Lfm_lang.Tells): stock phrases, marked words, repeats. *)
   let count = ref 0 in
+  let lines = Array.of_list (List.map (fun (_, line, _) -> line) texts) in
   List.iter
-    (fun (section, line, t) ->
-      if List.exists (fun s -> matches s section) argued then
-        List.iter
-          (fun sentence ->
-            let low = Utf8.lowercase sentence in
-            if
-              !count < 10
-              && (not (String.contains sentence '\001'))
-              && List.exists (fun c -> Text.contains low c) claims
-            then (
-              incr count;
-              add line
-                (Printf.sprintf "%s claims what research shows without citing it."
-                   (Text.quote (clip sentence)))
-                "Cite the work that shows it ([@key], fetched with lfm paper cite), or state it as \
-                 the paper's own finding with its evidence."))
-          (sentences t))
-    texts;
+    (fun (h : Lfm_lang.Tells.hit) ->
+      if !count < 10 then (
+        incr count;
+        add lines.(h.text) (Lfm_lang.Tells.message h) (Lfm_lang.Tells.fix h.kind)))
+    (Lfm_lang.Tells.scan
+       ~kinds:Lfm_lang.Tells.[ Stock; Marked; Repeated ]
+       ~lang
+       (List.map (fun (_, _, t) -> t) texts));
+  (* Claims of what studies show, with no citation in the sentence. *)
+  let argued_sentences =
+    List.concat_map
+      (fun (section, line, t) ->
+        if List.exists (fun s -> matches s section) argued then
+          List.filter_map
+            (fun sentence ->
+              if String.contains sentence '\001' then None else Some (line, sentence))
+            (Lfm_lang.Split.sentence_texts ~lang t)
+        else [])
+      texts
+  in
+  let claimed = Lfm_lang.Tells.claims ~lang (List.map snd argued_sentences) in
+  let count = ref 0 in
+  List.iteri
+    (fun k (line, sentence) ->
+      if claimed.(k) <> None && !count < 10 then (
+        incr count;
+        add line
+          (Printf.sprintf "%s claims what research shows without citing it."
+             (Text.quote (clip sentence)))
+          "Cite the work that shows it ([@key], fetched with lfm paper cite), or state it as the \
+           paper's own finding with its evidence."))
+    argued_sentences;
   List.rev !out
 
 (* ── What a reader reads ── *)
@@ -1235,7 +1059,12 @@ let%test "statistics: APA's forms, and p = .000 in every style" =
 
 let%test "excess vocabulary warns at its line; plain words stay quiet" =
   write "This study delves into compression."
-  = [ "\"delves\" is a word chatbots made many times more frequent in papers." ]
+  = [ "\"delves into\" is a stock phrase of generated text." ]
+  && write "This study delves deeply, notably into compression."
+     = [
+         "\"delves\" is a word generated text overuses.";
+         "\"notably\" is a word generated text overuses.";
+       ]
   && write "This study measures compression; the model was delivered." = []
 
 let%test "a claim of what studies show needs a citation in the introduction, not in the results" =

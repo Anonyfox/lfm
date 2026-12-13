@@ -85,11 +85,7 @@ let es =
   }
 
 let for_lang lang =
-  match String.lowercase_ascii (List.hd (String.split_on_char '-' lang)) with
-  | "de" -> de
-  | "fr" -> fr
-  | "es" -> es
-  | _ -> en
+  match Lfm_base.Lang_tag.primary lang with "de" -> de | "fr" -> fr | "es" -> es | _ -> en
 
 (* The first placeholder in the text, %s or %d, takes the value: fill again for the next. *)
 let fill template value =

@@ -62,12 +62,10 @@ let families t =
   else if t.heading = "" || t.heading = t.text then [ t.text ]
   else [ t.text; t.heading ]
 
-let black = Color.of_srgb 0. 0. 0. 1.
-
 let contrast a b =
-  Color.contrast
-    (Option.value (Color.hex a) ~default:black)
-    (Option.value (Color.hex b) ~default:black)
+  match (Color.hex a, Color.hex b) with Some a, Some b -> Some (Color.contrast a b) | _ -> None
+
+let unreadable what c = Printf.sprintf "%s %s is not a colour; write it as #RRGGBB." what c
 
 let hex c =
   String.uppercase_ascii (Option.value (Lfm_base.Text.drop_prefix ~prefix:"#" c) ~default:c)
@@ -75,29 +73,40 @@ let hex c =
 let half pt = Float.round (pt *. 2.) /. 2.
 
 let color_problems m =
-  let check c ground need msg =
-    if contrast c ground < need then Some (msg (contrast c ground)) else None
+  let unread =
+    List.filter_map
+      (fun (what, c) -> if Color.hex c = None then Some (unreadable what c) else None)
+      [
+        ("The ink", m.ink);
+        ("The muted color", m.muted);
+        ("The accent", m.accent);
+        ("The tint", m.tint);
+      ]
   in
-  List.filter_map Fun.id
-    [
-      check m.ink "#FFFFFF" 7. (fun c ->
-          Printf.sprintf "The ink %s has a contrast of %.1f:1 on white; body text needs 7:1." m.ink
-            c);
-      check m.muted "#FFFFFF" 4.5 (fun c ->
-          Printf.sprintf
-            "The muted color %s has a contrast of %.1f:1 on white; small text needs 4.5:1." m.muted
-            c);
-      check m.accent "#FFFFFF" 4.5 (fun c ->
-          Printf.sprintf
-            "The accent %s has a contrast of %.1f:1 on white; headings and links in it need 4.5:1. \
-             Darken it."
-            m.accent c);
-      check m.ink m.tint 7. (fun c ->
-          Printf.sprintf
-            "Text on the tint %s has a contrast of %.1f:1; boxes and table headers need 7:1. \
-             Lighten the tint."
-            m.tint c);
-    ]
+  let check c ground need msg =
+    match contrast c ground with Some r when r < need -> Some (msg r) | _ -> None
+  in
+  unread
+  @ List.filter_map Fun.id
+      [
+        check m.ink "#FFFFFF" 7. (fun c ->
+            Printf.sprintf "The ink %s has a contrast of %.1f:1 on white; body text needs 7:1."
+              m.ink c);
+        check m.muted "#FFFFFF" 4.5 (fun c ->
+            Printf.sprintf
+              "The muted color %s has a contrast of %.1f:1 on white; small text needs 4.5:1."
+              m.muted c);
+        check m.accent "#FFFFFF" 4.5 (fun c ->
+            Printf.sprintf
+              "The accent %s has a contrast of %.1f:1 on white; headings and links in it need \
+               4.5:1. Darken it."
+              m.accent c);
+        check m.ink m.tint 7. (fun c ->
+            Printf.sprintf
+              "Text on the tint %s has a contrast of %.1f:1; boxes and table headers need 7:1. \
+               Lighten the tint."
+              m.tint c);
+      ]
 
 let design_hint = "Change the accent, the fonts or the typesetting in the concept's Look."
 
@@ -529,14 +538,14 @@ let%test "a measure outside 45 to 90 is reported" =
   measure_problems m
   = [ "Body lines hold about 128 characters on letter; readable text keeps 45 to 90." ]
 
-let%test "contrast: known values, and a malformed colour is black" =
-  let near a b = Float.abs (a -. b) < 0.01 in
+let%test "contrast: known values, and a malformed colour is none" =
+  let near a b = match a with Some a -> Float.abs (a -. b) < 0.01 | None -> false in
   near (contrast "#000000" "#FFFFFF") 21.
   && near (contrast "#FFFFFF" "#000000") 21.
   && near (contrast "#777777" "#777777") 1.
   && near (contrast "777777" "#ffffff") 4.478
   && near (contrast "#FF0000" "#FFFFFF") 3.998
-  && Float.abs (contrast "#GGGGGG" "#FFFFFF" -. 21.) < 1e-6
+  && contrast "#GGGGGG" "#FFFFFF" = None
 
 let%test "tint endpoints, hex and half" =
   tint "#1f4fd1" 0. = "#1F4FD1"
@@ -558,6 +567,8 @@ let%test "colour problems name each weak colour" =
       { base with ink = "#999999"; muted = "#BBBBBB"; accent = "#FFCC00"; tint = "#999999" }
   in
   List.length p = 4
+  && color_problems { base with accent = "#12345" }
+     = [ "The accent #12345 is not a colour; write it as #RRGGBB." ]
   && List.for_all2 Lfm_base.Text.contains p
        [ "ink #999999"; "muted color #BBBBBB"; "accent #FFCC00"; "tint #999999" ]
 

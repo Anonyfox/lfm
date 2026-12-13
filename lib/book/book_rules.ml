@@ -54,7 +54,9 @@ let reader =
        reader model's judged measures (lfm tools read): calm words throughout, little that \
        resists, a mood that never swings, a story that stays in place, time signposted again and \
        again, restating, very short sentences. Nonfiction's measures are shown until validated. \
-       Redraft the passage named; the numbers are for diagnosis, not targets."
+       Redraft the passage named; the numbers are for diagnosis, not targets. In every chapter it \
+       also warns for the tells of generated text every deliverable's prose is read for: stock \
+       phrases, words that mark it, constructions repeated."
 
 let sources =
   Rule.define "book.sources" ~severity:Severity.Warning

@@ -3,7 +3,7 @@
     prints, until that move.) *)
 
 val plural : int -> string -> string
-(** ["1 error"], ["2 errors"]. *)
+(** ["1 error"], ["2 errors"], ["1,200 words"] ({!Numbers.count}). *)
 
 val relative : ?root:string -> string -> string
 (** A path relative to [root] (default: the working folder) when it lies inside it, however the

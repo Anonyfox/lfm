@@ -231,14 +231,7 @@ let es =
 
 let table = [ ("en", en); ("de", de); ("fr", fr); ("es", es) ]
 let languages = List.map fst table
-
-let for_lang lang =
-  let base =
-    String.lowercase_ascii
-      (match String.index_opt lang '-' with Some i -> String.sub lang 0 i | None -> lang)
-  in
-  Option.value (List.assoc_opt base table) ~default:en
-
+let for_lang lang = Option.value (List.assoc_opt (Lfm_base.Lang_tag.primary lang) table) ~default:en
 let fill template x = Lfm_base.Text.replace_all template ~sub:"{}" ~by:x
 
 let%test "every language has its own wording, and any other falls back to English" =

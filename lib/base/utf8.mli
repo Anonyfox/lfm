@@ -49,3 +49,29 @@ val quote_mark : int -> bool
 (** A mark that opens or closes a quotation, whatever the language: straight and curly double
     quotes, the low German opener, single and double guillemets. Not the single curly quotes, which
     are apostrophes too. *)
+
+val single_quote : int -> bool
+(** A single quotation mark, which doubles as an apostrophe: straight, the curly and low ones,
+    single guillemets. *)
+
+val pictograph : int -> bool
+(** An emoji by itself: Unicode's Extended_Pictographic code points from U+2300 on (so not ©, ®, ™,
+    ‼, ⁉, ℹ or the arrows, which are typography), and the regional indicators flags are made of.
+    Skin-tone modifiers and other emoji components are not. *)
+
+val emoji : ?allow:string -> ?from:int -> string -> (int * int) option
+(** The first emoji in a text from byte [from] (default 0): a {!pictograph} that is not one of the
+    code points of [allow], or any other symbol from U+0100 on that the emoji presentation selector
+    U+FE0F follows (❤️, ↔️). Its byte offset and length, the selector included. *)
+
+val word_at : string -> int -> bool
+(** Whether the code point at byte [i] is a {!word} character; [false] outside the text. ASCII
+    without decoding. *)
+
+val find_word : ?from:int -> string -> string -> int option
+(** [find_word s w]: the byte offset of the first occurrence of [w] in [s] from [from] that is a
+    whole word: no {!word} character right before or after it, so ["caf"] is not found in ["café"].
+    Case matters: lowercase both to match in any case. [None] for an empty [w]. *)
+
+val has_word : string -> string -> bool
+(** Whether {!find_word} finds [w] in [s]. *)

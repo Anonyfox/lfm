@@ -488,10 +488,7 @@ let vector ~known (ps : para array) (bits : float array array) =
 
 (* ── Windows ── *)
 
-let lang_of language =
-  match String.split_on_char '-' (String.lowercase_ascii language) with
-  | "" :: _ | [] -> "en"
-  | base :: _ -> base
+let lang_of language = match Lfm_base.Lang_tag.primary language with "" -> "en" | base -> base
 
 (* Paragraphs grouped into runs of about [window_words]; a short rest joins the last run. Indices
    into the paragraphs. *)

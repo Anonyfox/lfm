@@ -3,49 +3,20 @@ type date = { year : int; month : int; day : int }
 let first = 61
 let last = 2958465
 
-(* Howard Hinnant's days_from_civil and civil_from_days, counting from 1970-01-01. *)
-let fdiv a b = if a >= 0 then a / b else ((a + 1) / b) - 1
+module Day = Lfm_research.Day
 
-let days_from_civil y m d =
-  let y = if m <= 2 then y - 1 else y in
-  let era = fdiv y 400 in
-  let yoe = y - (era * 400) in
-  let mp = if m > 2 then m - 3 else m + 9 in
-  let doy = (((153 * mp) + 2) / 5) + d - 1 in
-  let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
-  (era * 146097) + doe - 719468
+(* Serials are days counted from 1899-12-30. *)
+let epoch = Day.carry 1899 12 30
+let of_date y m d = Day.diff (Day.carry y m d) epoch
+let at s = Day.add epoch s
 
-let civil_from_days z =
-  let z = z + 719468 in
-  let era = fdiv z 146097 in
-  let doe = z - (era * 146097) in
-  let yoe = (doe - (doe / 1460) + (doe / 36524) - (doe / 146096)) / 365 in
-  let doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100)) in
-  let mp = ((5 * doy) + 2) / 153 in
-  let day = doy - (((153 * mp) + 2) / 5) + 1 in
-  let month = if mp < 10 then mp + 3 else mp - 9 in
-  { year = (yoe + (era * 400) + if month <= 2 then 1 else 0); month; day }
+let to_date s =
+  let year, month, day = Day.to_ymd (at s) in
+  { year; month; day }
 
-(* 1899-12-30 counted from 1970-01-01. *)
-let epoch = days_from_civil 1899 12 30
-
-let of_date y m d =
-  let months = (y * 12) + (m - 1) in
-  let y = fdiv months 12 and m = months - (fdiv months 12 * 12) + 1 in
-  days_from_civil y m 1 + (d - 1) - epoch
-
-let to_date s = civil_from_days (s + epoch)
-
-(* 1899-12-30 was a Saturday. *)
-let weekday s = (((s + 6) mod 7) + 7) mod 7
-let days_in_month y m = of_date y (m + 1) 1 - of_date y m 1
-
-let iso_week s =
-  (* The week's Thursday decides the year; weeks count from that year's first Thursday. *)
-  let monday_based = (weekday s + 6) mod 7 in
-  let thursday = s - monday_based + 3 in
-  let y = (to_date thursday).year in
-  ((thursday - of_date y 1 1) / 7) + 1
+let weekday s = Day.weekday (at s)
+let days_in_month = Day.days_in_month
+let iso_week s = snd (Day.iso_week (at s))
 
 let%test "serials match Excel's" =
   of_date 2026 10 19 = 46314

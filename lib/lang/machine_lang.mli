@@ -5,7 +5,8 @@
 
 type t = {
   fillers : string list;  (** Filler and hedge words, counted per 1,000 words. *)
-  habits : string;  (** Words and phrases generated prose overuses, as one pattern. *)
+  habits : string;
+      (** Words and phrases generated prose overuses ({!Tells.t.habits}), as one pattern. *)
   gaps : string;  (** Contrast reveals ("it's not X, it's Y"), as one pattern. *)
   negation : string list;
       (** Negations: a sentence with one, followed by a [correction], is a reframe. *)

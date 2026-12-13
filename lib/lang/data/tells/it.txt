@@ -1,0 +1,55 @@
+# Tells of generated Italian prose, one vocabulary for the copy rules, copy.machine,
+# papers and every Markdown deliverable. One alternative per line: Rust regex syntax,
+# lowercase, folding to ASCII (Lfm_lang.Fold), matched as whole words.
+#
+# [habits]     words and phrases generated prose overuses: copy.machine counts them;
+#              a line starting with "! " marks generated text by itself and is reported
+#              wherever prose is checked (papers: Kobak et al. 2025).
+# [stock]      stock introductions and filler phrases (copy.filler).
+# [tells]      stock phrases of generated copy, reported at the first use (copy.tells).
+# [repeated]   constructions reported from their second use (copy.tells).
+# [unsourced]  claims of what studies or experts show, wrong without a source.
+# [sources]    what names a source in a sentence.
+
+[habits]
+senza sforzo
+su misura
+imprescindibil\p{L}*
+immergiti
+potenzia\p{L}*
+viaggio
+alleato perfetto
+in modo semplice
+in un batter d'occhio
+che tu sia
+in questo (?:capitolo|articolo|post)
+la buona notizia
+in sintesi
+è importante (?:notare|sottolineare)
+affidabil\p{L}*
+ottimizza\p{L}*
+senza complicazioni
+fondamental\p{L}*
+crucial\p{L}*
+essenzial\p{L}*
+prezios\p{L}*
+impeccabil\p{L}*
+mirat\p{L}*
+approfondit\p{L}*
+olistic\p{L}*
+innovativ\p{L}*
+sottolinea\p{L}*
+evidenzia\p{L}*
+valorizza\p{L}*
+pilastro
+un vero e proprio
+addentriamoci
+il risultato\?
+il segreto\?
+pront[oa] a iniziare\?
+nel (?:mondo di oggi|panorama attuale)
+la chiave è
+il segreto sta nel
+ecco tutto quello che devi sapere
+scopri come
+in poche parole

@@ -3,10 +3,12 @@
 type t = int
 
 let leap y = (y mod 4 = 0 && y mod 100 <> 0) || y mod 400 = 0
-let days_in y m = match m with 2 -> if leap y then 29 else 28 | 4 | 6 | 9 | 11 -> 30 | _ -> 31
+
+let days_in_month y m =
+  match m with 2 -> if leap y then 29 else 28 | 4 | 6 | 9 | 11 -> 30 | _ -> 31
 
 let of_ymd y m d =
-  if m < 1 || m > 12 || d < 1 || d > days_in y m then None
+  if m < 1 || m > 12 || d < 1 || d > days_in_month y m then None
   else
     let y = if m <= 2 then y - 1 else y in
     let era = (if y >= 0 then y else y - 399) / 400 in
@@ -27,7 +29,23 @@ let to_ymd z =
   let m = if mp < 10 then mp + 3 else mp - 9 in
   ((yoe + (era * 400) + if m <= 2 then 1 else 0), m, d)
 
+let fdiv a b = if a >= 0 then a / b else ((a + 1) / b) - 1
+
+let carry y m d =
+  let months = (y * 12) + (m - 1) in
+  let y = fdiv months 12 in
+  Option.get (of_ymd y (months - (y * 12) + 1) 1) + (d - 1)
+
 let add t n = t + n
+let diff a b = a - b
+
+(* 1970-01-01 was a Thursday. *)
+let weekday z = (((z + 4) mod 7) + 7) mod 7
+
+let iso_week z =
+  let thursday = z - ((weekday z + 6) mod 7) + 3 in
+  let y, _, _ = to_ymd thursday in
+  (y, ((thursday - Option.get (of_ymd y 1 1)) / 7) + 1)
 
 (* The same day a year later or earlier; 29 February becomes 1 March, as a calendar does. *)
 let add_years t n =
@@ -63,6 +81,24 @@ let%test "the epoch, a leap day and a non-day" =
   && parse "17.10.2026" = None
   && Option.map (fun d -> to_string (add d 1)) (parse "2024-02-28") = Some "2024-02-29"
   && Option.map (fun d -> to_string (add d (-1))) (parse "2026-01-01") = Some "2025-12-31"
+
+let%test "months and days past their range carry over" =
+  carry 2026 13 1 = Option.get (of_ymd 2027 1 1)
+  && carry 2026 3 0 = Option.get (of_ymd 2026 2 28)
+  && carry 2027 (-1) 1 = Option.get (of_ymd 2026 11 1)
+  && carry 2026 1 32 = Option.get (of_ymd 2026 2 1)
+
+let%test "weekdays and ISO weeks, at the turns of the year" =
+  let d y m dd = Option.get (of_ymd y m dd) in
+  weekday 0 = 4
+  && weekday (d 2026 10 18) = 0
+  && weekday (d 1899 12 30) = 6
+  && iso_week (d 2027 1 1) = (2026, 53)
+  && iso_week (d 2026 1 1) = (2026, 1)
+  && iso_week (d 2024 12 30) = (2025, 1)
+  && iso_week (d 2021 1 3) = (2020, 53)
+  && days_in_month 2028 2 = 29
+  && days_in_month 2100 2 = 28
 
 let%prop "every day of years 0 to 9999 round-trips through its text [budget 100ms: 1000 days]" =
   let first = Option.get (of_ymd 0 1 1) and last = Option.get (of_ymd 9999 12 31) in

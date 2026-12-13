@@ -442,8 +442,7 @@ type words = {
 }
 
 let words lang =
-  let base = String.lowercase_ascii (List.hd (String.split_on_char '-' lang)) in
-  match base with
+  match Lfm_base.Lang_tag.primary lang with
   | "de" ->
       {
         quiz = "Quiz";

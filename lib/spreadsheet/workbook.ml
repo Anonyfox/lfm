@@ -89,7 +89,6 @@ let types = [ "text"; "number"; "money"; "percent"; "date"; "enum" ]
 let styles = [ "title"; "heading"; "label"; "input"; "output"; "note"; "total" ]
 let marks = [ "good"; "bad"; "warn"; "muted" ]
 let chart_types = [ "pie"; "doughnut"; "column"; "bar"; "line" ]
-let base lang = match String.index_opt lang '-' with Some i -> String.sub lang 0 i | None -> lang
 
 let text_in t lang =
   match t with
@@ -98,7 +97,7 @@ let text_in t lang =
       match List.assoc_opt lang l with
       | Some s -> s
       | None -> (
-          match List.assoc_opt (base lang) l with
+          match List.assoc_opt (Lfm_base.Lang_tag.primary lang) l with
           | Some s -> s
           | None -> (
               match List.assoc_opt "en" l with
@@ -119,7 +118,7 @@ let list_in t lang =
       match List.assoc_opt lang l with
       | Some x -> x
       | None -> (
-          match List.assoc_opt (base lang) l with
+          match List.assoc_opt (Lfm_base.Lang_tag.primary lang) l with
           | Some x -> x
           | None -> Option.value ~default:[] (List.assoc_opt "en" l)))
 

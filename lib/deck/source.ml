@@ -243,21 +243,9 @@ let texts d =
     d.slides;
   List.rev !out
 
-(* Go's strings.Fields count: runs between white space, no-break spaces included. *)
-let count s =
-  let n = String.length s in
-  let rec go i inword acc =
-    if i >= n then acc
-    else
-      let c, l = Lfm_base.Utf8.decode s i in
-      if Lfm_base.Utf8.is_white c then go (i + l) false acc
-      else go (i + l) true (if inword then acc else acc + 1)
-  in
-  go 0 false 0
-
 let words blocks =
   let n = ref 0 in
-  walk (block_texts (fun _ runs -> n := !n + count (M.plain runs))) blocks;
+  walk (block_texts (fun _ runs -> n := !n + Lfm_lang.Split.word_count (M.plain runs))) blocks;
   !n
 
 let quizzes d = List.length (List.filter (fun (s : Slide.t) -> s.quiz <> None) d.slides)

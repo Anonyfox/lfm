@@ -143,14 +143,13 @@ let directions = function
   | _ -> None
 
 let all_directions = Option.get (directions "hard")
-let base lang = String.lowercase_ascii (List.hd (String.split_on_char '-' lang))
 
 (* A word's letters as puzzle books print them: uppercase, letters only, German umlauts and ß spelled
    out. *)
 let letters ~lang w =
   let w = Lfm_base.Utf8.uppercase w in
   let w =
-    if base lang = "de" then
+    if Lfm_base.Lang_tag.primary lang = "de" then
       List.fold_left
         (fun w (a, b) -> Lfm_base.Text.replace_all w ~sub:a ~by:b)
         w
@@ -165,7 +164,7 @@ let letters ~lang w =
 (* Filler weighted roughly by letter frequency, so the grid looks like the language. *)
 let filler lang =
   Lfm_base.Utf8.code_points
-    (match base lang with
+    (match Lfm_base.Lang_tag.primary lang with
     | "de" -> "EEEEEENNNNIIIISSSSRRRRAAAATTTTDDDHHHUUULLLCCGGMMOOBBWFFKZPVJYXQ"
     | "fr" -> "EEEEEEAAAASSSSIIIITTTTNNNNRRRRUUUULLLOOODDDCCMMPPVQFBGHJXYZK"
     | "es" -> "EEEEEAAAAAOOOOSSSRRRNNNIIIDDDLLLCCTTUUMMPPBGVYQHFZJXK"

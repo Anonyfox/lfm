@@ -1,24 +1,27 @@
 open Lfm_base
 module M = Lfm_lang.Markdown
 
-(* The marks lfm itself sets (bullets, checkboxes, ornaments, dashes): never an emoji finding. *)
-let marks = "•–◦·☐☒□■❦❧◆—"
 let at (d : Source.t) line = Diagnostic.file ~line d.file
 
-(* document.content: what reads as filler, shouting or pictographs, and a document without fields. *)
+(* document.content: what reads as filler, shouting, emoji or generated, and a document without
+   fields. *)
 let content (d : Source.t) =
   let seen = Hashtbl.create 8 in
   let found =
     List.concat_map
       (fun (line, text) ->
         List.filter_map
-          (fun (i : M.issue) ->
+          (fun (i : Lfm_lang.Sample.issue) ->
             if Hashtbl.mem seen (line, i.message) then None
             else (
               Hashtbl.replace seen (line, i.message) ();
               Some (Rule.report Document_rules.content ~at:(at d line) i.message ~fix:i.hint)))
-          (M.sample ~marks text))
+          (Lfm_lang.Sample.issues text))
       (Source.texts d)
+    @ List.map
+        (fun (line, message, fix) ->
+          Rule.report Document_rules.content ~at:(at d line) message ~fix)
+        (Lfm_lang.Tells.findings ~lang:d.lang (Source.texts d))
   in
   if Source.fields d = 0 then
     found

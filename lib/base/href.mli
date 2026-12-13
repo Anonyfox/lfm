@@ -53,3 +53,12 @@ val percent_encode_segment : string -> string
 val form_decode : string -> string option
 (** Form data ([application/x-www-form-urlencoded]): ["+"] is a space; a malformed escape is [None].
 *)
+
+val reserved_host : string -> bool
+(** A host name no real site can have: reserved for documentation and tests by RFC 2606 and RFC 6761
+    ([example.com], [example.net], [example.org] and their subdomains, the [.example], [.invalid],
+    [.test] and [.localhost] top-level domains, [localhost]), or for local networks ([.local], RFC
+    6762; [home.arpa], RFC 8375). Any case; a trailing dot is ignored. *)
+
+val reserved_email : string -> bool
+(** An address whose domain is a {!reserved_host}: [ann@example.org], [x@site.invalid]. *)

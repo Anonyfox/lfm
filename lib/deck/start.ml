@@ -34,16 +34,7 @@ type guide = { file : string; lang : string; html : string; pdf : string; pages 
 
 let esc = Lfm_html.Html.escape_text
 let slug name = Lfm_base.Slug.make ~max:60 ~fallback:"decks" name
-
-let file_name title ext =
-  let b = Buffer.create (String.length title) in
-  String.iter
-    (fun c ->
-      if Char.code c >= 0x20 && not (String.contains {|/\:*?"<>||} c) then Buffer.add_char b c)
-    title;
-  let clean = String.trim (Buffer.contents b) in
-  (if clean = "" then "Deck" else clean) ^ "." ^ ext
-
+let file_name title ext = Lfm_base.Slug.file_name ~fallback:"Deck" title ext
 let zip_name lang = (Wording.for_lang lang).guide_title ^ ".pdf"
 let print_name ~slug lang = slug ^ "-" ^ lang ^ "-start.pdf"
 

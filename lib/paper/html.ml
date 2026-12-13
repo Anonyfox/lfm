@@ -140,13 +140,6 @@ let with_prefix prefix html =
     String.make 1 html.[0] ^ esc prefix ^ " " ^ String.sub html 1 (String.length html - 1)
   else esc prefix ^ " " ^ html
 
-(* No line breaks around a relation in running text: "p < .001", "n = 15" stay whole. *)
-let ties s =
-  List.fold_left
-    (fun s op -> Lfm_base.Text.replace_all s ~sub:(" " ^ op ^ " ") ~by:("\u{A0}" ^ op ^ "\u{A0}"))
-    s
-    [ "="; "<"; ">"; "\u{2264}"; "\u{2265}"; "\u{00B1}"; "\u{2248}"; "\u{00D7}" ]
-
 (* A reference's links may break after a slash or a point, never inside a word. *)
 let breakable_links html =
   let b = Buffer.create (String.length html + 32) in
@@ -170,7 +163,7 @@ let breakable_links html =
 let rec inlines c b (l : P.inline list) = List.iter (inline c b) l
 
 and inline c b = function
-  | P.Text s -> Buffer.add_string b (esc (ties s))
+  | P.Text s -> Buffer.add_string b (esc (Lfm_lang.Typo.tie_relations s))
   | Emph l ->
       Buffer.add_string b "<em>";
       inlines c b l;
@@ -227,10 +220,7 @@ let inline_html c l =
 
 (* ── Tables: numbers aligned on the decimal mark ── *)
 
-let decimal_mark lang =
-  match String.lowercase_ascii (List.hd (String.split_on_char '-' lang)) with
-  | "en" | "ja" | "zh" | "ko" | "he" | "th" -> '.'
-  | _ -> ','
+let decimal_mark lang = (snd (Lfm_base.Numbers.marks lang)).[0]
 
 (* A cell that is one number: sign or minus, digits with group marks, a decimal part, a percent or
    a short unit after it. Its integer part and its decimal part with the mark. *)

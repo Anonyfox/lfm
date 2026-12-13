@@ -24,9 +24,6 @@ val structure :
     of order, a PRISMA 2020 subsection of a systematic review's Methods or Results missing, a
     whitepaper's methodology appendix missing, a statement missing. *)
 
-val thousands : int -> string
-(** 3000 as "3,000". *)
-
 val length :
   plan:Plan.t ->
   file:string ->

@@ -21,9 +21,8 @@ let identity s =
       Some (String.sub h 0 cut)
   | _ -> None
 
-let word c = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-
-(* A stand-in: a template marker, an example.com host, or one of Placeholder.in_links. *)
+(* A stand-in: a template marker, a reserved host (example.com, .test), or one of
+   Placeholder.in_links. *)
 let placeholder raw =
   Text.contains raw "{{" || Text.contains raw "}}" || Text.contains raw "${"
   ||
@@ -31,9 +30,7 @@ let placeholder raw =
   | None -> false
   | Some u ->
       let host = Href.host_string u in
-      host = "example.com" || host = "example.org"
-      || String.ends_with ~suffix:".example.com" host
-      || String.ends_with ~suffix:".example.org" host
+      Href.reserved_host host
       ||
       let s =
         String.lowercase_ascii
@@ -42,16 +39,15 @@ let placeholder raw =
       in
       List.exists
         (fun t ->
-          let rec from k =
-            match Text.find ~from:k s t with
-            | None -> false
-            | Some j ->
-                let e = j + String.length t in
-                (j = 0 || not (word s.[j - 1]))
-                && (t = "your_" || e >= String.length s || not (word s.[e]))
-                || from (j + 1)
-          in
-          from 0)
+          (* A word, or a name's prefix such as your_: a word start is enough. *)
+          if String.ends_with ~suffix:"_" t then
+            let rec from k =
+              match Text.find ~from:k s t with
+              | None -> false
+              | Some j -> (j = 0 || not (Utf8.word_at s (Utf8.prev s j))) || from (j + 1)
+            in
+            from 0
+          else Utf8.has_word s t)
         Lfm_lang.Placeholder.in_links
 
 type finding = { error : bool; message : string; fix : string }

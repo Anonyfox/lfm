@@ -177,110 +177,33 @@ let type_check a =
 
 (* ── Emoji ── *)
 
-let emoji_cp r =
-  (r >= 0x1F300 && r <= 0x1F64F)
-  || (r >= 0x1F680 && r <= 0x1F6FF)
-  || (r >= 0x1F900 && r <= 0x1F9FF)
-  || (r >= 0x1FA70 && r <= 0x1FAFF)
-  || (r >= 0x1F1E6 && r <= 0x1F1FF)
-  || (r >= 0x2648 && r <= 0x2653)
-  || List.mem r
-       [
-         0x231A;
-         0x231B;
-         0x23E9;
-         0x23EA;
-         0x23EB;
-         0x23EC;
-         0x23F0;
-         0x23F3;
-         0x25FD;
-         0x25FE;
-         0x2614;
-         0x2615;
-         0x267F;
-         0x2693;
-         0x26A1;
-         0x26AA;
-         0x26AB;
-         0x26BD;
-         0x26BE;
-         0x26C4;
-         0x26C5;
-         0x26CE;
-         0x26D4;
-         0x26EA;
-         0x26F2;
-         0x26F3;
-         0x26F5;
-         0x26FA;
-         0x26FD;
-         0x2705;
-         0x270A;
-         0x270B;
-         0x2728;
-         0x274C;
-         0x274E;
-         0x2753;
-         0x2754;
-         0x2755;
-         0x2757;
-         0x2795;
-         0x2796;
-         0x2797;
-         0x27B0;
-         0x27BF;
-         0x2B1B;
-         0x2B1C;
-         0x2B50;
-         0x2B55;
-       ]
-
-(* The first emoji: one by itself, or a symbol followed by the emoji presentation selector. *)
-let find_emoji cps =
-  let rec go = function
-    | r :: _ when emoji_cp r -> Some r
-    | r :: 0xFE0F :: _ when r > 0xFF -> Some r
-    | _ :: rest -> go rest
-    | [] -> None
-  in
-  go cps
-
-let utf8 r =
-  let b = Buffer.create 4 in
-  Buffer.add_utf_8_uchar b (Uchar.of_int r);
-  Buffer.contents b
-
-(* Every emoji is three or four bytes in UTF-8, the first 0xE2 or above. *)
-let may_have_emoji t = String.exists (fun c -> c >= '\xe2') t
+let first_emoji t = Option.map (fun (i, l) -> String.sub t i l) (Utf8.emoji t)
 
 let emoji_check a =
   for i = 0 to a.n - 1 do
     if a.shown.(i) && not (Dom.foreign a.d i) then
       match Dom.name a.d i with
-      | "li" when may_have_emoji (text a i) -> (
-          let cps = codepoints (text a i) in
-          match find_emoji (List.filteri (fun k _ -> k < 3) cps) with
+      | "li" -> (
+          match first_emoji (Utf8.sub (text a i) 0 3) with
           | Some r ->
               add a ~el:i ~strong:true emoji "emoji as interface"
-                ~message:
-                  (Printf.sprintf "Emoji %s used as a list bullet in %s." (utf8 r) (quote a i))
+                ~message:(Printf.sprintf "Emoji %s used as a list bullet in %s." r (quote a i))
                 ~fix:"Use typographic bullets, numbers or a real glyph that names the item."
           | None -> ())
       | ( "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "button" | "summary" | "label" | "legend" | "th"
         | "dt" | "a" ) as n
-        when may_have_emoji (text a i) && (n <> "a" || words (text a i) <= 8) -> (
-          match find_emoji (codepoints (text a i)) with
+        when n <> "a" || words (text a i) <= 8 -> (
+          match first_emoji (text a i) with
           | Some r ->
               add a ~el:i ~strong:true emoji "emoji as interface"
                 ~message:
-                  (if r = 0x2728 then
+                  (if r = "\u{2728}" then
                      Printf.sprintf "Sparkle ✨ in <%s> %s: the generic 'AI, new' glyph." n
                        (quote a i)
                    else
                      Printf.sprintf
-                       "Emoji %s in <%s> %s: emoji as interface decoration reads as generated."
-                       (utf8 r) n (quote a i))
+                       "Emoji %s in <%s> %s: emoji as interface decoration reads as generated." r n
+                       (quote a i))
                 ~fix:"Remove it, or use a purpose-made glyph that names the thing."
           | None -> ())
       | _ -> ()

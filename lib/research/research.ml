@@ -331,8 +331,8 @@ let parse_voice ~layer ls i =
           "Name the service it was posted on and, where it has one, the community: <platform> \
            (<community>)."
       else if
-        String.exists (fun c -> c = '"' || c = '(' || c = ')') p
-        || Text.contains p "\xe2\x80\x9c" || Text.contains p "\xe2\x80\x9d"
+        String.exists (fun c -> c = '(' || c = ')') p
+        || Array.exists Utf8.quote_mark (Utf8.code_points p)
         || Utf8.length p > 32
       then
         add n

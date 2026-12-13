@@ -30,9 +30,8 @@ val slug : string -> string
 (** The product's name as a file name, ["documents"] when nothing is left. *)
 
 val file_name : string -> string -> string
-(** [file_name title ext]: a title as a file name safe on every system (slashes, colons, asterisks,
-    question marks, quotes, angle brackets, bars and control characters dropped, trimmed,
-    ["Document"] when empty) with its extension. *)
+(** [file_name title ext]: {!Lfm_base.Slug.file_name}, ["Document"] when nothing of the title is
+    left. *)
 
 val zip_name : Edition.t -> string
 (** The guide inside the edition's ZIP: [Start here.pdf], [Hier starten.pdf]. *)

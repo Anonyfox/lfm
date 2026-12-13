@@ -125,7 +125,9 @@ slices of the laid-out column, not one):
    out before it appears and at least once, each with a caption; charts' data files exist and hold the
    columns named; axes with units; error bars defined in the caption; no 3D.
 4. **Writing** (`paper.writing`, warnings): abbreviations defined at first use; statistics written as
-   APA 7 (exact p, no leading zero, CI brackets); the excess-vocabulary list; sentences in the
+   APA 7 (exact p, no leading zero, CI brackets); the tells of generated text every deliverable's
+   prose is read for (`Lfm_lang.Tells`: stock phrases, the excess vocabulary marked in it,
+   constructions repeated); sentences in the
    introduction and discussion that make a claim with no citation; `deliver.meta` (no AI mention, no
    disclaimers; epistemic hedging stays allowed); copy.machine as the nonfiction book.
 5. **Print** (`paper.layout`): every page within its margins, floats placed, no overfull lines,

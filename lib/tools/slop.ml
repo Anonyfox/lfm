@@ -15,19 +15,7 @@ let quote t =
 let words_of (d : doc) =
   Array.fold_left (fun n (t, _) -> n + Lfm_lang.Split.word_count t) 0 d.blocks
 
-(* 1,240 words: thousands grouped, as people read counts. *)
-let thousands n =
-  let s = string_of_int n in
-  let l = String.length s in
-  String.concat ","
-    (List.rev
-       (let rec go i acc =
-          if i <= 0 then acc
-          else go (i - 3) (String.sub s (max 0 (i - 3)) (i - max 0 (i - 3)) :: acc)
-        in
-        List.rev (go l [])))
-
-let plural n one many = Printf.sprintf "%s %s" (thousands n) (if n = 1 then one else many)
+let plural n one many = Printf.sprintf "%s %s" (Numbers.count n) (if n = 1 then one else many)
 
 let run ?lang ?max inputs =
   let t0 = Unix.gettimeofday () in
@@ -286,6 +274,3 @@ let%test "an HTML page is read as its running prose, at the lines it stands on, 
           d.lang = "de"
           && Array.exists (fun (t, line) -> line = 6 && Text.contains t "Die Feier") d.blocks
       | _ -> false)
-
-let%test "counts read in thousands" =
-  thousands 1240 = "1,240" && thousands 12 = "12" && thousands 1000000 = "1,000,000"

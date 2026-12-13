@@ -31,8 +31,8 @@ let keys =
 
 let author_keys = [ "name"; "affiliation"; "orcid"; "email"; "corresponding"; "organization" ]
 
-(* What stands in for an author nobody named: placeholder words, reserved and example addresses
-   (RFC 2606, RFC 6761), ORCID's documented sample iD. *)
+(* What stands in for an author nobody named: placeholder words (Lfm_lang.Placeholder's too), stand-in
+   addresses (Lfm_lang.Placeholder.email), ORCID's documented sample iD. *)
 let placeholders =
   [
     "anonymous";
@@ -51,12 +51,7 @@ let placeholders =
     "name";
     "first last";
     "firstname lastname";
-    "john doe";
-    "jane doe";
-    "max mustermann";
-    "erika mustermann";
     "placeholder";
-    "lorem ipsum";
     "xxx";
     "redacted";
     "withheld";
@@ -76,24 +71,9 @@ let placeholder_text v =
   && (List.mem l placeholders
      || List.exists
           (fun w -> Text.contains l w)
-          [
-            "undisclosed"; "placeholder"; "withheld"; "lorem ipsum"; "redacted"; "your name"; "tbd";
-          ]
+          [ "undisclosed"; "placeholder"; "withheld"; "redacted"; "your name"; "tbd" ]
+     || Lfm_lang.Placeholder.find ~names:true l <> None
      || String.contains l '<' || String.contains l '[' || Text.contains l "xxx")
-
-let reserved_email e =
-  let l = String.lowercase_ascii (String.trim e) in
-  match String.rindex_opt l '@' with
-  | None -> false
-  | Some k ->
-      let local = String.sub l 0 k and domain = String.sub l (k + 1) (String.length l - k - 1) in
-      let labels = String.split_on_char '.' domain in
-      List.mem local
-        [ "test"; "example"; "foo"; "user"; "name"; "noreply"; "no-reply"; "nobody"; "email" ]
-      || List.mem "example" labels
-      || List.exists
-           (fun tld -> String.ends_with ~suffix:("." ^ tld) ("." ^ domain))
-           [ "invalid"; "test"; "example"; "localhost"; "local" ]
 
 let sample_orcid = "0000-0002-1825-0097"
 
@@ -240,7 +220,7 @@ let read (paper : P.t) =
                          organisation (lfm.json seller.name) is the author, with organization: \
                          true. Leave out what nobody gave.")
                   [ "name"; "affiliation" ];
-                if email <> "" && reserved_email email then
+                if email <> "" && Lfm_lang.Placeholder.email email then
                   add (at "email")
                     (Printf.sprintf "Email %s is a reserved or example address, not the author's."
                        (Text.quote email))

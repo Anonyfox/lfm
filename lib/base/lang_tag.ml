@@ -60,6 +60,34 @@ let well_formed tag =
           extlang 0 rest
       | _ -> false
 
+let subtags tag = String.split_on_char '-' (String.map (function '_' -> '-' | c -> c) tag)
+
+let primary tag =
+  match subtags (String.trim tag) with p :: _ -> String.lowercase_ascii p | [] -> ""
+
+let region tag =
+  match subtags (String.trim tag) with
+  | [] | [ _ ] -> None
+  | _ :: rest ->
+      let rec go n = function
+        | s :: rest when n < 3 && String.length s = 3 && all alpha s -> go (n + 1) rest
+        | s :: rest when String.length s = 4 && all alpha s -> region rest
+        | l -> region l
+      and region = function
+        | s :: _ when String.length s = 2 && all alpha s -> Some (String.uppercase_ascii s)
+        | s :: _ when String.length s = 3 && all digit s -> Some s
+        | _ -> None
+      in
+      go 0 rest
+
+let%test "the primary subtag is lowercased whatever separates it" =
+  List.map primary [ "DE-at"; "en_US"; "fr"; ""; "zh-Hant-TW" ] = [ "de"; "en"; "fr"; ""; "zh" ]
+
+let%test "the region is read after script and extended language, not from a variant" =
+  List.map region
+    [ "de-ch"; "zh-Hant-TW"; "es-419"; "sr-Latn"; "de"; "zh-yue-HK"; "en-x-us"; "de_CH" ]
+  = [ Some "CH"; Some "TW"; Some "419"; None; None; Some "HK"; None; Some "CH" ]
+
 let%test "well-formed tags pass; names, underscores and misplaced subtags do not" =
   List.for_all well_formed
     [

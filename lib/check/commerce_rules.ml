@@ -188,8 +188,7 @@ let legal_check =
               ~fix:
                 "Link the owner's privacy policy, a footer link is enough; never write legal text \
                  yourself.";
-          if String.starts_with ~prefix:"de" (String.lowercase_ascii (Head.lang c)) && not !imprint
-          then
+          if Lang_tag.primary (Head.lang c) = "de" && not !imprint then
             Ctx.report c legal "A German page that sells links no Impressum."
               ~fix:
                 "Link the owner's Impressum; for digital goods also the Widerrufsbelehrung. Never \

@@ -103,3 +103,55 @@ let%prop "any text gives a slug: lowercase ASCII letters and digits, single dash
       && r.[0] <> '-'
       && r.[String.length r - 1] <> '-'
       && not (Text.contains r "--"))
+
+let devices =
+  [ "con"; "prn"; "aux"; "nul" ]
+  @ List.concat_map
+      (fun d -> [ "com" ^ d; "lpt" ^ d ])
+      [ "1"; "2"; "3"; "4"; "5"; "6"; "7"; "8"; "9" ]
+
+let file_name ~fallback title ext =
+  let b = Buffer.create (String.length title) in
+  String.iter
+    (fun c ->
+      if Char.code c >= 0x20 && Char.code c <> 0x7f && not (String.contains {|/\:*?"<>||} c) then
+        Buffer.add_char b c)
+    title;
+  let trim s =
+    let n = ref (String.length s) in
+    while !n > 0 && (s.[!n - 1] = '.' || s.[!n - 1] = ' ') do
+      decr n
+    done;
+    String.trim (String.sub s 0 !n)
+  in
+  let clean = trim (Buffer.contents b) in
+  let clean =
+    if String.length clean <= 120 then clean
+    else
+      (* Back to the start of the code point at byte 120. *)
+      let k = ref 120 in
+      while !k > 0 && Char.code clean.[!k] land 0xC0 = 0x80 do
+        decr k
+      done;
+      trim (String.sub clean 0 !k)
+  in
+  let clean = if clean = "" then fallback else clean in
+  (* Windows reads the part before the first dot as the name, so a device stays one with any
+     extension: the mark goes after it. *)
+  let k = Option.value ~default:(String.length clean) (String.index_opt clean '.') in
+  let stem = String.sub clean 0 k in
+  (if List.mem (String.lowercase_ascii (String.trim stem)) devices then
+     stem ^ "_" ^ String.sub clean k (String.length clean - k)
+   else clean)
+  ^ "." ^ ext
+
+let%test "file names drop what systems refuse and keep the rest as written" =
+  file_name ~fallback:"Deck" "Drill: Night" "pptx" = "Drill Night.pptx"
+  && file_name ~fallback:"Deck" " /?* " "pdf" = "Deck.pdf"
+  && file_name ~fallback:"Deck" "Fire drill..." "pdf" = "Fire drill.pdf"
+  && file_name ~fallback:"Deck" "Über Ärger" "pdf" = "Über Ärger.pdf"
+  && file_name ~fallback:"Deck" "con" "docx" = "con_.docx"
+  && file_name ~fallback:"Deck" "COM1.notes" "pdf" = "COM1_.notes.pdf"
+  && file_name ~fallback:"Deck" "Console" "pdf" = "Console.pdf"
+  && String.length (file_name ~fallback:"D" (String.concat "" (List.init 100 (fun _ -> "é"))) "pdf")
+     = 124

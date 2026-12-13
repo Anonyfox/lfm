@@ -117,12 +117,6 @@ val scheme : Styles.variant -> string
 val codepoints : string -> int list
 (** Code points, for emoji and arrows; invalid bytes pass as themselves. *)
 
-val starts_word : string -> int -> bool
-val ends_word : string -> int -> bool
-
-val has_words : string -> string -> bool
-(** [lit] in [s] as whole words. *)
-
 val lower : string -> string
 
 val by_row : a -> (int, bool) Hashtbl.t -> Styles.variant -> int -> (unit -> bool) -> bool
