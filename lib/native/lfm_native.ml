@@ -20,6 +20,8 @@ module Print = Print
 module Script = Script
 module Regex = Regex
 module Predict = Predict
+module Recalc = Recalc
+module Xsd = Xsd
 module Watch = Watch
 module Files = Files
 module Term = Term
@@ -101,6 +103,8 @@ let%test "every engine answers a malformed request with an error frame, never a 
       script_settle;
       regex_scan;
       predict_measure;
+      recalc_run;
+      xsd_check;
     ]
   in
   let answer engine req =

@@ -61,6 +61,18 @@ hayro = { version = "0.10.0", default-features = false }
 # through anyrender and blitz-paint, at these versions.
 kurbo = "=0.13.1"
 peniko = "=0.6.1"
+# The spreadsheet's second opinion (spreadsheet.md 6.4): Formualizer recalculates the .xlsx bytes lfm
+# wrote, in memory, with its own parser and evaluator (src/recalc.rs). Default features off: no
+# system clock (TODAY and NOW read the instant the caller passes), no CSV, JSON or WASM plugins.
+# Approved by the owner on 2026-12-13.
+formualizer = { version = "0.17.0", default-features = false, features = ["xlsx-recalc"] }
+# The instant TODAY and NOW observe, as Formualizer takes it; already linked through Formualizer.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[build-dependencies]
+# libxml2 (vendor/libxml2) and its glue, compiled into the archive; already built through mozjpeg,
+# libwebp and mimalloc.
+cc = "1"
 
 [profile.release]
 lto = "fat"

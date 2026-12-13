@@ -19,8 +19,10 @@ mod html5;
 mod image;
 mod predict;
 mod predict_counts;
+mod recalc;
 mod regex;
 mod watch;
+mod xsd;
 mod style;
 mod util;
 
@@ -96,6 +98,14 @@ pub extern "C" fn lfm_regex_scan(req: *const u8, len: usize, out_len: *mut usize
 /// `predict.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_predict_measure(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, predict::measure) }
+
+/// Recalculate .xlsx workbooks in memory with Formualizer, every formula cell's value (see `recalc.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_recalc_run(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, recalc::run) }
+
+/// Validate Office parts against their schemas with libxml2 (see `xsd.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_xsd_check(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, xsd::validate) }
 
 /// Start watching a site for changes (see `watch.rs`).
 #[unsafe(no_mangle)]
