@@ -304,7 +304,8 @@ in a number cell breaks the totals that read it).
   sheet, but Etsy has not said so; the guide stays factual and about this file only. Wording in en, de,
   fr, es.
 - **Listing images** rendered from the real computed cells (the preview HTML laid out by Blitz, painted to
-  JPEG): the report tab, a grid of every tab, each tab, and a works-with image. They show the real file,
+  JPEG): the strongest view under the product's name, a grid of every tab, each tab, and a
+  works-with image. They show the real file,
   as Etsy now requires.
 - **Download page** with the copy links first, then the files; **store packages** for Etsy, Gumroad,
   Payhip and Ko-fi with ZIPs per edition when there are more than five files, the AI disclosure and
@@ -339,7 +340,8 @@ dates and separators). `Deliverable` returns `previews`, `guides` and `images` b
   It did both ways: once it raised the score, and beside it nine generated lines that score 99
   alone scored 5 and passed. Tested both ways. A print failure is `spreadsheet.guide` (new rule).
 - **Listing images**, only when it sells in shops: 01 the strongest view (`cover`, else a report
-  with a chart, else the fullest sheet; section 12) in a window frame, 02 every tab as tiles, NN each other visible non-guide tab (20 in all at most), and
+  with a chart, else the fullest sheet; section 12) in a window frame under the product's name
+  (section 12), 02 every tab as tiles, NN each other visible non-guide tab (20 in all at most), and
   works-with (Google Sheets, Excel 2016+, LibreOffice, Numbers basic, the formula count, the
   editions), from the first edition's example. Painted by `Lfm_native.Paint` at 2x into
   3000 x 2250 JPEGs; `Paint.options.limit` re-encodes from 90 down to 50 by 8 until an image fits
@@ -476,6 +478,21 @@ Re-run on a copy of the trial project, the compile went from 28 warnings to 8 (t
 masters, two open questions for the owner, the starter page's first screen and lfm.json's
 format), and its next step reads "the spreadsheet is built for the shops: … left for the owner:
 the Google Sheets masters, 4 of 4 still to link; 2 open questions in concept.md".
+
+**A headline on the thumbnail** (after the trial): 01, the image Etsy shows as the thumbnail, was
+the window alone across the width, the top third of the frame empty, nothing saying what the
+product is. It now carries the product's name above the window in the edition's language (the
+start guide's: `Start.product`, the guide sheet's title line, else the concept's name), in the
+bundled Go Bold and the palette's heading colour, the two centred together in the frame. The size
+comes from the name's length before layout (Go Bold sets about 0.58 em a character): 96 CSS px
+(192 in the JPEG) while it fits the 1,380 px line, smaller down to 64 px, then more lines; the
+window takes the height left. A wide sheet's window is short, so the name then grows into the
+height it leaves, up to 128 px. Looked at before and after, downscaled to Etsy's 340 px: on the
+trial copy "Until Payday" and "Bis zum Gehalt" are set at 128 px, about 29 px tall in the
+thumbnail and plainly legible, with the paydays window under them (the JPEGs 269 and 280 KB,
+from 273 and 284 KB); testdata/budget's "Paycheck & Monthly Budget" at 95 px spans the width above its
+dashboard. The other images keep their sheet-name captions. Tested: the headline only on 01, its
+size rules, every image still 3000 x 2250, under 1 MiB and the same bytes twice.
 
 **File names in the edition's language** (after the trial): the files kept the concept's slug in
 every language, so a German buyer got `until-payday-de.xlsx`. Each edition's files are now named

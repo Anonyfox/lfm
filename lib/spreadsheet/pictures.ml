@@ -29,6 +29,7 @@ body{display:flex;align-items:center;justify-content:center;font:700 28px/1.3 "l
 .fit>div{transform-origin:0 0}
 .col{display:flex;flex-direction:column;align-items:center;gap:26px}
 .cap{font-size:30px;text-align:center}
+.head{margin:0;max-width:1380px;text-align:center;line-height:1.12;letter-spacing:-.01em;overflow-wrap:break-word}
 .tiles{display:grid;gap:26px}
 .tile{background:#fff;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.14);overflow:hidden;display:flex;flex-direction:column}
 .tile>.fit{margin:8px auto}
@@ -61,7 +62,7 @@ let fit ?(center = false) ~w ~h ~most (g : Preview.grid) =
 let bar_px = 38
 let most_scale = 3.2
 
-let window pal (f : Fill.t) (visible : L.sheet list) (on : L.sheet) ~w ~h ~legible =
+let window_sized pal (f : Fill.t) (visible : L.sheet list) (on : L.sheet) ~w ~h ~legible =
   let bar =
     String.concat ""
       (List.map
@@ -79,9 +80,29 @@ let window pal (f : Fill.t) (visible : L.sheet list) (on : L.sheet) ~w ~h ~legib
       (Float.min (float_of_int w /. float_of_int g.width) (float_of_int h /. float_of_int gh))
   in
   let px x = int_of_float (Float.round (float_of_int x *. s)) in
-  Printf.sprintf
-    {|<div class="window" style="width:%dpx;height:%dpx"><div style="width:%dpx;height:%dpx;transform-origin:0 0;transform:scale(%.4f)"><div class="bar">%s</div>%s</div></div>|}
-    (px g.width) (px gh) g.width gh s bar g.html
+  ( Printf.sprintf
+      {|<div class="window" style="width:%dpx;height:%dpx"><div style="width:%dpx;height:%dpx;transform-origin:0 0;transform:scale(%.4f)"><div class="bar">%s</div>%s</div></div>|}
+      (px g.width) (px gh) g.width gh s bar g.html,
+    px gh )
+
+let window pal f visible on ~w ~h ~legible = fst (window_sized pal f visible on ~w ~h ~legible)
+
+(* The first image's headline: the product's name, large enough to read in a shop's thumbnail
+   (Etsy shows it about 340 px wide, under a quarter of the frame's 1500): 96 px, which is 22 px
+   there, while the name fits a line; smaller for a longer name down to 64 px, then more lines; up
+   to [headline_grown] when a wide sheet's window leaves the height. Go Bold sets about 0.58 em a
+   character. Its font size and height from its length alone, so the window below can take the
+   rest before layout. *)
+let headline_most = 96.
+let headline_least = 64.
+let headline_grown = 128.
+
+let headline ?(most = headline_most) title =
+  let chars = float_of_int (max 1 (Lfm_base.Utf8.length title)) in
+  let fits = 1380. /. (0.58 *. chars) in
+  let size = Float.max headline_least (Float.min most fits) in
+  let lines = Float.ceil ((size *. 0.58 *. chars /. 1380.) -. 1e-6) in
+  (int_of_float size, int_of_float (Float.ceil (lines *. size *. 1.12)))
 
 (* How much of a sheet the example fills: the cells it shows with a value or a label. *)
 let filled (f : Fill.t) (l : L.sheet) =
@@ -115,7 +136,7 @@ let cover ?(key = "") (f : Fill.t) (visible : L.sheet list) =
   | Some l, _, _ | None, Some l, _ | None, None, Some l -> Some l
   | None, None, None -> ( match List.rev visible with l :: _ -> Some l | [] -> None)
 
-let plan ?cover:key ~palette:pal ~formulas ~editions (f : Fill.t) =
+let plan ?cover:key ~title ~palette:pal ~formulas ~editions (f : Fill.t) =
   let w = Wording.for_lang f.layout.edition.language in
   let visible = List.filter (fun (l : L.sheet) -> not l.hidden) f.layout.sheets in
   match cover ?key f visible with
@@ -123,10 +144,29 @@ let plan ?cover:key ~palette:pal ~formulas ~editions (f : Fill.t) =
   | Some report ->
       let slug (l : L.sheet) = Lfm_base.Slug.make ~max:40 ~fallback:"sheet" l.name in
       let doc = doc pal in
+      (* The product's name above the window, the two centred together: what the thumbnail says
+         before a buyer opens the listing. *)
       let first =
+        let gap = 44 and room = 1040 in
+        let _, tall = headline title in
+        let win, wh =
+          window_sized pal f visible report ~w:1380 ~h:(room - tall - gap) ~legible:1.6
+        in
+        (* A wide sheet's window is short: the name takes the height it leaves, on one line. *)
+        let size, _ =
+          headline
+            ~most:
+              (Float.max headline_most
+                 (Float.min headline_grown (float_of_int (room - gap - wh) /. 1.12)))
+            title
+        in
         {
           file = "01-" ^ slug report ^ ".jpg";
-          html = doc (window pal f visible report ~w:1380 ~h:1010 ~legible:1.6);
+          html =
+            doc
+              (Printf.sprintf
+                 {|<div class="col" style="gap:%dpx"><h1 class="head" style="font-size:%dpx;color:%s">%s</h1>%s</div>|}
+                 gap size pal.heading (esc title) win);
         }
       in
       let shown = List.filteri (fun i _ -> i < 16) visible in
@@ -289,7 +329,8 @@ let%fixture example () =
 
 let%fixture plans () =
   let w, f = example () in
-  plan ~palette:(Xlsx.palette "#2F5D50") ~formulas:3126 ~editions:w.editions f
+  plan ~title:"Paycheck & Monthly Budget" ~palette:(Xlsx.palette "#2F5D50") ~formulas:3126
+    ~editions:w.editions f
 
 let%test
     "the images in shop order: the report alone first, every tab, each other tab, what it works \
@@ -317,6 +358,10 @@ let%test
       "EN USD · DE EUR";
     ]
   && Lfm_base.Text.contains (List.hd ps).html "$3,200.00"
+  (* The thumbnail names the product, above its window; no other image carries the headline. *)
+  && Lfm_base.Text.contains (List.hd ps).html
+       {|font-size:95px;color:#2F5D50">Paycheck &amp; Monthly Budget</h1><div class="window"|}
+  && List.for_all (fun p -> not (Lfm_base.Text.contains p.html {|class="head"|})) (List.tl ps)
   (* Drawn from lfm's own faces only: no character a machine's fonts would have to supply. *)
   && List.for_all (fun p -> not (Lfm_base.Text.contains p.html "\xe2\x9c\x93")) ps
 
@@ -344,7 +389,9 @@ let%fixture trial ?(cover = "") () =
   | Ok (w, _) ->
       let ed, _ = Layout.make ~now:46000 w (List.hd w.editions) in
       let f, _ = Fill.fill ed w Workbook.example in
-      (w, plan ~cover:w.cover ~palette:(Xlsx.palette "") ~formulas:3 ~editions:w.editions f)
+      ( w,
+        plan ~cover:w.cover ~title:"Until Payday" ~palette:(Xlsx.palette "") ~formulas:3
+          ~editions:w.editions f )
   | Error _ -> failwith "trial workbook"
 
 (* The window's laid-out width and height, from its style. *)
@@ -369,6 +416,17 @@ let%test
   && files named
      = [ "01-check.jpg"; "02-tabs.jpg"; "03-paydays.jpg"; "04-bills.jpg"; "05-works-with.jpg" ]
   && List.hd (files (plans ())) = "01-dashboard.jpg"
+
+let%test
+    "the headline reads in a thumbnail: 96 px while the name fits a line, never under 64, more \
+     lines past that" =
+  headline "Until Payday" = (96, 108)
+  && headline "Bis zum Gehalt" = (96, 108)
+  && fst (headline "The Complete Biweekly Paycheck Budget") >= 64
+  && snd (headline "The Complete Biweekly Paycheck Budget") <= 108
+  && headline "Paycheck & Monthly Budget" = (95, 107)
+  && headline (String.concat " " (List.init 6 (fun _ -> "Budget"))) = (64, 144)
+  && headline (String.concat " " (List.init 12 (fun _ -> "Budget"))) = (64, 216)
 
 let%test "every sheet's window fills its frame, scaled up as well as down" =
   let _, ps = trial ~cover:"check" () in

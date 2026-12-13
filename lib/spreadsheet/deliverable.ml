@@ -578,7 +578,8 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                             | Some f -> (
                                 match
                                   Pictures.paint
-                                    (Pictures.plan ~cover:w.cover ~palette:pal ~formulas
+                                    (Pictures.plan ~cover:w.cover
+                                       ~title:(Start.product ~name f.layout) ~palette:pal ~formulas
                                        ~editions:eds f)
                                 with
                                 | Ok images -> Some (lang, images)
