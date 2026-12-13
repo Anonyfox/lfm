@@ -108,3 +108,11 @@ names `/planner/printable` and `/budget/spreadsheet` from the other pages, right
 one printable per page put the free sheet on the kit page instead of the planner's. Fixed: several
 products of a kind per page (`<kind>-<name>` folders and keys; `Context.ids`; every kind's `product`
 takes its id; the schema's `Products` maps), and several bundles per page.
+
+## 8. The third trial (2026-12-14, the same site brief)
+
+0 errors. The free cheat sheet sits beside the paid planner as `planner/deliverables/printable-frost`
+(`sell: free`, a description, planned as `### Printable: frost`), linked from the planner and in
+the sitemap, its page linking back to the planner; the kit's bundle names `/planner/printable` and
+`/budget/spreadsheet`. The agent named no friction in selling, bundling or giving away; what stays
+open is the owner's (checkouts, domain, Google Sheets masters), which lfm rightly keeps as warnings.
