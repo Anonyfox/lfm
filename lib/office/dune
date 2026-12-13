@@ -9,6 +9,8 @@
   lfm_concept
   lfm_lang
   lfm_native
+  lfm_par
+  lfm_html
   digestif
   fennec_hunt_prop
   lfm_testkit)

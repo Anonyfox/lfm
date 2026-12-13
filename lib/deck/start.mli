@@ -52,7 +52,7 @@ val print_name : slug:string -> string -> string
 val links : input -> string -> deck list -> (deck * string) list
 (** A language's decks with a linked master, each with its copy link. *)
 
-val html : input -> lang:string -> deck list -> string
+val html : ?paper:Lfm_office.Paper.t -> input -> lang:string -> deck list -> string
 (** A language's guide as the HTML that is printed. *)
 
 val print :

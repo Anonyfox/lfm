@@ -13,7 +13,6 @@ type input = {
 
 type guide = { file : string; edition : Edition.t; html : string; pdf : string; pages : int }
 
-let esc = Lfm_html.Html.escape_text
 let slug name = Lfm_base.Slug.make ~max:60 ~fallback:"documents" name
 let file_name title ext = Lfm_base.Slug.file_name ~fallback:"Document" title ext
 let zip_name (e : Edition.t) = (Wording.for_lang e.lang).guide_title ^ ".pdf"
@@ -29,91 +28,31 @@ let links i (e : Edition.t) docs =
            (Lfm_deliver.Google.copy_link Docs)))
     docs
 
-let css i (m : T.metrics) =
-  let t = i.theme in
-  Printf.sprintf
-    {|%sbody{font:%.1fpt/1.45 %s;color:%s;margin:0}
-section{margin:0}
-.kicker{margin:0;font:600 9pt/1 %s;letter-spacing:.08em;text-transform:uppercase;color:%s}
-h1{font:%.0fpt/1.1 %s;color:%s;margin:2mm 0 6mm}
-h2{font:600 %.1fpt/1.2 %s;color:%s;margin:7mm 0 2mm;break-after:avoid}
-p{margin:0 0 2mm}
-ul{margin:0;padding-left:5mm}li{margin:1.2mm 0}
-.button{display:block;margin:2mm 0 1mm;padding:4mm 6mm;background:%s;color:#fff;text-decoration:none;border-radius:2mm;font-weight:600}
-.url{font-size:8pt;color:%s;word-break:break-all;margin:0 0 3mm}
-footer{margin-top:10mm;font-size:8.5pt;color:%s}
-|}
-    (Lfm_office.Css.faces i.fonts (T.families t))
-    t.base
-    (Lfm_office.Css.family t.text "serif")
-    t.ink
-    (Lfm_office.Css.family t.heading "sans-serif")
-    t.muted (m.h1 *. 1.3)
-    (Lfm_office.Css.family t.heading "serif")
-    t.accent m.h3
-    (Lfm_office.Css.family t.heading "serif")
-    t.ink t.accent t.muted t.muted
-
-let metrics i (e : Edition.t) =
-  let t = i.theme in
-  T.layout t e.paper
-    ~text:(Lfm_office.Fonts.regular i.fonts t.text)
-    ~heading:(Lfm_office.Fonts.regular i.fonts t.heading)
-
-let footer i (w : Wording.t) =
-  String.concat " \xc2\xb7 "
-    (List.filter (( <> ) "")
-       [ i.seller; (if i.version = "" then "" else w.version ^ " " ^ i.version) ])
-
 let html i (e : Edition.t) docs =
   let w = Wording.for_lang e.lang in
-  let b = Buffer.create 8192 in
-  let add fmt = Printf.bprintf b fmt in
-  let items l = String.concat "" (List.map (fun t -> "<li>" ^ esc t ^ "</li>") l) in
   let linked = links i e docs in
-  add
-    {|<!doctype html><html lang="%s"><head><meta charset="utf-8"><title>%s</title><style>%s</style></head><body><section>|}
-    (esc e.lang) (esc i.name)
-    (css i (metrics i e));
-  add {|<p class="kicker">%s</p><h1>%s</h1>|} (esc w.guide_title) (esc i.name);
-  add "<h2>%s</h2><ul>%s</ul>" (esc w.documents)
-    (items (List.map (fun d -> file_name d.title "docx") docs));
-  add "<h2>%s</h2><ul>%s</ul>" (esc w.open_)
-    (items [ w.word; (if linked = [] then w.docs else w.docs_copy); w.pages; w.libreoffice ]);
-  List.iter
-    (fun (d, link) ->
-      add {|<a class="button" href="%s">%s: %s</a><p class="url">%s</p>|} (esc link)
-        (esc w.docs_link) (esc d.title) (esc link))
-    linked;
-  add "<h2>%s</h2><ul>%s</ul>" (esc w.fill_title) (items [ w.fill; w.fill_done; w.restyle; w.rows ]);
-  add "<h2>%s</h2><p>%s</p>" (esc w.print) (esc (Wording.fill w.print_paper e.paper.label));
-  add "<h2>%s</h2><p>%s</p>" (esc w.licence_title) (esc w.licence);
-  (match footer i w with "" -> () | f -> add "<footer>%s</footer>" (esc f));
-  add "</section></body></html>";
-  Buffer.contents b
+  Lfm_office.Guide.html ~theme:i.theme ~fonts:i.fonts ~paper:e.paper ~lang:e.lang
+    ~kicker:w.guide_title ~title:i.name
+    ~footer:(Lfm_office.Guide.footer ~seller:i.seller ~version:i.version w.version)
+    [
+      Items (w.documents, List.map (fun d -> file_name d.title "docx") docs);
+      Items
+        (w.open_, [ w.word; (if linked = [] then w.docs else w.docs_copy); w.pages; w.libreoffice ]);
+      Buttons (List.map (fun (d, link) -> (w.docs_link ^ ": " ^ d.title, link)) linked);
+      Items (w.fill_title, [ w.fill; w.fill_done; w.restyle; w.rows ]);
+      Text (w.print, Wording.fill w.print_paper e.paper.label);
+      Text (w.licence_title, w.licence);
+    ]
 
-(* Go's 18 mm on every side. *)
-let margins =
-  let m = 18. *. 72. /. 25.4 in
-  { Lfm_native.Print.top = m; bottom = m; inner = m; outer = m }
-
-let print ?(par = Lfm_par.sequential) ~dir ~slug i editions =
-  let results =
-    Lfm_par.map ~heavy:true par
-      (fun ((e : Edition.t), docs) ->
-        let html = html i e docs in
-        Result.map
-          (fun (b : Lfm_native.Print.book) ->
-            { file = print_name ~slug e; edition = e; html; pdf = b.pdf; pages = b.pages })
-          (Lfm_native.Print.book ~html ~base:dir ~lang:e.lang ~title:i.name ~author:i.seller
-             ~size:(Lfm_office.Css.pt e.paper.width_mm, Lfm_office.Css.pt e.paper.height_mm)
-             ~margins ~profile:`Screen ~numbers:false ()))
-      editions
-  in
-  List.fold_right
-    (fun r acc ->
-      match (r, acc) with Ok g, Ok gs -> Ok (g :: gs) | Error e, _ | _, Error e -> Error e)
-    results (Ok [])
+let print ?par ~dir ~slug i editions =
+  let pages = List.map (fun ((e : Edition.t), docs) -> (e, html i e docs)) editions in
+  Result.map
+    (List.map2
+       (fun ((e : Edition.t), html) (pdf, pages) ->
+         { file = print_name ~slug e; edition = e; html; pdf; pages })
+       pages)
+    (Lfm_office.Guide.print ?par ~dir ~title:i.name ~author:i.seller
+       (List.map (fun ((e : Edition.t), html) -> (e.lang, e.paper, html)) pages))
 
 (* ── Tests ── *)
 

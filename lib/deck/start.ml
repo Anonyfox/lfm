@@ -32,7 +32,6 @@ type input = {
 
 type guide = { file : string; lang : string; html : string; pdf : string; pages : int }
 
-let esc = Lfm_html.Html.escape_text
 let slug name = Lfm_base.Slug.make ~max:60 ~fallback:"decks" name
 let file_name title ext = Lfm_base.Slug.file_name ~fallback:"Deck" title ext
 let zip_name lang = (Wording.for_lang lang).guide_title ^ ".pdf"
@@ -48,95 +47,48 @@ let links i lang decks =
            (Lfm_deliver.Google.copy_link Slides)))
     decks
 
-(* Go's guide: 11 pt text, a 26 pt title in the accent, 13 pt section heads. *)
-let css i =
-  let t = i.theme in
-  Printf.sprintf
-    {|%sbody{font:11pt/1.45 %s;color:%s;margin:0}
-section{margin:0}
-.kicker{margin:0;font:600 9pt/1 %s;letter-spacing:.08em;text-transform:uppercase;color:%s}
-h1{font:26pt/1.1 %s;color:%s;margin:2mm 0 6mm}
-h2{font:600 13pt/1.2 %s;color:%s;margin:7mm 0 2mm;break-after:avoid}
-p{margin:0 0 2mm}
-ul{margin:0;padding-left:5mm}li{margin:1.2mm 0}
-.button{display:block;margin:2mm 0 1mm;padding:4mm 6mm;background:%s;color:#fff;text-decoration:none;border-radius:2mm;font-weight:600}
-.url{font-size:8pt;color:%s;word-break:break-all;margin:0 0 3mm}
-footer{margin-top:10mm;font-size:8.5pt;color:%s}
-|}
-    (Lfm_office.Css.faces i.fonts (T.families t))
-    (Lfm_office.Css.family t.text "serif")
-    t.ink
-    (Lfm_office.Css.family t.heading "sans-serif")
-    t.muted
-    (Lfm_office.Css.family t.heading "serif")
-    t.accent
-    (Lfm_office.Css.family t.heading "serif")
-    t.ink t.accent t.muted t.muted
-
-let footer i (w : Wording.t) =
-  String.concat " \xc2\xb7 "
-    (List.filter (( <> ) "")
-       [ i.seller; (if i.version = "" then "" else w.version ^ " " ^ i.version) ])
-
-let html i ~lang decks =
+let html ?(paper = Lfm_office.Paper.a4) i ~lang decks =
   let w = Wording.for_lang lang in
-  let b = Buffer.create 8192 in
-  let add fmt = Printf.bprintf b fmt in
-  let items l = String.concat "" (List.map (fun t -> "<li>" ^ esc t ^ "</li>") l) in
   let linked = links i lang decks in
-  add
-    {|<!doctype html><html lang="%s"><head><meta charset="utf-8"><title>%s</title><style>%s</style></head><body><section>|}
-    (esc lang) (esc i.name) (css i);
-  add {|<p class="kicker">%s</p><h1>%s</h1>|} (esc w.guide_title) (esc i.name);
-  add "<h2>%s</h2><ul>%s</ul>" (esc w.decks)
-    (items
-       (List.map
-          (fun d ->
-            file_name d.title "pptx" ^ " \xc2\xb7 "
-            ^ Wording.facts w ~slides:d.slides ~minutes:d.minutes ~notes:d.notes
-                ~questions:d.questions ~attendance:d.attendance)
-          decks));
-  add "<h2>%s</h2><ul>%s</ul>" (esc w.open_)
-    (items
-       [ w.powerpoint; (if linked = [] then w.slides else w.slides_copy); w.keynote; w.libreoffice ]);
-  List.iter
-    (fun (d, link) ->
-      add {|<a class="button" href="%s">%s: %s</a><p class="url">%s</p>|} (esc link)
-        (esc w.slides_link) (esc d.title) (esc link))
-    linked;
-  add "<h2>%s</h2><ul>%s</ul>" (esc w.present_title)
-    (items
-       ([ w.present; w.prints ]
-       @ if List.exists (fun d -> d.attendance) decks then [ w.attendance_guide ] else []));
-  add "<h2>%s</h2><ul>%s</ul>" (esc w.fill_title)
-    (items [ w.fill; w.fill_done; w.restyle; w.new_slide ]);
-  add "<h2>%s</h2><p>%s</p>" (esc w.licence_title) (esc w.licence);
-  (match footer i w with "" -> () | f -> add "<footer>%s</footer>" (esc f));
-  add "</section></body></html>";
-  Buffer.contents b
+  Lfm_office.Guide.html ~theme:i.theme ~fonts:i.fonts ~paper ~lang ~kicker:w.guide_title
+    ~title:i.name
+    ~footer:(Lfm_office.Guide.footer ~seller:i.seller ~version:i.version w.version)
+    [
+      Items
+        ( w.decks,
+          List.map
+            (fun d ->
+              file_name d.title "pptx" ^ " \xc2\xb7 "
+              ^ Wording.facts w ~slides:d.slides ~minutes:d.minutes ~notes:d.notes
+                  ~questions:d.questions ~attendance:d.attendance)
+            decks );
+      Items
+        ( w.open_,
+          [
+            w.powerpoint;
+            (if linked = [] then w.slides else w.slides_copy);
+            w.keynote;
+            w.libreoffice;
+          ] );
+      Buttons (List.map (fun (d, link) -> (w.slides_link ^ ": " ^ d.title, link)) linked);
+      Items
+        ( w.present_title,
+          [ w.present; w.prints ]
+          @ if List.exists (fun d -> d.attendance) decks then [ w.attendance_guide ] else [] );
+      Items (w.fill_title, [ w.fill; w.fill_done; w.restyle; w.new_slide ]);
+      Text (w.licence_title, w.licence);
+    ]
 
-(* Go's 18 mm on every side. *)
-let margins =
-  let m = 18. *. 72. /. 25.4 in
-  { Lfm_native.Print.top = m; bottom = m; inner = m; outer = m }
-
-let print ?(par = Lfm_par.sequential) ~dir ~slug i langs =
-  let results =
-    Lfm_par.map ~heavy:true par
-      (fun (lang, (paper : Lfm_office.Paper.t), decks) ->
-        let html = html i ~lang decks in
-        Result.map
-          (fun (b : Lfm_native.Print.book) ->
-            { file = print_name ~slug lang; lang; html; pdf = b.pdf; pages = b.pages })
-          (Lfm_native.Print.book ~html ~base:dir ~lang ~title:i.name ~author:i.seller
-             ~size:(Lfm_office.Css.pt paper.width_mm, Lfm_office.Css.pt paper.height_mm)
-             ~margins ~profile:`Screen ~numbers:false ()))
-      langs
+let print ?par ~dir ~slug i langs =
+  let pages =
+    List.map (fun (lang, paper, decks) -> (lang, paper, html ~paper i ~lang decks)) langs
   in
-  List.fold_right
-    (fun r acc ->
-      match (r, acc) with Ok g, Ok gs -> Ok (g :: gs) | Error e, _ | _, Error e -> Error e)
-    results (Ok [])
+  Result.map
+    (List.map2
+       (fun (lang, _, html) (pdf, pages) ->
+         { file = print_name ~slug lang; lang; html; pdf; pages })
+       pages)
+    (Lfm_office.Guide.print ?par ~dir ~title:i.name ~author:i.seller pages)
 
 (* ── Tests ── *)
 
