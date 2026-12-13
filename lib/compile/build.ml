@@ -137,7 +137,8 @@ let settings_of (loaded : Model.page_in list) =
 
 (* Links against the page graph. Orphans are a whole-site question; a targeted run reports only
    its own pages' links. *)
-let check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site pages rendered link_pages =
+let check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site ~free pages rendered
+    link_pages =
   let template = Discover.template in
   let scope_files = Hashtbl.create 64 in
   List.iter
@@ -155,7 +156,7 @@ let check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site pages rend
         if Hashtbl.mem ok p.path then None else Some (Model.served ~base_url ~slash p.path))
       pages
   in
-  Links.check ~par ?base:base_url ~slash ~declared ~unread link_pages
+  Links.check ~par ?base:base_url ~slash ~declared ~unread ~free link_pages
   |> List.filter (fun (d : Diagnostic.t) ->
       match d.location with
       | Some l ->
@@ -484,7 +485,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   in
   let link_findings =
     Prof.stage "links" (fun () ->
-        check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site pages rendered link_pages)
+        check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site
+          ~free:(fun path ->
+            List.exists
+              (fun (t : Lfm_deliver.Product.t) ->
+                match t.public with Some p -> p.address = path | None -> false)
+              products)
+          pages rendered link_pages)
   in
   let generated =
     List.filter_map

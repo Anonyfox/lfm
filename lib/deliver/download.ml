@@ -101,7 +101,7 @@ let nodes d =
       ]
   in
   [
-    Html.doctype "html";
+    Html.doctype "doctype html";
     el
       ~attrs:[ a "lang" d.lang ]
       "html"

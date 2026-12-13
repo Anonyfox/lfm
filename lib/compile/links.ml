@@ -115,7 +115,8 @@ let visible_urls html =
   List.iter (walk 0) html;
   List.rev !out
 
-let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ~slash ~declared pages =
+let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> false) ~slash ~declared
+    pages =
   (* Page paths are where pages are served (Model.served): under the base URL's path, if it has one.
      A root path outside it belongs to another site on the same host. *)
   let origin = Option.fold ~none:"" ~some:Url.origin base and prefix = Url.path base in
@@ -287,9 +288,15 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ~slash ~declared page
       (fun p ->
         if p.path <> "/" && not (Hashtbl.mem linked p.path) then
           add
-            (finding Compile_rules.links_orphan p.file
-               (Printf.sprintf "No page links to %s." p.path)
-               "Link to it from a listing or the navigation, or remove the page."))
+            (if free p.path then
+               finding Compile_rules.links_orphan p.file
+                 (Printf.sprintf "No page links to the free download %s." p.path)
+                 "Link to it from the page where it earns the reader's trust, such as beside the \
+                  evidence it holds; nobody finds a freebie no page names."
+             else
+               finding Compile_rules.links_orphan p.file
+                 (Printf.sprintf "No page links to %s." p.path)
+                 "Link to it from a listing or the navigation, or remove the page."))
       pages;
   List.rev !findings
 

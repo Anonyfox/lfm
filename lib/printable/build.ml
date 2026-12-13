@@ -284,7 +284,7 @@ let resolve_components nodes =
 let document ~lang ~name ~css (e : Edition.t) sections =
   let a k v = (k, Some (Html.escape_text v)) in
   [
-    Html.doctype "html";
+    Html.doctype "doctype html";
     Html.el
       ~attrs:[ a "lang" lang; a "class" (String.concat " " (Edition.classes e)) ]
       "html"

@@ -303,9 +303,14 @@ let read_all ?copy ?ai_art ~dir ~kind ~lang ~langs ~shops ~offer () =
       (Rule.at Deliver_rules.listing main_file
          (Printf.sprintf "The %s sells in shops without a listing.md." kind)
          ~fix:
-           (Printf.sprintf
-              "Write listing.md: Title, Description, Tags, Price and AI, as the lfm-%s skill shows."
-              kind));
+           (if kind = "bundle" then
+              "Write listing.md in the format every product's has: Title, Description, Tags, Price \
+               and AI (lfm skills printable shows it)."
+            else
+              Printf.sprintf
+                "Write listing.md: Title, Description, Tags, Price and AI, as the lfm-%s skill \
+                 shows."
+                kind));
   let by_lang =
     List.map
       (fun l ->

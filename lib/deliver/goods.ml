@@ -227,13 +227,14 @@ let%fixture goods () =
 let%test "a sold product's page is unlisted, thanks the buyer and serves its files beside it" =
   match sold ~lang:"en" ~path:"q7m2xk9vbp4tw8rn" (goods ()) with
   | [ ("q7m2xk9vbp4tw8rn/index.html", page); ("q7m2xk9vbp4tw8rn/four-day week.pdf", "%PDF") ] ->
-      List.for_all (Text.contains page)
-        [
-          {|<meta name="robots" content="noindex, nofollow">|};
-          "Download: The Four-Day Week";
-          "Thank you for your order";
-          "Riverside Lab \xc2\xb7 Version 1.0";
-        ]
+      String.starts_with ~prefix:"<!doctype html>" page
+      && List.for_all (Text.contains page)
+           [
+             {|<meta name="robots" content="noindex, nofollow">|};
+             "Download: The Four-Day Week";
+             "Thank you for your order";
+             "Riverside Lab \xc2\xb7 Version 1.0";
+           ]
   | _ -> false
 
 let%test

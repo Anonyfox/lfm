@@ -572,7 +572,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                  ~decks:(List.map (fun (f : file) -> Start.deck f.deck) mine)
                  ~families ~langs)
             ~cover:(fun () ->
-              match files with
+              match List.filter (fun (f : file) -> f.lang = main) files with
               | f :: _ -> Some { Lfm_deliver.Goods.image = f.prints.slide_shot; ratio = 16. /. 9. }
               | [] -> None)
             ~images:(if i.pictured then images_in main else [])

@@ -520,7 +520,9 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
           let main = if List.mem i.lang langs then i.lang else List.hd langs in
           Sell.goods ~lang:i.lang ~name ~seller ~version ~facts:(facts_in main)
             ~cover:(fun () ->
-              match files with f :: _ -> Lfm_deliver.Goods.first_page f.pdf | [] -> None)
+              match List.find_opt (fun (f : file) -> f.edition.lang = main) files with
+              | Some f -> Lfm_deliver.Goods.first_page f.pdf
+              | None -> None)
             ~images:(if i.pictured then images_in main else [])
             ~docs:docs_cfg by_lang zips
         in
