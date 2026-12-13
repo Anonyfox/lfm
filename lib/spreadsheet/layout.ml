@@ -333,6 +333,17 @@ let make ~now (w : W.t) (e : W.edition) =
            (Ast.column_name col) sheet (Value.general width))
         "Make the column 255 characters or narrower; long texts wrap in a narrower column."
   in
+  (* An input's note becomes its input prompt, which Excel holds to 255 characters. *)
+  let prompt path (sp : spec) =
+    let n = Utf8.length sp.note in
+    if sp.input && n > 255 then
+      report (path ^ ".note")
+        (Printf.sprintf
+           "The note of an input has %d characters; Excel shows at most 255 when the cell is \
+            selected."
+           n)
+        "Shorten the note; put the longer explanation on the guide sheet."
+  in
   let sheets =
     List.mapi
       (fun i (s : W.sheet) ->
@@ -378,6 +389,7 @@ let make ~now (w : W.t) (e : W.edition) =
                     { sp with input = true; style = (if sp.style = "" then "input" else sp.style) }
                   else sp
                 in
+                prompt cp sp;
                 put (3, row) sp;
                 let note = W.text_in cell.note lang in
                 if note <> "" then put (4, row) { blank with text = note; style = "note" })
@@ -410,6 +422,7 @@ let make ~now (w : W.t) (e : W.edition) =
                       report (cp ^ ".at")
                         (Printf.sprintf "Two cells sit at %s." cell.pos)
                         "Give each cell its own position.";
+                    prompt cp sp;
                     put p sp)
               s.cells;
             charts :=
@@ -502,6 +515,7 @@ let make ~now (w : W.t) (e : W.edition) =
                   | Some n -> { sp with formula = Some n; source = col.cformula; style = "output" }
                   | None -> { sp with input = true; style = "input" }
                 in
+                prompt cp sp;
                 for r = t.first to t.last do
                   put (c + 1, r) sp
                 done)

@@ -111,6 +111,12 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
   let findings = ref [] in
   let add d = findings := d :: !findings in
   let workbook_file = Filename.concat i.dir file in
+  (* deliverables.spreadsheet.language names the buyer's language; the page's otherwise. *)
+  let i =
+    match Option.bind i.config (fun c -> C.get c [ "language" ]) with
+    | Some { value = String l; _ } when l <> "" -> { i with lang = l }
+    | _ -> i
+  in
   let concept_file = Filename.concat i.dir Plan.file in
   let get k = Option.bind i.config (fun c -> C.get c [ k ]) in
   let str k = match get k with Some { value = String s; _ } -> Some s | _ -> None in

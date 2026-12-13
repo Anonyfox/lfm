@@ -279,3 +279,45 @@ let compute b expect =
               "Fix the formula, or the expectation when the template changed on purpose.")
     (List.sort compare expect);
   List.rev !out
+
+(* Property: any workbook the reader takes is laid out, filled and computed without an exception,
+   whatever its formulas, names and datasets. *)
+let%prop "any readable workbook lays out and computes [budget 400ms: 150 random workbooks]" =
+  let piece =
+    Fennec_hunt_prop.Gen.oneof_list
+      [
+        {|{"at":"B2","name":"a","formula":"=SUM([t.x])"}|};
+        {|{"at":"B3","name":"b","type":"number","value":"@w"}|};
+        {|{"at":"B4","formula":"=[a]/[b]"}|};
+        {|{"at":"B5","formula":"=B5+1"}|};
+        {|{"at":"B6","formula":"=[nope]"}|};
+        {|{"at":"Z","formula":"=1"}|};
+        {|{"at":"B7","formula":"=INDEX([t.x],0)"}|};
+        {|{"at":"B8","type":"date","value":"2026-13-01"}|};
+        {|{"at":"B9","formula":"=[t.y]","highlight":[{"if":"=[a]>1","style":"bad"}]}|};
+      ]
+  in
+  let gen =
+    Fennec_hunt_prop.Gen.(
+      map
+        (fun (cells, rows) ->
+          Printf.sprintf
+            {|{"editions":[{"key":"en","language":"en","currency":"EUR"}],"words":{"w":"7"},"sheets":[{"key":"t","name":"T","kind":"table","rows":%d,"columns":[{"key":"x","title":"X","type":"number"},{"key":"y","title":"Y","type":"number","formula":"=[.x]*2"}],"seed":[{"x":1},{"x":"a"}]},{"key":"r","name":"R","kind":"report","cells":[%s]}],"datasets":{"example":{"tables":{"t":[{"x":2},{"z":1}]},"cells":{"b":3,"q":1}}},"expect":{"example":{"a":2,"t.y[1]":4,"r!B9":true}}}|}
+            rows (String.concat "," cells))
+        (pair (list_size (int_range 0 6) piece) (int_range 1 4)))
+  in
+  Fennec_hunt_prop.forall ~count:150 ~print:Fun.id gen (fun src ->
+      match W.read src with
+      | Error _ -> true
+      | Ok (w, _) ->
+          (match W.validate w with
+          | [] ->
+              let ed, problems = L.make ~now:46000 w (List.hd w.editions) in
+              if problems = [] then
+                List.iter
+                  (fun d ->
+                    let f, _ = fill ed w d in
+                    ignore (compute f (Option.value ~default:[] (List.assoc_opt d w.expect))))
+                  [ "empty"; "example" ]
+          | _ -> ());
+          true)
