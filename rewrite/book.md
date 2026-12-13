@@ -281,10 +281,9 @@ and the EPUB writer and validator. Front and back matter follow Go's Matter tabl
 The copyright page carries the year, author, publisher and the `Notice:`, and closes the book, in
 the EPUB and the print alike, as in most ebooks: the first pages, and a store's sample, open on the
 title and the first chapter. The AI declaration is not in the book. KDP asks it in its upload form
-and does not show it to readers; Etsy asks it in the description, so its guide closes the
-description with one line lfm writes in the listing's language ("Made with AI tools."); every
-other guide gives the levels and tools for the store's own questions and never puts AI in the
-description. The listing has no free-text statement: agents wrote apologies and tool lists there,
+and does not show it to readers. Every guide gives the levels and tools for the store's own
+questions and never puts AI in the description, Etsy's included although its October 2026 rules
+ask it there: the owner's decision of 2026-12-13 (the guide keeps "Designed by a seller"). The listing has no free-text statement: agents wrote apologies and tool lists there,
 and lfm pasted them where buyers read. The EU AI
 Act's labelling duty (Art. 50) reaches deepfakes and AI text published to inform the public on
 matters of public interest under no human editorial responsibility, not books. Footnotes (`[^n]`) close each chapter in the EPUB and the

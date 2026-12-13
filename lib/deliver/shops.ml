@@ -136,14 +136,10 @@ let pack ~file p =
           line "\n## Tags\n\nOne per box:\n";
           List.iter (line "- `%s`") l.tags);
         let facts = String.concat "\n" (List.map (fun f -> "• " ^ f) p.facts) in
-        (* Only Etsy shows AI use in the description: lfm's one line, last. *)
-        let closing =
-          if s.key = "etsy" && l.ai_disclosure <> "" then "\n\n" ^ l.ai_disclosure else ""
-        in
         if s.plain then
-          line "\n## Description\n\nPaste as plain text:\n\n```text\n%s\n\n%s%s\n```"
-            (Shop_listing.plain l.description) facts closing
-        else line "\n## Description\n\n%s\n\n%s%s" l.description facts closing);
+          line "\n## Description\n\nPaste as plain text:\n\n```text\n%s\n\n%s\n```"
+            (Shop_listing.plain l.description) facts
+        else line "\n## Description\n\n%s\n\n%s" l.description facts);
     line "\n## Before you publish\n";
     if s.key = "etsy" then
       line "- %s"
@@ -152,8 +148,6 @@ let pack ~file p =
          else "Who made it: I did.");
     List.iter (line "- %s") s.notes;
     List.iter (line "- %s") (Option.value ~default:[] (List.assoc_opt s.key p.notes));
-    if s.key = "etsy" && Option.fold ~none:false ~some:(fun (l : Shop_listing.t) -> l.ai_used) p.listing then
-      line "- AI: Etsy asks AI use stated in the description; lfm's one line closes it. Every other shop asks in its own form, never in the description.";
     line "- Once the listing is live, put its address into lfm.json and point the page's offer at it when the page sells through this shop.";
     ("stores/" ^ s.key ^ ".md", Buffer.contents b)
   in

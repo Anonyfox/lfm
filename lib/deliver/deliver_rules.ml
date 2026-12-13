@@ -23,8 +23,8 @@ let meta =
        or what a buyer reads in listing.md (title, description, back cover, tags; not the AI \
        section) names AI in a product whose subject it is not, says how the product was made, \
        hedges or disclaims (not advice, at your own risk), says its people are invented, or keeps \
-       text left from drafting. AI use goes in the listing's AI section as Text, Images and Tools: \
-       lfm writes the one line Etsy asks for, and every other shop asks in its own form."
+       text left from drafting. AI use goes in the listing's AI section as Text, Images and Tools, \
+       for the shops' own forms; no description mentions it."
 
 let listing =
   Rule.define "deliver.listing" ~severity:Severity.Warning

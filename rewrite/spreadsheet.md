@@ -309,7 +309,7 @@ in a number cell breaks the totals that read it).
   works-with image. They show the real file,
   as Etsy now requires.
 - **Download page** with the copy links first, then the files; **store packages** for Etsy, Gumroad,
-  Payhip and Ko-fi with ZIPs per edition when there are more than five files, the AI disclosure and
+  Payhip and Ko-fi with ZIPs per edition when there are more than five files, and
   Etsy's "Designed by a seller" setting in the guide.
 - A preview at `/_dev/` while developing.
 
@@ -354,7 +354,7 @@ dates and separators). `Deliverable` returns `previews`, `guides` and `images` b
   guide per edition with their notes.
 - **Store packages** through `Lfm_deliver.Shops`, which gained per-product `notes` and `decide`
   lines: a ZIP per edition once the files pass Etsy's five, Etsy's "Designed by a seller" when the
-  listing declares AI use (lfm's one line closes Etsy's description; no other shop's), the Etsy-app download note and the
+  listing declares AI use (no description mentions it: the owner's decision of 2026-12-13), the Etsy-app download note and the
   "keep the master shared as Viewer and unedited" note in every guide and the README; Gumroad 8,
   Payhip 4, Etsy and Ko-fi 20 images. Shop refusals are `spreadsheet.channels` warnings; sold in shops
   without listing.md is a `spreadsheet.listing` warning.

@@ -1866,18 +1866,17 @@ let%test
       && Text.contains
            (body shops.distribution "budget/spreadsheet/en/stores/etsy.md")
            "Designed by a seller"
-      (* lfm's one AI line, on Etsy alone, in each listing's language. *)
-      && Text.contains
-           (body shops.distribution "budget/spreadsheet/en/stores/etsy.md")
-           "Made with AI tools."
-      && Text.contains
-           (body shops.distribution "budget/spreadsheet/de/stores/etsy.md")
-           "Mit KI-Werkzeugen erstellt."
+      (* No shop's description mentions AI. *)
       && List.for_all
            (fun p ->
              let g = body shops.distribution p in
-             not (Text.contains g "Made with AI tools." || Text.contains g "Mit KI-Werkzeugen"))
+             let d =
+               String.sub g 0 (Option.value ~default:(String.length g) (Text.find g "## Before"))
+             in
+             not (Text.contains d " AI " || Text.contains d " KI"))
            [
+             "budget/spreadsheet/en/stores/etsy.md";
+             "budget/spreadsheet/de/stores/etsy.md";
              "budget/spreadsheet/en/stores/gumroad.md";
              "budget/spreadsheet/en/stores/payhip.md";
              "budget/spreadsheet/de/stores/ko-fi.md";

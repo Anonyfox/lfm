@@ -23,9 +23,6 @@ type t = {
   ai_text : string;  (** none, assisted or generated: some stores refuse generated text. *)
   ai_images : string;  (** none, assisted or generated. *)
   ai_tools : string;
-  ai_disclosure : string;
-      (** The one line Etsy asks in the description, written by lfm in the listing's language; [""]
-          without AI use. No other shop shows it. *)
 }
 
 val file : string
@@ -61,11 +58,10 @@ val check :
 (** The listing and every way a shop would refuse it ([deliver.listing]), each at its line: format,
     a title over 140 characters, a description under 200 or with links or contact details, over 13
     tags or a tag over 20 characters, a price that is not one or differs from the page's [offer], an
-    AI level that is not one, AI use without tools, a Statement line (lfm writes Etsy's). And
-    {!leaks}, with [about_ai] by default when the title names AI. And the copy rules on its title
-    and description, as on the page ({!Lfm_check.Text_check.check_blocks}): [lang] the page's,
-    [copy] the project's policy. [ai_art]: the pictures are drawn or generated with AI, so Images
-    may not be none. *)
+    AI level that is not one, AI use without tools, a Statement line. And {!leaks}, with [about_ai]
+    by default when the title names AI. And the copy rules on its title and description, as on the
+    page ({!Lfm_check.Text_check.check_blocks}): [lang] the page's, [copy] the project's policy.
+    [ai_art]: the pictures are drawn or generated with AI, so Images may not be none. *)
 
 val leaks :
   ?lang:string ->
@@ -77,9 +73,6 @@ val leaks :
 (** [deliver.meta] errors for what a buyer must never read in the listing outside its AI section
     ({!Lfm_lang.Leak}): AI named, unless [about_ai]; how it was made; hedges; invented-people
     notices; drafting leftovers. *)
-
-val disclosure : string -> string
-(** Etsy's AI line in a language: "Made with AI tools.", "Mit KI-Werkzeugen erstellt." *)
 
 val plain : string -> string
 (** The Markdown as the plain text Etsy shows: emphasis and heading marks gone, list items as [•].

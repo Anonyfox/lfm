@@ -216,14 +216,13 @@ Write [[.Spreadsheet.Listing]] in exactly this format:
 ```
 
 - Title and description sell the job; no word about AI or how it was made outside the AI section,
-  nor in the workbook's own text: `deliver.meta` errs on either. lfm writes the one line Etsy asks. A workbook you
+  nor in the workbook's own text: `deliver.meta` errs on either. No shop's description mentions AI. A workbook you
   drafted is `generated` (structure, formulas and words alike), however much lfm checked it; the
   listing images come from the real cells, so Images is `none` unless you drew pictures with AI.
   A false answer costs the owner their shop.
-- Etsy's rules from October 2026: AI-made items carry the disclosure and "Designed by a seller"
-  (the Etsy guide says where); listings written and posted by bots and AI-written how-to guides
-  are banned, so the start tab stays about this file only; previews show the real item. lfm's
-  package states the disclosure when the AI section declares use.
+- Etsy's rules from October 2026: AI-made items are "Designed by a seller" (the Etsy guide says
+  where); listings written and posted by bots and AI-written how-to guides are banned, so the
+  start tab stays about this file only; previews show the real item.
 - Price from what the research shows buyers pay: $3 to $8 for a small single-purpose sheet, $12 to
   $29 for a focused tool with a dashboard, $29 to $75 for a niche trade's workbook; bundles at 60 to
   70 % of their parts. listing.md's price is the page's offer.
