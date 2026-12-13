@@ -8,6 +8,9 @@
 
 type format = Xlsx | Docx | Pptx
 
+val attribution : string
+(** The credit the schemas' licences ask for, in one line (native/rust/assets/ooxml/SOURCES.md). *)
+
 type outcome =
   | Checked of Engine.problem list
       (** Validated; each problem with the part's name as [file], its line and column (1-based,

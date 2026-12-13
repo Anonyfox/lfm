@@ -171,9 +171,32 @@ Formualizer recalculates the written bytes in memory and must agree with our cac
 a relative 1e-12, text, logicals and errors exactly; volatile cells skipped. A disagreement is an error
 naming the cell, both values and the formula. It replaces Go's LibreOffice CSV pass.
 
+Built 2026-12-13 as `Lfm_native.Recalc` (`native/rust/src/recalc.rs`): Formualizer 0.17.1 with default
+features off (`xlsx-recalc` only) opens the package from memory (`Workbook::open_preserving`, the
+admission `recalculate_xlsx_bytes` uses), evaluates every formula and answers each formula cell's sheet,
+A1 reference and value (number, text, logical, error code or blank); nothing is written. Formulas are
+read as Excel reads a file without dynamic-array metadata (legacy implicit intersection, since lfm
+writes no calcChain). Without the `system-clock` feature Formualizer refuses any workbook using TODAY or
+NOW ("TODAY/NOW need a wall clock; this build has none; pass a fixed timestamp"); the engine therefore
+always runs deterministic at the instant the caller passes (`?now`, Unix seconds, default the epoch), so
+TODAY is that date and no clock is read. A refused package (`<dimension ref="A1">` with cells beyond it,
+an unparseable formula) is answered with Formualizer's message. Measured on the 22 shop workbooks
+(dimension fixed, 84 to 3,126 formulas, release build, one thread each): **mean 11.9 ms, worst 24.0 ms**
+in memory, against 19 and 62 ms from disk in the spike.
+
 ### 6.5 Schema validation: libxml2
 
 Every part against ECMA-376 transitional and Microsoft's extension schemas.
+
+Built 2026-12-13 as `Lfm_native.Xsd` (`native/rust/src/xsd.rs` and `xsd.c`): libxml2 2.15.4 compiled into
+the archive, the schemas in `native/rust/assets/ooxml` (sources and licences in its `SOURCES.md`). One
+set per format (xlsx, docx, pptx), compiled once per process on first use; markup compatibility is
+applied first (ignorable namespaces removed, `mc:AlternateContent` replaced by its fallback). A problem
+names the part, line, column and libxml2's message, which names the element and what was expected.
+`CT_Font` is checked as Excel reads it, a sequence in Excel's order: the transitional schema allows any
+order, which is how excelize's fonts got past every schema and still made Excel repair the file. Measured
+on the same 22 workbooks (all 16 to 32 XML parts each, 8 MB in all): **mean 5.1 ms, worst 9.7 ms** a
+workbook, every part valid; compiling the xlsx set once costs **68 ms** (docx 55 ms, pptx 49 ms).
 
 ### 6.6 Google Sheets and Numbers
 

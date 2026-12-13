@@ -4,6 +4,13 @@ open Engine
 type format = Xlsx | Docx | Pptx
 type outcome = Checked of Engine.problem list | Unchecked of string
 
+let attribution =
+  "Office schemas: ECMA-376 5th edition (c) Ecma International, under its copyright licence; \
+   Microsoft's Open Specifications extension schemas; xml.xsd (c) W3C, W3C Software and Document \
+   License; XML schemas Copyright (c) 2011 DCMI, the Dublin Core Metadata Initiative \
+   (https://dublincore.org/), CC BY 4.0 https://creativecommons.org/licenses/by/4.0/; with lfm's \
+   fixes for Excel"
+
 let validate format parts =
   if parts = [] then Ok []
   else
