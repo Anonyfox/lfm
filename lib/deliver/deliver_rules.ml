@@ -17,14 +17,18 @@ let leak =
        download page from the checkout's success URL only."
 
 let meta =
-  Rule.define "deliver.meta" "Nothing a buyer reads names AI or hedges."
+  Rule.define "deliver.meta" "Nothing a buyer or reader reads names AI or hedges."
     ~help:
-      "Errors when a product's own text (a workbook's cells, notes and rows, a printable's pages) \
-       or what a buyer reads in listing.md (title, description, back cover, tags; not the AI \
-       section) names AI in a product whose subject it is not, says how the product was made, \
-       hedges or disclaims (not advice, at your own risk), says its people are invented, or keeps \
-       text left from drafting. AI use goes in the listing's AI section as Text, Images and Tools, \
-       for the shops' own forms; no description mentions it."
+      "Errors wherever a buyer or reader meets a product's text: a book's chapters, matter, title, \
+       author, Notice: and cover; a workbook's cells, notes and rows; a printable's pages; a \
+       deck's or document's text and start guide; a paper; listing.md outside its AI section. \
+       Errors on naming AI where it is not the subject (a book's Promise, Cast or Canon, or a \
+       product about AI, makes it one), saying how the product was made, a hedge or disclaimer \
+       (not advice, consult a professional, at your own risk), saying the people are invented, and \
+       text left from drafting. In fiction a character may hedge in dialogue; the narration may \
+       not. AI use goes in listing.md's AI section as Text, Images and Tools, for the shops' own \
+       forms; no description mentions it. A disclaimer a book's subject truly needs goes in \
+       Notice:, printed on its copyright page. Delete the sentence and state what holds."
 
 let listing =
   Rule.define "deliver.listing" ~severity:Severity.Warning

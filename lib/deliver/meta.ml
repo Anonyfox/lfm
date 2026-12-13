@@ -1,8 +1,27 @@
 open Lfm_base
 module L = Lfm_lang.Leak
 
-(* deliver.meta on a product's own texts: each one a paragraph of one text, scanned once, each hit
-   mapped back to where its text came from. *)
+let cap = 5
+
+let fix (kind : L.kind) =
+  match kind with
+  | Ai | Made ->
+      "Delete it. AI use goes in listing.md's AI section, for the shops' own questions; the \
+       product never says how it was made."
+  | Hedge | Invented -> "Delete it and say what the product does."
+  | Draft -> "Delete it: it was left from writing the product."
+
+let finding ?(fix = fix) ~at ~what (h : L.hit) =
+  Rule.report Deliver_rules.meta ~at
+    (Printf.sprintf "%s %s: %s" what (L.message h.kind) (Text.quote h.sentence))
+    ~fix:(fix h.kind)
+
+let hits ?fix ~file ~what hits =
+  List.filteri (fun i _ -> i < cap) hits
+  |> List.map (fun (h : L.hit) -> finding ?fix ~at:(Diagnostic.file ~line:h.line file) ~what h)
+
+(* A product's own texts: each one a paragraph of one text, scanned once, each hit mapped back to
+   where its text came from, one per text. *)
 let findings ~lang ?(about_ai = false) ~what items =
   let items = Array.of_list (List.filter (fun (_, t) -> String.trim t <> "") items) in
   let b = Buffer.create 4096 in
@@ -19,18 +38,8 @@ let findings ~lang ?(about_ai = false) ~what items =
       if k >= Array.length items || Hashtbl.mem seen k then None
       else (
         Hashtbl.replace seen k ();
-        Some
-          (Rule.report Deliver_rules.meta
-             ~at:(fst items.(k))
-             (Printf.sprintf "%s %s: %s" what (L.message h.kind) (Text.quote h.sentence))
-             ~fix:
-               (match h.kind with
-               | Ai | Made ->
-                   "Delete it. AI use goes in listing.md's AI section, for the shops' own \
-                    questions; the product never says how it was made."
-               | Hedge | Invented -> "Delete it and say what the product does."
-               | Draft -> "Delete it: it was left from writing the product."))))
-  |> List.filteri (fun i _ -> i < 5)
+        Some (finding ~at:(fst items.(k)) ~what h)))
+  |> List.filteri (fun i _ -> i < cap)
 
 let%test "each text is judged alone and reported where it came from" =
   let at s = Diagnostic.file s in

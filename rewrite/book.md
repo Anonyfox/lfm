@@ -194,7 +194,7 @@ Rule family `book.*`. Each finding names a place and an action on the text, neve
   Ported from Go's value checks, which were calibrated on nonfiction. A research ID is the owner's
   note, never a citation: one left in a chapter is a `book.chapter` error, because the reader would
   see it as it is.
-- `book.meta` (lib/book/meta.ml over `Lfm_lang.Leak`): what a book never prints, an error
+- `deliver.meta` (`book.meta` until 2026-12-13; lib/book/meta.ml over `Lfm_lang.Leak`): what a book never prints, an error
   wherever a reader meets the text. That covers chapters, front and back matter, title, subtitle,
   author, `Notice:` and cover.html; listing.md outside its AI section is `deliver.meta`, the same
   scan every product's listing, workbook and printable pages get. Five kinds, in all eight book

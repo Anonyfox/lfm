@@ -195,7 +195,7 @@ output at `path`; `shops` writes the store package to the distribution; `bundle`
 facts to the bundle. The download page and the packages are OCaml in `lib/deliver` (download page,
 path, ZIP, store guides, listing check), shared with every later deliverable; no template language.
 Rules: `deliver.path`, `deliver.leak` and `deliver.meta` (errors), `deliver.listing` and
-`deliver.shops` (warnings). `deliver.meta` is `Lfm_lang.Leak`, the scan behind `book.meta`, on
+`deliver.shops` (warnings). `deliver.meta` is `Lfm_lang.Leak`, the scan books use too, on
 what a buyer reads of every product: the listing outside its AI section, a printable's pages, a
 workbook's texts. AI named (unless the title makes AI the subject), how it was made, hedges,
 invented-people notices and drafting leftovers are errors. The listing has no AI statement, and

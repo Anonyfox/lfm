@@ -1019,7 +1019,7 @@ let%test
   && errors (run ~cover:true ~back:false) = [ "book.cover" ]
 
 let%test
-    "a disclaimer in the front matter is book.meta; Notice: goes on the copyright page [budget \
+    "a disclaimer in the front matter is deliver.meta; Notice: goes on the copyright page [budget \
      150ms: an unzip process]" =
   let matter =
     "## Matter\n\
@@ -1052,8 +1052,8 @@ let%test
        already have deductions, start with chapter five."
   in
   let clean = run ~notice:true "If you already have deductions, start with chapter five." in
-  List.mem "book.meta" (rules slop)
-  && (not (List.mem "book.meta" (rules clean)))
+  List.mem "deliver.meta" (rules slop)
+  && (not (List.mem "deliver.meta" (rules clean)))
   &&
   match clean.files with
   | [ (_, epub) ] -> (
@@ -1093,7 +1093,7 @@ let%test "AI and hedges are errors on every surface a buyer reads: listing, cove
       (fun (d : Diagnostic.t) ->
         match d.location with
         | Some { file; at = Some { line; _ } }
-          when List.mem (Rule_id.to_string d.rule) [ "book.meta"; "deliver.meta" ] ->
+          when List.mem (Rule_id.to_string d.rule) [ "deliver.meta" ] ->
             Some (Filename.basename file, line)
         | _ -> None)
       s.findings

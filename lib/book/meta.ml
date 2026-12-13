@@ -1,7 +1,6 @@
-open Lfm_base
 module L = Lfm_lang.Leak
 
-(* book.meta: the shared leak scan ({!Lfm_lang.Leak}) on what a book's reader meets. *)
+(* deliver.meta on a book: the shared leak scan ({!Lfm_lang.Leak}) on what a book's reader meets. *)
 
 let about_ai ~lang (plan : Plan.t) =
   L.names_ai ~lang
@@ -20,12 +19,7 @@ let fix = function
        concept's Book section, printed on the copyright page at the back."
   | Draft -> "Delete it: it was left from writing the book."
 
-let findings ~file ~what hits =
-  List.filteri (fun i _ -> i < 3) hits
-  |> List.map (fun (h : L.hit) ->
-      Rule.at Book_rules.meta file ~line:h.line
-        (Printf.sprintf "%s %s: %s" what (L.message h.kind) (Text.quote h.sentence))
-        ~fix:(fix h.kind))
+let findings ~file ~what hits = Lfm_deliver.Meta.hits ~fix ~file ~what hits
 
 let%test "AI in the Promise makes it the book's subject" =
   let empty = fst (Plan.parse ~file:"concept.md" "") in

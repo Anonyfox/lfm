@@ -83,19 +83,6 @@ let epub =
        Apple, Kobo and Google refuse such files. Fix the chapter named; report a package problem \
        to lfm."
 
-let meta =
-  Rule.define "book.meta" "The book never names AI, hedges or talks about how it was made."
-    ~help:
-      "Errors, in every book language, wherever a reader or buyer meets the text: chapters, front \
-       and back matter, title, subtitle, author, Notice:, listing.md outside its AI section, and \
-       cover.html. Errors on naming AI (unless the concept's Promise, Cast or Canon makes AI the \
-       subject), saying how the book was made, a hedge or disclaimer (not advice, consult a \
-       professional, at your own risk, not exhaustive), saying the people are invented, and text \
-       left from drafting. In fiction a character may hedge in dialogue; the narration may not. \
-       How the book was made is declared in listing.md's AI section, which goes to the stores. A \
-       disclaimer the subject truly needs goes in Notice:, printed on the copyright page at the \
-       back. Delete the sentence and state what holds."
-
 let matter =
   Rule.define "book.matter" "Front and back matter is listed and short where it must be."
     ~help:
@@ -110,3 +97,5 @@ let cover =
        smaller than 1000 by 1600 pixels; warns below 1600 by 2560 or far from that 1:1.6 shape. \
        Every store refuses a book without a cover and shows it first. Design it as a page and \
        shoot it: lfm tools shot cover.html --width 1600 -o images/cover.png."
+
+let () = Rule.rename "book.meta" Lfm_deliver.Deliver_rules.meta

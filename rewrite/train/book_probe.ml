@@ -71,7 +71,7 @@ let () =
   if Sys.getenv_opt "LIST_META" = Some "1" then
     List.iter
       (fun (d : Diagnostic.t) ->
-        if Rule_id.to_string d.rule = "book.meta" then print_endline d.message)
+        if Rule_id.to_string d.rule = "deliver.meta" then print_endline d.message)
       r.findings;
   Printf.printf "unknown names (%d): %s\n" (List.length r.unknown)
     (String.concat ", "

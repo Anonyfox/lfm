@@ -69,17 +69,12 @@ let buyer_text text =
 
 let leaks ?(lang = "en") ?(about_ai = false) ?(fiction = false) ~file:path text =
   Lfm_lang.Leak.scan ~lang ~fiction ~ai:about_ai ~hedges:true (buyer_text text)
-  |> List.filteri (fun i _ -> i < 3)
-  |> List.map (fun (h : Lfm_lang.Leak.hit) ->
-      Rule.at Deliver_rules.meta path ~line:h.line
-        (Printf.sprintf "The listing %s: %s" (Lfm_lang.Leak.message h.kind) (Text.quote h.sentence))
-        ~fix:
-          (match h.kind with
-          | Ai | Made ->
-              "Delete it. AI use goes in the AI section as Text, Images and Tools, for the shops' \
-               own forms; no description mentions it."
-          | Hedge | Invented -> "Delete it and say what the product does."
-          | Draft -> "Delete it: it was left from writing the listing."))
+  |> Meta.hits ~file:path ~what:"The listing" ~fix:(function
+    | Ai | Made ->
+        "Delete it. AI use goes in the AI section as Text, Images and Tools, for the shops' own \
+         forms; no description mentions it."
+    | Hedge | Invented -> "Delete it and say what the product does."
+    | Draft -> "Delete it: it was left from writing the listing.")
 
 let check ?lang ?copy ?(ai_art = false) ?about_ai ?fiction ~file:path ~offer text =
   let found = ref [] in
