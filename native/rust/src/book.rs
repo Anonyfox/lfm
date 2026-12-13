@@ -15,12 +15,13 @@
 //! Pages carry their number in the bottom margin (centred on screen, in the outer corner in
 //! print), except blank pages and the first page of a `nonumber` section (a title page); paperback
 //! margins mirror, the inner one at the binding. The screen PDF has an outline (each section with
-//! an `h1`) and links to `#id` that open their page, and is validated as PDF/UA-1; the paperback
+//! an `h1`), links to `#id` that open their page and links to outside addresses that open in the
+//! reader's browser, and is validated as PDF/UA-1; the paperback
 //! has neither (KDP wants plain) and is tagged only.
 //!
 //! The answer: `pdf_blob`, `pages`, `starts` (each section with an id and the number of its first
 //! page, from 1: the caller fills a contents page with them), `unlinked`, or `error`.
-use crate::pdf::{alt_of, block_of, failure, heading_title, is_figure, links_of, replay, settings, Marked, Recorder, Shared, PT_PER_PX};
+use crate::pdf::{alt_of, block_of, failure, heading_title, is_figure, links_of, replay, settings, Link, Marked, Recorder, Shared, PT_PER_PX};
 use crate::style::{data_url, font_context, prefs};
 use crate::util::{Blob, Frame, Writer};
 use blitz_dom::{BaseDocument, DocumentConfig, NodeId};
@@ -444,14 +445,14 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
     };
     // Links, read before the viewport scrolls; placed on screen only.
     let (found, mut unlinked) = links_of(&doc);
-    let mut links: HashMap<usize, Vec<(KRect, krilla::destination::XyzDestination, String)>> = HashMap::new();
+    let mut links: HashMap<usize, Vec<(KRect, krilla::destination::XyzDestination, String, Option<String>)>> = HashMap::new();
     for l in found {
         let (Some((p, y)), Some((tp, ty))) = (place(l.rect[1]), place(l.target[1])) else { unlinked.push(l.id); continue };
         if book.profile == Profile::Paperback { continue; }
         let left = margin_left(book, p);
         let Some(rect) = KRect::from_xywh(left + l.rect[0] as f32 * PT_PER_PX, m.top + y as f32 * PT_PER_PX, l.rect[2] as f32 * PT_PER_PX, l.rect[3] as f32 * PT_PER_PX) else { continue };
         let dest = krilla::destination::XyzDestination::new(tp, KPoint::from_xy(0.0, m.top + ty as f32 * PT_PER_PX));
-        links.entry(p).or_default().push((rect, dest, l.text.trim().to_string()));
+        links.entry(p).or_default().push((rect, dest, l.text.trim().to_string(), l.uri));
     }
 
     // The screen PDF is validated as PDF/UA-1; the paperback is the printer's file, without the
@@ -482,8 +483,8 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
         if numbered && let Some(f) = folio_face.as_mut() { folio(&mut s, f, &mut shared, p + 1, book); }
         s.finish();
         let Tags { blocks, index, links: link_tags } = &mut groups[section];
-        for (rect, dest, text) in links.remove(&p).unwrap_or_default() {
-            let link = krilla::annotation::LinkAnnotation::new(rect, krilla::annotation::Target::Destination(krilla::destination::Destination::Xyz(dest)));
+        for (rect, dest, text, uri) in links.remove(&p).unwrap_or_default() {
+            let link = krilla::annotation::LinkAnnotation::new(rect, Link::target_of(&uri, dest));
             let id = out.add_tagged_annotation(krilla::annotation::Annotation::new_link(link, Some(text).filter(|t| !t.is_empty())));
             let mut g = TagGroup::new(Tag::Link);
             g.push(id);

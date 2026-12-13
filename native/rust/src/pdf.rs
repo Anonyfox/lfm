@@ -3,8 +3,9 @@
 //! `<section>`) is painted into a recorded scene and replayed into Krilla. The PDF is tagged (text
 //! in reading order, grouped by block, headings as headings; the rest artifacts) and validated as
 //! PDF/UA-1 ([`settings`]: what it misses is the document's error, never written), carries its
-//! title, language, author and outline, and turns every link to `#id` into a link to the page that
-//! holds it. Fonts are subset and embedded by Krilla.
+//! title, language, author and outline, turns every link to `#id` into a link to the page that
+//! holds it, and every link to an outside address (`http:`, `https:`, `mailto:`) into one that
+//! opens it. Fonts are subset and embedded by Krilla.
 //!
 //! Then the proof: hayro renders the written bytes and each page is compared with Blitz's own
 //! painting of it, so what ships is what was checked. The answer gives, per page, the share of
@@ -547,17 +548,36 @@ fn position_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> {
     None
 }
 
-/// A link to `#id` (or a page reference) in document coordinates: the id, its own box, where its
-/// target opens, and its text.
-pub(crate) struct Link { pub(crate) id: String, pub(crate) rect: [f64; 4], pub(crate) target: [f64; 4], pub(crate) text: String }
+/// A link in document coordinates: to `#id` (or a page reference), with the id, its own box, where
+/// its target opens, and its text; or to an address outside the document (`http:`, `https:`,
+/// `mailto:`), with `uri` set and its own box as the target, which opens in the reader's browser or
+/// mail app.
+pub(crate) struct Link { pub(crate) id: String, pub(crate) rect: [f64; 4], pub(crate) target: [f64; 4], pub(crate) text: String, pub(crate) uri: Option<String> }
+
+impl Link {
+    /// The annotation's target: the address, or the place `dest` names.
+    pub(crate) fn target_of(uri: &Option<String>, dest: krilla::destination::XyzDestination) -> krilla::annotation::Target {
+        match uri {
+            Some(u) => krilla::annotation::Target::Action(krilla::action::Action::Link(krilla::action::LinkAction::new(u.clone()))),
+            None => krilla::annotation::Target::Destination(krilla::destination::Destination::Xyz(dest)),
+        }
+    }
+}
 
 /// Every link to `#id`, and every page reference, with the box its target opens at; and the ids of
 /// those whose target cannot be found or placed: named, never dropped silently. A page reference
-/// links to its page as a link to its id does: buyers tap page numbers. Read before the viewport
-/// scrolls: the boxes are the document's.
+/// links to its page as a link to its id does: buyers tap page numbers. Links to addresses outside
+/// the document come after them, each with its own box: a buyer taps a printed button. Read before
+/// the viewport scrolls: the boxes are the document's.
 pub(crate) fn links_of(doc: &BaseDocument) -> (Vec<Link>, Vec<String>) {
     let mut unlinked: Vec<String> = Vec::new();
-    let links = doc.query_selector_all("a[href^='#'], .page-ref[data-ref]").unwrap_or_default().into_iter().filter_map(|a| {
+    let outside = doc.query_selector_all("a[href^='http://'], a[href^='https://'], a[href^='mailto:']").unwrap_or_default().into_iter().filter_map(|a| {
+        let node = doc.get_node(a)?;
+        let uri = node.attr(blitz_dom::local_name!("href"))?.trim().to_string();
+        let rect = rect_of(doc, a)?;
+        Some(Link { id: uri.clone(), rect, target: rect, text: node.text_content(), uri: Some(uri) })
+    }).collect::<Vec<_>>();
+    let mut links: Vec<Link> = doc.query_selector_all("a[href^='#'], .page-ref[data-ref]").unwrap_or_default().into_iter().filter_map(|a| {
         let node = doc.get_node(a)?;
         let id = match (node.attr(blitz_dom::local_name!("href")), node.attr(blitz_dom::LocalName::from("data-ref"))) {
             (Some(h), _) if h.starts_with('#') => h[1..].to_string(),
@@ -570,8 +590,9 @@ pub(crate) fn links_of(doc: &BaseDocument) -> (Vec<Link>, Vec<String>) {
         let Some(target) = find(id).or_else(|| percent_decode(id).and_then(|d| find(&d))) else { unlinked.push(id.to_string()); return None };
         let rect = rect_of(doc, a)?;
         let Some(target) = position_of(doc, target) else { unlinked.push(id.to_string()); return None };
-        Some(Link { id: id.to_string(), rect, target, text: node.text_content() })
+        Some(Link { id: id.to_string(), rect, target, text: node.text_content(), uri: None })
     }).collect();
+    links.extend(outside);
     (links, unlinked)
 }
 
@@ -612,9 +633,9 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     let mut misplaced = 0;
     // Links to #id: where each link is, and the page and height its target opens at.
     let (found, unlinked) = links_of(&doc);
-    let links: Vec<(usize, [f64; 4], usize, f64, String)> = found.into_iter().map(|l| {
+    let links: Vec<(usize, [f64; 4], usize, f64, String, Option<String>)> = found.into_iter().map(|l| {
         let (k, tk) = (page_of(l.rect[1]), page_of(l.target[1]));
-        (k, [l.rect[0], l.rect[1] - tops[k], l.rect[2], l.rect[3]], tk, l.target[1] - tops[tk], l.text)
+        (k, [l.rect[0], l.rect[1] - tops[k], l.rect[2], l.rect[3]], tk, l.target[1] - tops[tk], l.text, l.uri)
     }).collect();
     for (k, &top) in tops.iter().enumerate() {
         // The page as the screen painter paints it, recorded with its text.
@@ -634,11 +655,11 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
         surface.finish();
         // Links on this page, each tagged as a link.
         let mut link_ids = Vec::new();
-        for (lk, r, tk, ty, text) in links.iter().filter(|l| l.0 == k) {
+        for (lk, r, tk, ty, text, uri) in links.iter().filter(|l| l.0 == k) {
             let _ = lk;
             let Some(rect) = KRect::from_xywh(r[0] as f32 * PT_PER_PX, r[1] as f32 * PT_PER_PX, r[2] as f32 * PT_PER_PX, r[3] as f32 * PT_PER_PX) else { continue };
             let dest = krilla::destination::XyzDestination::new(*tk, KPoint::from_xy(0.0, *ty as f32 * PT_PER_PX));
-            let link = krilla::annotation::LinkAnnotation::new(rect, krilla::annotation::Target::Destination(krilla::destination::Destination::Xyz(dest)));
+            let link = krilla::annotation::LinkAnnotation::new(rect, Link::target_of(uri, dest));
             link_ids.push(page.add_tagged_annotation(krilla::annotation::Annotation::new_link(link, Some(text.trim().to_string()).filter(|t| !t.is_empty()))));
         }
         page.finish();
@@ -951,6 +972,18 @@ mod tests {
         let pdf = String::from_utf8_lossy(&out.pdf);
         assert_eq!(pdf.matches("/Subtype /Link").count() + pdf.matches("/Subtype/Link").count(), 2, "two links to the marker");
         assert_eq!(out.unlinked, vec!["gone".to_string()]);
+    }
+
+    /// A printed button to an outside address opens it: a start guide's copy link is tapped, not
+    /// typed.
+    #[test]
+    fn links_to_outside_addresses_open_them() {
+        let out = print_one(r##"<!doctype html><html lang="en"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm}</style></head><body><section><h1>Start</h1><p><a href="https://docs.google.com/spreadsheets/d/abc/copy">Make my copy</a></p></section></body></html>"##);
+        assert_eq!(out.error, None);
+        let pdf = String::from_utf8_lossy(&out.pdf);
+        assert_eq!(pdf.matches("/Subtype /Link").count() + pdf.matches("/Subtype/Link").count(), 1, "one link");
+        assert!(pdf.contains("/URI") && pdf.contains("docs.google.com/spreadsheets/d/abc/copy"), "the link opens its address");
+        assert!(out.unlinked.is_empty());
     }
 
     /// A drawing styled by the document's CSS prints in its colours, as browsers paint it; the
