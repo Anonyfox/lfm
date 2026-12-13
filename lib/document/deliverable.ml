@@ -37,28 +37,6 @@ type t = {
 let folder = "deliverables/document"
 let reserved = [ Lfm_office.Fonts.folder; "images" ]
 
-(* A folder named as a language tag: [en], [de], [pt-br], lowercase. *)
-let language name =
-  let ok_main s =
-    let n = String.length s in
-    n >= 2 && n <= 3 && String.for_all (fun c -> c >= 'a' && c <= 'z') s
-  in
-  match String.split_on_char '-' name with
-  | [ l ] -> ok_main l
-  | [ l; r ] ->
-      ok_main l
-      && String.length r >= 2
-      && String.length r <= 8
-      && String.for_all (fun c -> (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) r
-  | _ -> false
-
-let readdir path =
-  match Sys.readdir path with
-  | a ->
-      Array.sort compare a;
-      Array.to_list a
-  | exception Sys_error _ -> []
-
 let make_fresh ?(par = Lfm_par.sequential) (i : input) =
   let findings = ref [] in
   let add d = findings := d :: !findings in
@@ -125,7 +103,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
            ~theme);
       let text_face, heading_face = Lfm_office.Fonts.set_in fonts theme in
       (* ── language folders and their documents ── *)
-      let entries = readdir i.dir in
+      let entries = Fs.entries i.dir in
       let langs =
         List.filter
           (fun n ->
@@ -133,7 +111,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
             Sys.is_directory p
             && (not (List.mem n reserved))
             &&
-            if language n then true
+            if Lang_tag.folder n then true
             else (
               add
                 (Rule.at R.source p
@@ -154,8 +132,8 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
       let planned_in lang =
         List.filter_map
           (fun (d : Plan.planned) ->
-            if d.langs = [] || List.mem (SL.primary lang) d.langs || List.mem lang d.langs then
-              Some d.key
+            if d.langs = [] || List.mem (Lang_tag.primary lang) d.langs || List.mem lang d.langs
+            then Some d.key
             else None)
           plan.documents
       in
@@ -169,7 +147,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                 (fun f ->
                   if Filename.check_suffix f ".md" then Some (Filename.chop_suffix f ".md")
                   else None)
-                (readdir dir)
+                (Fs.entries dir)
             in
             let planned = planned_in lang in
             List.iter
@@ -541,7 +519,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                     in
                     let file, l =
                       Option.value
-                        (List.assoc_opt (SL.primary lang) listings)
+                        (List.assoc_opt (Lang_tag.primary lang) listings)
                         ~default:(Filename.concat i.dir (SL.file_for ~default:i.lang lang), None)
                     in
                     let out, refused =

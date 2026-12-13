@@ -254,7 +254,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
               let langs =
                 List.fold_left
                   (fun acc (e : W.edition) ->
-                    let l = SL.primary e.language in
+                    let l = Lang_tag.primary e.language in
                     if List.mem l acc then acc else acc @ [ l ])
                   [] w.editions
               in
@@ -443,8 +443,9 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                   List.map
                     (fun lang ->
                       ( lang,
-                        List.filter (fun (e : W.edition) -> SL.primary e.language = lang) w.editions
-                      ))
+                        List.filter
+                          (fun (e : W.edition) -> Lang_tag.primary e.language = lang)
+                          w.editions ))
                     langs
                 in
                 let images =

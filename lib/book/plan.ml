@@ -154,9 +154,7 @@ let parse ?known ~file:path text =
     match C.find doc "Book" with
     | Some s -> (
         match C.field s "Language" with
-        | Some (v, _) when String.trim v <> "" ->
-            let v = String.lowercase_ascii (String.trim v) in
-            Some (if String.length v > 2 then String.sub v 0 2 else v)
+        | Some (v, _) when String.trim v <> "" -> Some (Lfm_base.Lang_tag.primary (String.trim v))
         | _ -> None)
     | None -> None
   in

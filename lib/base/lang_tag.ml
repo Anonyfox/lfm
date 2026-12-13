@@ -61,6 +61,7 @@ let well_formed tag =
       | _ -> false
 
 let subtags tag = String.split_on_char '-' (String.map (function '_' -> '-' | c -> c) tag)
+let folder name = name <> "" && String.lowercase_ascii name = name && well_formed name
 
 let primary tag =
   match subtags (String.trim tag) with p :: _ -> String.lowercase_ascii p | [] -> ""
@@ -121,3 +122,10 @@ let%test "well-formed tags pass; names, underscores and misplaced subtags do not
             "123";
             "en-a-b";
           ])
+
+let%test "a language folder is a lowercase tag" =
+  folder "en" && folder "pt-br" && folder "de-at"
+  && (not (folder "EN"))
+  && (not (folder "fonts"))
+  && (not (folder "images"))
+  && not (folder "")

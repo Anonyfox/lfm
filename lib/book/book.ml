@@ -64,12 +64,9 @@ let modified dir files =
 
 let images dir =
   let d = Filename.concat dir "images" in
-  match Sys.readdir d with
-  | names ->
-      List.sort compare (Array.to_list names)
-      |> List.filter_map (fun n ->
-          if n.[0] = '.' then None else Option.map (fun b -> (n, b)) (Fs.read (Filename.concat d n)))
-  | exception Sys_error _ -> []
+  Fs.entries d
+  |> List.filter_map (fun n ->
+      if n.[0] = '.' then None else Option.map (fun b -> (n, b)) (Fs.read (Filename.concat d n)))
 
 let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (plan : Plan.t)
     (texts : Chapters.text list) complete =
@@ -738,9 +735,7 @@ let product ?par (c : Lfm_deliver.Context.t) =
     let b =
       check ?par ?stores
         ?author:(Lfm_deliver.Context.string c [ "deliverables"; "book"; "author" ])
-        ?publisher:(Lfm_deliver.Context.seller c)
-        ~lang:(if String.length lang > 2 then String.sub lang 0 2 else lang)
-        ~dir ~shown:dir ()
+        ?publisher:(Lfm_deliver.Context.seller c) ~lang:(Lang_tag.primary lang) ~dir ~shown:dir ()
     in
     let title, editions, step =
       match b.plan with

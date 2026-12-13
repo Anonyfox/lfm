@@ -19,13 +19,7 @@ let squeeze s = String.concat "" (String.split_on_char ' ' s)
 
 let load ~(rules : rules) ~dir ~shown =
   let path = Filename.concat dir folder and shown = shown ^ "/" ^ folder in
-  let names =
-    match Sys.readdir path with
-    | names ->
-        Array.sort compare names;
-        Array.to_list names
-    | exception Sys_error _ -> []
-  in
+  let names = Lfm_base.Fs.entries path in
   let found = ref [] in
   let add d = found := d :: !found in
   let at f = shown ^ "/" ^ f in

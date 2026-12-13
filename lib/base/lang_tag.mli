@@ -4,6 +4,10 @@
 
 val well_formed : string -> bool
 
+val folder : string -> bool
+(** A folder named as a well-formed tag, written in lowercase as file names are: [en], [de],
+    [pt-br]. The folders a deliverable keeps one language's sources in. *)
+
 val primary : string -> string
 (** The primary language subtag, lowercased: [primary "DE-at"] is ["de"], [primary "en_US"] is
     ["en"] (an underscore, as POSIX locales write it, separates too); [""] for an empty tag. *)

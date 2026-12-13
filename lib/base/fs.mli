@@ -41,6 +41,9 @@ val rm_rf : string -> unit
     vanished meanwhile. Raises [Unix.Unix_error] or [Sys_error] when something cannot be removed
     (permissions, a busy mount): callers report it. *)
 
+val entries : string -> string list
+(** The names in a folder, sorted; none when it cannot be read. *)
+
 val files_under : ?follow:bool -> ?enter:(string -> bool) -> string -> string list
 (** Every file under a folder, as paths relative to it, sorted; FIFOs, sockets and devices are left
     out. With [follow], symlinks are followed (each folder walked once); without, a symlink is

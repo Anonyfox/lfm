@@ -85,6 +85,13 @@ let write_atomic ?(through_link = false) ?(durable = false) f s =
     Printexc.raise_with_backtrace e bt
 
 (* Something else may remove a part first (another cleanup, a user): what is gone is done. *)
+let entries dir =
+  match Sys.readdir dir with
+  | names ->
+      Array.sort compare names;
+      Array.to_list names
+  | exception Sys_error _ -> []
+
 let rec rm_rf p =
   let gone f = try f () with Unix.Unix_error (ENOENT, _, _) -> () in
   match Unix.lstat p with

@@ -17,12 +17,9 @@ let file = "listing.md"
 
 (* A product in several languages lists once per language: listing.md in the product's own
    language, listing.<lang>.md for each other, by the language's first subtag. *)
-let primary lang =
-  String.lowercase_ascii
-    (match String.index_opt lang '-' with Some i -> String.sub lang 0 i | None -> lang)
-
 let file_for ~default lang =
-  if primary lang = primary default then file else "listing." ^ primary lang ^ ".md"
+  if Lang_tag.primary lang = Lang_tag.primary default then file
+  else "listing." ^ Lang_tag.primary lang ^ ".md"
 
 let language_of name =
   match String.split_on_char '.' name with
@@ -323,7 +320,7 @@ let read_all ?copy ?ai_art ~dir ~kind ~lang ~langs ~shops ~offer () =
                   (Rule.at Deliver_rules.listing main_file
                      (Printf.sprintf
                         "The %s editions are listed with listing.md, written in %s: there is no %s."
-                        l (primary lang) f)
+                        l (Lang_tag.primary lang) f)
                      ~fix:
                        (Printf.sprintf
                           "Write %s in %s, with its own title, description, tags, price in its \
@@ -331,20 +328,18 @@ let read_all ?copy ?ai_art ~dir ~kind ~lang ~langs ~shops ~offer () =
                            deliverables.%s.language when listing.md is in %s."
                           f l kind l));
               (l, (main_file, main)))
-      (List.sort_uniq compare (List.map primary langs))
+      (List.sort_uniq compare (List.map Lang_tag.primary langs))
   in
-  (try
-     Array.to_list (Sys.readdir dir)
-     |> List.sort compare
-     |> List.iter (fun n ->
-         match language_of n with
-         | Some l when not (List.mem l (List.map primary langs)) ->
-             add
-               (Rule.at Deliver_rules.listing (Filename.concat dir n)
-                  (Printf.sprintf "%s lists in %s, but the %s has nothing in %s." n l kind l)
-                  ~fix:"Add the editions in that language, or remove the file.")
-         | _ -> ())
-   with Sys_error _ -> ());
+  List.iter
+    (fun n ->
+      match language_of n with
+      | Some l when not (List.mem l (List.map Lang_tag.primary langs)) ->
+          add
+            (Rule.at Deliver_rules.listing (Filename.concat dir n)
+               (Printf.sprintf "%s lists in %s, but the %s has nothing in %s." n l kind l)
+               ~fix:"Add the editions in that language, or remove the file.")
+      | _ -> ())
+    (Lfm_base.Fs.entries dir);
   (main, by_lang, List.rev !findings)
 
 let%test "a listing that fits every shop has no findings, and its fields are read" =
