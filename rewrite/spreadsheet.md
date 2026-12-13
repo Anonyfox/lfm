@@ -59,6 +59,7 @@ deliverables/spreadsheet/
   concept.md      buyer, promise, the tabs and their jobs, look (accent)
   workbook.json   editions, words, sheets, datasets, expect
   listing.md      the shared shop listing (deliver/shop_listing)
+  listing.de.md   the listing of each other edition language (section 12)
 ```
 
 `lfm.json`'s `deliverables.spreadsheet`: `sell`, `path`, `offer`, `language`, `version`, `sheets` (edition
@@ -337,8 +338,8 @@ dates and separators). `Deliverable` returns `previews`, `guides` and `images` b
   the agent's lines (2026-12-13): the agent cannot change it, and together it decided the verdict.
   It did both ways: once it raised the score, and beside it nine generated lines that score 99
   alone scored 5 and passed. Tested both ways. A print failure is `spreadsheet.guide` (new rule).
-- **Listing images**, only when it sells in shops: 01 the report (else the last visible) tab in a
-  window frame, 02 every tab as tiles, NN each other visible non-guide tab (20 in all at most), and
+- **Listing images**, only when it sells in shops: 01 the strongest view (`cover`, else a report
+  with a chart, else the fullest sheet; section 12) in a window frame, 02 every tab as tiles, NN each other visible non-guide tab (20 in all at most), and
   works-with (Google Sheets, Excel 2016+, LibreOffice, Numbers basic, the formula count, the
   editions), from the first edition's example. Painted by `Lfm_native.Paint` at 2x into
   3000 x 2250 JPEGs; `Paint.options.limit` re-encodes from 90 down to 50 by 8 until an image fits
@@ -435,7 +436,7 @@ as "pages" (now "3004 formulas" and the files; `--json` says `formulas`).
 5. The use checks (6.3), measured on the corpus first.
 6. Start guide, preview, listing images, download page, store packages.
 7. The `lfm-spreadsheet` skill rewritten for the unsupervised agent (done, 7.2).
-8. An end-to-end Codex trial from `lfm init`, then fixes.
+8. An end-to-end Codex trial from `lfm init`, then fixes (done, section 12).
 
 ## 11. Decided by the owner (2026-12-13)
 
@@ -443,3 +444,38 @@ as "pages" (now "3004 formulas" and the files; `--json` says `formulas`).
   new crates with Apache Arrow (its evaluator is built on Arrow), linked with default features off.
 - **libxml2** is added for schema validation (6.5), with the ECMA-376 transitional and Microsoft
   extension schema files downloaded into the repository; it serves documents and decks too.
+
+## 12. The first trial (2026-12-13, Codex, unsupervised, from lfm init)
+
+The brief: a budget for couples paid every two weeks or twice a month who run short before the
+next payday, English with dollars and German with euros, 12 USD and 12 EUR, sold on Etsy and
+Gumroad, the sales page left for later, AI use declared, the owner making the Google Sheets
+masters. Codex came back with "Until Payday" / "Bis zum Gehalt": four tabs (start, paydays,
+bills, a check report), 1,083 formulas an edition, 0 errors, expectations worked by hand, a
+German edition adapted to monthly salaries on different days, 63 voices on six platforms and 12
+peers. Sellable in substance. What it found, all fixed at the root:
+
+| Found | Root cause | Fix |
+| --- | --- | --- |
+| The skill's `input` style refused on table columns | The skill said inputs carry the input style and listed `style` for "cells and columns"; columns never had one (it follows from the formula) | The skill lists the keys cells and columns each take; a column given `style` is told why; a test holds every key the skill documents to the reader's field lists |
+| Numbered start-tab lines printed as loose paragraphs | Go's rule: an ordered list only under a heading | Consecutive numbered lines are an ordered list anywhere (starting at their number); a plain line after a step belongs to it |
+| Store guides spoke of copy links that did not exist | The masters note and the download page's wording assumed linked masters | Guides, README, download page and the guide's licence say what is true: carried when linked, still to make (by edition) when not; tested both ways |
+| The listing images: a three-row sheet a fifth of the frame, and that one first | Windows scaled to a box at most 1.15 times; the first image was any report | A window (tabs and grid as one) scales up to 3.2 times to fill most of the frame, down for wide ones, cut to rows legible in a thumbnail (text at least 1.5 to 1.6 times its size); tiles larger and centred. The first image: workbook.json's `cover`, else a report with a chart, else the sheet the example fills most |
+| One package, one price, English images for both editions: the agent wrote listing-de.md and build_stores.py | Stores were built from one listing.md and the first edition | A listing per language (`listing.md` in the product's language, `listing.<lang>.md` for others, `Shop_listing.file_for` for any deliverable); a package folder per language (`en/`, `de/`) with its files, start guides, facts and name in its words, images from its own example, guides with its own title, price and AI section; a missing language listing falls back with a warning; a listing in no edition's language is a finding |
+| The next step and the Stop hook pushed the deferred sales page; concept.md drew 17 page-section warnings | Only a finished book made the page optional | Any page whose products all sell in shops or stores (a book; `sell: shops`) is optional once they are built: the next step names what is left for the owner (masters, open questions), nothing is pending, a concept that plans only those products is not missing the page's sections or held to a page's citation share; research findings stay |
+| `lfm skills install` failed: "./.agents: Operation not permitted" | Codex's workspace-write sandbox keeps the project's `.agents/` and `.codex/` read-only (existing or not) and the home outside, verified with Codex 0.177.1's `codex sandbox -P :workspace` | `lfm init`, which runs before the agent and outside its sandbox, installs the skills into the new page; inside Codex's sandbox (`CODEX_SANDBOX`) a refused install is a warning naming it and pointing at `lfm skills <topic>` |
+
+**Images, before and after** (the trial's workbook): 01 was the check report, a 590 x 260 px
+window in the middle of 3000 x 2250; it is now the paydays table (the sheet the example fills
+most, its short period in red) across the frame's width, and the check report fills two thirds
+of its own image. The German package's images show German tabs, headings and euro and date
+formats. On testdata/budget the dashboard with its two charts stays first and now fills the
+frame.
+
+Re-run on a copy of the trial project, the compile went from 28 warnings to 8 (the four missing
+masters, two open questions for the owner, the starter page's first screen and lfm.json's
+format), and its next step reads "the spreadsheet is built for the shops: … left for the owner:
+the Google Sheets masters, 4 of 4 still to link; 2 open questions in concept.md".
+
+Left as it is: the files keep the concept's slug in every language (`until-payday-de.xlsx`);
+the German package's headings use the guide sheet's title.

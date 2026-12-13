@@ -2335,6 +2335,10 @@ not hoped for:
   deliverable, examples parsed by the real parsers.
 - `lfm init` writes `page.html`, `page.css`, `page.js`, `lfm.json`, `research/`, a share card template,
   `.gitignore` (`output/`, `distribution/`, `.lfm/`; at a site root `_output/`, `_distribution/`, `.lfm/`), and once per site root `AGENTS.md` and `CLAUDE.md`.
+  Since 2026-12-13 it also installs the skills into the new page where its agent loads them
+  (`.agents/skills`, or `.claude/skills` under Claude Code): Codex's workspace-write sandbox keeps
+  a project's `.agents/` read-only, so an agent sandboxed there can never install them itself
+  (rewrite/spreadsheet.md 12).
 - `install.sh` with checksums and the four platforms; a Homebrew tap; no `go install` fallback. After
   installing, it runs `lfm agent attach`, outside any agent's sandbox, so every harness on the machine is
   hooked before its next session starts.
