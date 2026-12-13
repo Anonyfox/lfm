@@ -22,6 +22,10 @@ val papers : string list
 val keys : key list
 (** lfm's keys with their documentation, for [lfm config <page> <key>] and the reference. *)
 
+val doc : string -> string option
+(** What a dotted key means: its own line when it has one (a kind's [sell], [path], [offer], the
+    bundle's keys), else its top-level key's; [None] for a key lfm does not know. *)
+
 val describe : string -> (string * (string * string) list) option
 (** A dotted key the schema knows, set or not: its top key's documentation and what it takes, as
     [(field, shape)] for an object, or one [("", shape)] for a value. [None] for a key lfm does not

@@ -149,14 +149,9 @@ let run ~json (p : Args.parsed) =
                     (* With a key: its documentation, and only its part of the config, in both forms. *)
                     let doc =
                       Option.bind key (fun k ->
-                          let top =
-                            match String.index_opt k '.' with
-                            | Some i -> String.sub k 0 i
-                            | None -> k
-                          in
-                          List.find_opt
-                            (fun (d : Lfm_site.Schema.key) -> d.name = top)
-                            Lfm_site.Schema.keys)
+                          Option.map
+                            (fun doc -> { Lfm_site.Schema.name = k; doc; default = None })
+                            (Lfm_site.Schema.doc k))
                     in
                     let shown = Result.to_option shown in
                     let body caps =

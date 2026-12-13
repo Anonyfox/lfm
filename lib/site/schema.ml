@@ -29,13 +29,15 @@ let offer =
 let papers = [ "a4"; "letter"; "a5"; "half-letter"; "tablet" ]
 
 (* How every deliverable sells (rewrite/bundle.md 1): its own keys come after these. *)
-let selling =
+let selling_with sells =
   [
-    ("sell", One_of [ "page"; "shops"; "bundle"; "free" ]);
+    ("sell", One_of sells);
     ("path", String_k);
     ("offer", String_k);
     ("language", String_k);
   ]
+
+let selling = selling_with [ "page"; "shops"; "bundle"; "free" ]
 
 let printable =
   Object_k
@@ -109,7 +111,7 @@ let deck =
    numbers the lines for a review copy. *)
 let paper =
   Object_k
-    (selling
+    (selling_with [ "page"; "bundle"; "free" ]
     @ [
         ("version", String_k);
         ("style", One_of [ "apa"; "ieee"; "vancouver"; "chicago"; "nature" ]);
@@ -215,13 +217,62 @@ let rec shape = function
   | List_of k -> "a list of " ^ shape k
   | Any -> "any JSON"
 
+(* What a nested key means, where its top-level key's line does not say it; [*] is any one segment.
+   The longest pattern that matches a key speaks for it. *)
+let nested =
+  [
+    ( "deliverables.bundle",
+      "Two or more deliverables sold together under one name, from this page or others of the \
+       site: its name, units, sell, path and offer." );
+    ( "deliverables.bundle.units",
+      "The deliverables it holds, in the order buyers see them: a kind of this page (\"deck\") or \
+       of another page (\"/guides/sourdough/book\"); every deliverable of the page without it." );
+    ("deliverables.bundle.name", "Its name as buyers see it: what it is and what it holds.");
+    ( "deliverables.bundle.sell",
+      "page (an unlisted download page behind the checkout, the default), shops (one package with \
+       every unit's files, listed in deliverables/bundle/listing.md) or free (a public page)." );
+    ( "deliverables.*.sell",
+      "How buyers get it: page (an unlisted download page behind the checkout; the default, except \
+       a book's, which is shops), shops (a package for each shop), free (a public, indexed page \
+       anyone downloads from, linked from the page) or bundle (only inside deliverables.bundle)." );
+    ( "deliverables.*.path",
+      "Its folder in the site: at least 16 lowercase letters and digits, unguessable, when it \
+       sells on the page; a short readable name such as \"sourdough-checklist\" when it is free." );
+    ( "deliverables.*.offer",
+      "The offer in offers that sells it, whose price its listing states; a free product has none."
+    );
+    ("deliverables.*.language", "Its language, when it is not the page's.");
+  ]
+
+let doc path =
+  let segs = String.split_on_char '.' path in
+  let matches pat =
+    let ps = String.split_on_char '.' pat in
+    List.length ps = List.length segs && List.for_all2 (fun p s -> p = "*" || p = s) ps segs
+  in
+  let best =
+    List.fold_left
+      (fun acc (pat, d) ->
+        if not (matches pat) then acc
+        else
+          let specific = List.length (List.filter (( <> ) "*") (String.split_on_char '.' pat)) in
+          match acc with Some (n, _) when n >= specific -> acc | _ -> Some (specific, d))
+      None nested
+  in
+  match best with
+  | Some (_, d) -> Some d
+  | None -> (
+      match List.find_opt (fun (n, _, _) -> n = List.hd segs) spec with
+      | Some (_, _, d) -> Some d
+      | None -> None)
+
 let describe path =
   match String.split_on_char '.' path with
   | [] -> None
   | top :: rest -> (
       match List.find_opt (fun (n, _, _) -> n = top) spec with
       | None -> None
-      | Some (_, kind, doc) ->
+      | Some (_, kind, top) ->
           let rec walk kind = function
             | [] -> Some kind
             | part :: more -> (
@@ -233,7 +284,7 @@ let describe path =
           in
           Option.map
             (fun kind ->
-              ( doc,
+              ( Option.value (doc path) ~default:top,
                 match kind with
                 | Object_k fields -> List.map (fun (n, k) -> (n, shape k)) fields
                 | k -> [ ("", shape k) ] ))
@@ -763,3 +814,14 @@ let%test "every default is a value its key accepts" =
            (cfg "lfm.json" (Printf.sprintf "{%s,%S:%s}" base k (Lfm_base.Json.to_string v))))
       = [])
     defaults
+
+let%test
+    "a nested key has its own line; a kind's selling keys share one; others fall back to the top" =
+  Option.map (fun d -> Text.contains d "free (a public") (doc "deliverables.paper.sell") = Some true
+  && Option.map
+       (fun d -> Text.contains d "/guides/sourdough/book")
+       (doc "deliverables.bundle.units")
+     = Some true
+  && Option.map (fun d -> Text.contains d "listing.md") (doc "deliverables.bundle.sell") = Some true
+  && doc "deliverables.paper.style" = doc "deliverables"
+  && doc "nothing.here" = None
