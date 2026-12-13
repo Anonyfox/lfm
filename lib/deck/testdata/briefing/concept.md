@@ -17,8 +17,6 @@ Text font: Lora
 Headings: regular
 Heading color: accent
 Text size: 11
-Line height: 1.45
-Ornament: ❦
 Accent: #9C3B22
 
 ## Changelog

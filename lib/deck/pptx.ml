@@ -85,7 +85,7 @@ type font_part = { family : string; slot : S.slot; data : string; crc : int32; s
 
 type embedded = {
   parts : font_part list;  (** in embedding order: family by family, slot by slot *)
-  faces : (string * S.slot * S.face) list;  (** every face of the families, for measuring *)
+  faces : (string * S.slot * S.face) list;  (** every face of the families *)
   unembedded : (string * string) list;
 }
 
@@ -133,107 +133,9 @@ let embed (fonts : Lfm_office.Fonts.t) ~families =
 
 let unembedded e = e.unembedded
 
-(* ── Measuring: stacked shapes stand as tall as their text, by unkerned advances ── *)
-
-let face_of em family ~bold ~italic =
-  let slot =
-    match (bold, italic) with
-    | true, true -> S.Bold_italic
-    | true, false -> S.Bold
-    | false, true -> S.Italic
-    | false, false -> S.Regular
-  in
-  let find slot =
-    List.find_map (fun (f, s, x) -> if f = family && s = slot then Some x else None) em.faces
-  in
-  match find slot with Some f -> Some f | None -> find S.Regular
-
-let text_width face s size =
-  match face with
-  | None -> float_of_int (String.length s) *. size *. 0.5
-  | Some f ->
-      let rec go i acc =
-        if i >= String.length s then acc
-        else
-          let d = String.get_utf_8_uchar s i in
-          go (i + Uchar.utf_decode_length d) (acc +. S.advance f (Uchar.utf_decode_uchar d))
-      in
-      go 0 0. *. size
-
-(* Lines a run list takes in [width] points, breaking at spaces; a word longer than the line breaks
-   within it. Go's arithmetic: the fit itself is the print's layout. *)
-let lines em (ins : M.inline list) family size width bold =
-  let space = text_width (face_of em family ~bold:false ~italic:false) " " size in
-  let n = ref 1 and x = ref 0. in
-  List.iter
-    (fun (r : M.inline) ->
-      if r.break then begin
-        incr n;
-        x := 0.
-      end;
-      let face = face_of em family ~bold:(bold || r.bold) ~italic:r.italic in
-      List.iteri
-        (fun i word ->
-          let w = text_width face word size in
-          let need = ref (if i > 0 && !x > 0. then w +. space else w) in
-          if !x > 0. && !x +. !need > width +. 0.01 then begin
-            incr n;
-            x := 0.;
-            need := w
-          end;
-          x := !x +. !need;
-          while !x > width +. 0.01 && width > 0. do
-            incr n;
-            x := !x -. width
-          done)
-        (String.split_on_char ' ' r.text))
-    ins;
-  !n
-
-let table_height em (d : D.t) (t : M.table) width =
-  let ws = M.widths t in
-  let row cells bold =
-    let n = ref 1 in
-    List.iteri
-      (fun i c ->
-        match List.nth_opt ws i with
-        | Some s ->
-            n := max !n (lines em c d.theme.text d.table ((s *. width) -. (2. *. d.pad)) bold)
-        | None -> ())
-      cells;
-    (float_of_int !n *. d.table *. d.line) +. (2. *. d.pad *. 0.6)
-  in
-  List.fold_left (fun h r -> h +. row r false) (row t.head true) t.rows
-
-let rec text_height em (d : D.t) (bs : M.block list) width size =
-  let line = size *. d.line and gap = size *. 0.5 in
-  List.fold_left
-    (fun (h, i) (b : M.block) ->
-      let h = if i > 0 then h +. gap else h in
-      let h =
-        match b.kind with
-        | Para r -> h +. (float_of_int (lines em r d.theme.text size width false) *. line)
-        | Heading (_, r) -> h +. (float_of_int (lines em r d.theme.heading size width true) *. line)
-        | List { items; _ } ->
-            List.fold_left
-              (fun (h, j) (it : M.item) ->
-                let h = if j > 0 then h +. (gap *. 0.6) else h in
-                let ind = D.indent size *. float_of_int (it.level + 1) in
-                ( h
-                  +. float_of_int (lines em it.inlines d.theme.text size (width -. ind) false)
-                     *. line,
-                  j + 1 ))
-              (h, 0) items
-            |> fst
-        | Box children ->
-            h +. text_height em d children (width -. (2. *. d.pad) -. 6.) size +. (2. *. d.pad)
-        | Table t -> h +. table_height em d t width
-        | Image _ -> h +. (2. *. line)
-        | _ -> h
-      in
-      (h, i + 1))
-    (0., 0) bs
-  |> fst
+(* The text family's regular face: the marks it draws decide bullets and checkboxes. *)
+let regular_of em family =
+  List.find_map (fun (f, s, x) -> if f = family && s = S.Regular then Some x else None) em.faces
 
 (* ── Marks ── *)
 
@@ -279,13 +181,14 @@ let relationships items =
 
 type w = {
   d : D.t;
-  em : embedded;
   lang : string;  (** escaped *)
   pictures : (string, Lfm_office.Images.picture) Hashtbl.t;
   media : (string, string) Hashtbl.t;  (** source to part name, under ppt/ *)
   mutable media_parts : (string * string) list;
   bullets : string array;
   boxes : string * string * string;  (** open, done, font *)
+  geometry : Fit.t;
+  ctx : Slide_html.ctx;
 }
 
 (* How runs are set beyond their own bold and italic: a fill, a font, a dark ground, a size. *)
@@ -469,8 +372,16 @@ let cell_runs w b (ins : M.inline list) size ~head rels =
     Printf.bprintf b {|<a:endParaRPr lang="%s" sz="%d"/>|} w.lang (pts size)
 
 (* A table as the theme's table style draws it in documents. *)
-let table w b id (t : M.table) (bx : D.box) rels =
+let table w b id (t : M.table) (bx : D.box) ~rows:heights rels =
   let d = w.d in
+  let nrows = 1 + List.length t.rows in
+  let row_h =
+    let sum = List.fold_left ( +. ) 0. heights in
+    (* The print draws its rules outside the rows, PowerPoint on their edges: the rows share the
+       table's measured height in the print's proportions. *)
+    if List.length heights = nrows && sum > 0. then fun ri -> List.nth heights ri *. bx.h /. sum
+    else fun _ -> bx.h /. float_of_int nrows
+  in
   let size = d.table in
   let ws = M.widths t and al = M.aligns t in
   let th = d.theme in
@@ -497,15 +408,7 @@ let table w b id (t : M.table) (bx : D.box) rels =
       let total =
         (not head) && match row with ((r : M.inline) :: _) :: _ -> r.bold | _ -> false
       in
-      let n = ref 1 in
-      List.iteri
-        (fun i c ->
-          match List.nth_opt ws i with
-          | Some s -> n := max !n (lines w.em c th.text size ((s *. bx.w) -. (2. *. d.pad)) head)
-          | None -> ())
-        row;
-      Printf.bprintf b {|<a:tr h="%d">|}
-        (e ((float_of_int !n *. size *. d.line) +. (2. *. d.pad *. 0.6)));
+      Printf.bprintf b {|<a:tr h="%d">|} (e (row_h ri));
       for i = 0 to ncols - 1 do
         let cell = Option.value (List.nth_opt row i) ~default:[] in
         let algn =
@@ -557,75 +460,9 @@ let table w b id (t : M.table) (bx : D.box) rels =
 let text_box_pr =
   {|<a:bodyPr wrap="square" lIns="91440" tIns="91440" rIns="91440" bIns="91440"><a:noAutofit/></a:bodyPr>|}
 
-(* A content slide: its text in the body placeholder when it is all text, else text boxes, tables
-   and boxes stacked from the top of the body. *)
-let stack w b id (s : Slide.t) rels =
-  let d = w.d in
-  let all_text =
-    List.for_all
-      (fun (blk : M.block) ->
-        match blk.kind with Para _ | List _ | Heading _ -> true | _ -> false)
-      s.body
-  in
-  if all_text then begin
-    placeholder b id "Content 2" {|<p:ph idx="1"/>|}
-      (text w s.body d.body ~quiz:s.quiz ~explicit:false rels);
-    id + 1
-  end
-  else begin
-    let bb = d.body_box in
-    let inner = bb.w -. (2. *. d.pad) in
-    let id = ref id and y = ref bb.y and group = ref [] in
-    let advance h = y := !y +. h +. (d.body *. 0.5) in
-    let flush () =
-      if !group <> [] then begin
-        let g = List.rev !group in
-        group := [];
-        let h = text_height w.em d g inner d.body +. (2. *. d.pad) in
-        Printf.bprintf b
-          {|<p:sp><p:nvSpPr><p:cNvPr id="%d" name="Text %d"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>%s<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>|}
-          !id !id
-          (xfrm { bb with y = !y; h });
-        tx_body b text_box_pr (text w g d.body ~quiz:s.quiz ~explicit:true rels);
-        Buffer.add_string b "</p:sp>";
-        incr id;
-        advance h
-      end
-    in
-    List.iter
-      (fun (blk : M.block) ->
-        match blk.kind with
-        | Table t ->
-            flush ();
-            let h = table_height w.em d t bb.w in
-            table w b !id t { bb with y = !y; h } rels;
-            incr id;
-            advance h
-        | Box children ->
-            flush ();
-            let h = text_height w.em d children (inner -. 6.) d.body +. (2. *. d.pad) in
-            Printf.bprintf b
-              {|<p:sp><p:nvSpPr><p:cNvPr id="%d" name="Note %d"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>%s<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="bg2"/></a:solidFill></p:spPr>|}
-              !id !id
-              (xfrm { bb with y = !y; h });
-            tx_body b
-              {|<a:bodyPr wrap="square" lIns="129540" tIns="91440" rIns="91440" bIns="91440"><a:noAutofit/></a:bodyPr>|}
-              (text w children d.body ~quiz:None ~explicit:true rels);
-            Buffer.add_string b "</p:sp>";
-            Printf.bprintf b
-              {|<p:sp><p:nvSpPr><p:cNvPr id="%d" name="Note bar %d">%s</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>%s<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>|}
-              (!id + 1) (!id + 1) decorative
-              (xfrm { x = bb.x; y = !y; w = 4.5; h });
-            id := !id + 2;
-            advance h
-        | _ -> group := blk :: !group)
-      s.body;
-    flush ();
-    !id
-  end
-
-(* The slide's one picture, as large as the body allows at its own proportions. *)
-let picture w b id (f : M.figure) rels =
+(* A picture at [bx]: the picture layout's placeholder, or one placed among a content slide's
+   pieces. *)
+let picture w b id (f : M.figure) ?(ph = true) bx rels =
   match Hashtbl.find_opt w.pictures f.src with
   | Some (p : Lfm_office.Images.picture) when p.px > 0 && p.py > 0 ->
       let part =
@@ -640,10 +477,102 @@ let picture w b id (f : M.figure) rels =
       in
       let rid = rel rels "image" ("../" ^ part) in
       Printf.bprintf b
-        {|<p:pic><p:nvPicPr><p:cNvPr id="%d" name="Picture %d" descr="%s"/><p:cNvPicPr><a:picLocks noGrp="1" noChangeAspect="1"/></p:cNvPicPr><p:nvPr><p:ph type="pic" idx="1"/></p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>%s<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>|}
-        id id (esc f.alt) rid
-        (xfrm (D.picture w.d ~px:p.px ~py:p.py))
+        {|<p:pic><p:nvPicPr><p:cNvPr id="%d" name="Picture %d" descr="%s"/><p:cNvPicPr><a:picLocks noGrp="1" noChangeAspect="1"/></p:cNvPicPr><p:nvPr>%s</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>%s<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>|}
+        id id (esc f.alt)
+        (if ph then {|<p:ph type="pic" idx="1"/>|} else "")
+        rid
+        (xfrm (bx p))
   | _ -> ()
+
+(* A content slide: its text in the body placeholder when it is all text, else text boxes, tables,
+   boxes and pictures stacked where the slides print set them ({!Fit.layout}): a text box around
+   its blocks by the inset, a table, box or picture at its own box. A block the print set nothing
+   for is placed at the foot of the one before, without height. *)
+let stack w b id (s : Slide.t) rels =
+  let d = w.d in
+  let all_text =
+    List.for_all
+      (fun (blk : M.block) ->
+        match blk.kind with Para _ | List _ | Heading _ -> true | _ -> false)
+      s.body
+  in
+  if all_text then begin
+    placeholder b id "Content 2" {|<p:ph idx="1"/>|}
+      (text w s.body d.body ~quiz:s.quiz ~explicit:false rels);
+    id + 1
+  end
+  else begin
+    let pieces = Fit.pieces w.geometry s.n in
+    let bb = d.body_box in
+    let foot = ref { bb with y = bb.y +. d.pad; h = 0. } in
+    let place i =
+      match List.find_opt (fun (p : Fit.piece) -> p.block = i) pieces with
+      | Some p ->
+          foot := { p.box with y = p.box.y +. p.box.h; h = 0. };
+          (p.box, p.rows)
+      | None -> (!foot, [])
+    in
+    let id = ref id and group = ref [] in
+    let flush () =
+      if !group <> [] then begin
+        let g = List.rev !group in
+        group := [];
+        let boxes = List.map snd g in
+        let top = List.fold_left (fun a (x : D.box) -> Float.min a x.y) infinity boxes in
+        let bottom =
+          List.fold_left (fun a (x : D.box) -> Float.max a (x.y +. x.h)) neg_infinity boxes
+        in
+        let first = List.hd boxes in
+        let bx =
+          {
+            D.x = first.x -. d.pad;
+            y = top -. d.pad;
+            w = first.w +. (2. *. d.pad);
+            h = bottom -. top +. (2. *. d.pad);
+          }
+        in
+        Printf.bprintf b
+          {|<p:sp><p:nvSpPr><p:cNvPr id="%d" name="Text %d"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>%s<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>|}
+          !id !id (xfrm bx);
+        tx_body b text_box_pr (text w (List.map fst g) d.body ~quiz:s.quiz ~explicit:true rels);
+        Buffer.add_string b "</p:sp>";
+        incr id
+      end
+    in
+    List.iteri
+      (fun i (blk : M.block) ->
+        match blk.kind with
+        | Table t ->
+            flush ();
+            let bx, rows = place i in
+            table w b !id t bx ~rows rels;
+            incr id
+        | Box children ->
+            flush ();
+            let bx, _ = place i in
+            Printf.bprintf b
+              {|<p:sp><p:nvSpPr><p:cNvPr id="%d" name="Note %d"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>%s<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="bg2"/></a:solidFill></p:spPr>|}
+              !id !id (xfrm bx);
+            tx_body b
+              {|<a:bodyPr wrap="square" lIns="129540" tIns="91440" rIns="91440" bIns="91440"><a:noAutofit/></a:bodyPr>|}
+              (text w children d.body ~quiz:None ~explicit:true rels);
+            Buffer.add_string b "</p:sp>";
+            Printf.bprintf b
+              {|<p:sp><p:nvSpPr><p:cNvPr id="%d" name="Note bar %d">%s</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>%s<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>|}
+              (!id + 1) (!id + 1) decorative
+              (xfrm { bx with w = 4.5 });
+            id := !id + 2
+        | Image f when Slide_html.pieces w.ctx blk > 0 ->
+            flush ();
+            let bx, _ = place i in
+            picture w b !id f ~ph:false (fun _ -> bx) rels;
+            incr id
+        | Para _ | Heading _ | List _ -> group := (blk, fst (place i)) :: !group
+        | _ -> ())
+      s.body;
+    flush ();
+    !id
+  end
 
 let slide w (s : Slide.t) =
   let d = w.d in
@@ -679,7 +608,7 @@ let slide w (s : Slide.t) =
               (3, 0) cols
             |> fst
         | Picture, { kind = Image f; _ } :: _ ->
-            picture w b 3 f rels;
+            picture w b 3 f (fun p -> D.picture w.d ~px:p.px ~py:p.py) rels;
             4
         | Statement, { kind = Box children; _ } :: _ ->
             placeholder b 3 "Statement 2" {|<p:ph idx="1"/>|}
@@ -864,17 +793,14 @@ let notes_master paper =
 
 let created = "2026-01-01T00:00:00Z"
 
-let write ~(design : D.t) ~(embedded : embedded) ~pictures ~(paper : Lfm_office.Paper.t) ~lang
-    ~title ~product ~seller (slides : Slide.t list) =
+let write ~(ctx : Slide_html.ctx) ~(embedded : embedded) ~geometry ~(paper : Lfm_office.Paper.t)
+    ~lang ~title ~product ~seller (slides : Slide.t list) =
+  let design = ctx.design and pictures = ctx.pictures in
   let th = design.theme in
-  let regular = face_of embedded th.text ~bold:false ~italic:false in
-  let regular =
-    if List.exists (fun (f, _, _) -> f = th.text) embedded.faces then regular else None
-  in
+  let regular = regular_of embedded th.text in
   let w =
     {
       d = design;
-      em = embedded;
       lang = esc lang;
       pictures;
       media = Hashtbl.create 4;
@@ -886,6 +812,8 @@ let write ~(design : D.t) ~(embedded : embedded) ~pictures ~(paper : Lfm_office.
           glyph regular [ 0x25E6; 0xB7; 0x2D ];
         |];
       boxes = checkboxes regular th.text;
+      geometry;
+      ctx;
     }
   in
   let slide_parts =
@@ -1302,24 +1230,29 @@ let%fixture slides () =
     s 8 Statement "Remember" [ blk (M.Box [ para [ r "Safety first." ] ]) ];
   ]
 
-let%fixture written () =
+let%fixture ctx () =
   let fonts = lora () in
   let theme =
     T.resolve
       { T.empty_look with text_font = "Lora"; accent_color = "#9C4A2C"; heading_color = "accent" }
   in
   let regular = Lfm_office.Fonts.regular fonts "Lora" in
-  let design = D.make theme ~text:regular ~heading:regular in
   let pictures = Hashtbl.create 1 in
   Hashtbl.replace pictures "images/plan.png"
     { Lfm_office.Images.src = "images/plan.png"; bytes = png; ext = "png"; px = 1800; py = 1000 };
-  let embedded = embed fonts ~families:(T.families theme) in
+  { Slide_html.design = D.make theme ~text:regular ~heading:regular; fonts; pictures }
+
+let%fixture written () =
+  let ctx = ctx () in
+  let slides = slides () in
+  let geometry = Result.get_ok (Fit.layout ctx ~papers:[ Lfm_office.Paper.a4 ] ~lang:"en" slides) in
+  let embedded = embed ctx.fonts ~families:(T.families ctx.design.theme) in
   let write () =
-    write ~design ~embedded ~pictures ~paper:Lfm_office.Paper.a4 ~lang:"en" ~title:"Fire Safety"
-      ~product:"Briefing Kit" ~seller:"Riverside Press" (slides ())
+    write ~ctx ~embedded ~geometry ~paper:Lfm_office.Paper.a4 ~lang:"en" ~title:"Fire Safety"
+      ~product:"Briefing Kit" ~seller:"Riverside Press" slides
   in
   let a = write () in
-  (a, write ())
+  (a, write (), geometry)
 
 let%fixture part pptx name =
   match Zip.read pptx with
@@ -1333,15 +1266,15 @@ let%fixture count s sub =
 let%test
     "every layout, a quiz, a table, a box, columns, a picture and notes write a package PowerPoint \
      opens [budget 400ms: the PresentationML schemas compiled once, Lora deflated]" =
-  let pptx, _ = written () in
+  let pptx, _, _ = written () in
   check ~rule:Deck_rules.package ~file:"Fire Safety.pptx" pptx = []
 
 let%test "the same deck is the same bytes" =
-  let a, b = written () in
+  let a, b, _ = written () in
   a = b
 
 let%test "the key fragments: fonts, six layouts, a notes page a slide, the quiz and its answer" =
-  let pptx, _ = written () in
+  let pptx, _, _ = written () in
   let has = Text.contains in
   let pres = part pptx "ppt/presentation.xml" and types = part pptx "[Content_Types].xml" in
   let mixed = part pptx "ppt/slides/slide5.xml" in
@@ -1378,7 +1311,7 @@ let%test "the answer is named in the deck's language" =
 let%test
     "a part out of schema order, a missing layout, a slide without notes and a broken face are \
      each reported [budget 400ms: the schemas]" =
-  let pptx, _ = written () in
+  let pptx, _, _ = written () in
   let broken =
     match Zip.read pptx with
     | Ok hs ->
@@ -1420,3 +1353,54 @@ let%test
   && any "ppt/slides/slide2.xml has no notes page"
   && any "ppt/fonts/font2.fntdata is no Embedded OpenType font"
   && any "points at ../slideMasters/slideMaster2.xml"
+
+(* Every <a:off x y> and <a:ext cx cy> of a part, in pt, in order. *)
+let%fixture offsets xml =
+  let rec go from acc =
+    match Text.find ~from xml "<a:off x=\"" with
+    | None -> List.rev acc
+    | Some i ->
+        let num k =
+          let j = String.index_from xml k '"' in
+          (float_of_string (String.sub xml k (j - k)) /. 12700., j)
+        in
+        let x, j = num (i + 10) in
+        let y, j = num (j + 5) in
+        let cx, j = num (j + 14) in
+        let cy, j = num (j + 6) in
+        go j ((x, y, cx, cy) :: acc)
+  in
+  go 0 []
+
+let%test
+    "a content slide with text, a table, a box and text after it stands where the print set each \
+     piece" =
+  let pptx, _, geometry = written () in
+  let d = (ctx ()).design in
+  let pieces = Fit.pieces geometry 5 in
+  let at i = (List.find (fun (p : Fit.piece) -> p.block = i) pieces).box in
+  let close a b = Float.abs (a -. b) <= 0.5 in
+  (* Shapes in order: title (no offset), text, table, note, note bar, text. *)
+  match offsets (part pptx "ppt/slides/slide5.xml") with
+  | [
+   _group; (tx, ty, tw, th); (gx, gy, gw, gh); (nx, ny, nw, nh); (bx, by, bw, _); (ax, ay, _, ah);
+  ] ->
+      let text = at 0 and tbl = at 1 and note = at 2 and after = at 3 in
+      let table_rows = (List.find (fun (p : Fit.piece) -> p.block = 1) pieces).rows in
+      close tx (text.x -. d.pad)
+      && close ty (text.y -. d.pad)
+      && close tw (text.w +. (2. *. d.pad))
+      && close th (text.h +. (2. *. d.pad))
+      && close gx tbl.x && close gy tbl.y && close gw tbl.w && close gh tbl.h
+      && List.length table_rows = 3
+      && close nx note.x && close ny note.y && close nw note.w && close nh note.h && close bx note.x
+      && close by note.y && close bw 4.5
+      && close ax (after.x -. d.pad)
+      && close ay (after.y -. d.pad)
+      (* The print stacks them downwards inside the body box. *)
+      && text.y < tbl.y
+      && tbl.y +. tbl.h < note.y
+      && note.y +. note.h < after.y
+      && after.y +. after.h <= d.body_box.y +. d.body_box.h
+      && ah > 0.
+  | _ -> false

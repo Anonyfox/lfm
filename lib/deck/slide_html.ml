@@ -324,6 +324,17 @@ and table c b (t : M.table) =
     rows;
   Buffer.add_string b "</table>"
 
+(* The elements [text] writes for a block, each a child of its box: what {!Fit} reads back. *)
+let pieces c (bl : M.block) =
+  match bl.kind with
+  | Para _ | Heading _ | Title _ | Subtitle _ | Box _ | Table _ -> 1
+  | List { items; _ } -> List.length items
+  | Image fig -> (
+      match Hashtbl.find_opt c.pictures fig.src with
+      | Some (p : Lfm_office.Images.picture) when p.px > 0 && p.py > 0 -> 1
+      | _ -> 0)
+  | Columns _ | Form _ | Signature _ | Page_break | Ornament -> 0
+
 (* ── Slides ── *)
 
 let slide ?(mark = ignore) c b (s : Slide.t) =

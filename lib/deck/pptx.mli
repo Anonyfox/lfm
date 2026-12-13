@@ -6,7 +6,7 @@
 
 type embedded
 (** The faces of a set's families as EOT, deflated once for every deck of a compile, and the faces
-    themselves for measuring stacked text. Immutable: domains share it. *)
+    themselves for the marks they draw. Immutable: domains share it. *)
 
 val embed : Lfm_office.Fonts.t -> families:string list -> embedded
 (** Each family's regular, bold, italic and bold italic face (the first of each slot); those that
@@ -20,9 +20,9 @@ val answer_label : string -> string
     French, Spanish, Italian, Dutch, Portuguese and Polish; English otherwise. *)
 
 val write :
-  design:Design.t ->
+  ctx:Slide_html.ctx ->
   embedded:embedded ->
-  pictures:(string, Lfm_office.Images.picture) Hashtbl.t ->
+  geometry:Fit.t ->
   paper:Lfm_office.Paper.t ->
   lang:string ->
   title:string ->
@@ -31,12 +31,13 @@ val write :
   Slide.t list ->
   string
 (** The .pptx bytes of a deck: presentation, master, layouts, slides, notes master and a notes page
-    for every slide (on [paper]), both themes, the embedded faces, the pictures [pictures] holds by
+    for every slide (on [paper]), both themes, the embedded faces, the pictures the context holds by
     source (a source it lacks is left out), core and app properties ([title], [product] the subject,
-    [seller] the author and company). A quiz's answers are lettered on the slide (A., B., …) and
-    named on its notes page. Text boxes of a slide that mixes text with tables or boxes carry their
-    sizes and bullets, so no app falls back to its own. Links in text, table cells and notes are
-    kept. *)
+    [seller] the author and company). A content slide that mixes text with tables, boxes or pictures
+    places each piece where the slides print set it: [geometry] is {!Fit.layout} of the same slides
+    in the same context. A quiz's answers are lettered on the slide (A., B., …) and named on its
+    notes page. Text boxes of such a slide carry their sizes and bullets, so no app falls back to
+    its own. Links in text, table cells and notes are kept. *)
 
 val check : rule:Lfm_base.Rule.t -> file:string -> string -> Lfm_base.Diagnostic.t list
 (** [check ~rule ~file bytes]: {!Lfm_office.Package_check} for PowerPoint (schemas, content types,

@@ -241,14 +241,9 @@ let%test "Look lines a deck does not use are reported at their lines; the rest r
     ]
   && p.look.headings = "regular"
 
-let%test "the briefing's concept reads with only its two unused Look lines" =
+let%test "the briefing's concept reads clean" =
   match Lfm_base.Fs.read "testdata/briefing/concept.md" with
   | None -> false
   | Some text ->
       let p, problems = read text in
-      List.map (fun (_, m, _) -> m) problems
-      = [
-          "Look's \"Line height:\" does nothing on a deck.";
-          "Look's \"Ornament:\" does nothing on a deck.";
-        ]
-      && List.map (fun d -> d.key) p.decks = [ "briefing" ]
+      problems = [] && List.map (fun d -> d.key) p.decks = [ "briefing" ]

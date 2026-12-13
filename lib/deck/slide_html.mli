@@ -56,6 +56,11 @@ val text :
     third of a line apart, indented by {!Design.indent} a level. [quiz] is the list that gets
     letters. *)
 
+val pieces : ctx -> Lfm_lang.Markdown.block -> int
+(** How many elements {!text} writes for a block, each a child of its box: one for a paragraph,
+    heading, box, table or placed picture, one an item for a list, none for what has no place on a
+    slide. *)
+
 val notes :
   ?mark:(mark -> unit) -> ctx -> Buffer.t -> Lfm_office.Paper.t -> answer:string -> Slide.t -> unit
 (** A notes page's text box at its place on the paper: the slide's notes at 12 pt, then [answer] and

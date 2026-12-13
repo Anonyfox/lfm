@@ -95,6 +95,21 @@ let document =
       ("docs", Map_of String_k);
     ]
 
+(* A set of slide decks (rewrite/deck.md 3): its decks live in deliverables/deck/<lang>/<key>.md;
+   [papers] maps a language to the papers its notes and quiz sheets print on; [slides] maps
+   "<lang>/<key>" to its Google Slides master. *)
+let deck =
+  Object_k
+    [
+      ("sell", One_of [ "page"; "shops"; "bundle" ]);
+      ("path", String_k);
+      ("offer", String_k);
+      ("language", String_k);
+      ("version", String_k);
+      ("papers", Map_of (List_of (One_of [ "a4"; "letter" ])));
+      ("slides", Map_of String_k);
+    ]
+
 (* The keys lfm itself reads by name, spelled once. *)
 module Key = struct
   let url = "url"
@@ -145,7 +160,7 @@ let spec =
           ("book", book);
           ("spreadsheet", spreadsheet);
           ("document", document);
-          ("deck", Any);
+          ("deck", deck);
           ("bundle", Any);
         ],
       "What the page sells besides itself: book, printable, spreadsheet, document, deck, bundle." );

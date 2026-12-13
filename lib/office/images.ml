@@ -24,7 +24,14 @@ let load ~dir ~shown wanted =
     |> List.filter_map (fun src ->
         Option.map (fun b -> (src, b)) (Lfm_base.Fs.read (Filename.concat dir src)))
   in
-  let probed = match Lfm_native.Image.probe read with Ok r -> r | Error _ -> [] in
+  (* The probe reads each file by its path. *)
+  let probed =
+    match
+      Lfm_native.Image.probe (List.map (fun (src, _) -> (src, Filename.concat dir src)) read)
+    with
+    | Ok r -> r
+    | Error _ -> []
+  in
   List.iter
     (fun (src, r) ->
       match r with

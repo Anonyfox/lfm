@@ -1,5 +1,6 @@
 module H = Slide_html
 module St = Lfm_native.Style
+module M = Lfm_lang.Markdown
 
 type over =
   | Lines of { slide : int; lines : int; room : int }
@@ -37,31 +38,103 @@ let html c ~papers ~lang slides =
     papers;
   (H.document ~lang ~title:"fit" ~css:"html,body{margin:0}" c (Buffer.contents b), List.rev !marks)
 
-(* Each marked box's blocks, top to bottom, in CSS px: what the box needs. *)
-let extents doc ids =
-  let groups = ref [] and cur = ref None in
-  let close () = Option.iter (fun g -> groups := g :: !groups) !cur in
+type piece = { block : int; box : Design.box; rows : float list }
+type t = { overs : over list; pieces : (int * piece list) list }
+
+(* An element as the layout placed it, CSS px from the document's top left. *)
+type el = { name : string; x : float; y : float; w : float; h : float }
+
+(* The selected elements grouped by the box they belong to: each [data-fit] div with its children
+   and the rows of its tables, in document order. *)
+let groups doc ids =
+  let out = ref [] and cur = ref None in
+  let close () = Option.iter (fun (d, kids) -> out := (d, List.rev kids) :: !out) !cur in
   List.iter
     (fun id ->
-      if St.name doc id = "div" then (
+      let x, y, w, h = St.box doc ~variant:0 id in
+      let e = { name = St.name doc id; x; y; w; h } in
+      if e.name = "div" then (
         close ();
-        cur := Some None)
-      else
-        let _, y, _, h = St.box doc ~variant:0 id in
-        if h > 0. then
-          match !cur with
-          | Some None -> cur := Some (Some (y, y +. h))
-          | Some (Some (top, bottom)) ->
-              cur := Some (Some (Float.min top y, Float.max bottom (y +. h)))
-          | None -> ())
+        cur := Some (e, []))
+      else match !cur with Some (d, kids) -> cur := Some (d, e :: kids) | None -> ())
     ids;
   close ();
-  List.rev_map (function None -> 0. | Some (top, bottom) -> (bottom -. top) *. px_to_pt) !groups
+  List.rev !out
 
-let measure (c : H.ctx) ~papers ~lang slides =
+(* What a box's blocks need, top to bottom, in pt. *)
+let extent kids =
+  match List.filter (fun e -> e.h > 0.) kids with
+  | [] -> 0.
+  | k :: rest ->
+      let top, bottom =
+        List.fold_left
+          (fun (t, b) e -> (Float.min t e.y, Float.max b (e.y +. e.h)))
+          (k.y, k.y +. k.h)
+          rest
+      in
+      (bottom -. top) *. px_to_pt
+
+(* A content slide's body, block by block: each block's children (rows to their table) placed on
+   the slide in pt, from where its box stands. *)
+let body_pieces c (s : Slide.t) (m : H.mark) div kids =
+  let at e =
+    {
+      Design.x = m.box.x +. ((e.x -. div.x) *. px_to_pt);
+      y = m.box.y +. ((e.y -. div.y) *. px_to_pt);
+      w = e.w *. px_to_pt;
+      h = e.h *. px_to_pt;
+    }
+  in
+  (* Rows follow their table. *)
+  let rec children acc = function
+    | [] -> List.rev acc
+    | e :: rest when e.name = "tr" -> (
+        match acc with
+        | (t, rows) :: more -> children ((t, e :: rows) :: more) rest
+        | [] -> children acc rest)
+    | e :: rest -> children ((e, []) :: acc) rest
+  in
+  let kids = ref (children [] kids) in
+  List.concat
+    (List.mapi
+       (fun i (bl : M.block) ->
+         let n = H.pieces c bl in
+         let rec take k acc =
+           if k = 0 then List.rev acc
+           else
+             match !kids with
+             | x :: rest ->
+                 kids := rest;
+                 take (k - 1) (x :: acc)
+             | [] -> List.rev acc
+         in
+         match take n [] with
+         | [] -> []
+         | (first, rows) :: _ as mine ->
+             let boxes = List.map (fun (e, _) -> at e) mine in
+             let top = List.fold_left (fun a (b : Design.box) -> Float.min a b.y) infinity boxes in
+             let bottom =
+               List.fold_left
+                 (fun a (b : Design.box) -> Float.max a (b.y +. b.h))
+                 neg_infinity boxes
+             in
+             let f = at first in
+             [
+               {
+                 block = i;
+                 box = { f with y = top; h = bottom -. top };
+                 rows = List.rev_map (fun r -> r.h *. px_to_pt) rows;
+               };
+             ])
+       s.body)
+
+let layout (c : H.ctx) ~papers ~lang slides =
   let doc, marks = html c ~papers ~lang slides in
   let input = { St.html = doc; base; sheets = [] } in
-  match St.compute ~print:viewport ~select:"[data-fit],[data-fit]>*" ~props:[] [ ((), input) ] with
+  match
+    St.compute ~print:viewport ~select:"[data-fit],[data-fit]>*,[data-fit]>table tr" ~props:[]
+      [ ((), input) ]
+  with
   | Error e -> Error e
   | Ok [ (_, Error e) ] -> Error e
   | Ok [ (_, Ok sd) ] -> (
@@ -69,33 +142,45 @@ let measure (c : H.ctx) ~papers ~lang slides =
       | None -> Error "the layout answered no boxes"
       | Some (Error e) -> Error e
       | Some (Ok ids) ->
-          let needs = extents sd ids in
-          if List.length needs <> List.length marks then
+          let gs = groups sd ids in
+          if List.length gs <> List.length marks then
             Error
-              (Printf.sprintf "the layout found %d text boxes of %d" (List.length needs)
+              (Printf.sprintf "the layout found %d text boxes of %d" (List.length gs)
                  (List.length marks))
           else
-            let layout n =
-              match List.find_opt (fun (s : Slide.t) -> s.n = n) slides with
-              | Some s -> s.layout
-              | None -> Slide.Content
+            let find n = List.find_opt (fun (s : Slide.t) -> s.n = n) slides in
+            let layout n = match find n with Some s -> s.layout | None -> Slide.Content in
+            let both = List.combine marks gs in
+            let overs =
+              List.filter_map
+                (fun ((m : H.mark), (_, kids)) ->
+                  let need = extent kids in
+                  match m.part with
+                  | Title ->
+                      let lines = int_of_float (Float.round (need /. (m.size *. m.line))) in
+                      let room = if layout m.slide = Cover then 3 else 2 in
+                      if lines > room then Some (Lines { slide = m.slide; lines; room }) else None
+                  | part ->
+                      let have =
+                        match part with Notes _ -> m.box.h | _ -> m.box.h -. (2. *. c.design.pad)
+                      in
+                      if need > have +. 0.5 then Some (Box { slide = m.slide; part; need; have })
+                      else None)
+                both
             in
-            Ok
-              (List.filter_map
-                 (fun ((m : H.mark), need) ->
-                   match m.part with
-                   | Title ->
-                       let lines = int_of_float (Float.round (need /. (m.size *. m.line))) in
-                       let room = if layout m.slide = Cover then 3 else 2 in
-                       if lines > room then Some (Lines { slide = m.slide; lines; room }) else None
-                   | part ->
-                       let have =
-                         match part with Notes _ -> m.box.h | _ -> m.box.h -. (2. *. c.design.pad)
-                       in
-                       if need > have +. 0.5 then Some (Box { slide = m.slide; part; need; have })
-                       else None)
-                 (List.combine marks needs)))
+            let pieces =
+              List.filter_map
+                (fun ((m : H.mark), (div, kids)) ->
+                  match (m.part, find m.slide) with
+                  | Body, Some s when s.layout = Content -> Some (s.n, body_pieces c s m div kids)
+                  | _ -> None)
+                both
+            in
+            Ok { overs; pieces })
   | Ok _ -> Error "the layout answered another number of documents"
+
+let measure c ~papers ~lang slides = Result.map (fun t -> t.overs) (layout c ~papers ~lang slides)
+let pieces t n = Option.value (List.assoc_opt n t.pieces) ~default:[]
 
 let message = function
   | Lines { slide; lines; room } ->
@@ -111,8 +196,6 @@ let message = function
         slide (H.part_name part) need have
 
 (* ── Tests ── *)
-
-module M = Lfm_lang.Markdown
 
 let%fixture lora () =
   let faces =
