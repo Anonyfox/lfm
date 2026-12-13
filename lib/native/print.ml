@@ -3,8 +3,17 @@ open Engine
 type margins = { top : float; bottom : float; inner : float; outer : float }
 type book = { pdf : string; pages : int; starts : (string * int) list; unlinked : string list }
 
+type running = {
+  header : string;
+  footer : string;
+  size : float;
+  color : int * int * int;
+  distance : float;
+  bare_first : bool;
+}
+
 (* The PDF writer's book request (pdf.rs hands it to book.rs). *)
-let book ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~numbers =
+let book ?running ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~numbers () =
   let wr = Frame.writer ~size:(String.length html) () in
   let request =
     Frame.encode wr
@@ -12,25 +21,42 @@ let book ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~number
          [
            ( "book",
              `Assoc
-               [
-                 ("html_blob", Frame.blob wr html);
-                 ("base", `String base);
-                 ("lang", `String lang);
-                 ("title", `String title);
-                 ("author", `String author);
-                 ("size", `List [ `Float w; `Float h ]);
-                 ( "margins",
-                   `Assoc
-                     [
-                       ("top", `Float margins.top);
-                       ("bottom", `Float margins.bottom);
-                       ("inner", `Float margins.inner);
-                       ("outer", `Float margins.outer);
-                     ] );
-                 ( "profile",
-                   `String (match profile with `Screen -> "screen" | `Paperback -> "paperback") );
-                 ("numbers", `Bool numbers);
-               ] );
+               ([
+                  ("html_blob", Frame.blob wr html);
+                  ("base", `String base);
+                  ("lang", `String lang);
+                  ("title", `String title);
+                  ("author", `String author);
+                  ("size", `List [ `Float w; `Float h ]);
+                  ( "margins",
+                    `Assoc
+                      [
+                        ("top", `Float margins.top);
+                        ("bottom", `Float margins.bottom);
+                        ("inner", `Float margins.inner);
+                        ("outer", `Float margins.outer);
+                      ] );
+                  ( "profile",
+                    `String (match profile with `Screen -> "screen" | `Paperback -> "paperback") );
+                  ("numbers", `Bool numbers);
+                ]
+               @
+               match running with
+               | None -> []
+               | Some r ->
+                   let r_, g, b = r.color in
+                   [
+                     ( "running",
+                       `Assoc
+                         [
+                           ("header", `String r.header);
+                           ("footer", `String r.footer);
+                           ("size", `Float r.size);
+                           ("color", `List [ `Int r_; `Int g; `Int b ]);
+                           ("distance", `Float r.distance);
+                           ("bare_first", `Bool r.bare_first);
+                         ] );
+                   ]) );
          ])
   in
   call "the book's PDF writer" pdf_print request (fun v blob ->
@@ -243,7 +269,7 @@ let%fixture bound ?(profile = `Screen) sections =
      ^ String.concat "" sections ^ "</body></html>")
     ~base:(Sys.getcwd ()) ~lang:"en" ~title:"A book" ~author:"Fox" ~size:(396., 612.)
     ~margins:{ top = 54.; bottom = 54.; inner = 54.; outer = 40. }
-    ~profile ~numbers:true
+    ~profile ~numbers:true ()
 
 let%test
     "a long section flows over pages, and every section starts its own [budget 200ms: a 3 000-word \

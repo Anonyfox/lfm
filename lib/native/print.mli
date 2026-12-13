@@ -18,7 +18,19 @@ type book = {
   unlinked : string list;  (** Links to #id the PDF found no place for, by id. *)
 }
 
+type running = {
+  header : string;  (** [{page}] and [{pages}] are filled in; [""] for none. *)
+  footer : string;
+  size : float;  (** Points. *)
+  color : int * int * int;
+  distance : float;  (** Points from the paper's edge to the header's top and the footer's foot. *)
+  bare_first : bool;  (** The first page carries neither: a cover. *)
+}
+(** A document's running text (rewrite/document.md 7.3): the header at the left of the top margin,
+    the footer at the right of the bottom one, in the body's font. *)
+
 val book :
+  ?running:running ->
   html:string ->
   base:string ->
   lang:string ->
@@ -28,6 +40,7 @@ val book :
   margins:margins ->
   profile:[ `Screen | `Paperback ] ->
   numbers:bool ->
+  unit ->
   (book, string) Stdlib.result
 (** A book's PDF (design 6.6, see native/rust/src/book.rs): [html]'s body is top-level sections,
     laid out in the print media type as one column at the text block's width and cut into pages of

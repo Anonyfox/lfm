@@ -190,7 +190,7 @@ let print ?(par = Lfm_par.sequential) ~dir i eds =
               pages = b.pages;
             })
           (Lfm_native.Print.book ~html ~base:dir ~lang:e.language ~title:(title i ed)
-             ~author:i.seller ~size ~margins ~profile:`Screen ~numbers:false))
+             ~author:i.seller ~size ~margins ~profile:`Screen ~numbers:false ()))
       eds
   in
   List.fold_right

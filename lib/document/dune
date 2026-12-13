@@ -1,0 +1,26 @@
+; The document deliverable (rewrite/document.md): editable .docx templates from one Markdown file
+; per document and language, the concept's Look as Word's styles and theme, proven against the
+; schemas and its own print, shipped as one ZIP per edition.
+
+(library
+ (name lfm_document)
+ (libraries
+  lfm_base
+  lfm_html
+  lfm_lang
+  lfm_check
+  lfm_research
+  lfm_concept
+  lfm_site
+  lfm_deliver
+  lfm_native
+  lfm_office
+  lfm_par
+  fennec_hunt_prop
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files_rec testdata/**)))
+ (preprocess
+  (pps fennec_hunt_ppx)))

@@ -126,7 +126,7 @@ let print ~lang ~title ~subtitle ~author ?(imprint = []) ?(front = []) ?(back = 
         (document ~lang ~title ~subtitle ~author ~imprint ~front ~back
            ~extra:(if profile = `Paperback then paper_css ^ extra else extra)
            ~numbers parts)
-      ~base ~lang ~title ~author ~size ~margins ~profile ~numbers:true
+      ~base ~lang ~title ~author ~size ~margins ~profile ~numbers:true ()
   in
   let ( let* ) = Result.bind in
   (* Twice each: the contents page's numbers come from the first pass, and its length does not

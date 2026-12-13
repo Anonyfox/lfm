@@ -51,6 +51,23 @@ pub(crate) enum Profile { Screen, Paperback }
 #[derive(Deserialize, Clone, Copy)]
 pub(crate) struct Margins { pub(crate) top: f32, pub(crate) bottom: f32, pub(crate) inner: f32, pub(crate) outer: f32 }
 
+/// A document's running text (rewrite/document.md 7.3): a header at the left of the top margin and
+/// a footer at the right of the bottom one, `{page}` and `{pages}` filled in, set in the body's
+/// font at `size` points in `color`, `distance` points from the paper's edge; with `bare_first`
+/// the first page carries neither (a cover).
+#[derive(Deserialize, Clone, Default)]
+pub(crate) struct Running {
+    #[serde(default)]
+    pub(crate) header: String,
+    #[serde(default)]
+    pub(crate) footer: String,
+    pub(crate) size: f32,
+    pub(crate) color: [u8; 3],
+    pub(crate) distance: f32,
+    #[serde(default)]
+    pub(crate) bare_first: bool,
+}
+
 #[derive(Deserialize)]
 struct BookIn {
     html_blob: Blob,
@@ -65,6 +82,8 @@ struct BookIn {
     margins: Margins,
     profile: Profile,
     numbers: bool,
+    #[serde(default)]
+    running: Option<Running>,
 }
 
 /// One book to print.
@@ -78,6 +97,7 @@ pub(crate) struct Book<'a> {
     pub(crate) margins: Margins,
     pub(crate) profile: Profile,
     pub(crate) numbers: bool,
+    pub(crate) running: Option<Running>,
 }
 
 #[derive(Serialize, Default)]
@@ -326,6 +346,35 @@ impl Folio {
         Some(Folio { fcx, lcx: parley::LayoutContext::new(), family, size: size * PT_PER_PX * 0.85, color: (krilla::color::rgb::Color::new(byte(r), byte(g), byte(b)), a) })
     }
 
+    /// Any `text` at its glyphs, each carrying the text of its cluster (a ligature the whole of
+    /// its atom), so the PDF's text reads as written: the font, the glyphs, the width in points.
+    fn shape_text(&mut self, text: &str) -> Option<(peniko::FontData, Vec<KrillaGlyph>, f32)> {
+        let family = format!("\"{}\"", self.family.replace('"', "\\\""));
+        let mut b = self.lcx.ranged_builder(&mut self.fcx, text, 1.0, false);
+        b.push_default(parley::StyleProperty::FontFamily(parley::FontFamily::Source(family.into())));
+        b.push_default(parley::StyleProperty::FontSize(self.size));
+        let mut layout = b.build(text);
+        layout.break_all_lines(None);
+        let line = layout.lines().next()?;
+        let run = line.items().find_map(|item| match item { parley::PositionedLayoutItem::GlyphRun(g) => Some(g), _ => None })?;
+        let clusters: Vec<_> = run.run().visual_clusters().collect();
+        // Each cluster with glyphs owns the text up to the next one that has glyphs.
+        let starts: Vec<usize> = clusters.iter().filter(|c| c.glyphs().next().is_some()).map(|c| c.text_range().start).collect();
+        let mut out = Vec::new();
+        let mut k = 0;
+        for c in &clusters {
+            let glyphs: Vec<parley::Glyph> = c.glyphs().collect();
+            if glyphs.is_empty() { continue; }
+            let start = starts[k];
+            let end = starts.get(k + 1).copied().unwrap_or(text.len()).max(c.text_range().end);
+            k += 1;
+            for g in glyphs {
+                out.push(KrillaGlyph::new(GlyphId::new(g.id), g.advance / self.size, g.x / self.size, 0.0, 0.0, start..end, None));
+            }
+        }
+        Some((run.run().font().clone(), out, run.advance()))
+    }
+
     /// `text` at its glyphs: the font, the glyphs, and the width, in points.
     fn shape(&mut self, text: &str) -> Option<(peniko::FontData, Vec<KrillaGlyph>, f32)> {
         let family = format!("\"{}\"", self.family.replace('"', "\\\""));
@@ -368,6 +417,28 @@ fn folio(s: &mut Surface, folio: &mut Folio, shared: &mut Shared, number: usize,
     s.set_stroke(None);
     s.draw_glyphs(KPoint::from_xy(x, y), &glyphs, font, &text, folio.size, false);
     s.end_tagged();
+}
+
+/// The running header and footer of page `number` of `pages`, as artifacts: the header's top at
+/// `distance` from the paper's top edge and at the left margin, the footer's foot at `distance`
+/// from the bottom edge and at the right margin.
+fn running(s: &mut Surface, face: &mut Folio, shared: &mut Shared, number: usize, pages: usize, book: &Book, r: &Running) {
+    let fill = |t: &str| t.replace("{page}", &number.to_string()).replace("{pages}", &pages.to_string());
+    let [w, h] = book.size;
+    let m = book.margins;
+    for (text, header) in [(fill(&r.header), true), (fill(&r.footer), false)] {
+        if text.trim().is_empty() { continue; }
+        let Some((font, glyphs, width)) = face.shape_text(&text) else { continue };
+        let Some(font) = shared.font(&font, &[]) else { continue };
+        // A line's top sits about 0.8 em above its baseline, its foot 0.2 em below.
+        let (x, y) = if header { (m.inner, r.distance + face.size * 0.8) } else { (w - m.outer - width, h - r.distance - face.size * 0.2) };
+        let kind = if header { ArtifactType::Header } else { ArtifactType::Footer };
+        s.start_tagged(ContentTag::Artifact(Artifact::new(kind, None)));
+        s.set_fill(Some(KFill { paint: face.color.0.into(), opacity: krilla::num::NormalizedF32::ONE, rule: FillRule::NonZero }));
+        s.set_stroke(None);
+        s.draw_glyphs(KPoint::from_xy(x, y), &glyphs, font, &text, face.size, false);
+        s.end_tagged();
+    }
 }
 
 /// A class in an element's class attribute.
@@ -460,6 +531,14 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
     let mut pdf = Document::new_with(settings(book.profile == Profile::Screen));
     let mut shared = Shared::default();
     let mut folio_face = if book.numbers { Folio::of(&doc) } else { None };
+    // The running text's face: the body's font at the running size, in the running colour.
+    let mut running_face = book.running.as_ref().and_then(|r| {
+        let mut f = Folio::of(&doc)?;
+        f.size = r.size;
+        f.color = (krilla::color::rgb::Color::new(r.color[0], r.color[1], r.color[2]), 1.0);
+        Some(f)
+    });
+    let total = leaves.len();
     // The tag tree: a section per top-level section, holding its blocks in reading order, a block
     // whose lines run over a page break one element.
     #[derive(Default)]
@@ -481,6 +560,11 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
         untexted += replayed.untexted + replayed.misplaced;
         let numbered = !(first && has_class(&doc, sections[section], "nonumber"));
         if numbered && let Some(f) = folio_face.as_mut() { folio(&mut s, f, &mut shared, p + 1, book); }
+        if let (Some(r), Some(f)) = (book.running.as_ref(), running_face.as_mut())
+            && !(p == 0 && r.bare_first)
+        {
+            running(&mut s, f, &mut shared, p + 1, total, book, r);
+        }
         s.finish();
         let Tags { blocks, index, links: link_tags } = &mut groups[section];
         for (rect, dest, text, uri) in links.remove(&p).unwrap_or_default() {
@@ -545,7 +629,7 @@ pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
     let b = &req.book;
     let book = Book {
         html: frame.text(b.html_blob)?, base: &b.base, lang: &b.lang, title: &b.title, author: &b.author,
-        size: b.size, margins: b.margins, profile: b.profile, numbers: b.numbers,
+        size: b.size, margins: b.margins, profile: b.profile, numbers: b.numbers, running: b.running.clone(),
     };
     let mut out = paginate(&book);
     let mut w = Writer::default();
@@ -589,7 +673,7 @@ mod tests {
 
     fn print(html: &str, profile: Profile) -> BookOut {
         let base = std::env::temp_dir();
-        paginate(&Book { html, base: base.to_str().unwrap(), lang: "en", title: "A book", author: "Fox", size: [396.0, 612.0], margins: MARGINS, profile, numbers: true })
+        paginate(&Book { html, base: base.to_str().unwrap(), lang: "en", title: "A book", author: "Fox", size: [396.0, 612.0], margins: MARGINS, profile, numbers: true, running: None })
     }
 
     fn words(n: usize, seed: usize) -> String {
@@ -653,5 +737,19 @@ mod tests {
         assert_eq!(out.error, None);
         let block = out.bands[0].iter().find(|b| b.para.is_none() && b.bottom - b.top > 50.0).expect("the box is one band");
         assert!(out.leaves.iter().any(|l| matches!(*l, Leaf::Cut { top, bottom, .. } if top <= block.top + 0.01 && block.bottom <= bottom + 0.01)));
+    }
+
+    #[test]
+    fn running_text_is_drawn_with_its_text_and_filled_numbers() {
+        let html = format!("{HEAD}<section><p>{}</p></section></body></html>", words(900, 4));
+        let (base, _) = (std::env::temp_dir(), ());
+        let book = |running: Option<Running>| paginate(&Book { html: &html, base: base.to_str().unwrap(), lang: "en", title: "A book", author: "", size: [396.0, 612.0], margins: MARGINS, profile: Profile::Screen, numbers: false, running });
+        let plain = book(None);
+        let run = book(Some(Running { header: "Riverside Allotment Society".into(), footer: "{page} / {pages}".into(), size: 8.5, color: [91, 95, 102], distance: 31.2, bare_first: true }));
+        assert_eq!(run.error, None);
+        assert!(run.pages > 1);
+        assert_eq!(run.untexted, 0);
+        assert_eq!(plain.pages, run.pages);
+        assert_ne!(plain.pdf, run.pdf);
     }
 }
