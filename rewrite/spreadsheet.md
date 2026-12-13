@@ -164,7 +164,7 @@ Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema orde
   input prompts, warning-style dropdowns, comments with their VML, no protection. Same input,
   same bytes (tested); the budget's 92 parts are pinned in `testdata/golden/spreadsheet-budget.txt`
   (`LFM_UPDATE_GOLDEN=1` rewrites it). The zip is stored, not deflated: lfm has no deflate of its
-  own yet, so files are about four times Go's (the 3,126-formula workbook: 1.5 MB for two files).
+  own yet (flate2 is in the Rust archive, without a binding), so files are about eight times Go's (the budget: 1.3 MB for four files, Go 150 KB; the 3,126-formula workbook 1.5 MB for two).
 - **Compile**: `deliverables.spreadsheet` (`sell`, `path`, `offer`, `language`, `version`,
   `sheets`) in the config schema; sold on its page, the files and the shared download page go to
   its path; in shops, the files go to `<page>/spreadsheet` in the distribution. An unchanged
