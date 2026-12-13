@@ -240,7 +240,7 @@ let other_files project ~slash (pages : Discover.page list) generated =
   (List.filter (fun (o : Output.t) -> not (Hashtbl.mem paths o.path)) all, findings)
 
 (* The page concept's look, which a printable holds to once the page has a concept. *)
-let printable_look (briefs : Brief.page list) (p : Discover.page) =
+let printable_look (briefs : Brief.page list) (p : Discover.page) id =
   List.find_map
     (fun (b : Brief.page) ->
       if b.dir = p.dir then
@@ -257,7 +257,7 @@ let printable_look (briefs : Brief.page list) (p : Discover.page) =
                     | Licensed -> Licensed
                     | Generated -> Generated
                     | No_art -> No_art)
-                  (List.assoc_opt "printable" c.art);
+                  (List.assoc_opt id c.art);
             })
           b.concept
       else None)
@@ -359,7 +359,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                         ~components:comps ~page:value
                         ~title:
                           (Option.value ~default:"" (Lfm_deliver.Context.string ctx [ "title" ]))
-                        ~look:(printable_look briefs p) ctx
+                        ~look:(printable_look briefs p id) ctx
                   | "spreadsheet" -> Lfm_spreadsheet.Deliverable.product ~par ~id ctx
                   | "document" -> Lfm_document.Deliverable.product ~par ~id ctx
                   | "deck" -> Lfm_deck.Deliverable.product ~par ~id ctx

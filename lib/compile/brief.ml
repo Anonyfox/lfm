@@ -51,7 +51,8 @@ let deliverables dir =
       |> List.filter (fun n ->
           n.[0] <> '.'
           && n.[0] <> '_'
-          && n <> "book"
+          (* A book plans itself; a bundle is made of products planned on their own. *)
+          && (not (List.mem (Lfm_deliver.Context.kind_of n) [ Some "book"; Some "bundle" ]))
           && try Sys.is_directory (Filename.concat d n) with Sys_error _ -> false)
       |> List.sort compare
   | exception Sys_error _ -> []

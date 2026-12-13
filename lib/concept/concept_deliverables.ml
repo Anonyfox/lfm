@@ -5,12 +5,30 @@ module C = Concept
 
 let min_struck = 2
 
+(* A block's product by its heading: "Printable" is printable, "Printable: first frost" the
+   product in deliverables/printable-first-frost. *)
+let id_of name =
+  String.lowercase_ascii (String.trim name)
+  |> String.map (fun c -> if c = ' ' || c = ':' then '-' else c)
+  |> String.split_on_char '-'
+  |> List.filter (( <> ) "")
+  |> String.concat "-"
+
+(* How a heading names a product: its kind capitalised, then its own name. *)
+let title id =
+  match String.index_opt id '-' with
+  | None -> String.capitalize_ascii id
+  | Some i ->
+      String.capitalize_ascii (String.sub id 0 i)
+      ^ ": "
+      ^ String.sub id (i + 1) (String.length id - i - 1)
+
 (* The ### blocks of the Deliverables section: each name (lowercased) with its line and lines. *)
 let deliverable_blocks (s : C.section) =
   List.fold_left
     (fun acc (l : C.line) ->
       match Text.drop_prefix ~prefix:"### " l.text with
-      | Some name -> (String.lowercase_ascii (String.trim name), l.n, []) :: acc
+      | Some name -> (id_of name, l.n, []) :: acc
       | None -> ( match acc with (n, at, ls) :: rest -> (n, at, l :: ls) :: rest | [] -> acc))
     [] s.lines
   |> List.rev_map (fun (n, at, ls) -> (n, at, List.rev ls))
@@ -61,7 +79,6 @@ let arts (doc : C.t) =
 let deliverable_findings ~kinds ~page_file ~last (doc : C.t) =
   let found = ref [] in
   let add file line message fix = found := Rule.at deliverables file ~line message ~fix :: !found in
-  let title k = String.capitalize_ascii k in
   (match (kinds, C.find doc "Deliverables") with
   | [], _ -> ()
   | _, None ->
@@ -157,3 +174,10 @@ let deliverable_findings ~kinds ~page_file ~last (doc : C.t) =
                    struck: <why>, before the one you build.")
         kinds);
   List.rev !found
+
+let%test "a heading names a product by kind, or by kind and name as its folder does" =
+  id_of "Printable" = "printable"
+  && id_of "Printable: first frost" = "printable-first-frost"
+  && id_of "printable-first-frost" = "printable-first-frost"
+  && title "printable-first-frost" = "Printable: first-frost"
+  && title "deck" = "Deck"

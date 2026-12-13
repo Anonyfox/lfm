@@ -119,7 +119,7 @@ write; it is the whole brief for implementation, so a decision missing from it i
     and ing forms of the final Use word count too; other languages keep exact word forms.
 
 14. **Deliverables.** A product the page sells (a folder in `deliverables/`) is planned here before it
-    is built, one `### <Kind>` block each: `Spark:` the idea that organizes it, from a detail of the
+    is built, one `### <Kind>` block each (`### Printable: sample` for `printable-sample/`): `Spark:` the idea that organizes it, from a detail of the
     buyer's world (the unit they think in, a ritual, a number they live by), citing the voice;
     `Device:` the visual mark drawn from the Spark that recurs on every page, so one page alone names
     the product; `Art:` its pictures and their source (drawn by you, the owner's, licensed, generated),
@@ -212,7 +212,7 @@ Reduced motion: <what each moment shows instead …>
 - <tone and other rules …> V005
 
 ## Deliverables
-### <Kind of product: one block per folder in deliverables/ …>
+### <Kind of product, or Kind: name for deliverables/<kind>-<name>; one block per folder …>
 Spark: <the idea that organizes the product, from a detail of the buyer's world …> V004
 Device: <the visual mark from the Spark that recurs on every page …>
 Art: <the pictures, and drawn | the owner's | licensed | generated; or none: why …>
