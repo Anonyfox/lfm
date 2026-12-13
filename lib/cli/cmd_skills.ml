@@ -14,7 +14,45 @@ let usage ~json message fix =
 (* Install the skills under [base] ([shown] as the user wrote it): the body to print and the
    report. [hooks]: what hooking the harness lfm runs in said, for the notes; the command hooks it,
    never this, so nothing here reaches the user's home. *)
-let install_into ~agents ~claude ~force ~hooks ~base ~shown =
+(* Why an install could not write: a folder the process may not write is a sandbox or a read-only
+   checkout, and inside Codex's sandbox it is by design (Codex keeps a project's .agents/ and
+   .codex/ read-only, and its home outside the sandbox), so no folder Codex loads skills from can
+   be written there; the same text is one command away. *)
+let refusal ~sandbox label e =
+  let denied =
+    List.exists
+      (fun err -> Text.contains e (Unix.error_message err))
+      [ Unix.EPERM; Unix.EACCES; Unix.EROFS ]
+  in
+  let read = "Read each skill with lfm skills <topic>: the same text." in
+  match (denied, sandbox) with
+  | true, Some harness ->
+      Rule.report Cli_rules.skills_install ~severity:Severity.Warning
+        (Printf.sprintf
+           "%s's sandbox keeps %s read-only (%s), and the folders %s loads skills from are all \
+            outside what it may write: nothing was installed."
+           harness label e harness)
+        ~fix:
+          (read
+         ^ " To install them, the user runs lfm skills install in this folder once outside the \
+            sandbox; lfm init installs them into every new page.")
+  | true, None ->
+      Rule.report Cli_rules.skills_install
+        (Printf.sprintf "%s cannot be written here (%s): nothing was installed." label e)
+        ~fix:
+          (read
+         ^ " Run lfm skills install where the folder is writable (outside a sandbox), or name \
+            another folder.")
+  | false, _ ->
+      Rule.report Cli_rules.skills_install
+        (Printf.sprintf "Could not install into %s: %s." label e)
+        ~fix:"Run it where the folder is writable, or name another folder."
+
+(* The harness whose sandbox this process runs in, if it says so: Codex sets CODEX_SANDBOX. *)
+let sandbox () =
+  match Sys.getenv_opt "CODEX_SANDBOX" with Some s when s <> "" -> Some "Codex" | _ -> None
+
+let install_into ~sandbox ~agents ~claude ~force ~hooks ~base ~shown =
   let claude_code =
     match Lfm_agent.Registry.find "claude" with Some h -> h.detect () | None -> false
   in
@@ -29,13 +67,7 @@ let install_into ~agents ~claude ~force ~hooks ~base ~shown =
   let failures =
     List.filter_map
       (fun (_, label, r) ->
-        match r with
-        | Error e ->
-            Some
-              (Rule.report Cli_rules.skills_install
-                 (Printf.sprintf "Could not install into %s: %s." label e)
-                 ~fix:"Run it where the folder is writable, or name another folder.")
-        | Ok _ -> None)
+        match r with Error e -> Some (refusal ~sandbox label e) | Ok _ -> None)
       results
   in
   let both =
@@ -135,6 +167,29 @@ let install_into ~agents ~claude ~force ~hooks ~base ~shown =
            "agents pick a skill by its description; one not loaded in this session reads the same \
             text with lfm skills <topic>. A page starts with research") )
 
+(* The skills a new page gets from lfm init, where its agent loads them: lfm init usually runs
+   outside any sandbox, so an agent sandboxed later in the project (Codex keeps .agents/ read-only)
+   finds them installed. One line each folder, and whether every one was written. *)
+let for_new_page base =
+  let claude_code =
+    match Lfm_agent.Registry.find "claude" with Some h -> h.detect () | None -> false
+  in
+  List.map
+    (fun (f : S.folder) ->
+      let folder = Filename.concat base f.rel in
+      match S.install ~version ~force:false folder with
+      | Ok _ ->
+          ( Printf.sprintf "installed the lfm skills into %s for %s" (Render.relative folder)
+              f.readers,
+            true )
+      | Error e ->
+          ( Printf.sprintf
+              "could not install the lfm skills into %s (%s): an agent reads each with lfm skills \
+               <topic>"
+              (Render.relative folder) e,
+            false ))
+    (S.choose ~version ~agents:false ~claude:false ~claude_code base)
+
 (* lfm skills install [dir] [--agents] [--claude] [--global] [--force] (section 11). *)
 let install ~json (p : Args.parsed) =
   let flag = Args.has p in
@@ -157,7 +212,7 @@ let install ~json (p : Args.parsed) =
           List.map (fun (h, s) -> Lfm_agent.Agent.here_message h s) (Lfm_agent.Agent.hook_here ())
         in
         let body, r =
-          install_into ~agents:(flag Spec.agents) ~claude:(flag Spec.claude)
+          install_into ~sandbox:(sandbox ()) ~agents:(flag Spec.agents) ~claude:(flag Spec.claude)
             ~force:(flag Spec.force) ~hooks ~base ~shown
         in
         print_report ~json ~strict:false ~body r
@@ -242,9 +297,57 @@ let%test
   Lfm_testkit.with_temp_dir "skills-ro" (fun dir ->
       Unix.chmod dir 0o500;
       let _, r =
-        install_into ~agents:true ~claude:false ~force:false ~hooks:[] ~base:dir ~shown:dir
+        install_into ~sandbox:None ~agents:true ~claude:false ~force:false ~hooks:[] ~base:dir
+          ~shown:dir
       in
       Unix.chmod dir 0o700;
       r.headline = Some "installed no skills"
       && r.findings <> []
       && Text.contains r.next "lfm skills <topic>")
+
+(* The Codex trial (2026-12-13): lfm skills install in Codex's workspace-write sandbox, which keeps
+   the project's .agents/ read-only (Codex 0.177.1, checked with codex sandbox), failed with a
+   bare "Operation not permitted". *)
+let%test
+    "in a sandbox that keeps the skills folder or the home read-only: a warning naming the \
+     harness, nothing installed, and how to read the skills" =
+  Lfm_testkit.with_temp_dir "skills-sandbox" (fun home ->
+      Unix.chmod home 0o500;
+      let _, r =
+        install_into ~sandbox:(Some "Codex") ~agents:true ~claude:false ~force:false ~hooks:[]
+          ~base:home ~shown:"~"
+      in
+      let _, plain =
+        install_into ~sandbox:None ~agents:true ~claude:false ~force:false ~hooks:[] ~base:home
+          ~shown:"~"
+      in
+      Unix.chmod home 0o700;
+      r.headline = Some "installed no skills"
+      && (match r.findings with
+        | [ d ] ->
+            d.severity = Severity.Warning
+            && Text.contains d.message "Codex's sandbox keeps ~/.agents/skills read-only"
+            && Text.contains d.fix "lfm skills <topic>"
+            && Text.contains d.fix "outside the sandbox"
+        | _ -> false)
+      && (match plain.findings with
+        | [ d ] -> d.severity = Severity.Error && Text.contains d.message "cannot be written here"
+        | _ -> false)
+      && Sys.readdir home = [||])
+
+let%test "a new page gets the skills where its agent loads them, or a line saying it could not" =
+  Lfm_testkit.with_temp_dir "skills-init" (fun dir ->
+      let ok = for_new_page dir in
+      let ro = Filename.concat dir "ro" in
+      Unix.mkdir ro 0o500;
+      let refused = for_new_page ro in
+      Unix.chmod ro 0o700;
+      (match ok with
+        | [ (line, true) ] ->
+            Text.contains line ".agents/skills"
+            && Sys.file_exists (Filename.concat dir ".agents/skills/lfm-spreadsheet/SKILL.md")
+        | _ -> false)
+      &&
+      match refused with
+      | [ (line, false) ] -> Text.contains line "lfm skills <topic>"
+      | _ -> false)

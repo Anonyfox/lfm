@@ -66,5 +66,8 @@ let skills_install =
     ~help:
       "Errors when lfm skills install cannot write a skill where agents load them: a folder it may \
        not write (a sandbox, a read-only checkout) or a copy it cannot read. Nothing is replaced \
-       half-way. Run it where the folder is writable, or install into another folder."
+       half-way. Inside Codex's sandbox, which keeps every folder Codex loads skills from \
+       read-only, it warns instead: lfm skills <topic> prints the same text, and lfm init installs \
+       the skills into every new page. Run it where the folder is writable, or install into \
+       another folder."
     "The skills are installed where agents load them."

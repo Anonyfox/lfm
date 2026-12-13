@@ -29,7 +29,12 @@ let run ~json (p : Args.parsed) =
           (* Inside a harness, its hooks come with the page (section 8), told in one line each:
              what they do in this session, or what to do instead. *)
           let here = Lfm_agent.Agent.hook_here () in
-          let lines = List.map (fun (h, s) -> Lfm_agent.Agent.here_message h s) here in
+          (* A site's pages share the skills its root got. *)
+          let skills = if plan.kind = `Site_page then [] else Cmd_skills.for_new_page dir in
+          let lines =
+            List.map fst skills @ List.map (fun (h, s) -> Lfm_agent.Agent.here_message h s) here
+          in
+          let installed = skills <> [] && List.for_all snd skills in
           print_report ~json ~strict:false ~body:(Output.lines lines)
             (Report.make "init"
                ~data:[ ("hooks", `List (List.map (fun l -> `String l) lines)) ]
@@ -39,6 +44,9 @@ let run ~json (p : Args.parsed) =
                ~next:
                  (match plan.kind with
                  | `Site_page -> "follow lfm's next step for the page, which starts with research"
+                 | _ when installed ->
+                     "set url and language in the config, then follow lfm's next step, which \
+                      starts with research"
                  | _ ->
                      "set url and language in the config, run lfm skills install, then follow \
                       lfm's next step, which starts with research")))
