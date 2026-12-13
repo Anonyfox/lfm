@@ -1,0 +1,27 @@
+; The deck deliverable (rewrite/deck.md): slide decks from one Markdown file per deck and language,
+; the concept's Look as a master and six layouts, every slide's text measured against its box by
+; the layout of its print, shipped as one ZIP per language.
+
+(library
+ (name lfm_deck)
+ (libraries
+  lfm_base
+  lfm_html
+  lfm_lang
+  lfm_check
+  lfm_research
+  lfm_concept
+  lfm_site
+  lfm_deliver
+  lfm_native
+  lfm_office
+  lfm_par
+  fennec_hunt_prop
+  lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files_rec testdata/**)
+   (glob_files ../book/data/fonts/*.bin)))
+ (preprocess
+  (pps fennec_hunt_ppx)))
