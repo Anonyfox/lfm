@@ -259,6 +259,10 @@ let nested =
       "The offer in offers that sells it, whose price its listing states; a free product has none."
     );
     ("deliverables.*.language", "Its language, when it is not the page's.");
+    ( "deliverables.*.name",
+      "Only a printable and a bundle are named here; every other product takes its name from its \
+       own source: a spreadsheet's and a document set's or deck's concept.md, a book's concept, a \
+       paper's title in paper.md." );
     ( "deliverables.*.description",
       "One or two sentences on what a free product holds and who it helps: its public page's \
        description in search results and shares." );
@@ -471,7 +475,18 @@ let rec check path kind (c : Config.t) =
                   ~fix:
                     (match Fuzzy.closest k (List.map fst fields) with
                     | Some f -> Printf.sprintf "Did you mean %s?" f
-                    | None -> "Its fields are " ^ String.concat ", " (List.map fst fields) ^ ".");
+                    | None -> (
+                        (* A key lfm knows elsewhere says where its value lives here. *)
+                        let generic =
+                          String.concat "."
+                            (List.mapi
+                               (fun i s -> if i = 1 then "*" else s)
+                               (String.split_on_char '.' (path ^ "." ^ k)))
+                        in
+                        match List.assoc_opt generic nested with
+                        | Some d -> d
+                        | None -> "Its fields are " ^ String.concat ", " (List.map fst fields) ^ "."
+                        ));
               ])
         l
   | (Object_k _ | Products _), _ -> bad "an object" "Write it as { … }."
@@ -849,3 +864,13 @@ let%test
   && Option.map (fun d -> Text.contains d "listing.md") (doc "deliverables.bundle.sell") = Some true
   && doc "deliverables.paper.style" = doc "deliverables"
   && doc "nothing.here" = None
+
+let%test "a key lfm knows for other products says where this one's value lives" =
+  match
+    fixes
+      (validate ~site:false
+         (cfg "lfm.json"
+            {|{"deliverables":{"spreadsheet":{"name":"Budget"},"printable-x":{"name":"X"}}}|}))
+  with
+  | f :: _ -> Text.contains f "concept.md"
+  | [] -> false
