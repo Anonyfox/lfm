@@ -256,7 +256,8 @@ New in the rewrite, from the complaints in section 2:
 ### 6.4 Second opinion: Formualizer
 
 Formualizer recalculates the written bytes in memory and must agree with our cached values: numbers within
-a relative 1e-12, text, logicals and errors exactly; volatile cells skipped. A disagreement is an error
+a relative 1e-12, or 1e-10 absolute near zero (amounts that cancel keep their operands' rounding noise:
+the second trial's balance came back as 5.7e-14 against 0), text, logicals and errors exactly; volatile cells skipped. A disagreement is an error
 naming the cell, both values and the formula. It replaces Go's LibreOffice CSV pass.
 
 Built 2026-12-13 as `Lfm_native.Recalc` (`native/rust/src/recalc.rs`): Formualizer 0.17.1 with default

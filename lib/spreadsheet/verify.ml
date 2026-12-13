@@ -5,7 +5,10 @@ type file = { name : string; bytes : string; written : Xlsx.t }
 let agree (ours : Value.t) (theirs : R.value) =
   match (ours, theirs) with
   | Number a, Number b ->
-      a = b || Float.abs (a -. b) <= 1e-12 *. Float.max (Float.abs a) (Float.abs b)
+      (* Relative to the larger value, and absolute near zero: amounts that cancel (a balance, a
+         difference of totals) keep their operands' rounding noise, so a 0 may come back as
+         5.7e-14 from either engine. 1e-10 is far below anything a sheet shows. *)
+      a = b || Float.abs (a -. b) <= Float.max 1e-10 (1e-12 *. Float.max (Float.abs a) (Float.abs b))
   | Text a, Text b -> a = b
   | Logical a, Logical b -> a = b
   | Error e, Error c -> Value.code e = c
@@ -80,8 +83,11 @@ let schema files =
             outcomes)
     files
 
-let%test "agreement: relative 1e-12, exact otherwise, a blank as 0 or empty text" =
+let%test "agreement: relative 1e-12, absolute 1e-10 near zero, exact otherwise, a blank as 0" =
   agree (Number 1.) (Number (1. +. 1e-13))
+  && agree (Number 5.7e-14) (Number 0.)
+  && agree (Number (-3.2e-11)) (Number 1e-12)
+  && (not (agree (Number 0.001) (Number 0.)))
   && (not (agree (Number 1.) (Number 1.000001)))
   && agree (Number 0.) Blank && agree (Text "") Blank
   && agree (Error Div0) (Error "#DIV/0!")
