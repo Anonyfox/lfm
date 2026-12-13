@@ -159,3 +159,7 @@ let files t ~folder families =
     (fun fam -> List.map (fun (f : face) -> (folder ^ "/" ^ f.file, f.bytes)) (of_family t fam))
     (List.sort_uniq compare families)
   @ List.map (fun (n, b) -> (folder ^ "/" ^ n, b)) t.licences
+
+let set_in t (theme : Theme.t) =
+  ( (if theme.text = "" then None else regular t theme.text),
+    if theme.heading = "" || theme.heading = theme.text then None else regular t theme.heading )

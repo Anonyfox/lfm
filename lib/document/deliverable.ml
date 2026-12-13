@@ -123,11 +123,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
       List.iter add
         (Lfm_office.Fonts.want fonts ~rules ~shown:i.dir ~concept:concept_file ~line:plan.look_line
            ~theme);
-      let text_face = if theme.text = "" then None else Lfm_office.Fonts.regular fonts theme.text in
-      let heading_face =
-        if theme.heading = "" || theme.heading = theme.text then None
-        else Lfm_office.Fonts.regular fonts theme.heading
-      in
+      let text_face, heading_face = Lfm_office.Fonts.set_in fonts theme in
       (* ── language folders and their documents ── *)
       let entries = readdir i.dir in
       let langs =

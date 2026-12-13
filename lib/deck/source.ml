@@ -201,31 +201,8 @@ let read ~key ~lang ~file text =
     },
     sorted )
 
-let rec walk f (blocks : M.block list) =
-  List.iter
-    (fun (b : M.block) ->
-      f b;
-      match b.kind with
-      | Box bs -> walk f bs
-      | Columns { cols; _ } -> List.iter (walk f) cols
-      | _ -> ())
-    blocks
-
-let block_texts put (b : M.block) =
-  match b.kind with
-  | Para r | Heading (_, r) | Title r | Subtitle r -> put b.line r
-  | List { items; _ } -> List.iter (fun (i : M.item) -> put b.line i.inlines) items
-  | Table t ->
-      List.iter (put b.line) t.head;
-      List.iter (List.iter (put b.line)) t.rows
-  | Form fs | Signature fs ->
-      List.iter
-        (fun (f : M.field) ->
-          put b.line f.label;
-          put b.line f.value)
-        fs
-  | Image { alt; _ } -> put b.line [ M.run alt ]
-  | Page_break | Ornament | Box _ | Columns _ -> ()
+let walk = Lfm_office.Blocks.walk
+let block_texts put = Lfm_office.Blocks.texts (fun line _ runs -> put line runs)
 
 let texts d =
   let out = ref [] in

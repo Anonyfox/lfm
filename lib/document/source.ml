@@ -139,40 +139,16 @@ let footer_text d =
   else if d.pages = 1 then ""
   else "{page} / {pages}"
 
-let rec walk f (blocks : M.block list) =
-  List.iter
-    (fun (b : M.block) ->
-      f b;
-      match b.kind with
-      | Box bs -> walk f bs
-      | Columns { cols; _ } -> List.iter (walk f) cols
-      | _ -> ())
-    blocks
+let walk = Lfm_office.Blocks.walk
 
 (* Every text a buyer reads in a block, with its line: paragraphs, headings, items, cells, labels
    and values, image alt text. *)
 let texts d =
   let out = ref [] in
-  let put line runs =
-    let t = M.plain runs in
-    if String.trim t <> "" then out := (line, t) :: !out
-  in
   walk
-    (fun (b : M.block) ->
-      match b.kind with
-      | Para r | Heading (_, r) | Title r | Subtitle r -> put b.line r
-      | List { items; _ } -> List.iter (fun (i : M.item) -> put b.line i.inlines) items
-      | Table t ->
-          List.iter (put b.line) t.head;
-          List.iter (List.iter (put b.line)) t.rows
-      | Form fs | Signature fs ->
-          List.iter
-            (fun (f : M.field) ->
-              put b.line f.label;
-              put b.line f.value)
-            fs
-      | Image { alt; _ } -> if String.trim alt <> "" then out := (b.line, alt) :: !out
-      | Page_break | Ornament | Box _ | Columns _ -> ())
+    (Lfm_office.Blocks.texts (fun line _ runs ->
+         let t = M.plain runs in
+         if String.trim t <> "" then out := (line, t) :: !out))
     d.blocks;
   List.rev !out
 

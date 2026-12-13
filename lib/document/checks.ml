@@ -93,58 +93,12 @@ let design (d : Source.t) ~(pictures : (string, Lfm_office.Images.picture) Hasht
     text_width d.blocks;
   List.rev !out
 
-(* document.faces: characters a family does not draw, each once per document at the last line it
-   is on, as apps fill them in from another font. The text family reads every text; the heading
-   family the headings, titles and table heads it sets. *)
-let coverage (d : Source.t) ~(text : Lfm_office.Sfnt.face option)
-    ~(heading : Lfm_office.Sfnt.face option) =
-  let missing = Hashtbl.create 8 in
-  let scan face line s =
-    match face with
-    | None -> ()
-    | Some (f : Lfm_office.Sfnt.face) ->
-        let i = ref 0 in
-        while !i < String.length s do
-          let c, n = Utf8.decode s !i in
-          if c > 0x20 && Uchar.is_valid c && not (Lfm_office.Sfnt.covers f (Uchar.of_int c)) then
-            Hashtbl.replace missing (f.family, c) line;
-          i := !i + n
-        done
-  in
-  (* Headings, titles and table heads are set in the heading family when the Look names one. *)
-  let head = match heading with Some _ -> heading | None -> text in
-  let txt runs = M.plain runs in
-  Source.walk
-    (fun (b : M.block) ->
-      match b.kind with
-      | Heading (_, r) | Title r | Subtitle r -> scan head b.line (txt r)
-      | Para r -> scan text b.line (txt r)
-      | List { items; _ } -> List.iter (fun (i : M.item) -> scan text b.line (txt i.inlines)) items
-      | Table t ->
-          List.iter (fun c -> scan head b.line (txt c)) t.head;
-          List.iter (List.iter (fun c -> scan text b.line (txt c))) t.rows
-      | Form fs | Signature fs ->
-          List.iter
-            (fun (f : M.field) ->
-              scan text b.line (txt f.label);
-              scan text b.line (txt f.value))
-            fs
-      | Image _ | Page_break | Ornament | Box _ | Columns _ -> ())
-    d.blocks;
-  scan text 1 (d.header ^ Source.footer_text d);
-  Hashtbl.fold (fun (fam, c) line acc -> (fam, c, line) :: acc) missing []
-  |> List.sort compare
-  |> List.map (fun (fam, c, line) ->
-      let ch =
-        let b = Buffer.create 4 in
-        Buffer.add_utf_8_uchar b (Uchar.of_int c);
-        Buffer.contents b
-      in
-      Rule.report Document_rules.faces ~at:(at d line)
-        (Printf.sprintf "%s does not draw %s (U+%04X)." fam (Text.quote ch) c)
-        ~fix:
-          "Apps fill it in from another font, which shows; write it differently or pick a font \
-           that has it.")
+(* document.faces: characters the Look's families do not draw ({!Lfm_office.Coverage}). *)
+let coverage (d : Source.t) ~text ~heading =
+  let c = Lfm_office.Coverage.create ~text ~heading in
+  Lfm_office.Coverage.blocks c d.blocks;
+  Lfm_office.Coverage.scan c Body ~line:1 (d.header ^ Source.footer_text d);
+  Lfm_office.Coverage.findings c ~rule:Document_rules.faces ~at:(at d)
 
 (* document.theme: the colours on white and the tint, and the measure on each paper. *)
 let theme ~(metrics : Lfm_office.Theme.metrics list) ~concept ~line =

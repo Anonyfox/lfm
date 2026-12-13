@@ -217,65 +217,19 @@ let translations (decks : Source.t list) =
                      (Slide.layout_key b.layout))))
     sorted
 
-(* deck.faces: characters a family does not draw, each once per deck at the last line it is on. *)
-let coverage (d : Source.t) ~(text : Lfm_office.Sfnt.face option)
-    ~(heading : Lfm_office.Sfnt.face option) =
-  let missing = Hashtbl.create 8 in
-  let scan face line s =
-    match face with
-    | None -> ()
-    | Some (f : Lfm_office.Sfnt.face) ->
-        let i = ref 0 in
-        while !i < String.length s do
-          let c, n = Utf8.decode s !i in
-          if c > 0x20 && Uchar.is_valid c && not (Lfm_office.Sfnt.covers f (Uchar.of_int c)) then
-            Hashtbl.replace missing (f.family, c) line;
-          i := !i + n
-        done
-  in
-  let head = match heading with Some _ -> heading | None -> text in
-  let txt = M.plain in
-  let blocks bs =
-    Source.walk
-      (fun (b : M.block) ->
-        match b.kind with
-        | Heading (_, r) | Title r | Subtitle r -> scan head b.line (txt r)
-        | Para r -> scan text b.line (txt r)
-        | List { items; _ } ->
-            List.iter (fun (i : M.item) -> scan text b.line (txt i.inlines)) items
-        | Table t ->
-            List.iter (fun c -> scan head b.line (txt c)) t.head;
-            List.iter (List.iter (fun c -> scan text b.line (txt c))) t.rows
-        | Form fs | Signature fs ->
-            List.iter
-              (fun (f : M.field) ->
-                scan text b.line (txt f.label);
-                scan text b.line (txt f.value))
-              fs
-        | Image _ | Page_break | Ornament | Box _ | Columns _ -> ())
-      bs
-  in
-  scan head 1 d.title;
+(* deck.faces: characters the Look's families do not draw ({!Lfm_office.Coverage}): titles in
+   the heading family, the rest in the text family. *)
+let coverage (d : Source.t) ~text ~heading =
+  let c = Lfm_office.Coverage.create ~text ~heading in
+  Lfm_office.Coverage.scan c Head ~line:1 d.title;
   List.iter
     (fun (s : Slide.t) ->
-      scan head s.line (txt s.title);
-      scan text s.line (txt s.sub);
-      blocks s.body;
-      blocks s.notes)
+      Lfm_office.Coverage.scan c Head ~line:s.line (M.plain s.title);
+      Lfm_office.Coverage.scan c Body ~line:s.line (M.plain s.sub);
+      Lfm_office.Coverage.blocks c s.body;
+      Lfm_office.Coverage.blocks c s.notes)
     d.slides;
-  Hashtbl.fold (fun (fam, c) line acc -> (fam, c, line) :: acc) missing []
-  |> List.sort compare
-  |> List.map (fun (fam, c, line) ->
-      let ch =
-        let b = Buffer.create 4 in
-        Buffer.add_utf_8_uchar b (Uchar.of_int c);
-        Buffer.contents b
-      in
-      Rule.report Deck_rules.faces ~at:(at d line)
-        (Printf.sprintf "%s does not draw %s (U+%04X)." fam (Text.quote ch) c)
-        ~fix:
-          "Apps fill it in from another font, which shows; write it differently or pick a font \
-           that has it.")
+  Lfm_office.Coverage.findings c ~rule:Deck_rules.faces ~at:(at d)
 
 (* deck.theme: the colours on white and the tint; the accent once, under the cover's white title,
    where it matters most. *)
@@ -467,7 +421,7 @@ let%test "translations differ by slide count, else by the first layout that diff
       "fr/briefing has 2 slides; de/briefing has 3.";
     ]
 
-let%test "a character a family does not draw is found once, at its last line, notes and titles too"
+let%test "a character a family does not draw is found once, at its first line, notes and titles too"
     =
   let face = lora () in
   msgs
@@ -478,7 +432,7 @@ let%test "a character a family does not draw is found once, at its last line, no
        (coverage
           (deck "## Title \u{2603}\n\n::: notes\nSay \u{2603}\n:::\n")
           ~text:face ~heading:None)
-     = [ Some (Diagnostic.file ~line:7 "en/briefing.md") ]
+     = [ Some (Diagnostic.file ~line:4 "en/briefing.md") ]
 
 let%test "the accent is reported once, as the cover's white title; a dark accent is quiet" =
   let t = { Lfm_office.Theme.base with accent = "#F4A261" } in

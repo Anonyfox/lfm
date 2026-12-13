@@ -182,8 +182,7 @@ let%test
   && (not (has h "Make my Google Docs copy: Invoice"))
   && has h "on US Letter paper"
   && has h "<footer>Fox &amp; Co \xc2\xb7 Version 2027.1</footer>"
-  && has h
-       {|@font-face{font-family:"Lora";src:url(data:font/ttf;base64,|}
+  && has h {|@font-face{font-family:"Lora";src:url(data:font/ttf;base64,|}
   && has h "color:#7A2E2E"
   && (not (has plain {|class="button"|}))
   && has plain "upload the .docx to Google Drive"

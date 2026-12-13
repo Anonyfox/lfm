@@ -1043,39 +1043,13 @@ let meta ~lang ~file paper (front : Front.t) =
   Lfm_deliver.Meta.findings ~lang ~about_ai ~what:"The paper"
     (List.map (fun (line, t, _) -> (Diagnostic.file ~line file, t)) (texts paper front))
 
-let coverage ~file ~(text : Lfm_office.Sfnt.face option) ~(heading : Lfm_office.Sfnt.face option)
-    paper front =
-  let missing = Hashtbl.create 8 in
-  let order = ref [] in
-  let head = match heading with Some _ -> heading | None -> text in
+let coverage ~file ~text ~heading paper front =
+  let c = Lfm_office.Coverage.create ~text ~heading in
   List.iter
     (fun (line, s, is_heading) ->
-      match if is_heading then head else text with
-      | None -> ()
-      | Some (f : Lfm_office.Sfnt.face) ->
-          let i = ref 0 in
-          while !i < String.length s do
-            let c, n = Utf8.decode s !i in
-            if
-              c > 0x20 && Uchar.is_valid c
-              && (not (Lfm_office.Sfnt.covers f (Uchar.of_int c)))
-              && not (Hashtbl.mem missing (f.family, c))
-            then (
-              Hashtbl.replace missing (f.family, c) line;
-              order := (f.family, c, line) :: !order);
-            i := !i + max 1 n
-          done)
+      Lfm_office.Coverage.scan c (if is_heading then Head else Body) ~line s)
     (texts paper front);
-  List.rev_map
-    (fun (fam, c, line) ->
-      let b = Buffer.create 4 in
-      Buffer.add_utf_8_uchar b (Uchar.of_int c);
-      Rule.at R.faces file ~line
-        (Printf.sprintf "%s does not draw %s (U+%04X)." fam (Text.quote (Buffer.contents b)) c)
-        ~fix:
-          "The reader sees another font fill it in; write it differently or pick a family that has \
-           it.")
-    !order
+  Lfm_office.Coverage.findings c ~rule:R.faces ~at:(fun line -> Diagnostic.file ~line file)
 
 let machine ?model ~lang ~file (paper : P.t) =
   let blocks =
