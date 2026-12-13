@@ -20,6 +20,7 @@
   lfm_printable
   lfm_deliver
   lfm_book
+  lfm_spreadsheet
   digestif
   unix
   lfm_testkit)

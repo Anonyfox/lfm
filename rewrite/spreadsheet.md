@@ -373,6 +373,32 @@ dates and separators). `Deliverable` returns `previews`, `guides` and `images` b
 compile test (two compiles of the budget, eight workbooks, four guides, seven images) 400 ms. Painting
 is cheap enough that no disk cache was added: a fresh process repaints in under 0.1 s.
 
+### 7.2 The skill (built 2026-12-13)
+
+`lfm-spreadsheet` (`lib/skills/files/spreadsheet/SKILL.md`), for one agent working unsupervised;
+the owner decides title, price and shops and makes the Google Sheets masters. Rules that always
+hold (one specific job, the concept as brief, few inputs and nothing locked, portable formulas,
+proven numbers with financial expectations worked from an outside reference and their rates,
+source and year written in the workbook, truthful AI, owner decisions as `Open:` lines), then
+six phases: the buyer and the job (research, the page concept's `### Spreadsheet` block, concept.md
+in `Plan`'s format); workbook.json by one complete example (an Etsy seller's profit per order, en
+USD and de EUR, all four sheet kinds, words, an enum, a chart, the example dataset and expectations
+worked by hand); the formula rules; what buyers keep (from section 2's complaints); the loop
+(compile, the rule ids to fix, /_dev/ previews, the guide PDF, the listing images); listing.md,
+price ranges from the research, the AI section and Etsy's October 2026 rules, and the owner's
+masters step by step as `Open:` lines that `concept.open` keeps in the report.
+
+Everything that lives in code is a template key filled from it: the functions (`Fn.all`), the
+currencies, types, styles, highlight marks and chart types, the sheet name limit, the table row
+limit and the formula length (now `Workbook.max_sheet_name`, `Workbook.max_rows`,
+`Parse.max_length`, used by the checks too), the expectation tolerance (`Fill.tolerance`), the
+languages lfm's wording has, the image count, the files' paths. Tests: the skill follows the Agent
+Skills spec and lfm's own (as every skill); its concept template reads with `Plan.read` without a
+problem; its workbook reads, validates, lays out and computes blank and with the example in both
+editions with every expected value met; every rule id it names exists. The same workbook compiled
+in a real project gave only the four `spreadsheet.sheets` warnings (Formualizer and the schemas
+agree). The root SKILL.md and the AGENTS.md `lfm init` writes name it.
+
 ## 8. Checks (rule ids)
 
 Go's nine kept (and `spreadsheet.guide`, 7.1): `spreadsheet.config`, `spreadsheet.concept`, `spreadsheet.workbook`,
@@ -408,7 +434,7 @@ as "pages" (now "3004 formulas" and the files; `--json` says `formulas`).
 4. The second opinion and schema validation on the shop corpus.
 5. The use checks (6.3), measured on the corpus first.
 6. Start guide, preview, listing images, download page, store packages.
-7. The `lfm-spreadsheet` skill rewritten for the unsupervised agent.
+7. The `lfm-spreadsheet` skill rewritten for the unsupervised agent (done, 7.2).
 8. An end-to-end Codex trial from `lfm init`, then fixes.
 
 ## 11. Decided by the owner (2026-12-13)

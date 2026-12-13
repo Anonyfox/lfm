@@ -28,6 +28,9 @@ val compute : t -> (string * Workbook.raw) list -> Workbook.problem list
     results, what the apps compute differently, and values that differ from [expect] (numbers within
     0.005). A formula shared by a table column is reported once. *)
 
+val tolerance : float
+(** 0.005: how far a computed number may be from its expected value. *)
+
 val lookup : t -> string -> Value.t option
 (** An expected cell: a named cell ([income]), a table cell ([log.amount[3]], the third data row) or
     [sheetkey!A1]. *)

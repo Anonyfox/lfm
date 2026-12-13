@@ -13,6 +13,9 @@ val parse : ?resolve:resolver -> string -> (Ast.t, string) result
     number of arguments, [;] between arguments, and a placeholder without a resolver are errors that
     say what to write instead. *)
 
+val max_length : int
+(** 8,192: the longest formula Excel takes, in characters. *)
+
 val definable : string -> bool
 (** Whether a name can be an Excel defined name (and so one in Sheets and LibreOffice): not a cell
     address ([tax1] is column TAX, row 1), not R1C1 notation, not a logical value, not a function's

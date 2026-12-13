@@ -196,9 +196,11 @@ let lookup b key =
               Option.map (fun l -> value b l c r) (Hashtbl.find_opt ed.by_name tsheet)
           | _ -> None))
 
+let tolerance = 0.005
+
 let matches (got : Value.t) (want : W.raw) =
   match (want, got) with
-  | Num w, Number g -> Float.abs (g -. w) < 0.005
+  | Num w, Number g -> Float.abs (g -. w) < tolerance
   | Str w, g -> Value.to_string g = w
   | Bool w, Logical g -> g = w
   | _ -> false

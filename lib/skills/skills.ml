@@ -6,6 +6,8 @@
 open Lfm_base
 module R = Lfm_research.Research
 module CC = Lfm_concept.Concept_check
+module SS = Lfm_spreadsheet
+module SD = Lfm_spreadsheet.Deliverable
 
 (* The order a project uses them in; others follow by name. *)
 let lifecycle = [ "research"; "design"; "implementation"; "site" ]
@@ -74,6 +76,25 @@ let data ~version =
     (".Book.MaxNotice", string_of_int Lfm_book.Plan.max_notice_words);
     (".Book.MaxFrontNote", string_of_int Lfm_book.Book.max_front_note);
     (".Book.Tolerance", string_of_int (int_of_float (Lfm_book.Plan.tolerance *. 100.)));
+    (".Spreadsheet.Concept", SD.folder ^ "/" ^ SS.Plan.file);
+    (".Spreadsheet.Workbook", SD.folder ^ "/" ^ SD.file);
+    (".Spreadsheet.Listing", SD.folder ^ "/" ^ Lfm_deliver.Shop_listing.file);
+    (".Spreadsheet.Functions", String.concat ", " (List.map SS.Fn.name SS.Fn.all));
+    (".Spreadsheet.Currencies", String.concat ", " SS.Locale.currencies);
+    (".Spreadsheet.Types", String.concat ", " SS.Workbook.types);
+    (".Spreadsheet.Styles", String.concat ", " SS.Workbook.styles);
+    (".Spreadsheet.Marks", String.concat ", " SS.Workbook.marks);
+    (".Spreadsheet.Charts", String.concat ", " SS.Workbook.chart_types);
+    (".Spreadsheet.MaxName", string_of_int SS.Workbook.max_sheet_name);
+    ( ".Spreadsheet.MaxRows",
+      Printf.sprintf "%d,%03d" (SS.Workbook.max_rows / 1000) (SS.Workbook.max_rows mod 1000) );
+    ( ".Spreadsheet.MaxFormula",
+      Printf.sprintf "%d,%03d" (SS.Parse.max_length / 1000) (SS.Parse.max_length mod 1000) );
+    (".Spreadsheet.Tolerance", Json.shortest_float SS.Fill.tolerance);
+    (".Spreadsheet.Wording", String.concat ", " SS.Wording.languages);
+    (".Spreadsheet.MaxImages", string_of_int SS.Pictures.max_images);
+    (".Spreadsheet.Example", SS.Workbook.example);
+    (".Spreadsheet.Empty", SS.Workbook.empty);
     (".Shops.EtsyFiles", string_of_int Lfm_deliver.Shops.etsy_files);
     (".Listing.File", Lfm_deliver.Shop_listing.file);
     (".Listing.MaxTitle", string_of_int Lfm_deliver.Shop_listing.max_title);
@@ -546,6 +567,109 @@ let%test
                (fun (d : Diagnostic.t) ->
                  Text.contains d.message "Missing section" || Text.contains d.message "is not | ")
                ds))
+
+(* The text of the first fenced block that starts with [lead], its fence line dropped. *)
+let%fixture fenced text ~fence ~lead =
+  match Text.find text ("```" ^ fence ^ "\n" ^ lead) with
+  | None -> None
+  | Some a ->
+      let start = a + 4 + String.length fence in
+      Option.map
+        (fun e -> String.sub text start (e - start + 1))
+        (Text.find ~from:start text "\n```")
+
+let%test "the spreadsheet skill's concept template reads with the spreadsheet's parser" =
+  match get ~version:v "spreadsheet" with
+  | None -> false
+  | Some (s : skill) -> (
+      match fenced s.text ~fence:"markdown" ~lead:"# Spreadsheet:" with
+      | None -> false
+      | Some template ->
+          (* The accent is a slot; any colour fills it. *)
+          let filled = Text.replace_all template ~sub:"#rrggbb" ~by:"#2f5d50" in
+          let plan, problems = SS.Plan.read filled in
+          List.iter (fun (_, m, _) -> prerr_endline m) problems;
+          problems = [] && plan.accent = "#2f5d50" && List.length plan.tabs = 1)
+
+let%test
+    "the spreadsheet skill's workbook builds: valid, laid out, computed without error, every \
+     expected value met in both editions" =
+  match get ~version:v "spreadsheet" with
+  | None -> false
+  | Some (s : skill) -> (
+      match fenced s.text ~fence:"json" ~lead:"{\"editions\"" with
+      | None -> false
+      | Some json -> (
+          match SS.Workbook.read json with
+          | Error (ps, _) ->
+              List.iter (fun (p : SS.Workbook.problem) -> prerr_endline p.message) ps;
+              false
+          | Ok (w, _) ->
+              let problems =
+                SS.Workbook.validate w
+                @ List.concat_map
+                    (fun e ->
+                      let ed, laid = SS.Layout.make ~now:46000 w e in
+                      laid
+                      @ List.concat_map
+                          (fun d ->
+                            let f, filled = SS.Fill.fill ed w d in
+                            filled
+                            @ SS.Fill.compute f
+                                (Option.value ~default:[] (List.assoc_opt d w.expect)))
+                          [ SS.Workbook.empty; SS.Workbook.example ])
+                    w.editions
+              in
+              List.iter
+                (fun (p : SS.Workbook.problem) -> prerr_endline (p.path ^ ": " ^ p.message))
+                problems;
+              problems = []
+              && List.length w.editions = 2
+              && List.mem_assoc SS.Workbook.example w.expect
+              && List.length
+                   (List.sort_uniq compare
+                      (List.map (fun (x : SS.Workbook.sheet) -> x.kind) w.sheets))
+                 = 4))
+
+let%test "every rule the spreadsheet skill names exists, and every sheet kind it builds" =
+  ignore SS.Spreadsheet_rules.config;
+  ignore Lfm_concept.Concept_rule.open_;
+  match get ~version:v "spreadsheet" with
+  | None -> false
+  | Some (s : skill) ->
+      let t = s.text in
+      let rec ids i acc =
+        match
+          List.filter_map
+            (fun p -> Option.map (fun k -> (k, p)) (Text.find ~from:i t p))
+            [ "`spreadsheet."; "`concept." ]
+          |> List.sort compare
+        with
+        | [] -> acc
+        | (k, p) :: _ ->
+            let st = k + 1 in
+            let e = ref (st + String.length p - 1) in
+            while
+              !e < String.length t
+              && (t.[!e] = '.' || t.[!e] = '-' || (t.[!e] >= 'a' && t.[!e] <= 'z'))
+            do
+              incr e
+            done;
+            ids !e (String.sub t st (!e - st) :: acc)
+      in
+      let named = List.sort_uniq compare (ids 0 []) in
+      let missing =
+        List.filter
+          (fun id -> match Rule_id.of_string id with Ok r -> Rule.find r = None | Error _ -> true)
+          named
+      in
+      List.iter (fun m -> prerr_endline ("no rule " ^ m)) missing;
+      List.length named >= 7
+      && missing = []
+      && List.for_all
+           (fun k -> Text.contains t ("`" ^ k ^ "`"))
+           [ "guide"; "form"; "table"; "report" ]
+      && List.for_all (fun f -> Text.contains t f) [ "XLOOKUP"; "INDEX"; "MATCH"; "SUMPRODUCT" ]
 
 (* ── Copies and installs ── *)
 

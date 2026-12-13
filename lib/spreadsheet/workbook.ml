@@ -82,6 +82,8 @@ type t = {
 
 let empty = "empty"
 let example = "example"
+let max_sheet_name = 31
+let max_rows = 50000
 let types = [ "text"; "number"; "money"; "percent"; "date"; "enum" ]
 let styles = [ "title"; "heading"; "label"; "input"; "output"; "note"; "total" ]
 let marks = [ "good"; "bad"; "warn"; "muted" ]
@@ -572,9 +574,10 @@ let validate w =
           let name = text_in s.name lang in
           let lower = lang ^ "/" ^ String.lowercase_ascii name in
           let len = Utf8.length name in
-          (if len > 31 then
+          (if len > max_sheet_name then
              fail (path ^ ".name")
-               (Printf.sprintf "Sheet name %s has %d characters; Excel takes 31." (q name) len)
+               (Printf.sprintf "Sheet name %s has %d characters; Excel takes %d." (q name) len
+                  max_sheet_name)
                "Shorten it."
            else if String.exists bad_sheet_char name then
              fail (path ^ ".name")
@@ -654,10 +657,12 @@ let validate w =
           if s.kind = "form" && s.charts <> [] then
             fail (path ^ ".charts") "Forms hold no charts." "Put charts on a report sheet."
       | "table" ->
-          if s.rows < 1 || s.rows > 50000 then
+          if s.rows < 1 || s.rows > max_rows then
             fail (path ^ ".rows")
               (Printf.sprintf "A table holds %d rows." s.rows)
-              "Give the rows the template holds, 1 to 50000; a year of daily entries is about 1000.";
+              (Printf.sprintf
+                 "Give the rows the template holds, 1 to %d; a year of daily entries is about 1000."
+                 max_rows);
           if s.columns = [] then
             fail (path ^ ".columns") "A table has no columns."
               "Add the columns buyers fill and those the sheet computes.";

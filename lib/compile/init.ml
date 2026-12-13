@@ -69,8 +69,9 @@ let agents =
 
 lfm compiles the pages here into static output and refuses broken, slow, inaccessible or generic ones.
 
-- Start with `lfm skills install`: it puts the research, design, implementation and site skills where
-  your agent loads them, and hooks your agent. `lfm skills <topic>` prints one without installing.
+- Start with `lfm skills install`: it puts the research, design, implementation and site skills, and
+  one per product a page sells (printable, book, spreadsheet), where your agent loads them, and hooks
+  your agent. `lfm skills <topic>` prints one without installing.
 - With hooks, every edit answers with what changed and the next step; without, run `lfm compile` after
   each change. Its `next` line names the phase and its skill: research, design, implementation, deploy.
 - A page is a folder with `lfm.json` (its config and data), `page.html` (its template),

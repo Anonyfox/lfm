@@ -130,6 +130,12 @@ val validate : t -> problem list
 val key_ok : string -> bool
 (** Lowercase letters, digits and underscores, starting with a letter. *)
 
+val max_sheet_name : int
+(** 31: the longest sheet name Excel takes, in characters. *)
+
+val max_rows : int
+(** 50,000: the most rows a table may prepare. *)
+
 val types : string list
 val styles : string list
 val marks : string list
