@@ -41,6 +41,9 @@ val column_number : string -> int
 val column_name : int -> string
 (** 1 is [A], 27 [AA]. *)
 
+val digits : int -> string
+(** [string_of_int], without going through C's printf. *)
+
 val cell_name : int -> int -> string
 (** [cell_name col row]: [A1] for 1, 1. *)
 

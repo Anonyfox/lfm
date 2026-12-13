@@ -1,0 +1,88 @@
+module R = Lfm_native.Recalc
+
+type file = { name : string; bytes : string; written : Xlsx.t }
+
+let agree (ours : Value.t) (theirs : R.value) =
+  match (ours, theirs) with
+  | Number a, Number b ->
+      a = b || Float.abs (a -. b) <= 1e-12 *. Float.max (Float.abs a) (Float.abs b)
+  | Text a, Text b -> a = b
+  | Logical a, Logical b -> a = b
+  | Error e, Error c -> Value.code e = c
+  | (Number 0. | Text "" | Blank), Blank -> true
+  | Blank, Number 0. -> true
+  | _ -> false
+
+let show_theirs : R.value -> string = function
+  | Number f -> Value.general f
+  | Text t -> Lfm_base.Text.quote t
+  | Logical b -> if b then "TRUE" else "FALSE"
+  | Error e -> e
+  | Blank -> "an empty cell"
+
+let show_ours : Value.t -> string = function
+  | Text t -> Lfm_base.Text.quote t
+  | v -> Value.to_string v
+
+let second_opinion ~today files =
+  if files = [] then []
+  else
+    (* Serial 25569 is 1 January 1970, Unix time 0. *)
+    let now = (today - 25569) * 86400 in
+    match R.run ~now (List.map (fun f -> f.bytes) files) with
+    | Error why -> List.map (fun f -> (f.name, "The second engine did not run: " ^ why)) files
+    | Ok answers ->
+        List.concat
+          (List.map2
+             (fun f answer ->
+               match answer with
+               | Error why -> [ (f.name, "The second engine refuses the file: " ^ why) ]
+               | Ok cells ->
+                   let theirs = Hashtbl.create (List.length cells) in
+                   List.iter
+                     (fun (c : R.cell) -> Hashtbl.replace theirs (c.sheet, c.cell) c.value)
+                     cells;
+                   List.filter_map
+                     (fun (c : Xlsx.formula_cell) ->
+                       if c.volatile then None
+                       else
+                         match Hashtbl.find_opt theirs (c.sheet, c.cell) with
+                         | None ->
+                             Some
+                               ( f.name,
+                                 Printf.sprintf "%s!%s: the second engine computes nothing for =%s."
+                                   c.sheet c.cell c.formula )
+                         | Some v when agree c.value v -> None
+                         | Some v ->
+                             Some
+                               ( f.name,
+                                 Printf.sprintf
+                                   "%s!%s: lfm computes %s, the second engine %s, for =%s." c.sheet
+                                   c.cell (show_ours c.value) (show_theirs v) c.formula ))
+                     f.written.formulas)
+             files answers)
+
+let schema files =
+  List.concat_map
+    (fun f ->
+      match Lfm_native.Xsd.validate Xlsx f.written.parts with
+      | Error why -> [ (f.name, "The schema validation did not run: " ^ why) ]
+      | Ok outcomes ->
+          List.concat_map
+            (fun (part, outcome) ->
+              match outcome with
+              | Lfm_native.Xsd.Unchecked _ -> []
+              | Checked problems ->
+                  List.map
+                    (fun (p : Lfm_native.problem) ->
+                      (f.name, Printf.sprintf "%s line %d: %s" part p.line (String.trim p.message)))
+                    problems)
+            outcomes)
+    files
+
+let%test "agreement: relative 1e-12, exact otherwise, a blank as 0 or empty text" =
+  agree (Number 1.) (Number (1. +. 1e-13))
+  && (not (agree (Number 1.) (Number 1.000001)))
+  && agree (Number 0.) Blank && agree (Text "") Blank
+  && agree (Error Div0) (Error "#DIV/0!")
+  && not (agree (Text "1") (Number 1.))

@@ -1,17 +1,45 @@
+(* Specialised tables: the generic ones hash and compare every key through C, which was a third of
+   a workbook's compile. *)
+module I = Hashtbl.Make (struct
+  type t = int
+
+  let equal = Int.equal
+
+  let hash x =
+    let h = x * 0x9E3779B1 in
+    h lxor (h lsr 17)
+end)
+
+module S = Hashtbl.Make (String)
+
+module A = Hashtbl.Make (struct
+  type t = int * int * int * int * int
+
+  let equal (a, b, c, d, e) (a', b', c', d', e') =
+    Int.equal a a' && Int.equal b b' && Int.equal c c' && Int.equal d d' && Int.equal e e'
+
+  let hash (a, b, c, d, e) =
+    let h = (((((((a * 31) + b) * 31) + c) * 31) + d) * 31) + e in
+    let h = h * 0x9E3779B1 in
+    h lxor (h lsr 16)
+end)
+
 type content = Empty | Const of Value.t | Formula of Ast.t
 type entry = { value : Value.t; volatile : bool }
 type kept = Seen | Kept of Value.grid * bool
 
 type t = {
-  sheets : (string, int) Hashtbl.t;
+  sheets : int S.t;
   content : string -> int -> int -> content;
   keep : string -> int -> int -> int -> int -> bool;
+  (* A book derived from another: areas the change cannot reach are read there. *)
+  base : (t * (string -> int -> int -> int -> int -> bool)) option;
   today : int;
-  memo : (int, entry) Hashtbl.t;
-  busy : (int, unit) Hashtbl.t;
+  memo : entry I.t;
+  busy : unit I.t;
   mutable cycle : string option;
-  unportable : (int, string) Hashtbl.t;
-  areas : (int * int * int * int * int, kept) Hashtbl.t;
+  unportable : string I.t;
+  areas : kept A.t;
   (* The flag of the formula being computed: reading a volatile cell or area sets it. *)
   mutable reading : bool ref;
   mutable source : Eval.source;
@@ -21,7 +49,7 @@ type t = {
 let key sheet col row = (((sheet lsl 14) lor (col - 1)) lsl 21) lor row
 
 let rec at t name col row =
-  match Hashtbl.find_opt t.sheets name with
+  match S.find_opt t.sheets name with
   | None -> Value.Error Ref
   | Some sheet -> (
       match t.content name col row with
@@ -29,22 +57,22 @@ let rec at t name col row =
       | Const v -> v
       | Formula n -> (
           let k = key sheet col row in
-          match Hashtbl.find_opt t.memo k with
+          match I.find_opt t.memo k with
           | Some e ->
               if e.volatile then t.reading := true;
               e.value
           | None ->
-              if Hashtbl.mem t.busy k then (
+              if I.mem t.busy k then (
                 if t.cycle = None then t.cycle <- Some (name ^ "!" ^ Ast.cell_name col row);
                 Error Ref)
               else (
-                Hashtbl.replace t.busy k ();
+                I.replace t.busy k ();
                 let v, volatile =
                   compute t ~sheet:name ~row n ~on_unportable:(fun why ->
-                      if not (Hashtbl.mem t.unportable k) then Hashtbl.replace t.unportable k why)
+                      if not (I.mem t.unportable k) then I.replace t.unportable k why)
                 in
-                Hashtbl.remove t.busy k;
-                Hashtbl.replace t.memo k { value = v; volatile };
+                I.remove t.busy k;
+                I.replace t.memo k { value = v; volatile };
                 v)))
 
 and compute t ~sheet ~row n ~on_unportable =
@@ -68,14 +96,24 @@ and compute t ~sheet ~row n ~on_unportable =
   (v, !flag)
 
 and area t sheet c1 r1 c2 r2 =
-  let k = (Option.value (Hashtbl.find_opt t.sheets sheet) ~default:(-1), c1, r1, c2, r2) in
-  match Hashtbl.find_opt t.areas k with
+  match t.base with
+  | Some (b, dirty) when not (dirty sheet c1 r1 c2 r2) ->
+      let outer = b.reading in
+      b.reading <- t.reading;
+      let g = area b sheet c1 r1 c2 r2 in
+      b.reading <- outer;
+      g
+  | _ -> own_area t sheet c1 r1 c2 r2
+
+and own_area t sheet c1 r1 c2 r2 =
+  let k = (Option.value (S.find_opt t.sheets sheet) ~default:(-1), c1, r1, c2, r2) in
+  match A.find_opt t.areas k with
   | Some (Kept (g, volatile)) ->
       if volatile then t.reading := true;
       g
   | None when not (t.keep sheet c1 r1 c2 r2) ->
       (* Read once so far: the cells mark a volatile reader themselves. *)
-      Hashtbl.replace t.areas k Seen;
+      A.replace t.areas k Seen;
       Eval.read_area (at t) sheet c1 r1 c2 r2
   | None | Some Seen ->
       let outer = t.reading in
@@ -84,12 +122,12 @@ and area t sheet c1 r1 c2 r2 =
       let g = Eval.read_area (at t) sheet c1 r1 c2 r2 in
       t.reading <- outer;
       if !flag then outer := true;
-      Hashtbl.replace t.areas k (Kept (g, !flag));
+      A.replace t.areas k (Kept (g, !flag));
       g
 
 let create ?(keep = fun _ _ _ _ _ -> false) ~today ~sheets content =
-  let index = Hashtbl.create 16 in
-  List.iteri (fun i s -> if not (Hashtbl.mem index s) then Hashtbl.replace index s i) sheets;
+  let index = S.create 16 in
+  List.iteri (fun i s -> if not (S.mem index s) then S.replace index s i) sheets;
   let dummy =
     {
       Eval.cell = (fun _ _ _ -> Value.Blank);
@@ -101,16 +139,23 @@ let create ?(keep = fun _ _ _ _ _ -> false) ~today ~sheets content =
       sheets = index;
       content;
       keep;
+      base = None;
       today;
-      memo = Hashtbl.create 1024;
-      busy = Hashtbl.create 16;
+      memo = I.create 1024;
+      busy = I.create 16;
       cycle = None;
-      unportable = Hashtbl.create 16;
-      areas = Hashtbl.create 64;
+      unportable = I.create 16;
+      areas = A.create 64;
       reading = ref false;
       source = dummy;
     }
   in
+  t.source <- { cell = at t; area = area t };
+  t
+
+let derive base ~dirty content =
+  let t = create ~keep:base.keep ~today:base.today ~sheets:[] content in
+  let t = { t with sheets = base.sheets; base = Some (base, dirty) } in
   t.source <- { cell = at t; area = area t };
   t
 
@@ -119,9 +164,7 @@ let value t sheet col row =
   at t sheet col row
 
 let entry t sheet col row =
-  match Hashtbl.find_opt t.sheets sheet with
-  | Some s -> Hashtbl.find_opt t.memo (key s col row)
-  | None -> None
+  match S.find_opt t.sheets sheet with Some s -> I.find_opt t.memo (key s col row) | None -> None
 
 let volatile t sheet col row =
   match entry t sheet col row with Some e -> e.volatile | None -> false
@@ -129,8 +172,8 @@ let volatile t sheet col row =
 let cycle t = t.cycle
 
 let unportable t sheet col row =
-  match Hashtbl.find_opt t.sheets sheet with
-  | Some s -> Hashtbl.find_opt t.unportable (key s col row)
+  match S.find_opt t.sheets sheet with
+  | Some s -> I.find_opt t.unportable (key s col row)
   | None -> None
 
 let eval t ~sheet ~row n =

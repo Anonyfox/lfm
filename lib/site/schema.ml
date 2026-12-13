@@ -65,6 +65,20 @@ let book =
              ]) );
     ]
 
+(* A spreadsheet (rewrite/spreadsheet.md 3): its editions, sheets and datasets live in
+   deliverables/spreadsheet/workbook.json; [sheets] maps an edition key, or [<key>-example], to its
+   Google Sheets master. *)
+let spreadsheet =
+  Object_k
+    [
+      ("sell", One_of [ "page"; "shops"; "bundle" ]);
+      ("path", String_k);
+      ("offer", String_k);
+      ("language", String_k);
+      ("version", String_k);
+      ("sheets", Map_of String_k);
+    ]
+
 (* The keys lfm itself reads by name, spelled once. *)
 module Key = struct
   let url = "url"
@@ -113,7 +127,7 @@ let spec =
         [
           ("printable", printable);
           ("book", book);
-          ("spreadsheet", Any);
+          ("spreadsheet", spreadsheet);
           ("document", Any);
           ("deck", Any);
           ("bundle", Any);

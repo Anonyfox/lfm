@@ -54,6 +54,22 @@ let round mode f places =
   else
     let places = max (-400) (min 400 places) in
     let d, e = shortest f in
+    (* A double whose shortest form needs more than 15 significant digits is the residue of
+       arithmetic (227.5 computed as 227.49999999999997): Excel, LibreOffice and Formualizer round
+       the 15 digits it shows. Found by the second opinion on a shop workbook (2026-12-13). *)
+    let d, e =
+      if String.length d <= 15 then (d, e)
+      else
+        let s = Printf.sprintf "%.14e" (Float.abs f) in
+        let i = String.index s 'e' in
+        let digits = String.concat "" (String.split_on_char '.' (String.sub s 0 i)) in
+        let last = ref (String.length digits - 1) in
+        while !last > 0 && digits.[!last] = '0' do
+          decr last
+        done;
+        ( String.sub digits 0 (!last + 1),
+          int_of_string (String.sub s (i + 1) (String.length s - i - 1)) + 1 )
+    in
     (* [k] digits stay: those down to the 10^-places place. *)
     let k = e + places in
     if k >= String.length d then f
@@ -98,6 +114,7 @@ let%test "rounding is decimal: half away from zero, up and down away from and to
   && round Half_away 0.4 0 = 0.
   && round Half_away 0.5 0 = 1.
   && round Half_away 0.004 1 = 0.
+  && round Half_away 227.49999999999997 0 = 228.
   && round Half_away 999.5 0 = 1000.
   && round Up 3.2 0 = 4.
   && round Up (-3.2) 0 = -4.
