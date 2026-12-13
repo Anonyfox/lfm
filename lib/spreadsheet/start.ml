@@ -33,47 +33,57 @@ let title i ed =
   | Some (_, _, t) -> t
   | None -> if i.name = "" then "Spreadsheet" else i.name
 
-(* "1. Settings: …" and "2) …": the numbered steps of a list. *)
+(* "1. Settings: …" and "2) …": a numbered step, its number and its text. *)
 let numbered s =
   let n = String.length s in
   let rec digits k = if k < n && s.[k] >= '0' && s.[k] <= '9' then digits (k + 1) else k in
   let d = digits 0 in
-  if d > 0 && d + 1 < n && (s.[d] = '.' || s.[d] = ')') && s.[d + 1] = ' ' then
-    Some (String.trim (String.sub s (d + 2) (n - d - 2)))
+  if d > 0 && d <= 3 && d + 1 < n && (s.[d] = '.' || s.[d] = ')') && s.[d + 1] = ' ' then
+    Some (int_of_string (String.sub s 0 d), String.trim (String.sub s (d + 2) (n - d - 2)))
   else None
 
-(* The guide sheet as HTML: lines before its first heading introduce; under a heading, numbered
-   lines are an ordered list and others a list. *)
+(* The guide sheet as HTML, wherever its lines stand: consecutive numbered lines are an ordered
+   list, and a plain line after a step belongs to that step. Other plain lines introduce before the
+   first heading and are a list under one. *)
 let steps ed =
   let b = Buffer.create 2048 in
-  let items = ref [] and heading = ref false in
-  let flush () =
-    let its = List.rev !items in
-    items := [];
-    if its <> [] then
-      if not !heading then List.iter (fun t -> Printf.bprintf b "<p>%s</p>" (esc t)) its
-      else
-        let all = List.for_all (fun t -> numbered t <> None) its in
-        let tag = if all then "ol" else "ul" in
-        Printf.bprintf b "<%s>%s</%s>" tag
-          (String.concat ""
-             (List.map
-                (fun t ->
-                  "<li>" ^ esc (if all then Option.value (numbered t) ~default:t else t) ^ "</li>")
-                its))
-          tag
+  let heading = ref false in
+  (* The open list: [`Ol last] after step [last], [`Ul] under a heading, or none. *)
+  let open_ = ref `None in
+  let close () =
+    (match !open_ with
+    | `Ol _ -> Buffer.add_string b "</li></ol>"
+    | `Ul -> Buffer.add_string b "</ul>"
+    | `None -> ());
+    open_ := `None
   in
   List.iter
     (fun (_, style, text) ->
       match style with
       | "title" -> ()
       | "heading" ->
-          flush ();
+          close ();
           heading := true;
           Printf.bprintf b "<h2>%s</h2>" (esc text)
-      | _ -> items := text :: !items)
+      | _ -> (
+          match (numbered text, !open_) with
+          | Some (n, t), `Ol last when n = last + 1 ->
+              Printf.bprintf b "</li><li>%s" (esc t);
+              open_ := `Ol n
+          | Some (n, t), _ ->
+              close ();
+              if n = 1 then Printf.bprintf b "<ol><li>%s" (esc t)
+              else Printf.bprintf b {|<ol start="%d"><li>%s|} n (esc t);
+              open_ := `Ol n
+          | None, `Ol _ -> Printf.bprintf b "<br>%s" (esc text)
+          | None, `Ul -> Printf.bprintf b "<li>%s</li>" (esc text)
+          | None, `None ->
+              if !heading then (
+                Printf.bprintf b "<ul><li>%s</li>" (esc text);
+                open_ := `Ul)
+              else Printf.bprintf b "<p>%s</p>" (esc text)))
     (lines ed);
-  flush ();
+  close ();
   Buffer.contents b
 
 let links i (e : W.edition) =
@@ -327,6 +337,30 @@ let%fixture with_lines lines =
     }
   in
   (w, List.map (fun e -> fst (L.make ~now:46000 w e)) w.editions)
+
+(* The Codex trial (2026-12-13) numbered its steps before any heading, each with a line after it;
+   they printed as loose paragraphs. *)
+let%test
+    "numbered lines are an ordered list wherever they stand, a plain line after a step part of it" =
+  let _, eds =
+    with_lines
+      [
+        "# Until Payday";
+        "1. Paydays: one row each.";
+        "Next is the next payday.";
+        "2. Bills: one row per debit.";
+        "## More";
+        "Filter by payday.";
+        "3. Check the counts.";
+      ]
+  in
+  let h = steps (List.hd eds) in
+  h
+  = "<ol><li>Paydays: one row each.<br>Next is the next payday.</li><li>Bills: one row per \
+     debit.</li></ol><h2>More</h2><ul><li>Filter by payday.</li></ul><ol start=\"3\"><li>Check the \
+     counts.</li></ol>"
+  && steps (List.hd (snd (with_lines [ "Intro."; "1. One."; "2. Two." ])))
+     = "<p>Intro.</p><ol><li>One.</li><li>Two.</li></ol>"
 
 let%fixture at_path path = Lfm_base.Diagnostic.file ~line:1 path
 
