@@ -31,6 +31,13 @@ type running = {
 
 val book :
   ?running:running ->
+  ?even:string * string ->
+  ?mirror:bool ->
+  ?columns:int ->
+  ?column_gap:float ->
+  ?footnotes:bool ->
+  ?floats:bool ->
+  ?line_numbers:int ->
   html:string ->
   base:string ->
   lang:string ->
@@ -57,7 +64,24 @@ val book :
     carry numbers; blank pages and the first page of a section with class [nonumber] (a title page)
     never do. Numbers count from the first page. The PDF is tagged and carries title, author and
     language. Calling it twice gives the same pages when the contents page keeps its length, so a
-    contents page can be filled from [starts] of a first call. *)
+    contents page can be filled from [starts] of a first call.
+
+    The paper's page (rewrite/paper.md 5), each part off unless asked for, every page still painted
+    through the same replay (tags, links, text):
+    - [running]'s text fills [{section}] with the last [h1] begun on the page or before it; [even]:
+      the header and footer of even pages; [mirror]: both at the outer edge.
+    - [columns] (1 or 2): the body at column width, [column_gap] points apart (default 18); elements
+      of class [span] (title block, abstract, wide figures) laid out at the full width and placed at
+      a page's top; the last page's columns balanced.
+    - [footnotes]: each [aside.footnote] leaves the flow and is set at the foot of the column
+      holding its first reference ([a.fnref] linking to it), under a short rule; a note longer than
+      the space left goes on at the next page's foot.
+    - [floats]: each [.float] leaves the flow and is placed, in order, at the top of a column (of
+      the page with [span]) on or after the page of its reference ([data-ref], the referencing
+      element's id; its own place in the source without one); one taller than the column stands
+      alone.
+    - [line_numbers]: every that many lines numbered in the margin (left of the left column, right
+      of the right one), as artifacts: a review copy. *)
 
 type input = {
   html : string;

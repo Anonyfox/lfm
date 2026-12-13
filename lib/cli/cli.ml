@@ -19,6 +19,7 @@ let run (p : Args.parsed) =
   | Agent action -> Cmd_agent.run ~json action p
   | Tools tool -> Cmd_tools.run ~json tool p
   | Book Next -> Cmd_book.run ~json p
+  | Paper Cite -> Cmd_paper.run ~json p
   | Version -> Cmd_version.run ~json p
 
 let dispatch argv =

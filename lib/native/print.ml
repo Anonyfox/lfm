@@ -13,7 +13,9 @@ type running = {
 }
 
 (* The PDF writer's book request (pdf.rs hands it to book.rs). *)
-let book ?running ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profile ~numbers () =
+let book ?running ?even ?(mirror = false) ?(columns = 1) ?(column_gap = 18.) ?(footnotes = false)
+    ?(floats = false) ?(line_numbers = 0) ~html ~base ~lang ~title ~author ~size:(w, h) ~margins
+    ~profile ~numbers () =
   let wr = Frame.writer ~size:(String.length html) () in
   let request =
     Frame.encode wr
@@ -39,6 +41,15 @@ let book ?running ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profil
                   ( "profile",
                     `String (match profile with `Screen -> "screen" | `Paperback -> "paperback") );
                   ("numbers", `Bool numbers);
+                  ( "layout",
+                    `Assoc
+                      [
+                        ("columns", `Int columns);
+                        ("column_gap", `Float column_gap);
+                        ("footnotes", `Bool footnotes);
+                        ("floats", `Bool floats);
+                        ("line_numbers", `Int line_numbers);
+                      ] );
                 ]
                @
                match running with
@@ -48,14 +59,20 @@ let book ?running ~html ~base ~lang ~title ~author ~size:(w, h) ~margins ~profil
                    [
                      ( "running",
                        `Assoc
-                         [
-                           ("header", `String r.header);
-                           ("footer", `String r.footer);
-                           ("size", `Float r.size);
-                           ("color", `List [ `Int r_; `Int g; `Int b ]);
-                           ("distance", `Float r.distance);
-                           ("bare_first", `Bool r.bare_first);
-                         ] );
+                         ([
+                            ("header", `String r.header);
+                            ("footer", `String r.footer);
+                            ("size", `Float r.size);
+                            ("color", `List [ `Int r_; `Int g; `Int b ]);
+                            ("distance", `Float r.distance);
+                            ("bare_first", `Bool r.bare_first);
+                            ("mirror", `Bool mirror);
+                          ]
+                         @
+                         match even with
+                         | None -> []
+                         | Some (h, f) -> [ ("header_even", `String h); ("footer_even", `String f) ]
+                         ) );
                    ]) );
          ])
   in
@@ -321,3 +338,41 @@ let%test "a 60 000-word book prints in a fraction of a second [budget 300ms: abo
   match bound (List.init 20 (fun k -> chapter (string_of_int k) 3000)) with
   | Ok b -> b.pages >= 180 && b.pages <= 260 && List.length b.starts = 20
   | Error _ -> false
+
+(* The paper's page (rewrite/paper.md 5): two columns under a title block across both, a footnote at
+   the foot of its reference's page, a figure floated to a page's top, numbered lines. *)
+let%test
+    "a two-column paper with a footnote and a float prints [budget 200ms: a short paper laid out \
+     twice]" =
+  let para k = Printf.sprintf "<p>%s.</p>" (prose (70 + (k * 17 mod 40)) k) in
+  let paras from = String.concat "" (List.init 11 (fun k -> para (from + k))) in
+  let html =
+    {|<!doctype html><html lang="en"><head><style>body{margin:0;font:10pt/1.35 serif} h1{font-size:16pt;margin:0 0 .5em} p{margin:0;text-indent:1em;text-align:justify} .float{margin:0} .fig{height:120px;background:#ccc}</style></head><body><section id="paper"><header class="span"><h1>A paper</h1><p>An abstract across both columns.</p></header>|}
+    ^ paras 0
+    ^ {|<p>As shown<a class="fnref" href="#n1">1</a> in <span id="r">the figure</span>.</p><figure class="float" data-ref="r"><div class="fig"></div><figcaption>A figure.</figcaption></figure>|}
+    ^ paras 11
+    ^ {|<aside class="footnote" id="n1"><p>1. A note at the foot.</p></aside></section></body></html>|}
+  in
+  let print () =
+    book ~columns:2 ~footnotes:true ~floats:true ~line_numbers:5
+      ~running:
+        {
+          header = "{section}";
+          footer = "{page}";
+          size = 8.;
+          color = (0, 0, 0);
+          distance = 30.;
+          bare_first = false;
+        }
+      ~even:("A paper", "{page}") ~mirror:true ~html ~base:(Sys.getcwd ()) ~lang:"en"
+      ~title:"A paper" ~author:"Fox" ~size:(612., 792.)
+      ~margins:{ top = 54.; bottom = 54.; inner = 54.; outer = 54. }
+      ~profile:`Screen ~numbers:false ()
+  in
+  match (print (), print ()) with
+  | Ok a, Ok b ->
+      String.starts_with ~prefix:"%PDF-" a.pdf
+      && a.pages >= 1 && a.pages <= 3
+      && a.starts = [ ("paper", 1) ]
+      && a.unlinked = [] && a.pdf = b.pdf
+  | _ -> false

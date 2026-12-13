@@ -30,6 +30,9 @@ extern byte *lfm_regex_scan(const byte *, size_t, size_t *);
 extern byte *lfm_predict_measure(const byte *, size_t, size_t *);
 extern byte *lfm_recalc_run(const byte *, size_t, size_t *);
 extern byte *lfm_xsd_check(const byte *, size_t, size_t *);
+extern byte *lfm_math_render(const byte *, size_t, size_t *);
+extern byte *lfm_bib_parse(const byte *, size_t, size_t *);
+extern byte *lfm_bib_format(const byte *, size_t, size_t *);
 extern byte *lfm_deflate_compress(const byte *, size_t, size_t *);
 extern byte *lfm_watch_start(const byte *, size_t, size_t *);
 extern byte *lfm_watch_next(const byte *, size_t, size_t *);
@@ -157,6 +160,9 @@ value lfm_native_predict_measure(value req) {
 
 value lfm_native_recalc_run(value req) { return call(req, lfm_recalc_run, lfm_rs_free); }
 value lfm_native_xsd_check(value req) { return call(req, lfm_xsd_check, lfm_rs_free); }
+value lfm_native_math_render(value req) { return call(req, lfm_math_render, lfm_rs_free); }
+value lfm_native_bib_parse(value req) { return call(req, lfm_bib_parse, lfm_rs_free); }
+value lfm_native_bib_format(value req) { return call(req, lfm_bib_format, lfm_rs_free); }
 value lfm_native_deflate_compress(value req) { return call(req, lfm_deflate_compress, lfm_rs_free); }
 
 value lfm_native_watch_start(value req) { return call(req, lfm_watch_start, lfm_rs_free); }

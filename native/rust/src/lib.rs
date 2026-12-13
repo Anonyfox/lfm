@@ -8,8 +8,10 @@ use std::ffi::c_char;
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod bib;
 mod critical;
 mod lantern;
+mod math;
 mod script;
 mod css;
 mod deflate;
@@ -103,6 +105,18 @@ pub extern "C" fn lfm_predict_measure(req: *const u8, len: usize, out_len: *mut 
 /// Recalculate .xlsx workbooks in memory with Formualizer, every formula cell's value (see `recalc.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_recalc_run(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, recalc::run) }
+
+/// Lay formulas out as SVG outlines with their MathML (see `math.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_math_render(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, math::render) }
+
+/// Read a BibTeX or CSL-JSON source into entries (see `bib.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_bib_parse(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, bib::parse) }
+
+/// Format citations and a bibliography in a CSL style (see `bib.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_bib_format(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, bib::format) }
 
 /// Validate Office parts against their schemas with libxml2 (see `xsd.rs`).
 #[unsafe(no_mangle)]

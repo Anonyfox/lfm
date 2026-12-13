@@ -22,6 +22,8 @@ module Regex = Regex
 module Predict = Predict
 module Recalc = Recalc
 module Xsd = Xsd
+module Math = Math
+module Bib = Bib
 module Deflate = Deflate
 module Watch = Watch
 module Files = Files
@@ -106,6 +108,9 @@ let%test "every engine answers a malformed request with an error frame, never a 
       predict_measure;
       recalc_run;
       xsd_check;
+      math_render;
+      bib_parse;
+      bib_format;
     ]
   in
   let answer engine req =

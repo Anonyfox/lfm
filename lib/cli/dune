@@ -13,6 +13,7 @@
   lfm_dev
   lfm_tools
   lfm_par
+  lfm_paper
   unix)
  (inline_tests
   (backend fennec_hunt_runner))

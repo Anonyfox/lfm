@@ -11,6 +11,7 @@ type agent = Attach | Detach | Status | Hook | Wait
 type skills = Print | Install
 type tool = Score | Critical | Slop | Read | Shot | Images | Icons | Inspect
 type book = Next
+type paper = Cite
 
 type verb =
   | Init
@@ -24,6 +25,7 @@ type verb =
   | Agent of agent
   | Tools of tool
   | Book of book
+  | Paper of paper
   | Version
 
 type action = {
@@ -109,6 +111,10 @@ let show =
   flag ~value:"NAME" "show"
     "what the plan and the ledger hold on one name, instead of the packet: its cast or canon entry \
      and the ledger rows that mention it"
+
+let dir =
+  flag ~value:"DIR" "dir"
+    "the page folder whose deliverables/paper takes the reference (default: here)"
 
 let shown_at =
   flag ~value:"PX" "width" "the width the image shows at, in CSS px: 1× and 2× variants"
@@ -217,6 +223,31 @@ let commands =
               [ "lfm book next"; "lfm book next shop/ --chapter 7"; "lfm book next --show Marie" ];
         ]
       ~doc:"The book's plan lives in deliverables/book/concept.md; lfm compile checks it all."
+      None;
+    cmd "paper" ~summary:"Fetch a paper's reference from its registry and write its entry"
+      ~actions:
+        [
+          act "cite" "fetch a work by DOI or arXiv id; write its BibTeX entry and record"
+            (Paper Cite)
+            ~args:
+              [
+                pos ~optional:false "id" "a DOI, an arXiv id, or their doi.org or arxiv.org address";
+              ]
+            ~flags:[ dir ]
+            ~help:
+              "Fetches the work's record from Crossref (a DOI), arXiv (an arXiv id) or OpenAlex, \
+               appends its BibTeX entry to deliverables/paper/references.bib under a key it \
+               prints, and its record to references.lock. Cite the work as [@key]. A work cited \
+               before keeps its key; a retracted work is not written. This is the only command \
+               that goes online for a paper: compile checks every entry against the lock."
+            ~examples:
+              [
+                "lfm paper cite 10.1038/nature14539";
+                "lfm paper cite arXiv:1706.03762";
+                "lfm paper cite https://doi.org/10.1126/science.aaa8415 --dir shop/";
+              ];
+        ]
+      ~doc:"The paper's plan lives in deliverables/paper/concept.md; lfm compile checks it all."
       None;
     cmd "tools"
       ~summary:

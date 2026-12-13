@@ -22,6 +22,9 @@ type tool = Score | Critical | Slop | Read | Shot | Images | Icons | Inspect
 
 type book = Next
 
+(** What [lfm paper] does: fetch a reference. *)
+type paper = Cite
+
 (** What a command line asks for: the command, and its action where it has some. Dispatch matches on
     it, so every command and action has its handler by construction. *)
 type verb =
@@ -36,6 +39,7 @@ type verb =
   | Agent of agent
   | Tools of tool
   | Book of book
+  | Paper of paper
   | Version
 
 type action = {
@@ -94,6 +98,7 @@ val max_score : flag
 val kind : flag
 val chapter : flag
 val show : flag
+val dir : flag
 val shown_at : flag
 val sizes : flag
 val name : flag

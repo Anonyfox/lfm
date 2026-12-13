@@ -1,0 +1,23 @@
+; The paper deliverable (rewrite/paper.md): a scientific paper or research whitepaper from one
+; Markdown file, its references verified against registry records that lfm paper cite fetched.
+
+(library
+ (name lfm_paper)
+ (libraries
+  lfm_base
+  lfm_lang
+  lfm_research
+  lfm_concept
+  lfm_office
+  lfm_native
+  lfm_net
+  eio
+  eio_main
+  unix
+  fennec_hunt_prop)
+ (inline_tests
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files_rec testdata/**)))
+ (preprocess
+  (pps fennec_hunt_ppx)))

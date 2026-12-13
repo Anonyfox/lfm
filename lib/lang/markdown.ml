@@ -3092,6 +3092,1097 @@ module Book = struct
     }
 end
 
+(* ── The paper profile ── *)
+
+module Paper = struct
+  type ref_kind = Fig | Tbl | Eq | Sec
+  type cite = { key : string; prefix : string; locator : string; suppress : bool }
+
+  type inline =
+    | Text of string
+    | Emph of inline list
+    | Strong of inline list
+    | Code of string
+    | Link of { target : string; text : inline list }
+    | Math of { tex : string; display : bool; line : int }
+    | Cite of { items : cite list; narrative : bool; line : int }
+    | Ref of { refs : (ref_kind * string) list; line : int }
+    | Note of { label : string; line : int }
+
+  type attr = { id : string option; unnumbered : bool; pairs : (string * string) list }
+  type ptable = { align : align option list; head : inline list list; rows : inline list list list }
+
+  type kind =
+    | Heading of { level : int; text : inline list; id : string option; numbered : bool }
+    | Para of inline list
+    | Equation of { tex : string; id : string option }
+    | Figure of {
+        src : string;
+        caption : inline list;
+        id : string option;
+        pairs : (string * string) list;
+      }
+    | Chart of { spec : string; spec_line : int; caption : inline list; id : string option }
+    | Table of { table : ptable; caption : inline list; id : string option }
+    | Listing of { info : string; text : string }
+    | List of { ordered : bool; items : block list list }
+    | Quote of block list
+    | Footnote of { label : string; text : inline list }
+
+  and block = { kind : kind; line : int }
+
+  type value = Scalar of string | Items of item list
+  and item = Plain of string * int | Fields of field list * int
+  and field = { key : string; value : value; line : int }
+
+  type t = { front : field list; blocks : block list; problems : problem list }
+
+  let ref_kind label =
+    let pre p = String.starts_with ~prefix:p label && String.length label > String.length p in
+    if pre "fig:" then Some Fig
+    else if pre "tbl:" then Some Tbl
+    else if pre "eq:" then Some Eq
+    else if pre "sec:" then Some Sec
+    else None
+
+  (* ── Front matter: key: value, block scalars, flow and block lists, lists of maps ── *)
+
+  let indent s =
+    let n = String.length s in
+    let i = ref 0 in
+    while !i < n && s.[!i] = ' ' do
+      incr i
+    done;
+    !i
+
+  let unquote v =
+    let v = String.trim v in
+    let n = String.length v in
+    if n >= 2 && ((v.[0] = '"' && v.[n - 1] = '"') || (v.[0] = '\'' && v.[n - 1] = '\'')) then
+      String.sub v 1 (n - 2)
+    else v
+
+  (* [key: value] as a key of letters, digits, hyphens and underscores, lowercased. *)
+  let key_value s =
+    let s = String.trim s in
+    let n = String.length s in
+    let k = ref 0 in
+    while
+      !k < n
+      && match s.[!k] with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' -> true | _ -> false
+    do
+      incr k
+    done;
+    if !k > 0 && !k < n && s.[!k] = ':' && (!k + 1 = n || s.[!k + 1] = ' ') then
+      Some
+        ( String.lowercase_ascii (String.sub s 0 !k),
+          String.trim (String.sub s (!k + 1) (n - !k - 1)) )
+    else None
+
+  let flow v =
+    let n = String.length v in
+    if n >= 2 && v.[0] = '[' && v.[n - 1] = ']' then
+      Some
+        (String.split_on_char ',' (String.sub v 1 (n - 2))
+        |> List.map unquote
+        |> List.filter (( <> ) ""))
+    else None
+
+  let front_matter (ls : string array) =
+    let n = Array.length ls in
+    let problems = ref [] in
+    let add line message hint = problems := ({ line; message; hint } : problem) :: !problems in
+    if n = 0 || go_trim ls.(0) <> "---" then ([], 0, [])
+    else
+      let rec close i =
+        if i >= n then -1
+        else
+          let t = go_trim ls.(i) in
+          if t = "---" || t = "..." then i else close (i + 1)
+      in
+      let e = close 1 in
+      let stop = if e < 0 then n else e in
+      if e < 0 then
+        add 1 "The front matter has no closing ---."
+          "End the front matter with a line of three hyphens.";
+      let skip i =
+        i < stop && (go_trim ls.(i) = "" || String.starts_with ~prefix:"#" (go_trim ls.(i)))
+      in
+      let rec next i = if skip i then next (i + 1) else i in
+      (* A block scalar after [key: |] or [key: >]: the lines indented deeper than [base]. *)
+      let block_scalar i base folded =
+        let rec go j acc =
+          if j < stop && (go_trim ls.(j) = "" || indent ls.(j) > base) then
+            go (j + 1) (String.trim ls.(j) :: acc)
+          else (j, List.rev acc)
+        in
+        let j, parts = go i [] in
+        let rec trim_end = function "" :: r -> trim_end r | l -> l in
+        let parts = List.rev (trim_end (List.rev parts)) in
+        let text =
+          if folded then
+            String.concat ""
+              (List.mapi
+                 (fun k p ->
+                   if p = "" then "\n\n"
+                   else if k = 0 || List.nth parts (k - 1) = "" then p
+                   else " " ^ p)
+                 parts)
+          else String.concat "\n" parts
+        in
+        (j, text)
+      in
+      (* The fields of one map whose keys sit at indentation [ind], from line [i]. *)
+      let rec fields i ind =
+        let i = next i in
+        if i >= stop then (i, [])
+        else
+          let l = ls.(i) in
+          let d = indent l in
+          if d <> ind || String.starts_with ~prefix:"- " (String.trim l) then (i, [])
+          else
+            match key_value l with
+            | None ->
+                add (i + 1)
+                  (Printf.sprintf "Front matter line %s is not key: value."
+                     (go_quote (String.trim l)))
+                  "Write each setting as key: value; list items start with \"- \".";
+                fields (i + 1) ind
+            | Some (key, v) ->
+                let j, value = value (i + 1) d v in
+                let k, rest = fields j ind in
+                (k, { key; value; line = i + 1 } :: rest)
+      and value i d v =
+        match v with
+        | "|" | "|-" | ">" | ">-" ->
+            let j, text = block_scalar i d (v.[0] = '>') in
+            (j, Scalar text)
+        | "" ->
+            let j = next i in
+            if
+              j < stop
+              && indent ls.(j) >= d
+              && String.starts_with ~prefix:"- " (String.trim ls.(j) ^ " ")
+            then
+              let ind = indent ls.(j) in
+              let k, its = items j ind in
+              (k, Items its)
+            else (i, Scalar "")
+        | v -> (
+            match flow v with
+            | Some l -> (i, Items (List.map (fun s -> Plain (s, i)) l))
+            | None -> (i, Scalar (unquote v)))
+      and items i ind =
+        let i = next i in
+        if i >= stop || indent ls.(i) <> ind then (i, [])
+        else
+          let t = String.trim ls.(i) in
+          if not (t = "-" || String.starts_with ~prefix:"- " t) then (i, [])
+          else
+            let rest = String.trim (String.sub t 1 (String.length t - 1)) in
+            let line = i + 1 in
+            let j, it =
+              match key_value rest with
+              | Some _ ->
+                  (* The map's first key follows the dash; the others align with it. *)
+                  let after_dash =
+                    let l = ls.(i) in
+                    let k = ref (ind + 1) in
+                    while !k < String.length l && l.[!k] = ' ' do
+                      incr k
+                    done;
+                    !k
+                  in
+                  let key, v = Option.get (key_value rest) in
+                  let j, value = value (i + 1) after_dash v in
+                  let k, more = fields j after_dash in
+                  (k, Fields ({ key; value; line } :: more, line))
+              | None -> (i + 1, Plain (unquote rest, line))
+            in
+            let k, more = items j ind in
+            (k, it :: more)
+      in
+      let rec top i acc =
+        let i = next i in
+        if i >= stop then List.rev acc
+        else
+          let l = ls.(i) in
+          if indent l > 0 then begin
+            add (i + 1)
+              (Printf.sprintf "Front matter line %s is indented under no key."
+                 (go_quote (String.trim l)))
+              "Indent only the lines that belong to the key above: list items and their fields.";
+            top (i + 1) acc
+          end
+          else
+            match key_value l with
+            | None ->
+                add (i + 1)
+                  (Printf.sprintf "Front matter line %s is not key: value." (go_quote l))
+                  "Write each setting as key: value; list items start with \"- \".";
+                top (i + 1) acc
+            | Some (key, v) ->
+                let j, value = value (i + 1) 0 v in
+                let acc = List.filter (fun (f : field) -> f.key <> key) acc in
+                top (max j (i + 1)) ({ key; value; line = i + 1 } :: acc)
+      in
+      let fs = top 1 [] in
+      (fs, (if e < 0 then n else e + 1), List.rev !problems)
+
+  let field key fs = List.find_opt (fun (f : field) -> f.key = key) fs
+  let text = function Scalar s -> s | Items _ -> ""
+
+  (* ── Attributes: {#id}, {-}, {.unnumbered}, {key=value} ── *)
+
+  let attr_of s =
+    let toks = List.filter (( <> ) "") (String.split_on_char ' ' s) in
+    let ok = ref true in
+    let a =
+      List.fold_left
+        (fun a t ->
+          if t = "-" || t = ".unnumbered" then { a with unnumbered = true }
+          else if String.length t > 1 && t.[0] = '#' then
+            { a with id = Some (String.sub t 1 (String.length t - 1)) }
+          else if String.length t > 1 && t.[0] = '.' then a
+          else
+            match String.index_opt t '=' with
+            | Some k when k > 0 ->
+                {
+                  a with
+                  pairs =
+                    a.pairs
+                    @ [
+                        (String.sub t 0 k, unquote (String.sub t (k + 1) (String.length t - k - 1)));
+                      ];
+                }
+            | _ ->
+                ok := false;
+                a)
+        { id = None; unnumbered = false; pairs = [] }
+        toks
+    in
+    if !ok && toks <> [] then Some a else None
+
+  (* A trailing attribute block: the text before it and the attributes. *)
+  let trailing_attr s =
+    let t = rtrim s in
+    let n = String.length t in
+    if n >= 3 && t.[n - 1] = '}' then
+      match String.rindex_opt t '{' with
+      | Some k when not (String.contains (String.sub t k (n - k)) '\n') -> (
+          match attr_of (String.sub t (k + 1) (n - k - 2)) with
+          | Some a -> Some (rtrim (String.sub t 0 k), a)
+          | None -> None)
+      | _ -> None
+    else None
+
+  (* ── Inline: citations, cross-references, math and notes ahead of the Markdown ── *)
+
+  let sentinel = "\u{FDD0}"
+  let key_char c = ascii_alnum c || c = '_'
+
+  (* A citation key from [k]: letters, digits and underscores, with single : . / - + inside. *)
+  let key_end s k =
+    let n = String.length s in
+    if k >= n || not (key_char s.[k]) then k
+    else
+      let j = ref (k + 1) in
+      let continue = ref true in
+      while !continue do
+        if !j < n && key_char s.[!j] then incr j
+        else if
+          !j + 1 < n
+          && (match s.[!j] with ':' | '.' | '/' | '-' | '+' -> true | _ -> false)
+          && key_char s.[!j + 1]
+        then j := !j + 2
+        else continue := false
+      done;
+      !j
+
+  (* One part of a bracketed group: [prefix @key, locator] or [-@key]. *)
+  let cite_part part =
+    let part = String.trim part in
+    let n = String.length part in
+    let rec at i =
+      match String.index_from_opt part i '@' with
+      | None -> None
+      | Some p ->
+          if p = 0 || not (key_char part.[p - 1] || part.[p - 1] = '@') then Some p else at (p + 1)
+    in
+    if n = 0 then None
+    else
+      match at 0 with
+      | None -> None
+      | Some p ->
+          let e = key_end part (p + 1) in
+          if e = p + 1 then None
+          else
+            let suppress = p > 0 && part.[p - 1] = '-' in
+            let prefix = String.trim (String.sub part 0 (if suppress then p - 1 else p)) in
+            let rest = String.trim (String.sub part e (n - e)) in
+            let rest =
+              if rest <> "" && rest.[0] = ',' then
+                String.trim (String.sub rest 1 (String.length rest - 1))
+              else rest
+            in
+            Some { key = String.sub part (p + 1) (e - p - 1); prefix; locator = rest; suppress }
+
+  (* The paragraph's text with every paper construct replaced by a sentinel, and the constructs.
+     [line_of] maps an offset, asked in increasing order, to its line. *)
+  let protect ~add s line_of =
+    let s =
+      if Text.contains s sentinel then Text.replace_all s ~sub:sentinel ~by:"\u{FFFD}" else s
+    in
+    let n = String.length s in
+    let b = Buffer.create (n + 16) in
+    let found = ref [] and count = ref 0 in
+    let emit orig v =
+      if !count >= 6400 then Buffer.add_string b orig
+      else begin
+        Buffer.add_string b sentinel;
+        Buffer.add_utf_8_uchar b (Uchar.of_int (0xE000 + !count));
+        found := (v, orig) :: !found;
+        incr count
+      end
+    in
+    (* The closing $ of inline math at or after each offset: not after a space or a backslash,
+       not before a digit. *)
+    let closer = Array.make (n + 1) (-1) in
+    for j = n - 1 downto 0 do
+      closer.(j) <-
+        (if s.[j] = '`' then -1 (* math never runs into a code span *)
+         else if
+           s.[j] = '$'
+           && j > 0
+           && (not (ascii_space s.[j - 1]))
+           && s.[j - 1] <> '\\'
+           && s.[j - 1] <> '$'
+           && not (j + 1 < n && (ascii_digit s.[j + 1] || s.[j + 1] = '$'))
+         then j
+         else closer.(j + 1))
+    done;
+    let no_more_display = ref false in
+    let i = ref 0 in
+    while !i < n do
+      let c = s.[!i] in
+      match c with
+      | '\\' ->
+          Buffer.add_char b c;
+          if !i + 1 < n then Buffer.add_char b s.[!i + 1];
+          i := !i + 2
+      | '`' ->
+          let j = ref !i in
+          while !j < n && s.[!j] = '`' do
+            incr j
+          done;
+          let len = !j - !i in
+          (* The next run of exactly [len] backticks closes the span. *)
+          let rec close k =
+            match String.index_from_opt s k '`' with
+            | None -> None
+            | Some a ->
+                let e = ref a in
+                while !e < n && s.[!e] = '`' do
+                  incr e
+                done;
+                if !e - a = len then Some !e else close !e
+          in
+          let e = match close !j with Some e -> e | None -> !j in
+          Buffer.add_substring b s !i (e - !i);
+          i := e
+      | '<' ->
+          let j = ref (!i + 1) in
+          while !j < n && s.[!j] <> '>' && s.[!j] <> '<' && not (ascii_space s.[!j]) do
+            incr j
+          done;
+          if !j < n && s.[!j] = '>' && !j > !i + 1 then begin
+            Buffer.add_substring b s !i (!j + 1 - !i);
+            i := !j + 1
+          end
+          else (
+            Buffer.add_char b c;
+            incr i)
+      | ']' when !i + 1 < n && s.[!i + 1] = '(' ->
+          (* A link's destination is no place for citations. *)
+          let j = ref (!i + 2) and depth = ref 1 in
+          while !j < n && !depth > 0 do
+            (match s.[!j] with '(' -> incr depth | ')' -> decr depth | _ -> ());
+            incr j
+          done;
+          Buffer.add_substring b s !i (!j - !i);
+          i := !j
+      | '$' ->
+          let display = !i + 1 < n && s.[!i + 1] = '$' in
+          if display then begin
+            let close = if !no_more_display then None else Text.find ~from:(!i + 2) s "$$" in
+            match close with
+            | Some e when e > !i + 2 ->
+                let line = line_of !i in
+                let tex = String.trim (String.sub s (!i + 2) (e - !i - 2)) in
+                emit (String.sub s !i (e + 2 - !i)) (Math { tex; display = true; line });
+                i := e + 2
+            | _ ->
+                if close = None then no_more_display := true;
+                Buffer.add_string b "$$";
+                i := !i + 2
+          end
+          else if !i + 1 < n && not (ascii_space s.[!i + 1]) then begin
+            let e = closer.(!i + 1) in
+            if e > !i + 1 then begin
+              let line = line_of !i in
+              emit
+                (String.sub s !i (e + 1 - !i))
+                (Math { tex = String.sub s (!i + 1) (e - !i - 1); display = false; line });
+              i := e + 1
+            end
+            else (
+              Buffer.add_char b c;
+              incr i)
+          end
+          else (
+            Buffer.add_char b c;
+            incr i)
+      | '[' when !i + 1 < n && s.[!i + 1] = '^' -> (
+          match note_label s (!i + 2) with
+          | Some e ->
+              let line = line_of !i in
+              emit
+                (String.sub s !i (e + 1 - !i))
+                (Note { label = String.sub s (!i + 2) (e - !i - 2); line });
+              i := e + 1
+          | None ->
+              Buffer.add_char b c;
+              incr i)
+      | '[' -> (
+          let j = ref (!i + 1) in
+          while !j < n && s.[!j] <> ']' && s.[!j] <> '[' do
+            incr j
+          done;
+          let group =
+            if
+              !j < n
+              && s.[!j] = ']'
+              && not (!j + 1 < n && (s.[!j + 1] = '(' || s.[!j + 1] = '[' || s.[!j + 1] = ':'))
+            then
+              let inner = String.sub s (!i + 1) (!j - !i - 1) in
+              if not (String.contains inner '@') then None
+              else
+                let parts = List.map cite_part (String.split_on_char ';' inner) in
+                if List.for_all Option.is_some parts then Some (List.map Option.get parts) else None
+            else None
+          in
+          match group with
+          | None ->
+              Buffer.add_char b c;
+              incr i
+          | Some items ->
+              let line = line_of !i in
+              let orig = String.sub s !i (!j + 1 - !i) in
+              let refs, cites = List.partition (fun (ct : cite) -> ref_kind ct.key <> None) items in
+              if cites = [] then
+                emit orig
+                  (Ref
+                     {
+                       refs =
+                         List.map (fun (ct : cite) -> (Option.get (ref_kind ct.key), ct.key)) refs;
+                       line;
+                     })
+              else begin
+                if refs <> [] then
+                  add line "A bracket mixes citations and cross-references."
+                    "Cite sources as [@key; @other] and refer to figures, tables, equations and \
+                     sections outside the brackets, as @fig:id.";
+                emit orig (Cite { items = cites; narrative = false; line })
+              end;
+              i := !j + 1)
+      | '@'
+        when (!i = 0
+             || not
+                  (key_char s.[!i - 1]
+                  || match s.[!i - 1] with '@' | '.' | '/' | ':' | '-' | '\\' -> true | _ -> false)
+             )
+             && key_end s (!i + 1) > !i + 1 -> (
+          let e = key_end s (!i + 1) in
+          let key = String.sub s (!i + 1) (e - !i - 1) in
+          let line = line_of !i in
+          match ref_kind key with
+          | Some k ->
+              emit (String.sub s !i (e - !i)) (Ref { refs = [ (k, key) ]; line });
+              i := e
+          | None ->
+              (* @key [p. 12]: a locator in brackets right after. *)
+              let loc =
+                if e + 1 < n && s.[e] = ' ' && s.[e + 1] = '[' then (
+                  let k = ref (e + 2) in
+                  while !k < n && not (List.mem s.[!k] [ ']'; '['; '@'; '\n' ]) do
+                    incr k
+                  done;
+                  if !k < n && s.[!k] = ']' && not (!k + 1 < n && s.[!k + 1] = '(') then
+                    Some (String.trim (String.sub s (e + 2) (!k - e - 2)), !k + 1)
+                  else None)
+                else None
+              in
+              let locator, stop = match loc with Some (l, st) -> (l, st) | None -> ("", e) in
+              emit
+                (String.sub s !i (stop - !i))
+                (Cite
+                   {
+                     items = [ { key; prefix = ""; locator; suppress = false } ];
+                     narrative = true;
+                     line;
+                   });
+              i := stop)
+      | c ->
+          Buffer.add_char b c;
+          incr i
+    done;
+    (Buffer.contents b, Array.of_list (List.rev !found))
+
+  (* A sentinel at [i]: its construct's index. *)
+  let sentinel_at s i found =
+    if Text.at s i sentinel && i + 3 < String.length s then
+      let cp, len = Utf8.decode s (i + 3) in
+      let k = cp - 0xE000 in
+      if k >= 0 && k < Array.length found then Some (k, 3 + len) else None
+    else None
+
+  (* Text with its sentinels back to the source they replaced. *)
+  let restore found s =
+    if not (Text.contains s sentinel) then s
+    else
+      let b = Buffer.create (String.length s) in
+      let n = String.length s in
+      let rec go i =
+        if i < n then
+          match sentinel_at s i found with
+          | Some (k, len) ->
+              Buffer.add_string b (snd found.(k));
+              go (i + len)
+          | None ->
+              Buffer.add_char b s.[i];
+              go (i + 1)
+      in
+      go 0;
+      Buffer.contents b
+
+  let rec merge = function
+    | Text a :: Text b :: rest -> merge (Text (a ^ b) :: rest)
+    | x :: rest -> x :: merge rest
+    | [] -> []
+
+  let rec tidy l =
+    merge l
+    |> List.filter_map (function
+      | Text "" -> None
+      | Text t -> Some (Text (tie t))
+      | Emph l -> Some (Emph (tidy l))
+      | Strong l -> Some (Strong (tidy l))
+      | Link { target; text } -> Some (Link { target; text = tidy text })
+      | x -> Some x)
+
+  type pcx = { icx : ictx; padd : int -> string -> string -> unit }
+
+  (* Parsed inline nodes as the paper's inlines; [line] is the block's. *)
+  let rec convert_nodes p found line nd =
+    let out = ref [] in
+    let push x = out := x :: !out in
+    let split t =
+      let n = String.length t in
+      let b = Buffer.create n in
+      let flush () =
+        if Buffer.length b > 0 then begin
+          push (Text (Buffer.contents b));
+          Buffer.clear b
+        end
+      in
+      let rec go i =
+        if i < n then
+          match sentinel_at t i found with
+          | Some (k, len) ->
+              flush ();
+              push (fst found.(k));
+              go (i + len)
+          | None ->
+              Buffer.add_char b t.[i];
+              go (i + 1)
+      in
+      go 0;
+      flush ()
+    in
+    iter_children
+      (fun c ->
+        match c.ik with
+        | Txt t | Typo t | Raw_html t -> split t
+        | Brk -> push (Text " ")
+        | Code t -> push (Code (restore found t))
+        | Emph lv ->
+            let inner = convert_nodes p found line c in
+            push (if lv >= 2 then Strong inner else Emph inner)
+        | Lnk d -> push (Link { target = restore found d; text = convert_nodes p found line c })
+        | Auto (u, l) -> push (Link { target = u; text = [ Text l ] })
+        | Img _ ->
+            p.padd line "An image stands inside a paragraph."
+              "Put each figure in a paragraph of its own: ![Caption.](images/x.png){#fig:id}."
+        | Fnref id -> push (Note { label = id; line })
+        | Check _ | Root -> ())
+      nd;
+    List.rev !out
+
+  (* One text's inlines: [lines] gives the line of each of its source lines, in order. *)
+  let inlines p text (lines : int array) =
+    let line = if Array.length lines > 0 then lines.(0) else 1 in
+    let pos = ref 0 and k = ref 0 in
+    let line_of off =
+      while !pos < off && !pos < String.length text do
+        if text.[!pos] = '\n' then incr k;
+        incr pos
+      done;
+      if !k < Array.length lines then lines.(!k) else line
+    in
+    let s, found = protect ~add:p.padd text line_of in
+    let root = parse_inlines p.icx s in
+    (root, found, line)
+
+  let inline_list p text lines =
+    let root, found, line = inlines p text lines in
+    tidy (convert_nodes p found line root)
+
+  (* ── Blocks ── *)
+
+  (* A caption line: [: Caption. {#tbl:id}]. *)
+  let caption_line l =
+    let t = go_trim l in
+    if t = ":" || String.starts_with ~prefix:": " t then
+      Some (String.trim (String.sub t 1 (String.length t - 1)))
+    else None
+
+  type piece = B of block | Cap of inline list * attr option * int
+
+  let caption p text line =
+    match trailing_attr text with
+    | Some (t, a) -> (inline_list p t [| line |], Some a)
+    | None -> (inline_list p text [| line |], None)
+
+  let table_of p (line, align, head, rows) =
+    let cell l c = if c = "" then [] else inline_list p c [| l |] in
+    let head = List.map (cell line) head in
+    let rows = List.mapi (fun k r -> List.map (cell (line + 2 + k)) r) rows in
+    { align; head; rows }
+
+  let rec blocks_of p found_defs (kids : bn list) : piece list =
+    List.concat_map
+      (fun k ->
+        match k.bk with
+        | Heading_b (lv, raw) -> [ B (heading p k.bline lv raw) ]
+        | Setext lv -> [ B (heading p k.bline lv (join_lines (List.rev k.blines))) ]
+        | Para_b when k.blines = [] -> []
+        | Para_b -> para p (List.rev k.blines)
+        | Hr _ ->
+            p.padd k.bline "A rule does not belong in a paper."
+              "Start a new section with a # heading, or leave the line out.";
+            []
+        | Footdef (label, text) ->
+            found_defs := (label, k.bline) :: !found_defs;
+            [
+              B
+                {
+                  kind = Footnote { label; text = inline_list p text [| k.bline |] };
+                  line = k.bline;
+                };
+            ]
+        | Quote ->
+            [
+              B
+                {
+                  kind = Quote (flatten p (blocks_of p found_defs (List.rev k.kids)));
+                  line = k.bline;
+                };
+            ]
+        | Lst { ordered; _ } ->
+            let items =
+              List.map
+                (fun it -> flatten p (blocks_of p found_defs (List.rev it.kids)))
+                (List.rev k.kids)
+            in
+            [ B { kind = List { ordered; items }; line = k.bline } ]
+        | Fence _ | Icode | Html_b _ ->
+            [
+              B
+                {
+                  kind =
+                    Listing { info = ""; text = String.concat "\n" (List.rev_map fst k.blines) };
+                  line = k.bline;
+                };
+            ]
+        | Doc | Item _ -> blocks_of p found_defs (List.rev k.kids))
+      kids
+
+  and heading p line lv raw =
+    let raw, a = match trailing_attr raw with Some (t, a) -> (t, Some a) | None -> (raw, None) in
+    if lv > 3 then
+      p.padd line
+        (Printf.sprintf "Heading level %d is too deep." lv)
+        "Use #, ## and ### for sections, subsections and subsubsections.";
+    let id = Option.bind a (fun a -> a.id) in
+    (match id with
+    | Some i when ref_kind i <> Some Sec && i <> "appendix" ->
+        p.padd line
+          (Printf.sprintf "Section label %s does not start with sec:." (go_quote i))
+          "Label sections {#sec:name}, so @sec:name refers to them."
+    | _ -> ());
+    {
+      kind =
+        Heading
+          {
+            level = lv;
+            text = inline_list p raw [| line |];
+            id;
+            numbered = not (Option.fold ~none:false ~some:(fun a -> a.unnumbered) a);
+          };
+      line;
+    }
+
+  and para p (ls : (string * int) list) =
+    let lines_of ls = Array.of_list (List.map snd ls) in
+    let plain ls =
+      match ls with
+      | [] -> []
+      | (_, line) :: _ -> (
+          let text = join_lines ls in
+          (* A figure: an image alone, with its attributes after it. *)
+          let figure =
+            match trailing_attr text with
+            | Some (t, a) when String.starts_with ~prefix:"![" (String.trim t) -> Some (t, Some a)
+            | _ when String.starts_with ~prefix:"![" (String.trim text) -> Some (text, None)
+            | _ -> None
+          in
+          let as_para () = [ B { kind = Para (inline_list p text (lines_of ls)); line } ] in
+          match figure with
+          | None -> (
+              match ls with
+              | [ (l, _) ] when caption_line l <> None ->
+                  let c, a = caption p (Option.get (caption_line l)) line in
+                  [ Cap (c, a, line) ]
+              | _ -> as_para ())
+          | Some (t, a) -> (
+              let root, found, _ = inlines p t (lines_of ls) in
+              match root.first with
+              | Some ({ ik = Img (src, _); _ } as img) when img.next = None ->
+                  let caption = tidy (convert_nodes p found line img) in
+                  [
+                    B
+                      {
+                        kind =
+                          Figure
+                            {
+                              src = restore found src;
+                              caption;
+                              id = Option.bind a (fun a -> a.id);
+                              pairs = Option.fold ~none:[] ~some:(fun a -> a.pairs) a;
+                            };
+                        line;
+                      };
+                  ]
+              | _ -> as_para ()))
+    in
+    (* A caption line leading or closing a table goes with it. *)
+    let first_cap, rest =
+      match ls with
+      | (l, line) :: rest when rest <> [] && caption_line l <> None -> (Some (l, line), rest)
+      | _ -> (None, ls)
+    in
+    let rest, last_cap =
+      match List.rev rest with
+      | (l, line) :: before when before <> [] && caption_line l <> None ->
+          (List.rev before, Some (l, line))
+      | _ -> (rest, None)
+    in
+    match split_table rest with
+    | _, None -> plain ls
+    | pre, Some t ->
+        let cap =
+          match (first_cap, last_cap) with Some c, _ | None, Some c -> Some c | None, None -> None
+        in
+        let before = plain pre in
+        let table = table_of p t in
+        let tline = (fun (l, _, _, _) -> l) t in
+        let caption, id =
+          match cap with
+          | Some (l, line) ->
+              let c, a = caption p (Option.get (caption_line l)) line in
+              (c, Option.bind a (fun a -> a.id))
+          | None -> ([], None)
+        in
+        before @ [ B { kind = Table { table; caption; id }; line = tline } ]
+
+  (* Caption lines of their own join the table before or after them. *)
+  and flatten p pieces =
+    let rec go acc = function
+      | [] -> List.rev acc
+      | Cap (c, a, line) :: rest -> (
+          let id = Option.bind a (fun a -> a.id) in
+          match (acc, rest) with
+          | { kind = Table ({ caption = []; _ } as t); line = tl } :: acc', _ ->
+              go ({ kind = Table { t with caption = c; id }; line = tl } :: acc') rest
+          | _, B { kind = Table ({ caption = []; _ } as t); line = tl } :: rest' ->
+              go ({ kind = Table { t with caption = c; id }; line = tl } :: acc) rest'
+          | _ ->
+              p.padd line "A caption line stands under no table."
+                "Put the caption line : Caption. {#tbl:id} right above or below its table.";
+              go acc rest)
+      | B b :: rest -> go (b :: acc) rest
+    in
+    go [] pieces
+
+  (* ── Lines the block parser never sees: display math and fenced blocks ── *)
+
+  type segment = Md of int * int  (** lines from a up to b *) | Out of block
+
+  let segments ~add (ls : string array) first =
+    let n = Array.length ls in
+    let out = ref [] and from = ref 0 in
+    let line k = first + k in
+    let push_md a b = if a < b then out := Md (a, b) :: !out in
+    let i = ref 0 in
+    let lead l =
+      let d = indent l in
+      if d <= 3 then Some d else None
+    in
+    while !i < n do
+      let l = ls.(!i) in
+      match lead l with
+      | None -> incr i
+      | Some d -> (
+          let t = String.sub l d (String.length l - d) in
+          match fence_open t 0 with
+          | Some (fc, flen) ->
+              let info = go_trim (String.sub t flen (String.length t - flen)) in
+              let j = ref (!i + 1) in
+              while
+                !j < n
+                && not
+                     (match lead ls.(!j) with
+                     | Some d' -> closing_fence ls.(!j) d' fc flen
+                     | None -> false)
+              do
+                incr j
+              done;
+              push_md !from !i;
+              let body =
+                String.concat "\n" (Array.to_list (Array.sub ls (!i + 1) (min !j n - !i - 1)))
+              in
+              let word =
+                match String.index_opt info ' ' with Some k -> String.sub info 0 k | None -> info
+              in
+              let after = min n (!j + 1) in
+              if word = "chart" then begin
+                if !j >= n then
+                  add (line !i) "The chart's ``` has no closing fence."
+                    "Close the chart's spec with ``` on its own line.";
+                (* Its caption: the next line, or the one after a blank line. *)
+                let cap_at =
+                  if after < n && caption_line ls.(after) <> None then Some after
+                  else if
+                    after + 1 < n && go_trim ls.(after) = "" && caption_line ls.(after + 1) <> None
+                  then Some (after + 1)
+                  else None
+                in
+                let caption, id, next =
+                  match cap_at with
+                  | Some c -> (
+                      let text = Option.get (caption_line ls.(c)) in
+                      match trailing_attr text with
+                      | Some (t, a) -> (t, a.id, c + 1)
+                      | None -> (text, None, c + 1))
+                  | None -> ("", None, after)
+                in
+                out :=
+                  Out
+                    {
+                      kind =
+                        Chart
+                          { spec = body; spec_line = line (!i + 1); caption = [ Text caption ]; id };
+                      line = line !i;
+                    }
+                  :: !out;
+                i := next
+              end
+              else begin
+                out := Out { kind = Listing { info; text = body }; line = line !i } :: !out;
+                i := after
+              end;
+              from := !i
+          | None when String.starts_with ~prefix:"$$" t ->
+              push_md !from !i;
+              let rest = String.sub t 2 (String.length t - 2) in
+              let start = !i in
+              let buf = Buffer.create 64 in
+              let finish tail j =
+                let tex = String.trim (Buffer.contents buf) in
+                let tail = go_trim tail in
+                let id =
+                  if tail = "" then None
+                  else
+                    match trailing_attr tail with
+                    | Some ("", a) -> a.id
+                    | _ ->
+                        add (line j)
+                          (Printf.sprintf "Text %s follows a formula's closing $$." (go_quote tail))
+                          "Leave only the label after $$: $$ {#eq:id}.";
+                        None
+                in
+                if tex = "" then
+                  add (line start) "A display formula is empty."
+                    "Write its LaTeX between $$ and $$.";
+                out := Out { kind = Equation { tex; id }; line = line start } :: !out
+              in
+              (match Text.find rest "$$" with
+              | Some e ->
+                  Buffer.add_string buf (String.sub rest 0 e);
+                  finish (String.sub rest (e + 2) (String.length rest - e - 2)) start;
+                  i := start + 1
+              | None ->
+                  Buffer.add_string buf rest;
+                  let j = ref (start + 1) and closed = ref false in
+                  while (not !closed) && !j < n && go_trim ls.(!j) <> "" do
+                    (match Text.find ls.(!j) "$$" with
+                    | Some e ->
+                        Buffer.add_char buf '\n';
+                        Buffer.add_string buf (String.sub ls.(!j) 0 e);
+                        finish (String.sub ls.(!j) (e + 2) (String.length ls.(!j) - e - 2)) !j;
+                        closed := true
+                    | None ->
+                        Buffer.add_char buf '\n';
+                        Buffer.add_string buf ls.(!j));
+                    incr j
+                  done;
+                  if not !closed then begin
+                    add (line start) "A display formula has no closing $$."
+                      "Close it with $$ and its label on one line: $$ {#eq:id}.";
+                    finish "" start
+                  end;
+                  i := !j);
+              from := !i
+          | None -> incr i)
+    done;
+    push_md !from n;
+    List.rev !out
+
+  let rec walk f (bs : block list) =
+    List.iter
+      (fun b ->
+        f b;
+        match b.kind with
+        | Quote l -> walk f l
+        | List { items; _ } -> List.iter (walk f) items
+        | _ -> ())
+      bs
+
+  let rec inline_iter f l =
+    List.iter
+      (fun x ->
+        f x;
+        match x with
+        | Emph l | Strong l -> inline_iter f l
+        | Link { text; _ } -> inline_iter f text
+        | _ -> ())
+      l
+
+  let block_inlines (b : block) =
+    match b.kind with
+    | Heading { text; _ } | Para text | Footnote { text; _ } -> [ text ]
+    | Figure { caption; _ } | Chart { caption; _ } -> [ caption ]
+    | Table { table; caption; _ } -> (caption :: table.head) @ List.concat table.rows
+    | Equation _ | Listing _ | List _ | Quote _ -> []
+
+  let iter_inlines f bs = walk (fun b -> List.iter (inline_iter f) (block_inlines b)) bs
+
+  let read ~lang src =
+    let ls = lines (Book.uncommented src) in
+    let front, start, fp = front_matter ls in
+    let problems = ref [] in
+    let add line message hint = problems := ({ line; message; hint } : problem) :: !problems in
+    let body = Array.sub ls start (Array.length ls - start) in
+    let segs = segments ~add body (start + 1) in
+    let refs = Hashtbl.create 4 in
+    let parsed =
+      List.map
+        (function
+          | Md (a, b) ->
+              `Md (parse_chunk ~book:true (Array.sub body a (b - a)) (start + 1 + a) refs)
+          | Out bl -> `Out bl)
+        segs
+    in
+    let icx =
+      { q = Book.quotes lang; refs; add = (fun _ _ _ -> ()); open_quotes = [| 0; 0 |]; book = true }
+    in
+    let p = { icx; padd = add } in
+    let defs = ref [] in
+    let pieces =
+      List.concat_map
+        (function `Md doc -> blocks_of p defs (List.rev doc.kids) | `Out bl -> [ B bl ])
+        parsed
+    in
+    (* A chart's caption is inline Markdown too. *)
+    let pieces =
+      List.map
+        (function
+          | B ({ kind = Chart ({ caption = [ Text t ]; _ } as c); _ } as b) ->
+              B
+                {
+                  b with
+                  kind =
+                    Chart { c with caption = (if t = "" then [] else inline_list p t [| b.line |]) };
+                }
+          | x -> x)
+        pieces
+    in
+    let blocks = flatten p pieces in
+    (* Notes: every reference defined, every definition referred to, each defined once. *)
+    let used = Hashtbl.create 8 in
+    iter_inlines
+      (function
+        | Note { label; line } ->
+            if not (List.mem_assoc label !defs) then
+              add line
+                (Printf.sprintf "Footnote [^%s] has no definition." label)
+                (Printf.sprintf "Define it on a line of its own: [^%s]: The note's text." label);
+            Hashtbl.replace used label ()
+        | _ -> ())
+      blocks;
+    let seen = Hashtbl.create 8 in
+    List.iter
+      (fun (label, line) ->
+        if Hashtbl.mem seen label then
+          add line
+            (Printf.sprintf "Footnote [^%s] is defined twice." label)
+            "Define each note once."
+        else if not (Hashtbl.mem used label) then
+          add line
+            (Printf.sprintf "Footnote [^%s] is never referred to." label)
+            (Printf.sprintf "Refer to it with [^%s] where it belongs, or delete it." label);
+        Hashtbl.replace seen label ())
+      (List.rev !defs);
+    let problems =
+      List.stable_sort
+        (fun (a : problem) (b : problem) -> compare a.line b.line)
+        (fp @ List.rev !problems)
+    in
+    { front; blocks; problems }
+
+  let rec plain l =
+    String.concat ""
+      (List.map
+         (function
+           | Text t -> t
+           | Code t -> t
+           | Emph l | Strong l -> plain l
+           | Link { text; _ } -> plain text
+           | Math { tex; _ } -> tex
+           | Cite _ | Ref _ | Note _ -> "")
+         l)
+end
+
 (* ── Sample text ── *)
 
 type issue = { message : string; hint : string }
@@ -4047,3 +5138,298 @@ let%prop
              let t = Book.render ~lang s in
              well_formed t.body && not (String.contains t.title '\n'))
            [ "en"; "de"; "fr" ])
+
+(* ── Paper profile tests ── *)
+
+let paper = Paper.read ~lang:"en"
+
+let%fixture paper_sample =
+  {|---
+title: Sleep and Exams
+authors:
+  - name: Ann Smith
+    affiliation: Somewhere University
+    corresponding: true
+  - name: Bo Ng
+keywords: [sleep, exams]
+abstract: |
+  First line.
+  Second line.
+---
+
+# Introduction {#sec:intro}
+
+Sleep matters [@walker2017; see @smith2020deep, p. 12] and @lecun2015deep
+agrees, as @fig:scores and [@tbl:means] show; $E = mc^2$ holds.[^1]
+
+$$
+\bar{x} = \frac{1}{n}\sum_i x_i
+$$ {#eq:mean}
+
+![Scores by *night*.](images/scores.png){#fig:scores width=80%}
+
+```chart
+type: bar
+data: data/scores.csv
+```
+: Mean score by hours slept. {#fig:bars}
+
+| Group | Mean |
+|-------|-----:|
+| A     | 3.1  |
+: Means by group. {#tbl:means}
+
+# Acknowledgments {-}
+
+Thanks.
+
+[^1]: A note with $x$.
+|}
+
+let%test
+    "the paper profile: front matter lists and maps, sections, citations, references, math, \
+     figures, charts, tables and notes, each at its line" =
+  let t = paper paper_sample in
+  let open Paper in
+  let kinds =
+    List.map
+      (fun (b : block) ->
+        ( b.line,
+          match b.kind with
+          | Heading { level; id; numbered; _ } ->
+              Printf.sprintf "h%d %s %b" level (Option.value ~default:"" id) numbered
+          | Para _ -> "p"
+          | Equation { tex; id } -> "eq " ^ Option.value ~default:"" id ^ " " ^ tex
+          | Figure { src; id; pairs; caption } ->
+              Printf.sprintf "fig %s %s %s %s" src (Option.value ~default:"" id)
+                (String.concat "," (List.map (fun (k, v) -> k ^ "=" ^ v) pairs))
+                (plain caption)
+          | Chart { spec_line; id; caption; spec } ->
+              Printf.sprintf "chart %d %s %s %s" spec_line (Option.value ~default:"" id)
+                (plain caption) spec
+          | Table { caption; id; table } ->
+              Printf.sprintf "tbl %s %s %d" (Option.value ~default:"" id) (plain caption)
+                (List.length table.rows)
+          | Footnote { label; text } -> "note " ^ label ^ " " ^ plain text
+          | _ -> "other" ))
+      t.blocks
+  in
+  let inl = ref [] in
+  iter_inlines
+    (function
+      | Cite { items; narrative; line } ->
+          inl :=
+            Printf.sprintf "%d cite%s %s" line
+              (if narrative then "!" else "")
+              (String.concat ";"
+                 (List.map (fun c -> c.prefix ^ "@" ^ c.key ^ "," ^ c.locator) items))
+            :: !inl
+      | Ref { refs; line } ->
+          inl := Printf.sprintf "%d ref %s" line (String.concat ";" (List.map snd refs)) :: !inl
+      | Math { tex; line; _ } -> inl := Printf.sprintf "%d math %s" line tex :: !inl
+      | Note { label; line } -> inl := Printf.sprintf "%d note %s" line label :: !inl
+      | _ -> ())
+    t.blocks;
+  let authors =
+    match field "authors" t.front with
+    | Some { value = Items [ Fields (a, 4); Fields (b, 7) ]; _ } ->
+        List.map (fun (f : field) -> (f.key, text f.value, f.line)) (a @ b)
+    | _ -> []
+  in
+  t.problems = []
+  && authors
+     = [
+         ("name", "Ann Smith", 4);
+         ("affiliation", "Somewhere University", 5);
+         ("corresponding", "true", 6);
+         ("name", "Bo Ng", 7);
+       ]
+  && (match field "keywords" t.front with
+    | Some { value = Items [ Plain ("sleep", _); Plain ("exams", _) ]; _ } -> true
+    | _ -> false)
+  && Option.map (fun (f : field) -> text f.value) (field "abstract" t.front)
+     = Some "First line.\nSecond line."
+  && kinds
+     = [
+         (14, "h1 sec:intro true");
+         (16, "p");
+         (19, "eq eq:mean \\bar{x} = \\frac{1}{n}\\sum_i x_i");
+         (23, "fig images/scores.png fig:scores width=80% Scores by night.");
+         (25, "chart 26 fig:bars Mean score by hours slept. type: bar\ndata: data/scores.csv");
+         (31, "tbl tbl:means Means by group. 1");
+         (36, "h1  false");
+         (38, "p");
+         (40, "note 1 A note with x.");
+       ]
+  && List.rev !inl
+     = [
+         "16 cite @walker2017,;see@smith2020deep,p. 12";
+         "16 cite! @lecun2015deep,";
+         "17 ref fig:scores";
+         "17 ref tbl:means";
+         "17 math E = mc^2";
+         "17 note 1";
+         "40 math x";
+       ]
+
+let%test "the paper profile reports what it cannot read, at its lines" =
+  let t =
+    paper
+      "# A\n\n\
+       #### Deep\n\n\
+       # B {#intro}\n\n\
+       Text[^x] and [@a; @fig:b] ![i](x.png) here.\n\n\
+       : Lost caption.\n\n\
+       ---\n\n\
+       $$ x\n\n\
+       after\n\n\
+       [^y]: Unused.\n"
+  in
+  List.map (fun (p : problem) -> (p.line, p.message)) t.problems
+  = [
+      (3, "Heading level 4 is too deep.");
+      (5, "Section label \"intro\" does not start with sec:.");
+      (7, "A bracket mixes citations and cross-references.");
+      (7, "An image stands inside a paragraph.");
+      (7, "Footnote [^x] has no definition.");
+      (9, "A caption line stands under no table.");
+      (11, "A rule does not belong in a paper.");
+      (13, "A display formula has no closing $$.");
+      (17, "Footnote [^y] is never referred to.");
+    ]
+
+let%test "no citation where Markdown or prose means something else: emails, prices, code, links" =
+  let t =
+    paper
+      "Mail ann@example.org, pay $5 and $10, run `@x $y$`, see [site](https://x.org/@me) or \
+       <https://x.org/@a>, and \\$1 or \\@b."
+  in
+  let found = ref 0 in
+  Paper.iter_inlines
+    (function Paper.Cite _ | Paper.Ref _ | Paper.Math _ | Paper.Note _ -> incr found | _ -> ())
+    t.blocks;
+  !found = 0 && t.problems = []
+  &&
+  match t.blocks with
+  | [ { kind = Paper.Para l; _ } ] ->
+      Text.replace_all (Paper.plain l) ~sub:nbsp ~by:" "
+      = "Mail ann@example.org, pay $5 and $10, run @x $y$, see site or https://x.org/@a, and $1 or \
+         @b."
+  | _ -> false
+
+let%test "the office, slides and book profiles read a paper's syntax as before" =
+  let src = "Text [@a] and $x$ {#eq:x}\n\n$$ y $$" in
+  (match parse_doc src with
+    | [ { kind = Para r; _ }; { kind = Para r2; _ } ], [] ->
+        plain r = "Text [@a] and $x$ {#eq:x}" && plain r2 = "$$ y $$"
+    | _ -> false)
+  && (book ("# T\n\n" ^ src)).body = "<p>Text [@a] and $x$ {#eq:x}</p>\n<p>$$ y $$</p>\n"
+
+let paper_pieces =
+  [|
+    "---\n";
+    "title: T\n";
+    "authors:\n";
+    "  - name: A\n";
+    "    affiliation: B\n";
+    "  - C\n";
+    "keywords: [a, b]\n";
+    "abstract: >\n";
+    "  x\n";
+    "# ";
+    "## ";
+    "#### ";
+    "{#sec:a}";
+    "{-}";
+    "{#fig:x w=1}";
+    "{";
+    "}";
+    "[@a]";
+    "[@a, p. 1]";
+    "[@a; @b]";
+    "[see -@a]";
+    "@a";
+    "@fig:x";
+    "@eq:";
+    "[@tbl:x]";
+    "$";
+    "$$";
+    "$x$";
+    "$$\n";
+    "\\$";
+    "[^1]";
+    "[^1]: n\n";
+    "![c](i.png)";
+    "```chart\n";
+    "```\n";
+    ": cap {#tbl:t}\n";
+    "| a | b |\n";
+    "|---|---|\n";
+    "| 1 | 2 |\n";
+    "- ";
+    "> ";
+    "1. ";
+    "*";
+    "**";
+    "`";
+    "<";
+    ">";
+    "](";
+    ")";
+    "[";
+    "]";
+    "\n";
+    "\n\n";
+    " ";
+    "word";
+    "\xc3\xa9";
+    "\xef\xb7\x90";
+    "\xee\x80\x80";
+    "\xff";
+    "\r\n";
+  |]
+
+let%prop
+    "the paper profile never raises; every block, inline and problem points inside the file \
+     [budget 400ms: 300 generated papers]" =
+  let gen =
+    let open Fennec_hunt_prop.Gen in
+    map (String.concat "")
+      (list_size (int_range 0 60)
+         (oneof
+            [
+              map (fun i -> paper_pieces.(i)) (int_range 0 (Array.length paper_pieces - 1));
+              string_size (int_range 0 8);
+            ]))
+  in
+  Fennec_hunt_prop.forall ~count:300 ~print:String.escaped gen (fun s ->
+      let t = paper s in
+      let n = Array.length (lines s) in
+      let inside l = l >= 1 && l <= n in
+      let ok = ref true in
+      Paper.walk (fun (b : Paper.block) -> if not (inside b.line) then ok := false) t.blocks;
+      Paper.iter_inlines
+        (function
+          | Paper.Cite { line; _ }
+          | Paper.Ref { line; _ }
+          | Paper.Math { line; _ }
+          | Paper.Note { line; _ } ->
+              if not (inside line) then ok := false
+          | Paper.Text x -> if Text.contains x "\u{FDD0}" then ok := false
+          | _ -> ())
+        t.blocks;
+      let rec fields (fs : Paper.field list) =
+        List.for_all
+          (fun (f : Paper.field) ->
+            inside f.line
+            &&
+            match f.value with
+            | Paper.Scalar _ -> true
+            | Paper.Items is ->
+                List.for_all
+                  (function
+                    | Paper.Plain (_, l) -> inside l | Paper.Fields (fs, l) -> inside l && fields fs)
+                  is)
+          fs
+      in
+      !ok && fields t.front && List.for_all (fun (p : problem) -> inside p.line) t.problems)

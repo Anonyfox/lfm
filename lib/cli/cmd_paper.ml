@@ -1,0 +1,86 @@
+open Lfm_base
+open Output
+module Cite = Lfm_paper.Cite
+
+let folder = Filename.concat "deliverables" "paper"
+
+let today () =
+  let t = Unix.gmtime (Unix.time ()) in
+  Printf.sprintf "%04d-%02d-%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday
+
+let report ~fetch ~today ~page id =
+  let dir = Filename.concat page folder in
+  let fail message fix next =
+    Report.make "paper"
+      ~findings:[ Rule.report Lfm_paper.Paper_rules.references message ~fix ]
+      ~next
+  in
+  match Cite.run ~fetch ~today ~dir id with
+  | Ok o ->
+      let w = o.work in
+      let who = match w.authors with a :: _ -> a.family | [] -> "anonymous" in
+      Report.make "paper"
+        ~headline:
+          (Printf.sprintf "%s [@%s]: %s (%s %s)"
+             (if o.added then "cite it as" else "already in references.bib as")
+             o.cite_key w.title who
+             (if w.year > 0 then string_of_int w.year else "n.d."))
+        ~data:
+          [
+            ("key", `String o.cite_key);
+            ("added", `Bool o.added);
+            ("bib", `String o.bib);
+            ("lock", `String o.lock);
+            ("source", `String w.source);
+            ("doi", `String w.doi);
+            ("arxiv", `String w.arxiv);
+            ("title", `String w.title);
+            ("year", `Int w.year);
+          ]
+        ~next:
+          (Printf.sprintf
+             "cite it as [@%s] where the paper relies on it (entry in %s, record in %s), then lfm \
+              compile"
+             o.cite_key o.bib o.lock)
+  | Error (Cite.Unknown e) ->
+      fail e "Give the work's DOI or arXiv id, as its landing page or reference list shows it."
+        "find the work's DOI and run lfm paper cite again"
+  | Error (Cite.Not_found url) ->
+      fail
+        (Printf.sprintf "No registry knows %s (asked %s)." (Text.quote id) url)
+        "Check the identifier against the work's own page. A work lfm cannot fetch cannot be \
+         cited: cite another source for the claim."
+        "correct the identifier, or cite another source"
+  | Error (Cite.Offline why) ->
+      fail
+        (Printf.sprintf "The registry could not be reached: %s." why)
+        "Run it again where the network reaches api.crossref.org, export.arxiv.org and \
+         api.openalex.org; nothing was written."
+        "run lfm paper cite again once online"
+  | Error (Cite.Broken why) ->
+      fail why "Fix or remove the file named; nothing was written."
+        "fix the file and run lfm paper cite again"
+  | Error (Cite.Retracted w) ->
+      fail
+        (Printf.sprintf "%s was retracted; it was not written." (Text.quote w.title))
+        "Do not rest the paper on a retracted work: cite another source for the claim."
+        "cite another source for the claim"
+
+let run ~json (p : Args.parsed) =
+  let id = match p.positionals with i :: _ -> i | [] -> "" in
+  let page = Option.value ~default:"." (Args.value p Spec.dir) in
+  print_report ~json ~strict:false (report ~fetch:Cite.http ~today:(today ()) ~page id)
+
+let%test "a failed cite is a paper.references error saying what to do; nothing is written" =
+  let page = Filename.concat (Filename.get_temp_dir_name ()) "lfm-cmd-paper-none" in
+  let offline _ = Error (`Failed "network unreachable") in
+  let r = report ~fetch:offline ~today:"2026-12-13" ~page "10.1038/nature14539" in
+  let u = report ~fetch:offline ~today:"2026-12-13" ~page "Smith 2020" in
+  Report.errors r = 1
+  && Report.errors u = 1
+  && (match r.findings with
+    | [ d ] ->
+        Rule_id.to_string d.rule = "paper.references"
+        && Text.contains d.message "could not be reached"
+    | _ -> false)
+  && not (Sys.file_exists (Filename.concat page "deliverables/paper/references.bib"))

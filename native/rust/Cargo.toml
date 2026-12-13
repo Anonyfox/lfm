@@ -68,6 +68,21 @@ peniko = "=0.6.1"
 formualizer = { version = "0.17.0", default-features = false, features = ["xlsx-recalc"] }
 # The instant TODAY and NOW observe, as Formualizer takes it; already linked through Formualizer.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+# The paper's math (paper.md 5): RaTeX (KaTeX's layout in Rust) lays each formula out into glyphs,
+# rules and paths, drawn as SVG outlines from the KaTeX fonts (assets/katex) read with skrifa, already
+# linked through Blitz at this version; pulldown-latex writes the MathML of the HTML version
+# (src/math.rs). No mhchem. Approved by the owner on 2026-12-13.
+ratex-parser = { version = "0.1.16", default-features = false }
+ratex-layout = { version = "0.1.16", default-features = false }
+ratex-types = "0.1.16"
+ratex-font = "0.1.16"
+pulldown-latex = "0.8.0"
+skrifa = "=0.49.0"
+# The paper's references (paper.md 5): biblatex reads BibTeX, hayagriva formats citations and
+# bibliographies in the CSL styles of assets/csl, read by citationberg (src/bib.rs). No archive of
+# built-in styles: the styles lfm ships are files. Approved by the owner on 2026-12-13.
+biblatex = "0.12.0"
+hayagriva = { version = "0.10.1", default-features = false, features = ["csl-json"] }
 
 [build-dependencies]
 # libxml2 (vendor/libxml2) and its glue, compiled into the archive; already built through mozjpeg,

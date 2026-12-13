@@ -168,6 +168,101 @@ module Book : sig
   (** Text for XHTML: ampersand, angle brackets and double quote as entities. *)
 end
 
+(** {1 The paper profile} *)
+
+(** A paper's Markdown (rewrite/paper.md 4), read by the same block and inline parser as the book
+    (no indented code, no HTML, no setext headings, one-line footnote definitions) into a tree of
+    its own: Pandoc's syntax for citations ([[@key]], [[@key, p. 12]], [[@a; @b]], [@key] in running
+    text), cross-references ([@fig:id], [@tbl:id], [@eq:id], [@sec:id]), LaTeX math kept as source
+    ([$…$], [$$…$$ {#eq:id}]), figures ([![Caption.](src){#fig:id}]), [```chart] blocks with their
+    caption line, tables with a caption line [: Caption. {#tbl:id}] above or below, sections with
+    [{#sec:id}] and [{-}], footnotes. Front matter is YAML-like: [key: value], [|] and [>] blocks,
+    [[a, b]] and [- item] lists, lists of maps (the authors). Everything carries its line. *)
+module Paper : sig
+  type ref_kind = Fig | Tbl | Eq | Sec
+
+  type cite = {
+    key : string;
+    prefix : string;  (** Text before the key in its bracket: "see". *)
+    locator : string;  (** After it: "p. 12". *)
+    suppress : bool;  (** [-@key]: the year alone. *)
+  }
+
+  type inline =
+    | Text of string  (** With the language's quotes, dashes and ties. *)
+    | Emph of inline list
+    | Strong of inline list
+    | Code of string
+    | Link of { target : string; text : inline list }
+    | Math of { tex : string; display : bool; line : int }  (** LaTeX as written. *)
+    | Cite of { items : cite list; narrative : bool; line : int }
+        (** [narrative]: [@key] in running text, one item. *)
+    | Ref of { refs : (ref_kind * string) list; line : int }  (** Labels as written: ["fig:id"]. *)
+    | Note of { label : string; line : int }
+
+  type ptable = {
+    align : align option list;
+    head : inline list list;
+    rows : inline list list list;  (** each as many cells as the head *)
+  }
+
+  type kind =
+    | Heading of { level : int; text : inline list; id : string option; numbered : bool }
+        (** level 1 to 3 as written ([#] a section); [id] as written: ["sec:intro"]. *)
+    | Para of inline list
+    | Equation of { tex : string; id : string option }
+    | Figure of {
+        src : string;
+        caption : inline list;
+        id : string option;
+        pairs : (string * string) list;  (** Other attributes: [width=50%]. *)
+      }
+    | Chart of { spec : string; spec_line : int; caption : inline list; id : string option }
+        (** The spec as written, its first line [spec_line]. *)
+    | Table of { table : ptable; caption : inline list; id : string option }
+    | Listing of { info : string; text : string }  (** Fenced code. *)
+    | List of { ordered : bool; items : block list list }
+    | Quote of block list
+    | Footnote of { label : string; text : inline list }
+
+  and block = { kind : kind; line : int }
+
+  type value = Scalar of string | Items of item list
+  and item = Plain of string * int | Fields of field list * int  (** with its line *)
+
+  and field = { key : string; value : value; line : int }
+  (** key lowercase *)
+
+  type t = {
+    front : field list;  (** In line order; a later key replaces an earlier one. *)
+    blocks : block list;
+    problems : problem list;  (** In line order. *)
+  }
+
+  val read : lang:string -> string -> t
+
+  val front_matter : string array -> field list * int * problem list
+  (** The front matter of a file's lines and the index of the body's first line. *)
+
+  val field : string -> field list -> field option
+
+  val text : value -> string
+  (** A scalar's text; [""] for a list. *)
+
+  val ref_kind : string -> ref_kind option
+  (** The kind of a label by its prefix: [fig:], [tbl:], [eq:], [sec:]. *)
+
+  val walk : (block -> unit) -> block list -> unit
+  (** Every block, quotations and list items entered. *)
+
+  val iter_inlines : (inline -> unit) -> block list -> unit
+  (** Every inline of every block, emphasis and links entered: headings, paragraphs, captions, table
+      cells, footnotes. *)
+
+  val plain : inline list -> string
+  (** The text read aloud: math as its source, citations, references and notes left out. *)
+end
+
 (** {1 Sample text} *)
 
 type issue = { message : string; hint : string }
