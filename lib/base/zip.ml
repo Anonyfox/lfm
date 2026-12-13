@@ -212,13 +212,14 @@ let extra_dist =
   [| 0; 0; 0; 0; 1; 1; 2; 2; 3; 3; 4; 4; 5; 5; 6; 6; 7; 7; 8; 8; 9; 9; 10; 10; 11; 11; 12; 12; 13; 13 |]
 [@@ocamlformat "disable"]
 
+(* The fixed Huffman tables, built when the module loads: microseconds, and never a lazy value two
+   domains could force at once. *)
 let fixed =
-  lazy
-    (let l = Array.make 288 0 in
-     for i = 0 to 287 do
-       l.(i) <- (if i < 144 then 8 else if i < 256 then 9 else if i < 280 then 7 else 8)
-     done;
-     (huff l 288, huff (Array.make 30 5) 30))
+  let l = Array.make 288 0 in
+  for i = 0 to 287 do
+    l.(i) <- (if i < 144 then 8 else if i < 256 then 9 else if i < 280 then 7 else 8)
+  done;
+  (huff l 288, huff (Array.make 30 5) 30)
 
 exception Enough
 
@@ -328,7 +329,7 @@ let inflate ?limit src =
           pos := !pos + len;
           if full () then raise Enough
       | 1 ->
-          let lit, dist = Lazy.force fixed in
+          let lit, dist = fixed in
           codes lit dist
       | 2 -> dynamic ()
       | _ -> bad "a block type is invalid"
