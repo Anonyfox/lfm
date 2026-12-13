@@ -13,6 +13,7 @@ type t = {
 val make :
   ?copy:Lfm_check.Page.copy ->
   ?art:Build.art ->
+  ?seller:string ->
   file:string ->
   dir:string ->
   lang:string ->

@@ -68,8 +68,8 @@ let data ~version =
 - `page` (the default; a book's is `shops`): an unlisted download page at `path`, at least %d
   lowercase letters and digits (the compile's fix prints one), the checkout's success URL; no page
   may name it (`deliver.leak`). `shops`: a package for each shop, never deployed.
-- `free`: a public, indexed download page at a readable `path` such as `sourdough-checklist`,
-  linking back to the page. Link it from the page, or it is an orphan; it has no `offer`. Give away
+- `free`: a public, indexed download page at a readable `path` such as `sourdough-checklist`, with
+  a `description` for search results, linking back to the page. Link it from the page, or it is an orphan; it has no `offer`. Give away
   what makes readers want the paid product: a paper, a sample, a checklist.
 - `bundle`: only in the page's bundle: `"bundle": {"name": "<what it is: what it holds>", "path":
   "…"}` in `deliverables`, selling every deliverable of the page or the `units` it names

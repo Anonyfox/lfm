@@ -57,7 +57,7 @@ let facts ~lang (built : Build.t) (pdfs : Deliverable.pdf list) =
     [
       [
         Wording.fill
-          (Wording.fill w.pages_per_file (string_of_int pages))
+          (Wording.fill w.pages_per_file (Wording.count w pages))
           (String.concat ", " papers);
       ];
       (if parts = [] then [] else [ String.concat " · " parts ]);
@@ -65,7 +65,7 @@ let facts ~lang (built : Build.t) (pdfs : Deliverable.pdf list) =
       (if cut = 0 then [] else [ Wording.fill w.to_cut (string_of_int cut) ]);
     ]
 
-let goods ~lang (d : Deliverable.t) facts =
+let goods ~lang ~seller (d : Deliverable.t) facts =
   let w = Wording.for_lang lang in
   let cover () =
     match d.pdfs with
@@ -76,7 +76,8 @@ let goods ~lang (d : Deliverable.t) facts =
             Some { D.Goods.image; ratio = first.edition.paper.width /. first.edition.paper.height }
         | None -> D.Goods.first_page first.bytes)
   in
-  D.Goods.v ~name:d.built.name ?version:d.built.version ~thanks:w.thanks ~facts ~cover
+  D.Goods.v ~name:d.built.name ?version:d.built.version ?byline:seller ~thanks:w.thanks ~facts
+    ~cover
     ~images:
       (List.map (fun (i : Listing.image) -> { D.Painted.name = i.name; jpeg = i.jpeg }) d.listing)
     ~summary:(String.concat ". " facts)
@@ -90,12 +91,12 @@ let goods ~lang (d : Deliverable.t) facts =
          })
        d.pdfs)
 
-let make ?copy ?art ~file ~dir ~lang ~offer ~(settings : D.Settings.t) (d : Deliverable.t) =
+let make ?copy ?art ?seller ~file ~dir ~lang ~offer ~(settings : D.Settings.t) (d : Deliverable.t) =
   let none = { goods = None; distribution = []; facts = []; findings = [] } in
   if d.pdfs = [] then none
   else
     let facts = facts ~lang d.built d.pdfs in
-    let goods = Some (goods ~lang d facts) in
+    let goods = Some (goods ~lang ~seller d facts) in
     match settings.sell with
     | Page | Bundle | Free -> { none with goods; facts }
     | Shops ->
@@ -177,7 +178,7 @@ let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliv
         }
     in
     let sold =
-      make ~copy
+      make ~copy ?seller:i.seller
         ?art:(Option.bind look (fun (l : Build.look) -> l.art))
         ~file:(Filename.concat dir Build.file) ~dir ~lang:settings.lang ~offer:i.offer ~settings
         made

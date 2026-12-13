@@ -35,6 +35,7 @@ let selling_with sells =
     ("path", String_k);
     ("offer", String_k);
     ("language", String_k);
+    ("description", String_k);
   ]
 
 let selling = selling_with [ "page"; "shops"; "bundle"; "free" ]
@@ -132,6 +133,7 @@ let bundle =
       ("offer", String_k);
       ("language", String_k);
       ("version", String_k);
+      ("description", String_k);
     ]
 
 (* The keys lfm itself reads by name, spelled once. *)
@@ -242,6 +244,9 @@ let nested =
       "The offer in offers that sells it, whose price its listing states; a free product has none."
     );
     ("deliverables.*.language", "Its language, when it is not the page's.");
+    ( "deliverables.*.description",
+      "One or two sentences on what a free product holds and who it helps: its public page's \
+       description in search results and shares." );
   ]
 
 let doc path =

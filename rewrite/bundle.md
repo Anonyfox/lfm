@@ -1,6 +1,6 @@
 # Bundles and freebies: spec
 
-Status: designed 2026-12-14, building. The last deliverable of step 7. The owner's brief: port the
+Status: designed and built 2026-12-14. The last deliverable of step 7. The owner's brief: port the
 bundle end to end, leaner and harder to get wrong than Go's if a better shape exists, and add
 freebies: deliverables given away on a public, indexed page, because a free paper, sample or
 checklist is often what brings a buyer back for the paid product.
@@ -74,3 +74,25 @@ with no bundle holding it. Shared: `deliver.path`, `deliver.leak`, `deliver.list
 2. Every kind hands goods and drops its own download page; book and paper sell every way.
 3. `lib/bundle`; compile: bundles after products, free pages in the page graph and sitemap.
 4. Schema, docs, skills; unsupervised Codex trials of a bundle and a freebie from `lfm init`.
+
+## 5. Built (2026-12-14)
+
+`Lfm_deliver.Goods` and placement in `Product` (sold, free, bundled); every kind hands goods and
+keeps only its shop packaging; `lib/bundle`; free pages in the link graph and sitemap; folder
+collisions between products are `deliver.path`; `lfm config` explains each selling key. A page with
+a free paper and a bundle of it with a document set in shops compiles in 0.9 s.
+
+Found on the way: every download page and printable page began `<!html>`, so browsers laid them out
+in quirks mode; the spreadsheet's download title was English in every language.
+
+## 6. The trial (2026-12-14, Codex, unsupervised, from `lfm init`)
+
+Brief: a fire safety briefing kit for small UK offices, the deck and its forms (attendance record,
+drill log, evacuation plan) bundled for £39, and a free one-page checklist linked from the sales
+page. Result: 0 errors; the deck and the documents `sell: bundle`, the bundle on its page, the
+printable `sell: free` at `fire-safety-checklist`, linked twice from the page; config right first
+time. It read seven skills to piece the selling keys together, so `lfm config` now documents a
+kind's `sell`, `path`, `offer`, `description` and the bundle's keys. Found and fixed: both units
+named like the bundle gave two identical headings (a unit now goes by what it is, in the bundle's
+language, when its name is taken); "1 pages per file"; a freebie's page named no seller; its link
+back repeated the seller from the page title.

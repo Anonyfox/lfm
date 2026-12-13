@@ -10,7 +10,7 @@ type t = {
   pages : string;
   included : string;  (** [Everything included: %d pages] *)
   sizes_line : string;  (** [%d pages in every file] *)
-  pages_per_file : string;  (** [%d pages per file, in %s] *)
+  pages_per_file : string;  (** [{} per file, in {}]: a {!count} of pages, the papers. *)
   links_checked : string;  (** [%d internal links, every one checked] *)
   to_cut : string;  (** [%d pages to cut out] *)
 }

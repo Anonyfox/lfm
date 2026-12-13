@@ -21,7 +21,7 @@ let en =
     pages = "pages";
     included = "Everything included: {} pages";
     sizes_line = "{} pages in every file";
-    pages_per_file = "{} pages per file, in {}";
+    pages_per_file = "{} per file, in {}";
     links_checked = "{} internal links, every one checked";
     to_cut = "{} pages to cut out";
   }
@@ -37,7 +37,7 @@ let de =
     pages = "Seiten";
     included = "Alles dabei: {} Seiten";
     sizes_line = "{} Seiten in jeder Datei";
-    pages_per_file = "{} Seiten pro Datei, in {}";
+    pages_per_file = "{} pro Datei, in {}";
     links_checked = "{} interne Links, jeder einzelne geprüft";
     to_cut = "{} Seiten zum Ausschneiden";
   }
@@ -53,7 +53,7 @@ let fr =
     pages = "pages";
     included = "Tout est inclus : {} pages";
     sizes_line = "{} pages dans chaque fichier";
-    pages_per_file = "{} pages par fichier, en {}";
+    pages_per_file = "{} par fichier, en {}";
     links_checked = "{} liens internes, tous vérifiés";
     to_cut = "{} pages à découper";
   }
@@ -69,7 +69,7 @@ let es =
     pages = "páginas";
     included = "Todo incluido: {} páginas";
     sizes_line = "{} páginas en cada archivo";
-    pages_per_file = "{} páginas por archivo, en {}";
+    pages_per_file = "{} por archivo, en {}";
     links_checked = "{} enlaces internos, todos comprobados";
     to_cut = "{} páginas para recortar";
   }
@@ -84,5 +84,5 @@ let%test "texts in the buyer's language, English for others; counts and placehol
   (for_lang "de-AT").page = "Seite" && (for_lang "nl").page = "page"
   && count (for_lang "de") 3 = "3 Seiten"
   && fill (for_lang "en").included "72" = "Everything included: 72 pages"
-  && fill (fill (for_lang "en").pages_per_file "135") "A4, US Letter"
+  && fill (fill (for_lang "en").pages_per_file (count (for_lang "en") 135)) "A4, US Letter"
      = "135 pages per file, in A4, US Letter"

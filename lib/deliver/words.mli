@@ -18,6 +18,7 @@ type t = {
   epub_note : string;  (** Under an EPUB download. *)
   pdf_note : string;  (** Under a book's screen PDF. *)
   chapters : string;  (** After a count of chapters. *)
+  kinds : (string * string) list;  (** What each kind of product is called, as a heading. *)
 }
 
 val for_lang : string -> t

@@ -24,6 +24,25 @@ type t = {
   folder_at : Diagnostic.location;
 }
 
+(* A page's title without the seller it ends with ("Kit | Harbour Safety"), which the link back
+   already names. *)
+let page_name ~seller title =
+  let seps = [ " | "; " - "; " \xe2\x80\x93 "; " \xe2\x80\x94 "; " \xc2\xb7 " ] in
+  match
+    List.find_map
+      (fun sep ->
+        let tail = sep ^ seller in
+        if
+          seller <> ""
+          && String.ends_with ~suffix:tail title
+          && String.length title > String.length tail
+        then Some (String.sub title 0 (String.length title - String.length tail))
+        else None)
+      seps
+  with
+  | Some t -> t
+  | None -> title
+
 let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution = [])
     ?(previews = []) ?(editions = []) ?stores ?(owner = []) ?step ?(calls = Some []) findings =
   let inside = Context.distribution c kind in
@@ -35,7 +54,17 @@ let v (c : Context.t) ~kind ~name ?settings ?goods ?(output = []) ?(distribution
     | Some { Settings.sell = Page; path = Some p; _ }, Some g ->
         (Some p, None, Goods.sold ~lang ~path:p g)
     | Some { Settings.sell = Free; path = Some p; _ }, Some g ->
-        let back = Option.map (fun label -> { Goods.label; href = c.served }) (Context.title c) in
+        (* Its own description for search and shares, when it has one. *)
+        let g =
+          match Context.string c [ "deliverables"; kind; "description" ] with
+          | Some d when String.trim d <> "" -> { g with summary = String.trim d }
+          | _ -> g
+        in
+        let back =
+          Option.map
+            (fun t -> { Goods.label = page_name ~seller:g.byline t; href = c.served })
+            (Context.title c)
+        in
         let files, html = Goods.free ~lang ~path:p ~url:(Context.public_url c p) ~back g in
         (None, Some { address = Context.public_path c p; html }, files)
     | Some { Settings.sell = Page; path = Some p; _ }, None -> (Some p, None, [])
@@ -199,3 +228,9 @@ let%test "two products in one folder: the second is told, at its path" =
   match collisions [ free c; free c' ] with
   | [ d ] -> Text.contains d.message "/b takes the folder \"free-paper\", which the paper on /a has"
   | _ -> false
+
+let%test "a page's title loses the seller it ends with; any other title stays" =
+  page_name ~seller:"Harbour Safety" "Fire Kit | Harbour Safety" = "Fire Kit"
+  && page_name ~seller:"Harbour Safety" "Fire Kit \xe2\x80\x94 Harbour Safety" = "Fire Kit"
+  && page_name ~seller:"Harbour Safety" "Harbour Safety" = "Harbour Safety"
+  && page_name ~seller:"" "Fire Kit | X" = "Fire Kit | X"

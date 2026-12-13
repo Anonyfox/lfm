@@ -14,6 +14,7 @@ type t = {
   epub_note : string;
   pdf_note : string;
   chapters : string;
+  kinds : (string * string) list;
 }
 
 let en =
@@ -33,6 +34,15 @@ let en =
     epub_note = "For e-readers and reading apps: Kindle, Apple Books, Kobo, tolino.";
     pdf_note = "To read on screen or print, with linked contents.";
     chapters = "chapters";
+    kinds =
+      [
+        ("book", "Book");
+        ("paper", "Paper");
+        ("printable", "Printables");
+        ("spreadsheet", "Spreadsheets");
+        ("document", "Documents");
+        ("deck", "Slides");
+      ];
   }
 
 let de =
@@ -52,6 +62,15 @@ let de =
     epub_note = "Für E-Reader und Lese-Apps: Kindle, Apple Books, Kobo, tolino.";
     pdf_note = "Zum Lesen am Bildschirm oder Drucken, mit verlinktem Inhaltsverzeichnis.";
     chapters = "Kapitel";
+    kinds =
+      [
+        ("book", "Buch");
+        ("paper", "Paper");
+        ("printable", "Druckvorlagen");
+        ("spreadsheet", "Tabellen");
+        ("document", "Dokumente");
+        ("deck", "Folien");
+      ];
   }
 
 let fr =
@@ -71,6 +90,15 @@ let fr =
     epub_note = "Pour liseuses et applis de lecture : Kindle, Apple Books, Kobo, tolino.";
     pdf_note = "À lire à l’écran ou à imprimer, avec une table des matières cliquable.";
     chapters = "chapitres";
+    kinds =
+      [
+        ("book", "Livre");
+        ("paper", "Article");
+        ("printable", "Imprimables");
+        ("spreadsheet", "Tableurs");
+        ("document", "Documents");
+        ("deck", "Diapositives");
+      ];
   }
 
 let es =
@@ -90,6 +118,15 @@ let es =
     epub_note = "Para lectores electrónicos y apps de lectura: Kindle, Apple Books, Kobo, tolino.";
     pdf_note = "Para leer en pantalla o imprimir, con índice enlazado.";
     chapters = "capítulos";
+    kinds =
+      [
+        ("book", "Libro");
+        ("paper", "Artículo");
+        ("printable", "Imprimibles");
+        ("spreadsheet", "Hojas de cálculo");
+        ("document", "Documentos");
+        ("deck", "Diapositivas");
+      ];
   }
 
 let for_lang lang =

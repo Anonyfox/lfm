@@ -222,20 +222,28 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
       in
       let lang = settings.lang in
       let parts = distinct ready in
+      (* Each unit by its name, or by what it is when the bundle or another unit has that name. *)
+      let label kind (g : D.Goods.t) =
+        if
+          g.name = name
+          || List.exists (fun (k, (o : D.Goods.t)) -> k <> kind && o.name = g.name) parts
+        then Option.value ~default:g.name (List.assoc_opt kind (D.Words.for_lang lang).kinds)
+        else g.name
+      in
+      let labelled = List.map (fun (kind, g) -> (label kind g, g)) parts in
       let goods =
         if not complete then None
         else
           Some
             (D.Goods.v ~name ?version:(D.Settings.string i "version")
                ~byline:(Option.value ~default:"" i.seller)
-               ~summary:(String.concat ", " (List.map (fun (_, (g : D.Goods.t)) -> g.name) parts))
+               ~summary:(String.concat ", " (List.map fst labelled))
                ~facts:
                  (List.map
-                    (fun (_, (g : D.Goods.t)) ->
-                      g.name ^ if g.facts = [] then "" else ": " ^ String.concat "; " g.facts)
-                    parts)
-               ~parts:(List.map (fun (_, (g : D.Goods.t)) -> (g.name, g)) parts)
-               [])
+                    (fun (l, (g : D.Goods.t)) ->
+                      l ^ if g.facts = [] then "" else ": " ^ String.concat "; " g.facts)
+                    labelled)
+               ~parts:labelled [])
       in
       (* ── Shops: one package of every unit's files ── *)
       let distribution =
@@ -294,7 +302,7 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
              ~editions:
                (List.map
                   (fun (p : D.Product.t) ->
-                    ( p.name,
+                    ( (match p.goods with Some g -> label p.kind g | None -> p.name),
                       List.length (match p.goods with Some g -> D.Goods.all_files g | None -> []) ))
                   units)
              ?step:
@@ -408,4 +416,22 @@ let%test "in shops: one package, a ZIP per unit past Etsy's five files, the unit
       && List.mem "bundle/kit-deck.zip" names
       && List.mem "bundle/kit-document.zip" names
       && b.output = []
+  | None, _ -> false
+
+let%test "units named like the bundle go by what they are, in its language" =
+  let c =
+    ctx
+      {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"name":"Kit","language":"de","path":"b7m2x9q4w8e3r6t5y1u0"}}}|}
+  in
+  match
+    product
+      ~own:[ unit c "deck" "Kit" ~files:[ "a.zip" ]; unit c "document" "Kit" ~files:[ "b.zip" ] ]
+      ~find:(fun _ _ -> None)
+      c
+  with
+  | Some b, _ ->
+      let page = List.assoc "b7m2x9q4w8e3r6t5y1u0/index.html" b.output in
+      Text.contains page "<h2>Dokumente</h2>"
+      && Text.contains page "<h2>Folien</h2>"
+      && List.map fst b.editions = [ "Dokumente"; "Folien" ]
   | None, _ -> false
