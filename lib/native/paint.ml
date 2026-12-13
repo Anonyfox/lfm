@@ -11,6 +11,7 @@ type options = {
   reduced : bool;
   scripts : bool;
   format : [ `Png | `Jpeg | `Webp ];
+  limit : int;
 }
 
 let default =
@@ -22,6 +23,7 @@ let default =
     reduced = false;
     scripts = true;
     format = `Png;
+    limit = 0;
   }
 
 type full = { image : string; width : int; height : int; cut : bool }
@@ -55,6 +57,7 @@ let frames ?(options = default) ?(paths = []) ~(files : Style.file list) docs =
              ( "format",
                `String
                  (match options.format with `Png -> "png" | `Jpeg -> "jpeg" | `Webp -> "webp") );
+             ("limit", `Int options.limit);
              ( "files",
                `List
                  (List.map

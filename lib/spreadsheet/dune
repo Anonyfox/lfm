@@ -5,6 +5,8 @@
  (name lfm_spreadsheet)
  (libraries
   lfm_base
+  lfm_html
+  lfm_check
   lfm_research
   lfm_concept
   lfm_site

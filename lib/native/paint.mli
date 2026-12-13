@@ -16,6 +16,10 @@ type options = {
   reduced : bool;  (** Reduced motion asked for. *)
   scripts : bool;  (** Run the page's scripts. *)
   format : [ `Png | `Jpeg | `Webp ];  (** The full page's; frames are JPEG. *)
+  limit : int;
+      (** The most bytes a JPEG or WebP full page may take, [0] for no limit: its quality falls from
+          90 by 8 down to 50 until it fits (shops cap listing images); at 50 it is answered as it
+          is, so the caller checks its size. *)
 }
 
 val default : options

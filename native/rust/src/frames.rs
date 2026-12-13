@@ -12,7 +12,8 @@
 //!
 //! Request (JSON header): files (as the style model gets them), docs: each page's HTML, its URL and
 //! the viewport's width and height; what to paint (frames, the full page or both), the scale, dark
-//! mode, reduced motion, whether scripts run, and the full page's format (png, jpeg, webp). Answer
+//! mode, reduced motion, whether scripts run, the full page's format (png, jpeg, webp) and the most
+//! bytes a lossy full page may take (its quality steps down to fit). Answer
 //! per doc: the page's height, each frame's scroll offset with its JPEG (a blob), and the full page
 //! (a blob, its pixel size, and whether the format's height limit cut it).
 
@@ -53,6 +54,10 @@ struct Options {
     scripts: bool,
     #[serde(default)]
     format: String,
+    /// The most bytes a lossy full page may take (0: no limit): its quality falls from 90 by 8 down
+    /// to 50 until it fits, as shops cap listing images; at 50 it is answered as it is.
+    #[serde(default)]
+    limit: usize,
 }
 
 #[derive(Deserialize)]
@@ -166,7 +171,12 @@ fn paint_full(doc: &mut HtmlDocument, w: u32, h: u32, o: &Options) -> Result<(Ve
     let shown = height.min(limit).floor() as u32;
     let (pw, ph, rgb) = pixels(doc, w, shown, o.scale, 0.0);
     let format = if o.format.is_empty() { "png" } else { o.format.as_str() };
-    let bytes = encode(format, 90, pw, ph, &rgb)?;
+    let mut quality = 90;
+    let mut bytes = encode(format, quality, pw, ph, &rgb)?;
+    while o.limit > 0 && format != "png" && bytes.len() > o.limit && quality > 50 {
+        quality -= 8;
+        bytes = encode(format, quality, pw, ph, &rgb)?;
+    }
     Ok((bytes, Full { blob: Blob::default(), width: pw, height: ph, cut: height > limit }))
 }
 
@@ -428,7 +438,25 @@ mod tests {
     }
 
     fn options() -> Options {
-        Options { frames: true, full: false, scale: 1.0, dark: false, reduced: false, scripts: true, format: String::new() }
+        Options { frames: true, full: false, scale: 1.0, dark: false, reduced: false, scripts: true, format: String::new(), limit: 0 }
+    }
+
+    /// A JPEG over its byte limit is encoded again at a lower quality until it fits, as shops cap
+    /// listing images; without a limit it stays at 90.
+    #[test]
+    fn a_full_page_jpeg_steps_its_quality_down_to_fit_its_limit() {
+        prefs();
+        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let page = r#"<!doctype html><body style="margin:0;font:14px sans-serif;background:repeating-linear-gradient(45deg,#c00 0 3px,#0c0 3px 7px,#00c 7px 11px)">Detail costs bytes. Detail costs bytes. Detail costs bytes."#;
+        let size = |limit: usize| {
+            let o = Options { frames: false, full: true, scale: 1.0, format: "jpeg".into(), limit, ..options() };
+            let out = one(&(page.to_string(), "https://x.dev/".to_string(), 400, 300), &net, &o);
+            assert_eq!(out.error, None);
+            out.full_bytes.len()
+        };
+        let free = size(0);
+        let capped = size(free * 3 / 4);
+        assert!(capped <= free * 3 / 4, "{capped} bytes against {free} at quality 90");
     }
 
     #[test]

@@ -110,6 +110,7 @@ let paint ~scroll ~dark ~reduced ~scripts ?scale ~format (site : F.site) widths 
           reduced;
           scripts;
           format;
+          limit = 0;
         }
       in
       ( w,

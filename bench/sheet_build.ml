@@ -32,6 +32,8 @@ let () =
           taken = (fun _ -> false);
           today = 46314;
           lang = "en";
+          seller = None;
+          copy = None;
         }
       in
       let time verify =

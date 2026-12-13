@@ -32,6 +32,9 @@ type result = {
   outputs : output list;
   distribution : output list;
       (** Store packages (6.6): written to {!distribution_dir}, never deployed. *)
+  previews : output list;
+      (** Deliverables as lfm dev shows them (a spreadsheet's editions as grids): written to
+          {!preview_dir}, never deployed. *)
   findings : Lfm_base.Diagnostic.t list;
   partial : bool;  (** Only part of a site was compiled; the rest of its output is kept. *)
   configs : (string * config) list;
@@ -67,3 +70,6 @@ val output_dir : Lfm_site.Discover.project -> string
 
 val distribution_dir : Lfm_site.Discover.project -> string
 (** [distribution/] of a standalone page, [_distribution/] of a site's root. *)
+
+val preview_dir : Lfm_site.Discover.project -> string
+(** [.lfm/preview/] of the project: what lfm dev serves at /_dev/preview/. *)

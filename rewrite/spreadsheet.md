@@ -183,8 +183,8 @@ Our own, in OCaml (design.md 6.6): no excelize, so nothing is out of schema orde
 - **Compile**: `deliverables.spreadsheet` (`sell`, `path`, `offer`, `language`, `version`,
   `sheets`) in the config schema; sold on its page, the files and the shared download page go to
   its path; in shops, the files go to `<page>/spreadsheet` in the distribution. An unchanged
-  workbook answers from memory. Next slice (7): start guide, preview, listing images, the download
-  page with copy links first, and the store packages, from `Deliverable.t.files` and `fills`.
+  workbook answers from memory. Slice 6 (7.1) added the start guide, preview, listing images, the
+  download page with copy links first, and the store packages.
 - **Native verifiers**: Formualizer and libxml2 run on every build through `Verify`, wired as
   `Deliverable.make`'s `verify` seam (default `Deliverable.native`). On the corpus below both
   agree with every file after the ROUND fix; libxml2 refused `xml:space` on comment text, so the
@@ -310,9 +310,57 @@ in a number cell breaks the totals that read it).
   Etsy's "Designed by a seller" setting in the guide.
 - A preview at `/_dev/` while developing.
 
+### 7.1 Built (2026-12-13)
+
+`lib/spreadsheet`: `Wording` (en, de, fr, es; other languages English), `Google` (copy links),
+`Preview`, `Start`, `Pictures`, `Sell`; `Locale` gained `show_money`, `show_percent` and
+`show_general`, so the file, the preview and the images share one table (Go's `localeOf` had its own
+dates and separators). `Deliverable` returns `previews`, `guides` and `images` beside the files.
+
+- **Preview**: Go's grid as CSS grid with fixed row height and column widths, so its size is known
+  before layout (the images scale it without Chrome's fit script). Values in the edition's money,
+  percent (rounded at 15 digits, half away: 0.105 is 11 %), date and General formats; styles,
+  the first highlight that holds; tables show filled rows and three more, capped by the prepared
+  rows; charts (pie, doughnut, column, bar, line) as SVG at their anchor cell, the grid grown under
+  them. `Preview.page` is the whole edition with tabs; compile writes `<edition>[-example].html` to
+  `.lfm/preview/<page>/spreadsheet/` (`Build.result.previews`, published like the distribution,
+  never deployed); lfm dev lists them on /_dev/ and serves them at /_dev/preview/.
+- **Start guide** `<slug>-<edition>-start.pdf`: printed with `Lfm_native.Print.book` (screen
+  profile, no page numbers) on Letter for USD and CAD, A4 otherwise. Copy button and its address,
+  the example link, the guide sheet's lines (numbered lines an ordered list), what the buyer needs,
+  browser not shop app, computer first, Excel, LibreOffice and Numbers, licence, seller and version.
+  The PDF writer now turns links to `http(s):` and `mailto:` into URI annotations (printables and
+  screen books too; the paperback stays plain), so the button opens the copy. Copy rules
+  (`Text_check.check_blocks`) run on every edition's guide in its language: guide sheet lines are
+  reported at `sheets[i].lines[j]`, lfm's wording at the guide sheet, and a test holds lfm's
+  wording clean in all four languages (copy.machine first read the English as generated, 57; it was
+  rewritten). A print failure is `spreadsheet.guide` (new rule).
+- **Listing images**, only when it sells in shops: 01 the report (else the last visible) tab in a
+  window frame, 02 every tab as tiles, NN each other visible non-guide tab (20 in all at most), and
+  works-with (Google Sheets, Excel 2016+, LibreOffice, Numbers basic, the formula count, the
+  editions), from the first edition's example. Painted by `Lfm_native.Paint` at 2x into
+  3000 x 2250 JPEGs; `Paint.options.limit` re-encodes from 90 down to 50 by 8 until an image fits
+  1 MiB (Go's limit); one still over is a `spreadsheet.channels` warning. Kept in memory by a digest
+  of the page and the encoder's identity, so an unchanged workbook never paints again in lfm dev or
+  the hook (the deliverable memo answers first anyway).
+- **Download page**: the shared template gained `links`, shown before the files: one copy link per
+  edition with a master, labelled by edition when there are several; then blank, example and start
+  guide per edition with their notes.
+- **Store packages** through `Lfm_deliver.Shops`, which gained per-product `notes` and `decide`
+  lines: a ZIP per edition once the files pass Etsy's five, Etsy's "Designed by a seller" when the
+  listing declares AI use (the statement closes the description), the Etsy-app download note and the
+  "keep the master shared as Viewer and unedited" note in every guide and the README; Gumroad 8,
+  Payhip 4, Etsy and Ko-fi 20 images. Shop refusals are `spreadsheet.channels` warnings; sold in shops
+  without listing.md is a `spreadsheet.listing` warning.
+
+**Measured** (M-series Mac, 10 cores, testdata/budget): the seven images paint in 67 to 104 ms cold,
+0.1 ms from memory; a start guide prints in about 2.5 ms; the whole
+compile test (two compiles of the budget, eight workbooks, four guides, seven images) 400 ms. Painting
+is cheap enough that no disk cache was added: a fresh process repaints in under 0.1 s.
+
 ## 8. Checks (rule ids)
 
-Go's nine kept: `spreadsheet.config`, `spreadsheet.concept`, `spreadsheet.workbook`,
+Go's nine kept (and `spreadsheet.guide`, 7.1): `spreadsheet.config`, `spreadsheet.concept`, `spreadsheet.workbook`,
 `spreadsheet.formulas`, `spreadsheet.sheets`, `spreadsheet.delivery`, `spreadsheet.listing`,
 `spreadsheet.channels`; `spreadsheet.compat` becomes the Formualizer agreement. New: `spreadsheet.package`
 (6.2) and `spreadsheet.use` (6.3). Copy rules run on the guide sheet, the start guide and the listing, as

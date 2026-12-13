@@ -119,7 +119,17 @@ let held ~par project =
             | Error (Publish.Changed f | Publish.Failed f) ->
                 ([], [ Printf.sprintf "The store packages were not written: %s." f ])
         in
-        let warnings = warnings @ shelf_warnings in
+        (* Previews for lfm dev, in the project's own state folder: never deployed. *)
+        let previews = Build.preview_dir project in
+        let preview_warnings =
+          if r.previews = [] && not (Sys.file_exists previews) then []
+          else
+            match Publish.publish ~par ~keep_rest:r.partial ~dir:previews r.previews with
+            | Ok w -> w
+            | Error (Publish.Changed f | Publish.Failed f) ->
+                [ Printf.sprintf "The previews were not written: %s." f ]
+        in
+        let warnings = warnings @ shelf_warnings @ preview_warnings in
         {
           summary with
           published = dir :: shelf_published;

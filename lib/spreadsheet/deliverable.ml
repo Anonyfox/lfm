@@ -12,6 +12,8 @@ type input = {
   taken : string -> bool;
   today : int;
   lang : string;
+  seller : string option;
+  copy : Lfm_check.Page.copy option;
 }
 
 type file = {
@@ -32,6 +34,9 @@ type t = {
   formulas : int;
   linked : int;
   listing : Lfm_deliver.Shop_listing.t option;
+  previews : (string * string) list;
+  guides : Start.guide list;
+  images : Pictures.image list;
   path : string option;
   output : (string * string) list;
   distribution : (string * string) list;
@@ -41,23 +46,7 @@ type t = {
 let folder = "deliverables/spreadsheet"
 let file = "workbook.json"
 let slug name = Slug.make ~max:60 ~fallback:"spreadsheet" name
-
-let copy_link raw =
-  match Text.drop_prefix ~prefix:"https://docs.google.com/spreadsheets/d/" raw with
-  | None -> None
-  | Some rest ->
-      let id =
-        match String.index_opt rest '/' with Some i -> String.sub rest 0 i | None -> rest
-      in
-      let id_ok =
-        String.length id >= 20
-        && String.for_all
-             (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-' -> true | _ -> false)
-             id
-      in
-      if id_ok && (String.length rest = String.length id || rest.[String.length id] = '/') then
-        Some ("https://docs.google.com/spreadsheets/d/" ^ id ^ "/copy")
-      else None
+let copy_link = Google.copy_link
 
 let native ?(par = Lfm_par.sequential) ~file ~today files =
   let at = Diagnostic.file file in
@@ -82,30 +71,6 @@ let native ?(par = Lfm_par.sequential) ~file ~today files =
             (name ^ ": " ^ m)
             ~fix:"This is lfm's own defect: report it to lfm with the workbook.")
     (List.concat found)
-
-(* Download page words, by language. *)
-let words lang =
-  match String.sub lang 0 (min 2 (String.length lang)) with
-  | "de" ->
-      ( "Danke für deine Bestellung. Lade die Datei für deine Sprache herunter:",
-        "Behalte diese Seite: Neue Versionen erscheinen unter derselben Adresse.",
-        "Öffnen in Excel, Google Sheets, Numbers oder LibreOffice.",
-        "Mit Beispieldaten ausgefüllt, zum Ausprobieren." )
-  | "fr" ->
-      ( "Merci pour votre commande. Téléchargez le fichier de votre langue :",
-        "Gardez cette page : les mises à jour paraissent à la même adresse.",
-        "S'ouvre dans Excel, Google Sheets, Numbers ou LibreOffice.",
-        "Rempli d'un exemple, pour essayer." )
-  | "es" ->
-      ( "Gracias por tu pedido. Descarga el archivo de tu idioma:",
-        "Guarda esta página: las nuevas versiones aparecen en la misma dirección.",
-        "Se abre en Excel, Google Sheets, Numbers o LibreOffice.",
-        "Con datos de ejemplo, para probarlo." )
-  | _ ->
-      ( "Thank you for your order. Download the file in your language:",
-        "Keep this page: updated versions appear here at the same address.",
-        "Opens in Excel, Google Sheets, Numbers or LibreOffice.",
-        "Filled with an example, to try it out." )
 
 let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
   let findings = ref [] in
@@ -198,6 +163,9 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
       formulas = 0;
       linked = 0;
       listing = None;
+      previews = [];
+      guides = [];
+      images = [];
       path;
       output = [];
       distribution = [];
@@ -351,8 +319,8 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                 Option.map
                   (fun text ->
                     let l, fs =
-                      Lfm_deliver.Shop_listing.check ~lang:i.lang ~file:listing_file ~offer:i.offer
-                        text
+                      Lfm_deliver.Shop_listing.check ~lang:i.lang ?copy:i.copy ~file:listing_file
+                        ~offer:i.offer text
                     in
                     List.iter
                       (fun (d : Diagnostic.t) ->
@@ -361,6 +329,13 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                     l)
                   (Fs.read listing_file)
               in
+              if listing = None && sell = "shops" then
+                add
+                  (Rule.at R.listing listing_file
+                     "The spreadsheet sells in shops without a listing.md."
+                     ~fix:
+                       "Write listing.md: Title, Description, Tags, Price and AI, as the \
+                        lfm-spreadsheet skill shows.");
               let fills = List.map (fun ((e : W.edition), _, fills) -> (e.key, fills)) editions in
               let t =
                 {
@@ -453,43 +428,128 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                         (fun (f : file) ->
                           { Verify.name = f.name; bytes = f.bytes; written = f.written })
                         files));
+                (* ── What buyers and shops see besides the files ── *)
+                let slug = slug name in
+                let version = Option.value (str "version") ~default:"" in
+                let blank = List.map (fun ((_ : W.edition), (ed : Layout.t), _) -> ed) editions in
+                let guide_in =
+                  {
+                    Start.slug;
+                    name;
+                    seller = Option.value i.seller ~default:"";
+                    version;
+                    sheets = sheets_cfg;
+                    palette = pal;
+                  }
+                in
+                List.iter add
+                  (Start.copy ?copy:i.copy
+                     ~locate:(W.locate ~file:workbook_file !root)
+                     w guide_in blank);
+                let guides =
+                  match Start.print ~par ~dir:i.dir guide_in blank with
+                  | Ok g -> g
+                  | Error why ->
+                      add
+                        (Rule.report R.guide ~at:(Diagnostic.file workbook_file)
+                           ("lfm could not print the start guide: " ^ why ^ ".")
+                           ~fix:"Report it to lfm with the workbook: this is lfm's fault.");
+                      []
+                in
+                let previews =
+                  List.concat_map
+                    (fun ((e : W.edition), _, fills) ->
+                      List.filter_map
+                        (fun (d, suffix) ->
+                          Option.map
+                            (fun f ->
+                              ( e.key ^ suffix ^ ".html",
+                                Preview.page
+                                  ~title:
+                                    ((if name = "" then "Spreadsheet" else name)
+                                    ^ " \xc2\xb7 " ^ String.uppercase_ascii e.key ^ suffix)
+                                  pal f ))
+                            (List.assoc_opt d fills))
+                        [ (W.empty, ""); (W.example, "-example") ])
+                    editions
+                in
+                let downloads =
+                  List.concat_map
+                    (fun (e : W.edition) ->
+                      List.filter_map
+                        (fun (f : file) ->
+                          if f.edition.key <> e.key then None
+                          else
+                            Some
+                              {
+                                Sell.name = f.name;
+                                edition = e;
+                                kind = (if f.dataset = W.example then Example else Blank);
+                                bytes = f.bytes;
+                              })
+                        files
+                      @ List.filter_map
+                          (fun (g : Start.guide) ->
+                            if g.edition.key <> e.key then None
+                            else
+                              Some { Sell.name = g.file; edition = e; kind = Start; bytes = g.pdf })
+                          guides)
+                    w.editions
+                in
+                let images =
+                  if sell <> "shops" then []
+                  else
+                    match editions with
+                    | (_, _, fills) :: _ -> (
+                        let f =
+                          match List.assoc_opt W.example fills with
+                          | Some f -> Some f
+                          | None -> List.assoc_opt W.empty fills
+                        in
+                        match f with
+                        | None -> []
+                        | Some f -> (
+                            match
+                              Pictures.paint
+                                (Pictures.plan ~palette:pal ~formulas ~editions:w.editions f)
+                            with
+                            | Ok images -> images
+                            | Error why ->
+                                add
+                                  (Rule.report R.guide ~at:(Diagnostic.file workbook_file)
+                                     ("lfm could not paint the listing images: " ^ why ^ ".")
+                                     ~fix:"Report it to lfm with the workbook: this is lfm's fault.");
+                                []))
+                    | [] -> []
+                in
                 (* ── Where they go ── *)
                 let output, distribution =
                   match (sell, path) with
                   | "page", Some p ->
-                      let thanks, keep, note, example_note = words i.lang in
                       let page =
-                        Lfm_deliver.Download.html
-                          {
-                            lang = i.lang;
-                            heading = ("Download: " ^ if name = "" then "Spreadsheet" else name);
-                            title = (if name = "" then "Spreadsheet" else name);
-                            subtitle =
-                              (match str "version" with Some v -> "Version " ^ v | None -> "");
-                            thanks;
-                            files =
-                              List.map
-                                (fun (f : file) ->
-                                  {
-                                    Lfm_deliver.Download.name = f.name;
-                                    label =
-                                      ("Excel "
-                                      ^ String.uppercase_ascii f.edition.key
-                                      ^ if f.dataset = W.example then " example" else "");
-                                    note = (if f.dataset = W.example then example_note else note);
-                                    size = String.length f.bytes;
-                                  })
-                                files;
-                            keep;
-                          }
+                        Sell.page ~lang:i.lang ~name ~version ~sheets:sheets_cfg w.editions
+                          downloads
                       in
                       ( (p ^ "/index.html", page)
-                        :: List.map (fun (f : file) -> (p ^ "/" ^ f.name, f.bytes)) files,
+                        :: List.map
+                             (fun (d : Sell.download) -> (p ^ "/" ^ d.name, d.bytes))
+                             downloads,
                         [] )
-                  | "shops", _ -> ([], List.map (fun (f : file) -> (f.name, f.bytes)) files)
+                  | "shops", _ ->
+                      let facts =
+                        match editions with
+                        | (_, ed, _) :: _ -> Sell.facts ~lang:i.lang ~formulas w.editions ed
+                        | [] -> []
+                      in
+                      let out, refused =
+                        Sell.package ~file:listing_file ~slug ~name ~listing ~facts ~images
+                          w.editions downloads
+                      in
+                      List.iter add refused;
+                      ([], out)
                   | _ -> ([], [])
                 in
-                finish { t with files; output; distribution }))
+                finish { t with files; previews; guides; images; output; distribution }))
 
 (* What a spreadsheet is made from, as one digest: its folder's files, its config and the day. *)
 let key (i : input) =
@@ -508,6 +568,8 @@ let key (i : input) =
          i.offer,
          i.today,
          i.lang,
+         i.seller,
+         i.copy,
          files )
        [])
 
@@ -553,6 +615,8 @@ let%fixture run ?verify ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0", "sheets": 
           taken = (fun _ -> false);
           today = 46000;
           lang = "en";
+          seller = Some "Fox & Co";
+          copy = None;
         })
 
 let%fixture quiet ~today:_ _ = []
@@ -701,7 +765,7 @@ let%test
    the parts it changed. LFM_UPDATE_GOLDEN=1 rewrites the manifest; review its diff. *)
 let%test
     "the budget's written parts match their golden manifest [budget 300ms: four workbooks written \
-     and zipped]" =
+     and zipped, the start guides printed]" =
   let t = run ~verify:quiet "budget" in
   let manifest =
     String.concat ""

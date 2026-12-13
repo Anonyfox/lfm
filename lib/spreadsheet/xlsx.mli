@@ -22,6 +22,10 @@ val palette : string -> palette
 val mix : string -> float -> string
 (** [mix color white]: a [#RRGGBB] colour blended with white, 0 the colour, 1 white. *)
 
+val marks : (string * (string * string)) list
+(** The highlight styles (good, bad, warn, muted) as the file's differential formats colour them:
+    the text colour and a fill colour, [""] for none. The preview colours cells alike. *)
+
 val slice_color : palette -> int -> string
 (** A pie or doughnut's slice of a row: the accent, then a fixed set of colours. *)
 

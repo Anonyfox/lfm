@@ -2,13 +2,11 @@
     read and validated, every edition laid out and computed blank and with every dataset, the Google
     Sheets links, the listing; then, when every formula computes, the .xlsx files per edition (blank
     and example), each re-read by the package checks, the use checks tried on the first edition, and
-    the [verify] seam run over the written files. What compile calls for each page that has a
-    [deliverables/spreadsheet] folder.
-
-    Next slice (rewrite/spreadsheet.md 7): the start guide PDF, the preview, listing images, the
-    download page with the copy links first and the store packages take {!t.files} and {!t.fills} as
-    they are; today the files go to the download folder with the shared download page, or to the
-    distribution as they are. *)
+    the [verify] seam run over the written files. Then what buyers and shops see besides them
+    (rewrite/spreadsheet.md 7): each edition's start guide ({!Start}, its copy rules run as on a
+    page), the previews lfm dev shows ({!Preview}), the listing images when it sells in shops
+    ({!Pictures}), and the download page or the shop package ({!Sell}). What compile calls for each
+    page that has a [deliverables/spreadsheet] folder. *)
 
 type input = {
   dir : string;  (** The deliverables/spreadsheet folder, as findings name it. *)
@@ -19,6 +17,8 @@ type input = {
   taken : string -> bool;  (** A first path segment the site already uses. *)
   today : int;  (** Today's serial, for workbooks without [today]. *)
   lang : string;  (** The page's language, for the download page. *)
+  seller : string option;  (** [seller.name]: the start guide's footer and the PDF's author. *)
+  copy : Lfm_check.Page.copy option;  (** The project's copy policy, for the guide and listing. *)
 }
 
 type file = {
@@ -39,6 +39,11 @@ type t = {
   formulas : int;  (** Formula cells per edition. *)
   linked : int;  (** Google Sheets masters linked. *)
   listing : Lfm_deliver.Shop_listing.t option;
+  previews : (string * string) list;
+      (** Each edition as lfm dev shows it, blank and filled ([en.html], [en-example.html]); never
+          published. *)
+  guides : Start.guide list;  (** Each edition's start guide. *)
+  images : Pictures.image list;  (** The listing images, when it sells in shops. *)
   path : string option;  (** The download folder, when it sells on its page. *)
   output : (string * string) list;  (** Paths inside the output and their bytes. *)
   distribution : (string * string) list;  (** Paths inside its distribution folder. *)
@@ -68,4 +73,4 @@ val slug : string -> string
 (** The product's name as a file name, ["spreadsheet"] without one. *)
 
 val copy_link : string -> string option
-(** A Google Sheets address as the link that makes the buyer a copy ([…/copy]). *)
+(** {!Google.copy_link}. *)

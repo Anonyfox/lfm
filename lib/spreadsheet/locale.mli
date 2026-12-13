@@ -25,3 +25,14 @@ val refusal : language:string -> [ `Number | `Date ] -> string
 val paper : string -> int
 (** Excel's paper number for a currency's edition: 1 (US Letter) for USD and CAD, 9 (A4) otherwise.
 *)
+
+val show_money : language:string -> currency:string -> float -> string
+(** A money value as the edition's money format shows it, with the digit grouping and decimal mark
+    of its language: [$1,234.50], [1.234,50 €], [CHF 1’234.50]; a dash for zero. *)
+
+val show_percent : language:string -> float -> string
+(** As the built-in percent format shows it: [11%]. *)
+
+val show_general : language:string -> float -> string
+(** As the General format shows a number in a column of the default width: no grouping, up to ten
+    significant digits, the language's decimal mark. *)

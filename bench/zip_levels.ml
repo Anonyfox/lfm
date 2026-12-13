@@ -32,6 +32,8 @@ let archives path =
           taken = (fun _ -> false);
           today = 46314;
           lang = "en";
+          seller = None;
+          copy = None;
         }
     in
     List.map (fun (f : Deliverable.file) -> (f.name, f.written.parts)) t.files
