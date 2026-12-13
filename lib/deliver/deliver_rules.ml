@@ -44,5 +44,12 @@ let shops =
        Etsy's five even after packing them by paper, links in the files that send buyers off Etsy. \
        Make the files smaller or fewer, or sell that product elsewhere."
 
+let seller =
+  Rule.define "deliver.seller" ~severity:Severity.Warning "Every product names its seller."
+    ~help:
+      "Warns while lfm.json has no seller.name for a page that sells a deliverable: the files, \
+       their start guide, the download page and the shops then name no seller. Ask the owner for \
+       the name they sell under and set \"seller\": {\"name\": \"…\"}."
+
 (* What the deliverables called their own before every kind shared these. *)
 let () = Rule.rename "spreadsheet.delivery" leak

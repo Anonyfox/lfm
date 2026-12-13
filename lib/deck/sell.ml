@@ -93,7 +93,9 @@ let linked ~slides by_lang =
         (fun (d : Start.deck) ->
           Option.map
             (fun l -> (lang, d, l))
-            (Option.bind (List.assoc_opt (lang ^ "/" ^ d.key) slides) Start.copy_link))
+            (Option.bind
+               (List.assoc_opt (lang ^ "/" ^ d.key) slides)
+               (Lfm_deliver.Google.copy_link Slides)))
         ds)
     (List.sort (fun (a, _) (b, _) -> compare a b) by_lang)
 
@@ -186,23 +188,7 @@ let package ~file ~name ~listing ~facts ~images ~slides by_lang downloads =
         decide = [ decide ];
       }
   in
-  let at = Diagnostic.file file in
-  let refused =
-    List.map
-      (fun (d : Diagnostic.t) -> Rule.report Deck_rules.channels ~at d.message ~fix:d.fix)
-      found
-    @ List.filter_map
-        (fun (i : Pictures.image) ->
-          if String.length i.jpeg <= Pictures.max_bytes then None
-          else
-            Some
-              (Rule.report Deck_rules.channels ~at
-                 (Printf.sprintf "The listing image %s is %s, over the 1 MB shops take." i.name
-                    (D.Download.size (String.length i.jpeg)))
-                 ~fix:"Report it to lfm with the decks: their images are painted to fit."))
-        images
-  in
-  (out, refused)
+  (out, found)
 
 (* ── Tests ── *)
 

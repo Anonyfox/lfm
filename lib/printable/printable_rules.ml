@@ -1,5 +1,12 @@
 open Lfm_base
 
+let config =
+  Rule.define "printable.config" "deliverables.printable says how the printable sells."
+    ~help:
+      "Errors when a page has a printable and lfm.json has no deliverables.printable, when its \
+       sell is not page, shops or bundle, or when its offer names no offer in offers. Set the keys \
+       lfm config deliverables.printable describes."
+
 let data =
   Rule.define "printable.data" "Every data file is JSON the template can read."
     ~help:

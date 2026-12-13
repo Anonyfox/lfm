@@ -67,6 +67,3 @@ val native :
 
 val slug : string -> string
 (** The product's name as a file name, ["spreadsheet"] without one. *)
-
-val copy_link : string -> string option
-(** {!Google.copy_link}. *)

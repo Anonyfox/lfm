@@ -54,3 +54,6 @@ val natural : string -> int option
 
 val list_and : string list -> string
 (** A list as a sentence names it: "a", "a and b", "a, b and c". *)
+
+val list_or : string list -> string
+(** The choices: "a", "a or b", "a, b or c". *)

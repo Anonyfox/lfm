@@ -38,7 +38,6 @@ type t = {
 let folder = "deliverables/spreadsheet"
 let file = "workbook.json"
 let slug name = Slug.make ~max:60 ~fallback:"spreadsheet" name
-let copy_link = Google.copy_link
 
 let native ?(par = Lfm_par.sequential) ~file ~today files =
   let at = Diagnostic.file file in
@@ -68,70 +67,15 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
   let findings = ref [] in
   let add d = findings := d :: !findings in
   let workbook_file = Filename.concat i.dir file in
-  (* deliverables.spreadsheet.language names the buyer's language; the page's otherwise. *)
-  let i =
-    match Option.bind i.config (fun c -> C.get c [ "language" ]) with
-    | Some { value = String l; _ } when l <> "" -> { i with lang = l }
-    | _ -> i
-  in
   let concept_file = Filename.concat i.dir Plan.file in
-  let get k = Option.bind i.config (fun c -> C.get c [ k ]) in
-  let str k = match get k with Some { value = String s; _ } -> Some s | _ -> None in
-  let at_key k =
-    match (get k, i.config) with
-    | Some v, _ -> C.location v.origin
-    | None, Some c -> C.location c.origin
-    | None, None -> Diagnostic.file ~line:1 i.config_file
-  in
+  let get = Lfm_deliver.Settings.value i and str = Lfm_deliver.Settings.string i in
+  let at_key = Lfm_deliver.Settings.at i in
   (* ── lfm.json ── *)
-  let sell = match str "sell" with Some (("shops" | "bundle") as s) -> s | _ -> "page" in
-  let path =
-    match i.config with
-    | None ->
-        add
-          (Rule.report R.config
-             ~at:(Diagnostic.file ~line:1 i.config_file)
-             "deliverables/spreadsheet exists, but lfm.json has no deliverables.spreadsheet."
-             ~fix:
-               (Printf.sprintf
-                  {|Add "deliverables": {"spreadsheet": {"path": "%s"}} to lfm.json; lfm help config lists the keys.|}
-                  (Lfm_deliver.Path.fresh ())));
-        None
-    | Some _ when sell <> "page" -> None
-    | Some _ -> (
-        let bad message =
-          add
-            (Rule.report R.config ~at:(at_key "path") message
-               ~fix:
-                 (Printf.sprintf
-                    "Set deliverables.spreadsheet.path to \"%s\", and point the checkout's success \
-                     URL at it. Anyone who knows the path can download the files."
-                    (Lfm_deliver.Path.fresh ())));
-          None
-        in
-        match str "path" with
-        | None -> bad "The spreadsheet sells on its page but deliverables.spreadsheet has no path."
-        | Some p when not (Lfm_deliver.Path.valid p) ->
-            bad
-              (Printf.sprintf
-                 "deliverables.spreadsheet.path %s is not an unguessable folder name of at least \
-                  %d lowercase letters, digits or single hyphens."
-                 (Text.quote p) Lfm_deliver.Path.min_length)
-        | Some p when i.taken p ->
-            bad
-              (Printf.sprintf
-                 "deliverables.spreadsheet.path %s is already a page or folder of the site."
-                 (Text.quote p))
-        | Some p -> Some p)
-  in
-  (match str "offer" with
-  | Some o when not (List.mem o i.offers) ->
-      add
-        (Rule.report R.config ~at:(at_key "offer")
-           (Printf.sprintf "deliverables.spreadsheet.offer %s names no offer in offers."
-              (Text.quote o))
-           ~fix:"Use the key of the offer that sells the spreadsheet.")
-  | _ -> ());
+  let settings, problems = Lfm_deliver.Settings.read ~kind:"spreadsheet" ~config:R.config i in
+  List.iter add problems;
+  (* deliverables.spreadsheet.language names the buyer's language; the page's otherwise. *)
+  let i = { i with lang = settings.lang } in
+  let sell = settings.sell and path = settings.path in
   (* ── concept.md ── *)
   let plan =
     Option.map
@@ -265,14 +209,14 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                 match editions with (_, ed, _) :: _ -> Layout.formula_count ed | [] -> 0
               in
               (* ── Google Sheets masters ── *)
-              let sheets_cfg =
-                match get "sheets" with
-                | Some { value = Object m; _ } ->
-                    List.filter_map
-                      (fun (k, (mem : C.member)) ->
-                        match mem.v.value with String s -> Some (k, s) | _ -> None)
-                      m
-                | _ -> []
+              let sheets_cfg, problems =
+                Lfm_deliver.Settings.masters ~kind:"spreadsheet" ~key:"sheets" ~app:Sheets
+                  ~rule:R.sheets i
+              in
+              List.iter add problems;
+              (* Keys with any value: one that is not a Sheets link is reported as that. *)
+              let written =
+                match get "sheets" with Some { value = Object m; _ } -> List.map fst m | _ -> []
               in
               let has_example = List.mem_assoc W.example w.datasets in
               let linked = ref 0 in
@@ -292,6 +236,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                     List.iter
                       (fun (key, example) ->
                         match List.assoc_opt key sheets_cfg with
+                        | None when List.mem key written -> ()
                         | None ->
                             add
                               (Rule.report R.sheets ~at:(at_key "sheets")
@@ -300,14 +245,6 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                                    (Printf.sprintf
                                       {|Upload %s to Google Drive, open it with Google Sheets (File > Save as Google Sheets), share it as "anyone with the link: viewer", and add "sheets": {"%s": "<its address>"} to deliverables.spreadsheet. Buyers get a copy link to it.|}
                                       (file_name e example) key))
-                        | Some link when copy_link link = None ->
-                            add
-                              (Rule.report R.sheets ~at:(at_key "sheets")
-                                 (Printf.sprintf "The %s link is not a Google Sheets document: %s"
-                                    key link)
-                                 ~fix:
-                                   "Paste the address of the Google Sheet itself, \
-                                    https://docs.google.com/spreadsheets/d/…")
                         | Some _ -> incr linked)
                       ((e.key, false)
                       :: (if has_example then [ (e.key ^ "-example", true) ] else [])))
@@ -321,74 +258,11 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                     if List.mem l acc then acc else acc @ [ l ])
                   [] w.editions
               in
-              let read_listing f ~lang ~offer =
-                let path = Filename.concat i.dir f in
-                Option.map
-                  (fun text ->
-                    let l, fs = SL.check ~lang ?copy:i.copy ~file:path ~offer text in
-                    (* The listing's format and limits under the spreadsheet's own rule; what a
-                       buyer must never read and the copy rules keep theirs. *)
-                    let format = Rule.id Lfm_deliver.Deliver_rules.listing in
-                    List.iter
-                      (fun (d : Diagnostic.t) ->
-                        add
-                          (if d.rule = format then
-                             { d with rule = Rule.id R.listing; severity = Rule.severity R.listing }
-                           else d))
-                      fs;
-                    l)
-                  (Fs.read path)
+              let listing, listings, problems =
+                SL.read_all ?copy:i.copy ~dir:i.dir ~kind:"spreadsheet" ~lang:i.lang ~langs
+                  ~shops:(sell = Shops) ~offer:i.offer ()
               in
-              let listing_file = Filename.concat i.dir SL.file in
-              let listing = read_listing SL.file ~lang:i.lang ~offer:i.offer in
-              if listing = None && sell = "shops" then
-                add
-                  (Rule.at R.listing listing_file
-                     "The spreadsheet sells in shops without a listing.md."
-                     ~fix:
-                       "Write listing.md: Title, Description, Tags, Price and AI, as the \
-                        lfm-spreadsheet skill shows.");
-              (* Each language's listing: its own file, else listing.md's, told when they differ. *)
-              let listings =
-                List.map
-                  (fun lang ->
-                    let f = SL.file_for ~default:i.lang lang in
-                    if f = SL.file then (lang, (listing_file, listing))
-                    else
-                      match read_listing f ~lang ~offer:None with
-                      | Some l -> (lang, (Filename.concat i.dir f, Some l))
-                      | None ->
-                          if sell = "shops" && listing <> None then
-                            add
-                              (Rule.at R.listing listing_file
-                                 (Printf.sprintf
-                                    "The %s editions are listed with listing.md, written in %s: \
-                                     there is no %s."
-                                    lang (SL.primary i.lang) f)
-                                 ~fix:
-                                   (Printf.sprintf
-                                      "Write %s in %s, with the edition's own title, description, \
-                                       tags, price in its currency and AI section: its shop \
-                                       package lists with it. Or set \
-                                       deliverables.spreadsheet.language when listing.md is in %s."
-                                      f lang lang));
-                          (lang, (listing_file, listing)))
-                  langs
-              in
-              (try
-                 Array.to_list (Sys.readdir i.dir)
-                 |> List.sort compare
-                 |> List.iter (fun n ->
-                     match SL.language_of n with
-                     | Some l when not (List.mem l langs) ->
-                         add
-                           (Rule.at R.listing (Filename.concat i.dir n)
-                              (Printf.sprintf "%s lists in %s, but no edition is in %s." n l l)
-                              ~fix:
-                                "Add an edition in that language to workbook.json, or remove the \
-                                 file.")
-                     | _ -> ())
-               with Sys_error _ -> ());
+              List.iter add problems;
               let fills = List.map (fun ((e : W.edition), _, fills) -> (e.key, fills)) editions in
               let t =
                 {
@@ -574,7 +448,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                     langs
                 in
                 let images =
-                  if sell <> "shops" then []
+                  if sell <> Shops then []
                   else
                     List.filter_map
                       (fun (lang, eds) ->
@@ -610,7 +484,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                 (* ── Where they go ── *)
                 let output, distribution =
                   match (sell, path) with
-                  | "page", Some p ->
+                  | Lfm_deliver.Settings.Page, Some p ->
                       let page =
                         Sell.page ~lang:i.lang ~name ~version ~sheets:sheets_cfg w.editions
                           downloads
@@ -620,7 +494,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                              (fun (d : Sell.download) -> (p ^ "/" ^ d.name, d.bytes))
                              downloads,
                         [] )
-                  | "shops", _ ->
+                  | Shops, _ ->
                       let several = List.length groups > 1 in
                       ( [],
                         List.concat_map
@@ -640,7 +514,7 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                             in
                             let file, listing =
                               Option.value (List.assoc_opt lang listings)
-                                ~default:(listing_file, listing)
+                                ~default:(Filename.concat i.dir SL.file, listing)
                             in
                             let out, refused =
                               Sell.package ~file ~slug:edition_slug ~name ~listing ~facts
@@ -932,7 +806,7 @@ let%test
   let warned =
     List.exists
       (fun (d : Diagnostic.t) ->
-        Rule_id.to_string d.rule = "spreadsheet.listing"
+        Rule_id.to_string d.rule = "deliver.listing"
         && Text.contains d.message "there is no listing.de.md")
       fallback.findings
   in
@@ -972,7 +846,7 @@ let%test
      <> List.map (fun (i : Pictures.image) -> i.jpeg) (images "de")
   && (not
         (List.exists
-           (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "spreadsheet.listing")
+           (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "deliver.listing")
            t.findings))
   && warned
   && Text.contains
@@ -989,6 +863,6 @@ let%test
   in
   List.exists
     (fun (d : Diagnostic.t) ->
-      Rule_id.to_string d.rule = "spreadsheet.listing"
+      Rule_id.to_string d.rule = "deliver.listing"
       && Text.contains d.message "listing.fr.md lists in fr")
     t.findings

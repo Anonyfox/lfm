@@ -184,8 +184,9 @@ version 2.0 and a date (Word refuses otherwise). Deterministic: same input, same
 Errors: `document.config`, `document.fonts`, `document.source`, `document.theme` (contrast and
 measure), `document.package` (sections 7.1 and 7.2). Warnings: `document.concept`, `document.faces`
 (missing bold or italic, duplicate faces, characters a family does not draw), `document.design`
-(tables, alignment, dpi), `document.content`, `document.layout`, `document.listing`,
-`document.channels`. Shared: `deliver.path`, `deliver.leak`, `deliver.meta`. Go's fonts and design
+(tables, alignment, dpi), `document.content`, `document.layout`. Shared:
+`deliver.path`, `deliver.leak`, `deliver.meta`, `deliver.listing`, `deliver.shops`, `deliver.seller`
+(`document.listing` and `document.channels` until 2026-12-13). Go's fonts and design
 rules mixed both severities; each is two rules here, so no rule picks a severity per finding.
 Messages as Go's (survey §6) except where section 11 changes them. `document.content` keeps Go's filler,
 shouting, emoji and no-fields warnings; `deliver.meta` errors on AI, how it was made, hedges ("not legal

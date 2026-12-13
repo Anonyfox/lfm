@@ -95,18 +95,7 @@ let package =
        the version and date Word wants. Word answers each with \"unreadable content\" and offers \
        to repair the file. These are lfm's faults: report them."
 
-let listing =
-  Rule.define "document.listing" ~severity:Severity.Warning
-    "deliverables/document/listing.md holds shop texts every channel accepts."
-    ~help:
-      "Warns where a shop would refuse the listing: a title over 140 characters, more than 13 tags \
-       or one over 20 characters, a description under 200 characters or with links, a price that \
-       differs from the page's offer, or an AI section without the use and tools. lfm renders it \
-       into every shop's guide with the facts of the set."
-
-let channels =
-  Rule.define "document.channels" ~severity:Severity.Warning
-    "The shop packages meet each shop's limits."
-    ~help:
-      "Warns when a shop would refuse what lfm built: a file over Etsy's 20 MB or more files than \
-       Etsy's five. A refused upload costs the sales the set was made for."
+(* What these were before every deliverable shared them. *)
+let () =
+  Rule.rename "document.listing" Lfm_deliver.Deliver_rules.listing;
+  Rule.rename "document.channels" Lfm_deliver.Deliver_rules.shops

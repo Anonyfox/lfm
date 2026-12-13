@@ -21,12 +21,16 @@ type package = {
 
 val pack : file:string -> package -> (string * string) list * Lfm_base.Diagnostic.t list
 (** The package's files (path inside it, bytes) and what a shop would refuse ([deliver.shops], at
-    [file]). *)
+    [file]): a file or Etsy's ZIPs over its limits, too many files, outside links, a listing image
+    over {!image_bytes}. *)
 
 val etsy_files : int
 
 val etsy_file_bytes : int
 (** 20 MB. *)
+
+val image_bytes : int
+(** 1 MB: the largest listing image every shop takes. *)
 
 val max_images : string -> int
 (** How many listing images a shop shows, by its key: Etsy 20, Gumroad 8, Payhip 4, Ko-fi 20. *)

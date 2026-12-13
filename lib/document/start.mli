@@ -40,10 +40,6 @@ val zip_name : Edition.t -> string
 val print_name : slug:string -> Edition.t -> string
 (** [<slug>-<edition>-start.pdf] *)
 
-val copy_link : string -> string option
-(** A Google Docs address ([https://docs.google.com/document/d/<id>…], an id of at least 20 letters,
-    digits, [_] and [-]) as the link that makes the buyer a copy ([…/copy]); anything else none. *)
-
 val links : input -> Edition.t -> doc list -> (doc * string) list
 (** The edition's documents with a linked master, each with its copy link. *)
 

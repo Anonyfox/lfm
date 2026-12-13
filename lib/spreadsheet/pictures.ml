@@ -7,7 +7,7 @@ let width = 1500
 let height = 1125
 let scale = 2.
 let max_images = 20
-let max_bytes = 1024 * 1024
+let max_bytes = Lfm_deliver.Shops.image_bytes
 
 (* A check mark drawn, not typed: lfm's faces have no ✓, and a character they lack would be drawn
    from the machine's fonts, so the image would differ from one machine to the next. *)

@@ -11,5 +11,3 @@ val design : Lfm_base.Rule.t
 val content : Lfm_base.Rule.t
 val layout : Lfm_base.Rule.t
 val package : Lfm_base.Rule.t
-val listing : Lfm_base.Rule.t
-val channels : Lfm_base.Rule.t

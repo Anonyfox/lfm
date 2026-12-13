@@ -7,8 +7,6 @@ val workbook : Lfm_base.Rule.t
 val formulas : Lfm_base.Rule.t
 val compat : Lfm_base.Rule.t
 val sheets : Lfm_base.Rule.t
-val listing : Lfm_base.Rule.t
-val channels : Lfm_base.Rule.t
 val package : Lfm_base.Rule.t
 val use : Lfm_base.Rule.t
 val guide : Lfm_base.Rule.t

@@ -89,8 +89,9 @@ let steps ed =
   Buffer.contents b
 
 let links i (e : W.edition) =
-  ( Option.bind (List.assoc_opt e.key i.sheets) Google.copy_link,
-    Option.bind (List.assoc_opt (e.key ^ "-example") i.sheets) Google.copy_link )
+  ( Option.bind (List.assoc_opt e.key i.sheets) (Lfm_deliver.Google.copy_link Sheets),
+    Option.bind (List.assoc_opt (e.key ^ "-example") i.sheets) (Lfm_deliver.Google.copy_link Sheets)
+  )
 
 let css (pal : Xlsx.palette) =
   Printf.sprintf

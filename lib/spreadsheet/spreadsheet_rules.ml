@@ -55,23 +55,6 @@ let sheets =
        takes the owner's Google account once: upload the .xlsx to Google Drive, open it with \
        Google Sheets, share it as anyone with the link can view, and paste its address."
 
-let listing =
-  Rule.define "spreadsheet.listing" ~severity:Severity.Warning
-    "deliverables/spreadsheet/listing.md holds shop texts every channel accepts."
-    ~help:
-      "Warns where a shop would refuse the listing: a title over 140 characters, more than 13 tags \
-       or one over 20 characters, a description under 200 characters or with links, a price that \
-       differs from the page's offer, or an AI section without the use and tools. lfm renders it \
-       into every shop's guide with the facts of the workbook."
-
-let channels =
-  Rule.define "spreadsheet.channels" ~severity:Severity.Warning
-    "The shop packages meet each shop's limits."
-    ~help:
-      "Warns when a shop would refuse what lfm built: a file over Etsy's 20 MB, more files than \
-       Etsy's five once zipped by edition, or a listing image over the 1 MB shops take. A refused \
-       upload costs the sales the template was made for."
-
 let package =
   Rule.define "spreadsheet.package" "Every written .xlsx is a package Excel opens without repair."
     ~help:
@@ -100,3 +83,8 @@ let guide =
        Google Sheets copy link, or paint the listing images from the real cells. These are lfm's \
        own defects: report them to lfm with the workbook. The copy rules read the guide sheet's \
        lines, as they read a page; lfm's own wording around them is not judged."
+
+(* What these were before every deliverable shared them. *)
+let () =
+  Rule.rename "spreadsheet.listing" Lfm_deliver.Deliver_rules.listing;
+  Rule.rename "spreadsheet.channels" Lfm_deliver.Deliver_rules.shops

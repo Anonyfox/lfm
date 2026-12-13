@@ -346,7 +346,7 @@ dates and separators). `Deliverable` returns `previews`, `guides` and `images` b
   works-with (Google Sheets, Excel 2016+, LibreOffice, Numbers basic, the formula count, the
   editions), from the first edition's example. Painted by `Lfm_native.Paint` at 2x into
   3000 x 2250 JPEGs; `Paint.options.limit` re-encodes from 90 down to 50 by 8 until an image fits
-  1 MiB (Go's limit); one still over is a `spreadsheet.channels` warning. Kept in memory by a digest
+  1 MiB (Go's limit); one still over is a `deliver.shops` warning. Kept in memory by a digest
   of the page and the encoder's identity, so an unchanged workbook never paints again in lfm dev or
   the hook (the deliverable memo answers first anyway).
 - **Download page**: the shared template gained `links`, shown before the files: one copy link per
@@ -356,8 +356,8 @@ dates and separators). `Deliverable` returns `previews`, `guides` and `images` b
   lines: a ZIP per edition once the files pass Etsy's five, Etsy's "Designed by a seller" when the
   listing declares AI use (no description mentions it: the owner's decision of 2026-12-13), the Etsy-app download note and the
   "keep the master shared as Viewer and unedited" note in every guide and the README; Gumroad 8,
-  Payhip 4, Etsy and Ko-fi 20 images. Shop refusals are `spreadsheet.channels` warnings; sold in shops
-  without listing.md is a `spreadsheet.listing` warning.
+  Payhip 4, Etsy and Ko-fi 20 images. Shop refusals are `deliver.shops` warnings; sold in shops
+  without listing.md is a `deliver.listing` warning.
 
 - **Faces** (2026-12-13): the guide and the images printed every heading, label and total in
   regular weight, since the engine's fallback (Go Regular) has no bold face. `Face` bundles Go
@@ -406,8 +406,7 @@ agree). The root SKILL.md and the AGENTS.md `lfm init` writes name it.
 ## 8. Checks (rule ids)
 
 Go's nine kept (and `spreadsheet.guide`, 7.1): `spreadsheet.config`, `spreadsheet.concept`, `spreadsheet.workbook`,
-`spreadsheet.formulas`, `spreadsheet.sheets`, `spreadsheet.listing`,
-`spreadsheet.channels`; `spreadsheet.compat` becomes the Formualizer agreement. New: `spreadsheet.package`
+`spreadsheet.formulas`, `spreadsheet.sheets`; `spreadsheet.compat` becomes the Formualizer agreement. New: `spreadsheet.package`
 (6.2) and `spreadsheet.use` (6.3). A page naming the download folder is `deliver.leak`, as for every
 deliverable (`spreadsheet.delivery` until 2026-12-13). Copy rules run on the guide sheet, the start guide and the listing, as
 on pages.

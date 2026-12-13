@@ -76,6 +76,8 @@ let shops =
   ]
 [@@ocamlformat "disable"]
 
+let image_bytes = 1024 * 1024
+
 let max_images key =
   match List.find_opt (fun s -> s.key = key) shops with Some s -> s.max_images | None -> 0
 
@@ -107,6 +109,14 @@ let pack ~file p =
     issue
       (Printf.sprintf "Etsy takes %d files; the product needs %d." etsy_files (List.length etsy))
       "Offer fewer files on Etsy and sell the rest on another channel.";
+  List.iter
+    (fun (name, jpeg) ->
+      if String.length jpeg > image_bytes then
+        issue
+          (Printf.sprintf "The listing image %s is %s, over the 1 MB shops take." name
+             (Download.size (String.length jpeg)))
+          "Report it to lfm with the product: listing images are painted to fit.")
+    p.images;
   (match p.external_links with
   | first :: _ as all ->
       issue

@@ -9,14 +9,6 @@ type t = {
   findings : Diagnostic.t list;
 }
 
-let field cfg k =
-  match Option.bind cfg (fun c -> Lfm_site.Config.get c [ k ]) with
-  | Some { Lfm_site.Config.value = String s; _ } -> Some s
-  | _ -> None
-
-let sell cfg =
-  match field cfg "sell" with Some "shops" -> `Shops | Some "bundle" -> `Bundle | _ -> `Page
-
 (* Every href in the documents that leaves the product: http(s) and mail links. *)
 let external_links (built : Build.t) =
   let found = Hashtbl.create 8 in
@@ -74,42 +66,17 @@ let facts ~lang (built : Build.t) (pdfs : Deliverable.pdf list) =
       (if cut = 0 then [] else [ Wording.fill w.to_cut (string_of_int cut) ]);
     ]
 
-let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken (d : Deliverable.t) =
+let make ?copy ?art ~file ~dir ~lang ~offer ~(settings : D.Settings.t) (d : Deliverable.t) =
   let none = { output = []; distribution = []; path = None; facts = []; findings = [] } in
   if d.pdfs = [] then none
   else
     let facts = facts ~lang d.built d.pdfs in
-    match sell config with
-    | `Bundle -> { none with facts }
-    | `Page -> (
+    match settings.sell with
+    | Bundle -> { none with facts }
+    | Page -> (
         let w = Wording.for_lang lang in
-        let fresh () = D.Path.fresh () in
-        let bad message =
-          {
-            none with
-            facts;
-            findings =
-              [
-                Rule.at D.Deliver_rules.path file message
-                  ~fix:
-                    (Printf.sprintf
-                       "Set \"path\": \"%s\" under deliverables.printable, and point the \
-                        checkout's success URL at it."
-                       (fresh ()));
-              ];
-          }
-        in
-        match field config "path" with
-        | None -> bad "The printable sells on its page but has no download path."
-        | Some p when not (D.Path.valid p) ->
-            bad
-              (Printf.sprintf
-                 "The download path %s is too short or not plain enough to lock the files."
-                 (Text.quote p))
-        | Some p when taken p ->
-            bad
-              (Printf.sprintf "The download path %s is already a page or folder of the site."
-                 (Text.quote p))
+        match settings.path with
+        | None -> { none with facts }
         | Some p ->
             let files =
               List.map
@@ -144,7 +111,7 @@ let make ?copy ?art ~file ~dir ~lang ~config ~offer ~taken (d : Deliverable.t) =
               path = Some p;
               facts;
             })
-    | `Shops ->
+    | Shops ->
         let listing_file = Filename.concat dir D.Shop_listing.file in
         let listing, listed =
           match Fs.read listing_file with
@@ -201,6 +168,9 @@ let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliv
   else
     let i = Lfm_deliver.Context.input c "printable" in
     let copy = Option.value ~default:Lfm_check.Page.no_copy c.copy in
+    let settings, problems =
+      Lfm_deliver.Settings.read ~kind:"printable" ~config:Printable_rules.config i
+    in
     let made =
       Deliverable.make ?par
         {
@@ -210,7 +180,7 @@ let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliv
           site;
           site_shape;
           components;
-          lang = i.lang;
+          lang = settings.lang;
           title;
           seller = i.seller;
           rules = Option.map Lfm_site.Config.to_json (Lfm_deliver.Context.get c [ "rules" ]);
@@ -221,8 +191,8 @@ let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliv
     let sold =
       make ~copy
         ?art:(Option.bind look (fun (l : Build.look) -> l.art))
-        ~file:(Filename.concat dir Build.file) ~dir ~lang:i.lang ~config:i.config ~offer:i.offer
-        ~taken:i.taken made
+        ~file:(Filename.concat dir Build.file) ~dir ~lang:settings.lang ~offer:i.offer ~settings
+        made
     in
     Some
       (Lfm_deliver.Product.v c ~kind:"printable" ~name:made.built.name ?path:sold.path
@@ -231,4 +201,5 @@ let product ?par ~site ~site_shape ~components ~page ~title ~look (c : Lfm_deliv
            (List.map
               (fun (e : Build.edition) -> (e.edition.label, List.length e.pages))
               made.built.editions)
-         ~calls:made.built.calls (made.findings @ sold.findings))
+         ~calls:made.built.calls
+         (problems @ made.findings @ sold.findings))

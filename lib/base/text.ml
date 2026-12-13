@@ -241,16 +241,20 @@ let%test "a clean name is returned without a copy" =
   let s = "Buy the kit" in
   squash s == s && squash " a  b\n" = "a b" && squash "" = ""
 
-let list_and = function
+let list_with word = function
   | [] -> ""
   | [ a ] -> a
   | l -> (
       match List.rev l with
-      | last :: rest -> String.concat ", " (List.rev rest) ^ " and " ^ last
+      | last :: rest -> String.concat ", " (List.rev rest) ^ " " ^ word ^ " " ^ last
       | [] -> "")
 
+let list_and = list_with "and"
+let list_or = list_with "or"
+
 let%test "a list as a sentence names it" =
-  list_and [] = ""
+  list_or [ "a"; "b"; "c" ] = "a, b or c"
+  && list_and [] = ""
   && list_and [ "A4" ] = "A4"
   && list_and [ "A4"; "Letter" ] = "A4 and Letter"
   && list_and [ "a"; "b"; "c" ] = "a, b and c"

@@ -289,6 +289,69 @@ let%fixture good () =
       "- Tools: Claude";
     ]
 
+(* Every language's listing: listing.md for the product's own, listing.<lang>.md for each other,
+   listing.md's when that file is missing (said when it sells in shops), and any listing file for a
+   language the product is not in. *)
+let read_all ?copy ?ai_art ~dir ~kind ~lang ~langs ~shops ~offer () =
+  let findings = ref [] in
+  let add d = findings := d :: !findings in
+  let read f ~lang ~offer =
+    let path = Filename.concat dir f in
+    Option.map
+      (fun text ->
+        let l, fs = check ~lang ?copy ?ai_art ~file:path ~offer text in
+        List.iter add fs;
+        l)
+      (Lfm_base.Fs.read path)
+  in
+  let main_file = Filename.concat dir file in
+  let main = read file ~lang ~offer in
+  if main = None && shops then
+    add
+      (Rule.at Deliver_rules.listing main_file
+         (Printf.sprintf "The %s sells in shops without a listing.md." kind)
+         ~fix:
+           (Printf.sprintf
+              "Write listing.md: Title, Description, Tags, Price and AI, as the lfm-%s skill shows."
+              kind));
+  let by_lang =
+    List.map
+      (fun l ->
+        let f = file_for ~default:lang l in
+        if f = file then (l, (main_file, main))
+        else
+          match read f ~lang:l ~offer:None with
+          | Some x -> (l, (Filename.concat dir f, Some x))
+          | None ->
+              if shops && main <> None then
+                add
+                  (Rule.at Deliver_rules.listing main_file
+                     (Printf.sprintf
+                        "The %s editions are listed with listing.md, written in %s: there is no %s."
+                        l (primary lang) f)
+                     ~fix:
+                       (Printf.sprintf
+                          "Write %s in %s, with its own title, description, tags, price in its \
+                           currency and AI section: its shop package lists with it. Or set \
+                           deliverables.%s.language when listing.md is in %s."
+                          f l kind l));
+              (l, (main_file, main)))
+      (List.sort_uniq compare (List.map primary langs))
+  in
+  (try
+     Array.to_list (Sys.readdir dir)
+     |> List.sort compare
+     |> List.iter (fun n ->
+         match language_of n with
+         | Some l when not (List.mem l (List.map primary langs)) ->
+             add
+               (Rule.at Deliver_rules.listing (Filename.concat dir n)
+                  (Printf.sprintf "%s lists in %s, but the %s has nothing in %s." n l kind l)
+                  ~fix:"Add the editions in that language, or remove the file.")
+         | _ -> ())
+   with Sys_error _ -> ());
+  (main, by_lang, List.rev !findings)
+
 let%test "a listing that fits every shop has no findings, and its fields are read" =
   let l, found = check ~file:"listing.md" ~offer:(Some (2900, "EUR")) (good ()) in
   found = []
@@ -435,3 +498,21 @@ let%test "a Statement is refused: no description says how the product was made" 
     check ~file:"listing.md" ~offer:None (good () ^ "\n- Statement: I used AI, sorry.")
   in
   List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "Statement") found
+
+let%test "every language reads its own listing, else listing.md's, said; a stray language too" =
+  Lfm_testkit.with_temp_dir "listings" @@ fun dir ->
+  Lfm_base.Fs.write_atomic (Filename.concat dir "listing.md") (good ());
+  Lfm_base.Fs.write_atomic (Filename.concat dir "listing.fr.md") (good ());
+  let main, by_lang, fs =
+    read_all ~dir ~kind:"spreadsheet" ~lang:"en" ~langs:[ "en"; "de-AT" ] ~shops:true ~offer:None ()
+  in
+  let quiet, _, none =
+    read_all ~dir ~kind:"spreadsheet" ~lang:"en" ~langs:[ "en"; "fr" ] ~shops:true ~offer:None ()
+  in
+  main <> None && quiet <> None
+  && List.map fst by_lang = [ "de"; "en" ]
+  && fst (List.assoc "de" by_lang) = Filename.concat dir "listing.md"
+  && List.length
+       (List.filter (fun (d : Lfm_base.Diagnostic.t) -> d.rule = Rule.id Deliver_rules.listing) fs)
+     = 2
+  && List.for_all (fun (d : Lfm_base.Diagnostic.t) -> d.rule <> Rule.id Deliver_rules.listing) none

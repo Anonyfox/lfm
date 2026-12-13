@@ -104,46 +104,7 @@ let package =
        and date PowerPoint wants. PowerPoint answers each by offering to repair the file. These \
        are lfm's faults: report them."
 
-let listing =
-  Rule.define "deck.listing" ~severity:Severity.Warning
-    "deliverables/deck/listing.md holds shop texts every channel accepts."
-    ~help:
-      "Warns where a shop would refuse the listing: a title over 140 characters, more than 13 tags \
-       or one over 20 characters, a description under 200 characters or with links, a price that \
-       differs from the page's offer, or an AI section without the use and tools. lfm renders it \
-       into every shop's guide with the facts of the decks."
-
-let channels =
-  Rule.define "deck.channels" ~severity:Severity.Warning
-    "The shop packages meet each shop's limits."
-    ~help:
-      "Warns when a shop would refuse what lfm built: a file over Etsy's 20 MB or more files than \
-       Etsy's five. A refused upload costs the sales the decks were made for."
-
-let%test "every deck rule's help opens with what it does at its level, as one paragraph" =
-  List.for_all
-    (fun r ->
-      match Rule.help r with
-      | Some h ->
-          String.starts_with
-            ~prefix:(if Rule.severity r = Severity.Error then "Errors" else "Warns")
-            h
-          && (not (Text.contains h "  "))
-          && (not (String.contains h '\n'))
-          && String.ends_with ~suffix:"." (Rule.summary r)
-      | None -> false)
-    [
-      config;
-      concept;
-      fonts;
-      faces;
-      source;
-      theme;
-      design;
-      content;
-      layout;
-      package;
-      listing;
-      channels;
-      slides;
-    ]
+(* What these were before every deliverable shared them. *)
+let () =
+  Rule.rename "deck.listing" Lfm_deliver.Deliver_rules.listing;
+  Rule.rename "deck.channels" Lfm_deliver.Deliver_rules.shops

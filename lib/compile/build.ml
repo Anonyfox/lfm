@@ -1349,7 +1349,7 @@ let%test
   | Error _ -> false
 
 let%test
-    "a printable sold on its page ships its PDFs and download page at its path; no path, or a page \
+    "a printable sold on its page ships its PDFs and download page at its path; no settings, or a page \
      naming it, is an error [budget 1000ms: three compiles, two printed]" =
   Lfm_testkit.with_temp_dir "lfm-sell" @@ fun root ->
   let write rel s =
@@ -1379,7 +1379,7 @@ let%test
   in
   write "plan/page.html" (page {|<a href="/q7m2xk9vbp4tw8rn/">free</a>|});
   let leak, _ = run {|{"title":"Plan","deliverables":{"printable":{"path":"q7m2xk9vbp4tw8rn"}}}|} in
-  List.mem "deliver.path" no_path
+  List.mem "printable.config" no_path
   && (not (List.mem "deliver.path" ok))
   && List.mem "q7m2xk9vbp4tw8rn/index.html" outputs
   && List.mem "q7m2xk9vbp4tw8rn/plan-a4.pdf" outputs

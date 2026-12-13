@@ -54,4 +54,4 @@ val package :
   (string * string) list * Lfm_base.Diagnostic.t list
 (** The shop package (path inside it, bytes): every edition's ZIP as the files Etsy takes, the
     images, a guide per shop saying what the start guides carry of the copy links, and the README
-    with the Google Docs step; what a shop would refuse under [document.channels] at [file]. *)
+    with the Google Docs step; what a shop would refuse under [deliver.shops] at [file]. *)

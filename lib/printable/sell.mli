@@ -16,16 +16,14 @@ val make :
   file:string ->
   dir:string ->
   lang:string ->
-  config:Lfm_site.Config.t option ->
   offer:(int * string) option ->
-  taken:(string -> bool) ->
+  settings:Lfm_deliver.Settings.t ->
   Deliverable.t ->
   t
-(** [config]: [deliverables.printable]; [offer]: the price of the offer it names; [taken path]:
-    whether a page, group or [_] name of the site already uses that first path segment; the
-    package's files are named inside its own folder; [copy]: the project's copy policy, for the
-    listing's copy; [art]: where the plan's pictures come from, which the listing's AI line
-    declares. *)
+(** [settings]: how it sells and where, read and checked ({!Lfm_deliver.Settings.read}); [offer]:
+    the price of the offer it names; the package's files are named inside its own folder; [copy]:
+    the project's copy policy, for the listing's copy; [art]: where the plan's pictures come from,
+    which the listing's AI line declares. *)
 
 val product :
   ?par:Lfm_par.t ->

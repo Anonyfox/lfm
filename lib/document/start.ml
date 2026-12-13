@@ -28,23 +28,14 @@ let file_name title ext =
 let zip_name (e : Edition.t) = (Wording.for_lang e.lang).guide_title ^ ".pdf"
 let print_name ~slug (e : Edition.t) = slug ^ "-" ^ e.key ^ "-start.pdf"
 
-let copy_link raw =
-  let prefix = "https://docs.google.com/document/d/" in
-  match Lfm_base.Text.drop_prefix ~prefix (String.trim raw) with
-  | None -> None
-  | Some rest ->
-      let ok = function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-' -> true | _ -> false in
-      let n = String.length rest in
-      let rec run k = if k < n && ok rest.[k] then run (k + 1) else k in
-      let k = run 0 in
-      if k >= 20 then Some (prefix ^ String.sub rest 0 k ^ "/copy") else None
-
 let links i (e : Edition.t) docs =
   List.filter_map
     (fun d ->
       Option.map
         (fun l -> (d, l))
-        (Option.bind (List.assoc_opt (e.lang ^ "/" ^ d.key) i.docs) copy_link))
+        (Option.bind
+           (List.assoc_opt (e.lang ^ "/" ^ d.key) i.docs)
+           (Lfm_deliver.Google.copy_link Docs)))
     docs
 
 (* A family's name or a file's as a CSS string. *)
@@ -195,14 +186,6 @@ let%fixture master =
   "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?usp=sharing"
 
 let%fixture has s sub = Lfm_base.Text.contains s sub
-
-let%test "a copy link is made from an edit address; any other address is none" =
-  copy_link master = Some "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/copy"
-  && copy_link (" " ^ "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz") <> None
-  && copy_link "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit" = None
-  && copy_link "https://docs.google.com/document/d/short/edit" = None
-  && copy_link "http://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit" = None
-  && copy_link "" = None
 
 let%test "file names drop what a file system refuses; the guide is named in its language" =
   file_name "Minutes: AGM" "docx" = "Minutes AGM.docx"

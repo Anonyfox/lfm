@@ -63,6 +63,23 @@ val check :
     page ({!Lfm_check.Text_check.check_blocks}): [lang] the page's, [copy] the project's policy.
     [ai_art]: the pictures are drawn or generated with AI, so Images may not be none. *)
 
+val read_all :
+  ?copy:Lfm_check.Page.copy ->
+  ?ai_art:bool ->
+  dir:string ->
+  kind:string ->
+  lang:string ->
+  langs:string list ->
+  shops:bool ->
+  offer:(int * string) option ->
+  unit ->
+  t option * (string * (string * t option)) list * Lfm_base.Diagnostic.t list
+(** A product's listings: listing.md in its own language [lang] (priced at [offer]), and for each
+    language it is in ([langs], by first subtag, sorted) the file it lists with and its listing:
+    [listing.<lang>.md], else listing.md's. Checked ({!check}); and, under [deliver.listing], no
+    listing.md while it sells in [shops], a language listed with listing.md's text in another, and a
+    listing file for a language the product is not in. *)
+
 val leaks :
   ?lang:string ->
   ?about_ai:bool ->

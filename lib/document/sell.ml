@@ -74,7 +74,9 @@ let linked ~docs by_lang =
         (fun (d : Start.doc) ->
           Option.map
             (fun l -> (lang, d, l))
-            (Option.bind (List.assoc_opt (lang ^ "/" ^ d.key) docs) Start.copy_link))
+            (Option.bind
+               (List.assoc_opt (lang ^ "/" ^ d.key) docs)
+               (Lfm_deliver.Google.copy_link Docs)))
         ds)
     (List.sort (fun (a, _) (b, _) -> compare a b) by_lang)
 
@@ -171,23 +173,7 @@ let package ~file ~name ~listing ~facts ~images ~docs by_lang downloads =
         decide = [ decide ];
       }
   in
-  let at = Diagnostic.file file in
-  let refused =
-    List.map
-      (fun (d : Diagnostic.t) -> Rule.report Document_rules.channels ~at d.message ~fix:d.fix)
-      found
-    @ List.filter_map
-        (fun (i : Pictures.image) ->
-          if String.length i.jpeg <= Pictures.max_bytes then None
-          else
-            Some
-              (Rule.report Document_rules.channels ~at
-                 (Printf.sprintf "The listing image %s is %s, over the 1 MB shops take." i.name
-                    (D.Download.size (String.length i.jpeg)))
-                 ~fix:"Report it to lfm with the documents: their images are painted to fit."))
-        images
-  in
-  (out, refused)
+  (out, found)
 
 (* ── Tests ── *)
 

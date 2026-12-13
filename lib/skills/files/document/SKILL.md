@@ -183,8 +183,8 @@ The AI section answers the shops' own questions; it is never shown to buyers. A 
 `generated`, however much it was edited; a false answer costs the owner their shop. Each shop's
 guide says where the answer goes in that shop's form. Never put AI use, a disclosure or how the set
 was made into a description, a title, a document or an image: `deliver.meta` refuses it in what lfm
-builds, and nothing you add outside lfm is checked. Run `lfm compile` until `document.listing` and
-`document.channels` report nothing.
+builds, and nothing you add outside lfm is checked. Run `lfm compile` until `deliver.listing` and
+`deliver.shops` report nothing.
 
 - Sold through the page (`sell: page`), the report prints the download address: one ZIP per edition
   with every .docx, its print as PDF, the start guide and the fonts.

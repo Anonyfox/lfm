@@ -57,65 +57,16 @@ let data_url ext bytes =
 let make_fresh ?(par = Lfm_par.sequential) (i : input) =
   let findings = ref [] in
   let add d = findings := d :: !findings in
-  let get k = Option.bind i.config (fun c -> C.get c [ k ]) in
-  let str k = match get k with Some { value = String s; _ } -> Some s | _ -> None in
-  let at_key k =
-    match (get k, i.config) with
-    | Some v, _ -> C.location v.origin
-    | None, Some c -> C.location c.origin
-    | None, None -> Diagnostic.file ~line:1 i.config_file
-  in
+  let get = Lfm_deliver.Settings.value i and str = Lfm_deliver.Settings.string i in
+  let at_key = Lfm_deliver.Settings.at i in
   let config_error k message fix = add (Rule.report R.config ~at:(at_key k) message ~fix) in
-  let lang = match str "language" with Some l when l <> "" -> l | _ -> i.lang in
   (* ── lfm.json ── *)
-  let path =
-    match i.config with
-    | None ->
-        add
-          (Rule.report R.config
-             ~at:(Diagnostic.file ~line:1 i.config_file)
-             "deliverables/paper exists, but lfm.json has no deliverables.paper."
-             ~fix:
-               (Printf.sprintf
-                  {|Add "deliverables": {"paper": {"path": "%s"}} to lfm.json; lfm config deliverables.paper describes every key.|}
-                  (Lfm_deliver.Path.fresh ())));
-        None
-    | Some _ -> (
-        (match str "sell" with
-        | Some s when s <> "page" ->
-            config_error "sell"
-              (Printf.sprintf "deliverables.paper.sell %s: a paper sells on its page."
-                 (Text.quote s))
-              "Set sell to \"page\", or leave it out."
-        | _ -> ());
-        let bad message =
-          config_error "path" message
-            (Printf.sprintf
-               "Set deliverables.paper.path to \"%s\", and point the checkout's success URL at it. \
-                Anyone who knows the path can download the paper."
-               (Lfm_deliver.Path.fresh ()));
-          None
-        in
-        match str "path" with
-        | None -> bad "The paper sells on its page but deliverables.paper has no path."
-        | Some p when not (Lfm_deliver.Path.valid p) ->
-            bad
-              (Printf.sprintf
-                 "deliverables.paper.path %s is not an unguessable folder name of at least %d \
-                  lowercase letters, digits or single hyphens."
-                 (Text.quote p) Lfm_deliver.Path.min_length)
-        | Some p when i.taken p ->
-            bad
-              (Printf.sprintf "deliverables.paper.path %s is already a page or folder of the site."
-                 (Text.quote p))
-        | Some p -> Some p)
+  (* A paper sells on its page; its seller is checked as its author, below. *)
+  let settings, problems =
+    Lfm_deliver.Settings.read ~kind:"paper" ~config:R.config ~sells:[ Page ] ~seller:false i
   in
-  (match str "offer" with
-  | Some o when not (List.mem o i.offers) ->
-      config_error "offer"
-        (Printf.sprintf "deliverables.paper.offer %s names no offer in offers." (Text.quote o))
-        "Use the key of the offer that sells the paper."
-  | _ -> ());
+  List.iter add problems;
+  let lang = settings.lang and path = settings.path in
   let style =
     match str "style" with
     | None -> B.Apa

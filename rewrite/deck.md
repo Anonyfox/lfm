@@ -136,7 +136,8 @@ Errors: `deck.config`, `deck.fonts`, `deck.source`, `deck.theme` (contrast, the 
 the accent), `deck.package`. Warnings: `deck.concept`, `deck.faces`, `deck.design` (fit, titles, words,
 points, tables, picture sharpness and descriptions, pace, planned slide count), `deck.content` (filler,
 shouting, emoji, trademarks, notes missing or too short for the minutes at 130 words a minute, quiz
-answers, translations that differ slide for slide), `deck.layout`, `deck.listing`, `deck.channels`,
+answers, translations that differ slide for slide), `deck.layout`, `deliver.listing` and `deliver.shops` (`deck.listing` and `deck.channels` until
+2026-12-13),
 `deck.slides` (Google Slides links). Shared: `deliver.path`, `deliver.leak`, `deliver.meta` (no AI, no
 hedges, no disclaimers in slides, notes or listings). Go's trademark list stays.
 

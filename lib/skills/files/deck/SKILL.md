@@ -168,8 +168,8 @@ Write [[.Deck.Listing]] in the product's own language, and `listing.<lang>.md` f
 The AI section answers the shops' own questions; it is never shown to buyers. A deck you drafted is
 `generated`, however much it was edited; a false answer costs the owner their shop. Each shop's guide
 says where the answer goes in that shop's form. Never put AI use or how the decks were made into a
-description, a title, a slide, a note or an image. Run `lfm compile` until `deck.listing` and
-`deck.channels` report nothing.
+description, a title, a slide, a note or an image. Run `lfm compile` until `deliver.listing` and
+`deliver.shops` report nothing.
 
 - Sold through the page (`sell: page`), the report prints the download address: one ZIP per language
   with every .pptx, its slides, notes and quiz sheets as PDF, the start guide and the fonts.

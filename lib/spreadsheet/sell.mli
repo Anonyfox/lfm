@@ -39,5 +39,5 @@ val package :
 (** [sheets]: [deliverables.spreadsheet.sheets], so the guides say of the copy links what is true:
     carried by the start guides, or still to be made. The shop package (path inside it, bytes) and
     what a shop would refuse, each edition's ZIP named by [slug] (its files' own name) and its key,
-    under [spreadsheet.channels] at [file]: a file over Etsy's 20 MB, more files than Etsy's five
-    even zipped by edition, an image over {!Pictures.max_bytes}. *)
+    under [deliver.shops] at [file]: a file over Etsy's 20 MB, more files than Etsy's five even
+    zipped by edition, an image over {!Pictures.max_bytes}. *)

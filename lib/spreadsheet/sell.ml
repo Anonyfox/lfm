@@ -28,7 +28,9 @@ let page ~lang ~name ~version ~sheets (editions : W.edition list) downloads =
     if several then label ^ " " ^ String.uppercase_ascii e.key else label
   in
   let name = if name = "" then "Spreadsheet" else name in
-  let linked (e : W.edition) = Option.bind (List.assoc_opt e.key sheets) Google.copy_link <> None in
+  let linked (e : W.edition) =
+    Option.bind (List.assoc_opt e.key sheets) (Lfm_deliver.Google.copy_link Sheets) <> None
+  in
   D.Download.html
     {
       lang;
@@ -49,7 +51,7 @@ let page ~lang ~name ~version ~sheets (editions : W.edition list) downloads =
                   url;
                   note = w.sheets_note;
                 })
-              (Option.bind (List.assoc_opt e.key sheets) Google.copy_link))
+              (Option.bind (List.assoc_opt e.key sheets) (Lfm_deliver.Google.copy_link Sheets)))
           editions;
       files =
         List.map
@@ -93,7 +95,8 @@ let package ~file ~slug ~name ~listing ~facts ~images ~sheets (editions : W.edit
     =
   let missing =
     List.filter
-      (fun (e : W.edition) -> Option.bind (List.assoc_opt e.key sheets) Google.copy_link = None)
+      (fun (e : W.edition) ->
+        Option.bind (List.assoc_opt e.key sheets) (Lfm_deliver.Google.copy_link Sheets) = None)
       editions
   in
   let masters = masters ~missing editions in
@@ -145,23 +148,7 @@ let package ~file ~slug ~name ~listing ~facts ~images ~sheets (editions : W.edit
           ];
       }
   in
-  let at = Diagnostic.file file in
-  let refused =
-    List.map
-      (fun (d : Diagnostic.t) -> Rule.report Spreadsheet_rules.channels ~at d.message ~fix:d.fix)
-      found
-    @ List.filter_map
-        (fun (i : Pictures.image) ->
-          if String.length i.jpeg <= Pictures.max_bytes then None
-          else
-            Some
-              (Rule.report Spreadsheet_rules.channels ~at
-                 (Printf.sprintf "The listing image %s is %s, over the 1 MB shops take." i.name
-                    (D.Download.size (String.length i.jpeg)))
-                 ~fix:"Report it to lfm with the workbook: its images are painted to fit."))
-        images
-  in
-  (out, refused)
+  (out, found)
 
 (* ── Tests ── *)
 
@@ -242,7 +229,7 @@ let%test "one edition's three files go to Etsy as they are, without ZIPs" =
   in
   (not (List.mem_assoc "b-en.zip" out)) && has (List.assoc "stores/etsy.md" out) "[`b-en.xlsx`]"
 
-let%test "a file or image a shop refuses is a spreadsheet.channels warning" =
+let%test "a file or image a shop refuses is a deliver.shops warning" =
   let big = String.make ((20 * 1024 * 1024) + 1) 'x' in
   let _, refused =
     package ~file:"listing.md"
@@ -255,7 +242,7 @@ let%test "a file or image a shop refuses is a spreadsheet.channels warning" =
   List.length refused = 2
   && List.for_all
        (fun (d : Diagnostic.t) ->
-         Rule_id.to_string d.rule = "spreadsheet.channels" && d.severity = Severity.Warning)
+         Rule_id.to_string d.rule = "deliver.shops" && d.severity = Severity.Warning)
        refused
 
 (* The Codex trial (2026-12-13): its guides said the start guides carry the copy links while no

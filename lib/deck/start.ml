@@ -47,23 +47,14 @@ let file_name title ext =
 let zip_name lang = (Wording.for_lang lang).guide_title ^ ".pdf"
 let print_name ~slug lang = slug ^ "-" ^ lang ^ "-start.pdf"
 
-let copy_link raw =
-  let prefix = "https://docs.google.com/presentation/d/" in
-  match Lfm_base.Text.drop_prefix ~prefix (String.trim raw) with
-  | None -> None
-  | Some rest ->
-      let ok = function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-' -> true | _ -> false in
-      let n = String.length rest in
-      let rec run k = if k < n && ok rest.[k] then run (k + 1) else k in
-      let k = run 0 in
-      if k >= 20 then Some (prefix ^ String.sub rest 0 k ^ "/copy") else None
-
 let links i lang decks =
   List.filter_map
     (fun d ->
       Option.map
         (fun l -> (d, l))
-        (Option.bind (List.assoc_opt (lang ^ "/" ^ d.key) i.slides) copy_link))
+        (Option.bind
+           (List.assoc_opt (lang ^ "/" ^ d.key) i.slides)
+           (Lfm_deliver.Google.copy_link Slides)))
     decks
 
 (* A family's name or a file's as a CSS string. *)
@@ -237,12 +228,6 @@ let%fixture master =
   "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?usp=sharing"
 
 let%fixture has s sub = Lfm_base.Text.contains s sub
-
-let%test "a copy link is made from a presentation address; any other address is none" =
-  copy_link master = Some "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/copy"
-  && copy_link "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit" = None
-  && copy_link "https://docs.google.com/presentation/d/short/edit" = None
-  && copy_link "" = None
 
 let%test "file names drop what a file system refuses; the guide is named in its language" =
   file_name "Drill: Night" "pptx" = "Drill Night.pptx"

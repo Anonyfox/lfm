@@ -112,121 +112,19 @@ let images ~lang ~name ~theme ~fonts ~papers (mine : file list) =
 let make_fresh ?(par = Lfm_par.sequential) (i : input) =
   let findings = ref [] in
   let add d = findings := d :: !findings in
-  let get k = Option.bind i.config (fun c -> C.get c [ k ]) in
-  let str k = match get k with Some { value = String s; _ } -> Some s | _ -> None in
-  let at_key k =
-    match (get k, i.config) with
-    | Some v, _ -> C.location v.origin
-    | None, Some c -> C.location c.origin
-    | None, None -> Diagnostic.file ~line:1 i.config_file
-  in
-  let i = match str "language" with Some l when l <> "" -> { i with lang = l } | _ -> i in
+  let str = Lfm_deliver.Settings.string i in
+  let at_key = Lfm_deliver.Settings.at i in
   (* ── lfm.json ── *)
-  let sell = match str "sell" with Some (("shops" | "bundle") as s) -> s | _ -> "page" in
-  let path =
-    match i.config with
-    | None ->
-        add
-          (Rule.report R.config
-             ~at:(Diagnostic.file ~line:1 i.config_file)
-             "deliverables/deck exists, but lfm.json has no deliverables.deck."
-             ~fix:
-               (Printf.sprintf
-                  {|Add "deliverables": {"deck": {"path": "%s"}} to lfm.json; lfm config deliverables.deck describes every key.|}
-                  (Lfm_deliver.Path.fresh ())));
-        None
-    | Some _ when sell <> "page" -> None
-    | Some _ -> (
-        let bad message =
-          add
-            (Rule.report R.config ~at:(at_key "path") message
-               ~fix:
-                 (Printf.sprintf
-                    "Set deliverables.deck.path to \"%s\", and point the checkout's success URL at \
-                     it. Anyone who knows the path can download the files."
-                    (Lfm_deliver.Path.fresh ())));
-          None
-        in
-        match str "path" with
-        | None -> bad "The decks sell on their page but deliverables.deck has no path."
-        | Some p when not (Lfm_deliver.Path.valid p) ->
-            bad
-              (Printf.sprintf
-                 "deliverables.deck.path %s is not an unguessable folder name of at least %d \
-                  lowercase letters, digits or single hyphens."
-                 (Text.quote p) Lfm_deliver.Path.min_length)
-        | Some p when i.taken p ->
-            bad
-              (Printf.sprintf "deliverables.deck.path %s is already a page or folder of the site."
-                 (Text.quote p))
-        | Some p -> Some p)
+  let settings, problems = Lfm_deliver.Settings.read ~kind:"deck" ~config:R.config i in
+  List.iter add problems;
+  let i = { i with lang = settings.lang } in
+  let sell = settings.sell and path = settings.path in
+  let papers_cfg, problems = Lfm_deliver.Settings.papers ~kind:"deck" ~config:R.config i in
+  List.iter add problems;
+  let slides_cfg, problems =
+    Lfm_deliver.Settings.masters ~kind:"deck" ~key:"slides" ~app:Slides ~rule:R.slides i
   in
-  (* The seller names the files' author, the start guide's footer and the shops' seller. *)
-  (match i.seller with
-  | Some s when String.trim s <> "" -> ()
-  | _ when i.config <> None ->
-      add
-        (Rule.report R.listing
-           ~at:(Diagnostic.file ~line:1 i.config_file)
-           "lfm.json has no seller.name: the decks, their start guides and the shops name no \
-            seller."
-           ~fix:
-             "Ask the owner for the name they sell under and set \"seller\": {\"name\": \"…\"} in \
-              lfm.json.")
-  | _ -> ());
-  (match str "offer" with
-  | Some o when not (List.mem o i.offers) ->
-      add
-        (Rule.report R.config ~at:(at_key "offer")
-           (Printf.sprintf "deliverables.deck.offer %s names no offer in offers." (Text.quote o))
-           ~fix:"Use the key of the offer that sells the decks.")
-  | _ -> ());
-  let papers_cfg =
-    match get "papers" with
-    | Some { value = Object m; _ } ->
-        List.map
-          (fun (lang, (mem : C.member)) ->
-            ( lang,
-              match mem.v.value with
-              | Array vs ->
-                  List.filter_map
-                    (fun (v : C.t) ->
-                      match v.value with
-                      | String k when Paper.find k <> None -> Some k
-                      | String k ->
-                          add
-                            (Rule.report R.config ~at:(C.location v.origin)
-                               (Printf.sprintf "deliverables.deck.papers.%s names %s." lang
-                                  (Text.quote k))
-                               ~fix:"Use a4 and letter.");
-                          None
-                      | _ -> None)
-                    vs
-              | _ -> [] ))
-          m
-    | _ -> []
-  in
-  let slides_cfg =
-    match get "slides" with
-    | Some { value = Object m; _ } ->
-        List.filter_map
-          (fun (k, (mem : C.member)) ->
-            match mem.v.value with
-            | String s ->
-                if Start.copy_link s = None then (
-                  add
-                    (Rule.report R.slides ~at:(C.location mem.v.origin)
-                       (Printf.sprintf "deliverables.deck.slides %s is not a Google Slides link."
-                          (Text.quote k))
-                       ~fix:
-                         "Paste the address of the shared Google Slides master, \
-                          https://docs.google.com/presentation/d/…/edit.");
-                  None)
-                else Some (k, s)
-            | _ -> None)
-          m
-    | _ -> []
-  in
+  List.iter add problems;
   (* ── concept.md ── *)
   let concept_file = Filename.concat i.dir Plan.file in
   let plan =
@@ -478,24 +376,12 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
           langs
       in
       (* ── listings, one per language ── *)
-      let listing_of lang ~offer =
-        let f = SL.file_for ~default:i.lang lang in
-        let path = Filename.concat i.dir f in
-        Option.map
-          (fun text ->
-            let l, fs = SL.check ~lang ?copy:i.copy ~file:path ~offer text in
-            let format = Rule.id Lfm_deliver.Deliver_rules.listing in
-            List.iter
-              (fun (d : Diagnostic.t) ->
-                add
-                  (if d.rule = format then
-                     { d with rule = Rule.id R.listing; severity = Rule.severity R.listing }
-                   else d))
-              fs;
-            (path, l))
-          (Fs.read path)
+      let listing, listings, problems =
+        SL.read_all ?copy:i.copy ~dir:i.dir ~kind:"deck" ~lang:i.lang ~langs ~shops:(sell = Shops)
+          ~offer:i.offer ()
       in
-      let listing = listing_of i.lang ~offer:i.offer in
+      List.iter add problems;
+      let listing = Option.map (fun l -> (Filename.concat i.dir SL.file, l)) listing in
       let first =
         match langs with [] -> [] | l :: _ -> List.filter (fun (d : Source.t) -> d.lang = l) decks
       in
@@ -674,7 +560,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                     { Sell.name = Sell.zip_name ~slug lang; lang; bytes; decks = List.length mine }
               | Error why ->
                   add
-                    (Rule.at R.channels concept_file
+                    (Rule.at R.source concept_file
                        (Printf.sprintf "The ZIP of %s could not be written: %s" lang why)
                        ~fix:"Give every deck of a language its own title.");
                   None)
@@ -684,12 +570,12 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
         (* ── Where they go ── *)
         let output, distribution =
           match (sell, path) with
-          | "page", Some p ->
+          | Lfm_deliver.Settings.Page, Some p ->
               let page = Sell.page ~lang:i.lang ~name ~seller ~slides:slides_cfg by_lang zips in
               ( (p ^ "/index.html", page)
                 :: List.map (fun (z : Sell.download) -> (p ^ "/" ^ z.name, z.bytes)) zips,
                 [] )
-          | "shops", _ ->
+          | Shops, _ ->
               let several = List.length langs > 1 in
               ( [],
                 List.concat_map
@@ -703,17 +589,15 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
                       | Ok imgs -> imgs
                       | Error why ->
                           add
-                            (Rule.at R.channels concept_file
+                            (Rule.at Base_rules.internal concept_file
                                ("lfm could not paint the listing images: " ^ why ^ ".")
                                ~fix:fault);
                           []
                     in
                     let file, l =
-                      match
-                        if lang = SL.primary i.lang then listing else listing_of lang ~offer:None
-                      with
-                      | Some (f, l) -> (f, Some l)
-                      | None -> (Filename.concat i.dir (SL.file_for ~default:i.lang lang), None)
+                      Option.value
+                        (List.assoc_opt (SL.primary lang) listings)
+                        ~default:(Filename.concat i.dir (SL.file_for ~default:i.lang lang), None)
                     in
                     let out, refused =
                       Sell.package ~file ~name ~listing:l ~facts ~images ~slides:slides_cfg
