@@ -226,7 +226,13 @@ Write [[.Spreadsheet.Listing]] in exactly this format:
   package states the disclosure when the AI section declares use.
 - Price from what the research shows buyers pay: $3 to $8 for a small single-purpose sheet, $12 to
   $29 for a focused tool with a dashboard, $29 to $75 for a niche trade's workbook; bundles at 60 to
-  70 % of their parts. The listing's price is the page's offer.
+  70 % of their parts. listing.md's price is the page's offer.
+- **Editions in several languages** list once per language: [[.Spreadsheet.Listing]] in the
+  product's language (`deliverables.spreadsheet.language`, else the page's), and
+  `listing.<lang>.md` beside it for each other, such as `listing.de.md`: the same format, written
+  for that market, its price in that edition's currency. Each language gets its own package
+  folder (`de/`) with its files, start guides, images from its own filled example and shop
+  guides. Without its listing a language is listed with listing.md's text, and lfm warns.
 - Sold on the page, the checkout's success URL points at the download path, which no page links.
   Sold in shops, the distribution folder holds the files (a ZIP per edition once Etsy's
   [[.Shops.EtsyFiles]] files do not hold them), the images, a guide per shop and a README.

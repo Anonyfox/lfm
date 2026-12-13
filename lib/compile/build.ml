@@ -1736,9 +1736,9 @@ let%test
 
 let%test
     "testdata/budget compiles to everything a buyer and a shop see: on its page the files, start \
-     guides and download page; in shops the package with its images, ZIPs and guides; previews for \
-     lfm dev either way [budget 6000ms: two compiles, eight workbooks, four start guides and seven \
-     listing images]" =
+     guides and download page; in shops a package per language with its images and guides; \
+     previews for lfm dev either way [budget 6000ms: two compiles, eight workbooks, four start \
+     guides and seven listing images]" =
   Lfm_testkit.with_temp_dir "lfm-sheet-out" @@ fun root ->
   let write rel s =
     Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
@@ -1753,7 +1753,7 @@ let%test
       match Fs.read (Filename.concat "../spreadsheet/testdata/budget" f) with
       | Some s -> write ("budget/deliverables/spreadsheet/" ^ f) s
       | None -> failwith f)
-    [ "workbook.json"; "concept.md"; "listing.md" ];
+    [ "workbook.json"; "concept.md"; "listing.md"; "listing.de.md" ];
   let sheets =
     {|"sheets":{"en":"https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit","en-example":"https://docs.google.com/spreadsheets/d/2AbCdEfGhIjKlMnOpQrStUvWxYz/edit","de":"https://docs.google.com/spreadsheets/d/3AbCdEfGhIjKlMnOpQrStUvWxYz/edit","de-example":"https://docs.google.com/spreadsheets/d/4AbCdEfGhIjKlMnOpQrStUvWxYz/edit"}|}
   in
@@ -1804,22 +1804,25 @@ let%test
       && List.for_all
            (fun f -> List.mem ("budget/spreadsheet/" ^ f) d)
            [
-             "paycheck-budget-en.zip";
-             "paycheck-budget-de.zip";
-             "paycheck-budget-de-start.pdf";
-             "images/01-dashboard.jpg";
-             "images/07-works-with.jpg";
-             "stores/etsy.md";
-             "stores/gumroad.md";
-             "stores/payhip.md";
-             "stores/ko-fi.md";
-             "README.md";
+             "en/paycheck-budget-en.xlsx";
+             "en/paycheck-budget-en-example.xlsx";
+             "de/paycheck-budget-de-start.pdf";
+             "en/images/01-dashboard.jpg";
+             "en/images/07-works-with.jpg";
+             "de/images/01-uebersicht.jpg";
+             "en/stores/etsy.md";
+             "en/stores/gumroad.md";
+             "en/stores/payhip.md";
+             "de/stores/ko-fi.md";
+             "en/README.md";
+             "de/README.md";
            ]
       && Text.contains
-           (body shops.distribution "budget/spreadsheet/stores/etsy.md")
+           (body shops.distribution "budget/spreadsheet/en/stores/etsy.md")
            "Designed by a seller"
       && Text.contains
-           (body shops.distribution "budget/spreadsheet/stores/etsy.md")
+           (body shops.distribution "budget/spreadsheet/en/stores/etsy.md")
            "designed with AI assistance"
+      && Text.contains (body shops.distribution "budget/spreadsheet/de/stores/etsy.md") "12.00 EUR"
       && not (List.exists (fun p -> String.ends_with ~suffix:".xlsx" p) (paths shops.outputs))
   | _ -> false

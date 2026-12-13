@@ -38,12 +38,14 @@ type t = {
   files : file list;
   formulas : int;  (** Formula cells per edition. *)
   linked : int;  (** Google Sheets masters linked. *)
-  listing : Lfm_deliver.Shop_listing.t option;
+  listing : Lfm_deliver.Shop_listing.t option;  (** listing.md, in the product's own language. *)
   previews : (string * string) list;
       (** Each edition as lfm dev shows it, blank and filled ([en.html], [en-example.html]); never
           published. *)
   guides : Start.guide list;  (** Each edition's start guide. *)
-  images : Pictures.image list;  (** The listing images, when it sells in shops. *)
+  images : (string * Pictures.image list) list;
+      (** The listing images by language, each from that language's first edition, when it sells in
+          shops. *)
   path : string option;  (** The download folder, when it sells on its page. *)
   output : (string * string) list;  (** Paths inside the output and their bytes. *)
   distribution : (string * string) list;  (** Paths inside its distribution folder. *)

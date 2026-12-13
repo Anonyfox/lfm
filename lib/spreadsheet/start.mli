@@ -25,6 +25,9 @@ type input = {
 
 val file_name : slug:string -> Workbook.edition -> string
 
+val title : input -> Layout.t -> string
+(** An edition's product name: its guide sheet's title, else the concept's name. *)
+
 val html : input -> Layout.t -> string
 (** The guide of an edition as the HTML that is printed. *)
 

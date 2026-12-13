@@ -29,6 +29,17 @@ type t = {
 val file : string
 (** [listing.md] *)
 
+val file_for : default:string -> string -> string
+(** The listing of a language when a product sells in several: {!file} for the product's own
+    language ([default]), [listing.<lang>.md] for any other, by the language's first subtag
+    ([listing.de.md]). *)
+
+val language_of : string -> string option
+(** The language a file name lists in: [Some "de"] for [listing.de.md], [None] for anything else. *)
+
+val primary : string -> string
+(** A language's first subtag, lowercase: [de] for [de-AT]. *)
+
 val max_title : int
 val min_description : int
 val max_back_cover : int

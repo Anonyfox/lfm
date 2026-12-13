@@ -16,6 +16,21 @@ type t = {
 
 let file = "listing.md"
 
+(* A product in several languages lists once per language: listing.md in the product's own
+   language, listing.<lang>.md for each other, by the language's first subtag. *)
+let primary lang =
+  String.lowercase_ascii
+    (match String.index_opt lang '-' with Some i -> String.sub lang 0 i | None -> lang)
+
+let file_for ~default lang =
+  if primary lang = primary default then file else "listing." ^ primary lang ^ ".md"
+
+let language_of name =
+  match String.split_on_char '.' name with
+  | [ "listing"; l; "md" ] when l <> "" && String.for_all (fun c -> c >= 'a' && c <= 'z') l ->
+      Some l
+  | _ -> None
+
 let specs =
   List.map
     (fun name -> { C.name; optional = name = "Back cover" })
@@ -366,3 +381,11 @@ let%prop
         found
       && (match l.price with Some (minor, _) -> minor >= 0 | None -> true)
       && List.for_all (fun t -> String.trim t = t) l.tags)
+
+let%test "a listing per language: listing.md in the product's own, listing.<lang>.md for others" =
+  file_for ~default:"en" "en-US" = "listing.md"
+  && file_for ~default:"en" "de" = "listing.de.md"
+  && file_for ~default:"de-AT" "de" = "listing.md"
+  && language_of "listing.de.md" = Some "de"
+  && language_of "listing.md" = None
+  && language_of "listing-de.md" = None

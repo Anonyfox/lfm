@@ -36,7 +36,7 @@ type t = {
   listing : Lfm_deliver.Shop_listing.t option;
   previews : (string * string) list;
   guides : Start.guide list;
-  images : Pictures.image list;
+  images : (string * Pictures.image list) list;
   path : string option;
   output : (string * string) list;
   distribution : (string * string) list;
@@ -313,22 +313,29 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                       ((e.key, false)
                       :: (if has_example then [ (e.key ^ "-example", true) ] else [])))
                   w.editions;
-              (* ── listing.md ── *)
-              let listing_file = Filename.concat i.dir Lfm_deliver.Shop_listing.file in
-              let listing =
+              (* ── listing.md, and listing.<lang>.md for each other language the editions are in ── *)
+              let module SL = Lfm_deliver.Shop_listing in
+              let langs =
+                List.fold_left
+                  (fun acc (e : W.edition) ->
+                    let l = SL.primary e.language in
+                    if List.mem l acc then acc else acc @ [ l ])
+                  [] w.editions
+              in
+              let read_listing f ~lang ~offer =
+                let path = Filename.concat i.dir f in
                 Option.map
                   (fun text ->
-                    let l, fs =
-                      Lfm_deliver.Shop_listing.check ~lang:i.lang ?copy:i.copy ~file:listing_file
-                        ~offer:i.offer text
-                    in
+                    let l, fs = SL.check ~lang ?copy:i.copy ~file:path ~offer text in
                     List.iter
                       (fun (d : Diagnostic.t) ->
                         add { d with rule = Rule.id R.listing; severity = Rule.severity R.listing })
                       fs;
                     l)
-                  (Fs.read listing_file)
+                  (Fs.read path)
               in
+              let listing_file = Filename.concat i.dir SL.file in
+              let listing = read_listing SL.file ~lang:i.lang ~offer:i.offer in
               if listing = None && sell = "shops" then
                 add
                   (Rule.at R.listing listing_file
@@ -336,6 +343,47 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                      ~fix:
                        "Write listing.md: Title, Description, Tags, Price and AI, as the \
                         lfm-spreadsheet skill shows.");
+              (* Each language's listing: its own file, else listing.md's, told when they differ. *)
+              let listings =
+                List.map
+                  (fun lang ->
+                    let f = SL.file_for ~default:i.lang lang in
+                    if f = SL.file then (lang, (listing_file, listing))
+                    else
+                      match read_listing f ~lang ~offer:None with
+                      | Some l -> (lang, (Filename.concat i.dir f, Some l))
+                      | None ->
+                          if sell = "shops" && listing <> None then
+                            add
+                              (Rule.at R.listing listing_file
+                                 (Printf.sprintf
+                                    "The %s editions are listed with listing.md, written in %s: \
+                                     there is no %s."
+                                    lang (SL.primary i.lang) f)
+                                 ~fix:
+                                   (Printf.sprintf
+                                      "Write %s in %s, with the edition's own title, description, \
+                                       tags, price in its currency and AI section: its shop \
+                                       package lists with it. Or set \
+                                       deliverables.spreadsheet.language when listing.md is in %s."
+                                      f lang lang));
+                          (lang, (listing_file, listing)))
+                  langs
+              in
+              (try
+                 Array.to_list (Sys.readdir i.dir)
+                 |> List.sort compare
+                 |> List.iter (fun n ->
+                     match SL.language_of n with
+                     | Some l when not (List.mem l langs) ->
+                         add
+                           (Rule.at R.listing (Filename.concat i.dir n)
+                              (Printf.sprintf "%s lists in %s, but no edition is in %s." n l l)
+                              ~fix:
+                                "Add an edition in that language to workbook.json, or remove the \
+                                 file.")
+                     | _ -> ())
+               with Sys_error _ -> ());
               let fills = List.map (fun ((e : W.edition), _, fills) -> (e.key, fills)) editions in
               let t =
                 {
@@ -496,32 +544,48 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                           guides)
                     w.editions
                 in
+                (* One shop package per language the editions are in: its own listing, start
+                   guides, facts, and listing images from its first edition's example. *)
+                let groups =
+                  List.map
+                    (fun lang ->
+                      ( lang,
+                        List.filter (fun (e : W.edition) -> SL.primary e.language = lang) w.editions
+                      ))
+                    langs
+                in
                 let images =
                   if sell <> "shops" then []
                   else
-                    match editions with
-                    | (_, _, fills) :: _ -> (
-                        let f =
-                          match List.assoc_opt W.example fills with
-                          | Some f -> Some f
-                          | None -> List.assoc_opt W.empty fills
-                        in
-                        match f with
-                        | None -> []
-                        | Some f -> (
-                            match
-                              Pictures.paint
-                                (Pictures.plan ~cover:w.cover ~palette:pal ~formulas
-                                   ~editions:w.editions f)
-                            with
-                            | Ok images -> images
-                            | Error why ->
-                                add
-                                  (Rule.report R.guide ~at:(Diagnostic.file workbook_file)
-                                     ("lfm could not paint the listing images: " ^ why ^ ".")
-                                     ~fix:"Report it to lfm with the workbook: this is lfm's fault.");
-                                []))
-                    | [] -> []
+                    List.filter_map
+                      (fun (lang, eds) ->
+                        match eds with
+                        | [] -> None
+                        | (first : W.edition) :: _ -> (
+                            let ef = Option.value ~default:[] (List.assoc_opt first.key fills) in
+                            let f =
+                              match List.assoc_opt W.example ef with
+                              | Some f -> Some f
+                              | None -> List.assoc_opt W.empty ef
+                            in
+                            match f with
+                            | None -> None
+                            | Some f -> (
+                                match
+                                  Pictures.paint
+                                    (Pictures.plan ~cover:w.cover ~palette:pal ~formulas
+                                       ~editions:eds f)
+                                with
+                                | Ok images -> Some (lang, images)
+                                | Error why ->
+                                    add
+                                      (Rule.report R.guide ~at:(Diagnostic.file workbook_file)
+                                         ("lfm could not paint the listing images: " ^ why ^ ".")
+                                         ~fix:
+                                           "Report it to lfm with the workbook: this is lfm's \
+                                            fault.");
+                                    None)))
+                      groups
                 in
                 (* ── Where they go ── *)
                 let output, distribution =
@@ -537,17 +601,41 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                              downloads,
                         [] )
                   | "shops", _ ->
-                      let facts =
-                        match editions with
-                        | (_, ed, _) :: _ -> Sell.facts ~lang:i.lang ~formulas w.editions ed
-                        | [] -> []
-                      in
-                      let out, refused =
-                        Sell.package ~file:listing_file ~slug ~name ~listing ~facts ~images
-                          ~sheets:sheets_cfg w.editions downloads
-                      in
-                      List.iter add refused;
-                      ([], out)
+                      let several = List.length groups > 1 in
+                      ( [],
+                        List.concat_map
+                          (fun (lang, (eds : W.edition list)) ->
+                            (* The facts and the product's name in the language's own words. *)
+                            let facts, name =
+                              match
+                                List.find_opt
+                                  (fun ((e : W.edition), _, _) ->
+                                    match eds with x :: _ -> x.key = e.key | [] -> false)
+                                  editions
+                              with
+                              | Some (_, ed, _) ->
+                                  ( Sell.facts ~lang ~formulas eds ed,
+                                    if several then Start.title guide_in ed else name )
+                              | None -> ([], name)
+                            in
+                            let file, listing =
+                              Option.value (List.assoc_opt lang listings)
+                                ~default:(listing_file, listing)
+                            in
+                            let out, refused =
+                              Sell.package ~file ~slug ~name ~listing ~facts
+                                ~images:(Option.value ~default:[] (List.assoc_opt lang images))
+                                ~sheets:sheets_cfg eds
+                                (List.filter
+                                   (fun (d : Sell.download) ->
+                                     List.exists (fun (e : W.edition) -> e.key = d.edition.key) eds)
+                                   downloads)
+                            in
+                            List.iter add refused;
+                            List.map
+                              (fun (p, b) -> ((if several then lang ^ "/" ^ p else p), b))
+                              out)
+                          groups )
                   | _ -> ([], [])
                 in
                 finish { t with files; previews; guides; images; output; distribution }))
@@ -595,7 +683,7 @@ let make ?par ?verify (i : input) =
 (* ── Tests ── *)
 
 let%fixture run ?verify ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0", "sheets": {}}|})
-    ?(edit = fun _ s -> s) set =
+    ?(edit = fun _ s -> s) ?(listings = []) ?(extra = []) set =
   Lfm_testkit.with_temp_dir "spreadsheet" (fun root ->
       let dir = Filename.concat root folder in
       Fs.mkdir_p dir;
@@ -604,7 +692,8 @@ let%fixture run ?verify ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0", "sheets": 
           match Fs.read (Filename.concat ("testdata/" ^ set) f) with
           | Some s -> Fs.write_atomic (Filename.concat dir f) (edit f s)
           | None -> ())
-        [ file; Plan.file ];
+        ([ file; Plan.file ] @ listings);
+      List.iter (fun (f, text) -> Fs.write_atomic (Filename.concat dir f) text) extra;
       let config = Result.to_option (C.parse ~file:"lfm.json" config) in
       make_fresh ?verify
         {
@@ -785,3 +874,73 @@ let%test
     Fs.write_atomic (Filename.concat root ("lib/spreadsheet/" ^ golden)) manifest;
     true)
   else Fs.read golden = Some manifest
+
+(* The Codex trial (2026-12-13) sold an English and a German edition in shops: lfm built one
+   package with one listing and English images, so the agent wrote listing-de.md and a script for
+   a German package at its own price. *)
+let%test
+    "one shop package per edition language: its own listing, price, facts and images [budget \
+     3000ms: two languages' images painted, four workbooks written]" =
+  let shops = {|{"sell": "shops", "sheets": {}}|} in
+  let t = run ~verify:quiet ~config:shops ~listings:[ "listing.md"; "listing.de.md" ] "budget" in
+  let get p = Option.value (List.assoc_opt p t.distribution) ~default:"" in
+  let has p sub = Text.contains (get p) sub in
+  let images lang = Option.value (List.assoc_opt lang t.images) ~default:[] in
+  let fallback = run ~verify:quiet ~config:shops ~listings:[ "listing.md" ] "budget" in
+
+  let warned =
+    List.exists
+      (fun (d : Diagnostic.t) ->
+        Rule_id.to_string d.rule = "spreadsheet.listing"
+        && Text.contains d.message "there is no listing.de.md")
+      fallback.findings
+  in
+  errors t = []
+  && List.for_all
+       (fun p -> List.mem_assoc p t.distribution)
+       [
+         "en/paycheck-budget-en.xlsx";
+         "en/paycheck-budget-en-start.pdf";
+         "en/images/01-dashboard.jpg";
+         "en/stores/etsy.md";
+         "de/paycheck-budget-de-example.xlsx";
+         "de/images/01-uebersicht.jpg";
+         "de/stores/gumroad.md";
+         "de/README.md";
+       ]
+  && (not
+        (List.exists
+           (fun (p, _) -> Text.contains p "paycheck-budget-de")
+           (List.filter (fun (p, _) -> String.starts_with ~prefix:"en/" p) t.distribution)))
+  && has "de/stores/etsy.md" "12.00 EUR"
+  && has "de/stores/etsy.md" "Haushaltsbuch"
+  && has "en/stores/etsy.md" "12.00 USD"
+  && has "de/README.md" "6 Blätter"
+  && has "de/README.md" "Ausgaben: DE (EUR)"
+  && (not (has "de/README.md" "EN (USD)"))
+  && images "en" <> []
+  && images "de" <> []
+  && List.map (fun (i : Pictures.image) -> i.jpeg) (images "en")
+     <> List.map (fun (i : Pictures.image) -> i.jpeg) (images "de")
+  && (not
+        (List.exists
+           (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "spreadsheet.listing")
+           t.findings))
+  && warned
+  && Text.contains
+       (Option.value (List.assoc_opt "de/stores/etsy.md" fallback.distribution) ~default:"")
+       "Paycheck Budget"
+
+let%test
+    "a listing in a language no edition is in is a finding [budget 1500ms: a workbook built, its \
+     images painted]" =
+  let t =
+    run ~verify:quiet
+      ~extra:[ ("listing.fr.md", "# Listing: X\n") ]
+      ~config:{|{"sell": "shops", "sheets": {}}|} ~listings:[ "listing.md" ] "budget"
+  in
+  List.exists
+    (fun (d : Diagnostic.t) ->
+      Rule_id.to_string d.rule = "spreadsheet.listing"
+      && Text.contains d.message "listing.fr.md lists in fr")
+    t.findings
