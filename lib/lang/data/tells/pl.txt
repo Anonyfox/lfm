@@ -9,7 +9,6 @@
 # [tells]      stock phrases of generated copy, reported at the first use (copy.tells).
 # [repeated]   constructions reported from their second use (copy.tells).
 # [unsourced]  claims of what studies or experts show, wrong without a source.
-# [sources]    what names a source in a sentence.
 
 [habits]
 bezproblemow\p{L}*

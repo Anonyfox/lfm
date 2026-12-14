@@ -34,9 +34,6 @@ let parse text =
             | "tells" -> { t with tells = l :: t.tells }
             | "repeated" -> { t with repeated = l :: t.repeated }
             | "unsourced" -> { t with unsourced = l :: t.unsourced }
-            (* What names a source moved to the language packs ([sources]); the section goes
-               when copy.machine is refit and this file may change. *)
-            | "sources" -> t
             | s -> invalid_arg ("Tells: no section [" ^ s ^ "]")),
             section ))
       (empty, "") (String.split_on_char '\n' text)
