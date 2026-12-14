@@ -39,10 +39,8 @@ It writes nothing. Read the whole report:
 Every `migrate.*` error stops the write. Fix it in the Go project (the old templates and
 `lfm.json`), commit, and run `lfm migrate` again until none remains.
 
-First, if the project has its own scripts that fed Go lfm (a sync that copies shared partials into
-pages, one that fills `{{PLACEHOLDER}}` checkout links, an image build), run them once and commit
-what they write: lfm migrate reads the files as Go lfm last saw them. A partial that is "neither a
-partial nor defined", or a checkout that is not an https URL, is usually such a script's output.
+lfm migrate reads the project as it is on disk, as Go lfm last built it. Do not port the project's
+own build scripts: they worked around Go lfm, and this lfm does their jobs (step 5).
 
 The fixes:
 
@@ -94,14 +92,28 @@ lfm's checks of content Go never checked (copy, design, links, performance); the
 implementation work, done with the implementation and site skills. Before that, settle what
 the migration handed you:
 
-1. **Kept files.** Each is the author's, not lfm's. Delete what is junk (old QA screenshots, review
-   copies, Go-era notes about the build), keep what is still used, and update scripts and docs that
-   name Go paths: a deploy script now ships the site's `_output/`, not each page's `output/`.
-2. **`migrate.variant`.** A partial whose copies differ: pages with their own copy have it written
-   into their page. Make them call the shared component, passing what differs as inputs.
-3. **`migrate.deliverable`.** Decisions only the owner can make, such as a product Go sold both on
+1. **Scripts that worked around Go lfm.** Retire them; do not port them. What they did is built in:
+
+   | The script | Now |
+   | --- | --- |
+   | copies shared partials into every page | one component in `_shared/` |
+   | merges sitewide defaults into each `lfm.json` | `lfm-root.json`, inherited by every page |
+   | generates a header, footer or nav from a list of links | a component reading `site.pages`, `page.children`, `page.path` |
+   | fills checkout links into templates | `offers.<name>.checkout` in the config |
+   | resizes and encodes images | `lfm compile` encodes them |
+   | compiles page by page and assembles a site | one build into `_output/`; deploy that |
+
+   If a placeholder (`{{SOMETHING_URL}}`) or a generated file is all that stands in the way, put
+   the real value in the config, or make the shared part once in `_shared/`.
+2. **Kept files.** Each is the author's, not lfm's. Delete what is junk (old QA screenshots, review
+   copies, Go-era notes about the build), keep what is still used, and update docs that name Go
+   paths.
+3. **`migrate.variant`.** A partial whose copies differ, usually because a script wrote each page's
+   values into its copy (its own URL marked current, its own heading). Make one component that reads
+   them (`page.path`, its inputs) and call it from every page.
+4. **`migrate.deliverable`.** Decisions only the owner can make, such as a product Go sold both on
    the page and in shops. Make each one as the message says.
-4. **Skills.** Run `lfm skills install` so agents read this lfm's guides.
+5. **Skills.** Run `lfm skills install` so agents read this lfm's guides.
 
 ## What moved where
 

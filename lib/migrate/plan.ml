@@ -266,21 +266,6 @@ let make root =
           :: !findings)
       nested;
     let projects = List.filter_map (fun d -> read_project root d findings) tops in
-    (* Go templates outside every page, for partials pages call but do not hold. *)
-    let outside =
-      lazy
-        (List.concat_map
-           (fun d ->
-             if List.exists (fun g -> d = g || inside ~dir:g d) go_dirs then []
-             else
-               List.filter_map
-                 (fun e ->
-                   let r = rel_join d e in
-                   if Filename.check_suffix e ".tmpl" && not (is_dir (root / r)) then Some r
-                   else None)
-                 (Fs.entries (root / d)))
-           all)
-    in
     (* A Go lfm.json above pages, with no page of its own: defaults the pages already carry. It
        goes; a setting some page lacks is named, so nothing is lost unseen. *)
     let defaults =
@@ -568,19 +553,7 @@ let make root =
       let abs = root / p.dir in
       let partial name =
         let f = abs / name in
-        let f =
-          if Sys.file_exists f then Some f
-          else
-            (* Not in the page: a partial a project's script copies in, found once elsewhere. *)
-            let one = function [ r ] -> Some (root / r) | _ -> None in
-            let found = Lazy.force outside in
-            match one (List.filter (fun r -> String.ends_with ~suffix:("/" ^ name) r) found) with
-            | Some f -> Some f
-            | None ->
-                (* Copied under another folder: the one file of that name. *)
-                one (List.filter (fun r -> Filename.basename r = Filename.basename name) found)
-        in
-        Option.bind f (fun f -> Option.map (fun s -> (f, s)) (Fs.read f))
+        if Sys.file_exists f then Option.map (fun s -> (f, s)) (Fs.read f) else None
       in
       let out =
         T.page
