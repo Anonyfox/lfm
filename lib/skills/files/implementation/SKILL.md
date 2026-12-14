@@ -229,5 +229,8 @@ and lfm's next step says deploy. After deploying, `lfm check <url>` checks the l
 - Values that change with input use tabular numerals and units in the same element.
 - Page grounds are white, cool or neutral grey, dark, or saturated subject colours; warm off-whites and
   paper, parchment or torn-edge decoration fail `design.ground`, and `data-reason` does not exempt it.
+- `design.machine` estimates whether the page looks generated and names the signals that weigh most;
+  change those as the concept decides them, never by adding noise. A `data-reason` gives a reason in
+  words, citing research or the concept (`html.reason`).
 - A warning you cannot fix without breaking the concept means the concept needs a change; edit
   [[.ConceptFile]] first, then the page.
