@@ -290,6 +290,29 @@ let%test "proof furniture, stock hosts, sections and the kit" =
        "design.kit" "4 theme tokens"
   && quiet "<style>:root{--ink:#123;--paper:#fff;--accent:#c40}</style><p>x" "design.kit"
 
+let%test "proof claims and stock headings in the page's language, from its pack" =
+  says "<html lang=fr><body><p>Ils nous font confiance</p></body></html>" "design.proof"
+    "Generic proof claim"
+  && says "<html lang=pl><body><p>Zaufało nam już ponad 10 000 firm</p></body></html>"
+       "design.proof" "Generic proof claim"
+  && quiet
+       "<html lang=fr><body><p>La boulangerie Jung de Kassel l'utilise chaque \
+        matin.</p></body></html>"
+       "design.proof"
+  && quiet "<html lang=en><body><p>Ils nous font confiance</p></body></html>" "design.proof"
+  && says
+       "<html lang=fr><body><h2>Comment ça marche ?</h2><h2>Témoignages</h2><h2>Nos \
+        tarifs</h2><h2>Questions fréquentes</h2></body></html>"
+       "design.sections" "FAQ, how it works, pricing tiers, testimonials"
+  && says
+       "<html lang=pl><body><h2>Jak to działa?</h2><h2>Opinie \
+        klientów</h2><h2>Cennik</h2><h2>Zaufali nam</h2></body></html>"
+       "design.sections" "how it works, logo strip, pricing tiers, testimonials"
+  && quiet
+       "<html lang=fr><body><h2>Comment ça marche \
+        ?</h2><h2>Tarifs</h2><h2>L'atelier</h2></body></html>"
+       "design.sections"
+
 let%test "defaults: weak signals add up; reasons are counted; turned-off rules do not count" =
   let weak =
     "<style>h1{text-align:center} .c{border-radius:12px;background:#f4f4f4} \

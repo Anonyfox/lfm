@@ -124,18 +124,19 @@ let mono =
 let proof =
   define "design.proof" "No generic \"trusted by\" claims, placeholder faces or stock photos."
     "Errors for generic proof claims such as \"trusted by\", \"as seen on\" or \"join 10,000+ \
-     teams\", and for images from placeholder services (pravatar, randomuser, ui-avatars, picsum) \
-     or stock hosts (Unsplash, Pexels, Shutterstock, iStock), in an img, a source or a CSS \
-     background. Visitors recognise stand-in faces and unverifiable claims as fabricated, which \
-     undermines the real proof. Show verifiable proof next to the claim it supports, with real \
-     permitted photos, or remove it."
+     teams\" in the page's language, and for images from placeholder services (pravatar, \
+     randomuser, ui-avatars, picsum) or stock hosts (Unsplash, Pexels, Shutterstock, iStock), in \
+     an img, a source or a CSS background. Visitors recognise stand-in faces and unverifiable \
+     claims as fabricated, which undermines the real proof. Show verifiable proof next to the \
+     claim it supports, with real permitted photos, or remove it."
 
 let sections =
   define "design.sections" "No assembly of four or more stock landing-page sections."
     "Errors when four or more stock sections appear: how it works, testimonials, pricing, FAQ, \
-     logo strip, feature grid or stat strip. Assembling the default section list makes the page \
-     read as a template instead of an argument for this offer. Keep a section only when it makes \
-     its own claim or does its own job for this product."
+     logo strip, feature grid or stat strip, their headings read in the page's language. \
+     Assembling the default section list makes the page read as a template instead of an argument \
+     for this offer. Keep a section only when it makes its own claim or does its own job for this \
+     product."
 
 let kit =
   define "design.kit" "Component-kit theme tokens are set, not left at the kit's defaults."
