@@ -23,6 +23,7 @@ let checks =
       Sharing_rules.checks;
       Copy_rules.checks;
       Concept_rules.checks;
+      Image_rules.checks;
     ]
 
 let engine = Engine.plan checks
@@ -101,6 +102,7 @@ let%test "every family's checks are in the catalogue" =
       Sharing_rules.checks;
       Copy_rules.checks;
       Concept_rules.checks;
+      Image_rules.checks;
     ]
   && List.length checks
      = List.length (List.sort_uniq compare (List.map (fun (c : Check.t) -> c.name) checks))

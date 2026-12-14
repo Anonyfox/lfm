@@ -37,6 +37,8 @@ type concept = {
   colors : Lfm_palette.Color.t list;  (** The declared palette. *)
   families : string list;  (** The declared typefaces, each a family or a stack as written. *)
   imagery : int;  (** Planned images, rows waiting on the owner left out. *)
+  images : (string * Lfm_base.Image_kind.t) list;
+      (** Each planned image: its Imagery row's Image cell and Kind (images.generated). *)
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)
 }
@@ -66,14 +68,16 @@ type t = {
   styles : Lfm_native.Style.doc option;
   level : Lfm_base.Rule_id.t -> level option;
   shipped : string -> shipped option;
+  made : string -> Lfm_native.Provenance.t;
   copy : copy;
   concept : concept option;
   paper : paper option;
 }
 
 let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget = fun _ -> None)
-    ?(offers = []) ?styles ?(asset = fun _ -> None) ?(shipped = fun _ -> None) ?(copy = no_copy)
-    ?concept ?paper ~file ~bytes nodes =
+    ?(offers = []) ?styles ?(asset = fun _ -> None) ?(shipped = fun _ -> None)
+    ?(made = fun _ -> Lfm_native.Provenance.Unknown) ?(copy = no_copy) ?concept ?paper ~file ~bytes
+    nodes =
   {
     file;
     nodes;
@@ -88,6 +92,7 @@ let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget =
     styles;
     level;
     shipped;
+    made;
     copy;
     concept;
     paper;

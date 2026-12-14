@@ -14,6 +14,8 @@ type site = {
   pages : page list;
   file : string -> string option;  (** What is served at an absolute URL. *)
   shipped : string -> Lfm_check.Page.shipped option;  (** Its size, and a raster's pixels. *)
+  made : string -> Lfm_native.Provenance.t;
+      (** Where an image says it comes from, by its URL or as a [data:] URL. *)
   styles : Lfm_native.Style.file list;
       (** The stylesheets, fonts and images pages may load, and their scripts and data. *)
   paths : string list;  (** Every URL served, pages included. *)

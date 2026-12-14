@@ -187,9 +187,9 @@ Paper slips on a dark ground, square corners, no shadows.
 
 ## Imagery
 
-| Image | Job | Art direction | Source |
-| --- | --- | --- | --- |
-| fridge rota | protagonist | phone photo at night V005 | generated |
+| Image | Job | Art direction | Kind | Source |
+| --- | --- | --- | --- | --- |
+| fridge rota | protagonist | phone photo at night V005 | photo | the owner's phone V005 |
 
 ## Motion
 
@@ -235,6 +235,7 @@ let%test "the good concept is clean, and its summary counted" =
   && List.length s.colors = 3
   && List.length s.families = 2
   && s.imagery = 1
+  && s.images = [ ("fridge rota", Image_kind.Photo) ]
   && s.use = [ "zombie day"; "rota" ]
 
 let%test "every format defect is named" =
@@ -277,14 +278,34 @@ let%test "every format defect is named" =
         "Use names no quoted phrase" );
     ]
 
+let%test "an Imagery row states its kind: none, an unknown word or the old four columns is format" =
+  let row = "| phone photo at night V005 | photo |" in
+  has
+    (check_text (replace good row "| phone photo at night V005 | photograph |"))
+    (Some format) "Imagery row \"fridge rota\" has the kind \"photograph\""
+  && has
+       (check_text (replace good row "| phone photo at night V005 | |"))
+       (Some format) "has the kind none"
+  && has
+       (check_text
+          (replace good
+             "| Image | Job | Art direction | Kind | Source |\n\
+              | --- | --- | --- | --- | --- |\n\
+              | fridge rota | protagonist | phone photo at night V005 | photo | the owner's phone \
+              V005 |"
+             "| Image | Job | Art direction | Source |\n\
+              | --- | --- | --- | --- |\n\
+              | fridge rota | protagonist | phone photo at night V005 | generated |"))
+       (Some format) "Imagery needs the table | Image | Job | Art direction | Kind | Source |"
+  && (snd (check_text (replace good row "| phone photo at night V005 | Generated |"))).images
+     = [ ("fridge rota", Image_kind.Generated) ]
+
 let%test "open questions are listed, by section and by table row" =
   let ((_, s) as r) =
     check_text (replace good "Price: 19 EUR, once" "Price: Open: the owner sets it")
   in
   let ((_, rs) as row) =
-    check_text
-      (replace good "| phone photo at night V005 | generated |"
-         "| phone photo at night V005 | Open: the owner photographs it |")
+    check_text (replace good "| the owner's phone V005 |" "| Open: the owner photographs it |")
   in
   has r (Some open_) "Open question in Offer: the owner sets it"
   && s.open_questions = 1
@@ -327,9 +348,9 @@ let%test "generator defaults in palette, type and imagery" =
         "No two palette colors reach 4.5:1" );
       ("| display | Recursive |", "| display | Space Grotesk |", "display roster");
       ("| display | Recursive |", "| display | Inter |", "Every role uses a stock sans");
-      ( "| Image | Job | Art direction | Source |\n\
-         | --- | --- | --- | --- |\n\
-         | fridge rota | protagonist | phone photo at night V005 | generated |",
+      ( "| Image | Job | Art direction | Kind | Source |\n\
+         | --- | --- | --- | --- | --- |\n\
+         | fridge rota | protagonist | phone photo at night V005 | photo | the owner's phone V005 |",
         "None: the page is a printed form V001",
         "plans no imagery" );
     ]
@@ -382,7 +403,9 @@ let%test
   && (not (has (check_text planned) (Some format) "Spine section lacks"))
   && has
        (check_text ~intensity:Immersive
-          (replace planned "| fridge rota | protagonist | phone photo at night V005 | generated |\n"
+          (replace planned
+             "| fridge rota | protagonist | phone photo at night V005 | photo | the owner's phone \
+              V005 |\n"
              ""))
        (Some format) "plans media in 1 section, the Imagery table 0 images"
 

@@ -196,9 +196,9 @@ Delivery: <how and when it arrives …>
 <shape, corners, edges, elevation and the layout idea …>
 
 ## Imagery
-| Image | Job | Art direction | Source |
-| --- | --- | --- | --- |
-| <image …> | <job …> | <art direction …> V008 | <generated, photographed, drawn or rendered …> |
+| Image | Job | Art direction | Kind | Source |
+| --- | --- | --- | --- | --- |
+| <image …> | <job …> | <art direction …> V008 | <photo, generated, illustration, render or screenshot> | <who makes it, from what …> |
 
 ## Motion
 Intensity reason: <what the research shows …> V008 or P002 or https://source
@@ -228,9 +228,10 @@ Better: <what buyers miss in the products they have now …> V031 P012
 ```
 
 - Citations are bare IDs anywhere in the text. Every ID must exist in the research the page stands on.
-- `Intensity reason:` is required above `restrained` and cites research or a source; the level itself is
-  never written here.
+- `Intensity reason:` is required above `restrained` and cites research or a source, never the level.
 - A deliberately imageless page writes `None: <reason>` under Imagery instead of the table.
+- Kind is `photo` for evidence (people, the product, places); `generated` only illustrates, and lfm
+  fails a generated file elsewhere (`images.generated`). Name the Image cell as its file or alt text will.
 - `Open: <question>` is a question for the owner, on its own line in any section or as the value of an
   Offer field (`Price: Open: <question>`) or a table cell; lfm lists each one. Write notes as plain text.
 - The verdict ends a direction's first line; the pushed version continues below it.
@@ -243,8 +244,7 @@ defaults, grounds, deliverables); `concept.open` stays until the owner answers. 
 
 - Could someone build the page from this file alone, asking only the `Open:` questions?
 - Does every axis's chosen position show up in the spine, the visual system or the copy?
-- Would the concept still work with a competitor's product swapped in? Then it is a theme; go back to the
-  directions.
+- Would it still work with a competitor's product swapped in? Then it is a theme; back to the directions.
 - Is anything justified by taste, another project or an example page rather than an ID or a fact?
 
 ## Gotchas

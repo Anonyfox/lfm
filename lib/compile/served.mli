@@ -9,11 +9,13 @@ val make :
   ?par:Lfm_par.t ->
   base_url:Lfm_site.Url.base option ->
   known:(string * Lfm_check.Page.shipped) list ->
+  ?made:(string * Lfm_native.Provenance.t) list ->
   ?previews:(string * string) list ->
   Output.t list ->
   t
 (** [known]: what the media stage knows of files it placed (sizes and a raster's pixels), by output
-    path. Text and style files are read here, in parallel. *)
+    path. [made]: what each image's source says it is, by output path or [data:] URL. Text and style
+    files are read here, in parallel. *)
 
 val preview : width:int -> height:int -> string -> string
 (** An image as the style engine takes it: its natural size, then the bytes of a smaller rendition
@@ -40,3 +42,6 @@ val asset : t -> string -> string option
 
 val shipped : t -> string -> Lfm_check.Page.shipped option
 (** The size (and a raster's pixels) of what ships at a URL. *)
+
+val made : t -> string -> Lfm_native.Provenance.t
+(** Where the image at a URL (or a [data:] URL) says it comes from. *)

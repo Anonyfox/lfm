@@ -18,6 +18,8 @@ type result = {
   pages : (string * H.node list) list;
   files : Output.t list;
   shipped : (string * Lfm_check.Page.shipped) list;
+  made : (string * Lfm_native.Provenance.t) list;
+      (** Where each image says it comes from, by its path in the output or its [data:] URL. *)
   previews : (string * string) list;
   findings : Diagnostic.t list;
   images : Media.stats;
@@ -611,6 +613,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
     findings = List.rev !findings;
     images = media.stats;
     shipped = media.shipped;
+    made = media.made;
     previews = media.previews;
   }
 

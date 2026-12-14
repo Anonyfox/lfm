@@ -73,3 +73,6 @@ val asset_at : t -> string -> string option
 
 val shipped_at : t -> string -> Page.shipped option
 (** The size (and a raster's pixels) of what lfm ships at a reference. *)
+
+val made_at : t -> string -> Lfm_native.Provenance.t
+(** Where the image at a reference says it comes from ({!Page.made}); a [data:] URL as written. *)

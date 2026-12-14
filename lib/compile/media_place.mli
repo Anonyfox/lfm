@@ -8,6 +8,9 @@ type t = {
   files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)
   shipped : (string * Lfm_check.Page.shipped) list;
       (** Each image file placed, by its path in the output: its size and pixels. *)
+  made : (string * Lfm_native.Provenance.t) list;
+      (** What each placed image's source says it is, by its path in the output, or by the [data:]
+          URL it is inlined as. *)
   previews : (string * string) list;
       (** Each raster variant placed, by its path in the output: the file on disk of its source's
           smallest variant, which the style engine decodes once to paint it. *)

@@ -230,6 +230,10 @@ let file_at c ref = Option.map (fun u -> Href.href (Href.without_fragment u)) (r
 let asset_at c ref = Option.bind (file_at c ref) c.page.asset
 let shipped_at c ref = Option.bind (file_at c ref) c.page.shipped
 
+let made_at c ref =
+  if String.starts_with ~prefix:"data:" ref then c.page.made ref
+  else match file_at c ref with Some u -> c.page.made u | None -> Lfm_native.Provenance.Unknown
+
 (* ── Tests ── *)
 
 let%fixture pg ?level s = Page.v ?level ~file:"p.html" ~bytes:s [ Lfm_html.Html.element "p" [] ]

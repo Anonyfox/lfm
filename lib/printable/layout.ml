@@ -69,6 +69,14 @@ let browser_tree ~file (e : Build.edition) html =
   | Ok _ -> Error "the HTML parser answered another number of documents"
 
 let lay_out ?(par = Lfm_par.sequential) ?look ?copy ~file ~files editions =
+  (* What each file says it is, read once for every edition: images.generated judges it. *)
+  let made =
+    let t = Hashtbl.create 16 in
+    List.iter
+      (fun ((f : S.file), _) -> Hashtbl.replace t f.url (Lfm_native.Provenance.of_string f.data))
+      files;
+    fun u -> Option.value ~default:Lfm_native.Provenance.Unknown (Hashtbl.find_opt t u)
+  in
   (* Editions of one paper lay out together; each paper is one call. *)
   let by_paper =
     List.fold_left
@@ -140,6 +148,11 @@ let lay_out ?(par = Lfm_par.sequential) ?look ?copy ~file ~files editions =
                                   Lfm_check.Page.colors = lk.colors;
                                   families = lk.families;
                                   imagery = 0;
+                                  (* The plan's Art line: generated art is planned art. *)
+                                  images =
+                                    (match lk.art with
+                                    | Some Build.Generated -> [ ("", Image_kind.Generated) ]
+                                    | _ -> []);
                                   use = [];
                                   avoid = [];
                                 })
@@ -147,6 +160,7 @@ let lay_out ?(par = Lfm_par.sequential) ?look ?copy ~file ~files editions =
                           in
                           let page =
                             Lfm_check.Page.v ~at ~styles:doc ~served:origin ?concept ?copy ~paper
+                              ~made
                               ~asset:(fun u ->
                                 List.find_map
                                   (fun ((f : S.file), _) -> if f.url = u then Some f.data else None)

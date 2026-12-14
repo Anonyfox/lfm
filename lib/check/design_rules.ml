@@ -347,6 +347,7 @@ let%test
                Page.colors = [];
                families = [ "JetBrains Mono, monospace" ];
                imagery = 0;
+               images = [];
                use = [];
                avoid = [];
              }))

@@ -91,6 +91,8 @@ type summary = {
   colors : Color.t list;  (** The declared palette. *)
   families : string list;  (** As written: a family or a stack. *)
   imagery : int;  (** Planned images, rows waiting on an Open: line left out. *)
+  images : (string * Lfm_base.Image_kind.t) list;
+      (** Every Imagery row with a kind: its Image cell and its Kind, in order. *)
   open_questions : int;
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)

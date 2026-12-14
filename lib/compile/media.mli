@@ -25,6 +25,7 @@ type result = {
   css : (string * string) list;  (** Each CSS [url()] placeholder and the URL that replaces it. *)
   files : Output.t list;  (** What ships under [_assets/], and [favicon.ico]. *)
   shipped : (string * Lfm_check.Page.shipped) list;
+  made : (string * Lfm_native.Provenance.t) list;
       (** Each image file placed, by its path in the output: its size and pixels. *)
   previews : (string * string) list;
       (** Each raster variant placed, by its path in the output: the file on disk of its source's

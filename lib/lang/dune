@@ -53,3 +53,12 @@
   (with-stdout-to
    tells_data.ml
    (run gen/embed.exe %{deps}))))
+
+(rule
+ (targets depicts_data.ml)
+ (deps
+  (glob_files data/depicts/*.txt))
+ (action
+  (with-stdout-to
+   depicts_data.ml
+   (run gen/embed.exe %{deps}))))

@@ -1,0 +1,17 @@
+# Words that say an image shows the product, in every language lfm writes in at once: a word of one
+# language must not be an ordinary word of another ("para", "via", "kind" are left out for that).
+# Lowercase, one word per line; a word ending in * matches every word it starts.
+product
+products
+produkt
+produkte
+produit
+produits
+producto
+productos
+prodotto
+prodotti
+produto
+produtos
+producten
+produkty
