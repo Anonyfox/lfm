@@ -27,15 +27,15 @@ let config =
   Rule.define "migrate.config" "Every Go config value has a place in the new config."
     ~help:
       "Errors when a Go lfm.json value cannot move as lfm migrate's table says: a data key that is \
-       also an lfm key, a checkout that names no URL, a value of the wrong shape. Rename or fix the \
-       value in the Go project, then migrate."
+       also an lfm key, a checkout that names no URL, a value of the wrong shape. Rename or fix \
+       the value in the Go project, then migrate."
 
 let template =
   Rule.define "migrate.template" "Every Go template construct translates."
     ~help:
       "Errors when a Go template uses something lfm's templates cannot say the same way: a \
-       variable changed inside a loop and read after it, a printf verb other than %s, %d and %v, \
-       a function Go lfm did not offer. Rewrite that spot in the Go template so it says the same \
+       variable changed inside a loop and read after it, a printf verb other than %s, %d and %v, a \
+       function Go lfm did not offer. Rewrite that spot in the Go template so it says the same \
        more simply, then migrate."
 
 let render =
@@ -50,8 +50,8 @@ let variant =
   Rule.define "migrate.variant" ~severity:Severity.Warning
     "Copies of one partial across pages are one component."
     ~help:
-      "Warns when copies of a partial differ between pages after translation: each version \
-       becomes a component of its own (footer, footer_2, ...), and the finding names the pages \
-       that call each. Pick the right version, make the others call it, and remove the rest."
+      "Warns when copies of a partial differ between pages after translation: each version becomes \
+       a component of its own (footer, footer_2, ...), and the finding names the pages that call \
+       each. Pick the right version, make the others call it, and remove the rest."
 
 let rules = [ nested; duplicate; collision; config; template; render; variant ]

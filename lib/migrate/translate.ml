@@ -1,0 +1,1172 @@
+(* Go lfm templates to lfm's Jinja subset. The Go dot is resolved statically: at the top of a page it
+   is the page's config, inside range and with the current element, inside a partial whatever the
+   call passed. Partials become components whose inputs are the fields they read of their dot, or are
+   written in place. A small Jinja tree is built and printed, then read back by lfm's own parser. *)
+
+module G = Gotmpl
+module J = Lfm_base.Json
+
+type finding = { file : string; line : int; message : string; fix : string }
+
+type component = {
+  name : string;
+  html : string;
+  css : string list;
+  js : string list;
+  from : string;
+}
+
+type output = {
+  html : string;
+  css : string list;
+  js : string list;
+  components : component list;
+  findings : finding list;
+}
+
+type page = {
+  file : string;
+  source : string;
+  partial : string -> (string * string) option;
+  templates : (string * string) list;
+  data : J.t;
+  urls : (string * string) list;
+  browser_data : string list;
+  printable : bool;
+  variants : (string * string list) list;
+}
+
+(* ── The Jinja tree ── *)
+
+type ex =
+  | V of string
+  | A of ex * string
+  | I of ex * ex
+  | Sl of ex * ex option * ex option
+  | S of string
+  | N of string
+  | B of bool
+  | Null
+  | M of (string * ex) list
+  | Bin of string * ex * ex
+  | Not of ex
+  | Cond of ex * ex * ex
+  | Flt of ex * string * ex list
+  | Call of string * (string * ex) list
+  | Fn of string * ex list * (string * ex) list
+
+type nd =
+  | T of string
+  | P of ex
+  | If of (ex * nd list) list * nd list option
+  | For of string list * ex * nd list * nd list option
+  | Set of string * ex
+  | Com of string
+
+let is_ident s =
+  s <> ""
+  && (match s.[0] with 'a' .. 'z' | 'A' .. 'Z' | '_' -> true | _ -> false)
+  && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false) s
+
+let quote s =
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | '"' -> Buffer.add_string b "\\\""
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\t' -> Buffer.add_string b "\\t"
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b '"';
+  Buffer.contents b
+
+let rec ex_str e =
+  let atom e =
+    match e with
+    | V _ | A _ | I _ | Sl _ | S _ | N _ | B _ | Null | M _ | Call _ | Fn _ | Flt _ -> ex_str e
+    | _ -> "(" ^ ex_str e ^ ")"
+  in
+  match e with
+  | V v -> v
+  | A (e, f) -> if is_ident f then atom e ^ "." ^ f else atom e ^ "[" ^ quote f ^ "]"
+  | I (e, k) -> atom e ^ "[" ^ ex_str k ^ "]"
+  | Sl (e, a, b) ->
+      atom e ^ "["
+      ^ Option.fold ~none:"" ~some:ex_str a
+      ^ ":"
+      ^ Option.fold ~none:"" ~some:ex_str b
+      ^ "]"
+  | S s -> quote s
+  | N n -> n
+  | B b -> if b then "true" else "false"
+  | Null -> "none"
+  | M kvs -> "{" ^ String.concat ", " (List.map (fun (k, v) -> quote k ^ ": " ^ ex_str v) kvs) ^ "}"
+  | Bin (op, a, b) -> atom a ^ " " ^ op ^ " " ^ atom b
+  | Not e -> "not " ^ atom e
+  | Cond (c, a, b) -> atom a ^ " if " ^ atom c ^ " else " ^ atom b
+  | Flt (e, f, []) -> atom e ^ " | " ^ f
+  | Flt (e, f, args) -> atom e ^ " | " ^ f ^ "(" ^ String.concat ", " (List.map ex_str args) ^ ")"
+  | Call (n, kw) ->
+      n ^ "(" ^ String.concat ", " (List.map (fun (k, v) -> k ^ "=" ^ ex_str v) kw) ^ ")"
+  | Fn (n, args, kw) ->
+      n ^ "("
+      ^ String.concat ", " (List.map ex_str args @ List.map (fun (k, v) -> k ^ "=" ^ ex_str v) kw)
+      ^ ")"
+
+(* Text Jinja would read as a tag stays text: a raw block holds it. *)
+let text s =
+  if Lfm_base.Text.contains s "{%" || Lfm_base.Text.contains s "{#" || Lfm_base.Text.contains s "{{"
+  then "{% raw %}" ^ s ^ "{% endraw %}"
+  else s
+
+let print_nodes nodes =
+  let b = Buffer.create 4096 in
+  (* A "{" right before a tag would join it ("{{{"): it is printed as a string. *)
+  let pending_brace = ref false in
+  let flush_text s =
+    let s, brace =
+      if String.ends_with ~suffix:"{" s then (String.sub s 0 (String.length s - 1), true)
+      else (s, false)
+    in
+    Buffer.add_string b (text s);
+    pending_brace := brace
+  in
+  let tag s =
+    if !pending_brace then begin
+      Buffer.add_string b "{{ \"{\" }}";
+      pending_brace := false
+    end;
+    Buffer.add_string b s
+  in
+  let rec go = function
+    | T s ->
+        if !pending_brace then begin
+          Buffer.add_char b '{';
+          pending_brace := false
+        end;
+        flush_text s
+    | P e -> tag ("{{ " ^ ex_str e ^ " }}")
+    | Com c -> tag ("{# " ^ Lfm_base.Text.replace_all c ~sub:"#}" ~by:"# }" ^ " #}")
+    | Set (n, e) -> tag ("{% set " ^ n ^ " = " ^ ex_str e ^ " %}")
+    | If (branches, else_) ->
+        List.iteri
+          (fun k (c, body) ->
+            tag ((if k = 0 then "{% if " else "{% elif ") ^ ex_str c ^ " %}");
+            List.iter go body)
+          branches;
+        Option.iter
+          (fun e ->
+            tag "{% else %}";
+            List.iter go e)
+          else_;
+        tag "{% endif %}"
+    | For (vars, iter, body, empty) ->
+        tag ("{% for " ^ String.concat ", " vars ^ " in " ^ ex_str iter ^ " %}");
+        List.iter go body;
+        Option.iter
+          (fun e ->
+            tag "{% else %}";
+            List.iter go e)
+          empty;
+        tag "{% endfor %}"
+  in
+  List.iter go nodes;
+  if !pending_brace then Buffer.add_char b '{';
+  Buffer.contents b
+
+(* ── Names ── *)
+
+let reserved =
+  [ "page"; "site"; "loop"; "caller"; "true"; "false"; "none"; "and"; "or"; "not"; "in"; "is";
+    "if"; "else"; "elif"; "for"; "endfor"; "endif"; "set"; "call"; "raw"; "range"; "edition";
+    "printable"; "data" ]
+  @ Lfm_tmpl.Ast.filter_names
+[@@ocamlformat "disable"]
+
+let component_name name =
+  let base = Filename.basename name in
+  let base =
+    List.fold_left
+      (fun s suf ->
+        if String.ends_with ~suffix:suf s then String.sub s 0 (String.length s - String.length suf)
+        else s)
+      base
+      [ ".html.tmpl"; ".tmpl"; ".html" ]
+  in
+  let dir =
+    let d = Filename.dirname name in
+    let d =
+      if String.starts_with ~prefix:"partials" d then String.sub d 8 (String.length d - 8) else d
+    in
+    String.concat "_" (List.filter (( <> ) "") (String.split_on_char '/' d))
+  in
+  let raw = if dir = "" || dir = "." then base else dir ^ "_" ^ base in
+  let b = Buffer.create (String.length raw) in
+  String.iteri
+    (fun i c ->
+      match c with
+      | 'A' .. 'Z' ->
+          if i > 0 && Buffer.length b > 0 && Buffer.nth b (Buffer.length b - 1) <> '_' then
+            Buffer.add_char b '_';
+          Buffer.add_char b (Char.lowercase_ascii c)
+      | 'a' .. 'z' | '0' .. '9' -> Buffer.add_char b c
+      | _ ->
+          if Buffer.length b > 0 && Buffer.nth b (Buffer.length b - 1) <> '_' then
+            Buffer.add_char b '_')
+    raw;
+  let s = Buffer.contents b in
+  let s = if String.ends_with ~suffix:"_" s then String.sub s 0 (String.length s - 1) else s in
+  let s =
+    match s with "" -> "part" | s when s.[0] >= '0' && s.[0] <= '9' -> "part_" ^ s | s -> s
+  in
+  if List.mem s reserved then s ^ "_part" else s
+
+(* Go struct fields (a printable generator's results) are capitalized; lfm's are snake_case. *)
+let field_name printable f =
+  if printable && f <> "" && f.[0] >= 'A' && f.[0] <= 'Z' then component_name f else f
+
+(* ── State ── *)
+
+type dotv =
+  | Page  (** The page's config. *)
+  | Print  (** A printable's view: edition, printable, data. *)
+  | Inputs of { fold : bool; pages : string list }
+      (** A component's own root: its fields are its inputs; [pages] are inputs that hold the page.
+      *)
+  | Page_as of ex  (** The page, held by a name (a component's input). *)
+  | Ex of ex
+  | Dict of (string * dotv) list
+
+type comp_state = {
+  mutable inputs : string list;  (** In first-use order. *)
+  mutable css_c : string list;
+  mutable js_c : string list;
+}
+
+type st = {
+  pg : page;
+  mutable findings : finding list;
+  mutable comps : component list;  (** Newest first. *)
+  memo : (string, string * string list * bool) Hashtbl.t;
+      (** By name and call kind: the call name, its inputs, whether it takes its dot whole. *)
+  used_names : (string, unit) Hashtbl.t;  (** Call names given, per page. *)
+  defines : (string, string * G.node list) Hashtbl.t;
+  mutable stack : string list;
+  inline : string -> bool;
+}
+
+type env = {
+  dot : dotv;
+  root : dotv;
+  vars : (string * ex) list;
+  file : string;
+  cs : comp_state option;  (** Inside a component. *)
+  names : (string, unit) Hashtbl.t;  (** Local names taken in this template. *)
+  in_loop : bool;
+}
+
+exception Refused of int * string * string
+
+let refuse line message fix = raise (Refused (line, message, fix))
+
+let fresh env base =
+  let base = component_name base in
+  let rec go k =
+    let n = if k = 1 then base else base ^ string_of_int k in
+    if Hashtbl.mem env.names n then go (k + 1)
+    else (
+      Hashtbl.replace env.names n ();
+      n)
+  in
+  go 1
+
+(* ── Values ── *)
+
+let fold_url st line k rest =
+  match List.assoc_opt k st.pg.urls with
+  | Some u when rest = [] -> S u
+  | Some _ ->
+      refuse line
+        (Printf.sprintf "urls.%s is read below its value (urls.%s.%s)." k k (String.concat "." rest))
+        "Read the URL itself."
+  | None ->
+      refuse line
+        (Printf.sprintf "urls.%s is read, and the page's urls have no %s." k k)
+        "Add the URL to urls in the Go lfm.json or remove the reference."
+
+let rec mentions v = function
+  | V w -> v = w
+  | A (e, _) | Not e | Flt (e, _, []) -> mentions v e
+  | I (a, b) | Bin (_, a, b) -> mentions v a || mentions v b
+  | Sl (e, a, b) ->
+      mentions v e
+      || Option.fold ~none:false ~some:(mentions v) a
+      || Option.fold ~none:false ~some:(mentions v) b
+  | Cond (a, b, c) -> mentions v a || mentions v b || mentions v c
+  | Flt (e, _, args) -> mentions v e || List.exists (mentions v) args
+  | M kvs | Call (_, kvs) -> List.exists (fun (_, e) -> mentions v e) kvs
+  | Fn (_, args, kw) -> List.exists (mentions v) args || List.exists (fun (_, e) -> mentions v e) kw
+  | S _ | N _ | B _ | Null -> false
+
+(* A component input's variable: its field's name, unless that is one of lfm's or Jinja's own. *)
+let input_var n =
+  if List.mem n reserved then n ^ "_data" else if not (is_ident n) then component_name n else n
+
+(* urls read by a key from the data ([index $.urls .key]): a map of the URLs whose keys the page's
+   data names, which is every key such a lookup can take. *)
+let urls_map st =
+  let strings = Hashtbl.create 64 in
+  let rec walk = function
+    | `String s -> Hashtbl.replace strings s ()
+    | `List l -> List.iter walk l
+    | `Assoc l -> List.iter (fun (_, v) -> walk v) l
+    | _ -> ()
+  in
+  walk st.pg.data;
+  let named = List.filter (fun (k, _) -> Hashtbl.mem strings k) st.pg.urls in
+  M (List.map (fun (k, u) -> (k, S u)) (if named = [] then st.pg.urls else named))
+
+let chain printable e fs = List.fold_left (fun e f -> A (e, field_name printable f)) e fs
+
+let rec resolve st env line (d : dotv) fs =
+  let pr = st.pg.printable in
+  let page_fields base = function
+    | "data" :: k :: rest -> chain pr (A (base, k)) rest
+    | [ "data" ] -> refuse line "The whole of .data is read." "Read its fields one by one."
+    | "urls" :: k :: rest -> fold_url st line k rest
+    | [ "urls" ] -> urls_map st
+    | fs -> chain pr base fs
+  in
+  match d with
+  | Page -> page_fields (V "page") fs
+  | Page_as e -> page_fields e fs
+  | Inputs { fold; pages } -> (
+      let input n rest =
+        let v = input_var n in
+        let e =
+          if List.mem n pages then resolve st env line (Page_as (V v)) rest else chain pr (V v) rest
+        in
+        (* An input that holds the page may fold away entirely (urls): then it is no input. *)
+        (if mentions v e then
+           match env.cs with
+           | Some cs -> if not (List.mem n cs.inputs) then cs.inputs <- cs.inputs @ [ n ]
+           | None -> ());
+        e
+      in
+      match fs with
+      | "data" :: k :: rest when fold -> input k rest
+      | "urls" :: k :: rest when fold -> fold_url st line k rest
+      | [ "urls" ] when fold -> urls_map st
+      | n :: rest -> input n rest
+      | [] -> whole st env line d)
+  | Print -> (
+      match fs with
+      | "Edition" :: rest -> edition st line (V "edition") rest
+      | "Data" :: rest -> chain pr (V "data") rest
+      | [ "Name" ] -> A (V "printable", "name")
+      | [ "Version" ] -> A (V "printable", "version")
+      | [ "Language" ] -> A (V "page", "language")
+      | f :: _ ->
+          refuse line
+            (Printf.sprintf "The printable's .%s has no counterpart." f)
+            "Write it in the template, or read it from the page's config."
+      | [] -> refuse line "The printable's whole view is read." "Read its fields.")
+  | Ex e -> chain pr e fs
+  | Dict kvs -> (
+      match fs with
+      | n :: rest -> (
+          match List.assoc_opt n kvs with
+          | Some dv -> if rest = [] then whole st env line dv else resolve st env line dv rest
+          | None ->
+              refuse line
+                (Printf.sprintf "The dict passed here has no %s." n)
+                "Pass the value in the dict, or read what it holds.")
+      | [] -> whole st env line d)
+
+and edition _st line e = function
+  | [] -> e
+  | [ "Key" ] -> A (e, "key")
+  | [ "Label" ] -> A (e, "label")
+  | "Size" :: rest -> chain true (A (e, "paper")) rest
+  | f :: _ ->
+      refuse line
+        (Printf.sprintf ".Edition.%s has no counterpart." f)
+        "Test the axis by name: edition.ink == \"ink-saver\"."
+
+and whole st env line = function
+  | Page -> V "page"
+  | Page_as e -> e
+  | Print -> refuse line "The printable's whole view is passed." "Pass the values it needs."
+  | Ex e -> e
+  | Dict kvs -> M (List.map (fun (k, dv) -> (k, whole st env line dv)) kvs)
+  | Inputs _ ->
+      refuse line "A partial passes or reads its whole dot, which holds the page's fields."
+        "Pass the values the partial reads with dict."
+
+(* ── Pipelines ── *)
+
+let num_ex n = N n
+
+let rec arg st env line (a : G.arg) =
+  match a with
+  | G.Dot -> whole st env line env.dot
+  | G.Field (None, fs) -> resolve st env line env.dot fs
+  | G.Field (Some (G.Var ""), fs) -> resolve st env line env.root fs
+  | G.Field (Some (G.Var v), fs) -> chain st.pg.printable (var st env line v) fs
+  | G.Field (Some G.Dot, fs) -> resolve st env line env.dot fs
+  | G.Field (Some b, fs) -> chain st.pg.printable (arg st env line b) fs
+  | G.Var "" -> whole st env line env.root
+  | G.Var v -> var st env line v
+  | G.Str s -> S s
+  | G.Num n -> num_ex n
+  | G.Bool b -> B b
+  | G.Nil -> Null
+  | G.Ident f -> call st env line f []
+  | G.Paren p -> pipe st env line p
+
+and var _st env line v =
+  match List.assoc_opt v env.vars with
+  | Some e -> e
+  | None -> refuse line (Printf.sprintf "$%s is not declared here." v) "Declare it before its use."
+
+and pipe st env line (p : G.pipeline) =
+  List.fold_left
+    (fun piped cmd ->
+      match (cmd, piped) with
+      | [ a ], None -> Some (arg st env line a)
+      | G.Field (base, fs) :: margs, _
+        when st.pg.printable && fs <> []
+             && List.mem (List.nth fs (List.length fs - 1)) [ "Is"; "Option" ] ->
+          let prefix = List.filteri (fun i _ -> i < List.length fs - 1) fs in
+          let target = arg st env line (G.Field (base, prefix)) in
+          let args = List.map (arg st env line) margs @ Option.to_list piped in
+          Some (method_ st line target (List.nth fs (List.length fs - 1)) args)
+      | G.Ident f :: args, _ ->
+          let args = List.map (arg st env line) args in
+          Some (call st env line f (args @ Option.to_list piped))
+      | _, Some _ ->
+          refuse line "A value is piped into something that is not a function."
+            "Call a function there."
+      | _ -> refuse line "A command has arguments but no function." "Name the function first.")
+    None p.cmds
+  |> function
+  | Some e -> e
+  | None -> refuse line "An empty pipeline." "Write a value."
+
+(* Go's Edition methods: Is names a value of some axis, Option an axis. *)
+and method_ st line target m args =
+  match (m, args) with
+  | "Is", [ S v ] -> (
+      let v = String.lowercase_ascii v in
+      match
+        List.find_opt
+          (fun (_, values) -> List.mem v (List.map String.lowercase_ascii values))
+          st.pg.variants
+      with
+      | Some (axis, _) -> Bin ("==", A (target, String.lowercase_ascii axis), S v)
+      | None ->
+          refuse line
+            (Printf.sprintf "No axis of the printable has the value %s." v)
+            "Name the value as the concept's Editions list it.")
+  | "Option", [ S axis ] -> A (target, String.lowercase_ascii axis)
+  | _ -> refuse line ("." ^ m ^ " with these values has no translation.") "Test the axis by name."
+
+and call st _env line f args =
+  let bin op = function
+    | [ a; b ] -> Bin (op, a, b)
+    | _ -> refuse line (f ^ " takes two values here.") "Compare two values."
+  in
+  let rec fold_bin op = function
+    | [ a ] -> a
+    | a :: rest -> Bin (op, a, fold_bin op rest)
+    | [] -> refuse line (f ^ " takes values.") "Give it values."
+  in
+  match (f, args) with
+  | "eq", a :: (_ :: _ as bs) -> fold_bin "or" (List.map (fun b -> Bin ("==", a, b)) bs)
+  | "ne", _ -> bin "!=" args
+  | "lt", _ -> bin "<" args
+  | "le", _ -> bin "<=" args
+  | "gt", _ -> bin ">" args
+  | "ge", _ -> bin ">=" args
+  | "and", _ :: _ :: _ -> fold_bin "and" args
+  | "or", _ :: _ :: _ -> fold_bin "or" args
+  | "not", [ a ] -> Not a
+  | "index", x :: keys ->
+      List.fold_left
+        (fun e k -> match k with S s when is_ident s -> A (e, s) | k -> I (e, k))
+        x keys
+  | "slice", [ x ] -> x
+  | "slice", [ x; a ] -> Sl (x, Some a, None)
+  | "slice", [ x; a; b ] -> Sl (x, Some a, Some b)
+  | "len", [ x ] -> Flt (x, "length", [])
+  | ("html" | "js" | "urlquery"), [ x ] -> x
+  | "printf", S fmt :: vals -> printf_ex line fmt vals
+  | "dict", kvs ->
+      let rec pairs = function
+        | S k :: v :: rest -> (k, v) :: pairs rest
+        | [] -> []
+        | _ ->
+            refuse line "dict takes string keys and values in pairs." "Write dict \"key\" value …"
+      in
+      M (pairs kvs)
+  | "add", [ a; b ] when st.pg.printable -> Bin ("+", a, b)
+  | "sub", [ a; b ] when st.pg.printable -> Bin ("-", a, b)
+  | "mul", [ a; b ] when st.pg.printable -> Bin ("*", a, b)
+  | "mod", [ a; b ] when st.pg.printable -> Bin ("%", a, b)
+  | "seq", [ n ] when st.pg.printable -> Fn ("range", [ N "1"; Bin ("+", n, N "1") ], [])
+  | "chunk", [ xs; n ] when st.pg.printable -> Flt (xs, "batch", [ n ])
+  | "calendar", from :: start :: months when st.pg.printable ->
+      Fn ("calendar", [ from ], ("start", start) :: List.map (fun m -> ("months", m)) months)
+  | ("bingo" | "wordsearch" | "sudoku" | "maze"), _ when st.pg.printable -> Fn (f, args, [])
+  | _ ->
+      refuse line
+        (Printf.sprintf "%s with %d value%s has no translation." f (List.length args)
+           (if List.length args = 1 then "" else "s"))
+        "Rewrite the spot with comparisons, index, slice, len or printf \"%s\"."
+
+and printf_ex line fmt vals =
+  (* %s %d %v and %%: the parts joined with ~. *)
+  let parts = ref [] and lit = Buffer.create 16 and vals = ref vals in
+  let flush () =
+    if Buffer.length lit > 0 then begin
+      parts := S (Buffer.contents lit) :: !parts;
+      Buffer.clear lit
+    end
+  in
+  let n = String.length fmt in
+  let i = ref 0 in
+  while !i < n do
+    if fmt.[!i] = '%' && !i + 1 < n then begin
+      (match fmt.[!i + 1] with
+      | '%' -> Buffer.add_char lit '%'
+      | 's' | 'd' | 'v' -> (
+          flush ();
+          match !vals with
+          | v :: rest ->
+              parts := v :: !parts;
+              vals := rest
+          | [] -> refuse line "printf has more verbs than values." "Give each verb its value.")
+      | c ->
+          refuse line
+            (Printf.sprintf "printf's %%%c has no translation." c)
+            "Use %s, %d or %v, or format the value in config.");
+      i := !i + 2
+    end
+    else begin
+      Buffer.add_char lit fmt.[!i];
+      incr i
+    end
+  done;
+  flush ();
+  match List.rev !parts with
+  | [] -> S ""
+  | [ p ] -> p
+  | p :: rest -> List.fold_left (fun a b -> Bin ("~", a, b)) p rest
+
+(* A literal printed as Go printed it: as text, its markup characters escaped. *)
+let escape s =
+  let b = Buffer.create (String.length s) in
+  String.iter
+    (function
+      | '&' -> Buffer.add_string b "&amp;"
+      | '<' -> Buffer.add_string b "&lt;"
+      | '>' -> Buffer.add_string b "&gt;"
+      | '"' -> Buffer.add_string b "&#34;"
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.contents b
+
+(* and/or outside a condition give an operand, which lfm's templates say with an inline if. *)
+let rec value = function
+  | Bin ("or", a, b) -> Cond (a, a, value b)
+  | Bin ("and", a, b) -> Cond (a, value b, a)
+  | e -> e
+
+(* A pipeline printed: printf's parts printed one after another, so numbers need no ~. *)
+let printed st env line (p : G.pipeline) =
+  match List.rev p.cmds with
+  | (G.Ident "printf" :: G.Str fmt :: args) :: [] ->
+      let vals = List.map (arg st env line) args in
+      let rec split acc = function Bin ("~", a, b) -> split (b :: acc) a | e -> e :: acc in
+      List.map
+        (fun e -> match e with S s -> T (escape s) | e -> P e)
+        (split [] (printf_ex line fmt vals))
+  | _ -> ( match value (pipe st env line p) with S s -> [ T (escape s) ] | e -> [ P e ])
+
+(* ── Shapes, for range ── *)
+
+let rec static st = function
+  | V "page" -> Some st.pg.data
+  | A (e, f) -> ( match static st e with Some (`Assoc l) -> List.assoc_opt f l | _ -> None)
+  | I (e, N n) -> (
+      match (static st e, int_of_string_opt n) with
+      | Some (`List l), Some k when k >= 0 && k < List.length l -> Some (List.nth l k)
+      | _ -> None)
+  | I (e, S k) -> static st (A (e, k))
+  | _ -> None
+
+let path_ex = function V _ | A _ | I _ -> true | _ -> false
+
+(* ── Nodes ── *)
+
+let style_or_script st env (p : G.pipeline) =
+  match p.cmds with
+  | [ [ G.Ident ("style" as k); G.Str path ] ] | [ [ G.Ident ("script" as k); G.Str path ] ] ->
+      (match env.cs with
+      | Some cs ->
+          if k = "style" then cs.css_c <- cs.css_c @ [ path ] else cs.js_c <- cs.js_c @ [ path ]
+      | None -> ());
+      ignore st;
+      Some (k, path)
+  | _ -> None
+
+(* Whether a template's top scope uses its dot whole: printed, passed on (other than to a
+   template, which inherits fields), ranged or withed over. *)
+let uses_whole_dot nodes =
+  let rec in_arg = function
+    | G.Dot -> true
+    | G.Paren p -> in_pipe p
+    | G.Field (Some a, _) -> in_arg a
+    | _ -> false
+  and in_pipe (p : G.pipeline) = List.exists (List.exists in_arg) p.cmds in
+  let rec go = function
+    | G.Action (p, _) -> in_pipe p
+    | G.If { branches; else_; _ } ->
+        List.exists (fun (p, b) -> in_pipe p || List.exists go b) branches
+        || Option.fold ~none:false ~some:(List.exists go) else_
+    | G.Range { pipe; else_; _ } ->
+        in_pipe pipe || Option.fold ~none:false ~some:(List.exists go) else_
+    | G.With { branches; else_; _ } ->
+        List.exists (fun ((p : G.pipeline), _) -> in_pipe p) branches
+        || Option.fold ~none:false ~some:(List.exists go) else_
+    | G.Template { arg = Some { cmds = [ [ (G.Dot | G.Var "") ] ]; _ }; _ } -> false
+    | G.Template { arg = Some p; _ } -> in_pipe p
+    | _ -> false
+  in
+  List.exists go nodes
+
+let rec nodes st env (ns : G.node list) : nd list =
+  let out = ref [] in
+  let env = ref env in
+  List.iter
+    (fun n ->
+      try
+        match node st !env n with
+        | `Nodes l -> out := List.rev_append l !out
+        | `Bind (name, v, set) ->
+            env := { !env with vars = (name, v) :: !env.vars };
+            Option.iter (fun s -> out := s :: !out) set
+      with Refused (line, message, fix) ->
+        st.findings <- { file = !env.file; line; message; fix } :: st.findings)
+    ns;
+  List.rev !out
+
+and node st env (n : G.node) =
+  match n with
+  | G.Text s -> `Nodes [ T s ]
+  | G.Comment c -> `Nodes [ Com c ]
+  | G.Define _ -> `Nodes []
+  | G.Break line | G.Continue line ->
+      refuse line "break and continue have no translation." "Filter the list before the loop."
+  | G.Action (p, line) -> (
+      match style_or_script st env p with
+      | Some _ -> `Nodes []
+      | None -> (
+          match p.decl with
+          | [] -> `Nodes (printed st env line p)
+          | [ v ] when not p.assign ->
+              let name = fresh env v in
+              let e = value (pipe st env line { p with decl = [] }) in
+              `Bind (v, V name, Some (Set (name, e)))
+          | [ v ] -> (
+              match List.assoc_opt v env.vars with
+              | Some (V name) when not env.in_loop ->
+                  `Nodes [ Set (name, value (pipe st env line { p with decl = [] })) ]
+              | _ ->
+                  refuse line
+                    (Printf.sprintf "$%s is changed inside a loop." v)
+                    "Compute the value before the loop, or in config.")
+          | _ -> refuse line "Several variables declared at once." "Declare one per action."))
+  | G.If { branches; else_; line } ->
+      let branches =
+        List.map (fun ((p : G.pipeline), body) -> (pipe st env line p, nodes st env body)) branches
+      in
+      `Nodes [ If (branches, Option.map (nodes st env) else_) ]
+  | G.With { branches; else_; line } ->
+      let sets = ref [] in
+      let branches =
+        List.map
+          (fun ((p : G.pipeline), body) ->
+            let e = pipe st env line { p with decl = [] } in
+            let e, env' =
+              if path_ex e then (e, env)
+              else
+                let name = fresh env "value" in
+                sets := Set (name, e) :: !sets;
+                (V name, env)
+            in
+            let env' =
+              match p.decl with [ v ] -> { env' with vars = (v, e) :: env'.vars } | _ -> env'
+            in
+            (e, nodes st { env' with dot = Ex e } body))
+          branches
+      in
+      `Nodes (List.rev !sets @ [ If (branches, Option.map (nodes st env) else_) ])
+  | G.Range { pipe = p; body; else_; line } ->
+      let iter = pipe st env line { p with decl = [] } in
+      let shape = static st iter in
+      let is_map = match shape with Some (`Assoc _) -> true | _ -> false in
+      (match shape with
+      | Some (`Assoc l) ->
+          let keys = List.map fst l in
+          if keys <> List.sort compare keys then
+            refuse line "This range walks a map whose keys are not in order; Go sorts them."
+              "Order the keys in the Go config, or make the map a list."
+      | _ -> ());
+      let base =
+        match iter with
+        | A (_, f) when String.length f > 3 && String.ends_with ~suffix:"s" f ->
+            String.sub f 0 (String.length f - 1)
+        | _ -> "item"
+      in
+      let index_var, value_var =
+        match p.decl with
+        | [] -> (None, fresh env base)
+        | [ v ] -> (None, fresh env v)
+        | [ i; v ] -> (Some i, fresh env v)
+        | _ -> refuse line "A range declares more than two variables." "Declare at most two."
+      in
+      let vars_go, targets, prelude =
+        match (index_var, is_map) with
+        | None, false -> ([], [ value_var ], [])
+        | None, true -> ([], [ fresh env "key"; value_var ], [])
+        | Some i, true ->
+            let k = fresh env i in
+            ([ (i, V k) ], [ k; value_var ], [])
+        | Some i, false ->
+            let k = fresh env i in
+            ([ (i, V k) ], [ value_var ], [ Set (k, A (V "loop", "index0")) ])
+      in
+      let vars_go =
+        (match p.decl with [ v ] | [ _; v ] -> [ (v, V value_var) ] | _ -> []) @ vars_go
+      in
+      let env' = { env with dot = Ex (V value_var); vars = vars_go @ env.vars; in_loop = true } in
+      let iter = if is_map then Flt (iter, "items", []) else iter in
+      `Nodes [ For (targets, iter, prelude @ nodes st env' body, Option.map (nodes st env) else_) ]
+  | G.Template { name; arg; line } -> `Nodes (template st env line name arg)
+
+and template st env line name argp =
+  let source =
+    match Hashtbl.find_opt st.defines name with
+    | Some (file, body) -> Some (file, body)
+    | None -> (
+        match st.pg.partial name with
+        | Some (file, src) -> (
+            match G.parse src with
+            | Ok ns ->
+                collect_defines st file ns;
+                Some (file, ns)
+            | Error (l, m) ->
+                refuse line
+                  (Printf.sprintf "The partial %s does not parse (line %d: %s)." name l m)
+                  "Fix the partial.")
+        | None -> None)
+  in
+  match source with
+  | None ->
+      refuse line
+        (Printf.sprintf "The template %s is neither a partial nor defined." name)
+        "Create the partial or remove the call."
+  | Some (file, body) ->
+      if List.mem name st.stack then
+        refuse line
+          (Printf.sprintf "%s calls itself (%s)." name
+             (String.concat " → " (List.rev (name :: st.stack))))
+          "Break the cycle.";
+      (* (dict …) and (.) say what dict … and . say. *)
+      let rec bare (p : G.pipeline) =
+        match p with { cmds = [ [ G.Paren inner ] ]; decl = []; _ } -> bare inner | p -> p
+      in
+      let argp = Option.map bare argp in
+      let d : dotv =
+        match argp with
+        | None -> Ex Null
+        | Some { cmds = [ [ G.Dot ] ]; decl = []; _ } -> env.dot
+        | Some { cmds = [ [ G.Var "" ] ]; decl = []; _ } -> env.root
+        | Some { cmds = [ G.Ident "dict" :: kvs ]; decl = []; _ } ->
+            (* The dot and the root stay what they are, so their fields keep folding. *)
+            let value = function
+              | G.Dot -> env.dot
+              | G.Var "" -> env.root
+              | a -> Ex (arg st env line a)
+            in
+            let rec pairs = function
+              | G.Str k :: v :: rest -> (k, value v) :: pairs rest
+              | [] -> []
+              | _ ->
+                  refuse line "dict takes string keys and values in pairs."
+                    "Write dict \"key\" value …"
+            in
+            Dict (pairs kvs)
+        | Some p -> Ex (pipe st env line p)
+      in
+      let cname = component_name name in
+      st.stack <- name :: st.stack;
+      let result =
+        if st.inline cname then
+          (* In place: the partial's dot is what the call passed; its variables start afresh. *)
+          nodes st { env with dot = d; root = d; vars = []; file; cs = env.cs } body
+        else component_call st env line name cname file body d
+      in
+      st.stack <- List.tl st.stack;
+      result
+
+and collect_defines st file ns =
+  List.iter
+    (function
+      | G.Define { name; body; _ } ->
+          if not (Hashtbl.mem st.defines name) then Hashtbl.replace st.defines name (file, body)
+      | _ -> ())
+    ns
+
+and component_call st env line name cname file body d =
+  let kind =
+    match d with
+    | Page -> "page"
+    | Print -> "print"
+    | Inputs { fold; _ } -> if fold then "page" else "root"
+    | Page_as _ -> "page"
+    | Ex _ -> "value"
+    | Dict kvs ->
+        "dict:"
+        ^ String.concat ","
+            (List.sort compare
+               (List.map
+                  (fun (k, dv) -> match dv with Page | Page_as _ -> k ^ "=page" | _ -> k)
+                  kvs))
+  in
+  let call_name, inputs, whole_mode =
+    match Hashtbl.find_opt st.memo (name ^ "\000" ^ kind) with
+    | Some r -> r
+    | None ->
+        let call_name =
+          let rec pick k =
+            let n = if k = 1 then cname else cname ^ "_" ^ string_of_int k in
+            if Hashtbl.mem st.used_names n then pick (k + 1) else n
+          in
+          pick 1
+        in
+        Hashtbl.replace st.used_names call_name ();
+        let whole_mode = uses_whole_dot body in
+        let cs = { inputs = []; css_c = []; js_c = [] } in
+        let root : dotv =
+          if whole_mode then begin
+            cs.inputs <- [ "item" ];
+            Ex (V "item")
+          end
+          else
+            Inputs
+              {
+                fold =
+                  (match d with
+                  | Page | Page_as _ -> true
+                  | Inputs { fold; _ } -> fold
+                  | _ -> false);
+                pages =
+                  (match d with
+                  | Dict kvs ->
+                      List.filter_map
+                        (fun (k, dv) -> match dv with Page | Page_as _ -> Some k | _ -> None)
+                        kvs
+                  | _ -> []);
+              }
+        in
+        let names = Hashtbl.create 16 in
+        List.iter (fun n -> Hashtbl.replace names n ()) [ "item" ];
+        let cenv = { dot = root; root; vars = []; file; cs = Some cs; names; in_loop = false } in
+        (* Inputs are found while translating; the locals avoid every field name it reads. *)
+        let rec reserve = function
+          | G.Field (None, f :: _) -> Hashtbl.replace names f ()
+          | G.Field (Some a, _) | G.Paren { cmds = [ [ a ] ]; _ } -> reserve a
+          | G.Paren p -> List.iter (List.iter reserve) p.cmds
+          | _ -> ()
+        in
+        let rec scan = function
+          | G.Action (p, _) -> List.iter (List.iter reserve) p.cmds
+          | G.If { branches; else_; _ } | G.With { branches; else_; _ } ->
+              List.iter
+                (fun ((p : G.pipeline), b) ->
+                  List.iter (List.iter reserve) p.cmds;
+                  List.iter scan b)
+                branches;
+              Option.iter (List.iter scan) else_
+          | G.Range { pipe; body; else_; _ } ->
+              List.iter (List.iter reserve) pipe.cmds;
+              List.iter scan body;
+              Option.iter (List.iter scan) else_
+          | G.Template { arg = Some p; _ } -> List.iter (List.iter reserve) p.cmds
+          | _ -> ()
+        in
+        List.iter scan body;
+        let translated = nodes st cenv body in
+        let html = print_nodes translated in
+        (match Lfm_tmpl.Parser.parse ~file:(call_name ^ ".html") html with
+        | Ok _ -> ()
+        | Error d ->
+            st.findings <-
+              {
+                file;
+                line;
+                message = "lfm migrate wrote a component lfm cannot read: " ^ d.message;
+                fix = "Report this partial to lfm.";
+              }
+              :: st.findings);
+        st.comps <-
+          { name = call_name; html; css = cs.css_c; js = cs.js_c; from = file } :: st.comps;
+        let r = (call_name, cs.inputs, whole_mode) in
+        Hashtbl.replace st.memo (name ^ "\000" ^ kind) r;
+        r
+  in
+  let args =
+    if whole_mode then [ ("item", whole st env line d) ]
+    else List.map (fun n -> (input_var n, resolve st env line d [ n ])) inputs
+  in
+  [ P (Call (call_name, args)) ]
+
+let calls src =
+  match G.parse src with
+  | Error _ -> []
+  | Ok ns ->
+      let acc = ref [] in
+      let rec go = function
+        | G.Template { name; _ } -> if not (List.mem name !acc) then acc := name :: !acc
+        | G.If { branches; else_; _ } | G.With { branches; else_; _ } ->
+            List.iter (fun (_, b) -> List.iter go b) branches;
+            Option.iter (List.iter go) else_
+        | G.Range { body; else_; _ } ->
+            List.iter go body;
+            Option.iter (List.iter go) else_
+        | G.Define { body; _ } -> List.iter go body
+        | _ -> ()
+      in
+      List.iter go ns;
+      List.rev !acc
+
+(* Go appended the selected config as JSON at the end of the body, its paths' structure kept. *)
+let browser_data (pg : page) =
+  match pg.browser_data with
+  | [] -> None
+  | paths ->
+      let leaf full =
+        match full with
+        | "data" :: k :: rest -> List.fold_left (fun e f -> A (e, f)) (A (V "page", k)) rest
+        | fs -> List.fold_left (fun e f -> A (e, f)) (V "page") fs
+      in
+      let rec add tree parts full =
+        match parts with
+        | [] -> tree
+        | [ last ] -> List.filter (fun (k, _) -> k <> last) tree @ [ (last, `Leaf (leaf full)) ]
+        | p :: rest ->
+            let sub = match List.assoc_opt p tree with Some (`Node t) -> t | _ -> [] in
+            List.filter (fun (k, _) -> k <> p) tree @ [ (p, `Node (add sub rest full)) ]
+      in
+      let tree =
+        List.fold_left
+          (fun t path ->
+            let parts = String.split_on_char '.' path in
+            add t parts parts)
+          [] paths
+      in
+      let rec to_ex t =
+        M (List.map (fun (k, v) -> (k, match v with `Leaf e -> e | `Node t -> to_ex t)) t)
+      in
+      Some
+        ("<script type=\"application/json\" id=\"product-data\">{{ "
+        ^ ex_str (Flt (to_ex tree, "tojson", []))
+        ^ " }}</script>")
+
+let page ~inline (pg : page) =
+  let st =
+    {
+      pg;
+      findings = [];
+      comps = [];
+      memo = Hashtbl.create 16;
+      used_names = Hashtbl.create 16;
+      defines = Hashtbl.create 16;
+      stack = [];
+      (* A printable's dialect holds in its own file only: its partials are written in place. *)
+      inline = (if pg.printable then fun _ -> true else inline);
+    }
+  in
+  match G.parse pg.source with
+  | Error (line, m) ->
+      {
+        html = "";
+        css = [];
+        js = [];
+        components = [];
+        findings =
+          [
+            {
+              file = pg.file;
+              line;
+              message = "The Go template does not parse: " ^ m;
+              fix = "Fix it with Go lfm first.";
+            };
+          ];
+      }
+  | Ok ns ->
+      List.iter
+        (fun (file, src) ->
+          match G.parse src with Ok ns -> collect_defines st file ns | Error _ -> ())
+        pg.templates;
+      collect_defines st pg.file ns;
+      (* Locals never shadow a component: every name a template of the project calls is taken. *)
+      let taken = Hashtbl.create 32 in
+      let rec reach name =
+        if not (Hashtbl.mem taken name) then begin
+          Hashtbl.replace taken name ();
+          match pg.partial name with Some (_, src) -> List.iter reach (calls src) | None -> ()
+        end
+      in
+      List.iter reach (calls pg.source);
+      List.iter (fun (_, src) -> List.iter reach (calls src)) pg.templates;
+      Hashtbl.iter (fun name _ -> Hashtbl.replace taken name ()) st.defines;
+      let cs = { inputs = []; css_c = []; js_c = [] } in
+      let root = if pg.printable then Print else Page in
+      let env =
+        {
+          dot = root;
+          root;
+          vars = [];
+          file = pg.file;
+          cs = None;
+          names =
+            (let t = Hashtbl.create 16 in
+             Hashtbl.iter (fun name () -> Hashtbl.replace t (component_name name) ()) taken;
+             t);
+          in_loop = false;
+        }
+      in
+      (* The page's own helpers are collected through a state of its own. *)
+      let env = { env with cs = Some cs } in
+      let translated = nodes st env ns in
+      let html = print_nodes translated in
+      let html =
+        match browser_data pg with
+        | None -> html
+        | Some tag -> (
+            let rec last from acc =
+              match Lfm_base.Text.find ~from html "</body>" with
+              | Some k -> last (k + 1) (Some k)
+              | None -> acc
+            in
+            match last 0 None with
+            | Some k -> String.sub html 0 k ^ tag ^ String.sub html k (String.length html - k)
+            | None -> html ^ tag)
+      in
+      let file = if pg.printable then "printable.html" else "page.html" in
+      (match Lfm_tmpl.Parser.parse ~file html with
+      | Ok _ -> ()
+      | Error d ->
+          st.findings <-
+            {
+              file = pg.file;
+              line = 1;
+              message = "lfm migrate wrote a template lfm cannot read: " ^ d.message;
+              fix = "Report this template to lfm.";
+            }
+            :: st.findings);
+      {
+        html;
+        css = cs.css_c;
+        js = cs.js_c;
+        components = List.rev st.comps;
+        findings = List.rev st.findings;
+      }
+
+(* ── Tests ── *)
+
+let%fixture run ?(inline = fun _ -> false) ?(partials = []) ?(urls = []) ?(data = `Assoc [])
+    ?(printable = false) ?(variants = []) src =
+  page ~inline
+    {
+      file = "index.html.tmpl";
+      source = src;
+      partial = (fun n -> Option.map (fun s -> (n, s)) (List.assoc_opt n partials));
+      templates = [];
+      data;
+      urls;
+      browser_data = [];
+      printable;
+      variants;
+    }
+
+let%test "fields, data and urls fold as the config moves them; literals are text" =
+  let o =
+    run
+      ~urls:[ ("anfrage", "/#anfrage?a=1&b=2") ]
+      {|<h1>{{.title}}</h1><p>{{.data.lead}}</p><a href="{{.urls.anfrage}}">x</a>|}
+  in
+  o.findings = []
+  && o.html
+     = {|<h1>{{ page.title }}</h1><p>{{ page.lead }}</p><a href="/#anfrage?a=1&amp;b=2">x</a>|}
+
+let%test "range, with, index, eq and printf say the same in Jinja" =
+  let o =
+    run
+      {|{{range $i, $v := .data.faq}}{{if eq $i 0}}first{{end}}{{$v.q}}{{end}}{{with .data.plan}}{{.min}}{{end}}{{index .data.xs 1}}{{printf "%d of %s" .data.n .title}}|}
+  in
+  o.findings = []
+  && o.html
+     = {|{% for v in page.faq %}{% set i = loop.index0 %}{% if i == 0 %}first{% endif %}{{ v.q }}{% endfor %}{% if page.plan %}{{ page.plan.min }}{% endif %}{{ page.xs[1] }}{{ page.n }} of {{ page.title }}|}
+
+let%test
+    "a partial called with the dot is a component of the fields it reads; with dict, of its keys" =
+  let o =
+    run
+      ~partials:
+        [
+          ("partials/site/footer.html.tmpl", {|<footer>{{.title}} {{.data.year}}</footer>|});
+          ("partials/card.html.tmpl", {|<a href="{{.root.urls.shop}}">{{.c.name}}</a>|});
+        ]
+      ~urls:[ ("shop", "/shop/") ]
+      {|{{template "partials/site/footer.html.tmpl" .}}{{range .data.cards}}{{template "partials/card.html.tmpl" (dict "root" $ "c" .)}}{{end}}|}
+  in
+  o.findings = []
+  && o.html
+     = {|{{ site_footer(title=page.title, year=page.year) }}{% for card2 in page.cards %}{{ card(c=card2) }}{% endfor %}|}
+  && List.map (fun (c : component) -> (c.name, c.html)) o.components
+     = [
+         ("site_footer", {|<footer>{{ title }} {{ year }}</footer>|});
+         ("card", {|<a href="/shop/">{{ c.name }}</a>|});
+       ]
+
+let%test "inlined partials take the call's dot; style and script become imports" =
+  let o =
+    run
+      ~inline:(fun _ -> true)
+      ~partials:[ ("partials/x.html.tmpl", {|{{style "assets/x.css"}}<b>{{.name}}</b>|}) ]
+      {|{{style "assets/main.css"}}{{script "assets/main.js"}}{{range .data.items}}{{template "partials/x.html.tmpl" .}}{{end}}|}
+  in
+  o.findings = []
+  && o.html = {|{% for item in page.items %}<b>{{ item.name }}</b>{% endfor %}|}
+  && o.css = [ "assets/main.css"; "assets/x.css" ]
+  && o.js = [ "assets/main.js" ]
+
+let%test "what has no translation is named at its line" =
+  let o = run "a\n{{range .data.xs}}{{$n = 1}}{{end}}\n{{printf \"%02d\" .data.n}}" in
+  List.map (fun (f : finding) -> f.line) o.findings = [ 2; 3 ]
+
+let%test "printables: the edition's axes by name, generators and arithmetic" =
+  let o =
+    run ~printable:true
+      ~variants:[ ("ink", [ "color"; "ink-saver" ]) ]
+      {|{{if .Edition.Is "ink-saver"}}i{{end}}{{.Version}}{{range seq 3}}{{mul . 2}}{{end}}{{range chunk .Data.days 7}}w{{end}}|}
+  in
+  o.findings = []
+  && o.html
+     = {|{% if edition.ink == "ink-saver" %}i{% endif %}{{ printable.version }}{% for item in range(1, 3 + 1) %}{{ item * 2 }}{% endfor %}{% for item2 in data.days | batch(7) %}w{% endfor %}|}
