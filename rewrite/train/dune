@@ -2,8 +2,8 @@
 
 (library
  (name lfm_train)
- (modules model_source gopher)
- (libraries lfm_base lfm_lang)
+ (modules model_source gopher page_corpus)
+ (libraries lfm_base lfm_lang digestif)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess
@@ -33,3 +33,17 @@
  (name book_probe)
  (modules book_probe)
  (libraries unix lfm_base lfm_par lfm_book))
+
+(executable
+ (name pages)
+ (modules pages)
+ (libraries
+  unix
+  lfm_base
+  lfm_html
+  lfm_native
+  lfm_net
+  lfm_train
+  chatoyant
+  eio
+  eio_main))
