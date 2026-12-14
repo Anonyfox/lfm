@@ -30,7 +30,9 @@ type page = {
   templates : (string * string) list;
       (** Every other Go template of the project, file and source: Go lfm loads all of them, so a
           [define] in any is callable. *)
-  data : Lfm_base.Json.t;  (** The page's values as its new config has them: shapes for [range]. *)
+  data : Lfm_base.Json.t;
+      (** The page's values as its new config has them, or a printable's [data/*.json] by file name:
+          shapes for [range]. *)
   urls : (string * string) list;  (** Each [urls] key and what to write instead. *)
   browser_data : string list;  (** [build.browserData]'s paths, as Go wrote them. *)
   printable : bool;  (** A printable's template: Go lfm's generators and arithmetic. *)

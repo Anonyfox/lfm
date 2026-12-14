@@ -223,9 +223,9 @@ let component_name name =
   in
   if List.mem s reserved then s ^ "_part" else s
 
-(* Go struct fields (a printable generator's results) are capitalized; lfm's are snake_case. *)
-let field_name printable f =
-  if printable && f <> "" && f.[0] >= 'A' && f.[0] <= 'Z' then component_name f else f
+(* Go struct fields (a printable generator's results, the edition's size) are capitalized; lfm's
+   are snake_case. Keys of the printable's data are JSON's and stay as written. *)
+let field_name f = if f <> "" && f.[0] >= 'A' && f.[0] <= 'Z' then component_name f else f
 
 (* ── State ── *)
 
@@ -255,6 +255,8 @@ type st = {
   defines : (string, string * G.node list) Hashtbl.t;
   mutable stack : string list;
   inline : string -> bool;
+  generated : (string, unit) Hashtbl.t;
+      (** Local names holding a generator's result or a part of one: their fields are Go's. *)
 }
 
 type env = {
@@ -328,16 +330,26 @@ let urls_map st =
   let named = List.filter (fun (k, _) -> Hashtbl.mem strings k) st.pg.urls in
   M (List.map (fun (k, u) -> (k, S u)) (if named = [] then st.pg.urls else named))
 
-let chain printable e fs = List.fold_left (fun e f -> A (e, field_name printable f)) e fs
+let generators = [ "calendar"; "bingo"; "wordsearch"; "sudoku"; "maze" ]
+
+let rec generated st = function
+  | Fn (f, _, _) -> List.mem f generators
+  | V v -> Hashtbl.mem st.generated v
+  | A (e, _) | I (e, _) | Sl (e, _, _) | Flt (e, _, _) -> generated st e
+  | _ -> false
+
+let chain st e fs =
+  List.fold_left (fun e f -> A (e, if generated st e then field_name f else f)) e fs
+
+let mark st name e = if st.pg.printable && generated st e then Hashtbl.replace st.generated name ()
 
 let rec resolve st env line (d : dotv) fs =
-  let pr = st.pg.printable in
   let page_fields base = function
-    | "data" :: k :: rest -> chain pr (A (base, k)) rest
+    | "data" :: k :: rest -> chain st (A (base, k)) rest
     | [ "data" ] -> refuse line "The whole of .data is read." "Read its fields one by one."
     | "urls" :: k :: rest -> fold_url st line k rest
     | [ "urls" ] -> urls_map st
-    | fs -> chain pr base fs
+    | fs -> chain st base fs
   in
   match d with
   | Page -> page_fields (V "page") fs
@@ -346,7 +358,7 @@ let rec resolve st env line (d : dotv) fs =
       let input n rest =
         let v = input_var n in
         let e =
-          if List.mem n pages then resolve st env line (Page_as (V v)) rest else chain pr (V v) rest
+          if List.mem n pages then resolve st env line (Page_as (V v)) rest else chain st (V v) rest
         in
         (* An input that holds the page may fold away entirely (urls): then it is no input. *)
         (if mentions v e then
@@ -364,16 +376,28 @@ let rec resolve st env line (d : dotv) fs =
   | Print -> (
       match fs with
       | "Edition" :: rest -> edition st line (V "edition") rest
-      | "Data" :: rest -> chain pr (V "data") rest
+      | "Data" :: rest -> chain st (V "data") rest
       | [ "Name" ] -> A (V "printable", "name")
       | [ "Version" ] -> A (V "printable", "version")
       | [ "Language" ] -> A (V "page", "language")
+      | [ "Shop" ] -> A (V "printable", "seller")
+      | "Parts" :: _ ->
+          refuse line
+            "The printable's .Parts (the Contents of its concept, which is gone) has no \
+             counterpart: parts are read from the pages' data-part."
+            "Count them with <span class=\"part-count\"></span>, or write the parts into the \
+             template."
+      | "Promise" :: _ ->
+          refuse line
+            "The printable's .Promise (the Promise of its concept, which is gone) has no \
+             counterpart."
+            "Write the promise into the template as text."
       | f :: _ ->
           refuse line
             (Printf.sprintf "The printable's .%s has no counterpart." f)
             "Write it in the template, or read it from the page's config."
       | [] -> refuse line "The printable's whole view is read." "Read its fields.")
-  | Ex e -> chain pr e fs
+  | Ex e -> chain st e fs
   | Dict kvs -> (
       match fs with
       | n :: rest -> (
@@ -389,7 +413,7 @@ and edition _st line e = function
   | [] -> e
   | [ "Key" ] -> A (e, "key")
   | [ "Label" ] -> A (e, "label")
-  | "Size" :: rest -> chain true (A (e, "paper")) rest
+  | "Size" :: rest -> List.fold_left (fun e f -> A (e, field_name f)) (A (e, "paper")) rest
   | f :: _ ->
       refuse line
         (Printf.sprintf ".Edition.%s has no counterpart." f)
@@ -407,6 +431,44 @@ and whole st env line = function
 
 (* ── Pipelines ── *)
 
+(* ── Shapes, for range and slice ── *)
+
+let rec static st = function
+  | V "page" when not st.pg.printable -> Some st.pg.data
+  | V "data" when st.pg.printable -> Some st.pg.data
+  | A (e, f) -> ( match static st e with Some (`Assoc l) -> List.assoc_opt f l | _ -> None)
+  | I (e, N n) -> (
+      match (static st e, int_of_string_opt n) with
+      | Some (`List l), Some k when k >= 0 && k < List.length l -> Some (List.nth l k)
+      | _ -> None)
+  | I (e, S k) -> static st (A (e, k))
+  | _ -> None
+
+(* Go slices a text by bytes, lfm by characters: a byte offset into a known text as the characters
+   before it. *)
+let char_offset line text = function
+  | N n as e -> (
+      match int_of_string_opt n with
+      | Some b when b >= 0 && b <= String.length text ->
+          if b < String.length text && Char.code text.[b] land 0xC0 = 0x80 then
+            refuse line
+              (Printf.sprintf "slice cuts the text %S inside a character at byte %d." text b)
+              "Cut it between characters."
+          else
+            let k = ref 0 in
+            for i = 0 to b - 1 do
+              if Char.code text.[i] land 0xC0 <> 0x80 then incr k
+            done;
+            if !k = b then e else N (string_of_int !k)
+      | _ ->
+          refuse line
+            (Printf.sprintf "slice reaches past the text %S." text)
+            "Slice within the text.")
+  | _ ->
+      refuse line
+        (Printf.sprintf "slice cuts the text %S at a computed byte offset." text)
+        "Cut it at a fixed offset, or keep the parts apart in the data."
+
 let num_ex n = N n
 
 let rec arg st env line (a : G.arg) =
@@ -414,9 +476,9 @@ let rec arg st env line (a : G.arg) =
   | G.Dot -> whole st env line env.dot
   | G.Field (None, fs) -> resolve st env line env.dot fs
   | G.Field (Some (G.Var ""), fs) -> resolve st env line env.root fs
-  | G.Field (Some (G.Var v), fs) -> chain st.pg.printable (var st env line v) fs
+  | G.Field (Some (G.Var v), fs) -> chain st (var st env line v) fs
   | G.Field (Some G.Dot, fs) -> resolve st env line env.dot fs
-  | G.Field (Some b, fs) -> chain st.pg.printable (arg st env line b) fs
+  | G.Field (Some b, fs) -> chain st (arg st env line b) fs
   | G.Var "" -> whole st env line env.root
   | G.Var v -> var st env line v
   | G.Str s -> S s
@@ -497,9 +559,17 @@ and call st _env line f args =
       List.fold_left
         (fun e k -> match k with S s when is_ident s -> A (e, s) | k -> I (e, k))
         x keys
-  | "slice", [ x ] -> x
-  | "slice", [ x; a ] -> Sl (x, Some a, None)
-  | "slice", [ x; a; b ] -> Sl (x, Some a, Some b)
+  | "slice", x :: bounds when List.length bounds <= 2 -> (
+      let bounds =
+        match static st x with
+        | Some (`String text) when not (String.for_all (fun c -> Char.code c < 128) text) ->
+            List.map (char_offset line text) bounds
+        | _ -> bounds
+      in
+      match bounds with
+      | [ a ] -> Sl (x, Some a, None)
+      | [ a; b ] -> Sl (x, Some a, Some b)
+      | _ -> x)
   | "len", [ x ] -> Flt (x, "length", [])
   | ("html" | "js" | "urlquery"), [ x ] -> x
   | "printf", S fmt :: vals -> printf_ex line fmt vals
@@ -587,6 +657,12 @@ let rec value = function
 (* A pipeline printed: printf's parts printed one after another, so numbers need no ~. *)
 let printed st env line (p : G.pipeline) =
   match List.rev p.cmds with
+  (* Go's count of the concept's parts is lfm's count of the pages' parts. *)
+  | [ [ G.Ident "len"; G.Field (base, [ "Parts" ]) ] ]
+    when match (base, env.dot, env.root) with
+         | None, Print, _ | Some (G.Var ""), _, Print -> true
+         | _ -> false ->
+      [ T {|<span class="part-count"></span>|} ]
   | (G.Ident "printf" :: G.Str fmt :: args) :: [] ->
       let vals = List.map (arg st env line) args in
       let rec split acc = function Bin ("~", a, b) -> split (b :: acc) a | e -> e :: acc in
@@ -594,18 +670,6 @@ let printed st env line (p : G.pipeline) =
         (fun e -> match e with S s -> T (escape s) | e -> P e)
         (split [] (printf_ex line fmt vals))
   | _ -> ( match value (pipe st env line p) with S s -> [ T (escape s) ] | e -> [ P e ])
-
-(* ── Shapes, for range ── *)
-
-let rec static st = function
-  | V "page" -> Some st.pg.data
-  | A (e, f) -> ( match static st e with Some (`Assoc l) -> List.assoc_opt f l | _ -> None)
-  | I (e, N n) -> (
-      match (static st e, int_of_string_opt n) with
-      | Some (`List l), Some k when k >= 0 && k < List.length l -> Some (List.nth l k)
-      | _ -> None)
-  | I (e, S k) -> static st (A (e, k))
-  | _ -> None
 
 let path_ex = function V _ | A _ | I _ -> true | _ -> false
 
@@ -679,11 +743,14 @@ and node st env (n : G.node) =
           | [ v ] when not p.assign ->
               let name = fresh env v in
               let e = value (pipe st env line { p with decl = [] }) in
+              mark st name e;
               `Bind (v, V name, Some (Set (name, e)))
           | [ v ] -> (
               match List.assoc_opt v env.vars with
               | Some (V name) when not env.in_loop ->
-                  `Nodes [ Set (name, value (pipe st env line { p with decl = [] })) ]
+                  let e = value (pipe st env line { p with decl = [] }) in
+                  mark st name e;
+                  `Nodes [ Set (name, e) ]
               | _ ->
                   refuse line
                     (Printf.sprintf "$%s is changed inside a loop." v)
@@ -704,6 +771,7 @@ and node st env (n : G.node) =
               if path_ex e then (e, env)
               else
                 let name = fresh env "value" in
+                mark st name e;
                 sets := Set (name, e) :: !sets;
                 (V name, env)
             in
@@ -752,6 +820,7 @@ and node st env (n : G.node) =
       let vars_go =
         (match p.decl with [ v ] | [ _; v ] -> [ (v, V value_var) ] | _ -> []) @ vars_go
       in
+      mark st value_var iter;
       let env' = { env with dot = Ex (V value_var); vars = vars_go @ env.vars; in_loop = true } in
       let iter = if is_map then Flt (iter, "items", []) else iter in
       `Nodes [ For (targets, iter, prelude @ nodes st env' body, Option.map (nodes st env) else_) ]
@@ -999,6 +1068,7 @@ let page ~inline (pg : page) =
       stack = [];
       (* A printable's dialect holds in its own file only: its partials are written in place. *)
       inline = (if pg.printable then fun _ -> true else inline);
+      generated = Hashtbl.create 8;
     }
   in
   match G.parse pg.source with
@@ -1170,3 +1240,32 @@ let%test "printables: the edition's axes by name, generators and arithmetic" =
   o.findings = []
   && o.html
      = {|{% if edition.ink == "ink-saver" %}i{% endif %}{{ printable.version }}{% for item in range(1, 3 + 1) %}{{ item * 2 }}{% endfor %}{% for item2 in data.days | batch(7) %}w{% endfor %}|}
+
+let%test "printables: a generator's fields are Go's, the data's keys stay as written" =
+  let o =
+    run ~printable:true
+      ~data:(`Assoc [ ("final", `Assoc [ ("de", `Assoc [ ("T01", `String "x") ]) ]) ])
+      {|{{with .Data.final.de}}{{.T01}}{{end}}{{range (calendar "2027-01" "monday" 1).Months}}{{.Name}}{{end}}|}
+  in
+  o.findings = []
+  && o.html
+     = {|{% if data.final.de %}{{ data.final.de.T01 }}{% endif %}{% for month in calendar("2027-01", start="monday", months=1).months %}{{ month.name }}{% endfor %}|}
+
+let%test "printables: Go slices a known text by bytes, lfm by characters" =
+  let data = `Assoc [ ("t", `String "38,5 °C oder") ] in
+  let o =
+    run ~printable:true ~data {|{{slice .Data.t 0 8}}|{{slice .Data.t 8}}|{{slice .Data.t 0 2}}|}
+  in
+  o.findings = []
+  && o.html = {|{{ data.t[0:7] }}|{{ data.t[7:] }}|{{ data.t[0:2] }}|}
+  && List.map
+       (fun (f : finding) -> f.line)
+       (run ~printable:true ~data {|{{slice .Data.t 6}}|}).findings
+     = [ 1 ]
+
+let%test "printables: the count of parts and the seller have counterparts; the plan does not" =
+  let o = run ~printable:true {|{{len .Parts}} {{.Shop}} {{len $.Parts}}|} in
+  o.findings = []
+  && o.html
+     = {|<span class="part-count"></span> {{ printable.seller }} <span class="part-count"></span>|}
+  && List.length (run ~printable:true "{{range .Parts}}{{.Name}}{{end}}{{.Promise}}").findings = 2
