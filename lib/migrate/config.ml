@@ -9,6 +9,7 @@ type page = {
   urls : (string * string) list;
   browser_data : string list;
   footer : Json.t option;
+  renames : (string * string) list;
   findings : Diagnostic.t list;
 }
 
@@ -319,29 +320,22 @@ let page ~file (src : J.t) ~data =
     (List.sort (fun (a, _) (b, _) -> compare (Filename.basename a) (Filename.basename b)) data);
   let author = List.rev !author in
   let names = List.map (fun (n, _, _, _, _) -> n) author in
+  (* A data key named like one of lfm's own top-level keys gets a free name of its own; the
+     templates read it there. *)
+  let renames = ref [] in
   let author =
-    List.filter
-      (fun (name, _, f, span, from) ->
+    List.map
+      (fun ((name, v, f, span, from) as entry) ->
         match reserved name with
-        | None -> true
-        | Some why ->
+        | None -> entry
+        | Some _ ->
             let rec free i =
               let c = name ^ "Data" ^ if i = 1 then "" else string_of_int i in
               if List.mem c names || reserved c <> None then free (i + 1) else c
             in
-            let rename = free 1 in
-            report ~file:f span
-              (Printf.sprintf "%s would become the top-level key %s, which is %s." from name why)
-              (if String.ends_with ~suffix:".json" from then
-                 Printf.sprintf
-                   "Rename it to data/%s.json, and .data.%s to .data.%s in the templates, then \
-                    migrate."
-                   rename name rename
-               else
-                 Printf.sprintf
-                   "Rename it to data.%s, and .data.%s to .data.%s in the templates, then migrate."
-                   rename name rename);
-            false)
+            let c = free 1 in
+            renames := (name, c) :: !renames;
+            (c, v, f, span, from))
       author
   in
   {
@@ -352,28 +346,19 @@ let page ~file (src : J.t) ~data =
     urls;
     browser_data = List.rev !browser;
     footer = !footer;
+    renames = List.rev !renames;
     findings = List.rev !findings;
   }
-
-let new_path = function
-  | "data" :: "commerce" :: "offers" :: _ :: "checkoutUrlKey" :: _ -> None
-  | "data" :: "commerce" :: "offers" :: rest -> Some ("offers" :: rest)
-  | [ "data"; "commerce" ] -> None
-  | "data" :: k :: rest -> if reserved k = None then Some (k :: rest) else None
-  | "build" :: "validation" :: k :: rest when List.mem k validation_keys -> Some (k :: rest)
-  | "deliverables" :: ("document" | "deck") :: "papers" :: _ -> None
-  | "deliverables" :: "book" :: "kind" :: _ -> None
-  | k :: _ when List.mem k Schema.retired_keys -> None
-  | p -> Some p
 
 (* ── A site's root and each page's own ── *)
 
 type site = { root : Json.t; pages : Json.t list }
 
-(* JSON values compare whatever order their keys were written in. *)
+(* JSON values compare whatever order their keys were written in, and 0.0 is the number 0. *)
 let rec canonical : Json.t -> Json.t = function
   | `Assoc l -> `Assoc (List.sort compare (List.map (fun (k, v) -> (k, canonical v)) l))
   | `List l -> `List (List.map canonical l)
+  | `Float f when Float.is_integer f && Float.abs f < 9007199254740992. -> `Int (int_of_float f)
   | v -> v
 
 let same a b = canonical a = canonical b
@@ -523,29 +508,16 @@ let%test "an offer whose checkoutUrlKey names no URL is migrate.config at the ke
      = {|{"offers":{"a":{"sku":"a","checkout":"https://buy.stripe.com/1"},"b":{"sku":"b"}}}|}
 
 let%test
-    "a data key or data file named like an lfm key is migrate.config with a rename; a near name is \
-     the author's" =
+    "a data key or data file named like an lfm key gets a free name; a near name is the author's" =
   let p =
     go
       ~data:[ ("shop/bar/data/title.json", {|"x"|}); ("shop/bar/data/titles.json", "[]") ]
       "{\"data\": {\n\"offers\": [], \"offer\": 1, \"path\": \"/x\", \"offersData\": 2}}"
   in
-  List.map (fun (d : Diagnostic.t) -> (d.message, d.fix, d.location)) p.findings
-  = [
-      ( "data.offers would become the top-level key offers, which is one of lfm's own keys.",
-        "Rename it to data.offersData2, and .data.offers to .data.offersData2 in the templates, \
-         then migrate.",
-        Some (Diagnostic.file ~line:2 ~column:1 "shop/bar/lfm.json") );
-      ( "data.path would become the top-level key path, which is a field lfm derives for every page.",
-        "Rename it to data.pathData, and .data.path to .data.pathData in the templates, then \
-         migrate.",
-        Some (Diagnostic.file ~line:2 ~column:27 "shop/bar/lfm.json") );
-      ( "data/title.json would become the top-level key title, which is one of lfm's own keys.",
-        "Rename it to data/titleData.json, and .data.title to .data.titleData in the templates, \
-         then migrate.",
-        Some (Diagnostic.file ~line:1 ~column:1 "shop/bar/data/title.json") );
-    ]
-  && show p.config = {|{"offer":1,"offersData":2,"titles":[]}|}
+  p.findings = []
+  && p.renames = [ ("offers", "offersData2"); ("path", "pathData"); ("title", "titleData") ]
+  && show p.config
+     = {|{"offersData2":[],"offer":1,"pathData":"/x","offersData":2,"titleData":"x","titles":[]}|}
 
 let%test "a data file that repeats an inline data key is migrate.config" =
   said (go ~data:[ ("shop/bar/data/price.json", "1") ] {|{"data": {"price": 2}}|})
@@ -580,17 +552,6 @@ let%test "deliverable fields lfm has no place for, and Go keys it never had, are
       "data is not an object of named values.";
     ]
   && show p.config = {|{"deliverables":{"book":{"author":"A"}}}|}
-
-let%test "new_path: where a Go template's path reads from now" =
-  new_path [ "data"; "calc"; "rows" ] = Some [ "calc"; "rows" ]
-  && new_path [ "data"; "commerce"; "offers"; "a"; "price" ] = Some [ "offers"; "a"; "price" ]
-  && new_path [ "data"; "commerce"; "offers"; "a"; "checkoutUrlKey" ] = None
-  && new_path [ "data"; "commerce"; "note" ] = Some [ "commerce"; "note" ]
-  && new_path [ "data"; "offers" ] = None
-  && new_path [ "build"; "validation"; "rules" ] = Some [ "rules" ]
-  && new_path [ "urls"; "checkout" ] = None
-  && new_path [ "build"; "browserData" ] = None
-  && new_path [ "title" ] = Some [ "title" ]
 
 let%fixture j text = match Json.of_string text with Ok v -> v | Error e -> failwith e
 
@@ -697,10 +658,8 @@ let%test
           files
       in
       let valid (f, p) =
-        (* The only genuine problems are data keys named like lfm's own (horizon's data.offers). *)
-        List.for_all
-          (fun (d : Diagnostic.t) -> Text.contains d.message "would become the top-level key")
-          p.findings
+        (* Data keys named like lfm's own (horizon's data.offers) are renamed, not refused. *)
+        p.findings = []
         &&
         match Lfm_site.Config.parse ~file:f (Json.to_string p.config) with
         | Ok c ->

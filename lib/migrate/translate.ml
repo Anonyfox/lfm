@@ -22,6 +22,7 @@ type output = {
   js : string list;
   components : component list;
   findings : finding list;
+  sorted : string list list;
 }
 
 type page = {
@@ -32,6 +33,7 @@ type page = {
   data : J.t;
   urls : (string * string) list;
   browser_data : string list;
+  renames : (string * string) list;
   printable : bool;
   variants : (string * string list) list;
 }
@@ -176,6 +178,237 @@ let print_nodes nodes =
   if !pending_brace then Buffer.add_char b '{';
   Buffer.contents b
 
+(* Reads of a page value that the new config holds under another name. *)
+let rec renamed_ex r e =
+  let f = renamed_ex r in
+  match e with
+  | A (V "page", k) when List.mem_assoc k r -> A (V "page", List.assoc k r)
+  | A (e, k) -> A (f e, k)
+  | I (e, k) -> I (f e, f k)
+  | Sl (e, a, b) -> Sl (f e, Option.map f a, Option.map f b)
+  | M kvs -> M (List.map (fun (k, v) -> (k, f v)) kvs)
+  | Bin (op, a, b) -> Bin (op, f a, f b)
+  | Not e -> Not (f e)
+  | Cond (c, a, b) -> Cond (f c, f a, f b)
+  | Flt (e, n, args) -> Flt (f e, n, List.map f args)
+  | Call (n, kw) -> Call (n, List.map (fun (k, v) -> (k, f v)) kw)
+  | Fn (n, args, kw) -> Fn (n, List.map f args, List.map (fun (k, v) -> (k, f v)) kw)
+  | V _ | S _ | N _ | B _ | Null -> e
+
+let rec renamed r nodes =
+  if r = [] then nodes
+  else
+    List.map
+      (function
+        | T s -> T s
+        | P e -> P (renamed_ex r e)
+        | Set (n, e) -> Set (n, renamed_ex r e)
+        | Com c -> Com c
+        | If (bs, el) ->
+            If (List.map (fun (c, b) -> (renamed_ex r c, renamed r b)) bs, Option.map (renamed r) el)
+        | For (v, it, b, el) -> For (v, renamed_ex r it, renamed r b, Option.map (renamed r) el))
+      nodes
+
+(* ── Where in the HTML ── *)
+
+(* Go lets a block sit anywhere; lfm's blocks hold whole elements or whole attributes. The text
+   around each node says where it is: a block inside an attribute's value becomes an inline value,
+   a loop there or between attributes has no translation. *)
+type place = Data | Tag | Value of char | Unquoted | Raw of string | Comment
+
+type html = {
+  mutable place : place;
+  name : Buffer.t;  (** The tag being read. *)
+  mutable naming : bool;
+  attr : Buffer.t;  (** The attribute being read, for messages. *)
+  mutable open_ : string list;  (** Elements open here, innermost first. *)
+}
+
+let raw_tags = [ "script"; "style"; "textarea"; "title" ]
+
+let void =
+  [ "area"; "base"; "br"; "col"; "embed"; "hr"; "img"; "input"; "link"; "meta"; "source";
+    "track"; "wbr" ]
+[@@ocamlformat "disable"]
+
+(* Elements whose end tag HTML lets an author leave out. *)
+let optional_end =
+  [ "li"; "dt"; "dd"; "p"; "rt"; "rp"; "optgroup"; "option"; "colgroup"; "caption"; "thead";
+    "tbody"; "tfoot"; "tr"; "td"; "th" ]
+[@@ocamlformat "disable"]
+
+(* A tag read whole: a start tag opens its element, an end tag closes it and what it holds. *)
+let tag_done h ~self_closing =
+  let name = String.lowercase_ascii (Buffer.contents h.name) in
+  if String.starts_with ~prefix:"/" name then begin
+    let n = String.sub name 1 (String.length name - 1) in
+    if List.mem n h.open_ then
+      let rec drop = function [] -> [] | x :: rest -> if x = n then rest else drop rest in
+      h.open_ <- drop h.open_
+  end
+  else if name <> "" && name.[0] <> '!' && (not self_closing) && not (List.mem name void) then
+    h.open_ <- name :: h.open_;
+  if List.mem name raw_tags then Raw name else Data
+
+let feed h s =
+  let n = String.length s in
+  let i = ref 0 in
+  while !i < n do
+    let c = s.[!i] in
+    (match h.place with
+    | Data ->
+        if c = '<' && !i + 3 < n && String.sub s !i 4 = "<!--" then (
+          h.place <- Comment;
+          i := !i + 3)
+        else if c = '<' then begin
+          h.place <- Tag;
+          Buffer.clear h.name;
+          Buffer.clear h.attr;
+          h.naming <- true
+        end
+    | Comment -> if c = '>' && !i >= 2 && String.sub s (!i - 2) 2 = "--" then h.place <- Data
+    | Tag -> (
+        match c with
+        | '>' -> h.place <- tag_done h ~self_closing:(!i > 0 && s.[!i - 1] = '/')
+        | '=' ->
+            let j = ref (!i + 1) in
+            while !j < n && (s.[!j] = ' ' || s.[!j] = '\n') do
+              incr j
+            done;
+            if !j < n && (s.[!j] = '"' || s.[!j] = '\'') then (
+              h.place <- Value s.[!j];
+              i := !j)
+            else h.place <- Unquoted
+        | '/' when h.naming && Buffer.length h.name = 0 -> Buffer.add_char h.name '/'
+        | ' ' | '\n' | '\t' | '/' ->
+            h.naming <- false;
+            Buffer.clear h.attr
+        | c -> if h.naming then Buffer.add_char h.name c else Buffer.add_char h.attr c)
+    | Value q ->
+        if c = q then (
+          h.place <- Tag;
+          h.naming <- false)
+    | Unquoted -> (
+        match c with
+        | ' ' | '\n' | '\t' -> h.place <- Tag
+        | '>' -> h.place <- tag_done h ~self_closing:false
+        | _ -> ())
+    | Raw name ->
+        let close = "</" ^ name in
+        let k = String.length close in
+        if c = '<' && !i + k <= n && String.lowercase_ascii (String.sub s !i k) = close then begin
+          h.place <- Tag;
+          Buffer.clear h.name;
+          Buffer.add_string h.name ("/" ^ name);
+          h.naming <- false;
+          i := !i + k - 1
+        end);
+    incr i
+  done
+
+(* A block's branches as one value: their text and values joined with ~. *)
+let rec as_value body =
+  let part = function
+    | T s -> Some (S s)
+    | P e -> Some e
+    | If (branches, else_) -> branches_value branches else_
+    | Com _ -> Some (S "")
+    | For _ | Set _ -> None
+  in
+  let parts = List.map part body in
+  if List.mem None parts then None
+  else
+    match List.filter (fun e -> e <> S "") (List.filter_map Fun.id parts) with
+    | [] -> Some (S "")
+    | e :: rest -> Some (List.fold_left (fun a b -> Bin ("~", a, b)) e rest)
+
+and branches_value branches else_ =
+  let rest = match else_ with None -> Some (S "") | Some e -> as_value e in
+  List.fold_right
+    (fun (c, body) acc ->
+      match (as_value body, acc) with Some v, Some a -> Some (Cond (c, v, a)) | _ -> None)
+    branches rest
+
+(* The nodes with every block inside a value made inline, and what could not be. *)
+let in_place nodes =
+  let h =
+    { place = Data; name = Buffer.create 8; naming = false; attr = Buffer.create 8; open_ = [] }
+  in
+  let problems = ref [] in
+  let where () =
+    let tag = Buffer.contents h.name and attr = Buffer.contents h.attr in
+    if attr = "" then Printf.sprintf "<%s>" tag else Printf.sprintf "%s= of <%s>" attr tag
+  in
+  (* A block's body with the elements it opened and HTML lets end by themselves closed, as lfm's
+     blocks hold whole elements: <option>s in a loop. The page renders the same. *)
+  (* A loop's body with the elements it opened and HTML lets end by themselves closed: in Go's
+     output the next round's <option> or <li> ended them; lfm's blocks hold whole elements. The
+     page renders the same. Only elements opened on top of what was open before count. *)
+  let rec block ?(loop = false) body =
+    let before = h.open_ in
+    let body = go body in
+    let rec opened l =
+      if l == before then Some []
+      else match l with [] -> None | x :: rest -> Option.map (List.cons x) (opened rest)
+    in
+    match opened h.open_ with
+    | Some (_ :: _ as extra)
+      when loop && h.place = Data && List.for_all (fun e -> List.mem e optional_end) extra ->
+        h.open_ <- before;
+        body @ [ T (String.concat "" (List.map (fun e -> "</" ^ e ^ ">") extra)) ]
+    | _ -> body
+  and go nodes = List.map node nodes
+  and node n =
+    match (n, h.place) with
+    | T s, _ ->
+        feed h s;
+        n
+    | If (branches, else_), (Value _ | Unquoted) -> (
+        match branches_value branches else_ with
+        | Some v -> P v
+        | None ->
+            problems :=
+              Printf.sprintf "An if inside the value %s holds a loop or a variable." (where ())
+              :: !problems;
+            n)
+    | For _, (Value _ | Unquoted | Tag) ->
+        problems :=
+          Printf.sprintf "A range inside %s: lfm's loops make elements, not parts of a tag."
+            (where ())
+          :: !problems;
+        n
+    | If (branches, else_), _ ->
+        (* Each branch starts where the block does; the text after it reads from the first. *)
+        let start = h.place in
+        let branches =
+          List.mapi
+            (fun k (c, body) ->
+              let saved = h.place in
+              if k > 0 then h.place <- start;
+              let body = block body in
+              if k > 0 then h.place <- saved;
+              (c, body))
+            branches
+        in
+        let saved = h.place in
+        let else_ =
+          Option.map
+            (fun e ->
+              h.place <- start;
+              let e = block e in
+              h.place <- saved;
+              e)
+            else_
+        in
+        If (branches, else_)
+    | For (v, it, body, empty), _ ->
+        let body = block ~loop:true body in
+        For (v, it, body, Option.map (fun e -> block e) empty)
+    | (P _ | Set _ | Com _), _ -> n
+  in
+  let nodes = go nodes in
+  (nodes, List.rev !problems)
+
 (* ── Names ── *)
 
 let reserved =
@@ -249,6 +482,7 @@ type st = {
   pg : page;
   mutable findings : finding list;
   mutable comps : component list;  (** Newest first. *)
+  mutable sorted : string list list;
   memo : (string, string * string list * bool) Hashtbl.t;
       (** By name and call kind: the call name, its inputs, whether it takes its dot whole. *)
   used_names : (string, unit) Hashtbl.t;  (** Call names given, per page. *)
@@ -263,6 +497,7 @@ type env = {
   vars : (string * ex) list;
   file : string;
   cs : comp_state option;  (** Inside a component. *)
+  component : bool;  (** In a component's own template (not the page's, not written in place). *)
   names : (string, unit) Hashtbl.t;  (** Local names taken in this template. *)
   in_loop : bool;
 }
@@ -310,6 +545,8 @@ let rec mentions v = function
   | Fn (_, args, kw) -> List.exists (mentions v) args || List.exists (fun (_, e) -> mentions v e) kw
   | S _ | N _ | B _ | Null -> false
 
+let url_var k = component_name k ^ "_url"
+
 (* A component input's variable: its field's name, unless that is one of lfm's or Jinja's own. *)
 let input_var n =
   if List.mem n reserved then n ^ "_data" else if not (is_ident n) then component_name n else n
@@ -335,7 +572,7 @@ let rec resolve st env line (d : dotv) fs =
   let page_fields base = function
     | "data" :: k :: rest -> chain pr (A (base, k)) rest
     | [ "data" ] -> refuse line "The whole of .data is read." "Read its fields one by one."
-    | "urls" :: k :: rest -> fold_url st line k rest
+    | "urls" :: k :: rest -> url_read st env line k rest
     | [ "urls" ] -> urls_map st
     | fs -> chain pr base fs
   in
@@ -357,7 +594,7 @@ let rec resolve st env line (d : dotv) fs =
       in
       match fs with
       | "data" :: k :: rest when fold -> input k rest
-      | "urls" :: k :: rest when fold -> fold_url st line k rest
+      | "urls" :: k :: rest when fold -> url_read st env line k rest
       | [ "urls" ] when fold -> urls_map st
       | n :: rest -> input n rest
       | [] -> whole st env line d)
@@ -394,6 +631,20 @@ and edition _st line e = function
       refuse line
         (Printf.sprintf ".Edition.%s has no counterpart." f)
         "Test the axis by name: edition.ink == \"ink-saver\"."
+
+(* A URL read: in a page, the URL itself; in a component, an input the call passes, so one component
+   serves pages whose URLs differ. *)
+and url_read st env line k rest =
+  if not env.component then fold_url st line k rest
+  else begin
+    if rest <> [] then ignore (fold_url st line k rest);
+    if not (List.mem_assoc k st.pg.urls) then ignore (fold_url st line k []);
+    (match env.cs with
+    | Some cs ->
+        if not (List.mem ("urls." ^ k) cs.inputs) then cs.inputs <- cs.inputs @ [ "urls." ^ k ]
+    | None -> ());
+    V (url_var k)
+  end
 
 and whole st env line = function
   | Page -> V "page"
@@ -599,6 +850,8 @@ let printed st env line (p : G.pipeline) =
 
 let rec static st = function
   | V "page" -> Some st.pg.data
+  | A (V "page", f) when List.mem_assoc f st.pg.renames ->
+      static st (A (V "page", List.assoc f st.pg.renames))
   | A (e, f) -> ( match static st e with Some (`Assoc l) -> List.assoc_opt f l | _ -> None)
   | I (e, N n) -> (
       match (static st e, int_of_string_opt n) with
@@ -719,11 +972,21 @@ and node st env (n : G.node) =
       let shape = static st iter in
       let is_map = match shape with Some (`Assoc _) -> true | _ -> false in
       (match shape with
-      | Some (`Assoc l) ->
+      | Some (`Assoc l) -> (
           let keys = List.map fst l in
+          let rec path = function
+            | V "page" -> Some []
+            | A (e, f) -> Option.map (fun p -> p @ [ f ]) (path e)
+            | _ -> None
+          in
           if keys <> List.sort compare keys then
-            refuse line "This range walks a map whose keys are not in order; Go sorts them."
-              "Order the keys in the Go config, or make the map a list."
+            match path iter with
+            | Some (_ :: _ as p) ->
+                (* The config is lfm migrate's to write: the map's keys go in Go's order. *)
+                if not (List.mem p st.sorted) then st.sorted <- p :: st.sorted
+            | _ ->
+                refuse line "This range walks a map whose keys are not in order; Go sorts them."
+                  "Order the keys in the Go config, or make the map a list.")
       | _ -> ());
       let base =
         match iter with
@@ -885,7 +1148,18 @@ and component_call st env line name cname file body d =
         in
         let names = Hashtbl.create 16 in
         List.iter (fun n -> Hashtbl.replace names n ()) [ "item" ];
-        let cenv = { dot = root; root; vars = []; file; cs = Some cs; names; in_loop = false } in
+        let cenv =
+          {
+            dot = root;
+            root;
+            vars = [];
+            file;
+            cs = Some cs;
+            component = true;
+            names;
+            in_loop = false;
+          }
+        in
         (* Inputs are found while translating; the locals avoid every field name it reads. *)
         let rec reserve = function
           | G.Field (None, f :: _) -> Hashtbl.replace names f ()
@@ -910,7 +1184,20 @@ and component_call st env line name cname file body d =
           | _ -> ()
         in
         List.iter scan body;
-        let translated = nodes st cenv body in
+        let translated, problems = in_place (renamed st.pg.renames (nodes st cenv body)) in
+        List.iter
+          (fun message ->
+            st.findings <-
+              {
+                file;
+                line;
+                message;
+                fix =
+                  "Put the whole value in the page data and print it there, or make the loop build \
+                   whole elements.";
+              }
+              :: st.findings)
+          problems;
         let html = print_nodes translated in
         (match Lfm_tmpl.Parser.parse ~file:(call_name ^ ".html") html with
         | Ok _ -> ()
@@ -931,7 +1218,14 @@ and component_call st env line name cname file body d =
   in
   let args =
     if whole_mode then [ ("item", whole st env line d) ]
-    else List.map (fun n -> (input_var n, resolve st env line d [ n ])) inputs
+    else
+      List.map
+        (fun n ->
+          if String.starts_with ~prefix:"urls." n then
+            let k = String.sub n 5 (String.length n - 5) in
+            (url_var k, url_read st env line k [])
+          else (input_var n, resolve st env line d [ n ]))
+        inputs
   in
   [ P (Call (call_name, args)) ]
 
@@ -961,6 +1255,7 @@ let browser_data (pg : page) =
   | paths ->
       let leaf full =
         match full with
+        | [ "urls"; k ] -> S (Option.value ~default:"" (List.assoc_opt k pg.urls))
         | "data" :: k :: rest -> List.fold_left (fun e f -> A (e, f)) (A (V "page", k)) rest
         | fs -> List.fold_left (fun e f -> A (e, f)) (V "page") fs
       in
@@ -984,7 +1279,7 @@ let browser_data (pg : page) =
       in
       Some
         ("<script type=\"application/json\" id=\"product-data\">{{ "
-        ^ ex_str (Flt (to_ex tree, "tojson", []))
+        ^ ex_str (renamed_ex pg.renames (to_ex tree))
         ^ " }}</script>")
 
 let page ~inline (pg : page) =
@@ -993,6 +1288,7 @@ let page ~inline (pg : page) =
       pg;
       findings = [];
       comps = [];
+      sorted = [];
       memo = Hashtbl.create 16;
       used_names = Hashtbl.create 16;
       defines = Hashtbl.create 16;
@@ -1017,6 +1313,7 @@ let page ~inline (pg : page) =
               fix = "Fix it with Go lfm first.";
             };
           ];
+        sorted = [];
       }
   | Ok ns ->
       List.iter
@@ -1044,6 +1341,7 @@ let page ~inline (pg : page) =
           vars = [];
           file = pg.file;
           cs = None;
+          component = false;
           names =
             (let t = Hashtbl.create 16 in
              Hashtbl.iter (fun name () -> Hashtbl.replace t (component_name name) ()) taken;
@@ -1053,7 +1351,20 @@ let page ~inline (pg : page) =
       in
       (* The page's own helpers are collected through a state of its own. *)
       let env = { env with cs = Some cs } in
-      let translated = nodes st env ns in
+      let translated, problems = in_place (renamed st.pg.renames (nodes st env ns)) in
+      List.iter
+        (fun message ->
+          st.findings <-
+            {
+              file = pg.file;
+              line = 0;
+              message;
+              fix =
+                "Put the whole value in the page data and print it there, or make the loop build \
+                 whole elements.";
+            }
+            :: st.findings)
+        problems;
       let html = print_nodes translated in
       let html =
         match browser_data pg with
@@ -1086,6 +1397,7 @@ let page ~inline (pg : page) =
         js = cs.js_c;
         components = List.rev st.comps;
         findings = List.rev st.findings;
+        sorted = List.rev st.sorted;
       }
 
 (* ── Tests ── *)
@@ -1101,6 +1413,7 @@ let%fixture run ?(inline = fun _ -> false) ?(partials = []) ?(urls = []) ?(data 
       data;
       urls;
       browser_data = [];
+      renames = [];
       printable;
       variants;
     }
@@ -1138,11 +1451,11 @@ let%test
   in
   o.findings = []
   && o.html
-     = {|{{ site_footer(title=page.title, year=page.year) }}{% for card2 in page.cards %}{{ card(c=card2) }}{% endfor %}|}
+     = {|{{ site_footer(title=page.title, year=page.year) }}{% for card2 in page.cards %}{{ card(shop_url="/shop/", c=card2) }}{% endfor %}|}
   && List.map (fun (c : component) -> (c.name, c.html)) o.components
      = [
          ("site_footer", {|<footer>{{ title }} {{ year }}</footer>|});
-         ("card", {|<a href="/shop/">{{ c.name }}</a>|});
+         ("card", {|<a href="{{ shop_url }}">{{ c.name }}</a>|});
        ]
 
 let%test "inlined partials take the call's dot; style and script become imports" =

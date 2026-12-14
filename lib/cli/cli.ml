@@ -13,6 +13,7 @@ let run (p : Args.parsed) =
   | Check -> Cmd_check.run ~json p
   | Dev -> Cmd_dev.run ~json p
   | Fmt -> Cmd_fmt.run ~json p
+  | Migrate -> Cmd_migrate.run ~json p
   | Config -> Cmd_config.run ~json p
   | Rules -> Cmd_rules.run ~json p
   | Skills action -> Cmd_skills.run ~json action p

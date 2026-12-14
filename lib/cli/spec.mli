@@ -33,6 +33,7 @@ type verb =
   | Check
   | Dev
   | Fmt
+  | Migrate
   | Config
   | Rules
   | Skills of skills
@@ -80,6 +81,7 @@ val agents : flag
 val claude : flag
 val global : flag
 val force : flag
+val write : flag
 val harness : flag
 val stop : flag
 val out : flag

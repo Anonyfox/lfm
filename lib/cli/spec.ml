@@ -19,6 +19,7 @@ type verb =
   | Check
   | Dev
   | Fmt
+  | Migrate
   | Config
   | Rules
   | Skills of skills
@@ -72,6 +73,7 @@ let agents = flag "agents" "install into .agents/skills"
 let claude = flag "claude" "install into .claude/skills"
 let global = flag "global" "install into the home directory"
 let force = flag "force" "also replace copies the project changed"
+let write = flag "write" "apply the plan; only on a clean git tree, and only when no error stands"
 
 (* The tools' flags (rewrite/tools.md). *)
 let out = flag ~short:'o' ~value:"PATH" "out" "where to write: a file, a folder, or - for stdout"
@@ -195,6 +197,14 @@ let commands =
       ~positionals:[ pos ~many:true "target" "folders or files (default: here)" ]
       ~doc:"Compile reports unformatted files; fmt is the one command that rewrites them."
       (Some Fmt);
+    cmd "migrate" ~summary:"Move a Go lfm project or site to this lfm, proven before written"
+      ~positionals:[ pos "path" "the Go project or the folder holding several (default: here)" ]
+      ~flags:[ write ]
+      ~doc:
+        "Without --write: the plan, its findings and the proof that every page renders as its old \
+         output, nothing written. With --write: the plan applied on a clean git tree; git is the \
+         undo. lfm skills migrate covers what is left to the agent."
+      (Some Migrate);
     cmd "config" ~summary:"Show a page's effective config and where each value comes from"
       ~positionals:
         [

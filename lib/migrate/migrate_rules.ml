@@ -51,8 +51,18 @@ let variant =
   Rule.define "migrate.variant" ~severity:Severity.Warning
     "Copies of one partial across pages are one component."
     ~help:
-      "Warns when copies of a partial differ between pages after translation: each version becomes \
-       a component of its own (footer, footer_2, ...), and the finding names the pages that call \
-       each. Pick the right version, make the others call it, and remove the rest."
+      "Warns when copies of a partial differ between pages after translation: the version most \
+       pages share becomes the shared component, and each page whose copy differs keeps its own \
+       copy written into the page; the finding names those pages. Make them call the shared \
+       component, passing what differs as inputs, and remove the copies."
 
-let rules = [ nested; duplicate; collision; config; template; render; variant ]
+let write =
+  Rule.define "migrate.write" "lfm migrate --write changes only what git can undo."
+    ~help:
+      "Errors when --write is refused or fails: the folder is not in a git repository, its tree \
+       has uncommitted changes, or a file could not be moved. git is the undo of a migration, so \
+       every change must start from a commit. Commit or stash the changes (git init first if \
+       needed), then run lfm migrate --write again; after a failure, git restore . and git clean \
+       bring the project back."
+
+let rules = [ nested; duplicate; collision; config; template; render; variant; write ]

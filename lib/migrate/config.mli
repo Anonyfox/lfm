@@ -16,6 +16,9 @@ type page = {
   footer : Lfm_base.Json.t option;
       (** The built-in footer's settings, [{}] when Go showed it with its defaults (no [footer]
           key); [None] for [footer: false]. *)
+  renames : (string * string) list;
+      (** Data keys named like one of lfm's own top-level keys ([offers], [title]), each with the
+          free name it has in the new config ([offersData]): templates read it there. *)
   findings : Lfm_base.Diagnostic.t list;
       (** [migrate.config], at the Go file and key: values with no place in the new config. *)
 }
@@ -25,12 +28,6 @@ val page : file:string -> Lfm_base.Json_src.t -> data:(string * Lfm_base.Json_sr
     path and value. Offers take their checkout URL from [urls]; rule levels for a rule lfm renamed
     take its new ID, and levels for a process rule lfm holds fixed ([research.*], [concept.*]) are
     dropped, since lfm refuses them. *)
-
-val new_path : string list -> string list option
-(** Where a Go config path lives in the new config: [data; calc] is [calc],
-    [data; commerce; offers; k] is [offers; k], [build; validation; rules] is [rules]; [None] for a
-    path with no place there ([urls], [links], [build.assets], [footer], a data key that is one of
-    lfm's own, an offer's [checkoutUrlKey]). *)
 
 type site = {
   root : Lfm_base.Json.t;

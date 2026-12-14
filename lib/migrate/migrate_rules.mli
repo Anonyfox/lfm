@@ -7,4 +7,5 @@ val config : Lfm_base.Rule.t
 val template : Lfm_base.Rule.t
 val render : Lfm_base.Rule.t
 val variant : Lfm_base.Rule.t
+val write : Lfm_base.Rule.t
 val rules : Lfm_base.Rule.t list

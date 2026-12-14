@@ -20,6 +20,9 @@ type output = {
   js : string list;
   components : component list;  (** Every component the page calls, its own and those it calls. *)
   findings : finding list;
+  sorted : string list list;
+      (** Maps in the page's config, by path, that a range walks: Go walked them by sorted key, lfm
+          walks them in their order, so the config writes them sorted. *)
 }
 
 type page = {
@@ -33,6 +36,8 @@ type page = {
   data : Lfm_base.Json.t;  (** The page's values as its new config has them: shapes for [range]. *)
   urls : (string * string) list;  (** Each [urls] key and what to write instead. *)
   browser_data : string list;  (** [build.browserData]'s paths, as Go wrote them. *)
+  renames : (string * string) list;
+      (** Page values the new config holds under another name ({!Config.page}'s renames). *)
   printable : bool;  (** A printable's template: Go lfm's generators and arithmetic. *)
   variants : (string * string list) list;
       (** A printable's axes and their values, for [.Edition.Is]; [[]] for a page. *)
