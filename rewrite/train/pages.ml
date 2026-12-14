@@ -399,13 +399,9 @@ let original_of final =
 
 type fetched = { url : string; file : string; data : string }
 
-let is_font url =
-  let path = match Href.parse url with Ok u -> u.path | Error _ -> url in
-  List.mem (lower (Filename.extension path)) [ ".woff2"; ".woff"; ".ttf"; ".otf"; ".eot" ]
-
-(* A page's files, at most 40 and 4 MiB in all, six at a time: every stylesheet and its imports
-   first, then fonts, then images in document order (the page's, then its stylesheets'), none over
-   1.5 MB. *)
+(* A page's stylesheets and their imports, at most 40 and 4 MiB in all, six at a time. Nothing
+   else: lfm's style call, which design.machine reads, loads no images and paints with lfm's own
+   fonts, and the archive throttles a client by its requests. *)
 let fetch_files io ~ts ~base nodes =
   let max_files = 40 and max_bytes = 4 * 1024 * 1024 in
   let got = Hashtbl.create 64 and out = ref [] and bytes = ref 0 in
@@ -434,21 +430,21 @@ let fetch_files io ~ts ~base nodes =
   in
   let _, refs = page_refs ~base nodes in
   let sheets = List.filter_map (fun (w, u) -> if w = Sheet then Some u else None) refs in
-  let page_assets = List.filter_map (fun (w, u) -> if w = Asset then Some u else None) refs in
-  let rec rounds depth sheets acc =
+  let rec rounds depth sheets =
     let read =
       par (fun u -> Option.map (fun d -> (u, d)) (one ~per_file:(3 * 1024 * 1024) u)) sheets
     in
-    let found = List.concat_map (fun (u, d) -> List.filter_map (resolve u) (css_refs d)) read in
-    let imports = List.filter_map (fun (k, u) -> if k = `Import then Some u else None) found in
-    let urls = List.filter_map (fun (k, u) -> if k = `Url then Some u else None) found in
-    if depth < 3 && imports <> [] then rounds (depth + 1) imports (acc @ urls) else acc @ urls
+    let imports =
+      List.concat_map
+        (fun (u, d) ->
+          List.filter_map
+            (fun (k, u) -> if k = `Import then Some u else None)
+            (List.filter_map (resolve u) (css_refs d)))
+        read
+    in
+    if depth < 3 && imports <> [] then rounds (depth + 1) imports
   in
-  let css_assets = rounds 0 sheets [] in
-  let assets = page_assets @ css_assets in
-  let fonts, images = List.partition is_font assets in
-  ignore (par (fun u -> one ~per_file:(3 * 1024 * 1024) u) fonts);
-  ignore (par (fun u -> one ~per_file:1_500_000 u) images);
+  rounds 0 sheets;
   List.rev !out
 
 let folder_bytes dir =
