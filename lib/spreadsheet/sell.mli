@@ -23,6 +23,7 @@ val goods :
   cover:(unit -> Lfm_deliver.Goods.cover option) ->
   images:Lfm_deliver.Painted.image list ->
   sheets:(string * string) list ->
+  prose:Lfm_deliver.Prose.t list ->
   Workbook.edition list ->
   download list ->
   Lfm_deliver.Goods.t

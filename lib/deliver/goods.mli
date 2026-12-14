@@ -34,6 +34,10 @@ type t = {
           becomes that file's address. *)
   parts : (string * t) list;
       (** A bundle's units by name: the download lists each unit's links and files under it. *)
+  prose : Prose.t list;
+      (** What the author wrote that buyers read beside lfm's fixed wording, on its download page
+          and in its start guides, with where it was written: {!Product.v} reads it through the copy
+          rules ({!Prose.check}). *)
 }
 
 val v :
@@ -50,6 +54,7 @@ val v :
   ?schema:string ->
   ?meta:(string * string) list ->
   ?parts:(string * t) list ->
+  ?prose:Prose.t list ->
   name:string ->
   file list ->
   t

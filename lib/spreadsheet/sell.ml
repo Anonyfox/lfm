@@ -21,8 +21,8 @@ let facts ~lang ~formulas (editions : W.edition list) (first : Layout.t) =
             editions));
   ]
 
-let goods ~lang ~name ~version ~byline ~facts ~cover ~images ~sheets (editions : W.edition list)
-    downloads =
+let goods ~lang ~name ~version ~byline ~facts ~cover ~images ~sheets ~prose
+    (editions : W.edition list) downloads =
   let w = Wording.for_lang lang in
   let several = List.length editions > 1 in
   let by_edition label (e : W.edition) =
@@ -32,7 +32,7 @@ let goods ~lang ~name ~version ~byline ~facts ~cover ~images ~sheets (editions :
   let linked (e : W.edition) =
     Option.bind (List.assoc_opt e.key sheets) (Lfm_deliver.Google.copy_link Sheets) <> None
   in
-  D.Goods.v ~name ~version ~byline ~facts ~cover ~images ~summary:(String.concat ". " facts)
+  D.Goods.v ~name ~version ~byline ~facts ~cover ~images ~prose ~summary:(String.concat ". " facts)
     ~thanks:(if List.exists linked editions then w.thanks else w.thanks_files)
     ~links:
       (List.filter_map
@@ -163,7 +163,7 @@ let%test "the download page: a copy link per linked edition first, then each fil
   let p =
     List.assoc "p/index.html"
       (D.Goods.sold ~lang:"en" ~path:"p"
-         (goods ~lang:"en" ~name:"Budget" ~version:"1.0" ~byline:"" ~facts:[]
+         (goods ~lang:"en" ~name:"Budget" ~version:"1.0" ~byline:"" ~facts:[] ~prose:[]
             ~cover:(fun () -> None)
             ~images:[]
             ~sheets:
@@ -247,7 +247,7 @@ let%test "without a master, no guide or download page speaks of a copy link as i
   let page sheets =
     List.assoc "p/index.html"
       (D.Goods.sold ~lang:"en" ~path:"p"
-         (goods ~lang:"en" ~name:"Budget" ~version:"1" ~byline:"" ~facts:[]
+         (goods ~lang:"en" ~name:"Budget" ~version:"1" ~byline:"" ~facts:[] ~prose:[]
             ~cover:(fun () -> None)
             ~images:[] ~sheets editions (downloads ())))
   in

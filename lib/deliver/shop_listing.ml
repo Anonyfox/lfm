@@ -238,7 +238,7 @@ let check ?lang ?copy ?(ai_art = false) ?about_ai ?fiction ~file:path ~offer tex
         match C.find doc name with Some s -> List.filter_map block s.lines | None -> [])
       [ "Title"; "Description"; "Back cover" ]
   in
-  let copied = Lfm_check.Text_check.check_blocks ?lang ?copy prose in
+  let copied = Prose.check ?copy (List.map (fun (t, at) -> Prose.v ?lang ~at t) prose) in
   ( { title; description; back_cover; tags; price; ai_used; ai_text; ai_images; ai_tools },
     (* A product whose title names AI is about AI: it may say so, never how it was made. *)
     let about_ai =

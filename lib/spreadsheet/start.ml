@@ -202,8 +202,9 @@ let print ?(par = Lfm_par.sequential) ~dir i eds =
 (* The copy rules read only the guide sheet's lines: they are the agent's text, which it can
    rewrite. lfm's own wording around them is fixed, held clean by a test in every language, and
    judged with the agent's lines it would decide copy.machine's verdict on text the agent cannot
-   change (it once scored the English wording alone 57). *)
-let copy ?copy ~locate (w : W.t) i eds =
+   change (it once scored the English wording alone 57). Each line once per language: editions in
+   one language repeat the same lines. *)
+let prose ~locate (w : W.t) i eds =
   let guide_index =
     let rec go k = function
       | [] -> None
@@ -217,22 +218,24 @@ let copy ?copy ~locate (w : W.t) i eds =
       let seen = Hashtbl.create 16 in
       List.concat_map
         (fun (ed : L.t) ->
-          Lfm_check.Text_check.check_blocks ~lang:ed.edition.language ?copy
-            (List.filter_map
-               (fun (text, from) ->
-                 match from with
-                 | `Guide line -> Some (text, locate (Printf.sprintf "sheets[%d].lines[%d]" k line))
-                 | `Lfm -> None)
-               (blocks i ed)))
+          let lang = Lfm_base.Lang_tag.primary ed.edition.language in
+          List.filter_map
+            (fun (text, from) ->
+              match from with
+              | `Guide line when not (Hashtbl.mem seen (lang, line, text)) ->
+                  Hashtbl.replace seen (lang, line, text) ();
+                  Some
+                    (Lfm_deliver.Prose.v ~lang:ed.edition.language
+                       ~at:(locate (Printf.sprintf "sheets[%d].lines[%d]" k line))
+                       text)
+              | _ -> None)
+            (blocks i ed))
         eds
-      |> List.filter (fun (d : Lfm_base.Diagnostic.t) ->
-          let key = (d.location, d.message) in
-          if Hashtbl.mem seen key then false
-          else (
-            Hashtbl.replace seen key ();
-            true))
 
 (* ── Tests ── *)
+
+(* The guide's lines as compile judges them: through the deliverables' one copy entry point. *)
+let%fixture copy ~locate w i eds = Lfm_deliver.Prose.check (prose ~locate w i eds)
 
 let%fixture budget () =
   match Option.map W.read (Lfm_base.Fs.read "testdata/budget/workbook.json") with

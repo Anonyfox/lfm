@@ -24,6 +24,7 @@ type state = {
 val check :
   ?par:Lfm_par.t ->
   ?known:(Lfm_research.Research.Id.t -> bool) ->
+  ?copy:Lfm_check.Page.copy ->
   ?author:string ->
   ?publisher:string ->
   ?stores:string list ->
@@ -34,7 +35,7 @@ val check :
   state
 (** [dir] is the book folder on disk; findings name files as [shown]/<file>. [author] (else the
     concept's Author) and [publisher] go into the EPUB; [stores] limits the store guides to those
-    channels. *)
+    channels. [copy]: the project's copy policy, which the listing is judged with. *)
 
 val packet : lang:string -> dir:string -> ?row:int -> unit -> (string, string) result
 (** The context packet for the next chapter (or chapter [row]): everything the writer needs, in the

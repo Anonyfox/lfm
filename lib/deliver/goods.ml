@@ -19,11 +19,12 @@ type t = {
   schema : string;
   meta : (string * string) list;
   parts : (string * t) list;
+  prose : Prose.t list;
 }
 
 let v ?(version = "") ?(byline = "") ?(about = []) ?(summary = "") ?(thanks = "") ?(links = [])
     ?(served = []) ?(facts = []) ?(cover = fun () -> None) ?(images = []) ?(schema = "CreativeWork")
-    ?(meta = []) ?(parts = []) ~name files =
+    ?(meta = []) ?(parts = []) ?(prose = []) ~name files =
   {
     name;
     version;
@@ -40,6 +41,7 @@ let v ?(version = "") ?(byline = "") ?(about = []) ?(summary = "") ?(thanks = ""
     schema;
     meta;
     parts;
+    prose;
   }
 
 let lead ?(lang = "en") ~max text =
