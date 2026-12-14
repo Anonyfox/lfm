@@ -103,7 +103,8 @@ let coverage (d : Source.t) ~text ~heading =
   Lfm_office.Coverage.scan c Body ~line:1 (d.header ^ Source.footer_text d);
   Lfm_office.Coverage.findings c ~rule:Document_rules.faces ~at:(at d)
 
-(* document.theme: the colours on white and the tint, and the measure on each paper. *)
+(* document.theme: the colours on white and the tint, and the measure on each paper; office.theme:
+   what it keeps of Office's own default theme. *)
 let theme ~(metrics : Lfm_office.Theme.metrics list) ~concept ~line =
   let colours = match metrics with m :: _ -> Lfm_office.Theme.color_problems m.theme | [] -> [] in
   let measures =
@@ -119,6 +120,10 @@ let theme ~(metrics : Lfm_office.Theme.metrics list) ~concept ~line =
       Rule.report Document_rules.theme ~at:(Diagnostic.file ~line concept) msg
         ~fix:Lfm_office.Theme.design_hint)
     (colours @ measures)
+  @
+  match metrics with
+  | m :: _ -> Lfm_office.Office_rules.stock m.theme ~at:(Diagnostic.file ~line concept)
+  | [] -> []
 
 let%fixture doc body =
   fst (Source.read ~key:"t" ~lang:"en" ~file:"en/t.md" ("---\ntitle: T\n---\n" ^ body))

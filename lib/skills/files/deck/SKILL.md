@@ -76,7 +76,10 @@ Accent: <#rrggbb>
 
 Take the faces and the accent from the product's own decisions: the page's concept.md Type and Palette
 when the decks belong to the page's product. Families are Google Fonts under the OFL; the accent keeps
-4.5:1 against white, since the cover sets its title in white on it. Typesetting, where the set needs it:
+4.5:1 against white, since the cover sets its title in white on it. Office's own defaults (its palette
+colours, Calibri with Cambria, Aptos, or only the system's standard sans and serif) are a warning,
+`office.theme`: the deck would look like every template PowerPoint starts with. Typesetting, where the
+set needs it:
 `Tables:` booktabs, hairline or grid, `Headings:` bold or regular, `Heading color:` ink or accent,
 `Text size:` <pt>, `Heading scale:` <times the level below>. What Look leaves out stays at lfm's base;
 the documents' `Paragraphs:`, `Line height:` and `Ornament:` do nothing on a deck, and lfm says so.
