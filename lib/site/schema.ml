@@ -670,12 +670,91 @@ let tighten ~root ~own ~page =
   in
   budgets @ levels @ intensity @ lists
 
+(* Go lfm's keys (rewrite/migrate.md 4.2): each is answered with where it went, never read. *)
+let retired_keys = [ "schemaVersion"; "data"; "urls"; "links"; "footer"; "build" ]
+
+let retired (c : Config.t) =
+  let report (m : Config.member) path where by_hand =
+    Rule.report Site_rules.config_retired ~at:(Config.location m.key_origin)
+      (Printf.sprintf "%s is Go lfm's config: %s." path where)
+      ~fix:(Printf.sprintf "Run lfm migrate on the Go project, or %s." by_hand)
+  in
+  let moved m path k =
+    report m path ("it moved to " ^ k) (Printf.sprintf "move the value to the top level as %s" k)
+  in
+  let build (m : Config.member) =
+    let other (m : Config.member) path =
+      report m path "lfm has no build settings" "remove the key"
+    in
+    match m.v.value with
+    | Object (_ :: _ as l) ->
+        List.concat_map
+          (fun (k, (m : Config.member)) ->
+            let path = "build." ^ k in
+            match (k, m.v.value) with
+            | "assets", _ ->
+                [
+                  report m path "lfm packs assets itself; the site's assets key sets the bundling"
+                    "remove the key";
+                ]
+            | "browserData", _ ->
+                [
+                  report m path
+                    "a script reads such data from a <script type=\"application/json\"> the \
+                     template writes with {{ page.x | tojson }}"
+                    "write that script into page.html and remove the key";
+                ]
+            | "validation", Object (_ :: _ as vs) ->
+                List.map
+                  (fun (k, (m : Config.member)) ->
+                    let path = path ^ "." ^ k in
+                    if List.mem k [ "rules"; "budgets"; "copyBans"; "copyRequires"; "copyAllow" ]
+                    then moved m path k
+                    else other m path)
+                  vs
+            | _ -> [ other m path ])
+          l
+    | _ -> [ other m "build" ]
+  in
+  match c.value with
+  | Object l ->
+      List.concat_map
+        (fun (k, (m : Config.member)) ->
+          match k with
+          | "schemaVersion" -> [ report m k "lfm's config has no version" "remove the key" ]
+          | "data" ->
+              [
+                report m k "each data.<key> is a top-level <key>, read as page.<key>"
+                  "move each key up a level and read it as page.<key>";
+              ]
+          | "urls" ->
+              [
+                report m k
+                  "each URL is written where a template links it, a page of the site as its path"
+                  "write each URL into the href that used it and remove the key";
+              ]
+          | "links" ->
+              [
+                report m k "links are plain hrefs, checked against the site's pages"
+                  "remove the key";
+              ]
+          | "footer" ->
+              [
+                report m k "the built-in footer is retired; a footer is a component in _shared/"
+                  "write the footer as a component, call it from the page and remove the key";
+              ]
+          | "build" -> build m
+          | _ -> [])
+        l
+  | _ -> []
+
 let unused ~read (c : Config.t) =
   match c.value with
   | Object l ->
       List.filter_map
         (fun (k, (m : Config.member)) ->
-          if List.exists (fun (n, _, _) -> n = k) spec || read k then None
+          if List.exists (fun (n, _, _) -> n = k) spec || List.mem k retired_keys || read k then
+            None
           else
             Some
               (Rule.report Site_rules.config_unused ~at:(Config.location m.key_origin)
@@ -769,6 +848,55 @@ let%test "unused keys get the nearest lfm key" =
       "Did you mean description? Otherwise remove it, or read it as page.descripton.";
       "Remove it, or read it in a template as page.notes.";
     ]
+
+let%test "each Go key is config.retired at its key, saying where it went; never also unused" =
+  let c =
+    cfg "lfm.json"
+      "{\"schemaVersion\": 1,\n\
+       \"title\": \"T\",\n\
+       \"data\": {\"a\": 1},\n\
+       \"urls\": {},\n\
+       \"links\": {},\n\
+       \"footer\": false,\n\
+       \"build\": {\"assets\": {}, \"browserData\": [\"data.a\"], \"validation\": {\"rules\": {}, \
+       \"budgets\": {}, \"copyAllow\": [], \"extra\": 1}}}"
+  in
+  let ds = retired c in
+  List.for_all
+    (fun (d : Diagnostic.t) ->
+      Rule_id.to_string d.rule = "config.retired"
+      && String.starts_with ~prefix:"Run lfm migrate on the Go project, or " d.fix)
+    ds
+  && List.map
+       (fun (d : Diagnostic.t) ->
+         match d.location with Some { at = Some p; _ } -> p.line | _ -> 0)
+       ds
+     = [ 1; 3; 4; 5; 6; 7; 7; 7; 7; 7; 7 ]
+  && List.map (fun (d : Diagnostic.t) -> d.message) ds
+     = [
+         "schemaVersion is Go lfm's config: lfm's config has no version.";
+         "data is Go lfm's config: each data.<key> is a top-level <key>, read as page.<key>.";
+         "urls is Go lfm's config: each URL is written where a template links it, a page of the \
+          site as its path.";
+         "links is Go lfm's config: links are plain hrefs, checked against the site's pages.";
+         "footer is Go lfm's config: the built-in footer is retired; a footer is a component in \
+          _shared/.";
+         "build.assets is Go lfm's config: lfm packs assets itself; the site's assets key sets the \
+          bundling.";
+         "build.browserData is Go lfm's config: a script reads such data from a <script \
+          type=\"application/json\"> the template writes with {{ page.x | tojson }}.";
+         "build.validation.rules is Go lfm's config: it moved to rules.";
+         "build.validation.budgets is Go lfm's config: it moved to budgets.";
+         "build.validation.copyAllow is Go lfm's config: it moved to copyAllow.";
+         "build.validation.extra is Go lfm's config: lfm has no build settings.";
+       ]
+  && unused ~read:(fun _ -> false) c = []
+
+let%test "the new keys and an author's own build-like keys are not retired" =
+  retired
+    (cfg "lfm-root.json"
+       {|{"rules":{"design.mono":"off"},"budgets":{"cssKiB":20},"builds":{},"dataset":[1],"offers":{}}|})
+  = []
 
 let%test "budgets are one level of counts" =
   let msgs src =

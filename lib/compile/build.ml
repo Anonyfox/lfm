@@ -176,7 +176,7 @@ let schema_findings ~site ~root_cfg ~own ~read ~in_scope (loaded : Model.page_in
         @ (match (root_cfg, Hashtbl.find_opt own l.page.path) with
           | Some r, Some o -> Schema.tighten ~root:r ~own:o ~page:l.config
           | _ -> [])
-        @ Schema.unused ~read l.config)
+        @ Schema.retired l.config @ Schema.unused ~read l.config)
     loaded
   |> List.filter (fun d ->
       let fresh = not (Hashtbl.mem seen d) in

@@ -44,5 +44,12 @@ val tighten : root:Config.t -> own:Config.t -> page:Config.t -> Lfm_base.Diagnos
 (** Limits only tighten: budgets go lower, rule levels and intensity go up, and no [null] in the
     page's [own] lfm.json removes one. [page] is its effective config. *)
 
+val retired_keys : string list
+(** The top-level keys only Go lfm read: [schemaVersion], [data], [urls], [links], [footer],
+    [build]. lfm reads none of them. *)
+
+val retired : Config.t -> Lfm_base.Diagnostic.t list
+(** Each Go lfm key of a config ([config.retired]), at its key, saying where its value went. *)
+
 val unused : read:(string -> bool) -> Config.t -> Lfm_base.Diagnostic.t list
 (** The top-level keys of one config file that neither lfm nor any template reads ([read name]). *)
