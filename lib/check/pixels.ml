@@ -48,6 +48,8 @@ type colour = {
   palette : int;  (** Colours (4 bits a channel) that cover 0.5 % of the page or more. *)
 }
 
+type acc = { mutable ssum : float; mutable s : float }
+
 let colour t =
   let n = ref 0 in
   for y' = 0 to (t.height - 1) / 2 do
@@ -69,31 +71,47 @@ let colour t =
       palette = 0;
     }
   else begin
-    let bins = Array.make 12 0 and sat = ref 0 and vb = ref 0 and ssum = ref 0. and dark = ref 0 in
+    let bins = Array.make 12 0 and sat = ref 0 and vb = ref 0 and dark = ref 0 in
     let lights = Array.make 256 0 in
     let counts = Array.make 4096 0 in
+    (* A page is long runs of one colour: each colour is classified once per run, and nothing is
+       allocated per pixel. [acc] holds the sum of saturations, [c] the last colour's class. *)
+    let acc = { ssum = 0.; s = 0. } in
+    let last = ref (-1) and bin = ref (-1) and vbc = ref false and dk = ref false and li = ref 0 in
     for y' = 0 to (t.height - 1) / 2 do
       let y = 2 * y' in
       for x' = 0 to (t.width - 1) / 2 do
         let x = 2 * x' in
         if not (skipped t x y) then begin
-          let r = get t x y 0 and g = get t x y 1 and b = get t x y 2 in
-          let h, s, v = hsv r g b in
-          ssum := !ssum +. s;
-          if s > 0.25 && v > 0.2 then begin
-            incr sat;
-            bins.(min 11 (int_of_float (h /. 30.))) <- bins.(min 11 (int_of_float (h /. 30.))) + 1;
-            if h >= 200. && h <= 290. then incr vb
+          let o = ((y * t.width) + x) * 3 in
+          let r = Char.code (String.unsafe_get t.rgb o)
+          and g = Char.code (String.unsafe_get t.rgb (o + 1))
+          and b = Char.code (String.unsafe_get t.rgb (o + 2)) in
+          let rgb = (r lsl 16) lor (g lsl 8) lor b in
+          if rgb <> !last then begin
+            last := rgb;
+            let h, s, v = hsv r g b in
+            acc.s <- s;
+            bin := if s > 0.25 && v > 0.2 then min 11 (int_of_float (h /. 30.)) else -1;
+            vbc := !bin >= 0 && h >= 200. && h <= 290.;
+            let l = light r g b in
+            dk := l < 0.2;
+            li := min 255 (int_of_float (l *. 255.))
           end;
-          let l = light r g b in
-          if l < 0.2 then incr dark;
-          lights.(min 255 (int_of_float (l *. 255.))) <-
-            lights.(min 255 (int_of_float (l *. 255.))) + 1;
+          acc.ssum <- acc.ssum +. acc.s;
+          if !bin >= 0 then begin
+            incr sat;
+            bins.(!bin) <- bins.(!bin) + 1;
+            if !vbc then incr vb
+          end;
+          if !dk then incr dark;
+          lights.(!li) <- lights.(!li) + 1;
           let key = ((r lsr 4) lsl 8) lor ((g lsr 4) lsl 4) lor (b lsr 4) in
           counts.(key) <- counts.(key) + 1
         end
       done
     done;
+    let ssum = ref acc.ssum in
     let fn = float n in
     let entropy =
       if !sat = 0 then 0.
@@ -321,3 +339,111 @@ let%test "media left out: a photo on a white page spends no colour" =
   (colour (v ~width:w ~height:h rgb)).saturated > 0.2
   && (colour (v ~skip:[ (0, 0, 32, 32) ] ~width:w ~height:h rgb)).saturated = 0.
   && (surface (v ~skip:[ (0, 0, 32, 32) ] ~width:w ~height:h rgb) ~ground:1.).flat = 1.
+
+(* The plain form colour had before it skipped repeated colours: the fast one must agree exactly. *)
+let%fixture colour_reference t =
+  let n = ref 0 in
+  for y' = 0 to (t.height - 1) / 2 do
+    let y = 2 * y' in
+    for x' = 0 to (t.width - 1) / 2 do
+      let x = 2 * x' in
+      if not (skipped t x y) then incr n
+    done
+  done;
+  let n = !n in
+  if n = 0 then
+    {
+      saturated = 0.;
+      hue_entropy = 0.;
+      violet_blue = 0.;
+      mean_saturation = 0.;
+      ground = 1.;
+      dark = 0.;
+      palette = 0;
+    }
+  else begin
+    let bins = Array.make 12 0 and sat = ref 0 and vb = ref 0 and ssum = ref 0. and dark = ref 0 in
+    let lights = Array.make 256 0 in
+    let counts = Array.make 4096 0 in
+    for y' = 0 to (t.height - 1) / 2 do
+      let y = 2 * y' in
+      for x' = 0 to (t.width - 1) / 2 do
+        let x = 2 * x' in
+        if not (skipped t x y) then begin
+          let r = get t x y 0 and g = get t x y 1 and b = get t x y 2 in
+          let h, s, v = hsv r g b in
+          ssum := !ssum +. s;
+          if s > 0.25 && v > 0.2 then begin
+            incr sat;
+            bins.(min 11 (int_of_float (h /. 30.))) <- bins.(min 11 (int_of_float (h /. 30.))) + 1;
+            if h >= 200. && h <= 290. then incr vb
+          end;
+          let l = light r g b in
+          if l < 0.2 then incr dark;
+          lights.(min 255 (int_of_float (l *. 255.))) <-
+            lights.(min 255 (int_of_float (l *. 255.))) + 1;
+          let key = ((r lsr 4) lsl 8) lor ((g lsr 4) lsl 4) lor (b lsr 4) in
+          counts.(key) <- counts.(key) + 1
+        end
+      done
+    done;
+    let fn = float n in
+    let entropy =
+      if !sat = 0 then 0.
+      else
+        Array.fold_left
+          (fun e c ->
+            if c = 0 then e
+            else
+              let p = float c /. float !sat in
+              e -. (p *. Float.log2 p))
+          0. bins
+    in
+    let median =
+      let half = n / 2 and acc = ref 0 and k = ref 0 in
+      while !k < 255 && !acc + lights.(!k) <= half do
+        acc := !acc + lights.(!k);
+        incr k
+      done;
+      float !k /. 255.
+    in
+    let palette =
+      Array.fold_left (fun m c -> if float c >= 0.005 *. fn then m + 1 else m) 0 counts
+    in
+    {
+      saturated = float !sat /. fn;
+      hue_entropy = entropy;
+      violet_blue = (if !sat = 0 then 0. else float !vb /. float !sat);
+      mean_saturation = !ssum /. fn;
+      ground = median;
+      dark = float !dark /. fn;
+      palette;
+    }
+  end
+
+let%test
+    "colour: classifying each run of one colour once changes no number [budget 200ms: 300 random \
+     pages]" =
+  let rng = Random.State.make [| 7 |] in
+  List.for_all
+    (fun _ ->
+      let w = 1 + Random.State.int rng 40 and h = 1 + Random.State.int rng 40 in
+      let palette =
+        Array.init
+          (1 + Random.State.int rng 6)
+          (fun _ -> String.init 3 (fun _ -> Char.chr (Random.State.int rng 256)))
+      in
+      let b = Buffer.create (w * h * 3) in
+      let cur = ref palette.(0) in
+      for _ = 1 to w * h do
+        if Random.State.int rng 5 = 0 then
+          cur := palette.(Random.State.int rng (Array.length palette));
+        Buffer.add_string b !cur
+      done;
+      let skip =
+        if Random.State.bool rng then [ (Random.State.int rng w, Random.State.int rng h, 5, 5) ]
+        else []
+      in
+      let px = v ~skip ~width:w ~height:h (Buffer.contents b) in
+      colour px = colour_reference px)
+    (List.init 300 Fun.id)

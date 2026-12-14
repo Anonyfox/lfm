@@ -1249,7 +1249,7 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
     let split_net = net.clone();
     let (scheme, reduce) = (net.scheme, net.reduce);
     let net = net.clone();
-    let mut doc = HtmlDocument::from_html(html, DocumentConfig {
+    let mut doc = crate::util::prof("parse", || HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.clone()),
         net_provider: Some(net as Arc<dyn NetProvider>),
         font_ctx: Some(font_context()),
@@ -1258,8 +1258,8 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         // Scripts set markup (innerHTML) through it.
         html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
         ..Default::default()
-    });
-    doc.handle_messages();
+    }));
+    crate::util::prof("load", || doc.handle_messages());
     let ids = elements(&doc);
     let mut t = Interner::default();
     let names: Vec<u32> = ids.iter().map(|&id| {
@@ -1378,23 +1378,25 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
             break;
         }
         for &[w, h] in viewports {
-            doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
-            doc.resolve(0.0);
-            settle_containers(&mut doc, &ids);
+            crate::util::prof("resolve", || {
+                doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
+                doc.resolve(0.0);
+                settle_containers(&mut doc, &ids);
+            });
             if scheme == ColorScheme::Light && !sheets.is_empty() {
-                shown_by.push(crate::critical::seen_at(&doc, &ids, &index, w, h, painted));
+                shown_by.push(crate::util::prof("seen_at", || crate::critical::seen_at(&doc, &ids, &index, w, h, painted)));
             }
-            let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, variant);
+            let mut t = crate::util::prof("capture", || capture(&doc, &mut rows, &mut boxes, &mut paints, variant));
             if scheme == ColorScheme::Light && !asked.print && Some(&[w, h]) == viewports.last() {
                 let tall = crate::script::page_height(&doc, [w, h]).min(PAINT_TALLEST).floor() as u32;
-                let (pw, ph, rgb) = crate::frames::pixels(&mut doc, w, tall, PAINT_SCALE, 0.0);
+                let (pw, ph, rgb) = crate::util::prof("paint", || crate::frames::pixels(&mut doc, w, tall, PAINT_SCALE, 0.0));
                 doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
                 paint = Some(([pw, ph], rgb));
             }
             let e = ids.len();
             let dark_canvas = scheme == ColorScheme::Dark && canvas_is_dark(&doc);
             let laid = Laid { ids: &ids, parent: &parent, boxes: &boxes[boxes.len() - 5 * e..], paints: &paints[paints.len() - e..] };
-            measure_grounds(&mut doc, laid, &mut t, w as f32, dark_canvas);
+            crate::util::prof("grounds", || measure_grounds(&mut doc, laid, &mut t, w as f32, dark_canvas));
             texts.push(t);
             variant += 1;
         }
@@ -1485,11 +1487,11 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         t, names, rows, boxes, paints, anims, custom, faces, lifted, pseudos, texts, misses,
     }.bytes();
     let served = crate::critical::Served { html, base, net: &split_net, sheets };
-    let (critical, critical_why, critical_css) = critical_of(&served, &doc, &ids, &shown_by, viewports, painted, split_any);
+    let (critical, critical_why, critical_css) = crate::util::prof("critical", || critical_of(&served, &doc, &ids, &shown_by, viewports, painted, split_any));
     let (selected, select_error) = selection(&doc, &index, asked.select);
     let elements = ids.len();
     let (script, metrics, metrics_error) = if asked.print { (None, None, None) } else {
-        let (script, metrics) = load_metrics(doc, &ids, &served, viewports, *interact);
+        let (script, metrics) = crate::util::prof("metrics", || load_metrics(doc, &ids, &served, viewports, *interact));
         match metrics { Ok(m) => (script, Some(m), None), Err(e) => (script, None, Some(e)) }
     };
     let (paint, paint_rgb) = match paint { Some((size, rgb)) => (Some(size), rgb), None => (None, Vec::new()) };
@@ -1525,12 +1527,11 @@ fn load_metrics(mut doc: HtmlDocument, ids: &[NodeId], served: &crate::critical:
     doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
     doc.set_prefers_reduced_motion(false);
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
-    doc.resolve(30.0);
-    settle_containers(&mut doc, ids);
-    let mut load = crate::lantern::model(&doc, ids, html, base, net, viewports[0]);
-    let mut cls = crate::lantern::unsized_shift(&doc, ids, viewports[0]);
+    crate::util::prof("m resolve", || { doc.resolve(30.0); settle_containers(&mut doc, ids) });
+    let mut load = crate::util::prof("m lantern", || crate::lantern::model(&doc, ids, html, base, net, viewports[0]));
+    let mut cls = crate::util::prof("m shift", || crate::lantern::unsized_shift(&doc, ids, viewports[0]));
     let script = if crate::script::scripted(&doc, ids) {
-        let (probe, first_load, shift) = crate::script::probe(doc, ids, html, base, net.clone(), viewports, interact);
+        let (probe, first_load, shift) = crate::util::prof("m script", || crate::script::probe(doc, ids, html, base, net.clone(), viewports, interact));
         crate::lantern::add_scripts(&mut load, &first_load, net, base);
         cls += shift;
         Some(probe)
@@ -1651,6 +1652,7 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let asked = Asked { split_any: req.split_any, select: req.select.as_deref(), print: req.print };
     let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &relayout, &asked, &req.viewports),
         |_, m| DocOut { error: Some(format!("styling failed on this page: {m}")), ..Default::default() });
+    crate::util::prof_report("styles");
     let mut w = Writer::default();
     for d in &mut out {
         d.styles_blob = w.place(d.data.len());

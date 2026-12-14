@@ -118,7 +118,7 @@ impl Host {
     fn flush(&mut self) {
         if self.dirty {
             let t = self.css_offset + self.time / 1000.0;
-            self.doc.resolve(t);
+            crate::util::prof("p flush", || self.doc.resolve(t));
             self.dirty = false;
             self.run.layouts += 1;
         }
@@ -1185,6 +1185,10 @@ fn stretches(frames: &[(f64, bool)], vh: f64) -> Vec<(f64, f64, bool)> {
 
 /// A document of the page at a screen size, styled and laid out, with its elements.
 fn fresh_document(html: &str, base: &str, net: &Arc<MemNet>, viewport: [u32; 2], reduce: bool) -> (HtmlDocument, Vec<NodeId>) {
+    crate::util::prof("p fresh doc", || fresh_document_(html, base, net, viewport, reduce))
+}
+
+fn fresh_document_(html: &str, base: &str, net: &Arc<MemNet>, viewport: [u32; 2], reduce: bool) -> (HtmlDocument, Vec<NodeId>) {
     use blitz_dom::DocumentConfig;
     use blitz_traits::net::NetProvider;
     use blitz_traits::shell::{ColorScheme, Viewport};
@@ -1283,7 +1287,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     let shown_off = shown(&doc, ids);
     let index: std::collections::HashMap<NodeId, i64> = ids.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
     let el = |n: Option<NodeId>| n.and_then(|n| index.get(&n).copied()).unwrap_or(-1);
-    let (mut doc, first_load) = run(doc, ids, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: LATE, until: SETTLE_MS, walk: None, poke: false });
+    let (mut doc, first_load) = crate::util::prof("p first run", || run(doc, ids, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: LATE, until: SETTLE_MS, walk: None, poke: false }));
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
     at_rest(&mut doc, LATE + first_load.time / 1000.0);
     let now = crate::style::elements(&doc);
@@ -1329,7 +1333,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
                 if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) }
                 if at_phone { states.push(motion_state(doc)); }
             };
-            let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge), poke: false });
+            let (_, r) = crate::util::prof("p walk run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge), poke: false }));
             if at_phone {
                 let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
                 if let Some(start) = states.first() {
@@ -1356,7 +1360,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         let (fresh, first) = fresh_document(html, base, &net, phone, true);
         // The same markup parses to the same elements: indices carry over.
         let index2: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
-        let (mut fresh, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: false });
+        let (mut fresh, r) = crate::util::prof("p reduced run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: false }));
         fresh.resolve(r.time / 1000.0);
         let mut out: Vec<MovingOut> = r.moving.iter().map(|(n, how)| MovingOut {
             el: n.and_then(|n| index2.get(&n).copied()).unwrap_or(-1),
@@ -1382,7 +1386,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     let responds = if interact && first_load.inputs {
         let (fresh, first) = fresh_document(html, base, &net, phone, false);
         let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
-        let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: true });
+        let (_, r) = crate::util::prof("p poke run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: true }));
         reads.extend(r.reads);
         r.responds.into_iter().filter_map(|(n, event, changed)| at.get(&n).map(|&el| RespondOut { el, event, changed })).collect()
     } else { Vec::new() };

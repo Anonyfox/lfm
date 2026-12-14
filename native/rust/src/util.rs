@@ -108,3 +108,31 @@ pub fn answer(header: &impl serde::Serialize) -> Result<Vec<u8>, String> { Write
 
 #[cfg(test)]
 mod tests;
+
+/// Stage timings for working on lfm itself, like the OCaml side's: with LFM_PROFILE=1 each named
+/// stage's time is summed over every page and thread and printed by [prof_report]; off, a stage
+/// costs one load.
+static PROF: Mutex<Vec<(&'static str, f64, u64)>> = Mutex::new(Vec::new());
+static PROF_ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+pub fn prof_on() -> bool { *PROF_ON.get_or_init(|| std::env::var("LFM_PROFILE").as_deref() == Ok("1")) }
+
+pub fn prof<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
+    if !prof_on() { return f(); }
+    let t = std::time::Instant::now();
+    let r = f();
+    let ms = t.elapsed().as_secs_f64() * 1e3;
+    let mut p = lock(&PROF);
+    match p.iter_mut().find(|(n, _, _)| *n == name) { Some(e) => { e.1 += ms; e.2 += 1 } None => p.push((name, ms, 1)) }
+    r
+}
+
+/// Prints and clears the stage timings, largest first.
+pub fn prof_report(title: &str) {
+    if !prof_on() { return; }
+    let mut p = std::mem::take(&mut *lock(&PROF));
+    if p.is_empty() { return; }
+    p.sort_by(|a, b| b.1.total_cmp(&a.1));
+    eprintln!("  {title} (native, summed over threads):");
+    for (n, ms, c) in p { eprintln!("    {n:<28} {ms:>10.2} ms {c:>7} calls"); }
+}
