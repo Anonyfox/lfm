@@ -22,6 +22,9 @@ val min_copy : int
 (** Where a deliverable's pictures come from, as its plan's [Art:] line says. *)
 type art = Drawn | Owner | Licensed | Generated | No_art
 
+type plan = { media : string; moment : string; interaction : string }
+(** What a Spine line plans for its section ([""] where it names nothing). *)
+
 type summary = {
   chosen : string;  (** The chosen direction. *)
   voices : int;  (** Distinct voice IDs cited. *)
@@ -34,6 +37,7 @@ type summary = {
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)
   art : (string * art) list;  (** Each planned deliverable's art, by kind (lowercase). *)
+  spine : plan list;  (** Each Spine line\'s plan, in order. *)
 }
 
 type source = file:string -> string -> bool

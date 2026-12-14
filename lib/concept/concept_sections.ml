@@ -178,7 +178,7 @@ let concept_section cx spark (s : C.section) =
 
 (* How many sections plan media (balanced and immersive pages plan what each brings, section 14). *)
 let spine_section cx (s : C.section) =
-  let planned_media = ref 0 in
+  let planned_media = ref 0 and plans = ref [] in
   let it = C.items s in
   need cx s
     (List.length it >= min_spine && C.numbered s)
@@ -194,14 +194,16 @@ let spine_section cx (s : C.section) =
       | _ ->
           cx.add format s.file i.n "Spine line is not \"<section>: <job>\"."
             "Name the section and the job it does for the visitor.");
+      let fields =
+        List.map String.trim
+          (Text.replace_all i.text ~sub:" \xc2\xb7 " ~by:"\000" |> String.split_on_char '\000')
+      in
+      let value label = List.find_map (fun f -> Text.drop_prefix ~prefix:(label ^ ": ") f) fields in
+      let field l = String.trim (Option.value ~default:"" (value l)) in
+      plans :=
+        { media = field "media"; moment = field "moment"; interaction = field "interaction" }
+        :: !plans;
       if rich cx then (
-        let fields =
-          List.map String.trim
-            (Text.replace_all i.text ~sub:" \xc2\xb7 " ~by:"\000" |> String.split_on_char '\000')
-        in
-        let value label =
-          List.find_map (fun f -> Text.drop_prefix ~prefix:(label ^ ": ") f) fields
-        in
         let lacking =
           List.filter
             (fun l -> match value l with Some v -> String.trim v = "" | None -> true)
@@ -220,7 +222,7 @@ let spine_section cx (s : C.section) =
             incr planned_media
         | _ -> ()))
     it;
-  !planned_media
+  (!planned_media, List.rev !plans)
 
 (* The declared colors. *)
 let palette_section cx (s : C.section) =
@@ -598,7 +600,7 @@ let check ?(spread = true) ~page_file ~(research : RC.stack) ~intensity ?(source
   on "Sparks" (sparks_section cx spark) ();
   let chosen = on "Directions" (directions_section cx) "" in
   on "Concept" (concept_section cx spark) ();
-  let planned_media = on "Spine" (spine_section cx) 0 in
+  let planned_media, spine = on "Spine" (spine_section cx) (0, []) in
   let colors = on "Palette" (palette_section cx) [] in
   let families = on "Type" (type_section cx) [] in
   on "Form" (form_section cx) ();
@@ -627,5 +629,6 @@ let check ?(spread = true) ~page_file ~(research : RC.stack) ~intensity ?(source
       open_questions;
       use;
       avoid;
+      spine;
       art = [];
     } )

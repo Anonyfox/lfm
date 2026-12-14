@@ -106,7 +106,7 @@ write; it is the whole brief for implementation, so a decision missing from it i
    documents) and cite those. Declare every colour the page will use; one text and ground pair must reach
    4.5:1. Plan the images by job (protagonist, proof, atmosphere, explanation, share preview), with art
    direction taken from what the buyers photograph and film. Plan motion for the page's intensity:
-   - `restrained`: exactly one orchestrated moment plus feedback; more is a finding, lean means lean.
+   - `restrained`: one orchestrated moment at most, plus feedback; more is a finding, lean means lean.
    - `balanced`: two to four moments, media in at least half the sections, every section bringing at
      least two registers beyond text.
    - `immersive`: media, a moment and an interaction in every section, scroll-linked scenes, no two

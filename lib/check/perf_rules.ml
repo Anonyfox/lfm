@@ -51,15 +51,18 @@ let budgets =
   Rule.define "perf.budgets" ~severity:Severity.Warning
     "What a phone downloads, and the DOM, stay within the page's budgets."
     ~help:
-      "Warns when what a phone downloads for the page exceeds its budget: CSS 20 KiB and \
-       JavaScript 50 KiB (inline and files), images 3,000 KiB, video 8,000 KiB, and 400 KiB of \
-       images and video for the first screen; or when the page has more than 1,500 elements or \
-       nests deeper than 32 levels. Images count as the srcset candidate a 390 px phone picks for \
-       each image's laid-out width; each file counts once, and files on other origins are not \
-       known. Each byte and element costs download, parse and layout time on the phones many \
-       visitors use. Remove what the page does without, compress and resize media; a page with a \
-       reason to be larger raises its own in budgets (cssKiB, jsKiB, imageKiB, videoKiB, \
-       firstScreenKiB, elements, depth) in lfm.json."
+      "Warns when what a phone downloads for the page exceeds its budget. The defaults follow the \
+       page's intensity: at balanced CSS 20 KiB and JavaScript 50 KiB (inline and files), images \
+       3,000 KiB, video 8,000 KiB, and 400 KiB of images and video for the first screen; \
+       restrained allows 30 KiB of JavaScript, 1,500 KiB of images, 4,000 KiB of video and 300 KiB \
+       for the first screen; immersive 40 KiB of CSS, 150 KiB of JavaScript, 6,000 KiB of images, \
+       20,000 KiB of video and 1,000 KiB for the first screen. Or when the page has more than \
+       1,500 elements or nests deeper than 32 levels. Images count as the srcset candidate a 390 \
+       px phone picks for each image's laid-out width; each file counts once, and files on other \
+       origins are not known. Each byte and element costs download, parse and layout time on the \
+       phones many visitors use. Remove what the page does without, compress and resize media; a \
+       page with a reason to be larger raises its own in budgets (cssKiB, jsKiB, imageKiB, \
+       videoKiB, firstScreenKiB, elements, depth) in lfm.json."
 
 let image_assets =
   Rule.define "perf.image-assets" ~severity:Severity.Warning
@@ -281,8 +284,13 @@ let budgets_check =
     [ budgets ] (fun c ->
       let d = Ctx.dom c in
       let page = Ctx.page c in
+      (* A page lfm builds takes its defaults from its intensity; any other is judged as
+         balanced, Go lfm's defaults. *)
+      let level = Option.value page.intensity ~default:Intensity.Balanced in
       let limit name default =
-        match page.budget name with Some v when v > 0 -> v | _ -> default
+        match page.budget name with
+        | Some v when v > 0 -> v
+        | _ -> Option.value (Intensity.budget level name) ~default
       in
       let t = Ctx.Fact.get c Transfer.fact in
       let kib n = Printf.sprintf "%.1f KiB" (float n /. 1024.) in

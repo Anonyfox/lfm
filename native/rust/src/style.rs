@@ -101,7 +101,18 @@ struct DocOut {
     selected: Option<Vec<u32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     select_error: Option<String>,
+    /// The page at the widest screen in light, painted whole at a quarter of its CSS pixels (at most
+    /// [`PAINT_TALLEST`] CSS pixels down), as RGB in `paint_blob`: its width and height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paint: Option<[u32; 2]>,
+    #[serde(skip)]
+    paint_rgb: Vec<u8>,
+    paint_blob: Blob,
 }
+
+/// How much of the page design.machine reads, in CSS pixels, and at what scale.
+const PAINT_TALLEST: f64 = 12_000.0;
+const PAINT_SCALE: f64 = 0.25;
 
 /// FCP, LCP, Speed Index, TBT and TTI in milliseconds; CLS as Chrome scores it.
 #[derive(Serialize)]
@@ -1349,6 +1360,7 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
     // What each light first screen shows, when stylesheets are to be split: the layout is the
     // one the critical rules are derived from.
     let mut shown_by = Vec::new();
+    let mut paint: Option<([u32; 2], Vec<u8>)> = None;
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         if scheme == ColorScheme::Dark && !dark {
             // Dark is light: the same rows and boxes, without styling again.
@@ -1367,6 +1379,12 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
                 shown_by.push(crate::critical::seen_at(&doc, &ids, &index, w, h, painted));
             }
             let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, variant);
+            if scheme == ColorScheme::Light && !asked.print && Some(&[w, h]) == viewports.last() {
+                let tall = crate::script::page_height(&doc, [w, h]).min(PAINT_TALLEST).floor() as u32;
+                let (pw, ph, rgb) = crate::frames::pixels(&mut doc, w, tall, PAINT_SCALE, 0.0);
+                doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
+                paint = Some(([pw, ph], rgb));
+            }
             let e = ids.len();
             let dark_canvas = scheme == ColorScheme::Dark && canvas_is_dark(&doc);
             let laid = Laid { ids: &ids, parent: &parent, boxes: &boxes[boxes.len() - 5 * e..], paints: &paints[paints.len() - e..] };
@@ -1468,7 +1486,8 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
         let (script, metrics) = load_metrics(doc, &ids, &served, viewports);
         match metrics { Ok(m) => (script, Some(m), None), Err(e) => (script, None, Some(e)) }
     };
-    DocOut { elements, data: out, critical, critical_why, critical_css, script, metrics, metrics_error, selected, select_error, ..Default::default() }
+    let (paint, paint_rgb) = match paint { Some((size, rgb)) => (Some(size), rgb), None => (None, Vec::new()) };
+    DocOut { elements, data: out, critical, critical_why, critical_css, script, metrics, metrics_error, selected, select_error, paint, paint_rgb, ..Default::default() }
 }
 
 /// Critical CSS (6.5, tier 2) when the page has blocking stylesheets: the split, or why not.
@@ -1630,9 +1649,10 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     for d in &mut out {
         d.styles_blob = w.place(d.data.len());
         d.critical_blob = w.place(d.critical_css.len());
+        d.paint_blob = w.place(d.paint_rgb.len());
     }
     let response = Response { docs: out, variants: variants(req.viewports.len()), props: names };
-    w.finish(&response, response.docs.iter().flat_map(|d| [d.data.as_slice(), d.critical_css.as_slice()]))
+    w.finish(&response, response.docs.iter().flat_map(|d| [d.data.as_slice(), d.critical_css.as_slice(), d.paint_rgb.as_slice()]))
 }
 
 

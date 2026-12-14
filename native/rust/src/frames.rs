@@ -133,6 +133,9 @@ pub(crate) fn encode(format: &str, quality: u8, w: u32, h: u32, rgb: &[u8]) -> R
     use image::ImageEncoder;
     let mut out = Vec::new();
     match format {
+        // The pixels themselves, row by row, three bytes each: for lfm's own measures of a page
+        // (design.machine), never written to a file.
+        "rgb" => out.extend_from_slice(rgb),
         "png" => image::codecs::png::PngEncoder::new_with_quality(&mut out, image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Adaptive)
             .write_image(rgb, w, h, image::ExtendedColorType::Rgb8)
             .map_err(|e| format!("the image does not encode: {e}"))?,
@@ -173,7 +176,7 @@ fn paint_full(doc: &mut HtmlDocument, w: u32, h: u32, o: &Options) -> Result<(Ve
     let format = if o.format.is_empty() { "png" } else { o.format.as_str() };
     let mut quality = 90;
     let mut bytes = encode(format, quality, pw, ph, &rgb)?;
-    while o.limit > 0 && format != "png" && bytes.len() > o.limit && quality > 50 {
+    while o.limit > 0 && format != "png" && format != "rgb" && bytes.len() > o.limit && quality > 50 {
         quality -= 8;
         bytes = encode(format, quality, pw, ph, &rgb)?;
     }
@@ -217,7 +220,7 @@ fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options) -> DocOut
                 }
             }
         };
-        let setup = crate::script::Setup { base, net: net.clone(), viewport: [*w, *h], reduce: o.reduced, css_offset: 0.0, until: crate::script::SETTLE_MS, walk: Some(&mut at) };
+        let setup = crate::script::Setup { base, net: net.clone(), viewport: [*w, *h], reduce: o.reduced, css_offset: 0.0, until: crate::script::SETTLE_MS, walk: Some(&mut at), poke: false };
         doc = crate::script::run(doc, &ids, setup).0;
     }
     // Without scripts (or none that ran), the page as served.

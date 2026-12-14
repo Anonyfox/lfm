@@ -349,4 +349,5 @@ let%test
                imagery = 0;
                use = [];
                avoid = [];
+               spine = [];
              }))

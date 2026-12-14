@@ -122,9 +122,10 @@ copy space; acceptance criteria. Take art direction from what the buyers photogr
   canvas, CSS) when the concept allows, then an `Open:` in the image's row. Never stock or placeholder
   services.
 
-**Motion.** Follow the page's `intensity` and the concept's Motion section: restrained has exactly one
-orchestrated moment plus feedback; balanced two to four moments; immersive a moment, media and an
-interaction in every section. Patterns, not section types:
+**Motion.** Follow the page's `intensity` and the concept's Motion section: restrained has one
+orchestrated moment at most, plus feedback; balanced two to four moments; immersive a moment, media and
+an interaction in every section. Compile measures each section as built (`intensity.*`): media share,
+what moves on load or as the visitor scrolls, what one input changes. Patterns, not section types:
 - Video loop below the first screen: `muted loop playsinline preload="none"`, a sized poster, WebM plus
   MP4, played and paused by an IntersectionObserver; reduced motion shows the poster.
 - Scroll scene: `animation-timeline: view()` inside `@supports` and `prefers-reduced-motion:

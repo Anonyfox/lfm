@@ -168,6 +168,21 @@ type moving = {
   how : string;
 }
 
+type moved = {
+  el : int;
+  by : [ `Scroll | `Script ];
+      (** Its opacity or transform changed as the page scrolled with the scripts responding, or a
+          script animated it ([element.animate]) with motion. *)
+}
+
+type response = {
+  el : int;  (** An element given a visitor's input. *)
+  event : string;  (** [click], [input], [keydown], [pointermove], [toggle], …. *)
+  changed : int;
+      (** How many other elements it changed: their text, value, box, transform, opacity or whether
+          they render; not their colours, and not what changes by itself in the time. *)
+}
+
 type stretch = {
   width : int;  (** The screen size: width and height. *)
   height : int;
@@ -197,10 +212,18 @@ type script = {
       (** Every local URL the scripts read or asked for, found or not, without query or fragment (a
           folder's URL with its [index.html] too): what the result depends on besides the page and
           its stylesheets. *)
+  moved : moved list;  (** What moves on its own at the phone, in element order: section 14. *)
+  responds : response list;
+      (** Each element that listens for input (or, for listeners on the document, each control a
+          handler could serve), given one input on a document of its own, at most 48. *)
 }
 
 val script : doc -> script option
 (** [None] for a page without a script a browser would run. *)
+
+val painted : doc -> (int * int * string) option
+(** The page at the desktop in light, painted whole down to 12,000 CSS px at a quarter of its CSS
+    pixels: width, height and RGB rows, three bytes a pixel. [None] for a printed document. *)
 
 val selected : doc -> (int list, string) result option
 (** The elements [select] matched, in document order; [Error] when browsers would not read it as a

@@ -12,3 +12,12 @@ val to_string : t -> string
 
 val compare : t -> t -> int
 (** Their order: [Restrained] lowest. *)
+
+val budgets : string list
+(** The byte budgets whose defaults follow the level: [cssKiB], [jsKiB], [imageKiB], [videoKiB],
+    [firstScreenKiB]. *)
+
+val budget : t -> string -> int option
+(** A budget's default in KiB at the level: restrained tighter than balanced, immersive higher, so
+    an immersive page needs no hand-raised budgets. [None] for a key whose default does not follow
+    the level. *)

@@ -142,6 +142,7 @@ let lay_out ?(par = Lfm_par.sequential) ?look ?copy ~file ~files editions =
                                   imagery = 0;
                                   use = [];
                                   avoid = [];
+                                  spine = [];
                                 })
                               look
                           in

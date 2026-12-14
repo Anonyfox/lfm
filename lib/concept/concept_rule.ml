@@ -83,6 +83,8 @@ let ground =
 (** Where a deliverable's pictures come from, as its plan's [Art:] line says. *)
 type art = Drawn | Owner | Licensed | Generated | No_art
 
+type plan = { media : string; moment : string; interaction : string }
+
 type summary = {
   chosen : string;  (** The chosen direction. *)
   voices : int;  (** Distinct voice IDs cited. *)
@@ -95,6 +97,7 @@ type summary = {
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)
   art : (string * art) list;
+  spine : plan list;
 }
 
 type source = file:string -> string -> bool

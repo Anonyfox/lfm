@@ -364,7 +364,9 @@ let%fixture held ?(families = [ "Recursive, system-ui, sans-serif" ])
   let p =
     {
       p with
-      concept = Some { colors = List.filter_map Color.hex colors; families; imagery; use; avoid };
+      concept =
+        Some
+          { colors = List.filter_map Color.hex colors; families; imagery; use; avoid; spine = [] };
     }
   in
   List.map (fun (d : Diagnostic.t) -> d.message) (Engine.run (Engine.plan checks) p)

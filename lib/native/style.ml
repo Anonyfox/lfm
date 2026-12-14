@@ -20,6 +20,8 @@ type problem_kind =
 type problem = { kind : problem_kind; message : string; el : int; count : int }
 type moving = { el : int; label : string; how : string }
 type stretch = { width : int; height : int; from : float; upto : float; faint : bool }
+type moved = { el : int; by : [ `Scroll | `Script ] }
+type response = { el : int; event : string; changed : int }
 type metrics = { fcp : float; lcp : float; si : float; tbt : float; tti : float; cls : float }
 
 type script = {
@@ -30,6 +32,8 @@ type script = {
   empty : stretch list option;
   layouts : int;
   reads : string list;
+  moved : moved list;
+  responds : response list;
 }
 
 type source = Url of { url : string; format : string } | Local of string
@@ -86,6 +90,8 @@ type doc = {
   metrics : (metrics, string) result;  (** Lighthouse's metrics (Lantern), or why not. *)
   selected : (int list, string) result option;  (** What the asked selector matched. *)
   asked : string array;  (** The longhands [rows] hold, in order. *)
+  painted : (int * int * string) option;
+      (** The page at the desktop in light, painted at a quarter scale: width, height, RGB rows. *)
   variants : int;  (** {!variants} for a page; 3 for a printed document (one paper, copied). *)
 }
 
@@ -283,6 +289,7 @@ let read ~variants s =
     metrics = Error "not computed";
     selected = None;
     asked = [||];
+    painted = None;
     variants;
     texts;
     glyphs;
@@ -351,6 +358,22 @@ let read_script v =
     layouts = int "layouts" v;
     reads =
       List.map (function `String s -> s | _ -> malformed "a read is not a URL") (list "reads" v);
+    moved =
+      List.map
+        (fun m ->
+          {
+            el = int "el" m;
+            by =
+              (match str "how" m with
+              | "scroll" -> `Scroll
+              | "script" -> `Script
+              | h -> malformed ("moved by " ^ h));
+          })
+        (list "moved" v);
+    responds =
+      List.map
+        (fun r -> { el = int "el" r; event = str "event" r; changed = int "changed" r })
+        (list "responds" v);
   }
 
 let relayout =
@@ -463,21 +486,28 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
                     | None, Some e -> Some (Error e)
                     | None, None -> None
                   in
+                  let painted =
+                    match opt "paint" x with
+                    | Some (`List [ `Int w; `Int h ]) -> Some (w, h, blob x "paint_blob")
+                    | Some _ -> malformed "paint is not a size"
+                    | None -> None
+                  in
                   Ok
                     ( blob x "styles_blob",
                       critical,
                       Option.map read_script (opt "script" x),
                       metrics,
-                      selected ) )))
+                      selected,
+                      painted ) )))
     |> Result.map
          (Lfm_par.map par (fun ((k, base, asked), r) ->
               ( k,
-                Result.bind r (fun (s, critical, script, metrics, selected) ->
+                Result.bind r (fun (s, critical, script, metrics, selected, painted) ->
                     match read ~variants s with
                     | d when d.props <> Array.length asked ->
                         Error
                           "the style engine answered malformed styles: another number of properties"
-                    | d -> Ok { d with base; critical; script; metrics; selected; asked }
+                    | d -> Ok { d with base; critical; script; metrics; selected; asked; painted }
                     | exception Malformed what ->
                         Error ("the style engine answered malformed styles: " ^ what)) )))
 
@@ -537,6 +567,7 @@ let critical d = d.critical
 let script d = d.script
 let metrics d = d.metrics
 let selected d = d.selected
+let painted d = d.painted
 let props d = d.asked
 let hover_lifted d = (d.lifted, if d.lifted_first < 0 then None else Some d.lifted_first)
 

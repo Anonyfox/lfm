@@ -49,12 +49,17 @@ type copy = { allow : Copy_engine.allow list; bans : ban list; requires : requir
 
 val no_copy : copy
 
+type plan = { media : string; moment : string; interaction : string }
+(** What a Spine line plans for its section at balanced and immersive ([""] or ["none"]: nothing).
+*)
+
 type concept = {
   colors : Lfm_palette.Color.t list;  (** The declared palette. *)
   families : string list;  (** The declared typefaces, each a family or a stack as written. *)
   imagery : int;  (** Planned images, rows waiting on the owner left out. *)
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)
+  spine : plan list;  (** Each content section's plan, in order. *)
 }
 (** The decisions of the page's concept.md the built page is held to (concept.fidelity). *)
 
@@ -101,6 +106,8 @@ type t = {
   copy : copy;  (** A rule's configured level; [None]: its default. *)
   concept : concept option;  (** Its concept's decisions, once the page is built from it. *)
   paper : paper option;  (** When it is printed, not shown on screens. *)
+  intensity : Lfm_base.Intensity.t option;
+      (** Its effective intensity (section 14), for a page lfm builds; [None]: not judged. *)
 }
 
 val v :
@@ -117,6 +124,7 @@ val v :
   ?copy:copy ->
   ?concept:concept ->
   ?paper:paper ->
+  ?intensity:Lfm_base.Intensity.t ->
   file:string ->
   bytes:string ->
   Lfm_html.Html.node list ->

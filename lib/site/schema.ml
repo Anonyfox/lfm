@@ -177,7 +177,8 @@ let spec =
     ("jsonld", Any, "Structured data emitted into <head>; its strings are templates (5.7).");
     ( "budgets",
       Map_of Count,
-      "Size limits in KiB and counts (imageKiB, cssKiB, jsKiB, …); pages only lower them." );
+      "Size limits in KiB and counts (imageKiB, cssKiB, jsKiB, …); the byte budgets' defaults \
+       follow intensity; pages only lower them." );
     ("rules", Level_map, "Rule levels by ID: off, warn or error; pages only raise them.");
     ("copyBans", List_of Any, "Banned phrases or patterns, each with a severity.");
     ("copyRequires", List_of Any, "Required phrases or snippets with counts.");
@@ -556,14 +557,28 @@ let tighten ~root ~own ~page =
     f 0 opts
   in
   let from_page (c : Config.t) = c.origin.source = Config.Page in
+  (* The site's budgets after its intensity's defaults (section 14): a page that raises its
+     intensity gets higher defaults, and that is no loosening; raising a budget past the site's
+     effective one is. *)
+  let root_level =
+    Option.value ~default:Intensity.Restrained
+      (Option.bind (Config.get root [ "intensity" ]) (fun c ->
+           Option.bind (str c) Intensity.of_string))
+  in
   let budgets =
-    match (Config.get root [ "budgets" ], Config.get page [ "budgets" ]) with
-    | Some { value = Object rs; _ }, Some { value = Object ps; _ } ->
+    match Config.get page [ "budgets" ] with
+    | Some { value = Object ps; _ } ->
+        let rs =
+          match Config.get root [ "budgets" ] with Some { value = Object rs; _ } -> rs | _ -> []
+        in
         List.filter_map
           (fun (k, (pm : Config.member)) ->
-            match
-              (Option.bind (List.assoc_opt k rs) (fun (m : Config.member) -> num m.v), num pm.v)
-            with
+            let site =
+              match Option.bind (List.assoc_opt k rs) (fun (m : Config.member) -> num m.v) with
+              | Some r -> Some r
+              | None -> Intensity.budget root_level k
+            in
+            match (site, num pm.v) with
             | Some r, Some p when p > r && from_page pm.v ->
                 Some
                   (at pm.v Site_rules.config_loosened

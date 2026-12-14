@@ -23,6 +23,9 @@ type art =
   | Generated  (** Made with an image model. *)
   | No_art  (** None, for a reason the plan gives. *)
 
+type plan = Concept_rule.plan = { media : string; moment : string; interaction : string }
+(** What a Spine line plans for its section ([""] where it names nothing). *)
+
 type summary = {
   chosen : string;  (** The chosen direction. *)
   voices : int;  (** Distinct voice IDs cited. *)
@@ -35,6 +38,7 @@ type summary = {
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)
   art : (string * art) list;  (** Each planned deliverable's art, by kind (lowercase). *)
+  spine : plan list;  (** Each Spine line's plan, in order. *)
 }
 
 type source = file:string -> string -> bool

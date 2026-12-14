@@ -10,7 +10,7 @@ type options = {
   dark : bool;
   reduced : bool;
   scripts : bool;
-  format : [ `Png | `Jpeg | `Webp ];
+  format : [ `Png | `Jpeg | `Webp | `Rgb ];
   limit : int;
 }
 
@@ -56,7 +56,11 @@ let frames ?(options = default) ?(paths = []) ~(files : Style.file list) docs =
              ("scripts", `Bool options.scripts);
              ( "format",
                `String
-                 (match options.format with `Png -> "png" | `Jpeg -> "jpeg" | `Webp -> "webp") );
+                 (match options.format with
+                 | `Png -> "png"
+                 | `Jpeg -> "jpeg"
+                 | `Webp -> "webp"
+                 | `Rgb -> "rgb") );
              ("limit", `Int options.limit);
              ( "files",
                `List

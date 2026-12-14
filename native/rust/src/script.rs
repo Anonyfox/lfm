@@ -22,7 +22,7 @@ use rquickjs::{
     Context, Ctx, Exception, Function, Module, Object, Runtime, Value,
 };
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -85,6 +85,13 @@ pub(crate) struct Run {
     /// The same for each later task of the first load (a timer, a frame): when it ran (virtual
     /// milliseconds after the scripts started), its cost, and the script it came from.
     pub tasks: Vec<(f64, u32, u32, Option<NodeId>)>,
+    /// Elements a script animated with motion (`element.animate`), reduced motion or not.
+    pub animated: HashSet<NodeId>,
+    /// The scripts listen for a visitor's input: on elements, or on the document for the elements
+    /// under it.
+    pub inputs: bool,
+    /// With [`Setup::poke`]: each element given input, the event, and how many elements it changed.
+    pub responds: Vec<(NodeId, String, u32)>,
 }
 
 struct Host {
@@ -123,6 +130,7 @@ impl Host {
                 self.run.motion_activity = true;
                 if let Some(n) = node { self.run.touched.insert(n); }
             }
+            "animated" => { if let Some(n) = node { self.run.animated.insert(n); } }
             "motion" => {
                 self.run.motion_activity = true;
                 if !self.run.moving.iter().any(|(n, m)| *n == node && *m == message) { self.run.moving.push((node, message)); }
@@ -360,6 +368,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         let k: &'static str = match kind.as_str() {
             "error" => "error", "console" => "console", "request" => "request", "unverified" => "unverified", "motion" => "motion",
             "passive" => "passive", "scroll-layout" => "scroll-layout", "frame-loop" => "frame-loop", "interval" => "interval", "video" => "video",
+            "animated" => "animated",
             _ => "touch",
         };
         h.borrow_mut().report(k, message, opt(node));
@@ -724,6 +733,9 @@ pub(crate) struct Setup<'a> {
     /// scripts given a second at each position, then the document handed to this with the scroll
     /// offset, laid out.
     pub walk: Option<Walk<'a>>,
+    /// After the first load, give each element that listens for input one event and record what
+    /// it changed ([`Run::responds`]), instead of a walk.
+    pub poke: bool,
 }
 
 /// Runs the page's scripts on `doc` (laid out and styled at the setup's viewport) through its first
@@ -736,7 +748,7 @@ pub(crate) fn run(doc: HtmlDocument, ids: &[NodeId], mut setup: Setup<'_>) -> (H
     }));
     let scripts = page_scripts(&mut host.borrow_mut(), ids);
     if !scripts.is_empty()
-        && let Err(e) = execute(&host, scripts, setup.walk.take()) {
+        && let Err(e) = execute(&host, scripts, setup.walk.take(), setup.poke) {
             host.borrow_mut().report("error", format!("The scripts could not run in lfm's engine: {e}."), None);
         }
     let host = Rc::try_unwrap(host).ok().expect("the engine is gone").into_inner();
@@ -785,17 +797,17 @@ impl Loader for Nothing {
     }
 }
 
-fn execute(host: &Shared, scripts: Vec<PageScript>, walk: Option<Walk<'_>>) -> rquickjs::Result<()> {
+fn execute(host: &Shared, scripts: Vec<PageScript>, walk: Option<Walk<'_>>, poke: bool) -> rquickjs::Result<()> {
     let rt = take_runtime()?;
     let failed = std::cell::Cell::new(false);
-    let result = execute_in(&rt, host, scripts, &failed, walk);
+    let result = execute_in(&rt, host, scripts, &failed, walk, poke);
     // A runtime keeps the exceptions of jobs that failed (a page stopped mid-job), and with them
     // the page: such a runtime is dropped, never reused, and its queue never reaches another page.
     if failed.get() || rt.is_job_pending() { drop(rt) } else { release(rt) }
     result
 }
 
-fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &std::cell::Cell<bool>, walk: Option<Walk<'_>>) -> rquickjs::Result<()> {
+fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &std::cell::Cell<bool>, walk: Option<Walk<'_>>, poke: bool) -> rquickjs::Result<()> {
     // Once the budget is spent every script stops: the interrupt cannot be caught.
     let spent = Rc::new(std::cell::Cell::new(false));
     let flag = spent.clone();
@@ -919,6 +931,12 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     }
     let reactive = ctx.with(|ctx| lfm(&ctx, "reactive").and_then(|f| f.call::<_, bool>(())).unwrap_or(false));
     host.borrow_mut().run.reactive = reactive;
+    let inputs = ctx.with(|ctx| lfm(&ctx, "inputs").and_then(|f| f.call::<_, bool>(())).unwrap_or(false));
+    host.borrow_mut().run.inputs = inputs;
+    if poke {
+        if inputs { respond(host, &ctx, failed, &stop); }
+        return Ok(());
+    }
     // What the scripts still keep running as the run ends.
     let demand = || ctx.with(|ctx| {
         if let Ok(f) = lfm(&ctx, "demand")
@@ -955,6 +973,84 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
     Ok(())
 }
 
+/// The most elements given input in one run.
+const POKES: usize = 48;
+/// How long the clock runs after each input, in virtual milliseconds: what it starts settles.
+const AFTER_INPUT_MS: f64 = 1000.0;
+
+/// What every element shows that input can change: whether it renders, its opacity, visibility, box
+/// and transform, and its own text.
+fn state(doc: &BaseDocument) -> HashMap<NodeId, (bool, u16, bool, [i32; 4], u64)> {
+    use std::hash::{Hash, Hasher};
+    let ids = crate::style::elements(doc);
+    let seen = shown(doc, &ids);
+    ids.iter().zip(seen).map(|(&n, (r, o, v, b))| {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        if let Some(node) = doc.get_node(n) {
+            for &c in &node.children { if let Some(t) = doc.get_node(c).and_then(|c| c.text_data()) { t.content.hash(&mut h); } }
+            if let Some(e) = node.element_data() {
+                // A field's value shows as its text.
+                if let Some(v) = e.attr(local_name!("value")) { v.hash(&mut h); }
+            }
+        }
+        (n, (r, o, v, b, h.finish()))
+    }).collect()
+}
+
+/// The elements that differ between two states, rendered in at least one of them.
+fn differ(a: &HashMap<NodeId, (bool, u16, bool, [i32; 4], u64)>, b: &HashMap<NodeId, (bool, u16, bool, [i32; 4], u64)>) -> HashSet<NodeId> {
+    let mut out = HashSet::new();
+    for (n, x) in a { match b.get(n) { Some(y) if y == x => {} Some(y) if !x.0 && !y.0 => {} Some(_) => { out.insert(*n); } None => if x.0 { out.insert(*n); } } }
+    for (n, y) in b { if !a.contains_key(n) && y.0 { out.insert(*n); } }
+    out
+}
+
+/// Section 14's interaction register: each element that listens for input is given it once, and
+/// what it changed beyond itself and its ancestors is counted. What changes by itself in the same
+/// time (a carousel's timer) is measured first and never counted.
+fn respond(host: &Shared, ctx: &Context, failed: &std::cell::Cell<bool>, stop: &dyn Fn(&Context) -> bool) {
+    // Each as "id:event".
+    let targets: Vec<(f64, String)> = ctx.with(|ctx| lfm(&ctx, "targets").and_then(|f| f.call::<_, Vec<String>>((POKES as f64,))).unwrap_or_default())
+        .into_iter().filter_map(|t| t.split_once(':').and_then(|(n, e)| Some((n.parse().ok()?, e.to_string())))).collect();
+    let settle = |host: &Shared| {
+        let until = host.borrow().time + AFTER_INPUT_MS;
+        for _ in 0..TASKS {
+            let next = ctx.with(|ctx| lfm(&ctx, "next").and_then(|f| f.call::<_, f64>((until,))).unwrap_or(-1.0));
+            drain(ctx, failed);
+            if next < 0.0 { break; }
+        }
+        let mut x = host.borrow_mut();
+        x.time = until;
+        x.dirty = true;
+        x.flush();
+        // A transition the input started shows its end on the restyle after it ends.
+        x.dirty = true;
+        x.flush();
+    };
+    for (n, event) in targets {
+        let before = state(host.borrow().doc());
+        settle(host);
+        if stop(ctx) { return; }
+        let idle = state(host.borrow().doc());
+        let moving = differ(&before, &idle);
+        ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "poke") && f.call::<_, ()>((n, event.clone())).is_err() { let _ = ctx.catch(); } });
+        drain(ctx, failed);
+        if stop(ctx) { return; }
+        settle(host);
+        if stop(ctx) { return; }
+        let x = host.borrow();
+        let after = state(x.doc());
+        let target = id(n);
+        // The element itself and what holds it change with any click (a pressed state).
+        let mut own: HashSet<NodeId> = HashSet::new();
+        let mut up = Some(target);
+        while let Some(u) = up { own.insert(u); up = x.doc().get_node(u).and_then(|k| k.parent); }
+        let changed = differ(&idle, &after).into_iter().filter(|c| !moving.contains(c) && !own.contains(c)).count() as u32;
+        drop(x);
+        host.borrow_mut().run.responds.push((target, event, changed));
+    }
+}
+
 /// How far a node's scrollable overflow reaches right and down, in CSS pixels (Blitz keeps it in
 /// device pixels).
 fn overflow(doc: &BaseDocument, node: &blitz_dom::Node) -> (f64, f64) {
@@ -976,6 +1072,15 @@ pub(crate) struct ProblemOut { kind: &'static str, message: String, el: i64, cou
 /// Something that moved with reduced motion asked for.
 #[derive(serde::Serialize)]
 pub(crate) struct MovingOut { el: i64, label: String, how: String }
+
+/// Something that moves on its own: as the visitor scrolls (`scroll`), or animated by a script
+/// (`script`).
+#[derive(serde::Serialize)]
+pub(crate) struct MovedOut { el: i64, how: &'static str }
+
+/// An element given input, the event, and how many other elements it changed.
+#[derive(serde::Serialize)]
+pub(crate) struct RespondOut { el: i64, event: String, changed: u32 }
 
 /// The page with its scripts run, as the checks read it (6.5, tier 3).
 #[derive(serde::Serialize)]
@@ -999,6 +1104,22 @@ pub(crate) struct Probe {
     layouts: u32,
     /// Every local URL the scripts read or asked for, found or not.
     reads: Vec<String>,
+    /// What moves on its own at the phone (section 14's motion register).
+    moved: Vec<MovedOut>,
+    /// What responds to input at the phone (section 14's interaction register).
+    responds: Vec<RespondOut>,
+}
+
+/// What each rendered element shows of motion: its opacity and its transforms, as computed.
+fn motion_state(doc: &BaseDocument) -> HashMap<NodeId, (u16, String)> {
+    use style::properties::{LonghandId, PropertyDeclarationId};
+    crate::style::elements(doc).into_iter().filter_map(|n| {
+        let st = doc.get_node(n)?.primary_styles()?;
+        if st.get_box().display.is_none() { return None; }
+        let t: String = [LonghandId::Transform, LonghandId::Translate, LonghandId::Rotate, LonghandId::Scale].iter()
+            .map(|&l| st.computed_value_to_string(PropertyDeclarationId::Longhand(l))).collect::<Vec<_>>().join(" ");
+        Some((n, ((st.get_effects().opacity * 100.0).round() as u16, t)))
+    }).collect()
 }
 
 /// From `from` to `to` px down the page at a screen size, nothing legible shows (or only faded
@@ -1144,7 +1265,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     let shown_off = shown(&doc, ids);
     let index: std::collections::HashMap<NodeId, i64> = ids.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
     let el = |n: Option<NodeId>| n.and_then(|n| index.get(&n).copied()).unwrap_or(-1);
-    let (mut doc, first_load) = run(doc, ids, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: LATE, until: SETTLE_MS, walk: None });
+    let (mut doc, first_load) = run(doc, ids, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: LATE, until: SETTLE_MS, walk: None, poke: false });
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
     at_rest(&mut doc, LATE + first_load.time / 1000.0);
     let now = crate::style::elements(&doc);
@@ -1166,6 +1287,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     // What keeps running is judged at the end of the phone's walk, where there is one: seconds
     // after load, with the visitor having scrolled through.
     let mut walked: Option<Vec<ProblemOut>> = None;
+    let mut moved_by_scroll: Vec<i64> = Vec::new();
     let empty = if fixed {
         Some(viewports.iter().flat_map(|&[w, h]| {
             doc.set_viewport(Viewport::new(w, h, 1.0, ColorScheme::Light));
@@ -1182,8 +1304,23 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         viewports.iter().flat_map(|&[w, h]| {
             let (fresh, first) = fresh_document(html, base, &net, [w, h], false);
             let mut frames: Vec<(f64, bool)> = Vec::new();
-            let mut judge = |doc: &mut HtmlDocument, s: f64| { if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) } };
-            let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge) });
+            let at_phone = [w, h] == phone;
+            let mut states: Vec<HashMap<NodeId, (u16, String)>> = Vec::new();
+            let mut judge = |doc: &mut HtmlDocument, s: f64| {
+                if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) }
+                if at_phone { states.push(motion_state(doc)); }
+            };
+            let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge), poke: false });
+            if at_phone && moved_by_scroll.is_empty() {
+                let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
+                if let Some(start) = states.first() {
+                    let mut moved: Vec<i64> = start.iter()
+                        .filter(|(n, v)| states.iter().skip(1).any(|st| st.get(n).is_some_and(|x| x != *v)))
+                        .filter_map(|(n, _)| at.get(n).copied()).collect();
+                    moved.sort_unstable();
+                    moved_by_scroll = moved;
+                }
+            }
             if [w, h] == phone && walked.is_none() {
                 // The same markup parses to the same elements: indices carry over.
                 let at: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
@@ -1199,7 +1336,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         let (fresh, first) = fresh_document(html, base, &net, phone, true);
         // The same markup parses to the same elements: indices carry over.
         let index2: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
-        let (mut fresh, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0, until: SETTLE_MS, walk: None });
+        let (mut fresh, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: false });
         fresh.resolve(r.time / 1000.0);
         let mut out: Vec<MovingOut> = r.moving.iter().map(|(n, how)| MovingOut {
             el: n.and_then(|n| index2.get(&n).copied()).unwrap_or(-1),
@@ -1217,9 +1354,21 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         .filter(|p| walked.is_none() || !matches!(p.kind, "frame-loop" | "interval"))
         .map(|p| ProblemOut { kind: p.kind, message: p.message.clone(), el: el(p.node), count: p.count }).collect();
     problems.extend(walked.into_iter().flatten());
+    let mut moved: Vec<MovedOut> = moved_by_scroll.into_iter().map(|el| MovedOut { el, how: "scroll" }).collect();
+    let mut animated: Vec<i64> = first_load.animated.iter().filter_map(|n| index.get(n).copied()).collect();
+    animated.sort_unstable();
+    moved.extend(animated.into_iter().map(|el| MovedOut { el, how: "script" }));
+    // Input, on a document of its own: what one input changes must not change the others' page.
+    let responds = if first_load.inputs {
+        let (fresh, first) = fresh_document(html, base, &net, phone, false);
+        let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
+        let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: true });
+        reads.extend(r.reads);
+        r.responds.into_iter().filter_map(|(n, event, changed)| at.get(&n).map(|&el| RespondOut { el, event, changed })).collect()
+    } else { Vec::new() };
     let probe = Probe {
         problems,
-        off, on, reduced, empty, layouts: first_load.layouts, reads: reads.into_iter().collect(),
+        off, on, reduced, empty, layouts: first_load.layouts, reads: reads.into_iter().collect(), moved, responds,
     };
     (probe, first_load, cls)
 }
@@ -1408,7 +1557,7 @@ pub fn settle(frame: &crate::util::Frame) -> Result<Vec<u8>, String> {
         let ids = crate::style::elements(&doc);
         crate::style::settle_containers(&mut doc, &ids);
         if !scripted(&doc, &ids) { return DocOut { html: html.clone(), ..Default::default() }; }
-        let setup = Setup { base, net: net.clone(), viewport: [*w, *h], reduce: false, css_offset: 0.0, until: req.after, walk: None };
+        let setup = Setup { base, net: net.clone(), viewport: [*w, *h], reduce: false, css_offset: 0.0, until: req.after, walk: None, poke: false };
         let (doc, _) = run(doc, &ids, setup);
         // The doctype as written (Blitz keeps none in its tree), then the document.
         let start = html.trim_start_matches(['\u{feff}', ' ', '\t', '\n', '\r']);
@@ -1450,7 +1599,7 @@ mod tests {
         doc.set_prefers_reduced_motion(reduce);
         doc.resolve(0.0);
         let ids = elements(&doc);
-        run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce, css_offset: 0.0, until: SETTLE_MS, walk: None })
+        run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: false })
     }
 
     fn messages(r: &Run, kind: &str) -> Vec<String> {
@@ -1529,7 +1678,7 @@ mod tests {
         });
         doc.resolve(0.0);
         let ids = elements(&doc);
-        let (_, r) = run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None });
+        let (_, r) = run(doc, &ids, Setup { base: "https://x.dev/p/", net, viewport: [390, 844], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: false });
         assert_eq!(messages(&r, "request"), Vec::<String>::new());
         assert!(messages(&r, "unverified").iter().any(|m| m.contains("/gone.json")), "{:?}", r.problems);
     }

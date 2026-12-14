@@ -172,6 +172,68 @@
       if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) N.report("video", "", v[ID]);
     }
   };
+  // Input a visitor gives (section 14, the interaction register): the elements with a listener for
+  // it, and the event types listened for on the document or the window, where a handler serves the
+  // elements under it (delegation).
+  const INPUT = /^(click|input|change|pointerdown|pointerup|mousedown|mouseup|keydown|touchstart|pointermove|mousemove|toggle)$/;
+  const inputs = new Map();
+  const delegated = new Set();
+  lfm.inputs = () => inputs.size > 0 || delegated.size > 0 || document.querySelector("[onclick],[oninput],[onchange]") !== null;
+  // What to try, at most [limit]: each element with a listener, then for delegated listeners the
+  // controls a handler could serve (buttons, toggles, fields), each with the event to give it.
+  lfm.targets = (limit) => {
+    const out = [];
+    const seen = new Set();
+    const add = (id, type) => {
+      if (out.length < limit && !seen.has(id)) {
+        seen.add(id);
+        out.push(id + ":" + type);
+      }
+    };
+    for (const [id, type] of inputs) if (N.kind(id) === 1) add(id, type);
+    const field = (e) => /^(input|select|textarea)$/.test(e.localName);
+    for (const e of document.querySelectorAll("[onclick],[oninput],[onchange]")) add(e[ID], e.hasAttribute("onclick") ? "click" : "input");
+    if (delegated.size > 0)
+      for (const e of document.querySelectorAll("button,[role=button],[aria-controls],[aria-expanded],[tabindex],input,select,textarea,a[href^='#']"))
+        add(e[ID], field(e) ? (delegated.has("input") ? "input" : "change") : "click");
+    return out;
+  };
+  // The input a visitor gives an element: a click as a pointer gives it, a new value for a field, a
+  // key, a pointer moving over it.
+  lfm.poke = (id, type) => {
+    const e = wrap(id);
+    if (!e || !e.isConnected) return;
+    lfm.current = -1;
+    const at = () => {
+      const r = e.getBoundingClientRect();
+      return { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true };
+    };
+    if (/^(input|change)$/.test(type) && /^(input|select|textarea)$/.test(e.localName)) {
+      if (e.localName === "select") e.selectedIndex = (e.selectedIndex + 1) % Math.max(1, e.options.length);
+      else if (/^(checkbox|radio)$/i.test(e.type)) e.checked = !e.checked;
+      else if (/^(range|number)$/i.test(e.type)) {
+        const lo = e.min === "" ? 0 : Number(e.min);
+        const hi = e.max === "" ? lo + 100 : Number(e.max);
+        e.value = String(Number(e.value) === hi ? lo : hi);
+      } else e.value = e.value + "42";
+      dispatch(e, new Event("input", { bubbles: true }));
+      dispatch(e, new Event("change", { bubbles: true }));
+    } else if (type === "keydown") {
+      for (const key of ["Enter", "ArrowRight"]) dispatch(e, new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }));
+    } else if (/^(pointermove|mousemove)$/.test(type)) {
+      dispatch(e, new PointerEvent("pointermove", at()));
+      dispatch(e, new MouseEvent("mousemove", at()));
+    } else if (type === "toggle") {
+      e.open = !e.open;
+      dispatch(e, new Event("toggle"));
+    } else {
+      dispatch(e, new PointerEvent("pointerdown", at()));
+      dispatch(e, new MouseEvent("mousedown", at()));
+      dispatch(e, new PointerEvent("pointerup", at()));
+      dispatch(e, new MouseEvent("mouseup", at()));
+      e.click();
+    }
+  };
   // The scripts respond to scrolling or keep running (a frame loop, a video they play).
   lfm.reactive = () => lfm.observing.size > 0 || lfm.rafs.length > 0 || lfm.scrollListeners || playing.size > 0;
   // The walk scrolled the page: a scroll event when the position changed.
@@ -296,6 +358,10 @@
       if (l.some((x) => x.fn === fn && x.capture === capture)) return;
       l.push({ fn, capture, once, passive, script: lfm.current });
       if (/^(scroll|scrollend|wheel|touchmove|touchstart|pointermove)$/.test(type)) lfm.scrollListeners = true;
+      if (INPUT.test(type)) {
+        if (this[ID] !== undefined && this !== document && this !== document.body && this !== document.documentElement) inputs.set(this[ID], type);
+        else delegated.add(type);
+      }
       // A touch or wheel listener the browser must wait for before it scrolls: passive: false, or
       // no passive at all on an element (Chrome makes those on the window, the document and the
       // body passive by itself). One that never calls preventDefault holds scrolling up for
@@ -2045,6 +2111,7 @@
       const moves = e.__frames.some((f) => Object.keys(f).some((p) => motionProps.has(kebab(p))));
       if (moves && e.__timing.duration > 0) {
         N.report("touch", "", e.target[ID]);
+        N.report("animated", "", e.target[ID]);
         if (lfm.reduce) N.report("motion", "an animation started by script (element.animate)", e.target[ID]);
       }
       this.play();

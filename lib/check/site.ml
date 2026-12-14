@@ -90,6 +90,8 @@ type summary = {
       (** The page's language and its own copy, block by block: what copy.machine reads. *)
   lighthouse : Lighthouse.scores;  (** The four Lighthouse scores, and the metrics. *)
   printed : bool;  (** A printed document: one edition of a printable. *)
+  looks : (int64 * string * Diagnostic.location) list;
+      (** Each content section painted at the desktop, hashed: design.cross-page compares them. *)
 }
 
 (* Sentences for the site rules: the shared splitter's, white space squashed. *)
@@ -231,6 +233,7 @@ let summarize c =
     file = page.file;
     lighthouse = (if Ctx.paper c <> None then Lighthouse.none else Lighthouse.scores c);
     printed = Ctx.paper c <> None;
+    looks = (if Ctx.paper c <> None then [] else Design_machine.looks c);
     level = page.level;
     indexable = (not robots) && not (error_page page.file);
     title;
@@ -457,6 +460,29 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
         | _ -> ())
       (List.rev !order)
   end;
+  (* Sections that look the same on different pages: each pair once, at the later page. *)
+  let seen = ref [] in
+  List.iter
+    (fun s ->
+      List.iter
+        (fun (h, heading, at) ->
+          (match
+             List.find_opt (fun (s', h', _) -> s'.name <> s.name && Pixels.distance h h' <= 6) !seen
+           with
+          | Some (first, _, heading') ->
+              add
+                (report s Design_machine.cross_page at
+                   (Printf.sprintf "The section %s looks the same as %s on %s."
+                      (if heading = "" then "here" else Text.quote heading)
+                      (if heading' = "" then "a section" else Text.quote heading')
+                      first.name)
+                   ~fix:
+                     "Give this page the section its subject needs, or make the shared one a \
+                      component in _shared/.")
+          | None -> ());
+          seen := (s, h, heading) :: !seen)
+        s.looks)
+    summaries;
   List.rev !out
 
 (* ── Tests ── *)

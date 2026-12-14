@@ -1125,7 +1125,7 @@ fn lay_out(docs: &[&BaseDocument], sections: &[NodeId], whole: &HashSet<NodeId>,
     // referenced in a section, at the end of the last.
     let section_of = |y: f64| real_spans.iter().position(|&(t, b)| t <= y + 0.5 && y < b);
     let mut anchored: Vec<Option<(usize, f64)>> = vec![None; notes.len() + figs.len()];
-    let mut put = |slot: usize, y: f64, anchored: &mut Vec<Option<(usize, f64)>>| {
+    let put = |slot: usize, y: f64, anchored: &mut Vec<Option<(usize, f64)>>| {
         if anchored[slot].is_some_and(|(s, at)| (s, at) <= (section_of(y).unwrap_or(usize::MAX), y)) { return; }
         if let Some(s) = section_of(y) { anchored[slot] = Some((s, y)); }
     };

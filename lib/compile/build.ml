@@ -199,6 +199,15 @@ let concepts_of (briefs : Brief.page list) =
               imagery = s.imagery;
               use = s.use;
               avoid = s.avoid;
+              spine =
+                List.map
+                  (fun (p : Lfm_concept.Concept_check.plan) ->
+                    {
+                      Lfm_check.Page.media = p.media;
+                      moment = p.moment;
+                      interaction = p.interaction;
+                    })
+                  s.spine;
             }
       | _ -> ())
     briefs;
@@ -564,8 +573,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         let f = r.page.file in
         let s = settings f in
         Lfm_check.Page.v ?at:r.at ~level:s.level ?url:(urls f) ~budget:s.budget ~offers:s.offers
-          ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped ~file:f ~bytes:r.page.bytes
-          r.browser)
+          ~intensity:s.intensity ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped ~file:f
+          ~bytes:r.page.bytes r.browser)
       (List.map
          (fun ((p : Discover.page), tree, bytes) ->
            let f = template p in
