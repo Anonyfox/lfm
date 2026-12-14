@@ -132,6 +132,17 @@ resolved statically: every `.` becomes the expression it stands for.
 | `{{if .x}}` where some items a loop walks lack `x` | `{% if (x is defined) and x %}` |
 | a value that is a boolean in every item | `{{ "true" if x else "false" }}`, as Go printed it |
 | `.data.commerce.offers` | `page.offers` |
+| `or a b` / `and a b` where a value is wanted | `a if a else b` / `b if a else a`, what Go returns; in conditions as they are |
+| `$p := …` set to the item at the end of a round (`{{$p = $w}}`), read in the next | `init if pos == 0 else list[pos - 1]…`; after the loop, the last item's value |
+| `printf "%02d"` | `("0" ~ x)[-2:] if (("" ~ x) \| length < 2) else x` |
+| `{{if c}}<span>{{else}}<a>{{end}}…{{if c}}</span>{{else}}</a>{{end}}` (else or not) | one block, what lies between written into each branch |
+| `{{range xs}}{{if and (eq .k X) …}}attr{{end}}{{end}}` inside a tag | `{% if xs \| selectattr("k", "eq", X) … \| length > 0 %}`, the first match for the item |
+| `{{$x := .}}` (the item, the page, the edition) | the same expression, no copy |
+| `{{with .data}}` | the body reads the page |
+| a field some items, rows (by a computed key) or pages lack | conditions ask `is defined` at each level; reads are `x if x is defined else ""`; a value null everywhere prints nothing |
+| a component input the calling page lacks | that page has the partial written in |
+| an offer's own fields (`displayPrice`, `summary`) | `offerDetails.<offer>.<field>`, read there |
+| a missing `urls` key | `none` (false in a condition), as Go read it |
 | `{{define "p"}}` | a component |
 | `{{/* c */}}` | `{# c #}`; text that Jinja would read (`{%`, `{#`) is wrapped in `{% raw %}` |
 | `{{style "a.css"}}`, `{{script "a.js"}}` | `@import "./a.css";` in `page.css`, `import "./a.js";` in `page.js` (a component's in its own files), in order |
@@ -256,6 +267,18 @@ Built as planned: `lib/migrate/{gotmpl,translate,config,footer,deliverables,plan
 | time | plan and proof about 7 s, write 8 s | plan and proof about 16 s with every deliverable |
 
 Old page folders keep only the author's files (notes, QA, brand sources); `.git` is never listed.
+
+**More production projects** (2026-12-14, on the owner's request): anonyfox.com (on disk), and from
+the FoxGrokBots backups the mice site (`mice/site-lfm`) and cosmolytic-studio (`lfm/`), fetched as
+sparse clones of those folders only.
+
+| | anonyfox.com | mice | cosmolytic-studio |
+| --- | --- | --- | --- |
+| shape | 135 pages with hub pages (`/blog/` and `/blog/x/`), `_`-prefixed Go folders, test fixtures and `.build` copies of pages | 107 pages; a page-less `lfm.json` of defaults; partials and `foot` made by its own `tools/lfm-site.py sync`, not in the backup | 25 pages on three hosts (stars, sterne, sterren), one folder |
+| what the tool learned | hubs to `<group>/index/`; the site's URL style and links in it; skip hidden, build and fixture folders; templates from `partials/` only; `and`/`or` as values; previous-item variables; `%02d`; conditional elements; `with .data`; computed-key lookups and their guards (an lfm checker gap, fixed) | page-less config removed; partials found by name; inputs a page lacks; fields some items lack; missing urls | hosts listed per folder; `offerDetails`; find-in-list in a tag; aliases; acronym fields (`ID`, `IsoDate`); null-only fields; `webcal:` and `sms:` links (an lfm gap, fixed) |
+| agent's part | the `/_kit/` URL, a style loop, a close outside its `with` (three commits) | run its sync; 4 spots: two hand-built JSON scripts, a loop in an attribute, a list split by an image | `git mv` by host; its checkout links are `{{…PLINK}}` placeholders its own tooling fills |
+| result | written; all 135 pages compile, 133 compared and identical; 82 errors left, all the new rules on the content (design, copy, intensity, two CSS urls, one literal external link) | every page builds in the proof (the backup has no old output to compare) | each host's site builds but for the placeholders |
+
 
 **Codex trial** (gpt-6.3-astra, unsupervised, a copy of the shop, a three-line brief): it ran the
 plan, deleted the stale `qa/` copies, rewrote the index page's Go spots, wrote the migration and

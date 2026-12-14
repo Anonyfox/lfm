@@ -37,12 +37,19 @@ It writes nothing. Read the whole report:
 ## 3. Fix what the plan names, in the Go sources
 
 Every `migrate.*` error stops the write. Fix it in the Go project (the old templates and
-`lfm.json`), commit, and run `lfm migrate` again until none remains. The fixes:
+`lfm.json`), commit, and run `lfm migrate` again until none remains.
+
+First, if the project has its own scripts that fed Go lfm (a sync that copies shared partials into
+pages, one that fills `{{PLACEHOLDER}}` checkout links, an image build), run them once and commit
+what they write: lfm migrate reads the files as Go lfm last saw them. A partial that is "neither a
+partial nor defined", or a checkout that is not an https URL, is usually such a script's output.
+
+The fixes:
 
 | Rule | What it means | Do |
 | --- | --- | --- |
 | `migrate.nested` | a Go project inside another, usually a copy under `qa/` | delete the copy |
-| `migrate.duplicate` | two projects claim one URL, or projects on several hosts | delete the stale one, or correct its `url`; migrate one host at a time |
+| `migrate.duplicate` | two projects claim one URL, or projects on several hosts | delete the stale one, or correct its `url`; for several hosts, `git mv` each host's projects (the message lists them) into a folder of its own and migrate each folder |
 | `migrate.collision` | the folder a page's URL names exists and is not that page | move that folder away |
 | `migrate.config` | a config value with no place in the new format | change it as the message says |
 | `migrate.template` | a Go construct lfm's templates cannot say | rewrite that spot, see below |
@@ -56,6 +63,11 @@ Every `migrate.*` error stops the write. Fix it in the Go project (the old templ
   ranges over `slice .data.x 0 5` and `slice .data.x 5`, with the element between them.
 - **A variable changed inside a loop and read after it**: compute the value before the loop, or
   store it in the data.
+- **JSON written by hand inside `<script>`** (`[{{range}}{"a":"{{.a}}"}{{end}}]`): print the data
+  itself, `<script type="application/json">{{.data.x}}</script>`, with the data shaped as the
+  script reads it; lfm writes a value in a script as JSON.
+- **An element opened in a block and closed after it** (`{{with .x}}<div>…{{end}}</div>`): move
+  the close, and what lies between, inside the block (`$` reads the page there).
 
 A `migrate.render` difference can come from an old `output/` built from an older template. If the
 Go template is right and the output is not, delete that page's `output/` (git keeps it): the page is
