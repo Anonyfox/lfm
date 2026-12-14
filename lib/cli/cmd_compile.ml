@@ -196,7 +196,11 @@ let run ~json (p : Args.parsed) =
                    (fun (label, pages) -> Printf.sprintf " · %s %s" label (plural pages "page"))
                    editions))
           (match public with Some a -> " · free at " ^ a | None -> "")
-          (match folder with Some f -> " · " ^ Render.relative f ^ "/" | None -> ""))
+          (match folder with
+          | Some f when s.published = [] ->
+              " · goes to " ^ Render.relative f ^ "/ once the compile is clean"
+          | Some f -> " · " ^ Render.relative f ^ "/"
+          | None -> ""))
       s.deliverables
   in
   let body = lines (lighthouse @ made @ held @ unhooked @ shown_notes) in

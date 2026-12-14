@@ -446,7 +446,7 @@ let%fixture rules_in lang text =
 
 let%test
     "every rule reports its examples and stays quiet on their quiet texts, in each language they \
-     name" =
+     name [budget 150ms: every rule's examples in eight languages]" =
   List.for_all
     (fun (r : Copy_data.rule) ->
       List.for_all

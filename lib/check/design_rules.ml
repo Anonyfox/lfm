@@ -271,7 +271,7 @@ let%test "motion, arrows, chrome and mono" =
        )
        "design.mono"
 
-let%test "proof furniture, stock hosts, sections and the kit" =
+let%test "proof furniture, stock hosts, sections and the kit [budget 150ms: nine pages styled]" =
   says "<p>Trusted by 2,000+ teams</p>" "design.proof" "Generic proof claim"
   && says "<p>Join over 10,000 founders today</p>" "design.proof" "Generic proof claim"
   && says "<img src=\"https://i.pravatar.cc/80\" alt=a>" "design.proof" "pravatar.cc"

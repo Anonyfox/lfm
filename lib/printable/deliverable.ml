@@ -431,7 +431,9 @@ let%fixture found ?space ?look ?copy ?config ?css ?files src =
 
 let%fixture photo () = In_channel.with_open_bin "testdata/photo-64x48.png" In_channel.input_all
 
-let%test "a plain page has no findings, and each edition is laid out at its paper" =
+let%test
+    "a plain page has no findings, and each edition is laid out at its paper [budget 150ms: two \
+     editions laid out]" =
   let t =
     make_with ~config:{|{"deliverables":{"printable":{"papers":["a4","letter"]}}}|}
       "<section><h1>Plan</h1><p>Write here.</p></section><section><p>Two</p></section>"
@@ -502,7 +504,9 @@ let%test
   List.mem "copy.tells" rules && List.mem "copy.placeholder" rules && List.mem "copy.banned" rules
   && not (List.exists (String.starts_with ~prefix:"printable.") rules)
 
-let%test "a printable's pages name no AI and hedge nothing; a planner about AI may name it" =
+let%test
+    "a printable's pages name no AI and hedge nothing; a planner about AI may name it [budget \
+     150ms: two printables laid out]" =
   let meta src = List.filter (fun m -> String.starts_with ~prefix:"deliver.meta" m) (found src) in
   List.length
     (meta
@@ -511,7 +515,9 @@ let%test "a printable's pages name no AI and hedge nothing; a planner about AI m
   = 2
   && meta "<section><h1>Plan</h1><p>Write the week's three tasks here.</p></section>" = []
 
-let%test "in a printable as on a page, data-reason excuses copy but never a leak" =
+let%test
+    "in a printable as on a page, data-reason excuses copy but never a leak [budget 150ms: two \
+     printables laid out]" =
   found
     {|<section><p data-reason="R2: the buyer's words">Unlock your full potential.</p></section>|}
   = []
@@ -521,7 +527,7 @@ let%test "in a printable as on a page, data-reason excuses copy but never a leak
 
 let%test
     "multi-column layout is reported once, where it is used, with nothing judged inside; a grid of \
-     two columns is quiet" =
+     two columns is quiet [budget 150ms: two printables laid out]" =
   let long =
     String.concat "" (List.init 60 (fun k -> Printf.sprintf "<p>Rule %d of the kitchen.</p>" k))
   in
@@ -582,7 +588,7 @@ let%test
 
 let%test
     "a word broken without a hyphen in a narrow column is found; one with room, or hyphenated, is \
-     not" =
+     not [budget 150ms: three printables laid out]" =
   let cell w =
     Printf.sprintf
       {|<section><p style="width:%s;font-size:12pt;overflow-wrap:anywhere">Schädlingsbekämpfer rufen</p></section>|}
@@ -677,7 +683,9 @@ let%test
        (List.mem "design.gradient-text"
           (rules {|<section><h1 data-reason="R3: the brand's wordmark">Meal Planner</h1></section>|}))
 
-let%test "a printable whose plan names pictures holds one at least 20 mm across; none: holds none" =
+let%test
+    "a printable whose plan names pictures holds one at least 20 mm across; none: holds none \
+     [budget 200ms: two printables laid out with pictures]" =
   let look art = { Build.families = []; colors = []; art = Some art } in
   let art src =
     List.filter (String.starts_with ~prefix:"printable.art") (found ~look:(look Build.Drawn) src)

@@ -195,9 +195,25 @@ let missing ~stdin_alone (site : F.site) =
              (if n > 1 then "them" else "it"));
       ]
 
+(* An lfm page's page.html is its template: braces unrendered, styles and scripts not bundled. *)
+let template input =
+  if
+    Filename.basename input = "page.html"
+    && Sys.file_exists (Filename.concat (Filename.dirname input) "lfm.json")
+  then
+    [
+      Printf.sprintf
+        "%s is the page's template, not what ships: run lfm compile, then point lfm tools at %s."
+        input
+        (match Filename.dirname input with
+        | "." -> "output/index.html"
+        | dir -> Filename.concat dir "output/index.html");
+    ]
+  else []
+
 let pages ?origin ?base input =
   let with_missing ~stdin_alone = function
-    | Ok (s, notes) -> Ok (s, notes @ missing ~stdin_alone s)
+    | Ok (s, notes) -> Ok (s, template input @ notes @ missing ~stdin_alone s)
     | Error e -> Error e
   in
   with_missing ~stdin_alone:(input = "-" && base = None)
@@ -321,3 +337,16 @@ let%test "wrong inputs say what to give instead" =
       let f = Filename.concat dir "notes.md" in
       Out_channel.with_open_bin f (fun oc -> output_string oc "# Notes");
       says f "is not an HTML page")
+
+let%test "a page's template is named as one, with where its built page is" =
+  let dir = Filename.temp_dir "lfm-input" "" in
+  let f = Filename.concat dir "page.html" in
+  Out_channel.with_open_bin (Filename.concat dir "lfm.json") (fun oc -> output_string oc "{}");
+  Out_channel.with_open_bin f (fun oc -> output_string oc "<p>x");
+  let ok =
+    match template f with
+    | [ n ] -> Text.contains n "the page's template" && Text.contains n "output/index.html"
+    | _ -> false
+  in
+  Fs.rm_rf dir;
+  ok && template "elsewhere/index.html" = []

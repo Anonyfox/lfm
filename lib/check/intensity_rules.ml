@@ -140,9 +140,11 @@ let check_page c =
                | Balanced -> "every section brings two registers beyond text"
                | Restrained -> "lean"))
             ~fix:
-              "Build what the concept plans for this section (media, a moment, something that \
-               responds), or lower the page's intensity in lfm.json for a reason the concept \
-               cites."
+              "Build what the concept plans for this section: media that shows the subject, a \
+               moment that moves on load or as the visitor scrolls, something that changes the \
+               section when used (a selector, a toggle, a calculator; a link that only leads \
+               elsewhere does not count). Or lower the page's intensity in lfm.json for a reason \
+               the concept cites."
       in
       (match level with
       | Restrained -> Array.iteri (fun k _ -> report_section k []) regs
@@ -167,23 +169,27 @@ let check_page c =
                      (if r.interactions = [] then Some "interaction" else None);
                      (if rest < 3 then
                         Some
-                          (Printf.sprintf "three of typography, composition, colour, detail (%d)"
-                             rest)
+                          (Printf.sprintf
+                             "three of typography, composition, colour, detail (it has %d)" rest)
                       else None);
                    ]))
             regs);
       (* The page's counts. *)
       let moments = List.concat_map (fun r -> r.moments) (Array.to_list regs) in
       let interactions = List.concat_map (fun r -> r.interactions) (Array.to_list regs) in
+      (* The first run of [n] sections in a row with one layout, named by their headings. *)
       let run_of n =
-        let longest = ref 1 and cur = ref 1 in
-        for k = 1 to count - 1 do
-          if same_shape regs.(k) regs.(k - 1) then (
-            incr cur;
-            longest := max !longest !cur)
-          else cur := 1
-        done;
-        !longest >= n
+        let rec go k cur =
+          if k >= count then None
+          else
+            let cur = if k > 0 && same_shape regs.(k) regs.(k - 1) then cur + 1 else 1 in
+            if cur >= n then
+              Some
+                (String.concat ", "
+                   (List.init n (fun j -> heading secs.list.(k - n + 1 + j) (k - n + 1 + j))))
+            else go (k + 1) cur
+        in
+        go 0 0
       in
       let page_issue what =
         Ctx.report c page_rule
@@ -210,8 +216,13 @@ let check_page c =
           if m < 2 || m > 4 then
             page_issue (Printf.sprintf "runs %d moments of motion; 2 to 4 are asked" m);
           if interactions = [] then page_issue "has nothing beyond a form that responds to input";
-          if run_of 3 then page_issue "has three sections in a row with one layout"
-      | Immersive -> if run_of 2 then page_issue "has two sections in a row with one layout");
+          Option.iter
+            (fun names -> page_issue ("lays out three sections in a row alike: " ^ names))
+            (run_of 3)
+      | Immersive ->
+          Option.iter
+            (fun names -> page_issue ("lays out two sections in a row alike: " ^ names))
+            (run_of 2));
       (* The first screen. *)
       (* Restrained has no floor: a lean page of text is restrained too. *)
       let need, moves =

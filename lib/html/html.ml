@@ -297,6 +297,8 @@ let text nodes =
   let b = Buffer.create 64 in
   let rec go = function
     | Text t -> Buffer.add_string b (unescape t)
+    (* A line break reads as one, as innerText has it: "Year<br>Planner" is two words. *)
+    | Element { name = "br"; _ } -> Buffer.add_char b '\n'
     | Element { children; _ } | Origin (_, children) -> List.iter go children
     | Raw _ | Comment _ | Doctype _ -> ()
   in
