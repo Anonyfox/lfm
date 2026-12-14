@@ -182,3 +182,41 @@ Four parallel streams in their own worktrees, merged into `ocaml-rewrite` in thi
 4. Intensity (section 6).
 Then design.machine's features, training and rule on the corpus, design.cross-page, the copy.machine
 refit, the severity sweep, Codex trials at each level, and the record below.
+
+## 9. Built
+
+### Images and every surface (2026-12-14)
+
+- **Provenance**: `Lfm_native.Provenance`, OCaml over the bytes the probe's file holds, walking
+  segment and chunk headers and seeking past image data (a 2 MB IDAT is never read): JPEG APP1
+  (EXIF, XMP, extended XMP) and APP11 (JUMBF split over segments), PNG `tEXt`/`zTXt`/`iTXt`/`caBX`/
+  `eXIf`, WebP `XMP `/`EXIF`/`C2PA`. `Lfm_native.Image.probe` answers it in `info.provenance`;
+  `.lfm/index` keeps it (format 3), so a warm compile reads nothing again. A capture's digital
+  source type says `Photo`; GIF, SVG and AVIF (which lfm does not read) are `Unknown`. A fuzz
+  property stitches containers from real pieces, cuts and flips them (600 inputs in `dune test`).
+  It is kept in OCaml, not in the Rust probe: the same walk serves compile (files), `lfm check` on a
+  folder (files), fetched pages and inlined images (bytes), and the printable's files, with one
+  fuzz target, and the native archive's key does not move.
+- **Through compile**: encoding drops metadata, so the media stage keeps each source's provenance
+  under every address its variants ship at, files and `data:` URLs alike; `Page.made` answers it
+  by URL. `Lfm_check.Imagery` is the set of shown images concept.fidelity always counted, now shared.
+- **The plan**: `| Image | Job | Art direction | Kind | Source |`; `Lfm_base.Image_kind`; a row
+  without a kind of the five, or the old four columns, is `concept.format`. The design skill says so.
+- **`images.generated`** (error, `Both`, never exempted): a generated image where the concept has no
+  `generated` row, or whose matched row says `photo` (a row matches when every significant word of
+  its Image cell names the image: file name, alt text, title, caption), or whose alt text or caption
+  names a person, the product or a place. The words are `lib/lang/data/depicts/{people,places,
+  product}.txt`, all 8 languages at once with words of one language that are ordinary in another
+  left out, plus the page's offer names. On printables the plan's `Art:` line stands for the table.
+- **Every surface**: `Lfm_deliver.Prose.check` is the one entry to the copy rules for deliverables:
+  shop listings (every language, as before, now the book's with the project's `copyAllow` too), a
+  download page's `name` and a freebie's `description` from config, and what a kind hands in
+  `Goods.prose` (the workbook's guide sheet lines, which the spreadsheet no longer checks itself).
+  `Product.v` runs it, so no kind wires the copy engine. Deck and document start guides hold only
+  lfm's fixed wording and the decks' titles (held by their wording tests). Design rules already ran
+  on printables (`Both`); the download page is lfm's own design, so a test holds it, sold and free,
+  to the design rules: it set everything in one system sans, which `design.type` names, and now sets
+  its headings in a system serif.
+- **`office.theme`** (warning, `Lfm_office.Office_rules`): accent, ink or muted from the Office
+  2007–2010, 2013–2022 or 2023+ palettes; faces only Calibri/Cambria (Light), only Aptos, or only
+  Arial and Times New Roman. Read from the resolved theme both kinds write, at the Look's line.
