@@ -54,4 +54,14 @@ let variant =
        a component of its own (footer, footer_2, ...), and the finding names the pages that call \
        each. Pick the right version, make the others call it, and remove the rest."
 
-let rules = [ nested; duplicate; collision; config; template; render; variant ]
+let deliverable =
+  Rule.define "migrate.deliverable" ~severity:Severity.Warning
+    "A migrated deliverable keeps every decision Go's files held."
+    ~help:
+      "Warns when a deliverable's Go files held something its new format has no place for, or \
+       where Go and the new lfm sell it differently: a printable's concept (its Buyer, Promise and \
+       Contents belong in the page's concept.md now), a listing Go used for shops beside the page, \
+       a book's concept in Go's sections. lfm migrate moves what has one right answer and names \
+       the rest. Make the decision the message names, then compile."
+
+let rules = [ nested; duplicate; collision; config; template; render; variant; deliverable ]

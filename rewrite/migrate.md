@@ -150,6 +150,31 @@ resolved statically: every `.` becomes the expression it stands for.
 - **Kept and listed, never touched**: everything else (scripts, QA folders, deploy files, docs). The
   report names them; the skill says what lfm now does of what such scripts did.
 
+### 4.6 Deliverables
+
+`Deliverables.page` (built 2026-12-14): each deliverable still in Go's format, as writes, removals and
+config fields, from the page folder alone.
+
+| Go | New |
+| --- | --- |
+| printable `printable.html.tmpl` (no partials: Go parsed the one file) | `printable.html` by the translator, every define in place; `.Shop` → `printable.seller`; `{{len .Parts}}` → `<span class="part-count">`; a known text's byte `slice` → character offsets; a generator's Go fields snake_cased, the data's JSON keys as written |
+| `data-role` (cover, guide, contents, puzzle, key, cut, certificate, extra) | `cut` → `data-cut`, the rest dropped (they named pages for Go's checks only); a role an action writes: `migrate.template` |
+| printable `concept.md`: Editions | `papers` (Sizes) and `variants` (each axis, its key snake_cased) in config; its title → `name` when it is not the page's |
+| its Look (Body, Headings, Accent) | prepended to `printable.css` as Go's base set them: the faces on `body` and headings, and the variables the printable reads (`--accent`, `--page-width` as `--paper-width`, …) |
+| its Buyer, Promise, Contents, Look notes | removed with the file; `migrate.deliverable`: plan the product in the page concept's Deliverables |
+| `.Parts` otherwise, `.Promise` | `migrate.template` |
+| document, deck `papers: ["a4"]` | `papers: {"<lang>": ["a4"]}` for every language folder |
+| deck rules of dashes Go read as slide breaks (`- - -`, `----` after a blank line) | `---`; a Look's `Paragraphs:`, `Line height:`, `Ornament:` dropped (a deck never used them) |
+| a folder Go passed over in a document or deck | `migrate.deliverable`: the new lfm reads it as a language |
+| every `listing.md`'s `Statement:` | dropped: shops ask in their own forms |
+| a listing beside `sell: page` (Go sold on the page and in shops) | `migrate.deliverable`: one way each now; a bundle can be doubled as `bundle-shops` |
+| book `listing.md` (Prices, Keywords, Categories, …) | the shop format: Title from the heading, the ebook's first price |
+| book `kind`, `formats`, `paper`, `isbn`; no `sell` | removed; `sell: page` written (the new default is shops) |
+| book cover from the Imagery row, `fonts/` | `images/cover.<ext>`; `fonts/` removed |
+| book concept in Go's sections | `migrate.deliverable`: rewritten by the agent (Book, Change, Spark, Canon, Arc, Voice sample, the eight-column Chapters, ledger) |
+
+Spreadsheets, `workbook.json`, document sources and bundles read as they are.
+
 ## 5. Proof
 
 - The new project is compiled in memory by the new lfm, exactly as `lfm compile` would.
@@ -181,7 +206,7 @@ graph, image resizing, gates); commit.
 ## 8. Rules
 
 `migrate.nested`, `migrate.duplicate`, `migrate.collision`, `migrate.config`, `migrate.template`,
-`migrate.render` (errors); `migrate.variant` (warning). Old config keys in an `lfm.json`:
+`migrate.render` (errors); `migrate.variant`, `migrate.deliverable` (warnings). Old config keys in an `lfm.json`:
 `config.retired` (error) with where each went.
 
 ## 9. Order of work
