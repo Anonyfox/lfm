@@ -267,8 +267,8 @@ refit, the severity sweep, Codex trials at each level, and the record below.
     as a script animation.
   - *What responds*: on a document of its own, each element with a click, input, change,
     pointer or key listener (or, for listeners on the document, each control a handler could
-    serve), at most 48, is given one input. What changes by itself in the same second (a
-    carousel's timer) is measured first and never counted; colours never count, so a hover
+    serve), at most 24, is given one input. What changes by itself over six seconds (a
+    carousel's timer) is watched first and never counted; colours never count, so a hover
     tint is no interaction.
 - **`Lfm_check.Shape`** measures each section's registers from the style model and those two
   lists: media share (union of boxes 96 px or more, at the lower of phone and desktop), moments,

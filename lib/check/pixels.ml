@@ -50,8 +50,10 @@ type colour = {
 
 let colour t =
   let n = ref 0 in
-  for y = 0 to t.height - 1 do
-    for x = 0 to t.width - 1 do
+  for y' = 0 to (t.height - 1) / 2 do
+    let y = 2 * y' in
+    for x' = 0 to (t.width - 1) / 2 do
+      let x = 2 * x' in
       if not (skipped t x y) then incr n
     done
   done;
@@ -69,9 +71,11 @@ let colour t =
   else begin
     let bins = Array.make 12 0 and sat = ref 0 and vb = ref 0 and ssum = ref 0. and dark = ref 0 in
     let lights = Array.make 256 0 in
-    let counts = Hashtbl.create 256 in
-    for y = 0 to t.height - 1 do
-      for x = 0 to t.width - 1 do
+    let counts = Array.make 4096 0 in
+    for y' = 0 to (t.height - 1) / 2 do
+      let y = 2 * y' in
+      for x' = 0 to (t.width - 1) / 2 do
+        let x = 2 * x' in
         if not (skipped t x y) then begin
           let r = get t x y 0 and g = get t x y 1 and b = get t x y 2 in
           let h, s, v = hsv r g b in
@@ -86,7 +90,7 @@ let colour t =
           lights.(min 255 (int_of_float (l *. 255.))) <-
             lights.(min 255 (int_of_float (l *. 255.))) + 1;
           let key = ((r lsr 4) lsl 8) lor ((g lsr 4) lsl 4) lor (b lsr 4) in
-          Hashtbl.replace counts key (1 + Option.value ~default:0 (Hashtbl.find_opt counts key))
+          counts.(key) <- counts.(key) + 1
         end
       done
     done;
@@ -111,7 +115,7 @@ let colour t =
       float !k /. 255.
     in
     let palette =
-      Hashtbl.fold (fun _ c m -> if float c >= 0.005 *. fn then m + 1 else m) counts 0
+      Array.fold_left (fun m c -> if float c >= 0.005 *. fn then m + 1 else m) 0 counts
     in
     {
       saturated = float !sat /. fn;
@@ -132,7 +136,9 @@ type surface = {
   empty_rows : float;  (** Share of rows with no ink: one colour edge to edge. *)
 }
 
-(* Blocks of [b] pixels: each block's corner means, its mean, and how far its pixels stray from a
+(* Every second pixel each way is counted: a share needs no more, and a page is many pixels.
+
+   Blocks of [b] pixels: each block's corner means, its mean, and how far its pixels stray from a
    bilinear blend of the corners. A flat block strays little and its corners agree; a ramp strays
    little and its corners differ; a blob is a ramp of saturated colour. *)
 let surface ?(b = 8) t ~ground =
@@ -164,8 +170,10 @@ let surface ?(b = 8) t ~ground =
           let corner cx cy k = mean (x0 + (cx * (b - q))) (y0 + (cy * (b - q))) q q k in
           let c = Array.init 4 (fun n -> Array.init 3 (corner (n land 1) (n lsr 1))) in
           let stray = ref 0. in
-          for y = 0 to b - 1 do
-            for x = 0 to b - 1 do
+          for y' = 0 to (b - 1) / 2 do
+            let y = 2 * y' in
+            for x' = 0 to (b - 1) / 2 do
+              let x = 2 * x' in
               let fx = float x /. float (b - 1) and fy = float y /. float (b - 1) in
               for k = 0 to 2 do
                 let blend =
@@ -178,7 +186,7 @@ let surface ?(b = 8) t ~ground =
               done
             done
           done;
-          let stray = !stray /. float (b * b * 3) in
+          let stray = !stray /. float (b / 2 * (b / 2) * 3) in
           let spread =
             let d a b =
               Float.abs (a.(0) -. b.(0)) +. Float.abs (a.(1) -. b.(1)) +. Float.abs (a.(2) -. b.(2))

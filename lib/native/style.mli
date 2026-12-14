@@ -216,7 +216,7 @@ type script = {
       (** What moves on its own at the phone or the desktop, in element order: section 14. *)
   responds : response list;
       (** Each element that listens for input (or, for listeners on the document, each control a
-          handler could serve), given one input on a document of its own, at most 48. *)
+          handler could serve), given one input on a document of its own, at most 24. *)
 }
 
 val script : doc -> script option

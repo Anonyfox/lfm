@@ -974,7 +974,9 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
 }
 
 /// The most elements given input in one run.
-const POKES: usize = 48;
+const POKES: usize = 24;
+/// How long what changes by itself is watched before any input, in virtual milliseconds.
+const IDLE_MS: f64 = 6000.0;
 /// How long the clock runs after each input, in virtual milliseconds: what it starts settles.
 const AFTER_INPUT_MS: f64 = 1000.0;
 
@@ -1012,8 +1014,9 @@ fn respond(host: &Shared, ctx: &Context, failed: &std::cell::Cell<bool>, stop: &
     // Each as "id:event".
     let targets: Vec<(f64, String)> = ctx.with(|ctx| lfm(&ctx, "targets").and_then(|f| f.call::<_, Vec<String>>((POKES as f64,))).unwrap_or_default())
         .into_iter().filter_map(|t| t.split_once(':').and_then(|(n, e)| Some((n.parse().ok()?, e.to_string())))).collect();
-    let settle = |host: &Shared| {
-        let until = host.borrow().time + AFTER_INPUT_MS;
+    if targets.is_empty() { return; }
+    let settle = |host: &Shared, ms: f64| {
+        let until = host.borrow().time + ms;
         for _ in 0..TASKS {
             let next = ctx.with(|ctx| lfm(&ctx, "next").and_then(|f| f.call::<_, f64>((until,))).unwrap_or(-1.0));
             drain(ctx, failed);
@@ -1027,16 +1030,18 @@ fn respond(host: &Shared, ctx: &Context, failed: &std::cell::Cell<bool>, stop: &
         x.dirty = true;
         x.flush();
     };
+    // What changes by itself (a carousel's timer, a ticking clock), watched once for longer than any
+    // input is given time: never counted as a response.
+    let start = state(host.borrow().doc());
+    settle(host, IDLE_MS);
+    if stop(ctx) { return; }
+    let mut before = state(host.borrow().doc());
+    let moving = differ(&start, &before);
     for (n, event) in targets {
-        let before = state(host.borrow().doc());
-        settle(host);
-        if stop(ctx) { return; }
-        let idle = state(host.borrow().doc());
-        let moving = differ(&before, &idle);
         ctx.with(|ctx| { if let Ok(f) = lfm(&ctx, "poke") && f.call::<_, ()>((n, event.clone())).is_err() { let _ = ctx.catch(); } });
         drain(ctx, failed);
         if stop(ctx) { return; }
-        settle(host);
+        settle(host, AFTER_INPUT_MS);
         if stop(ctx) { return; }
         let x = host.borrow();
         let after = state(x.doc());
@@ -1045,9 +1050,10 @@ fn respond(host: &Shared, ctx: &Context, failed: &std::cell::Cell<bool>, stop: &
         let mut own: HashSet<NodeId> = HashSet::new();
         let mut up = Some(target);
         while let Some(u) = up { own.insert(u); up = x.doc().get_node(u).and_then(|k| k.parent); }
-        let changed = differ(&idle, &after).into_iter().filter(|c| !moving.contains(c) && !own.contains(c)).count() as u32;
+        let changed = differ(&before, &after).into_iter().filter(|c| !moving.contains(c) && !own.contains(c)).count() as u32;
         drop(x);
         host.borrow_mut().run.responds.push((target, event, changed));
+        before = after;
     }
 }
 
