@@ -106,6 +106,8 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+# Function names kept, so a sampling profiler (macOS `sample`, perf) names the hot code.
+strip = false
 
 [patch.crates-io]
 blitz-dom = { path = "vendor/blitz-dom" }

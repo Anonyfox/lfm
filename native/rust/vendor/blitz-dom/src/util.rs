@@ -197,6 +197,36 @@ pub(crate) fn parse_svg(
         &std::collections::HashMap<String, crate::node::ImageData>,
     )>,
 ) -> Result<crate::node::SvgImageData, usvg::Error> {
+    // lfm: a source that loads no image parses to the same tree every time (its paint and colour are
+    // serialised into it, the fonts are the process's), so it is parsed once per process: every
+    // layout rebuild re-serialises an inline <svg>, and every document of a site repeats its icons.
+    // Kept up to 64 MB of sources, then started over.
+    type Parsed = std::collections::HashMap<Vec<u8>, crate::node::SvgImageData>;
+    static PARSED: std::sync::LazyLock<std::sync::Mutex<(Parsed, usize)>> = std::sync::LazyLock::new(Default::default);
+    let pure = !source.windows(5).any(|w| w.eq_ignore_ascii_case(b"image"));
+    if pure {
+        if let Some(svg) = PARSED.lock().unwrap_or_else(|e| e.into_inner()).0.get(source) {
+            return Ok(svg.clone());
+        }
+    }
+    let parsed = parse_svg_uncached(source, images)?;
+    if pure {
+        let mut memo = PARSED.lock().unwrap_or_else(|e| e.into_inner());
+        if memo.1 > 64 << 20 { *memo = Default::default(); }
+        memo.1 += source.len();
+        memo.0.insert(source.to_vec(), parsed.clone());
+    }
+    Ok(parsed)
+}
+
+#[cfg(feature = "svg")]
+fn parse_svg_uncached(
+    source: &[u8],
+    images: Option<(
+        &crate::url::DocumentUrl,
+        &std::collections::HashMap<String, crate::node::ImageData>,
+    )>,
+) -> Result<crate::node::SvgImageData, usvg::Error> {
     let options = usvg::Options {
         fontdb: Arc::clone(&*FONT_DB),
         image_href_resolver: usvg::ImageHrefResolver {

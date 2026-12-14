@@ -1158,9 +1158,10 @@ fn at_rest(doc: &mut HtmlDocument, t: f64) {
 /// What each element shows as the page is now: whether it renders, its opacity, visibility and
 /// box (to the pixel).
 fn shown(doc: &BaseDocument, ids: &[NodeId]) -> Vec<(bool, u16, bool, [i32; 4])> {
+    let mut places = crate::style::Places::default();
     ids.iter().map(|&n| {
         let Some(st) = doc.get_node(n).and_then(|x| x.primary_styles()) else { return (false, 0, false, [0; 4]) };
-        let r = client_rect(doc, n).unwrap_or([0.0; 4]);
+        let r = crate::style::client_rect_in(doc, n, &mut places).unwrap_or([0.0; 4]);
         (!st.get_box().display.is_none(), (st.get_effects().opacity * 1000.0) as u16,
          st.get_inherited_box().visibility == style::computed_values::visibility::T::Visible,
          r.map(|v| v.round() as i32))
@@ -1192,19 +1193,19 @@ fn fresh_document_(html: &str, base: &str, net: &Arc<MemNet>, viewport: [u32; 2]
     use blitz_dom::DocumentConfig;
     use blitz_traits::net::NetProvider;
     use blitz_traits::shell::{ColorScheme, Viewport};
-    let mut fresh = HtmlDocument::from_html(html, DocumentConfig {
+    let mut fresh = crate::util::prof("f parse", || HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.to_string()),
         net_provider: Some(net.clone() as Arc<dyn NetProvider>),
         font_ctx: Some(crate::style::font_context()),
         viewport: Some(Viewport::new(viewport[0], viewport[1], 1.0, ColorScheme::Light)),
         html_parser_provider: Some(Arc::new(blitz_html::HtmlProvider)),
         ..Default::default()
-    });
-    fresh.handle_messages();
+    }));
+    crate::util::prof("f load", || fresh.handle_messages());
     fresh.set_prefers_reduced_motion(reduce);
-    fresh.resolve(0.0);
+    crate::util::prof("f resolve", || fresh.resolve(0.0));
     let ids = crate::style::elements(&fresh);
-    crate::style::settle_containers(&mut fresh, &ids);
+    crate::util::prof("f settle", || crate::style::settle_containers(&mut fresh, &ids));
     (fresh, ids)
 }
 
@@ -1224,6 +1225,7 @@ pub(crate) fn screen_shows(doc: &BaseDocument, vw: f64, vh: f64) -> Option<bool>
     // Depth first with what each element passes on: its opacity times its parents', and whether it
     // is inside a fixed bar or thin sticky header.
     let Some(root) = doc.try_root_element().map(|r| r.id) else { return Some(false) };
+    let mut places = crate::style::Places::default();
     let mut stack = vec![(root, 1.0f64, false)];
     while let Some((n, parent_alpha, parent_chrome)) = stack.pop() {
         let Some(node) = doc.get_node(n) else { continue };
@@ -1234,7 +1236,7 @@ pub(crate) fn screen_shows(doc: &BaseDocument, vw: f64, vh: f64) -> Option<bool>
         if matches!(name, "head" | "script" | "style" | "template" | "noscript") { continue; }
         let alpha = parent_alpha * st.get_effects().opacity as f64;
         // Where browsers show it: sticky boxes moved with the scroll, as the painter moves them.
-        let mut rect = client_rect(doc, n).unwrap_or([0.0; 4]);
+        let mut rect = crate::style::client_rect_in(doc, n, &mut places).unwrap_or([0.0; 4]);
         rect[1] += blitz_paint::sticky_offset(doc, n, vh);
         let chrome = parent_chrome || match st.get_box().position {
             Position::Fixed => true,

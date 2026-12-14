@@ -472,8 +472,8 @@ impl Affine {
 /// through every containing block's offset and scroll, and every 2D transform on the way, as
 /// `getBoundingClientRect` places it with the page unscrolled. Each block's map is computed once
 /// per variant.
-fn placed(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>) -> Affine {
-    if let Some(&a) = memo.get(&id) { return a; }
+fn placed(doc: &BaseDocument, id: NodeId, memo: &mut Places) -> Affine {
+    if let Some(a) = memo.get(id) { return a; }
     let Some(node) = doc.get_node(id) else { return Affine::IDENTITY };
     let loc = node.final_layout().location;
     let outer = match node.containing_block().and_then(|cb| doc.get_node(cb)) {
@@ -489,13 +489,33 @@ fn placed(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>) ->
     a
 }
 
+/// Each node's map from its own box to the page, as [placed] computes it, by the node's slot (the
+/// id's low 32 bits; a document numbers its slots densely), with the id to tell a reused slot.
+#[derive(Default)]
+pub(crate) struct Places(Vec<Option<(NodeId, Affine)>>);
+
+impl Places {
+    fn get(&self, id: NodeId) -> Option<Affine> {
+        match self.0.get(id.as_u64() as u32 as usize) { Some(&Some((n, a))) if n == id => Some(a), _ => None }
+    }
+    fn insert(&mut self, id: NodeId, a: Affine) {
+        let i = id.as_u64() as u32 as usize;
+        if i >= self.0.len() { self.0.resize(i + 1, None); }
+        self.0[i] = Some((id, a));
+    }
+}
+
 /// The box `getBoundingClientRect` answers for a node, as the page is scrolled now: Blitz's own
 /// rect (an inline element's line fragments united), or, under a transform, the transformed box.
 pub(crate) fn client_rect(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> {
+    client_rect_in(doc, id, &mut Places::default())
+}
+
+/// [client_rect] for many nodes of one document as it is now: each containing block placed once.
+pub(crate) fn client_rect_in(doc: &BaseDocument, id: NodeId, memo: &mut Places) -> Option<[f64; 4]> {
     let node = doc.get_node(id)?;
     let size = node.final_layout().size;
-    let mut memo = HashMap::new();
-    let a = placed(doc, id, &mut memo);
+    let a = placed(doc, id, memo);
     let [ca, cb, cc, cd, _, _] = a.0;
     if ca == 1.0 && cb == 0.0 && cc == 0.0 && cd == 1.0 {
         let r = doc.get_client_bounding_rect(id)?;
@@ -667,7 +687,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
 /// the document's variants, walked again only where their shape changed.
 /// `ink`: runs measure their glyphs' ink, not their line box (a printed document, where what
 /// shows near the paper's edge is the letters).
-fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, memo: &mut HashMap<NodeId, Affine>, cache: &mut HashMap<NodeId, RootLocal>, ink: bool) -> (HashMap<NodeId, [f32; 5]>, Vec<RootText>) {
+fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, memo: &mut Places, cache: &mut HashMap<NodeId, RootLocal>, ink: bool) -> (HashMap<NodeId, [f32; 5]>, Vec<RootText>) {
     let mut out = HashMap::new();
     let mut texts = Vec::new();
     // This document's @font-face rules decide which family a glyph run's font belongs to.
@@ -956,7 +976,7 @@ fn canvas_is_dark(doc: &BaseDocument) -> bool {
 /// from the tree usvg built of its svg (Blitz tags the elements without an id, see `lfm_id`), mapped
 /// through the svg's viewBox and its place on the page. A group usvg left out spans its children; a
 /// text's spans take the text's box; what is never painted (`defs`, `title`…) has none.
-fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affine>) -> HashMap<NodeId, [f32; 5]> {
+fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<NodeId, [f32; 5]> {
     use blitz_dom::node::ImageData;
     use resvg::usvg;
     let mut out = HashMap::new();
@@ -1027,7 +1047,7 @@ fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affi
 /// The boxes of table rows, columns and their groups, which have none of their own in Blitz's
 /// table layout: each spans the cells it holds (cells by the row and column they start in), which
 /// is where its background paints.
-fn table_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Affine>) -> HashMap<NodeId, [f32; 5]> {
+fn table_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<NodeId, [f32; 5]> {
     use blitz_dom::node::SpecialElementData;
     let mut out: HashMap<NodeId, [f32; 5]> = HashMap::new();
     let add = |out: &mut HashMap<NodeId, [f32; 5]>, id: NodeId, b: [f32; 5]| {
@@ -1057,7 +1077,7 @@ fn table_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut HashMap<NodeId, Af
 /// A node's box on the page and its scale: its own border box where it has one, its line fragments'
 /// union where it is an inline element without one, usvg's bounds inside an inline SVG, its cells'
 /// union for a table row, column or group.
-fn place(doc: &BaseDocument, id: NodeId, memo: &mut HashMap<NodeId, Affine>, inline: &HashMap<NodeId, [f32; 5]>) -> [f32; 5] {
+fn place(doc: &BaseDocument, id: NodeId, memo: &mut Places, inline: &HashMap<NodeId, [f32; 5]>) -> [f32; 5] {
     if let Some(&b) = inline.get(&id) { return b; }
     let Some(size) = doc.get_node(id).map(|n| n.final_layout().size) else { return [0.0; 5] };
     placed(doc, id, memo).place(0.0, 0.0, size.width as f64, size.height as f64)
@@ -1301,7 +1321,7 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
     let mut paints: Vec<u32> = Vec::new();
     // One variant's rows and boxes, as the document is styled now; its texts are returned.
     let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, paints: &mut Vec<u32>, variant: usize| -> Vec<RootText> {
-        let mut memo = HashMap::with_capacity(ids.len());
+        let mut memo = Places::default();
         let (mut inline, root_texts) = inline_layout(doc, &ids, &index, &mut memo, &mut root_cache, asked.print);
         let order = paint_order(doc);
         inline.extend(svg_boxes(doc, &ids, &mut memo));
