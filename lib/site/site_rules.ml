@@ -24,3 +24,11 @@ let config_unused =
       "Warns for a config key that lfm does not know and no template reads, or a rule level that \
        names no rule. It is likely misspelt, so the setting it was meant for does not apply. Fix \
        the name (the message suggests the nearest), or remove the key."
+
+let config_retired =
+  Rule.define "config.retired" "No config or project keeps Go lfm's retired format."
+    ~help:
+      "Errors when an lfm.json or lfm-root.json holds a key only Go lfm read (schemaVersion, data, \
+       urls, links, footer, build), or a folder is a Go lfm project (lfm.json beside \
+       index.html.tmpl, no page.html). lfm does not read them, so what they say would quietly stop \
+       applying. The message says where each key went; lfm migrate moves a whole Go project."

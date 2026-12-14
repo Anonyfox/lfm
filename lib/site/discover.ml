@@ -89,10 +89,39 @@ let underscore fs ~at_root p name =
          | Some b -> Printf.sprintf "Did you mean %s/? lfm's folders are %s." b known
          | None -> Printf.sprintf "lfm's folders are %s; page and group folders are slugs." known))
 
+(* A Go lfm project (rewrite/migrate.md 4.1): its template where page.html would be. lfm reads none
+   of it, and lfm migrate translates it. *)
+let go_project entries =
+  has entries "lfm.json" && has entries "index.html.tmpl" && not (has entries "page.html")
+
+let go_finding dir =
+  finding Site_rules.config_retired (join dir "index.html.tmpl")
+    "This is a Go lfm project (index.html.tmpl beside lfm.json, no page.html), which lfm does not \
+     read."
+    "Run lfm migrate here to see the plan, then lfm migrate --write to translate it."
+
+(* The Go projects among the folders below [dir], two levels deep (pages/x/, pages/group/x/): what a
+   folder of Go pages holds. Never deeper, so a stray run in a large folder stays quick. *)
+let go_projects fs dir entries =
+  let rec below depth d entries =
+    List.concat_map
+      (fun c ->
+        let p = join d c.name in
+        if c.name = "node_modules" then []
+        else
+          match fs.list p with
+          | Some cs when go_project cs -> [ p ]
+          | Some cs when depth > 1 -> below (depth - 1) p cs
+          | _ -> [])
+      (subdirs entries)
+  in
+  below 2 dir entries
+
 (* A slug folder: a page when it holds lfm.json, a group otherwise. *)
 let slug_folder fs ~url p name =
   let seg = if name = "index" then url else join url name in
   match fs.list p with
+  | Some sub when go_project sub -> Violation (go_finding p)
   | Some sub when has sub "lfm.json" ->
       let path = if seg = "" then "/" else "/" ^ seg in
       (* A page under it at any depth (research/x/, a/b/c/) would never compile: each is reported.
@@ -229,12 +258,28 @@ let discover fs start =
         ]
   | Some entries -> (
       match find_root fs start with
+      | None when go_project entries -> Error [ go_finding start ]
       | None when has entries "lfm.json" -> Ok (Standalone { path = "/"; dir = start })
       | None ->
           let shared = List.exists (fun e -> e.is_dir && e.name = "_shared") entries in
+          let go = if shared then [] else go_projects fs start entries in
           Error
             [
-              (if shared then
+              (if go <> [] then
+                 let pre = if String.ends_with ~suffix:"/" start then start else start ^ "/" in
+                 let rel p =
+                   String.sub p (String.length pre) (String.length p - String.length pre) ^ "/"
+                 in
+                 let n = List.length go in
+                 let named = List.filteri (fun i _ -> i < 3) (List.map rel go) in
+                 finding Site_rules.config_retired start
+                   (Printf.sprintf
+                      "This folder holds Go lfm projects, which lfm does not read: %s%s."
+                      (String.concat ", " named)
+                      (if n > 3 then Printf.sprintf " and %d more" (n - 3) else ""))
+                   "Run lfm migrate here to see the plan, then lfm migrate --write to translate \
+                    them into one site."
+               else if shared then
                  finding Site_rules.structure (join start "_shared")
                    "_shared/ without lfm-root.json beside it."
                    "Add lfm-root.json (it may be {}) to make this folder a site's root."
@@ -420,4 +465,46 @@ let%test "a link from a page back to itself is no page inside it" =
 let%test "a file given as the folder to start from is named as a file" =
   match discover (mem [ "lfm-root.json"; "a/lfm.json" ]) "s/a/lfm.json" with
   | Error [ d ] -> d.message = "This is a file, not a folder."
+  | _ -> false
+
+let%test "a Go lfm project is config.retired, alone, in a site or in a folder of them" =
+  let go (r : (project, Diagnostic.t list) result) =
+    match r with Error [ d ] -> Some (Rule_id.to_string d.rule, d.message, d.location) | _ -> None
+  in
+  (match go (discover (mem [ "lfm.json"; "index.html.tmpl"; "qa/x/lfm.json" ]) "s") with
+    | Some ("config.retired", m, Some { file = "/s/index.html.tmpl"; _ }) ->
+        Text.contains m "Go lfm project"
+    | _ -> false)
+  && (match go (discover (mem [ "lfm-root.json"; "a/lfm.json"; "a/index.html.tmpl" ]) "s") with
+    | Some ("config.retired", _, Some { file = "/s/a/index.html.tmpl"; _ }) -> true
+    | _ -> false)
+  &&
+  let folder =
+    mem
+      [
+        "a/lfm.json";
+        "a/index.html.tmpl";
+        "g/b/lfm.json";
+        "g/b/index.html.tmpl";
+        "c/lfm.json";
+        "c/index.html.tmpl";
+        "d/lfm.json";
+        "d/index.html.tmpl";
+        "BRIEF.md";
+      ]
+  in
+  match go (discover folder "s") with
+  | Some ("config.retired", m, _) ->
+      m = "This folder holds Go lfm projects, which lfm does not read: a/, g/b/, c/ and 1 more."
+  | _ -> false
+
+let%test
+    "a page with page.html beside an old index.html.tmpl is a page, and an empty folder no Go \
+     project" =
+  (match discover (mem [ "lfm.json"; "page.html"; "index.html.tmpl" ]) "s" with
+    | Ok (Standalone _) -> true
+    | _ -> false)
+  &&
+  match discover (mem [ "x/notes.md"; "y/z/w/lfm.json"; "y/z/w/index.html.tmpl" ]) "s" with
+  | Error [ d ] -> d.message = "No lfm page or site here."
   | _ -> false

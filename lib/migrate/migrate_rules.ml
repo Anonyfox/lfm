@@ -27,8 +27,9 @@ let config =
   Rule.define "migrate.config" "Every Go config value has a place in the new config."
     ~help:
       "Errors when a Go lfm.json value cannot move as lfm migrate's table says: a data key that is \
-       also an lfm key, a checkout that names no URL, a value of the wrong shape. Rename or fix \
-       the value in the Go project, then migrate."
+       also an lfm key, a checkout that names no URL, a field the new config has no place for, a \
+       value of the wrong shape. Moving it anyway would lose or change what the page says. Rename, \
+       move or remove the value in the Go project as the message says, then migrate."
 
 let template =
   Rule.define "migrate.template" "Every Go template construct translates."
