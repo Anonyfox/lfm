@@ -31,7 +31,7 @@
   (flags
    (:standard -O2))
   (names lfm_native_stubs lfm_files_stubs lfm_term_stubs))
- (libraries lfm_base lfm_html lfm_par unix lfm_testkit)
+ (libraries lfm_base lfm_html lfm_par unix fennec_hunt_prop lfm_testkit)
  (inline_tests
   (deps
    (glob_files testdata/*))

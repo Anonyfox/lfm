@@ -2,7 +2,15 @@
 open Engine
 
 type format = Jpeg | Png | Webp | Gif | Svg
-type info = { format : format; width : int; height : int; animated : bool; cmyk : bool }
+
+type info = {
+  format : format;
+  width : int;
+  height : int;
+  animated : bool;
+  cmyk : bool;
+  provenance : Provenance.t;
+}
 
 let encoder () = rs_version ()
 
@@ -33,18 +41,24 @@ let probe files =
     in
     call "the image probe" image_probe request (fun v _ ->
         paired "images" files (list "images" v)
-        |> List.map (fun ((tag, _), x) ->
+        |> List.map (fun ((tag, path), x) ->
             ( tag,
               match opt_str "error" x with
               | Some e -> Error (String.trim e)
               | None ->
+                  let format = format_of (str "format" x) in
                   Ok
                     {
-                      format = format_of (str "format" x);
+                      format;
                       width = int "width" x;
                       height = int "height" x;
                       animated = bool "animated" x;
                       cmyk = bool "cmyk" x;
+                      (* Metadata segments only: the walk seeks past the image data. *)
+                      provenance =
+                        (match format with
+                        | Jpeg | Png | Webp -> Provenance.of_file path
+                        | Gif | Svg -> Provenance.Unknown);
                     } )))
 
 type kind = Webp | Jpeg | Png | Ico
