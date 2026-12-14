@@ -53,7 +53,8 @@ needs judgment, guided by the report and one skill.**
 ```
 lfm migrate [path]           read, translate, build and prove in memory; print the plan; write nothing
 lfm migrate [path] --write   the same, then write it, when nothing stands in the way
-lfm skills migrate           the agent's part
+lfm skills migrate           the agent's part (printed when a Go project is found, never installed:
+                             in a project it would outlive the one job it is for)
 ```
 
 - **`path`** is a Go page or a folder holding Go pages (default `.`). One host is one site; projects of
@@ -62,8 +63,9 @@ lfm skills migrate           the agent's part
   each component and the pages calling it, each config key moved, each file removed, each file kept
   because it is not lfm's, and the findings. An agent reads it before writing; a person can too.
 - **`--write` refuses** while any `migrate.*` error stands, while the folder is not inside a git
-  repository whose tree is clean (git is the undo; the fix says to commit first), or when nothing
-  is a Go project (an already migrated project says so and stops).
+  repository whose tree is clean (git is the undo; the fix says to commit first; untracked Go build
+  output and caches, `output/`, `distribution/`, `.lfm/`, do not count), or when nothing is a Go
+  project (an already migrated project says so and stops). A refusal is `migrate.write`.
 - **Afterwards there is nothing to run again and nothing to clean up**: no backup, no state file, no
   markers. The next step the report names is `lfm compile`, then `lfm skills migrate`.
 - **`lfm compile` on a Go project** is an error naming `lfm migrate`, and **old config keys** are
@@ -78,8 +80,9 @@ lfm skills migrate           the agent's part
 - A project inside another project's folder is not a page: `migrate.nested` (error) names it as a
   stale copy to delete (the shop's `qa/review-project/`).
 - **One project** migrates in place: `index.html.tmpl` → `page.html`.
-- **Several projects** become a site at `path`: the base URL is their shared origin and longest
-  common path; each page goes to the folder its URL path names (`/` → `index/`,
+- **Several projects** become a site: at their deepest common folder when it holds nothing else,
+  else in a folder of its own beside what it holds (`site/`, `web/`, `www/`, the first that is free;
+  a site's folders hold only pages). The base URL is their shared origin and longest common path; each page goes to the folder its URL path names (`/` → `index/`,
   `/betreiben/barkarte-kalkulieren/` → `betreiben/barkarte-kalkulieren/`); two projects with one URL
   are `migrate.duplicate` (error). A new folder that exists and is not the page's own old folder is
   `migrate.collision` (error).
@@ -92,12 +95,13 @@ lfm skills migrate           the agent's part
 | Go | New |
 | --- | --- |
 | `schemaVersion`, `links`, `build.assets`, `footer: false` | dropped |
-| `footer` (the built-in footer) | a `site_footer` component rendered from it, called where Go placed it |
+| `footer` (the built-in footer) | Go's markup and `footer.css` rendered from it: the `fox_footer` component in a site, written into a standalone page, where Go placed it |
 | `build.validation.{rules,budgets,copyBans,copyRequires,copyAllow}` | top-level `rules`, `budgets`, `copyBans`, `copyRequires`, `copyAllow` |
-| `data.<k>` and `data/<k>.json` | top-level `<k>`; a name that is an lfm key is `migrate.config` (error) with the rename as the fix |
+| `data.<k>` and `data/<k>.json` | top-level `<k>`; a name that is an lfm key (or `externalLinks`) gets a free name with `Data` (`offersData`), and every template read follows it |
 | `data.commerce.offers.<k>` (`checkoutUrlKey` into `urls`) | `offers.<k>` with `checkout` the URL itself |
-| `urls.<k>` | its value written into each template that read it: a page of the site as its path, any other URL as it is |
-| `build.browserData` | a `<script type="application/json" id="product-data">` with `{{ page.x \| tojson }}`, where Go put it |
+| `urls.<k>` | a URL on the site written into each template that read it as its path; any other in `externalLinks.<k>`, printed from there (lfm prints external links only from config, `links.declared`) |
+| `build.browserData` | a `<script type="application/json" id="product-data">{{ {"data": {…}} }}</script>` before `</body>` (values in a script are JSON already) |
+| a map a template ranges over | its keys written in sorted order: Go walked maps by sorted key, lfm walks them as written |
 | `jsonld` | kept; its `{{.x}}` strings translated like templates |
 | `deliverables.*` | kept, field by field as each deliverable's schema has it |
 
@@ -122,6 +126,12 @@ resolved statically: every `.` becomes the expression it stands for.
 | `html`, `js`, `urlquery` | dropped: the escaping is contextual (5.5) |
 | `add`/`sub`/`mul`/`mod`, `seq n`, `chunk xs n` | `+ - * %`, `range(1, n + 1)`, `xs \| batch(n)` |
 | `{{template "p" .}}`, `{{template "p" (dict "a" x)}}` | a component call (4.4) |
+| `{{if}}` inside an attribute's value | an inline value, `{{ "a" if c else "b" }}`; a loop there or among attributes: `migrate.template` |
+| a loop whose body leaves `<option>`, `<li>`, `<tr>`, … open (HTML ends them) | the end tags written, as lfm's blocks hold whole elements |
+| a field read from a literal `dict`, an `if` on a literal | folded: the value, or nothing for a missing key; the branch taken |
+| `{{if .x}}` where some items a loop walks lack `x` | `{% if (x is defined) and x %}` |
+| a value that is a boolean in every item | `{{ "true" if x else "false" }}`, as Go printed it |
+| `.data.commerce.offers` | `page.offers` |
 | `{{define "p"}}` | a component |
 | `{{/* c */}}` | `{# c #}`; text that Jinja would read (`{%`, `{#`) is wrapped in `{% raw %}` |
 | `{{style "a.css"}}`, `{{script "a.js"}}` | `@import "./a.css";` in `page.css`, `import "./a.js";` in `page.js` (a component's in its own files), in order |
@@ -134,19 +144,24 @@ resolved statically: every `.` becomes the expression it stands for.
   segment becomes an input, and the call passes `title=page.title`, … A partial called with
   `dict "a" x "b" y` gets `a` and `b`. A partial called with any other value gets one input,
   `item`.
-- **One use, one page**: inlined at its call, translated in place; no component.
-- **Several uses or several pages**: a component in `_shared/<name>/`. Copies across pages that
-  translate to the same text are one component. Copies that differ are kept as `<name>`,
-  `<name>_2`, … with `migrate.variant` (warning) naming which pages use which, for the agent to
-  unify. A standalone page with a component becomes a site of one (design 1).
+- **One page**: inlined at its call, translated in place; no component.
+- **Several pages**: a component in `_shared/<name>/` when their translations read the same. A URL
+  a partial reads is an input (`<key>_url`), so pages whose URLs differ share it. Copies that differ:
+  the version most pages share (two or more) is the component, and each page whose copy differs
+  has it written in; `migrate.variant` (warning) names those pages when the partial is a site's
+  (most pages call it). Settled in rounds, as inlining an inner partial changes the outer's text.
+- **Every translation passes lfm's own template structure check** at plan time; what does not is
+  `migrate.template` at the Go template, with the spot quoted.
 
 ### 4.5 Files
 
-- **Kept where they are**: assets, `public/`, `research/`, `concept.md`, `deliverables/` (their
-  folders keep their relative paths, so every `src` stays valid).
+- **lfm's, moved with a page or left in place**: assets, `public/`, `research/`, `concept.md`,
+  `deliverables/`, `images/`, `fonts/`, `media/`, and whatever the page's markup and styles name
+  (their relative paths kept, so every `src` stays valid).
 - **Removed after the proof**: `index.html.tmpl`, `partials/`, `data/`, `output/`, `distribution/`,
-  per-page `AGENTS.md`/`CLAUDE.md`, a page's emptied folders; for a site, the old project folders
-  once their files have moved.
+  `.lfm/`, per-page `AGENTS.md`/`CLAUDE.md`, Go lfm's skill copies (`.claude/skills/lfm-*`,
+  `.agents/skills/lfm-*`), a moved page's old `lfm.json`, and every folder these removals and the
+  moves leave empty.
 - **Kept and listed, never touched**: everything else (scripts, QA folders, deploy files, docs). The
   report names them; the skill says what lfm now does of what such scripts did.
 
@@ -177,14 +192,22 @@ Spreadsheets, `workbook.json`, document sources and bundles read as they are.
 
 ## 5. Proof
 
-- The new project is compiled in memory by the new lfm, exactly as `lfm compile` would.
+- The new project is compiled in memory by the new lfm, exactly as `lfm compile` would, from a
+  temporary folder holding lfm's files only (hard links), always removed. While errors in where
+  pages go stand (`nested`, `duplicate`, `collision`) there is no tree to build, and the report says
+  so.
 - **Rendering is compared with the old `output/`** where the old project has one: both pages'
-  `<body>` read as a browser reads them, compared as a sequence of visible text, links (`href`),
-  media (`src`, file names without the hash), form controls and landmarks. Differences are
+  `<body>` read as a browser reads them, compared as a sequence of visible text, links (`href`, the
+  origin stripped), media (by stem: lfm's width and hash suffixes and Go's widths dropped; a
+  `data:` image lfm inlined stands for any), form controls and landmarks. Go's built-in footer is left
+  out on both sides: it is lfm's, made from config, and older outputs lack it. Differences are
   `migrate.render` (error) at the first differing element, both values in the message. A page whose
   old output is missing or older than its sources is compared against nothing and says so.
+- **The build's own errors that a migration can cause** (`template.*`, `component.*`, `config.*`,
+  `site.*`, `page.*`) are `migrate.render` at the file they will be in; a page whose Go project
+  already has an error reported is not reported twice.
 - **What the new lfm finds beyond the migration** (rules Go lfm did not have, stricter levels) is
-  listed, not blocking: the migration is right when it renders what the old project rendered; meeting
+  left to `lfm compile`, not blocking: the migration is right when it renders what the old project rendered; meeting
   the new rules is the agent's part.
 
 ## 6. Safety
@@ -197,16 +220,15 @@ Spreadsheets, `workbook.json`, document sources and bundles read as they are.
 
 ## 7. The skill
 
-`lfm skills migrate`: run `lfm migrate`, read the plan, `--write` when it is clean; then `lfm compile`
-and work the findings in order: variants, refused constructs, concept and research formats,
-intensity, the new rules; compare with `lfm tools shot` before and after where the page matters;
-retire the scripts the report lists whose jobs lfm took over (partial sync, sitemap, footer, link
-graph, image resizing, gates); commit.
+`lfm skills migrate` (`lib/skills/files/migrate/SKILL.md`): start from a commit; plan; fix what the
+plan names in the Go sources (a table per rule, the rewrites for each `migrate.template` case, and
+what to do with a stale old output); `--write`; `lfm compile`; then settle the kept files (scripts
+that named Go paths), variants and deliverable decisions, and install this lfm's skills.
 
 ## 8. Rules
 
 `migrate.nested`, `migrate.duplicate`, `migrate.collision`, `migrate.config`, `migrate.template`,
-`migrate.render` (errors); `migrate.variant`, `migrate.deliverable` (warnings). Old config keys in an `lfm.json`:
+`migrate.render`, `migrate.write` (errors); `migrate.variant`, `migrate.deliverable` (warnings). Old config keys in an `lfm.json`:
 `config.retired` (error) with where each went.
 
 ## 9. Order of work
@@ -218,3 +240,20 @@ graph, image resizing, gates); commit.
 4. `lfm compile` and the schema pointing at `lfm migrate`; the skill.
 5. Migrate horizon and the shop (copies) to 0 `migrate.*` errors; an unsupervised Codex trial
    migrating a Go project.
+
+## 10. Record (2026-12-14)
+
+Built as planned: `lib/migrate/{gotmpl,translate,config,footer,deliverables,plan,run}.ml`,
+`lfm migrate [path] [--write]`, `lfm skills migrate`. Run on copies of the two real Go repositories:
+
+| | horizon | shop |
+| --- | --- | --- |
+| pages | 22, a site moved to `web/` (the repository holds other things), 1,183 files moved | 24, a site in place at `pages/` |
+| shared components | 6 (`site_header` shared by 21; `site_footer` hard-codes `aria-current` per page, so each keeps its copy: a variant warning) | 4 |
+| compared with old output | 20 of 22, all the same (2 have no current output) | 23 of 24, all the same |
+| errors left for the agent | 2 Go spots: a range inside `for=`, a `</tbody><tbody>` inside an `if` (rewritten in a minute, one data value and two `slice` ranges) | 4 stale `qa/` copies (deleted); the index page's 5 spots: `$pick`/`$ab` changed in loops, ranges inside `srcset=` and `data-formats=` |
+| after `--write` | `lfm compile web` builds all 22 pages, Lighthouse 100 / 96 / 100 / 100; what it reports is the new rules on the author's content (178 `links.fragments` for the deliberate `/#anfrage?…` deeplinks, copy, JSON-LD identity, budgets) | not written: the index page waits on its 5 spots |
+| time | plan and proof about 7 s, write 8 s | plan and proof about 16 s with every deliverable |
+
+Old page folders keep only the author's files (notes, QA, brand sources); `.git` is never listed.
+
