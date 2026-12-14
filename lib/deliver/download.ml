@@ -277,7 +277,9 @@ let%test
     | _ -> failwith "parse"
   in
   let design =
-    Lfm_check.Engine.plan (Lfm_check.Design_rules.checks @ Lfm_check.Ground_rules.checks)
+    Lfm_check.Engine.plan
+      (Lfm_check.Design_rules.checks @ Lfm_check.Ground_rules.checks
+     @ Lfm_check.Design_machine.checks)
   in
   List.for_all
     (fun d ->

@@ -103,3 +103,30 @@ let looks c =
                           secs.list.(k).heading,
                           at ))
                   regs)))
+
+(* ── Tests ── *)
+
+let%fixture model () =
+  let n = Array.length Design_features.names in
+  {
+    Design_machine_model.features = Design_features.names;
+    mean = Array.make n 0.;
+    scale = Array.make n 1.;
+    human = Array.make n 0.;
+    weights = Array.init n (fun k -> if k = 0 then 2. else 0.);
+    bias = 0.;
+    threshold = 1.;
+  }
+
+let%test "a page above the threshold is named by the signals that weigh, in their direction" =
+  let n = Array.length Design_features.names in
+  let above = score (model ()) (Array.init n (fun k -> if k = 0 then 3. else 0.)) in
+  let below = score (model ()) (Array.make n 0.) in
+  above.logit = 5.
+  && above.signals = [ fst Design_features.words.(0) ]
+  && below.logit = -1. && below.signals = []
+
+let%test "the fitted model reads the features lfm counts, in their order" =
+  match Design_machine_model.fitted with
+  | Some m -> m.features = Design_features.names && Array.length m.weights = Array.length m.features
+  | None -> false
