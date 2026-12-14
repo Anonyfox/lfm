@@ -2,7 +2,7 @@
 # Provide the native archives for this platform, built once per version set.
 #
 # The key hashes everything that decides the archives' bytes: the Rust and Go manifests, lock files,
-# toolchain pins and sources, this script, and the compilers' own versions. Archives live in
+# toolchain pins and sources, this script, the compilers' own versions and cargo's profile. Archives live in
 # native/_prebuilt/<key>-<os>-<arch>/, outside _build, so `dune clean` never drops them; the three most
 # recent keys stay, so switching branches does not rebuild. A missing key is fetched from the release
 # asset `native-<key>-<os>-<arch>.tar.gz` when one exists and its `.sha256` asset matches, and built
@@ -29,10 +29,15 @@ case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; x86_64 | amd64) arch=amd64 
 # Consumer binaries run on macOS 13 and later; the archives' C parts (libwebp, mozjpeg, ...) are built
 # for it, not for the build machine's version.
 [ "$os" = darwin ] && export MACOSX_DEPLOYMENT_TARGET=13.0
+# Cargo's profile (rust/Cargo.toml): `quick` for development and CI, `release` (whole-program LTO)
+# for the binaries lfm ships; release/build.sh and the release workflow set LFM_NATIVE_PROFILE.
+profile="${LFM_NATIVE_PROFILE:-quick}"
+case "$profile" in quick | release) ;; *) echo "lfm native: LFM_NATIVE_PROFILE is quick or release, not $profile" >&2; exit 2 ;; esac
 if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
 key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/build.rs rust/src rust/vendor rust/assets go -type f ! -name '*_test.go' ! -name tests.rs 2>/dev/null \
           | LC_ALL=C sort | xargs "${sha[@]}";
         echo "$os-$arch"
+        echo "$profile"
         # In their own folders, where the pins (rust-toolchain.toml, go.mod) choose the version.
         (cd "$here/rust" && rustc -V 2>/dev/null) || true
         (cd "$here/go" && go version 2>/dev/null) || true
@@ -76,8 +81,8 @@ if [ ! -f "$dir/.complete" ]; then
     # Cargo's build folder per platform: a Linux build in a container never clobbers the macOS one.
     target="$here/_prebuilt/cargo-target-$os-$arch"
     # The key goes into the archive: image caches key on it, so a new encoder never serves old output.
-    (cd "$here/rust" && LFM_NATIVE_KEY="$key" CARGO_TARGET_DIR="$target" cargo build --release --locked --quiet)
-    cp "$target/release/liblfm_native.a" "$tmp/liblfm_rs.a"
+    (cd "$here/rust" && LFM_NATIVE_KEY="$key" CARGO_TARGET_DIR="$target" cargo build --profile "$profile" --locked --quiet)
+    cp "$target/$profile/liblfm_native.a" "$tmp/liblfm_rs.a"
     # netgo and osusergo: Go's own resolver and user lookup, so a static binary needs no libc NSS.
     (cd "$here/go" && CGO_ENABLED=1 go build -mod=readonly -buildmode=c-archive -trimpath -tags netgo,osusergo -ldflags="-s -w" -o "$tmp/liblfm_go.a" .)
     rm -f "$tmp/liblfm_go.h"

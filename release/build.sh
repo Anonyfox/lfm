@@ -10,6 +10,8 @@
 # (no glibc at all), where it creates and compiles a page with every engine. Publishing is
 # release/publish.sh.
 set -euo pipefail
+# The native archives with whole-program optimisation (native/ensure.sh): what users run.
+export LFM_NATIVE_PROFILE=release
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 dist="$root/dist"
 mkdir -p "$dist"
@@ -88,14 +90,14 @@ linux() { # <arm64|amd64>
   rm -f "$bin"; cleanup+=("$bin")
   # The binary leaves the container on stdout (build output goes to stderr): no bind mount to write
   # into, so the container's user never needs the host's ownership.
-  docker run --rm --platform "linux/$arch" \
+  docker run --rm --platform "linux/$arch" -e LFM_NATIVE_PROFILE \
     -v "lfm-native-glibc-linux-$arch:/work/native/_prebuilt" \
     -v "$root:/src:ro" "$image" bash -euo pipefail -c '
       # Sources only, named one by one: no build folder a local cargo or editor left in the tree.
       tar -C /src -cf - dune-project dune lfm.opam bin lib vendor \
           native/dune native/ensure.sh native/emit_flags.sh \
           native/rust/Cargo.toml native/rust/Cargo.lock native/rust/rust-toolchain.toml native/rust/build.rs \
-          native/rust/src native/go | tar -xf -
+          native/rust/src native/rust/vendor native/rust/assets native/go | tar -xf -
       opam exec -- dune build --profile release bin/main.exe >&2
       bin=_build/default/bin/main.exe
       # Captured first: with pipefail, grep -q closing the pipe early could fail readelf.

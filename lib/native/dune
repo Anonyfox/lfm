@@ -12,7 +12,8 @@
   ../../native/rust/Cargo.lock
   ../../native/rust/rust-toolchain.toml
   ../../native/rust/build.rs
-  (source_tree ../../native/go))
+  (source_tree ../../native/go)
+  (env_var LFM_NATIVE_PROFILE))
  (action
   (run bash %{dep:../../native/ensure.sh} %{targets})))
 

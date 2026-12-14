@@ -2311,7 +2311,14 @@ The archives build once per version set and are never rebuilt during normal work
 
 - **The key** is a hash of everything that decides the archives' bytes: the Rust and Go manifests,
   lock files, toolchain pins and sources, `ensure.sh`, the platform, and the pinned compilers'
-  versions. Nothing else invalidates them; `native/ensure.sh --key` prints it.
+  versions, and cargo's profile. Nothing else invalidates them; `native/ensure.sh --key` prints it.
+- **Two profiles**: development, tests and CI link `quick` archives (each crate optimised, no
+  whole-program LTO, 16 codegen units, incremental): a change to lfm's engine code rebuilds in about
+  half a minute, on top of dependencies cargo compiled once. Shipped binaries link `release`
+  archives (fat LTO, one codegen unit), about 8 % fewer cycles on a compile for a 15-minute build;
+  `release/build.sh` sets `LFM_NATIVE_PROFILE=release`. CI keeps cargo's build folder per lock
+  file, so a new key builds only lfm's own crate. macOS links with `-dead_strip`, so code only LTO
+  would have removed (chrono's time zone lookup) never asks for a framework.
 - **Outside `_build`**: archives live in `native/_prebuilt/<key>-<os>-<arch>/` (ignored by git), so
   `dune clean` never drops them; dune links them with `foreign_archives`. The three most recently
   used keys of a platform stay, so switching branches does not rebuild.

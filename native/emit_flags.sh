@@ -22,7 +22,7 @@ case "${1:-}" in
     case "$os" in
       # libSystem, always linked, has all the archives call: a framework linked beside it would be
       # loaded on every start for nothing (CoreFoundation alone costs 0.65 ms).
-      Darwin) echo '()' ;;
+      Darwin) echo '(-Wl,-dead_strip)' ;;
       *)      echo '(-lpthread -ldl -lm -lresolv)' ;;
     esac ;;
 esac

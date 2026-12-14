@@ -89,12 +89,23 @@ hayagriva = { version = "0.10.1", default-features = false, features = ["csl-jso
 # libwebp and mimalloc.
 cc = "1"
 
+# The archives lfm ships: whole-program optimisation, about 8 % fewer cycles on a compile than
+# `quick`, for a 15-minute build. Only release builds ask for it (LFM_NATIVE_PROFILE=release).
 [profile.release]
 lto = "fat"
 codegen-units = 1
 panic = "unwind"
 strip = true
 opt-level = 3
+
+# The archives development and CI build and test with: the same optimisation per crate without
+# whole-program LTO, so a change to lfm's own engine code rebuilds in about half a minute; the
+# dependencies are compiled once and kept in cargo's build folder.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
 
 [patch.crates-io]
 blitz-dom = { path = "vendor/blitz-dom" }
