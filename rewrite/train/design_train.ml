@@ -90,13 +90,15 @@ let median xs k =
 let sigmoid z = 1. /. (1. +. Float.exp (-.z))
 
 (* Logistic regression by Newton's method with an L2 penalty, each class weighing half. *)
+let nonneg = Array.map (fun n -> List.mem n F.generator_signals) F.names
+
 let fit ?(lambda = 1.0) (z : float array array) (y : bool array) =
   let n = Array.length z and d = Array.length z.(0) in
   let pos = Array.fold_left (fun a b -> if b then a + 1 else a) 0 y in
   let wp = 0.5 /. float (max 1 pos) and wn = 0.5 /. float (max 1 (n - pos)) in
   let w = Array.make (d + 1) 0. in
   let xi i k = if k = d then 1. else z.(i).(k) in
-  for _ = 1 to 25 do
+  for _ = 1 to 60 do
     let g = Array.make (d + 1) 0. and h = Array.make_matrix (d + 1) (d + 1) 0. in
     for i = 0 to n - 1 do
       let s = ref 0. in
@@ -146,7 +148,9 @@ let fit ?(lambda = 1.0) (z : float array array) (y : bool array) =
       done;
       step.(r) <- !s /. m.(r).(r)
     done;
-    Array.iteri (fun k s -> w.(k) <- w.(k) -. s) step
+    Array.iteri (fun k s -> w.(k) <- w.(k) -. s) step;
+    (* Projected: a generator signal's weight stays at zero or above. *)
+    Array.iteri (fun k nn -> if nn && w.(k) < 0. then w.(k) <- 0.) nonneg
   done;
   (Array.sub w 0 d, w.(d))
 
@@ -184,14 +188,16 @@ let () =
       (fun (p : C.page) -> Option.map (fun x -> { page = p; x }) (Hashtbl.find_opt cache p.folder))
       pages
   in
-  let train = List.filter (fun s -> s.page.kind <> C.Check) samples in
-  let check = List.filter (fun s -> s.page.kind = C.Check) samples in
+  let train = samples in
   let human =
     Array.of_list
       (List.filter_map (fun s -> if s.page.kind = C.Human then Some s.x else None) train)
   in
   if Array.length human < 20 then failwith "too few human pages to fit";
-  let mean, scale = mean_scale human in
+  (* Centred on the human pages, scaled by every page's spread: a feature human pages never show
+     (gradient text) is not divided by nothing. *)
+  let mean, _ = mean_scale human in
+  let _, scale = mean_scale (Array.of_list (List.map (fun s -> s.x) train)) in
   let std x = Array.mapi (fun k v -> (v -. mean.(k)) /. scale.(k)) x in
   (* Groups to folds: every page of a group in one fold. *)
   let groups = List.sort_uniq compare (List.map (fun s -> s.page.group) train) in
@@ -232,9 +238,6 @@ let () =
     fit (Array.map (fun s -> std s.x) tr) (Array.map (fun s -> s.page.kind = C.Generated) tr)
   in
   let final_threshold = threshold in
-  let check_rate =
-    rate_at final_threshold (Array.of_list (List.map (fun s -> logit final (std s.x)) check))
-  in
   let by_group k =
     List.filter_map
       (fun g ->
@@ -253,17 +256,40 @@ let () =
   let say fmt = Printf.bprintf b fmt in
   say "# design.machine: measured on unseen groups\n\n";
   say
-    "%d human pages (2019 Wayback snapshots of the home pages of copy.machine's C4 domains), %d \
-     generated pages (single-file landing pages from two OpenAI models, and the Codex trials' \
-     compiled pages), %d check pages (the owner's horizon pages). Every group of pages is scored \
+    "%d human pages: real pages of 2019 (Design2Code's 484 from C4, and Wayback snapshots of the \
+     home pages of copy.machine's C4 domains) and the owner's production sites (horizon, the \
+     shop), each site a group. %d generated pages: single-file landing pages from two OpenAI \
+     models, and the Codex trials' compiled pages, which lfm's rules shaped. Every group is scored \
      by a model fitted without it (%d folds by group); the threshold keeps 1%% of unseen human \
      pages above it, and the rates are cross-calibrated: thresholds from the human pages of half \
-     the folds, measured on the other half, both ways.\n\n"
-    (count C.Human) (count C.Generated) (count C.Check) folds;
+     the folds, measured on the other half, both ways. The weights of the signals generators are \
+     known for are kept at zero or above.\n\n"
+    (count C.Human) (count C.Generated) folds;
   say "| | flagged |\n|---|---|\n";
-  say "| human pages | %s of %d |\n" (pct (cross C.Human)) (count C.Human);
+  say "| human pages, all | %s of %d |\n" (pct (cross C.Human)) (count C.Human);
+  (* The human sources apart, out of fold at the threshold: the 2019 pages and each production
+     site. *)
+  let source (p : C.page) =
+    if String.starts_with ~prefix:"d2c-" p.group then "2019 pages (Design2Code)"
+    else if p.group = "horizon" || p.group = "shop" then "production: " ^ p.group
+    else "2019 pages (Wayback)"
+  in
+  List.iter
+    (fun src ->
+      let xs =
+        Array.of_list
+          (List.filteri
+             (fun i _ -> tr.(i).page.kind = C.Human && source tr.(i).page = src)
+             (Array.to_list oof))
+      in
+      if Array.length xs > 0 then
+        say "| %s | %s of %d |\n" src (pct (rate_at threshold xs)) (Array.length xs))
+    (List.sort_uniq compare
+       (List.filter_map
+          (fun s -> if s.page.kind = C.Human then Some (source s.page) else None)
+          train));
   say "| generated pages | %s of %d |\n" (pct (cross C.Generated)) (count C.Generated);
-  say "| horizon (check set, final model) | %s of %d |\n\n" (pct check_rate) (List.length check);
+  say "\n";
   say "Generated pages by source (out of fold):\n\n| source | pages | flagged |\n|---|---|---|\n";
   List.iter (fun (g, n, r) -> say "| %s | %d | %s |\n" g n (pct r)) (by_group C.Generated);
   say
@@ -282,9 +308,12 @@ let () =
   if write then begin
     Out_channel.with_open_bin (Filename.concat here "design-report.md") (fun oc ->
         Buffer.output_buffer oc b);
-    let arr a =
-      "[| " ^ String.concat "; " (Array.to_list (Array.map (Printf.sprintf "%.17g") a)) ^ " |]"
+    (* An OCaml float literal: always a point or an exponent. *)
+    let lit v =
+      let t = Printf.sprintf "%.17g" v in
+      if String.exists (fun c -> c = '.' || c = 'e' || c = 'n' || c = 'i') t then t else t ^ "."
     in
+    let arr a = "[| " ^ String.concat "; " (Array.to_list (Array.map lit a)) ^ " |]" in
     let src =
       Printf.sprintf
         "(* The fitted model of design.machine. [fitted] is written by the training tool\n\
@@ -307,15 +336,16 @@ let () =
         \      scale = %s;\n\
         \      human = %s;\n\
         \      weights = %s;\n\
-        \      bias = %.17g;\n\
-        \      threshold = %.17g;\n\
+        \      bias = %s;\n\
+        \      threshold = %s;\n\
         \    }\n\
          [@@ocamlformat \"disable\"]\n"
         (String.concat "; " (Array.to_list (Array.map (Printf.sprintf "%S") F.names)))
         (arr mean) (arr scale)
         (arr (Array.init (Array.length F.names) (median human)))
         (arr (fst final))
-        (snd final) final_threshold
+        (lit (snd final))
+        (lit final_threshold)
     in
     Out_channel.with_open_bin "lib/check/design_machine_model.ml" (fun oc -> output_string oc src)
   end

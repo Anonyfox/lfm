@@ -7,6 +7,9 @@
 val names : string array
 (** Each feature's name, in order. *)
 
+val generator_signals : string list
+(** The features generators are known for: their fitted weights are zero or above. *)
+
 val words : (string * string) array
 (** What each says in a finding when a page is above, then below, human pages. *)
 

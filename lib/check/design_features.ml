@@ -31,9 +31,28 @@ let names =
     "glass";
     "gradient-text";
     "eyebrows";
-    "sections";
-    "length";
   |]
+
+(* The signals generators are known for: more of one never makes a page look more human, so the
+   fit keeps their weights at zero or above (a page of 2019 with blue default links is no evidence
+   that violet is human). *)
+let generator_signals =
+  [
+    "violet-blue";
+    "ramps";
+    "blobs";
+    "centred";
+    "formula";
+    "card-rows";
+    "repeated-layouts";
+    "display-scale";
+    "radius";
+    "rounded";
+    "shadows";
+    "glass";
+    "gradient-text";
+    "eyebrows";
+  ]
 
 (* What each says in a finding, as it moved: higher, then lower than human pages. *)
 let words =
@@ -62,8 +81,6 @@ let words =
     ("glass panels", "no glass");
     ("gradient text", "no gradient text");
     ("small uppercase labels", "no small uppercase labels");
-    ("many sections", "few sections");
-    ("a long page", "a short page");
   |]
 
 let px s = Value.px0 s
@@ -192,7 +209,6 @@ let of_page c =
           done;
           float !same /. float (count - 1)
       in
-      let page_h = float h /. 0.25 in
       (* The generator's hero: a centred main heading on the first screen with two or more
          button-like links beside it. *)
       let formula =
@@ -260,7 +276,5 @@ let of_page c =
           log1 (float !glass);
           log1 (float !gradient_text);
           log1 (float !eyebrows);
-          log1 (float count);
-          log1 (page_h /. float vh);
         |]
   | Some _ -> None

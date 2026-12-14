@@ -947,12 +947,16 @@ let collect_site ~seen ~site ~host ~dest ~group ~kind ~lang_default =
 let codex_run =
   "/private/tmp/claude-501/-Users-fox-projects-github-com-Anonyfox-lfm/68239850-45fd-4351-87c3-f9361c1455e3/scratchpad/codex-run"
 
+(* The owner's production pages, art-directed and approved: section 13 names them the human set,
+   beside the 2019 pages; each site is a group of its own. *)
 let horizon = "/Users/fox/projects/github.com/Anonyfox/gastrorocket-horizon/dist/www"
+let shop = "/Users/fox/projects/github.com/Anonyfox/gastrorocket-shop/pages"
 
 let collect () =
   let seen = Hashtbl.create 64 in
   Fs.rm_rf (Filename.concat gen_dir "codex");
-  Fs.rm_rf (Filename.concat root "check/horizon");
+  Fs.rm_rf (Filename.concat root "check");
+  Fs.rm_rf (Filename.concat root "production");
   let trials =
     List.filter_map
       (fun t ->
@@ -973,20 +977,46 @@ let collect () =
       in
       say "codex %s: %d pages" t (List.length names))
     trials;
-  if Sys.file_exists horizon then
+  if Sys.file_exists horizon then begin
     let names =
       collect_site ~seen ~site:horizon ~host:"horizon.invalid"
-        ~dest:(Filename.concat root "check/horizon")
-        ~group:"horizon" ~kind:"check" ~lang_default:"de"
+        ~dest:(Filename.concat root "production/horizon")
+        ~group:"horizon" ~kind:"human" ~lang_default:"de"
     in
     say "horizon: %d pages" (List.length names)
+  end;
+  (* The shop is one Go lfm project per page: each page's output is a site of one. *)
+  if Sys.file_exists shop then begin
+    let outputs =
+      List.filter_map
+        (fun rel ->
+          if
+            Filename.basename rel = "index.html"
+            && Filename.basename (Filename.dirname rel) = "output"
+          then Some (Filename.dirname (Filename.dirname rel))
+          else None)
+        (Fs.files_under shop)
+    in
+    let n =
+      List.fold_left
+        (fun n page ->
+          let site = Filename.concat (Filename.concat shop page) "output" in
+          let name = String.map (function '/' -> '-' | c -> c) page in
+          n
+          + List.length
+              (collect_site ~seen ~site ~host:"shop.invalid"
+                 ~dest:(Filename.concat root ("production/shop/" ^ name))
+                 ~group:"shop" ~kind:"human" ~lang_default:"de"))
+        0 outputs
+    in
+    say "shop: %d pages" n
+  end
 
 (* ── Painting and stats ── *)
 
 let set_of (p : C.page) =
   match p.kind with
-  | Human -> "human"
-  | Check -> p.group
+  | Human -> if p.group = "horizon" || p.group = "shop" then p.group else "human"
   | Generated -> if String.starts_with ~prefix:"codex-" p.group then "codex" else p.group
 
 let paint_cmd ~sample ~keep =
@@ -1002,9 +1032,7 @@ let paint_cmd ~sample ~keep =
   let sets = List.sort_uniq compare (List.map set_of pages) in
   let by_kind k = List.filter (fun (p : C.page) -> p.kind = k) pages in
   let chosen =
-    match sample with
-    | None -> pages
-    | Some _ -> pick (by_kind Human) @ pick (by_kind Generated) @ pick (by_kind Check)
+    match sample with None -> pages | Some _ -> pick (by_kind Human) @ pick (by_kind Generated)
   in
   ignore sets;
   let counts = Hashtbl.create 8 in
@@ -1087,6 +1115,72 @@ let stats () =
   Printf.printf "%d pages, %.1f MB\n" (List.length pages) (float !all_bytes /. 1e6);
   Printf.printf "API spend: $%.2f of $%.2f\n" (spent ()) budget
 
+(* ── Human pages: Design2Code ── *)
+
+(* The 484 real pages of Design2Code (Si et al. 2024, SALT-NLP/Design2Code-hf, ODC-By), drawn from
+   C4's 2019 crawl, each one HTML file with its CSS inlined and its images replaced by one
+   placeholder: the same era and source as the Wayback pages, without the archive's throttle. Each
+   page is a group of its own. *)
+let d2c_dir = Filename.concat root "human-d2c"
+
+let d2c () =
+  Eio_main.run @@ fun env ->
+  let io = io_of env in
+  let rows offset =
+    let url =
+      Printf.sprintf
+        "https://datasets-server.huggingface.co/rows?dataset=SALT-NLP/Design2Code-hf&config=default&split=train&offset=%d&length=100"
+        offset
+    in
+    match get io ~per_file:(64 * 1024 * 1024) ~timeout:120. url with
+    | Ok r -> (
+        match Json.of_string (body r) with
+        | Ok (`Assoc l) -> (
+            match List.assoc_opt "rows" l with
+            | Some (`List rs) ->
+                List.filter_map
+                  (function
+                    | `Assoc r -> (
+                        match (List.assoc_opt "row_idx" r, List.assoc_opt "row" r) with
+                        | Some (`Int k), Some (`Assoc row) -> (
+                            match List.assoc_opt "text" row with
+                            | Some (`String html) -> Some (k, html)
+                            | _ -> None)
+                        | _ -> None)
+                    | _ -> None)
+                  rs
+            | _ -> [])
+        | _ -> [])
+    | Error e ->
+        say "rows %d: %s" offset e;
+        []
+  in
+  let n = ref 0 in
+  let rec go offset =
+    match rows offset with
+    | [] -> ()
+    | page ->
+        List.iter
+          (fun (k, html) ->
+            let id = Printf.sprintf "d2c-%03d" k in
+            let base = Printf.sprintf "https://design2code.invalid/%03d/" k in
+            save_page ~dir:(Filename.concat d2c_dir id) ~html
+              ~meta:
+                [
+                  ("group", `String id);
+                  ("lang", `String "en");
+                  ("kind", `String "human");
+                  ("base", `String base);
+                  ("source", `String (Printf.sprintf "SALT-NLP/Design2Code-hf row %d" k));
+                ]
+              ~files:[];
+            incr n)
+          page;
+        go (offset + List.length page)
+  in
+  go 0;
+  say "%d Design2Code pages in %s" !n d2c_dir
+
 let () =
   let args = List.tl (Array.to_list Sys.argv) in
   let rec opt k = function a :: v :: _ when a = k -> Some v | _ :: r -> opt k r | [] -> None in
@@ -1121,8 +1215,10 @@ let () =
         ~sample:(Option.bind (opt "--sample" args) int_of_string_opt)
         ~keep:(opt "--keep" args)
   | [ "stats" ] -> stats ()
+  | [ "d2c" ] -> d2c ()
   | _ ->
       prerr_endline
-        "usage: pages (fetch [--per-lang N] [--cap MB] | manifest | generate [--prompts] [--models \
-         a,b] [--limit N] [--jobs N] | collect | paint [--sample N] [--keep DIR] | stats)";
+        "usage: pages (fetch [--per-lang N] [--cap MB] | d2c | manifest | generate [--prompts] \
+         [--models a,b] [--limit N] [--jobs N] | collect | paint [--sample N] [--keep DIR] | \
+         stats)";
       exit 2

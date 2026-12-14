@@ -5,22 +5,18 @@
      human/<domain>/                  2019 Wayback snapshots of home pages
      generated/<model>/<id>/          single-file pages written by OpenAI models
      generated/codex/<trial>/<page>/  compiled output of the unsupervised Codex trials
-     check/horizon/<page>/            the owner's horizon pages
+     human-d2c/d2c-<n>/               Design2Code's 2019 pages from C4
+     production/<site>/<page>/        the owner's production sites (horizon, the shop)
 
    page.json: {"group", "lang", "kind", "base", "files": [{"url", "file"}], ...}. [base] is the
    page's absolute URL; each file is the absolute URL the page (or a stylesheet) asks for and its
    path relative to the folder, so a painter is given every file under the URL it is asked for. *)
 open Lfm_base
 
-type kind = Human | Generated | Check
+type kind = Human | Generated
 
-let kind_name = function Human -> "human" | Generated -> "generated" | Check -> "check"
-
-let kind_of_name = function
-  | "human" -> Some Human
-  | "generated" -> Some Generated
-  | "check" -> Some Check
-  | _ -> None
+let kind_name = function Human -> "human" | Generated -> "generated"
+let kind_of_name = function "human" -> Some Human | "generated" -> Some Generated | _ -> None
 
 type page = {
   group : string;  (** Held out together: a domain, a model, a Codex trial, horizon. *)
