@@ -570,6 +570,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   in
   let verified, fresh, engine =
     Verified.pages ~par
+      ~interact:(fun f -> Intensity.compare (settings f).intensity Balanced >= 0)
       ~scope:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
       ~today:(Lfm_research.Day.to_string today)
       ~served

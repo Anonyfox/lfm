@@ -29,6 +29,7 @@ type page = {
 
 val pages :
   ?par:Lfm_par.t ->
+  ?interact:(string -> bool) ->
   scope:string ->
   today:string ->
   served:Served.t ->

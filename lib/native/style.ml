@@ -386,7 +386,7 @@ let relayout =
 [@@ocamlformat "disable"]
 
 let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = [])
-    ?(split_any = false) ?select ?(expand = false) ?print ~props docs =
+    ?(split_any = false) ?select ?(expand = false) ?print ?(interact = fun _ -> true) ~props docs =
   if docs = [] then Ok []
   else
     let viewports, variants =
@@ -418,12 +418,13 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
              ( "docs",
                `List
                  (List.map
-                    (fun (_, d) ->
+                    (fun (k, d) ->
                       `Assoc
                         [
                           ("html_blob", Frame.blob w d.html);
                           ("base", `String d.base);
                           ("sheets", `List (List.map (fun u -> `String u) d.sheets));
+                          ("interact", `Bool (interact k));
                         ])
                     docs) );
            ])

@@ -581,6 +581,13 @@ let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?intensity ?selec
       let styles, engine =
         match
           Lfm_native.Style.compute ~par ?select ~expand:(props <> [])
+            ~interact:(fun file ->
+              let level =
+                match intensity with
+                | Some l -> Some l
+                | None -> Option.map (fun (c : Settings.t) -> c.intensity) (config file)
+              in
+              match level with Some l -> Intensity.compare l Balanced >= 0 | None -> false)
             ~files:(previews ~shipped:site.shipped site.styles docs)
             ~paths:site.paths
             ~sizes:

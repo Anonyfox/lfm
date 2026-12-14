@@ -72,7 +72,7 @@ let read ~par (pages : Oracle.page list) =
             ~fix:"Report this page to lfm: compaction must never change a page.")
         fine )
 
-let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served misses =
+let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served misses =
   if misses = [] then { pages = []; engine = [] }
   else
     let repairs, reads, compaction = read ~par (List.map snd misses) in
@@ -96,7 +96,7 @@ let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served mis
     let styles, engine =
       Prof.stage "styles" @@ fun () ->
       match
-        Lfm_native.Style.compute ~par ~files ~paths ~sizes
+        Lfm_native.Style.compute ~par ~interact ~files ~paths ~sizes
           ~props:(Lfm_check.Styles.names @ Sizes.props)
           (List.map (fun (file, (_, input)) -> (file, input)) inputs)
       with
@@ -161,7 +161,7 @@ let run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served mis
       else
         let again =
           match
-            Lfm_native.Style.compute ~par ~files ~paths ~sizes
+            Lfm_native.Style.compute ~par ~interact ~files ~paths ~sizes
               ~props:(Lfm_check.Styles.names @ Sizes.props)
               (List.filter_map
                  (fun (file, ((r : Oracle.read), _)) ->
@@ -347,7 +347,7 @@ type page = {
   inputs : string;
 }
 
-let pages ?(par = Lfm_par.sequential) ~scope ~today ~served ~page ins =
+let pages ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~scope ~today ~served ~page ins =
   let base = Served.base served in
   let asset = Served.asset served and shipped = Served.shipped served in
   let files = Served.styles served
@@ -387,7 +387,7 @@ let pages ?(par = Lfm_par.sequential) ~scope ~today ~served ~page ins =
   List.iter (fun p -> Option.iter (Hashtbl.replace urls p.file) p.url) ins;
   let fresh =
     Prof.stage "verify" (fun () ->
-        run ~par ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page
+        run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page
           ~served:(Hashtbl.find_opt urls)
           (List.filter_map
              (fun (p, k, v) ->

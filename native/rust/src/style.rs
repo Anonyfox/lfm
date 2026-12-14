@@ -60,7 +60,13 @@ struct DocIn {
     /// The stylesheets the page blocks on, to split for its first screen (critical.rs).
     #[serde(default)]
     sheets: Vec<String>,
+    /// Give each element that listens for input one input (section 14's interaction register):
+    /// only pages judged at balanced or immersive need it.
+    #[serde(default = "yes")]
+    interact: bool,
 }
+
+fn yes() -> bool { true }
 
 #[derive(Deserialize)]
 pub struct Request { props: Vec<String>, #[serde(default)] relayout: Vec<String>, viewports: Vec<[u32; 2]>, files: Vec<FileIn>, #[serde(default)] paths: Vec<String>, #[serde(default)] sizes: Vec<(String, u64)>, #[serde(default)] split_any: bool, #[serde(default)] select: Option<String>, #[serde(default)] expand: bool, #[serde(default)] print: bool, docs: Vec<DocIn> }
@@ -1237,9 +1243,9 @@ pub(crate) fn names_scheme(text: &[u8]) -> bool {
     has(b"color-scheme") || has(b"light-dark")
 }
 
-fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], relayout: &[(String, PropertyDeclarationId<'static>)], asked: &Asked, viewports: &[[u32; 2]]) -> DocOut {
+fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[LonghandId], painted: &[LonghandId], relayout: &[(String, PropertyDeclarationId<'static>)], asked: &Asked, viewports: &[[u32; 2]]) -> DocOut {
     let split_any = asked.split_any;
-    let (html, base, sheets) = d;
+    let (html, base, sheets, interact) = d;
     let split_net = net.clone();
     let (scheme, reduce) = (net.scheme, net.reduce);
     let net = net.clone();
@@ -1483,7 +1489,7 @@ fn one(d: &(String, String, Vec<String>), net: &Arc<MemNet>, props: &[LonghandId
     let (selected, select_error) = selection(&doc, &index, asked.select);
     let elements = ids.len();
     let (script, metrics, metrics_error) = if asked.print { (None, None, None) } else {
-        let (script, metrics) = load_metrics(doc, &ids, &served, viewports);
+        let (script, metrics) = load_metrics(doc, &ids, &served, viewports, *interact);
         match metrics { Ok(m) => (script, Some(m), None), Err(e) => (script, None, Some(e)) }
     };
     let (paint, paint_rgb) = match paint { Some((size, rgb)) => (Some(size), rgb), None => (None, Vec::new()) };
@@ -1514,7 +1520,7 @@ fn selection(doc: &BaseDocument, index: &HashMap<NodeId, u32>, select: Option<&s
 /// Lighthouse's metrics: the load as lfm knows it, from the page as served at the phone (at rest);
 /// then the scripts' share from their first load, and what they report. Last, as the scripts
 /// change the document.
-fn load_metrics(mut doc: HtmlDocument, ids: &[NodeId], served: &crate::critical::Served, viewports: &[[u32; 2]]) -> (Option<crate::script::Probe>, Result<MetricsOut, String>) {
+fn load_metrics(mut doc: HtmlDocument, ids: &[NodeId], served: &crate::critical::Served, viewports: &[[u32; 2]], interact: bool) -> (Option<crate::script::Probe>, Result<MetricsOut, String>) {
     let crate::critical::Served { html, base, net, .. } = *served;
     doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
     doc.set_prefers_reduced_motion(false);
@@ -1524,7 +1530,7 @@ fn load_metrics(mut doc: HtmlDocument, ids: &[NodeId], served: &crate::critical:
     let mut load = crate::lantern::model(&doc, ids, html, base, net, viewports[0]);
     let mut cls = crate::lantern::unsized_shift(&doc, ids, viewports[0]);
     let script = if crate::script::scripted(&doc, ids) {
-        let (probe, first_load, shift) = crate::script::probe(doc, ids, html, base, net.clone(), viewports);
+        let (probe, first_load, shift) = crate::script::probe(doc, ids, html, base, net.clone(), viewports, interact);
         crate::lantern::add_scripts(&mut load, &first_load, net, base);
         cls += shift;
         Some(probe)
@@ -1634,7 +1640,7 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let scheme = sheets().any(|f| names_scheme(f));
     let reduce = sheets().any(|f| names_motion(f));
     let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: req.sizes.iter().cloned().collect(), scheme, reduce, gzipped: Default::default() });
-    let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.sheets.clone())))
+    let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.sheets.clone(), d.interact)))
         .collect::<Result<Vec<_>, String>>()?;
     let painted = crate::critical::painted();
     // The properties that lay the page out again (`Style.relayout`): longhands, by the name a

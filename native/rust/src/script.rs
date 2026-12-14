@@ -1269,7 +1269,7 @@ pub(crate) fn scripted(doc: &BaseDocument, ids: &[NodeId]) -> bool {
 /// The page's first load with scripts, on the style model's own document (laid out at the phone
 /// already): what scripts break, what they add or take away, and what they move when reduced motion
 /// is asked for (on a second document, only when scripts did something about motion).
-pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &str, net: Arc<MemNet>, viewports: &[[u32; 2]]) -> (Probe, Run, f64) {
+pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &str, net: Arc<MemNet>, viewports: &[[u32; 2]], interact: bool) -> (Probe, Run, f64) {
     use blitz_traits::shell::{ColorScheme, Viewport};
     let phone = viewports[0];
     // Long after load, so finite CSS animations have ended (Go lfm finished them before counting).
@@ -1379,7 +1379,7 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     animated.sort_unstable();
     moved.extend(animated.into_iter().map(|el| MovedOut { el, how: "script" }));
     // Input, on a document of its own: what one input changes must not change the others' page.
-    let responds = if first_load.inputs {
+    let responds = if interact && first_load.inputs {
         let (fresh, first) = fresh_document(html, base, &net, phone, false);
         let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
         let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: true });

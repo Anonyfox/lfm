@@ -36,18 +36,21 @@ val compute :
   ?select:string ->
   ?expand:bool ->
   ?print:int * int ->
+  ?interact:('k -> bool) ->
   props:string list ->
   ('k * input) list ->
   (('k * (doc, string) Stdlib.result) list, string) Stdlib.result
-(** Every page in one call, styled in parallel. [files] are what the pages load (stylesheets,
-    fonts), sent once for all of them. [props] are CSS property names; an unknown one is the outer
-    [Error]. A build keeps a page's stylesheets blocking when its first screen needs nearly all of
-    them; [split_any] (for [lfm tools critical]) splits them anyway. [select] (for
-    [lfm tools inspect]) is a CSS selector each page matches, as browsers match it. A shorthand in
-    [props] is an [Error] naming its longhands; with [expand] it stands for them ({!props}). [print]
-    (width, height in CSS px): the pages are printed documents, a printable's editions, styled in
-    the print media type at that one paper size; every variant a page has reads the paper, so the
-    page checks read a printed document as they read a page, and they have no {!metrics}. *)
+(** Every page in one call, styled in parallel. [interact] says which pages a script tier gives
+    input to, element by element ({!script}'s [responds]): only those judged at balanced or
+    immersive need it; all by default. [files] are what the pages load (stylesheets, fonts), sent
+    once for all of them. [props] are CSS property names; an unknown one is the outer [Error]. A
+    build keeps a page's stylesheets blocking when its first screen needs nearly all of them;
+    [split_any] (for [lfm tools critical]) splits them anyway. [select] (for [lfm tools inspect]) is
+    a CSS selector each page matches, as browsers match it. A shorthand in [props] is an [Error]
+    naming its longhands; with [expand] it stands for them ({!props}). [print] (width, height in CSS
+    px): the pages are printed documents, a printable's editions, styled in the print media type at
+    that one paper size; every variant a page has reads the paper, so the page checks read a printed
+    document as they read a page, and they have no {!metrics}. *)
 
 val longhands : string list -> (string list, string) Stdlib.result
 (** The longhands the properties stand for, each shorthand expanded, without styling a page; [Error]
