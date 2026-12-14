@@ -75,5 +75,4 @@ let deliverable =
        a book's concept in Go's sections. lfm migrate moves what has one right answer and names \
        the rest. Make the decision the message names, then compile."
 
-let rules =
-  [ nested; duplicate; collision; config; template; render; variant; deliverable; write ]
+let rules = [ nested; duplicate; collision; config; template; render; variant; deliverable; write ]

@@ -15,6 +15,7 @@ type t = {
   components : (string * string list) list;
   writes : (string * string) list;
   moves : (string * string) list;
+  stays : string list;
   removes : string list;
   kept : string list;
   dropped : string list;
@@ -379,7 +380,16 @@ let make root =
         placed;
     (* Translation. *)
     let writes = ref [] and moves = ref [] and removes = ref [] and dropped = ref [] in
-    let write path content = writes := (path, content) :: !writes in
+    let stays = ref [] in
+    (* Templates are written in lfm fmt's canonical form, as compile expects them. *)
+    let write path content =
+      let content =
+        if Filename.check_suffix path ".html" then
+          match Lfm_tmpl.Canon.template ~file:path content with Ok t -> t | Error _ -> content
+        else content
+      in
+      writes := (path, content) :: !writes
+    in
     let translate inline_set (p, pg) =
       let urls =
         List.map (fun (k, u) -> (k, if site then site_href ~origin_ u else u)) p.cfg.urls
@@ -680,14 +690,76 @@ let make root =
           `Assoc (List.map (fun (k', v) -> if k' = k then (k', sort_at rest v) else (k', v)) l)
       | _, j -> j
     in
-    let configs =
+    (* Each page's deliverables in their new formats: files written and removed, config fields,
+       findings (Deliverables). *)
+    let deliverables =
       List.map
-        (fun ((p : project), (pg : page), urls, (out : T.output), _) ->
-          known_rules dropped pg.path
-            (map_key "jsonld"
-               (jsonld (translate_jsonld urls p))
-               (List.fold_left (fun c path -> sort_at path c) p.cfg.config out.sorted)))
+        (fun ((p : project), _, _, _, _) ->
+          let language =
+            match p.cfg.config with
+            | `Assoc l -> (
+                match List.assoc_opt "language" l with Some (`String s) -> s | _ -> "en")
+            | _ -> "en"
+          in
+          let r = Deliverables.page ~dir:(root / p.dir) ~language in
+          List.iter
+            (fun (rule, (f : T.finding)) ->
+              findings :=
+                diag rule f.file
+                  (if f.line > 0 then Printf.sprintf "Line %d: %s" f.line f.message else f.message)
+                  f.fix
+                :: !findings)
+            r.findings;
+          r)
         page_outputs
+    in
+    (* deliverables.<key>: the fields set over Go's, a null field removed. *)
+    let with_deliverables (r : Deliverables.result) (c : J.t) =
+      if r.config = [] then c
+      else
+        let set (old : J.t) (fields : J.t) =
+          match (old, fields) with
+          | `Assoc o, `Assoc f ->
+              let o = List.filter (fun (k, _) -> not (List.mem_assoc k f)) o in
+              `Assoc (o @ List.filter (fun (_, v) -> v <> `Null) f)
+          | _, f -> f
+        in
+        match c with
+        | `Assoc l ->
+            let d = match List.assoc_opt "deliverables" l with Some (`Assoc d) -> d | _ -> [] in
+            let d =
+              List.fold_left
+                (fun d (k, fields) ->
+                  let old = Option.value ~default:(`Assoc []) (List.assoc_opt k d) in
+                  if List.mem_assoc k d then
+                    List.map (fun (k', v) -> if k' = k then (k, set old fields) else (k', v)) d
+                  else d @ [ (k, set old fields) ])
+                d r.config
+            in
+            `Assoc
+              (if List.mem_assoc "deliverables" l then
+                 List.map (fun (k, v) -> if k = "deliverables" then (k, `Assoc d) else (k, v)) l
+               else l @ [ ("deliverables", `Assoc d) ])
+        | c -> c
+    in
+    (* Go's external urls, which templates now print from the config. *)
+    let with_links urls (c : J.t) =
+      match (List.filter (fun (_, u) -> T.is_external u) urls, c) with
+      | [], c -> c
+      | ext, `Assoc l ->
+          `Assoc (l @ [ (T.external_key, `Assoc (List.map (fun (k, u) -> (k, `String u)) ext)) ])
+      | _, c -> c
+    in
+    let configs =
+      List.map2
+        (fun ((p : project), (pg : page), urls, (out : T.output), _) r ->
+          with_links urls
+          @@ known_rules dropped pg.path
+               (map_key "jsonld"
+                  (jsonld (translate_jsonld urls p))
+                  (with_deliverables r
+                     (List.fold_left (fun c path -> sort_at path c) p.cfg.config out.sorted))))
+        page_outputs deliverables
     in
     let root_config, page_configs =
       if site then
@@ -778,6 +850,13 @@ let make root =
           [ "page.html"; "page.css"; "page.js" ];
         write (rel_join nd "lfm.json")
           (json_text (root / nd / "lfm.json") (List.nth page_configs i));
+        (* A page that moves leaves its old config behind for nothing: the new one replaces it. *)
+        if nd <> p.dir then removes := rel_join p.dir "lfm.json" :: !removes;
+        List.iter
+          (function
+            | Deliverables.Write (r, content) -> write (rel_join nd r) content
+            | Deliverables.Remove r -> removes := rel_join p.dir r :: !removes)
+          (List.nth deliverables i).ops;
         (* What the old layout needed. *)
         let gone =
           [
@@ -830,16 +909,19 @@ let make root =
             ]
           || List.mem top named
         in
-        if site && nd <> p.dir then
-          Fs.files_under abs ~enter:(fun r ->
-              not (List.mem (List.hd (String.split_on_char '/' r)) skipped_dirs))
-          |> List.filter (fun r -> moving (List.hd (String.split_on_char '/' r)))
-          |> List.iter (fun r ->
-              let from = rel_join p.dir r in
-              let removed = List.exists (fun g -> g = from || inside ~dir:g from) !removes in
-              let written = List.mem_assoc (rel_join nd r) !writes in
-              if (not removed) && (not written) && r <> "lfm.json" then
-                moves := (from, rel_join nd r) :: !moves))
+        Fs.files_under abs ~enter:(fun r ->
+            not (List.mem (List.hd (String.split_on_char '/' r)) skipped_dirs))
+        |> List.filter (fun r -> moving (List.hd (String.split_on_char '/' r)))
+        |> List.iter (fun r ->
+            let from = rel_join p.dir r in
+            let removed = List.exists (fun g -> g = from || inside ~dir:g from) !removes in
+            let written = List.mem_assoc (rel_join nd r) !writes in
+            if (not removed) && r <> "lfm.json" then
+              if nd = p.dir then (
+                if not written then stays := from :: !stays
+                  (* A file written anew in the new folder replaces its original. *))
+              else if written then removes := from :: !removes
+              else moves := (from, rel_join nd r) :: !moves))
       page_outputs;
     if site then begin
       write
@@ -851,11 +933,14 @@ let make root =
     (* What is not lfm's: top-level entries no page lies in. *)
     let lfm_dirs = List.map (fun (p, _, _, _, _) -> p.dir) page_outputs in
     let kept =
-      Fs.entries root
-      |> List.filter (fun name ->
-          (not (List.mem name [ ".git"; "lfm-root.json"; "AGENTS.md"; "CLAUDE.md"; "_shared" ]))
-          && (not (List.exists (fun d -> d = name || inside ~dir:name d) lfm_dirs))
-          && not (List.exists (fun (w, _) -> w = name || inside ~dir:name w) !writes))
+      (* A page at the root: its own entries are listed below, as every page's are. *)
+      if List.mem "" lfm_dirs then []
+      else
+        Fs.entries root
+        |> List.filter (fun name ->
+            (not (List.mem name [ ".git"; "lfm-root.json"; "AGENTS.md"; "CLAUDE.md"; "_shared" ]))
+            && (not (List.exists (fun d -> d = name || inside ~dir:name d) lfm_dirs))
+            && not (List.exists (fun (w, _) -> w = name || inside ~dir:name w) !writes))
     in
     let kept =
       (* A folder that held pages and holds something else too is listed by what else. *)
@@ -884,28 +969,29 @@ let make root =
       |> List.filter (fun d -> d <> site_dir)
       |> List.sort_uniq (fun a b -> compare (String.length b, b) (String.length a, a))
     in
+    (* What is not lfm's in each page's folder: it stays where it is, and is listed. *)
     let left_behind =
-      if not site then []
-      else
-        List.concat_map
-          (fun ((p : project), (pg : page), _, _, _) ->
-            if pg.new_dir = p.dir then []
-            else
-              (* What stays of an entry: itself when nothing in it goes, else what stays inside. *)
-              let rec stays r =
-                if
-                  List.exists (fun x -> x = r || inside ~dir:x r) !removes
-                  || List.exists (fun (from, _) -> from = r) !moves
-                  || r = rel_join p.dir "lfm.json"
-                then []
-                else if
-                  List.exists (fun x -> inside ~dir:r x) !removes
-                  || List.exists (fun (from, _) -> inside ~dir:r from) !moves
-                then List.concat_map (fun e -> stays (r / e)) (Fs.entries (root / r))
-                else [ r ]
-              in
-              List.concat_map (fun e -> stays (rel_join p.dir e)) (Fs.entries (root / p.dir)))
-          page_outputs
+      List.concat_map
+        (fun ((p : project), _, _, _, _) ->
+          let goes r =
+            List.exists (fun x -> x = r || inside ~dir:x r) !removes
+            || List.exists (fun (from, _) -> from = r) !moves
+            || List.mem r !stays || List.mem_assoc r !writes
+            || r = rel_join p.dir "lfm.json"
+          in
+          let holds r =
+            List.exists (fun x -> inside ~dir:r x) !removes
+            || List.exists (fun (from, _) -> inside ~dir:r from) !moves
+            || List.exists (fun x -> inside ~dir:r x) !stays
+          in
+          (* What remains of an entry: itself when none of it is lfm's, else what remains inside. *)
+          let rec remains r =
+            if goes r then []
+            else if holds r then List.concat_map (fun e -> remains (r / e)) (Fs.entries (root / r))
+            else [ r ]
+          in
+          List.concat_map (fun e -> remains (rel_join p.dir e)) (Fs.entries (root / p.dir)))
+        page_outputs
     in
     let kept = List.filter (fun k -> not (List.exists (fun d -> k = d) prune)) kept @ left_behind in
     let components =
@@ -921,6 +1007,7 @@ let make root =
         components;
         writes = List.rev !writes;
         moves = List.rev !moves;
+        stays = List.rev !stays;
         removes = List.sort_uniq compare !removes;
         kept = List.sort_uniq compare kept;
         prune;

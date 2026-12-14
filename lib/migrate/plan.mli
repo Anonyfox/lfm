@@ -19,6 +19,9 @@ type t = {
   components : (string * string list) list;  (** Each component and the pages calling it. *)
   writes : (string * string) list;  (** Each file written: its path from the root, its bytes. *)
   moves : (string * string) list;  (** Each file moved: from, to, paths from the root. *)
+  stays : string list;
+      (** lfm's files of a page that stays in its folder and are not rewritten, paths from the root:
+          with [writes] and [moves], the whole of the migrated tree. *)
   removes : string list;  (** Each file or folder removed, paths from the root. *)
   kept : string list;  (** What is not lfm's and stays as it is, paths from the root. *)
   dropped : string list;  (** Rule levels for rules lfm no longer has, as [id (page)]. *)

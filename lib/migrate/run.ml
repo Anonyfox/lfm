@@ -5,7 +5,6 @@
 open Lfm_base
 
 let ( / ) = Filename.concat
-let rel_join a b = if a = "" then b else if b = "" then a else a ^ "/" ^ b
 let inside ~dir path = dir = "" || path = dir || String.starts_with ~prefix:(dir ^ "/") path
 
 (* ── The tree after migration, lfm's files only ── *)
@@ -14,32 +13,7 @@ let inside ~dir path = dir = "" || path = dir || String.starts_with ~prefix:(dir
 let final_tree (p : Plan.t) =
   let written = List.map (fun (path, bytes) -> (path, `Bytes bytes)) p.writes in
   let moved = List.map (fun (from, into) -> (into, `File (p.root / from))) p.moves in
-  let in_place =
-    List.concat_map
-      (fun (pg : Plan.page) ->
-        if pg.new_dir <> pg.old_dir then []
-        else
-          let abs = p.root / pg.old_dir in
-          Fs.files_under abs ~enter:(fun r ->
-              not
-                (List.mem
-                   (List.hd (String.split_on_char '/' r))
-                   [ ".git"; "node_modules"; "output"; "distribution"; ".lfm" ]))
-          |> List.filter_map (fun r ->
-              let path = rel_join pg.old_dir r in
-              let removed = List.exists (fun x -> inside ~dir:x path) p.removes in
-              let kept = List.exists (fun k -> inside ~dir:k path) p.kept in
-              let other_page =
-                List.exists
-                  (fun (q : Plan.page) ->
-                    q.old_dir <> pg.old_dir && inside ~dir:q.old_dir path
-                    && String.length q.old_dir > String.length pg.old_dir)
-                  p.pages
-              in
-              if removed || kept || other_page || List.mem_assoc path written then None
-              else Some (path, `File (abs / r))))
-      p.pages
-  in
+  let in_place = List.map (fun path -> (path, `File (p.root / path))) p.stays in
   written @ moved @ in_place
 
 let materialize dir tree =
@@ -102,8 +76,10 @@ let normal_href ~origin_ v =
       if r = "" then "/" else r
     else v
   in
-  (* A relative href names a file, which lfm may rename. *)
-  if String.contains v ':' || v = "" || v.[0] = '#' || v.[0] = '/' then v else media_name v
+  (* A relative href names a file, which lfm may rename and serve from /_assets/. *)
+  if String.starts_with ~prefix:"/_assets/" v then media_name v
+  else if String.contains v ':' || v = "" || v.[0] = '#' || v.[0] = '/' then v
+  else media_name v
 
 let landmarks =
   [ "header"; "nav"; "main"; "footer"; "h1"; "h2"; "h3"; "form"; "button"; "select"; "textarea" ]
@@ -119,7 +95,11 @@ let signature ~origin_ (nodes : Lfm_html.Html.node list) =
           (String.split_on_char ' ' (Text.squash (Lfm_html.Html.unescape t)))
     | Lfm_html.Html.Element { name; attrs; children; _ } ->
         let attr k = Option.join (List.assoc_opt k attrs) |> Option.map Lfm_html.Html.unescape in
-        if List.mem name [ "script"; "style"; "noscript"; "template"; "head" ] then ()
+        (* Go's built-in footer is lfm's, made from config; outputs from before it existed lack it. *)
+        if
+          List.mem name [ "script"; "style"; "noscript"; "template"; "head" ]
+          || (name = "footer" && attr "class" = Some "fox-footer")
+        then ()
         else begin
           if List.mem name landmarks then add ("<" ^ name ^ ">");
           (match (name, attr "href") with
@@ -189,173 +169,188 @@ let parse html =
 
 (* ── Proof ── *)
 
-type proof = { findings : Diagnostic.t list; compared : int; unverified : string list }
+(* What a migration can break: templates, components, config and the site's structure. The new
+   lfm's quality findings (design, printable, copy) are for lfm compile once it is written. *)
+let from_migration (d : Diagnostic.t) =
+  d.severity = Severity.Error
+  && List.exists
+       (fun prefix -> String.starts_with ~prefix (Rule_id.to_string d.rule))
+       [ "template."; "component."; "site."; "page."; "config." ]
+
+type proof = { ran : bool; findings : Diagnostic.t list; compared : int; unverified : string list }
+
+(* Errors in where pages go: until they are fixed there is no tree to build. *)
+let layout_errors (p : Plan.t) =
+  List.exists
+    (fun (d : Diagnostic.t) ->
+      d.severity = Severity.Error
+      && List.mem d.rule (List.map Rule.id Migrate_rules.[ nested; duplicate; collision ]))
+    p.findings
 
 let prove (p : Plan.t) =
-  let dir = temp_dir "lfm-migrate-proof" in
-  Fun.protect
-    ~finally:(fun () -> Fs.rm_rf dir)
-    (fun () ->
-      materialize dir (final_tree p);
-      (* npm packages resolve as they would at the root. *)
-      (if Sys.file_exists (p.root / "node_modules") then
-         try Unix.symlink (p.root / "node_modules") (dir / "node_modules")
-         with Unix.Unix_error _ -> ());
-      let project_dir = if p.site then dir / p.site_dir else dir / (List.hd p.pages).new_dir in
-      match Lfm_site.Discover.discover Lfm_compile.Project.fs project_dir with
-      | Error ds ->
-          {
-            findings =
-              List.map
-                (fun (d : Diagnostic.t) ->
-                  Rule.report Migrate_rules.render
-                    ("The migrated project does not build: " ^ d.message)
-                    ~fix:d.fix)
-                ds;
-            compared = 0;
-            unverified = [];
-          }
-      | Ok project ->
-          let result = Lfm_par.run (fun par -> Lfm_compile.Build.compile ~par project) in
-          let output path =
-            List.find_map
-              (fun (o : Lfm_compile.Output.t) ->
-                if o.path = path then
-                  match o.body with Lfm_compile.Output.Bytes b -> Some b | _ -> None
-                else None)
-              result.outputs
-          in
-          let origin_ =
-            let config = p.root / (List.hd p.pages).old_dir / "lfm.json" in
-            match Option.map Json.of_string (Fs.read config) with
-            | Some (Ok (`Assoc l)) -> (
-                match List.assoc_opt "url" l with
-                | Some (`String u) -> (
-                    match Href.parse u with
-                    | Ok h -> h.scheme ^ "://" ^ Href.host_string h
-                    | Error _ -> "")
-                | _ -> "")
-            | _ -> ""
-          in
-          let findings = ref [] and compared = ref 0 and unverified = ref [] in
-          List.iter
-            (fun (pg : Plan.page) ->
-              let old_out = p.root / pg.old_dir / "output" / "index.html" in
-              let new_path =
-                if p.site then
-                  let rel =
-                    String.sub pg.new_dir (String.length p.site_dir)
-                      (String.length pg.new_dir - String.length p.site_dir)
-                  in
-                  let rel =
-                    if String.starts_with ~prefix:"/" rel then
-                      String.sub rel 1 (String.length rel - 1)
-                    else rel
-                  in
-                  if rel = "index" then "index.html" else rel ^ "/index.html"
-                else "index.html"
-              in
-              let mtime f = try Some (Unix.stat f).st_mtime with Unix.Unix_error _ -> None in
-              (* An output older than its template shows an earlier page: not evidence. *)
-              let stale =
-                match (mtime old_out, mtime (p.root / pg.old_dir / "index.html.tmpl")) with
-                | Some o, Some t -> o < t
-                | None, _ -> true
-                | Some _, None -> false
-              in
-              (* A page whose Go project already has an error reported: its cause is named. *)
-              let reported =
-                List.exists
+  if layout_errors p then { ran = false; findings = []; compared = 0; unverified = [] }
+  else
+    let dir = temp_dir "lfm-migrate-proof" in
+    Fun.protect
+      ~finally:(fun () -> Fs.rm_rf dir)
+      (fun () ->
+        materialize dir (final_tree p);
+        (* npm packages resolve as they would at the root. *)
+        (if Sys.file_exists (p.root / "node_modules") then
+           try Unix.symlink (p.root / "node_modules") (dir / "node_modules")
+           with Unix.Unix_error _ -> ());
+        let project_dir = if p.site then dir / p.site_dir else dir / (List.hd p.pages).new_dir in
+        match Lfm_site.Discover.discover Lfm_compile.Project.fs project_dir with
+        | Error ds ->
+            {
+              findings =
+                List.map
                   (fun (d : Diagnostic.t) ->
-                    d.severity = Severity.Error
-                    &&
-                    match d.location with
-                    | Some l -> inside ~dir:(p.root / pg.old_dir) l.file
-                    | None -> false)
-                  p.findings
-              in
-              if reported then ()
-              else
-                match (Fs.read old_out, output new_path) with
-                | Some old_html, Some new_html when not stale -> (
-                    incr compared;
-                    match (parse old_html, parse new_html) with
-                    | Some a, Some b -> (
-                        let sa = signature ~origin_ a and sb = signature ~origin_ b in
-                        match first_difference sa sb with
-                        | None -> ()
-                        | Some i ->
-                            findings :=
-                              Rule.report Migrate_rules.render
-                                ~at:(Diagnostic.file (p.root / pg.new_dir / "page.html"))
-                                (Printf.sprintf
-                                   "%s renders differently from its old output: old %s; new %s."
-                                   pg.path
-                                   (if i < Array.length sa then around sa i else "(ends)")
-                                   (if i < Array.length sb then around sb i else "(ends)"))
-                                ~fix:
-                                  "Compare the two pages there; report the template to lfm if the \
-                                   translation is wrong."
-                              :: !findings)
-                    | _ -> ())
-                | _, None ->
-                    (* Why it did not build: the build's errors in the page's folder, placed where the
-                     migrated files will be. *)
-                    let why =
-                      List.filter_map
-                        (fun (d : Diagnostic.t) ->
-                          match d.location with
-                          | Some l
-                            when d.severity = Severity.Error
-                                 && inside ~dir:(dir / pg.new_dir) l.file ->
-                              let rel =
-                                String.sub l.file
-                                  (String.length dir + 1)
-                                  (String.length l.file - String.length dir - 1)
-                              in
-                              Some
-                                (Printf.sprintf "%s %s%s: %s" (Rule_id.to_string d.rule) rel
-                                   (match l.at with
-                                   | Some a -> Printf.sprintf ":%d" a.line
-                                   | None -> "")
-                                   d.message)
-                          | _ -> None)
-                        result.findings
+                    Rule.report Migrate_rules.render
+                      ("The migrated project does not build: " ^ d.message)
+                      ~fix:d.fix)
+                  ds;
+              compared = 0;
+              unverified = [];
+              ran = true;
+            }
+        | Ok project ->
+            let result = Lfm_par.run (fun par -> Lfm_compile.Build.compile ~par project) in
+            let output path =
+              List.find_map
+                (fun (o : Lfm_compile.Output.t) ->
+                  if o.path = path then
+                    match o.body with Lfm_compile.Output.Bytes b -> Some b | _ -> None
+                  else None)
+                result.outputs
+            in
+            let origin_ =
+              let config = p.root / (List.hd p.pages).old_dir / "lfm.json" in
+              match Option.map Json.of_string (Fs.read config) with
+              | Some (Ok (`Assoc l)) -> (
+                  match List.assoc_opt "url" l with
+                  | Some (`String u) -> (
+                      match Href.parse u with
+                      | Ok h -> h.scheme ^ "://" ^ Href.host_string h
+                      | Error _ -> "")
+                  | _ -> "")
+              | _ -> ""
+            in
+            (* A page whose Go project already has an error reported: its cause is named. *)
+            let reported (pg : Plan.page) =
+              List.exists
+                (fun (d : Diagnostic.t) ->
+                  d.severity = Severity.Error
+                  &&
+                  match d.location with
+                  | Some l -> inside ~dir:(p.root / pg.old_dir) l.file
+                  | None -> false)
+                p.findings
+            in
+            let findings = ref [] and compared = ref 0 and unverified = ref [] in
+            List.iter
+              (fun (pg : Plan.page) ->
+                let old_out = p.root / pg.old_dir / "output" / "index.html" in
+                let new_path =
+                  if p.site then
+                    let rel =
+                      String.sub pg.new_dir (String.length p.site_dir)
+                        (String.length pg.new_dir - String.length p.site_dir)
                     in
-                    findings :=
-                      Rule.report Migrate_rules.render
-                        ~at:(Diagnostic.file (p.root / pg.new_dir / "page.html"))
-                        (Printf.sprintf "%s does not build in the migrated project%s" pg.path
-                           (match why with [] -> "." | l -> ": " ^ String.concat "; " l))
-                        ~fix:
-                          "Change the Go project so the migrated page builds, then migrate again; \
-                           report the template to lfm if the translation is wrong."
-                      :: !findings
-                | _ -> unverified := pg.path :: !unverified)
-            p.pages;
-          (* The build's own errors outside any page that come from the migration: the site's
-             structure and config. *)
-          let template_errors =
-            List.filter
-              (fun (d : Diagnostic.t) ->
-                d.severity = Severity.Error
-                && (match d.location with
-                  | Some l ->
-                      not
-                        (List.exists
-                           (fun (pg : Plan.page) -> inside ~dir:(dir / pg.new_dir) l.file)
-                           p.pages)
-                  | None -> true)
-                && List.exists
-                     (fun prefix -> String.starts_with ~prefix (Rule_id.to_string d.rule))
-                     [ "template."; "component."; "site."; "page."; "config." ])
-              result.findings
-          in
-          {
-            findings = List.rev !findings @ template_errors;
-            compared = !compared;
-            unverified = List.rev !unverified;
-          })
+                    let rel =
+                      if String.starts_with ~prefix:"/" rel then
+                        String.sub rel 1 (String.length rel - 1)
+                      else rel
+                    in
+                    if rel = "index" then "index.html" else rel ^ "/index.html"
+                  else "index.html"
+                in
+                let mtime f = try Some (Unix.stat f).st_mtime with Unix.Unix_error _ -> None in
+                (* An output older than its template shows an earlier page: not evidence. *)
+                let stale =
+                  match (mtime old_out, mtime (p.root / pg.old_dir / "index.html.tmpl")) with
+                  | Some o, Some t -> o < t
+                  | None, _ -> true
+                  | Some _, None -> false
+                in
+                if reported pg then ()
+                else
+                  match (Fs.read old_out, output new_path) with
+                  | Some old_html, Some new_html when not stale -> (
+                      incr compared;
+                      match (parse old_html, parse new_html) with
+                      | Some a, Some b -> (
+                          let sa = signature ~origin_ a and sb = signature ~origin_ b in
+                          match first_difference sa sb with
+                          | None -> ()
+                          | Some i ->
+                              findings :=
+                                Rule.report Migrate_rules.render
+                                  ~at:(Diagnostic.file (p.root / pg.new_dir / "page.html"))
+                                  (Printf.sprintf
+                                     "%s renders differently from its old output: old %s; new %s."
+                                     pg.path
+                                     (if i < Array.length sa then around sa i else "(ends)")
+                                     (if i < Array.length sb then around sb i else "(ends)"))
+                                  ~fix:
+                                    "Compare the two pages there; report the template to lfm if \
+                                     the translation is wrong."
+                                :: !findings)
+                      | _ -> ())
+                  | _, None ->
+                      findings :=
+                        Rule.report Migrate_rules.render
+                          ~at:(Diagnostic.file (p.root / pg.new_dir / "page.html"))
+                          (Printf.sprintf "%s does not build in the migrated project." pg.path)
+                          ~fix:
+                            "Read the migrate.render findings in its files; change the Go project \
+                             so they pass, then migrate again."
+                        :: !findings
+                  | _ -> unverified := pg.path :: !unverified)
+              p.pages;
+            (* The build's own errors that come from the migration, at the files they will be. *)
+            let build_errors =
+              List.filter_map
+                (fun (d : Diagnostic.t) ->
+                  let quiet =
+                    match d.location with
+                    | Some l ->
+                        List.exists
+                          (fun (pg : Plan.page) ->
+                            reported pg && inside ~dir:(dir / pg.new_dir) l.file)
+                          p.pages
+                    | None -> false
+                  in
+                  if quiet || not (from_migration d) then None
+                  else
+                    let place (l : Diagnostic.location) =
+                      if inside ~dir l.file && l.file <> dir then
+                        {
+                          l with
+                          file =
+                            p.root
+                            / String.sub l.file
+                                (String.length dir + 1)
+                                (String.length l.file - String.length dir - 1);
+                        }
+                      else l
+                    in
+                    Some
+                      (Rule.report Migrate_rules.render ?at:(Option.map place d.location)
+                         (Printf.sprintf "The migrated file fails %s: %s" (Rule_id.to_string d.rule)
+                            d.message)
+                         ~fix:
+                           ("Change the Go source so the migrated file passes (lfm's advice: "
+                          ^ d.fix
+                          ^ "), then migrate again; report it to lfm if the translation is wrong.")))
+                result.findings
+            in
+            {
+              ran = true;
+              findings = List.rev !findings @ build_errors;
+              compared = !compared;
+              unverified = List.rev !unverified;
+            })
 
 (* ── Writing ── *)
 
@@ -369,10 +364,26 @@ let clean_tree root =
   match git root [ "rev-parse"; "--is-inside-work-tree" ] with
   | Some s when String.trim s = "true" -> (
       match git root [ "status"; "--porcelain"; "--untracked-files=normal"; "--"; "." ] with
-      | Some "" -> Ok ()
-      | Some _ ->
-          Error
-            "The git tree has changes: commit or stash them first, so git can undo the migration."
+      | Some out -> (
+          (* Go lfm's untracked build output and caches are rebuilt, never restored. *)
+          let rebuilt line =
+            String.starts_with ~prefix:"?? " line
+            && List.exists
+                 (fun seg -> List.mem seg [ ".lfm"; "output"; "distribution" ])
+                 (String.split_on_char '/' line)
+          in
+          match
+            List.filter (fun l -> l <> "" && not (rebuilt l)) (String.split_on_char '\n' out)
+          with
+          | [] -> Ok ()
+          | l ->
+              Error
+                (Printf.sprintf
+                   "The git tree has %d uncommitted change%s (%s): commit or stash them first, so \
+                    git can undo the migration."
+                   (List.length l)
+                   (if List.length l = 1 then "" else "s")
+                   (String.trim (List.hd l))))
       | None -> Error "git could not read the tree's status.")
   | _ ->
       Error

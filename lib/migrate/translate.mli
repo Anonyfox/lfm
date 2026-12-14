@@ -52,6 +52,13 @@ val page : inline:(string -> bool) -> page -> output
 (** The page's template and components; [inline] says which component (by call name) is written in
     place instead. *)
 
+val external_key : string
+(** The new config's key for Go's external [urls]: templates print them as
+    [page.externalLinks.<key>]. *)
+
+val is_external : string -> bool
+(** An absolute http(s) URL, after a site's own URLs became paths. *)
+
 val component_name : string -> string
 (** A Go template name as a component's call name: [partials/site/footer.html.tmpl] → [site_footer].
 *)

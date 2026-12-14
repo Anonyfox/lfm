@@ -30,6 +30,7 @@ let reserved k =
   if List.mem k own_keys then Some "one of lfm's own keys"
   else if List.mem k Schema.derived then Some "a field lfm derives for every page"
   else if List.mem k Schema.retired_keys then Some "a Go lfm key lfm refuses"
+  else if k = Translate.external_key then Some "where lfm migrate puts Go's urls"
   else None
 
 (* The validation settings that are top-level keys now. *)

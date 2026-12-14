@@ -1,6 +1,7 @@
 (** Proof and writing (rewrite/migrate.md 5, 6). *)
 
 type proof = {
+  ran : bool;  (** [false] while errors in where pages go stand: there is no tree to build yet. *)
   findings : Lfm_base.Diagnostic.t list;
       (** [migrate.render] where a page's body differs from its old output, and the build's own
           errors that come from the migration (templates, components, the site's structure). *)

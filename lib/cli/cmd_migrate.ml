@@ -108,11 +108,13 @@ let run ~json (p : Args.parsed) =
         else (false, findings)
       in
       let what =
-        Printf.sprintf "%s%s · %s · %d files moved · %d compared with their old output"
+        Printf.sprintf "%s%s · %s · %d files moved · %s"
           (plural (List.length plan.pages) "page")
           (if plan.site then " in a site at " ^ dir_name plan.site_dir else "")
           (plural (List.length plan.components) "shared component")
-          (List.length plan.moves) proof.compared
+          (List.length plan.moves)
+          (if proof.ran then Printf.sprintf "%d compared with their old output" proof.compared
+           else "not built until the layout errors are fixed")
       in
       let headline = (if applied then "migrated " else "plan: ") ^ what in
       let next =

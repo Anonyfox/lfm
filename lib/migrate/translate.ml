@@ -56,6 +56,7 @@ type ex =
   | Flt of ex * string * ex list
   | Call of string * (string * ex) list
   | Fn of string * ex list * (string * ex) list
+  | Defined of ex  (** [e is defined] *)
 
 type nd =
   | T of string
@@ -108,6 +109,7 @@ let rec ex_str e =
   | Bin (op, a, b) -> atom a ^ " " ^ op ^ " " ^ atom b
   | Not e -> "not " ^ atom e
   | Cond (c, a, b) -> atom a ^ " if " ^ atom c ^ " else " ^ atom b
+  | Defined e -> atom e ^ " is defined"
   | Flt (e, f, []) -> atom e ^ " | " ^ f
   | Flt (e, f, args) -> atom e ^ " | " ^ f ^ "(" ^ String.concat ", " (List.map ex_str args) ^ ")"
   | Call (n, kw) ->
@@ -178,10 +180,12 @@ let print_nodes nodes =
   if !pending_brace then Buffer.add_char b '{';
   Buffer.contents b
 
-(* Reads of a page value that the new config holds under another name. *)
+(* Reads of a page value that the new config holds elsewhere: a renamed data key, and Go's
+   commerce.offers, which is lfm's offers. *)
 let rec renamed_ex r e =
   let f = renamed_ex r in
   match e with
+  | A (A (V "page", "commerce"), "offers") -> A (V "page", "offers")
   | A (V "page", k) when List.mem_assoc k r -> A (V "page", List.assoc k r)
   | A (e, k) -> A (f e, k)
   | I (e, k) -> I (f e, f k)
@@ -193,21 +197,72 @@ let rec renamed_ex r e =
   | Flt (e, n, args) -> Flt (f e, n, List.map f args)
   | Call (n, kw) -> Call (n, List.map (fun (k, v) -> (k, f v)) kw)
   | Fn (n, args, kw) -> Fn (n, List.map f args, List.map (fun (k, v) -> (k, f v)) kw)
+  | Defined e -> Defined (f e)
   | V _ | S _ | N _ | B _ | Null -> e
 
 let rec renamed r nodes =
-  if r = [] then nodes
-  else
-    List.map
-      (function
-        | T s -> T s
-        | P e -> P (renamed_ex r e)
-        | Set (n, e) -> Set (n, renamed_ex r e)
-        | Com c -> Com c
-        | If (bs, el) ->
-            If (List.map (fun (c, b) -> (renamed_ex r c, renamed r b)) bs, Option.map (renamed r) el)
-        | For (v, it, b, el) -> For (v, renamed_ex r it, renamed r b, Option.map (renamed r) el))
-      nodes
+  List.map
+    (function
+      | T s -> T s
+      | P e -> P (renamed_ex r e)
+      | Set (n, e) -> Set (n, renamed_ex r e)
+      | Com c -> Com c
+      | If (bs, el) ->
+          If (List.map (fun (c, b) -> (renamed_ex r c, renamed r b)) bs, Option.map (renamed r) el)
+      | For (v, it, b, el) -> For (v, renamed_ex r it, renamed r b, Option.map (renamed r) el))
+    nodes
+
+(* Values Go had at hand when it ran: a field of a literal dict is that value, or nothing (Go's
+   zero for a missing key); a block on a literal condition is the branch it takes. lfm checks every
+   branch, so a field read on a literal that the branch never reaches would not pass. *)
+let rec folded_ex e =
+  match e with
+  | A (e', k) -> (
+      match folded_ex e' with
+      | M kvs -> ( match List.assoc_opt k kvs with Some v -> folded_ex v | None -> Null)
+      | e' -> A (e', k))
+  | I (e', S k) -> folded_ex (A (e', k))
+  | I (e', k) -> I (folded_ex e', folded_ex k)
+  | M kvs -> M (List.map (fun (k, v) -> (k, folded_ex v)) kvs)
+  | Bin (op, a, b) -> Bin (op, folded_ex a, folded_ex b)
+  | Not e -> Not (folded_ex e)
+  | Cond (c, a, b) -> Cond (folded_ex c, folded_ex a, folded_ex b)
+  | Flt (e, n, args) -> Flt (folded_ex e, n, List.map folded_ex args)
+  | Call (n, kw) -> Call (n, List.map (fun (k, v) -> (k, folded_ex v)) kw)
+  | Fn (n, args, kw) -> Fn (n, List.map folded_ex args, List.map (fun (k, v) -> (k, folded_ex v)) kw)
+  | Sl (e, a, b) -> Sl (folded_ex e, a, b)
+  | Defined e -> Defined (folded_ex e)
+  | V _ | S _ | N _ | B _ | Null -> e
+
+(* A literal's truth as Go and Jinja agree on it; [None] for anything computed. *)
+let literal_truth = function
+  | S s -> Some (s <> "")
+  | B b -> Some b
+  | Null -> Some false
+  | N n -> Some (float_of_string_opt n <> Some 0.)
+  | M kvs -> Some (kvs <> [])
+  | _ -> None
+
+let rec folded nodes =
+  List.concat_map
+    (function
+      | P e -> [ P (folded_ex e) ]
+      | Set (n, e) -> [ Set (n, folded_ex e) ]
+      | (T _ | Com _) as n -> [ n ]
+      | For (v, it, b, el) -> [ For (v, folded_ex it, folded b, Option.map folded el) ]
+      | If (bs, el) -> (
+          let rec pick = function
+            | [] -> ( match el with Some e -> `Taken (folded e) | None -> `Taken [])
+            | (c, b) :: rest -> (
+                let c = folded_ex c in
+                match literal_truth c with
+                | Some true -> `Taken (folded b)
+                | Some false -> pick rest
+                | None ->
+                    `Open ((c, folded b) :: List.map (fun (c, b) -> (folded_ex c, folded b)) rest))
+          in
+          match pick bs with `Taken body -> body | `Open bs -> [ If (bs, Option.map folded el) ]))
+    nodes
 
 (* ── Where in the HTML ── *)
 
@@ -483,6 +538,8 @@ type st = {
   mutable findings : finding list;
   mutable comps : component list;  (** Newest first. *)
   mutable sorted : string list list;
+  elems : (string, J.t option list) Hashtbl.t;
+      (** Each loop variable's possible values, from the data it walks; [None] a missing one. *)
   memo : (string, string * string list * bool) Hashtbl.t;
       (** By name and call kind: the call name, its inputs, whether it takes its dot whole. *)
   used_names : (string, unit) Hashtbl.t;  (** Call names given, per page. *)
@@ -521,9 +578,18 @@ let fresh env base =
 
 (* ── Values ── *)
 
+(* Where lfm migrate puts Go's external urls in the new config: lfm prints an external link only
+   from the config (links.declared). A URL on the site itself is written in as its path. *)
+let external_key = "externalLinks"
+
+let is_external u =
+  String.starts_with ~prefix:"https://" u || String.starts_with ~prefix:"http://" u
+
+let url_ex k u = if is_external u then A (A (V "page", external_key), k) else S u
+
 let fold_url st line k rest =
   match List.assoc_opt k st.pg.urls with
-  | Some u when rest = [] -> S u
+  | Some u when rest = [] -> url_ex k u
   | Some _ ->
       refuse line
         (Printf.sprintf "urls.%s is read below its value (urls.%s.%s)." k k (String.concat "." rest))
@@ -535,7 +601,7 @@ let fold_url st line k rest =
 
 let rec mentions v = function
   | V w -> v = w
-  | A (e, _) | Not e | Flt (e, _, []) -> mentions v e
+  | A (e, _) | Not e | Defined e | Flt (e, _, []) -> mentions v e
   | I (a, b) | Bin (_, a, b) -> mentions v a || mentions v b
   | Sl (e, a, b) ->
       mentions v e
@@ -565,7 +631,7 @@ let urls_map st =
   in
   walk st.pg.data;
   let named = List.filter (fun (k, _) -> Hashtbl.mem strings k) st.pg.urls in
-  M (List.map (fun (k, u) -> (k, S u)) (if named = [] then st.pg.urls else named))
+  M (List.map (fun (k, u) -> (k, url_ex k u)) (if named = [] then st.pg.urls else named))
 
 let generators = [ "calendar"; "bingo"; "wordsearch"; "sudoku"; "maze" ]
 
@@ -689,6 +755,7 @@ let rec static st = function
   | V "data" when st.pg.printable -> Some st.pg.data
   | A (V "page", f) when List.mem_assoc f st.pg.renames ->
       static st (A (V "page", List.assoc f st.pg.renames))
+  | A (A (V "page", "commerce"), "offers") -> static st (A (V "page", "offers"))
   | A (e, f) -> ( match static st e with Some (`Assoc l) -> List.assoc_opt f l | _ -> None)
   | I (e, N n) -> (
       match (static st e, int_of_string_opt n) with
@@ -696,6 +763,41 @@ let rec static st = function
       | _ -> None)
   | I (e, S k) -> static st (A (e, k))
   | _ -> None
+
+let path_ex = function V _ | A _ | I _ -> true | _ -> false
+
+(* Every value an expression can hold, from the page's data and the data each loop walks; [None]
+   where a field is missing from one of them. [None] overall when not known. *)
+let rec values st e : J.t option list option =
+  match e with
+  | V v when Hashtbl.mem st.elems v -> Some (Hashtbl.find st.elems v)
+  | A (e', f) ->
+      Option.map
+        (List.map (function Some (`Assoc l) -> List.assoc_opt f l | _ -> None))
+        (values st e')
+  | _ -> ( match static st e with Some v -> Some [ Some v ] | None -> None)
+
+(* What a loop walks, as the values of its variable. *)
+let elements st iter =
+  Option.map
+    (List.concat_map (function
+      | Some (`List l) -> List.map Option.some l
+      | Some (`Assoc l) -> List.map (fun (_, v) -> Some v) l
+      | _ -> []))
+    (values st iter)
+
+(* A field some values lack: Go read it as empty; lfm asks first whether it is there. *)
+let guard st c =
+  match values st c with
+  | Some vs when path_ex c && List.mem None vs && List.exists Option.is_some vs ->
+      Bin ("and", Defined c, c)
+  | _ -> c
+
+(* Go prints a boolean as true or false; lfm prints only strings and numbers. *)
+let boolean st e =
+  match values st e with
+  | Some (_ :: _ as vs) -> List.for_all (function Some (`Bool _) -> true | _ -> false) vs
+  | _ -> false
 
 (* Go slices a text by bytes, lfm by characters: a byte offset into a known text as the characters
    before it. *)
@@ -922,9 +1024,12 @@ let printed st env line (p : G.pipeline) =
       List.map
         (fun e -> match e with S s -> T (escape s) | e -> P e)
         (split [] (printf_ex line fmt vals))
-  | _ -> ( match value (pipe st env line p) with S s -> [ T (escape s) ] | e -> [ P e ])
-
-let path_ex = function V _ | A _ | I _ -> true | _ -> false
+  | _ -> (
+      match value (pipe st env line p) with
+      | S s -> [ T (escape s) ]
+      (* Go prints a boolean as true or false; lfm prints only strings and numbers. *)
+      | e when boolean st e -> [ P (Cond (e, S "true", S "false")) ]
+      | e -> [ P e ])
 
 (* ── Nodes ── *)
 
@@ -1011,7 +1116,9 @@ and node st env (n : G.node) =
           | _ -> refuse line "Several variables declared at once." "Declare one per action."))
   | G.If { branches; else_; line } ->
       let branches =
-        List.map (fun ((p : G.pipeline), body) -> (pipe st env line p, nodes st env body)) branches
+        List.map
+          (fun ((p : G.pipeline), body) -> (guard st (pipe st env line p), nodes st env body))
+          branches
       in
       `Nodes [ If (branches, Option.map (nodes st env) else_) ]
   | G.With { branches; else_; line } ->
@@ -1031,7 +1138,7 @@ and node st env (n : G.node) =
             let env' =
               match p.decl with [ v ] -> { env' with vars = (v, e) :: env'.vars } | _ -> env'
             in
-            (e, nodes st { env' with dot = Ex e } body))
+            (guard st e, nodes st { env' with dot = Ex e } body))
           branches
       in
       `Nodes (List.rev !sets @ [ If (branches, Option.map (nodes st env) else_) ])
@@ -1084,6 +1191,7 @@ and node st env (n : G.node) =
         (match p.decl with [ v ] | [ _; v ] -> [ (v, V value_var) ] | _ -> []) @ vars_go
       in
       mark st value_var iter;
+      Option.iter (Hashtbl.replace st.elems value_var) (elements st iter);
       let env' = { env with dot = Ex (V value_var); vars = vars_go @ env.vars; in_loop = true } in
       let iter = if is_map then Flt (iter, "items", []) else iter in
       `Nodes [ For (targets, iter, prelude @ nodes st env' body, Option.map (nodes st env) else_) ]
@@ -1253,7 +1361,7 @@ and component_call st env line name cname file body d =
           | _ -> ()
         in
         List.iter scan body;
-        let translated, problems = in_place (renamed st.pg.renames (nodes st cenv body)) in
+        let translated, problems = in_place (folded (renamed st.pg.renames (nodes st cenv body))) in
         List.iter
           (fun message ->
             st.findings <-
@@ -1358,6 +1466,7 @@ let page ~inline (pg : page) =
       findings = [];
       comps = [];
       sorted = [];
+      elems = Hashtbl.create 16;
       memo = Hashtbl.create 16;
       used_names = Hashtbl.create 16;
       defines = Hashtbl.create 16;
@@ -1421,7 +1530,7 @@ let page ~inline (pg : page) =
       in
       (* The page's own helpers are collected through a state of its own. *)
       let env = { env with cs = Some cs } in
-      let translated, problems = in_place (renamed st.pg.renames (nodes st env ns)) in
+      let translated, problems = in_place (folded (renamed st.pg.renames (nodes st env ns))) in
       List.iter
         (fun message ->
           st.findings <-
