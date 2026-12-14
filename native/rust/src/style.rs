@@ -794,33 +794,6 @@ fn paint_order(doc: &BaseDocument) -> HashMap<NodeId, u32> {
     out
 }
 
-/// Container queries answer from each container's last layout: resolve again, restyling every
-/// container's subtree, until the containers' sizes settle (three rounds at most), so a query sees
-/// the size of this variant's layout, not the previous one's. Pages without containers pay nothing.
-pub(crate) fn settle_containers(doc: &mut BaseDocument, ids: &[NodeId]) {
-    use style::values::computed::ContainerType;
-    let containers: Vec<NodeId> = ids.iter().copied().filter(|&id| {
-        doc.get_node(id).and_then(|n| n.primary_styles()).is_some_and(|s| s.get_box().container_type != ContainerType::NORMAL)
-    }).collect();
-    if containers.is_empty() { return; }
-    let sizes = |doc: &BaseDocument| -> Vec<(u32, u32)> {
-        containers.iter().map(|&id| doc.get_node(id).map(|n| {
-            let s = n.final_layout().size;
-            (s.width.to_bits(), s.height.to_bits())
-        }).unwrap_or_default()).collect()
-    };
-    for _ in 0..3 {
-        let before = sizes(doc);
-        for &id in &containers {
-            if let Some(n) = doc.get_node_mut(id) {
-                n.set_restyle_hint(blitz_dom::RestyleHint::restyle_subtree());
-            }
-        }
-        doc.resolve(0.0);
-        if sizes(doc) == before { break; }
-    }
-}
-
 /// Whether an element paints more than a flat colour where it stands: a background image or
 /// gradient, media, a filter, a backdrop filter or a blend mode.
 fn rich(doc: &BaseDocument, id: NodeId) -> bool {
@@ -1401,7 +1374,6 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
             crate::util::prof("resolve", || {
                 doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
                 doc.resolve(0.0);
-                settle_containers(&mut doc, &ids);
             });
             if scheme == ColorScheme::Light && !sheets.is_empty() {
                 shown_by.push(crate::util::prof("seen_at", || crate::critical::seen_at(&doc, &ids, &index, w, h, painted)));
@@ -1427,7 +1399,6 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
         doc.set_prefers_reduced_motion(true);
         doc.resolve(0.0);
-        settle_containers(&mut doc, &ids);
         let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, nv - 1);
         let e = ids.len();
         let laid = Laid { ids: &ids, parent: &parent, boxes: &boxes[boxes.len() - 5 * e..], paints: &paints[paints.len() - e..] };
@@ -1547,7 +1518,7 @@ fn load_metrics(mut doc: HtmlDocument, ids: &[NodeId], served: &crate::critical:
     doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
     doc.set_prefers_reduced_motion(false);
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
-    crate::util::prof("m resolve", || { doc.resolve(30.0); settle_containers(&mut doc, ids) });
+    crate::util::prof("m resolve", || doc.resolve(30.0));
     let mut load = crate::util::prof("m lantern", || crate::lantern::model(&doc, ids, html, base, net, viewports[0]));
     let mut cls = crate::util::prof("m shift", || crate::lantern::unsized_shift(&doc, ids, viewports[0]));
     let script = if crate::script::scripted(&doc, ids) {

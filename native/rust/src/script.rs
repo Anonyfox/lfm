@@ -1205,7 +1205,6 @@ fn fresh_document_(html: &str, base: &str, net: &Arc<MemNet>, viewport: [u32; 2]
     fresh.set_prefers_reduced_motion(reduce);
     crate::util::prof("f resolve", || fresh.resolve(0.0));
     let ids = crate::style::elements(&fresh);
-    crate::util::prof("f settle", || crate::style::settle_containers(&mut fresh, &ids));
     (fresh, ids)
 }
 
@@ -1284,7 +1283,6 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     doc.set_prefers_reduced_motion(false);
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
     doc.resolve(LATE);
-    crate::style::settle_containers(&mut doc, ids);
     let off = reading(&doc, phone[1] as f64);
     let shown_off = shown(&doc, ids);
     let index: std::collections::HashMap<NodeId, i64> = ids.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
@@ -1293,7 +1291,6 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
     at_rest(&mut doc, LATE + first_load.time / 1000.0);
     let now = crate::style::elements(&doc);
-    crate::style::settle_containers(&mut doc, &now);
     let on = reading(&doc, phone[1] as f64);
     // Whether the scripts changed what a frame can show: an element's display, opacity, visibility
     // or box, or an element added. Not, a data attribute or a class no rule reads.
@@ -1316,8 +1313,6 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         Some(viewports.iter().flat_map(|&[w, h]| {
             doc.set_viewport(Viewport::new(w, h, 1.0, ColorScheme::Light));
             at_rest(&mut doc, LATE * 4.0 + (w as f64) / 1000.0);
-            let now = crate::style::elements(&doc);
-            crate::style::settle_containers(&mut doc, &now);
             let frames: Vec<(f64, bool)> = crate::frames::scrolls(page_height(&doc, [w, h]), h as f64).into_iter().filter_map(|s| {
                 doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: s });
                 screen_shows(&doc, w as f64, h as f64).map(|faint| (s, faint))
@@ -1581,7 +1576,6 @@ pub fn settle(frame: &crate::util::Frame) -> Result<Vec<u8>, String> {
         doc.handle_messages();
         doc.resolve(0.0);
         let ids = crate::style::elements(&doc);
-        crate::style::settle_containers(&mut doc, &ids);
         if !scripted(&doc, &ids) { return DocOut { html: html.clone(), ..Default::default() }; }
         let setup = Setup { base, net: net.clone(), viewport: [*w, *h], reduce: false, css_offset: 0.0, until: req.after, walk: None, poke: false };
         let (doc, _) = run(doc, &ids, setup);

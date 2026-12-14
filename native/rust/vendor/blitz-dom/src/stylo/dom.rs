@@ -718,17 +718,18 @@ impl<'a> TElement for BlitzNode<'a> {
         &self,
         display: &style::values::specified::Display,
     ) -> euclid::default::Size2D<Option<app_units::Au>> {
-        // lfm: the container's content box from its last layout, as Servo answers; a document that
-        // has containers is resolved again until their sizes settle (to be offered upstream).
+        // lfm: the container's content box from its last layout, as Servo answers, noted so that
+        // `resolve` styles the subtree again when layout gives the container another size (to be
+        // offered upstream).
         if display.is_none() || display.is_contents() {
             return Default::default();
         }
-        let l = self.final_layout();
-        let w = l.size.width - l.padding.left - l.padding.right - l.border.left - l.border.right;
-        let h = l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom;
+        let bits = self.container_size_bits();
+        self.container_seen.store(bits, Ordering::Relaxed);
+        let (w, h) = (f32::from_bits((bits >> 32) as u32), f32::from_bits(bits as u32));
         euclid::default::Size2D::new(
-            Some(app_units::Au::from_f32_px(w.max(0.0))),
-            Some(app_units::Au::from_f32_px(h.max(0.0))),
+            Some(app_units::Au::from_f32_px(w)),
+            Some(app_units::Au::from_f32_px(h)),
         )
     }
 

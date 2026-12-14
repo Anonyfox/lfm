@@ -17,7 +17,7 @@
 //! per doc: the page's height, each frame's scroll offset with its JPEG (a blob), and the full page
 //! (a blob, its pixel size, and whether the format's height limit cut it).
 
-use crate::style::{painting_font_context, prefs, settle_containers, elements, MemNet};
+use crate::style::{painting_font_context, prefs, elements, MemNet};
 use crate::util::{par_map, Blob, Frame, Writer};
 use anyrender::ImageRenderer;
 use blitz_dom::DocumentConfig;
@@ -205,7 +205,6 @@ fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options) -> DocOut
     doc.set_prefers_reduced_motion(o.reduced);
     doc.resolve(0.0);
     let ids = elements(&doc);
-    settle_containers(&mut doc, &ids);
     let mut shots = Vec::new();
     let mut failed = None;
     // A page with scripts: each frame once the scripts responded at its position (the engine's
@@ -234,7 +233,7 @@ fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options) -> DocOut
     }
     if let Some(e) = failed { return DocOut { error: Some(e), ..Default::default() }; }
     let full = if o.full {
-        if !scripted { doc.resolve(LATE); settle_containers(&mut doc, &ids); }
+        if !scripted { doc.resolve(LATE); }
         match paint_full(&mut doc, *w, *h, o) {
             Ok(f) => Some(f),
             Err(e) => return DocOut { error: Some(e), ..Default::default() },

@@ -16,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::fmt::Write;
 use std::ops::Deref;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use style::computed_values::flex_direction::T as FlexDirection;
 use style::computed_values::isolation::T as Isolation;
 use style::computed_values::overflow_x::T as Overflow;
@@ -132,6 +132,11 @@ pub struct Node {
     /// Written by the style traversal from the node's new primary style, so that layout
     /// passes can test it without reading styles.
     pub out_of_flow: AtomicBool,
+    /// lfm: the content-box size (f32 width and height bits) this node last answered to a
+    /// container query, `u64::MAX` when it never answered one: the size the styles of its
+    /// subtree were computed against, which [`BaseDocument::resolve`] checks against its
+    /// laid-out size.
+    pub container_seen: AtomicU64,
 
     /// Node type (Element, TextNode, etc) specific data.
     ///
@@ -144,6 +149,17 @@ pub struct Node {
 
 unsafe impl Send for Node {}
 unsafe impl Sync for Node {}
+
+impl Node {
+    /// lfm: this node's content box as a container query reads it, packed as
+    /// [`Node::container_seen`] holds it.
+    pub(crate) fn container_size_bits(&self) -> u64 {
+        let l = self.final_layout();
+        let w = (l.size.width - l.padding.left - l.padding.right - l.border.left - l.border.right).max(0.0);
+        let h = (l.size.height - l.padding.top - l.padding.bottom - l.border.top - l.border.bottom).max(0.0);
+        ((w.to_bits() as u64) << 32) | h.to_bits() as u64
+    }
+}
 
 /// Generates forwarding accessors for fields that live on both [`ElementData`]
 /// (element / anonymous block nodes) and [`DocumentData`] (the document node).
@@ -440,6 +456,7 @@ impl Node {
 
             flags: NodeFlags::empty(),
             out_of_flow: AtomicBool::new(false),
+            container_seen: AtomicU64::new(u64::MAX),
             data,
         }
     }

@@ -14,7 +14,7 @@
 //! stylesheet keeps blocking and the answer names the first difference. Fonts are the page's own
 //! and nothing is asynchronous, so the answer is the same on every run.
 
-use crate::style::{elements, font_context, settle_containers, MemNet};
+use crate::style::{elements, font_context, MemNet};
 use blitz_dom::{BaseDocument, DocumentConfig, NodeId};
 use blitz_html::HtmlDocument;
 use blitz_traits::net::NetProvider;
@@ -471,7 +471,6 @@ pub(crate) fn decide(served: &Served, doc: &BaseDocument, ids: &[NodeId], shown_
         let [w, h] = viewports[v];
         doc2.set_viewport(Viewport::new(w, h, 1.0, ColorScheme::Light));
         doc2.resolve(0.0);
-        settle_containers(&mut doc2, &ids2);
         let after = seen_at(&doc2, &ids2, &index2, w, h, props);
         // In document order, so the first difference named is the same on every run.
         let mut order: Vec<&usize> = before.keys().collect();

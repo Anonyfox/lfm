@@ -36,6 +36,36 @@ use crate::{
 impl BaseDocument {
     /// Restyle the tree and then relayout it
     pub fn resolve(&mut self, current_time_for_animations: f64) {
+        // lfm: container queries are answered from a container's last layout; where this layout
+        // gave a queried container another size, its subtree is styled and laid out again, until
+        // the sizes settle (three rounds at most), so styles always match the layout they sit in.
+        self.resolve_once(current_time_for_animations);
+        for _ in 0..3 {
+            let moved: Vec<NodeId> = self
+                .nodes
+                .iter()
+                .filter(|(_, n)| {
+                    let seen = n.container_seen.load(std::sync::atomic::Ordering::Relaxed);
+                    seen != u64::MAX && seen != n.container_size_bits()
+                })
+                .map(|(id, _)| id)
+                .collect();
+            if moved.is_empty() {
+                return;
+            }
+            for id in moved {
+                if let Some(n) = self.get_node_mut(id) {
+                    // Answered again by the queries the restyle makes; a container nothing queries
+                    // any more (hidden, or its rules gone) is not checked again.
+                    n.container_seen.store(u64::MAX, std::sync::atomic::Ordering::Relaxed);
+                    n.set_restyle_hint(style::invalidation::element::restyle_hints::RestyleHint::restyle_subtree());
+                }
+            }
+            self.resolve_once(current_time_for_animations);
+        }
+    }
+
+    fn resolve_once(&mut self, current_time_for_animations: f64) {
         // lfm: font stacks match this document's own @font-face rules (see lfm_fonts).
         let _fonts = crate::lfm_fonts::enter(self.id());
         if self.root_node().first_element_child().is_none() {
