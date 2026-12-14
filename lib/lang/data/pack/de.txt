@@ -1,0 +1,428 @@
+# Language pack: German. en.txt says what each section holds.
+
+[reveal]
+(?:nicht|kein(?:e|en|em|er|es)?) [^.!?;:]{1,60},\s*sondern
+  + Das ist kein Kurs, sondern ein Werkzeug.
+  + Nicht schneller, sondern klüger arbeiten.
+  - Nicht heute, aber morgen.
+(?:das|es|dies) ist (?:nicht|kein(?:e|en|em|er|es)?) [^.!?;:]{1,60}[.,;—–]\s*(?:das|es|dies) ist
+  + Das ist keine Diät. Das ist eine Gewohnheit.
+  - Das ist nicht fertig, also warte.
+
+[reveal-except]
+nicht (?:nur|bloß|allein|lediglich)
+  + Nicht nur schnell, sondern auch günstig.
+  - nicht schnell
+
+[negation]
+kein\p{L}*
+  + kein Fachjargon
+  + keine Ablenkung
+  - klein
+ohne
+  + ohne Abo
+  - Ohnehin
+null
+  + null Risiko
+  - Nullnummer
+
+[superlative]
+atemberaubend\p{L}*
+  + Eine atemberaubende Aussicht.
+  - Juwelier Kaufmann am Hafen.
+malerisch\p{L}*
+  + ein malerisches Dorf
+  - der Maler
+einzigartig\p{L}*
+  + ein einzigartiges Erlebnis
+traumhaft\p{L}*
+  + Eine traumhafte Aussicht.
+unvergesslich\p{L}*
+  + unvergessliche Momente
+idyllisch\p{L}*
+  + idyllisch gelegen
+zauberhaft\p{L}*
+  + ein zauberhafter Garten
+faszinierend\p{L}*
+  + faszinierende Ausblicke
+spektakulär\p{L}*
+  + spektakuläre Aussichten
+unvergleichlich\p{L}*
+  + ein unvergleichlicher Blick
+  - vergleichbar
+unschlagbar\p{L}*
+  + unschlagbare Preise
+erstklassig\p{L}*
+  + erstklassiger Service
+  - erste Klasse
+
+[hype]
+weltklasse
+  + Service auf Weltklasse-Niveau.
+  - Service von 9 bis 17 Uhr.
+branchenführend\p{L}*
+  + branchenführende Technik
+  - Branche
+marktführend\p{L}*
+  + der marktführende Anbieter
+bahnbrechend\p{L}*
+  + eine bahnbrechende Methode
+  - Bahnbrecher
+konkurrenzlos\p{L}*
+  + konkurrenzlos günstig
+state of the art
+  + Technik auf dem State of the Art
+nummer (?:1|eins)
+  + die Nummer 1 in Deutschland
+  - Nummer 12
+spitzenklasse
+  + Qualität der Spitzenklasse
+  - Spitzen
+
+[food]
+vielseitig\p{L}*
+  + Eine vielseitige Küche.
+  - Kartoffeln mit Quark.
+kulinarisch\p{L}*
+  + Kulinarische Vielfalt.
+gaumenschmaus\p{L}*
+  + ein echter Gaumenschmaus
+gaumenfreude\p{L}*
+  + Gaumenfreuden für jeden
+genussvoll\p{L}*
+  + genussvolle Momente
+  - Genuss
+geschmackserlebnis\p{L}*
+  + ein Geschmackserlebnis
+  - Geschmack
+
+[benefit]
+(?:was|wodurch)\b[^.!?]{3,70}\b(?:macht|ermöglicht|garantiert)
+  + was die Arbeit mühelos macht
+  + wodurch Ihr Team mehr Zeit gewinnt und alles ermöglicht
+  - was er sagt
+
+[adjective]
+ig(?:e|en|er|es|em)?
+  + zuverlässig
+  + zuverlässige
+  - Igel
+lich(?:e|en|er|es|em)?
+  + nützlich
+  - Licht
+bar(?:e|en|er|es|em)?
+  + brauchbar
+  - Bart
+sam(?:e|en|er|es|em)?
+  + sparsam
+  - Samen
+los(?:e|en|er|es|em)?
+  + mühelos
+  - Lose
+voll(?:e|en|er|es|em)?
+  + kraftvoll
+  - vollends
+isch(?:e|en|er|es|em)?
+  + praktisch
+  - Ischias
+haft(?:e|en|er|es|em)?
+  + vorteilhaft
+  - Haftung
+
+[conjunction]
+und
+  + Salz und Pfeffer
+  - Hund
+oder
+  + Tee oder Kaffee
+  - Oderbruch
+
+[subordinator]
+die
+  + die direkt am Hafen steht
+  - dieser
+der
+  + der seit Jahren geöffnet ist
+  - derzeit
+das
+  + das am Hafen steht
+  - dass
+dass
+  + dass es funktioniert
+wenn
+  + wenn es regnet
+weil
+  + weil es geöffnet bleibt
+  - weile
+wobei
+  + wobei es teurer ist
+wodurch
+  + wodurch es schneller geht
+obwohl
+  + obwohl es regnet
+
+[population]
+unternehmen
+  + Unternehmen
+  - unternehmerisch
+firmen
+  + Firmen
+  - Firmenich
+kunden
+  + Kunden
+  - Kundendienst
+teams
+  + Teams
+befragten
+  + Befragten
+nutzer(?:innen)?
+  + Nutzer
+  + Nutzerinnen
+verbraucher(?:innen)?
+  + Verbraucher
+deutschen
+  + Deutschen
+menschen
+  + Menschen
+
+[percent]
+[0-9]+(?:[.,][0-9]+)?\s*(?:%|prozent) (?:der|aller|unserer)
+  + 80 % der
+  + 75 Prozent aller
+  - 80 % Rabatt
+
+[sources]
+quellen?
+  + Quelle: Statistisches Bundesamt
+  - Quellwasser
+laut
+  + laut der Umfrage
+  - lauter
+nach angaben
+  + nach Angaben des Verbands
+studie (?:von|des|der)
+  + eine Studie von Bitkom
+studie:
+  + Studie: Bitkom 2024
+(?:report|bericht) [0-9]{4} (?:von|des|der)
+  + Bericht 2024 des Verbands
+umfrage (?:von|des|der)
+  + eine Umfrage von YouGov
+  - Umfragewerte
+umfrage:
+  + Umfrage: YouGov
+
+[actions]
+mehr
+  + mehr
+  - mehr Fotos
+weiter
+  + weiter
+  - weiter zur Kasse
+weiterlesen
+  + weiterlesen
+mehr (?:lesen|erfahren|entdecken|infos?)
+  + mehr erfahren
+  + mehr infos
+  - mehr über die Kurse erfahren
+hier
+  + hier
+  - hierzu
+hier klicken
+  + hier klicken
+klicken sie hier
+  + klicken sie hier
+(?:ab)?senden
+  + absenden
+  + senden
+  - Anfrage senden
+jetzt (?:starten|entdecken)
+  + jetzt starten
+los geht's
+  + los geht's
+loslegen
+  + loslegen
+zum angebot
+  + zum angebot
+details
+  + details
+
+[sections/how-it-works]
+so funktioniert(?:'s| es)?
+  + So funktioniert's
+  + So funktioniert es
+  - So funktionierte es damals nicht
+wie es funktioniert
+  + Wie es funktioniert
+in (?:drei|3|vier|4|fünf|5) (?:einfachen |schnellen )?schritten
+  + In drei einfachen Schritten
+  - In drei Tagen
+
+[sections/testimonials]
+kundenstimmen
+  + Kundenstimmen
+  - Kundenservice
+das sagen (?:unsere )?(?:kunden|kundinnen|nutzer|gäste)
+  + Das sagen unsere Kunden
+was (?:unsere )?(?:kunden|kundinnen|nutzer|gäste) sagen
+  + Was unsere Gäste sagen
+  - Was Kunden brauchen
+erfahrungsberichte
+  + Erfahrungsberichte
+kundenmeinungen
+  + Kundenmeinungen
+
+[sections/pricing]
+^(?:preise|pakete|tarife|preise und pakete|wähle (?:deinen|ihren) tarif|wählen sie ihren tarif)
+  + Preise
+  + Preise und Pakete
+  + Wählen Sie Ihren Tarif
+  - Unsere Preise erklärt
+  - Preisgekrönt
+
+[sections/faq]
+faq
+  + FAQ
+  - faqir
+häufige fragen
+  + Häufige Fragen
+häufig gestellte fragen
+  + Häufig gestellte Fragen
+fragen (?:und|&) antworten
+  + Fragen und Antworten
+  - Fragen zur Anreise
+
+[proof]
+vertraut von
+  + Vertraut von 500 Teams
+  - vertraut
+bekannt aus
+  + Bekannt aus Funk und Fernsehen
+  - bekannt
+(?:über|mehr als) {who} (?:vertrauen|nutzen|lieben)
+  + Über 10.000 Kunden vertrauen uns
+  + Mehr als 500 Teams nutzen es
+  - Über 30 Jahre am Hafen
+{who} vertrauen (?:uns|bereits|auf)
+  + 2.000 Unternehmen vertrauen bereits
+  - 2.000 Schritte am Tag
+schließ(?:e|en) (?:sie |dich )?(?:sich |dich )?(?:über |mehr als )?{who} an
+  + Schließen Sie sich über 500 Teams an
+  - Schließen Sie die Tür
+
+[proof-nouns]
+teams
+  + Teams
+  - Teamgeist
+unternehmen
+  + Unternehmen
+firmen
+  + Firmen
+kunden
+  + Kunden
+kundinnen
+  + Kundinnen
+nutzer(?:innen)?
+  + Nutzer
+  - Nutzen
+gründer(?:innen)?
+  + Gründer
+entwickler(?:innen)?
+  + Entwickler
+kreative
+  + Kreative
+selbstständige
+  + Selbstständige
+leser(?:innen)?
+  + Leser
+
+[hedges]
+keine rechtsberatung
+  + Dies ist keine Rechtsberatung.
+  - Wir bieten Rechtsberatung an.
+keine steuerberatung
+  + keine Steuerberatung
+keine anlageberatung
+  + keine Anlageberatung
+keine finanzberatung
+  + keine Finanzberatung
+keine medizinische beratung
+  + keine medizinische Beratung
+keine ärztliche beratung
+  + keine ärztliche Beratung
+kein ersatz für
+  + Kein Ersatz für einen Arzt.
+  - Ersatz für Butter
+ersetzt keine
+  + Dieser Ratgeber ersetzt keine Rechtsberatung.
+ersetzt nicht die
+  + ersetzt nicht die Beratung
+ersetzt nicht den
+  + ersetzt nicht den Arzt
+dient der information
+  + dient der Information
+dient nur der
+  + dient nur der Orientierung
+dient lediglich der
+  + dient lediglich der Information
+zu informationszwecken
+  + zu Informationszwecken
+allgemeinen information\p{L}*
+  + zur allgemeinen Information
+angaben ohne gewähr
+  + Angaben ohne Gewähr
+alle angaben ohne
+  + Alle Angaben ohne Gewähr.
+übernimmt keine gewähr
+  + übernimmt keine Gewähr
+übernehmen keine gewähr
+  + Wir übernehmen keine Gewähr.
+übernimmt keine haftung
+  + übernimmt keine Haftung
+übernehmen keine haftung
+  + übernehmen keine Haftung
+erfolgt auf eigene gefahr
+  + Die Nutzung erfolgt auf eigene Gefahr.
+geschieht auf eigene gefahr
+  + geschieht auf eigene Gefahr
+nutzung auf eigene gefahr
+  + Nutzung auf eigene Gefahr
+anwendung auf eigene gefahr
+  + Anwendung auf eigene Gefahr
+erfolgt auf eigenes risiko
+  + erfolgt auf eigenes Risiko
+nutzung auf eigenes risiko
+  + Nutzung auf eigenes Risiko
+ärztlichen rat
+  + Holen Sie ärztlichen Rat ein.
+professionellen rat
+  + professionellen Rat
+fachkundigen rat
+  + fachkundigen Rat
+konsultieren sie einen
+  + Konsultieren Sie einen Anwalt.
+konsultiere einen
+  + Konsultiere einen Arzt.
+jede ähnlichkeit mit lebenden
+  + Jede Ähnlichkeit mit lebenden Personen ist zufällig.
+jede ähnlichkeit mit realen
+  + jede Ähnlichkeit mit realen Personen
+jede ähnlichkeit mit tatsächlichen
+  + jede Ähnlichkeit mit tatsächlichen Ereignissen
+jede ähnlichkeit mit wirklichen
+  + jede Ähnlichkeit mit wirklichen Personen
+ähnlichkeiten mit lebenden
+  + Ähnlichkeiten mit lebenden Personen
+erhebt keinen anspruch
+  + Die Liste erhebt keinen Anspruch auf Vollständigkeit.
+keinen anspruch auf vollständigkeit
+  + keinen Anspruch auf Vollständigkeit
+ich bin kein anwalt
+  + Ich bin kein Anwalt.
+ich bin kein arzt
+  + Ich bin kein Arzt.
+  - Ich bin kein Morgenmensch.
+ich bin keine ärztin
+  + Ich bin keine Ärztin.
+ich bin keine anwältin
+  + Ich bin keine Anwältin.

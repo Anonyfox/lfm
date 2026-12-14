@@ -1,0 +1,373 @@
+# Language pack: Portuguese, Brazil and Portugal. en.txt says what each section holds.
+
+[reveal]
+não é [^.!?;:]{1,60}[.,;—–]\s*é
+  + Não é um curso, é um método.
+  + Não é uma dieta. É um hábito.
+  - Não é fácil, mas vale a pena.
+não [^.!?;:]{1,60},\s*mas sim
+  + Não trabalhe mais, mas sim melhor.
+  - Não hoje, mas amanhã.
+não (?:um|uma) [^.!?;:]{1,40},\s*mas (?:um|uma)
+  + Não um custo, mas um investimento.
+  - Não um problema, mas leva tempo.
+
+[reveal-except]
+não (?:só|somente|apenas)
+  + Não só rápido, mas também barato.
+  - Não rápido
+
+[negation]
+sem
+  + sem rodeios
+  - semana
+nenhum|nenhuma
+  + nenhuma surpresa
+  - nenhures
+nada de
+  + nada de jargão
+  - nada
+zero
+  + zero estresse
+  - zeros
+
+[superlative]
+deslumbrantes?
+  + Uma vista deslumbrante.
+  - O porto de Kiel de manhã.
+de tirar o fôlego
+  + uma vista de tirar o fôlego
+  - tirar o casaco
+pitoresc[oa]s?
+  + uma vila pitoresca
+  - uma pintura
+idílic[oa]s?
+  + um cenário idílico
+inesquecíve(?:l|is)
+  + uma estadia inesquecível
+  - esquecível
+mágic[oa]s?
+  + uma noite mágica
+  - magia
+espec?tacular(?:es)?
+  + vistas espetaculares
+  + vistas espectaculares
+incomparáve(?:l|is)
+  + um charme incomparável
+  - comparável
+paradisíac[oa]s?
+  + uma praia paradisíaca
+de sonho
+  + um jardim de sonho
+  - um sonho
+únic[oa]s? no (?:seu )?gênero|únic[oa]s? no (?:seu )?género
+  + uma peça única no gênero
+  + uma peça única no seu género
+  - única
+
+[hype]
+de classe mundial
+  + Um serviço de classe mundial.
+  - Serviço das 9 às 17 h.
+líder (?:de|do|no) (?:mercado|setor|sector)
+  + líder de mercado
+  - líder do grupo
+revolucionári[oa]s?
+  + um método revolucionário
+  - revolução
+inigualáve(?:l|is)
+  + uma qualidade inigualável
+imbatíve(?:l|is)
+  + preços imbatíveis
+sem (?:igual|paralelo|rival)
+  + uma precisão sem igual
+  - sem iguaria
+de ponta
+  + tecnologia de ponta
+  - ponta do lápis
+número (?:1|um)
+  + o número 1 no Brasil
+  - número 12
+de última geração
+  + tecnologia de última geração
+  - geração
+
+[food]
+culinári[oa]s?
+  + Delícias culinárias.
+  - Batatas com requeijão.
+gastron(?:ó|ô)mic[oa]s?
+  + uma experiência gastronômica
+  + uma experiência gastronómica
+  - gastrónomo
+delícias?
+  + uma delícia
+  - delicado
+iguarias?
+  + uma iguaria
+explosão de sabor(?:es)?
+  + uma explosão de sabores
+  - uma explosão no porto
+um banquete para (?:os sentidos|o paladar)
+  + um banquete para os sentidos
+de dar água na boca
+  + de dar água na boca
+sabores (?:únicos|autênticos|inconfundíveis)
+  + sabores autênticos
+  - sabores
+
+[benefit]
+(?:tornando|garantindo|assegurando|permitindo|criando|oferecendo)\b[^.!?]{3,80}
+  + tornando o trabalho mais simples
+  + garantindo resultados duradouros
+  - torna o trabalho
+o que (?:torna|permite|garante|assegura)\b[^.!?]{3,80}
+  + o que torna o trabalho mais simples
+  - o que resta
+
+[adjective]
+os[oa]s?
+  + generoso
+  - osso
+ic[oa]s?
+  + prático
+  + econômico
+  - ico
+áve(?:l|is)
+  + confiável
+  - ável
+íve(?:l|is)
+  + flexível
+iv[oa]s?
+  + intuitivo
+  - ivo
+al|ais
+  + ideal
+  - ala
+
+[conjunction]
+e
+  + sal e pimenta
+  - era
+ou
+  + chá ou café
+  - ouro
+
+[subordinator]
+que
+  + que fica junto ao porto
+  - queijo
+quem
+  + quem mora perto
+onde
+  + onde os clientes esperam
+quando
+  + quando a maré sobe
+porque
+  + porque continua aberta
+  - porquê
+embora
+  + embora chova
+  - embarque
+enquanto
+  + enquanto a cidade dorme
+(?:o|a|os|as) qua(?:l|is)
+  + a qual abriu em 1990
+  - qual
+cuj[oa]s?
+  + cuja fachada
+
+[population]
+empresas
+  + empresas
+  - empresarial
+clientes
+  + clientes
+  - clientela
+equipes|equipas
+  + equipes
+  + equipas
+usuários|utilizadores
+  + usuários
+  + utilizadores
+entrevistados
+  + entrevistados
+consumidores
+  + consumidores
+profissionais
+  + profissionais
+brasileiros|portugueses
+  + brasileiros
+pessoas
+  + pessoas
+
+[percent]
+[0-9]+(?:[.,][0-9]+)?\s*(?:%|por cento) (?:das|dos|de todas as|de todos os)
+  + 80% das
+  + 75 por cento de todos os
+  - 80% de desconto
+
+[sources]
+fontes?
+  + Fonte: IBGE, 2024.
+  - fontanário
+segundo
+  + segundo o IBGE
+  - segundona
+de acordo com
+  + de acordo com a pesquisa
+  - de acordo
+conforme
+  + conforme o relatório
+(?:estudo|pesquisa|inquérito|relatório) (?:de|da|do)
+  + uma pesquisa da Ipsos
+  - o estudo mostra
+
+[actions]
+saiba mais
+  + saiba mais
+  - saiba mais sobre os preços
+(?:leia|ler|ver) mais
+  + leia mais
+  + ver mais
+mais
+  + mais
+clique aqui
+  + clique aqui
+aqui
+  + aqui
+  - aqui no porto
+enviar
+  + enviar
+  - enviar o pedido
+começar|comece (?:agora|já)
+  + começar
+  + comece agora
+descubr(?:a|ir) mais
+  + descubra mais
+detalhes
+  + detalhes
+continuar
+  + continuar
+  - continuar para o pagamento
+
+[sections/how-it-works]
+como funciona
+  + Como funciona
+  - Como funcionava em 1990
+em (?:três|3|quatro|4|cinco|5) (?:passos|etapas)(?: simples)?
+  + Em três passos simples
+  + Em 3 etapas
+  - Em três dias
+em (?:três|3|quatro|4|cinco|5) (?:simples |fáceis )?passos
+  + Em três simples passos
+
+[sections/testimonials]
+depoimentos?|testemunhos?
+  + Depoimentos
+  + Testemunhos
+  - testemunha
+o que (?:dizem )?(?:os )?nossos clientes dizem|o que dizem (?:os )?nossos clientes
+  + O que dizem nossos clientes
+  + O que os nossos clientes dizem
+  - O que nossos clientes compram
+opiniões de clientes
+  + Opiniões de clientes
+
+[sections/pricing]
+^(?:preços|planos|tarifas|nossos planos|os nossos planos|escolha (?:o )?seu plano)
+  + Preços
+  + Escolha o seu plano
+  - Nossos preços explicados
+  - Planejamento
+
+[sections/faq]
+faq
+  + FAQ
+  - faqir
+perguntas frequentes|dúvidas frequentes
+  + Perguntas frequentes
+  + Dúvidas frequentes
+  - Perguntas sobre a viagem
+
+[proof]
+(?:com )?a confiança de
+  + Com a confiança de 500 equipes
+  - confiança
+confiam em nós
+  + Confiam em nós
+  - confiam no porto
+como visto (?:na|no|em)
+  + Como visto na TV
+  - visto
+escolhid[oa] por
+  + Escolhido por desenvolvedores
+junte-se a (?:mais de )?{who}
+  + Junte-se a mais de 10.000 empresas
+  - Junte-se a nós na sexta
+(?:mais de )?{who} (?:confiam|já usam|já utilizam)
+  + Mais de 2.000 clientes confiam em nós
+  - 2.000 passos por dia
+
+[proof-nouns]
+equipes|equipas
+  + equipes
+  - equipamento
+empresas
+  + empresas
+clientes
+  + clientes
+usuários|utilizadores
+  + usuários
+fundadores
+  + fundadores
+criadores
+  + criadores
+desenvolvedores|programadores
+  + desenvolvedores
+marcas
+  + marcas
+profissionais
+  + profissionais
+pessoas
+  + pessoas
+
+[hedges]
+não constitui aconselhamento
+  + Este guia não constitui aconselhamento jurídico.
+  - O aconselhamento jurídico é gratuito aqui.
+não constitui consultoria
+  + não constitui consultoria
+não substitui a consulta
+  + não substitui a consulta médica
+não substitui o aconselhamento
+  + não substitui o aconselhamento
+não substitui o parecer
+  + não substitui o parecer
+para fins informativos
+  + para fins informativos
+  - para fins comerciais
+fins educativos
+  + com fins educativos
+fins meramente informativos
+  + com fins meramente informativos
+consulte um profissional
+  + Consulte um profissional.
+procure um profissional
+  + procure um profissional
+consulte seu médico
+  + consulte seu médico
+consulte o seu médico
+  + consulte o seu médico
+por sua conta e risco
+  + por sua conta e risco
+não se responsabiliza
+  + O autor não se responsabiliza.
+qualquer semelhança com pessoas
+  + Qualquer semelhança com pessoas reais é coincidência.
+qualquer semelhança com a realidade
+  + qualquer semelhança com a realidade
+qualquer semelhança com fatos
+  + qualquer semelhança com fatos reais
+não é exaustiv\p{L}*
+  + A lista não é exaustiva.

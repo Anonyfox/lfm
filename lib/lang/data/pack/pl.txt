@@ -1,0 +1,370 @@
+# Language pack: Polish. en.txt says what each section holds. Polish inflects: a stem with \p{L}*
+# takes every case (malownicza, malowniczym); a percentage and a count take the genitive plural
+# (80% firm, 5000 klientów), two to four the nominative (3 zespoły).
+
+[reveal]
+to nie (?:jest )?[^.!?;:]{1,60}[.,;—–]\s*to
+  + To nie jest kurs, to metoda.
+  + To nie dieta. To nawyk.
+  - To nie działa, więc poczekaj.
+nie [^.!?;:]{1,60},\s*(?:lecz|tylko)
+  + Nie kurs, tylko metoda.
+  + Nie pracuj więcej, lecz mądrzej.
+  - Nie dziś, ale jutro.
+
+[reveal-except]
+nie (?:tylko|jedynie|wyłącznie)
+  + Nie tylko szybko, lecz także tanio.
+  - Nie szybko
+
+[negation]
+bez
+  + bez lania wody
+  - bezpieczny
+zero
+  + zero stresu
+  - zerowy
+żadn\p{L}*|żaden
+  + żadnych ukrytych opłat
+  + żaden problem
+  - każdy
+
+[superlative]
+zapierając\p{L}* dech
+  + Widok zapierający dech w piersiach.
+  - Port w Kilonii o poranku.
+malownicz\p{L}*
+  + malownicza wioska
+  - malarz
+sielankow\p{L}*|idylliczn\p{L}*
+  + sielankowa okolica
+  + idylliczne miejsce
+niezapomnian\p{L}*
+  + niezapomniany pobyt
+  - zapomniany
+magiczn\p{L}*
+  + magiczny wieczór
+  - magia
+spektakularn\p{L}*
+  + spektakularne widoki
+niepowtarzaln\p{L}*
+  + niepowtarzalny klimat
+  - powtarzalny
+bajeczn\p{L}*
+  + bajeczny ogród
+  - bajka
+zachwycając\p{L}*
+  + zachwycające widoki
+rajsk\p{L}*
+  + rajska plaża
+  - raj
+jedyn\p{L}* w swoim rodzaju
+  + jedyny w swoim rodzaju
+  - jedyny
+
+[hype]
+światowej klasy|na światowym poziomie
+  + Obsługa światowej klasy.
+  - Obsługa od 9 do 17.
+lider\p{L}* (?:na )?rynku
+  + lider rynku
+  + liderem na rynku
+  - lider zespołu
+rewolucyjn\p{L}*
+  + rewolucyjna metoda
+  - rewolucja
+bezkonkurencyjn\p{L}*
+  + bezkonkurencyjne ceny
+niezrównan\p{L}*
+  + niezrównana jakość
+nie do pobicia
+  + ceny nie do pobicia
+  - nie do końca
+przełomow\p{L}*
+  + przełomowa metoda
+  - przełom
+numer (?:1|jeden)
+  + numer 1 w Polsce
+  - numer 12
+najnowocześniejsz\p{L}*
+  + najnowocześniejsza technologia
+  - nowoczesny
+najlepsz\p{L}* na rynku
+  + najlepszy na rynku
+  - najlepszy
+
+[food]
+kulinarn\p{L}*
+  + Kulinarne rozkosze.
+  - Ziemniaki z twarożkiem.
+gastronomiczn\p{L}*
+  + doznania gastronomiczne
+  - gastronom
+przysmak\p{L}*
+  + prawdziwy przysmak
+  - smak
+uczta dla (?:podniebienia|zmysłów|oka)
+  + uczta dla podniebienia
+eksplozj\p{L}* smaków
+  + eksplozja smaków
+  - eksplozja w porcie
+niebo w gębie
+  + niebo w gębie
+wyborn\p{L}*
+  + wyborne dania
+  - wybór
+rozpływa(?:ją)? się w ustach
+  + rozpływa się w ustach
+
+[benefit]
+(?:sprawiając|zapewniając|umożliwiając|pozwalając|tworząc|czyniąc)\b[^.!?]{3,80}
+  + sprawiając, że praca jest prostsza
+  + zapewniając trwałe efekty
+  - sprawia, że
+co (?:sprawia|pozwala|umożliwia|zapewnia|czyni)\b[^.!?]{3,80}
+  + co sprawia, że praca jest prostsza
+  - co zostaje
+
+[adjective]
+ne
+  + niezawodne
+  - nie
+we
+  + nowe
+  - wewnątrz
+kie
+  + szybkie
+  - kiedy
+gie
+  + długie
+  - giełda
+ste
+  + proste
+  - stek
+łe
+  + trwałe
+  - łeb
+czn[yae]
+  + praktyczny
+  - czyn
+aln[yae]
+  + optymalny
+  - alna
+yjn[yae]|ywn[yae]
+  + intuicyjny
+  + efektywny
+liw[yae]
+  + cierpliwy
+  - liwa
+ow[ye]
+  + kolorowy
+  - owca
+
+[conjunction]
+i
+  + sól i pieprz
+  - igła
+oraz
+  + herbata oraz kawa
+lub|albo
+  + herbata lub kawa
+  - lubić
+
+[subordinator]
+któr\p{L}*
+  + który stoi przy porcie
+  - kto
+gdzie
+  + gdzie czekają goście
+  - gdziekolwiek
+kiedy|gdy
+  + kiedy pada
+  - gdyby
+ponieważ|bo
+  + ponieważ jest otwarty
+  - bok
+choć|chociaż|mimo że
+  + choć pada
+
+[population]
+firm
+  + firm
+  - firma
+przedsiębiorstw
+  + przedsiębiorstw
+klientów
+  + klientów
+  - klient
+użytkowników
+  + użytkowników
+respondentów|badanych|ankietowanych
+  + badanych
+konsumentów
+  + konsumentów
+zespołów
+  + zespołów
+polaków
+  + Polaków
+osób
+  + osób
+marketerów
+  + marketerów
+
+[percent]
+[0-9]+(?:[.,][0-9]+)?\s*(?:%|proc\.|procent)(?: wszystkich| naszych)?
+  + 80%
+  + 75 procent wszystkich
+  + 60 proc.
+  - 80 procentowy
+
+[sources]
+źródł\p{L}*|źródeł
+  + Źródło: GUS, 2024.
+  - źrebak
+według|wg\.?
+  + według GUS
+  + wg danych GUS
+  - wedle
+zgodnie z
+  + zgodnie z raportem
+  - zgodnie
+(?:badani(?:e|a|u)|raport(?:u)?|sondaż(?:u)?|ankiet(?:a|y)) (?:firmy|instytutu|agencji|cbos|gus|ipsos)
+  + sondaż CBOS
+  - badanie pokazuje
+
+[actions]
+więcej
+  + więcej
+  - więcej zdjęć
+(?:czytaj|zobacz|dowiedz się|odkryj) więcej
+  + czytaj więcej
+  + dowiedz się więcej
+  - dowiedz się więcej o cenach
+kliknij(?: tutaj| tu)?
+  + kliknij tutaj
+tutaj|tu
+  + tutaj
+  - tutejszy
+wyślij
+  + wyślij
+  - wyślij zapytanie
+zacznij(?: teraz)?|rozpocznij|start
+  + zacznij teraz
+szczegóły
+  + szczegóły
+dalej
+  + dalej
+  - dalej do płatności
+
+[sections/how-it-works]
+jak to działa
+  + Jak to działa?
+  - Jak to działało w 1990
+w (?:trzech|3|czterech|4|pięciu|5) (?:prostych |łatwych |szybkich )?krokach
+  + W trzech prostych krokach
+  - W trzech dniach
+(?:trzy|3|cztery|4|pięć|5) (?:proste |łatwe |szybkie )?kroki
+  + 3 proste kroki
+  - kroki taneczne
+
+[sections/testimonials]
+opinie (?:naszych )?(?:klientów|użytkowników)
+  + Opinie klientów
+  - opiniotwórczy
+co mówią (?:o nas|(?:nasi )?(?:klienci|użytkownicy))
+  + Co mówią nasi klienci
+  + Co mówią o nas
+  - Co kupują nasi klienci
+referencje
+  + Referencje
+  - referencja
+
+[sections/pricing]
+^(?:cennik|ceny|plany|pakiety|wybierz (?:swój )?(?:plan|pakiet))
+  + Cennik
+  + Wybierz swój plan
+  - Nasze ceny wyjaśnione
+  - Planowanie
+
+[sections/faq]
+faq
+  + FAQ
+  - faqir
+(?:najczęściej zadawane|często zadawane|częste) pytania
+  + Najczęściej zadawane pytania
+  + Częste pytania
+pytania i odpowiedzi
+  + Pytania i odpowiedzi
+  - Pytania o dojazd
+
+[proof]
+zaufali nam
+  + Zaufali nam
+  - zaufanie
+zaufało nam (?:już )?(?:ponad )?{who}
+  + Zaufało nam już ponad 10 000 firm
+{who} (?:zaufało|zaufały|korzysta|korzystają)
+  + 2 000 firm zaufało nam
+  + Ponad 5000 klientów korzysta codziennie
+  - 2 000 kroków dziennie
+dołącz do (?:ponad )?{who}
+  + Dołącz do ponad 5000 użytkowników
+  - Dołącz do nas w piątek
+znan[yae] z (?:telewizji|tv|mediów|prasy)
+  + Znane z telewizji
+  - znany z dobrej kuchni
+polecan[yae] przez
+  + Polecane przez ekspertów
+wybran[yae] przez
+  + Wybrany przez programistów
+
+[proof-nouns]
+firm|firmy
+  + firm
+  - firma
+klientów|klienci
+  + klientów
+użytkowników|użytkownicy
+  + użytkowników
+zespołów|zespoły
+  + zespołów
+twórców|twórcy
+  + twórców
+przedsiębiorców
+  + przedsiębiorców
+programistów
+  + programistów
+osób
+  + osób
+marek
+  + marek
+
+[hedges]
+nie stanowi porady
+  + Ten poradnik nie stanowi porady prawnej.
+  - Porada prawna jest tu bezpłatna.
+nie stanowi doradztwa
+  + nie stanowi doradztwa
+nie zastępuje porady
+  + nie zastępuje porady lekarza
+nie zastępuje konsultacji
+  + nie zastępuje konsultacji
+w celach informacyjnych
+  + w celach informacyjnych
+  - w celach handlowych
+w celach edukacyjnych
+  + w celach edukacyjnych
+skonsultuj się z
+  + Skonsultuj się z prawnikiem.
+skonsultuj się ze
+  + skonsultuj się ze specjalistą
+na własne ryzyko
+  + Korzystasz na własne ryzyko.
+nie ponosi odpowiedzialności
+  + Autor nie ponosi odpowiedzialności.
+nie ponoszą odpowiedzialności
+  + Autorzy nie ponoszą odpowiedzialności.
+wszelkie podobieństwo do
+  + Wszelkie podobieństwo do prawdziwych osób jest przypadkowe.
+nie wyczerpuje tematu
+  + Lista nie wyczerpuje tematu.

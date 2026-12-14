@@ -1,0 +1,395 @@
+# Language pack: French. en.txt says what each section holds. Elisions keep their straight
+# apostrophe (n'est, l'avis, d'après), as copy is normalised before it is matched.
+
+[reveal]
+(?:ce n'est|ce n'était|il ne s'agit|ça n'est) pas [^.!?;:]{1,60}[.,;—–]\s*(?:c'est|c'était|il s'agit)
+  + Ce n'est pas un cours, c'est une méthode.
+  + Il ne s'agit pas d'un régime. Il s'agit d'une habitude.
+  - Ce n'est pas prêt, alors patientez.
+non pas [^.!?;:]{1,60},?\s*mais
+  + Travailler non pas plus, mais mieux.
+  - non pas
+pas (?:juste |seulement )?(?:un|une|des) [^.!?;:]{1,40},\s*mais (?:un|une|des)
+  + Pas un outil, mais un partenaire.
+  + pas juste une appli, mais une méthode
+  - Pas cher, mais solide.
+
+[reveal-except]
+non seulement
+  + non seulement rapide, mais aussi solide
+  - non pas rapide
+
+[negation]
+pas de
+  + pas de jargon
+  - pas deux
+sans
+  + sans engagement
+  - sanscrit
+aucun(?:e|s|es)?
+  + aucune pub
+  - aucunement
+zéro
+  + zéro stress
+  - zéros
+
+[superlative]
+époustouflant\p{L}*
+  + Une vue époustouflante.
+  - Le port de Kiel au matin.
+à couper le souffle
+  + une vue à couper le souffle
+  - couper le pain
+pittoresque\p{L}*
+  + un village pittoresque
+  - une peinture
+idyllique\p{L}*
+  + un cadre idyllique
+inoubliable\p{L}*
+  + un séjour inoubliable
+féerique\p{L}*
+  + une soirée féerique
+spectaculaire\p{L}*
+  + des vues spectaculaires
+incomparable\p{L}*
+  + un charme incomparable
+  - comparable
+paradisiaque\p{L}*
+  + une plage paradisiaque
+enchanteu(?:r|rs|se|ses)
+  + un jardin enchanteur
+  - chanteur
+unique en son genre
+  + une pièce unique en son genre
+  - unique
+
+[hype]
+de classe mondiale
+  + Un service de classe mondiale.
+  - Un service de 9 h à 17 h.
+leader (?:du|sur le|de son) marché
+  + le leader du marché
+  - le leader du groupe
+révolutionnaire\p{L}*
+  + une méthode révolutionnaire
+  - révolution
+inégalé\p{L}*
+  + une qualité inégalée
+imbattable\p{L}*
+  + des prix imbattables
+sans (?:égal|pareil)(?:e|s|es)?
+  + une précision sans égale
+  - sans égard
+à la pointe de la (?:technologie|technique|innovation)
+  + une solution à la pointe de la technologie
+  - à la pointe du Raz
+numéro (?:1|un)
+  + le numéro 1 en France
+  - numéro 12
+
+[food]
+culinaire\p{L}*
+  + Des délices culinaires.
+  - Pommes de terre au fromage blanc.
+gastronomique\p{L}*
+  + une expérience gastronomique
+  - gastronome
+délices?
+  + un délice
+  - délicat
+mets raffinés
+  + des mets raffinés
+explosion de saveurs
+  + une explosion de saveurs
+  - une explosion au port
+un régal pour (?:les papilles|les yeux|les sens)
+  + un régal pour les papilles
+papilles
+  + vos papilles
+  - papillon
+
+[benefit]
+(?:rendant|garantissant|permettant|offrant|assurant|créant)\b[^.!?]{3,80}
+  + rendant le travail plus simple
+  + garantissant des résultats durables
+  - rend le travail plus simple
+ce qui (?:rend|permet|garantit|offre|assure)\b[^.!?]{3,80}
+  + ce qui rend le travail plus simple
+  - ce qui reste
+
+[adjective]
+eu(?:x|se|ses)
+  + généreux
+  + généreuse
+  - eux
+iques?
+  + économique
+  - piqûre
+ables?
+  + fiable
+  - tablette
+ibles?
+  + flexible
+if(?:s)?
+  + intuitif
+  - if
+i(?:ve|ves)
+  + intuitive
+  - ive
+el(?:le|s|les)?
+  + essentiel
+  - elle
+a(?:l|le|les|ux)
+  + optimal
+  - aux
+
+[conjunction]
+et
+  + sel et poivre
+  - était
+ou
+  + thé ou café
+  - ours
+
+[subordinator]
+qui
+  + qui se trouve au port
+  - quiche
+que
+  + que nous aimons
+  - quelque
+qu'\p{L}+
+  + qu'elle accueille depuis des années
+dont
+  + dont la façade
+où
+  + où les clients attendent
+lorsque
+  + lorsque la mer monte
+parce qu(?:e|'\p{L}+)
+  + parce qu'il reste ouvert
+  + parce que la maison reste ouverte
+  - parce
+tandis que
+  + tandis que la ville dort
+alors que
+  + alors que le port ferme
+bien que
+  + bien que la saison soit finie
+
+[population]
+entreprises
+  + entreprises
+  - entreprise individuelle
+sociétés
+  + sociétés
+clients
+  + clients
+  - clientèle
+équipes
+  + équipes
+utilisateurs
+  + utilisateurs
+répondants
+  + répondants
+sondés
+  + sondés
+consommateurs
+  + consommateurs
+français
+  + Français
+dirigeants
+  + dirigeants
+
+[percent]
+[0-9]+(?:[.,][0-9]+)?\s*(?:%|pour ?cent) (?:des|de tous les|de toutes les)
+  + 80 % des
+  + 75 pour cent de toutes les
+  - 80 % de remise
+
+[sources]
+sources?
+  + Source : Insee, 2024.
+  - ressources
+selon
+  + selon l'Insee
+  - selle
+d'après
+  + d'après l'enquête
+(?:étude|enquête|sondage|rapport) (?:de|du|de la|d'\p{L}+)
+  + une étude de l'Insee
+  + une enquête d'opinion
+  - l'étude a montré
+ifop|insee|ipsos
+  + un sondage Ifop
+  - ipso facto
+
+[actions]
+en savoir plus
+  + en savoir plus
+  - en savoir plus sur les tarifs
+plus
+  + plus
+lire (?:la suite|plus)
+  + lire la suite
+cliquez ici|cliquer ici
+  + cliquez ici
+ici
+  + ici
+  - ici le port
+envoyer|soumettre|valider
+  + envoyer
+  + valider
+  - envoyer la demande
+commencer
+  + commencer
+c'est parti
+  + c'est parti
+(?:en )?découvrir(?: plus)?
+  + découvrir
+  + en découvrir plus
+voir plus
+  + voir plus
+détails
+  + détails
+continuer
+  + continuer
+  - continuer vers le paiement
+
+[sections/how-it-works]
+comment (?:ça|cela) (?:marche|fonctionne)
+  + Comment ça marche ?
+  + Comment cela fonctionne
+  - Comment ça va
+en (?:trois|3|quatre|4|cinq|5) (?:étapes|étapes simples|étapes faciles)
+  + En trois étapes simples
+  - En trois jours
+
+[sections/testimonials]
+témoignages?
+  + Témoignages
+  - témoin
+ce que (?:disent|pensent) nos clients|ce que nos clients (?:en )?(?:disent|pensent)
+  + Ce que disent nos clients
+  + Ce que nos clients en pensent
+  - Ce que nos clients achètent
+avis (?:de nos )?clients
+  + Avis clients
+  + Avis de nos clients
+
+[sections/pricing]
+^(?:tarifs|prix|nos tarifs|nos offres|formules|choisissez votre (?:formule|offre|plan))
+  + Tarifs
+  + Nos tarifs
+  + Choisissez votre formule
+  - Le prix expliqué
+  - Formulaire de contact
+
+[sections/faq]
+faq
+  + FAQ
+  - faqir
+questions fréquentes
+  + Questions fréquentes
+foire aux questions
+  + Foire aux questions
+questions (?:les plus )?fréquemment posées
+  + Questions fréquemment posées
+  - Questions pour le guide
+
+[proof]
+ils nous (?:font|ont fait) confiance
+  + Ils nous font confiance
+  - ils nous écrivent
+vu (?:dans|sur|à la)
+  + Vu dans Le Monde
+  + Vu à la télé
+  - vu
+approuvé par
+  + Approuvé par 500 équipes
+adopté par
+  + Adopté par les développeurs
+rejoignez (?:plus de )?{who}
+  + Rejoignez plus de 10 000 entreprises
+  - Rejoignez-nous vendredi
+(?:plus de )?{who} nous font confiance
+  + 2 000 clients nous font confiance
+  - 2 000 pas par jour
+
+[proof-nouns]
+équipes
+  + équipes
+  - équipement
+entreprises
+  + entreprises
+sociétés
+  + sociétés
+clients
+  + clients
+  - clientèle
+utilisateurs
+  + utilisateurs
+fondateurs
+  + fondateurs
+créateurs
+  + créateurs
+développeurs
+  + développeurs
+marques
+  + marques
+abonnés
+  + abonnés
+professionnels
+  + professionnels
+
+[hedges]
+ne constitue pas un conseil
+  + Ce guide ne constitue pas un conseil juridique.
+  - Un conseil juridique est gratuit ici.
+ne constitue en aucun cas
+  + ne constitue en aucun cas un avis
+pas un conseil juridique
+  + pas un conseil juridique
+pas un conseil financier
+  + pas un conseil financier
+pas un avis médical
+  + pas un avis médical
+ne remplace pas l'avis
+  + Ne remplace pas l'avis d'un médecin.
+ne remplace pas un avis
+  + ne remplace pas un avis médical
+ne remplace pas une consultation
+  + ne remplace pas une consultation
+ne remplace en aucun cas
+  + ne remplace en aucun cas
+à titre informatif
+  + à titre informatif
+  - à titre gracieux
+à des fins d'information
+  + à des fins d'information
+à des fins informatives
+  + à des fins informatives
+à des fins éducatives
+  + à des fins éducatives
+consultez un professionnel
+  + Consultez un professionnel.
+consulter un professionnel
+  + consulter un professionnel
+consultez votre médecin
+  + Consultez votre médecin.
+demandez conseil à un
+  + Demandez conseil à un notaire.
+à vos risques et périls
+  + à vos risques et périls
+à vos propres risques
+  + à vos propres risques
+décline toute responsabilité
+  + L'auteur décline toute responsabilité.
+toute ressemblance avec des
+  + Toute ressemblance avec des personnes réelles est fortuite.
+sans prétendre à l'exhaustivité
+  + sans prétendre à l'exhaustivité
+n'est pas exhaustive
+  + Cette liste n'est pas exhaustive.
+n'est pas exhaustif
+  + Ce tableau n'est pas exhaustif.

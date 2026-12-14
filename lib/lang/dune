@@ -53,3 +53,12 @@
   (with-stdout-to
    tells_data.ml
    (run gen/embed.exe %{deps}))))
+
+(rule
+ (targets pack_data.ml)
+ (deps
+  (glob_files data/pack/*.txt))
+ (action
+  (with-stdout-to
+   pack_data.ml
+   (run gen/embed.exe %{deps}))))

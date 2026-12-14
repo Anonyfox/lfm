@@ -1,0 +1,473 @@
+# Language pack: English. Every list the copy and design rules read for a language, beside the
+# tells (data/tells), which copy.machine's features read. One alternative per line: Rust regex
+# syntax, lowercase, folding to ASCII (Lfm_lang.Fold), straight apostrophes. Under an entry,
+# "  + text" is text it must match and "  - text" text it must not; every section has both, and
+# the tests run them all. An entry is matched as whole words unless its section says otherwise.
+#
+# [reveal]          the "not X, but Y" frames (copy.reveal)
+# [reveal-except]   frames that open alike and are no reveal ("not only ... but also"): a reveal
+#                   that starts where one of these starts is not reported
+# [negation]        the words that open a negative item, "no fluff, no jargon" (copy.negative-list)
+# [superlative]     empty superlatives (copy.superlative)
+# [hype]            claims that need a measured comparison (copy.hype)
+# [food]            food filler (copy.food-filler)
+# [benefit]         a trailing benefit clause after a comma, to the sentence's end (copy.trailing-clause)
+# [adjective]       adjective endings, matched at a word's end (copy.triad)
+# [conjunction]     "and", "or" (copy.triad, copy.negative-list)
+# [subordinator]    what opens a subordinate clause after a comma (copy.comma-chain)
+# [population]      who a percentage counts, [percent] the number and "of" before it
+#                   (copy.unsourced-number)
+# [sources]         what names a source in a sentence (copy.unsourced-number, copy.vague-source)
+# [actions]         labels that say nothing on their own, matched as the whole label (copy.actions)
+# [sections/...]    stock section headings (design.sections); pricing headings start the heading
+# [proof]           proof furniture, "trusted by" (design.proof); {who} is a number and one of
+#                   [proof-nouns]
+# [hedges]          disclaimers and hedges a buyer never reads (deliver.meta, listings, books):
+#                   plain words; a word may end in \p{L}* after three letters
+
+[reveal]
+(?:it'?s|this is|that'?s) not [^.!?;:]{1,60}[.,;—–]\s*(?:it'?s|this is|that'?s)
+  + It's not a course, it's a kit.
+  + This is not a diet. This is a habit.
+  - It's not ready yet, so wait.
+(?:it|this) isn'?t [^.!?;:]{1,60}[.,;—–]\s*(?:it'?s|this is)
+  + It isn't a planner — it's a system.
+  - It isn't ready, sorry.
+not (?:just |only )?(?:a|an) [^.!?;:]{1,40},\s*but (?:also )?(?:a|an)
+  + Not just a tool, but a partner.
+  + not a course, but a community
+  - I'm not sure, but I think so.
+
+[reveal-except]
+not only
+  + not only a course, but also a community
+  - not a course
+
+[negation]
+no
+  + no fluff
+  - nothing else
+without
+  + without jargon
+  - withstand
+zero
+  + zero setup
+  - zeros
+
+[superlative]
+breathtaking(?:ly)?
+  + A breathtaking view.
+  - The view from the harbour.
+stunning(?:ly)?
+  + stunning results
+  - stun gun
+picturesque
+  + a picturesque village
+  - a picture of the village
+idyllic
+  + an idyllic setting
+unforgettable
+  + an unforgettable stay
+enchanting
+  + an enchanting garden
+spectacular
+  + spectacular views
+magical
+  + a magical evening
+  - a magic trick
+one[- ]of[- ]a[- ]kind
+  + a one-of-a-kind piece
+  - one kind of piece
+
+[hype]
+world[- ]class
+  + World-class service.
+  - Service from 9 to 17.
+best[- ]in[- ]class
+  + best in class support
+unbeatable
+  + unbeatable prices
+unparall?ell?ed
+  + unparalleled quality
+  - parallel lines
+industry[- ]leading
+  + industry-leading uptime
+  - the industry is leading nowhere
+second to none
+  + quality second to none
+  - second to last
+number one
+  + the number one choice
+  - number ones
+
+[food]
+culinary
+  + Culinary delights.
+  - Potatoes with quark.
+mouth[- ]?watering
+  + mouthwatering dishes
+delectable
+  + a delectable menu
+gastronomic(?:al)?
+  + a gastronomic experience
+tantali[sz]ing
+  + tantalising flavours
+  - tantalum
+a feast for the senses
+  + a feast for the senses
+  - a feast for six
+
+[benefit]
+(?:making|ensuring|enabling|creating|allowing)\b[^.!?]{3,80}
+  + making work effortless
+  + ensuring you never miss a deadline
+  - make it work
+
+[adjective]
+ful
+  + useful
+  - fulfil
+less
+  + effortless
+  - lesson
+ive
+  + intuitive
+  - ivy
+able
+  + reliable
+  - tablet
+ible
+  + flexible
+ous
+  + generous
+  - house
+al
+  + practical
+  - also
+
+[conjunction]
+and
+  + salt and pepper
+  - android
+or
+  + tea or coffee
+  - order
+
+[subordinator]
+which
+  + which runs daily
+  - whichever
+who
+  + who live nearby
+  - whom
+while
+  + while it bakes
+  - awhile
+because
+  + because it works
+whereas
+  + whereas the old one
+although
+  + although it rained
+  - though
+
+[population]
+compan(?:y|ies)
+  + companies
+  - companionship
+customers
+  + customers
+  - custom
+teams
+  + teams
+businesses
+  + businesses
+respondents
+  + respondents
+users
+  + users
+  - usual
+consumers
+  + consumers
+marketers
+  + marketers
+people
+  + people
+  - peoples
+americans
+  + americans
+
+[percent]
+[0-9]+(?:[.,][0-9]+)?\s*(?:%|percent|per cent) of(?: all| the)?
+  + 80% of
+  + 75 percent of all
+  - 80% off
+
+[sources]
+sources?
+  + Source: the 2025 survey.
+  - resources
+according to
+  + according to the survey
+  - accordingly
+(?:study|survey|report|data) (?:by|from)
+  + a survey by Ipsos
+  + data from the census
+  - the study room
+
+[actions]
+click here
+  + click here
+  - click here to see the price list
+here
+  + here
+  - where
+learn more
+  + learn more
+  - learn more about the rota
+read more
+  + read more
+more(?:…)?
+  + more
+  + more…
+  - more photos
+find out more
+  + find out more
+see more
+  + see more
+submit
+  + submit
+  - submit your order
+send
+  + send
+  - send the request
+go
+  + go
+  - go to checkout
+get started
+  + get started
+start (?:now|here)
+  + start now
+  + start here
+details
+  + details
+more info
+  + more info
+discover more
+  + discover more
+continue
+  + continue
+  - continue to payment
+
+[sections/how-it-works]
+how it works
+  + How it works
+  + See how it works for bakers
+  - How it worked in 1990
+in (?:three|3|four|4|five|5) (?:easy |simple |quick )?steps
+  + Ready in three easy steps
+  + in 3 steps
+  - in three days
+
+[sections/testimonials]
+testimonials?
+  + Testimonials
+  - Testimony of the river
+what (?:our )?(?:customers|clients|people|users|readers) (?:say|think)
+  + What our customers say
+  + What people think
+  - What customers need
+loved by
+  + Loved by bakers
+  - beloved
+
+[sections/pricing]
+^(?:pricing|plans|choose your plan|simple(?:,)? (?:transparent )?pricing)
+  + Pricing
+  + Plans and prices
+  + Simple, transparent pricing
+  - Our pricing explained
+  - Planning the day
+
+[sections/faq]
+faqs?
+  + FAQ
+  + FAQs
+  - faqir
+frequently asked(?: questions)?
+  + Frequently asked questions
+common questions
+  + Common questions
+  - common sense
+
+[proof]
+trusted by
+  + Trusted by 500 teams
+  - trusted
+loved by
+  + Loved by creators
+used by
+  + Used by developers everywhere
+chosen by
+  + Chosen by 2,000 founders
+as (?:seen|featured) (?:on|in)
+  + As seen on TV
+  + As featured in Forbes
+  - as seen from the tower
+join(?:ed)? (?:over |more than )?{who}
+  + Join 10,000+ teams
+  + Join over 5k creators
+  + Joined more than 2,000 businesses
+  - Join us on Friday
+  - Join 3 friends
+{who} (?:trust|use|love|rely on)
+  + 10,000 teams trust us
+  - 10,000 steps a day
+
+[proof-nouns]
+teams
+  + teams
+  - teamster
+compan(?:y|ies)
+  + companies
+users
+  + users
+founders
+  + founders
+creators
+  + creators
+businesses
+  + businesses
+customers
+  + customers
+developers
+  + developers
+clients
+  + clients
+brands
+  + brands
+marketers
+  + marketers
+subscribers
+  + subscribers
+readers
+  + readers
+  - reading
+
+[hedges]
+not legal advice
+  + This is not legal advice.
+  - The legal advice we give is free.
+not financial advice
+  + not financial advice
+not medical advice
+  + not medical advice
+not tax advice
+  + not tax advice
+not investment advice
+  + not investment advice
+not professional advice
+  + not professional advice
+does not constitute legal
+  + does not constitute legal advice
+does not constitute financial
+  + does not constitute financial advice
+does not constitute medical
+  + does not constitute medical advice
+does not constitute professional
+  + does not constitute professional advice
+not a substitute for
+  + It is not a substitute for therapy.
+  - a substitute for butter
+no substitute for professional
+  + no substitute for professional care
+for informational purposes
+  + for informational purposes only
+for information purposes
+  + for information purposes
+for educational purposes
+  + for educational purposes
+  - educational purposes of the trip
+for general information
+  + for general information
+general information only
+  + general information only
+is general education
+  + This is general education for renters.
+is general information
+  + This is general information.
+consult a qualified
+  + Consult a qualified accountant.
+consult a licensed
+  + consult a licensed electrician
+consult a professional
+  + consult a professional
+consult with a qualified
+  + consult with a qualified adviser
+consult with a professional
+  + consult with a professional
+consult your doctor
+  + Consult your doctor first.
+consult your physician
+  + consult your physician
+consult your own
+  + consult your own lawyer
+seek professional advice
+  + seek professional advice
+seek professional help
+  + seek professional help
+seek the advice of
+  + seek the advice of a lawyer
+speak with a qualified
+  + speak with a qualified adviser
+talk to a qualified
+  + talk to a qualified electrician
+at your own risk
+  + Use it at your own risk.
+  - at your own pace
+assume\p{L}* no responsibility
+  + The author assumes no responsibility.
+assume\p{L}* no liability
+  + We assume no liability.
+accept\p{L}* no liability
+  + accepts no liability
+accept\p{L}* no responsibility
+  + accepts no responsibility
+disclaim any liability
+  + we disclaim any liability
+disclaims any liability
+  + the author disclaims any liability
+disclaim all liability
+  + disclaim all liability
+disclaim any responsibility
+  + disclaim any responsibility
+disclaim all responsibility
+  + disclaim all responsibility
+results may vary
+  + Results may vary.
+individual results
+  + Individual results differ.
+i am not a lawyer
+  + I am not a lawyer.
+i'm not a lawyer
+  + I'm not a lawyer.
+i am not a doctor
+  + I am not a doctor.
+i'm not a doctor
+  + I'm not a doctor.
+any resemblance to actual
+  + Any resemblance to actual persons is coincidental.
+any resemblance to real
+  + any resemblance to real people
+any resemblance to persons
+  + any resemblance to persons living or dead
+not exhaustive
+  + This list is not exhaustive.
+not an exhaustive
+  + This is not an exhaustive list.
+no claim to completeness
+  + no claim to completeness
+do your own research
+  + Do your own research.
+the author is not responsible
+  + The author is not responsible for losses.
