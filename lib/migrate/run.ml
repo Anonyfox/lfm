@@ -136,9 +136,17 @@ let signature ~origin_ (nodes : Lfm_html.Html.node list) =
 
 (* lfm inlines small images as data: URIs, which stand for whatever file the old page named. *)
 let same a b =
+  let media = String.starts_with ~prefix:"m " in
+  let stem t = Filename.remove_extension (String.sub t 2 (String.length t - 2)) in
   a = b
-  || String.starts_with ~prefix:"m " a && String.starts_with ~prefix:"m " b
-     && (a = "m *" || b = "m *")
+  || media a && media b
+     && (a = "m *" || b = "m *"
+        (* lfm shortens a long file name: the shorter stem begins the longer. *)
+        || Filename.extension a = Filename.extension b
+           && String.length (stem a) >= 16
+           && String.length (stem b) >= 16
+           && (String.starts_with ~prefix:(stem a) (stem b)
+              || String.starts_with ~prefix:(stem b) (stem a)))
 
 let first_difference a b =
   let n = min (Array.length a) (Array.length b) in
@@ -252,18 +260,13 @@ let prove (p : Plan.t) =
               (fun (pg : Plan.page) ->
                 let old_out = p.root / pg.old_dir / "output" / "index.html" in
                 let new_path =
-                  if p.site then
-                    let rel =
-                      String.sub pg.new_dir (String.length p.site_dir)
-                        (String.length pg.new_dir - String.length p.site_dir)
-                    in
-                    let rel =
-                      if String.starts_with ~prefix:"/" rel then
-                        String.sub rel 1 (String.length rel - 1)
-                      else rel
-                    in
-                    if rel = "index" then "index.html" else rel ^ "/index.html"
-                  else "index.html"
+                  let path = pg.path in
+                  let path =
+                    if path <> "/" && String.ends_with ~suffix:"/" path then
+                      String.sub path 0 (String.length path - 1)
+                    else path
+                  in
+                  if p.site then Lfm_site.Model.output_file ~slash:p.slash path else "index.html"
                 in
                 let mtime f = try Some (Unix.stat f).st_mtime with Unix.Unix_error _ -> None in
                 (* An output older than its template shows an earlier page: not evidence. *)
@@ -298,10 +301,36 @@ let prove (p : Plan.t) =
                                 :: !findings)
                       | _ -> ())
                   | _, None ->
+                      (* Why, when no migration error says it: the build's first errors there. *)
+                      let own =
+                        List.filter
+                          (fun (d : Diagnostic.t) ->
+                            d.severity = Severity.Error
+                            &&
+                            match d.location with
+                            | Some l -> inside ~dir:(dir / pg.new_dir) l.file
+                            | None -> false)
+                          result.findings
+                      in
+                      let why =
+                        if List.exists from_migration own then ""
+                        else
+                          match own with
+                          | [] -> ""
+                          | l ->
+                              ": "
+                              ^ String.concat "; "
+                                  (List.map
+                                     (fun (d : Diagnostic.t) ->
+                                       Rule_id.to_string d.rule ^ " "
+                                       ^ Text.replace_all d.message ~sub:dir ~by:p.root)
+                                     (List.filteri (fun i _ -> i < 2) l))
+                      in
                       findings :=
                         Rule.report Migrate_rules.render
                           ~at:(Diagnostic.file (p.root / pg.new_dir / "page.html"))
-                          (Printf.sprintf "%s does not build in the migrated project." pg.path)
+                          (Printf.sprintf "%s does not build in the migrated project%s." pg.path
+                             (if why = "" then "" else why))
                           ~fix:
                             "Read the migrate.render findings in its files; change the Go project \
                              so they pass, then migrate again."

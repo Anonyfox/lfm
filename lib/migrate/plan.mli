@@ -22,13 +22,16 @@ type t = {
   stays : string list;
       (** lfm's files of a page that stays in its folder and are not rewritten, paths from the root:
           with [writes] and [moves], the whole of the migrated tree. *)
+  slash : bool;
+      (** The site's URL style, from how the Go pages wrote their urls: [false] when most have no
+          trailing slash ([trailingSlash: false] in [lfm-root.json]). *)
   removes : string list;  (** Each file or folder removed, paths from the root. *)
   kept : string list;  (** What is not lfm's and stays as it is, paths from the root. *)
   dropped : string list;  (** Rule levels for rules lfm no longer has, as [id (page)]. *)
   findings : Lfm_base.Diagnostic.t list;
   prune : string list;
-      (** Folders removed once the moves and removals leave them empty, deepest first: a moved
-          page's old folder and the folders around it. *)
+      (** Folders removed once the moves and removals leave them empty, deepest first: every folder
+          above a file moved or removed. *)
 }
 
 val make : string -> (t, [ `Migrated | `Empty ]) result

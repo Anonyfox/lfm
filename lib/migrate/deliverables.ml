@@ -354,6 +354,7 @@ let printable ~dir ~title cfg =
             urls = [];
             browser_data = [];
             renames = [];
+            offer_details = [];
             printable = true;
             variants = plan.axes;
           }

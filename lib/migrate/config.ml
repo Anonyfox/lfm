@@ -10,6 +10,7 @@ type page = {
   browser_data : string list;
   footer : Json.t option;
   renames : (string * string) list;
+  offer_details : (string * string) list;
   findings : Diagnostic.t list;
 }
 
@@ -25,12 +26,16 @@ let rec plain (s : J.t) : Json.t =
 
 let own_keys = List.map (fun (k : Schema.key) -> k.name) Schema.keys
 
+(* Where an offer's fields that are not lfm's (a display price, a summary) go, by offer. *)
+let offer_details_key = "offerDetails"
+
 (* What a data key may not become at the top level, and why. *)
 let reserved k =
   if List.mem k own_keys then Some "one of lfm's own keys"
   else if List.mem k Schema.derived then Some "a field lfm derives for every page"
   else if List.mem k Schema.retired_keys then Some "a Go lfm key lfm refuses"
   else if k = Translate.external_key then Some "where lfm migrate puts Go's urls"
+  else if k = offer_details_key then Some "where lfm migrate puts offers' own facts"
   else None
 
 (* The validation settings that are top-level keys now. *)
@@ -112,6 +117,7 @@ let page ~file (src : J.t) ~data =
         "Write it as {\"name\": \"https://…\"}, then migrate."
   | None -> ());
   let urls = List.rev !urls in
+  let details = ref [] in
   let offers (k : J.key) (v : J.t) =
     let order = Option.value ~default:[] (fields "offers.x") in
     match v.value with
@@ -150,10 +156,9 @@ let page ~file (src : J.t) ~data =
                                     None)
                             | n when List.mem n order && n <> "checkout" -> Some (n, plain x)
                             | n ->
-                                report f.key_span
-                                  (Printf.sprintf "%s.%s has no place in an offer, which holds %s."
-                                     path n (Text.list_and order))
-                                  "Remove it from the offer, or move it into data, then migrate.";
+                                (* The page's own facts about the offer (a display price, a
+                                   summary): beside the offers, read there by the templates. *)
+                                details := (name.name, (n, plain x)) :: !details;
                                 None)
                           fs
                       in
@@ -343,11 +348,28 @@ let page ~file (src : J.t) ~data =
     config =
       `Assoc
         (List.filter_map (fun k -> Option.map (fun v -> (k, v)) (Hashtbl.find_opt own k)) own_keys
-        @ List.map (fun (n, v, _, _, _) -> (n, v)) author);
+        @ List.map (fun (n, v, _, _, _) -> (n, v)) author
+        @
+        match List.rev !details with
+        | [] -> []
+        | ds ->
+            let offers = List.sort_uniq compare (List.map fst ds) in
+            [
+              ( offer_details_key,
+                `Assoc
+                  (List.map
+                     (fun o ->
+                       ( o,
+                         `Assoc
+                           (List.filter_map (fun (o', fv) -> if o' = o then Some fv else None) ds)
+                       ))
+                     offers) );
+            ]);
     urls;
     browser_data = List.rev !browser;
     footer = !footer;
     renames = List.rev !renames;
+    offer_details = List.rev_map (fun (o, (f, _)) -> (o, f)) !details;
     findings = List.rev !findings;
   }
 

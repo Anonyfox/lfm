@@ -16,6 +16,7 @@ type t = {
   writes : (string * string) list;
   moves : (string * string) list;
   stays : string list;
+  slash : bool;
   removes : string list;
   kept : string list;
   dropped : string list;
@@ -41,14 +42,35 @@ let skipped_dirs =
   [ ".git"; "node_modules"; "output"; "distribution"; ".lfm"; "_output"; "_distribution" ]
 
 let is_go_project dir =
-  Sys.file_exists (dir / "lfm.json")
-  && (Sys.file_exists (dir / "index.html.tmpl")
-     ||
-     match Option.map J.of_string (Fs.read (dir / "lfm.json")) with
-     | Some (Ok (`Assoc l)) -> List.mem_assoc "schemaVersion" l
-     | _ -> false)
+  Sys.file_exists (dir / "lfm.json") && Sys.file_exists (dir / "index.html.tmpl")
+
+(* [d] is carried by [p]: equal, an object whose every key [p] carries, a list whose every item
+   [p] holds. *)
+let rec covers (d : J.t) (p : J.t) =
+  d = p
+  ||
+  match (d, p) with
+  | `Assoc dl, `Assoc pl ->
+      List.for_all
+        (fun (k, v) -> match List.assoc_opt k pl with Some pv -> covers v pv | None -> false)
+        dl
+  | `List dl, `List pl -> List.for_all (fun x -> List.exists (covers x) pl) dl
+  | _ -> false
+
+(* Go lfm's config without a page: defaults a project's own script copied into its pages. *)
+let go_config dir =
+  match Option.map J.of_string (Fs.read (dir / "lfm.json")) with
+  | Some (Ok (`Assoc l)) when List.mem_assoc "schemaVersion" l -> Some l
+  | _ -> None
 
 (* Every folder under the root (relative), the root first. *)
+(* Folders that never hold a page: hidden ones, build output, vendored code and test fixtures, whose
+   copies of pages would claim their URLs. *)
+let not_pages name =
+  name.[0] = '.'
+  || List.mem name skipped_dirs
+  || List.mem name [ "target"; "vendor"; "testdata"; "fixtures"; "__fixtures__" ]
+
 let folders root =
   let rec walk rel =
     let abs = root / rel in
@@ -56,7 +78,7 @@ let folders root =
     :: List.concat_map
          (fun name ->
            let r = rel_join rel name in
-           if (not (List.mem name skipped_dirs)) && is_dir (root / r) then walk r else [])
+           if (not (not_pages name)) && is_dir (root / r) then walk r else [])
          (Fs.entries abs)
   in
   walk ""
@@ -244,6 +266,60 @@ let make root =
           :: !findings)
       nested;
     let projects = List.filter_map (fun d -> read_project root d findings) tops in
+    (* Go templates outside every page, for partials pages call but do not hold. *)
+    let outside =
+      lazy
+        (List.concat_map
+           (fun d ->
+             if List.exists (fun g -> d = g || inside ~dir:g d) go_dirs then []
+             else
+               List.filter_map
+                 (fun e ->
+                   let r = rel_join d e in
+                   if Filename.check_suffix e ".tmpl" && not (is_dir (root / r)) then Some r
+                   else None)
+                 (Fs.entries (root / d)))
+           all)
+    in
+    (* A Go lfm.json above pages, with no page of its own: defaults the pages already carry. It
+       goes; a setting some page lacks is named, so nothing is lost unseen. *)
+    let defaults =
+      List.filter_map
+        (fun d ->
+          if is_go_project (root / d) then None
+          else
+            match go_config (root / d) with
+            | Some l when List.exists (fun g -> g <> d && inside ~dir:d g) go_dirs -> Some (d, l)
+            | _ -> None)
+        all
+    in
+    List.iter
+      (fun (d, l) ->
+        let pages =
+          List.filter_map
+            (fun g -> if inside ~dir:d g && g <> d then go_config (root / g) else None)
+            go_dirs
+        in
+        List.iter
+          (fun (k, v) ->
+            if
+              (not (List.mem k [ "schemaVersion"; "url"; "title"; "description"; "language" ]))
+              && List.exists
+                   (fun p ->
+                     match List.assoc_opt k p with Some pv -> not (covers v pv) | None -> true)
+                   pages
+            then
+              findings :=
+                diag Migrate_rules.config
+                  (root / d / "lfm.json")
+                  (Printf.sprintf
+                     "%s in this Go lfm.json, which has no page, is not the same in every page \
+                      below it."
+                     k)
+                  "Copy it into the Go pages that should have it, or remove it here, then migrate."
+                :: !findings)
+          l)
+      defaults;
     (* One host is one site. *)
     let hosts =
       List.sort_uniq compare (List.filter_map (fun p -> Option.map origin p.url) projects)
@@ -251,9 +327,21 @@ let make root =
     if List.length hosts > 1 then
       findings :=
         diag Migrate_rules.duplicate root
-          (Printf.sprintf "The projects here serve %d hosts (%s); one host is one site."
-             (List.length hosts) (String.concat ", " hosts))
-          "Migrate each host's folder on its own."
+          (Printf.sprintf "The projects here serve %d hosts; one host is one site. %s."
+             (List.length hosts)
+             (String.concat "; "
+                (List.map
+                   (fun h ->
+                     let dirs =
+                       List.filter_map
+                         (fun p ->
+                           if Option.map origin p.url = Some h then Some (p.dir ^ "/") else None)
+                         projects
+                     in
+                     Printf.sprintf "%s: %s" h (String.concat ", " dirs))
+                   hosts)))
+          "Move each host's projects into a folder of their own (git mv), commit, then run lfm \
+           migrate in each folder."
         :: !findings;
     List.iter
       (fun p ->
@@ -315,6 +403,15 @@ let make root =
                 :: !findings;
               rel_join c "site"
     in
+    let own_segments (u : Href.t) =
+      List.filteri (fun i _ -> i >= List.length base_segments) (segments u.path)
+    in
+    (* A page with pages below its URL is a hub: it is the index/ of its group, as / is the
+       site's. *)
+    let all_own = List.filter_map (fun p -> Option.map own_segments p.url) projects in
+    let is_prefix a b =
+      List.length a < List.length b && List.filteri (fun i _ -> i < List.length a) b = a
+    in
     let placed =
       List.filter_map
         (fun p ->
@@ -322,28 +419,38 @@ let make root =
           | None -> None
           | Some u ->
               let segs = segments u.path in
-              let own = List.filteri (fun i _ -> i >= List.length base_segments) segs in
+              let own = own_segments u in
+              let hub = List.exists (is_prefix own) all_own in
               let new_dir =
                 if not site then p.dir
-                else rel_join site_dir (if own = [] then "index" else String.concat "/" own)
+                else
+                  rel_join site_dir
+                    (String.concat "/" (if hub || own = [] then own @ [ "index" ] else own))
               in
+              let unplaceable = site && not (List.for_all Lfm_site.Discover.is_slug own) in
               if site then
                 List.iter
                   (fun s ->
                     if not (Lfm_site.Discover.is_slug s) then
                       findings :=
-                        diag Migrate_rules.collision p.file
-                          (Printf.sprintf "The URL segment %s is not a folder name lfm reads." s)
+                        diag Migrate_rules.config p.file
+                          (Printf.sprintf
+                             "The URL segment %s is not a folder name lfm reads, so the page has \
+                              no folder for its url."
+                             s)
                           (Printf.sprintf "Use %s in the url." (Lfm_site.Discover.slugify s))
                         :: !findings)
                   own;
-              Some
-                ( p,
-                  {
-                    old_dir = p.dir;
-                    new_dir;
-                    path = ("/" ^ String.concat "/" segs ^ if segs = [] then "" else "/");
-                  } ))
+              (* Reported; the other pages are placed and proven without it. *)
+              if unplaceable then None
+              else
+                Some
+                  ( p,
+                    {
+                      old_dir = p.dir;
+                      new_dir;
+                      path = ("/" ^ String.concat "/" segs ^ if segs = [] then "" else "/");
+                    } ))
         projects
     in
     (* Two projects with one URL; a folder that is taken. *)
@@ -381,6 +488,7 @@ let make root =
     (* Translation. *)
     let writes = ref [] and moves = ref [] and removes = ref [] and dropped = ref [] in
     let stays = ref [] in
+    List.iter (fun (d, _) -> removes := rel_join d "lfm.json" :: !removes) defaults;
     (* Go lfm's installed copies of its skills under [dir]; the new skills come from lfm skills
        install. *)
     let go_skills dir =
@@ -413,7 +521,19 @@ let make root =
       let abs = root / p.dir in
       let partial name =
         let f = abs / name in
-        if Sys.file_exists f then Option.map (fun s -> (f, s)) (Fs.read f) else None
+        let f =
+          if Sys.file_exists f then Some f
+          else
+            (* Not in the page: a partial a project's script copies in, found once elsewhere. *)
+            let one = function [ r ] -> Some (root / r) | _ -> None in
+            let found = Lazy.force outside in
+            match one (List.filter (fun r -> String.ends_with ~suffix:("/" ^ name) r) found) with
+            | Some f -> Some f
+            | None ->
+                (* Copied under another folder: the one file of that name. *)
+                one (List.filter (fun r -> Filename.basename r = Filename.basename name) found)
+        in
+        Option.bind f (fun f -> Option.map (fun s -> (f, s)) (Fs.read f))
       in
       let out =
         T.page
@@ -428,6 +548,7 @@ let make root =
             urls;
             browser_data = p.cfg.browser_data;
             renames = p.cfg.renames;
+            offer_details = p.cfg.offer_details;
             printable = false;
             variants = [];
           }
@@ -466,17 +587,31 @@ let make root =
                         (List.filter_map (fun (d, t) -> if t = text then Some d else None) uses) ))
                 |> List.stable_sort (fun (_, a) (_, b) -> compare (List.length b) (List.length a))
               in
-              match versions with
-              | [ (_, [ _ ]) ] | [] -> ("", name) :: acc
-              | [ _ ] -> acc
-              | (_, shared) :: others when List.length shared >= 2 ->
-                  let own = List.concat_map snd others in
-                  Hashtbl.replace differing name (shared, own);
-                  List.map (fun d -> (d, name)) own @ acc
-              | _ ->
-                  Hashtbl.replace differing name ([], List.concat_map snd versions);
-                  ("", name) :: acc)
+              (* A partial that names files by computed paths resolves them from the page that calls
+                 it, so it is written into each page. *)
+              if List.exists (fun (_, t) -> snd (references t)) uses then ("", name) :: acc
+              else
+                match versions with
+                | [ (_, [ _ ]) ] | [] -> ("", name) :: acc
+                | [ _ ] -> acc
+                | (_, shared) :: others when List.length shared >= 2 ->
+                    let own = List.concat_map snd others in
+                    Hashtbl.replace differing name (shared, own);
+                    List.map (fun d -> (d, name)) own @ acc
+                | _ ->
+                    Hashtbl.replace differing name ([], List.concat_map snd versions);
+                    ("", name) :: acc)
             texts []
+        in
+        let more =
+          more
+          @ List.concat_map
+              (fun ((_ : project), (pg : page), _, (out : T.output)) ->
+                List.filter_map
+                  (fun n ->
+                    if List.mem (pg.new_dir, n) inline_set then None else Some (pg.new_dir, n))
+                  out.lacking)
+              outs
         in
         if more = [] || round > 8 then outs
         else settle (List.sort_uniq compare (inline_set @ more)) (round + 1)
@@ -617,17 +752,7 @@ let make root =
           | Some (_, _, _, _, Some css) -> write (dir / (final ^ ".css")) css
           | _ -> ()
           end;
-        let refs, computed = references html in
-        if computed then
-          findings :=
-            Rule.report Migrate_rules.template
-              ~at:(Diagnostic.file (root / dir / (final ^ ".html")))
-              (Printf.sprintf
-                 "The component %s names files by computed paths, which resolve from its own \
-                  folder now."
-                 final)
-              ~fix:"Pass the files' addresses as inputs, or keep the markup in each page."
-            :: !findings;
+        let refs, _ = references html in
         List.iter
           (fun r ->
             let sources =
@@ -688,6 +813,7 @@ let make root =
             urls;
             browser_data = [];
             renames = p.cfg.renames;
+            offer_details = p.cfg.offer_details;
             printable = false;
             variants = [];
           }
@@ -776,6 +902,23 @@ let make root =
                   (with_deliverables r
                      (List.fold_left (fun c path -> sort_at path c) p.cfg.config out.sorted))))
         page_outputs deliverables
+    in
+    (* The site's URL style as Go's pages wrote their urls: most without a trailing slash makes
+       lfm's trailingSlash false, so every link keeps its address. *)
+    let slash =
+      let paths =
+        List.filter_map
+          (fun (p : project) ->
+            match p.url with Some u when u.path <> "/" && u.path <> "" -> Some u.path | _ -> None)
+          projects
+      in
+      let without = List.filter (fun x -> not (String.ends_with ~suffix:"/" x)) paths in
+      not (2 * List.length without > List.length paths)
+    in
+    let with_slash (c : J.t) =
+      match c with
+      | `Assoc l when not slash -> `Assoc (l @ [ ("trailingSlash", `Bool false) ])
+      | c -> c
     in
     let root_config, page_configs =
       if site then
@@ -935,7 +1078,7 @@ let make root =
     if site then begin
       write
         (rel_join site_dir "lfm-root.json")
-        (json_text (root / site_dir / "lfm-root.json") root_config);
+        (json_text (root / site_dir / "lfm-root.json") (with_slash root_config));
       write (rel_join site_dir "AGENTS.md") Lfm_compile.Init.agents;
       write (rel_join site_dir "CLAUDE.md") "@AGENTS.md\n"
     end;
@@ -1019,6 +1162,7 @@ let make root =
         writes = List.rev !writes;
         moves = List.rev !moves;
         stays = List.rev !stays;
+        slash;
         removes = List.sort_uniq compare !removes;
         kept = List.sort_uniq compare kept;
         prune;

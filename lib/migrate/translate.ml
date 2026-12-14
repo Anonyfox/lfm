@@ -23,6 +23,7 @@ type output = {
   components : component list;
   findings : finding list;
   sorted : string list list;
+  lacking : string list;
 }
 
 type page = {
@@ -34,6 +35,7 @@ type page = {
   urls : (string * string) list;
   browser_data : string list;
   renames : (string * string) list;
+  offer_details : (string * string) list;
   printable : bool;
   variants : (string * string list) list;
 }
@@ -91,12 +93,14 @@ let rec ex_str e =
     | V _ | A _ | I _ | Sl _ | S _ | N _ | B _ | Null | M _ | Call _ | Fn _ | Flt _ -> ex_str e
     | _ -> "(" ^ ex_str e ^ ")"
   in
+  (* What a field, index or slice applies to: a filter binds looser than either. *)
+  let base e = match e with Flt _ -> "(" ^ ex_str e ^ ")" | e -> atom e in
   match e with
   | V v -> v
-  | A (e, f) -> if is_ident f then atom e ^ "." ^ f else atom e ^ "[" ^ quote f ^ "]"
-  | I (e, k) -> atom e ^ "[" ^ ex_str k ^ "]"
+  | A (e, f) -> if is_ident f then base e ^ "." ^ f else base e ^ "[" ^ quote f ^ "]"
+  | I (e, k) -> base e ^ "[" ^ ex_str k ^ "]"
   | Sl (e, a, b) ->
-      atom e ^ "["
+      base e ^ "["
       ^ Option.fold ~none:"" ~some:ex_str a
       ^ ":"
       ^ Option.fold ~none:"" ~some:ex_str b
@@ -182,12 +186,16 @@ let print_nodes nodes =
 
 (* Reads of a page value that the new config holds elsewhere: a renamed data key, and Go's
    commerce.offers, which is lfm's offers. *)
-let rec renamed_ex r e =
-  let f = renamed_ex r in
+let rec renamed_ex ?(details = []) r e =
+  let f = renamed_ex ~details r in
   match e with
   | A (A (V "page", "commerce"), "offers") -> A (V "page", "offers")
   | A (V "page", k) when List.mem_assoc k r -> A (V "page", List.assoc k r)
-  | A (e, k) -> A (f e, k)
+  | A (e, k) -> (
+      match f e with
+      | A (A (V "page", "offers"), o) when List.mem (o, k) details ->
+          A (A (A (V "page", "offerDetails"), o), k)
+      | e -> A (e, k))
   | I (e, k) -> I (f e, f k)
   | Sl (e, a, b) -> Sl (f e, Option.map f a, Option.map f b)
   | M kvs -> M (List.map (fun (k, v) -> (k, f v)) kvs)
@@ -200,7 +208,8 @@ let rec renamed_ex r e =
   | Defined e -> Defined (f e)
   | V _ | S _ | N _ | B _ | Null -> e
 
-let rec renamed r nodes =
+let rec renamed ?(details = []) r nodes =
+  let renamed_ex = renamed_ex ~details and renamed = renamed ~details in
   List.map
     (function
       | T s -> T s
@@ -263,6 +272,102 @@ let rec folded nodes =
           in
           match pick bs with `Taken body -> body | `Open bs -> [ If (bs, Option.map folded el) ]))
     nodes
+
+(* Go's and and or return an operand; lfm's are conditions only. In a condition they stay; where a
+   value is wanted, or is [a if a else b] and and is [b if a else a]: what Go returns. *)
+let rec cond_ex e =
+  match e with
+  | Bin ((("and" | "or") as op), a, b) -> Bin (op, cond_ex a, cond_ex b)
+  | Not e -> Not (cond_ex e)
+  | e -> value_ex e
+
+and value_ex e =
+  let v = value_ex in
+  match e with
+  | Bin ("or", a, b) ->
+      let a = v a in
+      Cond (a, a, v b)
+  | Bin ("and", a, b) ->
+      let a = v a in
+      Cond (a, v b, a)
+  | Bin (op, a, b) -> Bin (op, v a, v b)
+  | Not e -> Not (cond_ex e)
+  | Cond (c, a, b) -> Cond (cond_ex c, v a, v b)
+  | A (e, k) -> A (v e, k)
+  | I (e, k) -> I (v e, v k)
+  | Sl (e, a, b) -> Sl (v e, Option.map v a, Option.map v b)
+  | M kvs -> M (List.map (fun (k, x) -> (k, v x)) kvs)
+  | Flt (e, n, args) -> Flt (v e, n, List.map v args)
+  | Call (n, kw) -> Call (n, List.map (fun (k, x) -> (k, v x)) kw)
+  | Fn (n, args, kw) -> Fn (n, List.map v args, List.map (fun (k, x) -> (k, v x)) kw)
+  | Defined e -> Defined (v e)
+  | V _ | S _ | N _ | B _ | Null -> e
+
+let rec operands nodes =
+  List.map
+    (function
+      | P e -> P (value_ex e)
+      | Set (n, e) -> Set (n, value_ex e)
+      | (T _ | Com _) as n -> n
+      | For (vs, it, b, el) -> For (vs, value_ex it, operands b, Option.map operands el)
+      | If (bs, el) ->
+          If (List.map (fun (c, b) -> (cond_ex c, operands b)) bs, Option.map operands el))
+    nodes
+
+(* An element chosen by a condition, closed by the same condition later:
+   {{if c}}<span>{{else}}<a href>{{end}} … {{if c}}</span>{{else}}</a>{{end}}. lfm's blocks hold
+   whole elements, so the two blocks become one, with what lies between written into each
+   branch. *)
+(* Text that is end tags only, such as "</span>" or "</b></a>". *)
+let end_tags t =
+  let t = String.trim t and n = ref 0 in
+  let len = String.length t in
+  let rec go i =
+    if i >= len then !n > 0
+    else if i + 2 < len && t.[i] = '<' && t.[i + 1] = '/' then
+      match String.index_from_opt t i '>' with
+      | Some k
+        when k > i + 2
+             && String.for_all
+                  (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' -> true | _ -> false)
+                  (String.sub t (i + 2) (k - i - 2)) ->
+          incr n;
+          go (k + 1)
+      | _ -> false
+    else false
+  in
+  go 0
+
+let only_end_tags body = body <> [] && List.for_all (function T t -> end_tags t | _ -> false) body
+
+let rec joined nodes =
+  let rec go = function
+    | [] -> []
+    | If (bs, Some el) :: rest -> (
+        let conds = List.map fst bs in
+        let rec find middle = function
+          | If (bs2, Some el2) :: after
+            when List.map fst bs2 = conds
+                 && List.for_all (fun (_, b) -> only_end_tags b) bs2
+                 && only_end_tags el2 ->
+              Some (List.rev middle, bs2, el2, after)
+          | ((If _ | For _) as n) :: after -> find (n :: middle) after
+          | n :: after -> find (n :: middle) after
+          | [] -> None
+        in
+        match find [] rest with
+        | Some (middle, bs2, el2, after) ->
+            let middle = joined middle in
+            If
+              ( List.map2 (fun (c, b) (_, b2) -> (c, joined b @ middle @ b2)) bs bs2,
+                Some (joined el @ middle @ el2) )
+            :: go after
+        | None -> If (List.map (fun (c, b) -> (c, joined b)) bs, Some (joined el)) :: go rest)
+    | If (bs, None) :: rest -> If (List.map (fun (c, b) -> (c, joined b)) bs, None) :: go rest
+    | For (v, it, b, el) :: rest -> For (v, it, joined b, Option.map joined el) :: go rest
+    | n :: rest -> n :: go rest
+  in
+  go nodes
 
 (* ── Where in the HTML ── *)
 
@@ -384,6 +489,71 @@ and branches_value branches else_ =
       match (as_value body, acc) with Some v, Some a -> Some (Cond (c, v, a)) | _ -> None)
     branches rest
 
+(* [v] replaced by [by] in an expression and in nodes. *)
+let rec subst_ex v by e =
+  let f = subst_ex v by in
+  match e with
+  | V w when w = v -> by
+  | A (e, k) -> A (f e, k)
+  | I (e, k) -> I (f e, f k)
+  | Sl (e, a, b) -> Sl (f e, Option.map f a, Option.map f b)
+  | M kvs -> M (List.map (fun (k, x) -> (k, f x)) kvs)
+  | Bin (op, a, b) -> Bin (op, f a, f b)
+  | Not e -> Not (f e)
+  | Cond (c, a, b) -> Cond (f c, f a, f b)
+  | Flt (e, n, args) -> Flt (f e, n, List.map f args)
+  | Call (n, kw) -> Call (n, List.map (fun (k, x) -> (k, f x)) kw)
+  | Fn (n, args, kw) -> Fn (n, List.map f args, List.map (fun (k, x) -> (k, f x)) kw)
+  | Defined e -> Defined (f e)
+  | V _ | S _ | N _ | B _ | Null -> e
+
+let rec subst v by nodes =
+  List.map
+    (function
+      | P e -> P (subst_ex v by e)
+      | Set (n, e) -> Set (n, subst_ex v by e)
+      | (T _ | Com _) as n -> n
+      | If (bs, el) ->
+          If
+            (List.map (fun (c, b) -> (subst_ex v by c, subst v by b)) bs, Option.map (subst v by) el)
+      | For (vs, it, b, el) -> For (vs, subst_ex v by it, subst v by b, Option.map (subst v by) el))
+    nodes
+
+(* A loop that finds an item, {{range xs}}{{if and (eq .a X) (eq .b Y)}}…{{end}}{{end}}: the items
+   whose fields match, and their first, as lfm says it without a loop. *)
+let found = function
+  | For ([ v ], it, body, None) -> (
+      match List.filter (function T t -> String.trim t <> "" | _ -> true) body with
+      | [ If ([ (cond, inner) ], None) ] -> (
+          let rec matches = function
+            | Bin ("and", a, b) -> (
+                match (matches a, matches b) with Some x, Some y -> Some (x @ y) | _ -> None)
+            | Bin ("==", a, b) -> (
+                let free e = subst_ex v (V "\000") e = e in
+                match (a, b) with
+                | A (V w, f), e when w = v && free e -> Some [ (f, e) ]
+                | e, A (V w, f) when w = v && free e -> Some [ (f, e) ]
+                | _ -> None)
+            | _ -> None
+          in
+          match matches cond with
+          | Some tests ->
+              let hits =
+                List.fold_left
+                  (fun acc (f, e) -> Flt (acc, "selectattr", [ S f; S "eq"; e ]))
+                  it tests
+              in
+              Some
+                (If
+                   ( [
+                       ( Bin (">", Flt (hits, "length", []), N "0"),
+                         subst v (Flt (hits, "first", [])) inner );
+                     ],
+                     None ))
+          | None -> None)
+      | _ -> None)
+  | _ -> None
+
 (* The nodes with every block inside a value made inline, and what could not be. *)
 let in_place nodes =
   let h =
@@ -426,6 +596,7 @@ let in_place nodes =
               Printf.sprintf "An if inside the value %s holds a loop or a variable." (where ())
               :: !problems;
             n)
+    | (For _ as f), (Value _ | Unquoted | Tag) when found f <> None -> node (Option.get (found f))
     | For _, (Value _ | Unquoted | Tag) ->
         problems :=
           Printf.sprintf "A range inside %s: lfm's loops make elements, not parts of a tag."
@@ -496,7 +667,17 @@ let component_name name =
     (fun i c ->
       match c with
       | 'A' .. 'Z' ->
-          if i > 0 && Buffer.length b > 0 && Buffer.nth b (Buffer.length b - 1) <> '_' then
+          (* A word starts at a capital after a small letter or digit, or at the last capital of a
+             run that a small letter follows: ISODate is iso_date, ID is id. *)
+          let lower = function 'a' .. 'z' | '0' .. '9' -> true | _ -> false in
+          let starts =
+            i > 0
+            && (lower raw.[i - 1]
+               || (i + 1 < String.length raw
+                  && (match raw.[i - 1] with 'A' .. 'Z' -> true | _ -> false)
+                  && match raw.[i + 1] with 'a' .. 'z' -> true | _ -> false))
+          in
+          if starts && Buffer.length b > 0 && Buffer.nth b (Buffer.length b - 1) <> '_' then
             Buffer.add_char b '_';
           Buffer.add_char b (Char.lowercase_ascii c)
       | 'a' .. 'z' | '0' .. '9' -> Buffer.add_char b c
@@ -513,7 +694,9 @@ let component_name name =
 
 (* Go struct fields (a printable generator's results, the edition's size) are capitalized; lfm's
    are snake_case. Keys of the printable's data are JSON's and stay as written. *)
-let field_name f = if f <> "" && f.[0] >= 'A' && f.[0] <= 'Z' then component_name f else f
+let field_name = function
+  | "IsoDate" -> "date" (* Go's method on a day; lfm's day has the date as text *)
+  | f -> if f <> "" && f.[0] >= 'A' && f.[0] <= 'Z' then component_name f else f
 
 (* ── State ── *)
 
@@ -538,7 +721,9 @@ type st = {
   mutable findings : finding list;
   mutable comps : component list;  (** Newest first. *)
   mutable sorted : string list list;
+  mutable lacking : string list;  (** Components called without a value this page lacks. *)
   elems : (string, J.t option list) Hashtbl.t;
+  declared : (string, unit) Hashtbl.t;  (** Names a {% set %} made, which later sets may change. *)
       (** Each loop variable's possible values, from the data it walks; [None] a missing one. *)
   memo : (string, string * string list * bool) Hashtbl.t;
       (** By name and call kind: the call name, its inputs, whether it takes its dot whole. *)
@@ -559,6 +744,7 @@ type env = {
   component : bool;  (** In a component's own template (not the page's, not written in place). *)
   names : (string, unit) Hashtbl.t;  (** Local names taken in this template. *)
   in_loop : bool;
+  defined : ex list;  (** Values a condition around here asked for: [x is defined and …]. *)
 }
 
 exception Refused of int * string * string
@@ -594,6 +780,9 @@ let fold_url st line k rest =
       refuse line
         (Printf.sprintf "urls.%s is read below its value (urls.%s.%s)." k k (String.concat "." rest))
         "Read the URL itself."
+  | None when rest = [] ->
+      (* Go read a URL the page does not have as empty: in a condition, false. *)
+      Null
   | None ->
       refuse line
         (Printf.sprintf "urls.%s is read, and the page's urls have no %s." k k)
@@ -621,17 +810,9 @@ let input_var n =
 
 (* urls read by a key from the data ([index $.urls .key]): a map of the URLs whose keys the page's
    data names, which is every key such a lookup can take. *)
-let urls_map st =
-  let strings = Hashtbl.create 64 in
-  let rec walk = function
-    | `String s -> Hashtbl.replace strings s ()
-    | `List l -> List.iter walk l
-    | `Assoc l -> List.iter (fun (_, v) -> walk v) l
-    | _ -> ()
-  in
-  walk st.pg.data;
-  let named = List.filter (fun (k, _) -> Hashtbl.mem strings k) st.pg.urls in
-  M (List.map (fun (k, u) -> (k, url_ex k u)) (if named = [] then st.pg.urls else named))
+(* The page's urls as one value, for a key computed in the template (index $.urls .key). Its
+   entries are narrowed where the key is read (index). *)
+let urls_map st = M (List.map (fun (k, u) -> (k, url_ex k u)) st.pg.urls)
 
 let generators = [ "calendar"; "bingo"; "wordsearch"; "sudoku"; "maze" ]
 
@@ -786,12 +967,59 @@ let elements st iter =
       | _ -> []))
     (values st iter)
 
-(* A field some values lack: Go read it as empty; lfm asks first whether it is there. *)
-let guard st c =
-  match values st c with
-  | Some vs when path_ex c && List.mem None vs && List.exists Option.is_some vs ->
-      Bin ("and", Defined c, c)
-  | _ -> c
+(* A field some values lack, or all: Go read it as empty; lfm asks first whether it is there. *)
+let guard ?(component = false) st c =
+  (* Each level that some value lacks is asked for, outermost first: lfm reads none of a missing
+     value's fields. In a component the callers' values are not known here, so every field level
+     of a condition is asked for. *)
+  let rec prefixes = function A (e, f) -> prefixes e @ [ A (e, f) ] | _ -> [] in
+  let lacking =
+    List.filter
+      (fun p -> match values st p with Some vs -> List.mem None vs | None -> component)
+      (prefixes c)
+  in
+  if lacking = [] then c else List.fold_right (fun p acc -> Bin ("and", Defined p, acc)) lacking c
+
+(* A read of a field some items a loop walks lack: Go never reached it there (a missing key stopped its build),
+   so it is that value where there is one, else nothing. lfm checks every read against every
+   value, so it asks. *)
+let rec root_var = function V v -> Some v | A (e, _) | I (e, _) -> root_var e | _ -> None
+
+let rec optional ?(defined = []) st e =
+  let o = optional ~defined st in
+  match e with
+  | A _ when path_ex e && match root_var e with Some v -> Hashtbl.mem st.elems v | None -> false
+    -> (
+      let rec prefixes = function A (e, f) -> prefixes e @ [ A (e, f) ] | _ -> [] in
+      (* Null in every item: whatever guards it, it prints nothing. *)
+      if
+        match values st e with
+        | Some (_ :: _ as vs) -> List.for_all (fun v -> v = Some `Null) vs
+        | _ -> false
+      then S ""
+      else
+      let lacking =
+        List.filter
+          (fun p ->
+            (not (List.mem p defined))
+            && match values st p with Some vs -> List.mem None vs | None -> false)
+          (prefixes e)
+      in
+      match lacking with
+      | [] -> e
+      | p :: rest ->
+          let c = List.fold_left (fun acc p -> Bin ("and", acc, Defined p)) (Defined p) rest in
+          Cond (c, e, S ""))
+  | I (e, k) -> I (o e, o k)
+  | Bin (op, a, b) -> Bin (op, o a, o b)
+  | Not e -> Not (o e)
+  | Cond (c, a, b) -> Cond (c, o a, o b)
+  | Flt (e, n, args) -> Flt (o e, n, List.map o args)
+  | M kvs -> M (List.map (fun (k, v) -> (k, o v)) kvs)
+  | e -> e
+
+(* What a condition asks is defined, so its branch need not ask again. *)
+let rec asked = function Bin ("and", a, b) -> asked a @ asked b | Defined p -> [ p ] | _ -> []
 
 (* Go prints a boolean as true or false; lfm prints only strings and numbers. *)
 let boolean st e =
@@ -831,7 +1059,10 @@ let rec arg st env line (a : G.arg) =
   | G.Dot -> whole st env line env.dot
   | G.Field (None, fs) -> resolve st env line env.dot fs
   | G.Field (Some (G.Var ""), fs) -> resolve st env line env.root fs
-  | G.Field (Some (G.Var v), fs) -> chain st (var st env line v) fs
+  | G.Field (Some (G.Var v), fs) -> (
+      match var st env line v with
+      | V "edition" -> edition st line (V "edition") fs
+      | e -> chain st e fs)
   | G.Field (Some G.Dot, fs) -> resolve st env line env.dot fs
   | G.Field (Some b, fs) -> chain st (arg st env line b) fs
   | G.Var "" -> whole st env line env.root
@@ -910,6 +1141,15 @@ and call st _env line f args =
   | "and", _ :: _ :: _ -> fold_bin "and" args
   | "or", _ :: _ :: _ -> fold_bin "or" args
   | "not", [ a ] -> Not a
+  | "index", [ (M _ as x); k ] when x = urls_map st -> (
+      (* Only the urls the key can name, when the data says which: else all of them. *)
+      let all = match x with M kvs -> kvs | _ -> [] in
+      match values st k with
+      | Some vs when vs <> [] && List.for_all (function Some (`String _) -> true | _ -> false) vs ->
+          let names = List.filter_map (function Some (`String n) -> Some n | _ -> None) vs in
+          let kvs = List.filter (fun (n, _) -> List.mem n names) all in
+          (match kvs with [ (n, v) ] when k = S n -> v | _ -> I (M kvs, k))
+      | _ -> I (x, k))
   | "index", x :: keys ->
       List.fold_left
         (fun e k -> match k with S s when is_ident s -> A (e, s) | k -> I (e, k))
@@ -973,10 +1213,24 @@ and printf_ex line fmt vals =
               parts := v :: !parts;
               vals := rest
           | [] -> refuse line "printf has more verbs than values." "Give each verb its value.")
+      | '0' when !i + 3 < n && fmt.[!i + 2] >= '1' && fmt.[!i + 2] <= '9' && fmt.[!i + 3] = 'd' -> (
+          (* %02d: zero-padded to a width; a longer number prints whole, as Go printed it. *)
+          flush ();
+          let w = Char.code fmt.[!i + 2] - Char.code '0' in
+          match !vals with
+          | v :: rest ->
+              let padded =
+                Sl (Bin ("~", S (String.make (w - 1) '0'), v), Some (N (string_of_int (-w))), None)
+              in
+              let short = Bin ("<", Flt (Bin ("~", S "", v), "length", []), N (string_of_int w)) in
+              parts := Cond (short, padded, v) :: !parts;
+              vals := rest;
+              i := !i + 2
+          | [] -> refuse line "printf has more verbs than values." "Give each verb its value.")
       | c ->
           refuse line
             (Printf.sprintf "printf's %%%c has no translation." c)
-            "Use %s, %d or %v, or format the value in config.");
+            "Use %s, %d, %v or %0Nd, or format the value in config.");
       i := !i + 2
     end
     else begin
@@ -1097,15 +1351,25 @@ and node st env (n : G.node) =
       | Some _ -> `Nodes []
       | None -> (
           match p.decl with
-          | [] -> `Nodes (printed st env line p)
-          | [ v ] when not p.assign ->
-              let name = fresh env v in
+          | [] ->
+              `Nodes
+                (List.map
+                   (function P e -> P (optional ~defined:env.defined st e) | n -> n)
+                   (printed st env line p))
+          | [ v ] when not p.assign -> (
               let e = value (pipe st env line { p with decl = [] }) in
-              mark st name e;
-              `Bind (v, V name, Some (Set (name, e)))
+              match e with
+              | V _ ->
+                  (* Another name for the item, the page or the edition: the same value. *)
+                  `Bind (v, e, None)
+              | e ->
+                  let name = fresh env v in
+                  mark st name e;
+                  Hashtbl.replace st.declared name ();
+                  `Bind (v, V name, Some (Set (name, e))))
           | [ v ] -> (
               match List.assoc_opt v env.vars with
-              | Some (V name) when not env.in_loop ->
+              | Some (V name) when (not env.in_loop) && Hashtbl.mem st.declared name ->
                   let e = value (pipe st env line { p with decl = [] }) in
                   mark st name e;
                   `Nodes [ Set (name, e) ]
@@ -1117,10 +1381,16 @@ and node st env (n : G.node) =
   | G.If { branches; else_; line } ->
       let branches =
         List.map
-          (fun ((p : G.pipeline), body) -> (guard st (pipe st env line p), nodes st env body))
+          (fun ((p : G.pipeline), body) ->
+            let c = guard ~component:env.component st (pipe st env line p) in
+            (c, nodes st { env with defined = asked c @ env.defined } body))
           branches
       in
       `Nodes [ If (branches, Option.map (nodes st env) else_) ]
+  | G.With { branches = [ ({ decl = []; cmds = [ [ (G.Field ((None | Some (G.Var "")), [ "data" ]) as a) ] ]; _ }, body) ]; else_ = None; _ }
+    when (match a with G.Field (None, _) -> env.dot = Page | _ -> env.root = Page) ->
+      (* {{with .data}}: the data is the page's top level now, so its body reads the page. *)
+      `Nodes (nodes st { env with dot = Page } body)
   | G.With { branches; else_; line } ->
       let sets = ref [] in
       let branches =
@@ -1128,7 +1398,7 @@ and node st env (n : G.node) =
           (fun ((p : G.pipeline), body) ->
             let e = pipe st env line { p with decl = [] } in
             let e, env' =
-              if path_ex e then (e, env)
+              if path_ex e || literal_truth e <> None then (e, env)
               else
                 let name = fresh env "value" in
                 mark st name e;
@@ -1138,7 +1408,8 @@ and node st env (n : G.node) =
             let env' =
               match p.decl with [ v ] -> { env' with vars = (v, e) :: env'.vars } | _ -> env'
             in
-            (guard st e, nodes st { env' with dot = Ex e } body))
+            let c = guard ~component:env.component st e in
+            (c, nodes st { env' with dot = Ex e; defined = asked c @ env'.defined } body))
           branches
       in
       `Nodes (List.rev !sets @ [ If (branches, Option.map (nodes st env) else_) ])
@@ -1165,6 +1436,8 @@ and node st env (n : G.node) =
       | _ -> ());
       let base =
         match iter with
+        | A (_, f) when String.length f > 4 && String.ends_with ~suffix:"ies" f ->
+            String.sub f 0 (String.length f - 3) ^ "y"
         | A (_, f) when String.length f > 3 && String.ends_with ~suffix:"s" f ->
             String.sub f 0 (String.length f - 1)
         | _ -> "item"
@@ -1192,9 +1465,106 @@ and node st env (n : G.node) =
       in
       mark st value_var iter;
       Option.iter (Hashtbl.replace st.elems value_var) (elements st iter);
-      let env' = { env with dot = Ex (V value_var); vars = vars_go @ env.vars; in_loop = true } in
+      (* A variable set at the end of each round to the item ($p = $w) is the previous item when
+         read in the next: lfm reads it from the list, list[pos - 1], and the first round from
+         the value it had before the loop. *)
+      let outer v =
+        match List.assoc_opt v env.vars with
+        | Some (V n) when Hashtbl.mem st.declared n -> Some n
+        | _ -> None
+      in
+      (* A top-level $v = … that nothing after it in the round reads. *)
+      let rec arg_reads v = function
+        | G.Var w -> v = w
+        | G.Field (Some a, _) -> arg_reads v a
+        | G.Paren q -> pipe_reads v q
+        | _ -> false
+      and pipe_reads v (q : G.pipeline) =
+        List.mem v q.decl || List.exists (List.exists (arg_reads v)) q.cmds
+      and reads v = function
+        | G.Action (q, _) -> pipe_reads v q
+        | G.If { branches; else_; _ } | G.With { branches; else_; _ } ->
+            List.exists (fun (q, b) -> pipe_reads v q || List.exists (reads v) b) branches
+            || Option.fold ~none:false ~some:(List.exists (reads v)) else_
+        | G.Range { pipe; body; else_; _ } ->
+            pipe_reads v pipe
+            || List.exists (reads v) body
+            || Option.fold ~none:false ~some:(List.exists (reads v)) else_
+        | G.Template { arg = Some q; _ } -> pipe_reads v q
+        | _ -> false
+      in
+      let body, carried =
+        if is_map then (body, [])
+        else
+          let rec go before = function
+            | [] -> ([], [])
+            | (G.Action (({ assign = true; decl = [ v ]; _ } as q), l) as n) :: rest
+              when outer v <> None && not (List.exists (reads v) rest) ->
+                let rest', carried = go (n :: before) rest in
+                (rest', (v, q, l, List.rev before) :: carried)
+            | n :: rest ->
+                let rest', carried = go (n :: before) rest in
+                (n :: rest', carried)
+          in
+          go [] body
+      in
+      let pos, prelude =
+        match (carried, index_var, prelude) with
+        | [], _, _ -> (None, prelude)
+        | _, Some _, Set (k, _) :: _ -> (Some k, prelude)
+        | _ ->
+            let k = fresh env "position" in
+            (Some k, prelude @ [ Set (k, A (V "loop", "index0")) ])
+      in
+      let item_at at index =
+        let vars =
+          (match p.decl with [ v ] | [ _; v ] -> [ (v, at) ] | _ -> [])
+          @ (match index_var with Some i -> [ (i, index) ] | None -> [])
+          @ env.vars
+        in
+        { env with dot = Ex at; vars }
+      in
+      let carried_vars, after =
+        match pos with
+        | None -> ([], [])
+        | Some pos ->
+            let before = Bin ("-", V pos, N "1") in
+            let last = Flt (iter, "last", []) in
+            List.fold_left
+              (fun (vars, after) (v, (q : G.pipeline), l, before_it) ->
+                let n = Option.get (outer v) in
+                (* The round's own variables declared before it, for that item too. *)
+                let e at index =
+                  let env =
+                    List.fold_left
+                      (fun env node ->
+                        match node with
+                        | G.Action (({ assign = false; decl = [ x ]; _ } as d), dl) ->
+                            let x_e = value (pipe st env dl { d with decl = [] }) in
+                            { env with vars = (x, x_e) :: env.vars }
+                        | _ -> env)
+                      (item_at at index) before_it
+                  in
+                  value (pipe st env l { q with decl = []; assign = false })
+                in
+                ( (v, Cond (Bin ("==", V pos, N "0"), V n, e (I (iter, before)) before)) :: vars,
+                  after
+                  @ [
+                      Set (n, Cond (iter, e last (Bin ("-", Flt (iter, "length", []), N "1")), V n));
+                    ] ))
+              ([], []) carried
+      in
+      let env' =
+        {
+          env with
+          dot = Ex (V value_var);
+          vars = carried_vars @ vars_go @ env.vars;
+          in_loop = true;
+        }
+      in
       let iter = if is_map then Flt (iter, "items", []) else iter in
-      `Nodes [ For (targets, iter, prelude @ nodes st env' body, Option.map (nodes st env) else_) ]
+      `Nodes
+        (For (targets, iter, prelude @ nodes st env' body, Option.map (nodes st env) else_) :: after)
   | G.Template { name; arg; line } -> `Nodes (template st env line name arg)
 
 and template st env line name argp =
@@ -1335,6 +1705,7 @@ and component_call st env line name cname file body d =
             component = true;
             names;
             in_loop = false;
+            defined = [];
           }
         in
         (* Inputs are found while translating; the locals avoid every field name it reads. *)
@@ -1361,7 +1732,12 @@ and component_call st env line name cname file body d =
           | _ -> ()
         in
         List.iter scan body;
-        let translated, problems = in_place (folded (renamed st.pg.renames (nodes st cenv body))) in
+        let translated, problems =
+          in_place
+            (joined
+               (operands
+                  (folded (renamed ~details:st.pg.offer_details st.pg.renames (nodes st cenv body)))))
+        in
         List.iter
           (fun message ->
             st.findings <-
@@ -1401,7 +1777,17 @@ and component_call st env line name cname file body d =
           if String.starts_with ~prefix:"urls." n then
             let k = String.sub n 5 (String.length n - 5) in
             (url_var k, url_read st env line k [])
-          else (input_var n, resolve st env line d [ n ]))
+          else
+            let e = resolve st env line d [ n ] in
+            (* A field this page does not have: Go's partial read it as empty. *)
+            let e =
+              match values st e with
+              | Some vs when List.for_all Option.is_none vs ->
+                  if not (List.mem call_name st.lacking) then st.lacking <- call_name :: st.lacking;
+                  Null
+              | _ -> e
+            in
+            (input_var n, e))
         inputs
   in
   [ P (Call (call_name, args)) ]
@@ -1456,7 +1842,7 @@ let browser_data (pg : page) =
       in
       Some
         ("<script type=\"application/json\" id=\"product-data\">{{ "
-        ^ ex_str (renamed_ex pg.renames (to_ex tree))
+        ^ ex_str (renamed_ex ~details:pg.offer_details pg.renames (to_ex tree))
         ^ " }}</script>")
 
 let page ~inline (pg : page) =
@@ -1466,7 +1852,9 @@ let page ~inline (pg : page) =
       findings = [];
       comps = [];
       sorted = [];
+      lacking = [];
       elems = Hashtbl.create 16;
+      declared = Hashtbl.create 16;
       memo = Hashtbl.create 16;
       used_names = Hashtbl.create 16;
       defines = Hashtbl.create 16;
@@ -1493,6 +1881,7 @@ let page ~inline (pg : page) =
             };
           ];
         sorted = [];
+        lacking = [];
       }
   | Ok ns ->
       List.iter
@@ -1526,11 +1915,17 @@ let page ~inline (pg : page) =
              Hashtbl.iter (fun name () -> Hashtbl.replace t (component_name name) ()) taken;
              t);
           in_loop = false;
+          defined = [];
         }
       in
       (* The page's own helpers are collected through a state of its own. *)
       let env = { env with cs = Some cs } in
-      let translated, problems = in_place (folded (renamed st.pg.renames (nodes st env ns))) in
+      let translated, problems =
+        in_place
+          (joined
+             (operands
+                (folded (renamed ~details:st.pg.offer_details st.pg.renames (nodes st env ns)))))
+      in
       List.iter
         (fun message ->
           st.findings <-
@@ -1577,6 +1972,7 @@ let page ~inline (pg : page) =
         components = List.rev st.comps;
         findings = List.rev st.findings;
         sorted = List.rev st.sorted;
+        lacking = st.lacking;
       }
 
 (* ── Tests ── *)
@@ -1593,6 +1989,7 @@ let%fixture run ?(inline = fun _ -> false) ?(partials = []) ?(urls = []) ?(data 
       urls;
       browser_data = [];
       renames = [];
+      offer_details = [];
       printable;
       variants;
     }
@@ -1610,6 +2007,7 @@ let%test "fields, data and urls fold as the config moves them; literals are text
 let%test "range, with, index, eq and printf say the same in Jinja" =
   let o =
     run
+      ~data:(`Assoc [ ("plan", `Assoc [ ("min", `Int 1) ]) ])
       {|{{range $i, $v := .data.faq}}{{if eq $i 0}}first{{end}}{{$v.q}}{{end}}{{with .data.plan}}{{.min}}{{end}}{{index .data.xs 1}}{{printf "%d of %s" .data.n .title}}|}
   in
   o.findings = []
@@ -1626,6 +2024,13 @@ let%test
           ("partials/card.html.tmpl", {|<a href="{{.root.urls.shop}}">{{.c.name}}</a>|});
         ]
       ~urls:[ ("shop", "/shop/") ]
+      ~data:
+        (`Assoc
+           [
+             ("title", `String "T");
+             ("year", `Int 2026);
+             ("cards", `List [ `Assoc [ ("name", `String "c") ] ]);
+           ])
       {|{{template "partials/site/footer.html.tmpl" .}}{{range .data.cards}}{{template "partials/card.html.tmpl" (dict "root" $ "c" .)}}{{end}}|}
   in
   o.findings = []
@@ -1650,7 +2055,7 @@ let%test "inlined partials take the call's dot; style and script become imports"
   && o.js = [ "assets/main.js" ]
 
 let%test "what has no translation is named at its line" =
-  let o = run "a\n{{range .data.xs}}{{$n = 1}}{{end}}\n{{printf \"%02d\" .data.n}}" in
+  let o = run "a\n{{range .data.xs}}{{$n = 1}}{{end}}\n{{printf \"%x\" .data.n}}" in
   List.map (fun (f : finding) -> f.line) o.findings = [ 2; 3 ]
 
 let%test "printables: the edition's axes by name, generators and arithmetic" =
@@ -1742,3 +2147,23 @@ let%test "a field some loop items lack is asked for; a boolean prints as Go prin
   o.findings = []
   && o.html
      = {|{% for item in page.l %}{% if (item.a is defined) and item.a %}{{ item.a }}{% endif %}<i data-b="{{ "true" if item.b else "false" }}"></i>{% endfor %}|}
+
+let%test "a variable carried to the next round is the previous item; %02d pads as Go did" =
+  let o =
+    run
+      ~data:(`Assoc [ ("ws", `List [ `Int 10; `Int 30 ]) ])
+      {|{{$p := 0}}{{range $i, $w := .data.ws}}<i data-p="{{$p}}" data-n="{{printf "%02d" $i}}"></i>{{$p = $w}}{{end}}{{$p}}|}
+  in
+  o.findings = []
+  && o.html
+     = {|{% set p = 0 %}{% for w in page.ws %}{% set i = loop.index0 %}<i data-p="{{ p if (i == 0) else page.ws[i - 1] }}" data-n="{{ ("0" ~ i)[-2:] if (("" ~ i) | length < 2) else i }}"></i>{% endfor %}{% set p = page.ws | last if page.ws else p %}{{ p }}|}
+
+let%test "an element chosen by a condition and closed by it is one block; or and and as values" =
+  let o =
+    run
+      ~data:(`Assoc [ ("cur", `String "a"); ("k", `String "x") ])
+      {|{{if eq .data.cur "a"}}<span>{{else}}<a href="/a">{{end}}<b>A</b>{{if eq .data.cur "a"}}</span>{{else}}</a>{{end}}{{if eq (or .data.k "") "x"}}y{{end}}|}
+  in
+  o.findings = []
+  && o.html
+     = {|{% if page.cur == "a" %}<span><b>A</b></span>{% else %}<a href="/a"><b>A</b></a>{% endif %}{% if (page.k if page.k else "") == "x" %}y{% endif %}|}

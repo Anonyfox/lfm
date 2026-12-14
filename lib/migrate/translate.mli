@@ -23,6 +23,9 @@ type output = {
   sorted : string list list;
       (** Maps in the page's config, by path, that a range walks: Go walked them by sorted key, lfm
           walks them in their order, so the config writes them sorted. *)
+  lacking : string list;
+      (** Components this page calls without a value its data lacks (Go's partial read it as empty):
+          written into the page, where the page's data says what to guard. *)
 }
 
 type page = {
@@ -40,6 +43,8 @@ type page = {
   browser_data : string list;  (** [build.browserData]'s paths, as Go wrote them. *)
   renames : (string * string) list;
       (** Page values the new config holds under another name ({!Config.page}'s renames). *)
+  offer_details : (string * string) list;
+      (** Offers' fields read from [offerDetails] now, as (offer, field) ({!Config.page}). *)
   printable : bool;  (** A printable's template: Go lfm's generators and arithmetic. *)
   variants : (string * string list) list;
       (** A printable's axes and their values, for [.Edition.Is]; [[]] for a page. *)

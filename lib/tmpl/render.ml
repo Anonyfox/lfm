@@ -584,12 +584,13 @@ and url_check loc attr v =
       | Some i when not (String.exists (fun c -> c = '/' || c = '?' || c = '#') (String.sub u 0 i))
         ->
           let scheme = String.lowercase_ascii (String.sub u 0 i) in
-          if not (List.mem scheme [ "http"; "https"; "mailto"; "tel" ]) then
+          (* Schemes that open a page or hand an address to an app, never run code. *)
+          if not (List.mem scheme [ "http"; "https"; "mailto"; "tel"; "sms"; "webcal" ]) then
             fail Tmpl_rules.render loc
               (Printf.sprintf "%s=%s uses the scheme %s:, which a page link must not." attr
                  (Lfm_base.Text.quote shown)
                  (String.map (fun c -> if c = value_amp then '&' else c) scheme))
-              "Use a relative path, #fragment, http(s), mailto or tel."
+              "Use a relative path, #fragment, http(s), mailto, tel, sms or webcal."
       | _ -> ())
     candidates
 
@@ -943,6 +944,7 @@ let%fixture ctx_page =
       ("data", V.Str "data:text/html,x");
       ("ok", V.Str "/pricing/#faq");
       ("mail", V.Str "mailto:a@b.c");
+      ("feed", V.Str "webcal://x.example/moon.ics");
       ("apos", V.Str "o'neil.html");
       ("amp", V.Str "a&b.html");
       ("amp_scheme", V.Str "java&script:x");
@@ -981,11 +983,12 @@ let%test "scripts get JSON literals that cannot close the tag" =
 
 let%test "URL attributes refuse unsafe schemes" =
   rc_fix {|<a href="{{ page.js }}"></a>|}
-  = "Use a relative path, #fragment, http(s), mailto or tel."
+  = "Use a relative path, #fragment, http(s), mailto, tel, sms or webcal."
   && rc_fix {|<img src="{{ page.data }}">|}
-     = "Use a relative path, #fragment, http(s), mailto or tel."
+     = "Use a relative path, #fragment, http(s), mailto, tel, sms or webcal."
   && rc {|<a href="{{ page.ok }}"></a><a href="{{ page.mail }}"></a>|}
      = Ok {|<a href="/pricing/#faq"></a><a href="mailto:a@b.c"></a>|}
+  && rc {|<a href="{{ page.feed }}"></a>|} = Ok {|<a href="webcal://x.example/moon.ics"></a>|}
   (* a reference where the scheme is read decodes to one: refused *)
   && Result.is_error (rc {|<a href="&#106;avascript:{{ page.color }}"></a>|})
   && Result.is_error (rc {|<a href="javascript&colon;{{ page.color }}"></a>|})

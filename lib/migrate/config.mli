@@ -19,6 +19,9 @@ type page = {
   renames : (string * string) list;
       (** Data keys named like one of lfm's own top-level keys ([offers], [title]), each with the
           free name it has in the new config ([offersData]): templates read it there. *)
+  offer_details : (string * string) list;
+      (** Each offer's fields an lfm offer has no place for, as (offer, field): written under
+          [offerDetails.<offer>] beside the offers, and read there by the templates. *)
   findings : Lfm_base.Diagnostic.t list;
       (** [migrate.config], at the Go file and key: values with no place in the new config. *)
 }
