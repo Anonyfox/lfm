@@ -306,3 +306,55 @@ refit, the severity sweep, Codex trials at each level, and the record below.
 No refit: the packs changed no feature it reads (habits and fillers stay in the tells; the leak
 scan's hedges moved, and copy.machine never read them). The tells' `[sources]` sections, which it
 never read either, are gone.
+
+### design.machine and design.cross-page (2026-12-14)
+
+- **Features** (`Lfm_check.Design_features`, 24): from the page the style call paints at the
+  desktop, a quarter of its CSS pixels, down to 12,000 px (`Style.painted`; no images are loaded
+  there, and media boxes are left out of the pixels, so the design is judged and not its photos):
+  saturated share, hue entropy, violet and blue share, mean saturation, ground, dark share,
+  palette, flat surfaces, ramps, soft blobs, empty rows (`Lfm_check.Pixels`, every second pixel
+  each way); and from the style model: centred text on the first screen, the centred hero with
+  two buttons, card rows, repeated layouts (`Shape`), display scale, faces, weight contrast,
+  corner radius and its share, shadows, glass, gradient text, small uppercase labels.
+- **Left out, on evidence**: media share (the generated pages had none, so it would have learned
+  that pictures are human), page length and section count (they tell a genre, long 2019 home
+  pages against landing pages, not a generator).
+- **Corpus** (`rewrite/train/pages.ml`, `manifest-pages.jsonl`): human pages are Design2Code's 484
+  pages from C4's 2019 crawl (SALT-NLP/Design2Code-hf, ODC-By, approved by the owner when the
+  Wayback Machine throttled the fetch to some twenty pages an hour), 55 Wayback snapshots of the
+  same C4 domains' 2019 home pages (HTML and stylesheets only: what the style call reads), and the
+  owner's production sites, horizon (22) and the shop (28), as section 13 names them. Generated
+  pages: 118 single-file landing pages from gpt-6.2-sol and gpt-6.3-astra over lfm's genres and
+  eight languages, half asked to avoid the generated look ($13.25 of $15), and the Codex trials'
+  compiled pages.
+- **Fit** (`rewrite/train/design_train.ml`, `design-report.md`): one logistic model, centred on
+  human pages and scaled by every page's spread, ten folds by group; the signals generators are
+  known for keep weights of zero or above (a 2019 page with blue default links is no evidence
+  that violet is human). Out of fold at a threshold keeping 1 % of unseen human pages above it:
+  human pages 1 % (Design2Code 1 %, Wayback 0 %, horizon 0 %, the shop 4 %), generated pages 45 %
+  (gpt-6.3-astra's most). The Codex trials' pages, which lfm's own rules shaped, are not flagged.
+  The strongest weights: display scale, mean saturation, small uppercase labels, the ground,
+  palette size.
+- **`design.cross-page`** (warning, site rules): a perceptual hash of each content section, from
+  the same paint; sections within 6 bits on two pages are named once per pair; shared components
+  and sections under 160 px are left out.
+- **Speed**: `lfm check` of horizon's 22 pages took 2.2 s before step 8 and 3.6 s after the first
+  build; the input probe now watches idle change once and settles once per input (24 at most),
+  runs only for pages judged at balanced or immersive (`Style.compute ?interact`), and the pixel
+  features sample every second pixel and count colours in an array: the two builds now overlap
+  within the machine's noise. design.machine reads about 20 ms a page under load.
+
+### Trials (2026-12-14, Codex, unsupervised, from `lfm init`)
+
+- **Immersive** (a printable stargazing planner, `"intensity": "immersive"`): 0 errors. It met
+  every section's contract: original artwork, an interactive month selector, printable previews.
+  Found and fixed: a line break was no space in text ("StargazingYear Plannerfor Britain" in
+  headings and copy); the layout finding did not name its sections; the section finding did not
+  say a link that only leads elsewhere is no interaction; the compile report named a download
+  folder while errors kept it unwritten; the tools painted a page's template without saying so.
+- **Balanced** (a sourdough schedule spreadsheet, `"intensity": "balanced"`): 0 errors, an
+  interactive weekend planner and an illustration. Found and fixed: the section finding did not
+  say which register a section already had.
+- Both named the contract's demands as friction (media, moments, interaction), which is the
+  contract working; neither was confused by a finding after the fixes above.
