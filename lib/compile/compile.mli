@@ -68,6 +68,7 @@ val lighthouse_line : Lfm_check.Site.page list -> string option
     them. [None] without scores. *)
 
 val lighthouse_json : Lfm_check.Site.page list -> Lfm_base.Json.t
+(** Every page's scores and metrics, for [--json]. *)
 
 val reasons_line : Lfm_check.Site.page list -> string option
 (** [data-reason  3 exemptions: /a/ 2, /b/ 1]: what data-reason exempts, so overuse is visible
@@ -75,4 +76,3 @@ val reasons_line : Lfm_check.Site.page list -> string option
 
 val reasons_json : Lfm_check.Site.page list -> Lfm_base.Json.t
 (** Each page with exemptions and how many. *)
-(** Every page's scores and metrics, for [--json]. *)
