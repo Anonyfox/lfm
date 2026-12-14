@@ -78,6 +78,20 @@ let normal_href ~origin_ v =
   in
   (* A relative href names a file, which lfm may rename and serve from /_assets/. *)
   if String.starts_with ~prefix:"/_assets/" v then media_name v
+  else if String.length v > 1 && v.[0] = '/' then
+    (* A page with or without its trailing slash is the same page; the site writes one form. *)
+    let cut =
+      match String.index_opt v '?' with
+      | Some k -> k
+      | None -> ( match String.index_opt v '#' with Some k -> k | None -> String.length v)
+    in
+    let path = String.sub v 0 cut and rest = String.sub v cut (String.length v - cut) in
+    let path =
+      if String.length path > 1 && String.ends_with ~suffix:"/" path then
+        String.sub path 0 (String.length path - 1)
+      else path
+    in
+    path ^ rest
   else if String.contains v ':' || v = "" || v.[0] = '#' || v.[0] = '/' then v
   else media_name v
 

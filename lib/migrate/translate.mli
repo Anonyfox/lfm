@@ -34,7 +34,7 @@ type page = {
   partial : string -> (string * string) option;
       (** A Go template name ([partials/x.html.tmpl]) to its file and source. *)
   templates : (string * string) list;
-      (** Every other Go template of the project, file and source: Go lfm loads all of them, so a
+      (** The project's templates in partials/, file and source: Go lfm loaded all of them, so a
           [define] in any is callable. *)
   data : Lfm_base.Json.t;
       (** The page's values as its new config has them, or a printable's [data/*.json] by file name:

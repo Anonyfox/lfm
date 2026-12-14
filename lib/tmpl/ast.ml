@@ -197,13 +197,16 @@ let locator (base : loc) s =
     done;
     { line = !line; column = !col }
 
-let path_text e =
+let rec path_text e =
   (* Segments collected outside in and joined once: a long chain costs its length, not its square. *)
   let rec go acc e =
     match e.e with
     | Var x -> Some (x :: acc)
     | Attr (a, f) | Index (a, { e = Str f; _ }) -> go ("." :: f :: acc) a
     | Index (a, { e = Int i; _ }) -> go ("[" :: string_of_int i :: "]" :: acc) a
+    (* A key read from a path names its lookup too: rows[card.key], so a guard on it guards it. *)
+    | Index (a, k) -> (
+        match path_text k with Some kp -> go ("[" :: kp :: "]" :: acc) a | None -> None)
     | _ -> None
   in
   Option.map (String.concat "") (go [] e)

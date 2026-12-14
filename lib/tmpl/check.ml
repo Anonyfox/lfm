@@ -668,6 +668,10 @@ let%fixture pv =
             Value.Map [ ("t", Value.Str "b") ];
           ] );
       ("tags", Value.List [ Value.Str "x" ]);
+      ( "rows",
+        Value.Map
+          [ ("a", Value.Map [ ("host", Value.Str "h") ]); ("b", Value.Map [ ("x", Value.Int 1) ]) ]
+      );
       ("flag", Value.Bool true);
       ("n", Value.Int 2);
     ]
@@ -712,6 +716,14 @@ let%test "if and is defined guard absence; nothing else does" =
      page.x.z }}{{ page.y }}{% endif %}{{ 'a' if page.q else 'b' }}"
   = []
   && msgs "{% if page.flag %}{{ page.cta }}{% endif %}" = [ "page.cta is not set." ]
+
+let%test "a row read by a computed key is guarded like any path" =
+  chk
+    "{% for p in page.posts %}{% if page.rows[p.t].host is defined %}{{ page.rows[p.t].host }}{% \
+     endif %}{% endfor %}"
+  = []
+  && msgs "{% for p in page.posts %}{{ page.rows[p.t].host }}{% endfor %}"
+     = [ "page.rows[p.t].host is not set." ]
 
 let%test "a loop's element shape is what all elements share" =
   msgs "{% for p in page.posts %}{{ p.t }}{{ p.draft }}{% endfor %}" = [ "p.draft is not set." ]

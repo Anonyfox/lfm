@@ -93,7 +93,7 @@ type project = {
   cfg : Config.page;
   url : Href.t option;
   templates : (string * string) list;
-      (** Every Go template but the page's own and deliverables'. *)
+      (** The templates in partials/: what Go lfm parsed beside the page's own. *)
   source : string;  (** index.html.tmpl *)
 }
 
@@ -132,11 +132,11 @@ let read_project root dir findings =
         | _ -> None
       in
       let templates =
-        Fs.files_under abs ~enter:(fun r ->
-            let top = List.hd (String.split_on_char '/' r) in
-            not (List.mem top ("deliverables" :: skipped_dirs)))
-        |> List.filter (fun r -> Filename.check_suffix r ".tmpl" && r <> "index.html.tmpl")
-        |> List.map (fun r -> (abs / r, Option.value ~default:"" (Fs.read (abs / r))))
+        (* What Go lfm parsed beside the page's template: its partials/ folder, nothing else. *)
+        Fs.files_under (abs / "partials")
+        |> List.filter (fun r -> Filename.check_suffix r ".tmpl")
+        |> List.map (fun r ->
+            (abs / "partials" / r, Option.value ~default:"" (Fs.read (abs / "partials" / r))))
       in
       Some
         {
@@ -486,6 +486,53 @@ let make root =
               :: !findings)
         placed;
     (* Translation. *)
+    (* The site's URL style as Go's pages wrote their urls: most without a trailing slash makes
+       lfm's trailingSlash false, so every link keeps its address. *)
+    let slash =
+      let paths =
+        List.filter_map
+          (fun (p : project) ->
+            match p.url with Some u when u.path <> "/" && u.path <> "" -> Some u.path | _ -> None)
+          projects
+      in
+      let without = List.filter (fun x -> not (String.ends_with ~suffix:"/" x)) paths in
+      not (2 * List.length without > List.length paths)
+    in
+    (* A link to one of the site's pages, written in the site's form: Go's server answered both
+       /portfolio and /portfolio/; lfm links each page one way. *)
+    let page_paths =
+      List.filter_map
+        (fun (p : project) ->
+          match p.url with
+          | Some u ->
+              let x = u.path in
+              Some
+                (if String.ends_with ~suffix:"/" x && x <> "/" then
+                   String.sub x 0 (String.length x - 1)
+                 else x)
+          | None -> None)
+        projects
+    in
+    let in_form href =
+      let path, rest =
+        match String.index_from_opt href 0 '#' with
+        | Some k -> (String.sub href 0 k, String.sub href k (String.length href - k))
+        | None -> (href, "")
+      in
+      let path, rest =
+        match String.index_opt path '?' with
+        | Some k -> (String.sub path 0 k, String.sub path k (String.length path - k) ^ rest)
+        | None -> (path, rest)
+      in
+      let bare =
+        if String.ends_with ~suffix:"/" path && path <> "/" then
+          String.sub path 0 (String.length path - 1)
+        else path
+      in
+      if path <> "" && path.[0] = '/' && List.mem bare page_paths && bare <> "/" then
+        (if slash then bare ^ "/" else bare) ^ rest
+      else href
+    in
     let writes = ref [] and moves = ref [] and removes = ref [] and dropped = ref [] in
     let stays = ref [] in
     List.iter (fun (d, _) -> removes := rel_join d "lfm.json" :: !removes) defaults;
@@ -516,7 +563,7 @@ let make root =
     in
     let translate inline_set (p, pg) =
       let urls =
-        List.map (fun (k, u) -> (k, if site then site_href ~origin_ u else u)) p.cfg.urls
+        List.map (fun (k, u) -> (k, if site then in_form (site_href ~origin_ u) else u)) p.cfg.urls
       in
       let abs = root / p.dir in
       let partial name =
@@ -902,18 +949,6 @@ let make root =
                   (with_deliverables r
                      (List.fold_left (fun c path -> sort_at path c) p.cfg.config out.sorted))))
         page_outputs deliverables
-    in
-    (* The site's URL style as Go's pages wrote their urls: most without a trailing slash makes
-       lfm's trailingSlash false, so every link keeps its address. *)
-    let slash =
-      let paths =
-        List.filter_map
-          (fun (p : project) ->
-            match p.url with Some u when u.path <> "/" && u.path <> "" -> Some u.path | _ -> None)
-          projects
-      in
-      let without = List.filter (fun x -> not (String.ends_with ~suffix:"/" x)) paths in
-      not (2 * List.length without > List.length paths)
     in
     let with_slash (c : J.t) =
       match c with

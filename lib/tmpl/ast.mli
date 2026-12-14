@@ -101,7 +101,8 @@ val locator : loc -> string -> int -> loc
 
 val path_text : expr -> string option
 (** The access path an expression names, if it names one: page.hero.src, page.tags[0]. A string
-    index reads as a field (page.hero["src"] is page.hero.src), so a guard on one covers the other.
+    index reads as a field (page.hero["src"] is page.hero.src), so a guard on one covers the other;
+    a key read from a path names it (page.rows[card.key].host), so a guard covers that lookup too.
 *)
 
 val exists : (expr -> bool) -> expr -> bool

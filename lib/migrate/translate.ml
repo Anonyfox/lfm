@@ -343,27 +343,36 @@ let only_end_tags body = body <> [] && List.for_all (function T t -> end_tags t 
 let rec joined nodes =
   let rec go = function
     | [] -> []
-    | If (bs, Some el) :: rest -> (
+    | If (bs, el) :: rest -> (
         let conds = List.map fst bs in
+        (* Without an else, Go wrote nothing there: the close has no else either. *)
+        let closes el2 =
+          match (el, el2) with
+          | None, None -> true
+          | Some _, Some e2 -> only_end_tags e2
+          | _ -> false
+        in
         let rec find middle = function
-          | If (bs2, Some el2) :: after
+          | If (bs2, el2) :: after
             when List.map fst bs2 = conds
                  && List.for_all (fun (_, b) -> only_end_tags b) bs2
-                 && only_end_tags el2 ->
+                 && closes el2 ->
               Some (List.rev middle, bs2, el2, after)
-          | ((If _ | For _) as n) :: after -> find (n :: middle) after
           | n :: after -> find (n :: middle) after
           | [] -> None
         in
-        match find [] rest with
+        let opens = not (List.for_all (fun (_, b) -> only_end_tags b) bs) in
+        match if opens then find [] rest else None with
         | Some (middle, bs2, el2, after) ->
             let middle = joined middle in
-            If
-              ( List.map2 (fun (c, b) (_, b2) -> (c, joined b @ middle @ b2)) bs bs2,
-                Some (joined el @ middle @ el2) )
+            let else_ =
+              match (el, el2) with
+              | Some e, Some e2 -> Some (joined e @ middle @ e2)
+              | _ -> Some middle
+            in
+            If (List.map2 (fun (c, b) (_, b2) -> (c, joined b @ middle @ b2)) bs bs2, else_)
             :: go after
-        | None -> If (List.map (fun (c, b) -> (c, joined b)) bs, Some (joined el)) :: go rest)
-    | If (bs, None) :: rest -> If (List.map (fun (c, b) -> (c, joined b)) bs, None) :: go rest
+        | None -> If (List.map (fun (c, b) -> (c, joined b)) bs, Option.map joined el) :: go rest)
     | For (v, it, b, el) :: rest -> For (v, it, joined b, Option.map joined el) :: go rest
     | n :: rest -> n :: go rest
   in
@@ -956,7 +965,22 @@ let rec values st e : J.t option list option =
       Option.map
         (List.map (function Some (`Assoc l) -> List.assoc_opt f l | _ -> None))
         (values st e')
+  | I (e', k) when (match k with S _ | N _ -> false | _ -> true) ->
+      (* A lookup by a computed key: any of the values there. *)
+      Option.map
+        (List.concat_map (function
+          | Some (`Assoc l) -> List.map (fun (_, v) -> Some v) l
+          | Some (`List l) -> List.map Option.some l
+          | _ -> [ None ]))
+        (values st e')
   | _ -> ( match static st e with Some v -> Some [ Some v ] | None -> None)
+
+(* A value that differs from item to item: read from a loop's items or by a computed key. *)
+let rec varied st = function
+  | V v -> Hashtbl.mem st.elems v
+  | A (e, _) -> varied st e
+  | I (e, k) -> ( match k with S _ | N _ -> varied st e | _ -> true)
+  | _ -> false
 
 (* What a loop walks, as the values of its variable. *)
 let elements st iter =
@@ -983,13 +1007,11 @@ let guard ?(component = false) st c =
 (* A read of a field some items a loop walks lack: Go never reached it there (a missing key stopped its build),
    so it is that value where there is one, else nothing. lfm checks every read against every
    value, so it asks. *)
-let rec root_var = function V v -> Some v | A (e, _) | I (e, _) -> root_var e | _ -> None
 
 let rec optional ?(defined = []) st e =
   let o = optional ~defined st in
   match e with
-  | A _ when path_ex e && match root_var e with Some v -> Hashtbl.mem st.elems v | None -> false
-    -> (
+  | A _ when path_ex e && varied st e -> (
       let rec prefixes = function A (e, f) -> prefixes e @ [ A (e, f) ] | _ -> [] in
       (* Null in every item: whatever guards it, it prints nothing. *)
       if
