@@ -10,11 +10,8 @@ val site : ?sitemap:string -> Site.summary list -> Lfm_base.Diagnostic.t list
 (** The site rules over the pages' summaries, in page order. *)
 
 val run_site_scored :
-  ?par:Lfm_par.t ->
-  ?sitemap:string ->
-  Page.t list ->
-  Lfm_base.Diagnostic.t list * (string * Lighthouse.scores) list
-(** {!run_site}, with each page's Lighthouse scores. *)
+  ?par:Lfm_par.t -> ?sitemap:string -> Page.t list -> Lfm_base.Diagnostic.t list * Site.page list
+(** {!run_site}, with what the report says of each page: its Lighthouse scores, its exemptions. *)
 
 val levels : Lfm_base.Json.t option -> Lfm_base.Rule_id.t -> Page.level option
 (** A page's [rules] config ([{"design.mono": "off"}]) as levels; the schema has already refused

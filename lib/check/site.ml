@@ -91,6 +91,7 @@ type summary = {
   lighthouse : Lighthouse.scores;  (** The four Lighthouse scores, and the metrics. *)
   printed : bool;  (** A printed document: one edition of a printable. *)
   looks : (int64 * string * Diagnostic.location) list;
+  reasons : int;
       (** Each content section painted at the desktop, hashed: design.cross-page compares them. *)
 }
 
@@ -234,6 +235,12 @@ let summarize c =
     lighthouse = (if Ctx.paper c <> None then Lighthouse.none else Lighthouse.scores c);
     printed = Ctx.paper c <> None;
     looks = (if Ctx.paper c <> None then [] else Design_machine.looks c);
+    reasons =
+      (let d = Ctx.dom c and n = ref 0 in
+       for i = 0 to Dom.length d - 1 do
+         if Dom.has d i "data-reason" then incr n
+       done;
+       !n);
     level = page.level;
     indexable = (not robots) && not (error_page page.file);
     title;
@@ -865,4 +872,6 @@ let%test "copy.machine: one finding per flagged page, at its strongest passage" 
            (check ~model:None summaries)
   | _ -> false
 
-let lighthouse (s : summary) = (s.name, s.lighthouse)
+type page = { name : string; scores : Lighthouse.scores; reasons : int }
+
+let page (s : summary) = { name = s.name; scores = s.lighthouse; reasons = s.reasons }

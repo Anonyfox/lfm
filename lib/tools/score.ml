@@ -336,7 +336,10 @@ let run ~par ~version ?origin ?base ?(min = []) ?(lhr_out = false) ?out input =
         ~next:"give lfm tools score a page, a folder, a URL or -"
   | Ok (site, notes) ->
       let found, scores = F.check_scored ~par site in
-      let pages = List.combine site.pages scores in
+      let pages =
+        List.combine site.pages
+          (List.map (fun (r : Lfm_check.Site.page) -> (r.name, r.scores)) scores)
+      in
       (* The audits that fail, and what kept a page from being scored. *)
       let findings =
         List.filter

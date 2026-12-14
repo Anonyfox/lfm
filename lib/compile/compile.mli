@@ -14,7 +14,7 @@ type summary = {
   sized : int;  (** Images given their width and height ({!Build.result}). *)
   critical : int;  (** Pages given critical CSS ({!Build.result}). *)
   briefs : Brief.page list;  (** Each page's research, concept and phase (section 12). *)
-  lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+  pages_seen : Lfm_check.Site.page list;
       (** Each page's Lighthouse scores (6.5). *)
   scored : Build.scored list;  (** Each page by its path, with its intensity and scores. *)
 }
@@ -62,10 +62,17 @@ val root_of : Lfm_site.Discover.project -> string
 val locked_out : Lock.failure -> summary
 (** A lock that could not be taken, as the finding [lfm compile] reports. *)
 
-val lighthouse_line : (string * Lfm_check.Lighthouse.scores) list -> string option
+val lighthouse_line : Lfm_check.Site.page list -> string option
 (** [lighthouse  performance 97 · accessibility 100 · best practices 100 · seo 100]: one page's
     scores; for several, each category's lowest and, after [lowest:], the page with the lowest of
     them. [None] without scores. *)
 
-val lighthouse_json : (string * Lfm_check.Lighthouse.scores) list -> Lfm_base.Json.t
+val lighthouse_json : Lfm_check.Site.page list -> Lfm_base.Json.t
+
+val reasons_line : Lfm_check.Site.page list -> string option
+(** [data-reason  3 exemptions: /a/ 2, /b/ 1]: what data-reason exempts, so overuse is visible
+    (section 13); [None] when nothing is exempt. *)
+
+val reasons_json : Lfm_check.Site.page list -> Lfm_base.Json.t
+(** Each page with exemptions and how many. *)
 (** Every page's scores and metrics, for [--json]. *)

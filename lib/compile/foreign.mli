@@ -54,7 +54,7 @@ val check_scored :
   ?config:(string -> config option) ->
   ?intensity:Lfm_base.Intensity.t ->
   site ->
-  Lfm_base.Diagnostic.t list * (string * Lfm_check.Lighthouse.scores) list
+  Lfm_base.Diagnostic.t list * Lfm_check.Site.page list
 (** {!check}, with each page's Lighthouse scores. *)
 
 val check :

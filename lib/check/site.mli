@@ -11,8 +11,14 @@ val prose : Ctx.t -> string * (string * Lfm_base.Diagnostic.location) list
 val summarize : Ctx.t -> summary
 (** What the site rules need of one page, taken before its tree is dropped. *)
 
-val lighthouse : summary -> string * Lighthouse.scores
-(** The page's name (its URL's path, else its file) and its Lighthouse scores. *)
+type page = {
+  name : string;  (** Its URL's path, else its file. *)
+  scores : Lighthouse.scores;
+  reasons : int;  (** Elements data-reason exempts: the report counts them, so overuse shows. *)
+}
+(** What a report says of each page. *)
+
+val page : summary -> page
 
 val check : ?model:Lfm_lang.Machine_model.t option -> summary list -> Lfm_base.Diagnostic.t list
 (** In page order; each finding at the level the page that holds it sets. *)

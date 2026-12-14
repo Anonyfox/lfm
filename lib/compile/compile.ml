@@ -15,7 +15,7 @@ type summary = {
   sized : int;
   critical : int;
   briefs : Brief.page list;
-  lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+  pages_seen : Lfm_check.Site.page list;
   scored : Build.scored list;
 }
 
@@ -31,7 +31,7 @@ let no_work =
     sized = 0;
     critical = 0;
     briefs = [];
-    lighthouse = [];
+    pages_seen = [];
     scored = [];
   }
 
@@ -47,7 +47,7 @@ let add a b =
     sized = a.sized + b.sized;
     critical = a.critical + b.critical;
     briefs = a.briefs @ b.briefs;
-    lighthouse = a.lighthouse @ b.lighthouse;
+    pages_seen = a.pages_seen @ b.pages_seen;
     scored = a.scored @ b.scored;
   }
 
@@ -94,7 +94,7 @@ let held ~par project =
       sized = r.sized;
       critical = r.critical;
       briefs = r.briefs;
-      lighthouse = r.lighthouse;
+      pages_seen = r.pages_seen;
       scored = r.scored;
     }
   in
@@ -514,7 +514,8 @@ let%test
 
 (* The Lighthouse line (6.4): the four scores of one page; for several, each category's lowest and
    the page with the lowest of them. *)
-let lighthouse_line (pages : (string * Lfm_check.Lighthouse.scores) list) =
+let lighthouse_line (seen : Lfm_check.Site.page list) =
+  let pages = List.map (fun (p : Lfm_check.Site.page) -> (p.name, p.scores)) seen in
   let module L = Lfm_check.Lighthouse in
   let cats =
     [
@@ -557,7 +558,33 @@ let lighthouse_line (pages : (string * Lfm_check.Lighthouse.scores) list) =
       | Some (_, page) when List.length pages > 1 -> "   lowest: " ^ page
       | _ -> "")
 
-let lighthouse_json (pages : (string * Lfm_check.Lighthouse.scores) list) =
+(* The exemptions line: how many elements data-reason exempts, on which pages; none, no line. *)
+let reasons_line (seen : Lfm_check.Site.page list) =
+  match List.filter (fun (p : Lfm_check.Site.page) -> p.reasons > 0) seen with
+  | [] -> None
+  | some ->
+      let total = List.fold_left (fun n (p : Lfm_check.Site.page) -> n + p.reasons) 0 some in
+      let sorted =
+        List.stable_sort (fun (a : Lfm_check.Site.page) b -> compare b.reasons a.reasons) some
+      in
+      Some
+        (Printf.sprintf "data-reason  %d exemption%s: %s" total
+           (if total = 1 then "" else "s")
+           (String.concat ", "
+              (List.map
+                 (fun (p : Lfm_check.Site.page) -> Printf.sprintf "%s %d" p.name p.reasons)
+                 (List.filteri (fun i _ -> i < 5) sorted)
+              @ if List.length sorted > 5 then [ "…" ] else [])))
+
+let reasons_json (seen : Lfm_check.Site.page list) : Lfm_base.Json.t =
+  `Assoc
+    (List.filter_map
+       (fun (p : Lfm_check.Site.page) ->
+         if p.reasons > 0 then Some (p.name, `Int p.reasons) else None)
+       seen)
+
+let lighthouse_json (seen : Lfm_check.Site.page list) =
+  let pages = List.map (fun (p : Lfm_check.Site.page) -> (p.name, p.scores)) seen in
   let module L = Lfm_check.Lighthouse in
   let opt = function Some v -> `Int v | None -> `Null in
   let ms v = `Int (Float.to_int (Float.round v)) in
@@ -681,3 +708,8 @@ let%test
   match pending { sheet with deliverables = [ made ~step:"write listing.md" "spreadsheet" ] } with
   | Some (`Deliverable "spreadsheet") -> true
   | _ -> false
+
+let%test "the exemptions line counts data-reason per page, most first; none, no line" =
+  let p name reasons = { Lfm_check.Site.name; scores = Lfm_check.Lighthouse.none; reasons } in
+  reasons_line [ p "/a/" 1; p "/b/" 0; p "/c/" 3 ] = Some "data-reason  4 exemptions: /c/ 3, /a/ 1"
+  && reasons_line [ p "/a/" 0 ] = None

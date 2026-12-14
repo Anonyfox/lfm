@@ -83,7 +83,8 @@ let run ~json (p : Args.parsed) =
             ("hinted", `Int s.hinted);
             ("sized", `Int s.sized);
             ("critical", `Int s.critical);
-            ("lighthouse", Lfm_compile.Compile.lighthouse_json s.lighthouse);
+            ("lighthouse", Lfm_compile.Compile.lighthouse_json s.pages_seen);
+            ("reasons", Lfm_compile.Compile.reasons_json s.pages_seen);
           ]
         @
         if s.briefs = [] then []
@@ -163,7 +164,10 @@ let run ~json (p : Args.parsed) =
         [ Printf.sprintf "not done: the %s is still being made" kind ]
     | _ -> []
   in
-  let lighthouse = Option.to_list (Lfm_compile.Compile.lighthouse_line s.lighthouse) in
+  let lighthouse =
+    Option.to_list (Lfm_compile.Compile.lighthouse_line s.pages_seen)
+    @ Option.to_list (Lfm_compile.Compile.reasons_line s.pages_seen)
+  in
   (* Each deliverable with its editions' pages: what the build made, findings or not. *)
   let made =
     List.map

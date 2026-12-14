@@ -56,6 +56,14 @@ let json =
        invalid JSON entirely, so structured data, import maps or prefetch rules silently stop \
        working. Write strict JSON: no comments, no trailing commas."
 
+let reason =
+  Rule.define "html.reason" "Each data-reason says why, in words."
+    ~help:
+      "Errors when a data-reason holds no reason: fewer than three words, an ellipsis, or a marker \
+       of unfinished work. data-reason exempts an element from the copy and design rules, so the \
+       reason is the record of a deliberate choice; cite the research ID or the concept section \
+       that calls for it."
+
 (* ── Tag sets, as arrays indexed by tag ── *)
 
 let set names =
@@ -539,8 +547,43 @@ let json_check =
                   ~fix:"Write strict JSON: double quotes, no comments, no trailing commas.")
       | None -> ())
 
+(* ── html.reason ── *)
+
+let words s =
+  List.length (List.filter (fun w -> w <> "") (String.split_on_char ' ' (Text.squash s)))
+
+let reason_check =
+  Check.each "html.reason" ~media:Check.Both [ reason ] (fun c i ->
+      let d = Ctx.dom c in
+      match Dom.attr d i "data-reason" with
+      | None -> ()
+      | Some r ->
+          let r = String.trim r in
+          let ellipsis = Text.contains r "..." || Text.contains r "\xe2\x80\xa6" in
+          let standin =
+            Option.is_some (Lfm_lang.Placeholder.find ~names:false r)
+            || List.exists
+                 (fun w -> Utf8.has_word (String.lowercase_ascii r) (String.lowercase_ascii w))
+                 Lfm_lang.Placeholder.unfinished
+          in
+          if r = "" || words r < 3 || ellipsis || standin then
+            Ctx.report c reason ~el:i
+              (Printf.sprintf "data-reason=%s gives no reason%s." (Text.quote r)
+                 (if r = "" then ", and exempts nothing" else ""))
+              ~fix:
+                "Say why this subject needs it and cite the research ID or concept section, for \
+                 example data-reason=\"V012: the buyers' own term\"; or remove the exemption.")
+
 let checks =
-  [ doctype_check; encoding_check; content_check; ids_check; references_check; json_check ]
+  [
+    doctype_check;
+    encoding_check;
+    content_check;
+    ids_check;
+    references_check;
+    json_check;
+    reason_check;
+  ]
 
 (* ── Tests: real pages through the real parser ── *)
 
@@ -648,3 +691,11 @@ let%test "embedded JSON parses, in every JSON script type; other scripts are not
        (head
       ^ {|<script type="speculationrules">{"prerender":[]}</script><script>var a = {b:1,};</script>|}
        )
+
+let%test "html.reason: a reason in words passes; an ellipsis, TODO or a word or two does not" =
+  clean (head ^ {|<main><h1 data-reason="V012: the buyers' own term">T</h1></main>|})
+  && says (head ^ {|<main><h1 data-reason="...">T</h1></main>|}) "html.reason" "gives no reason"
+  && says
+       (head ^ {|<main><h1 data-reason="TODO explain this later">T</h1></main>|})
+       "html.reason" "gives no reason"
+  && says (head ^ {|<main><h1 data-reason="brand">T</h1></main>|}) "html.reason" "gives no reason"

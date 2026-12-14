@@ -31,8 +31,12 @@ and checked ~json ?intensity (p : Args.parsed) =
       ~data:
         ([ ("target", `String s.target); ("pages", `Int s.pages) ]
         @ (match s.source with Some src -> [ ("source", `String src) ] | None -> [])
-        @ (if s.lighthouse = [] then []
-           else [ ("lighthouse", Lfm_compile.Compile.lighthouse_json s.lighthouse) ])
+        @ (if s.pages_seen = [] then []
+           else
+             [
+               ("lighthouse", Lfm_compile.Compile.lighthouse_json s.pages_seen);
+               ("reasons", Lfm_compile.Compile.reasons_json s.pages_seen);
+             ])
         @
         if s.skipped = [] then []
         else [ ("skipped", `Assoc (List.map (fun (rule, why) -> (rule, `String why)) s.skipped)) ])
@@ -47,7 +51,17 @@ and checked ~json ?intensity (p : Args.parsed) =
       (match s.source with Some src -> " against its source " ^ Render.relative src | None -> "")
       (plural e "error") (plural w "warning")
   in
-  let lighthouse = Lfm_compile.Compile.lighthouse_line s.lighthouse in
+  let lighthouse =
+    match
+      List.filter_map Fun.id
+        [
+          Lfm_compile.Compile.lighthouse_line s.pages_seen;
+          Lfm_compile.Compile.reasons_line s.pages_seen;
+        ]
+    with
+    | [] -> None
+    | l -> Some (String.concat "\n" l)
+  in
   let body =
     if s.skipped = [] && lighthouse = None then None
     else

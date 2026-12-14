@@ -34,7 +34,7 @@ type result = {
   hinted : int;
   sized : int;
   critical : int;
-  lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+  pages_seen : Lfm_check.Site.page list;
   scored : scored list;
   images : Media.stats;
 }
@@ -700,15 +700,14 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
     hinted = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.hinted) 0 verified;
     sized = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.sized) 0 verified;
     critical = List.length (List.filter (fun (_, (v : Verified.t)) -> v.critical) verified);
-    lighthouse =
-      List.map (fun (_, (v : Verified.t)) -> Lfm_check.Site.lighthouse v.summary) verified;
+    pages_seen = List.map (fun (_, (v : Verified.t)) -> Lfm_check.Site.page v.summary) verified;
     scored =
       List.map2
         (fun ((p : Discover.page), _, _) (_, (v : Verified.t)) ->
           {
             path = p.path;
             intensity = (settings (template p)).intensity;
-            scores = snd (Lfm_check.Site.lighthouse v.summary);
+            scores = (Lfm_check.Site.page v.summary).scores;
           })
         shipped verified;
   }

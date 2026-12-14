@@ -62,7 +62,7 @@ type result = {
   critical : int;
       (** Pages whose blocking stylesheets were split, their first screen's rules inline
           ({!Critical_css}). *)
-  lighthouse : (string * Lfm_check.Lighthouse.scores) list;
+  pages_seen : Lfm_check.Site.page list;
       (** Each page in scope with its Lighthouse scores (6.5), in page order. *)
   scored : scored list;  (** The same pages by their path, with their intensity. *)
   images : Media.stats;

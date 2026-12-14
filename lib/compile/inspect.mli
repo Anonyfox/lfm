@@ -9,7 +9,7 @@ type summary = {
   source : string option;  (** The source the target was paired with. *)
   findings : Lfm_base.Diagnostic.t list;
   skipped : (string * string) list;  (** Rules that did not run, and why. *)
-  lighthouse : (string * Lfm_check.Lighthouse.scores) list;  (** Each page's Lighthouse scores. *)
+  pages_seen : Lfm_check.Site.page list;  (** What the report says of each page. *)
 }
 
 val url_site :

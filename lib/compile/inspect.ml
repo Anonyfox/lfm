@@ -16,7 +16,7 @@ type summary = {
   source : string option;
   findings : Diagnostic.t list;
   skipped : (string * string) list;
-  lighthouse : (string * Lfm_check.Lighthouse.scores) list;  (** Each page's scores. *)
+  pages_seen : Lfm_check.Site.page list;  (** What the report says of each page. *)
 }
 
 let is_url t = Text.contains t "://"
@@ -258,7 +258,7 @@ let compiled ~par project =
 
 let text_file ?lang target =
   let fail ds =
-    { target; pages = 0; source = None; findings = ds; skipped = []; lighthouse = [] }
+    { target; pages = 0; source = None; findings = ds; skipped = []; pages_seen = [] }
   in
   let size = try (Unix.stat target).st_size with Unix.Unix_error _ -> 0 in
   if size > Foreign.limits.per_file then
@@ -287,7 +287,7 @@ let text_file ?lang target =
           pages = 1;
           source = None;
           findings = Lfm_check.Text_check.check ~file:target ?lang blocks;
-          lighthouse = [];
+          pages_seen = [];
           skipped =
             List.map
               (fun r -> (r, "a text file has no lfm.json for copyBans, copyRequires and copyAllow"))
@@ -300,7 +300,7 @@ let text_target t =
 
 let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
   let fail ds =
-    { target; pages = 0; source = None; findings = ds; skipped = []; lighthouse = [] }
+    { target; pages = 0; source = None; findings = ds; skipped = []; pages_seen = [] }
   in
   if
     (not (is_url target))
@@ -313,8 +313,8 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
     | Ok site -> (
         match source with
         | None ->
-            let findings, lighthouse = Foreign.check_scored ~par ?intensity site in
-            { target; pages = 1; source = None; findings; skipped = without_source; lighthouse }
+            let findings, pages_seen = Foreign.check_scored ~par ?intensity site in
+            { target; pages = 1; source = None; findings; skipped = without_source; pages_seen }
         | Some src -> (
             let src = Fs.absolute src in
             match Lfm_site.Discover.discover Project.fs src with
@@ -341,14 +341,14 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                     let config f =
                       if f = target then Hashtbl.find_opt configs (output_of served) else None
                     in
-                    let findings, lighthouse = Foreign.check_scored ~par ?intensity ~config site in
+                    let findings, pages_seen = Foreign.check_scored ~par ?intensity ~config site in
                     {
                       target;
                       pages = 1;
                       source = Some src;
                       findings = findings @ brief built;
                       skipped = [];
-                      lighthouse;
+                      pages_seen;
                     })))
   else if not (Sys.file_exists target) then
     fail
@@ -384,14 +384,14 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
           in
           match source with
           | None ->
-              let findings, lighthouse = Foreign.check_scored ~par ?intensity site in
+              let findings, pages_seen = Foreign.check_scored ~par ?intensity site in
               {
                 target;
                 pages = List.length site.pages;
                 source = None;
                 findings;
                 skipped = without_source;
-                lighthouse;
+                pages_seen;
               }
           | Some src -> (
               match Lfm_site.Discover.discover Project.fs src with
@@ -402,7 +402,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                   | Ok built ->
                       let configs = Hashtbl.create 64 in
                       List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
-                      let findings, lighthouse =
+                      let findings, pages_seen =
                         Foreign.check_scored ~par ?intensity ~config:(Hashtbl.find_opt configs) site
                       in
                       let changed = if page = None then stale dir built else [] in
@@ -428,7 +428,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                         source = Some src;
                         findings = stale @ findings @ brief built;
                         skipped = [];
-                        lighthouse;
+                        pages_seen;
                       })))
 
 (* ── Tests ── *)

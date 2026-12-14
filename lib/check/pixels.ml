@@ -302,7 +302,9 @@ let%test "phash: the same picture is 0 apart, a different one far" =
 let%test "media left out: a photo on a white page spends no colour" =
   let w = 64 and h = 64 in
   let rgb =
-    String.init (w * h * 3) (fun i ->
+    String.init
+      (w * h * 3)
+      (fun i ->
         let p = i / 3 in
         let x = p mod w and y = p / w in
         if x < 32 && y < 32 then Char.chr (match i mod 3 with 0 -> 200 | 1 -> 40 | _ -> 40)
