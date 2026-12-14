@@ -112,19 +112,20 @@ let check_page c =
         || (k > 0 && regs.(k).ground <> regs.(k - 1).ground)
         || (k < count - 1 && regs.(k).ground <> regs.(k + 1).ground)
       in
+      (* The registers a section brings beyond text, by name. *)
       let beyond_text k =
         let r = regs.(k) in
-        List.length
-          (List.filter Fun.id
-             [
-               r.media > 0.;
-               r.moments <> [];
-               r.interactions <> [];
-               r.typography;
-               own_layout k;
-               colour k;
-               r.detail;
-             ])
+        List.filter_map
+          (fun (has, name) -> if has then Some name else None)
+          [
+            (r.media > 0., "media");
+            (r.moments <> [], "motion");
+            (r.interactions <> [], "interaction");
+            (r.typography, "display type");
+            (own_layout k, "a layout of its own");
+            (colour k, "its own colour or depth");
+            (r.detail, "detail");
+          ]
       in
       let report_section k missing =
         let misses = plan_misses (plan k) regs.(k) in
@@ -151,7 +152,12 @@ let check_page c =
       | Balanced ->
           Array.iteri
             (fun k _ ->
-              report_section k (if beyond_text k < 2 then [ "two registers beyond text" ] else []))
+              match beyond_text k with
+              | [] -> report_section k [ "two registers beyond text (it has none)" ]
+              | [ one ] ->
+                  report_section k
+                    [ Printf.sprintf "a second register beyond text (it has %s)" one ]
+              | _ -> report_section k [])
             regs
       | Immersive ->
           Array.iteri
@@ -402,7 +408,7 @@ let%test
     ^ "<h1>Kayaks</h1></section><section><h2>Prices</h2><p>From 20 euros an \
        hour.</p></section></main>"
   in
-  says Balanced page "intensity.section" "\"Prices\" lacks two registers beyond text"
+  says Balanced page "intensity.section" "\"Prices\" lacks a second register beyond text (it has"
   && says Balanced page "intensity.page" "runs 0 moments of motion; 2 to 4 are asked"
   && says Balanced page "intensity.page" "nothing beyond a form that responds"
 
