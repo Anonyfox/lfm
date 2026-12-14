@@ -254,3 +254,55 @@ refit, the severity sweep, Codex trials at each level, and the record below.
   for an unknown one), so words ordinary in another language are back in their own ("kind" in
   German and Dutch, "via" in Italian, "para" in Polish); `data/depicts` and `Lfm_lang.Depicts` are
   gone. The tells' unread `[sources]` sections are deleted, and `Lfm_lang.Tells` refuses one.
+
+### Intensity (2026-12-14)
+
+- **The script tier measures two more registers** (`native/rust/src/script.rs`, `script.js`):
+  - *What moves on its own*: the scroll walk records each element's opacity, transforms,
+    the animations it and its `::before` and `::after` run, and its inline style (a scroll scene's
+    `--progress`), at the phone and the widest screen. An element whose record differs between
+    positions moved as the visitor scrolled. An entrance that a class starts ends at rest, so the
+    animation name is what tells the positions apart; horizon's rules exist at 900 px and wider
+    only, which is why the desktop's walk counts too. `element.animate` with motion is reported
+    as a script animation.
+  - *What responds*: on a document of its own, each element with a click, input, change,
+    pointer or key listener (or, for listeners on the document, each control a handler could
+    serve), at most 48, is given one input. What changes by itself in the same second (a
+    carousel's timer) is measured first and never counted; colours never count, so a hover
+    tint is no interaction.
+- **`Lfm_check.Shape`** measures each section's registers from the style model and those two
+  lists: media share (union of boxes 96 px or more, at the lower of phone and desktop), moments,
+  interactions, display type, a layout skeleton (columns, full bleed, overlap, content measure,
+  where the largest media sits), ground, depth and detail. design.machine reads it too.
+- **Rules**: `intensity.section`, `intensity.page`, `intensity.first-screen`,
+  `intensity.ceiling` (errors) judge a page lfm builds, or any page given
+  `lfm check --intensity <level>`; a page with neither is not judged. `ux.pause` (error) and
+  `ux.captions` (warning) hold at every level. A Spine plan the page does not keep is part of the
+  section's finding.
+- **Budgets** follow the level (`Intensity.budget`), in `perf.budgets` and in the tighten-only
+  merge.
+- **Calibration, restrained**: no first-screen floor. A floor of media failed every plain page,
+  and a lean page of text is restrained too; restrained keeps its ceiling (one moment at most).
+- **Calibration, immersive, on horizon** (`lfm check dist/www --intensity immersive`, 22 pages,
+  153 sections): interaction in 114 sections, media over a fifth of the section in 71, motion in
+  24; half the pages run no moment at all; the first screen's media covers 22 to 75 % at the
+  phone. By the contract as decided, horizon is rich in media and interaction and nearly still.
+  The contract is kept as decided; whether horizon is the immersive reference (and the contract
+  gives way) or horizon is balanced is the owner's decision, put to him with these numbers.
+
+### Exemptions and ground (2026-12-14)
+
+- **`html.reason`** (error): a `data-reason` of fewer than three words, an ellipsis or a marker
+  of unfinished work exempts nothing and is named. Reports count exemptions per page
+  (`Site.page.reasons`, a `data-reason` line in `lfm compile` and `lfm check`, `reasons` in JSON).
+- **The ground as painted was tried and left out**: the style call's paint holds no images (it
+  loads none, by design, and design.machine leaves media out anyway), so a ground a background
+  picture paints is not visible there; decoding every image in the style call would cost every
+  compile for a case the texture rule (feTurbulence, file names, ruled lines) covers. The 0.25
+  scale also averages a fine grain away.
+
+### copy.machine
+
+No refit: the packs changed no feature it reads (habits and fillers stay in the tells; the leak
+scan's hedges moved, and copy.machine never read them). The tells' `[sources]` sections, which it
+never read either, are gone.
