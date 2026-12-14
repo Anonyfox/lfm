@@ -22,6 +22,8 @@ let sections =
     "sections/faq";
     "proof";
     "proof-nouns";
+    "badge";
+    "popular";
     "hedges";
   ]
 
@@ -114,7 +116,8 @@ let words alternatives = {|\b{start-half}(?:|} ^ String.concat "|" alternatives 
 let pattern section alternatives =
   let any = String.concat "|" alternatives in
   match section with
-  | "actions" -> {|^(?:|} ^ any ^ {|)$|}
+  | "actions" | "popular" -> {|^(?:|} ^ any ^ {|)$|}
+  | "badge" -> words [ "^(?:" ^ any ^ ")" ]
   | "adjective" -> {|\b\p{L}+(?:|} ^ any ^ {|)\b|}
   | _ -> words alternatives
 

@@ -313,6 +313,32 @@ let%test "proof claims and stock headings in the page's language, from its pack"
         ?</h2><h2>Tarifs</h2><h2>L'atelier</h2></body></html>"
        "design.sections"
 
+let%test "hero and 'most popular' badges in the page's language, from its pack" =
+  says
+    "<html lang=de><body><section><span class=badge>Neu: Version 2</span><h1>Brot \
+     backen</h1></section></body></html>"
+    "design.hero" "Pill badge"
+  && quiet
+       "<html lang=de><body><section><span class=badge>Kiel, seit 1990</span><h1>Brot \
+        backen</h1></section></body></html>"
+       "design.hero"
+  && says
+       "<html lang=fr><body><section><span class=badge>Nouveauté</span><h1>Le \
+        pain</h1></section></body></html>"
+       "design.hero" "Pill badge"
+  &&
+  (* A weak signal: it shows where weak signals add up. *)
+  let page badge =
+    "<html lang=es><body><style>h1{text-align:center} .c{border-radius:12px;background:#f4f4f4} \
+     .p{border-radius:999px}</style><section><h1>Pan</h1></section><div><div \
+     class=c><h3>A</h3></div><div class=c><h3>B</h3></div><div class=c><h3>C</h3></div></div><a \
+     href=/a>A →</a><a href=/b>B →</a><a href=/c>C</a><a href=/d>D</a><a href=/e>E</a><a \
+     href=/f>F</a><p data-aos>x</p><h2>Precios</h2><h2>Cómo funciona</h2><p>" ^ badge
+    ^ "</p></body></html>"
+  in
+  says (page "Más popular") "design.defaults" "'most popular' badge"
+  && not (says (page "Más popular en Kiel desde 1990") "design.defaults" "'most popular' badge")
+
 let%test "defaults: weak signals add up; reasons are counted; turned-off rules do not count" =
   let weak =
     "<style>h1{text-align:center} .c{border-radius:12px;background:#f4f4f4} \

@@ -323,6 +323,40 @@ professionisti
 persone
   + persone
 
+[badge]
+nuovo|nuova|novità
+  + Nuovo: versione 2
+  + Novità
+  - Nuovamente
+presentiamo
+  + Presentiamo l'app
+  - Presentazione
+ora (?:disponibile|con|online)
+  + Ora disponibile
+  + Ora con la modalità scura
+  - Ora prenota
+beta
+  + Beta
+  - Betamax
+in arrivo|appena lanciat[oa]
+  + In arrivo
+  + Appena lanciato
+  - Arrivo a Kiel
+
+[popular]
+(?:il |la )?più popolare
+  + Il più popolare
+  - Il più popolare a Kiel dal 1990
+popolare
+  + Popolare
+consigliat[oa]|il nostro consiglio
+  + Consigliato
+  - Consigliato dal nostro medico
+miglior (?:rapporto qualità-prezzo|scelta)
+  + Miglior rapporto qualità-prezzo
+(?:il |la )?più vendut[oa]|best seller
+  + Il più venduto
+
 [hedges]
 non costituisce consulenza
   + Questa guida non costituisce consulenza legale.

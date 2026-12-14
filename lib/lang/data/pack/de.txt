@@ -336,6 +336,39 @@ selbstständige
 leser(?:innen)?
   + Leser
 
+[badge]
+neu
+  + Neu: Version 2
+  - Neubau am Hafen
+(?:jetzt|ab sofort) (?:neu|verfügbar|live|mit)
+  + Jetzt verfügbar
+  + Ab sofort mit Dunkelmodus
+  - Jetzt bestellen
+brandneu
+  + Brandneu
+beta
+  + Beta
+  - Betamax
+endlich da
+  + Endlich da: die App
+  - Endlich daheim
+
+[popular]
+(?:am )?beliebteste[nrs]?|am beliebtesten
+  + Am beliebtesten
+  + Beliebteste
+  - Beliebt in Kiel seit 1990
+beliebt
+  + Beliebt
+empfohlen|unsere empfehlung
+  + Empfohlen
+  + Unsere Empfehlung
+  - Empfohlen von unserer Ärztin
+bestseller|meistgewählt
+  + Bestseller
+bestes preis-leistungs-verhältnis
+  + Bestes Preis-Leistungs-Verhältnis
+
 [hedges]
 keine rechtsberatung
   + Dies ist keine Rechtsberatung.

@@ -339,6 +339,39 @@ osób
 marek
   + marek
 
+[badge]
+nowość|nowy|nowa|nowe
+  + Nowość: wersja 2
+  + Nowe
+  - Nowoczesny
+przedstawiamy
+  + Przedstawiamy aplikację
+  - Przedstawienie
+już dostępn\p{L}*|teraz z
+  + Już dostępne
+  + Teraz z trybem ciemnym
+  - Teraz rezerwuj
+beta
+  + Beta
+  - Betamax
+premiera
+  + Premiera: aplikacja
+  - Premier rządu
+
+[popular]
+najpopularniejsz\p{L}*
+  + Najpopularniejszy
+  - Najpopularniejszy w Kilonii od 1990
+popularn\p{L}*
+  + Popularne
+polecan\p{L}*|nasz wybór|polecamy
+  + Polecany
+  + Polecamy
+  - Polecany przez naszą lekarkę
+najlepszy wybór|najczęściej wybierany|bestseller
+  + Najlepszy wybór
+  + Bestseller
+
 [hedges]
 nie stanowi porady
   + Ten poradnik nie stanowi porady prawnej.

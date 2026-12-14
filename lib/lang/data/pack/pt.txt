@@ -332,6 +332,39 @@ profissionais
 pessoas
   + pessoas
 
+[badge]
+novo|nova|novidade
+  + Novo: versão 2
+  + Novidade
+  - Novamente
+apresentamos
+  + Apresentamos o app
+  - Apresentação
+(?:já|agora) (?:disponível|com)
+  + Já disponível
+  + Agora com modo escuro
+  - Agora reserve
+beta
+  + Beta
+  - Betamax
+lançamento
+  + Lançamento: o app
+  - Lançar
+
+[popular]
+(?:o |a )?mais popular
+  + Mais popular
+  - Mais popular em Kiel desde 1990
+popular
+  + Popular
+recomendad[oa]|nossa recomendação
+  + Recomendado
+  - Recomendado pela nossa médica
+melhor (?:custo-benefício|escolha|opção)
+  + Melhor custo-benefício
+(?:o |a )?mais vendid[oa]
+  + Mais vendido
+
 [hedges]
 não constitui aconselhamento
   + Este guia não constitui aconselhamento jurídico.

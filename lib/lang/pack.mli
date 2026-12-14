@@ -9,7 +9,7 @@ val sections : string list
 (** The sections of every pack, in file order: [reveal], [reveal-except], [negation], [superlative],
     [hype], [food], [benefit], [adjective], [conjunction], [subordinator], [population], [percent],
     [sources], [actions], [sections/how-it-works], [sections/testimonials], [sections/pricing],
-    [sections/faq], [proof], [proof-nouns], [hedges]. *)
+    [sections/faq], [proof], [proof-nouns], [badge], [popular], [hedges]. *)
 
 val languages : string list
 (** The languages with a pack, by primary subtag. *)
@@ -26,8 +26,9 @@ val words : string list -> string
 (** Alternatives as one pattern of whole words or phrases. *)
 
 val pattern : string -> string list -> string
-(** The entries of a section as one pattern, as the section is matched on its own: [actions] as a
-    whole label, [adjective] as the end of a word, every other section as whole words or phrases. *)
+(** The entries of a section as one pattern, as the section is matched on its own: [actions] and
+    [popular] as a whole label, [badge] at the start of a text, [adjective] as the end of a word,
+    every other section as whole words or phrases. *)
 
 type example = { entry : string; matches : string list; misses : string list }
 

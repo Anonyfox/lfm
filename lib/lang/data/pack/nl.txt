@@ -321,6 +321,38 @@ professionals
 mensen
   + mensen
 
+[badge]
+nieuw
+  + Nieuw: versie 2
+  - Nieuwsbrief
+nu (?:beschikbaar|live|met)
+  + Nu beschikbaar
+  + Nu met donkere modus
+  - Nu boeken
+maak kennis met
+  + Maak kennis met de app
+  - Kennismaking
+b[eè]ta
+  + Bèta
+  - Betamax
+net gelanceerd|eindelijk daar
+  + Net gelanceerd
+  - Gelanceerd in 1990
+
+[popular]
+(?:meest )?populair|populairste|meest gekozen
+  + Meest populair
+  + Populairste
+  - Populair in Kiel sinds 1990
+aanbevolen|onze aanrader|aanrader
+  + Aanbevolen
+  + Onze aanrader
+  - Aanbevolen door onze arts
+beste (?:keuze|deal|prijs-kwaliteitverhouding)
+  + Beste keuze
+bestseller
+  + Bestseller
+
 [hedges]
 geen juridisch advies
   + Dit is geen juridisch advies.

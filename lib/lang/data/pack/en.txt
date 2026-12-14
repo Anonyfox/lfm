@@ -22,6 +22,8 @@
 # [sections/...]    stock section headings (design.sections); pricing headings start the heading
 # [proof]           proof furniture, "trusted by" (design.proof); {who} is a number and one of
 #                   [proof-nouns]
+# [badge]           what a stock hero badge opens with, "New", "Introducing" (design.hero)
+# [popular]         a "most popular" badge, matched as the whole label (design.proof)
 # [hedges]          disclaimers and hedges a buyer never reads (deliver.meta, listings, books):
 #                   plain words; a word may end in \p{L}* after three letters
 
@@ -353,6 +355,40 @@ subscribers
 readers
   + readers
   - reading
+
+[badge]
+new
+  + New: version 2
+  + NEW
+  - Newcastle bakers
+introducing
+  + Introducing the planner
+now (?:with|live|available)
+  + Now live in Berlin
+  + Now with dark mode
+  - Nowhere else
+beta
+  + Beta
+  - Betamax
+announcing|launching|just launched
+  + Announcing our app
+  + Just launched
+  - Launch week was fun
+
+[popular]
+most popular
+  + Most popular
+  - Most popular in Kiel since 1990
+popular
+  + Popular
+best value
+  + Best value
+recommended
+  + Recommended
+  - Recommended by our doctor
+best ?seller
+  + Bestseller
+  + Best seller
 
 [hedges]
 not legal advice

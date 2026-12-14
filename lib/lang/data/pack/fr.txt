@@ -342,6 +342,37 @@ abonnés
 professionnels
   + professionnels
 
+[badge]
+nouveau|nouvelle|nouveauté
+  + Nouveau : version 2
+  + Nouveauté
+  - Nouvelles de Kiel
+(?:désormais|maintenant) (?:disponible|avec|en ligne)
+  + Désormais disponible
+  + Maintenant avec le mode sombre
+  - Maintenant, réservez
+bêta|beta
+  + Bêta
+  - bétail
+lancement
+  + Lancement : l'application
+  - Lancer le dé
+
+[popular]
+(?:le )?plus populaire
+  + Le plus populaire
+  - Le plus populaire à Kiel depuis 1990
+populaire
+  + Populaire
+recommandé|recommandée|notre recommandation
+  + Recommandé
+  + Notre recommandation
+  - Recommandé par notre médecin
+meilleur rapport qualité-prix|meilleure offre
+  + Meilleur rapport qualité-prix
+best-seller|meilleure vente
+  + Best-seller
+
 [hedges]
 ne constitue pas un conseil
   + Ce guide ne constitue pas un conseil juridique.
