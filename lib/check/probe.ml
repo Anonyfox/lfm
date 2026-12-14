@@ -37,5 +37,6 @@ let%fixture says ?url ?robots_header ?styled checks s rule part =
     (fun (r, m) -> r = rule && Lfm_base.Text.contains m part)
     (found ?url ?robots_header ?styled checks s)
 
+(* Quiet means the rule ran and found nothing: a check that failed is never quiet. *)
 let%fixture quiet ?url ?styled checks s rule =
-  not (List.exists (fun (r, _) -> r = rule) (found ?url ?styled checks s))
+  not (List.exists (fun (r, _) -> r = rule || r = "lfm.internal") (found ?url ?styled checks s))

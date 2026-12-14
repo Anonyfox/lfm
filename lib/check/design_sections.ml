@@ -450,7 +450,8 @@ let sections_check a =
   (* A heading is the first kind it names, or a proof claim (a logo strip's heading). *)
   Array.iter
     (fun ks ->
-      match List.filter (fun k -> k <> proof_claim) ks with
+      (* Badge openings and "most popular" labels are no kind of section. *)
+      match List.filter (fun k -> k > proof_claim && k <= List.length heading_kinds) ks with
       | k :: _ -> mark (snd (List.nth heading_kinds (k - 1)))
       | [] -> if ks <> [] then mark "logo strip")
     (judge a (List.rev !headings));

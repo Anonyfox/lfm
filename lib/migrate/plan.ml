@@ -381,6 +381,22 @@ let make root =
     (* Translation. *)
     let writes = ref [] and moves = ref [] and removes = ref [] and dropped = ref [] in
     let stays = ref [] in
+    (* Go lfm's installed copies of its skills under [dir]; the new skills come from lfm skills
+       install. *)
+    let go_skills dir =
+      List.iter
+        (fun sd ->
+          List.iter
+            (fun e ->
+              let r = rel_join dir (sd / e) in
+              if
+                String.starts_with ~prefix:"lfm-" e
+                && Sys.file_exists (root / r / "SKILL.md")
+                && not (List.mem r !removes)
+              then removes := r :: !removes)
+            (Fs.entries (root / rel_join dir sd)))
+        skill_dirs
+    in
     (* Templates are written in lfm fmt's canonical form, as compile expects them. *)
     let write path content =
       let content =
@@ -873,16 +889,7 @@ let make root =
         List.iter
           (fun g -> if Sys.file_exists (abs / g) then removes := rel_join p.dir g :: !removes)
           gone;
-        (* Go lfm's installed copies of its skills; the new skills come from lfm skills install. *)
-        List.iter
-          (fun dir ->
-            List.iter
-              (fun e ->
-                if
-                  String.starts_with ~prefix:"lfm-" e && Sys.file_exists (abs / dir / e / "SKILL.md")
-                then removes := rel_join p.dir (dir / e) :: !removes)
-              (Fs.entries (abs / dir)))
-          skill_dirs;
+        go_skills p.dir;
         List.iter
           (fun (f, _) ->
             let r = Fs.relative ~base:root f in
@@ -923,6 +930,8 @@ let make root =
               else if written then removes := from :: !removes
               else moves := (from, rel_join nd r) :: !moves))
       page_outputs;
+    (* Go lfm installed its skills at the project's root too. *)
+    List.iter go_skills (List.sort_uniq compare [ ""; site_dir ]);
     if site then begin
       write
         (rel_join site_dir "lfm-root.json")

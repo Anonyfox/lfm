@@ -401,3 +401,8 @@ let%test
                avoid = [];
                spine = [];
              }))
+
+let%test "a heading that reads as a badge or a 'most popular' label is no section, and no crash" =
+  quiet "<html lang=de><body><h2>Neu im Team?</h2></body></html>" "design.sections"
+  && quiet "<html lang=en><body><h2>New on the team?</h2><h3>Most popular</h3></body></html>"
+       "design.sections"
