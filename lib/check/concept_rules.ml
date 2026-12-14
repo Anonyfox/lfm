@@ -123,11 +123,6 @@ let inflections phrase =
       in
       List.map (fun f -> String.concat " " (List.rev (f :: before))) forms
 
-let size_attr v =
-  let v = String.trim v in
-  let v = if String.ends_with ~suffix:"px" v then String.sub v 0 (String.length v - 2) else v in
-  Text.natural v
-
 let fidelity_check =
   Check.page "concept.fidelity"
     ~media:(Check.Screen "paper: printable.look holds the concept's palette and type") [ fidelity ]
@@ -244,53 +239,8 @@ let fidelity_check =
             end
           end;
           (* ── Imagery: the distinct images a visitor sees ── *)
-          let seen = Hashtbl.create 16 and canvases = ref 0 in
-          (* The share image counts as imagery the buyer sees. *)
-          List.iter
-            (fun k ->
-              List.iter
-                (fun i ->
-                  Hashtbl.replace seen (Option.value ~default:"" (Dom.attr d i "content")) ())
-                (Head.meta c k))
-            [ "og:image"; "twitter:image" ];
-          for i = 0 to n - 1 do
-            let name = Dom.name d i in
-            if name = "meta" then ()
-            else if shown i then begin
-              (match name with
-              | ("img" | "video") when not (Dom.foreign d i) ->
-                  let key =
-                    match (Dom.attr d i "src", Dom.attr d i "poster") with
-                    | Some s, _ when s <> "" -> s
-                    | _, Some p when p <> "" -> p
-                    | _ -> "#" ^ string_of_int i
-                  in
-                  Hashtbl.replace seen key ()
-              | "canvas" when not (Dom.foreign d i) -> incr canvases
-              | "svg"
-                when Dom.foreign d i && (Dom.parent d i < 0 || not (Dom.foreign d (Dom.parent d i)))
-                -> (
-                  if Dom.has d i "viewBox" || Dom.has d i "width" then
-                    match Option.bind (Dom.attr d i "width") size_attr with
-                    | Some w when w < 64 -> ()
-                    | _ -> Hashtbl.replace seen ("#" ^ string_of_int i) ())
-              | _ -> ());
-              if styled then
-                let bg = Styles.get c Styles.phone i Styles.Background_image in
-                let rec urls k =
-                  match Text.find ~from:k bg "url(" with
-                  | Some j ->
-                      let e =
-                        Option.value ~default:(String.length bg) (String.index_from_opt bg j ')')
-                      in
-                      Hashtbl.replace seen ("url:" ^ String.sub bg (j + 4) (e - j - 4)) ();
-                      urls (e + 1)
-                  | None -> ()
-                in
-                urls 0
-            end
-          done;
-          let shown_images = Hashtbl.length seen + !canvases in
+          let images, canvases = Imagery.shown c in
+          let shown_images = List.length images + canvases in
           if shown_images < concept.imagery then
             Ctx.report c fidelity
               (Printf.sprintf "concept.md plans %d images, but the page shows %s." concept.imagery
@@ -366,7 +316,15 @@ let%fixture held ?(families = [ "Recursive, system-ui, sans-serif" ])
       p with
       concept =
         Some
-          { colors = List.filter_map Color.hex colors; families; imagery; use; avoid; spine = [] };
+          {
+            colors = List.filter_map Color.hex colors;
+            families;
+            imagery;
+            images = [];
+            use;
+            avoid;
+            spine = [];
+          };
     }
   in
   List.map (fun (d : Diagnostic.t) -> d.message) (Engine.run (Engine.plan checks) p)

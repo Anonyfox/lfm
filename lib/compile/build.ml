@@ -197,6 +197,7 @@ let concepts_of (briefs : Brief.page list) =
               Lfm_check.Page.colors = s.colors;
               families = s.families;
               imagery = s.imagery;
+              images = s.images;
               use = s.use;
               avoid = s.avoid;
               spine =
@@ -553,7 +554,10 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
       (generated @ assets.files)
   in
   (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
-  let served = Served.make ~par ~base_url ~known:assets.shipped ~previews:assets.previews files in
+  let served =
+    Served.make ~par ~base_url ~known:assets.shipped ~made:assets.made ~previews:assets.previews
+      files
+  in
   let page_url =
     (* At the site's origin, or the stand-in's, as the files it loads are. *)
     let origin = match base_url with Some b -> Url.origin b | None -> Served.base served in
@@ -573,8 +577,8 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
         let f = r.page.file in
         let s = settings f in
         Lfm_check.Page.v ?at:r.at ~level:s.level ?url:(urls f) ~budget:s.budget ~offers:s.offers
-          ~intensity:s.intensity ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped ~file:f
-          ~bytes:r.page.bytes r.browser)
+          ~intensity:s.intensity ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped
+          ~made:(Served.made served) ~file:f ~bytes:r.page.bytes r.browser)
       (List.map
          (fun ((p : Discover.page), tree, bytes) ->
            let f = template p in
@@ -1813,3 +1817,70 @@ let%test
              | [ (pdf, n) ] -> n > 0 && Filename.check_suffix pdf ".pdf"
              | _ -> false)
            r.deliverables
+
+(* A valid RGB PNG of [w] × [h] grey pixels, with [chunks] (type, data) after its header: what the
+   image engines read and encode as a real file. *)
+let%fixture png ?(chunks = []) w h =
+  let be32 n = String.init 4 (fun k -> Char.chr ((n lsr (8 * (3 - k))) land 0xff)) in
+  let chunk kind data =
+    be32 (String.length data)
+    ^ kind ^ data
+    ^ be32 (Int32.to_int (Zip.crc32 (kind ^ data)) land 0xffffffff)
+  in
+  let raw = String.concat "" (List.init h (fun _ -> "\000" ^ String.make (3 * w) '\128')) in
+  let adler =
+    let a = ref 1 and b = ref 0 in
+    String.iter
+      (fun c ->
+        a := (!a + Char.code c) mod 65521;
+        b := (!b + !a) mod 65521)
+      raw;
+    (!b lsl 16) lor !a
+  in
+  let n = String.length raw in
+  let stored =
+    "\x78\x01\x01"
+    ^ String.init 2 (fun k -> Char.chr ((n lsr (8 * k)) land 0xff))
+    ^ String.init 2 (fun k -> Char.chr ((lnot n lsr (8 * k)) land 0xff))
+    ^ raw ^ be32 adler
+  in
+  "\x89PNG\r\n\x1a\n"
+  ^ chunk "IHDR" (be32 w ^ be32 h ^ "\008\002\000\000\000")
+  ^ String.concat "" (List.map (fun (k, d) -> chunk k d) chunks)
+  ^ chunk "IDAT" stored ^ chunk "IEND" ""
+
+let%test
+    "an image whose metadata says generated is held to the concept, cold and from the index \
+     [budget 1500ms: two compiles with images encoded]" =
+  Lfm_testkit.with_temp_dir "lfm-made" @@ fun root ->
+  let xmp =
+    "XML:com.adobe.xmp\000\000\000\000\000<x:xmpmeta><rdf:Description \
+     Iptc4xmpExt:DigitalSourceType=\"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia\"/></x:xmpmeta>"
+  in
+  Fs.write_atomic (Filename.concat root "founder.png") (png ~chunks:[ ("iTXt", xmp) ] 8 6);
+  Fs.write_atomic (Filename.concat root "sky.png") (png ~chunks:[ ("iTXt", xmp) ] 8 6);
+  Fs.write_atomic (Filename.concat root "plain.png") (png 8 6);
+  Fs.write_atomic (Filename.concat root "lfm.json")
+    {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev"}|};
+  Fs.write_atomic
+    (Filename.concat root "page.html")
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>x</p><img src="founder.png" alt="Our founder at the bench" width="8" height="6"><img src="sky.png" alt="Stars over a field" width="8" height="6"><img src="plain.png" alt="The baker at work" width="8" height="6"></main></body></html>|};
+  let generated () =
+    match Lfm_site.Discover.discover Project.fs root with
+    | Ok p ->
+        let r = compile p in
+        List.filter_map
+          (fun (d : Diagnostic.t) ->
+            if Rule_id.to_string d.rule = "images.generated" then Some d.message else None)
+          r.findings
+    | Error _ -> [ "no project" ]
+  in
+  let cold = generated () and warm = generated () in
+  cold = warm
+  &&
+  match cold with
+  | [ m ] ->
+      Text.contains m "founder"
+      && Text.contains m "XMP DigitalSourceType: trainedAlgorithmicMedia"
+      && Text.contains m "shows a person (\"founder\")"
+  | _ -> false

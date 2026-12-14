@@ -226,6 +226,12 @@ let url_site ?origin ?bytes target =
                 ];
               file;
               shipped;
+              made =
+                (fun u ->
+                  if String.starts_with ~prefix:"data:" u then Lfm_native.Provenance.of_data_url u
+                  else
+                    Option.fold ~none:Lfm_native.Provenance.Unknown
+                      ~some:Lfm_native.Provenance.of_string (file u));
               styles;
               (* Which other files exist is unknown here: a script's request for one is unverified. *)
               paths = [];

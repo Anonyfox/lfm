@@ -14,6 +14,7 @@ type t = {
   css : (string * string) list;
   files : Output.t list;
   shipped : (string * Lfm_check.Page.shipped) list;
+  made : (string * Lfm_native.Provenance.t) list;
   previews : (string * string) list;
 }
 
@@ -34,6 +35,10 @@ type placer = {
   by_source : (string, (int * string) list) Hashtbl.t;  (** Each source's variants as they ship. *)
   of_variant : (string, string) Hashtbl.t;  (** Which source each placed variant comes from. *)
   source_pixels : (string, (int * int) option) Hashtbl.t;
+  source_made : (string, Lfm_native.Provenance.t) Hashtbl.t;
+      (** What each source's metadata says it is: encoding drops it, so it is kept here. *)
+  made : (string, Lfm_native.Provenance.t) Hashtbl.t;
+      (** By output path, or by the data: URL an image is inlined as. *)
   copied : (string, string) Hashtbl.t;
   data_urls : (string, string option) Hashtbl.t;
   manifests : (string, string) Hashtbl.t;
@@ -46,9 +51,16 @@ let pixels (s : S.source) =
   | Some (Ok i) when i.format <> Lfm_native.Image.Svg -> Some (i.width, i.height)
   | _ -> None
 
+let provenance (s : S.source) =
+  match s.info with Some (Ok i) -> i.provenance | _ -> Lfm_native.Provenance.Unknown
+
 let placer st res plan ~mode ~site =
-  let source_pixels = Hashtbl.create 32 in
-  List.iter (fun (s : S.source) -> Hashtbl.replace source_pixels s.abs (pixels s)) (S.all st);
+  let source_pixels = Hashtbl.create 32 and source_made = Hashtbl.create 32 in
+  List.iter
+    (fun (s : S.source) ->
+      Hashtbl.replace source_pixels s.abs (pixels s);
+      Hashtbl.replace source_made s.abs (provenance s))
+    (S.all st);
   let ships = Hashtbl.create 64 in
   List.iter
     (fun (abs, (kind : Refs.kind)) ->
@@ -68,6 +80,8 @@ let placer st res plan ~mode ~site =
     by_source = Hashtbl.create 32;
     of_variant = Hashtbl.create 32;
     source_pixels;
+    source_made;
+    made = Hashtbl.create 32;
     copied = Hashtbl.create 16;
     data_urls = Hashtbl.create 16;
     manifests = Hashtbl.create 4;
@@ -75,6 +89,12 @@ let placer st res plan ~mode ~site =
   }
 
 let locked pl f = S.locked pl.st f
+
+(* What the source says it is, under the address it ships at; under the lock. *)
+let made_as pl key src =
+  match Hashtbl.find_opt pl.source_made src with
+  | Some Lfm_native.Provenance.Unknown | None -> ()
+  | Some p -> Hashtbl.replace pl.made key p
 
 (* A variant shipped as a file of its own; under the lock. *)
 let ship pl (v : Variant.t) =
@@ -89,6 +109,7 @@ let ship pl (v : Variant.t) =
           (Option.join (Hashtbl.find_opt pl.source_pixels v.src))
   in
   Hashtbl.replace pl.shipped (Output.asset v.name) { Lfm_check.Page.bytes = v.bytes; pixels = px };
+  made_as pl (Output.asset v.name) v.src;
   Hashtbl.replace pl.of_variant (Output.asset v.name) v.src;
   Hashtbl.replace pl.by_source v.src
     ((v.width, v.cache_file) :: Option.value ~default:[] (Hashtbl.find_opt pl.by_source v.src));
@@ -107,6 +128,7 @@ let copy pl (s : S.source) =
         Printf.sprintf "%s-%s%s" (Ext.stem s.display) (String.sub d 0 10) (Ext.suffix s.display)
       in
       Hashtbl.replace pl.files (Output.asset name) (Output.Copy { src = s.abs; stamp = s.stamp });
+      made_as pl (Output.asset name) s.abs;
       (match Unix.stat s.abs with
       | st ->
           Hashtbl.replace pl.shipped (Output.asset name)
@@ -135,12 +157,16 @@ let file_data_url pl (s : S.source) =
           (fun b -> "data:" ^ Ext.mime s.display ^ ";base64," ^ Base64.encode b)
           (Fs.read s.abs))
   with
-  | Some u -> u
+  | Some u ->
+      locked pl (fun () -> made_as pl u s.abs);
+      u
   | None -> copy pl s
 
 let variant_data_url pl (v : Variant.t) =
   match memo_url pl v.cache_file (fun () -> Variant.data_url v) with
-  | Some u -> u
+  | Some u ->
+      locked pl (fun () -> made_as pl u v.src);
+      u
   | None -> as_file pl v
 
 (* An image shipped as it is (SVG, animated GIF) is inlined by the same rule as an encoded one. *)
@@ -387,6 +413,7 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
       Hashtbl.fold (fun path body acc -> { Output.path; body } :: acc) pl.files []
       |> List.sort compare;
     shipped = Hashtbl.fold (fun k v acc -> (k, v) :: acc) pl.shipped [];
+    made = Hashtbl.fold (fun k v acc -> (k, v) :: acc) pl.made [];
     previews =
       Hashtbl.fold
         (fun path src acc ->

@@ -14,6 +14,7 @@ type site = {
   pages : page list;
   file : string -> string option;
   shipped : string -> Lfm_check.Page.shipped option;
+  made : string -> Lfm_native.Provenance.t;
   styles : Lfm_native.Style.file list;
   paths : string list;
   sitemap : string option;
@@ -169,11 +170,12 @@ let folder ?origin dir =
                   else None)
                 all
             in
-            (* Sizes and pixels of every image, read once before pages are checked in parallel. *)
-            let shipped_tbl = Hashtbl.create 64 in
+            (* Sizes, pixels and provenance of every image, read once before pages are checked in
+               parallel. *)
+            let shipped_tbl = Hashtbl.create 64 and made_tbl = Hashtbl.create 16 in
             List.iter
               (fun rel ->
-                if not (is_page rel) then
+                if not (is_page rel) then (
                   let pixels =
                     if image_file rel then
                       Option.bind
@@ -185,7 +187,11 @@ let folder ?origin dir =
                     else None
                   in
                   Hashtbl.replace shipped_tbl (base ^ rel)
-                    { Lfm_check.Page.bytes = size rel; pixels })
+                    { Lfm_check.Page.bytes = size rel; pixels };
+                  if image_file rel then
+                    match Lfm_native.Provenance.of_file (Filename.concat dir rel) with
+                    | Unknown -> ()
+                    | p -> Hashtbl.replace made_tbl (base ^ rel) p))
               all;
             Ok
               {
@@ -196,6 +202,13 @@ let folder ?origin dir =
                     match Href.parse url with
                     | Ok u -> Hashtbl.find_opt shipped_tbl (Href.href (Href.without_fragment u))
                     | Error _ -> None);
+                made =
+                  (fun url ->
+                    if String.starts_with ~prefix:"data:" url then
+                      Lfm_native.Provenance.of_data_url url
+                    else
+                      Option.value ~default:Lfm_native.Provenance.Unknown
+                        (Hashtbl.find_opt made_tbl url));
                 styles;
                 paths = List.map (fun rel -> base ^ rel) all;
                 sitemap =
@@ -438,6 +451,13 @@ let page_bytes ?origin ?(name = "") ~path bytes =
                              | _ -> None)
                        else None);
                   }));
+      made =
+        (fun url ->
+          if String.starts_with ~prefix:"data:" url then Lfm_native.Provenance.of_data_url url
+          else
+            match path_of url with
+            | Some p when image_file p -> Lfm_native.Provenance.of_file p
+            | _ -> Lfm_native.Provenance.Unknown);
       styles;
       (* Which other files exist is known only by asking: a script's request is unverified. *)
       paths = [];
@@ -601,7 +621,8 @@ let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?select ?(props =
             Lfm_check.Page.v ~served:p.served ~level:c.level ~budget:c.budget ~offers:c.offers
               ?intensity:(Option.map (fun (c : Settings.t) -> c.intensity) own)
               ~copy:c.copy ?styles:(List.assoc_opt p.file styles) ~robots_header:p.robots_header
-              ~asset:site.file ~shipped:site.shipped ~file:p.file ~bytes:p.bytes d.nodes)
+              ~asset:site.file ~shipped:site.shipped ~made:site.made ~file:p.file ~bytes:p.bytes
+              d.nodes)
           docs
       in
       let metrics = List.concat_map (fun (file, d) -> Compile_rules.metrics_failed file d) styles in

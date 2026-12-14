@@ -12,7 +12,7 @@ let stamp_text = Fs.stamp_text
 
 (* The first line names the format: an index written by an older lfm is not trusted, so a fix to the
    probe takes effect at once. *)
-let header = "lfm-index 2"
+let header = "lfm-index 3"
 let format_name = I.format_name
 let format_of = I.format_of_name
 
@@ -27,11 +27,24 @@ let load file =
   List.iter
     (fun line ->
       match String.split_on_char '\t' line with
-      | [ abs; stamp_s; digest; format; w; h; animated; cmyk ] ->
+      | [ abs; stamp_s; digest; format; w; h; animated; cmyk; made ] ->
           let probed =
-            match (format_of format, int_of_string_opt w, int_of_string_opt h) with
-            | Some format, Some width, Some height when width > 0 && height > 0 ->
-                Some { I.format; width; height; animated = animated = "1"; cmyk = cmyk = "1" }
+            match
+              ( format_of format,
+                int_of_string_opt w,
+                int_of_string_opt h,
+                Lfm_native.Provenance.parse made )
+            with
+            | Some format, Some width, Some height, Some provenance when width > 0 && height > 0 ->
+                Some
+                  {
+                    I.format;
+                    width;
+                    height;
+                    animated = animated = "1";
+                    cmyk = cmyk = "1";
+                    provenance;
+                  }
             | _ -> None
           in
           (* The stamp is compared as text; the entry's own is only for saving it again. *)
@@ -71,8 +84,9 @@ let save ?(now = Unix.gettimeofday ()) t entries =
                 string_of_int i.height;
                 (if i.animated then "1" else "0");
                 (if i.cmyk then "1" else "0");
+                Lfm_native.Provenance.to_string i.provenance;
               ]
-          | None -> [ "-"; "-"; "-"; "-"; "-" ]
+          | None -> [ "-"; "-"; "-"; "-"; "-"; "-" ]
         in
         Buffer.add_string b
           (String.concat "\t" ([ abs; s; Option.value ~default:"-" e.digest ] @ fields));
@@ -90,7 +104,16 @@ let%test "entries survive a save and load while the file is unchanged" =
     {
       stamp = Option.get (stamp img);
       digest = Some (Digest.to_hex (Digest.string "x"));
-      probed = Some { I.format = Png; width = 4; height = 2; animated = false; cmyk = false };
+      probed =
+        Some
+          {
+            I.format = Png;
+            width = 4;
+            height = 2;
+            animated = false;
+            cmyk = false;
+            provenance = Lfm_native.Provenance.Generated "C2PA manifest: trainedAlgorithmicMedia";
+          };
     }
   in
   save ~now:(e.stamp.mtime +. 10.) (load file) [ (img, e) ];
@@ -131,5 +154,5 @@ let%test "a damaged entry's digest or size is not trusted" =
   Fs.write_atomic img "x";
   let st = stamp_text (Option.get (stamp img)) in
   Fs.write_atomic file
-    (header ^ "\n" ^ String.concat "\t" [ img; st; "short"; "png"; "-4"; "2"; "0"; "0" ]);
+    (header ^ "\n" ^ String.concat "\t" [ img; st; "short"; "png"; "-4"; "2"; "0"; "0"; "photo" ]);
   find (load file) img = Some { stamp = Option.get (stamp img); digest = None; probed = None }

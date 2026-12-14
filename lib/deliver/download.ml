@@ -29,6 +29,7 @@ let size n =
 let css =
   {|body{margin:0;font:17px/1.55 system-ui,sans-serif;color:#1a1a1a;background:#fafaf8}
 main{max-width:34rem;margin:0 auto;padding:3rem 1.25rem}
+h1,h2{font-family:ui-serif,Charter,"Iowan Old Style",Georgia,serif}
 h1{font-size:1.7rem;line-height:1.2;margin:0 0 .3rem}
 h2{font-size:1.2rem;margin:2rem 0 .8rem}
 .sub{margin:0 0 2rem;color:#4a4a4a}
@@ -217,3 +218,81 @@ let%test "copy links come first, before the files" =
   with
   | Some l, Some f -> l < f
   | _ -> false
+
+(* Its design is lfm's own, the same on every download page: held to the page's design rules here,
+   once, so no product's download page carries a generator's look. *)
+let%test
+    "a download page, sold or free, with links and a bundle's sections, passes the design rules \
+     [budget 300ms: two pages styled]" =
+  let page public =
+    {
+      lang = "en";
+      heading = "Download: Starter kit";
+      title = "Starter kit";
+      subtitle = "Version 2027.1";
+      about = [ "Two decks and the forms that go with them." ];
+      thanks = "Thank you for your order.";
+      sections =
+        [
+          {
+            heading = "Briefing deck";
+            links =
+              [
+                {
+                  label = "Make my Google Slides copy";
+                  url = "https://docs.google.com/presentation/d/x/copy";
+                  note = "Opens Google Slides.";
+                };
+              ];
+            files =
+              [
+                { name = "deck.zip"; label = "Decks"; note = "PowerPoint files."; size = 2_000_000 };
+              ];
+          };
+          {
+            heading = "Forms";
+            links = [];
+            files =
+              [ { name = "forms.zip"; label = "Forms"; note = "Word files."; size = 300_000 } ];
+          };
+        ];
+      keep = "Keep this page: the files stay here.";
+      public;
+    }
+  in
+  let styled d =
+    let s = html d in
+    match
+      Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ]
+    with
+    | Ok [ ((), Ok doc) ] -> (
+        let base = "https://x.dev/kit/" in
+        match
+          Lfm_native.Style.compute ~files:[] ~paths:[ base ] ~props:Lfm_check.Styles.names
+            [ ((), { Lfm_native.Style.html = s; base; sheets = [] }) ]
+        with
+        | Ok [ ((), Ok st) ] ->
+            Lfm_check.Page.v ~styles:st ~url:base ~file:"index.html" ~bytes:s doc.nodes
+        | _ -> failwith "styles")
+    | _ -> failwith "parse"
+  in
+  let design =
+    Lfm_check.Engine.plan (Lfm_check.Design_rules.checks @ Lfm_check.Ground_rules.checks)
+  in
+  List.for_all
+    (fun d ->
+      let found = Lfm_check.Engine.run design (styled d) in
+      List.iter (fun (f : Lfm_base.Diagnostic.t) -> prerr_endline f.message) found;
+      found = [])
+    [
+      page None;
+      page
+        (Some
+           {
+             canonical = Some "https://x.dev/kit/";
+             description = "Two decks and their forms.";
+             json_ld = `Assoc [];
+             meta = [];
+             back = Some ("Starter kit", "/kit/");
+           });
+    ]

@@ -11,13 +11,21 @@ val format_name : format -> string
 
 val format_of_name : string -> format option
 
-type info = { format : format; width : int; height : int; animated : bool; cmyk : bool }
+type info = {
+  format : format;
+  width : int;
+  height : int;
+  animated : bool;
+  cmyk : bool;
+  provenance : Provenance.t;
+}
 (** [width] and [height] as displayed: after EXIF orientation. [cmyk]: a CMYK JPEG, whose colours
-    are converted to RGB approximately. *)
+    are converted to RGB approximately. [provenance]: where its metadata says it comes from. *)
 
 val probe : ('k * string) list -> (('k * (info, string) Stdlib.result) list, string) Stdlib.result
-(** Formats and sizes, from the headers of raster files (an SVG is parsed whole): each file, under
-    the caller's tag, with its answer; in parallel. *)
+(** Formats and sizes, from the headers of raster files (an SVG is parsed whole), and each JPEG's,
+    PNG's and WebP's provenance from its metadata segments ({!Provenance}; nothing decoded): each
+    file, under the caller's tag, with its answer; in parallel. *)
 
 type kind = Webp | Jpeg | Png | Ico
 

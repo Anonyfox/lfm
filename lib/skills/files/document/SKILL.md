@@ -83,7 +83,9 @@ business rule, a US sales tax note) names its languages, and those editions alon
 Take the faces and the accent from the product's own decisions: the page's concept.md Type and Palette
 when the documents belong to the page's product, so the set reads as part of it. Families are Google
 Fonts under the OFL with static regular, bold, italic and bold italic files; the accent keeps 4.5:1 on
-white, which lfm checks. One Look serves the whole set, so the documents match. Typesetting, where the
+white, which lfm checks. Office's own defaults (its palette colours, Calibri with Cambria, Aptos, or
+only the system's standard sans and serif) are a warning, `office.theme`: the set would look like every
+template Word starts with. One Look serves the whole set, so the documents match. Typesetting, where the
 set needs it: `Paragraphs:` spaced or indented (indent for running text read in order, space for forms
 and short blocks that are scanned), `Tables:` booktabs, hairline or grid (grid when cells are filled in
 by hand), `Headings:` bold or regular, `Heading color:` ink or accent, `Text size:` <pt>, `Line height:`

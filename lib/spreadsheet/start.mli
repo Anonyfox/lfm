@@ -45,14 +45,14 @@ val blocks : input -> Layout.t -> (string * [ `Guide of int | `Lfm ]) list
 val print : ?par:Lfm_par.t -> dir:string -> input -> Layout.t list -> (guide list, string) result
 (** Every edition's guide printed; [dir] is the folder the document may read files from. *)
 
-val copy :
-  ?copy:Lfm_check.Page.copy ->
+val prose :
   locate:(string -> Lfm_base.Diagnostic.location) ->
   Workbook.t ->
   input ->
   Layout.t list ->
-  Lfm_base.Diagnostic.t list
-(** The copy rules on every edition's guide sheet lines in its language, as on pages, each finding
-    at the line's JSON path ([locate]), each once. Only the agent's lines are judged: lfm's own
-    wording around them is fixed, held clean by a test, and judged together with the lines it would
-    decide copy.machine's verdict on text the agent cannot change. *)
+  Lfm_deliver.Prose.t list
+(** Every edition's guide sheet lines in its language, each at its JSON path ([locate]), each once
+    per language: what the copy rules read of the guide, handed over with the goods
+    ({!Lfm_deliver.Goods.t}'s [prose]). Only the agent's lines: lfm's own wording around them is
+    fixed, held clean by a test, and judged together with the lines it would decide copy.machine's
+    verdict on text the agent cannot change. *)

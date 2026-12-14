@@ -346,7 +346,9 @@ let%fixture found ?(spine = []) level s =
   let p = Probe.page ~styled:true s in
   let concept =
     if spine = [] then None
-    else Some { Page.colors = []; families = []; imagery = 0; use = []; avoid = []; spine }
+    else
+      Some
+        { Page.colors = []; families = []; imagery = 0; images = []; use = []; avoid = []; spine }
   in
   Engine.run (Engine.plan checks) { p with intensity = Some level; concept }
   |> List.map (fun (f : Diagnostic.t) -> (Rule_id.to_string f.rule, f.message))

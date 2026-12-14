@@ -129,7 +129,7 @@ let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (pl
                  else "Fix the chapter it names, then compile again."))
           problems )
 
-let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown () =
+let check ?par ?known ?copy ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown () =
   match load ?known ~dir ~shown () with
   | None ->
       {
@@ -250,7 +250,7 @@ let check ?par ?known ?(author = "") ?(publisher = "") ?stores ~lang ~dir ~shown
         match read dir Lfm_deliver.Shop_listing.file with
         | Some text when complete ->
             let l, ds =
-              Lfm_deliver.Shop_listing.check ~lang ~about_ai:ai ~fiction
+              Lfm_deliver.Shop_listing.check ~lang ?copy ~about_ai:ai ~fiction
                 ~file:(shown ^ "/" ^ Lfm_deliver.Shop_listing.file)
                 ~offer:None text
             in
@@ -741,7 +741,7 @@ let product ?par ?(id = "book") (c : Lfm_deliver.Context.t) =
       | _ -> None
     in
     let b =
-      check ?par ?stores
+      check ?par ?stores ?copy:c.copy
         ?author:(Lfm_deliver.Context.string c [ "deliverables"; id; "author" ])
         ?publisher:(Lfm_deliver.Context.seller c) ~lang:(Lang_tag.primary lang) ~dir ~shown:dir ()
     in

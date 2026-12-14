@@ -72,6 +72,23 @@ let v (c : Context.t) ?id ~kind ~name ?settings ?goods ?(output = []) ?(distribu
     | Some { Settings.sell = Page; path = Some p; _ }, None -> (Some p, None, [])
     | _ -> (None, None, [])
   in
+  (* What the author wrote that buyers read beside the files: its name and a freebie's description
+     as config sets them, and what the kind hands over (a guide sheet's lines). The copy rules read
+     it here, once, for every kind. *)
+  let written =
+    match goods with
+    | None -> []
+    | Some g ->
+        let key k =
+          match Context.string c [ "deliverables"; id; k ] with
+          | Some v when String.trim v <> "" ->
+              [ Prose.v ~lang ~at:(Settings.at (Context.input c id) k) (String.trim v) ]
+          | _ -> []
+        in
+        key "name"
+        @ (match settings with Some { Settings.sell = Free; _ } -> key "description" | _ -> [])
+        @ g.prose
+  in
   {
     id;
     kind;
@@ -82,7 +99,8 @@ let v (c : Context.t) ?id ~kind ~name ?settings ?goods ?(output = []) ?(distribu
     package = inside;
     distribution = under distribution;
     previews = under previews;
-    findings = Lfm_check.Page.leveled (Context.levels c) findings;
+    findings =
+      Lfm_check.Page.leveled (Context.levels c) (findings @ Prose.check ?copy:c.copy written);
     editions;
     stores = Option.value ~default:(Context.in_shops c id) stores;
     owner;
@@ -237,3 +255,39 @@ let%test "a page's title loses the seller it ends with; any other title stays" =
   && page_name ~seller:"Harbour Safety" "Fire Kit \xe2\x80\x94 Harbour Safety" = "Fire Kit"
   && page_name ~seller:"Harbour Safety" "Harbour Safety" = "Harbour Safety"
   && page_name ~seller:"" "Fire Kit | X" = "Fire Kit | X"
+
+let%test
+    "the author's words on a download page go through the copy rules, at where they were written" =
+  let ctx description =
+    Context.v ~path:"/talks"
+      ~config:
+        (Result.get_ok
+           (Lfm_site.Config.parse ~file:"lfm.json"
+              (Printf.sprintf
+                 {|{"title":"Talks","deliverables":{"document":{"sell":"free","path":"talk-handout","description":%S}}}|}
+                 description)))
+      "site/talks"
+  in
+  let found ?(prose = []) description =
+    (v (ctx description) ~kind:"document" ~name:"Handout"
+       ~settings:{ lang = "en"; sell = Free; path = Some "talk-handout" }
+       ~goods:(Goods.v ~prose ~name:"Handout" [])
+       [])
+      .findings
+  in
+  let copy (d : Diagnostic.t) = String.starts_with ~prefix:"copy." (Rule_id.to_string d.rule) in
+  let hype = "Unlock the power of every talk with this game-changing, revolutionary handout." in
+  List.exists copy (found hype)
+  && List.for_all
+       (fun (d : Diagnostic.t) ->
+         (not (copy d))
+         ||
+         match d.location with
+         | Some l -> String.ends_with ~suffix:"lfm.json" l.file
+         | None -> false)
+       (found hype)
+  && (not (List.exists copy (found "The slides of the talk as a two-page handout, A4 and Letter.")))
+  && List.exists copy
+       (found
+          ~prose:[ Prose.v ~lang:"en" ~at:(Diagnostic.file ~line:4 "workbook.json") hype ]
+          "The slides of the talk as a two-page handout.")

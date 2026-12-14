@@ -57,8 +57,8 @@ val check :
     tags or a tag over 20 characters, a price that is not one or differs from the page's [offer], an
     AI level that is not one, AI use without tools, a Statement line. And {!leaks}, with [about_ai]
     by default when the title names AI. And the copy rules on its title and description, as on the
-    page ({!Lfm_check.Text_check.check_blocks}): [lang] the page's, [copy] the project's policy.
-    [ai_art]: the pictures are drawn or generated with AI, so Images may not be none. *)
+    page, through {!Prose.check}: [lang] the page's, [copy] the project's policy. [ai_art]: the
+    pictures are drawn or generated with AI, so Images may not be none. *)
 
 val read_all :
   ?copy:Lfm_check.Page.copy ->

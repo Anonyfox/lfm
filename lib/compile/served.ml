@@ -5,6 +5,7 @@ type t = {
   paths : string list;
   asset : string -> string option;
   shipped : string -> Lfm_check.Page.shipped option;
+  made : string -> Lfm_native.Provenance.t;
 }
 
 (* An image as the style engine takes it: "LFMIMAGE", its natural width and height (u32, little
@@ -17,7 +18,7 @@ let preview ~width ~height bytes =
   Buffer.add_string b bytes;
   Buffer.contents b
 
-let make ?(par = Lfm_par.sequential) ~base_url ~known ?(previews = []) files =
+let make ?(par = Lfm_par.sequential) ~base_url ~known ?(made = []) ?(previews = []) files =
   let base =
     match base_url with Some b -> Lfm_site.Url.to_string b | None -> "https://lfm.invalid"
   in
@@ -92,7 +93,16 @@ let make ?(par = Lfm_par.sequential) ~base_url ~known ?(previews = []) files =
       files;
     Hashtbl.find_opt t
   in
-  { base; body; styles; paths = List.map at files; asset; shipped }
+  (* What an image's source said it is: by its URL, or the data: URL it is inlined as. *)
+  let made =
+    let t = Hashtbl.create 16 in
+    List.iter
+      (fun (k, p) ->
+        Hashtbl.replace t (if String.starts_with ~prefix:"data:" k then k else base ^ "/" ^ k) p)
+      made;
+    fun u -> Option.value ~default:Lfm_native.Provenance.Unknown (Hashtbl.find_opt t u)
+  in
+  { base; body; styles; paths = List.map at files; asset; shipped; made }
 
 let base t = t.base
 let body t = t.body
@@ -106,3 +116,4 @@ let sizes t =
 
 let asset t = t.asset
 let shipped t = t.shipped
+let made t = t.made

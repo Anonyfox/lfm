@@ -188,7 +188,7 @@ let coverage (d : Source.t) ~text ~heading =
   Lfm_office.Coverage.findings c ~rule:Deck_rules.faces ~at:(at d)
 
 (* deck.theme: the colours on white and the tint; the accent once, under the cover's white title,
-   where it matters most. *)
+   where it matters most. And office.theme: what it keeps of Office's own default theme. *)
 let theme (t : Lfm_office.Theme.t) ~concept ~line =
   let at = Diagnostic.file ~line concept in
   let colours =
@@ -197,25 +197,25 @@ let theme (t : Lfm_office.Theme.t) ~concept ~line =
       (Lfm_office.Theme.color_problems t)
   in
   List.map (fun m -> Rule.report Deck_rules.theme ~at m ~fix:Lfm_office.Theme.design_hint) colours
-  @
-  match Lfm_office.Theme.contrast t.accent "#FFFFFF" with
-  | Some c when c < 4.5 ->
-      [
-        Rule.report Deck_rules.theme ~at
-          (Printf.sprintf
-             "The cover's white title on the accent %s has a contrast of %.1f:1; it needs 4.5:1."
-             t.accent c)
-          ~fix:
-            "Darken the accent in the concept's Look; titles and links in it need 4.5:1 on white \
-             too.";
-      ]
-  | Some _ -> []
-  | None ->
-      [
-        Rule.report Deck_rules.theme ~at
-          (Lfm_office.Theme.unreadable "The accent" t.accent)
-          ~fix:Lfm_office.Theme.design_hint;
-      ]
+  @ (match Lfm_office.Theme.contrast t.accent "#FFFFFF" with
+    | Some c when c < 4.5 ->
+        [
+          Rule.report Deck_rules.theme ~at
+            (Printf.sprintf
+               "The cover's white title on the accent %s has a contrast of %.1f:1; it needs 4.5:1."
+               t.accent c)
+            ~fix:
+              "Darken the accent in the concept's Look; titles and links in it need 4.5:1 on white \
+               too.";
+        ]
+    | Some _ -> []
+    | None ->
+        [
+          Rule.report Deck_rules.theme ~at
+            (Lfm_office.Theme.unreadable "The accent" t.accent)
+            ~fix:Lfm_office.Theme.design_hint;
+        ])
+  @ Lfm_office.Office_rules.stock t ~at
 
 (* ── Tests ── *)
 
@@ -394,3 +394,10 @@ let%test "the accent is reported once, as the cover's white title; a dark accent
   msgs (theme t ~concept:"concept.md" ~line:15)
   = [ "The cover's white title on the accent #F4A261 has a contrast of 2.1:1; it needs 4.5:1." ]
   && theme { t with accent = "#9C3B22" } ~concept:"concept.md" ~line:15 = []
+
+let%test "a deck in Office's own theme is office.theme's warning, at the Look" =
+  match theme { Lfm_office.Theme.base with accent = "#156082" } ~concept:"concept.md" ~line:15 with
+  | [ d ] ->
+      Rule_id.to_string d.rule = "office.theme"
+      && d.location = Some (Diagnostic.file ~line:15 "concept.md")
+  | _ -> false

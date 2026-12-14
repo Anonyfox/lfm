@@ -207,7 +207,15 @@ let%test
       (check ~shown:"images" ~trim:(432., 648.) ~paperback
          (Some
             ( "cover.png",
-              Ok { Img.format = Img.Png; width = w; height = h; animated = false; cmyk = false } )))
+              Ok
+                {
+                  Img.format = Img.Png;
+                  width = w;
+                  height = h;
+                  animated = false;
+                  cmyk = false;
+                  provenance = Lfm_native.Provenance.Unknown;
+                } )))
   in
   rules 800 1280 = [ "book.cover" ]
   && rules 1200 1920 = [ "book.cover-quality" ]

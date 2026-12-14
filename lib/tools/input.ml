@@ -71,6 +71,13 @@ let merge (sites : F.site list) =
         F.pages = List.concat_map (fun (s : F.site) -> s.pages) sites;
         file = first (fun (s : F.site) -> s.file);
         shipped = first (fun (s : F.site) -> s.shipped);
+        made =
+          (fun u ->
+            Option.value ~default:Lfm_native.Provenance.Unknown
+              (List.find_map
+                 (fun (s : F.site) ->
+                   match s.made u with Lfm_native.Provenance.Unknown -> None | p -> Some p)
+                 sites));
         styles =
           (let seen = Hashtbl.create 64 in
            List.concat_map
@@ -146,6 +153,7 @@ let alone bytes =
       ];
     file = (fun _ -> None);
     shipped = (fun _ -> None);
+    made = Lfm_native.Provenance.of_data_url;
     styles = [];
     paths = [];
     sitemap = None;

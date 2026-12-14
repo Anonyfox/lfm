@@ -115,7 +115,10 @@ copy space; acceptance criteria. Take art direction from what the buyers photogr
   textures, generic faces and spectacle that forgets the offer.
 - Exact text, numbers, logos, charts and interface stay in HTML or SVG, layered over the image.
 - Evidence (what the buyer receives or encounters) must be real; generated images may illustrate, never
-  stand in for the product, a place, a person or a result.
+  stand in for the product, a place, a person or a result. lfm reads each image file's provenance (C2PA,
+  the IPTC digital source type, generator metadata) and fails a generated image outside a `generated`
+  Imagery row, or one whose alt text or caption names a person, the product or a place
+  (`images.generated`); `data-reason` cannot excuse it.
 - Write a plain `<img src="./hero.jpg" alt="…" width="…" height="…">` (or `sizes` for a fluid image);
   lfm encodes WebP with the right `srcset`. The image on the first screen is never lazy-loaded.
 - Fallback ladder: an image generation tool, then photos from the user, then images drawn in code (SVG,

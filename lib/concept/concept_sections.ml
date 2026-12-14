@@ -274,24 +274,43 @@ let form_section cx (s : C.section) =
   need cx s (s.lines <> []) "Form is empty."
     "Decide shape, corners, edges, elevation and the layout idea."
 
-(* How many images are planned, rows waiting on the owner left out. *)
+let kinds = String.concat ", " (List.map Image_kind.to_string Image_kind.all)
+
+(* How many images are planned, rows waiting on the owner left out, and each row's kind. *)
 let imagery_section cx ~planned_media (s : C.section) =
-  let rows, header = C.table s [ "Image"; "Job"; "Art direction"; "Source" ] in
+  let rows, header = C.table s [ "Image"; "Job"; "Art direction"; "Kind"; "Source" ] in
   let none = Option.fold ~none:"" ~some:fst (C.field s "None") in
   need cx s
     (header || none <> "")
-    "Imagery needs the table | Image | Job | Art direction | Source |."
-    "Plan every image and its job; write \"None: <reason>\" only for a deliberately imageless page.";
-  List.iter
-    (fun (r : C.row) ->
-      match r.cells with
-      | [ a; b; c; d ] when a <> "" && b <> "" && c <> "" && d <> "" ->
-          ignore (cx.sourced ~file:s.file ~line:r.rn d)
-      | _ ->
-          cx.add format s.file r.rn
-            "Imagery row needs an image, its job, its art direction and how it is made."
-            "| <image> | <job> | <art direction> | <generated, photographed, drawn, rendered> |")
-    rows;
+    "Imagery needs the table | Image | Job | Art direction | Kind | Source |."
+    "Plan every image, its job and its kind; write \"None: <reason>\" only for a deliberately \
+     imageless page.";
+  let images =
+    List.filter_map
+      (fun (r : C.row) ->
+        match r.cells with
+        | [ a; b; c; k; d ] when a <> "" && b <> "" && c <> "" && d <> "" -> (
+            ignore (cx.sourced ~file:s.file ~line:r.rn d);
+            match Image_kind.of_string k with
+            | Some kind -> Some (a, kind)
+            | None ->
+                cx.add format s.file r.rn
+                  (Printf.sprintf "Imagery row %s has the kind %s." (Md.quote a)
+                     (if k = "" then "none" else Md.quote k))
+                  (Printf.sprintf
+                     "Write one of %s in its Kind cell: what the image is, so lfm can hold a \
+                      generated image to where the concept plans one."
+                     kinds);
+                None)
+        | _ ->
+            cx.add format s.file r.rn
+              "Imagery row needs an image, its job, its art direction, its kind and its source."
+              (Printf.sprintf
+                 "| <image> | <job> | <art direction> | <%s> | <who makes it, and from what> |"
+                 (String.concat " or " (List.map Image_kind.to_string Image_kind.all)));
+            None)
+      rows
+  in
   if rich cx && List.length rows < planned_media then
     cx.add format s.file s.line
       (Printf.sprintf "The Spine plans media in %s, the Imagery table %s."
@@ -299,8 +318,11 @@ let imagery_section cx ~planned_media (s : C.section) =
          (plural (List.length rows) "image"))
       "Give every section that brings media its row: what it shows, its job, its art direction, \
        how it is made.";
-  List.length
-    (List.filter (fun (r : C.row) -> not (Text.contains (String.concat " " r.cells) "Open: ")) rows)
+  ( List.length
+      (List.filter
+         (fun (r : C.row) -> not (Text.contains (String.concat " " r.cells) "Open: "))
+         rows),
+    images )
 
 (* The level lives in config (section 14); the concept keeps why. *)
 let motion_section cx (s : C.section) =
@@ -604,7 +626,7 @@ let check ?(spread = true) ~page_file ~(research : RC.stack) ~intensity ?(source
   let colors = on "Palette" (palette_section cx) [] in
   let families = on "Type" (type_section cx) [] in
   on "Form" (form_section cx) ();
-  let imagery = on "Imagery" (imagery_section cx ~planned_media) 0 in
+  let imagery, images = on "Imagery" (imagery_section cx ~planned_media) (0, []) in
   on "Motion" (motion_section cx) ();
   let use, avoid = on "Copy" (copy_section cx) ([], []) in
   on "Changelog" (changelog_section cx) ();
@@ -626,6 +648,7 @@ let check ?(spread = true) ~page_file ~(research : RC.stack) ~intensity ?(source
       colors;
       families;
       imagery;
+      images;
       open_questions;
       use;
       avoid;

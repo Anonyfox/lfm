@@ -57,6 +57,8 @@ type concept = {
   colors : Lfm_palette.Color.t list;  (** The declared palette. *)
   families : string list;  (** The declared typefaces, each a family or a stack as written. *)
   imagery : int;  (** Planned images, rows waiting on the owner left out. *)
+  images : (string * Lfm_base.Image_kind.t) list;
+      (** Each planned image: its Imagery row's Image cell and Kind (images.generated). *)
   use : string list;  (** Exact phrases the Copy section requires. *)
   avoid : string list;  (** And forbids. *)
   spine : plan list;  (** Each content section's plan, in order. *)
@@ -103,6 +105,9 @@ type t = {
   level : Lfm_base.Rule_id.t -> level option;
   shipped : string -> shipped option;
       (** A file the page loads, by its absolute URL: its size, and a raster's pixels. *)
+  made : string -> Lfm_native.Provenance.t;
+      (** Where an image the page shows says it comes from, by its absolute URL or as the [data:]
+          URL it is inlined as: its source's metadata, read before encoding drops it. *)
   copy : copy;  (** A rule's configured level; [None]: its default. *)
   concept : concept option;  (** Its concept's decisions, once the page is built from it. *)
   paper : paper option;  (** When it is printed, not shown on screens. *)
@@ -121,6 +126,7 @@ val v :
   ?styles:Lfm_native.Style.doc ->
   ?asset:(string -> string option) ->
   ?shipped:(string -> shipped option) ->
+  ?made:(string -> Lfm_native.Provenance.t) ->
   ?copy:copy ->
   ?concept:concept ->
   ?paper:paper ->

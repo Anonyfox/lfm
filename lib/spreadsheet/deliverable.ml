@@ -368,10 +368,6 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                     palette = pal;
                   }
                 in
-                List.iter add
-                  (Start.copy ?copy:i.copy
-                     ~locate:(W.locate ~file:workbook_file !root)
-                     w guide_in blank);
                 (* What a buyer reads in each language's workbook names no AI and hedges nothing. *)
                 (let locate = W.locate ~file:workbook_file !root in
                  let seen = Hashtbl.create 8 in
@@ -512,7 +508,10 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                           Some { Lfm_deliver.Goods.image = first.jpeg; ratio = 4. /. 3. }
                       | _ -> None)
                     ~images:(Option.value ~default:[] (List.assoc_opt main images))
-                    ~sheets:sheets_cfg w.editions downloads
+                    ~sheets:sheets_cfg
+                    ~prose:
+                      (Start.prose ~locate:(W.locate ~file:workbook_file !root) w guide_in blank)
+                    w.editions downloads
                 in
                 (* ── Where they go ── *)
                 let distribution =
