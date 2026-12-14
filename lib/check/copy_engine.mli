@@ -21,7 +21,8 @@ val analyze :
   lang:string ->
   string array ->
   (hit list, string) result
-(** Every rule that applies to the language ([en], [de] or another, from {!language}).
+(** Every rule, with the words of the language's pack ({!Lfm_lang.Pack}), or of every pack for a
+    language without one (from {!language}); copy.german-dash reads German copy only.
     [sentence_blocks]: which blocks count for duplicate sentences and rhythm (not titles, metadata
     or dated records); all by default. [Error]: the pattern engine could not answer, which a caller
     reports rather than reading as a clean text. *)
@@ -39,5 +40,6 @@ val validate_regex : string -> (unit, string) result
 val bans : ban list -> string array -> ((int * int * string) list, string) result
 (** Every match: the ban's index, the block, the matched (normalised) text. *)
 
-val patterns : string list
-(** Every built-in pattern, for measurements. *)
+val patterns : lang:string -> string list
+(** Every built-in pattern of a language, for measurements: one automaton scans a text for them all.
+*)

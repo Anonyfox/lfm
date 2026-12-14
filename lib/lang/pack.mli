@@ -22,6 +22,9 @@ val entries : lang:string -> string -> string list
     pack: what a rule matches on a page in that language. [{who}] in [proof] is already a number
     followed by one of the language's [proof-nouns]. *)
 
+val words : string list -> string
+(** Alternatives as one pattern of whole words or phrases. *)
+
 val pattern : string -> string list -> string
 (** The entries of a section as one pattern, as the section is matched on its own: [actions] as a
     whole label, [adjective] as the end of a word, every other section as whole words or phrases. *)

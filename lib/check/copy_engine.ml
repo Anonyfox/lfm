@@ -92,35 +92,55 @@ let language explicit text =
 
 (* ── Patterns ── *)
 
-let source_pattern = Lfm_lang.Tells.sources ""
-
-(* Every built-in pattern, in one list: the rules', the tells', the source test. They run folded to
-   ASCII on lowercased text (Lfm_lang.Fold), so they are lowercase and case-sensitive. *)
-let pattern_of_kind : Copy_data.kind -> string option = function
-  | Phrase p | Sourced p | Clauses { pattern = p; _ } -> Some p
+(* The pattern a rule matches with, from a language's words. *)
+let pattern_of_kind (w : Copy_data.words) : Copy_data.kind -> string option = function
+  | Phrase p | Sourced p | Unless { pattern = p; _ } | Clauses { pattern = p; _ } -> Some (p w)
   | Dash | Emoji | Duplicate | Rhythm -> None
 
-let rule_patterns =
-  List.filter_map
-    (fun (r : Copy_data.rule) -> Option.map (fun p -> (r, p)) (pattern_of_kind r.kind))
-    Copy_data.rules
+(* Every pattern of a language, in one list, compiled into one automaton: the rules', their
+   exceptions, the tells', the source test. They run folded to ASCII on lowercased text
+   (Lfm_lang.Fold), so they are lowercase and case-sensitive. *)
+type set = {
+  patterns : string list;
+  folded : unit -> Lfm_lang.Fold.patterns;  (** Folded when first needed. *)
+  at : (string, int) Hashtbl.t;  (** Each rule's place, if it has a pattern. *)
+  excepts : (string, int) Hashtbl.t;  (** Each [Unless] rule's exception. *)
+  tells : int;  (** Where the tells start. *)
+  source : int;
+}
 
-let patterns =
-  List.map snd rule_patterns
-  @ List.map (fun (t : Copy_data.tell) -> {|\b(?:|} ^ t.pattern ^ {|)\b|}) Copy_data.tells
-  @ [ source_pattern ]
+let build lang =
+  let w = Lfm_lang.Pack.entries ~lang in
+  let at = Hashtbl.create 32 and excepts = Hashtbl.create 2 in
+  let k = ref 0 and out = ref [] in
+  let add p =
+    out := p :: !out;
+    incr k;
+    !k - 1
+  in
+  List.iter
+    (fun (r : Copy_data.rule) ->
+      Option.iter (fun p -> Hashtbl.replace at r.id (add p)) (pattern_of_kind w r.kind))
+    Copy_data.rules;
+  List.iter
+    (fun (r : Copy_data.rule) ->
+      match r.kind with
+      | Unless { except = e; _ } -> Hashtbl.replace excepts r.id (add (e w))
+      | _ -> ())
+    Copy_data.rules;
+  let tells = !k in
+  List.iter
+    (fun (t : Copy_data.tell) -> ignore (add ({|\b(?:|} ^ t.pattern ^ {|)\b|})))
+    Copy_data.tells;
+  let source = add (Lfm_lang.Tells.sources lang) in
+  let patterns = List.rev !out in
+  { patterns; folded = Lfm_lang.Fold.once patterns; at; excepts; tells; source }
 
-(* Folded to ASCII when first needed, so they compile without Unicode classes (Lfm_lang.Fold). *)
-let folded = Lfm_lang.Fold.once patterns
-let n_rules = List.length rule_patterns
-
-(* Each rule's place among the patterns, or [None] for a rule with none (counted, not matched). *)
-let pattern_of =
-  let t = Hashtbl.create 64 in
-  List.iteri (fun i ((r : Copy_data.rule), _) -> Hashtbl.replace t r.id i) rule_patterns;
-  Hashtbl.find_opt t
-
-let n_tells = List.length Copy_data.tells
+(* One set per language with a pack, one for every other language (all packs at once). *)
+let key lang = if Lfm_lang.Pack.known lang then Lang_tag.primary lang else ""
+let sets = Lfm_lang.Once.table (fun key -> Some (build key))
+let set lang = Option.get (sets (key lang))
+let patterns ~lang = (set lang).patterns
 
 (* A regex for a literal phrase. *)
 let escape s =
@@ -164,12 +184,13 @@ let cuts_word text (a, b) =
   || (b < String.length text && letter_before text b && letter_after text b)
 
 (* The hits in normalised texts, from every pattern's matches per text. *)
-let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) list array array) =
+let hits ~allow ?sentence_blocks ~lang ~(set : set) ~originals texts
+    (found : (int * int) list array array) =
   let sentence_blocks =
     match sentence_blocks with Some s -> s | None -> Array.make (Array.length texts) true
   in
   let matches i = found.(i) in
-  let source = matches (n_rules + n_tells) in
+  let source = matches set.source in
   (* Each text's sentences, split once for every rule that reads them. *)
   let sentences_of = Array.map (sentences ~lang) originals in
   let hits = ref [] in
@@ -177,9 +198,15 @@ let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) lis
   (* The rules. *)
   List.iter
     (fun (r : Copy_data.rule) ->
-      let applies = match r.language with Any -> true | En -> lang = "en" | De -> lang = "de" in
+      let applies = match r.kind with Dash -> lang = "de" | _ -> true in
       if applies && not (disabled allow r.id) then begin
-        let per = match pattern_of r.id with Some i -> matches i | None -> [||] in
+        let per = match Hashtbl.find_opt set.at r.id with Some i -> matches i | None -> [||] in
+        (* Where an exception starts, in each text: a match starting there is none. *)
+        let excepted =
+          match Hashtbl.find_opt set.excepts r.id with
+          | Some i -> fun t a -> List.exists (fun (x, _) -> x = a) (matches i).(t)
+          | None -> fun _ _ -> false
+        in
         let lengths = ref [] and seen = Hashtbl.create 16 in
         Array.iteri
           (fun i text ->
@@ -265,17 +292,23 @@ let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) lis
                             count = min;
                           })
                     sentences_of.(i)
-              | Phrase _ | Sourced _ ->
+              | Phrase _ | Unless _ | Sourced _ ->
                   if not (match r.kind with Sourced _ -> source.(i) <> [] | _ -> false) then
                     List.iter
                       (fun (a, b) ->
-                        let m = String.sub text a (b - a) in
                         if
                           (not (overlaps spans (a, b)))
-                          && (not
-                                (r.id = "copy.reveal" && String.starts_with ~prefix:"nicht nur " m))
+                          && (not (excepted i a))
                           && not (cuts_word text (a, b))
-                        then add { rule = r.id; block = i; text = m; phrase = ""; count = 1 })
+                        then
+                          add
+                            {
+                              rule = r.id;
+                              block = i;
+                              text = String.sub text a (b - a);
+                              phrase = "";
+                              count = 1;
+                            })
                       per.(i))
           texts
       end)
@@ -284,7 +317,7 @@ let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) lis
   if not (disabled allow "copy.tells") then begin
     List.iteri
       (fun k (t : Copy_data.tell) ->
-        let per = matches (n_rules + k) in
+        let per = matches (set.tells + k) in
         let count = ref 0 and first = ref 0 and phrase = ref "" in
         Array.iteri
           (fun i text ->
@@ -344,15 +377,16 @@ let hits ~allow ?sentence_blocks ~lang ~originals texts (found : (int * int) lis
 
 let analyze ?(allow = []) ?sentence_blocks ~lang (blocks : string array) =
   let texts = Array.map normalize blocks in
+  let set = set lang in
   (* An engine that cannot answer is said, never read as a clean text. *)
-  match Lfm_lang.Fold.scan (folded ()) (Array.to_list texts) with
+  match Lfm_lang.Fold.scan (set.folded ()) (Array.to_list texts) with
   | Error e -> Error e
   | Ok found -> (
       match Array.find_map (function Error e -> Some e | Ok _ -> None) found with
       | Some e -> Error e
       | None ->
           Ok
-            (hits ~allow ?sentence_blocks ~lang ~originals:blocks texts
+            (hits ~allow ?sentence_blocks ~lang ~set ~originals:blocks texts
                (Array.map (function Ok per -> per | Error _ -> [||]) found)))
 
 (* ── Project bans: phrases or patterns the config names ── *)
@@ -410,17 +444,37 @@ let%fixture rules_in lang text =
   | Ok hs -> List.map (fun h -> h.rule) hs
   | Error e -> failwith e
 
-let%test "every rule reports its example and stays quiet on its quiet text" =
+let%test
+    "every rule reports its examples and stays quiet on their quiet texts, in each language they \
+     name" =
   List.for_all
     (fun (r : Copy_data.rule) ->
-      let lang = match r.language with De -> "de" | Any | En -> "en" in
-      let ok =
-        (r.example = "" || List.mem r.id (rules_in lang r.example))
-        && (r.quiet = "" || not (List.mem r.id (rules_in lang r.quiet)))
-      in
-      if not ok then prerr_endline ("copy rule off its examples: " ^ r.id);
-      ok)
+      List.for_all
+        (fun (lang, example, quiet) ->
+          let ok =
+            (example = "" || List.mem r.id (rules_in lang example))
+            && not (List.mem r.id (rules_in lang quiet))
+          in
+          if not ok then Printf.eprintf "copy rule off its %s examples: %s\n" lang r.id;
+          ok)
+        r.examples)
     Copy_data.rules
+
+let%test "a rule that reads the packs has examples beyond English and German" =
+  List.for_all
+    (fun (r : Copy_data.rule) ->
+      match r.kind with
+      | (Phrase _ | Unless _ | Sourced _ | Clauses _)
+        when not (List.mem r.id [ "copy.internal-leak"; "copy.filler" ]) ->
+          List.exists (fun (l, _, _) -> l <> "en" && l <> "de") r.examples
+      | _ -> true)
+    Copy_data.rules
+
+let%test "a page's language chooses its words; a language without a pack reads them all" =
+  rules_in "fr" "Un service de classe mondiale." = [ "copy.hype" ]
+  && rules_in "en" "Un service de classe mondiale." = []
+  && rules_in "ja" "Un service de classe mondiale." = [ "copy.hype" ]
+  && rules_in "any" "World-class service." = [ "copy.hype" ]
 
 let%test "tells: stock phrases, repeated constructions, em-dash density" =
   let tell lang ts =
@@ -460,5 +514,7 @@ let%test "allowances, language detection and bans" =
      = Ok [ (0, 0, "best in town"); (1, 1, "cheapest") ]
   && Result.is_error (validate_regex "(")
 
-let%test "every built-in pattern folds to ASCII, so names no capital letter" =
-  Lfm_lang.Fold.refused (folded ()) = []
+let%test "every built-in pattern folds to ASCII, so names no capital letter, in every language" =
+  List.for_all
+    (fun l -> Lfm_lang.Fold.refused ((set l).folded ()) = [])
+    ("" :: Lfm_lang.Pack.languages)

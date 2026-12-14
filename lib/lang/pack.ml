@@ -108,12 +108,15 @@ let entries ~lang section =
   | Some p -> own p section
   | None -> List.concat_map (fun (_, p) -> own p section) all
 
+(* The boundaries take no characters, so neighbouring matches all count. *)
+let words alternatives = {|\b{start-half}(?:|} ^ String.concat "|" alternatives ^ {|)\b{end-half}|}
+
 let pattern section alternatives =
   let any = String.concat "|" alternatives in
   match section with
   | "actions" -> {|^(?:|} ^ any ^ {|)$|}
   | "adjective" -> {|\b\p{L}+(?:|} ^ any ^ {|)\b|}
-  | _ -> Tells.words alternatives
+  | _ -> words alternatives
 
 let examples tag section =
   match find tag with

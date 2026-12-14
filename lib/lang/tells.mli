@@ -11,7 +11,6 @@ type t = {
   tells : string list;  (** Stock phrases of generated copy, wrong at the first use. *)
   repeated : string list;  (** Constructions wrong from their second use. *)
   unsourced : string list;  (** Claims of what studies or experts show. *)
-  sources : string list;  (** What names a source in a sentence. *)
 }
 
 val languages : string list
@@ -28,8 +27,8 @@ val words : string list -> string
 (** The alternatives as one pattern of whole words or phrases. *)
 
 val sources : string -> string
-(** The language's source pattern, URLs and numbered references ([[3]]) included; every language's
-    for an unknown one. *)
+(** The language's source pattern ({!Pack}'s [sources]), URLs and numbered references ([[3]])
+    included; every language's for an unknown one. *)
 
 type kind =
   | Stock  (** A stock phrase or filler. *)

@@ -7,21 +7,10 @@ type t = {
   tells : string list;
   repeated : string list;
   unsourced : string list;
-  sources : string list;
 }
 
 let parse text =
-  let empty =
-    {
-      habits = [];
-      marked = [];
-      stock = [];
-      tells = [];
-      repeated = [];
-      unsourced = [];
-      sources = [];
-    }
-  in
+  let empty = { habits = []; marked = []; stock = []; tells = []; repeated = []; unsourced = [] } in
   let t, _ =
     List.fold_left
       (fun (t, section) line ->
@@ -45,7 +34,9 @@ let parse text =
             | "tells" -> { t with tells = l :: t.tells }
             | "repeated" -> { t with repeated = l :: t.repeated }
             | "unsourced" -> { t with unsourced = l :: t.unsourced }
-            | "sources" -> { t with sources = l :: t.sources }
+            (* What names a source moved to the language packs ([sources]); the section goes
+               when copy.machine is refit and this file may change. *)
+            | "sources" -> t
             | s -> invalid_arg ("Tells: no section [" ^ s ^ "]")),
             section ))
       (empty, "") (String.split_on_char '\n' text)
@@ -57,21 +48,15 @@ let parse text =
     tells = List.rev t.tells;
     repeated = List.rev t.repeated;
     unsourced = List.rev t.unsourced;
-    sources = List.rev t.sources;
   }
 
 let all = List.map (fun (lang, text) -> (lang, parse text)) Tells_data.files
 let languages = List.map fst all
 let find tag = List.assoc_opt (Lfm_base.Lang_tag.primary tag) all
 let union f = List.concat_map (fun (_, t) -> f t) all
-
-(* The boundaries take no characters, so neighbouring matches all count. *)
-let words alternatives = {|\b{start-half}(?:|} ^ String.concat "|" alternatives ^ {|)\b{end-half}|}
+let words = Pack.words
 let anywhere = [ {|https?://|}; {|\[[0-9]+\]|} ]
-
-let sources tag =
-  let own = match find tag with Some t -> t.sources | None -> union (fun t -> t.sources) in
-  String.concat "|" (own @ anywhere)
+let sources tag = String.concat "|" (words (Pack.entries ~lang:tag "sources") :: anywhere)
 
 type kind = Stock | Marked | Repeated | Unsourced
 type hit = { text : int; kind : kind; phrase : string; count : int }
