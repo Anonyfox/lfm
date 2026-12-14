@@ -287,8 +287,11 @@ refit, the severity sweep, Codex trials at each level, and the record below.
   153 sections): interaction in 114 sections, media over a fifth of the section in 71, motion in
   24; half the pages run no moment at all; the first screen's media covers 22 to 75 % at the
   phone. By the contract as decided, horizon is rich in media and interaction and nearly still.
-  The contract is kept as decided; whether horizon is the immersive reference (and the contract
-  gives way) or horizon is balanced is the owner's decision, put to the owner with these numbers.
+  The contract is kept as decided. **Owner's decision (2026-12-14)**: the finding is correct;
+  horizon is balanced as built, though its brief asked for immersive, and it is redone once the
+  new lfm runs in production. Judged at balanced it has 26 intensity findings: 18 pages run 0, 1
+  or 5 moments (2 to 4 asked), 5 lay out three sections in a row alike, 3 show under 30 % media on
+  the phone's first screen; every section's registers pass. Motion is what the redo must add.
 
 ### Exemptions and ground (2026-12-14)
 

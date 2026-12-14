@@ -4372,8 +4372,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.
    **Done 2026-12-14**: the spec and its record are [defaults.md](defaults.md) (language packs in eight
    languages, image provenance and `images.generated`, every surface, `office.theme`, intensity
-   measured and enforced, `design.machine` fitted, `design.cross-page`, `html.reason`). Open for the
-   owner: whether horizon is the immersive reference the contract gives way to.
+   measured and enforced, `design.machine` fitted, `design.cross-page`, `html.reason`). Horizon is
+   balanced as built (owner, 2026-12-14) and is redone with the new lfm in production.
 9. **`lfm migrate`** for Go-lfm projects: it rewrites what is mechanical and reports the rest as
    findings, and the schema answers old keys with where they went. Designed and built only after the
    OCaml version is done, when the shape of a project is known in detail.
