@@ -257,3 +257,12 @@ Built as planned: `lib/migrate/{gotmpl,translate,config,footer,deliverables,plan
 
 Old page folders keep only the author's files (notes, QA, brand sources); `.git` is never listed.
 
+**Codex trial** (gpt-6.3-astra, unsupervised, a copy of the shop, a three-line brief): it ran the
+plan, deleted the stale `qa/` copies, rewrote the index page's Go spots, wrote the migration and
+ended with `lfm compile` building all 24 pages and 85 deliverables; what compile reports is the new
+rules on the shop's content. It found three lfm defects, fixed the same day: `design.sections`
+crashed on a heading the badge pattern reads ("Neu im Team?"); Go lfm's skill copies at the
+repository root stayed; the advice for a product sold both ways offered a one-product bundle,
+which lfm refuses. A page whose Go template the agent fixed has an old output older than it, so
+it is not compared: inherent, and the report says which pages were not.
+

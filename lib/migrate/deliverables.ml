@@ -409,7 +409,7 @@ let printable ~dir ~title cfg =
           @ concept_note
           @ both_ways ~dir ~kind:"printable" ~base cfg
               "Set \"sell\": \"shops\" to sell it in shops, or keep it on the page and remove \
-               listing.md, or sell it in a bundle that sells in shops.";
+               listing.md, or add it to a bundle of two or more products that sells in shops.";
       }
 
 (* ── Documents and decks: one folder per language ── *)
@@ -564,7 +564,7 @@ let office ~dir ~language ~kind cfg =
         strays
         @ both_ways ~dir ~kind ~base cfg
             "Set \"sell\": \"shops\" to sell it in shops, or keep it on the page and remove \
-             listing.md, or sell it in a bundle that sells in shops.";
+             listing.md, or add it to a bundle of two or more products that sells in shops.";
     }
 
 let spreadsheet ~dir cfg =
@@ -577,7 +577,7 @@ let spreadsheet ~dir cfg =
       findings =
         both_ways ~dir ~kind:"spreadsheet" ~base cfg
           "Set \"sell\": \"shops\" to sell it in shops, or keep it on the page and remove \
-           listing.md, or sell it in a bundle that sells in shops.";
+           listing.md, or add it to a bundle of two or more products that sells in shops.";
     }
 
 (* ── The bundle ── *)

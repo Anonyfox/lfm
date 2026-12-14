@@ -1926,7 +1926,7 @@ paths and `doctor`. All of that goes (C1 and C4), which leaves few commands, eac
 Gone: `doctor` (no external tools to find); `--release`, `--validate`, `--browser-jobs`; `LFM_CHROME`,
 `LFM_LIGHTHOUSE`, `LFM_SOFFICE`, `LFM_BROWSER_JOBS`.
 
-Later: `lfm migrate` (section 15, step 9).
+`lfm migrate` (section 15, step 9; `rewrite/migrate.md`) moves Go projects over.
 
 ### Decisions
 
@@ -4374,9 +4374,11 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    languages, image provenance and `images.generated`, every surface, `office.theme`, intensity
    measured and enforced, `design.machine` fitted, `design.cross-page`, `html.reason`). Horizon is
    balanced as built (owner, 2026-12-14) and is redone with the new lfm in production.
-9. **`lfm migrate`** for Go-lfm projects: it rewrites what is mechanical and reports the rest as
-   findings, and the schema answers old keys with where they went. Designed and built only after the
-   OCaml version is done, when the shape of a project is known in detail.
+9. **`lfm migrate`** for Go-lfm projects — Done (2026-12-14, `rewrite/migrate.md`): `lfm migrate
+   [path] [--write]` plans, translates and proves every page against its old output in memory, and
+   writes on a committed git tree only, leaving nothing of Go lfm or itself behind; `lfm skills
+   migrate` (printed, never installed) covers the agent's part. Horizon and the shop migrate with
+   every compared page rendering the same; an unsupervised Codex trial migrated the shop end to end.
 
 ## Engines: heavy tools and their replacements
 
