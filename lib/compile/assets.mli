@@ -16,9 +16,9 @@ type result = {
       (** Page path to its tree, with its CSS, JS and files placed. *)
   files : Output.t list;  (** What ships under [_assets/]. *)
   shipped : (string * Lfm_check.Page.shipped) list;
+      (** Each image file placed: its size and pixels, by its path in the output. *)
   made : (string * Lfm_native.Provenance.t) list;
       (** Where each image says it comes from, by its path in the output or its [data:] URL. *)
-      (** Each image file placed: its size and pixels, by its path in the output. *)
   previews : (string * string) list;  (** {!Media.result.previews}. *)
   findings : Lfm_base.Diagnostic.t list;
   images : Media.stats;
