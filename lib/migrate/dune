@@ -1,0 +1,10 @@
+; lfm migrate (rewrite/migrate.md): Go lfm projects, single pages and sites, read, translated,
+; proven against their old output and written in the new layout.
+
+(library
+ (name lfm_migrate)
+ (libraries lfm_base lfm_html lfm_site lfm_tmpl lfm_check lfm_native lfm_compile lfm_testkit)
+ (inline_tests
+  (backend fennec_hunt_runner))
+ (preprocess
+  (pps fennec_hunt_ppx)))

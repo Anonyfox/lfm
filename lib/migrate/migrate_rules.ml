@@ -1,0 +1,57 @@
+(* The rules of lfm migrate (rewrite/migrate.md 8): each is a reason the migration cannot be written
+   as it stands, or (variant) a choice it leaves to the agent. *)
+open Lfm_base
+
+let nested =
+  Rule.define "migrate.nested" "No Go lfm project sits inside another one."
+    ~help:
+      "Errors when a folder with a Go lfm.json lies inside another Go project's folder, such as a \
+       copy made for review. Pages never contain pages, and a copy claims its parent's URL. Delete \
+       the copy (git keeps it), then migrate."
+
+let duplicate =
+  Rule.define "migrate.duplicate" "Each page's URL belongs to one Go project."
+    ~help:
+      "Errors when two Go projects declare the same url. A site has one page per URL, and lfm \
+       migrate places each page by its URL. Delete the stale project or correct its url, then \
+       migrate."
+
+let collision =
+  Rule.define "migrate.collision" "A migrated page's folder is free."
+    ~help:
+      "Errors when the folder a page's URL names already exists and is not that page's own old \
+       folder. lfm migrate never writes into files it did not make. Move the folder away, then \
+       migrate."
+
+let config =
+  Rule.define "migrate.config" "Every Go config value has a place in the new config."
+    ~help:
+      "Errors when a Go lfm.json value cannot move as lfm migrate's table says: a data key that is \
+       also an lfm key, a checkout that names no URL, a value of the wrong shape. Rename or fix the \
+       value in the Go project, then migrate."
+
+let template =
+  Rule.define "migrate.template" "Every Go template construct translates."
+    ~help:
+      "Errors when a Go template uses something lfm's templates cannot say the same way: a \
+       variable changed inside a loop and read after it, a printf verb other than %s, %d and %v, \
+       a function Go lfm did not offer. Rewrite that spot in the Go template so it says the same \
+       more simply, then migrate."
+
+let render =
+  Rule.define "migrate.render" "The migrated page renders what the old output shows."
+    ~help:
+      "Errors when the migrated page's body differs from the old output/ of its Go project: \
+       visible text, links, media, form controls or landmarks. The translation is wrong there, or \
+       the old output is stale. Compile the Go project with Go lfm and migrate again, or report \
+       the page to lfm."
+
+let variant =
+  Rule.define "migrate.variant" ~severity:Severity.Warning
+    "Copies of one partial across pages are one component."
+    ~help:
+      "Warns when copies of a partial differ between pages after translation: each version \
+       becomes a component of its own (footer, footer_2, ...), and the finding names the pages \
+       that call each. Pick the right version, make the others call it, and remove the rest."
+
+let rules = [ nested; duplicate; collision; config; template; render; variant ]
