@@ -1,0 +1,408 @@
+# Language pack: Italian. en.txt says what each section holds. Elisions keep their straight
+# apostrophe (all'avanguardia, un'esplosione, l'80%).
+
+[reveal]
+non è [^.!?;:]{1,60}[.,;—–]\s*è
+  + Non è un corso, è un metodo.
+  + Non è una dieta. È un'abitudine.
+  - Non è facile, ma ci proviamo.
+non [^.!?;:]{1,60},\s*bensì
+  + Non un costo, bensì un investimento.
+  - Non oggi, ma domani.
+non (?:un|una|uno|un') ?[^.!?;:]{1,40},\s*ma (?:un|una|uno|un')
+  + Non un corso, ma un metodo.
+  - Non un problema, ma ci vuole tempo.
+
+[reveal-except]
+non (?:solo|soltanto|solamente)
+  + Non solo veloce, ma anche economico.
+  - Non veloce
+
+[negation]
+niente
+  + niente fronzoli
+  - nientemeno
+nessun(?:a|o)?
+  + nessuna sorpresa
+  - nessunissimo
+senza
+  + senza gergo
+  - senzatetto
+zero
+  + zero stress
+  - zeri
+
+[superlative]
+mozzafiato
+  + Una vista mozzafiato.
+  - Il porto di Kiel al mattino.
+pittoresc(?:o|a|he|hi)
+  + un borgo pittoresco
+  - una pittura
+idilliac[oaie]|idilliach[ei]
+  + un luogo idilliaco
+indimenticabil[ei]
+  + un soggiorno indimenticabile
+  - dimenticabile
+magic[oa]|magich[ei]|magici
+  + una serata magica
+  - magia
+spettacolar[ei]
+  + viste spettacolari
+incomparabil[ei]
+  + un fascino incomparabile
+  - comparabile
+paradisiac[oaie]|paradisiach[ei]
+  + una spiaggia paradisiaca
+da sogno
+  + un giardino da sogno
+  - un sogno
+suggestiv[oaie]
+  + un'atmosfera suggestiva
+  - suggerimento
+unic[oa] nel suo genere
+  + un pezzo unico nel suo genere
+  - unico
+
+[hype]
+di (?:livello|classe) mondiale
+  + Un servizio di livello mondiale.
+  - Servizio dalle 9 alle 17.
+leader (?:del|di|nel) (?:mercato|settore)
+  + leader del mercato
+  - leader del gruppo
+rivoluzionari[oaie]
+  + un metodo rivoluzionario
+  - rivoluzione
+ineguagliabil[ei]|ineguagliat[oaie]
+  + una qualità ineguagliabile
+imbattibil[ei]
+  + prezzi imbattibili
+senza (?:pari|eguali|rivali)
+  + una precisione senza pari
+  - senza parole
+all'avanguardia
+  + una tecnologia all'avanguardia
+  - avanguardia
+numero (?:1|uno)
+  + il numero 1 in Italia
+  - numero 12
+di ultima generazione
+  + tecnologia di ultima generazione
+  - generazione
+
+[food]
+culinari[oaie]
+  + Delizie culinarie.
+  - Patate con ricotta.
+gastronomic[oa]|gastronomich[ei]|gastronomici
+  + un'esperienza gastronomica
+  - gastronomo
+prelibatezz[ae]
+  + una prelibatezza
+delizi[ae] per il palato
+  + una delizia per il palato
+  - delizioso
+(?:un'|un )?esplosione di sapori
+  + un'esplosione di sapori
+  - un'esplosione al porto
+una festa per (?:il palato|gli occhi|i sensi)
+  + una festa per il palato
+sapori (?:unici|autentici|inconfondibili)
+  + sapori autentici
+  - sapori
+
+[benefit]
+(?:rendendo|garantendo|assicurando|permettendo|consentendo|creando|offrendo)\b[^.!?]{3,80}
+  + rendendo il lavoro più semplice
+  + garantendo risultati duraturi
+  - rende il lavoro
+il che (?:rende|permette|consente|garantisce)\b[^.!?]{3,80}
+  + il che rende il lavoro più semplice
+  - il che resta
+
+[adjective]
+os[oaie]
+  + generoso
+  - osso
+ic[oaie]|ich[ei]
+  + pratico
+  + economico
+  - ici
+abil[ei]
+  + affidabile
+  - abile
+ibil[ei]
+  + flessibile
+iv[oaie]
+  + intuitivo
+  - ivo
+al[ei]
+  + ottimale
+  - ali
+
+[conjunction]
+e|ed
+  + sale e pepe
+  + facile ed economico
+  - era
+o|oppure
+  + tè o caffè
+  - oro
+
+[subordinator]
+che
+  + che si trova al porto
+  - cherosene
+cui
+  + cui teniamo
+il quale|la quale|i quali|le quali
+  + la quale ha aperto nel 1990
+  - quale
+dove
+  + dove aspettano i clienti
+quando
+  + quando sale la marea
+perché
+  + perché resta aperta
+  - perciò
+mentre
+  + mentre la città dorme
+sebbene|benché
+  + sebbene piova
+
+[population]
+aziende
+  + aziende
+  - aziendale
+imprese
+  + imprese
+clienti
+  + clienti
+  - clientela
+utenti
+  + utenti
+intervistati
+  + intervistati
+consumatori
+  + consumatori
+team
+  + team
+italiani
+  + italiani
+persone
+  + persone
+
+[percent]
+[0-9]+(?:[.,][0-9]+)?\s*(?:%|per ?cento) (?:delle|dei|degli|di tutte le|di tutti i)
+  + 80 % delle
+  + 75 per cento di tutti i
+  - 80 % di sconto
+
+[sources]
+font[ei]
+  + Fonte: Istat, 2024.
+  - fontana
+secondo
+  + secondo l'Istat
+  - secondino
+stando (?:a|ai|al|alla|alle|agli)
+  + stando ai dati
+  - stando
+(?:studio|indagine|sondaggio|rapporto) (?:di|del|della|dell'\p{L}+)
+  + un sondaggio di Ipsos
+  + uno studio dell'Istat
+  - lo studio mostra
+
+[actions]
+scopri di più|per saperne di più
+  + scopri di più
+  + per saperne di più
+  - scopri di più sui prezzi
+(?:leggi|continua a leggere)(?: di più| tutto)?
+  + leggi di più
+  + continua a leggere
+di più
+  + di più
+clicca qui
+  + clicca qui
+qui
+  + qui
+  - qui al porto
+invia
+  + invia
+  - invia la richiesta
+inizia(?: ora| subito)?
+  + inizia
+  + inizia ora
+scopri(?: ora)?
+  + scopri
+dettagli
+  + dettagli
+vai|continua
+  + vai
+  + continua
+  - vai al pagamento
+
+[sections/how-it-works]
+come funziona
+  + Come funziona
+  - Come funzionava nel 1990
+in (?:tre|3|quattro|4|cinque|5) (?:semplici |facili )?(?:passi|passaggi)
+  + In tre semplici passi
+  + In 3 passaggi
+  - In tre giorni
+
+[sections/testimonials]
+testimonianze?
+  + Testimonianze
+  - testimone
+cosa dicono (?:di noi|i (?:nostri )?(?:clienti|utenti))
+  + Cosa dicono i nostri clienti
+  + Cosa dicono di noi
+  - Cosa comprano i nostri clienti
+dicono di noi
+  + Dicono di noi
+le opinioni dei (?:nostri )?clienti
+  + Le opinioni dei nostri clienti
+
+[sections/pricing]
+^(?:prezzi|piani|tariffe|i nostri piani|scegli il tuo piano)
+  + Prezzi
+  + Scegli il tuo piano
+  - I nostri prezzi spiegati
+  - Pianificazione
+
+[sections/faq]
+faq
+  + FAQ
+  - faqir
+domande (?:più )?frequenti
+  + Domande frequenti
+  - Domande sul viaggio
+
+[proof]
+scelto da
+  + Scelto da 500 team
+  - scelto
+si fidano di noi
+  + Si fidano di noi
+  - si fidano del porto
+(?:come )?visto su|come visto in
+  + Come visto su Rai 1
+  - visto
+unisciti a (?:oltre |più di )?{who}
+  + Unisciti a oltre 10.000 aziende
+  - Unisciti a noi venerdì
+(?:oltre |più di )?{who} (?:si fidano|ci hanno scelto|ci hanno già scelto)
+  + Più di 2.000 clienti ci hanno scelto
+  - 2.000 passi al giorno
+
+[proof-nouns]
+team
+  + team
+  - teatro
+aziende
+  + aziende
+imprese
+  + imprese
+clienti
+  + clienti
+utenti
+  + utenti
+fondatori
+  + fondatori
+creator|creativi
+  + creativi
+sviluppatori
+  + sviluppatori
+marchi
+  + marchi
+professionisti
+  + professionisti
+persone
+  + persone
+
+[badge]
+nuovo|nuova|novità
+  + Nuovo: versione 2
+  + Novità
+  - Nuovamente
+presentiamo
+  + Presentiamo l'app
+  - Presentazione
+ora (?:disponibile|con|online)
+  + Ora disponibile
+  + Ora con la modalità scura
+  - Ora prenota
+beta
+  + Beta
+  - Betamax
+in arrivo|appena lanciat[oa]
+  + In arrivo
+  + Appena lanciato
+  - Arrivo a Kiel
+
+[popular]
+(?:il |la )?più popolare
+  + Il più popolare
+  - Il più popolare a Kiel dal 1990
+popolare
+  + Popolare
+consigliat[oa]|il nostro consiglio
+  + Consigliato
+  - Consigliato dal nostro medico
+miglior (?:rapporto qualità-prezzo|scelta)
+  + Miglior rapporto qualità-prezzo
+(?:il |la )?più vendut[oa]|best seller
+  + Il più venduto
+
+[hedges]
+non costituisce consulenza
+  + Questa guida non costituisce consulenza legale.
+  - La consulenza legale è gratuita qui.
+non costituisce un consiglio
+  + non costituisce un consiglio
+non sostituisce il parere
+  + non sostituisce il parere medico
+non sostituisce la consulenza
+  + non sostituisce la consulenza
+a scopo informativo
+  + a scopo informativo
+  - a scopo benefico
+a scopo puramente
+  + a scopo puramente informativo
+a fini informativi
+  + a fini informativi
+a scopo educativo
+  + a scopo educativo
+consultare un professionista
+  + consultare un professionista
+consulta un professionista
+  + Consulta un professionista.
+rivolgersi a un professionista
+  + rivolgersi a un professionista
+consulta il tuo medico
+  + Consulta il tuo medico.
+consultare il proprio medico
+  + consultare il proprio medico
+a proprio rischio
+  + a proprio rischio
+a tuo rischio
+  + a tuo rischio
+declina ogni responsabilità
+  + L'autore declina ogni responsabilità.
+ogni riferimento a fatti
+  + Ogni riferimento a fatti reali è casuale.
+ogni riferimento a persone
+  + ogni riferimento a persone esistenti
+ogni somiglianza con persone
+  + ogni somiglianza con persone reali
+ogni somiglianza con fatti
+  + ogni somiglianza con fatti reali
+non è esaustiv\p{L}*
+  + L'elenco non è esaustivo.
+pretesa di completezza
+  + senza pretesa di completezza
+pretesa di esaustività
+  + senza pretesa di esaustività

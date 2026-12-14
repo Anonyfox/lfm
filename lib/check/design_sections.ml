@@ -25,17 +25,64 @@ let t_strong = Tag.v "strong"
 let t_time = Tag.v "time"
 let t_video = Tag.v "video"
 
+(* ── The page's words: hero badges, proof claims and stock headings of its language's pack ── *)
+
+(* The stock headings by kind, as design.sections names them, in the order a heading is judged. *)
+let heading_kinds =
+  [
+    ("sections/how-it-works", "how it works");
+    ("sections/testimonials", "testimonials");
+    ("sections/pricing", "pricing tiers");
+    ("sections/faq", "FAQ");
+  ]
+
+(* A language's proof claims, each kind of stock heading, hero badge openings and "most popular"
+   labels, folded once: every pack's for a language without one. *)
+let claims =
+  Lfm_lang.Once.table (fun key ->
+      let lang = if key = "" then "und" else key in
+      let pattern s = Lfm_lang.Pack.pattern s (Lfm_lang.Pack.entries ~lang s) in
+      Some
+        (Lfm_lang.Fold.patterns
+           ((pattern "proof" :: List.map (fun (s, _) -> pattern s) heading_kinds)
+           @ [ pattern "badge"; pattern "popular" ])))
+
+(* For each text, the patterns that match it, in order. *)
+let judge a texts =
+  if texts = [] then [||]
+  else
+    let lang = Ctx.Fact.get a.c Copy_rules.language in
+    let key = if Lfm_lang.Pack.known lang then Lang_tag.primary lang else "" in
+    match
+      Lfm_lang.Fold.scan (Option.get (claims key)) (List.map Lfm_lang.Split.normalise texts)
+    with
+    | Ok found ->
+        Array.init (List.length texts) (fun t ->
+            let rec first k =
+              if k >= Array.length found then []
+              else
+                match found.(k) with
+                | Ok per when per.(t) <> [] -> k :: first (k + 1)
+                | _ -> first (k + 1)
+            in
+            first 0)
+    | Error e ->
+        Ctx.report a.c Base_rules.internal
+          ("The badges, proof claims and section headings could not be read: " ^ e)
+          ~fix:"Report this to lfm with the page.";
+        Array.make (List.length texts) []
+
+let proof_claim = 0
+let badge_opening = List.length heading_kinds + 1
+let popular_label = badge_opening + 1
+
 (* ── The hero formula ── *)
 
-let badge_text t =
-  let t = lower t in
-  let pre p = String.starts_with ~prefix:p t in
-  pre "✨"
-  || (pre "new" && not (Utf8.word_at t 3))
-  || pre "introducing" || pre "now with" || pre "now live" || pre "now available"
-  || (pre "beta" && not (Utf8.word_at t 4))
-  || pre "announcing" || pre "launching"
-  || (String.length t >= 2 && t.[0] = 'v' && t.[1] >= '0' && t.[1] <= '9')
+(* What a badge says that is no language's: a sparkle, a version. The words ("New", "Neu") are the
+   pack's [badge]. *)
+let badge_mark t =
+  String.starts_with ~prefix:"✨" t
+  || (String.length t >= 2 && (t.[0] = 'v' || t.[0] = 'V') && t.[1] >= '0' && t.[1] <= '9')
 
 let pill a v i =
   let r = get a v i Styles.Border_radius_top_left in
@@ -63,27 +110,38 @@ let hero_check a =
         else climb up
       in
       let top = if Dom.parent a.d h1 < 0 then h1 else climb (Dom.parent a.d h1) in
+      let visible n = a.shown.(n) && Styles.rendered a.c phone n && not (Dom.foreign a.d n) in
+      (* What might be a badge: short text before the headline, not the h1's own wrappers (their
+         text holds the headline). Its words are judged at once. *)
+      let candidate n =
+        visible n && n < h1
+        && Dom.last a.d n < h1
+        && (not (Text.one_of (Dom.name a.d n) [ "a"; "img"; "svg" ]))
+        &&
+        let t = text a n in
+        t <> "" && words t <= 7 && List.length (kids a n) <= 3
+      in
+      let candidates = List.filter candidate (List.init (max 0 (h1 - top)) (fun k -> top + k)) in
+      let judged = judge a (List.map (text a) candidates) in
+      let worded = Hashtbl.create 4 in
+      List.iteri
+        (fun k n -> if List.mem badge_opening judged.(k) then Hashtbl.replace worded n ())
+        candidates;
+      let badge_text n = badge_mark (text a n) || Hashtbl.mem worded n in
       let badge = ref None and actions = ref 0 in
       for n = top to Dom.last a.d top do
-        if a.shown.(n) && Styles.rendered a.c phone n && not (Dom.foreign a.d n) then
+        if visible n then
           if n < h1 then
-            (* Not the h1's own wrappers: their text holds the headline. *)
-            begin if
-              !badge = None
-              && Dom.last a.d n < h1
-              && not (Text.one_of (Dom.name a.d n) [ "a"; "img"; "svg" ])
-            then
-              let t = text a n in
-              if t <> "" && words t <= 7 && List.length (kids a n) <= 3 then
-                let pill = pill a phone n and framed = framed a phone n in
-                let named =
-                  List.exists
-                    (fun c ->
-                      List.exists (fun k -> Text.contains c k) [ "badge"; "pill"; "chip"; "tag" ])
-                    (classes a n)
-                in
-                if (pill && framed) || (badge_text t && (pill || framed || named)) then
-                  badge := Some n
+            begin if !badge = None && candidate n then
+              let pill = pill a phone n and framed = framed a phone n in
+              let named =
+                List.exists
+                  (fun c ->
+                    List.exists (fun k -> Text.contains c k) [ "badge"; "pill"; "chip"; "tag" ])
+                  (classes a n)
+              in
+              if (pill && framed) || (badge_text n && (pill || framed || named)) then
+                badge := Some n
             end
           else if n > Dom.last a.d h1 && (Dom.is a.d n t_a || Dom.is a.d n t_button) then
             incr actions
@@ -309,55 +367,8 @@ let motion_check a =
   | first :: _ -> add a ~el:first motion "reveal hook"
   | [] -> ()
 
-(* ── Proof furniture ── *)
-
-let proof_nouns =
-  [ "teams"; "companies"; "users"; "founders"; "creators"; "businesses"; "customers"; "developers" ]
-
-let proof_claim t =
-  let t = lower t in
-  List.exists (Utf8.has_word t)
-    [
-      "trusted by";
-      "loved by";
-      "used by";
-      "chosen by";
-      "as seen on";
-      "as seen in";
-      "as featured on";
-      "as featured in";
-    ]
-  ||
-  let n = String.length t in
-  let rec from k =
-    match Text.find ~from:k t "join" with
-    | None -> false
-    | Some j when j > 0 && Utf8.word_at t (Utf8.prev t j) -> from (j + 1)
-    | Some j ->
-        let k = ref (j + 4) in
-        if Text.at t !k "ed" then k := !k + 2;
-        if !k < n && t.[!k] = ' ' then begin
-          incr k;
-          if Text.at t !k "over " then k := !k + 5
-          else if Text.at t !k "more than " then k := !k + 10;
-          let s = !k in
-          while !k < n && ((t.[!k] >= '0' && t.[!k] <= '9') || t.[!k] = ',' || t.[!k] = '.') do
-            incr k
-          done;
-          let digits = String.exists (fun c -> c >= '0' && c <= '9') (String.sub t s (!k - s)) in
-          List.iter (fun c -> if !k < n && t.[!k] = c then incr k) [ ' '; 'k'; '+'; ' ' ];
-          digits
-          && List.exists
-               (fun w -> Text.at t !k w && not (Utf8.word_at t (!k + String.length w)))
-               proof_nouns
-          || from (j + 1)
-        end
-        else from (j + 1)
-  in
-  from 0
-
 let proof_check a =
-  let urls = Hashtbl.create 16 in
+  let urls = Hashtbl.create 16 and candidates = ref [] in
   for i = 0 to a.n - 1 do
     if not (Dom.in_template a.d i) then begin
       (* Stand-in images: placeholder services and stock hosts, in markup or a CSS background. *)
@@ -405,61 +416,44 @@ let proof_check a =
       then begin
         let t = text a i in
         if String.length t <= 160 then begin
-          if words t <= 14 && proof_claim t && once a "proof" then
-            add a ~el:i ~strong:true proof proof_furniture
-              ~message:
-                (Printf.sprintf "Generic proof claim %s: stock 'trusted by' furniture." (quote a i))
-              ~fix:"Show verifiable proof beside the claim it supports, or remove it.";
-          if
-            Text.one_of (lower t) [ "most popular"; "best value"; "recommended"; "popular" ]
-            && once a "popular"
-          then add a ~el:i proof "'most popular' badge"
+          candidates := (i, t) :: !candidates
         end
       end
     end
-  done
+  done;
+  (* Short texts that might claim proof or be a "most popular" badge, judged at once in the page's
+     language; the first of each says. *)
+  let candidates = Array.of_list (List.rev !candidates) in
+  let judged = judge a (Array.to_list (Array.map snd candidates)) in
+  Array.iteri
+    (fun k (i, t) ->
+      if words t <= 14 && List.mem proof_claim judged.(k) && once a "proof" then
+        add a ~el:i ~strong:true proof proof_furniture
+          ~message:
+            (Printf.sprintf "Generic proof claim %s: stock 'trusted by' furniture." (quote a i))
+          ~fix:"Show verifiable proof beside the claim it supports, or remove it.";
+      if List.mem popular_label judged.(k) && once a "popular" then
+        add a ~el:i proof "'most popular' badge")
+    candidates
 
 (* ── Stock sections ── *)
 
-let steps =
-  List.concat_map
-    (fun n -> List.map (fun m -> Printf.sprintf "in %s %ssteps" n m) [ ""; "easy "; "simple " ])
-    [ "three"; "3"; "four"; "4" ]
-
-let testimonial_phrases =
-  List.concat_map
-    (fun who ->
-      List.concat_map
-        (fun verb -> [ "what " ^ who ^ " " ^ verb; "what our " ^ who ^ " " ^ verb ])
-        [ "say"; "think" ])
-    [ "customers"; "clients"; "people"; "users" ]
-
 let sections_check a =
-  let found = Hashtbl.create 8 and details = ref 0 in
+  let found = Hashtbl.create 8 and details = ref 0 and headings = ref [] in
   let mark k = Hashtbl.replace found k () in
   for i = 0 to a.n - 1 do
     if a.shown.(i) then begin
       if Dom.is a.d i t_details then incr details;
-      if heading a i then begin
-        let t = lower (text a i) in
-        let has = Text.contains t in
-        if has "how it works" || has "so funktioniert" || List.exists has steps then
-          mark "how it works"
-        else if
-          has "testimonial" || has "kundenstimmen" || has "loved by"
-          || List.exists has testimonial_phrases
-        then mark "testimonials"
-        else if
-          List.exists
-            (fun p -> String.starts_with ~prefix:p t)
-            [ "pricing"; "plans"; "choose your plan"; "preise" ]
-        then mark "pricing tiers"
-        else if Utf8.has_word t "faq" || has "frequently asked" || has "häufige fragen" then
-          mark "FAQ"
-        else if proof_claim t then mark "logo strip"
-      end
+      if heading a i then headings := text a i :: !headings
     end
   done;
+  (* A heading is the first kind it names, or a proof claim (a logo strip's heading). *)
+  Array.iter
+    (fun ks ->
+      match List.filter (fun k -> k <> proof_claim) ks with
+      | k :: _ -> mark (snd (List.nth heading_kinds (k - 1)))
+      | [] -> if ks <> [] then mark "logo strip")
+    (judge a (List.rev !headings));
   if !details >= 4 then mark "FAQ";
   List.iter
     (fun s ->

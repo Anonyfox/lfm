@@ -1,0 +1,415 @@
+# Language pack: Spanish. en.txt says what each section holds.
+
+[reveal]
+no es [^.!?;:]{1,60}[.,;—–]\s*es
+  + No es un curso, es un método.
+  + No es una dieta. Es un hábito.
+  - No es fácil, pero vale la pena.
+no [^.!?;:]{1,60},\s*sino
+  + No trabajes más, sino mejor.
+  + No es un gasto, sino una inversión.
+  - No hoy, pero mañana.
+
+[reveal-except]
+no (?:solo|sólo|solamente|únicamente)
+  + No solo es rápido, sino también barato.
+  - No es rápido
+
+[negation]
+sin
+  + sin rodeos
+  - sincero
+ningún|ninguna
+  + ninguna sorpresa
+  - ninguno de ellos
+nada de
+  + nada de jerga
+  - nada
+cero
+  + cero estrés
+  - cerro
+
+[superlative]
+impresionantes?
+  + Unas vistas impresionantes.
+  - El puerto de Kiel por la mañana.
+espectacular(?:es)?
+  + vistas espectaculares
+pintoresc[oa]s?
+  + un pueblo pintoresco
+  - una pintura
+idílic[oa]s?
+  + un entorno idílico
+inolvidables?
+  + una estancia inolvidable
+  - olvidable
+mágic[oa]s?
+  + una noche mágica
+  - magia
+incomparables?
+  + un encanto incomparable
+  - comparable
+paradisíac[oa]s?
+  + una playa paradisíaca
+de ensueño
+  + un jardín de ensueño
+  - un sueño
+que (?:te )?quita(?:n)? el aliento
+  + unas vistas que quitan el aliento
+  - quita el polvo
+únic[oa]s? en su (?:tipo|género|clase)
+  + una pieza única en su género
+  - única
+
+[hype]
+de clase mundial
+  + Un servicio de clase mundial.
+  - Servicio de 9 a 17 h.
+líder (?:del|en el) (?:mercado|sector)
+  + líder del mercado
+  - líder del grupo
+revolucionari[oa]s?
+  + un método revolucionario
+  - revolución
+inigualables?
+  + una calidad inigualable
+imbatibles?
+  + precios imbatibles
+sin (?:igual|parangón|rival)
+  + una precisión sin igual
+  - sin iglesia
+de vanguardia
+  + tecnología de vanguardia
+número (?:1|uno)
+  + el número 1 en España
+  - número 12
+de última generación
+  + tecnología de última generación
+  - generación
+
+[food]
+culinari[oa]s?
+  + Delicias culinarias.
+  - Patatas con requesón.
+gastronómic[oa]s?
+  + una experiencia gastronómica
+  - gastrónomo
+delicias?
+  + una delicia
+  - delicado
+manjar(?:es)?
+  + un manjar
+explosión de sabor(?:es)?
+  + una explosión de sabores
+  - una explosión en el puerto
+un festín para (?:los sentidos|el paladar)
+  + un festín para los sentidos
+para chuparse los dedos
+  + para chuparse los dedos
+deleite para el paladar
+  + un deleite para el paladar
+
+[benefit]
+(?:haciendo|garantizando|asegurando|permitiendo|creando|ofreciendo)\b[^.!?]{3,80}
+  + haciendo que el trabajo sea más sencillo
+  + garantizando resultados duraderos
+  - hace el trabajo
+lo que (?:hace|permite|garantiza|asegura)\b[^.!?]{3,80}
+  + lo que hace el trabajo más sencillo
+  - lo que queda
+
+[adjective]
+os[oa]s?
+  + generoso
+  - oso
+ic[oa]s?
+  + práctico
+  + económico
+  - ico
+ables?
+  + fiable
+  - tablet
+ibles?
+  + flexible
+iv[oa]s?
+  + intuitivo
+  - ivo
+al(?:es)?
+  + óptimo y natural
+  - ales
+
+[conjunction]
+y
+  + sal y pimienta
+  - yeso
+e
+  + padres e hijos
+  - en
+o
+  + té o café
+  - oro
+u
+  + siete u ocho
+  - uno
+
+[subordinator]
+que
+  + que está junto al puerto
+  - queso
+quien(?:es)?
+  + quien vive cerca
+donde
+  + donde esperan los clientes
+cuando
+  + cuando sube la marea
+porque
+  + porque sigue abierta
+  - porqué
+aunque
+  + aunque llueva
+mientras
+  + mientras la ciudad duerme
+(?:el|la|lo|los|las) cual(?:es)?
+  + la cual abrió en 1990
+  - cual
+
+[population]
+empresas
+  + empresas
+  - empresarial
+clientes
+  + clientes
+  - clientela
+equipos
+  + equipos
+encuestados
+  + encuestados
+usuarios
+  + usuarios
+consumidores
+  + consumidores
+profesionales
+  + profesionales
+compañías
+  + compañías
+españoles
+  + españoles
+personas
+  + personas
+
+[percent]
+[0-9]+(?:[.,][0-9]+)?\s*(?:%|por ciento) de (?:las|los|todas las|todos los)
+  + 80 % de las
+  + 75 por ciento de todos los
+  - 80 % de descuento
+
+[sources]
+fuentes?
+  + Fuente: INE, 2024.
+  - fuentecilla
+según
+  + según el INE
+de acuerdo con
+  + de acuerdo con la encuesta
+  - de acuerdo
+(?:estudio|encuesta|informe) (?:de|del)
+  + una encuesta de Ipsos
+  - el estudio muestra
+
+[actions]
+más información
+  + más información
+  - más información sobre precios
+(?:saber|leer|ver) más
+  + saber más
+  + leer más
+  + ver más
+más
+  + más
+haz clic aquí|haga clic aquí|pulsa aquí|clic aquí
+  + haz clic aquí
+aquí
+  + aquí
+  - aquí en el puerto
+enviar
+  + enviar
+  - enviar la solicitud
+empezar|comenzar
+  + empezar
+empieza (?:ya|ahora)
+  + empieza ya
+descubr(?:ir|e) más
+  + descubre más
+detalles
+  + detalles
+continuar
+  + continuar
+  - continuar al pago
+
+[sections/how-it-works]
+cómo funciona
+  + Cómo funciona
+  - Cómo funcionaba en 1990
+así funciona
+  + Así funciona
+en (?:tres|3|cuatro|4|cinco|5) (?:sencillos |simples |fáciles )?pasos
+  + En tres sencillos pasos
+  + En 3 pasos
+  - En tres días
+
+[sections/testimonials]
+testimonios?
+  + Testimonios
+  - testigo
+opiniones de (?:nuestros )?clientes
+  + Opiniones de clientes
+lo que dicen (?:nuestros )?(?:clientes|usuarios)
+  + Lo que dicen nuestros clientes
+  - Lo que compran nuestros clientes
+qué dicen (?:nuestros )?(?:clientes|usuarios)
+  + Qué dicen nuestros clientes
+
+[sections/pricing]
+^(?:precios|planes|tarifas|nuestros planes|elige tu plan|elija su plan)
+  + Precios
+  + Elige tu plan
+  - Nuestros precios explicados
+  - Planeta
+
+[sections/faq]
+faq
+  + FAQ
+  - faqir
+preguntas frecuentes
+  + Preguntas frecuentes
+  - Preguntas sobre el viaje
+
+[proof]
+con la confianza de
+  + Con la confianza de 500 equipos
+  - confianza
+confían en nosotros
+  + Confían en nosotros
+  - confían en el puerto
+como se (?:vio|ha visto) en
+  + Como se vio en El País
+  - vino en
+visto en
+  + Visto en televisión
+  - visto
+únete a (?:más de )?{who}
+  + Únete a más de 10.000 empresas
+  - Únete a nosotros el viernes
+(?:más de )?{who} confían en
+  + Más de 2.000 clientes confían en nosotros
+  - 2.000 pasos al día
+elegido por
+  + Elegido por los desarrolladores
+
+[proof-nouns]
+equipos
+  + equipos
+  - equipaje
+empresas
+  + empresas
+clientes
+  + clientes
+usuarios
+  + usuarios
+fundadores
+  + fundadores
+creadores
+  + creadores
+desarrolladores
+  + desarrolladores
+marcas
+  + marcas
+profesionales
+  + profesionales
+personas
+  + personas
+
+[badge]
+nuevo|nueva|novedad
+  + Nuevo: versión 2
+  + Novedad
+  - Nuevamente
+presentamos
+  + Presentamos la app
+  - Presentación
+(?:ya|ahora) (?:disponible|con)
+  + Ya disponible
+  + Ahora con modo oscuro
+  - Ahora reserva
+beta
+  + Beta
+  - Betamax
+lanzamiento
+  + Lanzamiento: la app
+  - Lanzar
+
+[popular]
+(?:el |la )?más popular
+  + Más popular
+  - Más popular en Kiel desde 1990
+popular
+  + Popular
+recomendad[oa]|nuestra recomendación
+  + Recomendado
+  - Recomendado por nuestra médica
+mejor (?:valor|precio|opción)
+  + Mejor valor
+(?:el |la )?más vendid[oa]
+  + Más vendido
+
+[hedges]
+no constituye asesoramiento
+  + Esta guía no constituye asesoramiento legal.
+  - El asesoramiento legal es gratuito aquí.
+no constituye un consejo
+  + no constituye un consejo
+no es asesoramiento
+  + no es asesoramiento
+no sustituye el consejo
+  + no sustituye el consejo médico
+no sustituye la consulta
+  + no sustituye la consulta
+no reemplaza el consejo
+  + no reemplaza el consejo
+con fines informativos
+  + con fines informativos
+  - con fines benéficos
+con fines educativos
+  + con fines educativos
+a título informativo
+  + a título informativo
+consulte a un profesional
+  + Consulte a un profesional antes de firmar.
+consulta a un profesional
+  + consulta a un profesional
+consulte con un profesional
+  + consulte con un profesional
+consulta con un profesional
+  + consulta con un profesional
+consulte a su médico
+  + consulte a su médico
+bajo su propio riesgo
+  + bajo su propio riesgo
+bajo tu propio riesgo
+  + bajo tu propio riesgo
+no se hace responsable
+  + El autor no se hace responsable.
+no se responsabiliza
+  + no se responsabiliza
+cualquier parecido con la realidad
+  + Cualquier parecido con la realidad es coincidencia.
+cualquier parecido con personas
+  + cualquier parecido con personas reales
+cualquier semejanza con la realidad
+  + cualquier semejanza con la realidad
+cualquier semejanza con personas
+  + cualquier semejanza con personas reales
+no pretende ser exhaustiv\p{L}*
+  + La lista no pretende ser exhaustiva.
+no es exhaustiv\p{L}*
+  + La lista no es exhaustiva.

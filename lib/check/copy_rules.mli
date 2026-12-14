@@ -49,4 +49,9 @@ val placeholder_fix : string
 val page_language : Ctx.t -> string
 (** The page's [lang], or [""]. *)
 
+val language : string Ctx.Fact.t
+(** The language the copy rules read the page in ({!Copy_engine.language}): its [lang], else the
+    language its copy is written in; it chooses the language pack of copy.actions and the design
+    rules' proof claims and stock headings. *)
+
 val checks : Check.t list

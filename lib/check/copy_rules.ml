@@ -12,7 +12,7 @@ let engine_rules =
       let help =
         Printf.sprintf "%s when %scopy shows this: %s. %s"
           (if r.error then "Errors" else "Warns")
-          (match r.language with En -> "English " | De -> "German " | Any -> "")
+          (match r.kind with Dash -> "German " | _ -> "")
           r.reason r.fix
       in
       let summary = r.reason ^ "." in
@@ -582,38 +582,23 @@ let placeholder_check =
 
 (* ── copy.actions ── *)
 
+(* The page's language as the copy rules read it: its tag, else the language its copy is written in. *)
+let language =
+  Ctx.Fact.v "copy.language" (fun c ->
+      Copy_engine.language (page_language c)
+        (String.concat " " (List.map (fun s -> s.text) (Ctx.Fact.get c page_segments))))
+
+(* A language's generic labels ([actions] of its pack, every pack's for a language without one),
+   folded once, as one pattern that matches a whole label. *)
 let generic =
-  [
-    "click here";
-    "here";
-    "learn more";
-    "read more";
-    "more";
-    "more…";
-    "submit";
-    "send";
-    "go";
-    "get started";
-    "start now";
-    "start here";
-    "details";
-    "more info";
-    "discover more";
-    "mehr";
-    "weiter";
-    "weiterlesen";
-    "mehr erfahren";
-    "hier";
-    "hier klicken";
-    "klicken sie hier";
-    "absenden";
-    "senden";
-    "jetzt starten";
-    "los geht's";
-    "loslegen";
-    "mehr entdecken";
-    "zum angebot";
-  ]
+  Lfm_lang.Once.table (fun key ->
+      let lang = if key = "" then "und" else key in
+      Some
+        (Lfm_lang.Fold.patterns
+           [ Lfm_lang.Pack.pattern "actions" (Lfm_lang.Pack.entries ~lang "actions") ]))
+
+let generic_labels lang =
+  Option.get (generic (if Lfm_lang.Pack.known lang then Lang_tag.primary lang else ""))
 
 (* A label without what may follow it: spaces, full stops, exclamation marks and arrows. *)
 let rec trim_label s =
@@ -631,14 +616,17 @@ let rec trim_label s =
         | Some suffix -> trim_label (String.sub s 0 (n - String.length suffix))
         | None -> s)
 
-let longest_generic = 3 * List.fold_left (fun m g -> max m (String.length g)) 0 generic
+(* No generic label is longer than this, normalised; a name longer than three times as much past its
+   trimmed end cannot be one either, since normalising shortens a character to no less than a third
+   of its bytes. *)
+let longest_generic = 40
 
 let actions_check =
   Check.elements "copy.actions"
     ~media:(Check.Screen "nothing on paper is interactive, focused or announced") [ actions ]
     ~tags:[ "a"; "button"; "input"; "summary" ] (fun c ->
       let d = Ctx.dom c in
-      let seen = Hashtbl.create 4 in
+      let names = ref [] in
       let visit i =
         let kind = String.lowercase_ascii (Option.value ~default:"" (Dom.attr d i "type")) in
         let applies =
@@ -658,22 +646,42 @@ let actions_check =
               String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "value")))
             else
               let raw = Text.squash (A11y.control_name c i) in
-              (* Normalising shortens a character to no less than a third of its bytes: a name
-                 longer than that past its trimmed end cannot be a generic label. *)
-              if String.length (trim_label raw) > longest_generic then raw
+              if String.length (trim_label raw) > 3 * longest_generic then raw
               else trim_label (Lfm_lang.Split.normalise raw)
           in
-          if List.mem name generic && not (Hashtbl.mem seen name) then begin
-            Hashtbl.replace seen name ();
-            Ctx.report c actions ~el:i
-              (Printf.sprintf "The action %s says nothing about what happens." (Text.quote name))
-              ~fix:
-                "Name the next step and its outcome: \"See your sun plan\", \"Buy the guide for 12 \
-                 €\", \"Send the request\"."
-          end
+          if name <> "" && String.length name <= longest_generic then names := (i, name) :: !names
         end
       in
-      { visit; finish = ignore })
+      (* Every name at once, in document order, through the language's one pattern. *)
+      let finish () =
+        let named = Array.of_list (List.rev !names) in
+        if named <> [||] then
+          match
+            Lfm_lang.Fold.scan
+              (generic_labels (Ctx.Fact.get c language))
+              (Array.to_list (Array.map snd named))
+          with
+          | Ok [| Ok per |] ->
+              let seen = Hashtbl.create 4 in
+              Array.iteri
+                (fun k (i, name) ->
+                  if per.(k) <> [] && not (Hashtbl.mem seen name) then begin
+                    Hashtbl.replace seen name ();
+                    Ctx.report c actions ~el:i
+                      (Printf.sprintf "The action %s says nothing about what happens."
+                         (Text.quote name))
+                      ~fix:
+                        "Name the next step and its outcome: \"See your sun plan\", \"Buy the \
+                         guide for 12 €\", \"Send the request\"."
+                  end)
+                named
+          | Error e | Ok [| Error e |] ->
+              Ctx.report c Base_rules.internal
+                ("copy.actions could not run: " ^ e)
+                ~fix:"Report this to lfm with the page."
+          | Ok _ -> ()
+      in
+      { visit; finish })
 
 let checks = [ engine_check; placeholder_check; actions_check ]
 
@@ -802,6 +810,22 @@ let%test "placeholders and generic actions" =
   && none
        (found
           {|<body><a href=/a>Learn more about the rota</a><button>Send the request</button></body>|})
+       "copy.actions"
+
+let%test "generic actions in the page's language, from its pack" =
+  has
+    (found {|<html lang="fr"><body><a href=/a>En savoir plus →</a></body></html>|})
+    "copy.actions" "\"en savoir plus\""
+  && has
+       (found
+          {|<html lang="pl"><body><form><input type=submit value="Wyślij"></form></body></html>|})
+       "copy.actions" "\"wyślij\""
+  && none
+       (found
+          {|<html lang="fr"><body><a href=/a>En savoir plus sur les tarifs</a><button>Envoyer la demande</button></body></html>|})
+       "copy.actions"
+  && none
+       (found {|<html lang="fr"><body><a href=/a>Mehr erfahren</a></body></html>|})
        "copy.actions"
 
 let%test "data-reason excuses copy, but never a leak; an image's content is no copy" =

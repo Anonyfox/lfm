@@ -1,0 +1,400 @@
+# Language pack: Dutch. en.txt says what each section holds. Adjectives take -e before a noun
+# (betrouwbare, krachtige), and an entry allows both forms.
+
+[reveal]
+(?:het|dit) is (?:geen|niet) [^.!?;:]{1,60}[.,;—–]\s*(?:het|dit) is
+  + Het is geen cursus, het is een methode.
+  + Dit is geen dieet. Dit is een gewoonte.
+  - Het is niet klaar, dus wacht even.
+(?:niet|geen) (?:een |de |het )?[^.!?;:]{1,40},\s*maar (?:een|de|het)
+  + Geen cursus, maar een methode.
+  + Niet harder werken, maar een slimmer plan.
+  - Niet vandaag, maar morgen.
+
+[reveal-except]
+niet (?:alleen|enkel|slechts|louter)
+  + Niet alleen snel, maar ook een koopje.
+  - Niet snel
+
+[negation]
+geen
+  + geen gedoe
+  - geenszins
+zonder
+  + zonder abonnement
+  - zonderling
+nul
+  + nul risico
+  - nulmeting
+
+[superlative]
+adembenemend(?:e)?
+  + Een adembenemend uitzicht.
+  - De haven van Kiel in de ochtend.
+schilderachtig(?:e)?
+  + een schilderachtig dorp
+  - een schilderij
+idyllisch(?:e)?
+  + een idyllische plek
+onvergetelijk(?:e)?
+  + een onvergetelijk verblijf
+  - vergeten
+magisch(?:e)?
+  + een magische avond
+  - magie
+spectaculair(?:e)?
+  + spectaculaire uitzichten
+sprookjesachtig(?:e)?
+  + een sprookjesachtige tuin
+  - sprookje
+betoverend(?:e)?
+  + een betoverende sfeer
+weergaloo?s|weergaloze
+  + een weergaloze sfeer
+uniek in z'n soort|uniek in zijn soort
+  + een stuk uniek in zijn soort
+  - uniek
+
+[hype]
+(?:van )?wereldklasse
+  + Service van wereldklasse.
+  - Service van 9 tot 17 uur.
+marktleider
+  + de marktleider in Nederland
+  - marktplaats
+toonaangevend(?:e)?
+  + een toonaangevende aanbieder
+revolutionair(?:e)?
+  + een revolutionaire methode
+  - revolutie
+ongeëvenaard(?:e)?
+  + ongeëvenaarde kwaliteit
+onverslaanbaar|onverslaanbare
+  + onverslaanbare prijzen
+baanbrekend(?:e)?
+  + een baanbrekende aanpak
+  - baan
+state of the art
+  + techniek die state of the art is
+nummer (?:1|één|een)
+  + de nummer 1 van Nederland
+  - nummer 12
+
+[food]
+culinair(?:e)?
+  + Culinaire hoogstandjes.
+  - Aardappelen met kwark.
+gastronomisch(?:e)?
+  + een gastronomische ervaring
+  - gastronoom
+lekkernij(?:en)?
+  + een lekkernij
+  - lekker
+smaakexplosie
+  + een smaakexplosie
+  - smaak
+smaaksensatie
+  + een smaaksensatie
+een feest voor (?:de smaakpapillen|het oog|de zintuigen)
+  + een feest voor de smaakpapillen
+verrukkelijk(?:e)?
+  + een verrukkelijke maaltijd
+veelzijdig(?:e)?
+  + een veelzijdige keuken
+
+[benefit]
+(?:wat|waardoor|hetgeen)\b[^.!?]{3,70}\b(?:maakt|wordt|garandeert|oplevert|mogelijk maakt)
+  + wat het werk een stuk eenvoudiger maakt
+  + waardoor alles moeiteloos wordt
+  - wat hij zegt
+
+[adjective]
+ig(?:e)?
+  + krachtig
+  + krachtige
+  - igloo
+lijk(?:e)?
+  + handig en gebruikelijk
+  - lijkt
+baar|bare
+  + betrouwbaar
+  - baard
+zaam|zame
+  + duurzaam
+  - zaak
+loos|loze
+  + moeiteloos
+  - lood
+vol(?:le)?
+  + krachtvol
+  - volk
+isch(?:e)?
+  + praktisch
+  - ischias
+
+[conjunction]
+en
+  + zout en peper
+  - enkel
+of
+  + thee of koffie
+  - offer
+
+[subordinator]
+die
+  + die aan de haven staat
+  - dief
+dat
+  + dat al jaren open is
+  - datum
+wat
+  + wat iedereen merkt
+waar
+  + waar de gasten wachten
+  - waarde
+wanneer
+  + wanneer het regent
+omdat
+  + omdat het open blijft
+terwijl
+  + terwijl de stad slaapt
+hoewel
+  + hoewel het regent
+waardoor
+  + waardoor het sneller gaat
+welke
+  + welke al lang bestaat
+
+[population]
+bedrijven
+  + bedrijven
+  - bedrijvig
+klanten
+  + klanten
+  - klantenservice
+ondernemers
+  + ondernemers
+teams
+  + teams
+respondenten
+  + respondenten
+consumenten
+  + consumenten
+gebruikers
+  + gebruikers
+nederlanders|belgen|vlamingen
+  + Nederlanders
+mensen
+  + mensen
+marketeers
+  + marketeers
+
+[percent]
+[0-9]+(?:[.,][0-9]+)?\s*(?:%|procent) van (?:de|alle|onze)
+  + 80% van de
+  + 75 procent van alle
+  - 80% korting
+
+[sources]
+bron(?:nen)?
+  + Bron: CBS, 2024.
+  - bronst
+volgens
+  + volgens het CBS
+  - volgende
+(?:onderzoek|enquête|rapport|studie|peiling) (?:van|door)
+  + een onderzoek van Ipsos
+  - het onderzoek toont
+
+[actions]
+meer
+  + meer
+  - meer foto's
+(?:lees|meer) (?:meer|lezen)
+  + lees meer
+  + meer lezen
+meer (?:informatie|info)
+  + meer informatie
+  - meer informatie over de prijzen
+ontdek meer
+  + ontdek meer
+klik hier
+  + klik hier
+hier
+  + hier
+  - hierover
+verzenden|versturen|verstuur
+  + verzenden
+  + verstuur
+  - aanvraag versturen
+aan de slag
+  + aan de slag
+(?:begin|start) nu
+  + begin nu
+details
+  + details
+(?:ga )?verder
+  + verder
+  + ga verder
+  - verder naar betalen
+
+[sections/how-it-works]
+zo werkt het
+  + Zo werkt het
+  - Zo werkte het vroeger
+hoe (?:het werkt|werkt het)
+  + Hoe werkt het?
+  + Hoe het werkt
+in (?:drie|3|vier|4|vijf|5) (?:eenvoudige |simpele |makkelijke )?stappen
+  + In drie eenvoudige stappen
+  - In drie dagen
+
+[sections/testimonials]
+klantervaringen|ervaringen van (?:onze )?(?:klanten|gebruikers)
+  + Klantervaringen
+  + Ervaringen van onze klanten
+  - ervaringsdeskundige
+wat (?:onze )?klanten (?:zeggen|vinden)
+  + Wat onze klanten zeggen
+  - Wat klanten kopen
+getuigenissen
+  + Getuigenissen
+reviews van (?:onze )?klanten
+  + Reviews van klanten
+
+[sections/pricing]
+^(?:prijzen|tarieven|abonnementen|pakketten|kies je (?:abonnement|pakket)|kies uw (?:abonnement|pakket))
+  + Prijzen
+  + Kies je pakket
+  - Onze prijzen uitgelegd
+  - Prijswinnaar
+
+[sections/faq]
+faq
+  + FAQ
+  - faqir
+veel ?gestelde vragen
+  + Veelgestelde vragen
+  + Veel gestelde vragen
+vragen (?:en|&) antwoorden
+  + Vragen en antwoorden
+  - Vragen over de reis
+
+[proof]
+vertrouwd door
+  + Vertrouwd door 500 teams
+  - vertrouwd
+bekend van
+  + Bekend van tv
+  - bekend
+gekozen door
+  + Gekozen door ontwikkelaars
+sluit je aan bij (?:meer dan |ruim )?{who}
+  + Sluit je aan bij ruim 10.000 bedrijven
+  - Sluit je aan bij de wandeling
+(?:meer dan |ruim )?{who} (?:gingen je voor|vertrouwen op|gebruiken)
+  + Meer dan 2.000 klanten gingen je voor
+  - 2.000 stappen per dag
+
+[proof-nouns]
+teams
+  + teams
+  - teamgeest
+bedrijven
+  + bedrijven
+klanten
+  + klanten
+gebruikers
+  + gebruikers
+oprichters
+  + oprichters
+ondernemers
+  + ondernemers
+makers
+  + makers
+ontwikkelaars
+  + ontwikkelaars
+merken
+  + merken
+professionals
+  + professionals
+mensen
+  + mensen
+
+[badge]
+nieuw
+  + Nieuw: versie 2
+  - Nieuwsbrief
+nu (?:beschikbaar|live|met)
+  + Nu beschikbaar
+  + Nu met donkere modus
+  - Nu boeken
+maak kennis met
+  + Maak kennis met de app
+  - Kennismaking
+b[eè]ta
+  + Bèta
+  - Betamax
+net gelanceerd|eindelijk daar
+  + Net gelanceerd
+  - Gelanceerd in 1990
+
+[popular]
+(?:meest )?populair|populairste|meest gekozen
+  + Meest populair
+  + Populairste
+  - Populair in Kiel sinds 1990
+aanbevolen|onze aanrader|aanrader
+  + Aanbevolen
+  + Onze aanrader
+  - Aanbevolen door onze arts
+beste (?:keuze|deal|prijs-kwaliteitverhouding)
+  + Beste keuze
+bestseller
+  + Bestseller
+
+[hedges]
+geen juridisch advies
+  + Dit is geen juridisch advies.
+  - Wij geven juridisch advies.
+geen financieel advies
+  + geen financieel advies
+geen medisch advies
+  + geen medisch advies
+geen professioneel advies
+  + geen professioneel advies
+vervangt geen professioneel
+  + vervangt geen professioneel advies
+vervangt geen advies
+  + vervangt geen advies
+vervangt niet het advies
+  + vervangt niet het advies van een arts
+uitsluitend ter informatie
+  + uitsluitend ter informatie
+louter informatief
+  + louter informatief
+ter algemene informatie
+  + ter algemene informatie
+raadpleeg een professional
+  + Raadpleeg een professional.
+raadpleeg een deskundige
+  + raadpleeg een deskundige
+raadpleeg een arts
+  + raadpleeg een arts
+raadpleeg je arts
+  + Raadpleeg je arts.
+op eigen risico
+  + Gebruik op eigen risico.
+  - op eigen tempo
+aanvaardt geen aansprakelijkheid
+  + De auteur aanvaardt geen aansprakelijkheid.
+aanvaarden geen aansprakelijkheid
+  + Wij aanvaarden geen aansprakelijkheid.
+elke gelijkenis met bestaande
+  + Elke gelijkenis met bestaande personen berust op toeval.
+iedere gelijkenis met bestaande
+  + iedere gelijkenis met bestaande personen
+geen aanspraak op volledigheid
+  + Deze lijst maakt geen aanspraak op volledigheid.
+niet uitputtend
+  + Deze lijst is niet uitputtend.

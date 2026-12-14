@@ -76,7 +76,7 @@ let () =
     done;
     exit 0);
   if Array.length Sys.argv = 2 && Sys.argv.(1) = "patterns" then (
-    List.iter print_endline Lfm_check.Copy_engine.patterns;
+    List.iter print_endline (Lfm_check.Copy_engine.patterns ~lang:"en");
     exit 0);
   let page = [ ("en", text 700) ] and chapter = [ ("en", text 2400) ] in
   let cold = time (fun () -> Lfm_lang.Machine.analyze page) in

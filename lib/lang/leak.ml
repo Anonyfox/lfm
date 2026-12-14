@@ -33,10 +33,24 @@ let entries name =
           if l = "" || l.[0] = '#' then None else Some l)
         (String.split_on_char '\n' text)
 
+(* Hedges live in the language packs ([hedges]), plain words where a word may end in \p{L}*: here
+   that word is a prefix, as a * is in data/leak. *)
+let hedges () =
+  List.map
+    (fun h ->
+      String.split_on_char ' ' h
+      |> List.map (fun w ->
+          let p = {|\p{L}*|} in
+          if String.ends_with ~suffix:p w then
+            String.sub w 0 (String.length w - String.length p) ^ "*"
+          else w)
+      |> String.concat " ")
+    (Pack.entries ~lang:"" "hedges")
+
 let phrases () =
   [
     (T_ai, entries "ai");
-    (T_hedge, entries "hedge");
+    (T_hedge, hedges ());
     (T_self, entries "self");
     (T_self_hedge, entries "self_hedge");
     (T_invented, entries "invented");
@@ -381,6 +395,27 @@ let%test "an acronym stands between dashes and quotes too; a stand-in is a whole
   && kinds "Sign here: [your name]." = [ Draft ]
   && kinds "The MAIL arrived at the AIRPORT." = []
   && kinds "See [additional notes] below." = []
+
+let%test
+    "every language pack's hedge is plain words, and is told by its examples and not by the text \
+     it must not match" =
+  let plain h =
+    String.for_all
+      (fun c -> (c >= 'a' && c <= 'z') || c = ' ' || c = '\'' || c = '-' || Char.code c >= 0x80)
+      (Text.replace_all h ~sub:{|\p{L}*|} ~by:"")
+  in
+  List.for_all
+    (fun lang ->
+      List.for_all
+        (fun (e : Pack.example) ->
+          let told s = List.mem Hedge (kinds ~lang s) in
+          let ok =
+            plain e.entry && List.for_all told e.matches && not (List.exists told e.misses)
+          in
+          if not ok then Printf.eprintf "leak: pack %s hedge %S off its examples\n" lang e.entry;
+          ok)
+        (Pack.examples lang "hedges"))
+    Pack.languages
 
 let%test "every * pattern keeps three letters before the *" =
   List.for_all

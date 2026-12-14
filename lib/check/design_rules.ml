@@ -290,6 +290,55 @@ let%test "proof furniture, stock hosts, sections and the kit" =
        "design.kit" "4 theme tokens"
   && quiet "<style>:root{--ink:#123;--paper:#fff;--accent:#c40}</style><p>x" "design.kit"
 
+let%test "proof claims and stock headings in the page's language, from its pack" =
+  says "<html lang=fr><body><p>Ils nous font confiance</p></body></html>" "design.proof"
+    "Generic proof claim"
+  && says "<html lang=pl><body><p>Zaufało nam już ponad 10 000 firm</p></body></html>"
+       "design.proof" "Generic proof claim"
+  && quiet
+       "<html lang=fr><body><p>La boulangerie Jung de Kassel l'utilise chaque \
+        matin.</p></body></html>"
+       "design.proof"
+  && quiet "<html lang=en><body><p>Ils nous font confiance</p></body></html>" "design.proof"
+  && says
+       "<html lang=fr><body><h2>Comment ça marche ?</h2><h2>Témoignages</h2><h2>Nos \
+        tarifs</h2><h2>Questions fréquentes</h2></body></html>"
+       "design.sections" "FAQ, how it works, pricing tiers, testimonials"
+  && says
+       "<html lang=pl><body><h2>Jak to działa?</h2><h2>Opinie \
+        klientów</h2><h2>Cennik</h2><h2>Zaufali nam</h2></body></html>"
+       "design.sections" "how it works, logo strip, pricing tiers, testimonials"
+  && quiet
+       "<html lang=fr><body><h2>Comment ça marche \
+        ?</h2><h2>Tarifs</h2><h2>L'atelier</h2></body></html>"
+       "design.sections"
+
+let%test "hero and 'most popular' badges in the page's language, from its pack" =
+  says
+    "<html lang=de><body><section><span class=badge>Neu: Version 2</span><h1>Brot \
+     backen</h1></section></body></html>"
+    "design.hero" "Pill badge"
+  && quiet
+       "<html lang=de><body><section><span class=badge>Kiel, seit 1990</span><h1>Brot \
+        backen</h1></section></body></html>"
+       "design.hero"
+  && says
+       "<html lang=fr><body><section><span class=badge>Nouveauté</span><h1>Le \
+        pain</h1></section></body></html>"
+       "design.hero" "Pill badge"
+  &&
+  (* A weak signal: it shows where weak signals add up. *)
+  let page badge =
+    "<html lang=es><body><style>h1{text-align:center} .c{border-radius:12px;background:#f4f4f4} \
+     .p{border-radius:999px}</style><section><h1>Pan</h1></section><div><div \
+     class=c><h3>A</h3></div><div class=c><h3>B</h3></div><div class=c><h3>C</h3></div></div><a \
+     href=/a>A →</a><a href=/b>B →</a><a href=/c>C</a><a href=/d>D</a><a href=/e>E</a><a \
+     href=/f>F</a><p data-aos>x</p><h2>Precios</h2><h2>Cómo funciona</h2><p>" ^ badge
+    ^ "</p></body></html>"
+  in
+  says (page "Más popular") "design.defaults" "'most popular' badge"
+  && not (says (page "Más popular en Kiel desde 1990") "design.defaults" "'most popular' badge")
+
 let%test "defaults: weak signals add up; reasons are counted; turned-off rules do not count" =
   let weak =
     "<style>h1{text-align:center} .c{border-radius:12px;background:#f4f4f4} \
