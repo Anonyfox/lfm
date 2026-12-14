@@ -288,7 +288,7 @@ refit, the severity sweep, Codex trials at each level, and the record below.
   24; half the pages run no moment at all; the first screen's media covers 22 to 75 % at the
   phone. By the contract as decided, horizon is rich in media and interaction and nearly still.
   The contract is kept as decided; whether horizon is the immersive reference (and the contract
-  gives way) or horizon is balanced is the owner's decision, put to him with these numbers.
+  gives way) or horizon is balanced is the owner's decision, put to the owner with these numbers.
 
 ### Exemptions and ground (2026-12-14)
 
