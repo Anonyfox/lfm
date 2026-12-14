@@ -182,3 +182,32 @@ Four parallel streams in their own worktrees, merged into `ocaml-rewrite` in thi
 4. Intensity (section 6).
 Then design.machine's features, training and rule on the corpus, design.cross-page, the copy.machine
 refit, the severity sweep, Codex trials at each level, and the record below.
+
+## 9. Built
+
+- **Language packs** (2026-12-14): `lib/lang/data/pack/<lang>.txt` for en, de, fr, es, it, pt, nl
+  and pl, read by `Lfm_lang.Pack`. Sections as in section 2, with five more: `[reveal-except]`
+  (the "not only … but also" frames that open like a reveal; a reveal starting where one starts is
+  not reported), `[subordinator]` (split from `[conjunction]`: "and" and "or" there, the clause
+  openers here), `[sources]` (what names a source, read by `Lfm_lang.Tells.sources`; the tells'
+  own `[sources]` lines are no longer read and go with the refit), `[badge]` (what a stock hero
+  badge opens with, for `design.hero`) and `[popular]` (the "most popular" label). `[proof]` writes a count and who
+  as `{who}`, a number and one of `[proof-nouns]`; `[sections/how-it-works]`, `/testimonials`,
+  `/pricing` and `/faq` hold the stock headings by kind. Every section of every language has text
+  it must and must not match, and one test runs all of them through the folded matcher.
+- The copy engine builds each rule's pattern from the page language's pack (every pack's for a
+  language without one), one automaton per language; `language : Any | En | De` is gone and
+  `copy.german-dash` keeps to German copy by its kind. Each pack-reading rule has examples beyond
+  English and German. `copy.tells`, `copy.filler` and `copy.vague-source` still read the tells, as
+  every language's union, until the refit.
+- `copy.actions`, `design.sections`, `design.proof` and `design.hero` read the pack of the page's
+  language (its `lang`, else the language its copy is written in), all of a page's candidates in
+  one scan.
+- The leak scan's hedges (`deliver.meta`, listings, books) are the packs' `[hedges]`;
+  `data/leak/hedge.txt` is gone. copy.machine's fillers are untouched.
+- Measured (`bench/copy_loop`, a 700-word page, against the engine before the packs): warm
+  0.22 to 0.37 ms in each language as before; an unknown language, which now reads all eight
+  packs, 0.24 → 0.33 ms. The first call of a process compiles the language's automaton: 1.7 ms for
+  English as before, 2.2 to 2.3 ms for German, French or Polish (1.8 to 2.0 before, with fewer
+  rules), 5.2 ms for an unknown language (1.8 before). The catalogue over a page
+  (`bench/engine_loop`) is unchanged within noise.
