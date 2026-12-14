@@ -14,8 +14,7 @@ type summary = {
   sized : int;  (** Images given their width and height ({!Build.result}). *)
   critical : int;  (** Pages given critical CSS ({!Build.result}). *)
   briefs : Brief.page list;  (** Each page's research, concept and phase (section 12). *)
-  pages_seen : Lfm_check.Site.page list;
-      (** Each page's Lighthouse scores (6.5). *)
+  pages_seen : Lfm_check.Site.page list;  (** Each page's Lighthouse scores (6.5). *)
   scored : Build.scored list;  (** Each page by its path, with its intensity and scores. *)
 }
 
