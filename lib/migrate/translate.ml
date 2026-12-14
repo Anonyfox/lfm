@@ -1691,3 +1691,54 @@ let%test "printables: the count of parts and the seller have counterparts; the p
   && o.html
      = {|<span class="part-count"></span> {{ printable.seller }} <span class="part-count"></span>|}
   && List.length (run ~printable:true "{{range .Parts}}{{.Name}}{{end}}{{.Promise}}").findings = 2
+
+let%test "an external url prints from the config; one on the site is its path" =
+  let o =
+    run
+      ~urls:[ ("shop", "https://shop.example/"); ("home", "/") ]
+      {|<a href="{{.urls.shop}}">a</a><a href="{{.urls.home}}">b</a>|}
+  in
+  o.html = {|<a href="{{ page.externalLinks.shop }}">a</a><a href="/">b</a>|}
+
+let%test "an if inside an attribute's value is an inline value; outside a tag it stays a block" =
+  let o =
+    run
+      ~data:(`Assoc [ ("on", `Bool true) ])
+      {|<a class="x {{if .data.on}}y{{else}}z{{end}}">{{if .data.on}}<b>k</b>{{end}}</a>|}
+  in
+  o.findings = []
+  && o.html = {|<a class="x {{ "y" if page.on else "z" }}">{% if page.on %}<b>k</b>{% endif %}</a>|}
+
+let%test "a range inside a tag is named; a loop's <option>s are closed as HTML closes them" =
+  let bad = run {|<i data-x="{{range .data.l}}{{.}}{{end}}"></i>|} in
+  let ok = run {|<select>{{range .data.l}}<option>{{.}}{{end}}</select>|} in
+  List.map (fun f -> f.message) bad.findings
+  = [ "A range inside data-x= of <i>: lfm's loops make elements, not parts of a tag." ]
+  && ok.html = {|<select>{% for item in page.l %}<option>{{ item }}</option>{% endfor %}</select>|}
+
+let%test "literal dicts and conditions fold; a missing key is Go's zero" =
+  let o =
+    run
+      ~partials:
+        [ ("head", {|{{if index . "month"}}M{{end}}<h1>{{.title}}</h1>{{if .c}}{{.c.we}}{{end}}|}) ]
+      ~inline:(fun _ -> true)
+      {|{{template "head" (dict "title" "T" "c" "")}}|}
+  in
+  o.findings = [] && o.html = "<h1>T</h1>"
+
+let%test "a field some loop items lack is asked for; a boolean prints as Go printed it" =
+  let o =
+    run
+      ~data:
+        (`Assoc
+           [
+             ( "l",
+               `List
+                 [ `Assoc [ ("a", `String "x"); ("b", `Bool true) ]; `Assoc [ ("b", `Bool false) ] ]
+             );
+           ])
+      {|{{range .data.l}}{{if .a}}{{.a}}{{end}}<i data-b="{{.b}}"></i>{{end}}|}
+  in
+  o.findings = []
+  && o.html
+     = {|{% for item in page.l %}{% if (item.a is defined) and item.a %}{{ item.a }}{% endif %}<i data-b="{{ "true" if item.b else "false" }}"></i>{% endfor %}|}

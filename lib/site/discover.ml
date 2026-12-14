@@ -98,7 +98,8 @@ let go_finding dir =
   finding Site_rules.config_retired (join dir "index.html.tmpl")
     "This is a Go lfm project (index.html.tmpl beside lfm.json, no page.html), which lfm does not \
      read."
-    "Run lfm migrate here to see the plan, then lfm migrate --write to translate it."
+    "Run lfm migrate here to see the plan, then lfm migrate --write to translate it; lfm skills \
+     migrate guides the whole move."
 
 (* The Go projects among the folders below [dir], two levels deep (pages/x/, pages/group/x/): what a
    folder of Go pages holds. Never deeper, so a stray run in a large folder stays quick. *)
@@ -278,7 +279,7 @@ let discover fs start =
                       (String.concat ", " named)
                       (if n > 3 then Printf.sprintf " and %d more" (n - 3) else ""))
                    "Run lfm migrate here to see the plan, then lfm migrate --write to translate \
-                    them into one site."
+                    them into one site; lfm skills migrate guides the whole move."
                else if shared then
                  finding Site_rules.structure (join start "_shared")
                    "_shared/ without lfm-root.json beside it."

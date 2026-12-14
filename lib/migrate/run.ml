@@ -430,3 +430,64 @@ let apply (p : Plan.t) =
               Error
                 (Printf.sprintf "%s: %s %s (git restores the project)" (Unix.error_message e) f a)
           | Sys_error e -> Error (e ^ " (git restores the project)"))
+
+(* ── Tests ── *)
+
+let%fixture go_page dir =
+  let put path text =
+    Fs.mkdir_p (Filename.dirname (dir / path));
+    Out_channel.with_open_bin (dir / path) (fun oc -> output_string oc text)
+  in
+  put "lfm.json"
+    {|{"title": "Bar", "description": "Getränke kalkulieren.", "url": "https://bar.example/", "language": "de", "data": {"lead": "Preise für deine Karte."}}|};
+  let body = {|<main><h1>Bar</h1><p>Preise für deine Karte.</p></main>|} in
+  put "index.html.tmpl"
+    {|<!doctype html><html lang="de"><head><meta charset="utf-8"><title>{{.title}}</title></head><body><main><h1>{{.title}}</h1><p>{{.data.lead}}</p></main></body></html>|};
+  put "output/index.html"
+    ("<!doctype html><html lang=\"de\"><head><meta \
+      charset=\"utf-8\"><title>Bar</title></head><body>" ^ body ^ "</body></html>");
+  put ".claude/skills/lfm-design/SKILL.md" "Go lfm's copy.";
+  put "notes.md" "The author's own notes.";
+  let git args =
+    ignore (Sys.command (Filename.quote_command "git" ([ "-C"; dir ] @ args) ^ " >/dev/null 2>&1"))
+  in
+  git [ "init"; "-q" ];
+  git [ "add"; "-A" ];
+  git [ "-c"; "user.email=t@t"; "-c"; "user.name=t"; "commit"; "-qm"; "go" ];
+  git
+
+let%test
+    "a Go page: planned in place, proven against its output, written on a clean tree only, nothing \
+     of Go lfm's left [budget 1500ms: a compile in memory and git]" =
+  Lfm_testkit.with_temp_dir "migrate" (fun dir ->
+      let git = go_page dir in
+      match Plan.make dir with
+      | Error _ -> false
+      | Ok p ->
+          let proof = prove p in
+          let planned =
+            Plan.errors p = 0
+            && proof.ran && proof.findings = [] && proof.compared = 1
+            && List.mem "index.html.tmpl" p.removes
+            && List.mem ".claude/skills/lfm-design" p.removes
+            && p.kept = [ "notes.md" ]
+          in
+          (* A change git could not undo stops the write. *)
+          Out_channel.with_open_bin (dir / "notes.md") (fun oc -> output_string oc "changed");
+          let refused =
+            match apply p with Error m -> Text.contains m "uncommitted" | Ok () -> false
+          in
+          git [ "checkout"; "--"; "notes.md" ];
+          planned && refused
+          && apply p = Ok ()
+          && Sys.file_exists (dir / "page.html")
+          && (not (Sys.file_exists (dir / "index.html.tmpl")))
+          && (not (Sys.file_exists (dir / ".claude")))
+          && Sys.file_exists (dir / "notes.md")
+          && not
+               (List.exists (fun e -> String.starts_with ~prefix:".lfm-migrate" e) (Fs.entries dir)))
+
+let%test "media compare by stem: lfm's size and hash suffixes, Go's widths" =
+  media_name "/_assets/hof-breit-768-768-972bda9776.webp" = "hof-breit.webp"
+  && media_name "assets/images/hof-breit-768.webp?v=2" = "hof-breit.webp"
+  && media_name "seite-01.webp" = "seite.webp"

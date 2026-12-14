@@ -360,6 +360,13 @@ let describe = function Foreign -> "not written by lfm" | _ -> "changed in this 
 (* Every skill into [dir] (a skills folder), each as <name>/SKILL.md. Copies the project changed, and
    SKILL.md files lfm did not write, are kept unless [force]. Untouched copies of skills this binary
    no longer has are removed. Other files in a skill folder are never touched. *)
+(* Skills for a one-time job are printed when it comes up, never installed: in a project they would
+   outlive it. *)
+let print_only = [ "migrate" ]
+
+let installed ~version =
+  List.filter (fun (s : skill) -> not (List.mem s.topic print_only)) (all ~version)
+
 let install ~version ~force dir =
   Result.bind (scan ~version dir) (fun existing ->
       try
@@ -380,9 +387,9 @@ let install ~version ~force dir =
               | Created | Updated | Replaced -> write file s.text
               | Unchanged | Kept | Removed -> ());
               { cname = s.name; cpath = file; action; reason })
-            (all ~version)
+            (installed ~version)
         in
-        let names = List.map (fun (s : skill) -> s.name) (all ~version) in
+        let names = List.map (fun (s : skill) -> s.name) (installed ~version) in
         let removed =
           List.filter_map
             (fun (c : copy) ->
@@ -780,7 +787,7 @@ let%fixture actions r =
 let%test "install updates untouched copies only, removes dropped ones, and keeps other files" =
   in_dir @@ fun d ->
   let dir = Filename.concat d agents_dir in
-  let names = List.map (fun (s : skill) -> s.name) (skills_of ()) in
+  let names = List.map (fun (s : skill) -> s.name) (installed ~version:v) in
   let first = actions (install ~version:"1.0.0" ~force:false dir) in
   let again = actions (install ~version:"1.0.0" ~force:false dir) in
   (* The project edits one copy, replaces another, adds a file, and an old lfm left a skill behind. *)
@@ -837,7 +844,7 @@ let%test "find walks up and counts a linked folder once" =
   ignore (install ~version:"1.0.0" ~force:false (Filename.concat d claude_dir));
   Unix.symlink (Filename.concat d ".claude") (Filename.concat d "a/.claude");
   let found = find ~version:v project in
-  List.length found = List.length (topics ())
+  List.length found = List.length (installed ~version:v)
   && List.for_all (fun (c : copy) -> c.state = Outdated && c.version = "1.0.0") found
 
 let%test
@@ -857,3 +864,7 @@ let%test
   default = [ agents_dir ] && running = [ claude_dir ] && claude_only = [ claude_dir ]
   && existing = [ agents_dir ]
   && pick ~agents:true ~claude:true () = [ agents_dir; claude_dir ]
+
+let%test "a one-time skill prints but is never installed" =
+  get ~version:v "migrate" <> None
+  && not (List.exists (fun (s : skill) -> s.topic = "migrate") (installed ~version:v))

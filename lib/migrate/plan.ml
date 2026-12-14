@@ -990,7 +990,9 @@ let make root =
             else if holds r then List.concat_map (fun e -> remains (r / e)) (Fs.entries (root / r))
             else [ r ]
           in
-          List.concat_map (fun e -> remains (rel_join p.dir e)) (Fs.entries (root / p.dir)))
+          List.concat_map
+            (fun e -> if e = ".git" then [] else remains (rel_join p.dir e))
+            (Fs.entries (root / p.dir)))
         page_outputs
     in
     let kept = List.filter (fun k -> not (List.exists (fun d -> k = d) prune)) kept @ left_behind in

@@ -27,6 +27,8 @@ stop: a page made without lfm is not this skill.
 
 - A folder with `lfm.json` is a page; a folder with `lfm-root.json` is a site of several pages. Work
   there.
+- A folder with `lfm.json` beside `index.html.tmpl` was made with the older Go lfm: move it first by
+  following `lfm skills migrate` (the `lfm-migrate` guide, printed rather than installed).
 - Otherwise create one in a new folder named after the offer: `lfm init <offer-name>` for one page,
   `lfm init <name> --site` for a site, then `cd` into it. Inside an unrelated repository, ask where it
   should live; without anyone to ask, use a new subfolder. Never initialize into a folder holding other
