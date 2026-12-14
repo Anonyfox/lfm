@@ -24,6 +24,13 @@ val with_io : (Lfm_net.Http.io -> 'a) -> 'a
 val text_target : string -> bool
 (** A [.txt] or [.md] file name. *)
 
-val run : ?par:Lfm_par.t -> ?origin:string -> ?source:string -> ?lang:string -> string -> summary
+val run :
+  ?par:Lfm_par.t ->
+  ?origin:string ->
+  ?source:string ->
+  ?lang:string ->
+  ?intensity:Lfm_base.Intensity.t ->
+  string ->
+  summary
 (** A [.txt] or [.md] file is read as prose and checked with the copy rules
     ({!Lfm_check.Text_check}), in the language [lang] when given. *)

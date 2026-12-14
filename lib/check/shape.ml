@@ -70,7 +70,8 @@ let media_box c v i =
     if Float.min r.w r.h >= 96. && Styles.get c v i Styles.Visibility = "visible" then Some r
     else None
 
-type skeleton = { columns : int; bleed : bool; overlap : bool }
+type place = No_media | Behind | Left | Right | Above | Below
+type skeleton = { columns : int; bleed : bool; overlap : bool; measure : int; media : place }
 
 type registers = {
   frame : rect;  (** The section's box at the desktop. *)
@@ -123,6 +124,24 @@ let animations c v i =
           match dur > 0. with true -> Some (n, total) | false -> None)
       | _ -> None)
     (List.mapi (fun k n -> (k, n)) (names (get Styles.Animation_name)))
+  @ List.concat_map
+      (fun p ->
+        if not (Styles.pseudo_rendered c v i p) then []
+        else
+          let get = Styles.pseudo_get c v i p in
+          let durations = Value.split (get Styles.Animation_duration) in
+          List.filter_map
+            (fun (k, n) ->
+              match Styles.animation c n with
+              | Some a when a.moves || a.starts_hidden ->
+                  let dur =
+                    Option.value ~default:0.
+                      (Option.bind (match durations with [] -> None | l -> Some (List.nth l (k mod List.length l))) ms)
+                  in
+                  if dur > 0. then Some (n, dur) else None
+              | _ -> None)
+            (List.mapi (fun k n -> (k, n)) (names (get Styles.Animation_name))))
+      [ Styles.Before; Styles.After ]
 
 let shapes = [ "path"; "circle"; "rect"; "line"; "polyline"; "polygon"; "ellipse" ]
 
@@ -191,7 +210,41 @@ let skeleton_of c v top frame =
         || pairs rest
   in
   let vw, _ = Styles.size v in
-  { columns; bleed = frame.w >= 0.98 *. float_of_int vw; overlap = pairs boxes }
+  let vw = float_of_int vw in
+  let content =
+    match boxes with [] -> 0. | b :: r -> (List.fold_left union b r).w
+  in
+  (* Where the section's largest media sits among its content boxes. *)
+  let kids = descend top 0 in
+  let media_of k =
+    let a = ref 0. in
+    for j = k to Dom.last d k do
+      match media_box c v j with Some r -> a := !a +. area r | None -> ()
+    done;
+    !a
+  in
+  let weighed = List.map (fun k -> (k, media_of k)) kids in
+  let media =
+    match List.sort (fun (_, a) (_, b) -> Float.compare b a) weighed with
+    | (_, 0.) :: _ | [] -> No_media
+    | (k, a) :: _ ->
+        let r = rect_of (Styles.box c v k) in
+        if area frame > 0. && a >= 0.6 *. area frame then Behind
+        else
+          let others = List.filter (fun (k', _) -> k' <> k) weighed in
+          let side = List.exists (fun (k', _) -> let o = rect_of (Styles.box c v k') in o.y < r.y +. r.h && r.y < o.y +. o.h) others in
+          if side then
+            if List.exists (fun (k', _) -> (rect_of (Styles.box c v k')).x > r.x) others then Left else Right
+          else if List.exists (fun (k', _) -> (rect_of (Styles.box c v k')).y > r.y) others then Above
+          else Below
+  in
+  {
+    columns;
+    bleed = frame.w >= 0.98 *. vw;
+    overlap = pairs boxes;
+    measure = (if content < 0.45 *. vw then 0 else if content < 0.75 *. vw then 1 else 2);
+    media;
+  }
 
 let measure c (secs : Sections.t) =
   let d = Ctx.dom c in

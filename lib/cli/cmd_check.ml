@@ -4,14 +4,27 @@ open Output
 let plural = Lfm_base.Human.plural
 
 (* lfm check <target>: any built page or site, paired with its source when it has one. *)
-let run ~json (p : Args.parsed) =
+let rec run ~json (p : Args.parsed) =
+  match Option.map Intensity.of_string (Args.value p Spec.intensity) with
+  | Some None ->
+      print_report ~json ~strict:false
+        (Report.make "check"
+           ~findings:
+             [
+               Rule.report Cli_rules.usage "--intensity is restrained, balanced or immersive."
+                 ~fix:"Write --intensity immersive to judge the pages as immersive pages.";
+             ]
+           ~next:"fix the command line and run it again")
+  | level -> checked ~json ?intensity:(Option.join level) p
+
+and checked ~json ?intensity (p : Args.parsed) =
   Lfm_par.run @@ fun par ->
   let t0 = Unix.gettimeofday () in
   let target = match p.positionals with [ t ] -> t | _ -> "." in
   let value = Args.value p in
   let s =
     Lfm_compile.Inspect.run ~par ?origin:(value Spec.origin) ?source:(value Spec.source)
-      ?lang:(value Spec.lang) target
+      ?lang:(value Spec.lang) ?intensity target
   in
   let r =
     Report.make "check" ~findings:s.findings

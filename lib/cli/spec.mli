@@ -73,6 +73,7 @@ val site : flag
 val origin : flag
 val source : flag
 val lang : flag
+val intensity : flag
 val port : flag
 val open_ : flag
 val agents : flag

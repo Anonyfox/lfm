@@ -61,6 +61,10 @@ let harness = flag ~value:"ID" "harness" "the harness that runs the hook: claude
 let stop = flag "stop" "the end of the agent's turn, not a tool"
 let source = flag ~value:"DIR" "source" "pair a URL with the site or page that built it"
 let lang = flag ~value:"TAG" "lang" "the language of a text file (BCP 47)"
+
+let intensity =
+  flag ~value:"LEVEL" "intensity"
+    "judge pages at restrained, balanced or immersive (default: their source's, else none)"
 let port = flag ~value:"N" "port" "port to listen on (default 8080; 0 picks a free one)"
 let open_ = flag "open" "open the preview in the default browser"
 let agents = flag "agents" "install into .agents/skills"
@@ -180,7 +184,7 @@ let commands =
       (Some Compile);
     cmd "check" ~summary:"Check any built page or site, however it was made"
       ~positionals:[ pos ~optional:false "target" "a URL, a folder or a file (.html, .txt, .md)" ]
-      ~flags:[ origin; source; lang; strict ]
+      ~flags:[ origin; source; lang; intensity; strict ]
       ~doc:"A path inside a site's output is paired with its source automatically." (Some Check);
     cmd "dev" ~summary:"Serve a live preview of every page, rebuilt on every save"
       ~positionals:[ pos "path" "the site or page to serve (default: here)" ]

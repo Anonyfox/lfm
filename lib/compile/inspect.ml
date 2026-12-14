@@ -298,7 +298,7 @@ let text_target t =
   let t = String.lowercase_ascii t in
   Filename.check_suffix t ".txt" || Filename.check_suffix t ".md"
 
-let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
+let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
   let fail ds =
     { target; pages = 0; source = None; findings = ds; skipped = []; lighthouse = [] }
   in
@@ -313,7 +313,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
     | Ok site -> (
         match source with
         | None ->
-            let findings, lighthouse = Foreign.check_scored ~par site in
+            let findings, lighthouse = Foreign.check_scored ~par ?intensity site in
             { target; pages = 1; source = None; findings; skipped = without_source; lighthouse }
         | Some src -> (
             let src = Fs.absolute src in
@@ -341,7 +341,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
                     let config f =
                       if f = target then Hashtbl.find_opt configs (output_of served) else None
                     in
-                    let findings, lighthouse = Foreign.check_scored ~par ~config site in
+                    let findings, lighthouse = Foreign.check_scored ~par ?intensity ~config site in
                     {
                       target;
                       pages = 1;
@@ -384,7 +384,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
           in
           match source with
           | None ->
-              let findings, lighthouse = Foreign.check_scored ~par site in
+              let findings, lighthouse = Foreign.check_scored ~par ?intensity site in
               {
                 target;
                 pages = List.length site.pages;
@@ -403,7 +403,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang target =
                       let configs = Hashtbl.create 64 in
                       List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
                       let findings, lighthouse =
-                        Foreign.check_scored ~par ~config:(Hashtbl.find_opt configs) site
+                        Foreign.check_scored ~par ?intensity ~config:(Hashtbl.find_opt configs) site
                       in
                       let changed = if page = None then stale dir built else [] in
                       let stale =

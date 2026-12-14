@@ -1104,20 +1104,32 @@ pub(crate) struct Probe {
     layouts: u32,
     /// Every local URL the scripts read or asked for, found or not.
     reads: Vec<String>,
-    /// What moves on its own at the phone (section 14's motion register).
+    /// What moves on its own at the phone or the widest screen (section 14 motion register).
     moved: Vec<MovedOut>,
     /// What responds to input at the phone (section 14's interaction register).
     responds: Vec<RespondOut>,
 }
 
-/// What each rendered element shows of motion: its opacity and its transforms, as computed.
+/// What each rendered element shows of motion: its opacity and its transforms as computed, and the
+/// animations it and its ::before and ::after run. An entrance that a class starts ends at rest, so
+/// only the animation it runs tells the positions apart.
 fn motion_state(doc: &BaseDocument) -> HashMap<NodeId, (u16, String)> {
     use style::properties::{LonghandId, PropertyDeclarationId};
+    let get = |st: &style::properties::ComputedValues, l: LonghandId| st.computed_value_to_string(PropertyDeclarationId::Longhand(l));
     crate::style::elements(doc).into_iter().filter_map(|n| {
-        let st = doc.get_node(n)?.primary_styles()?;
+        let node = doc.get_node(n)?;
+        let st = node.primary_styles()?;
         if st.get_box().display.is_none() { return None; }
-        let t: String = [LonghandId::Transform, LonghandId::Translate, LonghandId::Rotate, LonghandId::Scale].iter()
-            .map(|&l| st.computed_value_to_string(PropertyDeclarationId::Longhand(l))).collect::<Vec<_>>().join(" ");
+        let mut t: String = [LonghandId::Transform, LonghandId::Translate, LonghandId::Rotate, LonghandId::Scale, LonghandId::AnimationName].iter()
+            .map(|&l| get(&st, l)).collect::<Vec<_>>().join(" ");
+        // What a scroll scene writes: its inline style (a custom property such as --progress).
+        if let Some(style) = node.element_data().and_then(|e| e.attr(local_name!("style"))) { t.push_str(" | "); t.push_str(style); }
+        for p in [node.before(), node.after()].into_iter().flatten() {
+            if let Some(ps) = doc.get_node(p).and_then(|p| p.primary_styles()) {
+                t.push_str(" | ");
+                t.push_str(&get(&ps, LonghandId::AnimationName));
+            }
+        }
         Some((n, ((st.get_effects().opacity * 100.0).round() as u16, t)))
     }).collect()
 }
@@ -1304,21 +1316,23 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
         viewports.iter().flat_map(|&[w, h]| {
             let (fresh, first) = fresh_document(html, base, &net, [w, h], false);
             let mut frames: Vec<(f64, bool)> = Vec::new();
-            let at_phone = [w, h] == phone;
+            // What moves is watched at the phone and the widest screen: a scene may exist at one only.
+            let at_phone = [w, h] == phone || Some(&[w, h]) == viewports.last();
             let mut states: Vec<HashMap<NodeId, (u16, String)>> = Vec::new();
             let mut judge = |doc: &mut HtmlDocument, s: f64| {
                 if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) }
                 if at_phone { states.push(motion_state(doc)); }
             };
             let (_, r) = run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge), poke: false });
-            if at_phone && moved_by_scroll.is_empty() {
+            if at_phone {
                 let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
                 if let Some(start) = states.first() {
-                    let mut moved: Vec<i64> = start.iter()
+                    let moved: Vec<i64> = start.iter()
                         .filter(|(n, v)| states.iter().skip(1).any(|st| st.get(n).is_some_and(|x| x != *v)))
                         .filter_map(|(n, _)| at.get(n).copied()).collect();
-                    moved.sort_unstable();
-                    moved_by_scroll = moved;
+                    moved_by_scroll.extend(moved);
+                    moved_by_scroll.sort_unstable();
+                    moved_by_scroll.dedup();
                 }
             }
             if [w, h] == phone && walked.is_none() {

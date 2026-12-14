@@ -212,7 +212,8 @@ type script = {
       (** Every local URL the scripts read or asked for, found or not, without query or fragment (a
           folder's URL with its [index.html] too): what the result depends on besides the page and
           its stylesheets. *)
-  moved : moved list;  (** What moves on its own at the phone, in element order: section 14. *)
+  moved : moved list;
+      (** What moves on its own at the phone or the desktop, in element order: section 14. *)
   responds : response list;
       (** Each element that listens for input (or, for listeners on the document, each control a
           handler could serve), given one input on a document of its own, at most 48. *)

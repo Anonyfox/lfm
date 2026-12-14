@@ -534,7 +534,7 @@ let previews ~shipped (files : Lfm_native.Style.file list) docs =
       | _ -> f)
     files
 
-let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?select ?(props = []) site =
+let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?intensity ?select ?(props = []) site =
   match
     Lfm_native.Html5.parse ~par
       (List.map
@@ -619,7 +619,10 @@ let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?select ?(props =
             let own = config p.file in
             let c = Option.value ~default:Settings.none own in
             Lfm_check.Page.v ~served:p.served ~level:c.level ~budget:c.budget ~offers:c.offers
-              ?intensity:(Option.map (fun (c : Settings.t) -> c.intensity) own)
+              ?intensity:
+                (match intensity with
+                | Some l -> Some l
+                | None -> Option.map (fun (c : Settings.t) -> c.intensity) own)
               ~copy:c.copy ?styles:(List.assoc_opt p.file styles) ~robots_header:p.robots_header
               ~asset:site.file ~shipped:site.shipped ~made:site.made ~file:p.file ~bytes:p.bytes
               d.nodes)
@@ -628,12 +631,12 @@ let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?select ?(props =
       let metrics = List.concat_map (fun (file, d) -> Compile_rules.metrics_failed file d) styles in
       (syntax @ engine @ metrics, pages, styles)
 
-let check_scored ?(par = Lfm_par.sequential) ?config site =
-  let found, pages, _ = read ~par ?config site in
+let check_scored ?(par = Lfm_par.sequential) ?config ?intensity site =
+  let found, pages, _ = read ~par ?config ?intensity site in
   let checked, scores = Lfm_check.Catalogue.run_site_scored ~par ?sitemap:site.sitemap pages in
   (found @ checked, scores)
 
-let check ?par ?config site = fst (check_scored ?par ?config site)
+let check ?par ?config ?intensity site = fst (check_scored ?par ?config ?intensity site)
 
 (* ── Tests ── *)
 

@@ -39,6 +39,7 @@ type config = Settings.t
 val read :
   ?par:Lfm_par.t ->
   ?config:(string -> config option) ->
+  ?intensity:Lfm_base.Intensity.t ->
   ?select:string ->
   ?props:string list ->
   site ->
@@ -51,15 +52,21 @@ val read :
 val check_scored :
   ?par:Lfm_par.t ->
   ?config:(string -> config option) ->
+  ?intensity:Lfm_base.Intensity.t ->
   site ->
   Lfm_base.Diagnostic.t list * (string * Lfm_check.Lighthouse.scores) list
 (** {!check}, with each page's Lighthouse scores. *)
 
 val check :
-  ?par:Lfm_par.t -> ?config:(string -> config option) -> site -> Lfm_base.Diagnostic.t list
+  ?par:Lfm_par.t ->
+  ?config:(string -> config option) ->
+  ?intensity:Lfm_base.Intensity.t ->
+  site ->
+  Lfm_base.Diagnostic.t list
 (** Parse errors ([html.syntax]), every page rule, the site rules, and the sitemap when there is
     one. [config] gives a page's levels, budgets, offers and copy config by its [file], when the
-    site is paired with its source. *)
+    site is paired with its source. [intensity] judges every page at that level instead of its
+    source's (section 14); without either, intensity is not judged. *)
 
 val previews :
   shipped:(string -> Lfm_check.Page.shipped option) ->
