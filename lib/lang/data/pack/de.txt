@@ -459,3 +459,72 @@ ich bin keine ärztin
   + Ich bin keine Ärztin.
 ich bin keine anwältin
   + Ich bin keine Anwältin.
+
+[people]
+mensch|menschen|leute
+  + Menschen auf dem Markt
+  - menschlich bleiben
+mann|männer
+  + Ein Mann liest
+  - die Mannschaft
+frau|frauen
+  + Zwei Frauen lachen
+  - die Fraueninsel
+mädchen|jungs
+  + Ein Mädchen mit Drachen
+  - Mädchenname
+kind|kinder|babys?
+  + Ein Kind malt
+  - kindisch
+porträts?|gesicht(?:er)?
+  + Porträt der Gründerin
+  - Gesichtscreme
+gründer\p{L}*|inhaber\p{L}*
+  + Die Gründerin in ihrer Werkstatt
+  - begründet
+kunde|kunden|kundin(?:nen)?
+  + Eine Kundin am Tresen
+  - Kundendienst
+team|mitarbeiter\p{L}*|kolleg\p{L}*
+  + Unser Team im Büro
+  - Teamgeist
+pfleger\p{L}*|krankenschwester\p{L}*|ärzt\p{L}*|arzt
+  + Ein Arzt im Gespräch
+  - Arztpraxis
+koch|köch\p{L}*|bäcker|bäckerin(?:nen)?|bauer|bäuerin\p{L}*|landwirt(?:in|e)?
+  + Der Bäcker am Ofen
+  - Kochbuch
+lehrer\p{L}*|schüler\p{L}*
+  + Eine Lehrerin erklärt
+  - Lehrbuch
+familie\p{L}*|mutter|vater|eltern
+  + Familie beim Frühstück
+  - familiär
+freund|freunde|freundin(?:nen)?
+  + Freunde beim Wandern
+  - freundlich
+autor(?:en|in|innen)?|künstler(?:in|innen)?|handwerker\p{L}*
+  + Der Autor signiert
+  - Autorität
+
+[product]
+produkt|produkte|produkten
+  + Das Produkt auf dem Tisch
+  - Produktion
+
+[places]
+laden|geschäft|boutique
+  + Unser Laden in Kiel
+  - Ladenschluss
+bäckerei|café|cafe|restaurant
+  + Die Bäckerei am Morgen
+  - Bäckereifachverkäuferin
+atelier|büro|werkstatt|studio|praxis|klinik|fabrik|lager
+  + Das Atelier von innen
+  - Büroklammer
+hof|bauernhof|markt|galerie|hotel|salon
+  + Ein Bauernhof im Frühling
+  - höflich
+schule|krankenhaus|straße|stadt|dorf
+  + Eine Straße in Leipzig
+  - Schulung

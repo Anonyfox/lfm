@@ -406,3 +406,60 @@ pretesa di completezza
   + senza pretesa di completezza
 pretesa di esaustività
   + senza pretesa di esaustività
+
+[people]
+person[ae]|gente
+  + Persone al mercato
+  - personale
+uom(?:o|ini)|donn[ae]
+  + Una donna legge
+  - donnola
+ragazz\p{L}*|bambin\p{L}*|neonat\p{L}*
+  + Bambini che giocano
+  - bambù
+ritratt\p{L}*|volto|viso
+  + Ritratto della fondatrice
+  - visone
+fondat(?:ore|ori|rice|rici)|proprietari\p{L}*
+  + La fondatrice in laboratorio
+  - fondazione
+client[ei]|squadra|dipendent\p{L}*
+  + Una cliente soddisfatta
+  - clientela
+infermier\p{L}*|medic[oi]
+  + Un'infermiera di notte
+  - infermeria
+cuoc(?:o|a|hi|he)|panettier\p{L}*|contadin\p{L}*
+  + Il cuoco in cucina
+  - cuocere
+insegnant\p{L}*
+  + Un'insegnante in classe
+  - insegnamento
+famiglia|famiglie|coppi[ae]|madre|padre|genitori
+  + Una famiglia a tavola
+  - familiare
+amic[oai]|amiche
+  + Amici al bar
+  - amicizia
+artigian[oai]|artist[ai]|autor[ei]|autrice
+  + L'artigiano al banco
+  - artigianale
+
+[product]
+prodott[oi]
+  + Il prodotto sul tavolo
+  - produzione
+
+[places]
+negozio|negozi|panetteria|forno|caffè|ristorante
+  + Il negozio in centro
+  - negoziato
+laboratorio|ufficio|fattoria|magazzino|fabbrica|studio|atelier
+  + Il laboratorio di ceramica
+  - ufficiale
+albergo|hotel|ambulatorio|clinica|salone|mercato|galleria|scuola|ospedale
+  + Un mercato all'aperto
+  - scuolabus
+via|strada|piazza|città|paese|borgo
+  + Una via di Roma
+  - viaggio

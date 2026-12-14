@@ -401,3 +401,60 @@ wszelkie podobieństwo do
   + Wszelkie podobieństwo do prawdziwych osób jest przypadkowe.
 nie wyczerpuje tematu
   + Lista nie wyczerpuje tematu.
+
+[people]
+osoba|osoby|ludzie|człowiek\p{L}*
+  + Ludzie na rynku
+  - osobisty
+mężczyzn\p{L}*|kobiet\p{L}*
+  + Kobieta czyta
+  - kobiecy
+dziewczyn\p{L}*|chłopiec|chłopc\p{L}*|dziecko|dzieci|niemowl\p{L}*
+  + Dzieci się bawią
+  - dziecinny
+twarz\p{L}*|portret\p{L}*
+  + Portret założycielki
+  - twardy
+założyciel\p{L}*|właściciel\p{L}*
+  + Założycielka w pracowni
+  - założenie
+klient\p{L}*|zespół|pracownik|pracownicy|pracownica|pracowników|para
+  + Para na spacerze
+  - parasol
+pielęgniar\p{L}*|lekarz\p{L}*|lekark\p{L}*
+  + Pielęgniarka na dyżurze
+  - lekarstwo
+kucharz\p{L}*|piekarz\p{L}*|rolnik\p{L}*
+  + Piekarz przy piecu
+  - piekarnia
+nauczyciel\p{L}*|uczeń|uczniowie|uczni\p{L}*
+  + Nauczycielka w klasie
+  - nauka
+rodzin\p{L}*|matka|matki|ojciec|rodzice
+  + Rodzina przy stole
+  - rodzaj
+przyjaciel\p{L}*|przyjaciół\p{L}*
+  + Przyjaciele w górach
+  - przyjazny
+rzemieślni(?:k|cy|czka)|artyst(?:a|ka|ki|ów)|artyści
+  + Rzemieślnik przy warsztacie
+  - rzemiosło
+
+[product]
+produkt(?:y|u|ów|em|ami)?
+  + Produkt na stole
+  - produkcja
+
+[places]
+sklep(?:u|ie|y|ów|em)?|piekarni[aęą]?|kawiarni[aęą]?|restauracj[aięą]
+  + Nasz sklep w Krakowie
+  - piekarnik
+pracowni[aęą]?|biur(?:o|ze|a)|warszta(?:t\p{L}*|cie)|fabryk\p{L}*|magazyn\p{L}*|gabinet\p{L}*|klinik\p{L}*
+  + Pracownia ceramiki
+  - pracownik
+gospodarstw\p{L}*|rynek|rynku|targ|szkoł\p{L}*|szkole|szpital\p{L}*
+  + Gospodarstwo na wsi
+  - gospodarka
+ulic\p{L}*|miast\p{L}*|wieś|wsi
+  + Ulica w Gdańsku
+  - zamiast

@@ -25,6 +25,9 @@ let sections =
     "badge";
     "popular";
     "hedges";
+    "people";
+    "product";
+    "places";
   ]
 
 type example = { entry : string; matches : string list; misses : string list }

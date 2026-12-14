@@ -424,3 +424,66 @@ n'est pas exhaustive
   + Cette liste n'est pas exhaustive.
 n'est pas exhaustif
   + Ce tableau n'est pas exhaustif.
+
+[people]
+personnes?|gens
+  + Des gens au marché
+  - personnel
+hommes?|femmes?
+  + Une femme lit
+  - hommage
+filles?|garçons?
+  + Une fille et son chien
+  - fillette
+enfant\p{L}*|bébé\p{L}*
+  + Des enfants jouent
+  - enfance
+portraits?|visages?
+  + Portrait de la fondatrice
+  - portraitiste
+fondat(?:eur|rice)s?|propriétaire\p{L}*
+  + Notre fondatrice à l'atelier
+  - fondation
+client(?:e|s|es)?
+  + Une cliente satisfaite
+  - clientèle
+équipe|employé\p{L}*|collègue\p{L}*
+  + L'équipe au bureau
+  - équipement
+infirmi\p{L}*|médecins?
+  + Une infirmière de nuit
+  - médecine
+chefs?|boulang(?:er|ère)s?|agricult(?:eur|rice)s?
+  + Le boulanger au four
+  - boulangerie
+enseignant\p{L}*|élève\p{L}*
+  + Une enseignante en classe
+  - enseignement
+famille\p{L}*|mère\p{L}*|père\p{L}*|parents
+  + Une famille à table
+  - familier
+amie?s?
+  + Des amis au café
+  - amitié
+auteur\p{L}*|artisane?s?|artiste\p{L}*
+  + L'auteur dédicace son livre
+  - artisanal
+
+[product]
+produits?
+  + Le produit sur la table
+  - production
+
+[places]
+boutiques?|magasins?|boulangeries?|cafés?|restaurants?
+  + Notre boulangerie, rue Oberkampf
+  - magasinier
+atelier|bureau|ferme|usine|entrepôt|studio
+  + L'atelier vu de la rue
+  - bureaucratie
+hôtel|clinique|salon|galerie|marché|école|hôpital
+  + Un marché en plein air
+  - hôtelière
+rue|ville|village
+  + Une rue de Lyon
+  - la ruée vers l'or
