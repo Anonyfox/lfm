@@ -3,7 +3,15 @@
 
 (library
  (name lfm_migrate)
- (libraries lfm_base lfm_html lfm_site lfm_tmpl lfm_check lfm_native lfm_compile lfm_testkit)
+ (libraries
+  lfm_base
+  lfm_html
+  lfm_site
+  lfm_tmpl
+  lfm_check
+  lfm_native
+  lfm_compile
+  lfm_testkit)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess
