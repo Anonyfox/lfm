@@ -404,3 +404,60 @@ qualquer semelhança com fatos
   + qualquer semelhança com fatos reais
 não é exaustiv\p{L}*
   + A lista não é exaustiva.
+
+[people]
+pessoas?|gente
+  + Pessoas na praça
+  - pessoal
+homem|homens|mulher(?:es)?
+  + Uma mulher lendo
+  - homenagem
+menin[oa]s?|crianças?|bebês?|bebés?
+  + Crianças brincando
+  - meninice
+retratos?|rostos?
+  + Retrato da fundadora
+  - rostinho
+fundador\p{L}*|donos?|donas?|propriet[aá]ri\p{L}*
+  + A fundadora no ateliê
+  - fundação
+clientes?|equipe|equipa|funcionári\p{L}*
+  + Nossa equipe no escritório
+  - equipamento
+enfermeir\p{L}*|médic[oa]s?
+  + Uma enfermeira de plantão
+  - medicina
+cozinheir\p{L}*|padeir\p{L}*|agricultor(?:a|es|as)?
+  + O padeiro no forno
+  - padaria
+professor\p{L}*|alun\p{L}*
+  + Uma professora com alunos
+  - aluguel
+famíli\p{L}*|casal|mãe\p{L}*|pai|pais
+  + Uma família à mesa
+  - familiar
+amig[oa]s?
+  + Amigos na praia
+  - amigável
+artesã|artesãs|artesão|artesãos|artista\p{L}*|autor(?:a|es|as)?
+  + O artesão na bancada
+  - artesanal
+
+[product]
+produtos?
+  + O produto na mesa
+  - produção
+
+[places]
+lojas?|padarias?|cafeterias?|cafés?|restaurantes?
+  + A padaria da esquina
+  - lojista
+ateliê|atelier|estúdio|escritório|fazenda|armazém|fábrica|oficina
+  + O ateliê da artista
+  - escritora
+consultório|salão|clínica|hotel|mercado|galeria|escola
+  + Um mercado ao ar livre
+  - escolar
+rua|cidade|aldeia|vila
+  + Uma rua de Lisboa
+  - cidadão

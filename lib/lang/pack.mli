@@ -9,7 +9,8 @@ val sections : string list
 (** The sections of every pack, in file order: [reveal], [reveal-except], [negation], [superlative],
     [hype], [food], [benefit], [adjective], [conjunction], [subordinator], [population], [percent],
     [sources], [actions], [sections/how-it-works], [sections/testimonials], [sections/pricing],
-    [sections/faq], [proof], [proof-nouns], [badge], [popular], [hedges]. *)
+    [sections/faq], [proof], [proof-nouns], [badge], [popular], [hedges], [people], [product],
+    [places]. *)
 
 val languages : string list
 (** The languages with a pack, by primary subtag. *)

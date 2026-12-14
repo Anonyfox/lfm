@@ -413,3 +413,57 @@ no pretende ser exhaustiv\p{L}*
   + La lista no pretende ser exhaustiva.
 no es exhaustiv\p{L}*
   + La lista no es exhaustiva.
+
+[people]
+personas?|gente
+  + Personas en la plaza
+  - personalizado
+hombres?|mujer(?:es)?
+  + Una mujer leyendo
+  - hombro
+chic[ao]s?|niñ[oa]s?|bebés?
+  + Niños jugando
+  - chicle
+retratos?|rostros?
+  + Retrato de la fundadora
+  - retratar
+fundador\p{L}*|dueñ[oa]s?|propietari\p{L}*
+  + La fundadora en su taller
+  - fundación
+clientes?|equipo|emplead\p{L}*|compañer\p{L}*
+  + Nuestro equipo en la oficina
+  - clientela
+enfermer\p{L}*|médic[oa]s?
+  + Una enfermera de guardia
+  - medicina
+cociner\p{L}*|panader[oa]s?|agricultor(?:a|es|as)?
+  + La panadera junto al horno
+  - panadería
+maestr\p{L}*|alumn\p{L}*
+  + Una maestra con sus alumnos
+  - alumbrado
+familias?|madres?|padres?|parejas?
+  + Una familia en la mesa
+  - familiar
+amig[oa]s?
+  + Amigos en la playa
+  - amigable
+autor(?:a|es|as)?|artesan[oa]s?|artista\p{L}*
+  + La autora firma libros
+  - autoridad
+
+[product]
+productos?
+  + El producto en la mesa
+  - producción
+
+[places]
+tiendas?|panaderías?|cafeterías?|cafés?|restaurantes?
+  + La panadería del barrio
+  - restauración
+taller|estudio|oficina|granja|almacén|fábrica|mercado|galería|consultorio|clínica|salón|hotel
+  + El taller del artesano
+  - oficinista
+escuela|calle|ciudad|pueblo
+  + Una calle de Sevilla
+  - callejero

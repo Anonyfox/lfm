@@ -249,3 +249,8 @@ refit, the severity sweep, Codex trials at each level, and the record below.
   English as before, 2.2 to 2.3 ms for German, French or Polish (1.8 to 2.0 before, with fewer
   rules), 5.2 ms for an unknown language (1.8 before). The catalogue over a page
   (`bench/engine_loop`) is unchanged within noise.
+- **Tidy** (2026-12-14): `images.generated` reads `[people]`, `[product]` and `[places]` from the
+  pack of the page's language (its `lang`, else the language its copy is written in; every pack's
+  for an unknown one), so words ordinary in another language are back in their own ("kind" in
+  German and Dutch, "via" in Italian, "para" in Polish); `data/depicts` and `Lfm_lang.Depicts` are
+  gone. The tells' unread `[sources]` sections are deleted, and `Lfm_lang.Tells` refuses one.

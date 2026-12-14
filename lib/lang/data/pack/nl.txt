@@ -398,3 +398,57 @@ geen aanspraak op volledigheid
   + Deze lijst maakt geen aanspraak op volledigheid.
 niet uitputtend
   + Deze lijst is niet uitputtend.
+
+[people]
+mens|mensen|persoon|personen
+  + Mensen op de markt
+  - menselijk
+man|mannen|vrouw(?:en)?
+  + Een vrouw leest
+  - vrouwelijk
+meisjes?|jongens?|kind|kinderen|baby's?
+  + Een kind tekent
+  - kinderachtig
+portret(?:ten)?|gezicht(?:en)?
+  + Portret van de oprichter
+  - gezichtsveld
+oprichter\p{L}*|eigena(?:ar|ren|res|ressen)
+  + De oprichter in de werkplaats
+  - eigenaardig
+klant(?:en)?|medewerker\p{L}*|collega\p{L}*|team
+  + Een tevreden klant
+  - klantenservice
+verpleegkundige\p{L}*|dokters?|arts|artsen
+  + Een verpleegkundige op de afdeling
+  - doktersassistent
+bakkers?|boer(?:in|en)?|leraar|leraren|lerares\p{L}*|leerling\p{L}*
+  + De bakker bij de oven
+  - bakkerij
+gezin(?:nen)?|familie|moeders?|vaders?|ouders
+  + Een gezin aan tafel
+  - gezind
+vriend(?:en|in|innen)?
+  + Vrienden op het strand
+  - vriendelijk
+ambachts(?:man|vrouw|lieden|mensen)|kunstenaar\p{L}*
+  + De kunstenaar in het atelier
+  - ambachtelijk
+
+[product]
+product(?:en)?
+  + Het product op tafel
+  - productie
+
+[places]
+winkels?|bakkerij|café|restaurant
+  + Onze winkel in Utrecht
+  - winkelen
+atelier|studio|kantoor|werkplaats|fabriek|magazijn
+  + Het atelier van binnen
+  - kantoorartikelen
+boerderij|praktijk|kliniek|ziekenhuis|hotel|salon|markt|galerie|school
+  + Een boerderij in de polder
+  - schoolboek
+straat|stad|dorp
+  + Een straat in Gent
+  - stadion

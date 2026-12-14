@@ -33,6 +33,38 @@ let row_of ~lang rows image_words =
       | ws -> List.for_all (fun w -> List.mem w image_words) ws)
     rows
 
+(* What a description says an image shows: [people], [product] and [places] of a language's pack
+   (every pack's for a language without one), folded once, in that order. *)
+let subjects = [ ("people", "a person"); ("product", "the product"); ("places", "a place") ]
+
+let depicts =
+  Lfm_lang.Once.table (fun key ->
+      let lang = if key = "" then "und" else key in
+      Some
+        (Lfm_lang.Fold.patterns
+           (List.map
+              (fun (s, _) -> Lfm_lang.Pack.pattern s (Lfm_lang.Pack.entries ~lang s))
+              subjects)))
+
+(* The first subject a normalised description names, in that order, with its first word there, in
+   the language the copy rules read the page in. *)
+let depicted c text =
+  let lang = Ctx.Fact.get c Copy_rules.language in
+  let key = if Lfm_lang.Pack.known lang then Lang_tag.primary lang else "" in
+  match Lfm_lang.Fold.scan (Option.get (depicts key)) [ text ] with
+  | Ok found ->
+      List.find_map
+        (fun (k, (_, name)) ->
+          match found.(k) with
+          | Ok [| (s, e) :: _ |] -> Some (name, String.sub text s (e - s))
+          | _ -> None)
+        (List.mapi (fun k s -> (k, s)) subjects)
+  | Error e ->
+      Ctx.report c Base_rules.internal
+        ("What image descriptions show could not be read: " ^ e)
+        ~fix:"Report this to lfm with the page.";
+      None
+
 let check =
   Check.page "images.generated" ~media:Check.Both [ generated ] (fun c ->
       let page = Ctx.page c in
@@ -59,11 +91,11 @@ let check =
               let said = Imagery.described c im in
               let normal = Lfm_lang.Split.normalise said in
               let stands =
-                match Lfm_lang.Depicts.find said with
+                match depicted c normal with
                 | Some (subject, word) ->
                     Some
-                      (Printf.sprintf "its description says it shows %s (%s)"
-                         (Lfm_lang.Depicts.name subject) (Text.quote word))
+                      (Printf.sprintf "its description says it shows %s (%s)" subject
+                         (Text.quote word))
                 | None ->
                     List.find_map
                       (fun o ->
@@ -103,11 +135,11 @@ let checks = [ check ]
 
 (* ── Tests ── *)
 
-let%fixture run ?concept ?(offers = [])
+let%fixture run ?concept ?(offers = []) ?(lang = "en")
     ?(made = P.Generated "C2PA manifest: trainedAlgorithmicMedia") body =
   let p =
     Probe.page ~url:"https://x.dev/p/"
-      ("<!doctype html><html lang=\"en\"><body>" ^ body ^ "</body></html>")
+      (Printf.sprintf "<!doctype html><html lang=\"%s\"><body>%s</body></html>" lang body)
   in
   let made u = if Text.contains u "/p/" then made else P.Unknown in
   let concept =
@@ -149,7 +181,7 @@ let%test
     | [ m ] -> Text.contains m "shows a person (\"founder\")"
     | _ -> false)
   && (match
-        run
+        run ~lang:"de"
           ~concept:[ ("night sky", K.Generated) ]
           (Printf.sprintf "<figure>%s<figcaption>Unsere Bäckerei</figcaption></figure>"
              (img "sky.jpg"))
@@ -178,3 +210,25 @@ let%test
           (Printf.sprintf "<div data-reason=\"V001: the buyers asked\">%s</div>"
              (img ~alt:"Our team" "a.jpg")))
      = 1
+
+let%fixture shows ?lang alt =
+  match run ?lang (img ~alt "a.jpg") with
+  | [ m ] -> (
+      match Text.find m "it shows " with
+      | Some i -> Some (String.sub m (i + 9) (String.length m - i - 10))
+      | None -> None)
+  | _ -> None
+
+let%test
+    "the page language's pack says what a description shows; a word ordinary in another language \
+     is none" =
+  shows "Nurse checking the rota at 4am" = Some "a person (\"nurse\")"
+  && shows ~lang:"de" "Die Gründerin in ihrer Werkstatt" = Some "a person (\"gründerin\")"
+  && shows ~lang:"fr" "Notre boulangerie, rue Oberkampf" = Some "a place (\"boulangerie\")"
+  && shows ~lang:"es" "El producto en la mesa" = Some "the product (\"producto\")"
+  && shows ~lang:"pl" "Para na spacerze" = Some "a person (\"para\")"
+  && shows ~lang:"de" "Ein Kind malt" = Some "a person (\"kind\")"
+  && shows "Abstract shapes in amber light" = None
+  && shows ~lang:"es" "Una vista para todos" = None
+  && shows "Via the kind of night" = None
+  && shows ~lang:"" "Una via di Roma" = Some "a place (\"via\")"

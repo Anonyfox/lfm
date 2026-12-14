@@ -26,6 +26,9 @@
 # [popular]         a "most popular" badge, matched as the whole label (design.proof)
 # [hedges]          disclaimers and hedges a buyer never reads (deliver.meta, listings, books):
 #                   plain words; a word may end in \p{L}* after three letters
+# [people]          what says an image shows a person (images.generated)
+# [product]         what says an image shows the product (images.generated)
+# [places]          what says an image shows a place (images.generated)
 
 [reveal]
 (?:it'?s|this is|that'?s) not [^.!?;:]{1,60}[.,;—–]\s*(?:it'?s|this is|that'?s)
@@ -507,3 +510,72 @@ do your own research
   + Do your own research.
 the author is not responsible
   + The author is not responsible for losses.
+
+[people]
+person|persons|people
+  + A person at a desk
+  - personal finance
+m[ae]n
+  + A man reading by the window
+  - many hands
+wom[ae]n
+  + Two women laughing
+  - womenswear rail
+girls?|boys?
+  + A girl with a kite
+  - boysenberry jam
+child|children|kids?|bab(?:y|ies)
+  + Children at a table
+  - childhood memories
+portraits?
+  + Portrait of the maker
+  - portraiture
+founders?|owners?
+  + Our founder at the bench
+  - ownership costs
+customers?|clients?
+  + A happy customer
+  - our clientele
+team|staff|employees?|colleagues?
+  + The team at work
+  - teamwork pays
+nurses?|doctors?
+  + Nurse checking the rota at 4am
+  - nursery wall
+chefs?|bakers?|farmers?
+  + A chef plating dessert
+  - bakery shelf
+teachers?|students?
+  + A teacher at the board
+  - teaching notes
+famil(?:y|ies)|mothers?|fathers?|mum|mom|dad|parents
+  + A family at dinner
+  - familiar faces
+friends?
+  + Friends on a hike
+  - friendly service
+authors?|artists?|crafts(?:man|woman)
+  + The author signing books
+  - artistic direction
+
+[product]
+products?
+  + The product on a shelf
+  - productivity tips
+
+[places]
+shops?|storefronts?|showrooms?
+  + Our shop on Main Street
+  - shopping list
+bakery|caf[eé]s?|restaurants?
+  + The bakery at dawn
+  - cafeteria tray
+studio|office|workshop|warehouse|factory|gallery
+  + The studio from outside
+  - officer on duty
+farms?|market|venue|hotel|salon|clinic|hospital|school
+  + A farm in spring
+  - marketing plan
+street|town|city|village
+  + A street in Lisbon
+  - streetwear drop
