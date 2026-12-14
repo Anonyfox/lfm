@@ -65,6 +65,7 @@ let lang = flag ~value:"TAG" "lang" "the language of a text file (BCP 47)"
 let intensity =
   flag ~value:"LEVEL" "intensity"
     "judge pages at restrained, balanced or immersive (default: their source's, else none)"
+
 let port = flag ~value:"N" "port" "port to listen on (default 8080; 0 picks a free one)"
 let open_ = flag "open" "open the preview in the default browser"
 let agents = flag "agents" "install into .agents/skills"

@@ -114,7 +114,18 @@ let of_page c =
   match Lfm_native.Style.painted (Option.get (Ctx.styles c)) with
   | None -> None
   | Some (w, h, rgb) when w > 0 && h > 0 ->
-      let px_ = Pixels.v ~width:w ~height:h rgb in
+      (* Media is left out: the look of the page, not its photos. *)
+      let skip =
+        List.filter_map
+          (fun i ->
+            Option.map
+              (fun (r : Shape.rect) ->
+                let q f = int_of_float (f *. 0.25) in
+                (q r.x, q r.y, q r.w + 1, q r.h + 1))
+              (Shape.media_box c Shape.desktop i))
+          (List.init (Dom.length (Ctx.dom c)) Fun.id)
+      in
+      let px_ = Pixels.v ~skip ~width:w ~height:h rgb in
       let col = Pixels.colour px_ in
       let sur = Pixels.surface px_ ~ground:col.ground in
       let d = Ctx.dom c and v = Shape.desktop in

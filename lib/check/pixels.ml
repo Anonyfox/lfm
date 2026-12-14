@@ -2,12 +2,24 @@
    it spends, where its colour concentrates, smooth ramps and soft blobs, flat surfaces and empty
    stretches. Pure arithmetic over RGB rows; the painter makes them (Lfm_native.Paint, [`Rgb]). *)
 
-type t = { width : int; height : int; rgb : string }
+type t = { width : int; height : int; rgb : string; masked : Bytes.t }
 
-let v ~width ~height rgb =
+let v ?(skip = []) ~width ~height rgb =
   if String.length rgb < width * height * 3 then invalid_arg "Pixels.v: too few bytes"
-  else { width; height; rgb }
+  else begin
+    let masked = Bytes.make (width * height) '\000' in
+    List.iter
+      (fun (x, y, w, h) ->
+        for j = max 0 y to min (height - 1) (y + h - 1) do
+          for i = max 0 x to min (width - 1) (x + w - 1) do
+            Bytes.unsafe_set masked ((j * width) + i) '\001'
+          done
+        done)
+      skip;
+    { width; height; rgb; masked }
+  end
 
+let skipped t x y = Bytes.unsafe_get t.masked ((y * t.width) + x) = '\001'
 let get t x y k = Char.code (String.unsafe_get t.rgb ((((y * t.width) + x) * 3) + k))
 
 (* Hue in degrees, saturation and value, each from 0 to 1 (HSV). *)
@@ -37,7 +49,13 @@ type colour = {
 }
 
 let colour t =
-  let n = t.width * t.height in
+  let n = ref 0 in
+  for y = 0 to t.height - 1 do
+    for x = 0 to t.width - 1 do
+      if not (skipped t x y) then incr n
+    done
+  done;
+  let n = !n in
   if n = 0 then
     {
       saturated = 0.;
@@ -54,20 +72,22 @@ let colour t =
     let counts = Hashtbl.create 256 in
     for y = 0 to t.height - 1 do
       for x = 0 to t.width - 1 do
-        let r = get t x y 0 and g = get t x y 1 and b = get t x y 2 in
-        let h, s, v = hsv r g b in
-        ssum := !ssum +. s;
-        if s > 0.25 && v > 0.2 then begin
-          incr sat;
-          bins.(min 11 (int_of_float (h /. 30.))) <- bins.(min 11 (int_of_float (h /. 30.))) + 1;
-          if h >= 200. && h <= 290. then incr vb
-        end;
-        let l = light r g b in
-        if l < 0.2 then incr dark;
-        lights.(min 255 (int_of_float (l *. 255.))) <-
-          lights.(min 255 (int_of_float (l *. 255.))) + 1;
-        let key = ((r lsr 4) lsl 8) lor ((g lsr 4) lsl 4) lor (b lsr 4) in
-        Hashtbl.replace counts key (1 + Option.value ~default:0 (Hashtbl.find_opt counts key))
+        if not (skipped t x y) then begin
+          let r = get t x y 0 and g = get t x y 1 and b = get t x y 2 in
+          let h, s, v = hsv r g b in
+          ssum := !ssum +. s;
+          if s > 0.25 && v > 0.2 then begin
+            incr sat;
+            bins.(min 11 (int_of_float (h /. 30.))) <- bins.(min 11 (int_of_float (h /. 30.))) + 1;
+            if h >= 200. && h <= 290. then incr vb
+          end;
+          let l = light r g b in
+          if l < 0.2 then incr dark;
+          lights.(min 255 (int_of_float (l *. 255.))) <-
+            lights.(min 255 (int_of_float (l *. 255.))) + 1;
+          let key = ((r lsr 4) lsl 8) lor ((g lsr 4) lsl 4) lor (b lsr 4) in
+          Hashtbl.replace counts key (1 + Option.value ~default:0 (Hashtbl.find_opt counts key))
+        end
       done
     done;
     let fn = float n in
@@ -119,7 +139,7 @@ let surface ?(b = 8) t ~ground =
   let bw = t.width / b and bh = t.height / b in
   if bw = 0 || bh = 0 then { flat = 0.; ramps = 0.; blobs = 0.; empty_rows = 0. }
   else begin
-    let flat = ref 0 and ramps = ref 0 and blobs = ref 0 in
+    let flat = ref 0 and ramps = ref 0 and blobs = ref 0 and counted = ref 0 in
     let mean x0 y0 w h k =
       let s = ref 0 in
       for y = y0 to y0 + h - 1 do
@@ -133,42 +153,51 @@ let surface ?(b = 8) t ~ground =
     for j = 0 to bh - 1 do
       for i = 0 to bw - 1 do
         let x0 = i * b and y0 = j * b in
-        let corner cx cy k = mean (x0 + (cx * (b - q))) (y0 + (cy * (b - q))) q q k in
-        let c = Array.init 4 (fun n -> Array.init 3 (corner (n land 1) (n lsr 1))) in
-        let stray = ref 0. in
-        for y = 0 to b - 1 do
-          for x = 0 to b - 1 do
-            let fx = float x /. float (b - 1) and fy = float y /. float (b - 1) in
-            for k = 0 to 2 do
-              let blend =
-                (c.(0).(k) *. (1. -. fx) *. (1. -. fy))
-                +. (c.(1).(k) *. fx *. (1. -. fy))
-                +. (c.(2).(k) *. (1. -. fx) *. fy)
-                +. (c.(3).(k) *. fx *. fy)
-              in
-              stray := !stray +. Float.abs (float (get t (x0 + x) (y0 + y) k) -. blend)
-            done
+        let touched = ref false in
+        for y = y0 to y0 + b - 1 do
+          for x = x0 to x0 + b - 1 do
+            if skipped t x y then touched := true
           done
         done;
-        let stray = !stray /. float (b * b * 3) in
-        let spread =
-          let d a b =
-            Float.abs (a.(0) -. b.(0)) +. Float.abs (a.(1) -. b.(1)) +. Float.abs (a.(2) -. b.(2))
+        if not !touched then begin
+          incr counted;
+          let corner cx cy k = mean (x0 + (cx * (b - q))) (y0 + (cy * (b - q))) q q k in
+          let c = Array.init 4 (fun n -> Array.init 3 (corner (n land 1) (n lsr 1))) in
+          let stray = ref 0. in
+          for y = 0 to b - 1 do
+            for x = 0 to b - 1 do
+              let fx = float x /. float (b - 1) and fy = float y /. float (b - 1) in
+              for k = 0 to 2 do
+                let blend =
+                  (c.(0).(k) *. (1. -. fx) *. (1. -. fy))
+                  +. (c.(1).(k) *. fx *. (1. -. fy))
+                  +. (c.(2).(k) *. (1. -. fx) *. fy)
+                  +. (c.(3).(k) *. fx *. fy)
+                in
+                stray := !stray +. Float.abs (float (get t (x0 + x) (y0 + y) k) -. blend)
+              done
+            done
+          done;
+          let stray = !stray /. float (b * b * 3) in
+          let spread =
+            let d a b =
+              Float.abs (a.(0) -. b.(0)) +. Float.abs (a.(1) -. b.(1)) +. Float.abs (a.(2) -. b.(2))
+            in
+            Float.max (d c.(0) c.(3)) (d c.(1) c.(2))
           in
-          Float.max (d c.(0) c.(3)) (d c.(1) c.(2))
-        in
-        if stray < 2.5 then
-          if spread < 3. then incr flat
-          else if spread >= 6. then begin
-            incr ramps;
-            let r = mean x0 y0 b b 0 and g = mean x0 y0 b b 1 and bl = mean x0 y0 b b 2 in
-            let _, s, v = hsv (int_of_float r) (int_of_float g) (int_of_float bl) in
-            if
-              s > 0.3 && v > 0.25
-              && Float.abs (light (int_of_float r) (int_of_float g) (int_of_float bl) -. ground)
-                 > 0.08
-            then incr blobs
-          end
+          if stray < 2.5 then
+            if spread < 3. then incr flat
+            else if spread >= 6. then begin
+              incr ramps;
+              let r = mean x0 y0 b b 0 and g = mean x0 y0 b b 1 and bl = mean x0 y0 b b 2 in
+              let _, s, v = hsv (int_of_float r) (int_of_float g) (int_of_float bl) in
+              if
+                s > 0.3 && v > 0.25
+                && Float.abs (light (int_of_float r) (int_of_float g) (int_of_float bl) -. ground)
+                   > 0.08
+              then incr blobs
+            end
+        end
       done
     done;
     let empty = ref 0 in
@@ -176,13 +205,15 @@ let surface ?(b = 8) t ~ground =
       let r0 = get t 0 y 0 and g0 = get t 0 y 1 and b0 = get t 0 y 2 in
       let same = ref true and x = ref 1 in
       while !same && !x < t.width do
-        if abs (get t !x y 0 - r0) + abs (get t !x y 1 - g0) + abs (get t !x y 2 - b0) > 12 then
-          same := false;
+        if
+          skipped t !x y
+          || abs (get t !x y 0 - r0) + abs (get t !x y 1 - g0) + abs (get t !x y 2 - b0) > 12
+        then same := false;
         incr x
       done;
       if !same then incr empty
     done;
-    let blocks = float (bw * bh) in
+    let blocks = float (max 1 !counted) in
     {
       flat = float !flat /. blocks;
       ramps = float !ramps /. blocks;
@@ -267,3 +298,16 @@ let%test "phash: the same picture is 0 apart, a different one far" =
   let a = ramp 64 64 and b = solid 64 64 (255, 255, 255) in
   let ha = phash a ~x:0 ~y:0 ~w:64 ~h:64 in
   distance ha ha = 0 && distance ha (phash b ~x:0 ~y:0 ~w:64 ~h:64) > 6
+
+let%test "media left out: a photo on a white page spends no colour" =
+  let w = 64 and h = 64 in
+  let rgb =
+    String.init (w * h * 3) (fun i ->
+        let p = i / 3 in
+        let x = p mod w and y = p / w in
+        if x < 32 && y < 32 then Char.chr (match i mod 3 with 0 -> 200 | 1 -> 40 | _ -> 40)
+        else '\255')
+  in
+  (colour (v ~width:w ~height:h rgb)).saturated > 0.2
+  && (colour (v ~skip:[ (0, 0, 32, 32) ] ~width:w ~height:h rgb)).saturated = 0.
+  && (surface (v ~skip:[ (0, 0, 32, 32) ] ~width:w ~height:h rgb) ~ground:1.).flat = 1.

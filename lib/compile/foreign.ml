@@ -534,7 +534,8 @@ let previews ~shipped (files : Lfm_native.Style.file list) docs =
       | _ -> f)
     files
 
-let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?intensity ?select ?(props = []) site =
+let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?intensity ?select ?(props = []) site
+    =
   match
     Lfm_native.Html5.parse ~par
       (List.map

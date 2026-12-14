@@ -5,8 +5,9 @@
 
 type t
 
-val v : width:int -> height:int -> string -> t
-(** RGB rows, three bytes a pixel. *)
+val v : ?skip:(int * int * int * int) list -> width:int -> height:int -> string -> t
+(** RGB rows, three bytes a pixel; [skip]: rectangles ([x], [y], width, height in pixels) left out
+    of {!colour} and {!surface}: the page's media, so the design is judged, not its photos. *)
 
 type colour = {
   saturated : float;  (** Share of pixels with saturation over 0.25 and value over 0.2. *)

@@ -136,7 +136,11 @@ let animations c v i =
               | Some a when a.moves || a.starts_hidden ->
                   let dur =
                     Option.value ~default:0.
-                      (Option.bind (match durations with [] -> None | l -> Some (List.nth l (k mod List.length l))) ms)
+                      (Option.bind
+                         (match durations with
+                         | [] -> None
+                         | l -> Some (List.nth l (k mod List.length l)))
+                         ms)
                   in
                   if dur > 0. then Some (n, dur) else None
               | _ -> None)
@@ -211,9 +215,7 @@ let skeleton_of c v top frame =
   in
   let vw, _ = Styles.size v in
   let vw = float_of_int vw in
-  let content =
-    match boxes with [] -> 0. | b :: r -> (List.fold_left union b r).w
-  in
+  let content = match boxes with [] -> 0. | b :: r -> (List.fold_left union b r).w in
   (* Where the section's largest media sits among its content boxes. *)
   let kids = descend top 0 in
   let media_of k =
@@ -232,10 +234,18 @@ let skeleton_of c v top frame =
         if area frame > 0. && a >= 0.6 *. area frame then Behind
         else
           let others = List.filter (fun (k', _) -> k' <> k) weighed in
-          let side = List.exists (fun (k', _) -> let o = rect_of (Styles.box c v k') in o.y < r.y +. r.h && r.y < o.y +. o.h) others in
+          let side =
+            List.exists
+              (fun (k', _) ->
+                let o = rect_of (Styles.box c v k') in
+                o.y < r.y +. r.h && r.y < o.y +. o.h)
+              others
+          in
           if side then
-            if List.exists (fun (k', _) -> (rect_of (Styles.box c v k')).x > r.x) others then Left else Right
-          else if List.exists (fun (k', _) -> (rect_of (Styles.box c v k')).y > r.y) others then Above
+            if List.exists (fun (k', _) -> (rect_of (Styles.box c v k')).x > r.x) others then Left
+            else Right
+          else if List.exists (fun (k', _) -> (rect_of (Styles.box c v k')).y > r.y) others then
+            Above
           else Below
   in
   {

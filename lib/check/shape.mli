@@ -25,15 +25,22 @@ val animations : Ctx.t -> Styles.variant -> int -> (string * float) list
 val label : Ctx.t -> int -> string
 (** The element as findings name it: its tag and the start of its accessible name. *)
 
-type place = No_media | Behind | Left | Right | Above | Below
-(** Where a section's largest media sits among its content: under it all, beside it, above or below
-    it. *)
+type place =
+  | No_media
+  | Behind
+  | Left
+  | Right
+  | Above
+  | Below
+      (** Where a section's largest media sits among its content: under it all, beside it, above or
+          below it. *)
 
 type skeleton = {
   columns : int;  (** The most content boxes that share a row. *)
   bleed : bool;  (** The section spans the screen. *)
   overlap : bool;  (** Its content boxes overlap. *)
-  measure : int;  (** How wide its content runs: under 45 % of the screen (0), under 75 % (1), wider. *)
+  measure : int;
+      (** How wide its content runs: under 45 % of the screen (0), under 75 % (1), wider. *)
   media : place;
 }
 (** How a section lays out its content: from the section down while one child shows, then the
