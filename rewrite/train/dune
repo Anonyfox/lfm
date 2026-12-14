@@ -47,3 +47,8 @@
   chatoyant
   eio
   eio_main))
+
+(executable
+ (name design_train)
+ (modules design_train)
+ (libraries lfm_base lfm_native lfm_check lfm_par lfm_train))

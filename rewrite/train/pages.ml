@@ -292,8 +292,11 @@ let blank s = s.bpp < blank_bpp || s.height < 40
 
 let pause io s = Eio.Time.sleep io.Lfm_net.Http.clock s
 
-(* Every worker waits while the archive asked to slow down: a 429 or 503 pauses all for 30 s. *)
+(* Every worker waits while the archive asks to slow down: a 429 or 503 pauses all for 30 s, a
+   refused or failed connection (how it throttles a busy client) for 60 s; neither ever marks a
+   domain as skipped. *)
 let paused_until = ref 0.
+let unreachable = "the archive is unreachable"
 
 let get io ?(per_file = 3 * 1024 * 1024) ?(timeout = 12.) url =
   let now () = Eio.Time.now io.Lfm_net.Http.clock in
@@ -304,7 +307,11 @@ let get io ?(per_file = 3 * 1024 * 1024) ?(timeout = 12.) url =
     | [ { status = (429 | 503) as status; _ } ] ->
         paused_until := Float.max !paused_until (now () +. 30.);
         if k < 2 then attempt (k + 1) else Error (Printf.sprintf "HTTP %d" status)
-    | [ { status; _ } ] when k < 2 && (status >= 500 || status = 0) ->
+    | [ { status = 0; _ } ] when k < 5 ->
+        paused_until := Float.max !paused_until (now () +. 60.);
+        attempt (k + 1)
+    | [ { status = 0; _ } ] -> Error unreachable
+    | [ { status; _ } ] when k < 2 && status >= 500 ->
         pause io (2. *. float (k + 1));
         attempt (k + 1)
     | [ { status; body = Error e; _ } ] -> Error (Printf.sprintf "HTTP %d (%s)" status e)
@@ -581,7 +588,7 @@ let fetch ~per_lang ~cap =
     (!total / 1_000_000);
   Eio_main.run @@ fun env ->
   let io = io_of env in
-  Eio.Fiber.List.iter ~max_fibers:6
+  Eio.Fiber.List.iter ~max_fibers:3
     (fun (lang, host) ->
       let n = Option.value ~default:0 (Hashtbl.find_opt have lang) in
       if n < per_lang && !total < cap then
@@ -591,6 +598,8 @@ let fetch ~per_lang ~cap =
             total := !total + bytes;
             say "%s %s %s: %d KB (%s %d, %d MB in all)" lang host ts (bytes / 1024) lang (n + 1)
               (!total / 1_000_000)
+        | Error e when Text.contains e unreachable ->
+            say "%s %s: %s, left for a later run" lang host e
         | Error e ->
             say "%s %s: %s" lang host e;
             append skipped_file

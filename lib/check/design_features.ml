@@ -22,7 +22,6 @@ let names =
     "formula";
     "card-rows";
     "repeated-layouts";
-    "media";
     "display-scale";
     "faces";
     "weight-contrast";
@@ -54,7 +53,6 @@ let words =
     ("the centred hero with two buttons", "a hero of its own");
     ("rows of identical cards", "few card rows");
     ("sections repeating one layout", "sections with layouts of their own");
-    ("much media", "little media");
     ("oversized display type", "modest display type");
     ("many typefaces", "one or two typefaces");
     ("strong weight contrast", "little weight contrast");
@@ -136,7 +134,7 @@ let of_page c =
       let body_size =
         if b < 0 then 16. else Float.max 1. (px (Styles.get c v b Styles.Font_size))
       in
-      let vw, vh = Styles.size v in
+      let _, vh = Styles.size v in
       let shown i = Styles.rendered c v i in
       (* Centred text on the first screen, by characters. *)
       let centred, total = (ref 0, ref 0) in
@@ -195,40 +193,36 @@ let of_page c =
           float !same /. float (count - 1)
       in
       let page_h = float h /. 0.25 in
-      let media =
-        let frame = { Shape.x = 0.; y = 0.; w = float vw; h = page_h } in
-        Shape.coverage frame (List.filter_map (fun i -> Shape.media_box c v i) (List.init n Fun.id))
-      in
+      (* The generator's hero: a centred main heading on the first screen with two or more
+         button-like links beside it. *)
       let formula =
-        match secs.list with
-        | [||] -> 0.
-        | _ ->
-            let first = 0 in
-            let h1_centred =
-              List.exists
-                (fun i ->
-                  secs.of_el.(i) = first
-                  && Dom.name d i = "h1"
-                  && shown i
-                  && Styles.get c v i Styles.Text_align = "center")
-                (List.init n Fun.id)
-            in
-            let ctas =
-              List.filter
-                (fun i ->
-                  secs.of_el.(i) = first
-                  && shown i
-                  && (Dom.name d i = "a" || Dom.name d i = "button")
-                  &&
-                  let _, y, bw, bh = Styles.box c v i in
-                  y < float vh
-                  && bw >= 80. && bh >= 32.
-                  && not
-                       (Value.clear (Styles.get c v i Styles.Background_color)
-                       && Value.none (Styles.get c v i Styles.Border_top_width)))
-                (List.init n Fun.id)
-            in
-            if h1_centred && List.length ctas >= 2 then 1. else 0.
+        let first i =
+          shown i
+          &&
+          let _, y, _, _ = Styles.box c v i in
+          y < float vh
+        in
+        let all = List.init n Fun.id in
+        let h1_centred =
+          List.exists
+            (fun i ->
+              Dom.name d i = "h1" && first i && Styles.get c v i Styles.Text_align = "center")
+            all
+        in
+        let buttons =
+          List.filter
+            (fun i ->
+              (Dom.name d i = "a" || Dom.name d i = "button")
+              && first i
+              &&
+              let _, _, bw, bh = Styles.box c v i in
+              bw >= 80. && bh >= 32.
+              && not
+                   (Value.clear (Styles.get c v i Styles.Background_color)
+                   && Value.none (Styles.get c v i Styles.Border_top_width)))
+            all
+        in
+        if h1_centred && List.length buttons >= 2 then 1. else 0.
       in
       let ws = !weights in
       let weight_contrast =
@@ -257,7 +251,6 @@ let of_page c =
           formula;
           log1 (float (card_rows c));
           repeated;
-          media;
           !largest /. body_size;
           float (Hashtbl.length faces);
           weight_contrast;
