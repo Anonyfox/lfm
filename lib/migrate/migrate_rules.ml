@@ -65,4 +65,15 @@ let write =
        needed), then run lfm migrate --write again; after a failure, git restore . and git clean \
        bring the project back."
 
-let rules = [ nested; duplicate; collision; config; template; render; variant; write ]
+let deliverable =
+  Rule.define "migrate.deliverable" ~severity:Severity.Warning
+    "A migrated deliverable keeps every decision Go's files held."
+    ~help:
+      "Warns when a deliverable's Go files held something its new format has no place for, or \
+       where Go and the new lfm sell it differently: a printable's concept (its Buyer, Promise and \
+       Contents belong in the page's concept.md now), a listing Go used for shops beside the page, \
+       a book's concept in Go's sections. lfm migrate moves what has one right answer and names \
+       the rest. Make the decision the message names, then compile."
+
+let rules =
+  [ nested; duplicate; collision; config; template; render; variant; deliverable; write ]
