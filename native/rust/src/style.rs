@@ -36,7 +36,7 @@
 //!   and the characters, as string ids.
 //!
 //! Elements are in document order, a template's contents in its place, as lfm's own trees have them.
-use crate::util::{par_map, Blob, Frame, Writer};
+use crate::util::{par_map_heaviest_first, Blob, Frame, Writer};
 use blitz_dom::{BaseDocument, DocumentConfig, NodeId};
 use blitz_html::HtmlDocument;
 use blitz_traits::net::{NetHandler, NetProvider, Request as NetRequest};
@@ -1641,7 +1641,7 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
         .filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id()).map(|id| (p.clone(), PropertyDeclarationId::Longhand(id))))
         .collect();
     let asked = Asked { split_any: req.split_any, select: req.select.as_deref(), print: req.print };
-    let mut out = par_map(&docs, |d| one(d, &net, &props, &painted, &relayout, &asked, &req.viewports),
+    let mut out = par_map_heaviest_first(&docs, |d| d.0.len(), |d| one(d, &net, &props, &painted, &relayout, &asked, &req.viewports),
         |_, m| DocOut { error: Some(format!("styling failed on this page: {m}")), ..Default::default() });
     crate::util::prof_report("styles");
     let mut w = Writer::default();

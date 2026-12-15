@@ -27,13 +27,26 @@ pub fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
 /// made with their indices; a result missing anyway panics, which the engine's C boundary answers as
 /// an error.
 pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync, on_panic: impl Fn(&T, String) -> R + Sync) -> Vec<R> {
+    par_map_in(items, None, f, on_panic)
+}
+
+/// [par_map], started with the items of the largest `weight` (a page's size, say): the last
+/// item to finish is then a small one, so no core waits long on the others' last page.
+pub fn par_map_heaviest_first<T: Sync, R: Send>(items: &[T], weight: impl Fn(&T) -> usize, f: impl Fn(&T) -> R + Sync, on_panic: impl Fn(&T, String) -> R + Sync) -> Vec<R> {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(weight(&items[i])));
+    par_map_in(items, Some(&order), f, on_panic)
+}
+
+fn par_map_in<T: Sync, R: Send>(items: &[T], order: Option<&[usize]>, f: impl Fn(&T) -> R + Sync, on_panic: impl Fn(&T, String) -> R + Sync) -> Vec<R> {
     let n = items.len();
     let next = AtomicUsize::new(0);
     let work = || {
         let mut mine = Vec::new();
         loop {
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            if i >= n { break mine; }
+            let k = next.fetch_add(1, Ordering::Relaxed);
+            if k >= n { break mine; }
+            let i = order.map_or(k, |o| o[k]);
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&items[i])))
                 .unwrap_or_else(|p| on_panic(&items[i], panic_message(&*p)));
             mine.push((i, r));
