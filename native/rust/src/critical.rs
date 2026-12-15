@@ -451,13 +451,24 @@ fn place_style(html: &str, base: &str, sheet: &str, css: &str) -> Option<String>
 /// The page as served: its HTML and URL, what it loads, and its blocking stylesheets.
 pub(crate) struct Served<'a> { pub html: &'a str, pub base: &'a str, pub net: &'a Arc<MemNet>, pub sheets: &'a [String] }
 
-pub(crate) fn decide(served: &Served, doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, Seen>], viewports: &[[u32; 2]], props: &[LonghandId], split_any: bool) -> Answer {
+/// A split worth trying: the critical rules, and the page as it would ship with them.
+pub(crate) struct Plan {
+    css: String,
+    shipped: String,
+    split: Arc<MemNet>,
+    /// Each element's tag, by index: what a difference names.
+    names: Vec<String>,
+}
+
+/// The critical rules from the page as laid out (`doc`), and the page that would ship with them;
+/// or the answer already, when there is nothing to try.
+pub(crate) fn plan(served: &Served, doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, Seen>], split_any: bool) -> Result<Plan, Answer> {
     let Served { html, base, net, sheets } = *served;
     let mut fulls = Vec::with_capacity(sheets.len());
     for sheet in sheets {
         match net.files.get(sheet) {
             Some(f) => fulls.push(String::from_utf8_lossy(f).into_owned()),
-            None => return Answer::Kept(format!("the stylesheet {sheet} did not load")),
+            None => return Err(Answer::Kept(format!("the stylesheet {sheet} did not load"))),
         }
     }
     let mut shown: HashSet<NodeId> = shown_by.iter().flat_map(|m| m.keys().map(|&k| ids[k])).collect();
@@ -502,25 +513,33 @@ pub(crate) fn decide(served: &Served, doc: &BaseDocument, ids: &[NodeId], shown_
     for (full, sheet) in fulls.iter().zip(sheets) {
         match critical(full, doc, &shown) {
             Ok(c) => parts.push(rebase(&c, sheet, base)),
-            Err(e) => return Answer::Failed(format!("a stylesheet does not parse: {e}")),
+            Err(e) => return Err(Answer::Failed(format!("a stylesheet does not parse: {e}"))),
         }
     }
     let total: usize = fulls.iter().map(String::len).sum();
     let css: String = parts.concat();
     // A build inlines nothing for that little gain; asked for the rules themselves, they are given.
     if !split_any && css.len() * 10 >= total * 9 {
-        return Answer::Kept("the first screen needs nearly all of the stylesheets".into());
+        return Err(Answer::Kept("the first screen needs nearly all of the stylesheets".into()));
     }
     // The page as it ships, at its first paint: the critical rules in a <style> before the first
     // split stylesheet, the split stylesheets not yet arrived.
     let Some(shipped) = place_style(html, base, &sheets[0], &css) else {
-        return Answer::Kept(format!("the page does not link {} in its head", sheets[0]));
+        return Err(Answer::Kept(format!("the page does not link {} in its head", sheets[0])));
     };
     let mut files = net.files.clone();
     for sheet in sheets {
         files.insert(sheet.clone(), bytes::Bytes::new());
     }
     let split = Arc::new(MemNet { files, paths: net.paths.clone(), sizes: net.sizes.clone(), scheme: net.scheme, reduce: net.reduce, gzipped: Default::default() });
+    let names = ids.iter().map(|&id| doc.get_node(id).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default()).collect();
+    Ok(Plan { css, shipped, split, names })
+}
+
+/// Whether the page as it would ship (`plan`) shows its first screens as the full stylesheets do:
+/// the split, or why the stylesheets keep blocking. Its own document: it runs beside the page's.
+pub(crate) fn judge(plan: Plan, base: &str, count: usize, shown_by: &[HashMap<usize, Seen>], viewports: &[[u32; 2]], props: &[LonghandId]) -> Answer {
+    let Plan { css, shipped, split, names } = plan;
     let [w0, h0] = viewports[0];
     let mut doc2 = HtmlDocument::from_html(&shipped, DocumentConfig {
         base_url: Some(base.to_string()),
@@ -534,7 +553,7 @@ pub(crate) fn decide(served: &Served, doc: &BaseDocument, ids: &[NodeId], shown_
     let ids2: Vec<NodeId> = elements(&doc2).into_iter()
         .filter(|&id| doc2.get_node(id).and_then(|n| n.element_data()).is_none_or(|e| e.attr(blitz_dom::LocalName::from("data-lfm-critical")).is_none()))
         .collect();
-    if ids2.len() != ids.len() {
+    if ids2.len() != count {
         return Answer::Kept("the page reads differently without its stylesheet".into());
     }
     let index2: HashMap<NodeId, u32> = ids2.iter().enumerate().map(|(k, &id)| (id, k as u32)).collect();
@@ -560,7 +579,7 @@ pub(crate) fn decide(served: &Served, doc: &BaseDocument, ids: &[NodeId], shown_
                 }
             };
             if let Some(what) = differs {
-                let name = doc.get_node(ids[*k]).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default();
+                let name = &names[*k];
                 return Answer::Kept(format!("at {w}×{h} <{name}> (element {k}) {what} with only the critical rules"));
             }
         }

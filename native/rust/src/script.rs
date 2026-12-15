@@ -873,6 +873,11 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
             && f.call::<_, ()>((promise, reason, handled)).is_err() { let _ = ctx.catch(); }
     })));
     let ctx = Context::full(rt)?;
+    // The stack this run starts on is QuickJS's from here: the thread's runtime was made higher or
+    // lower on another run's stack (a page waiting for its runs runs others' on its own stack),
+    // and its limit is counted from where it was told the stack starts.
+    // SAFETY: the context is this thread's and alive; only the runtime's stack bounds change.
+    ctx.with(|ctx| unsafe { rquickjs::qjs::JS_UpdateStackTop(rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr())) });
     ctx.with(|ctx| -> rquickjs::Result<()> {
         let n = natives(&ctx, host)?;
         let w = work.clone();
@@ -1370,7 +1375,6 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     let fixed = changed && !first_load.reactive && !first_load.sized;
     // What keeps running is judged at the end of the phone's walk, where there is one: seconds
     // after load, with the visitor having scrolled through.
-    let mut walked: Option<Vec<ProblemOut>> = None;
     let mut moved_by_scroll: Vec<i64> = Vec::new();
     let empty = if fixed {
         Some(viewports.iter().flat_map(|&[w, h]| {
@@ -1382,45 +1386,45 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
             }).collect();
             stretches(&frames, h as f64).into_iter().map(move |(from, to, faint)| Stretch { width: w, height: h, from, to, faint }).collect::<Vec<_>>()
         }).collect::<Vec<_>>())
-    } else { (changed || first_load.reactive).then(|| {
-        viewports.iter().flat_map(|&[w, h]| {
-            let (fresh, first) = fresh_document(html, base, &net, [w, h], false);
-            let mut frames: Vec<(f64, bool)> = Vec::new();
-            // What moves is watched at the phone and the widest screen: a scene may exist at one only.
-            let at_phone = [w, h] == phone || Some(&[w, h]) == viewports.last();
-            let mut states: Vec<HashMap<NodeId, (u16, u32)>> = Vec::new();
-            let mut motion_seen = MotionSeen::default();
-            let mut judge = |doc: &mut HtmlDocument, s: f64| {
-                if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) }
-                if at_phone { states.push(motion_state(doc, &mut motion_seen)); }
-            };
-            let (_, r) = crate::util::prof("p walk run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge), poke: false }));
-            if at_phone {
-                let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
-                if let Some(start) = states.first() {
-                    let moved: Vec<i64> = start.iter()
-                        .filter(|(n, v)| states.iter().skip(1).any(|st| st.get(n).is_some_and(|x| x != *v)))
-                        .filter_map(|(n, _)| at.get(n).copied()).collect();
-                    moved_by_scroll.extend(moved);
-                    moved_by_scroll.sort_unstable();
-                    moved_by_scroll.dedup();
-                }
-            }
-            if [w, h] == phone && walked.is_none() {
-                // The same markup parses to the same elements: indices carry over.
-                let at: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
-                walked = Some(r.problems.iter().filter(|p| DEMAND.contains(&p.kind) && p.kind != "passive").map(|p| ProblemOut {
-                    kind: p.kind, message: p.message.clone(), el: p.node.and_then(|n| at.get(&n).copied()).unwrap_or(-1), count: p.count,
-                }).collect());
-            }
-            reads.extend(r.reads);
-            stretches(&frames, h as f64).into_iter().map(move |(from, to, faint)| Stretch { width: w, height: h, from, to, faint }).collect::<Vec<_>>()
-        }).collect::<Vec<_>>()
-    }) };
-    let reduced = first_load.motion_activity.then(|| {
+    } else { None };
+    // The runs below each load the page afresh, on a document of their own: they run at once on
+    // the engines' pool, and their answers are put together in a fixed order.
+    // A walk at one screen size: the stretches that show nothing, what moved as the page scrolled
+    // (watched at the phone and the widest screen, where a scene may exist at one only), what keeps
+    // running at its end (at the phone), and the files its scripts read.
+    let walk_one = |&[w, h]: &[u32; 2]| {
+        let (fresh, first) = fresh_document(html, base, &net, [w, h], false);
+        let mut frames: Vec<(f64, bool)> = Vec::new();
+        let at_phone = [w, h] == phone || Some(&[w, h]) == viewports.last();
+        let mut states: Vec<HashMap<NodeId, (u16, u32)>> = Vec::new();
+        let mut motion_seen = MotionSeen::default();
+        let mut judge = |doc: &mut HtmlDocument, s: f64| {
+            if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) }
+            if at_phone { states.push(motion_state(doc, &mut motion_seen)); }
+        };
+        let (_, r) = crate::util::prof("p walk run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge), poke: false }));
+        // The same markup parses to the same elements: indices carry over.
+        let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
+        let moved: Vec<i64> = match (at_phone, states.first()) {
+            (true, Some(start)) => start.iter()
+                .filter(|(n, v)| states.iter().skip(1).any(|st| st.get(n).is_some_and(|x| x != *v)))
+                .filter_map(|(n, _)| at.get(n).copied()).collect(),
+            _ => Vec::new(),
+        };
+        let walked = ([w, h] == phone).then(|| r.problems.iter().filter(|p| DEMAND.contains(&p.kind) && p.kind != "passive").map(|p| ProblemOut {
+            kind: p.kind, message: p.message.clone(), el: p.node.and_then(|n| at.get(&n).copied()).unwrap_or(-1), count: p.count,
+        }).collect::<Vec<_>>());
+        let stretched: Vec<Stretch> = stretches(&frames, h as f64).into_iter().map(|(from, to, faint)| Stretch { width: w, height: h, from, to, faint }).collect();
+        (stretched, moved, walked, r.reads)
+    };
+    let walks = || (empty.is_none() && (changed || first_load.reactive)).then(|| {
+        use rayon::prelude::*;
+        crate::util::pool().install(|| viewports.par_iter().map(walk_one).collect::<Vec<_>>())
+    });
+    let reduce_run = || first_load.motion_activity.then(|| {
         let (fresh, first) = fresh_document(html, base, &net, phone, true);
         // The same markup parses to the same elements: indices carry over.
-        let index2: std::collections::HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
+        let index2: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
         let (mut fresh, r) = crate::util::prof("p reduced run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: true, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: false }));
         fresh.resolve(r.time / 1000.0);
         let mut out: Vec<MovingOut> = r.moving.iter().map(|(n, how)| MovingOut {
@@ -1432,9 +1436,35 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
             if out.iter().any(|m| m.el >= 0 && Some(&m.el) == index2.get(&n)) { continue; }
             out.push(MovingOut { el: index2.get(&n).copied().unwrap_or(-1), label: label(&fresh, n), how });
         }
-        reads.extend(r.reads);
-        out
+        (out, r.reads)
     });
+    // Input, on a document of its own: what one input changes must not change the others' page.
+    let poke_run = || (interact && first_load.inputs).then(|| {
+        let (fresh, first) = fresh_document(html, base, &net, phone, false);
+        let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
+        let (_, r) = crate::util::prof("p poke run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: true }));
+        let responds: Vec<RespondOut> = r.responds.into_iter().filter_map(|(n, event, changed)| at.get(&n).map(|&el| RespondOut { el, event, changed })).collect();
+        (responds, r.reads)
+    });
+    let ((walked_all, reduced), poked) = crate::util::join(|| crate::util::join(walks, reduce_run), poke_run);
+    let mut walked: Option<Vec<ProblemOut>> = None;
+    let empty = match walked_all {
+        Some(all) => {
+            let mut stretched = Vec::new();
+            for (st, moved, w, r) in all {
+                stretched.extend(st);
+                moved_by_scroll.extend(moved);
+                if walked.is_none() { walked = w; }
+                reads.extend(r);
+            }
+            moved_by_scroll.sort_unstable();
+            moved_by_scroll.dedup();
+            Some(stretched)
+        }
+        None => empty,
+    };
+    let reduced = reduced.map(|(out, r)| { reads.extend(r); out });
+    let responds = match poked { Some((out, r)) => { reads.extend(r); out } None => Vec::new() };
     let mut problems: Vec<ProblemOut> = first_load.problems.iter()
         .filter(|p| walked.is_none() || !matches!(p.kind, "frame-loop" | "interval"))
         .map(|p| ProblemOut { kind: p.kind, message: p.message.clone(), el: el(p.node), count: p.count }).collect();
@@ -1443,14 +1473,6 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
     let mut animated: Vec<i64> = first_load.animated.iter().filter_map(|n| index.get(n).copied()).collect();
     animated.sort_unstable();
     moved.extend(animated.into_iter().map(|el| MovedOut { el, how: "script" }));
-    // Input, on a document of its own: what one input changes must not change the others' page.
-    let responds = if interact && first_load.inputs {
-        let (fresh, first) = fresh_document(html, base, &net, phone, false);
-        let at: HashMap<NodeId, i64> = first.iter().enumerate().map(|(k, &n)| (n, k as i64)).collect();
-        let (_, r) = crate::util::prof("p poke run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: phone, reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: None, poke: true }));
-        reads.extend(r.reads);
-        r.responds.into_iter().filter_map(|(n, event, changed)| at.get(&n).map(|&el| RespondOut { el, event, changed })).collect()
-    } else { Vec::new() };
     let probe = Probe {
         problems,
         off, on, reduced, empty, layouts: first_load.layouts, reads: reads.into_iter().collect(), moved, responds,

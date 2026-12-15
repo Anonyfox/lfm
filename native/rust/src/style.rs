@@ -1517,25 +1517,32 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         t, names, rows, boxes, paints, anims, custom, faces, lifted, pseudos, texts, misses,
     }.bytes();
     let served = crate::critical::Served { html, base, net: &split_net, sheets };
-    let (critical, critical_why, critical_css) = crate::util::prof("critical", || critical_of(&served, &doc, &ids, &shown_by, viewports, painted, split_any));
+    // The critical rules are read from this document; whether the page split with them shows its
+    // first screens alike is judged on a document of its own, beside the scripts' runs on this one.
+    let plan = (!sheets.is_empty()).then(|| crate::util::prof("critical", || crate::critical::plan(&served, &doc, &ids, &shown_by, split_any)));
     let (selected, select_error) = selection(&doc, &index, asked.select);
     let elements = ids.len();
-    let (script, metrics, metrics_error) = if asked.print { (None, None, None) } else {
-        let (script, metrics) = crate::util::prof("metrics", || load_metrics(doc, &ids, &served, viewports, *interact));
-        match metrics { Ok(m) => (script, Some(m), None), Err(e) => (script, None, Some(e)) }
+    let mut critical_answer = None;
+    let (script, metrics, metrics_error) = crate::util::pool().in_place_scope(|s| {
+        s.spawn(|_| {
+            critical_answer = plan.map(|p| match p {
+                Ok(p) => crate::util::prof("critical", || crate::critical::judge(p, base, elements, &shown_by, viewports, painted)),
+                Err(a) => a,
+            });
+        });
+        if asked.print { (None, None, None) } else {
+            let (script, metrics) = crate::util::prof("metrics", || load_metrics(doc, &ids, &served, viewports, *interact));
+            match metrics { Ok(m) => (script, Some(m), None), Err(e) => (script, None, Some(e)) }
+        }
+    });
+    let (critical, critical_why, critical_css) = match critical_answer {
+        None => (None, None, Vec::new()),
+        Some(crate::critical::Answer::Split(css)) => (Some("split"), None, css.into_bytes()),
+        Some(crate::critical::Answer::Kept(why)) => (Some("kept"), Some(why), Vec::new()),
+        Some(crate::critical::Answer::Failed(why)) => (Some("failed"), Some(why), Vec::new()),
     };
     let (paint, paint_rgb) = match paint { Some((size, rgb)) => (Some(size), rgb), None => (None, Vec::new()) };
     DocOut { elements, data: out, critical, critical_why, critical_css, script, metrics, metrics_error, selected, select_error, paint, paint_rgb, ..Default::default() }
-}
-
-/// Critical CSS (6.5, tier 2) when the page has blocking stylesheets: the split, or why not.
-fn critical_of(served: &crate::critical::Served, doc: &BaseDocument, ids: &[NodeId], shown_by: &[HashMap<usize, crate::critical::Seen>], viewports: &[[u32; 2]], painted: &[LonghandId], split_any: bool) -> (Option<&'static str>, Option<String>, Vec<u8>) {
-    if served.sheets.is_empty() { return (None, None, Vec::new()); }
-    match crate::critical::decide(served, doc, ids, shown_by, viewports, painted, split_any) {
-        crate::critical::Answer::Split(css) => (Some("split"), None, css.into_bytes()),
-        crate::critical::Answer::Kept(why) => (Some("kept"), Some(why), Vec::new()),
-        crate::critical::Answer::Failed(why) => (Some("failed"), Some(why), Vec::new()),
-    }
 }
 
 /// The asked selector, as browsers match it (Stylo's own matching), on the page as served.

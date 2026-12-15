@@ -43,26 +43,48 @@ pub fn par_map_heaviest_first<T: Sync, R: Send>(items: &[T], weight: impl Fn(&T)
     par_map_in(items, Some(&order), f, on_panic)
 }
 
+/// The engines' threads: one per core (as [cores] counts them), with stacks large enough for a
+/// page that, waiting for its own runs, runs another page's on top of its stack.
+pub fn pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(cores())
+            .stack_size(64 << 20)
+            .thread_name(|i| format!("lfm-engine-{i}"))
+            .build()
+            .expect("the engines' thread pool")
+    })
+}
+
+/// `a` and `b` at once on the engines' pool (one after the other when it has one thread), as
+/// rayon's join: a panic in either reaches the caller.
+pub fn join<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B + Send) -> (A, B) {
+    pool().install(|| rayon::join(a, b))
+}
+
 fn par_map_in<T: Sync, R: Send>(items: &[T], order: Option<&[usize]>, f: impl Fn(&T) -> R + Sync, on_panic: impl Fn(&T, String) -> R + Sync) -> Vec<R> {
     let n = items.len();
     let next = AtomicUsize::new(0);
-    let work = || {
-        let mut mine = Vec::new();
-        loop {
-            let k = next.fetch_add(1, Ordering::Relaxed);
-            if k >= n { break mine; }
-            let i = order.map_or(k, |o| o[k]);
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&items[i])))
-                .unwrap_or_else(|p| on_panic(&items[i], panic_message(&*p)));
-            mine.push((i, r));
-        }
+    let done: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::with_capacity(n));
+    let work = || loop {
+        let k = next.fetch_add(1, Ordering::Relaxed);
+        if k >= n { break; }
+        let i = order.map_or(k, |o| o[k]);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&items[i])))
+            .unwrap_or_else(|p| on_panic(&items[i], panic_message(&*p)));
+        lock(&done).push((i, r));
     };
-    let mut all: Vec<(usize, R)> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..cores().min(n)).map(|_| s.spawn(work)).collect();
-        // Each element's panic is caught above; a worker that still died (a panic while reporting a
-        // panic) loses its results, and the count below says so instead of answering short.
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    // As many workers as threads, each taking the next item: the order is kept, and a worker
+    // waiting inside an item (for its runs) lends its thread to the other items' runs.
+    pool().scope(|s| {
+        for _ in 0..pool().current_num_threads().min(n) {
+            s.spawn(|_| work());
+        }
     });
+    let mut all = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    // Each element's panic is caught above; a worker that still died (a panic while reporting a
+    // panic) loses its results, and the count below says so instead of answering short.
     assert_eq!(all.len(), n, "a worker died: {} of {n} answers", all.len());
     all.sort_unstable_by_key(|(i, _)| *i);
     all.into_iter().map(|(_, r)| r).collect()
