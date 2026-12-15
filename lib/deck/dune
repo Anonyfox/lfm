@@ -4,6 +4,7 @@
 
 (library
  (name lfm_deck)
+ (private_modules pptx_check)
  (libraries
   lfm_base
   lfm_html
