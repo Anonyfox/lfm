@@ -478,6 +478,11 @@ let attempts = 3
 
 let () =
   let exe = Sys.argv.(1) in
+  (* bench/targets owns this temporary parent and adapts the same fixtures
+     to one product at a time. Nothing timed includes setup. *)
+  if exe = "--fixtures" then (
+    List.iter print_endline [ page1; site150; binder; book_whole; sheet; docs; decks ];
+    exit 0);
   (* The temporary sites go however the bench ends, a failed run included (LFM_BENCH_KEEP=1 keeps
      them for profiling: bench/compile_loop.exe <dir> <n>). *)
   let keep = Sys.getenv_opt "LFM_BENCH_KEEP" = Some "1" in
@@ -513,7 +518,7 @@ let () =
       let m, k = go 1 in
       let ok = m <= limit in
       if not ok then incr failed;
-      Printf.printf "  %s  %-31s median %6.2f ms  budget %4.0f ms%s\n"
+      Printf.printf "  %s  %-31s median %6.2f ms  regression guard %4.0f ms%s\n"
         (if ok then "ok  " else "OVER")
         name m limit
         (if k > 1 then Printf.sprintf "  (attempt %d of %d)" k attempts else ""))

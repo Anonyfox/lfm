@@ -1,0 +1,2 @@
+# Private benchmark host. Set LFM_CHECKOUT, SITE135, CHROMIUM and PATH in the environment.
+17 2 * * * cd "$LFM_CHECKOUT" && opam exec -- dune build && opam exec -- dune build --profile release --build-dir "$PWD/_build-release" bin/main.exe bench/budgets.exe && opam exec -- bench/targets "$SITE135" --browser "$CHROMIUM"

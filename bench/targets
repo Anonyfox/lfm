@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""C1/C2, outside @bench. See targets.md for prerequisites and nightly use."""
+import argparse
+from contextlib import contextmanager
+import ctypes
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import statistics
+import subprocess as sp
+import tempfile
+import time
+import sys
+
+sys.dont_write_bytecode = True
+from target_products import fixtures, products
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE = ROOT / "_build-release/default"
+EXE = RELEASE / "bin/main.exe"
+RUNS = 5
+
+
+def cpu():
+    if platform.system() == "Darwin":
+        lib = ctypes.CDLL(None)
+        ticks = (ctypes.c_uint * 4)()
+        count = ctypes.c_uint(4)
+        if lib.host_statistics(lib.mach_host_self(), 3, ticks, ctypes.byref(count)):
+            raise RuntimeError("host_statistics failed")
+        return ticks[2], sum(ticks)
+    fields = list(map(int, Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
+    return fields[3], sum(fields)
+
+
+def idle():
+    # Admit samples on CPU availability. Load averages include the previous build.
+    deadline = time.monotonic() + 120
+    while True:
+        a, t = cpu()
+        time.sleep(0.35)
+        b, u = cpu()
+        if u > t and (loaded or (b - a) / (u - t) >= .80):
+            return 100 * (b - a) / (u - t)
+        if time.monotonic() > deadline:
+            raise RuntimeError("machine busy for two minutes, retry when idle")
+
+
+def row(label, target, run, prepare=lambda: None, check=lambda result: None, guard="—", cold=None):
+    samples, loads, free = [], [], []
+    for _ in range(RUNS):
+        if cold:
+            reset(cold)
+        prepare()
+        free.append(idle())
+        loads.append(os.getloadavg()[0])
+        start = time.monotonic_ns()
+        result = run()
+        samples.append((time.monotonic_ns() - start) / 1e6)
+        check(result)
+    print(f"{label:25} {target:>10} {statistics.median(samples):10.2f} {guard:>10}"
+          f"  {min(loads):.1f}–{max(loads):.1f}  {min(free):.0f}% idle", flush=True)
+
+
+def command(*args, cwd=ROOT, codes=(0,), data=None, env=None):
+    r = sp.run(args, cwd=cwd, input=data, capture_output=True, timeout=600, env=env)
+    if r.returncode not in codes:
+        raise RuntimeError(f"{args} returned {r.returncode}: {r.stderr[-1600:]} {r.stdout[:500]}")
+    return r.stdout
+
+
+def reset(d):
+    for name in (".lfm", "output", "distribution", "_output", "_distribution"):
+        path = d / name
+        if path.exists():
+            shutil.rmtree(path)
+
+
+def command_rows(page, site):
+    row("--help", "10", lambda: command(EXE, "--help"), guard="10")
+    row("standalone cold", "50", lambda: command(EXE, "compile", ".", cwd=page),
+        lambda: reset(page), guard="50")
+    row("check file", "50", lambda: command(EXE, "check", "output/index.html", cwd=page))
+    row("150 cold", "1000", lambda: command(EXE, "compile", ".", cwd=site),
+        lambda: reset(site), guard="1000")
+    row("150 unchanged", "500", lambda: command(EXE, "compile", ".", cwd=site), guard="500")
+
+
+def private_site(tmp, source):
+    d = tmp / "site"
+    def ignore(path, files):
+        return {".lfm", "_output", "_distribution"} if Path(path) == source else set()
+    shutil.copytree(source, d, ignore=ignore, symlinks=True)
+
+    def verify(data):
+        report = json.loads(data)
+        if len(report["findings"]) != 5840 or not report["errors"] or (d / "_output").exists():
+            raise ValueError(report["headline"])
+
+    def compile_site():
+        return command(EXE, "compile", ".", "--json", cwd=d, codes=(1,))
+
+    row("135 cold", "1000", compile_site, lambda: reset(d), verify, "1000*")
+    row("135 unchanged", "500", compile_site, check=verify, guard="500*")
+    def scoped(report):
+        result = json.loads(report)
+        if not result["errors"] or len(result["lighthouse"]) != 1:
+            raise ValueError(result["headline"])
+
+    row("135 index cold", "50", lambda: command(EXE, "compile", "index", "--json", cwd=d,
+        codes=(1,)), lambda: reset(d), scoped, "50*")
+
+
+@contextmanager
+def process(args, cwd):
+    import signal
+    with sp.Popen(args, cwd=cwd, stdout=sp.PIPE, start_new_session=True) as p:
+        try:
+            yield p
+        finally:
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(timeout=10)
+                except sp.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+
+
+def live(page, browser):
+    import http.server
+    import select
+    import threading
+    from contextlib import ExitStack
+
+    class Loaded(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(204)
+            self.end_headers()
+            self.server.value = self.path
+
+        def log_message(self, *args):
+            pass
+
+    html = page / "page.html"
+    original = html.read_text()
+    with ExitStack() as stack:
+        callback = stack.enter_context(http.server.HTTPServer(("127.0.0.1", 0), Loaded))
+        callback.timeout = 15
+        script = page / "page.js"
+        script.write_text('addEventListener("load",()=>{new Image().src="http://127.0.0.1:'
+                          + str(callback.server_port) + '/"+document.querySelector("p").textContent})')
+        dev = stack.enter_context(process([EXE, "dev", "--port", "0"], page))
+        if not select.select([dev.stdout], [], [], 90)[0]:
+            raise TimeoutError("dev startup")
+        banner = dev.stdout.readline().decode()
+        url = re.search(r"http://127\.0\.0\.1:\d+", banner).group()
+        threading.Thread(target=dev.stdout.read, daemon=True).start()
+        args = [browser, "--headless", "--no-first-run", "--disable-background-networking",
+                "--user-data-dir=" + str(page.parent / "profile"), url]
+        stack.enter_context(process(args, page))
+
+        def loaded(value):
+            callback.value = None
+            callback.handle_request()
+            if callback.value != "/" + value:
+                raise RuntimeError(f"expected browser load {value}, got {callback.value}")
+
+        loaded("Text.")
+        numbers = iter(range(RUNS))
+
+        def reload():
+            value = str(next(numbers))
+            html.write_text(original.replace("Text.", value))
+            loaded(value)
+
+        row("save to browser load", "50", reload)
+        turns = iter(range(100))
+
+        def hook(pre=False):
+            body = dict(cwd=str(page), session_id=page.name, tool_use_id=str(turn),
+                        hook_event_name="PreToolUse" if pre else "PostToolUse",
+                        tool_name="Edit", tool_input={"file_path": str(html)})
+            return command(EXE, "agent", "hook", "--harness", "claude",
+                           *(["--pre"] if pre else []), cwd=page, data=json.dumps(body).encode())
+
+        def prepare():
+            nonlocal turn
+            turn = next(turns)
+            hook(True)
+
+        def require(data, error):
+            if (b"page.missing" in data) != error:
+                raise ValueError(data)
+
+        turn = next(turns)
+        hook()
+
+        def quiet(data):
+            if data.strip():
+                raise ValueError(f"expected a silent hook, got {data!r}")
+
+        row("hook unchanged", "100", hook, prepare, quiet)
+
+        def restore():
+            prepare()
+            html.write_text(original)
+            require(hook(), False)
+            prepare()
+
+        def first():
+            html.write_text(original.replace("Text.", "{{ page.missing }}"))
+            return hook()
+
+        row("edit to first error", "100+build", first, restore, lambda b: require(b, True))
+
+
+def development(tmp):
+    # Rebuild a disposable checkout with its own _build, reusing only native archives.
+    copy = tmp / "source"
+    for name in command("git", "ls-files", "-z").decode().split("\0"):
+        if name and (ROOT / name).is_file():
+            (copy / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, copy / name, follow_symlinks=False)
+            shutil.copymode(ROOT / name, copy / name, follow_symlinks=False)
+    asset = command("bash", "native/ensure.sh", "--asset").decode().strip().removeprefix("native-")
+    prebuilt = Path("native/_prebuilt") / asset
+    shutil.copytree(ROOT / prebuilt, copy / prebuilt)
+    build = lambda: command("dune", "build", cwd=copy)
+    row("clean OCaml build", "30000", build, lambda: shutil.rmtree(copy / "_build", ignore_errors=True))
+    module = copy / "lib/cli/cli.ml"
+    original = module.read_text()
+    edits = iter(range(RUNS))
+
+    def edit():
+        module.write_text(original + f"\nlet _revision = {next(edits)}\n")
+
+    row("incremental build", "1000", build, edit)
+    row("warm parallel suite", "10000", lambda: command("dune", "test", "--force"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("site135", type=Path)
+    parser.add_argument("--browser", default="chromium")
+    parser.add_argument("--loaded", action="store_true", help="diagnostics on a busy machine")
+    parser.add_argument("--only", choices=["cli", "products", "site", "dev", "build"])
+    parser.add_argument("--ci", nargs=5, type=float, metavar="LINUX_MS")
+    args = parser.parse_args()
+    global loaded
+    loaded = args.loaded
+    if not (args.site135 / "lfm-root.json").is_file():
+        parser.error("supply the fixed 135-page site root")
+    if not EXE.is_file() or not (RELEASE / "bench/budgets.exe").is_file():
+        parser.error("build release targets first (bench/targets.md)")
+    print(time.strftime("%Y-%m-%d"), platform.platform(), os.cpu_count(), "CPUs",
+          "LOADED" if loaded else "idle", "median of five, wall ms")
+    print("workload                      target     actual      guard  load    CPU before run")
+    with tempfile.TemporaryDirectory(prefix="lfm-") as work:
+        tmp = Path(work).resolve()
+        os.environ["TMPDIR"] = str(tmp)
+        paths = command(RELEASE / "bench/budgets.exe", "--fixtures", cwd=ROOT / "bench")
+        page, site, *items = fixtures(paths)
+        if args.only in (None, "cli"):
+            command_rows(page, site)
+        if args.only in (None, "products"):
+            def compile_product(d, kind):
+                return command(EXE, "compile", "deliverables/" + kind, cwd=d)
+            products(*items, row=row, compile_product=compile_product)
+        if args.only in (None, "dev"):
+            live(page, args.browser)
+        if args.only in (None, "site"):
+            private_site(tmp, args.site135.resolve())
+        if args.only in (None, "build"):
+            development(tmp)
+            actual = statistics.median(args.ci) if args.ci else "needs five CI timings"
+            print("Linux CI, one job             180000", actual)
+            print("macOS CI                  tags+nightly   see workflow schedules")
+    print("* regression guard uses a different workload. See bench/targets.md.")
+
+
+if __name__ == "__main__":
+    main()

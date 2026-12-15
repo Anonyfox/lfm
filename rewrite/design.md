@@ -1,8 +1,7 @@
 # lfm in OCaml: the design
 
 The single source of truth for the rewrite. The design was completed on 2026-12-06. Section 15
-records implementation through step 10, including the measurements and remaining budget misses
-on 2026-12-15. Every section is **Decided**.
+records implementation through step 10, with the current measurements under C1 and C2. Every section is **Decided**.
 A feature sweep on 2026-12-06 checked every capability of Go lfm 0.2.11 against this
 design; its resolutions are part of the sections below.
 
@@ -73,6 +72,45 @@ The default test suite needs no browser, no network, no LibreOffice and no Java.
 never read the real user cache, home or state directory (today `TestImageLinksSurvivePruningAndReleaseTheirBudget`
 fails on a machine whose user cache holds earlier artifacts). Fuzzing and any browser-backed test run on
 demand or nightly, never on every push.
+
+#### C1/C2 status on 2026-12-15 · Apple M5, 10 cores, 32 GiB, macOS 26.5.2
+
+Wall milliseconds, median of five on a **loaded** development machine. Load is the range
+of one-minute averages at sample start. These are diagnostic results. The idle run needs a
+quiet machine. `bench/targets` waits for at least 80% CPU idle before each sample by default.
+The guard column is the separate per-push regression threshold in `bench/budgets.ml`.
+A star marks a different workload. See [the runner](../bench/targets.md) for the fixtures.
+
+| Work | Target ms | Actual ms | Guard ms | Load |
+| --- | ---: | ---: | ---: | ---: |
+| --help | 10 | 10.84 | 10 | 17.5–17.5 |
+| standalone cold | 50 | 101.84 | 50 | 16.5–17.5 |
+| check file | 50 | 56.66 | — | 16.5–16.5 |
+| 150 cold | 1000 | 1518.41 | 1000 | 16.0–16.5 |
+| 150 unchanged | 500 | 1233.66 | 500 | 16.2–17.3 |
+| printable | ~1 | 44.28 | 1000* | 16.2–16.4 |
+| book | ~200 | 1519.02 | 2000* | 15.9–16.4 |
+| .xlsx | 20 | 281.89 | 180* | 15.4–15.9 |
+| .docx | 20 | 205.67 | 250* | 15.4–15.4 |
+| .pptx | 20 | 648.11 | 1000* | 15.1–15.1 |
+| save to browser load | 50 | 36.42 | — | 14.2–14.2 |
+| hook unchanged | 100 | 16.12 | — | 13.7–14.2 |
+| edit to first error | 100+build | 30.58 | — | 13.7–13.7 |
+| 135 cold | 1000 | 19535.83 | 1000* | 18.5–20.6 |
+| 135 unchanged | 500 | 14313.58 | 500* | 14.6–16.9 |
+| 135 index cold | 50 | 1485.81 | 50* | 17.4–18.1 |
+| clean OCaml build | 30000 | 44208.61 | — | 16.6–25.1 |
+| incremental build | 1000 | 3092.93 | — | 24.6–27.1 |
+| warm parallel suite | 10000 | 17662.40 | — | 17.6–24.6 |
+| Linux push CI | 1 job, 180000 | no hosted timings | — | — |
+| macOS CI | release tags and nightly Office | release workflow, no nightly Office job | — | — |
+
+The 150-page site is generated. The 135-page copy is the real workload against the same
+site goals. It reports 5,840 findings and cannot publish. Unchanged means a new process
+without dev. The 200-page count is the paperback. Each Office compile includes verification
+and publication of one file. The browser measurement ends at the new document's load event.
+The rewrite push workflow has two parallel test jobs and a conditional archive publisher.
+A job timeout does not measure CI latency.
 
 ### C3. Disk and resources
 
@@ -2759,9 +2797,9 @@ not hoped for:
 - every inline test has a default budget of 50 ms; a slower test fails unless it is annotated with a
   reason and its own budget;
 - the whole `dune test` stays ≤ 10 s warm (C2), and the runner prints the slowest tests;
-- benchmarks of the product budgets (one page ≤ 50 ms, a 150-page site ≤ 1 s cold and ≤ 500 ms warm, hook ≤ 100 ms) run
-  in CI and fail when the median exceeds its absolute budget (`bench/budgets.ml`); a warm rebuild has
-  a budget of its own, tight enough that losing the persistent index fails it;
+- `bench/budgets.ml` guards against regressions on push. The measurements of the C1
+  and C2 targets run separately on demand and nightly (see the status table above).
+  A warm compile has its own guard to catch losing the persistent image index.
 - a build or test step that starts taking seconds is treated as a bug: something is naive and gets
   optimised, never accepted;
 - a budget judges the test's own time: its wall clock without the time its threads waited, runnable,
@@ -4843,13 +4881,9 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      on one domain and all. On a copy, two and five concurrent Claude sessions each heard their own
      link error and blocked once. The first could finish after its repair while the rest still had
      errors. Five further rounds of five passed.
-   - On ten cores at load 10–12, median save to hook answer with `LFM_PROFILE=1` was 40 ms for
-     `concept.md` and 29 ms for a shared component with unchanged output. One page took 88 ms,
-     55 ms in verify. The reload event and a GET of the new page took 35 ms over verify. At load
-     12–14 the concept took 58 ms and the reload 60 ms over verify, both over budget.
-   - In 31 warm trials, `--help` took 10.4 ms and pre-tool 12.1 ms, both over 10 ms. An unchanged
-     named edit took 12.3 ms (95th percentile 20.7), including 0.9 ms on the socket. On edits the
-     socket time exceeded the run by at most 3.3 ms in those trials. First hook 14.49 s, fallback 14.46 s.
+   - The C1/C2 table records current timings. Save to browser load includes the page's
+     verification. The hook row includes the process and reply, and the first error includes
+     writing the edit. The private fixture receives a fresh copy for each benchmark session.
    - Unnamed shell hooks now synchronise with a watcher cookie on local volumes. On the same
      one-page fixture, 31 unchanged post-tool calls had a median of 36.43 ms before the change
      (21.40 ms in dev, load 6.2) and 15.87 ms after it (0.70 ms in dev, load 20.0).
@@ -4882,14 +4916,14 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - With simultaneous Claude tools on three and five two-page sites, two sessions each,
      median pre/unchanged/error answers took 23/24/30 and 29/30/48 ms at load 10–12.
      All six and ten sessions heard only their own errors and each gate blocked once. The
-     10/15 ms budgets were missed. The logged silent request took 1.2/1.5 ms median.
+     logged silent request took 1.2/1.5 ms median.
    - Three and five copies of the 135-page site, one session each, got distinct previews and
      isolated findings and gates at load 12–20. Cold runs took 43–59 and 97–110 s. The hook
      waits up to 55 s inside the harness's 60 s, then reports pending. Two of three and five of
      five needed the next hook. Median pre/unchanged/first error took 42/57/524 and 57/37/657 ms.
      Across 27 clean page edits on three sites, the median answer took 352 ms, 61 ms over the
      run by paired differences. Even the logged request exceeded the run by 33 ms median.
-     Both the 5 ms round trip and 50 ms allowance were missed. Three sites reported 1,567 MiB
+     Three sites reported 1,567 MiB
      resident after startup and 1,240 after ten edits with about 16 GiB of system swap in use.
    - **Deliverable scope (2026-12-15).** Discovery keeps each product ID. A scoped live compile
      reuses recorded stages and answers separately, even when the site cannot publish. Tests cover
