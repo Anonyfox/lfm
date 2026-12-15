@@ -4,19 +4,26 @@ type token =
   | Text of string * Ast.loc
   | Tag of { kind : kind; body : string; loc : Ast.loc; body_loc : Ast.loc }
 
+(* Whitespace control applies to Unicode text outside tags. *)
+let white s i =
+  let cp, len = Lfm_base.Utf8.decode s i in
+  if (cp >= 0x1c && cp <= 0x1f) || not (Lfm_base.Utf8.is_white cp) then 0 else len
+
 let rtrim s =
-  let n = ref (String.length s) in
-  while !n > 0 && Lfm_base.Text.is_space s.[!n - 1] do
-    decr n
-  done;
-  String.sub s 0 !n
+  let rec go i =
+    if i = 0 then ""
+    else
+      let j = Lfm_base.Utf8.prev s i in
+      if white s j > 0 then go j else String.sub s 0 i
+  in
+  go (String.length s)
 
 let ltrim s =
-  let i = ref 0 in
-  while !i < String.length s && Lfm_base.Text.is_space s.[!i] do
-    incr i
-  done;
-  String.sub s !i (String.length s - !i)
+  let n = String.length s in
+  let rec go i =
+    if i = n then "" else match white s i with 0 -> String.sub s i (n - i) | len -> go (i + len)
+  in
+  go 0
 
 (* Where an expression tag's closer is: past string literals and nested braces, so "}}" inside
    {{ "a}}b" }} or {{ {"a": {"b": 1}} }} does not end the tag. One pass, O(length). *)

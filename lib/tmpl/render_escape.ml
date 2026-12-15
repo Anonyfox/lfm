@@ -16,7 +16,7 @@ let printable_keys = function
    every value in code: a regex, a single-quoted string or a template literal could not be left
    even if it were wrong. A double-quoted string could ('"' has no other JSON spelling), which is
    why Structure's reading of the code is what keeps values in place. *)
-let inert_json s =
+let inert_json ?(embedded = true) s =
   let n = String.length s in
   let b = Buffer.create (n + 8) in
   let rec go i =
@@ -34,16 +34,20 @@ let inert_json s =
       | '\'' ->
           Buffer.add_string b "\\u0027";
           go (i + 1)
-      | '/' ->
+      | '/' when embedded ->
           Buffer.add_string b "\\u002f";
           go (i + 1)
-      | '`' ->
+      | '`' when embedded ->
           Buffer.add_string b "\\u0060";
           go (i + 1)
-      | '$' ->
+      | '$' when embedded ->
           Buffer.add_string b "\\u0024";
           go (i + 1)
-      | '\xe2' when i + 2 < n && s.[i + 1] = '\x80' && (s.[i + 2] = '\xa8' || s.[i + 2] = '\xa9') ->
+      | '\xe2'
+        when embedded
+             && i + 2 < n
+             && s.[i + 1] = '\x80'
+             && (s.[i + 2] = '\xa8' || s.[i + 2] = '\xa9') ->
           Buffer.add_string b (if s.[i + 2] = '\xa8' then "\\u2028" else "\\u2029");
           go (i + 3)
       | c ->

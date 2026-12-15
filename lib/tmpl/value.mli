@@ -24,4 +24,7 @@ val to_json : t -> Lfm_base.Json.t option
 (** The value as JSON; [None] when it holds component HTML, which has none. *)
 
 val float_text : float -> string
-(** As Jinja prints a float: [8.0], [0.5], [1e+20]. *)
+(** Positional decimal with a fractional part, including [8.0] and [-0.0]. *)
+
+val json_text : float -> string
+(** A decimal JSON number which remains a float on reading. *)

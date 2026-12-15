@@ -1,6 +1,8 @@
 (library
  (name lfm_tmpl)
  (private_modules
+  case_table
+  text_case
   raw_template
   render_error
   render_escape
@@ -13,3 +15,21 @@
   (backend fennec_hunt_runner))
  (preprocess
   (pps fennec_hunt_ppx)))
+
+; Generate the non-identity mappings from the Rust standard library.
+; The engine archive and its image cache key stay independent.
+
+(rule
+ (target case_table.exe)
+ (deps case_table.rs ../../native/rust/rust-toolchain.toml)
+ (action
+  (chdir
+   ../../native/rust
+   (run rustc -O --edition=2024 -o %{target} %{dep:case_table.rs}))))
+
+(rule
+ (target case_table.ml)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./case_table.exe))))

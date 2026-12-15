@@ -74,6 +74,12 @@ let checked_mul loc x y =
     let r = x * y in
     if r / y <> x || (x = -1 && y = min_int) || (y = -1 && x = min_int) then overflow loc else r
 
+(* Jinja uses floor modulo, MiniJinja uses Euclidean integer remainder
+   and truncating float remainder. Only accept their common results. *)
+let ambiguous_mod loc =
+  fail Tmpl_rules.render loc "These signs give different remainders in Jinja engines."
+    "Use positive operands or put the computed remainder in config."
+
 let num_op loc op a b =
   match (a, b) with
   | (V.Int _ | V.Float _), (V.Int 0 | V.Float 0.) when op = Modulo ->
@@ -83,7 +89,9 @@ let num_op loc op a b =
       | Plus -> V.Int (checked_add loc x y)
       | Minus -> if y = min_int then overflow loc else V.Int (checked_add loc x (-y))
       | Times -> V.Int (checked_mul loc x y)
-      | Modulo -> V.Int (floor_mod x y))
+      | Modulo ->
+          let r = floor_mod x y in
+          if r < 0 then ambiguous_mod loc else V.Int r)
   | (V.Int _ | V.Float _), (V.Int _ | V.Float _) ->
       let f = function V.Int i -> float_of_int i | V.Float f -> f | _ -> 0. in
       let x = f a and y = f b in
@@ -92,7 +100,9 @@ let num_op loc op a b =
         | Plus -> x +. y
         | Minus -> x -. y
         | Times -> x *. y
-        | Modulo -> floor_rem x y)
+        | Modulo ->
+            let r = floor_rem x y in
+            if r <> Float.rem x y then ambiguous_mod loc else r)
   | V.Str _, V.Str _ when op = Plus -> refuse loc Plus_strings
   | _ -> refuse loc (Arithmetic (V.kind a, V.kind b))
 
@@ -111,6 +121,8 @@ let compare_values loc a b =
 
 let rec equal a b =
   match (a, b) with
+  | V.Bool b, ((V.Int _ | V.Float _) as n) | ((V.Int _ | V.Float _) as n), V.Bool b ->
+      equal (V.Int (Bool.to_int b)) n
   | V.Int x, V.Float y | V.Float y, V.Int x -> float_of_int x = y
   | V.List x, V.List y -> List.length x = List.length y && List.for_all2 equal x y
   | V.Map x, V.Map y ->
@@ -231,7 +243,12 @@ let rec eval env sc (e : expr) : V.t =
         match ev b with
         | V.List l -> List.exists (equal x) l
         | V.Map m -> ( match x with V.Str k -> List.mem_assoc k m | _ -> false)
-        | V.Str s -> ( match x with V.Str sub -> Lfm_base.Text.contains s sub | _ -> false)
+        | V.Str s -> (
+            match x with
+            | V.Str sub -> Lfm_base.Text.contains s sub
+            | _ ->
+                fail Tmpl_rules.render e.loc "Testing membership in a string needs text."
+                  "Use a string on the left of in.")
         | v ->
             fail Tmpl_rules.render e.loc
               ("in needs a list, map or string, not " ^ V.kind v ^ ".")
@@ -282,8 +299,8 @@ and filter env sc loc f v =
   in
   let field_of a x = match attr_key x a with Some y -> y | None -> refuse loc (Item_without a) in
   match (f, v) with
-  | Lower, V.Str s -> V.Str (Utf8.lowercase s)
-  | Upper, V.Str s -> V.Str (Utf8.uppercase s)
+  | Lower, V.Str s -> V.Str (Text_case.lowercase s)
+  | Upper, V.Str s -> V.Str (Text_case.uppercase s)
   | Trim, V.Str s -> V.Str (Utf8.trim s)
   | Replace (o, n), V.Str s ->
       let o = string_arg o and n = string_arg n in
@@ -328,14 +345,30 @@ and filter env sc loc f v =
       let flag = Option.fold ~none:false ~some:(fun x -> V.truthy (eval env sc x)) in
       let reverse = flag reverse and case_sensitive = flag case_sensitive in
       let attribute = Option.map string_arg attribute in
-      let key x =
-        let y = match attribute with Some a -> field_of a x | None -> x in
-        match y with V.Str s when not case_sensitive -> V.Str (Utf8.lowercase s) | y -> y
+      let keyed =
+        List.map (fun x -> ((match attribute with Some a -> field_of a x | None -> x), x)) l
       in
-      let keyed = List.map (fun x -> (key x, x)) l in
-      let cmp (a, _) (b, _) = compare_values loc a b in
-      let sorted = List.stable_sort (if reverse then fun a b -> cmp b a else cmp) keyed in
-      V.List (List.map snd sorted)
+      let sort lower =
+        let key = function V.Str s when not case_sensitive -> V.Str (lower s) | y -> y in
+        let cmp (a, _) (b, _) =
+          if reverse then compare_values loc b a else compare_values loc a b
+        in
+        List.map (fun (k, v) -> (key k, v)) keyed |> List.stable_sort cmp |> List.map snd
+      in
+      let result = sort Text_case.lowercase in
+      (* MiniJinja folds ASCII for sorting. Keep Unicode ordering only
+         when both stable sorts agree, including ties. *)
+      if
+        (not case_sensitive)
+        && List.exists
+             (function V.Str s, _ -> String.exists (fun c -> Char.code c >= 128) s | _ -> false)
+             keyed
+        && result <> sort String.lowercase_ascii
+      then
+        fail Tmpl_rules.render loc
+          "Case-insensitive sorting gives different orders across Jinja engines."
+          "Use sort(case_sensitive=true) or sort the list in config.";
+      V.List result
   | Select { reject; field; test }, V.List l ->
       let a = string_arg field in
       let holds =
@@ -369,7 +402,7 @@ and filter env sc loc f v =
             "Write batch(3).")
   | Tojson, _ -> (
       match V.to_json v with
-      | Some j -> V.Str (Render_escape.inert_json (Json.to_string j))
+      | Some j -> V.Str (Render_escape.inert_json ~embedded:false (Json.typed ~float:V.json_text j))
       | None ->
           fail Tmpl_rules.render loc "A component's HTML cannot become JSON."
             "Pass values, not component output.")
@@ -426,6 +459,14 @@ and present env sc (e : expr) =
           | _ -> None)
   | _ -> Some (eval env sc e)
 
+(* Context hardening happens at output. Filters consuming tojson must
+   see the language string, before lfm escapes extra script delimiters. *)
+and printed env sc (e : expr) =
+  match eval env sc e with
+  | V.Str s when match e.e with Filter { filter = Tojson; _ } -> true | _ -> false ->
+      V.Str (Render_escape.inert_json s)
+  | v -> v
+
 and attrs env sc (al : Structure.attr list) =
   List.concat_map
     (function
@@ -441,7 +482,7 @@ and attrs env sc (al : Structure.attr list) =
                     let v =
                       Render_escape.scalar e.loc
                         ~where:("the " ^ name ^ " attribute")
-                        (eval env sc e)
+                        (printed env sc e)
                     in
                     if style then Render_escape.css_check e.loc v else v)
               pieces
@@ -483,7 +524,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
       | Structure.Comment s -> out := Html.comment s :: !out
       | Structure.Doctype s -> out := Html.doctype s :: !out
       | Structure.Print e ->
-          let v = eval env sc e in
+          let v = printed env sc e in
           within env e.loc (match v with V.Str s -> String.length s | _ -> 16);
           (match v with
           | V.Str s when String.trim s = "" ->
@@ -1206,3 +1247,29 @@ let%test "~ joins text and numbers as Jinja does; a list or a boolean is still r
 let%test "an attribute block may follow the tag name directly, as Jinja authors write it" =
   r {|<p{% if page.price %} class="paid"{% endif %}>x</p>|} = Ok {|<p class="paid">x</p>|}
   && r {|<p{% if not page.price %} class="free"{% endif %}>x</p>|} = Ok {|<p>x</p>|}
+
+let%test "template text, Unicode whitespace and case conversions follow Jinja" =
+  r "a\012{{- 1\012+ 2 -}}\012b" = Ok "a3b"
+  && r "a {{- 1 -}}　b" = Ok "a1b"
+  && r "{{ 'İΣΟΣ' | lower }}{{ 'ﬃß' | upper }}" = Ok "i̇σοςFFISS"
+  && r "{{ 'ΆΣ ΑΣ́Α' | lower }}" = Ok "άς ασ́α"
+
+let%test "Jinja decimal display and typed JSON preserve negative zero and float type" =
+  r "{{ 0.00000001 }} {{ 10000000000000000.0 }}" = Ok "0.00000001 10000000000000000.0"
+  && r "{{ [8.0, -0.0, 0.00000001] | tojson }}" = Ok "[8.0,-0.0,1e-8]"
+  && r "{{ '/' | tojson | length }}" = Ok "3"
+  && r "{{ 'yes' if true == 1 and false == 0.0 else 'no' }}" = Ok "yes"
+
+let%test "refuse only ambiguous remainders, membership and sort order with a positioned fix" =
+  let refused s =
+    match r s with
+    | Error { location = Some { at = Some { line = 1; column }; _ }; fix; _ } ->
+        column > 0 && fix <> ""
+    | _ -> false
+  in
+  refused "{{ 7 % -3 }}" && refused "{{ -7.5 % 2 }}"
+  && r "{{ -7 % 3 }} {{ 7.5 % 2 }}" = Ok "2 1.5"
+  && refused "{{ 'y' if 1 in '123' else 'n' }}"
+  && r "{{ 'y' if '1' in '123' else 'n' }}" = Ok "y"
+  && refused "{{ ['ä','Ä','b'] | sort | join }}"
+  && r "{{ ['ä','Ä','b'] | sort(case_sensitive=true) | join }}" = Ok "bÄä"

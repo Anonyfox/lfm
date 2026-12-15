@@ -366,11 +366,12 @@ let%test "else and the end tags take nothing after them; set names start with a 
   && refused "{% set 1x = 2 %}"
   && ok "{% if a %}x{% elif b %}y{% else %}z{% endif %}{% set _x = 1 %}" <> None
 
-let%test "string escapes: Python's set, anything else refused" =
+let%test "string escapes use the common subset" =
   let str src = match ok src with Some [ Ast.Print { e = Ast.Str v; _ } ] -> Some v | _ -> None in
   str {|{{ "a\rb" }}|} = Some "a\rb"
   && str {|{{ "caf\u00e9" }}|} = Some "caf\xc3\xa9"
-  && str {|{{ "\x41\U0001F600" }}|} = Some "A\xf0\x9f\x98\x80"
+  && err {|{{ "\x41\U0001F600" }}|} <> None
+  && str {|{{ "\x41😀" }}|} = Some "A\xf0\x9f\x98\x80"
   && str {|{{ 'it\'s' }}|} = Some "it's"
   && err {|{{ "\q" }}|} <> None
   && err {|{{ "\ud800" }}|} <> None

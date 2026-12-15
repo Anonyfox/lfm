@@ -874,7 +874,13 @@ Everything else is an error with a fix, never a silent divergence.
 - **Access:** `a.b`, `a["key"]`, `a[0]`, and slices `a[:3]`.
 - **Comparisons:** `== != < <= > >=`, `in`, `not in`.
 - **Concatenation:** `~`, strings only.
-- **Arithmetic:** `+ - * %`, numbers only.
+- **Arithmetic:** `+ - * %`, numbers only. Remainders where floor and Euclidean integer
+  division or floor and truncating float division disagree get a positioned error. Use positive
+  operands or compute the remainder in config.
+- **Portability:** Write Unicode characters directly instead of `\U` escapes. Test membership
+  in text with text. When ASCII and Unicode case folding give different sort orders, use
+  `sort(case_sensitive=true)` or pre-sort the list. The build generates the Unicode case table
+  from the pinned Rust standard library, independently of the native engine archive.
 - **Inline if:** `a if cond else b`; the `else` is required.
 - **Dropped:**
   - `/`, `//` and `**`. `/` always yields a float (`10/2` prints `5.0`), and pages do not need division.

@@ -38,10 +38,32 @@ let kind = function
   | Map _ -> describe `Map
   | Markup _ -> describe `Markup
 
-(* Python's repr: the shortest text that reads back as the same float, with ".0" on integral values. *)
-let float_text f =
-  if Float.is_integer f && Float.abs f < 1e16 then Printf.sprintf "%.1f" f
-  else Lfm_base.Json.shortest_float f
+(* Json.shortest_float finds the significant digits. Display uses fixed
+   point, while JSON switches to an exponent outside [-5,15]. Both keep
+   a fractional part on integral values, even negative zero. *)
+let decimal ~json f =
+  if Float.is_integer f && Float.abs f < 1e15 then Printf.sprintf "%.1f" f
+  else
+    let sign = if Float.sign_bit f then "-" else "" in
+    let s = Lfm_base.Json.shortest_float (abs_float f) in
+    match String.index_opt s 'e' with
+    | None -> sign ^ s ^ if Float.is_integer f then ".0" else ""
+    | Some i ->
+        let mantissa = String.sub s 0 i in
+        let exponent = int_of_string (String.sub s (i + 1) (String.length s - i - 1)) in
+        if json && (exponent < -5 || exponent > 15) then
+          Printf.sprintf "%s%se%+d" sign mantissa exponent
+        else
+          let digits = String.concat "" (String.split_on_char '.' mantissa) in
+          let pos = exponent + 1 and n = String.length digits in
+          sign
+          ^
+          if pos <= 0 then "0." ^ String.make (-pos) '0' ^ digits
+          else if pos >= n then digits ^ String.make (pos - n) '0' ^ ".0"
+          else String.sub digits 0 pos ^ "." ^ String.sub digits pos (n - pos)
+
+let float_text = decimal ~json:false
+let json_text = decimal ~json:true
 
 let%test "floats print as Jinja prints them" =
   float_text 8. = "8.0"

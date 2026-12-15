@@ -91,7 +91,7 @@ let lex_expr (base : loc) s =
     if i >= n then ()
     else
       match s.[i] with
-      | ' ' | '\t' | '\n' | '\r' -> go (i + 1)
+      | c when Lfm_base.Text.is_space c -> go (i + 1)
       | 'a' .. 'z' | 'A' .. 'Z' | '_' ->
           let j = ref i in
           while
@@ -158,8 +158,7 @@ let lex_expr (base : loc) s =
                       (Problem
                          ( loc_at j,
                            "This escape does not name a character.",
-                           "Write \\xHH, \\uHHHH or \\UHHHHHHHH with hex digits, or the character \
-                            itself." ))
+                           "Write \\xHH, \\uHHHH with hex digits, or the character itself." ))
               in
               let one c =
                 Buffer.add_char b c;
@@ -173,14 +172,19 @@ let lex_expr (base : loc) s =
                 | ('\\' | '"' | '\'') as c -> one c
                 | 'x' -> code_point (hex 2)
                 | 'u' -> code_point (hex 4)
-                | 'U' -> code_point (hex 8)
+                | 'U' ->
+                    raise
+                      (Problem
+                         ( loc_at j,
+                           "Templates do not support \\U escapes.",
+                           "Write the Unicode character itself." ))
                 | c ->
                     raise
                       (Problem
                          ( loc_at j,
                            Printf.sprintf "\\%c is not an escape templates know." c,
-                           "Use \\n, \\t, \\r, \\\\, \\\", \\', \\xHH, \\uHHHH or \\UHHHHHHHH; \
-                            write a backslash as \\\\." )))
+                           "Use \\n, \\t, \\r, \\\\, \\\", \\', \\xHH, \\uHHHH; write a backslash \
+                            as \\\\." )))
             else (
               Buffer.add_char b s.[j];
               str (j + 1))

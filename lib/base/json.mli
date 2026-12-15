@@ -20,6 +20,10 @@ val escape : Buffer.t -> string -> unit
 
 val to_string : t -> string
 
+val typed : float:(float -> string) -> t -> string
+(** Compact escapes and an explicit representation for finite floats, for consumers that distinguish
+    [1.0] from [1]. *)
+
 val of_string : string -> (t, string) result
 (** Strict JSON, without positions: for answers from lfm's own engines. People's config files go
     through {!Json_src}, which keeps every position. *)

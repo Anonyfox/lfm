@@ -17,7 +17,7 @@ let shortest_float f =
 
 (* JSON text is UTF-8: a byte sequence that is not (a folder name in another encoding) becomes
    U+FFFD, so every reader of the output can parse it. *)
-let escape b s =
+let escape_string compact b s =
   Buffer.add_char b '"';
   let n = String.length s in
   let rec go i =
@@ -38,6 +38,9 @@ let escape b s =
       | '\t' ->
           Buffer.add_string b "\\t";
           go (i + 1)
+      | ('\b' | '\012') as c when compact ->
+          Buffer.add_string b (if c = '\b' then "\\b" else "\\f");
+          go (i + 1)
       | c when Char.code c < 0x20 ->
           Printf.bprintf b "\\u%04x" (Char.code c);
           go (i + 1)
@@ -54,21 +57,22 @@ let escape b s =
   go 0;
   Buffer.add_char b '"'
 
-let rec to_buffer b : t -> unit = function
+let escape = escape_string false
+
+let rec to_buffer ~compact ~number b : t -> unit = function
   | `Null -> Buffer.add_string b "null"
   | `Bool x -> Buffer.add_string b (string_of_bool x)
   | `Int i -> Buffer.add_string b (string_of_int i)
   (* JSON has no NaN or infinity. *)
   | `Float f when not (Float.is_finite f) -> Buffer.add_string b "null"
-  | `Float f when Float.is_integer f && Float.abs f < 1e15 -> Printf.bprintf b "%.0f" f
-  | `Float f -> Buffer.add_string b (shortest_float f)
-  | `String s -> escape b s
+  | `Float f -> number b f
+  | `String s -> escape_string compact b s
   | `List l ->
       Buffer.add_char b '[';
       List.iteri
         (fun i x ->
           if i > 0 then Buffer.add_char b ',';
-          to_buffer b x)
+          to_buffer ~compact ~number b x)
         l;
       Buffer.add_char b ']'
   | `Assoc l ->
@@ -76,16 +80,23 @@ let rec to_buffer b : t -> unit = function
       List.iteri
         (fun i (k, v) ->
           if i > 0 then Buffer.add_char b ',';
-          escape b k;
+          escape_string compact b k;
           Buffer.add_char b ':';
-          to_buffer b v)
+          to_buffer ~compact ~number b v)
         l;
       Buffer.add_char b '}'
 
-let to_string v =
+let encode ~compact ~number v =
   let b = Buffer.create 256 in
-  to_buffer b v;
+  to_buffer ~compact ~number b v;
   Buffer.contents b
+
+let to_string =
+  encode ~compact:false ~number:(fun b f ->
+      if Float.is_integer f && Float.abs f < 1e15 then Printf.bprintf b "%.0f" f
+      else Buffer.add_string b (shortest_float f))
+
+let typed ~float = encode ~compact:true ~number:(fun b f -> Buffer.add_string b (float f))
 
 (* ── Reading: for trusted machine answers (the linked engines), fast and without positions. Config
    files, which people write, go through Json_src. ── *)
