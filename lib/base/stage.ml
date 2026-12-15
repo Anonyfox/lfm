@@ -1,6 +1,70 @@
 (* A stage owns one result per page. Its ordinary inputs come from the preceding stages; its disk
    inputs are the observations made while computing that result, including on worker domains. *)
+type read = string * Fs.observation * Digest.t option * string option
+
+(* A run borrows the read lists already held by each entry, even on a hit.
+   Only live builds ask for the graph. *)
+type trace = {
+  groups : (int, string * read list) Hashtbl.t;
+  mutable edges : (string * string list) list;
+  named : (Diagnostic.t, string list) Hashtbl.t;
+  early : Diagnostic.t -> int -> unit;
+}
+
+let trace ~early = { groups = Hashtbl.create 256; edges = []; named = Hashtbl.create 16; early }
+
+(* Entries carry their read lists unchanged through a hit. Index just the
+   lists which came or went. Keep neither the worker callback nor its run. *)
+let serial = Atomic.make 0
+
+module Files = Map.Make (String)
+
+type inputs = {
+  groups : (int, string * read list) Hashtbl.t;
+  files : (string * Fs.stamp option option) list Files.t;
+  upstream : (string, string) Hashtbl.t;
+  related : (Diagnostic.t, string list) Hashtbl.t;
+}
+
+let inputs ?previous (trace : trace) =
+  let groups = trace.groups in
+  let before, files =
+    match previous with
+    | None -> (Hashtbl.create 0, ref Files.empty)
+    | Some t -> (t.groups, ref t.files)
+  in
+  let diff a b f =
+    Hashtbl.iter
+      (fun id (page, l) ->
+        if not (Hashtbl.mem b id) then
+          List.iter
+            (fun (file, event, _, _) ->
+              let stamp = match event with Fs.Lookup s -> Some s | _ -> None in
+              files := Files.update file (f (page, stamp)) !files)
+            l)
+      a
+  in
+  let rec remove x = function [] -> [] | y :: ys when x = y -> ys | y :: ys -> y :: remove x ys in
+  diff before groups (fun x -> function
+    | None -> None
+    | Some l -> ( match remove x l with [] -> None | l -> Some l));
+  diff groups before (fun x l -> Some (x :: Option.value ~default:[] l));
+  let upstream = Hashtbl.create 128 in
+  List.iter
+    (fun (page, files) -> List.iter (fun f -> Hashtbl.add upstream f page) files)
+    trace.edges;
+  { groups; files = !files; upstream; related = trace.named }
+
+let reads t file = Option.value ~default:[] (Files.find_opt file t.files)
+let stamp t file = List.find_map snd (reads t file)
+
+let consumers t file =
+  List.rev_append (List.map fst (reads t file)) (Hashtbl.find_all t.upstream file)
+
+let related t d = Option.value ~default:[] (Hashtbl.find_opt t.related d)
+
 type run = {
+  trace : trace option;
   scope : string;
   start : float;
   generated : (string, Fs.stamp) Hashtbl.t;
@@ -9,8 +73,7 @@ type run = {
   ambient : Digest.t;
 }
 
-type read = string * Fs.observation * Digest.t option * string option
-type ('a, 'b) entry = { ambient : Digest.t; input : 'a; reads : read list; value : 'b }
+type ('a, 'b) entry = { ambient : Digest.t; input : 'a; id : int; reads : read list; value : 'b }
 type ('a, 'b) t = ('a, 'b) entry Memo.t
 
 let current : run option Domain.DLS.key = Domain.DLS.new_key (fun () -> None)
@@ -18,6 +81,7 @@ let finishers = ref []
 
 let create () =
   let memo = Memo.create () in
+  Prof.retain memo;
   finishers := (fun scope -> Memo.advance memo ~scope) :: !finishers;
   memo
 
@@ -50,6 +114,30 @@ let ambient ~date ~options =
   in
   Digest.string (Marshal.to_string (build_id, date, env, options, Sys.getcwd ()) [])
 
+let depend page files =
+  match Domain.DLS.get current with
+  | Some { trace = Some t; guard; _ } ->
+      Mutex.protect guard (fun () -> t.edges <- (page, files) :: t.edges)
+  | _ -> ()
+
+let relate d pages =
+  match Domain.DLS.get current with
+  | Some { trace = Some t; guard; _ } ->
+      Mutex.protect guard (fun () -> Hashtbl.replace t.named d pages)
+  | _ -> ()
+
+let early ds left =
+  match Domain.DLS.get current with
+  | Some { trace = Some t; _ } ->
+      List.iter (fun (d : Diagnostic.t) -> if d.severity = Severity.Error then t.early d left) ds
+  | _ -> ()
+
+let track run page id reads =
+  match run.trace with
+  | Some t when reads <> [] ->
+      Mutex.protect run.guard (fun () -> Hashtbl.replace t.groups id (page, reads))
+  | _ -> ()
+
 let active () = Option.is_some (Domain.DLS.get current)
 
 (* Some native engines open files themselves. For a self-contained deliverable its whole
@@ -58,12 +146,13 @@ let sources dir =
   Fs.files_under ~follow:true dir
   |> List.iter (fun rel -> ignore (Fs.stamp (Filename.concat dir rel)))
 
-let run ~scope ~ambient f =
+let run ?trace ~scope ~ambient f =
   match Domain.DLS.get current with
   | Some r when r.scope = scope && r.ambient = ambient -> f ()
   | _ ->
       let r =
         {
+          trace;
           scope;
           ambient;
           generated = Hashtbl.create 16;
@@ -117,7 +206,11 @@ let find ?(equal = fun a b -> compare a b = 0) ?(valid_value = fun _ -> true) me
         e.ambient = run.ambient && equal input e.input && valid_value e.value
         && List.for_all (valid run) e.reads
       in
-      let lookup () = Memo.find memo ~scope:run.scope page ~valid in
+      let lookup () =
+        let hit = Memo.find memo ~scope:run.scope page ~valid in
+        Option.iter (fun e -> track run page e.id e.reads) hit;
+        hit
+      in
       match Fs.observing () with
       | None -> Option.map (fun e -> e.value) (lookup ())
       | Some record ->
@@ -171,9 +264,11 @@ let compute ?(keep = fun _ -> true) memo page input make =
         push ()
       in
       let value = Fs.observing_with (Some record) make in
+      let reads = Atomic.get reads in
+      let id = if reads = [] then 0 else Atomic.fetch_and_add serial 1 in
+      track run page id reads;
       if Atomic.get stable && keep value then
-        Memo.add memo ~scope:run.scope page
-          { ambient = run.ambient; input; reads = Atomic.get reads; value };
+        Memo.add memo ~scope:run.scope page { ambient = run.ambient; input; id; reads; value };
       value
 
 let get ?equal ?valid_value ?keep memo page input make =
@@ -274,3 +369,23 @@ let%test "one atomic product is reusable immediately, a later replacement is rac
          load ())
      = Some "next"
   && build (fun () -> find memo file ()) = None
+
+let%test "a hit keeps its edges, a changed read drops the old edge, the previous graph stays intact"
+    =
+  Lfm_testkit.with_temp_dir "lfm-inputs" @@ fun scope ->
+  let memo = create () in
+  let a = Filename.concat scope "a" and b = Filename.concat scope "b" in
+  let build ?previous file =
+    let trace = trace ~early:(fun _ _ -> ()) in
+    run ~trace ~scope ~ambient:"a" (fun () ->
+        ignore (get memo "page" file (fun () -> Fs.stamp file)));
+    inputs ?previous trace
+  in
+  let i = build a in
+  let j = build ~previous:i a in
+  let k = build ~previous:j b in
+  consumers i a = [ "page" ]
+  && consumers j a = [ "page" ]
+  && consumers k a = []
+  && consumers k b = [ "page" ]
+  && stamp k b = Some None

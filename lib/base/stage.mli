@@ -17,7 +17,37 @@ val active : unit -> bool
 val sources : string -> unit
 (** Record the files and listings of a source folder read by a native engine. *)
 
-val run : scope:string -> ambient:Digest.t -> (unit -> 'a) -> 'a
+type trace
+(** The reads and upstream results used by a single live build. *)
+
+val trace : early:(Diagnostic.t -> int -> unit) -> trace
+(** A fresh trace. [early] receives errors as pages finish, with the remaining count. *)
+
+type inputs
+(** The reverse index of one completed trace. *)
+
+val inputs : ?previous:inputs -> trace -> inputs
+(** Index the reads that changed since the preceding run. *)
+
+val stamp : inputs -> string -> Fs.stamp option option
+(** The file's recorded lookup. [Some None] if absent, [None] without a lookup. *)
+
+val consumers : inputs -> string -> string list
+(** The pages and intermediate results which read this input. *)
+
+val relate : Diagnostic.t -> string list -> unit
+(** Record the other pages named by a site finding. *)
+
+val related : inputs -> Diagnostic.t -> string list
+(** The other pages participating in this site finding, empty for a local finding. *)
+
+val depend : string -> string list -> unit
+(** Connect a page to the upstream inputs chosen by its stage. *)
+
+val early : Diagnostic.t list -> int -> unit
+(** Report errors from a completed stage while verification continues. *)
+
+val run : ?trace:trace -> scope:string -> ambient:Digest.t -> (unit -> 'a) -> 'a
 (** Run a compile for [scope]. Only results used in this run survive to the next. *)
 
 val produced : string -> Fs.stamp -> unit

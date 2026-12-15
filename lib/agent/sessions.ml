@@ -1,0 +1,339 @@
+(* Only the dev event loop mutates these tables. A finding keeps the actual writes,
+   not a copy of the owners: a late tool name can still settle a shell overlap. *)
+open Lfm_base
+module C = Lfm_compile.Compile
+module W = Windows
+module S = Set.Make (String)
+
+(* Reused page results keep the very same diagnostics and source excerpts. *)
+module Known = Hashtbl.Make (struct
+  type t = Diagnostic.t
+
+  let equal a b = a == b || a = b
+  let hash d = Hashtbl.hash (d.Diagnostic.message, d.location)
+end)
+
+type finding = {
+  d : Diagnostic.t;
+  key : string;
+  pages : string list;
+  causes : W.change list;
+  born : int;
+}
+
+type cursor = {
+  mutable work : S.t;
+  mutable pages : S.t;
+  mutable seen : S.t;
+  mutable named : S.t;
+  mutable last : int;
+  mutable blocked : int;
+  mutable next : string;
+  mutable progress : string;
+  mutable reached : S.t;
+  mutable tick : bool;
+  mutable started : bool;
+  mutable compiling : (string * int option) list;
+  mutable printed : int option;
+  mutable claimed : bool;
+}
+
+type t = {
+  root : string;
+  url : string;
+  windows : W.t;
+  live : (string, cursor) Hashtbl.t;
+  mutable graph : Impact.t option;
+  mutable generation : int;
+  mutable findings : finding list;
+  mutable index : (string, finding) Hashtbl.t;
+  mutable known : finding Known.t;
+  mutable brief : C.brief list;
+  mutable products : Lfm_compile.Build.deliverable list;
+}
+
+let create ~root ~url =
+  {
+    root;
+    url;
+    windows = W.create root;
+    live = Hashtbl.create 4;
+    graph = None;
+    generation = 0;
+    findings = [];
+    index = Hashtbl.create 0;
+    known = Known.create 0;
+    brief = [];
+    products = [];
+  }
+
+let graph t = t.graph
+
+let place t files =
+  match Option.bind t.graph (fun g -> List.find_map (Impact.page g) files) with
+  | Some path when path <> "/" -> String.sub path 1 (String.length path - 1)
+  | _ -> Filename.basename t.root
+
+let observe t = W.observe t.windows
+let stamp t file = Option.bind t.graph (fun g -> Impact.stamp g file)
+
+let leave t id =
+  W.leave t.windows id;
+  Hashtbl.remove t.live id
+
+let cursor t id =
+  match Hashtbl.find_opt t.live id with
+  | Some c -> c
+  | None ->
+      let c =
+        {
+          compiling = [];
+          printed = None;
+          claimed = false;
+          work = S.empty;
+          pages = S.empty;
+          seen = S.empty;
+          named = S.empty;
+          last = t.generation;
+          blocked = -1;
+          next = "";
+          progress = "";
+          reached = S.empty;
+          tick = false;
+          started = false;
+        }
+      in
+      Hashtbl.add t.live id c;
+      c
+
+let phase t pages =
+  let deliverables =
+    List.filter (fun (d : Lfm_compile.Build.deliverable) -> S.mem d.page pages) t.products
+  in
+  let briefs = List.filter (fun (b : C.brief) -> S.mem b.path pages) t.brief in
+  let s = { C.no_work with briefs; deliverables; pages = List.length briefs } in
+  match C.pending s with
+  | None -> ("", (if briefs = [] then "" else (C.next s).text), "")
+  | Some (`Page b) -> (Lfm_compile.Brief.phase_name b.phase, (C.next s).text, C.progress s)
+  | Some (`Deliverable kind) -> (kind, (C.next s).text, "")
+
+let touched t graph change pages =
+  let file = W.file change in
+  List.iter
+    (fun id ->
+      match Hashtbl.find_opt t.live id with
+      | None -> ()
+      | Some c ->
+          c.reached <- S.union c.reached pages;
+          Option.iter (fun p -> c.pages <- S.add p c.pages) (Impact.own graph file);
+          Option.iter
+            (fun p ->
+              if not (S.mem p c.work) then (
+                c.work <- S.add p c.work;
+                let _, next, progress = phase t c.work in
+                c.next <- next;
+                c.progress <- progress);
+              if
+                List.mem (Filename.basename file) [ "page.html"; "page.css"; "page.js" ]
+                && Impact.verified graph p
+              then c.tick <- true)
+            (Impact.page graph file))
+    (W.owners change)
+
+let tool t (r : Rpc.request) id =
+  let c = cursor t id in
+  if r.starter then c.started <- true;
+  match r.action with
+  | Check Pre ->
+      if r.printed then c.compiling <- (r.call, None) :: c.compiling;
+      W.begin_call t.windows id r.call r.files
+  | Check Hook ->
+      c.printed <-
+        (match List.assoc_opt r.call c.compiling with
+        | Some generation -> generation
+        | None -> if r.printed then Some t.generation else None);
+      c.compiling <- List.remove_assoc r.call c.compiling;
+      W.finish t.windows id r.call r.files
+      |> List.iter (fun change ->
+          Option.iter
+            (fun g -> touched t g change (S.of_list (Impact.reaches g (W.file change))))
+            t.graph;
+          c.claimed <- true)
+  | _ -> ()
+
+(* Harnesses without an exported thread id still name the command in
+   their call. Remember exactly which verdict it printed. *)
+let compiled t session =
+  Hashtbl.iter
+    (fun id c ->
+      if session = None || session = Some id then
+        c.compiling <- List.map (fun (call, _) -> (call, Some t.generation)) c.compiling)
+    t.live
+
+let affected t graph changes =
+  List.map
+    (fun change ->
+      let paths g = Impact.reaches g (W.file change) in
+      let prior = Option.fold ~none:[] ~some:paths t.graph in
+      (change, S.of_list (paths graph @ prior)))
+    changes
+
+let depends (d : Diagnostic.t) pages (change, affected) =
+  Option.fold ~none:false ~some:(fun (l : Diagnostic.location) -> l.file = W.file change) d.location
+  || List.exists (fun p -> S.mem p affected) pages
+
+let related t graph d =
+  match t.graph with
+  | None -> Impact.related graph d
+  | Some old -> List.sort_uniq compare (Impact.related old d @ Impact.related graph d)
+
+let update t graph changes (s : C.summary) =
+  let first = t.generation = 0 in
+  let changes = affected t graph (if first then W.history t.windows @ changes else changes) in
+  List.iter (fun (change, pages) -> touched t graph change pages) changes;
+  t.generation <- t.generation + 1;
+  let index = Hashtbl.create (List.length t.findings) in
+  let identify = Feedback.identify () in
+  let changed = List.map (fun (w, _) -> W.file w) changes in
+  let known = Known.create (List.length t.findings) in
+  let make d =
+    let key = identify d in
+    let f =
+      match Hashtbl.find_opt t.index key with
+      | Some f -> if f.d == d then f else { f with d }
+      | None ->
+          let pages = related t graph d in
+          let causes =
+            List.filter_map
+              (fun ((c, _) as item) -> if depends d pages item then Some c else None)
+              changes
+          in
+          { d; key; pages; causes; born = (if first then 0 else t.generation) }
+    in
+    f
+  in
+  let one d =
+    let f =
+      match Known.find_opt t.known d with
+      | Some f
+        when f.d == d
+             || not
+                  (Option.fold ~none:false
+                     ~some:(fun (l : Diagnostic.location) -> List.mem l.file changed)
+                     d.location) ->
+          f
+      | _ -> make d
+    in
+    Known.replace known d f;
+    Hashtbl.replace index f.key f;
+    f
+  in
+  t.findings <- List.map one s.findings;
+  t.known <- known;
+  t.index <- index;
+  t.graph <- Some graph;
+  t.brief <- s.briefs;
+  t.products <- s.deliverables
+
+let intersects pages (f : finding) = List.exists (fun p -> S.mem p pages) f.pages
+let caused id f = List.exists (fun c -> List.mem id (W.owners c)) f.causes
+let live t f = List.exists (fun c -> List.exists (Hashtbl.mem t.live) (W.owners c)) f.causes
+let mine t id c f = caused id f || (intersects c.pages f && not (live t f))
+let error f = f.d.severity = Severity.Error
+
+let gate t id name =
+  let c = cursor t id in
+  if c.blocked = t.generation then ""
+  else
+    let errors =
+      List.filter_map (fun f -> if error f && mine t id c f then Some f.d else None) t.findings
+    in
+    let phase, next, _ = phase t c.work in
+    match Feedback.gate ~root:t.root ~name ~errors ~phase ~next with
+    | None -> ""
+    | Some reason ->
+        c.blocked <- t.generation;
+        reason
+
+let started t c text =
+  if not c.started then text
+  else (
+    c.started <- false;
+    "lfm dev started · preview " ^ t.url ^ if text = "" then "" else "\n" ^ text)
+
+let answer t id ~name ~ms ~printed =
+  let c = cursor t id in
+  let printed = printed || c.printed = Some t.generation in
+  c.printed <- None;
+  if c.last = t.generation && not c.claimed then if printed then "" else started t c ""
+  else
+    let owned f =
+      mine t id c f && (caused id f || (f.born > 0 && (f.born > c.last || S.mem f.key c.seen)))
+    in
+    let known = List.filter owned t.findings in
+    let fresh = List.filter_map (fun f -> if S.mem f.key c.seen then None else Some f.d) known in
+    let fixed = S.fold (fun k n -> if Hashtbl.mem t.index k then n else n + 1) c.seen 0 in
+    let errors = List.length (List.filter error known) in
+    let _, next, progress = phase t c.work in
+    let notes =
+      (if progress <> "" && progress <> c.progress then [ progress ] else [])
+      @ if next <> "" && next <> c.next then [ "next  " ^ next ] else []
+    in
+    let old =
+      List.filter
+        (fun f ->
+          error f && f.born < t.generation && intersects c.reached f
+          && not (intersects c.pages f || live t f || S.mem f.key c.named))
+        t.findings
+    in
+    let notes =
+      match old with
+      | [] -> notes
+      | first :: _ ->
+          List.iter (fun f -> c.named <- S.add f.key c.named) old;
+          Printf.sprintf "%s already there · %s %s · lfm compile shows all"
+            (Human.plural (List.length old) "error")
+            (Rule_id.to_string first.d.rule) (Feedback.where t.root first.d)
+          :: notes
+    in
+    let tick = c.tick && not (List.exists (fun f -> error f && intersects c.pages f) t.findings) in
+    c.claimed <- false;
+    c.seen <- S.of_list (List.map (fun f -> f.key) known);
+    c.last <- t.generation;
+    c.next <- next;
+    c.progress <- progress;
+    c.tick <- false;
+    c.reached <- S.empty;
+    let text =
+      if printed then ""
+      else
+        Feedback.difference ~root:t.root ~name ~ms ~errors
+          ~warnings:(List.length known - errors)
+          ~fresh ~fixed ~tick ~notes
+    in
+    if printed then "" else started t c text
+
+let early t changes =
+  match t.graph with
+  | None -> fun _ _ -> None
+  | Some graph ->
+      let changes = affected t graph changes in
+      let identify = Feedback.identify () in
+      fun (d : Diagnostic.t) left ->
+        let key = identify d in
+        if Hashtbl.mem t.index key then None
+        else
+          let pages = Impact.related graph d in
+          let causes =
+            List.filter_map
+              (fun ((c, _) as item) -> if depends d pages item then Some c else None)
+              changes
+          in
+          let f = { d; key; pages; causes; born = t.generation + 1 } in
+          Some
+            (fun id ->
+              let c = cursor t id in
+              if (caused id f || (causes <> [] && mine t id c f)) && not (S.mem key c.seen) then (
+                c.seen <- S.add key c.seen;
+                Some (started t c (Feedback.early t.root d left)))
+              else None)

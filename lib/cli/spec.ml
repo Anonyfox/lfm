@@ -59,6 +59,7 @@ let strict =
 let site = flag "site" "create a site root: lfm-root.json and _shared/"
 let origin = flag ~value:"URL" "origin" "judge a loopback URL as if served from this origin"
 let harness = flag ~value:"ID" "harness" "the harness that runs the hook: claude, codex, …"
+let pre = flag "pre" "the beginning of a tool call"
 let stop = flag "stop" "the end of the agent's turn, not a tool"
 let source = flag ~value:"DIR" "source" "pair a URL with the site or page that built it"
 let lang = flag ~value:"TAG" "lang" "the language of a text file (BCP 47)"
@@ -235,7 +236,7 @@ let commands =
             ~args:[ pos "path" "the site or page (default: here)" ]
             "block until the next verdict" (Agent Wait);
         ]
-      ~flags:[ harness; stop ]
+      ~flags:[ harness; pre; stop ]
       ~doc:
         "The first hook starts lfm dev. Hooks report only what changed since the agent last looked."
       None;
@@ -495,8 +496,8 @@ let%test "an action with arguments is its own form of the command" =
       usage s
       = "lfm skills [topic] | install [dir] [--agents] [--claude] [--global] [--force] [--json]"
       && usage a
-         = "lfm agent attach | detach | status | hook | wait [path] [--harness ID] [--stop] \
-            [--json]"
+         = "lfm agent attach | detach | status | hook | wait [path] [--harness ID] [--pre] \
+            [--stop] [--json]"
   | _ -> false
 
 let%test "every command has a summary, names unique, flags unique per command, --json last" =

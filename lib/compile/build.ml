@@ -466,6 +466,15 @@ let pipeline ~par ~today (project : Discover.project) =
         (fun (r : Rendering.page) -> if in_scope r.page then r.warnings else [])
         rendered.pages
   in
+  let remaining =
+    List.fold_left
+      (fun n (r : Rendering.page) -> if Result.is_ok r.result then n + 1 else n)
+      0 rendered.pages
+  in
+  List.iter
+    (fun (r : Rendering.page) ->
+      match r.result with Error ds -> Stage.early ds remaining | Ok _ -> ())
+    rendered.pages;
   (* ── Assemble: CSS, JS and every referenced file ── *)
   let assets =
     Prof.stage "assets" (fun () ->

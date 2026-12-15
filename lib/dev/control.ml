@@ -120,12 +120,13 @@ let request t ~clock ~check ~exclusive flow =
           stop t 0
       | Attach -> attach t flow eof
       | End ->
+          ignore (check r);
           Option.iter (Hashtbl.remove t.sessions) r.lease;
           notify t;
           send flow Stopped
       | Check query ->
           t.last <- Unix.gettimeofday ();
-          if query = Hook then t.hooked <- true;
+          if List.mem query [ Pre; Hook; Gate ] then t.hooked <- true;
           Option.iter (fun key -> Hashtbl.replace t.sessions key ()) r.lease;
           t.waiting <- t.waiting + 1;
           notify t;

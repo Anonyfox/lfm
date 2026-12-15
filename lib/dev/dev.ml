@@ -288,7 +288,7 @@ type t = {
   output : string;
   port : int;
   mutable verdict : Verdict.t option;
-  mutable compiling : bool;
+  compiling : bool ref;
   mutable served : (string * string) list;  (** The pages as browsers last got them. *)
   mutable listeners : string Eio.Stream.t list;
 }
@@ -306,7 +306,7 @@ let answer t (r : Http.request) =
     Http.respond
       ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
       200
-      (overview ~output:t.output t.project t.verdict ~compiling:t.compiling)
+      (overview ~output:t.output t.project t.verdict ~compiling:!(t.compiling))
   else if path = "/_dev/findings.json" then json (findings t.project t.verdict)
   else if String.starts_with ~prefix:distribution_prefix path then
     let n = String.length distribution_prefix in
@@ -567,112 +567,29 @@ let header url (v : Verdict.t) =
     (match Verdict.errors v with 0 -> "" | n -> Printf.sprintf "  ·  %s" (Human.plural n "error"))
 
 let session ~par ~root ~url ~log ~control ~open_ ~sw ~clock ~slots ~socket ~skip w t =
-  let identity = Fs.identity root in
-  let mutex = Eio.Mutex.create () in
-  let exclusive f = Eio.Mutex.use_rw ~protect:true mutex f in
-  let state = Filename.concat root ".lfm" in
-  let images = Filename.concat state "img" in
-  let pending = ref [] and current = ref None in
-  let day () = int_of_float (Unix.gettimeofday () /. 86400.) in
-  let last = ref (day ()) in
-  let changed = Hashtbl.create 32 in
-  let drain () =
-    match Watch.drain w with
-    | Error why ->
-        Control.stop control 1;
-        failwith why
-    | Ok paths ->
-        if Fs.identity root <> identity then (
-          Control.stop control 0;
-          raise End_of_file);
-        let generated, paths = List.partition (Fs.is_under ~dir:state) paths in
-        pending := List.rev_append (List.filter (Fs.is_under ~dir:images) generated) !pending;
-        List.filter (fun path -> not (Fs.temporary (Filename.basename path))) paths
-  in
-  let refresh file =
-    exclusive @@ fun () ->
-    let paths = drain () in
-    (* A named save can beat the native notification. Validate it directly. *)
-    let paths =
-      match file with
-      | Some f
-        when !current <> None && Fs.is_under ~dir:root f
-             && Hashtbl.find_opt changed f <> Some (Fs.stamp f) ->
-          List.sort_uniq compare (f :: paths)
-      | _ -> paths
+  let install ~first ~paths project v after =
+    Option.iter (fun p -> t.project <- p) project;
+    t.verdict <- Some v;
+    let change =
+      match after with
+      | None -> { reload = []; css = [] }
+      | Some pages ->
+          let c = diff t.served pages in
+          t.served <- pages;
+          c
     in
-    if !current = None || paths <> [] || !last <> day () then (
-      let first = !current = None in
-      let changes = List.rev_append paths !pending in
-      pending := [];
-      last := day ();
-      Hashtbl.clear changed;
-      List.iter (fun f -> Hashtbl.replace changed f (Fs.stamp f)) paths;
-      let compile par =
-        let snapshot = Snapshot.events ~root ~skip changes in
-        let after = ref None in
-        let on_publish outputs = after := Some (published outputs) in
-        let project, v, s = Lfm_agent.Service.live ~par ~snapshot ~on_publish root in
-        let served = match !after with None when first -> Some (existing t.output) | a -> a in
-        (project, v, s, served)
-      in
-      t.compiling <- true;
-      let foreground = first || Control.foreground control in
-      let project, v, s, after =
-        Eio_unix.run_in_systhread (fun () ->
-            if foreground then compile par else Lfm_par.background par compile)
-      in
-      t.compiling <- false;
-      current := Some (project, v, s);
-      Option.iter (fun p -> t.project <- p) project;
-      t.verdict <- Some v;
-      let change =
-        match after with
-        | None -> { reload = []; css = [] }
-        | Some pages ->
-            let c = diff t.served pages in
-            t.served <- pages;
-            c
-      in
-      if not first then broadcast t change;
-      let line = if first then header url v else line t ~root ~paths:(files paths) change v in
-      let pins = pinned ~url Lfm_tty.Tty.plain root v in
-      Control.log control ~line ~pins;
-      Option.iter
-        (fun log -> Lfm_tty.Log.line log ~pin:(pinned ~url (Lfm_tty.Log.caps log) root v) line)
-        log;
-      if first && open_ then open_browser url)
+    if not first then broadcast t change;
+    let line = if first then header url v else line t ~root ~paths:(files paths) change v in
+    let pins = pinned ~url Lfm_tty.Tty.plain root v in
+    Control.log control ~line ~pins;
+    Option.iter
+      (fun log -> Lfm_tty.Log.line log ~pin:(pinned ~url (Lfm_tty.Log.caps log) root v) line)
+      log;
+    if first && open_ then open_browser url
   in
-  let check (r : R.request) =
-    if r.file = None && !current <> None && r.action <> Check Wait then Eio.Time.sleep clock 0.02;
-    refresh r.file;
-    let project, v, s = Option.get !current in
-    {
-      R.place = (if r.action = Check Hook then Lfm_agent.Hook.place root project r.file else "");
-      verdict = v;
-      details = (if r.action = Check Compile then Lfm_agent.Details.encode s else `Null);
-    }
-  in
-  Control.serve control ~sw ~clock ~slots ~socket ~check ~exclusive;
-  Eio.Fiber.fork_daemon ~sw (fun () ->
-      let rec loop () =
-        Eio_unix.await_readable (Watch.ready w);
-        Eio.Time.sleep clock 0.012;
-        refresh None;
-        loop ()
-      in
-      try
-        refresh None;
-        loop ()
-      with End_of_file -> `Stop_daemon);
-  Eio.Fiber.fork_daemon ~sw (fun () ->
-      let rec midnight () =
-        Eio.Time.sleep_until clock (float (day () + 1) *. 86400.);
-        refresh None;
-        midnight ()
-      in
-      midnight ());
-  Served (Control.await control)
+  Served
+    (Loop.run ~par ~root ~url ~control ~sw ~clock ~slots ~socket ~skip ~compiling:t.compiling
+       ~output:t.output ~published ~existing ~install w)
 
 (* A terminal and a detached child share this entry, already holding the site lock.
    Staying in the root also lets cleanup find the socket after the site is renamed. *)
@@ -717,7 +634,7 @@ let run ~par ~port ~open_ ~log root =
               output = Lfm_compile.Build.output_dir project;
               port;
               verdict = None;
-              compiling = true;
+              compiling = ref true;
               served = [];
               listeners = [];
             }

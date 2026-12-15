@@ -3,11 +3,22 @@
 open Lfm_base
 module Lock = Lfm_compile.Lock
 
-type query = Hook | Compile | Wait
+type query = Pre | Hook | Gate | Compile | Wait
 type action = Check of query | Status | Stop | Attach | End
-type request = { build : string; action : action; lease : string option; file : string option }
+
+type request = {
+  build : string;
+  action : action;
+  lease : string option;
+  session : string option;
+  call : string;
+  files : string list;
+  printed : bool;
+  starter : bool;
+}
+
 type status = { site : string; url : string; started : float; last : float; resident : int }
-type answer = { place : string; verdict : Verdict.t; details : Json.t }
+type answer = Report of Verdict.t * Json.t | Feedback of string
 
 type response =
   | Answer of string * answer
@@ -18,13 +29,17 @@ type response =
   | Local
   | Failed of string
 
-let request ?lease ?file action = { build = Stage.build_id; action; lease; file }
+let request ?lease ?session ?(call = "") ?(files = []) ?(printed = false) action =
+  { build = Stage.build_id; action; lease; session; call; files; printed; starter = false }
+
 let string s = `String s
 let opt = function Some s -> string s | None -> `Null
 let optional = function `String s -> Some s | _ -> None
 
 let actions =
   [
+    ("pre", Check Pre);
+    ("gate", Check Gate);
     ("hook", Check Hook);
     ("compile", Check Compile);
     ("wait", Check Wait);
@@ -36,13 +51,46 @@ let actions =
 
 let line r =
   let name = fst (List.find (fun (_, a) -> a = r.action) actions) in
-  Json.to_string (`List [ string r.build; string name; opt r.lease; opt r.file ]) ^ "\n"
+  Json.to_string
+    (`List
+       [
+         string r.build;
+         string name;
+         opt r.lease;
+         opt r.session;
+         string r.call;
+         `List (List.map string r.files);
+         `Bool r.printed;
+         `Bool r.starter;
+       ])
+  ^ "\n"
 
 let parse s =
   match Json.of_string s with
-  | Ok (`List [ `String build; `String op; lease; file ]) ->
+  | Ok
+      (`List
+         [
+           `String build;
+           `String op;
+           lease;
+           session;
+           `String call;
+           `List files;
+           `Bool printed;
+           `Bool starter;
+         ]) ->
       Option.map
-        (fun action -> { build; action; lease = optional lease; file = optional file })
+        (fun action ->
+          {
+            build;
+            action;
+            lease = optional lease;
+            session = optional session;
+            call;
+            files = List.filter_map optional files;
+            printed;
+            starter;
+          })
         (List.assoc_opt op actions)
   | _ -> None
 
@@ -60,9 +108,9 @@ let encode reply =
   let body =
     Json.to_string
       (match reply with
-      | Answer (url, a) ->
-          `List
-            [ string "answer"; string url; string a.place; Verdict.to_json a.verdict; a.details ]
+      | Answer (url, Report (v, details)) ->
+          `List [ string "answer"; string url; Verdict.to_json v; details ]
+      | Answer (url, Feedback text) -> `List [ string "answer"; string url; `Null; string text ]
       | Running s -> info s
       | Log (s, pins) -> `List [ string "log"; string s; `List (List.map string pins) ]
       | Stopped -> string "stopped"
@@ -77,9 +125,10 @@ let encode reply =
 let decode s =
   let num = function `Float x -> x | `Int n -> float n | _ -> raise End_of_file in
   match Json.of_string s with
-  | Ok (`List [ `String "answer"; `String url; `String place; v; details ]) -> (
+  | Ok (`List [ `String "answer"; `String url; `Null; `String text ]) -> Answer (url, Feedback text)
+  | Ok (`List [ `String "answer"; `String url; v; details ]) -> (
       match Verdict.of_json v with
-      | Some verdict -> Answer (url, { place; verdict; details })
+      | Some verdict -> Answer (url, Report (verdict, details))
       | None -> raise End_of_file)
   | Ok (`List [ `String "log"; `String l; `List pins ]) -> Log (l, List.filter_map optional pins)
   | Ok
@@ -182,6 +231,7 @@ let receive fd deadline =
   in
   let n = Int32.to_int (Bytes.get_int32_be (read 4) 0) in
   if n < 0 || n > 128 * 1024 * 1024 then raise End_of_file;
+  Prof.count "reply bytes" n;
   decode (Bytes.unsafe_to_string (read n))
 
 let exchange fd deadline r =
@@ -217,39 +267,41 @@ let attach root ~show =
 let ask ~deadline ~fallback root r =
   let started = ref false in
   let rec attempt until =
-    match
-      Lock.try_start ~root (fun fd ->
-          if not !started then (
-            detach (Fs.absolute Sys.executable_name) root (environment ()) fd;
-            true)
-          else false)
-    with
-    | Ok true ->
-        started := true;
-        retry until
-    | Ok false -> `Unavailable "lfm dev exited before listening"
-    | Error (Cannot_open why) -> `Unavailable why
-    | exception Unix.Unix_error (e, _, _) -> `Unavailable (Unix.error_message e)
-    | Error (Busy _) -> (
-        match connect root with
-        | None -> retry until
-        | Some fd -> (
-            let answer =
-              Fun.protect ~finally:(fun () -> Unix.close fd) @@ fun () ->
-              match exchange fd deadline r with
-              | Local -> `Fallback (fallback ()) (* The terminal keeps its lock until EOF. *)
-              | Replace -> `Retry
-              | Answer (url, v) -> `Answer (v, if !started then Some url else None)
-              | Failed why -> `Unavailable why
-              | _ -> `Unavailable "unexpected answer from lfm dev"
-              | exception Timeout -> `Timeout
-              | exception (End_of_file | Unix.Unix_error _) -> `Unavailable "lfm dev disconnected"
-            in
-            match answer with
-            | `Retry ->
-                started := false;
-                retry (min deadline (now () +. 3.))
-            | (`Answer _ | `Fallback _ | `Unavailable _ | `Timeout) as a -> a))
+    (* Only a missing listener needs the starter election. A warm hook
+       never opens the lock or touches the compiler's state. *)
+    match connect root with
+    | None -> (
+        match
+          Lock.try_start ~root (fun fd ->
+              if not !started then (
+                detach (Fs.absolute Sys.executable_name) root (environment ()) fd;
+                true)
+              else false)
+        with
+        | Ok true ->
+            started := true;
+            retry until
+        | Ok false -> `Unavailable "lfm dev exited before listening"
+        | Error (Cannot_open why) -> `Unavailable why
+        | exception Unix.Unix_error (e, _, _) -> `Unavailable (Unix.error_message e)
+        | Error (Busy _) -> retry until)
+    | Some fd -> (
+        let answer =
+          Fun.protect ~finally:(fun () -> Unix.close fd) @@ fun () ->
+          match exchange fd deadline { r with starter = !started } with
+          | Local -> `Fallback (fallback ()) (* The terminal keeps its lock until EOF. *)
+          | Replace -> `Retry
+          | Answer (url, v) -> `Answer (v, if !started then Some url else None)
+          | Failed why -> `Unavailable why
+          | _ -> `Unavailable "unexpected answer from lfm dev"
+          | exception Timeout -> `Timeout
+          | exception (End_of_file | Unix.Unix_error _) -> `Unavailable "lfm dev disconnected"
+        in
+        match answer with
+        | `Retry ->
+            started := false;
+            retry (min deadline (now () +. 3.))
+        | (`Answer _ | `Fallback _ | `Unavailable _ | `Timeout) as a -> a)
   and retry until =
     if now () >= until then `Unavailable "lfm dev did not open its socket"
     else (
@@ -259,7 +311,7 @@ let ask ~deadline ~fallback root r =
   attempt (min deadline (now () +. 3.))
 
 let%test "the local protocol requires a build and preserves the file and session" =
-  let r = request ~lease:"a" ~file:"a\nb" (Check Hook) in
+  let r = request ~lease:"a" ~files:[ "a\nb" ] ~session:"s" ~call:"c" (Check Hook) in
   parse (line r) = Some r && parse "[]" = None && parse "bad" = None
 
 let%test "a long checkout has a private socket, with the same user on both ends" =

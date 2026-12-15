@@ -15,6 +15,7 @@ let claude =
       [
         after "SessionStart";
         after "SessionEnd";
+        after ~matcher:"Edit|Write|MultiEdit|NotebookEdit|Bash" "PreToolUse";
         after ~matcher:"Edit|Write|MultiEdit|NotebookEdit|Bash" "PostToolUse";
         at_stop "Stop";
       ]
@@ -146,7 +147,7 @@ end
 let codex =
   json_adapter ~id:"codex" ~name:"Codex" ~shape:(Nested { timeout }) ~env:[ "CODEX_THREAD_ID"; "CODEX_CI" ]
     ~config:Codex.file ~live:false
-    ~events:[ after ~matcher:Codex.matcher "PostToolUse"; at_stop "Stop" ]
+    ~events:[ after ~matcher:Codex.matcher "PreToolUse"; after ~matcher:Codex.matcher "PostToolUse"; at_stop "Stop" ]
     ~trust:Codex.trust ~untrust:Codex.untrust_entries
     ~render_feedback:(render_camel ~event:"PostToolUse") ~render_block:render_stop_block ()
 [@@ocamlformat "disable"]
@@ -162,6 +163,7 @@ let gemini =
       [
         after "SessionStart";
         after "SessionEnd";
+        after ~matcher:"write_file|replace|run_shell_command" "BeforeTool";
         after ~matcher:"write_file|replace|run_shell_command" "AfterTool";
       ]
     ~render_feedback:(render_camel ~event:"AfterTool") ()
@@ -176,13 +178,14 @@ let cline =
         let extra = apply ~harness_id ~path in
         if extra.changed && not r.changed then extra else r)
       main
-      [ "TaskStart"; "TaskResume"; "TaskCancel"; "TaskComplete" ]
+      [ "PreToolUse"; "TaskStart"; "TaskResume"; "TaskCancel"; "TaskComplete" ]
   in
   adapter ~id:"cline" ~name:"Cline" ~env:[ "CLINE"; "CLINE_ACTIVE" ]
     ~config:"Documents/Cline/Hooks/PostToolUse" ~dirs:[ "Documents/Cline"; ".cline" ] ~live:false
     ~install:
       (scripts (fun ~harness_id ~path ->
-           install_script ~harness_id ~path ~command:(command ~harness_id ())))
+           install_script ~harness_id ~path
+             ~command:(command ~pre:(Filename.basename path = "PreToolUse") ~harness_id ())))
     ~uninstall:(scripts uninstall_script) ~render_feedback:render_cline ()
 
 (* ── Cursor: ~/.cursor/hooks.json, postToolUse on writes, deletes and shell, and stop ── *)
@@ -196,6 +199,7 @@ let cursor =
       [
         after "sessionStart";
         after "sessionEnd";
+        after ~matcher:"Write|Delete|Shell" "preToolUse";
         after ~matcher:"Write|Delete|Shell" "postToolUse";
         at_stop "stop";
       ]
@@ -212,10 +216,10 @@ module Vibe = struct
     String.sub s 0 !n
   let config () = in_home ".vibe/config.toml"
 
-  let block ~command =
+  let block event ~command =
     Printf.sprintf
-      "[[hooks]]\nname = \"lfm\"\ntype = \"after_tool\"\nmatch = %s\ncommand = %s\ntimeout = %d.0\ndescription = %s\n"
-      (json_string "re:^(edit|write_file|bash)$") (json_string command) timeout (json_string status_message)
+      "[[hooks]]\nname = \"lfm\"\ntype = %s\nmatch = %s\ncommand = %s\ntimeout = %d.0\ndescription = %s\n"
+      (json_string event) (json_string "re:^(edit|write_file|bash)$") (json_string command) timeout (json_string status_message)
 
   (* Every [[hooks]] block that holds our marker removed, the others kept. *)
   let rec strip text =
@@ -245,7 +249,7 @@ module Vibe = struct
     let old = Option.value (read_file path) ~default:"" in
     (* The user's hooks without trailing blank lines, one blank line, ours: the same every time. *)
     let kept = trim_end (fst (strip old)) in
-    let next = (if kept = "" then "" else kept ^ "\n\n") ^ block ~command:(command ~harness_id ()) in
+    let next = (if kept = "" then "" else kept ^ "\n\n") ^ block "before_tool" ~command:(command ~pre:true ~harness_id ()) ^ block "after_tool" ~command:(command ~harness_id ()) in
     if next <> old then write_file path next;
     let c = Option.value (read_file (config ())) ~default:"" in
     let c' = enable c in

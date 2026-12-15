@@ -107,8 +107,8 @@ let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) projec
       | Error (Cannot_open _) -> Ok (unpublished ~par ~digest project))
 
 (* Discovery runs under the same ambient key as every stage of the build. *)
-let discover ?snapshot root f =
-  Stage.run ~scope:root ~ambient:(Lfm_compile.Build.ambient (Lfm_research.Day.today ()))
+let discover ?snapshot ?trace root f =
+  Stage.run ?trace ~scope:root ~ambient:(Lfm_compile.Build.ambient (Lfm_research.Day.today ()))
   @@ fun () ->
   Option.iter Stage.snapshot snapshot;
   f (Prof.stage "discover" (fun () -> Lfm_compile.Project.discover root))
@@ -128,9 +128,9 @@ let judge ?(par = Lfm_par.sequential) ?on_wait ?wait ?(borrowed = false) root =
       in
       Result.map (fun (v, how) -> (Some project, v, how)) result
 
-let live ~par ~snapshot ~on_publish root =
+let live ?trace ~par ~snapshot ~on_publish root =
   let start = Unix.gettimeofday () in
-  discover ~snapshot root @@ fun found ->
+  discover ?trace ~snapshot root @@ fun found ->
   let project, s =
     match found with
     | Error findings -> (None, { C.no_work with findings })
@@ -144,8 +144,10 @@ let live ~par ~snapshot ~on_publish root =
 let remote root =
   let deadline = Unix.gettimeofday () +. 3. in
   let rec ask () =
-    match Rpc.call ~timeout:60. root (Rpc.request (Check Compile)) with
-    | Some (Answer (_, a)) -> Details.decode a.verdict a.details
+    match
+      Rpc.call ~timeout:60. root (Rpc.request ?session:(Tool.environment ()) (Check Compile))
+    with
+    | Some (Answer (_, Report (v, details))) -> Details.decode v details
     | None
       when Unix.gettimeofday () < deadline && Sys.file_exists (Filename.concat root ".lfm/lock")
       -> (

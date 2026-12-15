@@ -69,47 +69,133 @@ type command = {
     Every flag code reads, so a lookup names a flag that exists. *)
 
 val json : flag
+(** Print the report as JSON. *)
+
 val strict : flag
+(** Fail on warnings or an unfinished build. *)
+
 val site : flag
+(** Create a site root with a shared folder. *)
+
 val origin : flag
+(** The origin to use when judging a loopback URL. *)
+
 val source : flag
+(** The source folder for a served page. *)
+
 val lang : flag
+(** The input text's BCP 47 language tag. *)
+
 val intensity : flag
+(** The design intensity to judge. *)
+
 val port : flag
+(** The preview port, zero to choose an available port. *)
+
 val open_ : flag
+(** Open the preview in the default browser. *)
+
 val agents : flag
+(** Install project skills under [.agents]. *)
+
 val claude : flag
+(** Install project skills under [.claude]. *)
+
 val global : flag
+(** Install skills under the user's home. *)
+
 val force : flag
+(** Replace locally modified copies. *)
+
 val write : flag
+(** Apply a clean migration plan. *)
+
 val harness : flag
+(** The hook's harness id. *)
+
+val pre : flag
+(** Open a tool call before it runs. *)
+
 val stop : flag
+(** Check the gate at the end of the turn. *)
+
 val out : flag
+(** The destination file or folder, [-] for stdout. *)
+
 val base : flag
+(** The base for relative links in stdin. *)
+
 val min_scores : flag
+(** The minimum acceptable Lighthouse scores. *)
+
 val lhr : flag
+(** Emit Lighthouse's own report format. *)
+
 val css : flag
+(** An additional stylesheet, repeatable. *)
+
 val inline : flag
+(** Print the page with critical CSS inlined. *)
+
 val widths : flag
+(** The viewports to render. *)
+
 val after : flag
+(** Milliseconds to run scripts after load. *)
+
 val scroll : flag
+(** Capture a frame every half screen. *)
+
 val dark : flag
+(** Request dark mode. *)
+
 val reduced : flag
+(** Request reduced motion. *)
+
 val no_scripts : flag
+(** Render the page as served. *)
+
 val scale : flag
+(** Device pixels per CSS pixel. *)
+
 val max_score : flag
+(** The score at which to flag a passage. *)
+
 val kind : flag
+(** The genre to judge. *)
+
 val chapter : flag
+(** The chapter number to prepare. *)
+
 val show : flag
+(** The cast or canon entry to look up in the plan and ledger. *)
+
 val dir : flag
+(** The page whose paper takes the reference. *)
+
 val cite_title : flag
+(** The reference title when missing from the source. *)
+
 val cite_year : flag
+(** The publication year when missing from the source. *)
+
 val cite_author : flag
+(** An author of the reference, repeatable in order. *)
+
 val cite_publisher : flag
+(** The publisher when missing from the source. *)
+
 val shown_at : flag
+(** The image's display width in CSS pixels. *)
+
 val sizes : flag
+(** The image's sizes attribute for choosing variant widths. *)
+
 val name : flag
+(** The web app manifest's site name. *)
+
 val props : flag
+(** CSS properties to inspect. *)
 
 (** {1 Commands} *)
 
@@ -117,6 +203,7 @@ val commands : command list
 (** Every command, in the guide's order. *)
 
 val find : string -> command option
+(** The command with this name, [None] if unknown. *)
 
 val version : command
 (** [lfm version], which [lfm --version] runs. *)
@@ -130,6 +217,7 @@ val action_usage : command -> action -> string
     the command's. *)
 
 val find_action : command -> string -> action option
+(** The action with this word, [None] if the command has no such action. *)
 
 val battery : command -> bool
 (** Its actions carry their own flags ([lfm tools]): the bare command shows its help. *)

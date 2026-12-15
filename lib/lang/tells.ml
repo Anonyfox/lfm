@@ -47,10 +47,16 @@ let parse text =
     unsourced = List.rev t.unsourced;
   }
 
-let all = List.map (fun (lang, text) -> (lang, parse text)) Tells_data.files
-let languages = List.map fst all
-let find tag = List.assoc_opt (Lfm_base.Lang_tag.primary tag) all
-let union f = List.concat_map (fun (_, t) -> f t) all
+(* A hook needs no vocabularies. Load only the languages a check asks for. *)
+let languages = List.map fst Tells_data.files
+let load = Once.table (fun lang -> Option.map parse (List.assoc_opt lang Tells_data.files))
+
+let find tag =
+  let lang = Lfm_base.Lang_tag.primary tag in
+  if List.mem lang languages then load lang else None
+
+let all () = List.map (fun lang -> (lang, Option.get (load lang))) languages
+let union f = List.concat_map (fun (_, t) -> f t) (all ())
 let words = Pack.words
 let anywhere = [ {|https?://|}; {|\[[0-9]+\]|} ]
 let sources tag = String.concat "|" (words (Pack.entries ~lang:tag "sources") :: anywhere)
@@ -193,13 +199,13 @@ let%test "every language's vocabulary folds to ASCII, so names no capital letter
              sources lang;
            ])
       = [])
-    all
+    (all ())
 
 let%test "the eight languages, each with habits; marked words are habits" =
   languages = [ "de"; "en"; "es"; "fr"; "it"; "nl"; "pl"; "pt" ]
   && List.for_all
        (fun (_, t) -> t.habits <> [] && List.for_all (fun m -> List.mem m t.habits) t.marked)
-       all
+       (all ())
 
 let%test "a deliverable's tells: stock phrases, marked words, repeats, unsourced claims" =
   let kinds hs = List.map (fun h -> (h.text, h.kind, h.phrase)) hs in

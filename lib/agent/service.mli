@@ -29,6 +29,7 @@ val judge :
 *)
 
 val live :
+  ?trace:Lfm_base.Stage.trace ->
   par:Lfm_par.t ->
   snapshot:Lfm_base.Snapshot.t ->
   on_publish:(Lfm_compile.Output.t list -> unit) ->

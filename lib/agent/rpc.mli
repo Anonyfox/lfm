@@ -1,11 +1,22 @@
 open Lfm_base
 (** One build-identified request per connection to a site. *)
 
-type query = Hook | Compile | Wait
+type query = Pre | Hook | Gate | Compile | Wait
 type action = Check of query | Status | Stop | Attach | End
-type request = { build : string; action : action; lease : string option; file : string option }
+
+type request = {
+  build : string;
+  action : action;
+  lease : string option;
+  session : string option;
+  call : string;
+  files : string list;
+  printed : bool;
+  starter : bool;
+}
+
 type status = { site : string; url : string; started : float; last : float; resident : int }
-type answer = { place : string; verdict : Verdict.t; details : Json.t }
+type answer = Report of Verdict.t * Json.t | Feedback of string
 
 type response =
   | Answer of string * answer
@@ -16,7 +27,14 @@ type response =
   | Local
   | Failed of string
 
-val request : ?lease:string -> ?file:string -> action -> request
+val request :
+  ?lease:string ->
+  ?session:string ->
+  ?call:string ->
+  ?files:string list ->
+  ?printed:bool ->
+  action ->
+  request
 (** A request from this build. A lease identifies an open harness session. *)
 
 val parse : string -> request option

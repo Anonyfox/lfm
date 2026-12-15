@@ -41,7 +41,7 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
             else try In_channel.input_all stdin with Sys_error _ -> ""
           in
           let out =
-            Lfm_par.run (fun par -> A.Hook.run ~par ~harness ~stop:(Args.has p Spec.stop) ~input ())
+            A.Hook.run ~pre:(Args.has p Spec.pre) ~harness ~stop:(Args.has p Spec.stop) ~input ()
           in
           if out <> "" then quietly (fun () -> print_string out);
           0)

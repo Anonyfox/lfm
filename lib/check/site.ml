@@ -320,7 +320,12 @@ let analyze model pages =
 
 let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
   let out = ref [] in
-  let add = function Some d -> out := d :: !out | None -> () in
+  let add ?(pages = []) = function
+    | Some d ->
+        if pages <> [] then Stage.relate d pages;
+        out := d :: !out
+    | None -> ()
+  in
   (* Duplicates among indexable pages: the first holder of each value, and each later one. *)
   List.iter
     (fun (what, get, fix) ->
@@ -332,7 +337,7 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
             | Some ({ value; at; _ } as it) when value <> "" -> (
                 match Hashtbl.find_opt seen value with
                 | Some (first : item) ->
-                    add
+                    add ~pages:[ first.page ]
                       (report s duplicates at
                          (Printf.sprintf "This page has the same %s as %s: %s." what first.page
                             (Text.quote value))
@@ -364,7 +369,7 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
             | None -> Hashtbl.replace first kind (id, s.name)
             | Some (id0, page0) when id0 <> id && not (Hashtbl.mem reported kind) ->
                 Hashtbl.replace reported kind ();
-                add
+                add ~pages:[ page0 ]
                   (report s Jsonld_rules.graph at
                      (Printf.sprintf "This page's %s @id %s differs from %s on %s." name
                         (Text.quote id) (Text.quote id0) page0)
@@ -381,7 +386,7 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
               | None -> Hashtbl.replace described id (fields, s.name, s.file)
               | Some (f0, page0, file0) ->
                   if file0 <> s.file && Jsonld_rules.conflict f0 fields then
-                    add
+                    add ~pages:[ page0 ]
                       (report s Jsonld_rules.identity at
                          (Printf.sprintf
                             "The Organization %s has another name, url, logo or sameAs here than \
@@ -461,7 +466,7 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
         | (first, _, _) :: _ when List.length names >= 2 -> (
             match List.find_opt (fun (s, _, _) -> s.name <> first.name) occ with
             | Some (s, t, at) ->
-                add
+                add ~pages:names
                   (report s cross_page at
                      (Printf.sprintf "This sentence appears on %d pages (%s): %s."
                         (List.length names)
@@ -487,7 +492,7 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
              List.find_opt (fun (s', h', _) -> Pixels.distance h h' <= 6 && s'.name <> s.name) !seen
            with
           | Some (first, _, heading') ->
-              add
+              add ~pages:[ first.name ]
                 (report s Design_machine.cross_page at
                    (Printf.sprintf "The section %s looks the same as %s on %s."
                       (if heading = "" then "here" else Text.quote heading)

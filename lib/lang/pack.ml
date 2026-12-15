@@ -86,9 +86,15 @@ let parse lang text =
   let read = go 1 "" None [] (String.split_on_char '\n' text) in
   List.map (fun s -> (s, List.rev (Option.value ~default:[] (List.assoc_opt s read)))) sections
 
-let all = List.map (fun (lang, text) -> (lang, parse lang text)) Pack_data.files
-let languages = List.map fst all
-let find tag = List.assoc_opt (Lfm_base.Lang_tag.primary tag) all
+(* A hook needs no vocabularies. Load only the languages a check asks for. *)
+let languages = List.map fst Pack_data.files
+let load = Once.table (fun lang -> Option.map (parse lang) (List.assoc_opt lang Pack_data.files))
+
+let find tag =
+  let lang = Lfm_base.Lang_tag.primary tag in
+  if List.mem lang languages then load lang else None
+
+let all () = List.map (fun lang -> (lang, Option.get (load lang))) languages
 let known tag = Option.is_some (find tag)
 let raw (p : t) section = List.map (fun e -> e.entry) (List.assoc section p)
 
@@ -111,7 +117,7 @@ let entries ~lang section =
   if not (List.mem section sections) then invalid_arg ("Pack: no section [" ^ section ^ "]");
   match find lang with
   | Some p -> own p section
-  | None -> List.concat_map (fun (_, p) -> own p section) all
+  | None -> List.concat_map (fun (_, p) -> own p section) (all ())
 
 (* The boundaries take no characters, so neighbouring matches all count. *)
 let words alternatives = {|\b{start-half}(?:|} ^ String.concat "|" alternatives ^ {|)\b{end-half}|}

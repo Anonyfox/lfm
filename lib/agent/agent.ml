@@ -180,7 +180,8 @@ let journal ~timeout root =
 let wait ?(timeout = infinity) root =
   let deadline = Unix.gettimeofday () +. timeout in
   match Rpc.ask ~deadline ~fallback:ignore root (Rpc.request (Check Wait)) with
-  | `Answer (answer, _) -> Some (Verdict.event answer.verdict)
+  | `Answer (Report (v, _), _) -> Some (Verdict.event v)
+  | `Answer (Feedback _, _) -> None
   | `Timeout -> None
   | `Unavailable _ | `Fallback () -> journal ~timeout:(deadline -. Unix.gettimeofday ()) root
 
@@ -210,3 +211,17 @@ let%test
   claude = (Hooked_now, Hooked_before)
   && codex = Hooked_next_session
   && match refused with Refused why -> Text.contains why "cannot be written" | _ -> false
+
+let%test "a post-only install acquires the pre-tool hook without losing the user's hooks" =
+  in_home "upgrade" @@ fun home ->
+  let file = Filename.concat home ".claude/settings.json" in
+  Harness.write_file file
+    {|{"theirs":true,"hooks":{"PostToolUse":[{"hooks":[{"command":"lfm agent hook # lfm-agent","type":"command"}]}]}}|};
+  let h = Option.get (Registry.find "claude") in
+  (not (h.status ()))
+  && hook h = Hooked_now
+  && hook h = Hooked_before
+  &&
+  let config = Fs.read_exn file in
+  Text.contains config "PreToolUse" && Text.contains config " --pre "
+  && Text.contains config "theirs"

@@ -21,7 +21,53 @@ let lock = Mutex.create ()
 (* What LFM_MEMPROF found, printed with the report (set below when it is on). *)
 let allocation = ref ignore
 
+(* Allocation samples include temporary work. At shutdown also measure the
+   actual retained graph, including each memo's shared inputs only once in the total. *)
+let memory = Sys.getenv_opt "LFM_MEMPROF" = Some "1"
+let roots = ref []
+
+let retain stage =
+  if memory then
+    let stack = Printexc.get_callstack 8 in
+    let name =
+      match Printexc.backtrace_slots stack with
+      | None -> "?"
+      | Some frames ->
+          Array.to_list frames
+          |> List.find_map (fun slot ->
+              match Printexc.Slot.location slot with
+              | Some l when not (List.mem l.filename [ "lib/base/prof.ml"; "lib/base/stage.ml" ]) ->
+                  Some (Printf.sprintf "%s:%d" l.filename l.line_number)
+              | _ -> None)
+          |> Option.value ~default:"?"
+    in
+    roots := (name, Obj.repr stage) :: !roots
+
+let documents = ref []
+
+let document doc =
+  if memory then (
+    let item = Weak.create 1 in
+    Weak.set item 0 (Some (Obj.repr doc));
+    Mutex.protect lock (fun () -> documents := item :: !documents))
+
 let report () =
+  if memory then (
+    Gc.full_major ();
+    let mib words = float words *. float (Sys.word_size / 8) /. 1048576. in
+    Printf.eprintf "  style documents alive %d of %d, major heap %.1f MiB\n"
+      (List.length (List.filter (fun w -> Weak.check w 0) !documents))
+      (List.length !documents) (mib (Gc.stat ()).heap_words);
+    let size root = mib (Obj.reachable_words root) in
+    Printf.eprintf "  live OCaml %.1f MiB, stages %.1f MiB (shared inputs counted once)\n"
+      (mib (Gc.stat ()).live_words)
+      (size (Obj.repr !roots));
+    List.iter
+      (fun (name, root) ->
+        let n = size root in
+        if n >= 0.1 then Printf.eprintf "    retained %6.1f MiB  %s\n" n name)
+      !roots);
+
   !allocation ();
   (if on then
      let g = Gc.quick_stat () in
@@ -60,7 +106,7 @@ let tally name f =
    heap, whose collection slices also run at minor collections. Either way the collections stop
    every domain, so allocation is what parallel phases pay for. *)
 let () =
-  if Sys.getenv_opt "LFM_MEMPROF" = Some "1" then (
+  if memory then (
     let minor : (string, int ref) Hashtbl.t = Hashtbl.create 1024
     and major : (string, int ref) Hashtbl.t = Hashtbl.create 256 in
     let m = Mutex.create () in

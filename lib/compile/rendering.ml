@@ -184,7 +184,7 @@ let run ?(par = Lfm_par.sequential) ~site ~site_shape ~comps ~whole pages =
                       a b)
                used (reached page.calls)
         in
-        let page, _, _ =
+        let page, used, model =
           Stage.get ~valid_value rendered (Discover.template p) (p, v) (fun () ->
               let page, sees_site = render_page ~site ~site_shape ~comps args in
               let used = reached page.calls in
@@ -197,6 +197,9 @@ let run ?(par = Lfm_par.sequential) ~site ~site_shape ~comps ~whole pages =
               in
               (page, used, if reads then Some site else None))
         in
+        Stage.depend p.dir
+          (List.map (fun (name, _) -> "_shared/" ^ name) used
+          @ if Option.is_some model then [ "site.pages" ] else []);
         page)
       pages
   in

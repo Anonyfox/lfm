@@ -25,23 +25,36 @@ type t = {
 (** {1 The kit} *)
 
 val home : unit -> string
+(** The adapter home, or the working folder when HOME is unset. *)
 
 val with_home : string -> (unit -> 'a) -> 'a
 (** [with_home dir f]: [f] with every adapter reading and writing under [dir] instead of the user's
     home; the process environment is never changed. *)
 
 val in_home : string -> string
-val read_file : string -> string option
-val write_file : string -> string -> unit
-val json_string : string -> string
-val contains : string -> string -> bool
-val marker : string
+(** Resolve a harness config path against the current home. *)
 
-val command : ?stop:bool -> harness_id:string -> unit -> string
-(** The command a harness runs: this lfm binary, [agent hook --harness <id>] ([--stop] at the end of
-    a turn), with the marker. *)
+val read_file : string -> string option
+(** The contents of a config, or [None] when unavailable. *)
+
+val write_file : string -> string -> unit
+(** Replace a config atomically, following a link to the user's dotfiles. *)
+
+val json_string : string -> string
+(** Quote a string for a JSON hook or trust entry. *)
+
+val contains : string -> string -> bool
+(** Whether the first string contains the second. *)
+
+val marker : string
+(** The marker identifying entries installed by lfm. *)
+
+val command : ?pre:bool -> ?stop:bool -> harness_id:string -> unit -> string
+(** The command a harness runs: this lfm binary, [agent hook --harness <id>] ([--pre] before a tool
+    or [--stop] at the end of a turn), with the marker. *)
 
 val status_message : string
+(** What the harness displays while lfm checks the site. *)
 
 val timeout : int
 (** Seconds a harness gives the hook; the hook's own waits stay inside it. *)
@@ -51,8 +64,13 @@ val timeout : int
 type shape = Nested of { timeout : int } | Flat
 
 val install_script : harness_id:string -> path:string -> command:string -> result
+(** Install the event script, preserving a script without our marker. *)
+
 val uninstall_script : harness_id:string -> path:string -> result
+(** Remove the script only when it has our marker. *)
+
 val result : string -> string -> bool -> string -> result
+(** The adapter, config path, change flag and explanation of an install or removal. *)
 
 (** {1 Adapters} *)
 
@@ -104,7 +122,16 @@ val json_adapter :
 (** {1 Feedback shapes} *)
 
 val render_camel : event:string -> text:string -> string
+(** Additional context for a Claude, Codex or Gemini tool event, empty for silence. *)
+
 val render_cline : text:string -> string
+(** Cline's context modification, an empty object for silence. *)
+
 val render_cursor : text:string -> string
+(** Cursor's additional context, empty for silence. *)
+
 val render_stop_block : reason:string -> string
+(** Claude and Codex's decision to continue the turn with the given reason. *)
+
 val render_cursor_block : reason:string -> string
+(** The follow-up message Cursor sends to continue a turn. *)

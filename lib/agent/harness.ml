@@ -59,10 +59,10 @@ let exe () =
   if Filename.is_relative e then Filename.concat (Sys.getcwd ()) e else e
 
 (* After a tool: [lfm agent hook --harness <id>]; at the end of a turn, with [--stop]. *)
-let command ?(stop = false) ~harness_id () =
+let command ?(pre = false) ?(stop = false) ~harness_id () =
   Filename.quote (exe ())
   ^ " agent hook --harness " ^ harness_id
-  ^ (if stop then " --stop" else "")
+  ^ (if pre then " --pre" else if stop then " --stop" else "")
   ^ " # " ^ marker
 
 let status_message = "lfm checks the site"
@@ -200,7 +200,16 @@ let uninstall_json ~harness_id ~path =
           write_file path next;
           result harness_id path true "lfm hooks removed; other settings kept")
 
-let has_marker path = match read_file path with Some t -> contains t marker | None -> false
+(* A post-only install from a previous build still needs its pre-tool entry. *)
+let has_marker path =
+  let pre t = contains t (" --pre # " ^ marker) in
+  match read_file path with
+  | Some t when contains t marker ->
+      pre t
+      || Filename.basename path = "PostToolUse"
+         && Option.fold ~none:false ~some:pre
+              (read_file (Filename.concat (Filename.dirname path) "PreToolUse"))
+  | _ -> false
 
 (* Cline: one executable script per event in a hooks folder; a script that is not ours is left. *)
 let install_script ~harness_id ~path ~command =
@@ -253,7 +262,15 @@ let adapter ?dirs ?render_block ~id ~name ~env ~config ~live ~install ~uninstall
    [lfm agent hook --harness <id>]. [trust] and [untrust] see the entries with their commands. *)
 let json_adapter ?(trust = ignore) ?(untrust = ignore) ?render_block ~shape ~id ~name ~env ~config
     ~live ~events ~render_feedback () =
-  let entries () = List.map (fun e -> (e, command ~stop:e.stop ~harness_id:id ())) events in
+  let entries () =
+    List.map
+      (fun e ->
+        ( e,
+          command
+            ~pre:(List.mem e.on [ "PreToolUse"; "BeforeTool"; "preToolUse" ])
+            ~stop:e.stop ~harness_id:id () ))
+      events
+  in
   let plain l = List.map (fun (e, c) -> (e.on, e.matcher, c)) l in
   adapter ?render_block ~id ~name ~env ~config ~live ~render_feedback
     ~install:(fun ~harness_id ~path ->

@@ -259,6 +259,7 @@ let run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page ~s
               if List.mem_assoc r.page.file done_ then None else Some r.page.file)
             split )
     in
+    let left = Atomic.make (List.length reads) in
     let checked =
       Prof.stage "check" @@ fun () ->
       Lfm_par.map par
@@ -324,6 +325,10 @@ let run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page ~s
                 ~fix:"Report this page to lfm: the critical CSS rewrite must never change a page."
               :: findings
           in
+          let remaining = Atomic.fetch_and_add left (-1) - 1 in
+          Option.iter Prof.document style;
+          Stage.depend "verified" [ file ];
+          Stage.early findings remaining;
           ( r,
             style,
             {

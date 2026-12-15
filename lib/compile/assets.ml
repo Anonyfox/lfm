@@ -404,6 +404,11 @@ let bundle_js ~mode ~outdir ~bounds comp_js per_page =
             ~fix:"Report this to lfm with the script that caused it.";
         ] )
   | Ok js ->
+      (* Each entry already has its page and component sources. The bundler
+         reports additional imports for the split bundle as a whole. *)
+      if js.inputs <> [] then (
+        Stage.depend "js.imports" js.inputs;
+        List.iter (fun (e : N.Js.entry) -> Stage.depend e.id [ "js.imports" ]) entries);
       ( js,
         List.map
           (fun e -> at_line Compile_rules.js e e.N.message "Fix the script at this line.")

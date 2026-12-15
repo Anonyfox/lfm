@@ -155,7 +155,10 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
     Lfm_par.map par
       (fun (p, (_, hrefs, _)) ->
         let linked = ref [] and findings = ref [] in
-        let add d = findings := d :: !findings in
+        let add ?other d =
+          Option.iter (fun p -> Stage.relate d [ p ]) other;
+          findings := d :: !findings
+        in
         let mark path = linked := path :: !linked in
         List.iter
           (fun href ->
@@ -165,7 +168,7 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
               (* Browsers try the fragment as written, then percent-decoded: #caf%C3%A9 finds
                  id="café". *)
               | Some f when f <> "" && not (Lfm_check.Ids.finds target_ids f) ->
-                  add
+                  add ~other:target.path
                     (err Compile_rules.links_fragments p.file
                        (Printf.sprintf "%s links to #%s, but %s has no element with id=\"%s\"."
                           p.path f target.path f)
@@ -231,7 +234,7 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
                 | None when Hashtbl.mem unread_paths path -> if path <> p.path then mark path
                 | None ->
                     if exists (other_form path) then
-                      add
+                      add ~other:(other_form path)
                         (err Compile_rules.links_form p.file
                            (Printf.sprintf "%s is written in the wrong form for this site." path)
                            (Printf.sprintf "Write %s%s (trailingSlash is %b)." (other_form path)
@@ -239,7 +242,7 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
                               slash))
                     else if not (String.contains (Filename.basename path) '.') then
                       let paths = all_paths in
-                      add
+                      add ~other:path
                         (err Compile_rules.links_unknown p.file
                            (Printf.sprintf "%s is not a page of this site." path)
                            (match Fuzzy.closest ~max:3 path paths with
@@ -253,7 +256,7 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
                   (Hashtbl.find_opt by_path target, Hashtbl.find_opt by_path (other_form target))
                 with
                 | Some (t, _), _ | None, Some (t, _) ->
-                    add
+                    add ~other:t.path
                       (err Compile_rules.links_relative p.file
                          (Printf.sprintf "%s is a relative link to the page %s." href t.path)
                          (Printf.sprintf "Write the root path: %s." t.path))

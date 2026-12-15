@@ -3,7 +3,16 @@
     costs one branch. *)
 
 val on : bool
+(** Whether stage timings were requested. *)
+
 val stage : string -> (unit -> 'a) -> 'a
+(** Time a stage and count minor collections while it runs. *)
+
+val retain : 'a -> unit
+(** Register a permanent stage for the retained-size report under [LFM_MEMPROF]. *)
+
+val document : 'a -> unit
+(** Track a document weakly so the memory report can tell how many survived. *)
 
 val count : string -> int -> unit
 (** A count beside the timings: how much work a stage did. *)
