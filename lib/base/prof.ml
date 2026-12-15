@@ -23,14 +23,14 @@ let allocation = ref ignore
 
 let report () =
   !allocation ();
-  if on then (
-    let g = Gc.quick_stat () in
-    Printf.eprintf
-      "  gc: %d minor, %d major collections; words: %.0fM minor, %.0fM promoted, %.0fM major (%.0fM \
-       direct)\n"
-      g.minor_collections g.major_collections (g.minor_words /. 1e6) (g.promoted_words /. 1e6)
-      (g.major_words /. 1e6)
-      ((g.major_words -. g.promoted_words) /. 1e6));
+  (if on then
+     let g = Gc.quick_stat () in
+     Printf.eprintf
+       "  gc: %d minor, %d major collections; words: %.0fM minor, %.0fM promoted, %.0fM major \
+        (%.0fM direct)\n"
+       g.minor_collections g.major_collections (g.minor_words /. 1e6) (g.promoted_words /. 1e6)
+       (g.major_words /. 1e6)
+       ((g.major_words -. g.promoted_words) /. 1e6));
   let l = Hashtbl.fold (fun k (t, n) acc -> (k, !t, !n) :: acc) totals [] in
   if l <> [] then (
     Printf.eprintf "  tallies (summed over domains):\n";

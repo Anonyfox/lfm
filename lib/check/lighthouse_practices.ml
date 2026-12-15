@@ -61,8 +61,7 @@ let lh_images c =
           let _, _, w, h = Styles.box c v i in
           let w = Float.round w and h = Float.round h in
           let src = loaded i w in
-          if w <= 1. || h <= 1. || Text.at_ci src (String.length src - 4) ".svg" then
-            None
+          if w <= 1. || h <= 1. || Text.at_ci src (String.length src - 4) ".svg" then None
           else
             match Option.bind (Ctx.shipped_at c src) (fun (s : Page.shipped) -> s.pixels) with
             | Some (nw, nh) when nw > 0 && nh > 0 -> Some (i, (nw, nh), (w, h))

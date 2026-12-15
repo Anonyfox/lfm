@@ -169,10 +169,7 @@ let compute c =
   in
   let items = ref [] and seen = Hashtbl.create 16 and candidates = ref [] in
   let add ?(first_too = true) el kind u =
-    if
-      (not (Text.starts_with_ci ~prefix:"data:" (String.trim u)))
-      && String.trim u <> ""
-    then
+    if (not (Text.starts_with_ci ~prefix:"data:" (String.trim u))) && String.trim u <> "" then
       match resolve u with
       | Some url when not (Hashtbl.mem seen url) ->
           Hashtbl.replace seen url ();
