@@ -80,7 +80,7 @@ let looks c =
       | Some (w, h, rgb) ->
           let px = Pixels.v ~width:w ~height:h rgb in
           let secs : Sections.t = Ctx.Fact.get c Sections.fact in
-          let regs = Shape.measure c secs in
+          let regs = Shape.registers c in
           List.filter_map Fun.id
             (Array.to_list
                (Array.mapi

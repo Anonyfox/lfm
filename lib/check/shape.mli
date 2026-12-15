@@ -61,6 +61,9 @@ type registers = {
 val measure : Ctx.t -> Sections.t -> registers array
 (** Each content section's registers, in order. *)
 
+val registers : Ctx.t -> registers array
+(** {!measure} of the page's sections, computed once a page. *)
+
 val first_screen : Ctx.t -> Styles.variant -> float
 (** The share of the first screen media covers at the variant's screen. *)
 

@@ -140,6 +140,13 @@ pub fn prof<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
     r
 }
 
+/// Adds `ms` to a stage's time without a call (the count is left to [prof]).
+pub fn prof_add(name: &'static str, ms: f64) {
+    if !prof_on() { return; }
+    let mut p = lock(&PROF);
+    match p.iter_mut().find(|(n, _, _)| *n == name) { Some(e) => e.1 += ms, None => p.push((name, ms, 0)) }
+}
+
 /// Prints and clears the stage timings, largest first.
 pub fn prof_report(title: &str) {
     if !prof_on() { return; }

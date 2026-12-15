@@ -148,7 +148,14 @@ impl Host {
     fn flush(&mut self) {
         if self.dirty {
             let t = self.css_offset + self.time / 1000.0;
+            let t0 = std::time::Instant::now();
             crate::util::prof("p flush", || self.doc.resolve(t));
+            if crate::util::prof_on() {
+                let ms = t0.elapsed().as_secs_f64() * 1e3;
+                let name = if ms < 0.1 { "p flush <0.1ms" } else if ms < 0.5 { "p flush <0.5ms" } else if ms < 2.0 { "p flush <2ms" } else if ms < 10.0 { "p flush <10ms" } else { "p flush >=10ms" };
+                crate::util::prof(name, || ());
+                crate::util::prof_add(name, ms);
+            }
             self.dirty = false;
             self.run.layouts += 1;
         }

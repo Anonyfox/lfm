@@ -145,8 +145,7 @@ let of_page c =
       let sur = Pixels.surface px_ ~ground:col.ground in
       let d = Ctx.dom c and v = Shape.desktop in
       let n = Dom.length d in
-      let secs : Sections.t = Ctx.Fact.get c Sections.fact in
-      let regs = Shape.measure c secs in
+      let regs = Shape.registers c in
       let b = body c in
       let body_size =
         if b < 0 then 16. else Float.max 1. (px (Styles.get c v b Styles.Font_size))

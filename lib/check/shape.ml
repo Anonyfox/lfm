@@ -392,6 +392,12 @@ let measure c (secs : Sections.t) =
       })
     secs.list
 
+(* Every rule that weighs sections reads the same registers: measured once a page. *)
+let registers_fact =
+  Ctx.Fact.v "section registers" (fun c -> measure c (Ctx.Fact.get c Sections.fact))
+
+let registers c = Ctx.Fact.get c registers_fact
+
 (* Media over the first screen at a viewport. *)
 let first_screen c v =
   let d = Ctx.dom c in

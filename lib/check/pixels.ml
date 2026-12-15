@@ -7,7 +7,8 @@ type t = { width : int; height : int; rgb : string; masked : Bytes.t }
 let v ?(skip = []) ~width ~height rgb =
   if String.length rgb < width * height * 3 then invalid_arg "Pixels.v: too few bytes"
   else begin
-    let masked = Bytes.make (width * height) '\000' in
+    (* Nothing skipped, no mask: [skipped] reads an empty one as nothing masked. *)
+    let masked = if skip = [] then Bytes.empty else Bytes.make (width * height) '\000' in
     List.iter
       (fun (x, y, w, h) ->
         for j = max 0 y to min (height - 1) (y + h - 1) do
@@ -19,7 +20,9 @@ let v ?(skip = []) ~width ~height rgb =
     { width; height; rgb; masked }
   end
 
-let skipped t x y = Bytes.unsafe_get t.masked ((y * t.width) + x) = '\001'
+let skipped t x y =
+  Bytes.length t.masked > 0 && Bytes.unsafe_get t.masked ((y * t.width) + x) = '\001'
+
 let get t x y k = Char.code (String.unsafe_get t.rgb ((((y * t.width) + x) * 3) + k))
 
 (* Hue in degrees, saturation and value, each from 0 to 1 (HSV): the reference [hsv_into] is

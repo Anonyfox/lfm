@@ -95,7 +95,7 @@ let check_page c =
   | None -> ()
   | Some level ->
       let secs : Sections.t = Ctx.Fact.get c Sections.fact in
-      let regs = measure c secs in
+      let regs = registers c in
       let count = Array.length regs in
       let lvl = Intensity.to_string level in
       let plans =

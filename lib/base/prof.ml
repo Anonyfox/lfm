@@ -47,30 +47,27 @@ let tally name f =
     Fun.protect ~finally:finish f
 
 (* LFM_MEMPROF=1: where allocation happens, sampled (one word in 10,000) on every domain started
-   after this module loads, printed with the report by the function that allocated, its caller beside it.
-   Allocation is what makes minor collections, which stop every domain. *)
+   after this module loads, printed with the report by the allocating function and the first
+   caller in another file. Minor allocation fills the minor heaps; large blocks go to the major
+   heap, whose collection slices also run at minor collections. Either way the collections stop
+   every domain, so allocation is what parallel phases pay for. *)
 let () =
   if Sys.getenv_opt "LFM_MEMPROF" = Some "1" then (
-    let sites : (string, int ref) Hashtbl.t = Hashtbl.create 1024 in
+    let minor : (string, int ref) Hashtbl.t = Hashtbl.create 1024
+    and major : (string, int ref) Hashtbl.t = Hashtbl.create 256 in
     let m = Mutex.create () in
     let frame slot =
       match Printexc.Slot.location slot with
       | Some l -> Printf.sprintf "%s:%d" l.filename l.line_number
       | None -> "?"
     in
-    let major = Atomic.make 0 in
-    let note (info : Gc.Memprof.allocation) =
+    let file s = match Printexc.Slot.location s with Some l -> l.filename | None -> "" in
+    let note table (info : Gc.Memprof.allocation) =
       let slots = match Printexc.backtrace_slots info.callstack with Some s -> s | None -> [||] in
-      (* The first two of lfm's own frames (the standard library's are left out). *)
+      (* lfm's own frames (the standard library's are left out). *)
       let own =
-        Array.to_list slots
-        |> List.filter (fun s ->
-            match Printexc.Slot.location s with
-            | Some l -> String.starts_with ~prefix:"lib/" l.filename
-            | None -> false)
+        Array.to_list slots |> List.filter (fun s -> String.starts_with ~prefix:"lib/" (file s))
       in
-      (* The allocating frame, and the first caller in another file: who asked for it. *)
-      let file s = match Printexc.Slot.location s with Some l -> l.filename | None -> "" in
       let key =
         match own with
         | a :: rest -> (
@@ -80,49 +77,41 @@ let () =
         | [] -> "?"
       in
       Mutex.protect m (fun () ->
-          match Hashtbl.find_opt sites key with
+          match Hashtbl.find_opt table key with
           | Some n -> n := !n + info.n_samples
-          | None -> Hashtbl.replace sites key (ref info.n_samples));
+          | None -> Hashtbl.replace table key (ref info.n_samples));
       None
     in
-    (* The minor heap's allocation, by site: what makes the collections that stop every domain.
-       Large blocks go to the major heap directly; they are counted apart. *)
     let tracker =
-      {
-        Gc.Memprof.null_tracker with
-        alloc_minor = note;
-        alloc_major =
-          (fun info ->
-            ignore (Atomic.fetch_and_add major info.n_samples);
-            None);
-      }
+      { Gc.Memprof.null_tracker with alloc_minor = note minor; alloc_major = note major }
     in
     ignore (Gc.Memprof.start ~sampling_rate:1e-4 ~callstack_size:24 tracker);
+    let print title table top =
+      let l = Hashtbl.fold (fun k n acc -> (k, !n) :: acc) table [] in
+      let total = List.fold_left (fun a (_, n) -> a + n) 0 l in
+      Printf.eprintf "  %s, sampled: about %d MB\n" title (total * 8 / 100);
+      List.iteri
+        (fun i (k, n) ->
+          if i < top then
+            Printf.eprintf "    %5.1f%%  %s\n" (100. *. float n /. float (max 1 total)) k)
+        (List.sort (fun (_, a) (_, b) -> compare b a) l);
+      let files = Hashtbl.create 64 in
+      List.iter
+        (fun (k, n) ->
+          let f = match String.index_opt k ':' with Some i -> String.sub k 0 i | None -> k in
+          Hashtbl.replace files f (n + Option.value ~default:0 (Hashtbl.find_opt files f)))
+        l;
+      Printf.eprintf "    by file:\n";
+      List.iteri
+        (fun i (f, n) ->
+          if i < top / 2 then
+            Printf.eprintf "    %5.1f%%  %s\n" (100. *. float n /. float (max 1 total)) f)
+        (List.sort
+           (fun (_, a) (_, b) -> compare b a)
+           (Hashtbl.fold (fun f n acc -> (f, n) :: acc) files []))
+    in
     allocation :=
       fun () ->
-        let l = Hashtbl.fold (fun k n acc -> (k, !n) :: acc) sites [] in
-        let total = List.fold_left (fun a (_, n) -> a + n) 0 l in
-        Printf.eprintf
-          "  minor allocation, sampled (%d samples, about %d MB; %d MB more on the major heap):\n"
-          total
-          (total * 8 / 100)
-          (Atomic.get major * 8 / 100);
-        List.iteri
-          (fun i (k, n) ->
-            if i < 40 then Printf.eprintf "    %5.1f%%  %s\n" (100. *. float n /. float total) k)
-          (List.sort (fun (_, a) (_, b) -> compare b a) l);
-        (* And by the file of the allocating function. *)
-        let files = Hashtbl.create 64 in
-        List.iter
-          (fun (k, n) ->
-            let f = match String.index_opt k ':' with Some i -> String.sub k 0 i | None -> k in
-            Hashtbl.replace files f (n + Option.value ~default:0 (Hashtbl.find_opt files f)))
-          l;
-        Printf.eprintf "  by file:\n";
-        List.iteri
-          (fun i (f, n) ->
-            if i < 25 then Printf.eprintf "    %5.1f%%  %s\n" (100. *. float n /. float total) f)
-          (List.sort
-             (fun (_, a) (_, b) -> compare b a)
-             (Hashtbl.fold (fun f n acc -> (f, n) :: acc) files []));
+        print "minor heap allocation" minor 40;
+        print "major heap allocation" major 20;
         flush stderr)
