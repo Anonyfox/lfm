@@ -33,7 +33,6 @@ type t = {
 }
 
 let file = "printable.html"
-let folder dir = Filename.concat (Filename.concat dir "deliverables") "printable"
 let safe_mm = 6.35
 
 (* What a template may make before it is stopped: it cannot be interrupted from outside. *)

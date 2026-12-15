@@ -59,8 +59,6 @@ let captions_rule =
        loop aria-hidden=\"true\"; caption an informative one, or say in text next to it what it \
        shows."
 
-let rules = [ section_rule; page_rule; first_screen_rule; ceiling_rule; pause_rule; captions_rule ]
-
 open Shape
 
 (* ── The contract ── *)

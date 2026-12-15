@@ -3,5 +3,4 @@
     [intensity.ceiling]), measured by {!Shape}; and what holds at every level: movement a visitor
     can pause ([ux.pause]), loops that say what they show ([ux.captions]). *)
 
-val rules : Lfm_base.Rule.t list
 val checks : Check.t list

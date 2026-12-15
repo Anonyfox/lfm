@@ -26,8 +26,6 @@ let cross_page =
        sections its subject needs; put what is truly shared in a component (_shared/), which is \
        left out."
 
-let rules = [ machine; cross_page ]
-
 type score = { logit : float; signals : string list }
 
 (* The page's log-odds against the threshold, and the signals that weigh most, worded. *)

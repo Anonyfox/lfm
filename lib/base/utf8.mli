@@ -54,15 +54,11 @@ val single_quote : int -> bool
 (** A single quotation mark, which doubles as an apostrophe: straight, the curly and low ones,
     single guillemets. *)
 
-val pictograph : int -> bool
-(** An emoji by itself: Unicode's Extended_Pictographic code points from U+2300 on (so not ©, ®, ™,
-    ‼, ⁉, ℹ or the arrows, which are typography), and the regional indicators flags are made of.
-    Skin-tone modifiers and other emoji components are not. *)
-
 val emoji : ?allow:string -> ?from:int -> string -> (int * int) option
-(** The first emoji in a text from byte [from] (default 0): a {!pictograph} that is not one of the
-    code points of [allow], or any other symbol from U+0100 on that the emoji presentation selector
-    U+FE0F follows (❤️, ↔️). Its byte offset and length, the selector included. *)
+(** The first emoji in a text from byte [from] (default 0): a regional indicator or an extended
+    pictograph from U+2300 outside [allow], or any other symbol from U+0100 on that the emoji
+    presentation selector U+FE0F follows (❤️, ↔️). Its byte offset and length, the selector included.
+*)
 
 val word_at : string -> int -> bool
 (** Whether the code point at byte [i] is a {!word} character; [false] outside the text. ASCII

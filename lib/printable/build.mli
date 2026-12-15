@@ -60,9 +60,6 @@ type t = {
 val file : string
 (** [printable.html], the file whose presence makes a printable. *)
 
-val folder : string -> string
-(** A page folder's printable folder. *)
-
 val build : ?par:Lfm_par.t -> ?max_bytes:int -> input -> t
 (** [max_bytes]: what one edition may render before it is stopped (default 64 MiB). *)
 

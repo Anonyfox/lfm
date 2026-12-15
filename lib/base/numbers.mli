@@ -7,14 +7,11 @@ val marks : string -> string * string
 (** [marks tag]: the group mark and the decimal mark for a BCP 47 language tag, by its language and
     region; English's for a language lfm does not know. *)
 
-val minimum_grouping : string -> int
-(** The fewest integer digits CLDR groups for the language: 2 where a four-digit number stays whole
-    ([1234] in Spanish and Polish, [12.345] grouped), else 1. *)
-
 val digits : ?group:bool -> ?minimum:int -> lang:string -> string -> string -> string
 (** [digits ~lang whole frac]: the integer digits [whole] with the language's group marks (none when
-    [group] is false or [whole] has fewer than [minimum + 3] digits; [minimum] defaults to
-    {!minimum_grouping}), then its decimal mark and [frac] when [frac] is not empty. *)
+    [group] is false or [whole] has fewer than [minimum + 3] digits; [minimum] defaults to the CLDR
+    minimum for the language, e.g. 2 for Spanish or Polish and 1 for English), then its decimal mark
+    and [frac] when [frac] is not empty. *)
 
 val format : ?group:bool -> ?minus:string -> lang:string -> decimals:int -> float -> string
 (** [v] rounded to [decimals] places (0 to 12) as {!digits} writes it, after [minus] (default ["-"])

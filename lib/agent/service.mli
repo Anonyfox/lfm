@@ -5,17 +5,6 @@ val around :
   Lfm_site.Discover.project -> (unit -> Lfm_compile.Compile.summary) -> Lfm_compile.Compile.summary
 (** Wraps one compile of lfm compile: only a whole project is scanned for a verdict. *)
 
-val verdict :
-  ?par:Lfm_par.t ->
-  ?on_wait:(unit -> unit) ->
-  ?wait:float ->
-  Lfm_site.Discover.project ->
-  (Verdict.t * [ `Stored | `Compiled ], string) result
-(** The verdict of the sources as they are now: the stored one, or a compile's under the site's
-    lock. [Error] says why the lock could not be had within [wait] seconds (default 60): another
-    compile held it. A read-only folder gets a check without publication. A verdict stored by a
-    compile while this one waited is reused. *)
-
 val judge :
   ?par:Lfm_par.t ->
   ?on_wait:(unit -> unit) ->

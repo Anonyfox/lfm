@@ -1,14 +1,8 @@
 open Lfm_base
 (** The facts a harness supplies in a hook payload. *)
 
-val field : string list -> Json.t -> Json.t option
-(** The value at this path, or [None] when absent. *)
-
 val str : string list -> Json.t -> string option
 (** Nonempty text at this path, or [None] for another value or no value. *)
-
-val cwd : Json.t -> string
-(** The tool’s working folder, defaulting to the hook’s. *)
 
 val session : Json.t -> string
 (** The reported session, or one anonymous identity per working folder. *)

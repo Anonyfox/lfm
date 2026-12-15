@@ -5,7 +5,6 @@
 
 val machine : Lfm_base.Rule.t
 val cross_page : Lfm_base.Rule.t
-val rules : Lfm_base.Rule.t list
 val checks : Check.t list
 
 type score = {
