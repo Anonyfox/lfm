@@ -51,29 +51,22 @@ let scan project =
   let file = State.file root "sources" in
   let old = read_stamps file in
   let now = Unix.gettimeofday () in
-  let paths =
-    List.sort compare
-      (Fs.files_under ~follow:true ~enter:(fun rel -> not (skip rel)) root
-      |> List.filter (fun rel -> not (skip rel)))
-  in
   (* Each file with its hash, and whether the hash may be remembered: a file changed in the last
-     seconds may change again under the same stamp, so it is hashed again next time. *)
+     seconds may change again under the same stamp, so it is hashed again next time. The walk
+     states each file once; its stamp is the one the stamps file compares. *)
   let read =
     List.filter_map
-      (fun rel ->
-        let abs = Filename.concat root rel in
-        match Unix.stat abs with
-        | { st_kind = S_REG; _ } as stats -> (
-            let st = Fs.stamp_of_stats stats in
-            let stamp = Fs.stamp_text st in
-            match Hashtbl.find_opt old rel with
-            | Some k when k.stamp = stamp -> Some (rel, k, true)
-            | _ -> (
-                match Digest.file abs with
-                | h -> Some (rel, { stamp; hash = Digest.to_hex h }, Fs.settled ~now st)
-                | exception Sys_error _ -> None))
-        | _ | (exception Unix.Unix_error _) -> None)
-      paths
+      (fun (rel, (e : Fs.entry)) ->
+        if e.kind <> Fs.File || skip rel then None
+        else
+          let stamp = Fs.stamp_text e.stamp in
+          match Hashtbl.find_opt old rel with
+          | Some k when k.stamp = stamp -> Some (rel, k, true)
+          | _ -> (
+              match Digest.file (Filename.concat root rel) with
+              | h -> Some (rel, { stamp; hash = Digest.to_hex h }, Fs.settled ~now e.stamp)
+              | exception Sys_error _ -> None))
+      (Fs.walk ~follow:true ~enter:(fun rel -> not (skip rel)) root)
   in
   let stamps = List.map (fun (rel, k, _) -> (rel, k)) read in
   let kept = List.filter_map (fun (rel, k, keep) -> if keep then Some (rel, k) else None) read in

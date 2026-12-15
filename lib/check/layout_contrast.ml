@@ -145,11 +145,7 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                                 let ground =
                                   List.filter
                                     (fun (i, _) ->
-                                      let x, y, w, h = Styles.box c v i in
-                                      cx >= x
-                                      && cx <= x +. w
-                                      && cy >= y
-                                      && cy <= y +. h
+                                      Styles.covers c v i cx cy
                                       && (Frames.paint m i <= own || Frames.inside d el i))
                                     painters
                                   |> List.fold_left (fun g (_, col) -> C.over col g) canvas

@@ -14,25 +14,30 @@ let scan ?(ascii = false) patterns texts =
              ("texts", `List (List.map (Frame.blob w) texts));
            ])
     in
-    call "the regular expression engine" regex_scan request (fun v _ ->
+    call "the regular expression engine" regex_scan request (fun v blob ->
         let np = List.length patterns and nt = List.length texts in
         let errors = Array.of_list (list "errors" v) in
-        let per_text = Array.of_list (list "matches" v) in
-        if Array.length errors <> np || Array.length per_text <> nt then
-          malformed "another number of patterns or texts than asked";
+        if Array.length errors <> np then malformed "another number of patterns than asked";
+        let b = blob v "matches_blob" in
+        let n = String.length b in
+        let pos = ref 0 in
+        let u32 () =
+          if !pos + 4 > n then malformed "the matches end early";
+          let x = Int32.to_int (String.get_int32_le b !pos) land 0xFFFF_FFFF in
+          pos := !pos + 4;
+          x
+        in
         let found = Array.init np (fun _ -> Array.make nt []) in
-        Array.iteri
-          (fun j ms ->
-            match ms with
-            | `List l ->
-                List.iter
-                  (function
-                    | `List [ `Int p; `Int a; `Int b ] when p >= 0 && p < np ->
-                        found.(p).(j) <- (a, b) :: found.(p).(j)
-                    | _ -> malformed "match")
-                  l
-            | _ -> malformed "matches")
-          per_text;
+        for j = 0 to nt - 1 do
+          for _ = 1 to u32 () do
+            let p = u32 () in
+            let a = u32 () in
+            let e = u32 () in
+            if p >= np then malformed "a match of no pattern";
+            found.(p).(j) <- (a, e) :: found.(p).(j)
+          done
+        done;
+        if !pos <> n then malformed "matches for more texts than asked";
         Array.mapi
           (fun i e ->
             match e with

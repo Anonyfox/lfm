@@ -22,8 +22,9 @@ let v ?(skip = []) ~width ~height rgb =
 let skipped t x y = Bytes.unsafe_get t.masked ((y * t.width) + x) = '\001'
 let get t x y k = Char.code (String.unsafe_get t.rgb ((((y * t.width) + x) * 3) + k))
 
-(* Hue in degrees, saturation and value, each from 0 to 1 (HSV). *)
-let hsv r g b =
+(* Hue in degrees, saturation and value, each from 0 to 1 (HSV): the reference [hsv_into] is
+   checked against. *)
+let%fixture hsv r g b =
   let r = float r /. 255. and g = float g /. 255. and b = float b /. 255. in
   let mx = Float.max r (Float.max g b) and mn = Float.min r (Float.min g b) in
   let d = mx -. mn in
@@ -36,7 +37,24 @@ let hsv r g b =
   (h, (if mx = 0. then 0. else d /. mx), mx)
 
 (* Relative lightness, 0 to 1 (Rec. 709 weights on the encoded values: a fast proxy). *)
-let light r g b = ((0.2126 *. float r) +. (0.7152 *. float g) +. (0.0722 *. float b)) /. 255.
+let[@inline] light r g b =
+  ((0.2126 *. float r) +. (0.7152 *. float g) +. (0.0722 *. float b)) /. 255.
+
+(* [hsv] written into a record of floats (stored unboxed): the per-pixel loops read a colour's
+   hue, saturation and value without allocating a tuple and three floats for it. *)
+type hsv_out = { mutable h : float; mutable s : float; mutable v : float }
+
+let hsv_into o r g b =
+  let r = float r /. 255. and g = float g /. 255. and b = float b /. 255. in
+  let mx = Float.max r (Float.max g b) and mn = Float.min r (Float.min g b) in
+  let d = mx -. mn in
+  o.h <-
+    (if d = 0. then 0.
+     else if mx = r then 60. *. Float.rem (((g -. b) /. d) +. 6.) 6.
+     else if mx = g then 60. *. (((b -. r) /. d) +. 2.)
+     else 60. *. (((r -. g) /. d) +. 4.));
+  o.s <- (if mx = 0. then 0. else d /. mx);
+  o.v <- mx
 
 type colour = {
   saturated : float;  (** Share of pixels with saturation over 0.25 and value over 0.2. *)
@@ -76,7 +94,7 @@ let colour t =
     let counts = Array.make 4096 0 in
     (* A page is long runs of one colour: each colour is classified once per run, and nothing is
        allocated per pixel. [acc] holds the sum of saturations, [c] the last colour's class. *)
-    let acc = { ssum = 0.; s = 0. } in
+    let acc = { ssum = 0.; s = 0. } and c = { h = 0.; s = 0.; v = 0. } in
     let last = ref (-1) and bin = ref (-1) and vbc = ref false and dk = ref false and li = ref 0 in
     for y' = 0 to (t.height - 1) / 2 do
       let y = 2 * y' in
@@ -90,10 +108,10 @@ let colour t =
           let rgb = (r lsl 16) lor (g lsl 8) lor b in
           if rgb <> !last then begin
             last := rgb;
-            let h, s, v = hsv r g b in
-            acc.s <- s;
-            bin := if s > 0.25 && v > 0.2 then min 11 (int_of_float (h /. 30.)) else -1;
-            vbc := !bin >= 0 && h >= 200. && h <= 290.;
+            hsv_into c r g b;
+            acc.s <- c.s;
+            bin := if c.s > 0.25 && c.v > 0.2 then min 11 (int_of_float (c.h /. 30.)) else -1;
+            vbc := !bin >= 0 && c.h >= 200. && c.h <= 290.;
             let l = light r g b in
             dk := l < 0.2;
             li := min 255 (int_of_float (l *. 255.))
@@ -174,6 +192,10 @@ let surface ?(b = 8) t ~ground =
       float !s /. float (w * h)
     in
     let q = max 1 (b / 4) in
+    (* The four corners' means, three channels each: corner [n] (x from bit 0, y from bit 1),
+       channel [k] at [3n + k]. One array for every block. *)
+    let c = Array.make 12 0. in
+    let hs = { h = 0.; s = 0.; v = 0. } in
     for j = 0 to bh - 1 do
       for i = 0 to bw - 1 do
         let x0 = i * b and y0 = j * b in
@@ -185,8 +207,18 @@ let surface ?(b = 8) t ~ground =
         done;
         if not !touched then begin
           incr counted;
-          let corner cx cy k = mean (x0 + (cx * (b - q))) (y0 + (cy * (b - q))) q q k in
-          let c = Array.init 4 (fun n -> Array.init 3 (corner (n land 1) (n lsr 1))) in
+          for n = 0 to 3 do
+            let cx = x0 + (n land 1 * (b - q)) and cy = y0 + ((n lsr 1) * (b - q)) in
+            for k = 0 to 2 do
+              let s = ref 0 in
+              for y = cy to cy + q - 1 do
+                for x = cx to cx + q - 1 do
+                  s := !s + get t x y k
+                done
+              done;
+              c.((3 * n) + k) <- float !s /. float (q * q)
+            done
+          done;
           let stray = ref 0. in
           for y' = 0 to (b - 1) / 2 do
             let y = 2 * y' in
@@ -195,10 +227,10 @@ let surface ?(b = 8) t ~ground =
               let fx = float x /. float (b - 1) and fy = float y /. float (b - 1) in
               for k = 0 to 2 do
                 let blend =
-                  (c.(0).(k) *. (1. -. fx) *. (1. -. fy))
-                  +. (c.(1).(k) *. fx *. (1. -. fy))
-                  +. (c.(2).(k) *. (1. -. fx) *. fy)
-                  +. (c.(3).(k) *. fx *. fy)
+                  (c.(k) *. (1. -. fx) *. (1. -. fy))
+                  +. (c.(3 + k) *. fx *. (1. -. fy))
+                  +. (c.(6 + k) *. (1. -. fx) *. fy)
+                  +. (c.(9 + k) *. fx *. fy)
                 in
                 stray := !stray +. Float.abs (float (get t (x0 + x) (y0 + y) k) -. blend)
               done
@@ -207,18 +239,20 @@ let surface ?(b = 8) t ~ground =
           let stray = !stray /. float (b / 2 * (b / 2) * 3) in
           let spread =
             let d a b =
-              Float.abs (a.(0) -. b.(0)) +. Float.abs (a.(1) -. b.(1)) +. Float.abs (a.(2) -. b.(2))
+              Float.abs (c.(3 * a) -. c.(3 * b))
+              +. Float.abs (c.((3 * a) + 1) -. c.((3 * b) + 1))
+              +. Float.abs (c.((3 * a) + 2) -. c.((3 * b) + 2))
             in
-            Float.max (d c.(0) c.(3)) (d c.(1) c.(2))
+            Float.max (d 0 3) (d 1 2)
           in
           if stray < 2.5 then
             if spread < 3. then incr flat
             else if spread >= 6. then begin
               incr ramps;
               let r = mean x0 y0 b b 0 and g = mean x0 y0 b b 1 and bl = mean x0 y0 b b 2 in
-              let _, s, v = hsv (int_of_float r) (int_of_float g) (int_of_float bl) in
+              hsv_into hs (int_of_float r) (int_of_float g) (int_of_float bl);
               if
-                s > 0.3 && v > 0.25
+                hs.s > 0.3 && hs.v > 0.25
                 && Float.abs (light (int_of_float r) (int_of_float g) (int_of_float bl) -. ground)
                    > 0.08
               then incr blobs
@@ -447,3 +481,123 @@ let%test
       let px = v ~skip ~width:w ~height:h (Buffer.contents b) in
       colour px = colour_reference px)
     (List.init 300 Fun.id)
+
+(* The block statistics as first written, allocating per block: [surface] must count the same. *)
+let%fixture surface_reference ?(b = 8) t ~ground =
+  let bw = t.width / b and bh = t.height / b in
+  if bw = 0 || bh = 0 then { flat = 0.; ramps = 0.; blobs = 0.; empty_rows = 0. }
+  else begin
+    let flat = ref 0 and ramps = ref 0 and blobs = ref 0 and counted = ref 0 in
+    let mean x0 y0 w h k =
+      let s = ref 0 in
+      for y = y0 to y0 + h - 1 do
+        for x = x0 to x0 + w - 1 do
+          s := !s + get t x y k
+        done
+      done;
+      float !s /. float (w * h)
+    in
+    let q = max 1 (b / 4) in
+    for j = 0 to bh - 1 do
+      for i = 0 to bw - 1 do
+        let x0 = i * b and y0 = j * b in
+        let touched = ref false in
+        for y = y0 to y0 + b - 1 do
+          for x = x0 to x0 + b - 1 do
+            if skipped t x y then touched := true
+          done
+        done;
+        if not !touched then begin
+          incr counted;
+          let corner cx cy k = mean (x0 + (cx * (b - q))) (y0 + (cy * (b - q))) q q k in
+          let c = Array.init 4 (fun n -> Array.init 3 (corner (n land 1) (n lsr 1))) in
+          let stray = ref 0. in
+          for y' = 0 to (b - 1) / 2 do
+            let y = 2 * y' in
+            for x' = 0 to (b - 1) / 2 do
+              let x = 2 * x' in
+              let fx = float x /. float (b - 1) and fy = float y /. float (b - 1) in
+              for k = 0 to 2 do
+                let blend =
+                  (c.(0).(k) *. (1. -. fx) *. (1. -. fy))
+                  +. (c.(1).(k) *. fx *. (1. -. fy))
+                  +. (c.(2).(k) *. (1. -. fx) *. fy)
+                  +. (c.(3).(k) *. fx *. fy)
+                in
+                stray := !stray +. Float.abs (float (get t (x0 + x) (y0 + y) k) -. blend)
+              done
+            done
+          done;
+          let stray = !stray /. float (b / 2 * (b / 2) * 3) in
+          let spread =
+            let d a b =
+              Float.abs (a.(0) -. b.(0)) +. Float.abs (a.(1) -. b.(1)) +. Float.abs (a.(2) -. b.(2))
+            in
+            Float.max (d c.(0) c.(3)) (d c.(1) c.(2))
+          in
+          if stray < 2.5 then
+            if spread < 3. then incr flat
+            else if spread >= 6. then begin
+              incr ramps;
+              let r = mean x0 y0 b b 0 and g = mean x0 y0 b b 1 and bl = mean x0 y0 b b 2 in
+              let _, s, v = hsv (int_of_float r) (int_of_float g) (int_of_float bl) in
+              if
+                s > 0.3 && v > 0.25
+                && Float.abs (light (int_of_float r) (int_of_float g) (int_of_float bl) -. ground)
+                   > 0.08
+              then incr blobs
+            end
+        end
+      done
+    done;
+    let empty = ref 0 in
+    for y = 0 to t.height - 1 do
+      let r0 = get t 0 y 0 and g0 = get t 0 y 1 and b0 = get t 0 y 2 in
+      let same = ref true and x = ref 1 in
+      while !same && !x < t.width do
+        if
+          skipped t !x y
+          || abs (get t !x y 0 - r0) + abs (get t !x y 1 - g0) + abs (get t !x y 2 - b0) > 12
+        then same := false;
+        incr x
+      done;
+      if !same then incr empty
+    done;
+    let blocks = float (max 1 !counted) in
+    {
+      flat = float !flat /. blocks;
+      ramps = float !ramps /. blocks;
+      blobs = float !blobs /. blocks;
+      empty_rows = float !empty /. float t.height;
+    }
+  end
+
+let%test
+    "surface: corners kept in one array change no number [budget 300ms: 200 random pages with \
+     ramps, blobs and media]" =
+  let rng = Random.State.make [| 11 |] in
+  List.for_all
+    (fun _ ->
+      let w = 8 + Random.State.int rng 60 and h = 8 + Random.State.int rng 60 in
+      let b = Bytes.create (w * h * 3) in
+      let base = Array.init 3 (fun _ -> Random.State.int rng 256)
+      and slope = Array.init 3 (fun _ -> Random.State.int rng 7 - 3) in
+      for y = 0 to h - 1 do
+        for x = 0 to w - 1 do
+          for k = 0 to 2 do
+            let v =
+              if Random.State.int rng 30 = 0 then Random.State.int rng 256
+              else base.(k) + (slope.(k) * (x + y))
+            in
+            Bytes.set b ((((y * w) + x) * 3) + k) (Char.chr (max 0 (min 255 v)))
+          done
+        done
+      done;
+      let skip =
+        if Random.State.bool rng then [ (Random.State.int rng w, Random.State.int rng h, 9, 9) ]
+        else []
+      in
+      let px = v ~skip ~width:w ~height:h (Bytes.to_string b) in
+      let ground = Random.State.float rng 1. in
+      surface px ~ground = surface_reference px ~ground)
+    (List.init 200 Fun.id)

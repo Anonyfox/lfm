@@ -306,7 +306,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   (* ── The brief: the research and concept each page in scope stands on ── *)
   let brief_findings, briefs =
     Prof.stage "brief" (fun () ->
-        Brief.check ~today ~root
+        Brief.check ~par ~today ~root
           (List.filter_map
              (fun (l : Model.page_in) ->
                if not (in_scope l.page) then None

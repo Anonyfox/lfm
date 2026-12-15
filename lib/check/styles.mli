@@ -114,6 +114,14 @@ val box : Ctx.t -> variant -> int -> float * float * float * float
     applied, an inline element's line fragments joined ({!Lfm_native.Style.box}); zeros without
     styles. *)
 
+val box_y : Ctx.t -> variant -> int -> float
+
+val box_h : Ctx.t -> variant -> int -> float
+(** The y and height of {!box}, without the tuple: for loops over every element. *)
+
+val covers : Ctx.t -> variant -> int -> float -> float -> bool
+(** The point lies in {!box}, edges included; nothing allocated. *)
+
 val paint : Ctx.t -> variant -> int -> int
 (** The element's place in paint order ({!Lfm_native.Style.paint}); [-1] without styles. *)
 

@@ -23,8 +23,10 @@ struct Request {
 struct Response {
     /// Why each pattern does not compile; null when it does.
     errors: Vec<Option<String>>,
-    /// For each text: [pattern, start, end] of every match, by pattern, then by position.
-    matches: Vec<Vec<[u32; 3]>>,
+    /// For each text, little-endian u32s: its number of matches, then pattern, start and end of
+    /// each, by pattern, then by position. Binary: a page's copy matches thousands of times, and
+    /// parsing them as JSON cost more than finding them.
+    matches_blob: crate::util::Blob,
 }
 
 struct Compiled {
@@ -112,7 +114,14 @@ pub fn scan(frame: &Frame) -> Result<Vec<u8>, String> {
     let bytes: usize = texts.iter().map(|t| t.len()).sum();
     let matches = if bytes >= PARALLEL_BYTES { par_map(&texts, one, |_, _| Vec::new()) } else { texts.iter().map(one).collect() };
     let errors = c.errors.clone();
-    crate::util::answer(&Response { errors, matches })
+    let mut blob = Vec::with_capacity(4 * (texts.len() + 3 * matches.iter().map(Vec::len).sum::<usize>()));
+    for ms in &matches {
+        blob.extend_from_slice(&(ms.len() as u32).to_le_bytes());
+        for m in ms { for v in m { blob.extend_from_slice(&v.to_le_bytes()); } }
+    }
+    let mut w = crate::util::Writer::default();
+    let matches_blob = w.place(blob.len());
+    w.finish(&Response { errors, matches_blob }, std::iter::once(blob.as_slice()))
 }
 
 #[cfg(test)]

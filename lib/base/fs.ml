@@ -103,33 +103,50 @@ let rec rm_rf p =
   | _ -> gone (fun () -> Unix.unlink p)
   | exception Unix.Unix_error (ENOENT, _, _) -> ()
 
-let files_under ?(follow = false) ?(enter = fun _ -> true) dir =
+type kind = File | Dir | Link | Other
+type entry = { name : string; kind : kind; stamp : stamp }
+
+external dir_list : string -> bool -> (string * int * int * float * float * int * int) array option
+  = "lfm_dir_list"
+
+let list ?(follow = true) dir =
+  Option.map
+    (fun a ->
+      Array.fold_right
+        (fun (name, k, size, mtime, ctime, ino, dev) acc ->
+          let kind = match k with 0 -> File | 1 -> Dir | 2 -> Link | _ -> Other in
+          { name; kind; stamp = { size; mtime; ctime; ino; dev } } :: acc)
+        a [])
+    (dir_list dir follow)
+
+let walk ?(follow = false) ?(enter = fun _ -> true) dir =
   (* Folders already walked, by device and inode: a symlink cycle is walked once. *)
-  let walked = Hashtbl.create 16 in
-  let stat = if follow then Unix.stat else Unix.lstat in
-  let rec folder rel (st : Unix.stats) acc =
-    if Hashtbl.mem walked (st.st_dev, st.st_ino) then acc
+  let walked = Hashtbl.create 64 in
+  let rec folder rel (s : stamp) acc =
+    if Hashtbl.mem walked (s.dev, s.ino) then acc
     else (
-      Hashtbl.replace walked (st.st_dev, st.st_ino) ();
-      match Sys.readdir (if rel = "" then dir else Filename.concat dir rel) with
-      | names ->
-          Array.fold_left
-            (fun acc n ->
-              let r = if rel = "" then n else Filename.concat rel n in
-              match stat (Filename.concat dir r) with
-              | { st_kind = S_DIR; _ } as st -> if enter r then folder r st acc else r :: acc
+      Hashtbl.replace walked (s.dev, s.ino) ();
+      match list ~follow (if rel = "" then dir else Filename.concat dir rel) with
+      | Some entries ->
+          List.fold_left
+            (fun acc e ->
+              let r = if rel = "" then e.name else Filename.concat rel e.name in
+              match e.kind with
+              | Dir -> if enter r then folder r e.stamp acc else (r, e) :: acc
               (* Files only: a FIFO or socket would block or fail the reader. Without [follow], a
                  symlink is an entry of its own. *)
-              | { st_kind = S_REG | S_LNK; _ } -> r :: acc
-              | _ -> acc
-              | exception Unix.Unix_error _ -> acc)
-            acc names
-      | exception Sys_error _ -> acc)
+              | File | Link -> (r, e) :: acc
+              | Other -> acc)
+            acc entries
+      | None -> acc)
   in
   (* The folder itself is followed even without [follow]: a link to a folder is that folder. *)
   match Unix.stat dir with
-  | { st_kind = S_DIR; _ } as st -> List.sort compare (folder "" st [])
+  | { st_kind = S_DIR; _ } as st ->
+      List.sort (fun (a, _) (b, _) -> compare a b) (folder "" (stamp_of_stats st) [])
   | _ | (exception Unix.Unix_error _) -> []
+
+let files_under ?follow ?enter dir = List.map fst (walk ?follow ?enter dir)
 
 (* Lexically: "." and empty segments dropped, ".." taking the segment before it (never above "/"). *)
 let normalize p =
@@ -186,6 +203,27 @@ let%test "write, list, remove" =
       &&
       (rm_rf (Filename.concat d "a");
        files_under d = []))
+
+let%test "a folder's entries carry the stamps Unix.stat gives; links followed or not" =
+  Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->
+  write_atomic (Filename.concat d "a.txt") "hello";
+  write_atomic (Filename.concat d "sub/b.txt") "x";
+  Unix.symlink "a.txt" (Filename.concat d "link");
+  Unix.symlink "missing" (Filename.concat d "dangling");
+  let stat f = stamp_of_stats (Unix.stat (Filename.concat d f)) in
+  let by name l = List.find (fun e -> e.name = name) l in
+  match (list d, list ~follow:false d) with
+  | Some followed, Some own ->
+      List.length followed = 3
+      && (by "a.txt" followed).kind = File
+      && (by "a.txt" followed).stamp = stat "a.txt"
+      && (by "link" followed).stamp = stat "a.txt"
+      && (by "sub" followed).kind = Dir
+      && (let s = (by "sub" followed).stamp and t = stat "sub" in
+          s.ino = t.ino && s.dev = t.dev && s.mtime = t.mtime)
+      && (by "link" own).kind = Link && (by "dangling" own).kind = Link
+      && list (Filename.concat d "a.txt") = None
+  | _ -> false
 
 let%test "files_under lists files, never FIFOs, and walks a symlink cycle once" =
   Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->

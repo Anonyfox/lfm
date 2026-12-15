@@ -594,6 +594,13 @@ let box d ~variant i =
   let k = 5 * ((on d variant * d.elements) + i) in
   (d.boxes.(k), d.boxes.(k + 1), d.boxes.(k + 2), d.boxes.(k + 3))
 
+let[@inline] box_at d ~variant i c = d.boxes.((5 * ((on d variant * d.elements) + i)) + c)
+
+let covers d ~variant i x y =
+  let k = 5 * ((on d variant * d.elements) + i) in
+  let bx = d.boxes.(k) and by = d.boxes.(k + 1) in
+  x >= bx && x <= bx +. d.boxes.(k + 2) && y >= by && y <= by +. d.boxes.(k + 3)
+
 let texts d ~variant = d.texts.(on d variant)
 let paint d ~variant i = d.paints.((on d variant * d.elements) + i)
 let scale d ~variant i = d.boxes.((5 * ((on d variant * d.elements) + i)) + 4)

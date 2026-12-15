@@ -126,6 +126,7 @@ end
 
 (* An answer decoded by [decode] (given the header and its blob reader), or why there is none. *)
 let answered engine src decode =
+  Lfm_base.Prof.tally ("answer of " ^ engine) @@ fun () ->
   match Frame.decode src with
   | Error e -> Error (Printf.sprintf "%s answered with an unreadable frame (%s)" engine e)
   | Ok (v, blob) -> (

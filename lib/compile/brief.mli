@@ -26,6 +26,7 @@ type page = {
 val phase_name : phase -> string
 
 val check :
+  ?par:Lfm_par.t ->
   today:Lfm_research.Day.t ->
   root:string option ->
   (Lfm_site.Discover.page

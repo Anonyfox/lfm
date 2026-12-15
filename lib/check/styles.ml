@@ -315,6 +315,17 @@ let custom c = match Ctx.styles c with Some d -> S.custom d | None -> []
 let box c v i =
   match Ctx.styles c with Some d -> S.box d ~variant:(variant v) i | None -> (0., 0., 0., 0.)
 
+let box_y c v i =
+  match Ctx.styles c with Some d -> S.box_at d ~variant:(variant v) i 1 | None -> 0.
+
+let box_h c v i =
+  match Ctx.styles c with Some d -> S.box_at d ~variant:(variant v) i 3 | None -> 0.
+
+let covers c v i x y =
+  match Ctx.styles c with
+  | Some d -> S.covers d ~variant:(variant v) i x y
+  | None -> x = 0. && y = 0.
+
 let paint c v i = match Ctx.styles c with Some d -> S.paint d ~variant:(variant v) i | None -> -1
 let texts c v = match Ctx.styles c with Some d -> S.texts d ~variant:(variant v) | None -> [||]
 let scale c v i = match Ctx.styles c with Some d -> S.scale d ~variant:(variant v) i | None -> 1.

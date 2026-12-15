@@ -95,7 +95,7 @@ let inside ~root ~file target =
   | _ -> false
 
 (* [pages]: each page in scope with its effective intensity and rule levels. *)
-let check ~today ~root
+let check ?(par = Lfm_par.sequential) ~today ~root
     (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option) * bool) list) =
   let site_layer =
     Option.map (fun r -> read_layer ~today ~layer:R.Site (Filename.concat r "_research")) root
@@ -115,8 +115,10 @@ let check ~today ~root
         fresh)
       ds
   in
+  (* Each page's brief on its own (its files read and judged), in parallel; findings said once,
+     in page order. *)
   let results =
-    List.map
+    Lfm_par.map par
       (fun ((p : D.page), intensity, level, stores_only) ->
         let own, own_findings =
           read_layer ~today ~layer:R.Page (Filename.concat p.dir "research")
@@ -148,7 +150,7 @@ let check ~today ~root
           else if starter then Implementation
           else Built
         in
-        ( once (research_ds @ concept_ds),
+        ( research_ds @ concept_ds,
           {
             path = p.path;
             dir = p.dir;
@@ -162,7 +164,7 @@ let check ~today ~root
           } ))
       pages
   in
-  (List.concat_map fst results, List.map snd results)
+  (List.concat_map (fun (ds, _) -> once ds) results, List.map snd results)
 
 (* ── For the report ── *)
 

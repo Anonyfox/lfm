@@ -4,17 +4,14 @@ let fs : Discover.fs =
   {
     list =
       (fun path ->
-        match Sys.readdir path with
-        | names ->
-            Some
-              (Array.to_list names |> List.sort compare
-              |> List.map (fun name ->
-                  {
-                    Discover.name;
-                    is_dir =
-                      (try Sys.is_directory (Filename.concat path name) with Sys_error _ -> false);
-                  }))
-        | exception Sys_error _ -> None);
+        Option.map
+          (fun entries ->
+            List.sort compare
+              (List.map
+                 (fun (e : Lfm_base.Fs.entry) ->
+                   { Discover.name = e.name; is_dir = e.kind = Lfm_base.Fs.Dir })
+                 entries))
+          (Lfm_base.Fs.list path));
     file =
       (fun path ->
         match Unix.stat path with

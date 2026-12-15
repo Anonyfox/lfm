@@ -44,6 +44,19 @@ val rm_rf : string -> unit
 val entries : string -> string list
 (** The names in a folder, sorted; none when it cannot be read. *)
 
+(** What a folder entry is: with [follow], a symbolic link is what it points to. *)
+type kind = File | Dir | Link | Other
+
+type entry = { name : string; kind : kind; stamp : stamp }
+
+val list : ?follow:bool -> string -> entry list option
+(** A folder's entries with their stamps, in one call ([follow] by default); [None] when the folder
+    cannot be read. An entry that cannot be stated is left out; a folder's size may be 0. *)
+
+val walk : ?follow:bool -> ?enter:(string -> bool) -> string -> (string * entry) list
+(** [files_under] with each path's entry: its stamp as {!stamp} would give it, without stating the
+    file again. *)
+
 val files_under : ?follow:bool -> ?enter:(string -> bool) -> string -> string list
 (** Every file under a folder, as paths relative to it, sorted; FIFOs, sockets and devices are left
     out. With [follow], symlinks are followed (each folder walked once); without, a symlink is

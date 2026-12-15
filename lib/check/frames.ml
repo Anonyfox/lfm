@@ -129,7 +129,7 @@ let build c v =
     in
     alpha.(i) <- (if not rendered then 0. else if p < 0 then own else own *. alpha.(p));
     let position = if rendered then get i Styles.Position else "" in
-    let _, y, _, bh = Styles.box c v i in
+    let y = Styles.box_y c v i and bh = Styles.box_h c v i in
     let tall = bh >= 0.2 *. vh in
     let body = Dom.name d i = "body" || Dom.name d i = "html" in
     fixed.(i) <- position = "fixed" || (p >= 0 && fixed.(p));
