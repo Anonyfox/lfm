@@ -6,6 +6,24 @@ module W = Lfm_agent.Windows
 module Impact = Lfm_agent.Impact
 module Schedule = Lfm_compile.Schedule
 
+let day clock = int_of_float (Eio.Time.now clock /. 86400.)
+
+let wake_at_midnight clock work =
+  Eio.Time.sleep_until clock (float (day clock + 1) *. 86400.);
+  Eio.Condition.broadcast work
+
+let editor_file path = Fs.temporary (Filename.basename path)
+
+(* A named save can arrive before the watch notification. Both paths apply
+   the same editor exclusions, including when a tool supplies the temp name. *)
+let named_change ~root ~state ~prior file =
+  Fs.is_under ~dir:root file
+  && (not (Fs.is_under ~dir:state file))
+  && (not (editor_file file))
+  && prior <> Some (Fs.stamp file)
+
+let same_root root identity = Fs.identity root = identity
+
 (* Only the event loop changes the queue. Workers see immutable snapshots
    of priorities and cancellations, and send findings back to the loop. *)
 let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling ~browsers
@@ -55,7 +73,7 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
         | _ -> ()
       done;
       `Stop_daemon);
-  let day () = int_of_float (Unix.gettimeofday () /. 86400.) in
+  let day () = day clock in
   let last = ref (day ()) in
   let changed = Hashtbl.create 32 and retries = ref (Schedule.retries ()) in
   let anticipated = Hashtbl.create 8 in
@@ -86,14 +104,14 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
         Control.stop control 1;
         failwith why
     | Ok paths ->
-        if Fs.identity root <> identity then (
+        if not (same_root root identity) then (
           Control.stop control 0;
           raise End_of_file);
         let internal, paths = List.partition (Fs.is_under ~dir:state) paths in
         generated := List.rev_append (List.filter (Fs.is_under ~dir:images) internal) !generated;
         List.iter
           (fun path ->
-            if not (Fs.temporary (Filename.basename path)) then
+            if not (editor_file path) then
               (* A named post-tool stat can beat this very event. *)
               match Hashtbl.find_opt anticipated path with
               | Some saved ->
@@ -104,11 +122,7 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
   in
   let named file =
     let prior = match Hashtbl.find_opt changed file with None -> S.stamp sessions file | s -> s in
-    if
-      Fs.is_under ~dir:root file
-      && (not (Fs.is_under ~dir:state file))
-      && prior <> Some (Fs.stamp file)
-    then (
+    if named_change ~root ~state ~prior file then (
       Hashtbl.replace anticipated file (fingerprint file);
       observe file)
   in
@@ -254,8 +268,63 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
       with End_of_file -> `Stop_daemon);
   Eio.Fiber.fork_daemon ~sw (fun () ->
       while true do
-        Eio.Time.sleep_until clock (float (day () + 1) *. 86400.);
-        Eio.Condition.broadcast work
+        wake_at_midnight clock work
       done;
       `Stop_daemon);
   Control.await control
+
+let%test "the idle loop wakes for the next UTC day, including after a long resume" =
+  Eio_main.run @@ fun _ ->
+  let module Clock = struct
+    type t = float ref
+    type time = float
+
+    let now t = !t
+
+    let sleep_until t deadline =
+      Eio.Fiber.yield ();
+      if deadline <> 86400. then failwith "midnight";
+      t := deadline +. (2. *. 86400.)
+  end in
+  let clock = Eio.Resource.T (ref 86399.75, Eio.Time.Pi.clock (module Clock)) in
+  let work = Eio.Condition.create () in
+  let last = day clock and woke = ref false in
+  Eio.Fiber.both
+    (fun () ->
+      Eio.Condition.await_no_mutex work;
+      woke := true)
+    (fun () -> wake_at_midnight clock work);
+  !woke && last = 0 && day clock = 3
+
+let%test "named saves, watcher events and discovery agree on editor debris and near names" =
+  Lfm_testkit.with_temp_dir "lfm-temp" @@ fun root ->
+  let file = Filename.concat root in
+  let state = file ".lfm" in
+  let hidden = [ "page.swp"; "page.html~"; ".#lock" ] in
+  let real = [ "page.swp2"; "page~.html"; "a.#lock" ] in
+  List.iter (fun f -> Fs.write_atomic (file f) "test") (hidden @ real);
+  let entries = Option.get (Lfm_compile.Project.fs.list root) in
+  let agrees expected f =
+    let path = file f in
+    let named prior = named_change ~root ~state ~prior path in
+    List.exists (fun (e : Lfm_site.Discover.entry) -> e.name = f) entries = expected
+    && (not (editor_file path)) = expected
+    && named None = expected
+    && not (named (Some (Fs.stamp path)))
+  in
+  List.for_all (agrees false) hidden
+  && List.for_all (agrees true) real
+  && not (named_change ~root ~state ~prior:None (file ".lfm/lock"))
+
+let%test "a child rename keeps the watch, losing or replacing the site root ends it" =
+  Lfm_testkit.with_temp_dir "lfm-root" @@ fun parent ->
+  let root = Filename.concat parent "site" in
+  let path = Filename.concat root in
+  Fs.mkdir_p (path "before");
+  let identity = Fs.identity root in
+  Unix.rename (path "before") (path "after");
+  let child = same_root root identity in
+  Unix.rename root (root ^ "-moved");
+  let gone = not (same_root root identity) in
+  Fs.mkdir_p root;
+  child && gone && not (same_root root identity)

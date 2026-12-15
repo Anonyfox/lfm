@@ -171,3 +171,51 @@ let%prop
      site builds and three viewports per page]" =
   Fennec_hunt_prop.forall ~count:2 (Fennec_hunt_prop.Gen.int_range 0 1000000) (fun seed ->
       sequence seed Lfm_par.sequential && Lfm_par.run (sequence seed))
+
+let%test
+    "a rescan catches a missed edit and a branch change matches cold on both schedulers [budget \
+     1500ms: sixteen live and cold page builds]" =
+  let open Lfm_base in
+  let open Lfm_compile in
+  let open Lfm_agent in
+  Lfm_testkit.with_temp_dir "lfm-rescan" @@ fun dir ->
+  State.with_base (Filename.concat dir "state") @@ fun () ->
+  let run par =
+    let root = Filename.concat dir "root" in
+    let file = Filename.concat root in
+    let write rel = Fs.write_atomic (file rel) in
+    Stage.forget root;
+    write "lfm-root.json" {|{"url":"https://c.dev","language":"en","description":"Example."}|};
+    write "index/lfm.json" {|{"title":"Index"}|};
+    let template body = write "index/page.html" ("<main><h1>" ^ body ^ "</h1></main>") in
+    let compare_run changes =
+      let snapshot = Snapshot.events ~root ~skip:[] changes in
+      let warm = ref None and cold = ref None in
+      let _, _, actual = Service.live ~par ~snapshot ~preview:(fun p -> warm := Some p) root in
+      let project = Result.get_ok (Lfm_site.Discover.discover Project.fs root) in
+      Stage.forget root;
+      let expected = Compile.held ~par ~publish:false ~preview:(fun p -> cold := Some p) project in
+      actual.findings = expected.findings
+      && actual.scored = expected.scored
+      && (Option.get !warm).frames = (Option.get !cold).frames
+    in
+    template "Before";
+    let initial = compare_run [] in
+    (* Populate event-aware entries. The cold compile above has no watcher snapshot. *)
+    let prime () =
+      Stage.forget root;
+      ignore
+        (Service.live ~par ~snapshot:(Snapshot.events ~root ~skip:[] [ root ]) ~preview:ignore root)
+    in
+    prime ();
+    template "Missed";
+    let rescan = compare_run [ root ] in
+    prime ();
+    template "After switch";
+    write "index/page.css" "h1{color:teal}";
+    let branch = List.init 1000 (fun i -> file ("removed/" ^ string_of_int i)) in
+    let answer = compare_run (file "index" :: branch) in
+    Stage.forget root;
+    initial && rescan && answer
+  in
+  run Lfm_par.sequential && Lfm_par.run run

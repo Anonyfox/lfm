@@ -182,3 +182,76 @@ let%test "newest HTML, all three full-page PNGs [budget 400ms: three native rast
   && List.for_all
        (fun (k, s) -> List.mem_assoc k screens && String.starts_with ~prefix:"\x89PNG" s)
        frames
+
+let%test
+    "a broken save keeps served HTML while all three frame files change atomically [budget 600ms: \
+     six native rasters and concurrent disk reads]" =
+  Lfm_testkit.with_temp_dir "lfm-frame-reader" @@ fun dir ->
+  let cwd = Sys.getcwd () in
+  Fun.protect ~finally:(fun () -> Unix.chdir cwd) @@ fun () ->
+  Unix.chdir dir;
+  let served = Preview.create () and path = "/a" in
+  let frame color text =
+    {
+      B.path;
+      output = "a/index.html";
+      url = "https://c.dev/a/";
+      html = Printf.sprintf "<body style='background:%s'>%s</body>" color text;
+      reads = [];
+    }
+  in
+  let old = frame "red" "before" and fresh = frame "blue" "broken" in
+  let update first broken f =
+    Preview.update served ~first ~output:"" ~pages:[ path ] ~broken
+      {
+        B.frames = [ f ];
+        assets = [];
+        files = [];
+        paths = [];
+        downloads = [];
+        packages = [];
+        previews = [];
+      }
+  in
+  ignore (update true [] old);
+  let browser, draw = update false [ path ] fresh in
+  let image f = paint ~files:[] ~paths:[] f in
+  let before = image old and after = image (List.hd draw) in
+  let complete images =
+    List.for_all (fun (name, _) -> Fs.read (png path name) = Some (List.assoc name images)) screens
+  in
+  save path before;
+  let initial = complete before in
+  let started = Atomic.make false and done_ = Atomic.make false in
+  let reader =
+    Domain.spawn (fun () ->
+        let rec read () =
+          List.iter
+            (fun (name, _) ->
+              let bytes = Fs.read_exn (png path name) in
+              if bytes <> List.assoc name before && bytes <> List.assoc name after then
+                failwith ("partial " ^ name))
+            screens;
+          Atomic.set started true;
+          if not (Atomic.get done_) then read ()
+        in
+        Fun.protect ~finally:(fun () -> Atomic.set started true) read)
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      Atomic.set done_ true;
+      Domain.join reader)
+    (fun () ->
+      while not (Atomic.get started) do
+        Domain.cpu_relax ()
+      done;
+      for _ = 1 to 5 do
+        save path after;
+        save path before
+      done;
+      save path after);
+  let html = (Preview.answer served "/a/").body in
+  initial && draw = [ fresh ] && browser.reload = [] && Text.contains html "before"
+  && (not (Text.contains html "broken"))
+  && complete after
+  && List.for_all (fun (name, _) -> List.assoc name before <> List.assoc name after) screens

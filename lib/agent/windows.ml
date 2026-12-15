@@ -146,3 +146,18 @@ let%test
   let shared = owners two = [ "a"; "b" ] in
   ignore (finish t "c" "3" [ f ]);
   shared && owners one = [ "c" ]
+
+let%test "reverse completion closes only the matching call even when two sessions reuse an ID" =
+  Testsite.with_state @@ fun root ->
+  let t = create root in
+  let save name = owners (observe t (Filename.concat root name)) in
+  begin_call t "a" "first" [];
+  begin_call t "a" "second" [];
+  begin_call t "b" "first" [];
+  let both = save "both" in
+  ignore (finish t "a" "second" []);
+  let remaining = save "remaining" in
+  ignore (finish t "b" "first" []);
+  let last = save "last" in
+  ignore (finish t "a" "first" []);
+  both = [ "a"; "b" ] && remaining = both && last = [ "a" ] && save "outside" = []
