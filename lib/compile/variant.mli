@@ -12,7 +12,7 @@ type t = private {
   display : string;  (** The path the author wrote: an SVG's image files are beside it. *)
   op : op;
   cache_file : string;
-  name : string;  (** Inside [_assets/]. *)
+  mutable name : string;  (** After {!encode}, inside [_assets/]. *)
   fonts : string list;  (** Font files for an SVG's text (share cards). *)
   width : int;
   mutable bytes : int;  (** After {!encode}. *)

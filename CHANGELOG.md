@@ -2,6 +2,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- Generated image URLs now follow the encoded bytes. An upgrade keeps identical images at the same URLs after the initial rename.
+
 - Templates now handle Unicode case, whitespace, float display, typed JSON and numeric equality consistently. Ambiguous signed remainders, case-insensitive sort orders, non-text substring tests and `\U` escapes get a positioned fix.
 
 - `lfm dev` synchronises unnamed checks with the watcher and rescans when events are unreliable. Its banner and `lfm agent status` show the site's watch mode.

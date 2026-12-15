@@ -17,7 +17,7 @@ type t = {
   display : string;
   op : op;
   cache_file : string;
-  name : string;
+  mutable name : string;
   fonts : string list;
   width : int;
   mutable bytes : int;
@@ -25,6 +25,7 @@ type t = {
 }
 
 type registry = {
+  version : string;
   cache : string;
   root : string;
   table : (string, t) Hashtbl.t;
@@ -34,7 +35,14 @@ type registry = {
 }
 
 let registry ~root ~file_digest cache =
-  { cache; root; table = Hashtbl.create 64; file_digest; images = Hashtbl.create 8 }
+  {
+    version = encoder ();
+    cache;
+    root;
+    table = Hashtbl.create 64;
+    file_digest;
+    images = Hashtbl.create 8;
+  }
 
 (* The files an SVG's <image> and <feImage> elements name (href or xlink:href, as the SVG is parsed:
    any spacing, unquoted values, entities decoded), relative to the SVG's own folder: their bytes
@@ -103,28 +111,18 @@ let get r ~digest ~display ?(fonts = []) src op =
     Digest.to_hex
       (Digest.string
          (String.concat "|"
-            [ digest; op_s; encoder (); file_key fonts; file_key (images_of r ~display src) ]))
+            [ digest; op_s; r.version; file_key fonts; file_key (images_of r ~display src) ]))
   in
   match Hashtbl.find_opt r.table key with
   | Some v -> v
   | None ->
-      let short = String.sub key 0 10 and st = Ext.stem display in
-      let name =
-        match op with
-        | Webp w -> Printf.sprintf "%s-%d-%s.webp" st w short
-        | Icon z -> Printf.sprintf "%s-%s-%s.%s" st (Icons.label z) short ext
-        | Social ->
-            Printf.sprintf "%s-%s.jpg"
-              (if Text.contains st "share" then st else st ^ "-share")
-              short
-      in
       let v =
         {
           src;
           display;
           op;
           cache_file = Filename.concat r.cache (key ^ "." ^ ext);
-          name;
+          name = "";
           fonts;
           width = (match op with Webp w -> w | Social -> social_w | Icon z -> Icons.px z);
           bytes = 0;
@@ -151,10 +149,18 @@ let out v =
         v.cache_file
   | Icon z -> Icons.out z v.cache_file
 
-let size f =
-  match Unix.stat f with
-  | st when st.st_size > 0 -> Some st.st_size
-  | _ | (exception Unix.Unix_error _) -> None
+(* The private key chooses what to reuse. Only encoded bytes can
+   fingerprint a public URL, on a cache hit as on a fresh encode. *)
+let ready v data =
+  let short = String.sub (Digest.to_hex (Digest.string data)) 0 10 in
+  let st = Ext.stem v.display in
+  v.bytes <- String.length data;
+  v.name <-
+    (match v.op with
+    | Webp w -> Printf.sprintf "%s-%d-%s.webp" st w short
+    | Icon z -> Printf.sprintf "%s-%s-%s.%s" st (Icons.label z) short (snd (spec v.op))
+    | Social ->
+        Printf.sprintf "%s-%s.jpg" (if Text.contains st "share" then st else st ^ "-share") short)
 
 let encode r =
   let all = all r in
@@ -162,10 +168,10 @@ let encode r =
   let todo =
     List.filter
       (fun v ->
-        match size v.cache_file with
-        | None -> true
-        | Some n ->
-            v.bytes <- n;
+        match Fs.read v.cache_file with
+        | None | Some "" -> true
+        | Some data ->
+            ready v data;
             false)
       all
   in
@@ -217,12 +223,11 @@ let encode r =
       List.iter
         (fun v ->
           if v.failed = None then
-            match Unix.stat v.cache_file with
-            | st when st.st_size > 0 ->
-                Stage.produced v.cache_file (Fs.stamp_of_stats st);
-                v.bytes <- st.st_size
-            | _ | (exception Unix.Unix_error _) ->
-                v.failed <- Some (I.Not_written "it is missing from the cache"))
+            match (Fs.stamp v.cache_file, Fs.read v.cache_file) with
+            | Some stamp, Some data when data <> "" ->
+                Stage.produced v.cache_file stamp;
+                ready v data
+            | _ -> v.failed <- Some (I.Not_written "it is missing from the cache"))
         todo;
       Ok (List.length todo, seconds)
 
@@ -237,7 +242,7 @@ let data_url v =
   Option.map (fun b -> "data:" ^ mime v ^ ";base64," ^ Base64.encode b) (Fs.read v.cache_file)
 
 let%fixture file_digest f =
-  match Digest.file f with d -> Digest.to_hex d | exception Sys_error _ -> "-"
+  match Fs.read f with Some s -> Digest.to_hex (Digest.string s) | None -> "-"
 
 let%test "a variant is made once per input set, named after the author's file" =
   Lfm_testkit.with_temp_dir "lfm-variant" @@ fun d ->
@@ -246,6 +251,7 @@ let%test "a variant is made once per input set, named after the author's file" =
   let b = get r ~digest:"abc" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 480) in
   let c = get r ~digest:"abc" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 960) in
   let e = get r ~digest:"other" ~display:"/s/hero.jpg" "/s/hero.jpg" (Webp 480) in
+  ready a "bytes";
   a == b && a != c && a.cache_file <> e.cache_file
   && String.starts_with ~prefix:"hero-480-" a.name
   && Filename.check_suffix a.name ".webp"
@@ -266,3 +272,23 @@ let%test "an SVG's image files are inputs of its cache key" =
   let before = key () in
   Fs.write_atomic img "two";
   svg_images ~display:svg svg = [ img ] && key () <> before
+
+let%test "the same bytes across encoder versions keep their URL on hits and misses" =
+  Lfm_testkit.with_temp_dir "lfm-version" @@ fun d ->
+  let src = Filename.concat d "hero.svg" in
+  Fs.write_atomic src (Icons.identicon "hero");
+  let build version =
+    let r = { (registry ~root:d ~file_digest d) with version } in
+    let v = get r ~digest:(file_digest src) ~display:src src (Icon (Ico 32)) in
+    let count, _ = Result.get_ok (encode r) in
+    assert (ok v);
+    (v, count)
+  in
+  let a, first = build "one" in
+  let b, second = build "two" in
+  let c, hit = build "two" in
+  let name = b.name in
+  ready b "different bytes";
+  first = 1 && second = 1 && hit = 0 && a.cache_file <> b.cache_file
+  && Fs.read_exn a.cache_file = Fs.read_exn b.cache_file
+  && a.name = name && c.name = name && name <> b.name

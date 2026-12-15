@@ -1343,7 +1343,7 @@ get a cache designed for it.
 - **What**: only outputs of expensive transforms: image encodes and rasterised listing images (6.6),
   plus `.lfm/lock` (section 7, Inside), which serialises builds. Everything else runs in milliseconds and is never cached.
 - **Key**: a hash of the source bytes, the operation and its parameters, and the encoder versions. Each
-  entry is one file named by its hash.
+  entry is one file named by its hash. The public filename hashes the encoded bytes instead, so an encoder upgrade only renames images whose bytes change.
 - **The index** (`.lfm/index`, decided while building, 2026-12-06): each source's digest and probe
   result, valid while its size, mtime and inode hold. An unchanged image is neither read nor probed
   again, so a warm compile does not grow with the photos' bytes. Like the cache, it keeps only this
