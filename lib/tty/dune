@@ -1,6 +1,9 @@
 (library
  (name lfm_tty)
  (libraries unix)
+ (foreign_stubs
+  (language c)
+  (names lfm_term_stubs))
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

@@ -2,6 +2,24 @@ open Lfm_base
 open Output
 module Cite = Lfm_paper.Cite
 
+let http : Cite.fetch =
+ fun url ->
+  match
+    Eio_main.run @@ fun env ->
+    Lfm_net.Http.get
+      {
+        Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
+        clock = Eio.Stdenv.clock env;
+      }
+      [ url ]
+  with
+  | [ { body = Ok b; status; _ } ] when status >= 200 && status < 300 -> Ok b
+  | [ { status; body = Ok _; _ } ] -> Error (`Status status)
+  | [ { body = Error e; status; _ } ] ->
+      if status >= 400 then Error (`Status status) else Error (`Failed e)
+  | _ -> Error (`Failed "no answer")
+  | exception e -> Error (`Failed (Printexc.to_string e))
+
 let folder = Filename.concat "deliverables" "paper"
 
 let today () =
@@ -25,7 +43,18 @@ let report ?supply ~fetch ~today ~page id =
     | Ok r -> r
     | Error (Lfm_compile.Lock.Busy m | Lfm_compile.Lock.Cannot_open m) -> Error (Cite.Broken m)
   in
-  match Cite.run ?supply ~locked ~fetch ~today ~dir id with
+  let cite merge =
+    locked @@ fun () ->
+    Result.bind (merge ()) @@ fun (change : Cite.outcome) ->
+    try
+      Option.iter (Fs.write_atomic change.bib) change.bibliography;
+      Fs.write_atomic change.lock change.lock_text;
+      Ok change
+    with
+    | Sys_error e -> Error (Cite.Broken e)
+    | Unix.Unix_error (e, _, p) -> Error (Cite.Broken (p ^ ": " ^ Unix.error_message e))
+  in
+  match Result.bind (Cite.prepare ?supply ~fetch ~today ~dir id) cite with
   | Ok o ->
       let w = o.work in
       let who = match w.authors with a :: _ -> a.family | [] -> "anonymous" in
@@ -106,7 +135,7 @@ let run ~json (p : Args.parsed) =
       as_publisher = Args.value p Spec.cite_publisher;
     }
   in
-  print_report ~json ~strict:false (report ~supply ~fetch:Cite.http ~today:(today ()) ~page id)
+  print_report ~json ~strict:false (report ~supply ~fetch:http ~today:(today ()) ~page id)
 
 let%test "a failed cite is a paper.references error saying what to do; nothing is written" =
   let page = Filename.concat (Filename.get_temp_dir_name ()) "lfm-cmd-paper-none" in

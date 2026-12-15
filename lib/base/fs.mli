@@ -137,3 +137,24 @@ val inherit_backend : unit -> (unit -> 'a) -> 'a
 val fixture_tree : string -> (unit -> 'a) -> 'a
 (** [let run = fixture_tree dir] snapshots the files under [dir] once, on first use. Each [run f]
     starts with those bytes in an independent in-memory tree. *)
+
+(** File operations only a system call can do, through lfm's own small C stub. *)
+
+val exchange : string -> string -> (unit, string) result
+(** Swaps two existing paths in one step (macOS [renamex_np] with [RENAME_SWAP], Linux [renameat2]
+    with [RENAME_EXCHANGE]); readers see one or the other, never neither. An [Error] where the
+    system or filesystem cannot: then the caller renames twice. *)
+
+val lstat : string -> Unix.stats
+(** Inspect a link itself, for snapshot validation and cache collection only. Like the validation
+    itself this is outside read recording. *)
+
+val unlink : string -> unit
+(** Remove one file without following links. *)
+
+val entropy : int -> string
+(** System randomness for unguessable links. *)
+
+val with_cookie : string -> register:(Unix.file_descr -> string -> bool) -> (unit -> bool) -> bool
+(** Exclusively create a watcher cookie. Arm before writing and unregister (empty name) before
+    closing and removing the file on every exit. Requires disk. *)

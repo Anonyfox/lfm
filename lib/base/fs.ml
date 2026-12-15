@@ -56,6 +56,11 @@ let raw_stat path =
   | None -> Unix.stat path
   | Some t -> Memory_fs.stat t (absolute path)
 
+let lstat path =
+  match Thread_local.get backend with
+  | None -> Unix.lstat path
+  | Some t -> Memory_fs.stat t (absolute path)
+
 let resolve path =
   match Thread_local.get backend with
   | None -> Unix.realpath path
@@ -492,3 +497,44 @@ let%test "a durable write is a write, synced" =
   write_atomic ~durable:true f "one";
   write_atomic ~durable:true f "two";
   read f = Some "two" && Sys.readdir (Filename.dirname f) = [| "b.json" |]
+
+external exchange_errno : string -> string -> int = "lfm_fs_exchange"
+
+(* A path with a NUL byte would be cut short in C: refused before it gets there. *)
+let exchange a b =
+  if String.contains a '\000' || String.contains b '\000' then Error "a path holds a NUL byte"
+  else if Option.is_some (Thread_local.get backend) then Error "no atomic exchange in memory"
+  else
+    match exchange_errno a b with
+    | 0 -> Ok ()
+    | e -> Error (Printf.sprintf "cannot exchange %s and %s (errno %d)" a b e)
+
+let%test "exchange swaps two folders in one step" =
+  Lfm_testkit.with_temp_dir "lfm-xchg" @@ fun d ->
+  let a = Filename.concat d "a" and b = Filename.concat d "b" in
+  write_atomic (Filename.concat a "f") "A";
+  write_atomic (Filename.concat b "f") "B";
+  match exchange a b with
+  | Ok () -> read (Filename.concat a "f") = Some "B" && read (Filename.concat b "f") = Some "A"
+  | Error _ -> false
+
+let unlink path =
+  match Thread_local.get backend with
+  | None -> Sys.remove path
+  | Some t ->
+      let file = absolute path in
+      if (Memory_fs.stat t file).st_kind = Unix.S_DIR then raise (Sys_error path);
+      Memory_fs.remove t file
+
+let entropy count = In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic count)
+
+let with_cookie path ~register wait =
+  if Option.is_some (Thread_local.get backend) then false
+  else
+    let fd = Unix.openfile path [ O_CLOEXEC; O_WRONLY; O_CREAT; O_EXCL ] 0o600 in
+    Fun.protect ~finally:(fun () ->
+        Unix.close fd;
+        try Unix.unlink path with Unix.Unix_error (ENOENT, _, _) -> ())
+    @@ fun () ->
+    Fun.protect ~finally:(fun () -> ignore (register fd "")) @@ fun () ->
+    register fd path && Unix.single_write_substring fd "!" 0 1 = 1 && wait ()

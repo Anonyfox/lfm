@@ -7,6 +7,9 @@
   lfm_palette
   lfm_testkit
   lfm_tty
+  eio
+  eio_main
+  lfm_net
   lfm_native
   lfm_site
   lfm_tmpl

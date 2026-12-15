@@ -38,8 +38,7 @@ external number : Unix.file_descr -> int = "%identity"
 (* An exclusive create already queues the inotify event. On kqueue arm the
    actual file before writing. Retain the fd until the wait finishes. *)
 let with_cookie t path wait =
-  let fd = Unix.openfile path [ O_CLOEXEC; O_WRONLY; O_CREAT; O_EXCL ] 0o600 in
-  let register name =
+  let register fd name =
     let w = Frame.writer () in
     let frame =
       Frame.encode w
@@ -51,16 +50,9 @@ let with_cookie t path wait =
              ("cookie", `List [ `Int (number fd); `String name ]);
            ])
     in
-    call "the file watcher" watch_next frame (fun _ _ -> ())
+    Result.is_ok (call "the file watcher" watch_next frame (fun _ _ -> ()))
   in
-  Fun.protect ~finally:(fun () ->
-      ignore (register "");
-      Unix.close fd;
-      try Unix.unlink path with Unix.Unix_error (ENOENT, _, _) -> ())
-  @@ fun () ->
-  match register path with
-  | Error _ -> false
-  | Ok () -> Unix.single_write_substring fd "!" 0 1 = 1 && wait ()
+  Lfm_base.Fs.with_cookie path ~register wait
 
 let stop t =
   let w = Frame.writer () in
@@ -75,7 +67,7 @@ let%test
     "a change under the site is seen once, coalesced; the skipped folder is not [budget 1500ms: \
      file events]" =
   Lfm_testkit.with_temp_dir "lfm-watch" @@ fun d ->
-  let d = Unix.realpath d in
+  let d = Lfm_base.Fs.realpath d in
   let out = Filename.concat d "output" in
   Lfm_base.Fs.mkdir_p out;
   Lfm_base.Fs.write_atomic (Filename.concat d "a.html") "1";

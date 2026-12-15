@@ -1,7 +1,5 @@
-(** [lfm paper cite] (rewrite/paper.md 8): a work's record fetched from its registry (Crossref for a
-    DOI, arXiv's API for an arXiv id, OpenAlex as the fallback and for retractions), written to
-    references.bib under a generated key and to references.lock. The only network access lfm's paper
-    makes; the HTTP path is a function, so everything else is tested offline. *)
+(** [lfm paper cite] (rewrite/paper.md 8) prepares the bibliography entry and registry record. The
+    command supplies the fetch function and writes the result under the page lock. *)
 
 type id =
   | Doi of string
@@ -96,9 +94,6 @@ type error =
 type fetch = string -> (string, [ `Status of int | `Failed of string ]) result
 (** A URL's body. *)
 
-val http : fetch
-(** Over the network, with lfm's own user agent and nothing about who runs it. *)
-
 val crossref_url : string -> string
 (** Where a DOI's record is asked for. *)
 
@@ -107,23 +102,21 @@ val fetch_work : ?supply:supply -> fetch -> id -> (work, error) result
     arXiv's API for an arXiv id; Open Library for an ISBN; the document itself for an address. *)
 
 type outcome = {
+  bibliography : string option;  (** New bibliography bytes only for a newly cited work. *)
+  lock_text : string;  (** The updated registry record file. *)
   cite_key : string;
   added : bool;  (** [false] when references.bib already had the work: its key is returned. *)
-  bib : string;  (** The files written, as paths. *)
+  bib : string;  (** Destination paths. *)
   lock : string;
   work : work;
 }
 
-val run :
+val prepare :
   ?supply:supply ->
-  ?locked:((unit -> (outcome, error) result) -> (outcome, error) result) ->
   fetch:fetch ->
   today:string ->
   dir:string ->
   string ->
-  (outcome, error) result
-(** [run ~fetch ~today ~dir id]: fetch the work, append its entry to [dir]/references.bib (created
-    when missing) and its record to [dir]/references.lock. A work already in the file keeps its key;
-    its record is refreshed. A retracted work is not written. [today] is YYYY-MM-DD. The work is
-    fetched first; reading, merging and writing the two files runs inside [locked] (the caller's
-    exclusive lock on the folder), so runs at once all land. *)
+  (unit -> (outcome, error) result, error) result
+(** Fetch before locking. Under the page lock, invoke the returned merge to read the current
+    bibliography and records, then write the two results before unlocking. *)

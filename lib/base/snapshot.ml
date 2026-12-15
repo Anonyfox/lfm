@@ -22,7 +22,7 @@ type t = Walk of walk | Events of events
 
 let create root =
   let plain = Hashtbl.create 128 in
-  (try if Unix.realpath root = root then Hashtbl.add plain root () with Unix.Unix_error _ -> ());
+  (try if Fs.realpath root = root then Hashtbl.add plain root () with Unix.Unix_error _ -> ());
   Walk { files = Hashtbl.create 2048; folders = Hashtbl.create 128; plain }
 
 let visit t dir entries =
@@ -61,7 +61,7 @@ let check t file event = match t with Walk w -> walked w file event | Events _ -
 (* A directory event may stand for a whole replacement. A file event also affects
    listings up to the root (an editor can create a folder and its first file together). *)
 let events ~root ~skip paths =
-  let real = try Unix.realpath root with Unix.Unix_error _ -> root in
+  let real = try Fs.realpath root with Unix.Unix_error _ -> root in
   let changed = Hashtbl.create 16 in
   let rec mark path kind =
     let parent = Filename.dirname path in
@@ -84,7 +84,7 @@ let events ~root ~skip paths =
         in
         let key = String.lowercase_ascii path in
         Hashtbl.replace changed key Touched;
-        match Unix.lstat path with
+        match Fs.lstat path with
         | { st_kind = S_REG; _ } ->
             mark path Fs.File;
             None
@@ -121,7 +121,7 @@ let watched t file event =
                 parent <> path
                 && Option.is_some (plain parent)
                 &&
-                match Unix.lstat path with
+                match Fs.lstat path with
                 | { st_kind = S_DIR; _ } -> true
                 | { st_kind = S_REG; st_nlink = 1; _ } -> true
                 | _ -> false
@@ -174,7 +174,7 @@ let quiet t file event =
 
 let%test "a write leaves a listing intact, an addition, replacement or rescan does not" =
   Lfm_testkit.with_temp_dir "lfm-watch" @@ fun root ->
-  let root = Unix.realpath root in
+  let root = Fs.realpath root in
   let dir = Filename.concat root "p" in
   let file = Filename.concat dir "page.html" in
   Fs.write_atomic file "";

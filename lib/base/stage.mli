@@ -79,12 +79,19 @@ val get :
 type retained
 (** The immutable names of cached files used by one stage result. *)
 
-val with_cache : string -> (unit -> 'a) -> 'a * string list
+val store : string -> string -> unit
+(** Retain and store the bytes through the active compile's cache writer. *)
+
+val with_cache :
+  load:(string -> string option) ->
+  store:(string -> string -> unit) ->
+  (unit -> 'a) ->
+  'a * string list
 (** Scope the disk cache to this call. Return the file names used, including nested stage hits and
     worker jobs. An exception discards the collection. *)
 
-val cache_file : string -> string option
-(** Retain this name for the current result. Return its path when a disk cache is active. *)
+val cache_lookup : string -> unit -> string option
+(** Retain this name for the current result. Read lazily on a memory miss. *)
 
 val get_with_files :
   ?equal:('a -> 'a -> bool) ->

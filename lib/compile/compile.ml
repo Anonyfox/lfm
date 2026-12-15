@@ -129,7 +129,7 @@ let held ?(publish = true) ?schedule ?preview ~par project =
   let root = root_of project in
   (* Listing images are kept beside the page images, by their content (design 6.6). *)
   let r, listing =
-    Lfm_deliver.Painted.at (Filename.concat root ".lfm/listing") (fun () ->
+    Listing_cache.at (Filename.concat root ".lfm/listing") (fun () ->
         Build.compile ?schedule ?preview ~par project)
   in
   Option.iter Schedule.check schedule;
@@ -159,7 +159,7 @@ let held ?(publish = true) ?schedule ?preview ~par project =
     match if live then Stage.find ~equal:same_files swaps dir files else None with
     | Some published ->
         (* A live swap hit certifies an unchanged, fully published generation. *)
-        Lfm_deliver.Painted.sweep listing;
+        Listing_cache.sweep listing;
         { summary with published }
     | None -> (
         match
@@ -193,7 +193,7 @@ let held ?(publish = true) ?schedule ?preview ~par project =
                     [ Printf.sprintf "The previews were not written: %s." f ]
             in
             let warnings = warnings @ shelf_warnings @ preview_warnings in
-            if (not r.partial) && warnings = [] then Lfm_deliver.Painted.sweep listing;
+            if (not r.partial) && warnings = [] then Listing_cache.sweep listing;
             let published = dir :: shelf_published in
             if live && warnings = [] then
               ignore

@@ -28,7 +28,7 @@ let suggest ~page kind =
 
 let fresh () =
   let alphabet = "abcdefghijkmnpqrstuvwxyz23456789" in
-  let bytes = In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic 24) in
+  let bytes = Lfm_base.Fs.entropy 24 in
   String.map (fun c -> alphabet.[Char.code c mod String.length alphabet]) bytes
 
 let%test "paths are long, plain and fresh ones valid and different" =

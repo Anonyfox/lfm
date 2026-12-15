@@ -63,7 +63,7 @@ let stop ~json root =
 let terminal ~json ~port ~open_ root =
   let log =
     Lfm_tty.Log.create
-      ~width:(fun () -> Lfm_native.Term.width Unix.stdout)
+      ~width:(fun () -> Lfm_tty.Tty.width Unix.stdout)
       ~out:(fun s ->
         quietly (fun () ->
             print_string s;

@@ -1,5 +1,5 @@
-(** lfm's linked engines. Only this library calls the engines' archives (section 10). Every engine
-    takes all of a compile's inputs in one call. *)
+(** lfm's linked engines. Only this library calls the engines' archives (section 10). Resource
+    requests discovered during parsing return to Fs for recorded reads. *)
 
 val width : int -> unit
 (** Set the engine pool size between batches in dev. Cold compiles use the core count. *)
@@ -36,5 +36,3 @@ module Math = Math
 module Bib = Bib
 module Deflate = Deflate
 module Watch = Watch
-module Files = Files
-module Term = Term

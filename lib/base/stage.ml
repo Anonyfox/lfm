@@ -99,7 +99,11 @@ let with_run run f = Thread_local.with_value current run f
 module Names = Set.Make (String)
 
 type retained = Names.t
-type cache = { directory : string option; names : retained Atomic.t }
+
+type cache = {
+  access : ((string -> string option) * (string -> string -> unit)) option;
+  names : retained Atomic.t;
+}
 
 let cache : cache Thread_local.t = Thread_local.create ()
 
@@ -110,20 +114,27 @@ let retain c names =
   in
   if not (Names.is_empty names) then add ()
 
-let cache_file name =
+let cache_lookup name =
   match Thread_local.get cache with
-  | None -> None
+  | None -> fun () -> None
   | Some c ->
       retain c (Names.singleton name);
-      Option.map (fun d -> Filename.concat d name) c.directory
+      fun () -> Option.bind c.access (fun (read, _) -> read name)
 
-let collect directory make =
-  let c = { directory; names = Atomic.make Names.empty } in
+let collect access make =
+  let c = { access; names = Atomic.make Names.empty } in
   let value = Thread_local.with_value cache (Some c) make in
   (value, Atomic.get c.names)
 
-let with_cache dir make =
-  let value, names = collect (Some dir) make in
+let store name bytes =
+  match Thread_local.get cache with
+  | Some ({ access = Some (_, write); _ } as c) ->
+      retain c (Names.singleton name);
+      write name bytes
+  | _ -> ()
+
+let with_cache ~load ~store make =
+  let value, names = collect (Some (load, store)) make in
   (value, Names.elements names)
 
 let worker () =
@@ -333,12 +344,12 @@ let get ?equal ?valid_value ?keep memo page input make =
    a stage subsequently used by the same site's publishing compile. *)
 let get_with_files ?equal ?(valid_value = fun _ -> true) memo page input make =
   let parent = Thread_local.get cache in
-  let directory = Option.bind parent (fun c -> c.directory) in
+  let access = Option.bind parent (fun c -> c.access) in
   let value, names =
     get ?equal
       ~valid_value:(fun (v, _) -> valid_value v)
       memo page input
-      (fun () -> collect directory make)
+      (fun () -> collect access make)
   in
   Option.iter (fun c -> retain c names) parent;
   value

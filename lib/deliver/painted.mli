@@ -41,13 +41,6 @@ val listing :
 (** Listing images ([name], HTML) painted in the {!Frame}, each within the 1 MB shops take
     ({!Shops.image_bytes}); [files]: what the pages load, served under [base] ({!Frame.base}). *)
 
-type generation
-(** The obsolete files identified by one completed build in its own cache folder. *)
-
-val at : string -> (unit -> 'a) -> 'a * generation
-(** Run a build with this listing folder, including its parallel workers. Images used by unchanged
-    products count too. Discard the generation on any failure. *)
-
 val key : string list -> string
 (** A key from everything an image is made from. *)
 
@@ -68,9 +61,6 @@ val paint :
 
 val painted : unit -> int
 (** Images painted, not taken from a store, by this process so far. *)
-
-val sweep : generation -> unit
-(** Remove obsolete listing files only after successful full publication under the site lock. *)
 
 val forget : unit -> unit
 (** Empty the in-memory cache for tests. *)

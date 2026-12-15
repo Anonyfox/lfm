@@ -33,7 +33,16 @@ type error =
   | Incomplete of string * string list
 
 type fetch = string -> (string, [ `Status of int | `Failed of string ]) result
-type outcome = { cite_key : string; added : bool; bib : string; lock : string; work : work }
+
+type outcome = {
+  bibliography : string option;
+  lock_text : string;
+  cite_key : string;
+  added : bool;
+  bib : string;
+  lock : string;
+  work : work;
+}
 
 (* ── Identifiers ── *)
 
@@ -672,24 +681,6 @@ let encode s =
     s;
   Buffer.contents b
 
-let http : fetch =
- fun url ->
-  match
-    Eio_main.run @@ fun env ->
-    Lfm_net.Http.get
-      {
-        Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
-        clock = Eio.Stdenv.clock env;
-      }
-      [ url ]
-  with
-  | [ { body = Ok b; status; _ } ] when status >= 200 && status < 300 -> Ok b
-  | [ { status; body = Ok _; _ } ] -> Error (`Status status)
-  | [ { body = Error e; status; _ } ] ->
-      if status >= 400 then Error (`Status status) else Error (`Failed e)
-  | _ -> Error (`Failed "no answer")
-  | exception e -> Error (`Failed (Printexc.to_string e))
-
 let crossref_url doi = "https://api.crossref.org/works/" ^ encode doi
 let openalex_url doi = "https://api.openalex.org/works/doi:" ^ encode doi
 let arxiv_url id = "https://export.arxiv.org/api/query?id_list=" ^ encode id
@@ -754,7 +745,7 @@ let fetch_work ?(supply = nothing) (fetch : fetch) id =
           | Error (`Status s) -> Error (Offline (Printf.sprintf "OpenAlex answered HTTP %d" s))
           | Error (`Failed e) -> Error (Offline e)))
 
-let run ?supply ?(locked = fun f -> f ()) ~fetch ~today ~dir given =
+let prepare ?supply ~fetch ~today ~dir given =
   match identify given with
   | Error e -> Error (Unknown e)
   | Ok id -> (
@@ -766,11 +757,12 @@ let run ?supply ?(locked = fun f -> f ()) ~fetch ~today ~dir given =
       | Error e -> Error e
       | Ok w when w.retracted -> Error (Retracted w)
       | Ok w ->
-          locked (fun () ->
+          Ok
+            (fun () ->
               let bib_text = Option.value ~default:"" (Fs.read bib_path) in
               match Lock.parse (Option.value ~default:"" (Fs.read lock_path)) with
               | Error e -> Error (Broken (Printf.sprintf "%s cannot be read: %s." lock_path e))
-              | Ok lock -> (
+              | Ok lock ->
                   let entries, _ = Refs.parse bib_text in
                   let same e =
                     (w.doi <> "" && Refs.doi e = w.doi)
@@ -796,17 +788,27 @@ let run ?supply ?(locked = fun f -> f ()) ~fetch ~today ~dir given =
                         (k, true, bib_text ^ sep ^ bibtex ?urldate ~key:k w)
                   in
                   let lock = Lock.add lock (record ~key:cite_key ~fetched:today w) in
-                  match
-                    Fs.mkdir_p dir;
-                    if added then Fs.write_atomic bib_path bib_text;
-                    Fs.write_atomic lock_path (Lock.to_string lock)
-                  with
-                  | () -> Ok { cite_key; added; bib = bib_path; lock = lock_path; work = w }
-                  | exception Sys_error e -> Error (Broken e)
-                  | exception Unix.Unix_error (e, _, p) ->
-                      Error (Broken (p ^ ": " ^ Unix.error_message e)))))
+                  Ok
+                    {
+                      cite_key;
+                      added;
+                      bib = bib_path;
+                      lock = lock_path;
+                      work = w;
+                      bibliography = (if added then Some bib_text else None);
+                      lock_text = Lock.to_string lock;
+                    }))
 
 (* ── Tests ── *)
+let%fixture run ?supply ?(locked = fun f -> f ()) ~fetch ~today ~dir given =
+  Result.bind (prepare ?supply ~fetch ~today ~dir given) @@ fun merge ->
+  locked @@ fun () ->
+  Result.map
+    (fun change ->
+      Option.iter (Fs.write_atomic change.bib) change.bibliography;
+      Fs.write_atomic change.lock change.lock_text;
+      change)
+    (merge ())
 
 let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
 let%fixture fixture name = Option.get (Fs.read (Filename.concat "testdata" name))

@@ -30,8 +30,6 @@ module Math = Math
 module Bib = Bib
 module Deflate = Deflate
 module Watch = Watch
-module Files = Files
-module Term = Term
 
 (* ── Tests across engines ── *)
 

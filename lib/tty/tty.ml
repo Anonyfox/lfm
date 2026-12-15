@@ -48,3 +48,5 @@ let%test "plain output carries no escape codes" =
 
 let%test "text from outside cannot steer the terminal" =
   printable "a\027[31mb\nc\007\127" = "a?[31mb\nc??" && printable "plain" == "plain"
+
+external width : Unix.file_descr -> int = "lfm_tty_width"

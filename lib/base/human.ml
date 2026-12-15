@@ -5,7 +5,7 @@ let plural n w = Printf.sprintf "%s %s%s" (Numbers.count n) w (if n = 1 then "" 
 (* Shorter for people, fewer tokens for agents; a folder reached through a link still counts. *)
 let relative ?root file =
   let root = match root with Some r -> r | None -> Sys.getcwd () in
-  let real = try Unix.realpath root with Unix.Unix_error _ -> root in
+  let real = try Fs.realpath root with Unix.Unix_error _ -> root in
   let f =
     if Fs.is_under ~dir:root file then Fs.relative ~base:root file
     else if Fs.is_under ~dir:real file then Fs.relative ~base:real file
@@ -25,7 +25,7 @@ let%test "a place relative to its root, spelled through a link or not" =
   let real = Filename.concat d "real" and link = Filename.concat d "link" in
   Fs.mkdir_p real;
   Unix.symlink real link;
-  let real = Unix.realpath real in
+  let real = Fs.realpath real in
   where ~root:link ~line:3 (Filename.concat real "a/page.html") = "a/page.html:3"
   && where ~root:real (Filename.concat link "x") = Filename.concat link "x"
   && where ~root:link (Filename.concat link "b.css") = "b.css"

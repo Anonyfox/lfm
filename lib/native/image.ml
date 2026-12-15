@@ -415,7 +415,7 @@ let%test "encoded files are read-only, so a hard-linked output cannot change the
         };
       ]
   with
-  | Ok [ (_, Ok [ (_, Ok ()) ]) ] -> (Unix.stat dst).st_perm land 0o222 = 0
+  | Ok [ (_, Ok [ (_, Ok ()) ]) ] -> (Lfm_base.Fs.stat dst).st_perm land 0o222 = 0
   | _ -> false
 
 let%test

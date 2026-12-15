@@ -156,7 +156,7 @@ let%fixture run ~render =
   in
   let first = inputs context and second = inputs alternate in
   let corpus : (string * string) list =
-    In_channel.with_open_bin "../../test/tmpl/corpus.bin" Marshal.from_channel
+    Marshal.from_string (Lfm_base.Fs.read_exn "../../test/tmpl/corpus.bin") 0
   in
   let rand = Random.State.make [| 0x5eed; 24 |] in
   let generated = QCheck2.Gen.generate ~rand ~n:4096 Lfm_testkit.template_gen in
