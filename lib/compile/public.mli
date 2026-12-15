@@ -2,6 +2,9 @@
     folder of the output. A file there replaces lfm's default at the same URL ([robots.txt],
     [sitemap.xml], [favicon.ico]); any other collision is an error. *)
 
+val ships : string -> bool
+(** Whether a public file's basename passes the OS and editor junk filter. *)
+
 val collect :
   root:string ->
   folders:(string * string) list ->

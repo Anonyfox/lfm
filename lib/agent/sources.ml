@@ -3,11 +3,19 @@
    changed since the stamps last recorded them, so an unchanged site costs one stat per file. *)
 open Lfm_base
 
-(* Not sources: lfm's output, its distribution and cache, version control and anything hidden,
-   installed packages. *)
-let skipped project =
-  let out = Lfm_compile.Build.output_dir project in
+(* Public trees follow the publisher's rules even for hidden names. Remember each directory as
+   we enter it so checking membership never scans the list of pages for each source. *)
+let filters project =
   let root = State.root project in
+  let real_root = lazy (Fs.realpath root) in
+  let public = Hashtbl.create 16 in
+  List.iter
+    (fun (dir, _) -> Hashtbl.replace public dir ())
+    (Lfm_compile.Build.public_folders project);
+  let inside path =
+    try Fs.is_under ~dir:(Lazy.force real_root) (Fs.realpath path) with Unix.Unix_error _ -> false
+  in
+  let out = Lfm_compile.Build.output_dir project in
   let outs =
     [
       out;
@@ -17,11 +25,25 @@ let skipped project =
       Filename.concat root "_distribution";
     ]
   in
-  fun rel ->
+  let ordinary path name =
+    not
+      (String.starts_with ~prefix:"." name
+      || Fs.temporary name || name = "node_modules" || List.mem path outs)
+  in
+  let enter rel =
+    let path = Filename.concat root rel in
+    if Hashtbl.mem public path || Hashtbl.mem public (Filename.dirname path) then (
+      Hashtbl.replace public path ();
+      inside path)
+    else ordinary path (Filename.basename rel)
+  in
+  let include_file rel =
+    let path = Filename.concat root rel in
     let name = Filename.basename rel in
-    (name <> "" && name.[0] = '.')
-    || Fs.temporary name || name = "node_modules"
-    || List.mem (Filename.concat root rel) outs
+    if Hashtbl.mem public (Filename.dirname path) then Lfm_compile.Public.ships name && inside path
+    else ordinary path name
+  in
+  (enter, include_file)
 
 (* What the stamps file remembers of a file: its stamp as text and its content's hash. *)
 type known = { stamp : string; hash : string }
@@ -53,7 +75,7 @@ let scan ?visit project =
     Option.iter (fun f -> f path entries) visit
   in
   let root = State.root project in
-  let skip = skipped project in
+  let enter, include_file = filters project in
   let file = State.file root "sources" in
   let old = read_stamps file in
   let now = Unix.gettimeofday () in
@@ -63,7 +85,7 @@ let scan ?visit project =
   let read =
     List.filter_map
       (fun (rel, (e : Fs.entry)) ->
-        if e.kind <> Fs.File || skip rel then None
+        if e.kind <> Fs.File || not (include_file rel) then None
         else
           let stamp = Fs.stamp_text e.stamp in
           match Hashtbl.find_opt old rel with
@@ -72,7 +94,7 @@ let scan ?visit project =
               match Digest.file (Filename.concat root rel) with
               | h -> Some (rel, { stamp; hash = Digest.to_hex h }, Fs.settled ~now e.stamp)
               | exception Sys_error _ -> None))
-      (Fs.walk ~visit ~follow:true ~enter:(fun rel -> not (skip rel)) root)
+      (Fs.walk ~visit ~follow:true ~enter root)
   in
   let stamps = List.map (fun (rel, k, _) -> (rel, k)) read in
   let kept = List.filter_map (fun (rel, k, keep) -> if keep then Some (rel, k) else None) read in

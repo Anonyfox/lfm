@@ -8,6 +8,7 @@ let replaceable = [ "robots.txt"; "sitemap.xml"; "favicon.ico" ]
 
 (* Files the operating system leaves behind, never meant to ship. *)
 let junk n = n = ".DS_Store" || n = "Thumbs.db" || n = "desktop.ini"
+let ships name = not (junk name || Fs.temporary name)
 let finding rule file message fix = Rule.at rule file message ~fix
 
 (* Every file under [dir], as (path relative to it, absolute path), dot-folders like .well-known
@@ -23,7 +24,7 @@ let files ~real_root dir =
     | exception Unix.Unix_error _ -> false
   in
   Fs.files_under ~follow:true ~enter:inside dir
-  |> List.filter (fun r -> not (junk (Filename.basename r) || Fs.temporary (Filename.basename r)))
+  |> List.filter (fun r -> ships (Filename.basename r))
   |> List.map (fun r -> (r, Filename.concat dir r))
 
 (* [folders]: (source folder, output prefix) pairs, e.g. ("site/_public", "") and

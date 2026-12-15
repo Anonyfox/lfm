@@ -100,6 +100,9 @@ val compile :
 val frame_dir : string -> string
 (** The folder under [.lfm/frames] for a discovered page path. The root page uses [index]. *)
 
+val public_folders : Lfm_site.Discover.project -> (string * string) list
+(** The page and site public directories paired with their output prefixes. *)
+
 val output_dir : Lfm_site.Discover.project -> string
 (** [output/] of a standalone page, [_output/] of a site's root. *)
 

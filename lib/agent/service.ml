@@ -250,3 +250,48 @@ let%test "when the site cannot hold a lock the hook still checks it without publ
   match verdict project with
   | Ok (v, `Compiled) -> v.pages = 1 && (not v.published) && Verdict.find root v.digest = None
   | _ -> false
+
+let%test "the verdict key covers hidden public files at both levels and ignores private edits" =
+  site @@ fun project ->
+  let root = State.root project in
+  let key () = Sources.digest project in
+  let edit rel =
+    Testsite.write root rel "first";
+    let before = key () in
+    Testsite.write root rel "second";
+    key () <> before
+  in
+  List.for_all edit
+    [
+      "index/public/.well-known/probe.txt";
+      "_public/.well-known/token";
+      "index/public/.hidden";
+      "_public/node_modules/example";
+    ]
+  && List.for_all
+       (fun rel -> not (edit rel))
+       [
+         "index/public/.DS_Store";
+         "_public/Thumbs.db";
+         "_public/desktop.ini";
+         "index/public/file~";
+         "index/.hidden";
+         ".lfm/cache";
+         "other/public/.hidden";
+       ]
+  &&
+  let before = key () in
+  Testsite.write (Lfm_compile.Build.output_dir project) "out" "generated";
+  key () = before
+
+let%test "a public symlink cannot pull outside contents into a verdict key" =
+  site @@ fun project ->
+  let root = State.root project in
+  let outside = Filename.concat (Filename.dirname root) "outside" in
+  Testsite.write outside "token" "first";
+  Testsite.write root "_public/readme" "file";
+  Unix.symlink outside (Filename.concat root "_public/.well-known");
+  Unix.symlink (Filename.concat outside "token") (Filename.concat root "_public/.token");
+  let before = Sources.digest project in
+  Testsite.write outside "token" "second";
+  Sources.digest project = before
