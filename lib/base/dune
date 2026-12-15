@@ -1,5 +1,6 @@
 (library
  (name lfm_base)
+ (private_modules json_lex)
  ; Unreferenced after the release strip, so the linker drops it (no -linkall).
  (libraries unix threads fennec_hunt_prop lfm_testkit)
  (foreign_stubs

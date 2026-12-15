@@ -115,69 +115,70 @@ let of_string src =
   (* Exactly four hex digits: int_of_string would also take "_". *)
   let hex () =
     if !i + 4 > n then bad "short \\u escape";
-    let digits = String.sub src !i 4 in
-    if
-      not
-        (String.for_all
-           (function '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' -> true | _ -> false)
-           digits)
-    then bad "bad \\u escape";
+    let digit j =
+      let d = Json_lex.hex src.[!i + j] in
+      if d < 0 then bad "bad \\u escape";
+      d
+    in
+    let u = (digit 0 lsl 12) lor (digit 1 lsl 8) lor (digit 2 lsl 4) lor digit 3 in
     i := !i + 4;
-    int_of_string ("0x" ^ digits)
+    u
   in
   let string () =
     expect '"';
-    let b = Buffer.create 16 in
-    let rec go start =
-      if !i >= n then bad "unterminated string"
-      else
-        match src.[!i] with
-        | '"' ->
-            Buffer.add_substring b src start (!i - start);
-            incr i
-        | '\\' ->
-            Buffer.add_substring b src start (!i - start);
-            incr i;
-            if !i >= n then bad "unterminated escape";
-            let c = src.[!i] in
-            incr i;
-            (match c with
-            | '"' | '\\' | '/' -> Buffer.add_char b c
-            | 'n' -> Buffer.add_char b '\n'
-            | 'r' -> Buffer.add_char b '\r'
-            | 't' -> Buffer.add_char b '\t'
-            | 'b' -> Buffer.add_char b '\b'
-            | 'f' -> Buffer.add_char b '\012'
-            | 'u' ->
-                let u = hex () in
-                (* A high surrogate pairs only with a low one; another escape after it is its own
+    let start = !i in
+    (* Most machine strings contain no escapes. Copy them once, directly
+       from the reply. Only allocate a buffer at the first backslash. *)
+    while !i < n && src.[!i] <> '"' && src.[!i] <> '\\' do
+      incr i
+    done;
+    if !i >= n then bad "unterminated string";
+    if src.[!i] = '"' then (
+      incr i;
+      String.sub src start (!i - start - 1))
+    else
+      let b = Buffer.create 16 in
+      let rec go start =
+        if !i >= n then bad "unterminated string"
+        else
+          match src.[!i] with
+          | '"' ->
+              Buffer.add_substring b src start (!i - start);
+              incr i
+          | '\\' ->
+              Buffer.add_substring b src start (!i - start);
+              incr i;
+              if !i >= n then bad "unterminated escape";
+              let c = src.[!i] in
+              incr i;
+              (match c with
+              | 'u' ->
+                  let u = hex () in
+                  (* A high surrogate pairs only with a low one; another escape after it is its own
                    character, read on the next turn. *)
-                let u =
-                  if
-                    u >= 0xD800 && u <= 0xDBFF
-                    && !i + 6 <= n
-                    && src.[!i] = '\\'
-                    && src.[!i + 1] = 'u'
-                  then (
-                    let save = !i in
-                    i := !i + 2;
-                    let lo = hex () in
-                    if lo >= 0xDC00 && lo <= 0xDFFF then
-                      0x10000 + ((u - 0xD800) lsl 10) + (lo - 0xDC00)
-                    else (
-                      i := save;
-                      u))
-                  else u
-                in
-                Buffer.add_utf_8_uchar b (if Uchar.is_valid u then Uchar.of_int u else Uchar.rep)
-            | _ -> bad "bad escape");
-            go !i
-        | _ ->
-            incr i;
-            go start
-    in
-    go !i;
-    Buffer.contents b
+                  let u =
+                    if Json_lex.high u && !i + 6 <= n && src.[!i] = '\\' && src.[!i + 1] = 'u' then (
+                      let save = !i in
+                      i := !i + 2;
+                      let lo = hex () in
+                      if Json_lex.low lo then Json_lex.pair u lo
+                      else (
+                        i := save;
+                        u))
+                    else u
+                  in
+                  Buffer.add_utf_8_uchar b (if Uchar.is_valid u then Uchar.of_int u else Uchar.rep)
+              | _ -> (
+                  match Json_lex.escape c with
+                  | Some ch -> Buffer.add_char b ch
+                  | None -> bad "bad escape"));
+              go !i
+          | _ ->
+              incr i;
+              go start
+      in
+      go start;
+      Buffer.contents b
   in
   (* JSON's grammar exactly: an optional minus, 0 or digits not starting with 0, an optional
      fraction, an optional exponent. *)

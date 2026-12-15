@@ -69,19 +69,13 @@ let literal st word v =
     fail st "Unknown word." "Use true, false, null, a number, a \"string\", an array or an object."
 
 let hex st =
-  match peek st with
-  | Some ('0' .. '9' as c) ->
-      advance st;
-      Char.code c - 48
-  | Some ('a' .. 'f' as c) ->
-      advance st;
-      Char.code c - 87
-  | Some ('A' .. 'F' as c) ->
-      advance st;
-      Char.code c - 55
-  | _ ->
-      fail st "A \\u escape needs four hex digits."
-        "Write it as \\u00e9, or put the character itself."
+  let digit = match peek st with Some c -> Json_lex.hex c | None -> -1 in
+  if digit >= 0 then (
+    advance st;
+    digit)
+  else
+    fail st "A \\u escape needs four hex digits."
+      "Write it as \\u00e9, or put the character itself."
 
 let u4 st =
   let a = hex st in
@@ -99,50 +93,33 @@ let string_body st =
     | Some '\\' -> (
         advance st;
         match peek st with
-        | Some (('"' | '\\' | '/') as c) ->
-            advance st;
-            Buffer.add_char b c;
-            go ()
-        | Some 'n' ->
-            advance st;
-            Buffer.add_char b '\n';
-            go ()
-        | Some 't' ->
-            advance st;
-            Buffer.add_char b '\t';
-            go ()
-        | Some 'r' ->
-            advance st;
-            Buffer.add_char b '\r';
-            go ()
-        | Some 'b' ->
-            advance st;
-            Buffer.add_char b '\b';
-            go ()
-        | Some 'f' ->
-            advance st;
-            Buffer.add_char b '\012';
-            go ()
         | Some 'u' ->
             advance st;
             let u = u4 st in
             let cp =
-              if u >= 0xD800 && u <= 0xDBFF then (
+              if Json_lex.high u then (
                 if not (peek st = Some '\\') then
                   fail st "A high surrogate needs its low half." "Write the character itself.";
                 advance st;
                 expect st 'u' "Write the character itself.";
                 let lo = u4 st in
-                if lo < 0xDC00 || lo > 0xDFFF then
+                if not (Json_lex.low lo) then
                   fail st "Invalid surrogate pair." "Write the character itself.";
-                0x10000 + ((u - 0xD800) lsl 10) + (lo - 0xDC00))
-              else if u >= 0xDC00 && u <= 0xDFFF then
+                Json_lex.pair u lo)
+              else if Json_lex.low u then
                 fail st "A lone low surrogate." "Write the character itself."
               else u
             in
             Buffer.add_utf_8_uchar b (Uchar.of_int cp);
             go ()
-        | _ -> fail st "Unknown escape." "Use \\\" \\\\ \\/ \\n \\t \\r \\b \\f or \\uXXXX.")
+        | c -> (
+            match Option.bind c Json_lex.escape with
+            | Some ch ->
+                advance st;
+                Buffer.add_char b ch;
+                go ()
+            | None -> fail st "Unknown escape." "Use \\\" \\\\ \\/ \\n \\t \\r \\b \\f or \\uXXXX.")
+        )
     | Some c when Char.code c < 0x20 ->
         fail st "A control character inside a string." "Escape it: a line break is \\n, a tab \\t."
     | Some c when Char.code c < 0x80 ->
@@ -542,3 +519,16 @@ let%prop "any document formats, to a fixed point [budget 300ms: 300 random docum
       match canonical ~file:"f" (Json.to_string j) with
       | Ok c -> canonical ~file:"f" c = Ok c
       | Error _ -> false)
+
+let%test "the readers agree on escapes and retain their distinct errors and positions" =
+  let escaped = {|["plain","after a prefix\n\t\r\b\f\/\\\"","a\u00e9\ud83d\ude00"]|} in
+  let malformed = {|"\u00_1"|} in
+  let lone = {|"\ud800"|} in
+  Option.map to_json (ok escaped) = Result.to_option (Json.of_string escaped)
+  && Json.of_string malformed = Error "bad \\u escape at byte 3"
+  && (match err malformed with
+    | Some { location = Some { at = Some { line = 1; column = 6 }; _ }; message; _ } ->
+        message = "A \\u escape needs four hex digits."
+    | _ -> false)
+  && Json.of_string lone = Ok (`String "�")
+  && Option.is_some (err lone)
