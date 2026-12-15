@@ -216,11 +216,26 @@ fn preview(url: &str, data: &bytes::Bytes) -> Option<bytes::Bytes> {
     Some(out)
 }
 
+/// [data_url], decoded once per process: every document of a page, and every page of a site,
+/// repeats its inline images and fonts. Kept up to 64 MB of URLs, then started over.
+fn data_url_bytes(url: &str) -> Option<bytes::Bytes> {
+    type Memo = HashMap<String, Option<bytes::Bytes>>;
+    static DECODED: std::sync::LazyLock<std::sync::Mutex<(Memo, usize)>> = std::sync::LazyLock::new(Default::default);
+    if url.get(..5).is_none_or(|s| !s.eq_ignore_ascii_case("data:")) { return None; }
+    if let Some(b) = crate::util::lock(&DECODED).0.get(url) { return b.clone(); }
+    let b = data_url(url).map(bytes::Bytes::from);
+    let mut memo = crate::util::lock(&DECODED);
+    if memo.1 > 64 << 20 { *memo = Default::default(); }
+    memo.1 += url.len();
+    memo.0.insert(url.to_string(), b.clone());
+    b
+}
+
 impl NetProvider for MemNet {
     fn fetch(&self, _doc: usize, req: NetRequest, h: Box<dyn NetHandler>) {
         let url = req.url.to_string();
-        if let Some(bytes) = data_url(&url) {
-            return h.bytes(url, bytes::Bytes::from(bytes));
+        if let Some(bytes) = data_url_bytes(&url) {
+            return h.bytes(url, bytes);
         }
         match self.files.get(&url) {
             Some(b) => match preview(&url, b) {

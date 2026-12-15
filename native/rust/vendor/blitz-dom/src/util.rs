@@ -203,7 +203,9 @@ pub(crate) fn parse_svg(
     // Kept up to 64 MB of sources, then started over.
     type Parsed = std::collections::HashMap<Vec<u8>, crate::node::SvgImageData>;
     static PARSED: std::sync::LazyLock<std::sync::Mutex<(Parsed, usize)>> = std::sync::LazyLock::new(Default::default);
-    let pure = !source.windows(5).any(|w| w.eq_ignore_ascii_case(b"image"));
+    // Only `<image>` and `<feImage>` load anything; an SVG image (`images` is `None`) loads nothing.
+    let names_image = |s: &[u8]| s.windows(6).any(|w| w == b"<image" || w == b":image") || s.windows(7).any(|w| w == b"feImage");
+    let pure = images.is_none() || !names_image(source);
     if pure {
         if let Some(svg) = PARSED.lock().unwrap_or_else(|e| e.into_inner()).0.get(source) {
             return Ok(svg.clone());
