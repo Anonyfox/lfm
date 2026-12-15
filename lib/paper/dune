@@ -3,6 +3,7 @@
 
 (library
  (name lfm_paper)
+ (private_modules cite_fields cite_html pdf_objects cite_pdf)
  (libraries
   lfm_base
   lfm_lang
