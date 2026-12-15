@@ -1369,44 +1369,57 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
     // Paper has no dark mode and no motion.
     let dark = !asked.print && (scheme || names_scheme(html.as_bytes()));
     let motion = !asked.print && (reduce || names_motion(html.as_bytes()));
-    let mut variant = 0;
     let mut dark_is_light = false;
     // What each light first screen shows, when stylesheets are to be split: the layout is the
     // one the critical rules are derived from.
     let mut shown_by = Vec::new();
     let mut paint: Option<([u32; 2], Vec<u8>)> = None;
-    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
-        if scheme == ColorScheme::Dark && !dark {
-            // Dark is light: the same rows and boxes, without styling again.
-            rows.extend_from_within(..);
-            boxes.extend_from_within(..);
-            texts.extend_from_within(..);
-            paints.extend_from_within(..);
-            dark_is_light = true;
-            break;
+    // Each width light, then dark: the dark styles are the same layout recoloured (unless the
+    // stylesheets say otherwise), so only the change of width lays the page out again. The
+    // variants are captured in this order and stored in the order the answer gives them (each
+    // width light, then each width dark).
+    let mut order: Vec<(usize, ColorScheme)> = Vec::new();
+    for v in 0..viewports.len() {
+        order.push((v, ColorScheme::Light));
+        if dark { order.push((v, ColorScheme::Dark)); }
+    }
+    let vp = viewports.len();
+    let e = ids.len();
+    // Per variant slot: rows, boxes, paints and texts, filled out of order.
+    let mut slots: Vec<Option<(Vec<u32>, Vec<f32>, Vec<u32>, Vec<RootText>)>> = (0..2 * vp).map(|_| None).collect();
+    for (v, scheme) in order {
+        let [w, h] = viewports[v];
+        let slot = if scheme == ColorScheme::Dark { vp + v } else { v };
+        crate::util::prof("resolve", || {
+            doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
+            doc.resolve(0.0);
+        });
+        if scheme == ColorScheme::Light && !sheets.is_empty() {
+            shown_by.push(crate::util::prof("seen_at", || crate::critical::seen_at(&doc, &ids, &index, w, h, painted)));
         }
-        for &[w, h] in viewports {
-            crate::util::prof("resolve", || {
-                doc.set_viewport(Viewport::new(w, h, 1.0, scheme));
-                doc.resolve(0.0);
-            });
-            if scheme == ColorScheme::Light && !sheets.is_empty() {
-                shown_by.push(crate::util::prof("seen_at", || crate::critical::seen_at(&doc, &ids, &index, w, h, painted)));
-            }
-            let mut t = crate::util::prof("capture", || capture(&doc, &mut rows, &mut boxes, &mut paints, variant));
-            if scheme == ColorScheme::Light && !asked.print && Some(&[w, h]) == viewports.last() {
-                let tall = crate::script::page_height(&doc, [w, h]).min(PAINT_TALLEST).floor() as u32;
-                let (pw, ph, rgb) = crate::util::prof("paint", || crate::frames::pixels(&mut doc, w, tall, PAINT_SCALE, 0.0));
-                doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
-                paint = Some(([pw, ph], rgb));
-            }
-            let e = ids.len();
-            let dark_canvas = scheme == ColorScheme::Dark && canvas_is_dark(&doc);
-            let laid = Laid { ids: &ids, parent: &parent, boxes: &boxes[boxes.len() - 5 * e..], paints: &paints[paints.len() - e..] };
-            crate::util::prof("grounds", || measure_grounds(&mut doc, laid, &mut t, w as f32, dark_canvas));
-            texts.push(t);
-            variant += 1;
+        let (mut r, mut b, mut p) = (Vec::with_capacity(e), Vec::with_capacity(5 * e), Vec::with_capacity(e));
+        let mut t = crate::util::prof("capture", || capture(&doc, &mut r, &mut b, &mut p, slot));
+        if scheme == ColorScheme::Light && !asked.print && v == vp - 1 {
+            let tall = crate::script::page_height(&doc, [w, h]).min(PAINT_TALLEST).floor() as u32;
+            let (pw, ph, rgb) = crate::util::prof("paint", || crate::frames::pixels(&mut doc, w, tall, PAINT_SCALE, 0.0));
+            doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 0.0 });
+            paint = Some(([pw, ph], rgb));
         }
+        let dark_canvas = scheme == ColorScheme::Dark && canvas_is_dark(&doc);
+        let laid = Laid { ids: &ids, parent: &parent, boxes: &b, paints: &p };
+        crate::util::prof("grounds", || measure_grounds(&mut doc, laid, &mut t, w as f32, dark_canvas));
+        slots[slot] = Some((r, b, p, t));
+    }
+    if !dark {
+        // Dark is light: the same rows and boxes, without styling again.
+        for v in 0..vp { slots[vp + v] = slots[v].clone(); }
+        dark_is_light = true;
+    }
+    for (r, b, p, t) in slots.into_iter().flatten() {
+        rows.extend(r);
+        boxes.extend(b);
+        paints.extend(p);
+        texts.push(t);
     }
     // The last variant: the phone, light, asking for reduced motion; the first one where nothing
     // mentions the preference.
@@ -1426,7 +1439,6 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         paints.extend_from_within(..ids.len());
     }
     // The variants copied above copy their pseudo-elements too.
-    let vp = viewports.len();
     for per in pseudos.values_mut() {
         if dark_is_light { for v in 0..vp { per[vp + v] = per[v]; } }
         if !motion { per[nv - 1] = per[0]; }
