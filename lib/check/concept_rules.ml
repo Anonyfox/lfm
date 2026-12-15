@@ -147,13 +147,16 @@ let fidelity_check =
           in
           (* ── Typefaces ── *)
           let declared_faces = List.sort_uniq compare (List.concat_map families concept.families) in
-          let used = Hashtbl.create 16 in
+          let used = Hashtbl.create 16 and stacks = Hashtbl.create 16 in
           if styled then
             for i = 0 to n - 1 do
               if shown i && own_text i then
-                List.iter
-                  (fun f -> if not (Hashtbl.mem used f) then Hashtbl.replace used f i)
-                  (families (Styles.get c Styles.phone i Styles.Font_family))
+                let stack = Styles.get c Styles.phone i Styles.Font_family in
+                if not (Hashtbl.mem stacks stack) then (
+                  Hashtbl.add stacks stack ();
+                  List.iter
+                    (fun f -> if not (Hashtbl.mem used f) then Hashtbl.add used f i)
+                    (families stack))
             done;
           if styled && declared_faces <> [] then begin
             Hashtbl.fold (fun f i acc -> (f, i) :: acc) used []
@@ -179,41 +182,51 @@ let fidelity_check =
           (* ── Palette ── *)
           if styled && concept.colors <> [] then begin
             let undeclared = Hashtbl.create 16 and rows = Hashtbl.create 64 in
+            (* Many rows share paint values. Decide once per value on this page,
+               then count every use in its original row and property order. *)
+            let paints = Hashtbl.create 64 in
+            let count i value =
+              let colors =
+                match Hashtbl.find_opt paints value with
+                | Some colors -> colors
+                | None ->
+                    let colors =
+                      Color.parse value
+                      |> List.filter_map (fun (col : Color.t) ->
+                          if col.alpha >= 0.05 && not (declared concept.colors col) then
+                            Some (Color.to_hex col)
+                          else None)
+                    in
+                    Hashtbl.add paints value colors;
+                    colors
+              in
+              List.iter
+                (fun k ->
+                  match Hashtbl.find_opt undeclared k with
+                  | Some (n, el) -> Hashtbl.replace undeclared k (n + 1, el)
+                  | None -> Hashtbl.add undeclared k (1, i))
+                colors
+            in
             for i = 0 to n - 1 do
               if shown i then
+                let foreign = Dom.foreign d i and text = own_text i in
                 List.iter
                   (fun v ->
-                    let r = Styles.row c v i and foreign = Dom.foreign d i in
-                    if
-                      Styles.rendered c v i && r >= 0
-                      && not (Hashtbl.mem rows (r, foreign, own_text i))
-                    then begin
-                      Hashtbl.replace rows (r, foreign, own_text i) ();
-                      let get p = Styles.get c v i p in
-                      let values =
-                        (if own_text i then [ get Styles.Color ] else [])
-                        @ [
-                            get Styles.Background_color;
-                            get Styles.Background_image;
-                            get Styles.Box_shadow;
-                            get Styles.Text_shadow;
-                          ]
-                        @ (if Value.px0 (get Styles.Border_left_width) > 0. then
-                             [ get Styles.Border_left_color ]
-                           else [])
-                        @ if foreign then [ get Styles.Fill; get Styles.Stroke ] else []
-                      in
-                      List.iter
-                        (fun value ->
-                          List.iter
-                            (fun (col : Color.t) ->
-                              if col.alpha >= 0.05 && not (declared concept.colors col) then
-                                let k = Color.to_hex col in
-                                match Hashtbl.find_opt undeclared k with
-                                | Some (count, el) -> Hashtbl.replace undeclared k (count + 1, el)
-                                | None -> Hashtbl.replace undeclared k (1, i))
-                            (Color.parse value))
-                        values
+                    let r = Styles.row c v i in
+                    let key = (r, foreign, text) in
+                    if Styles.rendered c v i && r >= 0 && not (Hashtbl.mem rows key) then begin
+                      Hashtbl.add rows key ();
+                      let visit p = count i (Styles.get c v i p) in
+                      if text then visit Styles.Color;
+                      visit Styles.Background_color;
+                      visit Styles.Background_image;
+                      visit Styles.Box_shadow;
+                      visit Styles.Text_shadow;
+                      if Value.px0 (Styles.get c v i Styles.Border_left_width) > 0. then
+                        visit Styles.Border_left_color;
+                      if foreign then (
+                        visit Styles.Fill;
+                        visit Styles.Stroke)
                     end)
                   Styles.all
             done;
@@ -388,3 +401,13 @@ let%test "an English inflection is only a near match on a German page [budget 40
     =
   let copy lang = held ~lang ~use:[ "rota plan" ] "<main><p>The rota planned for you.</p></main>" in
   copy "en" = [] && copy "de" = [ "concept.md says to use \"rota plan\"; the page never does." ]
+
+let%test
+    "one paint on distinct rows keeps its count and first element across variants [budget 200ms: \
+     styled page]" =
+  let messages =
+    held
+      {|<main><p style="color:#ff0000">Once</p>
+  <h2 style="color:#2563eb">First blue</h2><p style="color:#2563eb">Second blue</p></main>|}
+  in
+  messages = [ "2 colours are not in the concept palette: #2563eb (<h2>), #ff0000 (<p>)." ]

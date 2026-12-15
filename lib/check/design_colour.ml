@@ -132,7 +132,7 @@ let glow_check a =
         ~fix:"Use a real subject image, a flat field or light that belongs to the object."
   | [ one ] -> add a ~el:one glow "blur orb"
   | [] -> ());
-  let glowing value =
+  let is_glow value =
     List.exists
       (fun (s : Value.shadow) ->
         (not s.inset)
@@ -141,6 +141,15 @@ let glow_check a =
           | _ -> false)
         && List.exists (fun c -> Color.chroma c > 0.1 && c.Color.alpha > 0.) s.colors)
       (Value.shadows value)
+  in
+  let shadows = Hashtbl.create 16 in
+  let glowing value =
+    match Hashtbl.find_opt shadows value with
+    | Some answer -> answer
+    | None ->
+        let answer = is_glow value in
+        Hashtbl.add shadows value answer;
+        answer
   in
   let v, glows =
     most a "coloured glows"
