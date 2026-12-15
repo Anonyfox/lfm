@@ -951,7 +951,7 @@ mod tests {
 
     fn print_one(html: &str) -> DocOut {
         prefs();
-        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         let req = Request { files: Vec::new(), paper_px: [794, 1123], paper_pt: [595.28, 841.89], preview_scale: 0.0, docs: Vec::new() };
         let doc = Doc { html: html.into(), base: "https://x.dev/".into(), title: "Binder".into(), lang: "en".into(), author: "Fox".into(), subject: "Version 2".into(), outline: vec![("Start".into(), 0), ("Temps".into(), 1)], previews: Vec::new() };
         one(&doc, &net, &req)

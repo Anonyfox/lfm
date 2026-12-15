@@ -117,10 +117,79 @@ fn selectors(list: &str) -> Vec<String> {
     out
 }
 
+/// What the rightmost compound of a selector requires of the element it matches: its tag and the
+/// classes and ids named outside any parentheses or brackets, lowercased (so quirks mode, where
+/// they match without case, is covered too). `None` when it cannot tell (escapes, namespaces):
+/// then nothing is ruled out.
+fn requires(sel: &str) -> Option<(Option<String>, Vec<String>, Vec<String>)> {
+    if sel.contains(['\\', '|', '"', '\'']) { return None; }
+    let b = sel.as_bytes();
+    // The start of the rightmost compound: after the last combinator outside brackets.
+    let (mut depth, mut start) = (0i32, 0usize);
+    for (i, &c) in b.iter().enumerate() {
+        match c {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth -= 1,
+            b' ' | b'\t' | b'\n' | b'>' | b'+' | b'~' if depth == 0 => start = i + 1,
+            _ => {}
+        }
+    }
+    let c = &sel[start..];
+    let ident = |s: &str| s.bytes().take_while(|&ch| ch.is_ascii_alphanumeric() || ch == b'-' || ch == b'_' || ch >= 0x80).count();
+    let n = ident(c);
+    let tag = (n > 0).then(|| c[..n].to_ascii_lowercase());
+    let (mut classes, mut ids) = (Vec::new(), Vec::new());
+    let (mut depth, mut i) = (0i32, n);
+    let cb = c.as_bytes();
+    while i < cb.len() {
+        match cb[i] {
+            b'(' | b'[' => { depth += 1; i += 1; }
+            b')' | b']' => { depth -= 1; i += 1; }
+            k @ (b'.' | b'#') if depth == 0 => {
+                let m = ident(&c[i + 1..]);
+                if m == 0 { return None; }
+                let name = c[i + 1..i + 1 + m].to_ascii_lowercase();
+                if k == b'.' { classes.push(name) } else { ids.push(name) }
+                i += 1 + m;
+            }
+            _ => i += 1,
+        }
+    }
+    Some((tag, classes, ids))
+}
+
 struct Matcher<'a> {
     doc: &'a BaseDocument,
     shown: &'a HashSet<NodeId>,
     cache: HashMap<String, bool>,
+    /// The tags, classes and ids of the shown elements, lowercased: a selector whose rightmost
+    /// compound names one none of them has matches none of them.
+    names: Option<(HashSet<String>, HashSet<String>, HashSet<String>)>,
+}
+
+impl Matcher<'_> {
+    fn names(&mut self) -> &(HashSet<String>, HashSet<String>, HashSet<String>) {
+        let (doc, shown) = (self.doc, self.shown);
+        self.names.get_or_insert_with(|| {
+            let (mut tags, mut classes, mut ids) = (HashSet::default(), HashSet::default(), HashSet::default());
+            for &n in shown {
+                let Some(e) = doc.get_node(n).and_then(|x| x.element_data()) else { continue };
+                tags.insert(e.name.local.to_ascii_lowercase().to_string());
+                if let Some(c) = e.attr(blitz_dom::local_name!("class")) {
+                    for k in c.split_ascii_whitespace() { classes.insert(k.to_ascii_lowercase()); }
+                }
+                if let Some(i) = e.attr(blitz_dom::local_name!("id")) { ids.insert(i.to_ascii_lowercase()); }
+            }
+            (tags, classes, ids)
+        })
+    }
+
+    /// No shown element can match: the rightmost compound names a tag, class or id none has.
+    fn ruled_out(&mut self, sel: &str) -> bool {
+        let Some((tag, classes, ids)) = requires(sel) else { return false };
+        let (t, c, i) = self.names();
+        tag.is_some_and(|x| !t.contains(&x)) || classes.iter().any(|x| !c.contains(x)) || ids.iter().any(|x| !i.contains(x))
+    }
 }
 
 impl Matcher<'_> {
@@ -132,10 +201,10 @@ impl Matcher<'_> {
             if let Some(&m) = self.cache.get(&base) { return m; }
             // Each shown element tested until one matches: the same answer as every match in the
             // document intersected with them, without walking the rest of the page.
-            let m = match self.doc.try_parse_selector_list(&base) {
+            let m = if self.ruled_out(&base) { false } else { match self.doc.try_parse_selector_list(&base) {
                 Ok(sel) => self.shown.iter().any(|&n| self.doc.get_node(n).is_some_and(|x| x.matches_selector_raw(&sel))),
                 Err(_) => true,
-            };
+            } };
             self.cache.insert(base, m);
             m
         })
@@ -201,7 +270,7 @@ fn wrap<'i>(rule: &CssRule<'i>, children: &[CssRule<'i>], m: &mut Matcher, out: 
 /// The critical rules of `css` for the shown elements.
 fn critical(css: &str, doc: &BaseDocument, shown: &HashSet<NodeId>) -> Result<String, String> {
     let sheet = StyleSheet::parse(css, ParserOptions::default()).map_err(|e| e.to_string())?;
-    let mut m = Matcher { doc, shown, cache: HashMap::default() };
+    let mut m = Matcher { doc, shown, cache: HashMap::default(), names: None };
     let mut out = String::new();
     let mut keyframes = Vec::new();
     keep(&sheet.rules.0, &mut m, &mut out, &mut keyframes);
@@ -511,6 +580,20 @@ mod tests {
         assert!(out.contains("url(data:image/png;base64,AA)") && out.contains("url(#m)"), "{out}");
         let cdn = rebase("a{background:url(/i.png)}", "https://cdn.dev/s.css", "https://x.dev/p/");
         assert!(cdn.contains(r#"url("https://cdn.dev/i.png")"#), "{cdn}");
+    }
+
+    #[test]
+    fn a_selector_requires_what_its_rightmost_compound_names_outside_brackets() {
+        use super::requires;
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(requires(".nav > li.Item#Top"), Some((Some("li".into()), s(&["item"]), s(&["top"]))));
+        assert_eq!(requires("main :not(.x) .y"), Some((None, s(&["y"]), vec![])));
+        assert_eq!(requires("a:not(.x)"), Some((Some("a".into()), vec![], vec![])));
+        assert_eq!(requires("div[data-k=.z] *"), Some((None, vec![], vec![])));
+        assert_eq!(requires(".a~.b+.c"), Some((None, s(&["c"]), vec![])));
+        assert_eq!(requires(".md\\:flex"), None);
+        assert_eq!(requires("svg|rect"), None);
+        assert_eq!(requires("[title=\"a .b\"]"), None);
     }
 
     #[test]

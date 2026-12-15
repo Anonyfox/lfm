@@ -1670,7 +1670,7 @@ mod tests {
     fn page(html: &str, files: &[(&str, &str)], reduce: bool) -> (HtmlDocument, Run) {
         prefs();
         let net = Arc::new(MemNet {
-            files: files.iter().map(|(u, b)| (u.to_string(), bytes::Bytes::from(b.to_string()))).collect::<HashMap<_, _>>(),
+            files: files.iter().map(|(u, b)| (u.to_string(), bytes::Bytes::from(b.to_string()))).collect(),
             paths: files.iter().map(|(u, _)| u.to_string()).chain(["https://x.dev/p/index.html".to_string()]).collect(),
             sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default(),
         });
