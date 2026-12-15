@@ -682,9 +682,9 @@ let component_name name =
           let starts =
             i > 0
             && (lower raw.[i - 1]
-               || (i + 1 < String.length raw
+               || i + 1 < String.length raw
                   && (match raw.[i - 1] with 'A' .. 'Z' -> true | _ -> false)
-                  && match raw.[i + 1] with 'a' .. 'z' -> true | _ -> false))
+                  && match raw.[i + 1] with 'a' .. 'z' -> true | _ -> false)
           in
           if starts && Buffer.length b > 0 && Buffer.nth b (Buffer.length b - 1) <> '_' then
             Buffer.add_char b '_';
@@ -732,8 +732,8 @@ type st = {
   mutable sorted : string list list;
   mutable lacking : string list;  (** Components called without a value this page lacks. *)
   elems : (string, J.t option list) Hashtbl.t;
-  declared : (string, unit) Hashtbl.t;  (** Names a {% set %} made, which later sets may change. *)
       (** Each loop variable's possible values, from the data it walks; [None] a missing one. *)
+  declared : (string, unit) Hashtbl.t;  (** Names a {% set %} made, which later sets may change. *)
   memo : (string, string * string list * bool) Hashtbl.t;
       (** By name and call kind: the call name, its inputs, whether it takes its dot whole. *)
   used_names : (string, unit) Hashtbl.t;  (** Call names given, per page. *)
@@ -822,7 +822,6 @@ let input_var n =
 (* The page's urls as one value, for a key computed in the template (index $.urls .key). Its
    entries are narrowed where the key is read (index). *)
 let urls_map st = M (List.map (fun (k, u) -> (k, url_ex k u)) st.pg.urls)
-
 let generators = [ "calendar"; "bingo"; "wordsearch"; "sudoku"; "maze" ]
 
 let rec generated st = function
@@ -965,7 +964,7 @@ let rec values st e : J.t option list option =
       Option.map
         (List.map (function Some (`Assoc l) -> List.assoc_opt f l | _ -> None))
         (values st e')
-  | I (e', k) when (match k with S _ | N _ -> false | _ -> true) ->
+  | I (e', k) when match k with S _ | N _ -> false | _ -> true ->
       (* A lookup by a computed key: any of the values there. *)
       Option.map
         (List.concat_map (function
@@ -1020,18 +1019,18 @@ let rec optional ?(defined = []) st e =
         | _ -> false
       then S ""
       else
-      let lacking =
-        List.filter
-          (fun p ->
-            (not (List.mem p defined))
-            && match values st p with Some vs -> List.mem None vs | None -> false)
-          (prefixes e)
-      in
-      match lacking with
-      | [] -> e
-      | p :: rest ->
-          let c = List.fold_left (fun acc p -> Bin ("and", acc, Defined p)) (Defined p) rest in
-          Cond (c, e, S ""))
+        let lacking =
+          List.filter
+            (fun p ->
+              (not (List.mem p defined))
+              && match values st p with Some vs -> List.mem None vs | None -> false)
+            (prefixes e)
+        in
+        match lacking with
+        | [] -> e
+        | p :: rest ->
+            let c = List.fold_left (fun acc p -> Bin ("and", acc, Defined p)) (Defined p) rest in
+            Cond (c, e, S ""))
   | I (e, k) -> I (o e, o k)
   | Bin (op, a, b) -> Bin (op, o a, o b)
   | Not e -> Not (o e)
@@ -1167,10 +1166,11 @@ and call st _env line f args =
       (* Only the urls the key can name, when the data says which: else all of them. *)
       let all = match x with M kvs -> kvs | _ -> [] in
       match values st k with
-      | Some vs when vs <> [] && List.for_all (function Some (`String _) -> true | _ -> false) vs ->
+      | Some vs when vs <> [] && List.for_all (function Some (`String _) -> true | _ -> false) vs
+        -> (
           let names = List.filter_map (function Some (`String n) -> Some n | _ -> None) vs in
           let kvs = List.filter (fun (n, _) -> List.mem n names) all in
-          (match kvs with [ (n, v) ] when k = S n -> v | _ -> I (M kvs, k))
+          match kvs with [ (n, v) ] when k = S n -> v | _ -> I (M kvs, k))
       | _ -> I (x, k))
   | "index", x :: keys ->
       List.fold_left
@@ -1409,8 +1409,17 @@ and node st env (n : G.node) =
           branches
       in
       `Nodes [ If (branches, Option.map (nodes st env) else_) ]
-  | G.With { branches = [ ({ decl = []; cmds = [ [ (G.Field ((None | Some (G.Var "")), [ "data" ]) as a) ] ]; _ }, body) ]; else_ = None; _ }
-    when (match a with G.Field (None, _) -> env.dot = Page | _ -> env.root = Page) ->
+  | G.With
+      {
+        branches =
+          [
+            ( { decl = []; cmds = [ [ (G.Field ((None | Some (G.Var "")), [ "data" ]) as a) ] ]; _ },
+              body );
+          ];
+        else_ = None;
+        _;
+      }
+    when match a with G.Field (None, _) -> env.dot = Page | _ -> env.root = Page ->
       (* {{with .data}}: the data is the page's top level now, so its body reads the page. *)
       `Nodes (nodes st { env with dot = Page } body)
   | G.With { branches; else_; line } ->
