@@ -1,6 +1,5 @@
 open Lfm_base
 module R = Paper_rules
-module C = Lfm_site.Config
 module P = Lfm_lang.Markdown.Paper
 module T = Lfm_office.Theme
 module B = Lfm_native.Bib
@@ -578,7 +577,7 @@ let%fixture run ?(config = {|{"path": "p4k8qz2vbx7kw9rn3hcd", "version": "1.0"}|
               Fs.write_atomic p (edit rel s)
           | None -> ())
         (Fs.files_under src);
-      let config = Result.to_option (C.parse ~file:"lfm.json" config) in
+      let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
       make_fresh
         {
           (Lfm_deliver.Context.input (Lfm_deliver.Context.v root) "paper") with

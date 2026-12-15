@@ -1,4 +1,3 @@
-open Lfm_base
 module D = Lfm_deliver
 
 type download = { name : string; edition : Edition.t; bytes : string; documents : int }
@@ -115,7 +114,7 @@ let%fixture fonts () =
 
 let%fixture en_a4 () = Edition.make ~lang:"en" Lfm_office.Paper.a4
 let%fixture de_a4 () = Edition.make ~lang:"de" Lfm_office.Paper.a4
-let%fixture has s sub = Text.contains s sub
+let%fixture has s sub = Lfm_base.Text.contains s sub
 
 let%fixture build ?(docx = [ ("Invoice", "PK docx"); ("Minutes", "PK minutes") ]) e =
   zip ~edition:e ~docx
@@ -127,9 +126,9 @@ let%test "an edition's ZIP holds exactly its files, sorted, the same bytes twice
   | Ok a, Ok b, Ok de -> (
       a = b
       &&
-      match (Zip.read a, Zip.read de) with
+      match (Lfm_base.Zip.read a, Lfm_base.Zip.read de) with
       | Ok hs, Ok dhs ->
-          List.map (fun (h : Zip.header) -> h.name) hs
+          List.map (fun (h : Lfm_base.Zip.header) -> h.name) hs
           = [
               "Fonts/Lora-Bold.ttf";
               "Fonts/Lora-Regular.ttf";
@@ -141,12 +140,14 @@ let%test "an edition's ZIP holds exactly its files, sorted, the same bytes twice
               "Start here.pdf";
             ]
           && List.for_all
-               (fun (h : Zip.header) ->
+               (fun (h : Lfm_base.Zip.header) ->
                  h.made = 20 && h.needed = 20 && h.meth = if h.name = "Fonts/OFL.txt" then 8 else 0)
                hs
-          && List.for_all (fun (h : Zip.header) -> Zip.contents h |> Result.is_ok) hs
-          && List.mem "Hier starten.pdf" (List.map (fun (h : Zip.header) -> h.name) dhs)
-          && List.mem "Schriften/OFL.txt" (List.map (fun (h : Zip.header) -> h.name) dhs)
+          && List.for_all
+               (fun (h : Lfm_base.Zip.header) -> Lfm_base.Zip.contents h |> Result.is_ok)
+               hs
+          && List.mem "Hier starten.pdf" (List.map (fun (h : Lfm_base.Zip.header) -> h.name) dhs)
+          && List.mem "Schriften/OFL.txt" (List.map (fun (h : Lfm_base.Zip.header) -> h.name) dhs)
       | _ -> false)
   | _ -> false
 
@@ -185,7 +186,7 @@ let%test
             ~images:[] ~docs by_lang (downloads ())))
   in
   let p = page ~name:"Club Kit" ~seller:"Fox & Co" ~docs:linked_docs in
-  let pos sub = Option.value (Text.find p sub) ~default:max_int in
+  let pos sub = Option.value (Lfm_base.Text.find p sub) ~default:max_int in
   pos "Make my Google Docs copy: Protokoll" < pos "Make my Google Docs copy: Invoice"
   && pos "Make my Google Docs copy: Invoice" < pos "kit-de-a4.zip"
   && (not (has p "copy: Minutes"))

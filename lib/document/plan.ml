@@ -1,5 +1,3 @@
-open Lfm_base
-
 type planned = Lfm_office.Plan.planned = {
   key : string;
   job : string;
@@ -80,7 +78,7 @@ let%test "a Languages column limits a document to some languages; empty means al
            "| vat-invoice | Bill a client with German VAT shown | de |\n\
             | reply | Answer the first enquiry | |"
          ()
-      |> Text.replace_all ~sub:"| Document | Job |\n| --- | --- |"
+      |> Lfm_base.Text.replace_all ~sub:"| Document | Job |\n| --- | --- |"
            ~by:"| Document | Job | Languages |\n| --- | --- | --- |")
   in
   problems = []

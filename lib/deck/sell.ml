@@ -1,4 +1,3 @@
-open Lfm_base
 module D = Lfm_deliver
 
 type download = { name : string; lang : string; bytes : string; decks : int }
@@ -128,7 +127,7 @@ let%fixture fonts () =
        ~rules:{ Lfm_office.Fonts.fonts = Deck_rules.fonts; faces = Deck_rules.faces }
        ~dir ~shown:dir)
 
-let%fixture has s sub = Text.contains s sub
+let%fixture has s sub = Lfm_base.Text.contains s sub
 let%fixture pdf bytes = { Prints.bytes; pages = 1; width = 960.; height = 540.; scale = 1. }
 
 let%fixture printed ?(quiz = true) () =
@@ -168,9 +167,9 @@ let%test "a language's ZIP holds exactly its files, sorted, the same bytes twice
   | Ok a, Ok b, Ok de -> (
       a = b
       &&
-      match (Zip.read a, Zip.read de) with
+      match (Lfm_base.Zip.read a, Lfm_base.Zip.read de) with
       | Ok hs, Ok dhs ->
-          List.map (fun (h : Zip.header) -> h.name) hs
+          List.map (fun (h : Lfm_base.Zip.header) -> h.name) hs
           = [
               "Fire Safety.pptx";
               "Fonts/Lora-Bold.ttf";
@@ -186,14 +185,16 @@ let%test "a language's ZIP holds exactly its files, sorted, the same bytes twice
               "Start here.pdf";
             ]
           && List.for_all
-               (fun (h : Zip.header) ->
+               (fun (h : Lfm_base.Zip.header) ->
                  h.made = 20 && h.needed = 20 && h.meth = if h.name = "Fonts/OFL.txt" then 8 else 0)
                hs
-          && List.for_all (fun (h : Zip.header) -> Zip.contents h |> Result.is_ok) hs
-          && List.mem "Hier starten.pdf" (List.map (fun (h : Zip.header) -> h.name) dhs)
+          && List.for_all
+               (fun (h : Lfm_base.Zip.header) -> Lfm_base.Zip.contents h |> Result.is_ok)
+               hs
+          && List.mem "Hier starten.pdf" (List.map (fun (h : Lfm_base.Zip.header) -> h.name) dhs)
           && List.mem "PDF/Fire Safety - Unterweisungsnachweis (A4).pdf"
-               (List.map (fun (h : Zip.header) -> h.name) dhs)
-          && List.mem "Schriften/OFL.txt" (List.map (fun (h : Zip.header) -> h.name) dhs)
+               (List.map (fun (h : Lfm_base.Zip.header) -> h.name) dhs)
+          && List.mem "Schriften/OFL.txt" (List.map (fun (h : Lfm_base.Zip.header) -> h.name) dhs)
       | _ -> false)
   | _ -> false
 
@@ -233,7 +234,7 @@ let%test "the download page: copy links first, languages sorted, then a ZIP per 
             ~images:[] ~slides (by_lang ()) downloads))
   in
   let p = page ~name:"Kit" ~seller:"Fox & Co" ~slides:linked_slides in
-  let pos sub = Option.value (Text.find p sub) ~default:max_int in
+  let pos sub = Option.value (Lfm_base.Text.find p sub) ~default:max_int in
   pos "Make my Google Slides copy: \xc3\x9cbung" < pos "Make my Google Slides copy: Fire Safety"
   && pos "Make my Google Slides copy: Fire Safety" < pos "kit-de.zip"
   && (not (has p "copy: Drill"))

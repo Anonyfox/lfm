@@ -1,5 +1,3 @@
-open Lfm_base
-
 type planned = Lfm_office.Plan.planned = {
   key : string;
   job : string;
@@ -82,9 +80,9 @@ let%test "bad keys, doubles and jobs without words are found at their rows, with
 let%test "a Buyer without Not for and a Decks section without its table are reported" =
   let _, problems =
     read
-      (Text.replace_all ~sub:"- Not for: companies with a safety officer.\n" ~by:""
+      (Lfm_base.Text.replace_all ~sub:"- Not for: companies with a safety officer.\n" ~by:""
          (concept ~decks:"" ())
-      |> Text.replace_all ~sub:"| Deck | Job |\n| --- | --- |\n" ~by:"Some decks.\n")
+      |> Lfm_base.Text.replace_all ~sub:"| Deck | Job |\n| --- | --- |\n" ~by:"Some decks.\n")
   in
   List.map (fun (_, m, _) -> m) problems
   = [ "Buyer has no \"Not for:\" line."; "Decks needs a table with the columns Deck | Job." ]
@@ -97,7 +95,7 @@ let%test "a Languages column limits a deck to some languages; empty means all" =
            "| unterweisung | Brief German staff by DGUV rules | de |\n\
             | quiz | Run the quiz night | |"
          ()
-      |> Text.replace_all ~sub:"| Deck | Job |\n| --- | --- |"
+      |> Lfm_base.Text.replace_all ~sub:"| Deck | Job |\n| --- | --- |"
            ~by:"| Deck | Job | Languages |\n| --- | --- | --- |")
   in
   problems = []

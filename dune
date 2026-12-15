@@ -54,7 +54,9 @@
    (:standard \ -g))
   (ocamlopt_flags
    (:standard \ -g)))
- ; Release: inline tests are stripped to nothing; flambda -O3 where the switch has flambda.
+ ; Release: inline tests are stripped to nothing; flambda -O3 where the switch has flambda. Every
+ ; warning is an error here too: with the tests stripped, a value only tests use is unused, so this
+ ; build also proves nothing test-only runs when the binary starts.
  (release
   (env-vars
    (LFM_DROP_TESTS true)
@@ -73,5 +75,7 @@
    (CURSOR_TRACE_ID "")
    (VIBE_SESSION_ID "")
    (MISTRAL_VIBE ""))
+  (flags
+   (:standard -w +a-4-40-41-42-44-45-70 -warn-error +a))
   (ocamlopt_flags
    (:standard -O3))))

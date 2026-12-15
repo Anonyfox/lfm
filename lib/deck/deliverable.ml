@@ -1,6 +1,5 @@
 open Lfm_base
 module R = Deck_rules
-module C = Lfm_site.Config
 module M = Lfm_lang.Markdown
 module SL = Lfm_deliver.Shop_listing
 module T = Lfm_office.Theme
@@ -643,7 +642,7 @@ let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) ?(edit = fun _ 
               Fs.write_atomic p (edit rel s)
           | None -> ())
         (Fs.files_under src);
-      let config = Result.to_option (C.parse ~file:"lfm.json" config) in
+      let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
       make_fresh
         {
           (Lfm_deliver.Context.input (Lfm_deliver.Context.v root) "deck") with

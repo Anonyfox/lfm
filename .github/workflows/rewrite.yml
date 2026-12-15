@@ -86,12 +86,9 @@ jobs:
         run: opam exec -- dune build
       - name: Test
         run: opam exec -- dune test
-      # Tests stripped under the dev profile's warnings: a value only tests use (a fixture outside
-      # let%fixture) is unused there, so nothing test-only runs when the binary starts.
-      - name: Stripped build
-        run: LFM_DROP_TESTS=true opam exec -- dune build --build-dir "$PWD/_build-drop"
       # The binary users get (tests stripped, -O3), in a build folder of its own; the budgets measure
-      # that binary, not the development one.
+      # that binary, not the development one. Every warning is an error there too, so a value only
+      # tests use (a fixture outside let%fixture) fails this build.
       - name: Release build
         run: opam exec -- dune build --profile release --build-dir "$PWD/_build-release" bin/main.exe
       - name: Budgets

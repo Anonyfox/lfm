@@ -4101,15 +4101,15 @@ end
 
 (* ── Tests (Go lfm's markup tests, ported) ── *)
 
-let docs = [ "title"; "columns"; "form"; "signature"; "center" ]
-let parse_doc ?(lang = "en") src = parse ~lang ~directives:docs (lines src)
+let%fixture docs () = [ "title"; "columns"; "form"; "signature"; "center" ]
+let%fixture parse_doc ?(lang = "en") src = parse ~lang ~directives:(docs ()) (lines src)
 
-let clean ?lang src =
+let%fixture clean ?lang src =
   match parse_doc ?lang src with
   | bl, [] -> bl
   | _, p :: _ -> failwith (Printf.sprintf "line %d: %s" p.line p.message)
 
-let kind_name b =
+let%fixture kind_name b =
   match b.kind with
   | Para _ -> "p"
   | Heading _ -> "h"
@@ -4125,14 +4125,14 @@ let kind_name b =
   | Form _ -> "form"
   | Signature _ -> "signature"
 
-let kinds = List.map kind_name
+let%fixture kinds bl = List.map kind_name bl
 
-let has (ps : problem list) text =
+let%fixture has (ps : problem list) text =
   List.exists (fun (p : problem) -> Text.contains p.message text) ps
 
-let lines_of (ps : problem list) = List.map (fun (p : problem) -> p.line) ps
+let%fixture lines_of (ps : problem list) = List.map (fun (p : problem) -> p.line) ps
 
-let text_of b =
+let%fixture text_of b =
   match b.kind with Para i | Heading (_, i) | Title i | Subtitle i -> plain i | _ -> ""
 
 let%test "front matter without a leading rule is body" =
@@ -4183,7 +4183,7 @@ let%test "CRLF input reads like LF" =
   lf = crlf && kinds lf = [ "h"; "p"; "list"; "p" ]
 
 let%test "blocks carry their file lines" =
-  match parse ~first_line:11 ~lang:"en" ~directives:docs [| ""; "# Heading"; ""; "Text" |] with
+  match parse ~first_line:11 ~lang:"en" ~directives:(docs ()) [| ""; "# Heading"; ""; "Text" |] with
   | [ a; b ], [] -> a.line = 12 && b.line = 14
   | _ -> false
 
@@ -4469,7 +4469,7 @@ let%test "quotes, dashes and ellipses follow the language" =
       ("", "“Hi” ‘you’ it’s – … —");
     ]
 
-let cells rows =
+let%fixture cells rows =
   let rows = List.map (fun r -> List.map (fun c -> [ run c ]) (String.split_on_char '|' r)) rows in
   { align = List.map (fun _ -> None) (match rows with r :: _ -> r | [] -> []); head = []; rows }
 
@@ -4517,7 +4517,7 @@ let%test "plain joins runs with line breaks" =
   plain [ run "a"; { (run "b") with bold = true }; line_break; run "c" ] = "ab\nc"
 
 (* Author input, stitched from the pieces Markdown and the directives are made of. *)
-let fuzz_pieces =
+let%fixture fuzz_pieces () =
   [|
     "# H";
     "#### Deep";
@@ -4575,25 +4575,27 @@ let fuzz_pieces =
     "  > q";
   |]
 
-let fuzz_gen =
+let%fixture fuzz_gen () =
   let open Fennec_hunt_prop.Gen in
   map (String.concat "\n")
     (list_size (int_range 0 30)
        (oneof
           [
-            map (fun i -> fuzz_pieces.(i)) (int_range 0 (Array.length fuzz_pieces - 1));
+            (let pieces = fuzz_pieces () in
+             map (fun i -> pieces.(i)) (int_range 0 (Array.length pieces - 1)));
             string_size (int_range 0 12);
           ]))
 
 let%prop
     "parsing never raises; blocks and problems point inside the file; columns have a width each \
      [budget 400ms: 400 documents]" =
-  Fennec_hunt_prop.forall ~count:400 ~print:String.escaped fuzz_gen (fun src ->
+  Fennec_hunt_prop.forall ~count:400 ~print:String.escaped (fuzz_gen ()) (fun src ->
       let ls = lines src in
       let n = Array.length ls in
       let settings, start, p1 = front_matter ls in
       let bl, p2 =
-        parse ~first_line:(start + 1) ~lang:"de" ~directives:docs (Array.sub ls start (n - start))
+        parse ~first_line:(start + 1) ~lang:"de" ~directives:(docs ())
+          (Array.sub ls start (n - start))
       in
       let inside l = l >= 1 && l <= n in
       let rec ok (b : block) =
@@ -4613,7 +4615,7 @@ let%prop
 
 (* ── Slides dialect tests ── *)
 
-let deck src = slides ~lang:"en" (lines src)
+let%fixture deck src = slides ~lang:"en" (lines src)
 
 let%test "a --- splits slides even under a paragraph; each slide's line is its first block's" =
   match deck "# One\nIntro line\n---\n# Two\n\n---\n# Three" with
@@ -4672,7 +4674,7 @@ let%test "front matter comes off before the cut; problems carry file lines" =
 let%prop
     "cutting slides never raises; every slide, block and problem points inside the file [budget \
      400ms: 400 decks]" =
-  Fennec_hunt_prop.forall ~count:400 ~print:String.escaped fuzz_gen (fun src ->
+  Fennec_hunt_prop.forall ~count:400 ~print:String.escaped (fuzz_gen ()) (fun src ->
       let src = Text.replace_all src ~sub:"::: center" ~by:"::: notes" in
       let ls = lines src in
       let n = Array.length ls in
@@ -4697,7 +4699,7 @@ let%prop
 
 (* ── Book profile tests ── *)
 
-let book ?(lang = "en") src = Book.render ~lang src
+let%fixture book ?(lang = "en") src = Book.render ~lang src
 
 let%test "book typography by language: quotes, dashes, ellipses, apostrophes" =
   let body lang s = (book ~lang ("# T\n\n" ^ s)).body in
@@ -4794,7 +4796,7 @@ let%fixture well_formed x =
   in
   go 0 []
 
-let book_pieces =
+let%fixture book_pieces () =
   [|
     "# ";
     "## ";
@@ -4851,7 +4853,8 @@ let%prop
       (list_size (int_range 0 60)
          (oneof
             [
-              map (fun i -> book_pieces.(i)) (int_range 0 (Array.length book_pieces - 1));
+              (let pieces = book_pieces () in
+               map (fun i -> pieces.(i)) (int_range 0 (Array.length pieces - 1)));
               string_size (int_range 0 8);
             ]))
   in
@@ -4873,7 +4876,7 @@ let%prop
 
 (* ── Paper profile tests ── *)
 
-let paper = Paper.read ~lang:"en"
+let%fixture paper src = Paper.read ~lang:"en" src
 
 let%fixture paper_sample =
   {|---
@@ -5057,7 +5060,7 @@ let%test "the office, slides and book profiles read a paper's syntax as before" 
     | _ -> false)
   && (book ("# T\n\n" ^ src)).body = "<p>Text [@a] and $x$ {#eq:x}</p>\n<p>$$ y $$</p>\n"
 
-let paper_pieces =
+let%fixture paper_pieces () =
   [|
     "---\n";
     "title: T\n";
@@ -5130,7 +5133,8 @@ let%prop
       (list_size (int_range 0 60)
          (oneof
             [
-              map (fun i -> paper_pieces.(i)) (int_range 0 (Array.length paper_pieces - 1));
+              (let pieces = paper_pieces () in
+               map (fun i -> pieces.(i)) (int_range 0 (Array.length pieces - 1)));
               string_size (int_range 0 8);
             ]))
   in

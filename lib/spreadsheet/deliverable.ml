@@ -1,7 +1,6 @@
 open Lfm_base
 module W = Workbook
 module R = Spreadsheet_rules
-module C = Lfm_site.Config
 
 type input = Lfm_deliver.Context.input
 
@@ -612,7 +611,7 @@ let%fixture run ?verify ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0", "sheets": 
           | None -> ())
         ([ file; Plan.file ] @ listings);
       List.iter (fun (f, text) -> Fs.write_atomic (Filename.concat dir f) text) extra;
-      let config = Result.to_option (C.parse ~file:"lfm.json" config) in
+      let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
       make_fresh ?verify
         {
           (Lfm_deliver.Context.input (Lfm_deliver.Context.v root) "spreadsheet") with
