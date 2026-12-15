@@ -1,3 +1,4 @@
+open Lfm_office.Ooxml
 module M = Lfm_lang.Markdown
 module T = Lfm_office.Theme
 module S = Lfm_office.Sfnt
@@ -10,28 +11,6 @@ let half_pt pt = Float.to_int (Float.round (pt *. 2.))
 let eighths pt = max 2 (Float.to_int (Float.round (pt *. 8.)))
 let emu mm = Float.to_int (Float.round (mm *. 36000.))
 let mm_of_twips tw = float_of_int tw *. 25.4 /. 1440.
-
-(* Text and attribute values: the five specials escaped, characters XML 1.0 cannot hold dropped. *)
-let add_esc b s =
-  String.iter
-    (fun c ->
-      match c with
-      | '&' -> Buffer.add_string b "&amp;"
-      | '<' -> Buffer.add_string b "&lt;"
-      | '>' -> Buffer.add_string b "&gt;"
-      | '"' -> Buffer.add_string b "&#34;"
-      | '\'' -> Buffer.add_string b "&#39;"
-      | '\t' | '\n' | '\r' -> Buffer.add_char b c
-      | c when Char.code c < 0x20 -> ()
-      | c -> Buffer.add_char b c)
-    s
-
-let esc s =
-  let b = Buffer.create (String.length s + 8) in
-  add_esc b s;
-  Buffer.contents b
-
-let decl = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
 
 let ns_w =
   {|xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"|}
