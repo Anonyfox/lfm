@@ -1670,10 +1670,16 @@ impl BaseDocument {
                 let mut global_font_ctx = self.font_ctx.lock().unwrap();
                 static REGISTERED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<u64>>> =
                     std::sync::LazyLock::new(Default::default);
-                if REGISTERED.lock().unwrap().insert(key) {
-                    global_font_ctx
-                        .collection
-                        .register_fonts(font.clone(), Some(info_override));
+                // lfm: noted and registered as one step, under the set's lock: a document on
+                // another thread that finds the face noted must find it in the collection too, or
+                // it lays its text out in the fallback while the first is still registering it.
+                {
+                    let mut registered = REGISTERED.lock().unwrap();
+                    if registered.insert(key) {
+                        global_font_ctx
+                            .collection
+                            .register_fonts(font.clone(), Some(info_override));
+                    }
                 }
 
                 #[cfg(feature = "parallel-construct")]
