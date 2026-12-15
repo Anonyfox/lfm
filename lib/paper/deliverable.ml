@@ -564,28 +564,17 @@ let product ?par ?(id = "paper") ctx =
 (* ── Tests ── *)
 
 let%fixture run ?(config = {|{"path": "p4k8qz2vbx7kw9rn3hcd", "version": "1.0"}|})
-    ?(seller = Some "Riverside Systems Lab") ?(edit = fun _ s -> s) () =
-  Lfm_testkit.with_temp_dir "paper" (fun root ->
-      let dir = Filename.concat root folder in
-      let src = "testdata/example" in
-      List.iter
-        (fun rel ->
-          match Fs.read (Filename.concat src rel) with
-          | Some s ->
-              let p = Filename.concat dir rel in
-              Fs.mkdir_p (Filename.dirname p);
-              Fs.write_atomic p (edit rel s)
-          | None -> ())
-        (Fs.files_under src);
-      let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
-      make_fresh
-        {
-          (Lfm_deliver.Context.input (Lfm_deliver.Context.v root) "paper") with
-          dir;
-          config;
-          config_file = "lfm.json";
-          seller;
-        })
+    ?(seller = Some "Riverside Systems Lab") () =
+  let dir = "testdata/example" in
+  let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
+  make_fresh
+    {
+      (Lfm_deliver.Context.input (Lfm_deliver.Context.v dir) "paper") with
+      dir;
+      config;
+      config_file = "lfm.json";
+      seller;
+    }
 
 let%fixture show (t : t) =
   List.map

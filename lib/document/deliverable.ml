@@ -454,35 +454,36 @@ let product ?par ?(id = "document") ctx =
 
 (* ── Tests ── *)
 
-let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) ?(edit = fun _ s -> s)
-    ?(extra = []) ?(seller = Some "Riverside Allotment Society") set =
-  Lfm_testkit.with_temp_dir "document" (fun root ->
+let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) ?edit ?(extra = [])
+    ?(seller = Some "Riverside Allotment Society") set =
+  let src = "testdata/" ^ set in
+  let build dir =
+    let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
+    make_fresh
+      {
+        (Lfm_deliver.Context.input (Lfm_deliver.Context.v dir) "document") with
+        dir;
+        config;
+        config_file = "lfm.json";
+        seller;
+      }
+  in
+  match (edit, extra) with
+  | None, [] -> build src
+  | _ ->
+      Lfm_testkit.with_temp_dir "document" @@ fun root ->
       let dir = Filename.concat root folder in
-      let src = "testdata/" ^ set in
+      let write rel text =
+        let p = Filename.concat dir rel in
+        Fs.write_atomic p text
+      in
       List.iter
         (fun rel ->
-          match Fs.read (Filename.concat src rel) with
-          | Some s ->
-              let p = Filename.concat dir rel in
-              Fs.mkdir_p (Filename.dirname p);
-              Fs.write_atomic p (edit rel s)
-          | None -> ())
+          let text = Fs.read_exn (Filename.concat src rel) in
+          write rel (match edit with Some f -> f rel text | None -> text))
         (Fs.files_under src);
-      List.iter
-        (fun (rel, text) ->
-          let p = Filename.concat dir rel in
-          Fs.mkdir_p (Filename.dirname p);
-          Fs.write_atomic p text)
-        extra;
-      let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
-      make_fresh
-        {
-          (Lfm_deliver.Context.input (Lfm_deliver.Context.v root) "document") with
-          dir;
-          config;
-          config_file = "lfm.json";
-          seller;
-        })
+      List.iter (fun (rel, text) -> write rel text) extra;
+      build dir
 
 let%fixture show (t : t) =
   List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule ^ ": " ^ d.message) t.findings
