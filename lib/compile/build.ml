@@ -1677,7 +1677,6 @@ let%test
       {|"offers":{"p":{"price":{"amountMinor":900,"currency":"EUR"}}},"deliverables":{"paper":{"sell":"free","path":"deflate-paper","offer":"p"}}|}
       ""
   in
-  List.iter prerr_endline (rules r);
   (not
      (List.exists
         (fun x -> List.mem x [ "links.unknown"; "links.orphan"; "deliver.leak"; "deliver.path" ])
@@ -1707,7 +1706,6 @@ let%test
       {|"deliverables":{"paper":{"sell":"bundle"},"paper-sample":{"sell":"bundle"},"bundle-both":{"name":"Both","path":"b7m2x9q4w8e3r6t5y1u0","units":["paper-sample","paper"]}}|}
       ""
   in
-  List.iter prerr_endline (rules r);
   List.mem "p4k8qz2vbx7kw9rn3hcd/index.html" (paths r)
   && List.mem "deflate-sample/index.html" (paths r)
   && (not
@@ -1743,7 +1741,6 @@ let%test
       {|"deliverables":{"paper":{"sell":"bundle"},"spreadsheet":{"path":"s7m2x9q4w8e3r6t5y1u0"},"bundle":{"name":"Deflate Kit","path":"b7m2x9q4w8e3r6t5y1u0"}}|}
       {|<a href="/b7m2x9q4w8e3r6t5y1u0/">kit</a>|}
   in
-  List.iter prerr_endline (rules r);
   (not
      (List.exists (fun x -> String.starts_with ~prefix:"bundle." x || x = "deliver.path") (rules r)))
   && List.mem "b7m2x9q4w8e3r6t5y1u0/how-much-do-the-higher-deflate-levels-buy.pdf" (paths r)
