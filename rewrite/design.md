@@ -2148,7 +2148,8 @@ there compiles cold, as always.
 
 When an agent ends its turn, the Stop hook blocks once if the session owns an error: one its changes
 caused (above), or one on a page whose own files (`page.html`, `page.css`, `page.js`, its `lfm.json`,
-its concept) it edited this session, older errors included: a page an agent worked on is left clean.
+its concept) it edited this session that no other live session owns, older errors included: a page an
+agent worked on is left clean, and another agent's work on it never blocks it (section 9, edge cases).
 Errors elsewhere, older ones on pages it reached only through a shared component included, never block;
 they are named once, in one line, the first time the session's changes reach them. Without errors it
 blocks once while a page it worked on is short of built (research, design or implementation), naming
@@ -2270,7 +2271,9 @@ costs every page's verification, on all cores.
   whole runs.
 
 **Proven, not assumed.** A property test applies random sequences of edits to the fixture sites (a
-page, a component, config, data, an image, a page added, renamed and removed) and, after every step,
+page, a component, config, data, an image, a page added, renamed and removed, a file created where one
+was looked for, a file rewritten during a run, a page cancelled mid-run, the date turned, edits by two
+sessions with overlapping windows and by none) and, after every step,
 requires lfm dev's verdict to be byte identical to a cold `lfm compile` of the same tree, the
 attribution of each finding to match the edits that caused it, and the frames to be those of the cold
 pages. It runs in CI on Linux and macOS, on one domain and on all; the 135-page anonyfox.com copy runs it
@@ -2320,7 +2323,8 @@ before verify, not the page.
 ### Frames: drawn when a page changes
 
 - After each run, lfm dev draws the frames (phone, tablet, desktop) of every page whose output changed,
-  after the waiting sessions and the browsers are answered (a full raster costs 8–48 ms per viewport,
+  its newest version with errors included (the browser preview keeps the last good one), at low
+  priority after the waiting sessions and the browsers are answered (a full raster costs 8–48 ms per viewport,
   6.5 tier 2). Other pages' frames stay as they were.
 - Each frame is written to `.lfm/frames/<page>/<viewport>.png`, overwritten by the next drawing of that
   page, and the folder is deleted when lfm dev ends. Agents open images through their file tools; a URL
@@ -2371,6 +2375,96 @@ on a site whose lfm dev a hook started attaches to it and shows the same log.
 - On exit it removes `.lfm/dev.sock`, `.lfm/frames/` and its record, and releases `.lfm/lock`; nothing
   stays beyond the four things C3 names. A socket left by a crash is detected (no answer) and replaced.
 - `lfm check http://127.0.0.1:8080/pricing/ --origin https://example.com` works against it.
+
+### Edge cases, decided before building (2026-12-15)
+
+Six rules settle most of them:
+
+1. **Liveness comes from the kernel.** Whether lfm dev runs is whether it holds the site's lock
+   (`flock` on `.lfm/lock`, released by the kernel when the process dies) and whether `.lfm/dev.sock`
+   answers. No pid files; a crashed lfm dev leaves nothing that has to be cleaned up by hand.
+2. **Everything a result was computed from is recorded.** Files read, files looked up and absent,
+   folders listed (their names), and one ambient key for what is not a file: the date, the lfm build id,
+   the `LFM_*` environment and compile options that change results.
+3. **lfm dev is the cold compile, remembered.** It never trusts what it cannot prove: a missed or
+   overflowing watcher, another lfm build, a new ambient key all lead to checking again, never to
+   reusing.
+4. **A finding belongs to who caused it, else to the page's owner.** It goes to the sessions whose
+   changes it depends on. If no live session caused it, to the sessions that edited that page's own
+   files. Never to a session because of another live session's work.
+5. **A finding's identity has no line number:** rule, page, and the element or excerpt it names. A
+   finding that moves because lines were inserted above it stays the same finding with the same owners.
+6. **Detached, clean, quiet.** lfm dev runs in its own session with no inherited pipes and an explicit
+   environment, uses no CPU when idle (event-driven, no polling, no timers), and runs work nobody waits
+   for at low priority.
+
+**The process**
+
+| Case | Resolution |
+| --- | --- |
+| Two hooks start lfm dev at once | The starter takes the lock without waiting; the other waits a bounded time for the socket, then connects. |
+| lfm dev crashes mid-run | Rule 1 finds it gone; the next hook starts a new one. The attribution of changes to sessions is appended to a small ledger in the state directory, so the new process still knows who changed what. |
+| A hook-started lfm dev inherits the harness's pipes or process group | It starts in its own session (`setsid`), stdin from `/dev/null`, its output closed. Otherwise a harness waits for the hook's pipes forever, or kills lfm dev with the session. |
+| The harness's environment leaks into lfm dev (`CLAUDECODE`, sandbox variables, working folder) | lfm dev starts with an explicit environment (PATH, HOME, locale, the `LFM_*` the user set) and the site root as its folder. Who asks travels in each request, never in the environment. |
+| A sandboxed harness (Codex) starts lfm dev, and another harness's hooks ask it | lfm dev keeps that sandbox, so the compile needs no network and writes nothing outside the site: all lfm dev keeps lives in `.lfm/`. Anything that needs the network (`lfm paper cite`) is a command, never part of a compile. |
+| The socket's path exceeds the limit (104 bytes on macOS) | Bound and reached relative to `.lfm/`, never by the absolute path. |
+| An agent thinks longer than the idle limit | lfm dev stays while a harness session that touched the site is open (its session start and end events where the harness has them), at most about two hours without a request. |
+| lfm is rebuilt or upgraded while lfm dev runs | Every request carries the build id. A hook-started lfm dev of another build finishes its run and is replaced. |
+| Two lfm builds on one site (a worktree build and the installed one) | A terminal-started lfm dev is never replaced by a hook. A hook of another build compiles in its own process and says so once, so two builds never replace each other in turns. |
+| The laptop sleeps, or the watcher overflows | On an overflow or a rescan signal lfm dev states every recorded file again (milliseconds, `Fs.list`) instead of trusting events. |
+| The site's folder is moved or deleted | The watcher sees the root go; lfm dev ends. |
+| Many sites, each with an lfm dev | Idle exit; `lfm agent status` shows each one's resident memory. |
+
+**Who changed what**
+
+| Case | Resolution |
+| --- | --- |
+| A background process keeps writing after its tool call ended (`npm run watch`, a script) | The change has no window, so no cause; rule 4 gives its findings to the sessions that edited that page. |
+| One session runs tool calls in parallel, or its subagents do | Overlapping windows of one owner; subagents carry the harness's session id. |
+| A tool call runs for minutes and overlaps other agents' calls | Every overlapping session is told of changes in the overlap; files another session's edit tools named stay that session's only. |
+| No pre-tool event, or hooks attached mid-session | The fallback of section 8: changes go to the sessions whose shell tools ended after them. |
+| An agent runs `git checkout` or a formatter over the site | Its call caused every change, so it owns the findings; the answer stays the first error and a count. |
+| A person and an agent change files feeding one page in one run | The agent hears it too: one session too many, never one too few. |
+| Another agent fixes my error | The finding disappears; my next answer says fixed. |
+| An agent runs `lfm compile` itself | Its post-tool hook stays silent about that verdict: the session's cursor moved when the command printed it. |
+| A harness gives no session id | One anonymous session per harness and working folder. |
+
+**Incremental correctness**
+
+| Case | Resolution |
+| --- | --- |
+| A file that was looked for and absent is created (`page.js`) | Rule 2: absent lookups and folder listings are recorded. |
+| Inputs that are not files | Rule 2's ambient key. When the date turns, lfm dev rechecks date-bound results at once, at low priority, not at the next edit. |
+| Reads outside the page's folder (`lfm-root.json`, `_shared`, fonts) | Recorded and watched like any file. |
+| Data across pages (navigation from children's titles, download pages, bundles of other pages' units) | Templates and deliverables read the site model through the same recording layer, at the grain of a page's config file: sometimes more than needed, never less. |
+| A file still being written when a stage reads it | As git treats racy files: a result is kept only when every file it read is older than the run's start; otherwise it is computed again next time. |
+| Timestamps too coarse to tell two edits apart (FAT, same size within a second) | A file whose stamp is too recent to trust is hashed. |
+| Editor temp files (`.swp`, `~`, `.#lock`) | Ignored by name, as dot-folders are. |
+| A process writing constantly cancels the same page again and again | Only recorded files cancel work. A page cancelled twice in a run finishes with what it read and is checked again after; the answer says files are still changing. |
+| A branch switch changes a thousand files | A whole run, scheduled the same way; no special path, and the bookkeeping never makes it slower than a cold compile. |
+| A run is interrupted | Only finished results are kept. |
+| An engine answers differently for the same input (the font race fixed on 2026-12-15) | The equivalence test catches it; lfm dev relies on determinism and never works around its absence. |
+
+**Preview, frames and the gate**
+
+| Case | Resolution |
+| --- | --- |
+| A page with errors keeps its old version, which names an old shared asset | lfm dev serves every asset any served page version names, and drops one when none does. |
+| Frames of a page with errors | Frames show the newest version, errors included: the agent must see what is broken. The browser preview keeps the last good version. |
+| An agent reads a frame while it is rewritten | Each frame is written to a temporary name and renamed. |
+| Another live session put an error on a page I edited | It never blocks me (rule 4): I am blocked by errors I caused, and by older ones no live session owns. |
+| A session ends or crashes owning errors | They are owned by nobody; the next session to edit the page inherits them as older errors. |
+| I end my turn while the run with my change still runs | The Stop hook waits for that run, within the harness's limit. |
+| `lfm compile` with options while lfm dev runs | Options that only show the verdict (`--json`, `--strict-warnings`) are applied by the command to lfm dev's verdict. Options that change what is computed join the ambient key; lfm dev runs that variant once and keeps it. |
+
+**Security and CPU**
+
+| Case | Resolution |
+| --- | --- |
+| Another local user connects to the socket | Mode 0600, and lfm dev checks the peer's user id (`getpeereid`, `SO_PEERCRED`). |
+| A local process poses as a session | It runs as the same user and gains nothing it did not have. |
+| lfm dev competes with the person's own work for CPU | Pages a session waits for run at normal priority; frames, pages nobody waits for and the date's recheck run at low priority (QoS utility on macOS, `nice` on Linux). |
+| CPU when idle | None: a bench test holds lfm dev idle for 10 s and requires about 0 % CPU. |
 
 ## 10. Code structure and OCaml — Decided (2026-12-06)
 
