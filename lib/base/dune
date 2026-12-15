@@ -1,7 +1,7 @@
 (library
  (name lfm_base)
  ; Unreferenced after the release strip, so the linker drops it (no -linkall).
- (libraries unix fennec_hunt_prop lfm_testkit)
+ (libraries unix threads fennec_hunt_prop lfm_testkit)
  (foreign_stubs
   (language c)
   (flags

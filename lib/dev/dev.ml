@@ -17,6 +17,7 @@ type t = {
   served : Preview.t;
   sessions : Sessions.t;
   frames : Frames_view.t;
+  reclaim : unit -> unit;
   mutable links : string list * string list * string list;
   browsers : string list Atomic.t;
   mutable listeners : (string * string Eio.Stream.t) list;
@@ -181,13 +182,15 @@ let session ~par ~root ~url ~log ~control ~open_ ~sw ~clock ~slots ~socket ~skip
           in
           let c, changed =
             Prof.stage "preview" (fun () ->
-                Preview.update t.served ~output:t.output ~pages ~broken input)
+                Preview.update t.served ~first ~output:t.output ~pages ~broken input)
           in
           Sessions.frames sessions writes (List.map (fun (f : B.frame) -> f.path) changed);
           Frames_view.submit t.frames t.served input changed;
           c
     in
+    Frames_view.resume t.frames;
     broadcast t change;
+    t.reclaim ();
     let line =
       if first then Terminal.header ~products:(List.length products) url v
       else Terminal.line ~browsers:(Atomic.get t.browsers) ~root ~writes change v
@@ -247,8 +250,10 @@ let run ~par ~port ~open_ ~log root =
           let compiling = ref true in
           let send = ref ignore in
           let frames = Frames_view.start ~sw ~compiling ~notify:(fun p -> !send p) in
+          let reclaim = Reclaim.start ~sw ~clock:(Eio.Stdenv.clock env) ~compiling frames in
           let t =
             {
+              reclaim;
               project;
               output = Lfm_compile.Build.output_dir project;
               port;
@@ -265,6 +270,7 @@ let run ~par ~port ~open_ ~log root =
           in
           (send :=
              fun p ->
+               if Frames_view.idle frames then reclaim ();
                broadcast ~frames:true t
                  { reload = [ "/_dev/frames/" ^ B.frame_dir p ^ "/" ]; css = [] });
           Eio.Fiber.fork_daemon ~sw (fun () ->

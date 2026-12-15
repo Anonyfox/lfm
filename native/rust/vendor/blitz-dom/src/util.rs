@@ -177,6 +177,18 @@ pub fn walk_tree(indent: usize, node: &Node) {
     }
 }
 
+// lfm: the embedder can measure the memory retained by a parse in its allocator.
+#[cfg(feature = "svg")]
+type Parsed = Result<crate::node::SvgImageData, usvg::Error>;
+#[cfg(feature = "svg")]
+type SvgCache = fn(&[u8], &mut dyn FnMut() -> Parsed) -> Parsed;
+#[cfg(feature = "svg")]
+static SVG_CACHE: std::sync::OnceLock<SvgCache> = std::sync::OnceLock::new();
+#[cfg(feature = "svg")]
+pub fn set_svg_cache(cache: SvgCache) {
+    let _ = SVG_CACHE.set(cache);
+}
+
 /// Parse an SVG from its serialized `source`.
 ///
 /// Pass `images` (the document URL and image cache) for an inline `<svg>` or
@@ -200,25 +212,13 @@ pub(crate) fn parse_svg(
     // lfm: a source that loads no image parses to the same tree every time (its paint and colour are
     // serialised into it, the fonts are the process's), so it is parsed once per process: every
     // layout rebuild re-serialises an inline <svg>, and every document of a site repeats its icons.
-    // Kept up to 64 MB of sources, then started over.
-    type Parsed = std::collections::HashMap<Vec<u8>, crate::node::SvgImageData>;
-    static PARSED: std::sync::LazyLock<std::sync::Mutex<(Parsed, usize)>> = std::sync::LazyLock::new(Default::default);
     // Only `<image>` and `<feImage>` load anything; an SVG image (`images` is `None`) loads nothing.
     let names_image = |s: &[u8]| s.windows(6).any(|w| w == b"<image" || w == b":image") || s.windows(7).any(|w| w == b"feImage");
     let pure = images.is_none() || !names_image(source);
-    if pure {
-        if let Some(svg) = PARSED.lock().unwrap_or_else(|e| e.into_inner()).0.get(source) {
-            return Ok(svg.clone());
-        }
+    if pure && let Some(cache) = SVG_CACHE.get() {
+        return cache(source, &mut || parse_svg_uncached(source, images));
     }
-    let parsed = parse_svg_uncached(source, images)?;
-    if pure {
-        let mut memo = PARSED.lock().unwrap_or_else(|e| e.into_inner());
-        if memo.1 > 64 << 20 { *memo = Default::default(); }
-        memo.1 += source.len();
-        memo.0.insert(source.to_vec(), parsed.clone());
-    }
-    Ok(parsed)
+    parse_svg_uncached(source, images)
 }
 
 #[cfg(feature = "svg")]

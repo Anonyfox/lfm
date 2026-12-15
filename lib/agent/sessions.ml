@@ -219,9 +219,14 @@ let frames t changes paths =
           W.drawn change (S.elements fresh);
           List.iter
             (fun id ->
-              Option.iter (fun c -> c.frames <- S.union fresh c.frames) (Hashtbl.find_opt t.live id))
+              Option.iter
+                (fun c -> c.frames <- S.union (S.diff fresh c.announced) c.frames)
+                (Hashtbl.find_opt t.live id))
             (W.owners change))
-        (affected t graph changes)
+        (affected t graph changes);
+      (* An early answer covered only this run. The next edit of the same
+         page can produce a new drawing before the cursor is read again. *)
+      Hashtbl.iter (fun _ c -> c.announced <- S.empty) t.live
 
 let gate t id name =
   let c = cursor t id in
@@ -307,8 +312,7 @@ let answer t id ~name ~ms ~printed =
           ~warnings:(List.length known - errors)
           ~fresh ~fixed ~tick ~notes
     in
-    let frames = S.elements (S.diff c.frames c.announced) in
-    c.announced <- S.empty;
+    let frames = S.elements c.frames in
     c.frames <- S.empty;
     let unstable = c.unstable in
     c.unstable <- false;

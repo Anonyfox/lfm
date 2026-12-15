@@ -3,11 +3,7 @@
 //! is owned by this side until `lfm_rs_free` gives it back with the same length.
 use std::ffi::c_char;
 
-// Every Rust allocation goes through mimalloc: answers are allocated and freed on this side
-// (`lfm_rs_free`), so nothing crosses allocators.
-#[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
+mod memory;
 mod bib;
 mod critical;
 mod lantern;

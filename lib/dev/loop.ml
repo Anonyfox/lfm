@@ -193,7 +193,7 @@ let run ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling
           let name = S.place sessions r.files in
           let answer printed = S.answer sessions id ~name ~ms:v.Lfm_agent.Verdict.ms ~printed in
           match query with
-          | Hook -> R.Feedback (answer false)
+          | Hook -> R.Feedback (Prof.stage "feedback" (fun () -> answer false))
           | Gate -> R.Feedback (S.gate sessions id name)
           | Compile ->
               S.compiled sessions r.session;
@@ -242,7 +242,7 @@ let run ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling
         while true do
           Eio.Condition.loop_no_mutex work (fun () ->
               if !current = None || !pending <> [] || !last <> day () then Some () else None);
-          refresh ();
+          Prof.stage "live run" refresh;
           Eio.Fiber.yield ()
         done;
         `Stop_daemon

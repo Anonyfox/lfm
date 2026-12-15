@@ -76,7 +76,7 @@ type run = {
 type ('a, 'b) entry = { ambient : Digest.t; input : 'a; id : int; reads : read list; value : 'b }
 type ('a, 'b) t = ('a, 'b) entry Memo.t
 
-let current : run option Domain.DLS.key = Domain.DLS.new_key (fun () -> None)
+let current : run Thread_local.t = Thread_local.create ()
 let finishers = ref []
 
 let create () =
@@ -91,13 +91,10 @@ let forget scope =
   advance scope;
   advance scope
 
-let with_run run f =
-  let old = Domain.DLS.get current in
-  Domain.DLS.set current run;
-  Fun.protect ~finally:(fun () -> Domain.DLS.set current old) f
+let with_run run f = Thread_local.with_value current run f
 
 let worker () =
-  let run = Domain.DLS.get current and observer = Fs.observing () in
+  let run = Thread_local.get current and observer = Fs.observing () in
   fun f -> with_run run (fun () -> Fs.observing_with observer f)
 
 (* The executable's identity is fixed for the lifetime of this process, even if replaced on disk. *)
@@ -115,19 +112,19 @@ let ambient ~date ~options =
   Digest.string (Marshal.to_string (build_id, date, env, options, Sys.getcwd ()) [])
 
 let depend page files =
-  match Domain.DLS.get current with
+  match Thread_local.get current with
   | Some { trace = Some t; guard; _ } ->
       Mutex.protect guard (fun () -> t.edges <- (page, files) :: t.edges)
   | _ -> ()
 
 let relate d pages =
-  match Domain.DLS.get current with
+  match Thread_local.get current with
   | Some { trace = Some t; guard; _ } ->
       Mutex.protect guard (fun () -> Hashtbl.replace t.named d pages)
   | _ -> ()
 
 let early ds left =
-  match Domain.DLS.get current with
+  match Thread_local.get current with
   | Some { trace = Some t; _ } ->
       List.iter (fun (d : Diagnostic.t) -> if d.severity = Severity.Error then t.early d left) ds
   | _ -> ()
@@ -138,7 +135,7 @@ let track run page id reads =
       Mutex.protect run.guard (fun () -> Hashtbl.replace t.groups id (page, reads))
   | _ -> ()
 
-let active () = Option.is_some (Domain.DLS.get current)
+let active () = Option.is_some (Thread_local.get current)
 
 (* Some native engines open files themselves. For a self-contained deliverable its whole
    source folder is the unit of work, including any fonts or images the engine selects. *)
@@ -147,7 +144,7 @@ let sources dir =
   |> List.iter (fun rel -> ignore (Fs.stamp (Filename.concat dir rel)))
 
 let run ?trace ~scope ~ambient f =
-  match Domain.DLS.get current with
+  match Thread_local.get current with
   | Some r when r.scope = scope && r.ambient = ambient -> f ()
   | _ ->
       let r =
@@ -172,9 +169,9 @@ let run ?trace ~scope ~ambient f =
 let produced file stamp =
   Option.iter
     (fun run -> Mutex.protect run.guard (fun () -> Hashtbl.replace run.generated file stamp))
-    (Domain.DLS.get current)
+    (Thread_local.get current)
 
-let snapshot s = Option.iter (fun r -> r.snapshot <- Some s) (Domain.DLS.get current)
+let snapshot s = Option.iter (fun r -> r.snapshot <- Some s) (Thread_local.get current)
 let hash file = try Some (Digest.file file) with Sys_error _ -> None
 
 let valid run (file, event, digest, watched) =
@@ -203,7 +200,7 @@ let valid run (file, event, digest, watched) =
       | _ -> true)
 
 let find ?(equal = fun a b -> compare a b = 0) ?(valid_value = fun _ -> true) memo page input =
-  match Domain.DLS.get current with
+  match Thread_local.get current with
   | None -> None
   | Some run -> (
       let valid e =
@@ -225,7 +222,7 @@ let find ?(equal = fun a b -> compare a b = 0) ?(valid_value = fun _ -> true) me
             (Fs.observing_with None lookup))
 
 let compute ?(keep = fun _ -> true) memo page input make =
-  match Domain.DLS.get current with
+  match Thread_local.get current with
   | None -> make ()
   | Some run ->
       let reads = Atomic.make [] and stable = Atomic.make true in
@@ -393,3 +390,19 @@ let%test "a hit keeps its edges, a changed read drops the old edge, the previous
   && consumers k a = []
   && consumers k b = [ "page" ]
   && stamp k b = Some None
+
+let%test "the watcher's concurrent lookup cannot connect two pages on the same domain" =
+  Lfm_testkit.with_temp_dir "lfm-thread" @@ fun scope ->
+  let a = Filename.concat scope "a" and b = Filename.concat scope "b" in
+  let trace = trace ~early:(fun _ _ -> ()) and isolated = ref false in
+  let memo = create () in
+  run ~trace ~scope ~ambient:"a" (fun () ->
+      compute memo "page" () (fun () ->
+          let watcher () =
+            isolated := not (active ());
+            ignore (Fs.stamp b)
+          in
+          Thread.join (Thread.create watcher ());
+          ignore (Fs.stamp a)));
+  let graph = inputs trace in
+  !isolated && consumers graph b = [] && consumers graph a = [ "page" ]

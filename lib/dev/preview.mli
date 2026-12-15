@@ -11,13 +11,15 @@ val url : string -> string
 
 val update :
   t ->
+  first:bool ->
   output:string ->
   pages:string list ->
   broken:string list ->
   Lfm_compile.Build.preview ->
   change * Lfm_compile.Build.frame list
 (** Install clean pages independently. Return browser changes and the newest pages to paint, errors
-    included. Use [output] only for an earlier good version on the first failure. *)
+    included. The first run establishes the baseline and queues no drawings. Use [output] only for
+    an earlier good version on the first failure. *)
 
 val answer : t -> string -> Http.response
 (** Serve a decoded absolute path, redirecting a missing home page to the overview. *)

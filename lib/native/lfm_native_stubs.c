@@ -14,6 +14,15 @@
 
 typedef unsigned char byte;
 
+extern size_t lfm_rs_collect(void);
+value lfm_native_collect(value unit) {
+  CAMLparam1(unit);
+  caml_release_runtime_system();
+  size_t retained = lfm_rs_collect();
+  caml_acquire_runtime_system();
+  CAMLreturn(Val_long(retained));
+}
+
 extern const char *lfm_rs_version(void);
 extern char *lfm_go_version(void);
 extern void lfm_rs_free(byte *, size_t);

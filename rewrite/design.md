@@ -1722,8 +1722,8 @@ tune layers 2–4 and the paginator. Agents and users never run them.
 #### Budgets, with no flags
 
 Every deliverable builds and is verified in every build. In `lfm dev` (which the agent hooks ask) only changed
-deliverables rebuild, and pagination keeps per-chapter layout in memory, so editing a chapter
-re-paginates from that chapter on. To prove in the spike: the deliverable budgets in C1.
+deliverables rebuild. Editing a chapter currently paginates the whole book again (step 10).
+To prove in the spike: the deliverable budgets in C1.
 
 #### Risks we accept, and what covers them
 
@@ -2087,8 +2087,8 @@ dev.
 
 ### The hooks
 
-The pre-tool hook finds the site, tells lfm dev the session and tool call, and exits; it never answers
-the agent. Under 10 ms, nothing to report.
+The pre-tool hook finds the site, tells lfm dev the session and tool call, and exits silently.
+The warm budget is 10 ms. Starting the process and the site for the first time costs more (step 10).
 
 The post-tool hook:
 
@@ -2254,30 +2254,31 @@ only what lets the graph be complete before a template's branch runs.
 | media | an image or its sizes changed; encodes are kept per image |
 | verify (oracle, Blitz, scripts, rules) | the page's output, or a file its checks read, changed |
 | site rules | always: they read the pages' summaries, never trees, so they cost milliseconds |
-| deliverables | their sources changed; a book re-paginates from the edited chapter on |
-| frames | the page's output changed (below) |
+| deliverables | their sources changed, the whole book for a chapter edit |
+| frames | the page's output changed after startup, or its frames view opens without frames |
 
 An edit to one page costs that page's verification plus milliseconds; a component used by every page
 costs every page's verification, on all cores.
 
 **Order, early answers, dropped work.**
 - A run checks first the pages of the session waiting for it (the pages its changes reach), then pages
-  open in a browser, then the rest; site rules run as soon as every summary they need is current. A
-  session is answered when its own pages and the site rules are done, while the rest still run.
+  open in a browser, then the rest. The site rules consume all page summaries, including those
+  reused from the previous run. A clean answer waits for those rules.
 - An error is answered early: the first one a waiting session owns is sent at once with how many of its
   pages are still being checked (section 8). A clean verdict waits for all of them.
 - A change that arrives during a run stops the work it made stale (a page whose inputs changed again)
-  and queues it with the change; work it did not touch finishes. Agents editing quickly never stack up
-  whole runs.
+  and queues it with the change. A native call already running finishes before the next cancellation
+  check. Unaffected work finishes and the next run reuses it.
 
-**Proven, not assumed.** A property test applies random sequences of edits to the fixture sites (a
+**Proven, not assumed.** Two property tests apply sequences of edits to fixture sites (a
 page, a component, config, data, an image, a page added, renamed and removed, a file created where one
 was looked for, a file rewritten during a run, a page cancelled mid-run, the date turned, edits by two
-sessions with overlapping windows and by none) and, after every step,
-requires lfm dev's verdict to be byte identical to a cold `lfm compile` of the same tree, the
-attribution of each finding to match the edits that caused it, and the frames to be those of the cold
-pages. It runs in CI on Linux and macOS, on one domain and on all; the 135-page anonyfox.com copy runs it
-in the nightly.
+sessions with overlapping windows and by none). After each completed run they compare against a
+cold compile. The compiler test shuffles source edits and compares findings and output bytes. The
+session test also checks each finding’s owner and the PNGs at all three viewports, including after
+two cancellations. Both run in `dune test` with one domain and the domain pool. The CI target is
+Linux and macOS. The nightly check needs the 135-page copy, which is outside the repository.
+`bench/sessions.py` replays the concurrent hooks on a disposable copy.
 
 **Where it stood on 2026-12-15.** Only verify kept its results; discover, render, bundling, media and
 the site rules ran for all 135 pages on every change. An edit to one page's `page.html` took 0.99 s, an
@@ -2287,13 +2288,13 @@ before verify, not the page.
 - Budgets: an edit to one page, save → answer and browser reloaded: ≤ 50 ms plus that page's
   verification; a change that alters no output: ≤ 50 ms (C1).
 - Memory is the price of fast mode: lfm dev keeps every page's stage results, not its documents (Blitz
-  documents are dropped after verify), and gives all of it back when it ends. Its resident size on the
-  135-page site is measured and kept in the bench.
+  documents are dropped after verify). The SVG memo counts the tree, key and table against 64 MB.
+  After a run and again when idle, mimalloc purges free pages on the calling thread and the engine
+  pool. The OCaml collector finishes major cycles when idle. Step 10 records resident memory.
 
 ### Watching
 
-- Native events (FSEvents, inotify) through Rust `notify` in the staticlib; polling only where native
-  events are unavailable (network mounts).
+- Rust `notify` uses kqueue on macOS and inotify on Linux.
 - Events within about 20 ms coalesce into one change; editors' write-and-rename saves compile once.
 - Watched: every file any stage read (the recorded graph), plus new files in the site's folders.
 - Each change is attributed to a session as it arrives (section 8). A hook's request drains pending
@@ -2322,14 +2323,15 @@ before verify, not the page.
 
 ### Frames: drawn when a page changes
 
-- After each run, lfm dev draws the frames (phone, tablet, desktop) of every page whose output changed,
-  its newest version with errors included (the browser preview keeps the last good one), at low
-  priority after the waiting sessions and the browsers are answered (a full raster costs 8–48 ms per viewport,
-  6.5 tier 2). Other pages' frames stay as they were.
-- Each frame is written to `.lfm/frames/<page>/<viewport>.png`, overwritten by the next drawing of that
-  page, and the folder is deleted when lfm dev ends. Agents open images through their file tools; a URL
-  would cost them a fetch first. These are the only files lfm dev writes outside the output and the
-  `.lfm/` cache, and they live only while it runs (C3).
+- The first run establishes the baseline and draws nothing. Opening `/_dev/frames/<page>/` for a
+  page without frames queues that page and waits for its drawings. The home page uses `index`.
+- After each subsequent run, lfm dev draws phone, tablet and desktop frames of each page whose
+  output changed, including its errors. The preview keeps the last good version. Drawing runs at
+  low priority after the waiting sessions and browsers are answered (8–48 ms per viewport, 6.5
+  tier 2). Other pages' frames stay as they were.
+- Each frame is written to a temporary file and renamed to `.lfm/frames/<page>/<viewport>.png`.
+  Agents open the images with their file tools. The next drawing replaces them and lfm dev deletes
+  the folder on exit (C3).
 - `/_dev/frames/<page>/` shows the same frames in the browser.
 - The hook's answer names a changed page's frames in one line (section 8), so an agent knows there is
   something new to look at without asking.
@@ -2341,7 +2343,7 @@ A path that exists only in the dev server, never in the output:
   who caused each finding;
 - the agent sessions working on the site, with the files each changed and the findings each owns;
 - links to download pages and deliverable previews (PDFs, page images, listing images);
-- `/_dev/frames/<page>/`: the frames above, the review agents and owners did in `qa/` folders (8 MB per
+- `/_dev/frames/<page>/` for the review agents and owners used to do in `qa/` folders (8 MB per
   page on disk, kept forever);
 - the event stream for reloads.
 
@@ -4690,9 +4692,41 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    `lfm agent wait`; pre-tool marks and the attribution of changes and findings to sessions; recorded
    reads as the dependency graph of every stage; the asking session's pages first, early first errors,
    stale work dropped; each page published on its own; frames of changed pages in `.lfm/frames/`.
-   Done when the edit-sequence property test passes in CI (verdict byte identical to a cold compile,
-   attribution exact), a one-page edit on the 135-page anonyfox.com copy costs that page's verification
-   plus milliseconds, and two and five agents editing it at once each hear only their own findings.
+   **Done (2026-12-15).**
+   - `Fs`, `Snapshot` and `Stage` keep the reads and results of each stage per page. Each compiler
+     thread passes its recorder to its parallel jobs. A watcher lookup on the same domain used to
+     count as a read by the page being compiled, giving another session its errors.
+   - One locked `lfm dev` per site, started by the first hook or in a terminal. The adapters mark
+     tool windows. The ledger, finding owners and session cursors decide the difference each hook
+     gets and which errors block its Stop. Without dev, the hook and compile still use the digest.
+   - Verification in priority batches, the first owned error sent early, two cancellations at most
+     before a page finishes. The preview keeps each good version and its assets. Only a wholly good
+     site replaces the output folder. The newest version supplies the three PNGs even on errors.
+   - Both properties passed on macOS. All 5,840 findings on the 135-page site matched byte for byte
+     on one domain and all. On a copy, two and five concurrent Claude sessions each heard their own
+     link error and blocked once. The first could finish after its repair while the rest still had
+     errors. Five further rounds of five passed.
+   - On ten cores at load 10–12, median save to hook answer with `LFM_PROFILE=1` was 40 ms for
+     `concept.md` and 29 ms for a shared component with unchanged output. One page took 88 ms,
+     55 ms in verify. The reload event and a GET of the new page took 35 ms over verify. At load
+     12–14 the concept took 58 ms and the reload 60 ms over verify, both over budget.
+   - In 31 warm trials, `--help` took 10.4 ms and pre-tool 12.1 ms, both over 10 ms. An unchanged
+     named edit took 12.3 ms (95th percentile 20.7), including 0.9 ms on the socket. On edits the
+     socket time exceeded the run by at most 3.3 ms in those trials. Unnamed shells took 39 ms with a
+     20 ms wait, already longer than the 15 ms budget. First hook 14.49 s, fallback 14.46 s.
+   - With all 135 pages using the same head component, changing it took 9.83 s to answer and
+     24.48 s to finish the 405 PNGs. A broken link there answered in 170 ms. Twenty saves 100 ms
+     apart on one page cancelled six runs in three pairs. Each pair was followed by a completed
+     run. The browser got the last edit.
+   - Startup draws zero frames instead of 405. After startup and after ten edits, respectively,
+     `vmmap` footprint fell from 2.6/2.8 to 1.5/1.4 GiB. RSS went from 1,130/888 to 1,685/1,879 MiB
+     with 1.6/2.1 GiB swapped before and 264/219 MiB after. The SVG memo held 10.8 MB after ten.
+     Idle cost 0.01 CPU seconds in ten. Forced compaction took 194–239 ms, so idle runs two major
+     cycles instead. Interleaved cold compiles against M4 cost 2.1% more instructions and 3.0%
+     more cycles (`/usr/bin/time -l`, two each at load 17–20).
+   - A chapter edit still paginates the whole book. The bundler reports the imports of a split JS
+     bundle together, so attribution includes all its entries. Cancellation takes effect between
+     native calls. These are the limits of the current paginator, bundle graph and engine interface.
 
 ## Engines: heavy tools and their replacements
 
@@ -4715,6 +4749,7 @@ and `blitz-dom/src/lfm_inline.rs`.
   pixels the compiler holds arrive raw, or as a smaller rendition with the natural size.
 - **Scripting on** (blitz-html `html_sink.rs`): `<noscript>` holds text, as in browsers.
 - **SVG** (blitz-dom `node/serialize.rs`, `node/svg.rs`): ids that tie usvg's nodes to the DOM's.
+  `util.rs` lets the embedder memoise self-contained SVGs and measure the bytes each tree keeps.
 - **Layout** (blitz-dom `stylo/dom.rs`, `resolve.rs`, `stylo_to_kurbo.rs`; taffy `flexbox.rs`):
   container queries from each container's last layout; an inline root that became a block; 3D
   transforms flattened; a single-line flex container sized to fit-content.

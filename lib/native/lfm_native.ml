@@ -1,5 +1,7 @@
 (* lfm's linked engines (section 10): each in a module of its own over one C boundary (Engine). *)
 
+external collect : unit -> int = "lfm_native_collect"
+
 let engines () =
   let go = Engine.go_version () in
   ("native", Engine.rs_version ())

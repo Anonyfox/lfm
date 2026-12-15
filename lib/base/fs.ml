@@ -14,14 +14,9 @@ type observation =
   | Listing of bool * (string * kind) list option
   | Real of string option
 
-let observer = Domain.DLS.new_key (fun () -> None)
-let observing () = Domain.DLS.get observer
-
-let observing_with callback f =
-  let before = observing () in
-  Domain.DLS.set observer callback;
-  Fun.protect ~finally:(fun () -> Domain.DLS.set observer before) f
-
+let observer = Thread_local.create ()
+let observing () = Thread_local.get observer
+let observing_with callback f = Thread_local.with_value observer callback f
 let observe file event = Option.iter (fun record -> record file event) (observing ())
 
 let stat f =

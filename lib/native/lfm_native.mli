@@ -1,6 +1,10 @@
 (** lfm's linked engines. Only this library calls the engines' archives (section 10). Every engine
     takes all of a compile's inputs in one call. *)
 
+val collect : unit -> int
+(** Purge free native pages on the caller and the engine pool. Returns the bytes retained by the SVG
+    memo, including its keys and table. *)
+
 val engines : unit -> (string * string) list
 (** Each linked engine with its version, for [lfm version]: [native], [go], [esbuild]. *)
 

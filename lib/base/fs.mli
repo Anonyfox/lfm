@@ -115,7 +115,7 @@ val listing : entry list option -> (string * kind) list option
 (** The sorted names and kinds a listing depends on. [None] for an unreadable folder. *)
 
 val observing : unit -> (string -> observation -> unit) option
-(** This domain’s recorder, or [None] when reads are unobserved. *)
+(** The calling thread’s recorder, or [None] when reads are unobserved. *)
 
 val observing_with : (string -> observation -> unit) option -> (unit -> 'a) -> 'a
 (** Run with this recorder ([None] suspends recording), then restore the previous one. *)

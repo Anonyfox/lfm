@@ -12,7 +12,7 @@ val ambient : date:string -> options:string list -> Digest.t
     options. *)
 
 val active : unit -> bool
-(** Whether the calling domain is inside a run. *)
+(** Whether the calling thread is inside a run. *)
 
 val sources : string -> unit
 (** Record the files and listings of a source folder read by a native engine. *)

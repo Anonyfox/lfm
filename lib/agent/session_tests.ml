@@ -253,3 +253,16 @@ let%test "an early frame notice and a changing-files warning each arrive once" =
   && answer t "a" = "files are still changing"
   && answer t "a" = ""
   && answer t "b" = ""
+
+let%test "an early notice suppresses only that drawing, never the next edit of the same page" =
+  site @@ fun t _ b build ->
+  build [] [];
+  let w = edit t "a" b and d = error b "first" in
+  let early = Option.get (Sessions.early t [ w ] None [ "/other" ] d 1) in
+  ignore (Option.get (early "a"));
+  build [ w ] [ d ];
+  Sessions.frames t [ w ] [ "/other" ];
+  let w = edit t "a" b in
+  build [ w ] [];
+  Sessions.frames t [ w ] [ "/other" ];
+  Lfm_base.Text.contains (answer t "a") ".lfm/frames/other/" && answer t "a" = ""

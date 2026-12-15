@@ -14,6 +14,7 @@ type t = {
   mutable files : Lfm_native.Style.file list;
   mutable resources : string -> Lfm_native.Style.file list;
   mutable paths : string list;
+  mutable painting : string option;
   ready : Eio.Condition.t;
 }
 
@@ -63,8 +64,9 @@ let submit t served (input : B.preview) changed =
     t.files <- input.files;
     t.resources <- Preview.resources served input.files);
   t.paths <- input.paths;
-  t.pending <- changed @ List.filter current t.pending;
-  if t.pending <> [] then Eio.Condition.broadcast t.ready
+  t.pending <- changed @ List.filter current t.pending
+
+let resume t = Eio.Condition.broadcast t.ready
 
 let start ~sw ~compiling ~notify =
   Fs.rm_rf ".lfm/frames";
@@ -75,6 +77,7 @@ let start ~sw ~compiling ~notify =
       files = [];
       resources = (fun _ -> []);
       paths = [];
+      painting = None;
       ready = Eio.Condition.create ();
     }
   in
@@ -88,20 +91,36 @@ let start ~sw ~compiling ~notify =
                   Some p
               | _ -> None)
         in
+        t.painting <- Some page.path;
         Eio.Fiber.yield ();
         let files = t.resources page.path and paths = t.paths in
         let frames =
           Eio_unix.run_in_systhread (fun () ->
               Lfm_par.background Lfm_par.sequential (fun _ -> paint ~files ~paths page))
         in
-        if contains t.pages page.path && not (contains t.pending page.path) then
-          try
-            save page.path frames;
-            notify page.path
-          with Sys_error _ | Unix.Unix_error _ -> ()
+        t.painting <- None;
+        (if contains t.pages page.path && not (contains t.pending page.path) then
+           try
+             save page.path frames;
+             notify page.path
+           with Sys_error _ | Unix.Unix_error _ -> ());
+        resume t
       done;
       `Stop_daemon);
   t
+
+let idle t = t.painting = None && t.pending = []
+
+(* Serve the view only when its images can be fetched. This also covers a
+   first drawing that finishes before the browser opens its event stream. *)
+let request t (page : B.frame) =
+  let path = page.path in
+  if safe path && not (List.for_all (fun (n, _) -> Sys.file_exists (png path n)) screens) then (
+    let queued () = t.painting = Some path || contains t.pending path in
+    if not (queued ()) then (
+      t.pending <- page :: t.pending;
+      resume t);
+    Eio.Condition.loop_no_mutex t.ready (fun () -> if queued () then None else Some ()))
 
 let view t path =
   let esc = Lfm_html.Html.escape_text in
@@ -130,6 +149,7 @@ let view t path =
     with
     | None -> missing ()
     | Some f when path = location f.path ->
+        request t f;
         html
           ("<a href='/_dev/frames/'>Frames</a><h1>" ^ esc f.path ^ "</h1>"
           ^ String.concat ""

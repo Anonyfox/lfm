@@ -156,7 +156,7 @@ let changed old path v =
       in
       prev != v && (prev.frame <> v.frame || not (List.equal same prev.refs v.refs))
 
-let update t ~output ~pages ~broken (input : B.preview) =
+let update t ~first ~output ~pages ~broken (input : B.preview) =
   let same = t.assets == input.assets in
   index t input.assets;
   let latest =
@@ -175,7 +175,11 @@ let update t ~output ~pages ~broken (input : B.preview) =
       input.frames
   in
   let changed_frames =
-    List.filter_map (fun (path, v) -> if changed t.latest path v then Some v.frame else None) latest
+    if first then []
+    else
+      List.filter_map
+        (fun (path, v) -> if changed t.latest path v then Some v.frame else None)
+        latest
   in
   let good =
     List.filter_map
@@ -326,9 +330,9 @@ let%test "one broken page pins its old stylesheet and imports until it recovers"
       previews = [];
     }
   in
-  let run broken = update t ~output:"" ~pages:[ "/"; "/a" ] ~broken in
+  let run ?(first = false) broken = update t ~first ~output:"" ~pages:[ "/"; "/a" ] ~broken in
   let before = input "old" and after = input "new" in
-  ignore (run [] before);
+  let _, startup = run ~first:true [] before in
   let browser, draw = run [ "/a" ] after in
   let get p = (answer t p).body in
   let held =
@@ -338,7 +342,7 @@ let%test "one broken page pins its old stylesheet and imports until it recovers"
     && get "/_assets/new.png" = "new"
   in
   let fixed, again = run [] after in
-  held
+  startup = [] && held
   && browser = { reload = []; css = [ "/" ] }
   && List.length draw = 2
   && again = [] && fixed.reload = [ "/a/" ]
@@ -352,7 +356,7 @@ let%test "a public image edit redraws its reader only" =
     { B.path; output = Lfm_site.Model.output_file ~slash:true path; url = ""; html; reads = [] }
   in
   let run data =
-    update t ~output:"" ~pages:[ "/"; "/a" ] ~broken:[]
+    update t ~first:false ~output:"" ~pages:[ "/"; "/a" ] ~broken:[]
       {
         B.frames = [ frame "/" "<img src=/hero.png>"; frame "/a" "unrelated" ];
         assets = [ { Output.path = "hero.png"; body = Bytes data } ];

@@ -258,6 +258,7 @@ impl NetProvider for MemNet {
 /// and SVG text drawn with the fallback, as every other text is, never with the system's fonts.
 pub(crate) fn prefs() {
     let _ = blitz_dom::UserAgentStylesheet::default_sheet();
+    blitz_dom::util::set_svg_cache(crate::memory::svg);
     blitz_dom::util::set_svg_fonts(vec![Arc::new(FALLBACK)]);
 }
 
