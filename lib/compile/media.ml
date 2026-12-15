@@ -33,11 +33,16 @@ type result = {
 let run ?(par = Lfm_par.sequential) ?now ~(mode : Bundling.mode) ~root ~outdir ~site ~comp_dir
     ~render_svg (pages : page list) css_urls =
   let st = S.create ~root ~outdir in
-  let res = Media_resolve.run ~par st ~site ~comp_dir ~render_svg pages css_urls in
+  let res =
+    Prof.stage "    resolve" (fun () ->
+        Media_resolve.run ~par st ~site ~comp_dir ~render_svg pages css_urls)
+  in
   Prof.stage "    probe" (fun () -> S.probe st);
-  let plan = Media_plan.run st res pages in
-  let placed = Media_place.run ~par st res plan ~mode ~site pages in
-  S.save_index ?now st;
+  let plan = Prof.stage "    plan" (fun () -> Media_plan.run st res pages) in
+  let placed =
+    Prof.stage "    place" (fun () -> Media_place.run ~par st res plan ~mode ~site pages)
+  in
+  Prof.stage "    index" (fun () -> S.save_index ?now st);
   {
     pages = placed.pages;
     css = placed.css;
